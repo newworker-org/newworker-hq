@@ -139,6 +139,11 @@ export async function findThing(
   });
 }
 
+/** The name as the lock of findOrMakeThing keys it: trimmed, single spaces, Turkish lower case. */
+function thingLockName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLocaleLowerCase("tr");
+}
+
 /**
  * The thing by its exact name, or a new one. The Reader never merges. With a type (task B5, a key the
  * Brain may use) the thing is looked for under its own kind and under the type's kind, a thing found with
@@ -162,6 +167,13 @@ export async function findOrMakeThing(
   // A person stays a person: a type of another base is never given to a thing called a person (task B5).
   const typeKey =
     input.typeKey && input.kind === "role" && input.typeKind !== "role" ? null : input.typeKey;
+  // Review L1, finding 1: two Readers of one Brain may ask for the same new name at once. The look and the insert
+  // are one step per name: a lock for this transaction only, on the Brain and the name's normal form (the key is a
+  // parameter, never text in the query). A name in another case or with other spaces shares the lock, which only
+  // makes the wait a little wider.
+  await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+    `thing:${brainId}:${thingLockName(input.name)}`,
+  ]);
   const found = await findThing(tx, brainId, input.name, kinds);
   if (found) {
     if (typeKey) {

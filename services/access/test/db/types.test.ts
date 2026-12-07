@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seed } from "../../../../scripts/lib/seed.js";
 import { createData, type Data } from "../../src/data/index.js";
-import { hintKeyOf } from "../../src/data/types.js";
+import { work } from "../../src/data/tx.js";
+import { hintKeyOf, proposeGroups } from "../../src/data/types.js";
 import { nodePool } from "../../src/platform/node.js";
 import { matcherHandler } from "../../src/work/matcher.js";
 import { tick } from "../../src/work/run.js";
@@ -225,6 +226,39 @@ describe("types and groups (B5)", () => {
       );
       expect(Number(words[0]?.n)).toBe(0);
     });
+
+    it("is written once when two Matchers propose at once (review L1, finding 1)", async () => {
+      const brain = await newBrain();
+      const task = await matcherRun(brain);
+      for (const name of ["Örnek Fon A", "Örnek Fon B", "Örnek Fon C"]) {
+        await hint(brain, task, await newThing(brain, name));
+      }
+      const by = { taskId: task, worker: "matcher" };
+      let made!: () => void;
+      const firstMade = new Promise<void>((r) => {
+        made = r;
+      });
+      let open!: () => void;
+      const letGo = new Promise<void>((r) => {
+        open = r;
+      });
+      // The first proposes and keeps its transaction open while the second starts.
+      const first = work(pool, async (tx) => {
+        const got = await proposeGroups(tx, brain, by);
+        made();
+        await letGo;
+        return got;
+      });
+      await firstMade;
+      const second = work(pool, (tx) => proposeGroups(tx, brain, by));
+      await new Promise((r) => setTimeout(r, 300));
+      open();
+      const [a, b] = await Promise.all([first, second]);
+      expect(a).toHaveLength(1);
+      expect(b).toHaveLength(0);
+      expect(await proposals(brain)).toHaveLength(1);
+      expect(await items(brain)).toHaveLength(1);
+    }, 15_000);
 
     it("needs three things, and not a thing that has a type or was merged away", async () => {
       const brain = await newBrain();
