@@ -234,8 +234,8 @@ describe("the deck", () => {
     expect(list()).toHaveLength(4);
     await user.click(within(strip()).getByRole("tab", { name: /Sorunlar/ }));
     expect(list().map((li) => li.textContent)).toEqual([
-      "14.00Denetçikontrol edildi · https://ornek.example.com/ · Örnek Şirketengellendi",
-      "14.00Okuyucuindirildi · kayit.pdf · Örnek Şirketolmadı",
+      "14:00Denetçiornek.example.com kontrol · Örnek Şirketengellendi",
+      "14:00Okuyucukayit.pdf indirme · Örnek Şirketolmadı",
     ]);
   });
 
@@ -259,12 +259,12 @@ describe("the deck", () => {
     );
     const list = () => within(strip()).getAllByRole("listitem", { hidden: true });
     // Two tasks, two rows: the reader's newest step (read) and the checker's.
-    expect(list().map((li) => li.textContent?.slice(5, 14))).toEqual(["Denetçiko", "Okuyucuok"]);
+    expect(list().map((li) => li.textContent?.slice(5, 14))).toEqual(["Denetçior", "Okuyucuor"]);
     expect(within(strip()).getAllByRole("tab", { hidden: true })[0]?.textContent).toBe("Şimdi2");
     await app.user.click(within(strip()).getByRole("tab", { name: /Sorunlar/ }));
     // The reader's failed step was fetched again and went through: it is not a problem.
     expect(list().map((li) => li.textContent)).toEqual([
-      "14.00Denetçikontrol edildi · https://ornek.example.com/ · Örnek Şirketengellendi",
+      "14:00Denetçiornek.example.com kontrol · Örnek Şirketengellendi",
     ]);
   });
 

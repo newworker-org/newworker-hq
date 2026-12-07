@@ -60,6 +60,10 @@ export function useUpload(slug: string) {
     [batches, all.counts],
   );
   const stillMoves = all.anyMoving && items.some(moving);
+  // After a reload the drop that was still running comes back (once for this Brain).
+  useEffect(() => {
+    void store.reopen(slug);
+  }, [store, slug]);
   return {
     items,
     hidden: all.hidden[slug] ?? 0,

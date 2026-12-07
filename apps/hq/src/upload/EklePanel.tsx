@@ -2,23 +2,37 @@
 // steps (Geldi, Okundu, Ayrıldı, Anlaşıldı). It sits on the Map, at the right. Its state is the
 // hook's (useUpload), so it stays while the panel is shut.
 
+import type { batchView } from "@hq/contracts";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { X } from "lucide-react";
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
+import type { z } from "zod";
+import { api } from "../api/client.js";
 import { batchesQuery, useAsked } from "../api/queries.js";
 import { useLiveState } from "../shell/liveFeed.js";
 import { useBrainWait } from "../shell/wait.js";
 import { button } from "../ui/bits.js";
-import { trDay } from "../ui/dates.js";
 import { Alive } from "./Alive.js";
 import { fromList } from "./collect.js";
+import { dropWords, HALF_DONE, halfDone } from "./drops.js";
 import { Preflight } from "./Preflight.js";
 import { Storage } from "./Storage.js";
 import { STEPS, type WaitIn, whereIs } from "./steps.js";
 import { type Item, stoppable, type Upload } from "./useUpload.js";
 
+type BatchView = z.infer<typeof batchView>;
+
 /** A link to a drop's review. Where the panel stands with no router (a test), it is a plain link. */
-function ReviewLink({ slug, batch, children }: { slug: string; batch: string; children: string }) {
+function ReviewLink({
+  slug,
+  batch,
+  children,
+}: {
+  slug: string;
+  batch: string;
+  children: ReactNode;
+}) {
   const router = useRouter({ warn: false });
   const className = "cursor-pointer text-paper underline hover:text-grey-6";
   if (!router) {
@@ -35,6 +49,30 @@ function ReviewLink({ slug, batch, children }: { slug: string; batch: string; ch
   );
 }
 
+/** "7 Ara 11:21 · Fatura 1.pdf ve 43 dosya": when, the first file, and how many more. */
+function DropName({ slug, batch }: { slug: string; batch: BatchView }) {
+  const first = useQuery({
+    queryKey: ["brains", slug, "batch-first", batch.id],
+    queryFn: () => api.files(slug, batch.id, undefined, { limit: 1 }),
+    staleTime: 60_000,
+  });
+  // A drop whose sending stopped (a reload or a closed tab cut it) and has not moved since: "Yarım kaldı".
+  const read = useQuery({
+    queryKey: ["brains", slug, "batch-half", batch.id],
+    queryFn: () => api.batch(slug, batch.id),
+    staleTime: 60_000,
+  });
+  const half =
+    read.data !== undefined &&
+    halfDone(read.data.settled, read.data.counts, batch.made_at, Date.now());
+  return (
+    <>
+      {dropWords(batch.made_at, first.data?.files[0]?.name, batch.files)}
+      {half ? ` · ${HALF_DONE}` : ""}
+    </>
+  );
+}
+
 /** With no drop in hand: the Brain's last 5 drops, each a link to its review. */
 function LastDrops({ slug }: { slug: string }) {
   const asked = useAsked(batchesQuery(slug, 5));
@@ -47,7 +85,7 @@ function LastDrops({ slug }: { slug: string }) {
         {list.map((b) => (
           <li key={b.id} className="flex items-baseline justify-between gap-3">
             <ReviewLink slug={slug} batch={b.id}>
-              {`${trDay(b.made_at)}${b.files !== null ? ` · ${b.files.toLocaleString("tr-TR")} dosya` : ""}`}
+              <DropName slug={slug} batch={b} />
             </ReviewLink>
           </li>
         ))}

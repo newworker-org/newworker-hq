@@ -10,6 +10,13 @@ Separators: a line break may sit inside an IBAN's groups or between a phone numb
 groups (a wrapped line in a PDF), never inside a T.C. number or a plate, never after a phone's
 trunk 0 and never between a number and the letters after it.
 
+Glued values: a value is found when a letter, a digit or a sign touches it, by its own grammar and
+check, never by a word boundary alone. An IBAN ends where its country's length ends, so letters
+or digits may touch it on either side. A T.C. number, a phone and a card are digits, so only
+another digit (or a "+") touching them hides them: letters and signs do not. An e-mail address
+takes at most 64 characters before its @, and anything may follow its last letter. A plate keeps
+its boundaries: a province and a few letters inside a word are too common.
+
 Every pattern runs in linear time: only bounded repeats, no nested quantifiers.
 """
 
@@ -32,9 +39,10 @@ class Span:
     end: int
 
 
-# --- IBAN: two letters, two digits, 11 to 30 more, compact or in groups of 4 ----------------
+# --- IBAN: two letters, two digits, then as many more as its country's IBAN holds, compact or
+# in groups of 4 ---------------------------------------------------------------------------------
 
-_IBAN = re.compile(r"(?<![^\W_])[A-Z]{2}[0-9]{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?")
+_IBAN_START = re.compile(r"[A-Z]{2}[0-9]{2}")
 
 # IBAN length by country code, as the SWIFT IBAN Registry publishes them (a public standard of
 # formats: no banks, no bank codes). Written from the registry's known values on 6 Dec 2026, not
@@ -60,34 +68,52 @@ def _iban_ok(compact: str) -> bool:
     if _IBAN_LENGTH.get(compact[:2]) != len(compact):
         return False
     moved = compact[4:] + compact[:4]
-    return int("".join(str(int(c, 36)) for c in moved)) % 97 == 1
+    return int(moved.translate(_IBAN_DIGITS)) % 97 == 1
+
+
+# Each capital as the number mod 97 reads it: A is 10, Z is 35.
+_IBAN_DIGITS = str.maketrans({chr(c): str(c - 55) for c in range(ord("A"), ord("Z") + 1)})
+_IBAN_COMPACT = re.compile(r"[A-Z0-9]+")
+
+
+def _iban_end(body: str, at: int, length: int) -> int:
+    """Where the IBAN whose country code is at `at` ends: after `length` capitals and digits, one
+    white space allowed before each group of 4. -1 when it is not one (shape or check)."""
+    n = len(body)
+    if _IBAN_COMPACT.fullmatch(body, at + 4, at + length):  # written compact: no walk needed
+        return at + length if _iban_ok(body[at : at + length]) else -1
+    q, count = at + 4, 4
+    while count < length:
+        if count % 4 == 0 and q + 1 < n and body[q].isspace() and _IBAN_CHAR[body[q + 1]]:
+            q += 1
+        if q >= n or not _IBAN_CHAR[body[q]]:
+            return -1
+        q, count = q + 1, count + 1
+    return q if _iban_ok("".join(body[at:q].split())) else -1
 
 
 def _iban_spans(body: str) -> list[Span]:
+    """Each place with two capitals and two digits is read on for its country's length, whatever
+    touches it on either side: the length and the mod 97 check decide. At most 34 characters
+    and 8 spaces are read from each place, so the time grows with the length of the text."""
     found: list[Span] = []
     pos = 0
-    while m := _IBAN.search(body, pos):
-        text = m.group()
-        # A following capital word can join the match: try it shorter, by whole trailing
-        # groups, down to 15 characters.
-        ends = [i for i in range(len(text) - 1, 0, -1) if text[i].isspace()]
-        pos = m.start() + 1  # on failure, every later start is tried too
-        for cut in [len(text), *ends]:
-            compact = "".join(text[:cut].split())
-            if len(compact) < 15:
-                break
-            after = body[m.start() + cut : m.start() + cut + 1]
-            if (after == "" or not after.isalnum()) and _iban_ok(compact):
-                found.append(Span("iban", m.start(), m.start() + cut))
-                pos = m.start() + cut
-                break
+    while m := _IBAN_START.search(body, pos):
+        at = m.start()
+        length = _IBAN_LENGTH.get(body[at : at + 2])
+        end = -1 if length is None else _iban_end(body, at, length)
+        if end < 0:
+            pos = at + 1
+        else:
+            found.append(Span("iban", at, end))
+            pos = end
     return found
 
 
 # --- T.C. kimlik no: 11 digits, two check digits ---------------------------------------------
 
 _TC = re.compile(
-    r"(?<![^\W_]|\+)(?:[1-9][0-9]{10}|[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2})(?![0-9])"
+    r"(?<![0-9+])(?:[1-9][0-9]{10}|[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2})(?![0-9])"
 )
 
 
@@ -97,26 +123,51 @@ def _tc_ok(digits: str) -> bool:
     return d[9] == d10 and d[10] == sum(d[:10]) % 10
 
 
+_TC_GLUED = re.compile(r"(?<![0-9+])[0-9]{12,13}(?![0-9])")
+"""A run of exactly 12 or 13 digits: a T.C. number glued to a digit on one side ("Sıra 1" read
+against the T.C. column of a table). Its first 11 and its last 11 digits are each checked; the one
+that passes is marked, and when both pass the whole run is. Longer runs stay alone."""
+
+
+def _tc_at(run: str, start: int) -> bool:
+    return run[start] != "0" and _tc_ok(run[start : start + 11])
+
+
 def _tc_spans(body: str) -> list[Span]:
-    return [
+    found = [
         Span("tc_kimlik", m.start(), m.end())
         for m in _TC.finditer(body)
         if _tc_ok("".join(m.group().split()))
     ]
+    for m in _TC_GLUED.finditer(body):
+        run = m.group()
+        head = _tc_at(run, 0)
+        tail = _tc_at(run, len(run) - 11)
+        if head or tail:
+            start = m.start() + (0 if head else len(run) - 11)
+            end = m.start() + (len(run) if tail else 11)
+            found.append(Span("tc_kimlik", start, end))
+    return sorted(found, key=lambda s: s.start)
 
 
 # --- Phone: trunk 0, +90 or 0090, then 10 national digits starting 2 to 5 --------------------
 
 _PHONE = re.compile(
-    r"(?<![^\W_]|\+)"
+    r"(?<![0-9+])"
     r"(?:\(0(?P<a1>[2-5][0-9]{2})\)"
     r"|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?(?:\((?P<a2>[2-5][0-9]{2})\)|(?P<a3>[2-5][0-9]{2})))"
     r"[\s.-]?[0-9]{3}[\s.-]?[0-9]{2}[\s.-]?[0-9]{2}(?![0-9])"
 )
 
 
+_PHONE_90 = re.compile(r"(?<![0-9+])90[2-5][0-9]{9}(?![0-9])")
+"""The +90 form written without its plus, as WhatsApp exports and CRM fields hold it: 90, then
+exactly 10 national digits starting 2 to 5, compact, with no digit or plus before and no digit
+after."""
+
+
 def _phone_spans(body: str) -> list[Span]:
-    found: list[Span] = []
+    found = [Span("phone", m.start(), m.end()) for m in _PHONE_90.finditer(body)]
     for m in _PHONE.finditer(body):
         national = re.sub(r"[^0-9]", "", m.group())
         if national.startswith("0090"):
@@ -127,15 +178,13 @@ def _phone_spans(body: str) -> list[Span]:
             national = national[1:]
         if len(national) == 10 and "2" <= national[0] <= "5":
             found.append(Span("phone", m.start(), m.end()))
-    return found
+    return sorted(found, key=lambda s: s.start)
 
 
 # --- E-mail ------------------------------------------------------------------------------------
 
-_EMAIL = re.compile(
-    r"(?<![\w.%+-])[\w.%+-]{1,64}@"
-    r"(?:[^\W_](?:[^\W_]|-){0,62}\.){1,8}[^\W\d_]{2,24}(?![\w-])"
-)
+# The part after the @: up to 8 labels, each followed by a dot, then 2 to 24 letters.
+_DOMAIN = re.compile(r"(?:[^\W_](?:[^\W_]|-){0,62}\.){1,8}[^\W\d_]{2,24}")
 
 
 def _dots_ok(part: str) -> bool:
@@ -145,12 +194,24 @@ def _dots_ok(part: str) -> bool:
 def _email_spans(body: str) -> list[Span]:
     if "@" not in body:
         return []
+    # From each @: back over at most 64 characters an address's first part is written in (never
+    # into the address before), forward over its domain. Anything may touch either end.
     found: list[Span] = []
-    for m in _EMAIL.finditer(body):
-        text = m.group().rstrip(".,")
-        local, _, domain = text.partition("@")
-        if _dots_ok(local) and _dots_ok(domain):
-            found.append(Span("email", m.start(), m.start() + len(text)))
+    done = 0
+    a = body.find("@")
+    while a >= 0:
+        first = a
+        while first > max(done, a - 64) and _LOCAL_CHAR[body[first - 1]]:
+            first -= 1
+        while first < a and body[first] == ".":
+            first += 1
+        m = _DOMAIN.match(body, a + 1) if first < a else None
+        if m is not None:
+            end = len(m.group().rstrip(".,")) + a + 1
+            if _dots_ok(body[first:a]) and _dots_ok(body[a + 1 : end]):
+                found.append(Span("email", first, end))
+                done = end
+        a = body.find("@", max(a + 1, done))
     return found
 
 
@@ -179,11 +240,11 @@ def _plate_spans(body: str) -> list[Span]:
 
 # --- Card: 13 to 19 digits, whole or in groups split by one space or dash, Luhn check ----------
 
-_CARD = re.compile(r"(?<![\w+-])[0-9]{13,19}(?!\w)")
+_CARD = re.compile(r"(?<![0-9+])[0-9]{13,19}(?![0-9])")
 # A whole run of groups of 1 to 6 digits split by one kind of separator. A card is searched for
 # inside the run, a window of at most 7 groups at a time.
 _RUN = re.compile(
-    r"(?<![\w+-])[0-9]{1,6}(?P<sep>-|[^\S\r\n])[0-9]{1,6}(?:(?P=sep)[0-9]{1,6})*(?!\w)"
+    r"(?<![0-9+])[0-9]{1,6}(?P<sep>-|[^\S\r\n])[0-9]{1,6}(?:(?P=sep)[0-9]{1,6})*(?![0-9])"
 )
 _MAX_GROUPS = 7
 
@@ -290,7 +351,8 @@ def _all_spans(body: str) -> list[Span]:
 #   2. Where two values overlap, the earlier kind wins; a loser that reaches past every winner
 #      joins the winner it overlaps, so no character any finder marked is left out. A joined span
 #      takes the kind of its longest part (the earlier kind, then the earlier start, on a tie).
-#   3. Where a value it found touches a character that is not white space, blanking the value
+#   3. Where a value it found touches a character that is not white space and not inside
+#      another value of the pass, blanking the value
 #      gives that character a boundary it did not have. So it runs again, with every value found
 #      blanked, over the text around those values, until a pass finds none that touches. If
 #      MAX_PASSES passes still find one, the whole text is one value.
@@ -328,31 +390,35 @@ class _Chars(dict[str, bool]):
 
 # The character before a value that hides its start from its finder (the finder's lookbehind),
 # and the character after it that hides its end (the finder's lookahead).
+# (Nothing hides an IBAN, and nothing after an e-mail address hides its end.)
+_NOTHING = r"(?!)"
 _BEFORE: dict[str, _Chars] = {
-    "iban": _Chars(r"[^\W_]"),
-    "tc_kimlik": _Chars(r"[^\W_]|\+"),
-    "phone": _Chars(r"[^\W_]|\+"),
+    "iban": _Chars(_NOTHING),
+    "tc_kimlik": _Chars(r"[0-9+]"),
+    "phone": _Chars(r"[0-9+]"),
     "email": _Chars(r"[\w.%+-]"),
     "plate": _Chars(r"\w"),
-    "card": _Chars(r"[\w+-]"),
+    "card": _Chars(r"[0-9+]"),
 }
 _AFTER: dict[str, _Chars] = {
-    "iban": _Chars(r"[^\W_]"),
+    "iban": _Chars(_NOTHING),
     "tc_kimlik": _Chars(r"[0-9]"),
     "phone": _Chars(r"[0-9]"),
-    "email": _Chars(r"[\w-]"),
+    "email": _Chars(_NOTHING),
     "plate": _Chars(r"\w"),
-    "card": _Chars(r"\w"),
+    "card": _Chars(r"[0-9]"),
 }
+_IBAN_CHAR = _Chars(r"[A-Z0-9]")
 # A place where a value other than an e-mail may start with its own boundary before it: the head
 # of a T.C. number, a phone, a plate, an IBAN or a card (whole, or its first group).
+# (A head after a letter is a place too: _BEFORE then says which kinds may start there.)
 _HEAD = re.compile(
-    r"(?<![^\W_])(?="
+    r"(?<![0-9])(?="
     r"[1-9][0-9]{10}|[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}"
-    r"|\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]"
+    r"|\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]"
     r"|(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]"
-    r"|[A-Z]{2}[0-9]{2}"
     r"|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|[^\S\r\n])[0-9])"
+    r"|(?=[A-Z]{2}[0-9]{2})"
 )
 _STARTS = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+(")
 _AT = re.compile(r"@")
@@ -362,7 +428,7 @@ _LABEL_CHAR = _Chars(r"[^\W_]")
 _TLD_CHAR = _Chars(r"[^\W\d_]")
 _TC_WHOLE = re.compile(r"[1-9][0-9]{10}")
 _TC_GROUPED = re.compile(r"[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}")
-_PHONE_HEAD = re.compile(r"\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]")
+_PHONE_HEAD = re.compile(r"\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]")
 _PHONE_CHARS = re.compile(r"[0-9.()+\s-]*")
 _PLATE_HEAD = re.compile(r"(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]")
 _IBAN_HEAD = re.compile(r"[A-Z]{2}[0-9]{2}")
@@ -393,7 +459,7 @@ def _tc_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
 
 def _phone_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
     """Where a phone number that starts at p ends, read alone: after its 11th, 12th or 14th digit
-    (0, +90 or 0090 and ten more), within the 20 characters a phone is written in."""
+    (0, +90, 90 or 0090 and ten more), within the 20 characters a phone is written in."""
     if not _PHONE_HEAD.match(body, p):
         return []
     stretch = _PHONE_CHARS.match(body, p, min(len(body), p + 20))
@@ -421,26 +487,15 @@ def _plate_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
 
 def _iban_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
     """Where an IBAN that starts at p ends, read alone: after as many letters and digits as its
-    country's IBAN holds, in groups split by one white space or none."""
+    country's IBAN holds, one white space allowed before each group of 4."""
     if not _IBAN_HEAD.match(body, p):
         return []
     length = _IBAN_LENGTH.get(body[p : p + 2])
     if length is None:
         return []
-    n = len(body)
-    q, count, space = p, 0, False
-    while q < n and count < length:
-        c = body[q]
-        if "A" <= c <= "Z" or "0" <= c <= "9":
-            count, space = count + 1, False
-        elif c.isspace() and not space:
-            space = True
-        else:
-            break
-        q += 1
-    if count == length and keep(q) and _whole(_iban_spans, body[p:q]):
-        return [q]
-    return []
+    # The same reading as _iban_spans: read alone, the piece from p to q is one IBAN.
+    q = _iban_end(body, p, length)
+    return [q] if q >= 0 and keep(q) else []
 
 
 def _card_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
@@ -486,7 +541,7 @@ _ENDS: tuple[tuple[Kind, str, Callable[[str, int, Callable[[int], bool]], list[i
     # that `keep` takes are checked)
     ("iban", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", _iban_ends),
     ("tc_kimlik", "123456789", _tc_ends),
-    ("phone", "(+0", _phone_ends),
+    ("phone", "(+09", _phone_ends),
     ("plate", "012345678", _plate_ends),
     ("card", "234569", _card_ends),
 )
@@ -548,11 +603,7 @@ def _touching(body: str, found: Sequence[Span]) -> list[Span]:
 
     def ends_free(q: int, kind: str) -> bool:
         """A value of this kind may end at q with its own boundary after it."""
-        if q >= n:
-            return True
-        if kind == "iban":
-            return not body[q].isalnum()
-        return not _AFTER[kind][body[q]]
+        return q >= n or not _AFTER[kind][body[q]]
 
     # A place that a chain reaches (a value ends there that starts where a chain may start), and
     # a place from which a chain reaches its end. A value a finder found is both.
@@ -676,7 +727,7 @@ def find(body: str, *, passes: int = MAX_PASSES) -> list[Span]:
     found = _one_pass(body)
     spans = list(found)
     work = body
-    touched = [s for s in found if _touches(work, s)]
+    touched = _touching_ones(work, found)
     for _ in range(passes - 1):
         if not touched:
             break
@@ -688,7 +739,7 @@ def find(body: str, *, passes: int = MAX_PASSES) -> list[Span]:
                     continue
                 found.append(Span(s.kind, low + s.start, low + s.end))
         spans.extend(found)
-        touched = [s for s in found if _touches(work, s)]
+        touched = _touching_ones(work, found)
     if touched:
         first = min(spans, key=lambda s: s.start)
         return [Span(first.kind, 0, n)]
@@ -708,13 +759,20 @@ def _around(spans: Sequence[Span], n: int) -> list[tuple[int, int]]:
     return out
 
 
-def _touches(body: str, span: Span) -> bool:
-    """The span touches a character that is not white space: blanking it gives that character a
-    boundary it did not have, so the next pass may find more."""
-    before = span.start - 1
-    return (before >= 0 and not body[before].isspace()) or (
-        span.end < len(body) and not body[span.end].isspace()
-    )
+def _touching_ones(body: str, found: Sequence[Span]) -> list[Span]:
+    """The spans of `found` that touch a character that is not white space and lies outside every
+    span of `found`: blanking the span gives that character a boundary it did not have, so the
+    next pass may find more. A neighbour inside another span of the same pass is blanked too,
+    which frees nothing between them, so it does not count."""
+    n = len(body)
+    cover = bytearray(n)
+    for s in found:
+        cover[s.start : s.end] = b"\x01" * (s.end - s.start)
+
+    def free(i: int) -> bool:
+        return 0 <= i < n and not cover[i] and not body[i].isspace()
+
+    return [s for s in found if free(s.start - 1) or free(s.end)]
 
 
 def _blanked(body: str, spans: Sequence[Span]) -> str:

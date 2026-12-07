@@ -130,12 +130,29 @@ export async function readBatch(
     );
     const batch = found[0];
     if (!batch) return null;
+    // A file the record service ended `skipped`, reason `duplicate`, has content the Brain already had (a hash
+    // it checked itself): a repeat, counted under Tekrar (`upload:seen`) and never as unread (SW3 review 2,
+    // finding 7). The tally counts it as `file:skipped`, so it moves from there. Read in the same statement as
+    // the counts, under a key no tally row has (`#duplicate`).
     const rows = await tx.query<{ key: string; n: string }>(
-      "select key, n::text as n from tally_sum where brain_id = $1 and batch_id = $2 order by key",
+      `select key, n::text as n from tally_sum where brain_id = $1 and batch_id = $2
+       union all
+       select '#duplicate', count(*)::text from record
+        where brain_id = $1 and batch_id = $2 and state = 'skipped' and meta ->> 'reason' = 'duplicate'`,
       [brainId, batchId],
     );
     const counts: Record<string, number> = {};
-    for (const r of rows) counts[r.key] = Number(r.n);
+    let copies = 0;
+    for (const r of rows) {
+      if (r.key === "#duplicate") copies = Number(r.n);
+      else counts[r.key] = Number(r.n);
+    }
+    const moved = Math.min(copies, counts["file:skipped"] ?? 0);
+    if (moved > 0) {
+      counts["file:skipped"] = (counts["file:skipped"] ?? 0) - moved;
+      if (counts["file:skipped"] === 0) delete counts["file:skipped"];
+      counts["upload:seen"] = (counts["upload:seen"] ?? 0) + moved;
+    }
     const reports = await tx.query<
       Omit<ReportView, "written_at"> & { written_at: string; sensitivity: number }
     >(
@@ -157,7 +174,13 @@ export async function readBatch(
   });
 }
 
-/** Which of these hashes (computed by the server) the Brain already has, with the record. */
+/**
+ * Which of these hashes the Brain already has, with the record. Only a hash the server or the record service
+ * computed counts: a parts upload's claim (`meta.sha256_claim`) is the browser's word and never makes another
+ * file be skipped, or a false claim would drop a real file (SW3 review 2, finding 7). A second true copy sent
+ * before the first was read is kept; the record service ends it `skipped`, reason `duplicate`, and the review
+ * counts that under Tekrar (`readBatch`, `dropLines`).
+ */
 export async function seenHashes(
   tx: Tx,
   brainId: string,
@@ -542,9 +565,12 @@ export async function dropLines(
     // A seen line is this drop's own file: it takes the earlier record's state, and nothing else
     // of it (not its id, claims or waiting), so two seen lines never share an id. It carries the
     // reason `seen`.
+    // A record the record service ended as a `duplicate` is a repeat, never a problem (finding 7).
+    const COPY = `(r.state = 'skipped' and r.meta ->> 'reason' = 'duplicate')`;
     const problems = `(u.state in ('refused', 'failed', 'aborted')
-                      or (u.state <> 'seen' and (r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')))`;
-    const recordProblems = `(r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')`;
+                      or (u.state <> 'seen' and not coalesce(${COPY}, false)
+                          and (r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')))`;
+    const recordProblems = `(not ${COPY} and (r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason'))`;
     const rows = hasUploads
       ? await tx.query<LineRow>(
           `select case when u.state = 'seen' then u.id else coalesce(r.id, u.id) end as id,

@@ -453,6 +453,35 @@ describe("maskRequest: values that touch", () => {
     expect(back.get("[[email-1]]")).toBe(MAIL);
   });
 
+  it("a value glued to a word or a number goes out as a mark and comes back in its place", () => {
+    const IBAN_C = "TR140000000123456789012345";
+    const text = `Tel05281234567dahili123, IBAN${IBAN_C}1250 TL, TC10000000146ara, efe@ornek.example-`;
+    const { out, back } = one(text);
+    expect(out).toBe(
+      "Tel[[phone-1]]dahili123, IBAN[[iban-1]]1250 TL, TC[[tc_kimlik-1]]ara, [[email-1]]-",
+    );
+    expect(putBack(out, back)).toBe(text);
+  });
+
+  it("a glued value cut by a block's edge: each block keeps its place", () => {
+    const { request, back } = maskRequest(
+      base({
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "IBANTR14 0000 0001 2345" },
+              { type: "text", text: "6789 0123 451250 TL" },
+            ],
+          },
+        ],
+      }),
+    );
+    const out = ((request.messages[0]?.content ?? []) as { text: string }[]).map((b) => b.text);
+    expect(out).toEqual(["IBAN[[iban-1]]", "1250 TL"]);
+    expect(back.get("[[iban-1]]")).toBe("TR14 0000 0001 2345\n6789 0123 45");
+  });
+
   it("120 phones glued in a row go out as 120 marks of the one value, and come back whole", () => {
     const text = `Örnek ${PHONE.replaceAll(" ", "").repeat(120)}`;
     const { out, back } = one(text);

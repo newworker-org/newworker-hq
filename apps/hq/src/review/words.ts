@@ -56,7 +56,8 @@ export const W = {
   sentenceFacts: "Bu cümlenin dayandığı bilgiler",
   totalLine: (files: number, pages: number, facts: number) =>
     `${files.toLocaleString("tr-TR")} dosya, ${pages.toLocaleString("tr-TR")} sayfa, ${facts.toLocaleString("tr-TR")} bilgi`,
-  pii: (n: number) => `${n.toLocaleString("tr-TR")} bölümde kişisel veri bulundu, gizli tutuluyor.`,
+  pii: (n: number) =>
+    `${n.toLocaleString("tr-TR")} bölümde kişisel veri bulundu; yalnızca 3. düzey ve üstü görür.`,
   liveNoWait: (n: number) => `${n.toLocaleString("tr-TR")} bilgi onay beklemeden Beyne girdi.`,
   lookAtFiles: "Tek tek bakmak için Dosyalar'da bir dosyayı aç.",
   /** The drop's own number: facts of this drop that still wait for a decision and are not listed above. */
@@ -113,6 +114,9 @@ export const DOC_KIND_WORD: Record<string, string> = {
   mail: "E-posta",
   other: "Diğer",
 };
+
+/** A file the Brain already had: its own state word, never a read file with 0 bilgi. */
+export const SEEN_WORD = "Zaten vardı";
 
 /** The state of a file in one word (steps.ts has Geldi, Okundu, Ayrıldı, Anlaşıldı). */
 export const STATE_WORD: Record<string, string> = {

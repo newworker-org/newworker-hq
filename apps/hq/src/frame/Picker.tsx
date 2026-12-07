@@ -225,9 +225,10 @@ function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
                       <span className="min-w-0 flex-1 truncate">
                         {row.brain.kind === "own" ? "newworker" : row.brain.name}
                       </span>
-                      {row.brain.kind !== "own" && row.brain.gaps > 0 && (
+                      {/* boşluk is the open questions everywhere (holes), never the card's gap claims. */}
+                      {row.brain.kind !== "own" && (row.brain.holes ?? 0) > 0 && (
                         <span className="flex-none text-[12px] text-grey-5">
-                          <b className="num font-medium">{row.brain.gaps}</b> boşluk
+                          <b className="num font-medium">{row.brain.holes}</b> boşluk
                         </span>
                       )}
                     </>

@@ -416,6 +416,156 @@ describe("a file in parts", () => {
     );
   });
 
+  // SW3 review 2, finding 7: only a hash the server or the record service checked makes a file "seen". A parts
+  // upload's claim never makes another file be skipped, so no file is ever lost.
+  const sendOne = async (slug: string, batch: string, text: string, name: string) => {
+    const form = new FormData();
+    form.set("file", new File([text], name));
+    form.set("batch_id", batch);
+    form.set("path", "");
+    form.set("last_modified", String(Date.UTC(2026, 10, 3, 9, 0, 0)));
+    const packed = new Response(form);
+    const body = new Uint8Array(await packed.arrayBuffer());
+    return req(me, "POST", `${slug}/files`, {
+      body,
+      headers: { "content-type": packed.headers.get("content-type") ?? "" },
+    });
+  };
+  const finishParts = async (slug: string, id: string, file: Buffer) => {
+    await sendPart(slug, id, 1, file);
+    await sendPart(slug, id, 2, file);
+    return req(me, "POST", `${slug}/uploads/${id}/finish`);
+  };
+  const lines = async (slug: string, batch: string, filter = "") =>
+    filesReply.parse(
+      (
+        await req(
+          me,
+          "GET",
+          `${slug}/files?batch=${batch}&limit=50${filter && `&filter=${filter}`}`,
+        )
+      ).json,
+    ).files;
+
+  it("a false claim on a received file never drops the real file with that hash; its hash_mismatch leaves it alone", async () => {
+    const x = await brain();
+    const real = "Örnek gerçek dosya: bu içerik başka bir dosyanın iddiasında geçiyor.";
+    const batch = randomUUID();
+    const liar = content(9 * MIB, 10);
+    const claimed = uploadStartReply.parse(
+      (
+        await start(x.slug, batch, liar, {
+          name: "yalan.bin",
+          sha256: sha(real),
+        })
+      ).json,
+    );
+    if (!("upload" in claimed)) throw new Error("not started");
+    expect((await finishParts(x.slug, claimed.upload.id, liar)).status).toBe(201);
+    const liarRecord = String((await uploadRow(claimed.upload.id))?.record_id);
+
+    // (1) The claim is unchecked: the preflight does not call the real file seen, and the server keeps it.
+    const asked = seenReply.parse(
+      (
+        await req(me, "POST", `${x.slug}/files/seen`, {
+          json: { sha256: [sha(real)] },
+        })
+      ).json,
+    );
+    expect(asked.seen).toEqual([]);
+    const sent = await sendOne(x.slug, batch, real, "gercek.txt");
+    expect(sent.status).toBe(201);
+    const kept = sent.json as { id: string; state: string };
+    expect(kept.state).toBe("received");
+    const tasks = await asOwner<{ dedupe: string }>(
+      "select dedupe from task where brain_id = $1 and dedupe = $2",
+      [x.id, `parse:${kept.id}`],
+      true,
+    );
+    expect(tasks).toHaveLength(1);
+    const before = await asOwner<Record<string, unknown>>(
+      "select state, sha256, storage_key, removed_at from record where id = $1",
+      [kept.id],
+      true,
+    );
+    expect(before[0]).toMatchObject({
+      state: "received",
+      sha256: sha(real),
+      removed_at: null,
+    });
+
+    // (2) The record service finds the claim false, as runner.py does: hash_mismatch, its bytes dropped.
+    await asOwner(
+      `update record set state = 'failed', storage_key = null,
+              meta = meta || jsonb_build_object('reason', 'hash_mismatch')
+        where id = $1`,
+      [liarRecord],
+      true,
+    );
+    const after = await asOwner<Record<string, unknown>>(
+      "select state, sha256, storage_key, removed_at from record where id = $1",
+      [kept.id],
+      true,
+    );
+    expect(after[0]).toEqual(before[0]);
+    const problems = await lines(x.slug, batch, "problems");
+    expect(problems.map((l) => l.id)).toEqual([liarRecord]);
+  });
+
+  it("a second true copy sent in parts while the first is unread is kept, then counted under Tekrar, not Okunamayan", async () => {
+    // (3) The first copy has no checked hash yet, so the second is kept; the record service ends it
+    // skipped, reason duplicate (`_end_duplicate`), and the review counts that as a repeat.
+    const x = await brain();
+    const file = content(9 * MIB, 8);
+    const first = uploadStartReply.parse((await start(x.slug, randomUUID(), file)).json);
+    if (!("upload" in first)) throw new Error("not started");
+    expect((await finishParts(x.slug, first.upload.id, file)).status).toBe(201);
+    const firstRecord = String((await uploadRow(first.upload.id))?.record_id);
+    const asked = seenReply.parse(
+      (
+        await req(me, "POST", `${x.slug}/files/seen`, {
+          json: { sha256: [sha(file)] },
+        })
+      ).json,
+    );
+    expect(asked.seen).toEqual([]);
+
+    const batch = randomUUID();
+    const fresh = content(9 * MIB, 9);
+    const other = uploadStartReply.parse(
+      (await start(x.slug, batch, fresh, { name: "yeni.bin" })).json,
+    );
+    expect("upload" in other).toBe(true);
+    const again = uploadStartReply.parse(
+      (await start(x.slug, batch, file, { name: "kopya.bin" })).json,
+    );
+    if (!("upload" in again)) throw new Error("the second copy was not kept");
+    expect((await finishParts(x.slug, again.upload.id, file)).status).toBe(201);
+    const copyRecord = String((await uploadRow(again.upload.id))?.record_id);
+
+    // The record service reads the first copy, then finds the second's content is already in the Brain.
+    await asOwner(
+      "update record set state = 'read', sha256 = $2 where id = $1",
+      [firstRecord, sha(file)],
+      true,
+    );
+    await asOwner(
+      `update record set state = 'skipped',
+              meta = meta || jsonb_build_object('reason', 'duplicate', 'duplicate_of', $2::text)
+        where id = $1`,
+      [copyRecord, firstRecord],
+      true,
+    );
+
+    const read = batchRead.parse((await req(me, "GET", `${x.slug}/batches/${batch}`)).json);
+    expect(read.counts["upload:seen"]).toBe(1);
+    expect(read.counts["file:skipped"] ?? 0).toBe(0);
+    expect(Object.keys(read.counts).filter((k) => k.startsWith("upload:refused:"))).toEqual([]);
+    expect(await lines(x.slug, batch, "problems")).toEqual([]);
+    const all = await lines(x.slug, batch);
+    expect(all.find((l) => l.id === copyRecord)?.reason).toBe("duplicate");
+  });
+
   it("abort twice: 200 both times, the parts are gone, a closed upload takes no part", async () => {
     const x = await brain();
     const file = content(9 * MIB, 7);
