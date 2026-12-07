@@ -533,11 +533,11 @@ describe("the ten updates", () => {
       await mk(recs[2] as string, "draft-B-undated", {}),
     ])
       ids.set(name, id);
-    // Not an update, not live, level 3, a removed file: never ranked.
+    // Not an update, not live, level 4, a removed file: never ranked.
     await newFact(b.id, recs[0] as string, { kind: "new_fact" });
     await newFact(b.id, recs[0] as string, { kind: "updated", state: "proposed" });
-    await newFact(b.id, recs[0] as string, { kind: "updated", sensitivity: 3 });
-    const top = await data.review.topUpdates(b.id, batch, 10, 3, 2);
+    await newFact(b.id, recs[0] as string, { kind: "updated", sensitivity: 4 });
+    const top = await data.review.topUpdates(b.id, batch, 10, 3, 3);
     const names = top.map((t) => [...ids.entries()].find(([, v]) => v === t.id)?.[0]);
     // "I" is the first area on the screen (pos 1), then B (2), then D (3).
     expect(names).toEqual([
@@ -563,12 +563,12 @@ describe("the ten updates", () => {
          from generate_series(1, 300) g`,
       [b.id, big],
     );
-    expect(await data.review.topUpdates(b.id, batch, 10, 3, 2)).toHaveLength(3);
+    expect(await data.review.topUpdates(b.id, batch, 10, 3, 3)).toHaveLength(3);
     for (let i = 0; i < 4; i++) {
       const rec = await newFile(b.id, batch);
       for (let k = 0; k < 5; k++) await newFact(b.id, rec, { kind: "updated" });
     }
-    const top = await data.review.topUpdates(b.id, batch, 10, 3, 2);
+    const top = await data.review.topUpdates(b.id, batch, 10, 3, 3);
     expect(top).toHaveLength(10);
     const files = await owner<{ record_id: string; n: string }>(
       "select record_id::text, count(*)::text as n from claim where id = any($1::uuid[]) group by 1",
@@ -1085,6 +1085,57 @@ describe("a drop whose facts are level 3 (the owner's ruling of 7 Dec 2026)", ()
     expect(fake.sent.length).toBe(asked + 2); // the resumed edition only: one area, one map and one reduce
   }, 10_000);
 
+  /** Runs the task, and turns the switch on once the first call has been answered: between the read and the next call. */
+  async function runWithSwitchOnAfterFirstCall(id: string, brain: string) {
+    const original = fake.create.bind(fake);
+    let first = true;
+    fake.create = async (request: ModelRequest) => {
+      const reply = await original(request);
+      if (first) {
+        first = false;
+        await owner("update brain set hold_level3 = true where id = $1", [brain]);
+      }
+      return reply;
+    };
+    try {
+      return await run(id);
+    } finally {
+      fake.create = original;
+    }
+  }
+
+  it("states level 3 on its calls when it read level 3 text, so a switch turned on between the read and the next call refuses it: nothing sent, no money moved", async () => {
+    const b = await newBrain();
+    const batch = await newBatch(b.id);
+    const rec = await newFile(b.id, batch);
+    for (let i = 0; i < 4; i++)
+      await newFact(b.id, rec, { sensitivity: 3, body: `Örnek üçüncü düzey ${i}` });
+    const id = await queued(b.id, batch, `review:${batch}:4`);
+    const asked = fake.sent.length;
+    const result = await runWithSwitchOnAfterFirstCall(id, b.id);
+    expect(result.state).not.toBe("done");
+    expect(fake.sent.length).toBe(asked + 1); // the first call only; the next one was refused
+    const steps = await owner<{ state: string; reason: string | null; cost_usd: string }>(
+      "select state, reason, cost_usd::text from run_step where task_id = $1 and state = 'skipped'",
+      [id],
+    );
+    expect(steps).toEqual([{ state: "skipped", reason: "held_back", cost_usd: "0" }]);
+    expect(await reportsOf(b.id, batch)).toEqual([]);
+  }, 10_000);
+
+  it("states a level below 3 when it read none, so the same switch turned on mid-run does not stop it", async () => {
+    const b = await newBrain();
+    const batch = await newBatch(b.id);
+    const rec = await newFile(b.id, batch);
+    for (let i = 0; i < 4; i++)
+      await newFact(b.id, rec, { sensitivity: 2, body: `Örnek ikinci düzey ${i}` });
+    const id = await queued(b.id, batch, `review:${batch}:4`);
+    const result = await runWithSwitchOnAfterFirstCall(id, b.id);
+    expect(result.state).toBe("done");
+    expect(fake.sent.length).toBeGreaterThan(1);
+    expect((await reportsOf(b.id, batch))[0]?.sensitivity).toBe(2);
+  }, 10_000);
+
   it("masks an e-mail address in the request, and the written summary has it put back as for any reply", async () => {
     const b = await newBrain();
     const batch = await newBatch(b.id);
@@ -1238,16 +1289,16 @@ describe("at scale", () => {
     const files = await data.review.sampleFiles(big.id, bigBatch, startBig, 300);
     const sampleMs = performance.now() - t;
     t = performance.now();
-    const facts = await data.review.factsOfFiles(big.id, files, 6, 2);
+    const facts = await data.review.factsOfFiles(big.id, files, 6, 3);
     const factsMs = performance.now() - t;
     t = performance.now();
-    await data.review.factsOfFiles(big.id, files, 6, 2);
+    await data.review.factsOfFiles(big.id, files, 6, 3);
     const factsWarmMs = performance.now() - t;
     t = performance.now();
-    await data.review.topUpdates(big.id, bigBatch, 10, 3, 2);
+    await data.review.topUpdates(big.id, bigBatch, 10, 3, 3);
     const topColdMs = performance.now() - t;
     t = performance.now();
-    const top = await data.review.topUpdates(big.id, bigBatch, 10, 3, 2);
+    const top = await data.review.topUpdates(big.id, bigBatch, 10, 3, 3);
     const topMs = performance.now() - t;
     t = performance.now();
     const files5k = await data.review.sampleFiles(
