@@ -166,6 +166,7 @@ import {
   queueList,
 } from "./queue.js";
 import {
+  endReading,
   findOrMakeThing,
   findThing,
   keptOfRecord,
@@ -1214,6 +1215,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     sectionsOfBrain: (brainId: string) => work(pool, (tx) => sectionsOfBrain(tx, brainId)),
     keptOfRecord: (brainId: string, recordId: string) =>
       work(pool, (tx) => keptOfRecord(tx, brainId, recordId)),
+    /** Task R2: the Reader's end for a record: "read" or "failed", from "parsed" or "sorted" only. */
+    endReading: (brainId: string, recordId: string, state: "read" | "failed") =>
+      work(pool, (tx) => endReading(tx, brainId, recordId, state)),
     findThing: (brainId: string, name: string, kind: string | string[]) =>
       work(pool, (tx) => findThing(tx, brainId, name, kind)),
     /** A thing by its exact name, or a new one, held to the task's lease like writeClaims. */

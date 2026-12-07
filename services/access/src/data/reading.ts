@@ -47,6 +47,28 @@ export type KeptClaim = {
   body: string;
 };
 
+/**
+ * Task R2: the Reader's end for one record (intake.md, step 4): "read" when every batch was read, "failed" when it
+ * failed for a reason that cannot pass, so the record leaves "parsed" and its drop settles, with the file counted
+ * as a problem. Only a record still on its way ("parsed" or "sorted") and not removed moves. True: it moved.
+ */
+export async function endReading(
+  tx: Tx,
+  brainId: string,
+  recordId: string,
+  state: "read" | "failed",
+): Promise<boolean> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query(
+      `update record set state = $3
+        where brain_id = $1 and id = $2 and state in ('parsed', 'sorted') and removed_at is null
+        returning id`,
+      [brainId, recordId, state],
+    );
+    return rows.length === 1;
+  });
+}
+
 /** The claims the Reader already wrote for one record, so a second run writes no doubles. */
 export async function keptOfRecord(
   tx: Tx,

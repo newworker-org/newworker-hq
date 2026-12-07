@@ -27,8 +27,9 @@ import {
   wordCount,
 } from "./reader-text.js";
 import { unitProblem } from "./reader-units.js";
+import { BAD_REPLY, type CallFailure } from "./fail.js";
 import { askForText } from "./reply.js";
-import type { Handler, LoopTask, Tools } from "./run.js";
+import type { GiveUp, Handler, HandlerResult, LoopTask, Tools } from "./run.js";
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /**
@@ -420,7 +421,7 @@ const plus = (counts: Record<string, number>, why: string) => {
   counts[why] = (counts[why] ?? 0) + 1;
 };
 
-export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) => {
+const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) => {
   const recordId = String(task.input.record_id ?? "");
   if (!ID.test(recordId)) throw new Error("the task has no record_id");
   const { brain } = tools;
@@ -461,9 +462,16 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
   // Task R19a: the switch, read once per run. Off: nothing below changes a byte of what is asked or written.
   const ends = tools.search.readerEndDates;
   let read = 0;
+  // Task R2: why a batch was left unread. A reason that can pass (the provider down, a rate limit) ends the
+  // asking at once: the task waits and is taken again, and the batches read so far are not paid twice.
+  let waitFor: CallFailure | null = null;
+  let lasting: CallFailure | null = null;
   for (const [i, batch] of parts.entries()) {
     const target = `record:${recordId} batch ${i + 1}/${parts.length}`;
-    if (done.has(target)) continue;
+    if (done.has(target)) {
+      read += 1;
+      continue;
+    }
     const user = `${requestText(rec.title, sections, batch, undefined, types)}${inRound ? roundBlock(roundQuestions) : ""}`;
     const instructions = cardText(card.instructions, ends, inRound);
     // The reply is read once, and asked for once more when it is not the one form (task G3).
@@ -482,7 +490,12 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
         { target },
       );
       // A refused call or a cut reply already has its step; the batch stays unread.
-      if (!got.ok) break;
+      if (!got.ok) {
+        const failure = got.why === "refused" ? (tools.failure() ?? BAD_REPLY) : BAD_REPLY;
+        if (failure.passing) waitFor = failure;
+        else lasting = failure;
+        break;
+      }
       const result = parseReply(got.text);
       if (result.ok) {
         parsed = result;
@@ -497,7 +510,11 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
       });
       note = `\n\nYour last answer to this same request was not the one form: ${result.reason}. Answer again with one JSON object and nothing else.`;
     }
-    if (!parsed) continue;
+    if (waitFor) break;
+    if (!parsed) {
+      lasting ??= BAD_REPLY;
+      continue;
+    }
     const claims: WorkerClaim[] = [];
     /** Task R19a: what the Reader noted for each fact, by its place in the reply. Written after the Checker holds. */
     const noted = new Map<number, Side & { claimAt: number; ref: unknown }>();
@@ -669,12 +686,44 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
       error: `batch ${i + 1} of ${parts.length}: kept ${kept}, gaps ${gaps}`,
     });
   }
+  const handover = handoverOf(counts, read, parts.length, task.dryRun);
+  // Nothing kept, nothing to check: no event, so no Checker task is started for nothing. A run taken again after a
+  // wait counts the facts its earlier takes kept: they raised nothing then (a later end raises no event).
+  const anyKept = counts.kept > 0 || keptBefore.some((k) => k.kind !== "gap");
+  const raise: HandlerResult["raise"] = anyKept
+    ? [{ event: "claims.drafted", input: { record_id: recordId } }]
+    : [];
+  if (read >= parts.length) {
+    await brain.reading.finish(recordId, "read");
+    return { handover, raise };
+  }
+  // Task R2 (run 6, finding 2): a run that read fewer batches than it has is never done.
+  if (waitFor) return { handover, later: { seconds: 60, wait: "model_down" } };
+  const why = lasting ?? BAD_REPLY;
+  await brain.reading.finish(recordId, "failed");
   return {
-    handover: handoverOf(counts, read, parts.length, task.dryRun),
-    // Nothing kept, nothing to check: no event, so no Checker task is started for nothing.
-    raise: counts.kept > 0 ? [{ event: "claims.drafted", input: { record_id: recordId } }] : [],
+    handover,
+    raise,
+    failed: { reason: why.code, why: `${parts.length - read} of ${parts.length} batches unread: ${why.words}` },
   };
 };
+
+/**
+ * Task R2: the Reader's task ended failed or was stopped, other than by a money cap (the file then waits for the
+ * Queue's spend item) or by a person (the task is not running): the record leaves "parsed" as failed, so its drop
+ * settles with the file counted as a problem, never stuck.
+ */
+const readerGiveUp: GiveUp = async (task, _why, end) => {
+  if (task.dryRun || !task.brainId) return;
+  if (end.stopped === "budget" || end.stopped === "ended" || end.stopped === "held") return;
+  const recordId = String(task.input.record_id ?? "");
+  if (!ID.test(recordId)) return;
+  await end.data.endReading(task.brainId, recordId, "failed");
+};
+
+export const reader: Handler & { giveUp: GiveUp } = Object.assign(readerRun, {
+  giveUp: readerGiveUp,
+});
 
 /**
  * (call) A thing's name must show in the passage, its heading line or the record's title: the

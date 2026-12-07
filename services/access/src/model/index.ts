@@ -204,6 +204,8 @@ export type Answer =
       reason: string;
       step: WrittenStep;
       unbilled?: boolean;
+      /** A failed call: the status the provider answered, or null when none came (a timeout, a lost connection). */
+      status?: number | null;
     }
   // "held_back": the call holds more personal values of one kind than a call can mask, or (level3) its Brain
   // holds level 3 text back (brain.hold_level3). Nothing was sent or held.
@@ -356,6 +358,12 @@ export function refusedByProvider(cause: unknown): boolean {
     typeof errorType === "string" &&
     errorType.length > 0
   );
+}
+
+/** The status a provider error carries (ProviderError.status in ./anthropic.ts), or null. */
+export function statusOf(cause: unknown): number | null {
+  const status = (cause as { status?: unknown } | null)?.status;
+  return typeof status === "number" ? status : null;
 }
 
 const usd = (atto: bigint) => `$${attoToUsd(atto)}`;
@@ -1017,7 +1025,7 @@ export function createModel(deps: ModelDeps) {
           : `it failed and may have been billed, up to its worst case of $${held}: ${reason}`
         ).slice(0, 300),
       );
-      return { ok: false, why: "failed", reason, step, unbilled: refused };
+      return { ok: false, why: "failed", reason, step, unbilled: refused, status: statusOf(cause) };
     }
 
     /** A call that answered: its tokens, its cost and its step. "trying" is said just before. */
