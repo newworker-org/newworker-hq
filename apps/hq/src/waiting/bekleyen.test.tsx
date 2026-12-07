@@ -11,7 +11,7 @@ import {
   queueLine,
   queueReply,
 } from "@hq/contracts";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as sample from "../test/fixtures.js";
@@ -59,6 +59,13 @@ const FIRST = "GET /api/queue?state=open&limit=50";
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const withQueue = (replies: Replies = {}): Replies => ({ ...signedIn, ...replies });
 const row = (id: string) => document.querySelector(`[data-item="${id}"]`) as HTMLElement;
+/** Past 30 rows the list stands in heads: open every head that is shut. */
+const unfold = async (user: ReturnType<typeof userEvent.setup>) => {
+  for (const head of document.querySelectorAll<HTMLElement>(
+    '[aria-label="Sizi bekleyen"] > li > button[aria-expanded="false"]',
+  ))
+    await user.click(head);
+};
 const lineTitles = () =>
   Array.from(
     document.querySelectorAll("[data-item]"),
@@ -196,6 +203,7 @@ describe("the list", () => {
     await headingIs("50+ iş sizi bekliyor.");
     await user.click(screen.getByRole("button", { name: "Daha fazla" }));
     await headingIs("99 iş sizi bekliyor.");
+    await unfold(user);
     expect(new Set(lineTitles()).size).toBe(99);
     expect(screen.queryByRole("button", { name: "Daha fazla" })).toBeNull();
     expect(calls.filter((c) => c.call.includes("before_id=")).length).toBe(1);
@@ -224,10 +232,13 @@ describe("the list", () => {
       await waitFor(() => expect((more as HTMLButtonElement).disabled).toBe(false));
       await user.click(more);
       await waitFor(() =>
-        expect(document.querySelectorAll("[data-item]").length).toBe((p + 1) * 50),
+        expect(
+          document.querySelector('[aria-label="Sizi bekleyen"] > li > button')?.textContent,
+        ).toContain(((p + 1) * 50).toLocaleString("tr-TR")),
       );
     }
     await headingIs("1.000 iş sizi bekliyor.");
+    await unfold(user);
     expect(
       new Set(
         Array.from(document.querySelectorAll("[data-item]"), (e) => e.getAttribute("data-item")),
@@ -324,7 +335,7 @@ describe("the heading is the service's number", () => {
       }),
     );
     await headingIs("3.001 iş sizi bekliyor.");
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     const panel = within(document.getElementById(`group-${G}`) as HTMLElement);
     await user.click(
       within(panel.getByRole("group", { name: "Grup kararı" })).getByRole("button", {
@@ -572,7 +583,7 @@ describe("a clash group", () => {
       }),
     );
     const head = await screen.findByRole("button", {
-      name: /Çelişki: Örnek Fiyat Listesi A ve Örnek Fiyat Listesi B/,
+      name: /Örnek Fiyat Listesi A ve Örnek Fiyat Listesi B/,
     });
     expect(head.textContent).toContain("300 iş");
     // One line for the group, one for the other item.
@@ -601,7 +612,7 @@ describe("a clash group", () => {
       ),
     );
     expect(document.querySelectorAll("[data-item]").length).toBe(1);
-    await user.click(screen.getByRole("button", { name: /Çelişki: / }));
+    await user.click(screen.getByRole("button", { name: /\d iş/ }));
     const after = within(document.getElementById(`group-${G}`) as HTMLElement);
     expect(after.getByText(/Açık kalan 2 iş tek tek/)).toBeTruthy();
     expect(after.queryByRole("group", { name: "Grup kararı" })).toBeNull();
@@ -622,7 +633,7 @@ describe("a clash group", () => {
         ],
       }),
     );
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     await user.click(await screen.findByRole("button", { name: "Tümünü göster" }));
     await waitFor(() =>
       expect(screen.getAllByRole("button", { name: "Ayrı karar ver" }).length).toBe(120),
@@ -770,7 +781,7 @@ describe("clash groups, the second round", () => {
         ],
       }),
     );
-    const head = await screen.findByRole("button", { name: /Çelişki: / });
+    const head = await screen.findByRole("button", { name: /\d iş/ });
     expect(head.textContent).toContain("karara bağlandı · 3 iş");
     expect(document.querySelectorAll("[data-item]").length).toBe(1);
     expect(document.querySelectorAll("[data-group]").length).toBe(1);
@@ -810,7 +821,7 @@ describe("clash groups, the second round", () => {
         },
       }),
     );
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     await user.click(screen.getByRole("button", { name: "Eskisi kalsın" }));
     expect(await screen.findByText("Bu iş zaten karara bağlandı.")).toBeTruthy();
     await waitFor(() =>
@@ -840,7 +851,7 @@ describe("clash groups, the second round", () => {
         },
       }),
     );
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     await user.click(screen.getByRole("button", { name: "Yenisi geçsin" }));
     expect(await screen.findByText("3 işi siz yazdınız; başka biri onaylamalı.")).toBeTruthy();
     await waitFor(() =>
@@ -864,7 +875,7 @@ describe("clash groups, the second round", () => {
         [DECIDE]: slow.reply,
       }),
     );
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     await user.click(screen.getByRole("button", { name: "Yenisi geçsin" }));
     for (const b of screen.getAllByRole("button", { name: "Ayrı karar ver" })) {
       expect((b as HTMLButtonElement).disabled).toBe(true);
@@ -895,7 +906,7 @@ describe("clash groups, the second round", () => {
       }),
     );
     const claimCalls = () => calls.filter((c) => c.call.includes("/claims/")).length;
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     await waitFor(() => expect(claimCalls()).toBe(3));
     await user.hover(screen.getAllByRole("button", { name: "Ayrı karar ver" })[3] as HTMLElement);
     expect(await screen.findByText("Örnek bilgi 3")).toBeTruthy();
@@ -1028,5 +1039,131 @@ describe("a Brain that does not exist", () => {
     expect(screen.queryByText("Liste okunamadı.")).toBeNull();
     slow.answer(404, { error: "not_found" });
     expect(await screen.findByText("Bu Beyin yok.")).toBeTruthy();
+  });
+});
+
+describe("every row says what it is about", () => {
+  const US = "\u001f";
+  const fact = (n: number, area = "Riskli alan: İnsanlar", rest: Rest = {}) =>
+    line(n, { title: `Örnek bilgi ${n}${US}${area}`, ...rest });
+
+  it("a row is the fact's short line with the kind beside it, not the area", async () => {
+    const { user } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page([fact(1), fact(2, "Kontrol örneği", { kind: "score" })])],
+      }),
+    );
+    const first = await screen.findByRole("button", { name: /Örnek bilgi 1/ });
+    expect(first.textContent).toContain("Onay");
+    expect(first.textContent).not.toContain("Riskli alan");
+    const spot = await screen.findByRole("button", { name: /Örnek bilgi 2/ });
+    expect(spot.textContent).toContain("Kontrol örneği");
+    await user.click(first);
+  });
+
+  it("past 30 rows the list stands in heads with counts, and a head opens in place", async () => {
+    const items = [
+      ...Array.from({ length: 40 }, (_, i) => fact(i)),
+      ...Array.from({ length: 10 }, (_, i) => fact(100 + i, "Kontrol örneği", { kind: "score" })),
+    ];
+    const { user } = open("/today", withQueue({ [FIRST]: [200, page(items, null, null, 50)] }));
+    const head = await screen.findByRole("button", { name: /Riskli alan: İnsanlar/ });
+    expect(head.textContent).toContain("40");
+    expect(document.querySelectorAll("[data-item]").length).toBe(0);
+    await user.click(head);
+    expect(document.querySelectorAll("[data-item]").length).toBe(40);
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    const spots = screen.getByRole("button", { name: /Kontrol örneği.*10/ });
+    expect(spots.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("a head says its true count: the service's total for a kind's only area, else at least the loaded rows", async () => {
+    const items = [
+      ...Array.from({ length: 33 }, (_, i) => fact(i)),
+      ...Array.from({ length: 17 }, (_, i) => fact(100 + i, "Riskli alan: Para ve kurallar")),
+    ];
+    const peopleOnly = Array.from({ length: 50 }, (_, i) => fact(i));
+    const last = (l: typeof items) => l[49] as { created_at: string; id: string };
+    open(
+      "/today",
+      withQueue({ [FIRST]: [200, page(items, last(items).created_at, last(items).id, 66)] }),
+    );
+    const people = await screen.findByRole("button", { name: /Riskli alan: İnsanlar/ });
+    expect(people.textContent).toContain("en az 33");
+    expect(people.textContent).not.toContain("+");
+    cleanup();
+    open(
+      "/today?tur=approve",
+      withQueue({
+        "GET /api/queue?state=open&kind=approve&limit=50": [
+          200,
+          page(peopleOnly, last(peopleOnly).created_at, last(peopleOnly).id, 66),
+        ],
+      }),
+    );
+    const only = await screen.findByRole("button", { name: /Riskli alan: İnsanlar/ });
+    expect(only.textContent).toContain("66");
+    expect(only.textContent).not.toContain("en az");
+  });
+
+  it("10,000 open items: one keyed page of 50 is read, and it stands in a few heads", async () => {
+    const items = Array.from({ length: 50 }, (_, i) => fact(i, `Alan ${i % 3}`));
+    const { calls } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page(items, items[49]?.created_at, items[49]?.id, 10_000)],
+      }),
+    );
+    await headingIs("10.000 iş sizi bekliyor.");
+    expect(document.querySelectorAll('[aria-label="Sizi bekleyen"] > li').length).toBe(3);
+    expect(calls.filter((c) => c.call.includes("/api/queue")).length).toBe(1);
+  });
+
+  it("a pinned open row has its own height: the panel is in the flow, not over the next row", async () => {
+    const { user } = open("/today", withQueue({ [FIRST]: [200, page([fact(1), fact(2)])] }));
+    await user.click(await screen.findByRole("button", { name: /Örnek bilgi 1/ }));
+    const panel = document.getElementById(`item-${guid(1001)}`) as HTMLElement;
+    expect(panel).toBeTruthy();
+    expect(panel.className).not.toContain("absolute");
+    expect(row(guid(1001)).contains(panel)).toBe(true);
+  });
+
+  const MATCH = `Bu iki şirket aynı mı?${US}Örnek Bursa A.Ş.${US}Örnek Fatura 3${US}Örnek Bursa Anonim${US}Örnek Sözleşme 9${US}şirket`;
+  const match = line(7, {
+    kind: "match",
+    title: MATCH,
+    points_at: { type: "thing_match", id: guid(7007) },
+  });
+
+  it("a match names both things with their sources and asks in Turkish", async () => {
+    const { user, calls } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page([match])],
+        [`POST /api/queue/${match.id}/decide`]: [
+          200,
+          decideReply.parse({ item: { ...match, state: "done" } }),
+        ],
+      }),
+    );
+    const head = await screen.findByRole("button", {
+      name: /Örnek Bursa A\.Ş\. ↔ Örnek Bursa Anonim/,
+    });
+    expect(head.textContent).toContain("Eşleşme");
+    await user.click(head);
+    const panel = within(document.getElementById(`item-${match.id}`) as HTMLElement);
+    expect(panel.getByText("Bu iki şirket aynı mı?")).toBeTruthy();
+    expect(panel.getByText("Örnek Bursa A.Ş.")).toBeTruthy();
+    expect(panel.getByText("Örnek Bursa Anonim")).toBeTruthy();
+    expect(panel.getByText(/Kaynak: Örnek Fatura 3/)).toBeTruthy();
+    expect(panel.getByText(/Kaynak: Örnek Sözleşme 9/)).toBeTruthy();
+    expect(panel.getByRole("button", { name: "Farklı şirketler" })).toBeTruthy();
+    await user.click(panel.getByRole("button", { name: "Aynı şirket" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.call.endsWith(`/queue/${match.id}/decide`))?.body).toEqual({
+        decision: "approve",
+      }),
+    );
   });
 });
