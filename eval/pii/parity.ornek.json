@@ -18241,6 +18241,906 @@
     "spans": []
   },
   {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus",
+    "text": "\u00d6rnek Can Tel 90 528 123 45 67 ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+0009]",
+    "text": "\u00d6rnek\tCan\tTel\t90\t528\t123\t45\t67\tara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+000A]",
+    "text": "\u00d6rnek\nCan\nTel\n90\n528\n123\n45\n67\nara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+000B]",
+    "text": "\u00d6rnek\u000bCan\u000bTel\u000b90\u000b528\u000b123\u000b45\u000b67\u000bara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+000C]",
+    "text": "\u00d6rnek\fCan\fTel\f90\f528\f123\f45\f67\fara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+000D]",
+    "text": "\u00d6rnek\rCan\rTel\r90\r528\r123\r45\r67\rara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+001C]",
+    "text": "\u00d6rnek\u001cCan\u001cTel\u001c90\u001c528\u001c123\u001c45\u001c67\u001cara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+001D]",
+    "text": "\u00d6rnek\u001dCan\u001dTel\u001d90\u001d528\u001d123\u001d45\u001d67\u001dara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+001E]",
+    "text": "\u00d6rnek\u001eCan\u001eTel\u001e90\u001e528\u001e123\u001e45\u001e67\u001eara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+001F]",
+    "text": "\u00d6rnek\u001fCan\u001fTel\u001f90\u001f528\u001f123\u001f45\u001f67\u001fara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+0085]",
+    "text": "\u00d6rnek\u0085Can\u0085Tel\u008590\u0085528\u0085123\u008545\u008567\u0085ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+00A0]",
+    "text": "\u00d6rnek\u00a0Can\u00a0Tel\u00a090\u00a0528\u00a0123\u00a045\u00a067\u00a0ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+1680]",
+    "text": "\u00d6rnek\u1680Can\u1680Tel\u168090\u1680528\u1680123\u168045\u168067\u1680ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+2000]",
+    "text": "\u00d6rnek\u2000Can\u2000Tel\u200090\u2000528\u2000123\u200045\u200067\u2000ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+2001]",
+    "text": "\u00d6rnek\u2001Can\u2001Tel\u200190\u2001528\u2001123\u200145\u200167\u2001ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+2002]",
+    "text": "\u00d6rnek\u2002Can\u2002Tel\u200290\u2002528\u2002123\u200245\u200267\u2002ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+2003]",
+    "text": "\u00d6rnek\u2003Can\u2003Tel\u200390\u2003528\u2003123\u200345\u200367\u2003ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+2004]",
+    "text": "\u00d6rnek\u2004Can\u2004Tel\u200490\u2004528\u2004123\u200445\u200467\u2004ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+2005]",
+    "text": "\u00d6rnek\u2005Can\u2005Tel\u200590\u2005528\u2005123\u200545\u200567\u2005ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+2006]",
+    "text": "\u00d6rnek\u2006Can\u2006Tel\u200690\u2006528\u2006123\u200645\u200667\u2006ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+2007]",
+    "text": "\u00d6rnek\u2007Can\u2007Tel\u200790\u2007528\u2007123\u200745\u200767\u2007ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+2008]",
+    "text": "\u00d6rnek\u2008Can\u2008Tel\u200890\u2008528\u2008123\u200845\u200867\u2008ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+2009]",
+    "text": "\u00d6rnek\u2009Can\u2009Tel\u200990\u2009528\u2009123\u200945\u200967\u2009ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+200A]",
+    "text": "\u00d6rnek\u200aCan\u200aTel\u200a90\u200a528\u200a123\u200a45\u200a67\u200aara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+2028]",
+    "text": "\u00d6rnek\u2028Can\u2028Tel\u202890\u2028528\u2028123\u202845\u202867\u2028ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+2029]",
+    "text": "\u00d6rnek\u2029Can\u2029Tel\u202990\u2029528\u2029123\u202945\u202967\u2029ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+202F]",
+    "text": "\u00d6rnek\u202fCan\u202fTel\u202f90\u202f528\u202f123\u202f45\u202f67\u202fara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+205F]",
+    "text": "\u00d6rnek\u205fCan\u205fTel\u205f90\u205f528\u205f123\u205f45\u205f67\u205fara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+3000]",
+    "text": "\u00d6rnek\u3000Can\u3000Tel\u300090\u3000528\u3000123\u300045\u300067\u3000ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+180E]",
+    "text": "\u00d6rnek\u180eCan\u180eTel\u180e90\u180e528\u180e123\u180e45\u180e67\u180eara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+200B]",
+    "text": "\u00d6rnek\u200bCan\u200bTel\u200b90\u200b528\u200b123\u200b45\u200b67\u200bara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+200C]",
+    "text": "\u00d6rnek\u200cCan\u200cTel\u200c90\u200c528\u200c123\u200c45\u200c67\u200cara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+200D]",
+    "text": "\u00d6rnek\u200dCan\u200dTel\u200d90\u200d528\u200d123\u200d45\u200d67\u200dara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+2060]",
+    "text": "\u00d6rnek\u2060Can\u2060Tel\u206090\u2060528\u2060123\u206045\u206067\u2060ara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+FEFF]",
+    "text": "\u00d6rnek\ufeffCan\ufeffTel\ufeff90\ufeff528\ufeff123\ufeff45\ufeff67\ufeffara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone spaced with 90 and no plus [U+00AD]",
+    "text": "\u00d6rnek\u00adCan\u00adTel\u00ad90\u00ad528\u00ad123\u00ad45\u00ad67\u00adara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets",
+    "text": "\u00d6rnek Can Tel 90 (528) 123 45 67 ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+0009]",
+    "text": "\u00d6rnek\tCan\tTel\t90\t(528)\t123\t45\t67\tara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+000A]",
+    "text": "\u00d6rnek\nCan\nTel\n90\n(528)\n123\n45\n67\nara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+000B]",
+    "text": "\u00d6rnek\u000bCan\u000bTel\u000b90\u000b(528)\u000b123\u000b45\u000b67\u000bara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+000C]",
+    "text": "\u00d6rnek\fCan\fTel\f90\f(528)\f123\f45\f67\fara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+000D]",
+    "text": "\u00d6rnek\rCan\rTel\r90\r(528)\r123\r45\r67\rara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+001C]",
+    "text": "\u00d6rnek\u001cCan\u001cTel\u001c90\u001c(528)\u001c123\u001c45\u001c67\u001cara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+001D]",
+    "text": "\u00d6rnek\u001dCan\u001dTel\u001d90\u001d(528)\u001d123\u001d45\u001d67\u001dara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+001E]",
+    "text": "\u00d6rnek\u001eCan\u001eTel\u001e90\u001e(528)\u001e123\u001e45\u001e67\u001eara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+001F]",
+    "text": "\u00d6rnek\u001fCan\u001fTel\u001f90\u001f(528)\u001f123\u001f45\u001f67\u001fara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+0085]",
+    "text": "\u00d6rnek\u0085Can\u0085Tel\u008590\u0085(528)\u0085123\u008545\u008567\u0085ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+00A0]",
+    "text": "\u00d6rnek\u00a0Can\u00a0Tel\u00a090\u00a0(528)\u00a0123\u00a045\u00a067\u00a0ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+1680]",
+    "text": "\u00d6rnek\u1680Can\u1680Tel\u168090\u1680(528)\u1680123\u168045\u168067\u1680ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+2000]",
+    "text": "\u00d6rnek\u2000Can\u2000Tel\u200090\u2000(528)\u2000123\u200045\u200067\u2000ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+2001]",
+    "text": "\u00d6rnek\u2001Can\u2001Tel\u200190\u2001(528)\u2001123\u200145\u200167\u2001ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+2002]",
+    "text": "\u00d6rnek\u2002Can\u2002Tel\u200290\u2002(528)\u2002123\u200245\u200267\u2002ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+2003]",
+    "text": "\u00d6rnek\u2003Can\u2003Tel\u200390\u2003(528)\u2003123\u200345\u200367\u2003ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+2004]",
+    "text": "\u00d6rnek\u2004Can\u2004Tel\u200490\u2004(528)\u2004123\u200445\u200467\u2004ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+2005]",
+    "text": "\u00d6rnek\u2005Can\u2005Tel\u200590\u2005(528)\u2005123\u200545\u200567\u2005ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+2006]",
+    "text": "\u00d6rnek\u2006Can\u2006Tel\u200690\u2006(528)\u2006123\u200645\u200667\u2006ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+2007]",
+    "text": "\u00d6rnek\u2007Can\u2007Tel\u200790\u2007(528)\u2007123\u200745\u200767\u2007ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+2008]",
+    "text": "\u00d6rnek\u2008Can\u2008Tel\u200890\u2008(528)\u2008123\u200845\u200867\u2008ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+2009]",
+    "text": "\u00d6rnek\u2009Can\u2009Tel\u200990\u2009(528)\u2009123\u200945\u200967\u2009ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+200A]",
+    "text": "\u00d6rnek\u200aCan\u200aTel\u200a90\u200a(528)\u200a123\u200a45\u200a67\u200aara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+2028]",
+    "text": "\u00d6rnek\u2028Can\u2028Tel\u202890\u2028(528)\u2028123\u202845\u202867\u2028ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+2029]",
+    "text": "\u00d6rnek\u2029Can\u2029Tel\u202990\u2029(528)\u2029123\u202945\u202967\u2029ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+202F]",
+    "text": "\u00d6rnek\u202fCan\u202fTel\u202f90\u202f(528)\u202f123\u202f45\u202f67\u202fara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+205F]",
+    "text": "\u00d6rnek\u205fCan\u205fTel\u205f90\u205f(528)\u205f123\u205f45\u205f67\u205fara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+3000]",
+    "text": "\u00d6rnek\u3000Can\u3000Tel\u300090\u3000(528)\u3000123\u300045\u300067\u3000ara.",
+    "spans": [{ "kind": "phone", "start": 14, "end": 32 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+180E]",
+    "text": "\u00d6rnek\u180eCan\u180eTel\u180e90\u180e(528)\u180e123\u180e45\u180e67\u180eara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+200B]",
+    "text": "\u00d6rnek\u200bCan\u200bTel\u200b90\u200b(528)\u200b123\u200b45\u200b67\u200bara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+200C]",
+    "text": "\u00d6rnek\u200cCan\u200cTel\u200c90\u200c(528)\u200c123\u200c45\u200c67\u200cara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+200D]",
+    "text": "\u00d6rnek\u200dCan\u200dTel\u200d90\u200d(528)\u200d123\u200d45\u200d67\u200dara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+2060]",
+    "text": "\u00d6rnek\u2060Can\u2060Tel\u206090\u2060(528)\u2060123\u206045\u206067\u2060ara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+FEFF]",
+    "text": "\u00d6rnek\ufeffCan\ufeffTel\ufeff90\ufeff(528)\ufeff123\ufeff45\ufeff67\ufeffara.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone with 90, no plus, and its area code in brackets [U+00AD]",
+    "text": "\u00d6rnek\u00adCan\u00adTel\u00ad90\u00ad(528)\u00ad123\u00ad45\u00ad67\u00adara.",
+    "spans": []
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters",
+    "text": "\u00d6rnek Can90 528 123 45 67ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+0009]",
+    "text": "\u00d6rnek\tCan90\t528\t123\t45\t67ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+000A]",
+    "text": "\u00d6rnek\nCan90\n528\n123\n45\n67ara",
+    "spans": []
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+000B]",
+    "text": "\u00d6rnek\u000bCan90\u000b528\u000b123\u000b45\u000b67ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+000C]",
+    "text": "\u00d6rnek\fCan90\f528\f123\f45\f67ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+000D]",
+    "text": "\u00d6rnek\rCan90\r528\r123\r45\r67ara",
+    "spans": []
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+001C]",
+    "text": "\u00d6rnek\u001cCan90\u001c528\u001c123\u001c45\u001c67ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+001D]",
+    "text": "\u00d6rnek\u001dCan90\u001d528\u001d123\u001d45\u001d67ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+001E]",
+    "text": "\u00d6rnek\u001eCan90\u001e528\u001e123\u001e45\u001e67ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+001F]",
+    "text": "\u00d6rnek\u001fCan90\u001f528\u001f123\u001f45\u001f67ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+0085]",
+    "text": "\u00d6rnek\u0085Can90\u0085528\u0085123\u008545\u008567ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+00A0]",
+    "text": "\u00d6rnek\u00a0Can90\u00a0528\u00a0123\u00a045\u00a067ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+1680]",
+    "text": "\u00d6rnek\u1680Can90\u1680528\u1680123\u168045\u168067ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+2000]",
+    "text": "\u00d6rnek\u2000Can90\u2000528\u2000123\u200045\u200067ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+2001]",
+    "text": "\u00d6rnek\u2001Can90\u2001528\u2001123\u200145\u200167ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+2002]",
+    "text": "\u00d6rnek\u2002Can90\u2002528\u2002123\u200245\u200267ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+2003]",
+    "text": "\u00d6rnek\u2003Can90\u2003528\u2003123\u200345\u200367ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+2004]",
+    "text": "\u00d6rnek\u2004Can90\u2004528\u2004123\u200445\u200467ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+2005]",
+    "text": "\u00d6rnek\u2005Can90\u2005528\u2005123\u200545\u200567ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+2006]",
+    "text": "\u00d6rnek\u2006Can90\u2006528\u2006123\u200645\u200667ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+2007]",
+    "text": "\u00d6rnek\u2007Can90\u2007528\u2007123\u200745\u200767ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+2008]",
+    "text": "\u00d6rnek\u2008Can90\u2008528\u2008123\u200845\u200867ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+2009]",
+    "text": "\u00d6rnek\u2009Can90\u2009528\u2009123\u200945\u200967ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+200A]",
+    "text": "\u00d6rnek\u200aCan90\u200a528\u200a123\u200a45\u200a67ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+2028]",
+    "text": "\u00d6rnek\u2028Can90\u2028528\u2028123\u202845\u202867ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+2029]",
+    "text": "\u00d6rnek\u2029Can90\u2029528\u2029123\u202945\u202967ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+202F]",
+    "text": "\u00d6rnek\u202fCan90\u202f528\u202f123\u202f45\u202f67ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+205F]",
+    "text": "\u00d6rnek\u205fCan90\u205f528\u205f123\u205f45\u205f67ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+3000]",
+    "text": "\u00d6rnek\u3000Can90\u3000528\u3000123\u300045\u300067ara",
+    "spans": [{ "kind": "phone", "start": 9, "end": 25 }]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+180E]",
+    "text": "\u00d6rnek\u180eCan90\u180e528\u180e123\u180e45\u180e67ara",
+    "spans": []
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+200B]",
+    "text": "\u00d6rnek\u200bCan90\u200b528\u200b123\u200b45\u200b67ara",
+    "spans": []
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+200C]",
+    "text": "\u00d6rnek\u200cCan90\u200c528\u200c123\u200c45\u200c67ara",
+    "spans": []
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+200D]",
+    "text": "\u00d6rnek\u200dCan90\u200d528\u200d123\u200d45\u200d67ara",
+    "spans": []
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+2060]",
+    "text": "\u00d6rnek\u2060Can90\u2060528\u2060123\u206045\u206067ara",
+    "spans": []
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+FEFF]",
+    "text": "\u00d6rnek\ufeffCan90\ufeff528\ufeff123\ufeff45\ufeff67ara",
+    "spans": []
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters [U+00AD]",
+    "text": "\u00d6rnek\u00adCan90\u00ad528\u00ad123\u00ad45\u00ad67ara",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's",
+    "text": "\u00d6rnek kod 90 628 123 45 67 son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+0009]",
+    "text": "\u00d6rnek\tkod\t90\t628\t123\t45\t67\tson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+000A]",
+    "text": "\u00d6rnek\nkod\n90\n628\n123\n45\n67\nson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+000B]",
+    "text": "\u00d6rnek\u000bkod\u000b90\u000b628\u000b123\u000b45\u000b67\u000bson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+000C]",
+    "text": "\u00d6rnek\fkod\f90\f628\f123\f45\f67\fson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+000D]",
+    "text": "\u00d6rnek\rkod\r90\r628\r123\r45\r67\rson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+001C]",
+    "text": "\u00d6rnek\u001ckod\u001c90\u001c628\u001c123\u001c45\u001c67\u001cson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+001D]",
+    "text": "\u00d6rnek\u001dkod\u001d90\u001d628\u001d123\u001d45\u001d67\u001dson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+001E]",
+    "text": "\u00d6rnek\u001ekod\u001e90\u001e628\u001e123\u001e45\u001e67\u001eson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+001F]",
+    "text": "\u00d6rnek\u001fkod\u001f90\u001f628\u001f123\u001f45\u001f67\u001fson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+0085]",
+    "text": "\u00d6rnek\u0085kod\u008590\u0085628\u0085123\u008545\u008567\u0085son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+00A0]",
+    "text": "\u00d6rnek\u00a0kod\u00a090\u00a0628\u00a0123\u00a045\u00a067\u00a0son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+1680]",
+    "text": "\u00d6rnek\u1680kod\u168090\u1680628\u1680123\u168045\u168067\u1680son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+2000]",
+    "text": "\u00d6rnek\u2000kod\u200090\u2000628\u2000123\u200045\u200067\u2000son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+2001]",
+    "text": "\u00d6rnek\u2001kod\u200190\u2001628\u2001123\u200145\u200167\u2001son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+2002]",
+    "text": "\u00d6rnek\u2002kod\u200290\u2002628\u2002123\u200245\u200267\u2002son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+2003]",
+    "text": "\u00d6rnek\u2003kod\u200390\u2003628\u2003123\u200345\u200367\u2003son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+2004]",
+    "text": "\u00d6rnek\u2004kod\u200490\u2004628\u2004123\u200445\u200467\u2004son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+2005]",
+    "text": "\u00d6rnek\u2005kod\u200590\u2005628\u2005123\u200545\u200567\u2005son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+2006]",
+    "text": "\u00d6rnek\u2006kod\u200690\u2006628\u2006123\u200645\u200667\u2006son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+2007]",
+    "text": "\u00d6rnek\u2007kod\u200790\u2007628\u2007123\u200745\u200767\u2007son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+2008]",
+    "text": "\u00d6rnek\u2008kod\u200890\u2008628\u2008123\u200845\u200867\u2008son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+2009]",
+    "text": "\u00d6rnek\u2009kod\u200990\u2009628\u2009123\u200945\u200967\u2009son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+200A]",
+    "text": "\u00d6rnek\u200akod\u200a90\u200a628\u200a123\u200a45\u200a67\u200ason.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+2028]",
+    "text": "\u00d6rnek\u2028kod\u202890\u2028628\u2028123\u202845\u202867\u2028son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+2029]",
+    "text": "\u00d6rnek\u2029kod\u202990\u2029628\u2029123\u202945\u202967\u2029son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+202F]",
+    "text": "\u00d6rnek\u202fkod\u202f90\u202f628\u202f123\u202f45\u202f67\u202fson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+205F]",
+    "text": "\u00d6rnek\u205fkod\u205f90\u205f628\u205f123\u205f45\u205f67\u205fson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+3000]",
+    "text": "\u00d6rnek\u3000kod\u300090\u3000628\u3000123\u300045\u300067\u3000son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+180E]",
+    "text": "\u00d6rnek\u180ekod\u180e90\u180e628\u180e123\u180e45\u180e67\u180eson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+200B]",
+    "text": "\u00d6rnek\u200bkod\u200b90\u200b628\u200b123\u200b45\u200b67\u200bson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+200C]",
+    "text": "\u00d6rnek\u200ckod\u200c90\u200c628\u200c123\u200c45\u200c67\u200cson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+200D]",
+    "text": "\u00d6rnek\u200dkod\u200d90\u200d628\u200d123\u200d45\u200d67\u200dson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+2060]",
+    "text": "\u00d6rnek\u2060kod\u206090\u2060628\u2060123\u206045\u206067\u2060son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+FEFF]",
+    "text": "\u00d6rnek\ufeffkod\ufeff90\ufeff628\ufeff123\ufeff45\ufeff67\ufeffson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's [U+00AD]",
+    "text": "\u00d6rnek\u00adkod\u00ad90\u00ad628\u00ad123\u00ad45\u00ad67\u00adson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it",
+    "text": "\u00d6rnek kod 190 528 123 45 67 son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+0009]",
+    "text": "\u00d6rnek\tkod\t190\t528\t123\t45\t67\tson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+000A]",
+    "text": "\u00d6rnek\nkod\n190\n528\n123\n45\n67\nson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+000B]",
+    "text": "\u00d6rnek\u000bkod\u000b190\u000b528\u000b123\u000b45\u000b67\u000bson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+000C]",
+    "text": "\u00d6rnek\fkod\f190\f528\f123\f45\f67\fson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+000D]",
+    "text": "\u00d6rnek\rkod\r190\r528\r123\r45\r67\rson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+001C]",
+    "text": "\u00d6rnek\u001ckod\u001c190\u001c528\u001c123\u001c45\u001c67\u001cson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+001D]",
+    "text": "\u00d6rnek\u001dkod\u001d190\u001d528\u001d123\u001d45\u001d67\u001dson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+001E]",
+    "text": "\u00d6rnek\u001ekod\u001e190\u001e528\u001e123\u001e45\u001e67\u001eson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+001F]",
+    "text": "\u00d6rnek\u001fkod\u001f190\u001f528\u001f123\u001f45\u001f67\u001fson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+0085]",
+    "text": "\u00d6rnek\u0085kod\u0085190\u0085528\u0085123\u008545\u008567\u0085son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+00A0]",
+    "text": "\u00d6rnek\u00a0kod\u00a0190\u00a0528\u00a0123\u00a045\u00a067\u00a0son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+1680]",
+    "text": "\u00d6rnek\u1680kod\u1680190\u1680528\u1680123\u168045\u168067\u1680son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+2000]",
+    "text": "\u00d6rnek\u2000kod\u2000190\u2000528\u2000123\u200045\u200067\u2000son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+2001]",
+    "text": "\u00d6rnek\u2001kod\u2001190\u2001528\u2001123\u200145\u200167\u2001son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+2002]",
+    "text": "\u00d6rnek\u2002kod\u2002190\u2002528\u2002123\u200245\u200267\u2002son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+2003]",
+    "text": "\u00d6rnek\u2003kod\u2003190\u2003528\u2003123\u200345\u200367\u2003son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+2004]",
+    "text": "\u00d6rnek\u2004kod\u2004190\u2004528\u2004123\u200445\u200467\u2004son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+2005]",
+    "text": "\u00d6rnek\u2005kod\u2005190\u2005528\u2005123\u200545\u200567\u2005son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+2006]",
+    "text": "\u00d6rnek\u2006kod\u2006190\u2006528\u2006123\u200645\u200667\u2006son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+2007]",
+    "text": "\u00d6rnek\u2007kod\u2007190\u2007528\u2007123\u200745\u200767\u2007son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+2008]",
+    "text": "\u00d6rnek\u2008kod\u2008190\u2008528\u2008123\u200845\u200867\u2008son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+2009]",
+    "text": "\u00d6rnek\u2009kod\u2009190\u2009528\u2009123\u200945\u200967\u2009son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+200A]",
+    "text": "\u00d6rnek\u200akod\u200a190\u200a528\u200a123\u200a45\u200a67\u200ason.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+2028]",
+    "text": "\u00d6rnek\u2028kod\u2028190\u2028528\u2028123\u202845\u202867\u2028son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+2029]",
+    "text": "\u00d6rnek\u2029kod\u2029190\u2029528\u2029123\u202945\u202967\u2029son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+202F]",
+    "text": "\u00d6rnek\u202fkod\u202f190\u202f528\u202f123\u202f45\u202f67\u202fson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+205F]",
+    "text": "\u00d6rnek\u205fkod\u205f190\u205f528\u205f123\u205f45\u205f67\u205fson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+3000]",
+    "text": "\u00d6rnek\u3000kod\u3000190\u3000528\u3000123\u300045\u300067\u3000son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+180E]",
+    "text": "\u00d6rnek\u180ekod\u180e190\u180e528\u180e123\u180e45\u180e67\u180eson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+200B]",
+    "text": "\u00d6rnek\u200bkod\u200b190\u200b528\u200b123\u200b45\u200b67\u200bson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+200C]",
+    "text": "\u00d6rnek\u200ckod\u200c190\u200c528\u200c123\u200c45\u200c67\u200cson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+200D]",
+    "text": "\u00d6rnek\u200dkod\u200d190\u200d528\u200d123\u200d45\u200d67\u200dson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+2060]",
+    "text": "\u00d6rnek\u2060kod\u2060190\u2060528\u2060123\u206045\u206067\u2060son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+FEFF]",
+    "text": "\u00d6rnek\ufeffkod\ufeff190\ufeff528\ufeff123\ufeff45\ufeff67\ufeffson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it [U+00AD]",
+    "text": "\u00d6rnek\u00adkod\u00ad190\u00ad528\u00ad123\u00ad45\u00ad67\u00adson.",
+    "spans": []
+  },
+  {
     "note": "IBAN wrapped [U+000A]",
     "text": "Hesap TR14 0000 0001 2345\n6789 0123 45 \u00d6rnek Ali.",
     "spans": [{ "kind": "iban", "start": 6, "end": 38 }]
@@ -19448,6 +20348,30 @@
     ]
   },
   {
+    "note": "touching pair: card 1 then phone 21",
+    "text": "\u00d6rnek: 411111111111111190 528 123 45 67 son.",
+    "spans": [
+      { "kind": "card", "start": 7, "end": 23 },
+      { "kind": "phone", "start": 23, "end": 39 }
+    ]
+  },
+  {
+    "note": "touching pair: card 1 then phone 22",
+    "text": "\u00d6rnek: 411111111111111190 (528) 123 45 67 son.",
+    "spans": [
+      { "kind": "card", "start": 7, "end": 23 },
+      { "kind": "phone", "start": 23, "end": 41 }
+    ]
+  },
+  {
+    "note": "touching pair: card 1 then phone 23",
+    "text": "\u00d6rnek: 411111111111111190 528 123 45 67 son.",
+    "spans": [
+      { "kind": "card", "start": 7, "end": 23 },
+      { "kind": "phone", "start": 23, "end": 39 }
+    ]
+  },
+  {
     "note": "touching pair: card 1 then plate 1",
     "text": "\u00d6rnek: 411111111111111134 QX1234 son.",
     "spans": [
@@ -20392,6 +21316,30 @@
     ]
   },
   {
+    "note": "touching pair: email 1 then phone 21",
+    "text": "\u00d6rnek: ali.veli@ornek.example90 528 123 45 67 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 29 },
+      { "kind": "phone", "start": 29, "end": 45 }
+    ]
+  },
+  {
+    "note": "touching pair: email 1 then phone 22",
+    "text": "\u00d6rnek: ali.veli@ornek.example90 (528) 123 45 67 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 29 },
+      { "kind": "phone", "start": 29, "end": 47 }
+    ]
+  },
+  {
+    "note": "touching pair: email 1 then phone 23",
+    "text": "\u00d6rnek: ali.veli@ornek.example90 528 123 45 67 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 29 },
+      { "kind": "phone", "start": 29, "end": 45 }
+    ]
+  },
+  {
     "note": "touching pair: email 1 then plate 1",
     "text": "\u00d6rnek: ali.veli@ornek.example34 QX1234 son.",
     "spans": [
@@ -21217,6 +22165,30 @@
     ]
   },
   {
+    "note": "touching pair: iban 1 then phone 21",
+    "text": "\u00d6rnek: TR14000000012345678901234590 528 123 45 67 son.",
+    "spans": [
+      { "kind": "iban", "start": 7, "end": 33 },
+      { "kind": "phone", "start": 33, "end": 49 }
+    ]
+  },
+  {
+    "note": "touching pair: iban 1 then phone 22",
+    "text": "\u00d6rnek: TR14000000012345678901234590 (528) 123 45 67 son.",
+    "spans": [
+      { "kind": "iban", "start": 7, "end": 33 },
+      { "kind": "phone", "start": 33, "end": 51 }
+    ]
+  },
+  {
+    "note": "touching pair: iban 1 then phone 23",
+    "text": "\u00d6rnek: TR14000000012345678901234590 528 123 45 67 son.",
+    "spans": [
+      { "kind": "iban", "start": 7, "end": 33 },
+      { "kind": "phone", "start": 33, "end": 49 }
+    ]
+  },
+  {
     "note": "touching pair: iban 1 then plate 1",
     "text": "\u00d6rnek: TR14000000012345678901234534 QX1234 son.",
     "spans": [
@@ -21665,6 +22637,30 @@
     ]
   },
   {
+    "note": "touching pair: phone 21 then card 1",
+    "text": "\u00d6rnek: 90 528 123 45 674111111111111111 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 23 },
+      { "kind": "card", "start": 23, "end": 39 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 22 then card 1",
+    "text": "\u00d6rnek: 90 (528) 123 45 674111111111111111 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 25 },
+      { "kind": "card", "start": 25, "end": 41 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 23 then card 1",
+    "text": "\u00d6rnek: 90 528 123 45 674111111111111111 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 23 },
+      { "kind": "card", "start": 23, "end": 39 }
+    ]
+  },
+  {
     "note": "touching pair: phone 1 then card 2",
     "text": "\u00d6rnek: 0528 123 45 675500 0055 5555 5559 son.",
     "spans": [
@@ -21929,6 +22925,30 @@
     ]
   },
   {
+    "note": "touching pair: phone 21 then email 1",
+    "text": "\u00d6rnek: 90 528 123 45 67ali.veli@ornek.example son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 23 },
+      { "kind": "email", "start": 23, "end": 45 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 22 then email 1",
+    "text": "\u00d6rnek: 90 (528) 123 45 67ali.veli@ornek.example son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 25 },
+      { "kind": "email", "start": 25, "end": 47 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 23 then email 1",
+    "text": "\u00d6rnek: 90 528 123 45 67ali.veli@ornek.example son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 23 },
+      { "kind": "email", "start": 23, "end": 45 }
+    ]
+  },
+  {
     "note": "touching pair: phone 1 then email 2",
     "text": "\u00d6rnek: 0528 123 45 67ali.veli@ornek.example son.",
     "spans": [
@@ -22134,6 +23154,30 @@
     "spans": [
       { "kind": "phone", "start": 7, "end": 19 },
       { "kind": "iban", "start": 19, "end": 45 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 21 then iban 1",
+    "text": "\u00d6rnek: 90 528 123 45 67TR140000000123456789012345 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 23 },
+      { "kind": "iban", "start": 23, "end": 49 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 22 then iban 1",
+    "text": "\u00d6rnek: 90 (528) 123 45 67TR140000000123456789012345 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 25 },
+      { "kind": "iban", "start": 25, "end": 51 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 23 then iban 1",
+    "text": "\u00d6rnek: 90 528 123 45 67TR140000000123456789012345 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 23 },
+      { "kind": "iban", "start": 23, "end": 49 }
     ]
   },
   {
@@ -22377,6 +23421,30 @@
     ]
   },
   {
+    "note": "touching pair: phone 21 then phone 1",
+    "text": "\u00d6rnek: 90 528 123 45 670528 123 45 67 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 23 },
+      { "kind": "phone", "start": 23, "end": 37 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 22 then phone 1",
+    "text": "\u00d6rnek: 90 (528) 123 45 670528 123 45 67 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 25 },
+      { "kind": "phone", "start": 25, "end": 39 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 23 then phone 1",
+    "text": "\u00d6rnek: 90 528 123 45 670528 123 45 67 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 23 },
+      { "kind": "phone", "start": 23, "end": 37 }
+    ]
+  },
+  {
     "note": "touching pair: phone 1 then phone 2",
     "text": "\u00d6rnek: 0528 123 45 67+90 528 123 45 67 son.",
     "spans": [
@@ -22526,6 +23594,30 @@
     "spans": [
       { "kind": "phone", "start": 7, "end": 21 },
       { "kind": "phone", "start": 21, "end": 33 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 1 then phone 21",
+    "text": "\u00d6rnek: 0528 123 45 6790 528 123 45 67 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 21 },
+      { "kind": "phone", "start": 21, "end": 37 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 1 then phone 22",
+    "text": "\u00d6rnek: 0528 123 45 6790 (528) 123 45 67 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 21 },
+      { "kind": "phone", "start": 21, "end": 39 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 1 then phone 23",
+    "text": "\u00d6rnek: 0528 123 45 6790 528 123 45 67 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 21 },
+      { "kind": "phone", "start": 21, "end": 37 }
     ]
   },
   {
@@ -22686,6 +23778,30 @@
     "spans": [
       { "kind": "phone", "start": 7, "end": 19 },
       { "kind": "plate", "start": 19, "end": 28 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 21 then plate 1",
+    "text": "\u00d6rnek: 90 528 123 45 6734 QX1234 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 23 },
+      { "kind": "plate", "start": 23, "end": 32 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 22 then plate 1",
+    "text": "\u00d6rnek: 90 (528) 123 45 6734 QX1234 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 25 },
+      { "kind": "plate", "start": 25, "end": 34 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 23 then plate 1",
+    "text": "\u00d6rnek: 90 528 123 45 6734 QX1234 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 23 },
+      { "kind": "plate", "start": 23, "end": 32 }
     ]
   },
   {
@@ -22894,6 +24010,30 @@
     "spans": [
       { "kind": "phone", "start": 7, "end": 19 },
       { "kind": "tc_kimlik", "start": 19, "end": 30 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 21 then tc_kimlik 1",
+    "text": "\u00d6rnek: 90 528 123 45 6710000000146 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 23 },
+      { "kind": "tc_kimlik", "start": 23, "end": 34 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 22 then tc_kimlik 1",
+    "text": "\u00d6rnek: 90 (528) 123 45 6710000000146 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 25 },
+      { "kind": "tc_kimlik", "start": 25, "end": 36 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 23 then tc_kimlik 1",
+    "text": "\u00d6rnek: 90 528 123 45 6710000000146 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 23 },
+      { "kind": "tc_kimlik", "start": 23, "end": 34 }
     ]
   },
   {
@@ -23566,6 +24706,30 @@
     "spans": [
       { "kind": "plate", "start": 7, "end": 16 },
       { "kind": "phone", "start": 16, "end": 28 }
+    ]
+  },
+  {
+    "note": "touching pair: plate 1 then phone 21",
+    "text": "\u00d6rnek: 34 QX123490 528 123 45 67 son.",
+    "spans": [
+      { "kind": "plate", "start": 7, "end": 16 },
+      { "kind": "phone", "start": 16, "end": 32 }
+    ]
+  },
+  {
+    "note": "touching pair: plate 1 then phone 22",
+    "text": "\u00d6rnek: 34 QX123490 (528) 123 45 67 son.",
+    "spans": [
+      { "kind": "plate", "start": 7, "end": 16 },
+      { "kind": "phone", "start": 16, "end": 34 }
+    ]
+  },
+  {
+    "note": "touching pair: plate 1 then phone 23",
+    "text": "\u00d6rnek: 34 QX123490 528 123 45 67 son.",
+    "spans": [
+      { "kind": "plate", "start": 7, "end": 16 },
+      { "kind": "phone", "start": 16, "end": 32 }
     ]
   },
   {
@@ -24462,6 +25626,30 @@
     "spans": [
       { "kind": "tc_kimlik", "start": 7, "end": 18 },
       { "kind": "phone", "start": 18, "end": 30 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 1 then phone 21",
+    "text": "\u00d6rnek: 1000000014690 528 123 45 67 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "phone", "start": 18, "end": 34 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 1 then phone 22",
+    "text": "\u00d6rnek: 1000000014690 (528) 123 45 67 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "phone", "start": 18, "end": 36 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 1 then phone 23",
+    "text": "\u00d6rnek: 1000000014690 528 123 45 67 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "phone", "start": 18, "end": 34 }
     ]
   },
   {

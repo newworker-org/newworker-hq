@@ -188,6 +188,17 @@ describe("findIdentifiers: values that touch", () => {
     expect(misses).toEqual([]);
   });
 
+  it("finds a phone written spaced with 90 and no plus", () => {
+    const found = (text: string) =>
+      findIdentifiers(text).map((s) => [s.kind, text.slice(s.start, s.end)]);
+    expect(found("Tel 90 528 123 45 67 ara.")).toEqual([["phone", "90 528 123 45 67"]]);
+    expect(found("Tel 90 (528) 123 45 67 ara.")).toEqual([["phone", "90 (528) 123 45 67"]]);
+    expect(found("Tel 90-528-123-45-67")).toEqual([["phone", "90-528-123-45-67"]]);
+    expect(found("Kod 90 628 123 45 67 son.")).toEqual([]);
+    expect(found("Kod 190 528 123 45 67 son.")).toEqual([]);
+    expect(found("Kod 90 528 123 45 678 son.")).toEqual([]);
+  });
+
   it("a long number is not cut into a value and a leftover", () => {
     for (const text of [
       "Kod 41111111111111111115 son.",
@@ -304,6 +315,8 @@ describe("findIdentifiers: values that touch", () => {
     ["a T.C. number with a digit glued on each side", "x7100000001460"],
     ["runs of 14 digits", "x12345678901234"],
     ["a phone written 90 with no plus", "x905281234567"],
+    ["a phone written 90 and spaced", "x90 528 123 45 67"],
+    ["90 and spaces again and again", "90 5"],
     ["a lower-case IBAN's head again and again", "tr12"],
     ["a lower-case IBAN glued to words", "iban tr140000000123456789012345tl"],
   ];

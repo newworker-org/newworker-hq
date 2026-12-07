@@ -207,10 +207,19 @@ const PHONE = new RegExp(
  * after. */
 const PHONE_90 = /(?<![0-9+])90[2-5][0-9]{9}(?![0-9])/gu;
 
+/** The same written spaced: 90, a space, dot or dash, then the 10 national digits starting 2 to
+ * 5, grouped as a phone is ("90 528 123 45 67", "90 (528) 123 45 67"). */
+const PHONE_90_SPACED = new RegExp(
+  `(?<![0-9+])90(?:${WS_LINE}|[.-])(?:\\([2-5][0-9]{2}\\)|[2-5][0-9]{2})${SEP}?[0-9]{3}${SEP}?[0-9]{2}${SEP}?[0-9]{2}(?![0-9])`,
+  "gu",
+);
+
 function phoneSpans(body: string): Found[] {
   const found: Found[] = [];
-  for (const m of body.matchAll(PHONE_90)) {
-    found.push({ kind: "phone", start: m.index, end: m.index + m[0].length });
+  for (const re of [PHONE_90, PHONE_90_SPACED]) {
+    for (const m of body.matchAll(re)) {
+      found.push({ kind: "phone", start: m.index, end: m.index + m[0].length });
+    }
   }
   for (const m of body.matchAll(PHONE)) {
     const whole = m[0];
@@ -449,7 +458,7 @@ const AFTER: Record<PiiKind, (c: string) => boolean> = {
 const HEAD = new RegExp(
   `(?<![0-9])(?=` +
     `[1-9][0-9]{10}|[1-9][0-9]{2}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{2}` +
-    `|\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]` +
+    `|\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]|90(?:${WS_LINE}|[.-])\\(?[2-5]` +
     `|(?:0[1-9]|[1-7][0-9]|8[01])${WS_LINE}[A-Z]` +
     `|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|${WS_LINE})[0-9])` +
     `|(?=[A-Za-z]{2}[0-9]{2})`,
@@ -466,7 +475,7 @@ const TC_GROUPED = new RegExp(
   "uy",
 );
 const PHONE_HEAD = new RegExp(
-  `\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]`,
+  `\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]|90(?:${WS_LINE}|[.-])\\(?[2-5]`,
   "uy",
 );
 const PLATE_HEAD = new RegExp(`(?:0[1-9]|[1-7][0-9]|8[01])${WS_LINE}[A-Z]`, "uy");

@@ -176,8 +176,17 @@ exactly 10 national digits starting 2 to 5, compact, with no digit or plus befor
 after."""
 
 
+_PHONE_90_SPACED = re.compile(
+    r"(?<![0-9+])90(?:[^\S\r\n]|[.-])(?:\([2-5][0-9]{2}\)|[2-5][0-9]{2})"
+    r"[\s.-]?[0-9]{3}[\s.-]?[0-9]{2}[\s.-]?[0-9]{2}(?![0-9])"
+)
+"""The same written spaced: 90, a space, dot or dash, then the 10 national digits starting 2 to 5,
+grouped as a phone is ("90 528 123 45 67", "90 (528) 123 45 67")."""
+
+
 def _phone_spans(body: str) -> list[Span]:
     found = [Span("phone", m.start(), m.end()) for m in _PHONE_90.finditer(body)]
+    found += [Span("phone", m.start(), m.end()) for m in _PHONE_90_SPACED.finditer(body)]
     for m in _PHONE.finditer(body):
         national = re.sub(r"[^0-9]", "", m.group())
         if national.startswith("0090"):
@@ -425,7 +434,7 @@ _IBAN_CHAR = _Chars(r"[A-Za-z0-9]")
 _HEAD = re.compile(
     r"(?<![0-9])(?="
     r"[1-9][0-9]{10}|[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}"
-    r"|\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]"
+    r"|\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]|90(?:[^\S\r\n]|[.-])\(?[2-5]"
     r"|(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]"
     r"|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|[^\S\r\n])[0-9])"
     r"|(?=[A-Za-z]{2}[0-9]{2})"
@@ -438,7 +447,9 @@ _LABEL_CHAR = _Chars(r"[^\W_]")
 _TLD_CHAR = _Chars(r"[^\W\d_]")
 _TC_WHOLE = re.compile(r"[1-9][0-9]{10}")
 _TC_GROUPED = re.compile(r"[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}")
-_PHONE_HEAD = re.compile(r"\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]")
+_PHONE_HEAD = re.compile(
+    r"\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]|90(?:[^\S\r\n]|[.-])\(?[2-5]"
+)
 _PHONE_CHARS = re.compile(r"[0-9.()+\s-]*")
 _PLATE_HEAD = re.compile(r"(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]")
 _IBAN_HEAD = re.compile(r"[A-Za-z]{2}[0-9]{2}")
