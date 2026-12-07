@@ -1611,6 +1611,39 @@ describe("a pair of facts is one decision on every path", () => {
     await noDrift(f.b.id);
   });
 
+  it("keeping a waiting older fact the person wrote is refused alone and left open in a group", async () => {
+    const f = await files();
+    for (const decision of ["keep_old", "both_true"] as const) {
+      // Written the wrong way round: the item's own fact is the person's, from the older file, and only waits.
+      const x = await claim(f.b.id, f.older, { by: me });
+      const y = await claim(f.b.id, f.newer, { state: "live", trust: "checked" });
+      const single = await item(f.b.id, { kind: "clash", claim: x, payload: { other_claim_ids: [y] } });
+      const r = await decide(single, { decision });
+      expect(r.status, JSON.stringify(r.json)).toBe(403);
+      expect(err(r.json)).toBe("not_allowed");
+      expect((await itemOf(single)).state).toBe("open");
+      expect(await liveOf([x, y])).toEqual([y]);
+      await asOwner("delete from queue_item where id = $1", [single], true);
+
+      const g = await groupOf(f.b.id, f.older.rec, (await record(f.b.id)).rec);
+      const grouped = await item(f.b.id, {
+        kind: "clash",
+        claim: x,
+        group: g,
+        payload: { other_claim_ids: [y] },
+      });
+      const rg = await h.call(`/api/brains/${f.b.slug}/clash-groups/${g}/decide`, {
+        method: "POST",
+        body: { decision },
+      });
+      expect(clashDecideReply.parse(rg.json).closed).toBe(0);
+      expect((await itemOf(grouped)).state).toBe("open");
+      expect((await claimOf(x)).state).toBe("proposed");
+      expect(await liveOf([x, y])).toEqual([y]);
+    }
+    await noDrift(f.b.id);
+  });
+
   it("a group decision closes a twin outside the group", async () => {
     const f = await files();
     for (const decision of ["take_new", "keep_old"] as const) {

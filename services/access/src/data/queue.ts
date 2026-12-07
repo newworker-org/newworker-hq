@@ -515,6 +515,17 @@ async function applyDecision(
     if (CONFIRMS.has(body.decision) && own.created_by === personId) {
       throw new QueueRefusal("not_allowed");
     }
+    // Keeping the older side confirms it; after a turn it can be a fact that only waits. One the person wrote would stay
+    // waiting while the new one leaves, so the subject would have no live fact: refused, as confirming one's own is.
+    if (item.kind === "clash" && (body.decision === "keep_old" || body.decision === "both_true")) {
+      const older = turned?.older ?? idList(item.payload.other_claim_ids);
+      const mine = await tx.query(
+        `select 1 from claim where brain_id = $1 and id = any($2::uuid[]) and state = 'proposed'
+            and created_by = $3::uuid limit 1`,
+        [brainId, older, personId],
+      );
+      if (mine.length > 0) throw new QueueRefusal("not_allowed");
+    }
     switch (body.decision) {
       case "approve":
       case "take_new":
@@ -946,18 +957,29 @@ export async function decideGroup(
     );
     if (open.length === 0 && except.length === 0) throw new QueueRefusal("already_decided");
     let ids = open.map((r) => r.id);
-    if (body.decision !== "keep_old" && ids.length > 0) {
+    if (ids.length > 0) {
       // Never confirm a fact the person wrote: that item stays open, for someone else.
-      // The fact it would confirm is the new side of each of its pairs (by the files' dates), or its own with none.
+      // The fact it would confirm is the new side of each of its pairs (by the files' dates), or its own with none;
+      // keeping the old side confirms the old side, which after a turn can be a fact that only waits.
+      const newSide = body.decision !== "keep_old";
+      const oldSide = body.decision !== "take_new";
       const mine = await tx.query<{ id: string }>(
         `${ITEMS}, ${PAIRS}
          select i.id::text from items i
            join claim c on c.brain_id = $1::uuid and c.id = i.claim_id and c.created_by = $4::uuid
+          where $5::boolean
          union
          select p.item_id::text from pairs p
            join oriented o on o.new_id = p.new_id and o.old_id = p.old_id
-           join claim c on c.brain_id = $1::uuid and c.id = p.new_id and c.created_by = $4::uuid`,
-        [brainId, id, ids, personId],
+           join claim c on c.brain_id = $1::uuid and c.id = p.new_id and c.created_by = $4::uuid
+          where $5::boolean
+         union
+         select p.item_id::text from pairs p
+           join oriented o on o.new_id = p.new_id and o.old_id = p.old_id
+           join claim c on c.brain_id = $1::uuid and c.id = p.old_id and c.created_by = $4::uuid
+                       and c.state = 'proposed'
+          where $6::boolean`,
+        [brainId, id, ids, personId, newSide, oldSide],
       );
       const skip = new Set(mine.map((r) => r.id));
       ids = ids.filter((x) => !skip.has(x));
