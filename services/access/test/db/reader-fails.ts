@@ -396,6 +396,14 @@ export function readerFailTests() {
       expect(settledOf(counts)).toBe(true);
     });
 
+    it("review 6: a parsed record with no text is read to its end, and its drop settles", async () => {
+      const batch = await newBatch();
+      const f = await newFile(batch, []);
+      expect(await loopTick()).toMatchObject({ state: "done", task: f.task });
+      expect(await recordState(f.record)).toBe("read");
+      expect(settledOf(await countsOf(batch))).toBe(true);
+    });
+
     it("review 1: a record the parser failed (no text) stays failed", async () => {
       const batch = await newBatch();
       const f = await newFile(batch, []);

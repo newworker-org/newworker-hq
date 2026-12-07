@@ -428,7 +428,12 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
   const rec = await brain.reading.record(recordId);
   if (!rec) return { handover: "No such source in this Brain. Nothing was read." };
   const passages = await brain.passages(recordId);
-  if (passages.length === 0) return { handover: "The source has no text. Nothing was read." };
+  if (passages.length === 0) {
+    // Review R2, finding 6: nothing to read is read to the end, so the record leaves "parsed" and its drop settles.
+    // A record the parser failed stays failed (endReading moves a failed record only when it has passages).
+    await brain.reading.finish(recordId, "read");
+    return { handover: "The source has no text. Nothing was read." };
+  }
   const sections = await brain.reading.sections();
   const types = await brain.reading.types();
   const codes = new Set(sections.map((s) => s.code));
