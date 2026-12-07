@@ -65,6 +65,44 @@ export const STEP_VERB_WORDS: Readonly<Record<string, string>> = {
   replace_applied: "değişiklik uygulandı",
 };
 
+/**
+ * What a step tried, as a noun, for a line whose verdict is said beside it (Sorunlar): "kayit.pdf
+ * indirme" then "engellendi", never "indirildi" beside "olmadı". Every verb of STEP_VERB_WORDS has one.
+ */
+export const STEP_NOUN_WORDS: Readonly<Record<string, string>> = {
+  queued: "sıraya alma",
+  found: "arama",
+  fetched: "indirme",
+  read: "okuma",
+  wrote: "yazma",
+  guessed: "tahmin",
+  doubted: "şüphe işareti",
+  checked: "kontrol",
+  flagged: "işaretleme",
+  merged: "birleştirme",
+  sorted: "sıralama",
+  asked: "model sorusu",
+  scored: "puanlama",
+  learned: "öğrenme",
+  briefed: "özet",
+  stopped: "durdurma",
+  skipped: "atlama",
+  failed: "işlem",
+  ran: "çalışma",
+  answered: "cevap yazma",
+  timed: "süre ölçümü",
+  sent: "kaynak seçimi",
+  extra: "ek kaynak",
+  split: "soru bölme",
+  repaired: "onarım",
+  judged: "değerlendirme",
+  not_judged: "değerlendirme",
+  "not graded": "puanlama",
+  end_dates: "bitiş tarihleri",
+  end_dates_applied: "bitiş tarihleri",
+  replace_applied: "değişiklik",
+};
+
 /** The state's own word when a step did not go through. It takes the place of the verb, so nothing is said twice. */
 const STATE_WORDS: Readonly<Record<string, string>> = {
   failed: "yapılamadı",
@@ -155,10 +193,9 @@ export function stepLine(
 ): string {
   if (step.verb === "timed" && step.state === "ok") return "Cevap hazır";
   const { name, tail } = detailOf(step.verb, step.target);
-  const done =
-    (withState ? STATE_WORDS[step.state] : undefined) ??
-    STEP_VERB_WORDS[step.verb] ??
-    "işlem yapıldı";
+  const done = withState
+    ? (STATE_WORDS[step.state] ?? STEP_VERB_WORDS[step.verb] ?? "işlem yapıldı")
+    : (STEP_NOUN_WORDS[step.verb] ?? "işlem");
   const said = name === null ? upper(done) : `${name} ${done}`;
   const more =
     step.state === "ok" && step.claims > 0 ? `${count(String(step.claims))} bilgi` : tail;

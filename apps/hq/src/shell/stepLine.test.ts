@@ -2,7 +2,14 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { step } from "../test/fixtures.js";
-import { CONTRACT_VERBS, costWord, hhmm, STEP_VERB_WORDS, stepLine } from "./stepLine.js";
+import {
+  CONTRACT_VERBS,
+  costWord,
+  hhmm,
+  STEP_NOUN_WORDS,
+  STEP_VERB_WORDS,
+  stepLine,
+} from "./stepLine.js";
 
 const line = (rest: Parameters<typeof step>[1]) => stepLine(step(1, rest));
 const RAW =
@@ -92,5 +99,17 @@ describe("times and costs", () => {
     expect(costWord(0.000327)).toBe("< 0,01 $");
     expect(costWord(0.0099)).toBe("< 0,01 $");
     expect(costWord(0)).toBe("");
+  });
+});
+
+describe("a line of Sorunlar says what was tried, then the verdict once", () => {
+  it("every verb has a noun form, and a failed fetch never says it was fetched", () => {
+    for (const verb of Object.keys(STEP_VERB_WORDS)) expect(STEP_NOUN_WORDS[verb]).toBeTruthy();
+    const line = stepLine(
+      { verb: "fetched", target: "kayit.pdf", state: "failed", claims: 0 },
+      false,
+    );
+    expect(line).toBe("kayit.pdf indirme");
+    expect(line).not.toMatch(/indirildi|yapılamadı/);
   });
 });
