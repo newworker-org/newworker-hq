@@ -205,6 +205,80 @@ const ROWS: Row[] = [
     WAIT(),
   ],
   ["fetch failed, bare", faultOf(new TypeError("fetch failed")), WAIT()],
+  // Second review R2, 2: the SDK raises APIConnectionError only when fetch itself failed; on a Cloudflare Worker
+  // what lies under it does not read like Node's.
+  [
+    "connection lost on a Cloudflare Worker",
+    provider(
+      "APIConnectionError",
+      null,
+      null,
+      "Connection error.",
+      null,
+      "Error: Network connection lost.",
+    ),
+    WAIT(),
+  ],
+  [
+    "a Worker's internal error under a connection error",
+    provider("APIConnectionError", null, null, "Connection error.", null, "Error: internal error"),
+    WAIT(),
+  ],
+  [
+    "a connection error over an error that does not read as a network one",
+    provider(
+      "APIConnectionError",
+      null,
+      null,
+      "Connection error.",
+      null,
+      "TypeError: Cannot read properties of undefined (reading 'get')",
+    ),
+    WAIT(),
+  ],
+  // Second review R2, 3: a slow line, not the file.
+  [
+    "400 request_body_timeout code",
+    provider(
+      "BetaRequestBodyTimeoutError",
+      400,
+      "invalid_request_error",
+      "400 request body was not received in time",
+      "request_body_timeout",
+    ),
+    WAIT("timeout"),
+  ],
+  // Second review R2, 4: a setting of ours in config/, like the 404 for a model name.
+  [
+    "400 max_tokens over the model's limit",
+    provider(
+      "BadRequestError",
+      400,
+      "invalid_request_error",
+      "400 max_tokens: 128000 > 64000, which is the maximum allowed number of output tokens for ornek-model",
+    ),
+    WAIT(),
+  ],
+  [
+    "400 a parameter the routed model does not take",
+    provider(
+      "BadRequestError",
+      400,
+      "invalid_request_error",
+      "400 `temperature` may only be set to 1 when thinking is enabled",
+    ),
+    WAIT(),
+  ],
+  [
+    "400 an unknown parameter",
+    provider(
+      "BadRequestError",
+      400,
+      "invalid_request_error",
+      "400 output_config.effort: Extra inputs are not permitted",
+    ),
+    WAIT(),
+  ],
   [
     "abort",
     faultOf(Object.assign(new Error("This operation was aborted"), { name: "AbortError" })),
@@ -232,6 +306,16 @@ const ROWS: Row[] = [
     FOR_GOOD(),
   ],
   [
+    "400 input and max_tokens over the context: the input's length",
+    provider(
+      "BadRequestError",
+      400,
+      "invalid_request_error",
+      "400 input length and `max_tokens` exceed context limit: 190000 + 64000 > 200000, decrease input length or `max_tokens` and try again",
+    ),
+    FOR_GOOD(),
+  ],
+  [
     "413 too large",
     provider(
       "ContentTooLargeError",
@@ -252,19 +336,13 @@ const ROWS: Row[] = [
     faultOf(new TypeError("Cannot read properties of undefined")),
     NOT_KNOWN,
   ],
+
+  ["409 conflict", provider("ConflictError", 409, "conflict_error", "409 conflict"), NOT_KNOWN],
   [
-    "a connection error over a fault in our own code",
-    provider(
-      "APIConnectionError",
-      null,
-      null,
-      "Connection error.",
-      null,
-      "TypeError: Cannot read properties of undefined (reading 'get')",
-    ),
+    "501 not implemented: never passes",
+    provider("InternalServerError", 501, null, "501"),
     NOT_KNOWN,
   ],
-  ["409 conflict", provider("ConflictError", 409, "conflict_error", "409 conflict"), NOT_KNOWN],
   [
     "431 headers too large",
     provider("RequestHeaderFieldsTooLargeError", 431, null, "431"),

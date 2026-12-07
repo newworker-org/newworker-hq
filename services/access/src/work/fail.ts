@@ -3,8 +3,8 @@
 // A call is sorted by what its error MEANS, not only by its status. One question decides: is anything about this
 // file (this request) wrong?
 //   - No: the provider is down or overloaded, a rate limit or the provider's spend limit, no credit left, a key that
-//     was refused, a model name the provider does not know, a lost connection, a timeout, our own month lock busy,
-//     the level 3 hold. Asking again later can work: the task waits, with a wait note, and the loop takes it again,
+//     was refused, a model name the provider does not know or a setting of ours in config/ it refuses, a lost
+//     connection, a timeout (also a body that did not arrive in time), our own month lock busy, the level 3 hold. Asking again later can work: the task waits, with a wait note, and the loop takes it again,
 //     at most once an hour, for as long as it takes. The reason is the nearest existing code ("model_down",
 //     "timeout", "held_back", "cap").
 //   - Yes: the request's own content was refused (too large after our own splitting, not valid, unprocessable), or
@@ -78,6 +78,14 @@ const NETWORK =
 const ACCOUNT_WORDS =
   /credit|billing|balance|spend(ing)? limit|usage limit|payment|plans? ?& ?billing/i;
 /**
+ * A 400 that names a parameter our config sets (config/models.yaml and the cards): the model, max_tokens, thinking
+ * and its budget, temperature, top_p, top_k, effort, a beta header, a parameter the model does not take.
+ */
+const CONFIG_WORDS =
+  /\b(max_tokens|thinking|budget_tokens|temperature|top_p|top_k|effort|output_config|anthropic-beta|model)\b|extra inputs are not permitted|not supported (for|by|on) this model/i;
+/** A 400 about the length of the input: the request's own, even when it names max_tokens. */
+const LENGTH_WORDS = /prompt is too long|input length|context (limit|window)/i;
+/**
  * error.details.error_code values (resources/shared.ts) about the organisation, its spend, its keys or its
  * encryption, never the request: with any status, nothing about the file is wrong.
  */
@@ -119,12 +127,13 @@ export const FAILURE_TABLE: readonly FailureRow[] = [
     failure: () => wait("timeout", "the model did not answer in time"),
   },
   {
+    // The SDK raises APIConnectionError only when fetch itself failed (client.ts: no middleware is set, so nothing
+    // of ours is wrapped in it). What lies under it differs by runtime: "fetch failed" on Node, "Network connection
+    // lost." or "internal error" on a Cloudflare Worker (second review R2, finding 2). So the class alone decides.
     when: "no status, the connection was lost or refused",
     applies: (f) =>
       f.status === null &&
-      ((f.name === "APIConnectionError" && (f.under === null || NETWORK.test(f.under))) ||
-        NETWORK.test(f.message) ||
-        NETWORK.test(f.under ?? "")),
+      (f.name === "APIConnectionError" || NETWORK.test(f.message) || NETWORK.test(f.under ?? "")),
     failure: () => wait("model_down", "the model could not be reached"),
   },
   {
@@ -173,9 +182,25 @@ export const FAILURE_TABLE: readonly FailureRow[] = [
     failure: () => wait("model_down", "the provider's account has no credit or reached a limit"),
   },
   {
+    // Second review R2, finding 3: the body did not arrive in time (a slow line), nothing about the request.
+    when: "400 request_body_timeout: the body did not arrive in time",
+    applies: (f) => f.code === "request_body_timeout",
+    failure: () => wait("timeout", "the request did not reach the provider in time"),
+  },
+  {
     when: "413 request_too_large: too large after our own splitting",
     applies: is(413),
     failure: () => lasting("the request is too large for the provider"),
+  },
+  {
+    // Second review R2, finding 4: a 400 about a setting of ours in config/ (max_tokens over the model's limit, a
+    // parameter the routed model does not take: thinking, temperature ...), not about the file. A config fix, like
+    // the 404 for a model name: it waits. A 400 about the length of the input stays the request's own.
+    when: "400 invalid_request_error about a setting in config/ (max_tokens, thinking, temperature ...)",
+    applies: (f) =>
+      f.status === 400 && CONFIG_WORDS.test(f.message) && !LENGTH_WORDS.test(f.message),
+    failure: () =>
+      wait("model_down", "the provider refused a setting of ours; see config/models.yaml"),
   },
   {
     when: "400 invalid_request_error: the request's own content",
@@ -193,8 +218,9 @@ export const FAILURE_TABLE: readonly FailureRow[] = [
     failure: () => wait("timeout", "the model did not answer in time"),
   },
   {
-    when: "500 to 599: api_error, 503, 529 overloaded_error",
-    applies: (f) => f.status !== null && f.status >= 500 && f.status <= 599,
+    // 501 Not Implemented never passes: it is not known (tried UNKNOWN_TRIES times), never a wait for ever.
+    when: "500 to 599 but 501: api_error, 503, 529 overloaded_error",
+    applies: (f) => f.status !== null && f.status >= 500 && f.status <= 599 && f.status !== 501,
     failure: () => wait("model_down", "the provider is down or overloaded"),
   },
   {
