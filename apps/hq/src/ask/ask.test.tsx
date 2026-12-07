@@ -101,10 +101,14 @@ describe("one answer, top to bottom (ask.md section 3)", () => {
     await user.click(list as HTMLElement);
     expect(list?.getAttribute("aria-expanded")).toBe("true");
     expect(panel.getAllByText("Örnek sözleşme.pdf").length).toBeGreaterThan(0);
-    // Kopyala, Sakla and "…": names on screen, the key on hover. No control that does nothing.
+    // Kopyala and "…": names on screen, the key on hover. No control that does nothing. Sakla is not
+    // one of the approved actions under an answer: it waits in "…" (SW5, M14).
     const tips = Array.from(side().querySelectorAll("[role=tooltip]")).map((t) => t.textContent);
-    expect(tips).toEqual(expect.arrayContaining(["Sakla  k", "Kopyala  c", "Daha fazla"]));
-    expect(panel.getAllByRole("button", { name: "Sakla" }).length).toBeGreaterThan(0);
+    expect(tips).toEqual(expect.arrayContaining(["Kopyala  c", "Daha fazla"]));
+    expect(panel.queryByRole("button", { name: "Sakla" })).toBeNull();
+    await user.click(panel.getAllByRole("button", { name: "Daha fazla" }).at(-1) as HTMLElement);
+    expect(await screen.findByRole("menuitem", { name: "Sakla" })).toBeTruthy();
+    await user.keyboard("{Escape}");
     expect(panel.queryByRole("button", { name: /Düzelt|Daha derin/ })).toBeNull();
   });
 
@@ -263,11 +267,11 @@ describe("the nine states and the two more (ask.md section 5)", () => {
 
   it("not saved: a keep that is not stored shows Kaydedilmedi on the answer", async () => {
     const { user } = await inPanel("not-saved");
-    await user.click(within(side()).getAllByRole("button", { name: "Sakla" })[0] as HTMLElement);
+    await user.click(within(side()).getAllByRole("button", { name: "Daha fazla" })[0] as HTMLElement);
+    await user.click(await screen.findByRole("menuitem", { name: "Sakla" }));
     expect(within(side()).getAllByText("Kaydedilmedi").length).toBe(2);
-    expect(
-      within(side()).getAllByRole("button", { name: "Sakla" })[0]?.getAttribute("aria-pressed"),
-    ).toBe("false");
+    await user.click(within(side()).getAllByRole("button", { name: "Daha fazla" })[0] as HTMLElement);
+    expect(await screen.findByRole("menuitem", { name: "Sakla" })).toBeTruthy();
   });
 });
 
@@ -378,9 +382,6 @@ describe("keys", () => {
     await user.keyboard("{Escape}");
     await user.keyboard("k");
     expect(within(side()).getByText(/^Saklandı/)).toBeTruthy();
-    expect(
-      within(side()).getAllByRole("button", { name: "Sakla" }).at(-1)?.getAttribute("aria-pressed"),
-    ).toBe("true");
     await user.keyboard("z");
     expect(within(side()).queryByText(/^Saklandı/)).toBeNull();
     await user.keyboard("c");
@@ -408,9 +409,8 @@ describe("keys", () => {
     });
     const more = () =>
       within(side()).getAllByRole("button", { name: "Daha fazla" }).at(-1) as HTMLElement;
-    const keep = () =>
-      within(side()).getAllByRole("button", { name: "Sakla" }).at(-1) as HTMLElement;
-    await user.click(keep());
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "Sakla" }));
     await user.click(more());
     await user.click(await screen.findByRole("menuitem", { name: "Bilgi eksik" }));
     // A copy after the flag: the last mark is no longer the flag.
@@ -419,7 +419,9 @@ describe("keys", () => {
     );
     await user.click(more());
     await user.click(await screen.findByRole("menuitem", { name: "İşareti kaldır" }));
-    expect(keep().getAttribute("aria-pressed")).toBe("true");
+    await user.click(more());
+    expect(await screen.findByRole("menuitem", { name: "Saklamayı bırak" })).toBeTruthy();
+    await user.keyboard("{Escape}");
     await user.click(more());
     expect(await screen.findByRole("menuitem", { name: "Bilgi eksik" })).toBeTruthy();
   });

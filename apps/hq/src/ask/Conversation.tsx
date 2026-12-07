@@ -313,7 +313,7 @@ export function Conversation({ size }: { size: "panel" | "page" }) {
       >
         {/* One centred column (his 3 Dec 8:53 PM): the question, the answer and the field share
             its edges, 760 px with 16 px sides as the field's. Margin notes hang outside it. */}
-        <div className={`${COLUMN} flex min-h-full flex-col gap-14 pt-10 pb-3`}>
+        <div className={`${COLUMN} flex min-h-full flex-col gap-8 pt-8 pb-3`}>
           {empty ? (
             <Empty />
           ) : ask.live ? (
