@@ -401,6 +401,19 @@ def test_a_phone_written_90_with_no_plus_is_found_compact() -> None:
     assert texts("Kod 906281234567 son") == []
 
 
+def test_a_phone_written_spaced_with_90_or_90_in_brackets_is_found() -> None:
+    assert texts("Tel 90 528 123 45 67 ara.") == [("phone", "90 528 123 45 67")]
+    assert texts("Tel (90) 528 123 45 67 ara.") == [("phone", "(90) 528 123 45 67")]
+    assert texts("Tel (90)528 123 45 67 ara.") == [("phone", "(90)528 123 45 67")]
+    assert texts("Tel 90  528 123 45 67 ara.") == [("phone", "90  528 123 45 67")]
+    assert texts("Tel (90)   (528) 123 45 67") == [("phone", "(90)   (528) 123 45 67")]
+    # Twins: a wrong area digit, a digit before, four spaces, and a line break after the 90.
+    assert texts("Kod (90) 628 123 45 67 son.") == []
+    assert texts("Kod 1(90) 528 123 45 67 son.") == []
+    assert texts("Kod 90    528 123 45 67 son.") == []
+    assert texts("Kod 90\n528 123 45 67 son.") == []
+
+
 def test_a_card_glued_to_letters_or_a_sign_is_found() -> None:
     for body in (f"A{CARD16}", f"{CARD16}B", f"_{CARD16}", f"-{CARD16}", f"Kart{CARD16}son"):
         assert texts(body) == [("card", CARD16)]

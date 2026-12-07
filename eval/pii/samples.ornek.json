@@ -1047,5 +1047,37 @@
     "note": "Twin: 90 spaced, glued to a digit before it",
     "text": "Örnek kod 190 528 123 45 67 son.",
     "spans": []
+  },
+  {
+    "note": "Örnek Can: phone written '(90) 528 123 45 67'",
+    "text": "Örnek Can Tel (90) 528 123 45 67 ara.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 14,
+        "end": 32
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written 90 and two spaces",
+    "text": "Örnek Can Tel 90  528 123 45 67 ara.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 14,
+        "end": 31
+      }
+    ]
+  },
+  {
+    "note": "Twin: (90) with a wrong area digit",
+    "text": "Örnek kod (90) 628 123 45 67 son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 then four spaces",
+    "text": "Örnek kod 90    528 123 45 67 son.",
+    "spans": []
   }
 ]

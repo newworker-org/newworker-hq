@@ -228,9 +228,11 @@ const PHONE = new RegExp(
 const PHONE_90 = /(?<![0-9+])90[2-5][0-9]{9}(?![0-9])/gu;
 
 /** The same written spaced: 90, a space, dot or dash, then the 10 national digits starting 2 to
- * 5, grouped as a phone is ("90 528 123 45 67", "90 (528) 123 45 67"). */
+ * 5, grouped as a phone is ("90 528 123 45 67", "90 (528) 123 45 67"); also "(90) 528 ..." and
+ * up to 3 spaces after the 90. A line break after the 90 stays out on purpose: a 90 ending one
+ * line and a number starting the next are too often two things. */
 const PHONE_90_SPACED = new RegExp(
-  `(?<![0-9+])90(?:${WS_LINE}|[.-])(?:\\([2-5][0-9]{2}\\)|[2-5][0-9]{2})${SEP}?[0-9]{3}${SEP}?[0-9]{2}${SEP}?[0-9]{2}(?![0-9])`,
+  `(?<![0-9+])(?:90(?:${WS_LINE}{1,3}|[.-])|\\(90\\)(?:${WS_LINE}{1,3}|[.-])?)(?:\\([2-5][0-9]{2}\\)|[2-5][0-9]{2})${SEP}?[0-9]{3}${SEP}?[0-9]{2}${SEP}?[0-9]{2}(?![0-9])`,
   "gu",
 );
 
@@ -478,7 +480,7 @@ const AFTER: Record<PiiKind, (c: string) => boolean> = {
 const HEAD = new RegExp(
   `(?<![0-9])(?=` +
     `[1-9][0-9]{10}|[1-9][0-9]{2}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{2}` +
-    `|\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]|90(?:${WS_LINE}|[.-])\\(?[2-5]` +
+    `|\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]|90(?:${WS_LINE}{1,3}|[.-])\\(?[2-5]|\\(90\\)(?:${WS_LINE}{1,3}|[.-])?\\(?[2-5]` +
     `|(?:0[1-9]|[1-7][0-9]|8[01])${WS_LINE}[A-Z]` +
     `|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|${WS_LINE})[0-9])` +
     `|(?=[A-Za-z]{2}[0-9]{2})`,
@@ -499,7 +501,7 @@ const TC_GROUPED = new RegExp(
   "uy",
 );
 const PHONE_HEAD = new RegExp(
-  `\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]|90(?:${WS_LINE}|[.-])\\(?[2-5]`,
+  `\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]|90(?:${WS_LINE}{1,3}|[.-])\\(?[2-5]|\\(90\\)(?:${WS_LINE}{1,3}|[.-])?\\(?[2-5]`,
   "uy",
 );
 const PLATE_HEAD = new RegExp(`(?:0[1-9]|[1-7][0-9]|8[01])${WS_LINE}[A-Z]`, "uy");
@@ -594,12 +596,12 @@ const ENDS: [PiiKind, string, (t: Points, p: number, keep: (q: number) => boolea
       "phone",
       "(+09",
       (t, p, keep) => {
-        // After its 11th, 12th or 14th digit (0, +90, 90 or 0090 and ten more), within the 20
-        // characters a phone is written in.
+        // After its 11th, 12th or 14th digit (0, +90, 90 or 0090 and ten more), within the 24
+        // characters a phone is written in ("(90)   (528) 123 45 67" is 22).
         if (sticky(PHONE_HEAD, t.text, t.unit[p] as number) === null) return [];
         const out: number[] = [];
         let digits = 0;
-        for (let q = p; q < Math.min(t.length, p + 20); q++) {
+        for (let q = p; q < Math.min(t.length, p + 24); q++) {
           const c = t.chars[q] as string;
           if (!(isDigit(c) || ".()+-".includes(c) || isSpace(c))) break;
           if (!isDigit(c)) continue;

@@ -190,11 +190,14 @@ after."""
 
 
 _PHONE_90_SPACED = re.compile(
-    r"(?<![0-9+])90(?:[^\S\r\n]|[.-])(?:\([2-5][0-9]{2}\)|[2-5][0-9]{2})"
+    r"(?<![0-9+])(?:90(?:[^\S\r\n]{1,3}|[.-])|\(90\)(?:[^\S\r\n]{1,3}|[.-])?)"
+    r"(?:\([2-5][0-9]{2}\)|[2-5][0-9]{2})"
     r"[\s.-]?[0-9]{3}[\s.-]?[0-9]{2}[\s.-]?[0-9]{2}(?![0-9])"
 )
 """The same written spaced: 90, a space, dot or dash, then the 10 national digits starting 2 to 5,
-grouped as a phone is ("90 528 123 45 67", "90 (528) 123 45 67")."""
+grouped as a phone is ("90 528 123 45 67", "90 (528) 123 45 67"); also "(90) 528 ..." and up to
+3 spaces after the 90. A line break after the 90 stays out on purpose: a 90 ending one line and a
+number starting the next are too often two things."""
 
 
 def _phone_spans(body: str) -> list[Span]:
@@ -447,7 +450,8 @@ _IBAN_CHAR = _Chars(r"[A-Za-z0-9]")
 _HEAD = re.compile(
     r"(?<![0-9])(?="
     r"[1-9][0-9]{10}|[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}"
-    r"|\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]|90(?:[^\S\r\n]|[.-])\(?[2-5]"
+    r"|\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]|90(?:[^\S\r\n]{1,3}|[.-])\(?[2-5]"
+    r"|\(90\)(?:[^\S\r\n]{1,3}|[.-])?\(?[2-5]"
     r"|(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]"
     r"|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|[^\S\r\n])[0-9])"
     r"|(?=[A-Za-z]{2}[0-9]{2})"
@@ -461,7 +465,8 @@ _TLD_CHAR = _Chars(r"[^\W\d_]")
 _TC_WHOLE = re.compile(r"[1-9][0-9]{10}")
 _TC_GROUPED = re.compile(r"[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}")
 _PHONE_HEAD = re.compile(
-    r"\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]|90(?:[^\S\r\n]|[.-])\(?[2-5]"
+    r"\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]|90(?:[^\S\r\n]{1,3}|[.-])\(?[2-5]"
+    r"|\(90\)(?:[^\S\r\n]{1,3}|[.-])?\(?[2-5]"
 )
 _PHONE_CHARS = re.compile(r"[0-9.()+\s-]*")
 _PLATE_HEAD = re.compile(r"(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]")
@@ -493,10 +498,11 @@ def _tc_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
 
 def _phone_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
     """Where a phone number that starts at p ends, read alone: after its 11th, 12th or 14th digit
-    (0, +90, 90 or 0090 and ten more), within the 20 characters a phone is written in."""
+    (0, +90, 90 or 0090 and ten more), within the 24 characters a phone is written in ("(90)   (528)
+    123 45 67" is 22)."""
     if not _PHONE_HEAD.match(body, p):
         return []
-    stretch = _PHONE_CHARS.match(body, p, min(len(body), p + 20))
+    stretch = _PHONE_CHARS.match(body, p, min(len(body), p + 24))
     last = p if stretch is None else stretch.end()
     out: list[int] = []
     digits = 0
