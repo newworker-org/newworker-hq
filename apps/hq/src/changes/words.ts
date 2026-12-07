@@ -152,6 +152,8 @@ export const TELL = {
   another: "Yeni bir istek yaz",
   cancel: "Vazgeç",
   empty: "Önce ne yanlış olduğunu yazın.",
+  marker:
+    "Metin [bilgi: ile başlayamaz. Bir bilgiyi düzeltmek için o bilginin sayfasından anlatın.",
   tooLong: (max: number) => `En çok ${max.toLocaleString("tr-TR")} karakter olabilir.`,
   refused: {
     bad_request: "İstek kabul edilmedi. Metni kontrol edin; yazdığınız duruyor.",

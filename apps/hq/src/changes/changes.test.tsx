@@ -14,7 +14,7 @@ import {
   recordSheet,
 } from "@hq/contracts";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -664,6 +664,20 @@ describe("Düzeltici'ye anlat", () => {
     await user.click(screen.getByRole("button", { name: "Öneri iste" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Önce ne yanlış olduğunu yazın.");
     expect(calls.filter((c) => c.call.startsWith("POST"))).toHaveLength(0);
+  });
+
+  it("refuses a typed text that starts with a fact's marker, in the panel and on a fact's sheet alike", async () => {
+    for (const claimId of [undefined, uuid(56)]) {
+      const { user, calls } = show(<TellForm slug={SLUG} claimId={claimId} />, {
+        [changes]: [200, { sets: [] }],
+      });
+      await user.click(screen.getByLabelText(/Ne yanlış/));
+      await user.paste(`[bilgi:${uuid(57)}]\nÖrnek bir yanlış`);
+      await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+      expect((await screen.findByRole("alert")).textContent).toMatch(/\[bilgi: ile başlayamaz/);
+      expect(calls.filter((c) => c.call.startsWith("POST"))).toHaveLength(0);
+      cleanup();
+    }
   });
 
   it("never reads the task's steps (that route answers 404): a set that failed ends the wait with its own sentence", async () => {

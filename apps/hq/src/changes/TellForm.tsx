@@ -71,7 +71,15 @@ export function TellForm({
   const mark = claimId === undefined ? "" : `[bilgi:${claimId}]\n`;
   const room = INSTRUCTION_MAX - mark.length;
   const trimmed = text.trim();
-  const problem = trimmed === "" ? TELL.empty : trimmed.length > room ? TELL.tooLong(room) : null;
+  // A typed marker would name a fact with no sheet behind it, or be a second one: the service refuses both.
+  const problem =
+    trimmed === ""
+      ? TELL.empty
+      : /^\[bilgi:/i.test(trimmed)
+        ? TELL.marker
+        : trimmed.length > room
+          ? TELL.tooLong(room)
+          : null;
 
   const submit = async () => {
     if (problem !== null) {
