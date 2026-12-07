@@ -109,7 +109,7 @@ function Steps({ item, stalled, wait }: { item: Item; stalled: boolean; wait: Wa
             key={name}
             data-step={name}
             data-state={done ? "done" : now ? "now" : "next"}
-            className={`flex items-center gap-1.5 text-[12px] ${done ? "text-paper" : "text-grey-5"}`}
+            className={`flex items-center gap-1.5 text-num ${done ? "text-paper" : "text-grey-5"}`}
           >
             {now ? (
               <Alive className="live-blink" />
@@ -146,13 +146,13 @@ function Line({
     <li data-file={item.name} className="border-t border-grey-2 px-3 py-2.5 first:border-t-0">
       <div className="flex items-baseline justify-between gap-3">
         <span
-          className="min-w-0 truncate text-[13px]"
+          className="min-w-0 truncate text-name"
           title={item.path ? `${item.path}/${item.name}` : item.name}
         >
           {item.name}
         </span>
         {item.path !== "" && (
-          <span className="max-w-[45%] flex-none truncate text-[12px] text-grey-5">
+          <span className="max-w-[45%] flex-none truncate text-num text-grey-5">
             {item.path}
           </span>
         )}
@@ -160,7 +160,7 @@ function Line({
           <button
             type="button"
             aria-label={`Durdur: ${item.name}`}
-            className="flex-none cursor-pointer text-[12px] text-paper hover:text-grey-6"
+            className="flex-none cursor-pointer text-num text-paper hover:text-grey-6"
             onClick={stop}
           >
             Durdur
@@ -182,7 +182,7 @@ function Line({
       )}
       {at.note !== null && (
         <p
-          className={`mt-1.5 flex items-center gap-2 text-[12px] ${at.needsYou ? "text-paper" : "text-grey-6"}`}
+          className={`mt-1.5 flex items-center gap-2 text-num ${at.needsYou ? "text-paper" : "text-grey-6"}`}
         >
           {at.needsYou && <Alive />}
           {at.note}
@@ -236,7 +236,7 @@ export function EklePanel({
       className="absolute top-3 right-gutter z-20 flex max-h-[calc(100%-132px)] w-[min(380px,calc(100%-32px))] flex-col border border-grey-3 bg-grey-1"
     >
       <header className="flex items-center justify-between gap-3 border-b border-grey-2 px-3 py-2">
-        <h2 className="text-[14px] font-medium">Ekle · {name}</h2>
+        <h2 className="text-name font-medium">Ekle · {name}</h2>
         <button
           type="button"
           aria-label="Kapat"
@@ -288,13 +288,13 @@ export function EklePanel({
         />
       )}
       {upload.nothing !== null && !upload.planned && (
-        <p role="status" className="border-t border-grey-2 px-3 py-2 text-[13px] text-grey-6">
+        <p role="status" className="border-t border-grey-2 px-3 py-2 text-name text-grey-6">
           {upload.nothing}
         </p>
       )}
       {upload.lastBatch === null && !upload.planned && <LastDrops slug={slug} />}
       {items.length > 0 && !upload.planned && upload.lastBatch !== null && (
-        <p className="border-t border-grey-2 px-3 py-2 text-[13px]">
+        <p className="border-t border-grey-2 px-3 py-2 text-name">
           <ReviewLink slug={slug} batch={upload.lastBatch}>
             Bu yükleme Beyne ne kattı
           </ReviewLink>
@@ -302,7 +302,7 @@ export function EklePanel({
       )}
       {items.length > 0 && (
         <>
-          <div className="flex items-center justify-between gap-3 border-t border-grey-2 px-3 py-2 text-[12px] text-grey-6">
+          <div className="flex items-center justify-between gap-3 border-t border-grey-2 px-3 py-2 text-num text-grey-6">
             <span role="status">
               <b className="font-medium text-paper">{items.length}</b> dosya ·{" "}
               <b className="font-medium text-paper">{finished}</b> anlaşıldı
@@ -364,7 +364,7 @@ export function EklePanel({
               />
             ))}
             {items.length > SHOWN && (
-              <li className="border-t border-grey-2 px-3 py-2.5 text-[12px] text-grey-5">
+              <li className="border-t border-grey-2 px-3 py-2.5 text-num text-grey-5">
                 …ve {items.length - SHOWN} dosya daha
               </li>
             )}

@@ -32,7 +32,7 @@ function PublicChip() {
   // No read gives the link's time left yet: it is shown only in development, from the sample. (call)
   const left = import.meta.env.DEV ? SAMPLE_LINK_LEFT : null;
   return (
-    <span className="flex h-6 flex-none items-center gap-2 text-[12px] whitespace-nowrap text-grey-6">
+    <span className="flex h-6 flex-none items-center gap-2 text-num whitespace-nowrap text-grey-6">
       Dış Beyin
       {left && (
         <b className="font-medium text-paper" title="Bağlantının kalan süresi">

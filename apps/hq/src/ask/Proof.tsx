@@ -32,8 +32,8 @@ export function ProofView({ answerId, n }: { answerId: string; n: number }) {
     <div className="flex flex-col gap-4">
       <header className="flex items-center gap-3">
         <Dot fill={ink.fill} className="size-2" />
-        <b className="min-w-0 truncate text-[15px] font-medium">{source.title}</b>
-        <span className="text-[13px] text-grey-5">{KIND_WORDS[source.kind]}</span>
+        <b className="min-w-0 truncate text-name font-medium">{source.title}</b>
+        <span className="text-name text-grey-5">{KIND_WORDS[source.kind]}</span>
       </header>
       {/* The document's passages the answer gives (GET answers/:id: its sources of this record),
           in order, the cited one ruled in the document's colour. The API has no call for a
@@ -46,7 +46,7 @@ export function ProofView({ answerId, n }: { answerId: string; n: number }) {
               key={p.n}
               data-passage={p.n}
               data-cited={cited || undefined}
-              className={`border-l-2 pl-3.5 text-[16px] leading-[1.65] ${cited ? `text-paper ${ink.border}` : "border-grey-2 text-grey-6"}`}
+              className={`border-l-2 pl-3.5 text-head leading-[1.65] ${cited ? `text-paper ${ink.border}` : "border-grey-2 text-grey-6"}`}
             >
               {p.quote}
             </p>
@@ -54,8 +54,8 @@ export function ProofView({ answerId, n }: { answerId: string; n: number }) {
         })}
       </div>
       {statement !== undefined && (
-        <div className="grid gap-1 text-[14px] leading-[1.55] text-grey-6">
-          <span className="text-[12px] text-grey-5">Kaynak {n} · kontrol edildi</span>
+        <div className="grid gap-1 text-name leading-[1.55] text-grey-6">
+          <span className="text-num text-grey-5">Kaynak {n} · kontrol edildi</span>
           <p>{readDates(statement)}</p>
         </div>
       )}

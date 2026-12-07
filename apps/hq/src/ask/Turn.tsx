@@ -53,7 +53,7 @@ function AskBack({ answer }: { answer: Answer }) {
   const taken = back.picked !== null;
   return (
     <div className="grid max-w-[640px] gap-3.5 bg-grey-1 px-5 py-[18px]">
-      <p className="text-[16px] leading-[1.6] text-paper">{back.question}</p>
+      <p className="text-head leading-[1.6] text-paper">{back.question}</p>
       <fieldset className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0">
         <legend className="sr-only">{back.question}</legend>
         {back.choices.map((choice) => {
@@ -66,7 +66,7 @@ function AskBack({ answer }: { answer: Answer }) {
               aria-pressed={chosen}
               aria-disabled={!back.open || undefined}
               onClick={() => ask.pick(answer.id, choice.n)}
-              className={`inline-flex max-w-full items-center gap-2 px-3.5 py-2 text-left text-[14px] ${
+              className={`inline-flex max-w-full items-center gap-2 px-3.5 py-2 text-left text-name ${
                 chosen
                   ? "bg-paper font-medium text-night"
                   : quiet
@@ -111,7 +111,7 @@ function Yorum({
   const [open, setOpen] = useState(!checked);
   if (lines.length === 0) return null;
   return (
-    <div className="mt-3.5 grid justify-items-start gap-1 text-[14px] leading-[1.55] text-grey-6">
+    <div className="mt-3.5 grid justify-items-start gap-1 text-name leading-[1.55] text-grey-6">
       <button
         type="button"
         aria-expanded={open}
@@ -120,7 +120,7 @@ function Yorum({
           event.stopPropagation();
           setOpen((was) => !was);
         }}
-        className="inline-flex cursor-pointer items-center gap-2 py-0.5 text-[13px] text-grey-5 hover:text-paper"
+        className="inline-flex cursor-pointer items-center gap-2 py-0.5 text-name text-grey-5 hover:text-paper"
       >
         <span>
           Yorum · {lines.length} satır{checked ? "" : " · Doğrulanmadı"}
@@ -161,7 +161,7 @@ function Status({ turn, id }: { turn: TurnData; id: string }) {
         aria-expanded={open}
         aria-controls={id}
         onClick={() => ask.toggleSteps(answer.id)}
-        className="inline-flex cursor-pointer items-center gap-2.5 self-start py-1 text-[13px] text-grey-6 tabular-nums hover:text-paper"
+        className="inline-flex cursor-pointer items-center gap-2.5 self-start py-1 text-name text-grey-6 tabular-nums hover:text-paper"
       >
         {/* The sign folds to one line. Only the steps that really ran are counted; no yellow. */}
         <span>{foldLine(answer, steps, total)}</span>
@@ -172,7 +172,7 @@ function Status({ turn, id }: { turn: TurnData; id: string }) {
         />
       </button>
       {open && (
-        <div id={id} className="mt-1.5 grid gap-1 pl-0.5 text-[14px] leading-[1.5] text-grey-6">
+        <div id={id} className="mt-1.5 grid gap-1 pl-0.5 text-name leading-[1.5] text-grey-6">
           {steps.map((step) => (
             <div key={step.n}>
               <span className="inline-block w-[64px] tabular-nums text-grey-5">
@@ -240,12 +240,12 @@ export function Turn({
       {/* His own question on the right of the column, the Brain's answer on the left. */}
       <div
         data-question=""
-        className="mb-6 w-fit max-w-[80%] self-end bg-grey-1 px-4 py-2.5 text-[15px] leading-[1.5] break-words text-paper"
+        className="mb-6 w-fit max-w-[80%] self-end bg-grey-1 px-4 py-2.5 text-name leading-[1.5] break-words text-paper"
       >
         {answer.question}
       </div>
       {turn.unsaved === "question" && (
-        <p role="status" className="-mt-4 mb-4 self-end text-[13px] text-grey-5">
+        <p role="status" className="-mt-4 mb-4 self-end text-name text-grey-5">
           Kaydedilmedi
         </p>
       )}
@@ -254,14 +254,14 @@ export function Turn({
       ) : turn.waitEnded === true && answer.state === "working" ? (
         // The wait for this answer ran out: nothing runs the loop on a timer, so it may never come.
         <div className="grid justify-items-start gap-3">
-          <p role="alert" className="text-[18px] leading-[1.62]">
+          <p role="alert" className="text-head leading-[1.62]">
             {turn.lost === undefined ? "Cevap gelmedi." : LOST[turn.lost]}
           </p>
           {turn.lost === undefined && (
             <button
               type="button"
               onClick={() => ask.retry(answer.id)}
-              className="cursor-pointer bg-grey-2 px-3.5 py-2 text-[14px] text-paper hover:bg-grey-3"
+              className="cursor-pointer bg-grey-2 px-3.5 py-2 text-name text-paper hover:bg-grey-3"
             >
               Tekrar dene
             </button>
@@ -269,13 +269,13 @@ export function Turn({
         </div>
       ) : failed ? (
         <div className="grid justify-items-start gap-3">
-          <p role="alert" className="text-[18px] leading-[1.62]">
+          <p role="alert" className="text-head leading-[1.62]">
             Cevap yazılamadı.
           </p>
           <button
             type="button"
             onClick={() => ask.retry(answer.id)}
-            className="cursor-pointer bg-grey-2 px-3.5 py-2 text-[14px] text-paper hover:bg-grey-3"
+            className="cursor-pointer bg-grey-2 px-3.5 py-2 text-name text-paper hover:bg-grey-3"
           >
             Yeniden dene
           </button>
@@ -291,7 +291,7 @@ export function Turn({
             // Nothing was checked: a locked outline and the sentence (frame section 5, line 8).
             <p
               data-locked=""
-              className="max-w-[62ch] border border-grey-3 px-4 py-3 text-[18px] leading-[1.62] text-grey-6"
+              className="max-w-[62ch] border border-grey-3 px-4 py-3 text-head leading-[1.62] text-grey-6"
             >
               Bu bilgi kapalı bir alanda. Erişim isteyin.
             </p>
@@ -301,8 +301,8 @@ export function Turn({
               // Scene "Henüz yok": the sentence in the answer face, the gap line under it.
               <div className="max-w-[62ch]">
                 <span className="sr-only">Bilinen</span>
-                <p className="text-[18px] leading-[1.62] text-paper">{NOT_KNOWN}</p>
-                <p className="mt-3.5 text-[13px] text-grey-6">Eksik olarak kaydedildi</p>
+                <p className="text-head leading-[1.62] text-paper">{NOT_KNOWN}</p>
+                <p className="mt-3.5 text-name text-grey-6">Eksik olarak kaydedildi</p>
               </div>
             ) : (
               <AnswerText answer={answer} claims={p.bilinen} open={openPaper}>
@@ -323,7 +323,7 @@ export function Turn({
         <div className="mt-[22px] flex flex-wrap items-center gap-x-[18px] gap-y-1.5">
           {answered && !p.notKnown && <Sources answer={answer} open={openPaper} />}
           <Actions turn={turn} moreOpen={flagOpen} setMoreOpen={setFlagOpen} />
-          <div aria-live="polite" className="min-h-4 w-full text-[12px] text-grey-5">
+          <div aria-live="polite" className="min-h-4 w-full text-num text-grey-5">
             {meta.text}
             {meta.undo && (
               <>

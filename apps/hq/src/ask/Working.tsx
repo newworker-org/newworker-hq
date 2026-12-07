@@ -259,12 +259,12 @@ export function Working({ steps }: { steps: readonly Step[] }) {
       className="flex min-h-[30px] flex-wrap items-center gap-x-4 gap-y-1"
     >
       <Thought step={playing} />
-      <span className="text-[15px] text-paper">
+      <span className="text-name text-paper">
         {phase.sentence}
         <span className="text-grey-5">…</span>
       </span>
       {/* On a phone the names are left out: the sentence says the step (preview, phone). */}
-      <span className="ml-auto flex gap-1.5 text-[12px] text-grey-5 max-[640px]:hidden">
+      <span className="ml-auto flex gap-1.5 text-num text-grey-5 max-[640px]:hidden">
         {STEP_NAMES.map((name, i) => {
           const own = NAME_STEPS[i] ?? [];
           const on = own.some((k) => phase.on.includes(k));

@@ -14,7 +14,7 @@ import { dayOf, dayWord } from "./format.js";
 import { useAsk } from "./store.js";
 import type { Conversation } from "./types.js";
 
-const label = "px-3 pt-3 pb-1.5 text-[12px] font-medium text-grey-5";
+const label = "px-3 pt-3 pb-1.5 text-num font-medium text-grey-5";
 
 function titleOf(c: Conversation): string {
   return c.title ?? `${c.turns} soru soruldu`;
@@ -44,8 +44,8 @@ function BrainLine() {
     enabled: ask.brain !== undefined,
   }).data;
   return (
-    <div data-rail-brain="" className="mt-auto flex-none p-3 text-[12px] text-grey-5">
-      <b className="block truncate text-[13px] font-medium text-grey-6">{name}</b>
+    <div data-rail-brain="" className="mt-auto flex-none p-3 text-num text-grey-5">
+      <b className="block truncate text-name font-medium text-grey-6">{name}</b>
       {counts && (
         <span className="tabular-nums">
           {n(counts.facts)} bilgi · {n(counts.checked)} doğrulanmış
@@ -73,16 +73,16 @@ export function Rail() {
         run();
         done();
       }}
-      className={`block w-full flex-none cursor-pointer border-l-2 px-3 py-2 text-left text-[14px] hover:bg-grey-2 hover:text-paper ${selected ? "border-paper bg-grey-2 text-paper" : "border-transparent text-grey-6"}`}
+      className={`block w-full flex-none cursor-pointer border-l-2 px-3 py-2 text-left text-name hover:bg-grey-2 hover:text-paper ${selected ? "border-paper bg-grey-2 text-paper" : "border-transparent text-grey-6"}`}
     >
       <span className="block truncate">{text}</span>
-      {when !== undefined && <small className="block text-[12px] text-grey-5">{when}</small>}
+      {when !== undefined && <small className="block text-num text-grey-5">{when}</small>}
     </button>
   );
   return (
     <div className="flex h-full min-h-0 flex-col gap-1 overflow-auto px-3 pt-5 [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]">
       <div className="mb-2 flex flex-none items-center gap-1">
-        <label className="flex h-9 min-w-0 flex-1 items-center gap-2 bg-grey-2 px-3 text-[13px] text-grey-5 focus-within:text-paper">
+        <label className="flex h-9 min-w-0 flex-1 items-center gap-2 bg-grey-2 px-3 text-name text-grey-5 focus-within:text-paper">
           <Icon name="search" size={14} />
           <input
             type="search"
@@ -120,9 +120,9 @@ export function Rail() {
       )}
       <h2 className={label}>Son sorular</h2>
       {ask.conversations.length === 0 ? (
-        <p className="px-3 py-2 text-[13px] text-grey-5">Henüz konuşma yok</p>
+        <p className="px-3 py-2 text-name text-grey-5">Henüz konuşma yok</p>
       ) : found.length === 0 ? (
-        <p className="px-3 py-2 text-[13px] text-grey-5">Bulunamadı</p>
+        <p className="px-3 py-2 text-name text-grey-5">Bulunamadı</p>
       ) : (
         found.map((c) =>
           item(

@@ -86,7 +86,7 @@ export function Counts({
 }) {
   if (parts.length === 0) return null;
   return (
-    <p data-counts="" className={`text-[13px] whitespace-nowrap text-grey-5 ${className}`}>
+    <p data-counts="" className={`text-name whitespace-nowrap text-grey-5 ${className}`}>
       {parts.map((p, i) => (
         <span key={p.key}>
           {i > 0 && " · "}

@@ -72,8 +72,8 @@ export function HoldSwitch({ slug }: { slug: string }) {
       aria-label="Kişisel veri ve model"
       className="border-b border-grey-2 bg-grey-1 px-6 py-4 desk:sticky desk:bottom-0 desk:-mt-px desk:border-t"
     >
-      <h3 className="mb-2 text-[11px] font-medium text-grey-5">Kişisel veri ve model</h3>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+      <h3 className="mb-2 text-lbl font-medium text-grey-5">Kişisel veri ve model</h3>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-name">
         <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5">
           {/* A square box of our own look over the native checkbox, which keeps its role, keys and label. */}
           <span className="grid size-4 flex-none place-items-center">
@@ -106,13 +106,13 @@ export function HoldSwitch({ slug }: { slug: string }) {
         )}
       </div>
       {(on ? ON_LINES : [OFF_LINE]).map((line) => (
-        <p key={line} className="mt-2 text-[13px] text-pretty text-grey-7">
+        <p key={line} className="mt-2 text-name text-pretty text-grey-7">
           {line}
         </p>
       ))}
       {asking && (
         <fieldset aria-label="Onay" className="mt-3 flex flex-wrap items-center gap-3">
-          <p className="text-[13px] text-pretty">
+          <p className="text-name text-pretty">
             Kapatınca 3. düzey metin yeniden modele gidebilir.
           </p>
           <button type="button" className={main} disabled={busy} onClick={() => void set(false)}>
@@ -130,7 +130,7 @@ export function HoldSwitch({ slug }: { slug: string }) {
         </fieldset>
       )}
       {problem && (
-        <p role="alert" className="mt-2 text-[13px] text-risk">
+        <p role="alert" className="mt-2 text-name text-risk">
           {problem}
         </p>
       )}

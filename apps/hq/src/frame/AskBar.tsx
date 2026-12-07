@@ -68,7 +68,7 @@ export function AskBar({ slug, name }: { slug: string; name: string }) {
         onChange={(event) => ask.setDraft(event.target.value)}
         placeholder={`${name} Beynine sor`}
         autoComplete="off"
-        className="min-w-0 flex-1 border-0 bg-transparent text-[14px] text-paper outline-none placeholder:text-grey-5"
+        className="min-w-0 flex-1 border-0 bg-transparent text-name text-paper outline-none placeholder:text-grey-5"
       />
       <button
         ref={opener}
