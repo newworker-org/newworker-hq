@@ -158,7 +158,10 @@ describe("Bir tur daha", () => {
         title: "Örnek",
         tags: [],
         groups: [
-          { key: "who", fields: [{ label: "Web sitesi", value: "https://ornek.com.tr", state: "found" }] },
+          {
+            key: "who",
+            fields: [{ label: "Web sitesi", value: "https://ornek.com.tr", state: "found" }],
+          },
         ],
         voice: null,
         for_us: [],
@@ -183,7 +186,10 @@ describe("Bir tur daha", () => {
     queries.setQueryData(["brains", BRAIN, "research"], {
       rounds: [round(1, "done", { depth: "deep" })],
     });
-    window_(list([round(2, "done", { depth: "light" }), round(1, "done", { depth: "deep" })]), queries);
+    window_(
+      list([round(2, "done", { depth: "light" }), round(1, "done", { depth: "deep" })]),
+      queries,
+    );
     await waitFor(() =>
       expect(screen.getByRole("radio", { name: /Hafif/ })).toHaveProperty("checked", true),
     );
