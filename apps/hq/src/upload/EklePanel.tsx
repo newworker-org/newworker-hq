@@ -152,9 +152,7 @@ function Line({
           {item.name}
         </span>
         {item.path !== "" && (
-          <span className="max-w-[45%] flex-none truncate text-num text-grey-5">
-            {item.path}
-          </span>
+          <span className="max-w-[45%] flex-none truncate text-num text-grey-5">{item.path}</span>
         )}
         {stoppable(item) && item.telling !== true && (
           <button

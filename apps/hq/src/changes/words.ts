@@ -158,8 +158,7 @@ export const TELL = {
   refused: {
     bad_request: "İstek kabul edilmedi. Metni kontrol edin; yazdığınız duruyor.",
     brain_archived: "Bu Beyin arşivde.",
-    too_many_fixes:
-      "Şu an çok düzeltme var. Biraz sonra yeniden deneyin; yazdığınız duruyor.",
+    too_many_fixes: "Şu an çok düzeltme var. Biraz sonra yeniden deneyin; yazdığınız duruyor.",
     not_found: "Bu Beyin bulunamadı.",
     offline: "Çevrimdışısınız. Yazdığınız duruyor.",
     cross_site: "Bu istek reddedildi; sayfayı yenileyip yeniden deneyin.",
@@ -183,10 +182,8 @@ export const FILE = {
   tooBig: "2 GB'den büyük dosya gönderilemez.",
   reading: "Yeni sürüm okunuyor; bitince öneri Bekleyen'e düşer.",
   seen: "Bu dosya Beyinde zaten var; yeni sürüm olarak eklenmedi.",
-  ordinary:
-    "Dosya eklendi, ama eskisinin yerine geçmedi: ayrı bir dosya olarak duruyor.",
-  cannot:
-    "Bu dosya şu an yeni sürümle değiştirilemez.",
+  ordinary: "Dosya eklendi, ama eskisinin yerine geçmedi: ayrı bir dosya olarak duruyor.",
+  cannot: "Bu dosya şu an yeni sürümle değiştirilemez.",
   confirm: "Bu dosya ve bilgileri Beyinden kaldırılır. 30 gün içinde geri alabilirsiniz.",
   removeDo: "Kaldır",
   cancel: "Vazgeç",

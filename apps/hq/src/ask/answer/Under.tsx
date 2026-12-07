@@ -201,9 +201,7 @@ export function Sheet({ answer, n, close }: { answer: Answer; n: number; close: 
         </button>
       </header>
       {source.quote !== null && (
-        <p className={`border-l-2 pl-3.5 text-head leading-[1.6] ${ink.border}`}>
-          {source.quote}
-        </p>
+        <p className={`border-l-2 pl-3.5 text-head leading-[1.6] ${ink.border}`}>{source.quote}</p>
       )}
     </div>
   );
