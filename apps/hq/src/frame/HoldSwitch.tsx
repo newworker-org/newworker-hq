@@ -36,8 +36,14 @@ export function HoldSwitch({ slug }: { slug: string }) {
     setBusy(true);
     setProblem(null);
     try {
-      await api.setHoldLevel3(slug, next);
-      await queries.invalidateQueries({ queryKey: brainQuery(slug).queryKey });
+      const reply = await api.setHoldLevel3(slug, next);
+      // The server's answer goes into the brain query at once, so a refresh that fails cannot leave the old value
+      // on screen; then the brain is read again.
+      const key = brainQuery(slug).queryKey;
+      queries.setQueryData(key, (old) =>
+        old ? { ...old, brain: { ...old.brain, hold_level3: reply.hold_level3 } } : old,
+      );
+      await queries.invalidateQueries({ queryKey: key });
     } catch (error) {
       setProblem(MESSAGE[failureCode(error)] ?? "Kaydedilemedi. Yeniden deneyin.");
     } finally {

@@ -130,6 +130,30 @@ describe("the level 3 switch in the company window", () => {
     expect((box as HTMLInputElement).checked).toBe(false);
   });
 
+  it("after a 200 the switch shows the new value even when reading the Brain again fails", async () => {
+    const base = server();
+    let posted = false;
+    const app = await openWindow({
+      ...base,
+      "GET /api/brains/ornek-tekstil": () =>
+        posted
+          ? new Response(JSON.stringify({ error: "server_error" }), { status: 500 })
+          : base["GET /api/brains/ornek-tekstil"](),
+      "POST /api/brains/ornek-tekstil/privacy": (init?: RequestInit) => {
+        posted = true;
+        return base["POST /api/brains/ornek-tekstil/privacy"](init);
+      },
+    });
+    const box = await within(app.win).findByRole("checkbox", {
+      name: "3. düzey metni modele gönderme",
+    });
+    await app.user.click(box);
+    await within(app.win).findByText(ON);
+    await waitFor(() => expect((box as HTMLInputElement).disabled).toBe(false));
+    expect((box as HTMLInputElement).checked).toBe(true);
+    expect(posts(app)).toHaveLength(1);
+  });
+
   it("403 shows its line and the switch goes back; 409 and anything else have their lines", async () => {
     for (const [refuse, line] of [
       [{ status: 403, error: "not_allowed" }, "Bu ayarı yalnızca 4. düzey kişiler değiştirebilir."],
