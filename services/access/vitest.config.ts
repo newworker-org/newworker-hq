@@ -24,6 +24,7 @@ export const OWN_DATABASE = [
   "test/db/loop-wait.test.ts",
   "test/db/match.test.ts",
   "test/db/phases.test.ts",
+  "test/db/reports.test.ts",
   "test/db/review.test.ts",
   "test/db/types.test.ts",
 ];

@@ -185,6 +185,7 @@ import {
   undoReplace,
   writeReplaceMarks,
 } from "./replace.js";
+import * as reports from "./reports.js";
 import { listRounds, startRound } from "./research.js";
 import * as review from "./review.js";
 import {
@@ -449,6 +450,35 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         input: sheets.Replace,
         view: AskerView | null = null,
       ) => work(pool, (tx) => sheets.replaceClaim(tx, slug, id, personId, input, view)),
+    },
+
+    // ---------- Reports: the reads and the ask (C4; data/reports.ts). Null: not found ----------
+    reports: {
+      /** "bad": a scope with a key it cannot have (400). Null: no Brain, group or thing (404). */
+      list: (slug: string, scope: string, key: string | undefined, view: AskerView | null = null) =>
+        work(pool, async (tx) => {
+          const brain = await reports.brainOfSlug(tx, slug);
+          if (!brain) return null;
+          const v = view ?? (await askedAsOf(tx, brain.id));
+          const at = await reports.scopeOf(tx, brain.id, scope, key, v);
+          if (at === "bad") return "bad" as const;
+          if (at === "gone") return null;
+          return reports.reportsOf(tx, brain.id, at, v);
+        }),
+      byId: (slug: string, id: string, view: AskerView | null = null) =>
+        work(pool, async (tx) => {
+          const brain = await reports.brainOfSlug(tx, slug);
+          if (!brain) return null;
+          const v = view ?? (await askedAsOf(tx, brain.id));
+          return reports.reportById(tx, brain.id, id, v);
+        }),
+      ask: (slug: string, input: Omit<Parameters<typeof reports.askReport>[2], "tries">) =>
+        workAgain(pool, (tx) => reports.askReport(tx, slug, input)),
+      groups: (slug: string) =>
+        work(pool, async (tx) => {
+          const brain = await reports.brainOfSlug(tx, slug);
+          return brain ? reports.groupsOf(tx, brain.id) : null;
+        }),
     },
 
     // ---------- Phases (migration 0019; B1c) ----------
