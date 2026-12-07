@@ -179,7 +179,9 @@ export function detailOf(verb: string, target: string | null): Detail {
   if (verb === "found") return { name: text, tail: null };
   // A file's name: it has an extension, or it holds a capital, a digit or a Turkish letter or a space.
   if (/\.[A-Za-z0-9]{2,5}$/.test(text)) return { name: text, tail: null };
-  if (/^[a-z_]+(:[a-z_]+)?$/.test(text) || ENGLISH.test(text)) return NONE;
+  // Engine codes are small ASCII letters, spaces, colons and underscores ("web search", "cap reached"):
+  // never a name. A name has a capital, a digit or a Turkish letter.
+  if (/^[a-z_: -]+$/.test(text) || ENGLISH.test(text)) return NONE;
   return { name: text, tail: null };
 }
 

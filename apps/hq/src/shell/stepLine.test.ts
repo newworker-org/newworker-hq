@@ -113,3 +113,13 @@ describe("a line of Sorunlar says what was tried, then the verdict once", () => 
     expect(line).not.toMatch(/indirildi|yapılamadı/);
   });
 });
+
+describe("a detail with no known shape is never printed", () => {
+  it("two-word engine codes leave the step's name alone", () => {
+    for (const target of ["web search", "cap reached", "held back", "no-op"])
+      expect(stepLine({ verb: "checked", target, state: "ok", claims: 0 })).toBe("Kontrol edildi");
+    expect(stepLine({ verb: "read", target: "Fatura 1", state: "ok", claims: 0 })).toBe(
+      "Fatura 1 okundu",
+    );
+  });
+});
