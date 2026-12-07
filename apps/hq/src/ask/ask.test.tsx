@@ -154,12 +154,12 @@ describe("one answer, top to bottom (ask.md section 3)", () => {
     );
     await user.click(await screen.findByRole("menuitem", { name: "Ayrıntılar" }));
     for (const word of [
-      "TOPLAM SÜRE",
-      "MALİYET",
-      "MODEL",
-      "BAKILAN BİLGİ",
-      "EN ESKİ BİLGİ",
-      "KAYDEDİLDİ",
+      "Toplam süre",
+      "Maliyet",
+      "Model",
+      "Bakılan bilgi",
+      "En eski bilgi",
+      "Kaydedildi",
     ]) {
       expect(within(side()).getByText(word)).toBeTruthy();
     }
@@ -169,7 +169,7 @@ describe("one answer, top to bottom (ask.md section 3)", () => {
 
 describe("the nine states and the two more (ask.md section 5)", () => {
   const shows: [string, RegExp | string][] = [
-    ["empty", "ŞUNU SORABİLİRSİNİZ"],
+    ["empty", "Şunu sorabilirsiniz"],
     ["brain-empty", "Beyin henüz boş. Kaynak ekleyin."],
     ["loading", "Yükleniyor"],
     ["working", "Okuyor ve cevabı yazıyor"],
@@ -363,7 +363,7 @@ describe("keys", () => {
     expect(side().getAttribute("aria-hidden")).toBe("false");
     expect(within(side()).queryByText(/^Saklandı/)).toBeNull();
     expect(within(side()).queryByText(/İşaretlendi/)).toBeNull();
-    expect(within(side()).queryByText("TOPLAM SÜRE")).toBeNull();
+    expect(within(side()).queryByText("Toplam süre")).toBeNull();
     expect(within(side()).queryByText(/Kaynak 1 · kontrol/)).toBeNull();
   });
 

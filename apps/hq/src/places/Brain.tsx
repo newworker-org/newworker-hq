@@ -122,7 +122,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
                   {canResearch && <BrainResearch brain={brain} />}
                   {canAdd && !panel && (
                     <button type="button" onClick={() => setPanel(true)} className={button(true)}>
-                      EKLE
+                      Ekle
                       {upload.moving && working && <Alive className="live-blink ml-2" />}
                     </button>
                   )}
@@ -137,7 +137,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
             onClick={() => setPanel(true)}
             className={`${button(true)} absolute top-3 right-gutter z-20`}
           >
-            EKLE
+            Ekle
             {upload.moving && working && <Alive className="live-blink ml-2" />}
           </button>
         )}

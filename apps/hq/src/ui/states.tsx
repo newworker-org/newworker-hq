@@ -49,7 +49,7 @@ export function Working({
       <p className="num text-grey-6">Şu ana kadar {cost}</p>
       {onStop && (
         <button type="button" className={`${button()} group relative`} onClick={onStop}>
-          DURDUR
+          Durdur
           <Tip name="Durdur" />
         </button>
       )}
@@ -103,7 +103,7 @@ export function Failed({
           aria-disabled={retrying}
           onClick={() => retrying || onRetry()}
         >
-          YENİDEN DENE
+          Yeniden dene
         </button>
       )}
     </div>
@@ -172,10 +172,10 @@ export function NoAccess({
 export function NotSaved({ onRetry }: { onRetry?: () => void }) {
   return (
     <p role="status" className="flex items-center gap-3">
-      <span className="lbl border border-grey-5 px-1.5 pt-1 pb-[3px] text-paper">KAYDEDİLMEDİ</span>
+      <span className="lbl border border-grey-5 px-1.5 pt-1 pb-[3px] text-paper">Kaydedilmedi</span>
       {onRetry && (
         <button type="button" className={button()} onClick={onRetry}>
-          YENİDEN DENE
+          Yeniden dene
         </button>
       )}
     </p>
@@ -199,7 +199,7 @@ export function TryAgain({ asked }: { asked: Pick<Asked<unknown>, "asking" | "ag
       aria-disabled={asked.asking}
       onClick={() => asked.asking || asked.again()}
     >
-      YENİDEN DENE
+      Yeniden dene
     </button>
   );
 }

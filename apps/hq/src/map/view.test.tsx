@@ -169,7 +169,7 @@ describe("the row of tools", () => {
       within(row)
         .getAllByRole("button")
         .map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim()),
-    ).toEqual(["Dönüşü durdur", "Tümünü göster", "ARAŞTIR", "EKLE"]);
+    ).toEqual(["Dönüşü durdur", "Tümünü göster", "ARAŞTIR", "Ekle"]);
   });
 });
 

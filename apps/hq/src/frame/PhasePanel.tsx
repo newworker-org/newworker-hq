@@ -190,7 +190,7 @@ function Confirm({
           </Dialog.Title>
           {missing.length > 0 && (
             <section aria-label="Eksik olanlar" className="mt-4">
-              <h3 className="lbl mb-2 text-grey-5">EKSİK OLANLAR</h3>
+              <h3 className="lbl mb-2 text-grey-5">Eksik olanlar</h3>
               <ul>
                 {missing.map((item) => (
                   <li key={item.id} className="border-b border-grey-2 py-1.5 last:border-b-0">

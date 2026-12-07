@@ -126,7 +126,7 @@ describe("Git", () => {
     await headingIs("Geçmiş");
     await openGit(user);
     await user.type(field(), "Ne kadar?");
-    expect(options()).toEqual(['Beyne sor: "Ne kadar?"SOR']);
+    expect(options()).toEqual(['Beyne sor: "Ne kadar?"Sor']);
     expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
@@ -188,7 +188,7 @@ describe("Git", () => {
     const { user } = open("/brains");
     await headingIs("Beyinler");
     await openGit(user);
-    expect(options().map((o) => o.replace(/YER$/, ""))).toEqual(
+    expect(options().map((o) => o.replace(/Yer$/, ""))).toEqual(
       expect.arrayContaining(["Bugün", "Beyinler", "Geçmiş"]),
     );
     await user.type(field(), "geç");
@@ -237,7 +237,7 @@ describe("Git", () => {
     await user.type(field(), ">rap");
     expect(options()).toEqual([]);
     expect(screen.queryByText("Rapor hazırla")).toBeNull();
-    expect(screen.queryByText("EYLEM")).toBeNull();
+    expect(screen.queryByText("Eylem")).toBeNull();
   });
 
   it("codes T-, F- and K- do not exist yet: such text has only the hand-over row", async () => {
@@ -245,7 +245,7 @@ describe("Git", () => {
     await headingIs("Geçmiş");
     await openGit(user);
     await user.type(field(), "T-12");
-    expect(options()).toEqual(['Beyne sor: "T-12"SOR']);
+    expect(options()).toEqual(['Beyne sor: "T-12"Sor']);
     await user.keyboard("{Enter}");
     expect(within(side()).getAllByText("T-12").length).toBeGreaterThan(0);
   });
@@ -354,7 +354,7 @@ describe("the keys", () => {
 
   it("single letters are dead in the New Brain form too", async () => {
     const { user } = open("/brains");
-    await user.click(await screen.findByRole("button", { name: "YENİ BEYİN" }));
+    await user.click(await screen.findByRole("button", { name: "Yeni Beyin" }));
     const name = await screen.findByRole("textbox", { name: "AD" });
     await user.type(name, "?gc/");
     expect(name).toHaveProperty("value", "?gc/");

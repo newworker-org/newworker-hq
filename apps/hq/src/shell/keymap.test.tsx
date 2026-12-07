@@ -48,8 +48,8 @@ describe("the key map", () => {
     await user.keyboard("?");
     const map = await screen.findByRole("dialog", { name: "Tuşlar" });
     for (const verb of VERBS) expect(within(map).queryByText(verb.name)).toBeNull();
-    expect(within(map).queryByText("SIK KULLANILAN")).toBeNull();
-    expect(within(map).queryByText("DAHA")).toBeNull();
+    expect(within(map).queryByText("Sık kullanılan")).toBeNull();
+    expect(within(map).queryByText("Daha")).toBeNull();
     // The frame's own keys stay.
     for (const key of FRAME_KEYS) expect(within(map).getByText(key.name)).toBeTruthy();
   });
@@ -66,7 +66,7 @@ describe("the key map", () => {
       .map((li) => li.textContent ?? "");
     const verbRows = rows.filter((r) => VERBS.some((v) => r.startsWith(v.name)));
     expect(verbRows.sort()).toEqual(["Kopyalac", "Saklak"]);
-    expect(within(map).queryByText("DAHA")).toBeNull();
+    expect(within(map).queryByText("Daha")).toBeNull();
     await user.keyboard("{Escape}");
     await user.keyboard("k");
     await user.keyboard("c");

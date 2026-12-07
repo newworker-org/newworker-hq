@@ -126,25 +126,25 @@ export const KIND_WORDS: Record<RecordKind, string> = {
 };
 
 const CAPS_MONTHS = [
-  "OCAK",
-  "ŞUBAT",
-  "MART",
-  "NİSAN",
-  "MAYIS",
-  "HAZİRAN",
-  "TEMMUZ",
-  "AĞUSTOS",
-  "EYLÜL",
-  "EKİM",
-  "KASIM",
-  "ARALIK",
+  "Ocak",
+  "Şubat",
+  "Mart",
+  "Nisan",
+  "Mayıs",
+  "Haziran",
+  "Temmuz",
+  "Ağustos",
+  "Eylül",
+  "Ekim",
+  "Kasım",
+  "Aralık",
 ];
 
-/** The history's day labels are typed in capitals, as in the preview (no CSS case change). */
+/** The history's day labels, in sentence case (no CSS case change; SW5: no all-capitals labels). */
 export function dayCaps(day: string, today: string): string {
-  if (day === today) return "BUGÜN";
+  if (day === today) return "Bugün";
   if (Date.parse(`${day}T00:00:00Z`) === Date.parse(`${today}T00:00:00Z`) - 86_400_000)
-    return "DÜN";
+    return "Dün";
   const [, month = 1, date = 1] = day.split("-").map(Number);
   return `${date} ${CAPS_MONTHS[month - 1]}`;
 }

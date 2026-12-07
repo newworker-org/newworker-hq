@@ -63,7 +63,7 @@ export function ProofView({ answerId, n }: { answerId: string; n: number }) {
   );
 }
 
-const label = "num text-[10.5px] tracking-[0.09em] text-grey-5";
+const label = "lbl text-grey-5";
 
 export function DetailsView({ about }: { about: string }) {
   const ask = useAsk();
@@ -80,9 +80,9 @@ export function DetailsView({ about }: { about: string }) {
   );
   return (
     <dl className="grid gap-3.5">
-      {row("TOPLAM SÜRE", answer.ms_total === null ? "—" : `${seconds(answer.ms_total)} sn`)}
+      {row("Toplam süre", answer.ms_total === null ? "—" : `${seconds(answer.ms_total)} sn`)}
       <div className="grid gap-1 border-t border-grey-2 pt-3">
-        <dt className={label}>ADIMLAR</dt>
+        <dt className={label}>Adımlar</dt>
         <dd className="num leading-[1.75] text-grey-6">
           {steps.map((step) => (
             <div key={step.n}>
@@ -94,16 +94,16 @@ export function DetailsView({ about }: { about: string }) {
           ))}
         </dd>
       </div>
-      {row("MALİYET", stepCost(answer.cost_usd) || "—")}
-      {row("MODEL", model ?? "—")}
+      {row("Maliyet", stepCost(answer.cost_usd) || "—")}
+      {row("Model", model ?? "—")}
       {row(
-        "BAKILAN BİLGİ",
+        "Bakılan bilgi",
         answer.searched === null
           ? `${answer.seen} görüldü · ${answer.used} kullanıldı`
           : `${answer.seen} / ${answer.searched} görüldü · ${answer.used} kullanıldı`,
       )}
-      {row("EN ESKİ BİLGİ", answer.oldest_fact ?? "—")}
-      {row("KAYDEDİLDİ", answer.kept === null ? "Hayır" : "Evet")}
+      {row("En eski bilgi", answer.oldest_fact ?? "—")}
+      {row("Kaydedildi", answer.kept === null ? "Hayır" : "Evet")}
       {answer.sources.length > 0 && (
         <div className="grid gap-1 border-t border-grey-2 pt-3">
           <dt className={label}>KAYNAKLAR · {answer.sources.length}</dt>
