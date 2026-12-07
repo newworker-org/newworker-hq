@@ -6,13 +6,15 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useRef } from "react";
 import { batchesQuery, useAsked } from "../api/queries.js";
+import { useLiveState } from "../shell/liveFeed.js";
+import { useBrainWait } from "../shell/wait.js";
 import { button } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
 import { Alive } from "./Alive.js";
 import { fromList } from "./collect.js";
 import { Preflight } from "./Preflight.js";
 import { Storage } from "./Storage.js";
-import { STEPS, whereIs } from "./steps.js";
+import { STEPS, type WaitIn, whereIs } from "./steps.js";
 import { type Item, stoppable, type Upload } from "./useUpload.js";
 
 /** A link to a drop's review. Where the panel stands with no router (a test), it is a plain link. */
@@ -57,8 +59,8 @@ function LastDrops({ slug }: { slug: string }) {
 /** How many lines the list draws before it says "…ve N dosya daha" (design/README.md, section 7). */
 export const SHOWN = 50;
 
-function Steps({ item, stalled }: { item: Item; stalled: boolean }) {
-  const at = whereIs(item, stalled);
+function Steps({ item, stalled, wait }: { item: Item; stalled: boolean; wait: WaitIn }) {
+  const at = whereIs(item, stalled, wait);
   return (
     <ol aria-label="Adımlar" className="mt-1.5 flex gap-3">
       {STEPS.map((name, n) => {
@@ -93,13 +95,15 @@ function Line({
   retry,
   stop,
   stalled,
+  wait,
 }: {
   item: Item;
   retry: () => void;
   stop: () => void;
   stalled: boolean;
+  wait: WaitIn;
 }) {
-  const at = whereIs(item, stalled);
+  const at = whereIs(item, stalled, wait);
   return (
     <li data-file={item.name} className="border-t border-grey-2 px-3 py-2.5 first:border-t-0">
       <div className="flex items-baseline justify-between gap-3">
@@ -114,7 +118,7 @@ function Line({
             {item.path}
           </span>
         )}
-        {stoppable(item) && (
+        {stoppable(item) && item.telling !== true && (
           <button
             type="button"
             aria-label={`Durdur: ${item.name}`}
@@ -125,7 +129,7 @@ function Line({
           </button>
         )}
       </div>
-      {!at.stopped || at.done > 0 ? <Steps item={item} stalled={stalled} /> : null}
+      {!at.stopped || at.done > 0 ? <Steps item={item} stalled={stalled} wait={wait} /> : null}
       {item.phase === "sending" && item.parts !== undefined && (
         <progress
           aria-label="Parçalar"
@@ -170,7 +174,14 @@ export function EklePanel({
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const { items } = upload;
+  const here = useBrainWait(slug);
+  // Before the feed has answered once nothing is known: a file shows as working, as before.
+  const live = useLiveState();
+  const unknown = live.steps === undefined && live.failed === null;
+  const wait: WaitIn = { working: here.running || unknown, reason: here.reason };
   const failed = items.filter((i) => i.phase === "failed").length;
+  // Files the Brain already had, still being told to it: Durdur stops them, Temizle waits for them.
+  const telling = items.filter((i) => i.telling === true).length;
   // What needs a person comes first, so it is never lost below the 50th line.
   const urgent = (i: Item) =>
     i.phase === "failed" || i.phase === "refused" || i.line?.state === "needs_you" ? 0 : 1;
@@ -264,6 +275,7 @@ export function EklePanel({
                 </>
               )}
               {upload.hidden > 0 && ` · ${upload.hidden} gizli dosya atlandı`}
+              {telling > 0 && ` · ${telling} dosya Beyne bildiriliyor, Temizle bunu bekler`}
             </span>
             {items.some(stoppable) && (
               <button
@@ -308,6 +320,7 @@ export function EklePanel({
                 key={item.key}
                 item={item}
                 stalled={upload.stalled}
+                wait={wait}
                 retry={() => upload.retry(item.key)}
                 stop={() => upload.stop(item.key)}
               />

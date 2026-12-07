@@ -2,9 +2,11 @@
 // stops. A scripted access service answers fetch; the file names start with "Örnek".
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { LiveStep } from "../shell/liveFeed.js";
+import * as sample from "../test/fixtures.js";
 import { makeZip } from "../test/zip.js";
 import { EklePanel } from "./EklePanel.js";
 import { createUploadStore, type UploadStore, uploads } from "./queue.js";
@@ -34,12 +36,25 @@ const server = {
   release: [] as (() => void)[],
   answer: (_name: string): [number, unknown] => [201, null],
   lines: new Map<string, Line[]>(),
-  polls: 0,
+  /**
+   * The queue's asks for a drop's lines (GET files?batch=), by drop. Only these: the panel's storage read also
+   * goes by GET, and its query asks again on a timer of its own (1 s, 2 s, 4 s) when the reply does not parse,
+   * so a count of every GET took one more "poll" whenever a slow run reached that second.
+   */
+  polls: new Map<string, number>(),
   // the drop's calls
   batches: [] as { batch_id: string; files?: number; bytes?: number }[],
   seenCalls: [] as string[][],
   /** Hashes the Brain already has. */
   has: new Set<string>(),
+  /** POST uploads for a file the Brain already has: told of, no byte sent. */
+  told: [] as {
+    name: string;
+    path: string;
+    bytes: number;
+    last_modified: number;
+    sha256: string;
+  }[],
   // a file in parts
   started: [] as {
     name: string;
@@ -70,6 +85,13 @@ const server = {
   finishCalls: 0,
   /** How many of the next abort calls fail with 503 (the line is down). */
   abortFails: 0,
+  /** How long a tell (POST uploads) takes, how many are out now, the most at once, and how many came. */
+  tellDelay: 0,
+  tellActive: 0,
+  tellPeak: 0,
+  tellCalls: 0,
+  /** When set, POST uploads answers this for a file the Brain has (it is gone and refused). */
+  tellRefusal: null as [number, unknown] | null,
   /** How long GET batches/:id takes, and how many of them are open at once (the peak). */
   batchDelay: 0,
   batchOpen: new Map<string, number>(),
@@ -103,16 +125,22 @@ beforeEach(() => {
     peak: 0,
     hold: false,
     release: [],
-    polls: 0,
+    polls: new Map(),
     lines: new Map(),
     batches: [],
     seenCalls: [],
     has: new Set(),
     started: [],
+    told: [],
     parts: [],
     partFails: new Map(),
     held: new Map(),
     closed: new Map(),
+    tellDelay: 0,
+    tellActive: 0,
+    tellPeak: 0,
+    tellCalls: 0,
+    tellRefusal: null,
     batchDelay: 0,
     batchOpen: new Map(),
     batchPeak: new Map(),
@@ -184,8 +212,16 @@ beforeEach(() => {
       }
       if (method === "POST" && tail === "/uploads") {
         const body = JSON.parse(text);
-        if (server.has.has(body.sha256))
+        if (server.has.has(body.sha256)) {
+          server.tellCalls += 1;
+          server.tellActive += 1;
+          server.tellPeak = Math.max(server.tellPeak, server.tellActive);
+          if (server.tellDelay > 0) await new Promise((r) => setTimeout(r, server.tellDelay));
+          server.tellActive -= 1;
+          if (server.tellRefusal) return json(...server.tellRefusal);
+          server.told.push(body);
           return json(200, { skipped: "seen", record_id: uuid(800) });
+        }
         server.started.push(body);
         const id = uuid(500 + server.started.length);
         server.held.set(id, []);
@@ -273,12 +309,23 @@ beforeEach(() => {
         });
       }
       const batch = url.searchParams.get("batch") ?? "";
-      server.polls += 1;
+      if (method === "GET" && tail === "/files" && batch !== "") {
+        server.polls.set(batch, (server.polls.get(batch) ?? 0) + 1);
+      }
       const lines = server.lines.get(batch) ?? [];
       return json(200, { files: lines });
     }),
   );
 });
+
+// The panel reads the frame's feed. Left as it is (no answer yet) every file in the pipe shows as working.
+const feed = vi.hoisted(() => ({
+  state: { steps: undefined, failed: null } as { steps: LiveStep[] | undefined; failed: unknown },
+}));
+vi.mock("../shell/liveFeed.js", async (original) => ({
+  ...(await original<typeof import("../shell/liveFeed.js")>()),
+  useLiveState: () => feed.state,
+}));
 
 let store: UploadStore;
 
@@ -368,9 +415,77 @@ describe("the Ekle panel", () => {
 
     // All at rest: the asking stops.
     await new Promise((r) => setTimeout(r, 80));
-    const after = server.polls;
+    const after = server.polls.get(batch) ?? 0;
+    expect(after).toBeGreaterThan(0);
     await new Promise((r) => setTimeout(r, 120));
-    expect(server.polls).toBe(after);
+    expect(server.polls.get(batch) ?? 0).toBe(after);
+  });
+
+  it("with nobody on the Brain the file waits: Sırada and why, and nothing blinks", async () => {
+    const user = userEvent.setup();
+    const at = new Date().toISOString();
+    const base = sample.step(1, { brain_slug: SLUG });
+    const note = {
+      ...sample.step(2, {
+        brain_slug: SLUG,
+        kind: "note",
+        verb: "skipped",
+        state: "skipped",
+        target: null,
+        error: "waiting: no model key",
+      }),
+      reason: "model_down",
+    };
+    feed.state = { steps: [], failed: null };
+    mount();
+    await pick(user, "Dosya seç", file("Örnek bekleyen.pdf"));
+    await waitFor(() => expect(server.uploads).toHaveLength(1));
+    const { batch } = server.uploads[0] as (typeof server.uploads)[number];
+    server.lines.set(batch, [
+      {
+        id: "00000000-0000-4000-8000-000000000001",
+        name: "Örnek bekleyen.pdf",
+        state: "parsed",
+        doc_kind: null,
+        claims: 0,
+        needs_you: false,
+      },
+    ]);
+    // The same queue under a new tree: what the feed says is read again.
+    const remount = () => {
+      cleanup();
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <UploadProvider pollMs={15} store={store}>
+            <Harness />
+          </UploadProvider>
+        </QueryClientProvider>,
+      );
+    };
+    // Quiet feed: the file's own step waits, no reason.
+    await waitFor(() =>
+      expect(stepsOf("Örnek bekleyen.pdf")).toEqual(["done", "done", "next", "next"]),
+    );
+    expect(screen.getByText("Sırada.")).toBeTruthy();
+    expect(document.querySelector(".live-blink")).toBeNull();
+    remount();
+    // A wait note: the reason is said.
+    feed.state = { steps: [{ ...note, at } as LiveStep], failed: null };
+    remount();
+    await waitFor(() => expect(screen.getByText("Sırada: model bekleniyor.")).toBeTruthy());
+    expect(document.querySelector(".live-blink")).toBeNull();
+    remount();
+    // A step from now: the same file is working.
+    feed.state = { steps: [{ ...base, at } as LiveStep], failed: null };
+    remount();
+    await waitFor(() =>
+      expect(stepsOf("Örnek bekleyen.pdf")).toEqual(["done", "done", "now", "next"]),
+    );
+    expect(document.querySelector(".live-blink")).not.toBeNull();
+    feed.state = { steps: undefined, failed: null };
+    // This queue stops asking, so it does not count polls in the tests that follow.
+    cleanup();
+    store.reset();
   });
 
   it("says 'seni bekliyor' for a file the Sorter is unsure of, and stops asking", async () => {
@@ -378,7 +493,8 @@ describe("the Ekle panel", () => {
     mount();
     await pick(user, "Dosya seç", file("Örnek belirsiz.docx"));
     await waitFor(() => expect(server.uploads).toHaveLength(1));
-    server.lines.set(server.uploads[0]?.batch ?? "", [
+    const batch = server.uploads[0]?.batch ?? "";
+    server.lines.set(batch, [
       {
         id: "00000000-0000-4000-8000-000000000001",
         name: "Örnek belirsiz.docx",
@@ -392,9 +508,10 @@ describe("the Ekle panel", () => {
     // Ayrıldı is the step that waits for the person: two done, none moving.
     expect(stepsOf("Örnek belirsiz.docx")).toEqual(["done", "done", "next", "next"]);
     await new Promise((r) => setTimeout(r, 80));
-    const after = server.polls;
+    const after = server.polls.get(batch) ?? 0;
+    expect(after).toBeGreaterThan(0);
     await new Promise((r) => setTimeout(r, 100));
-    expect(server.polls).toBe(after);
+    expect(server.polls.get(batch) ?? 0).toBe(after);
   });
 
   it("says plainly when a file was seen before, and when one is refused", async () => {
@@ -565,6 +682,61 @@ describe("a drop on the Map", () => {
       expect(calls.some((c) => c.call === "POST /api/brains/ornek-danismanlik/files")).toBe(true),
     );
     expect(await screen.findByText("Örnek bırakılan.txt")).toBeTruthy();
+  });
+
+  it("the EKLE button blinks only while the Brain works, not while its drop waits", async () => {
+    const { open, signedIn } = await import("../test/open.js");
+    const slug = "ornek-danismanlik";
+    open(`/brains/${slug}`, {
+      ...signedIn,
+      [`POST /api/brains/${slug}/batches`]: [
+        201,
+        {
+          batch: {
+            id: uuid(1),
+            hint: null,
+            files: 1,
+            bytes: 1,
+            pages: null,
+            made_at: "2026-12-06T09:00:00.000Z",
+          },
+        },
+      ],
+      [`POST /api/brains/${slug}/files/seen`]: [200, { seen: [] }],
+      [`POST /api/brains/${slug}/files`]: [
+        201,
+        { id: "00000000-0000-4000-8000-000000000009", state: "received" },
+      ],
+      [`GET /api/brains/${slug}/map`]: [200, (await import("../map/sample.js")).sampleMap],
+    });
+    feed.state = { steps: [], failed: null };
+    const map = await screen.findByLabelText("Beyin haritası");
+    const area = map.closest("[data-map]")?.parentElement?.parentElement as HTMLElement;
+    fireEvent.drop(area, {
+      dataTransfer: { types: ["Files"], files: [file("Örnek ekle.txt")], items: [] },
+    });
+    const go = (await screen.findByRole("button", {
+      name: "Yüklemeyi başlat",
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(go.disabled).toBe(false));
+    fireEvent.click(go);
+    await screen.findByText("Örnek ekle.txt");
+    fireEvent.click(screen.getByRole("button", { name: "Kapat" }));
+    const ekle = await screen.findByRole("button", { name: /EKLE/ });
+    // The file is on its way and nobody works: no blink on the button.
+    expect(ekle.querySelector(".live-blink")).toBeNull();
+    // A step from now: the Brain works, and the button blinks.
+    fireEvent.click(ekle);
+    feed.state = {
+      steps: [
+        { ...sample.step(1, { brain_slug: slug }), at: new Date().toISOString() } as LiveStep,
+      ],
+      failed: null,
+    };
+    fireEvent.click(await screen.findByRole("button", { name: "Kapat" }));
+    const again = await screen.findByRole("button", { name: /EKLE/ });
+    await waitFor(() => expect(again.querySelector(".live-blink")).not.toBeNull());
+    feed.state = { steps: undefined, failed: null };
   });
 
   it("the Ekle button opens the panel; an archived Brain has none", async () => {
@@ -1145,7 +1317,7 @@ describe("the preflight", () => {
     await user.click(screen.getByRole("button", { name: "Yüklemeyi başlat" }));
     await waitFor(() => expect(server.batches).toHaveLength(1));
     expect(server.batches[0]).toMatchObject({
-      files: 1179,
+      files: 1179 + 52,
       pages: 1179,
       hint: "Örnek fiyat listeleri",
     });
@@ -1216,7 +1388,7 @@ describe("the preflight", () => {
     expect(server.batches[0]).toMatchObject({ files: 2 });
   });
 
-  it("nothing sent means no drop and no review link, and the panel says why", async () => {
+  it("a file the Brain has is told to it with no byte: the drop is made, the line says seen", async () => {
     server.has.add(await shaOf("Örnek eski.txt"));
     const user = userEvent.setup();
     mount();
@@ -1226,9 +1398,141 @@ describe("the preflight", () => {
     })) as HTMLButtonElement;
     await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
     await user.click(go);
-    expect(await screen.findByText(/Hiçbir dosya gönderilmedi: hepsi zaten Beyinde/)).toBeTruthy();
+    await waitFor(() => expect(server.told).toHaveLength(1));
+    expect(server.told[0]).toMatchObject({
+      name: "Örnek eski.txt",
+      path: "",
+      bytes: new TextEncoder().encode("Örnek eski.txt").length,
+      last_modified: Date.UTC(2026, 10, 3),
+      sha256: await shaOf("Örnek eski.txt"),
+    });
+    expect(server.batches).toHaveLength(1);
+    expect(server.batches[0]?.files).toBe(1);
+    expect(server.uploads).toHaveLength(0);
+    expect(server.parts).toHaveLength(0);
+    expect(await screen.findByText("Zaten Beyinde, atlandı.")).toBeTruthy();
+    expect(screen.queryByText(/Hiçbir dosya gönderilmedi/)).toBeNull();
+  });
+
+  it("1,000 files the Brain has: 1,000 tells, no file posted, no part, every line ends seen", async () => {
+    const files = Array.from({ length: 1000 }, (_, i) => file(`Örnek kopya ${i}.txt`));
+    for (const f of files) server.has.add(await shaOf(f.name));
+    server.tellDelay = 2;
+    const user = userEvent.setup();
+    mount();
+    await user.upload(screen.getByLabelText("Dosya seç"), files);
+    const go = (await screen.findByRole("button", {
+      name: "Yüklemeyi başlat",
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 60_000 });
+    await user.click(go);
+    await waitFor(() => expect(server.told).toHaveLength(1000), { timeout: 30_000 });
+    expect(server.uploads).toHaveLength(0);
+    expect(server.parts).toHaveLength(0);
+    expect(server.started).toHaveLength(0);
+    // The tells are counted by their own handler: the pace of 4 at a time is held, and was reached.
+    expect(server.tellPeak).toBeLessThanOrEqual(4);
+    expect(server.tellPeak).toBeGreaterThan(1);
+    expect(store.peak()).toBeLessThanOrEqual(4);
+    const items = store.snapshot().items;
+    expect(items).toHaveLength(1000);
+    expect(items.every((i) => i.phase === "seen")).toBe(true);
+  }, 90_000);
+
+  it("a start with every file taken out sends nothing and says so; a drop of seen files is made", async () => {
+    const store2 = createUploadStore(fast);
+    await store2.plan(SLUG, [{ file: file("Örnek çıkan.txt"), path: "" }]);
+    await waitFor(() => expect(store2.snapshot().plans[SLUG]?.step).toBe("ready"), {
+      timeout: 20_000,
+    });
+    const keys = (store2.snapshot().plans[SLUG]?.files ?? []).map((f) => f.key);
+    store2.takeOut(SLUG, keys, true);
+    store2.start(SLUG);
+    expect(store2.snapshot().nothing[SLUG]).toBe(
+      "Hiçbir dosya gönderilmedi: hepsini çıkardın. Bir yükleme yapılmadı.",
+    );
     expect(server.batches).toHaveLength(0);
-    expect(screen.queryByText("Bu yükleme Beyne ne kattı")).toBeNull();
+    store2.reset();
+  });
+
+  it("a seen file the Brain no longer has and has no room for shows the storage sentence, not seen", async () => {
+    server.has.add(await shaOf("Örnek gitmiş.txt"));
+    server.tellRefusal = [409, { error: "storage_full" }];
+    const user = userEvent.setup();
+    mount();
+    await pick(user, "Dosya seç", file("Örnek gitmiş.txt"));
+    expect(await screen.findByText("Depolama dolu: bu dosya eklenmedi.")).toBeTruthy();
+    expect(screen.queryByText("Zaten Beyinde, atlandı.")).toBeNull();
+    expect(store.snapshot().items[0]).toMatchObject({ phase: "refused", why: "full" });
+  });
+
+  it("tells still to go are stopped by Durdur, the page asks before leaving, Temizle waits", async () => {
+    const files = Array.from({ length: 12 }, (_, i) => file(`Örnek bekleyen kopya ${i}.txt`));
+    for (const f of files) server.has.add(await shaOf(f.name));
+    server.tellDelay = 40;
+    const user = userEvent.setup();
+    mount();
+    await pick(user, "Dosya seç", files);
+    await waitFor(() => expect(server.tellCalls).toBeGreaterThan(0));
+    // Calls are still to go: the page asks, the panel says so and offers Durdur, Temizle is not there.
+    expect(store.snapshot().items.some((i) => i.telling === true)).toBe(true);
+    const leave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
+    expect(screen.getByText(/dosya Beyne bildiriliyor, Temizle bunu bekler/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Temizle" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Durdur" }));
+    await new Promise((r) => setTimeout(r, 200));
+    // The calls not yet sent were never sent; the lines stay seen; nothing keeps the page.
+    expect(server.tellCalls).toBeLessThan(12);
+    const items = store.snapshot().items;
+    expect(items).toHaveLength(12);
+    expect(items.every((i) => i.phase === "seen" && i.telling !== true)).toBe(true);
+    const after = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+    expect(await screen.findByRole("button", { name: "Temizle" })).toBeTruthy();
+  });
+
+  it("a tell the Brain answers with an upload (the file is gone from it) goes on in parts", async () => {
+    const name = "Örnek geri geldi.txt";
+    const sha = await shaOf(name);
+    server.has.add(sha);
+    const user = userEvent.setup();
+    mount();
+    await user.upload(screen.getByLabelText("Dosya seç"), file(name));
+    const go = (await screen.findByRole("button", {
+      name: "Yüklemeyi başlat",
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
+    // The file left the Brain between the check and the tell.
+    const before = globalThis.fetch as (p: string, i?: RequestInit) => Promise<Response>;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string, init?: RequestInit) => {
+        if ((init?.method ?? "GET") === "POST" && path.endsWith("/uploads")) server.has.delete(sha);
+        return before(path, init);
+      }),
+    );
+    await user.click(go);
+    await waitFor(() => expect(server.started).toHaveLength(1));
+    await waitFor(() => expect(server.finished).toHaveLength(1));
+    expect(server.parts.length).toBeGreaterThan(0);
+    expect(server.uploads).toHaveLength(0);
+    store.reset();
+  });
+
+  it("an empty file the Brain has is not told: it has no hash worth telling", async () => {
+    server.has.add(await shaOf("Örnek boş.txt"));
+    const empty = new File([""], "Örnek boş.txt", { lastModified: Date.UTC(2026, 10, 3) });
+    server.has.add(hex(await crypto.subtle.digest("SHA-256", new Uint8Array())));
+    const user = userEvent.setup();
+    mount();
+    await user.upload(screen.getByLabelText("Dosya seç"), empty);
+    await screen.findByRole("button", { name: "Yüklemeyi başlat" });
+    await user.click(await screen.findByRole("button", { name: "Yüklemeyi başlat" }));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(server.told).toHaveLength(0);
   });
 
   it("a second pick still opening keeps the start refused until every pick is in the plan", async () => {

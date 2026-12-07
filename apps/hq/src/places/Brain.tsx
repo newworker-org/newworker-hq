@@ -11,6 +11,7 @@ import { frameKind } from "../frame/kind.js";
 import { useView } from "../frame/View.js";
 import { BrainMapView } from "../map/BrainMapView.js";
 import type { MapView } from "../map/types.js";
+import { useWait } from "../shell/wait.js";
 import { button, H1, middle, Page, useTitle } from "../ui/bits.js";
 import { Empty, Unready } from "../ui/states.js";
 import { Alive } from "../upload/Alive.js";
@@ -57,6 +58,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   const asked = useBrainMap(brain.slug);
   const map = asked.data;
   const upload = useUpload(brain.slug);
+  const working = useWait(brain.slug).running;
   // Back in a Brain with a drop in hand: the panel shows again.
   const [panel, setPanel] = useState(upload.items.length > 0 || upload.planned !== null);
   const [over, setOver] = useState(false);
@@ -116,7 +118,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
                 canAdd && !panel ? (
                   <button type="button" onClick={() => setPanel(true)} className={button(true)}>
                     EKLE
-                    {upload.moving && <Alive className="live-blink ml-2" />}
+                    {upload.moving && working && <Alive className="live-blink ml-2" />}
                   </button>
                 ) : undefined
               }
@@ -130,7 +132,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
             className={`${button(true)} absolute top-3 right-gutter z-20`}
           >
             EKLE
-            {upload.moving && <Alive className="live-blink ml-2" />}
+            {upload.moving && working && <Alive className="live-blink ml-2" />}
           </button>
         )}
         {panel && (
