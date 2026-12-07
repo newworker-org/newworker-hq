@@ -409,7 +409,8 @@ function touching(t: Points): Found[] {
     lastAt[i + 1] = c === "@" ? i : (lastAt[i] as number);
     lastWs[i + 1] = space[i] === 1 ? i : (lastWs[i] as number);
     lastDot[i + 1] = c === "." ? i : (lastDot[i] as number);
-    runStart[i] = digit && i > 0 && isDigit(chars[i - 1] as string) ? (runStart[i - 1] as number) : i;
+    runStart[i] =
+      digit && i > 0 && isDigit(chars[i - 1] as string) ? (runStart[i - 1] as number) : i;
   }
   if (ats === 0 && (digits[n] as number) < 4) return [];
   const nextAt = new Int32Array(n + 1).fill(n);

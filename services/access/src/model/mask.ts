@@ -2,6 +2,11 @@
 // (docs/contracts/events.md, "Masking checked identifiers"). Used only by the money wrapper
 // (./index.ts), the one door.
 //
+// findIdentifiers also finds values written with no space between them ("0528 123 45 67" glued
+// to an e-mail address): it cuts the text where two may touch, runs again over the text with the
+// values found blanked, and gives the whole text as one value when its passes do not finish. Each
+// span it gives is one value here, so nothing of two values that touch leaves in clear.
+//
 // Each value a finder found whose check passed (src/model/finders.ts) is replaced by
 // `[[<kind>-<n>]]` (piiPlaceholder). Numbers run per kind from 1 in each call, in the order the
 // values are met; one value in one call has one placeholder. The values live only in the Map
