@@ -3,7 +3,7 @@
 // links, set constraints report_cites_linked immediate, freeze). Sample names start with "Örnek".
 
 import { randomInt } from "node:crypto";
-import { prospectPage } from "@hq/contracts";
+import { prospectPage, THING_KINDS_PERSON } from "@hq/contracts";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createGuestData, guestWork, MAP_SQL } from "../../src/data/guest.js";
@@ -1012,6 +1012,65 @@ describe("a guest read has a time limit, and the guest pool a size and a wait li
     // Nothing was counted: the request never reached the database.
     expect((await linkRow(s.l.id)).tries).toBe(0);
   }, 30_000);
+});
+
+describe("the Map read itself (review coulds 4 and 5)", () => {
+  it("leaves people out by their kind, not only by their level", async () => {
+    const brain = await madeBrain();
+    const ids = await ownerTx(async (c) => {
+      const person = await thing(c, brain.id, "Örnek Kişi Rolü", "B", "role");
+      const org = await thing(c, brain.id, "Örnek Birim Kurum", "B");
+      await fact(c, brain.id, { about: person, short: "Örnek kişi bilgisi" });
+      await fact(c, brain.id, { about: org, short: "Örnek kurum bilgisi" });
+      return { person, org };
+    });
+    // As the owner, who sees every row: only the read's own filter can leave the person out.
+    const listed = async (people: string[]) =>
+      ownerTx(async (c) => {
+        const r = await c.query<{ things: { id: string; kind: string }[] }>(MAP_SQL, [
+          brain.id,
+          "company",
+          40,
+          50,
+          people,
+        ]);
+        return (r.rows[0]?.things ?? []).map((t) => t.id);
+      });
+    expect(await listed([])).toContain(ids.person); // without the filter the person is there
+    const out = await listed([...THING_KINDS_PERSON]);
+    expect(out).toContain(ids.org);
+    expect(out).not.toContain(ids.person);
+  });
+
+  it("a Map that does not parse answers the bare 500, and its log line holds no content", async () => {
+    const s = await simple();
+    const logs: string[] = [];
+    const broken: DbPool = {
+      connect: async () => {
+        const client = await (h.platform.guestDb as DbPool).connect();
+        const query = client.query.bind(client);
+        return {
+          query: async (sql: string, v?: unknown[]) => {
+            const r = await query(sql, v);
+            if (sql === MAP_SQL && r.rows[0]) r.rows[0].sections = "Örnek bozuk";
+            return r;
+          },
+          release: (d?: boolean) => client.release(d),
+        } as DbClient;
+      },
+    };
+    const f = harness(devSettings(email), { guestDb: broken, log: (l) => logs.push(l) });
+    const r = await f.call(`/api/p/${s.l.token}/page`, { headers: { "x-share-code": s.l.code } });
+    expect(r.status).toBe(500);
+    expect(r.json).toEqual({ error: "server_error" });
+    expectGuestHeaders(r.headers, "500 for a Map that does not parse");
+    const all = [...logs, ...f.logs].join("\n");
+    expect(all).toContain(`guest page for link ${s.l.id}: the map has the wrong shape`);
+    for (const content of ["Örnek", s.l.token, s.l.code, s.brain.name, s.brain.slug]) {
+      expect(all).not.toContain(content);
+    }
+    await f.end();
+  });
 });
 
 describe("the page call's statements are few (T21 and the scale)", () => {

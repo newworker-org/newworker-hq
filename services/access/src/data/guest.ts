@@ -9,7 +9,7 @@
 //   - It does not import tx.ts' work() or data/index.ts: a guest never touches the other pool.
 //   - SQL takes parameters only. The hashes are parameters, the token and the code never reach SQL.
 
-import { type MapReply, prospectPage } from "@hq/contracts";
+import { type MapReply, prospectPage, THING_KINDS_PERSON } from "@hq/contracts";
 import type { Crypto, DbPool } from "../platform/types.js";
 import { scrubPage } from "../share/scrub.js";
 
@@ -107,6 +107,8 @@ const TIES_LIMIT = 2000;
  *   - latest_at comes from claim.created_at, the only date hq_share reads on a claim.
  *   - brain.phase is null (not granted).
  *   - A hole is a question with no live claim the guest can see.
+ *   - People (THING_KINDS_PERSON) are never listed. The row rules already keep them out (a person's
+ *     facts are level 3); this read leaves them out too, so the Map holds no person even if that changes.
  *   - THE THING TABLE IS READ FOR A FEW THINGS ONLY. The row rule thing_share asks, for every thing row it
  *     reads, "is there a claim about or to it" with an OR that no index serves, so it scans the claims of
  *     the Brain once for each row (measured: 2.7 ms a row at 120,000 claims; 5,000 things took 2 to 3 s). So
@@ -119,7 +121,7 @@ const TIES_LIMIT = 2000;
  *     rule run fast and this read take every thing: a contract need, written in the PR.
  *
  * One statement, because the claim lists are used several times and a CTE used more than once is computed once.
- * $1 the Brain's id, $2 its kind, $3 the cap per area, $4 the candidates per area.
+ * $1 the Brain's id, $2 its kind, $3 the cap per area, $4 the candidates per area, $5 the kinds that are people.
  */
 export const MAP_SQL = `
 with sec as (
@@ -165,6 +167,7 @@ ranked as (
     from thing t join pick i on i.id = t.id
    where t.brain_id = $1 and t.id = any(array(select id from pick))
      and t.section_code in (select code from sec)
+     and t.kind <> all($5::text[])
 ),
 ptot as (
   select ps as section_code, count(*)::int as things, sum(claims)::int as claims from idx group by ps
@@ -255,7 +258,13 @@ async function guestMap(
   kind: string,
   perArea: number,
 ): Promise<MapParts> {
-  const rows = await tx.query<MapRow>(MAP_SQL, [brainId, kind, perArea, perArea + CANDIDATE_SLACK]);
+  const rows = await tx.query<MapRow>(MAP_SQL, [
+    brainId,
+    kind,
+    perArea,
+    perArea + CANDIDATE_SLACK,
+    [...THING_KINDS_PERSON],
+  ]);
   const r = rows[0];
   if (!r) throw new Error("the guest Map read answered no row");
   return {
@@ -354,8 +363,9 @@ export function createGuestData(
       if (!parsed.success) {
         const bad = new Set(parsed.error.issues.map((i) => String(i.path[0])));
         if (bad.has("map")) {
+          // A fault on our side, not a closed link: the route answers 500. The line holds no content.
           log(`guest page for link ${read.link}: the map has the wrong shape`);
-          return { answer: "none" };
+          throw new Error("the guest Map has the wrong shape");
         }
         for (const part of ["report", "card"] as const) {
           if (bad.has(part)) {
@@ -364,7 +374,10 @@ export function createGuestData(
           }
         }
         parsed = prospectPage.safeParse(candidate);
-        if (!parsed.success) return { answer: "none" };
+        if (!parsed.success) {
+          log(`guest page for link ${read.link}: the page has the wrong shape`);
+          throw new Error("the guest page has the wrong shape");
+        }
       }
       const masked = scrubPage(parsed.data);
       return { answer: "ok", page: parsed.data, masked };
