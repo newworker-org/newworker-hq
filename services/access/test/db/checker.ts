@@ -393,7 +393,9 @@ export function checkerTests() {
       // Review SW6, 3: the marked prefix is the instructions alone (the provider puts system before messages), over the
       // cacheable minimum of the model on the "check" route (config/models.yaml) even at a generous 5 characters a token.
       expect(CHECK_CACHE_MIN).toBeGreaterThan(0);
-      expect(String(CARD.instructions).length).toBeGreaterThanOrEqual((CHECK_CACHE_MIN ?? Infinity) * 5);
+      expect(String(CARD.instructions).length).toBeGreaterThanOrEqual(
+        (CHECK_CACHE_MIN ?? Infinity) * 5,
+      );
       expect(JSON.stringify(req?.messages)).not.toContain("cache_control");
       const user = (req?.messages[0]?.content ?? "") as string;
       expect(user).toContain("hepsini holds");

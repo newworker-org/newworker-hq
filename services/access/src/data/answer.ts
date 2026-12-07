@@ -13,6 +13,7 @@ import {
   foldSql,
   LATIN_FROM,
   LATIN_TO,
+  latin,
   latinSql,
   SMALLS,
   unmark,
@@ -502,16 +503,26 @@ export async function earlierTurnOf(
       [brainId, before.id, view.level, view.sections],
     );
     // A follow-up that names a thing of its own changes subject (review SW6, 4): rewriting resolves a reference, it
-    // never stacks two subjects. A name or alias of three letters or more, found in the question as asked.
+    // never stacks two subjects. Only a whole name counts (review SW6-2, 4): the name's words, folded, stand as a run
+    // of whole words in the question, never inside another word. A name has three letters or more, an alias four.
     const own = await tx.query<{ hit: boolean }>(
       `select exists (
          select 1 from thing t
           where t.brain_id = $1 and t.merged_into is null
             and t.sensitivity <= $3 and t.section_code = any($4::text[])
-            and ((length(t.name) >= 3 and strpos(lower($2), lower(t.name)) > 0)
+            and ((char_length(btrim(t.name)) >= 3 and strpos($2, ${wordsSql("t.name")}) > 0)
                  or exists (select 1 from unnest(t.aliases) as a(name)
-                             where length(a.name) >= 3 and strpos(lower($2), lower(a.name)) > 0))) as hit`,
-      [brainId, asked, view.level, view.sections],
+                             where char_length(btrim(a.name)) >= 4 and strpos($2, ${wordsSql("a.name")}) > 0))) as hit`,
+      [
+        brainId,
+        questionWords(asked),
+        view.level,
+        view.sections,
+        CAPITALS,
+        SMALLS,
+        LATIN_FROM,
+        LATIN_TO,
+      ],
     );
     return {
       question: before.question,
@@ -520,6 +531,26 @@ export async function earlierTurnOf(
     };
   });
 }
+
+/** Words that point back at a thing already spoken of: "bu vade" is the earlier one, not a thing of that name. */
+const POINTERS = new Set(["bu", "su", "o", "bunun", "sunun", "onun", "bunu", "sunu", "onu"]);
+
+/**
+ * The question as whole words for the name match of `earlierTurn` (review SW6-2, 4): Turkish fold, plain Latin
+ * letters, every run of other characters one space, a space at each end. A word right after a pointer ("bu", "şu",
+ * "o") is left out, since "Bu vade" refers back and names no new thing.
+ */
+export function questionWords(question: string): string {
+  const words = latin(fold(unmark(question)))
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w !== "");
+  const kept = words.map((w, i) => (i > 0 && POINTERS.has(words[i - 1] as string) ? "" : w));
+  return ` ${kept.join(" ")} `;
+}
+
+/** The same words of a name in SQL, padded with a space each side; the fold's letters are $5 to $8. */
+const wordsSql = (expression: string): string =>
+  `' ' || btrim(regexp_replace(${latinSql(foldSql(expression, 5, 6), 7, 8)}, '[^a-z0-9]+', ' ', 'g')) || ' '`;
 
 /**
  * Fills the answer row the task's maker wrote (found false, known empty, ms_total null): the Known

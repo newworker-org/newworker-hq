@@ -1184,6 +1184,71 @@ export function answerTests() {
       expect(fa).not.toBe("");
     });
 
+    it("a common-word thing name or a short alias inside a word does not change the subject (review SW6-2, 4)", async () => {
+      await reset();
+      const a = await thing("Örnek Bursa Ambalaj A.Ş.");
+      // A thing named with a common word, and one whose aliases sit inside ordinary words ("artık", "tarihten").
+      await thing("Vade");
+      const c = await thing("Örnek Kısa Ad Ltd. Şti.");
+      await asOwner("update thing set aliases = $2 where id = $1", [c, ["art", "tarih"]], true);
+      const FA = "Örnek Bursa Ambalaj A.Ş. ödeme vadesi 45 gündür.";
+      await fact(FA, { thing: a });
+      const by = (
+        await asOwner<{ id: string }>(
+          "insert into person (email, name, role) values ($1, 'Örnek Kişi', 'founder') returning id::text",
+          [`${unique("ornek")}@example.com`],
+        )
+      )[0]?.id as string;
+      const conversation = (
+        await asOwner<{ id: string }>(
+          "insert into conversation (brain_id, started_by) values ($1, $2) returning id::text",
+          [brain, by],
+          true,
+        )
+      )[0]?.id as string;
+      const turn = async (question: string, n: number) => {
+        const { task, answer } = await data.queueAnswer(
+          brain,
+          { question, asked_by: by, asked_as: { level: 2, sections: ["B"] } },
+          "0.5",
+        );
+        await asOwner(
+          "update answer set conversation_id = $3, turn = $4 where brain_id = $1 and id = $2",
+          [brain, answer, conversation, n],
+          true,
+        );
+        return { ran: await tick(deps, task), task };
+      };
+      said = {
+        sort: { names: [], words: ["vadesi"], kind: "lookup" },
+        answer: (res) => [
+          {
+            text: FA,
+            citations: [
+              cite(
+                res,
+                Math.max(
+                  0,
+                  res.findIndex((r) => r.content.some((c) => c.text === FA)),
+                ),
+              ),
+            ],
+          },
+        ],
+      };
+      const first = await turn("Örnek Bursa Ambalaj A.Ş. ile ödeme vadesi kaç gün?", 1);
+      expect(first.ran).toMatchObject({ kind: "ran", state: "done" });
+      const before = fake.sent.length;
+      const second = await turn("Bu vade artık hangi tarihten beri geçerli?", 2);
+      expect(second.ran).toMatchObject({ kind: "ran", state: "done" });
+      const asks = fake.sent
+        .slice(before)
+        .map((r) => userText(r))
+        .filter((t) => t.startsWith("SORT:") || t.startsWith("REWRITE:"));
+      expect(asks.length).toBeGreaterThan(0);
+      for (const t of asks) expect(t).toContain("Örnek Bursa Ambalaj A.Ş.");
+    });
+
     it("a follow-up carries no thing the asker can no longer see (review SW6, 5)", async () => {
       await reset();
       const a = await thing("Örnek Bursa Ambalaj A.Ş.");
