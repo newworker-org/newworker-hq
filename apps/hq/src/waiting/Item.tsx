@@ -12,7 +12,7 @@ import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
-import { Compare, olderIdsOf, useClashFiles } from "./Compare.js";
+import { Compare, useClashFiles, useOrientedLine } from "./Compare.js";
 import { type DecideBody, DecideForm } from "./DecideForm.js";
 import { clearDraft } from "./draft.js";
 import { HoldStrip } from "./HoldStrip.js";
@@ -28,7 +28,7 @@ import {
 import { useLeftChecked } from "./left.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { QueueLine } from "./types.js";
-import { age, KIND_WORD, refusal, W } from "./words.js";
+import { age, KIND_WORD, MATCH_WORD, parts, refusal, W } from "./words.js";
 
 /** The mark of a line that needs a person: the one yellow square (design/README.md, 2). */
 export function NeedsMark() {
@@ -106,6 +106,27 @@ function Fact({ line, slug }: { line: QueueLine; slug: string }) {
   );
 }
 
+/** A match: the question, the two things side by side, and where each one was met. */
+function MatchBody({ line }: { line: QueueLine }) {
+  const m = parts(line).match;
+  if (!m) return null;
+  return (
+    <div className="grid gap-3">
+      <p className="lbl text-grey-5">{m.question}</p>
+      <div className="grid min-w-0 gap-6 desk:grid-cols-2">
+        {[m.a, m.b].map((side, i) => (
+          <div key={i === 0 ? "a" : "b"} className="grid min-w-0 content-start gap-1">
+            <p className="font-medium leading-normal">{side.name}</p>
+            <p className="leading-normal text-grey-5">
+              {W.sourceName}: {side.source || W.noSource}
+            </p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Follows the hold of one decision for the line that owns it, even while its form is closed: when the
  * call has gone through the line leaves (`onDone`), when someone else decided first it leaves with its
@@ -162,9 +183,12 @@ export function ItemBody({
   const hold = useHold(key);
   const checked = useLeftChecked(key, line);
   const fact = isFactItem(line);
+  const match = parts(line).match;
   const changeSet = line.points_at?.type === "change_set";
   const clash = line.kind === "clash" && line.points_at?.type === "claim";
-  const sides = useClashFiles(slug, line, withFact);
+  // The newer file's fact on the new side, as the service decides it.
+  const turned = useOrientedLine(slug, line, withFact);
+  const sides = useClashFiles(slug, line, withFact && !turned.pending, turned.newId);
   const start = (body: DecideBody, button: string, words: string) => {
     startHold(
       key,
@@ -204,13 +228,14 @@ export function ItemBody({
         (clash ? (
           <Compare
             slug={slug}
-            newClaimId={line.points_at.id}
-            olderClaimIds={olderIdsOf(line)}
+            newClaimId={turned.newId}
+            olderClaimIds={turned.olderIds}
             oldFile={sides.oldFile}
           />
         ) : (
           <Fact line={line} slug={slug} />
         ))}
+      {match && <MatchBody line={line} />}
       {changeSet && slug !== null && line.points_at !== null && (
         <ChangeCard slug={slug} id={line.points_at.id} />
       )}
@@ -225,6 +250,7 @@ export function ItemBody({
           busy={holding}
           message={message}
           files={sides.files}
+          words={match ? MATCH_WORD(match.noun) : undefined}
           draftKey={key}
           onSend={start}
         />
@@ -241,6 +267,7 @@ export const LEAVE_MS = 180;
 export function Item({
   line,
   open,
+  pinned = false,
   dim,
   leaving,
   onPoint,
@@ -249,6 +276,8 @@ export function Item({
 }: {
   line: QueueLine;
   open: boolean;
+  /** Held open by a press or the keys: it has its own height in the list. Only a hover opens over its neighbours. */
+  pinned?: boolean;
   /** Another line is open: this one goes quiet (by colour, never by opacity). */
   dim: boolean;
   leaving: boolean;
@@ -268,11 +297,13 @@ export function Item({
     if (leaving) clearTimeout(timer.current);
   }, [leaving]);
   const panelId = `item-${line.id}`;
+  const say = parts(line);
+  const label = line.kind === "match" ? "Eşleşme" : KIND_WORD(line.kind);
   return (
     <li
       data-item={line.id}
       data-open={open ? "" : undefined}
-      className={`relative border-t border-grey-2 transition-transform ${leaving ? "-translate-x-6 text-grey-5" : ""} ${open ? "z-10" : ""}`}
+      className={`relative border-t border-grey-2 transition-transform ${leaving ? "-translate-x-6 text-grey-5" : ""} ${open && !pinned ? "z-10" : ""}`}
       onPointerEnter={(e) => {
         if (e.pointerType === "touch") return;
         clearTimeout(timer.current);
@@ -289,11 +320,13 @@ export function Item({
         aria-expanded={open && !holding}
         aria-controls={open && !holding ? panelId : undefined}
         onClick={() => onPin(line.id)}
-        className={`grid h-9 w-full cursor-pointer grid-cols-[11px_minmax(0,1fr)_auto] items-center gap-x-3 px-pad text-left -outline-offset-2 outline-paper focus-visible:outline-2 desk:grid-cols-[11px_120px_minmax(0,1fr)_minmax(0,200px)_56px] ${open ? "bg-grey-1" : ""} ${dim ? "text-grey-5" : ""}`}
+        className={`grid h-12 w-full cursor-pointer grid-cols-[11px_minmax(0,1fr)_auto] items-center gap-x-4 px-pad text-left -outline-offset-2 outline-paper focus-visible:outline-2 desk:grid-cols-[11px_minmax(0,1fr)_minmax(0,200px)_56px] ${open ? "bg-grey-1" : ""} ${dim ? "text-grey-5" : ""}`}
       >
         {holding ? <i aria-hidden="true" className="block size-square flex-none" /> : <NeedsMark />}
-        <span className="lbl text-grey-5 max-desk:hidden">{KIND_WORD(line.kind)}</span>
-        <span className="truncate font-medium">{line.title}</span>
+        <span className="flex min-w-0 items-baseline gap-3">
+          <span className="truncate font-medium">{say.headline}</span>
+          <span className="lbl flex-none text-grey-5">{label}</span>
+        </span>
         <span className="truncate text-grey-5 max-desk:hidden">{line.brain?.name}</span>
         <span className="num text-right text-grey-5">{age(line.created_at)}</span>
       </button>
@@ -302,7 +335,7 @@ export function Item({
       {open && (
         <div
           id={panelId}
-          className={`${holding ? "hidden " : ""}absolute inset-x-0 top-full z-10 max-h-[calc(100vh-16rem)] overflow-y-auto border border-grey-3 bg-grey-1 p-pad`}
+          className={`${holding ? "hidden " : ""}${pinned ? "bg-grey-1 p-pad" : "absolute inset-x-0 top-full z-10 max-h-[calc(100vh-16rem)] overflow-y-auto border border-grey-3 bg-grey-1 p-pad"}`}
         >
           <ItemBody line={line} />
         </div>
