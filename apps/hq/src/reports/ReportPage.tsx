@@ -66,6 +66,7 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
   useEffect(() => {
     if (writing !== null && latest !== null && latest.edition > writing.after) {
       setWriting(null);
+      sending.current = false;
       head.current?.focus();
     }
   }, [writing, latest]);
@@ -74,6 +75,7 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
     const t = setTimeout(() => {
       setWriting(null);
       setTimedOut(true);
+      sending.current = false;
     }, GIVE_UP_MS);
     return () => clearTimeout(t);
   }, [writing]);
@@ -101,9 +103,10 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
       void queries.invalidateQueries({ queryKey: ["brains", slug, "reports", aim.scope, key] });
     } catch (error) {
       setRefused(refusalWord(error));
-    } finally {
       sending.current = false;
     }
+    // After a 202 the lock holds until the writing mark ends (a new edition, or the give-up): a press
+    // that comes before React has redrawn still holds the old closure, where writing is null.
   };
   const first = latest === null;
   useVerb(first ? "report" : "rewrite", () => void request(), reports.data !== undefined);

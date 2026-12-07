@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sampleMap } from "../map/sample.js";
 import * as sample from "../test/fixtures.js";
-import { open, type Replies, signedIn } from "../test/open.js";
+import { later, open, type Replies, signedIn } from "../test/open.js";
 
 const SLUG = "ornek-danismanlik";
 const api = `/api/brains/${SLUG}`;
@@ -311,6 +311,21 @@ describe("asking for a new edition", () => {
     await waitFor(() => expect(screen.queryByText("Raporcu yazıyor.")).toBeNull());
     expect(document.activeElement?.tagName).toBe("H1");
   }, 15000);
+
+  it("a press that comes after the POST is answered but before the page redrew sends nothing", async () => {
+    const post = later();
+    const server = open(`/brains/${SLUG}/reports`, { ...base, [`POST ${api}/reports`]: post.reply });
+    const button = await screen.findByRole("button", { name: "Yeniden yaz" });
+    fireEvent.click(button);
+    await waitFor(() => expect(server.count(`POST ${api}/reports`)).toBe(1));
+    post.answer(202, { task_id: TASK });
+    // Only microtasks: the answer is read and the request ends, but React has not drawn the mark yet.
+    for (let i = 0; i < 200; i += 1) await Promise.resolve();
+    expect(screen.queryByText("Raporcu yazıyor.")).toBeNull();
+    fireEvent.click(button);
+    expect(await screen.findByText("Raporcu yazıyor.")).toBeTruthy();
+    expect(server.count(`POST ${api}/reports`)).toBe(1);
+  });
 
   it("after 1,200 s with no newer edition: the sentence, and the button again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
