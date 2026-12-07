@@ -134,8 +134,6 @@ export function refusal(code: FailureCode): string {
   }
 }
 
-export const CHANGE_SET_SOON = "Bu değişiklik daha sonra onaylanabilecek.";
-
 /** How long ago, in words a founder reads at a glance: "şimdi", "5 dk", "3 sa", "2 gün", then the day. */
 export function age(moment: string, now: Date = new Date()): string {
   const secs = Math.max(0, (now.getTime() - new Date(moment).getTime()) / 1000);

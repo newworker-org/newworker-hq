@@ -34,6 +34,10 @@ export type PanelPayloads = {
   details: { about: string };
   /** A numbered mark or chip of an answer: its source line (the proof). */
   proof: { answerId: string; n: number };
+  /** One change set of a Brain (B10D): its counts, its ten examples and its full list. */
+  change: { slug: string; id: string };
+  /** The Brain's change sets, newest first (B10D). */
+  changes: { slug: string };
 };
 export type PanelKind = keyof PanelPayloads;
 

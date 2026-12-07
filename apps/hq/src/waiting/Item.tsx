@@ -7,6 +7,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { api, failureCode } from "../api/client.js";
 import { claimQuery, doorQuery } from "../api/queries.js";
+import { ChangeCard } from "../changes/ChangeCard.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
@@ -27,7 +28,7 @@ import {
 import { useLeftChecked } from "./left.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { QueueLine } from "./types.js";
-import { age, CHANGE_SET_SOON, KIND_WORD, refusal, W } from "./words.js";
+import { age, KIND_WORD, refusal, W } from "./words.js";
 
 /** The mark of a line that needs a person: the one yellow square (design/README.md, 2). */
 export function NeedsMark() {
@@ -180,6 +181,8 @@ export function ItemBody({
           throw error;
         }
         refreshAfterDecision(queries, slug);
+        if (changeSet && slug !== null)
+          void queries.invalidateQueries({ queryKey: ["changes", slug] });
         clearDraft(key);
       },
       {
@@ -208,9 +211,10 @@ export function ItemBody({
         ) : (
           <Fact line={line} slug={slug} />
         ))}
-      {changeSet ? (
-        <p className="leading-normal text-grey-6">{CHANGE_SET_SOON}</p>
-      ) : inGroup && holding ? (
+      {changeSet && slug !== null && line.points_at !== null && (
+        <ChangeCard slug={slug} id={line.points_at.id} />
+      )}
+      {inGroup && holding ? (
         <HoldStrip holdKey={key} hold={hold} />
       ) : !checked ? (
         <p className="text-grey-6">{W.reading}</p>
