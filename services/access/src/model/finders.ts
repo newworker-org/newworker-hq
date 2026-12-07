@@ -464,7 +464,10 @@ const HEAD = new RegExp(
     `|(?=[A-Za-z]{2}[0-9]{2})`,
   "gu",
 );
-const STARTS = new Set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+(");
+const STARTS = new Set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+(");
+/** A small letter starts a value only as an IBAN's head (two letters, two digits): only there is
+ * it a place to look, so prose in small letters adds none. */
+const isSmall = (c: string | undefined) => c !== undefined && c.length === 1 && c >= "a" && c <= "z";
 const LOCAL_CHAR = charClass(/^[\p{L}\p{N}_.%+-]$/u);
 const LABEL_CHAR = charClass(/^[\p{L}\p{N}]$/u);
 const TLD_CHAR = charClass(/^[\p{L}\p{No}\p{Nl}]$/u);
@@ -652,6 +655,8 @@ function touching(t: Points, found: Found[]): Found[] {
   const n = t.length;
   const chars = t.chars;
   const hasAt = t.text.includes("@");
+  const ibanAt = (q: number) =>
+    isSmall(chars[q]) && sticky(IBAN_HEAD, t.text, t.unit[q] as number) !== null;
   if (!hasAt) {
     let digits = 0;
     for (const c of chars) if (isDigit(c)) digits++;
@@ -709,7 +714,7 @@ function touching(t: Points, found: Found[]): Found[] {
 
   /** A value may start at q (with no boundary before it). */
   const canStart = (q: number) =>
-    q < n && (STARTS.has(chars[q] as string) || (mailFrom[q] as number) >= 0);
+    q < n && (STARTS.has(chars[q] as string) || ibanAt(q) || (mailFrom[q] as number) >= 0);
   /** A value of this kind may end at q with its own boundary after it. */
   const endsFree = (q: number, kind: PiiKind) => q >= n || !AFTER[kind](chars[q] as string);
 
@@ -732,7 +737,7 @@ function touching(t: Points, found: Found[]): Found[] {
     const before = p > 0 ? (chars[p - 1] as string) : "";
     const values: [number, PiiKind][] = [];
     const c = chars[p] as string;
-    if (STARTS.has(c)) {
+    if (STARTS.has(c) || ibanAt(p)) {
       const keep = reached ? anywhere : canStart;
       // A card in groups may start at any group of a run (cardInRun).
       const inRun = p > 1 && isCardSep(before) && isDigit(chars[p - 2]);
