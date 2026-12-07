@@ -3,7 +3,12 @@
 // bytes stream: the route reads the upload in one piece of work, streams, then writes the part
 // row in another.
 
-import type { RecordState, ReportView, UploadState, UploadView } from "@hq/contracts";
+import type {
+  RecordState,
+  ReportView,
+  UploadState,
+  UploadView,
+} from "@hq/contracts";
 import { UPLOAD_PART_BYTES } from "@hq/contracts";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
@@ -103,9 +108,12 @@ export async function listBatches(
 
 /** `settled`: nothing of the drop is still on its way (api.md, GET batches/:id). */
 export function settledOf(counts: Record<string, number>): boolean {
-  return ["upload:sending", "file:received", "file:parsed", "file:sorted"].every(
-    (key) => (counts[key] ?? 0) === 0,
-  );
+  return [
+    "upload:sending",
+    "file:received",
+    "file:parsed",
+    "file:sorted",
+  ].every((key) => (counts[key] ?? 0) === 0);
 }
 
 /**
@@ -136,8 +144,28 @@ export async function readBatch(
     );
     const counts: Record<string, number> = {};
     for (const r of rows) counts[r.key] = Number(r.n);
+    // A file the record service ended `skipped`, reason `duplicate`, has content the Brain already had (a hash
+    // it checked itself): a repeat, counted under Tekrar (`upload:seen`) and never as unread (SW3 review 2,
+    // finding 7). The tally counts it as `file:skipped`, so it moves from there.
+    const copies = await tx.query<{ n: string }>(
+      `select count(*)::text as n from record
+        where brain_id = $1 and batch_id = $2 and state = 'skipped' and meta ->> 'reason' = 'duplicate'`,
+      [brainId, batchId],
+    );
+    const moved = Math.min(
+      Number(copies[0]?.n ?? 0),
+      counts["file:skipped"] ?? 0,
+    );
+    if (moved > 0) {
+      counts["file:skipped"] = (counts["file:skipped"] ?? 0) - moved;
+      if (counts["file:skipped"] === 0) delete counts["file:skipped"];
+      counts["upload:seen"] = (counts["upload:seen"] ?? 0) + moved;
+    }
     const reports = await tx.query<
-      Omit<ReportView, "written_at"> & { written_at: string; sensitivity: number }
+      Omit<ReportView, "written_at"> & {
+        written_at: string;
+        sensitivity: number;
+      }
     >(
       `select id, scope, scope_key, edition, room, frozen, written_by, body, sensitivity,
               to_char(written_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as written_at
@@ -147,7 +175,9 @@ export async function readBatch(
       [brainId, batchId],
     );
     const report = reports[0];
-    let summary: (Omit<ReportView, "written_at"> & { written_at: string }) | null = null;
+    let summary:
+      | (Omit<ReportView, "written_at"> & { written_at: string })
+      | null = null;
     if (report) {
       const { sensitivity, ...shown } = report;
       const asked = view ?? (await askedAsOf(tx, brainId));
@@ -158,15 +188,12 @@ export async function readBatch(
 }
 
 /**
- * A record holds this hash: its own (computed) one, or, while a parts upload is still waiting to be read, the
- * browser's claim in `meta.sha256_claim`. Without the claim a second copy of a large file, sent before the
- * first was read, was kept, and the record service then ended it `skipped`, reason `duplicate`: the review
- * counted it under Okunamayan instead of Tekrar (SW3 review, finding 1). `h` is a column or a parameter.
+ * Which of these hashes the Brain already has, with the record. Only a hash the server or the record service
+ * computed counts: a parts upload's claim (`meta.sha256_claim`) is the browser's word and never makes another
+ * file be skipped, or a false claim would drop a real file (SW3 review 2, finding 7). A second true copy sent
+ * before the first was read is kept; the record service ends it `skipped`, reason `duplicate`, and the review
+ * counts that under Tekrar (`readBatch`, `dropLines`).
  */
-const SAME_HASH = (h: string) =>
-  `(sha256 = ${h} or (sha256 is null and state = 'received' and meta ->> 'sha256_claim' = ${h}))`;
-
-/** Which of these hashes the Brain already has, with the record (a received file's claim counts too). */
 export async function seenHashes(
   tx: Tx,
   brainId: string,
@@ -174,10 +201,7 @@ export async function seenHashes(
 ): Promise<{ sha256: string; record_id: string }[]> {
   return inBrain(tx, brainId, () =>
     tx.query<{ sha256: string; record_id: string }>(
-      `select distinct on (h) h as sha256, id as record_id
-         from record, unnest($2::text[]) h
-        where brain_id = $1 and ${SAME_HASH("h")}
-        order by h, (sha256 is null), fetched_at`,
+      "select sha256, id as record_id from record where brain_id = $1 and sha256 = any($2::text[])",
       [brainId, hashes],
     ),
   );
@@ -231,7 +255,10 @@ export async function readUpload(
   tx: Tx,
   brainId: string,
   uploadId: string,
-): Promise<{ upload: Upload; parts: { n: number; bytes: number; etag: string }[] } | null> {
+): Promise<{
+  upload: Upload;
+  parts: { n: number; bytes: number; etag: string }[];
+} | null> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<UploadRow>(
       `select ${UPLOAD_COLUMNS} from upload where brain_id = $1 and id = $2`,
@@ -268,8 +295,7 @@ export async function recordWithHash(
 ): Promise<string | null> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<{ id: string }>(
-      `select id from record where brain_id = $1 and ${SAME_HASH("$2::text")}
-        order by (sha256 is null), fetched_at limit 1`,
+      "select id from record where brain_id = $1 and sha256 = $2",
       [brainId, sha256],
     );
     return rows[0]?.id ?? null;
@@ -281,7 +307,9 @@ export async function endedUpload(
   tx: Tx,
   brainId: string,
   f: StartedFields & { how: "one_call" | "parts" },
-  end: { state: "seen"; recordId: string } | { state: "refused"; reason: string },
+  end:
+    | { state: "seen"; recordId: string }
+    | { state: "refused"; reason: string },
 ): Promise<string> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<{ id: string }>(
@@ -467,7 +495,11 @@ export async function recordState(
 }
 
 /** Ends an upload as aborted. Returns false when it was not found. An upload already ended stays as it is. */
-export async function abortUpload(tx: Tx, brainId: string, uploadId: string): Promise<void> {
+export async function abortUpload(
+  tx: Tx,
+  brainId: string,
+  uploadId: string,
+): Promise<void> {
   await inBrain(tx, brainId, async () => {
     await tx.query(
       `update upload set state = 'aborted', ended_at = now()
@@ -483,7 +515,9 @@ export async function staleUploads(
   brainId: string,
   days: number,
   limit: number,
-): Promise<{ id: string; storage_key: string | null; r2_upload_id: string | null }[]> {
+): Promise<
+  { id: string; storage_key: string | null; r2_upload_id: string | null }[]
+> {
   return inBrain(tx, brainId, () =>
     tx.query(
       `select id, storage_key, r2_upload_id from upload
@@ -555,9 +589,12 @@ export async function dropLines(
     // A seen line is this drop's own file: it takes the earlier record's state, and nothing else
     // of it (not its id, claims or waiting), so two seen lines never share an id. It carries the
     // reason `seen`.
+    // A record the record service ended as a `duplicate` is a repeat, never a problem (finding 7).
+    const COPY = `(r.state = 'skipped' and r.meta ->> 'reason' = 'duplicate')`;
     const problems = `(u.state in ('refused', 'failed', 'aborted')
-                      or (u.state <> 'seen' and (r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')))`;
-    const recordProblems = `(r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')`;
+                      or (u.state <> 'seen' and not coalesce(${COPY}, false)
+                          and (r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')))`;
+    const recordProblems = `(not ${COPY} and (r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason'))`;
     const rows = hasUploads
       ? await tx.query<LineRow>(
           `select case when u.state = 'seen' then u.id else coalesce(r.id, u.id) end as id,
@@ -579,7 +616,14 @@ export async function dropLines(
                            else true end)
             order by u.made_at, u.id
             limit $6`,
-          [brainId, batchId, after?.[0] ?? null, after?.[1] ?? null, filter, limit + 1],
+          [
+            brainId,
+            batchId,
+            after?.[0] ?? null,
+            after?.[1] ?? null,
+            filter,
+            limit + 1,
+          ],
         )
       : await tx.query<LineRow>(
           `select r.id, null::uuid as upload_id, r.title as name, r.state, r.doc_kind,
@@ -594,7 +638,14 @@ export async function dropLines(
                            else true end)
             order by r.fetched_at, r.id
             limit $6`,
-          [brainId, batchId, after?.[0] ?? null, after?.[1] ?? null, filter, limit + 1],
+          [
+            brainId,
+            batchId,
+            after?.[0] ?? null,
+            after?.[1] ?? null,
+            filter,
+            limit + 1,
+          ],
         );
     const page = rows.slice(0, limit).map(
       (r): DropLine => ({
@@ -638,7 +689,9 @@ export async function tallyBacklog(tx: Tx, brainId: string): Promise<boolean> {
  */
 export async function tallyCompact(tx: Tx, brainId: string): Promise<number> {
   return inBrain(tx, brainId, async () => {
-    const rows = await tx.query<{ folded: string }>("select tally_compact()::text as folded");
+    const rows = await tx.query<{ folded: string }>(
+      "select tally_compact()::text as folded",
+    );
     return Number(rows[0]?.folded ?? 0);
   });
 }

@@ -24,7 +24,9 @@ const FILTERS: { key: Filter; word: string }[] = [
 
 const chip = (on: boolean) =>
   `lbl inline-flex h-7 flex-none cursor-pointer items-center border px-2.5 ${
-    on ? "border-paper bg-grey-2 text-paper" : "border-grey-2 text-grey-5 hover:bg-grey-2"
+    on
+      ? "border-paper bg-grey-2 text-paper"
+      : "border-grey-2 text-grey-5 hover:bg-grey-2"
   }`;
 
 export function Files({
@@ -71,7 +73,11 @@ export function Files({
       </fieldset>
       {list.isError && !list.data ? (
         <Failed
-          what={failureCode(list.error) === "offline" ? W.offline : "Dosyalar okunamadı."}
+          what={
+            failureCode(list.error) === "offline"
+              ? W.offline
+              : "Dosyalar okunamadı."
+          }
           onRetry={() => void list.refetch()}
           retrying={list.isFetching}
         />
@@ -83,9 +89,14 @@ export function Files({
         <ul aria-label={W.fileList} className="border-b border-grey-2">
           {lines.map((f) => {
             const reason = reasonWords(f.reason);
-            const copy = f.reason === "seen";
+            // A copy the Brain already had: seen at the server, or a `duplicate` the record service found.
+            const copy = f.reason === "seen" || f.reason === "duplicate";
             return (
-              <li key={f.id} data-file={f.id} className="flex items-stretch border-t border-grey-2">
+              <li
+                key={f.id}
+                data-file={f.id}
+                className="flex items-stretch border-t border-grey-2"
+              >
                 <button
                   type="button"
                   onClick={() => panel.open("source", { slug, id: f.id })}
