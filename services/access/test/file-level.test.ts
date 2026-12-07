@@ -101,6 +101,25 @@ describe("the file's level", () => {
     ])
       expect(ruleKeeps({ ...plain, path }, rules), path).toBe("people_word");
     expect(ruleKeeps({ ...plain, title: "Örnek MÜŞTERİ LİSTESİ.xlsx" }, rules)).toBe("people_word");
+    // Plurals, case endings and camel case: a people word of 4 letters or more is the start of a word.
+    for (const name of [
+      "Bordrolar 2026",
+      "Maaşlar.xlsx",
+      "Özgeçmişler",
+      "Personeller",
+      "İzinler",
+      "Adaylar",
+      "Sicili",
+      "Özlük_dosyası",
+      "Personelin_özlüğü",
+      "MüşteriListesi.xlsx",
+      "Çalışanlar",
+      "Employees.csv",
+    ])
+      expect(ruleKeeps({ ...plain, title: name }, rules), name).toBe("people_word");
+    // A short word stays whole: "ikinci", "teknik", "cvc", "hrs" are not people words.
+    for (const name of ["İkinci çeyrek.pdf", "Teknik şartname", "CVC ölçüleri", "hrs.txt"])
+      expect(ruleKeeps({ ...plain, title: name }, rules), name).toBeNull();
     expect(ruleKeeps({ ...plain, title: "Örnek müşteri memnuniyeti.pdf" }, rules)).toBeNull();
     expect(ruleKeeps({ ...plain, title: "Fiyat2026.xlsx" }, rules)).toBeNull();
     // Whole words only: "hr" inside a word, "ik" inside "teknik", "insan" alone.

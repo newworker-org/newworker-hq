@@ -86,8 +86,18 @@ export function readFileLevelReply(text: string): FileLevelReply | null {
 
 export type RuleReason = "cv" | "people_word" | "pii" | "long";
 
+/**
+ * A people word of STEM_MIN letters or more matches as the start of a word, so Turkish plurals and case endings
+ * count ("Bordrolar", "Maaşlar", "Sicili"). A shorter one (cv, ik, hr, sgk) matches only whole, so "teknik" and
+ * "shrink" do not. A stem that matches too much errs to 3, the safe side.
+ */
+export const STEM_MIN = 4;
+
+const matches = (word: string | undefined, seek: string): boolean =>
+  word !== undefined && (seek.length >= STEM_MIN ? word.startsWith(seek) : word === seek);
+
 const holds = (words: readonly string[], seek: readonly string[]): boolean =>
-  seek.length > 0 && words.some((_, i) => seek.every((w, j) => words[i + j] === w));
+  seek.length > 0 && words.some((_, i) => seek.every((w, j) => matches(words[i + j], w)));
 
 /** The rule that keeps the file at 3 with no call, or null. */
 export function ruleKeeps(

@@ -30,10 +30,12 @@ page: 500
 # too, so an edit here cannot let an unsure 2 through). Unsure: the file stays 3 and unsorted.
 file_level:
   # Words of a file name or folder that keep it at 3, written folded (plainQuestion: Turkish letters as Latin ones,
-  # small letters). Whole words only; a word glued to digits counts (Bordro2026).
+  # small letters). A word of 4 letters or more matches as the start of a word, so plurals and case endings count
+  # (Bordrolar, Maaşlar, Sicili); a shorter one only whole (cv, ik, hr, sgk). A word glued to digits counts
+  # (Bordro2026), and so does a word in camel case (MüşteriListesi).
   people_words: [cv, ozgecmis, bordro, personel, maas, ucret, saglik, kimlik, insan kaynaklari, ik, aday, izin,
-                 ozluk, sicil, sgk, performans, mulakat, disiplin, zimmet, musteri listesi,
-                 payroll, resume, employee, salary, medical, health, hr]
+                 ozluk, ozlugu, sicil, sgk, performans, mulakat, disiplin, zimmet, musteri listesi, calisan,
+                 payroll, resume, employee, salary, salaries, medical, health, hr]
   first_chars: 4000     # the most characters of text sent to the model; a longer file stays 3 with no call
   # A file that came in (record.fetched_at) before this time stays 3 and unsorted, with no call: its passages may
   # have been cut, and their personal data marked, before the finder fixes of 7 Dec 2026 (H1d, SW4, SW4b). This is

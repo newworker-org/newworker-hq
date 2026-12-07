@@ -76,10 +76,11 @@ export type SorterConfig = {
 
 /**
  * Whole words, folded the Turkish way (plainQuestion, never lower()): split on anything not a letter or a digit,
- * and where a letter meets a digit, so "Bordro2026.xlsx" holds "bordro".
+ * where a letter meets a digit, so "Bordro2026.xlsx" holds "bordro", and where a small letter meets a capital
+ * (before folding), so "MüşteriListesi" holds "musteri" and "listesi".
  */
 export const wordsOf = (text: string): string[] =>
-  plainQuestion(text)
+  plainQuestion(text.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, " "))
     .split(/[^\p{L}\p{N}]+|(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/u)
     .filter((w) => w !== "");
 
