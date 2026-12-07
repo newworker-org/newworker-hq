@@ -344,6 +344,7 @@ describe("asking for a new edition", () => {
   it.each([
     [429, "budget_reached", "Aylık sınır doldu; rapor şimdi yazılamaz."],
     [409, "brain_archived", "Bu Beyin arşivde."],
+    [404, "not_found", "Bu sayfa bulunamadı. Silinmiş ya da görmeye izniniz olmayabilir."],
     [500, "server_error", "Rapor şimdi istenemedi. Biraz sonra yeniden deneyin."],
   ])("a %s answer says its own sentence", async (status, code, said) => {
     open(`/brains/${SLUG}/reports`, {

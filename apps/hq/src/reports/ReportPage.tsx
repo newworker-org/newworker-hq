@@ -37,6 +37,7 @@ export function refusalWord(error: unknown): string {
   const code = error instanceof ApiFailure ? error.code : "";
   if (code === "budget_reached") return WORDS.refused.budget_reached;
   if (code === "brain_archived") return WORDS.refused.brain_archived;
+  if (code === "not_found") return SHEET_WORDS.gone;
   return WORDS.refused.other;
 }
 
