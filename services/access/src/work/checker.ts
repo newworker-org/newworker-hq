@@ -83,18 +83,6 @@ export function tableHeader(body: string, at: number): string | null {
   return null;
 }
 
-/**
- * A sentence that only says what the source does not state ("Kaynakta faturanın tarihi … yazmamaktadır."). It says
- * nothing about the thing, so it is never kept as a fact (a gap is the place for what is missing). Code finds it
- * without a model: the source is named, then a verb of not stating.
- */
-const SOURCE_WORD = /(kaynak|alıntı|belge|metin|dosya)(ta|da|te|de|nın|nin)?\b/iu;
-const NOT_STATED =
-  /(yazmamaktadır|yazmıyor|yazılmamıştır|yazılı değildir|belirtilmemiştir|belirtilmemektedir|belirtmemektedir|belirtmiyor|belirtilmiyor|yer almamaktadır|yer almıyor|geçmemektedir|geçmiyor|verilmemiştir|verilmemektedir|verilmiyor|bulunmamaktadır|bulunmuyor|bilgi yoktur|bilgi yok)/iu;
-export function onlySaysNotStated(statement: string): boolean {
-  return SOURCE_WORD.test(statement) && NOT_STATED.test(statement);
-}
-
 export type Item = {
   id: string;
   statement: string;
@@ -306,13 +294,7 @@ export const checker: Handler = async (task, card, tools) => {
       const byCode: Verdict[] = [];
       for (const d of chunk) {
         const item = itemOf(view, d);
-        if (d.kind === "fact" && onlySaysNotStated(d.body)) {
-          byCode.push({
-            claimId: d.id,
-            verdict: "broken",
-            reason: `${BROKEN_WORDS.quote_does_not_say_it} The statement only says what the source does not state.`,
-          });
-        } else if (item === "missing" || item === "twice") {
+        if (item === "missing" || item === "twice") {
           byCode.push({
             claimId: d.id,
             verdict: "broken",

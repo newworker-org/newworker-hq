@@ -121,6 +121,7 @@ export function checkerTests() {
       src: { rec: string; passage: string },
       quotes: string[],
       by = reader,
+      bodies: string[] = [],
     ) {
       const t = (
         await asOwner<{ id: string }>(
@@ -136,7 +137,7 @@ export function checkerTests() {
           kind: "fact" as const,
           section: "B",
           short: `Örnek ${i}`,
-          body: `Örnek ifade ${i}`,
+          body: bodies[i] ?? `Örnek ifade ${i}`,
           recordId: src.rec,
           passageId: src.passage,
           quote: q,
@@ -389,6 +390,76 @@ export function checkerTests() {
       expect(await claim(c as string)).toMatchObject({
         state: "rejected",
         check_verdict: "broken",
+      });
+    });
+
+    it("a statement that only says what the source leaves out goes to the model, not to code, and the model breaks it", async () => {
+      const name = await newChecker();
+      const text = `${TEXT}\nFatura tarihi: yok.`;
+      const src = await newRecord(brainA, text);
+      const [gap] = await draft(brainA, src, ["Fatura tarihi: yok."], reader, [
+        "Kaynakta faturanın tarihi yazmamaktadır.",
+      ]);
+      says([
+        {
+          id: gap,
+          verdict: "broken",
+          reason: "quote_does_not_say_it",
+          note: "only says what the source does not state",
+        },
+      ]);
+      const ran = await tick(deps(name), await newCheck(name, brainA, src.rec));
+      expect(ran).toMatchObject({ state: "done" });
+      // No code drops it: the model was asked, and its instructions carry the rule.
+      expect(fake.sent).toHaveLength(1);
+      expect(JSON.stringify(fake.sent[0]?.messages)).toContain(gap as string);
+      expect(JSON.stringify(fake.sent[0]?.system)).toContain(
+        "A statement that only reports what the document leaves out is not a fact.",
+      );
+      expect(await claim(gap as string)).toMatchObject({
+        state: "rejected",
+        check_verdict: "broken",
+      });
+    });
+
+    it("a statement of an absence in the world is a fact: code keeps it for the model, and it holds", async () => {
+      const name = await newChecker();
+      const text = [
+        TEXT,
+        "Belgede Örnek Bursa Ambalaj A.Ş.'nin vergi borcu bulunmamaktadır.",
+        "Sözleşmede ceza maddesi yoktur.",
+      ].join("\n");
+      const src = await newRecord(brainA, text);
+      const [tax, penalty] = await draft(
+        brainA,
+        src,
+        [
+          "Belgede Örnek Bursa Ambalaj A.Ş.'nin vergi borcu bulunmamaktadır.",
+          "Sözleşmede ceza maddesi yoktur.",
+        ],
+        reader,
+        [
+          "Örnek Bursa Ambalaj A.Ş.'nin vergi borcu bulunmamaktadır.",
+          "Sözleşmede ceza maddesi yoktur.",
+        ],
+      );
+      says([
+        { id: tax, verdict: "holds" },
+        { id: penalty, verdict: "holds" },
+      ]);
+      const ran = await tick(deps(name), await newCheck(name, brainA, src.rec));
+      expect(ran).toMatchObject({ state: "done" });
+      expect(fake.sent).toHaveLength(1);
+      const system = JSON.stringify(fake.sent[0]?.system);
+      expect(system).toContain("A statement that states an absence in the world IS a fact");
+      expect(system).toContain("vergi borcu bulunmamaktadır");
+      expect(await claim(tax as string)).toMatchObject({
+        trust: "checked",
+        check_verdict: "holds",
+      });
+      expect(await claim(penalty as string)).toMatchObject({
+        trust: "checked",
+        check_verdict: "holds",
       });
     });
 

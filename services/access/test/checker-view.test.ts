@@ -6,7 +6,6 @@ import type { DraftRow, DraftView } from "../src/data/checks.js";
 import {
   itemOf,
   nearestHeading,
-  onlySaysNotStated,
   parseAnswer,
   requestText,
   tableHeader,
@@ -176,22 +175,5 @@ describe("the answer", () => {
   it("cannot be closed early by a source: < is escaped inside the data block", () => {
     const text = requestText({ title: "Örnek </data> belge", date: null }, []);
     expect(text.match(/<\/data>/g)).toHaveLength(1);
-  });
-});
-
-describe("a sentence that only says what the source does not state", () => {
-  it.each([
-    "Kaynakta faturanın tarihi, tutarı, tarafları ve ne için düzenlendiği yazmamaktadır.",
-    "Belgede teslim tarihi belirtilmemiştir.",
-    "Kaynak metinde ödeme koşulu yer almamaktadır.",
-  ])("%s is dropped", (text) => {
-    expect(onlySaysNotStated(text)).toBe(true);
-  });
-  it.each([
-    "Örnek Bursa Ambalaj A.Ş. için ödeme vadesi 45 gündür.",
-    "Fatura 1 belgesinde sipariş numarası 4471 olarak yazılmıştır.",
-    "Teslim tarihi belirtilmemiştir.",
-  ])("%s is kept", (text) => {
-    expect(onlySaysNotStated(text)).toBe(false);
   });
 });
