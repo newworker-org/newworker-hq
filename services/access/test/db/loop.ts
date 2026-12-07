@@ -741,10 +741,13 @@ export function loopTests() {
         most = 0;
         /** At each call's send: how many others were on their way. */
         others: number[] = [];
+        /** The same, only for calls sent after the loop said it goes one at a time. */
+        cooled: number[] | null = null;
         /** The first `failFirst` calls answer 429. */
         failFirst = 0;
         override async create(request: Parameters<FakeModel["create"]>[0]) {
           this.others.push(this.onWay);
+          this.cooled?.push(this.onWay);
           this.onWay += 1;
           this.most = Math.max(this.most, this.onWay);
           try {
@@ -777,7 +780,7 @@ export function loopTests() {
       async function below(worker: string, parent: string) {
         const rows = await asOwner<{ id: string }>(
           `insert into task (brain_id, worker, kind, trigger, parent_id, budget_usd, state)
-           values ($1, $2, 'intake', 'event', $3, 1, 'queued') returning id::text`,
+           values ($1, $2, 'intake', 'hand', $3, 1, 'queued') returning id::text`,
           [brainA, worker, parent],
         );
         return rows[0]?.id ?? "";
@@ -841,6 +844,7 @@ export function loopTests() {
           return echo(task, card, tools);
         };
         const provider = new Counting(clock);
+        provider.waitsMs = 100;
         const loop = () =>
           runPool(pooled({ [w]: counted }, provider), {
             slots: 4,
@@ -910,13 +914,17 @@ export function loopTests() {
           slots: 3,
           mode: "until-idle",
           stopped: () => false,
-          say: (l) => lines.push(l),
+          say: (l) => {
+            lines.push(l);
+            if (l.includes("one task at a time")) provider.cooled ??= [];
+          },
           idleMs: 50,
         });
         expect(lines.some((l) => l.includes("one task at a time"))).toBe(true);
-        // The first three went together; the 429 came back first, and from then on each call went alone.
-        expect(provider.others.slice(0, 3)).toEqual([0, 1, 2]);
-        expect(provider.others.slice(3)).toEqual([0, 0, 0]);
+        // Before the 429 more than one call was on its way at once. After it, the runs already going may still send;
+        // the three tasks taken after it each went alone (three at once would have sent them together).
+        expect(provider.most).toBeGreaterThan(1);
+        expect(provider.cooled?.slice(-3)).toEqual([0, 0, 0]);
         expect(provider.sent).toHaveLength(6);
         // The one that waits is queued again for later, with no lease.
         const waiting = await asOwner<{ n: number }>(
