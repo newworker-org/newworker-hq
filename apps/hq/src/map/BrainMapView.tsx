@@ -362,13 +362,14 @@ export function BrainMapView({ map: whole, view, end }: Props) {
                 setOpen(i);
                 setFilter(i);
               }}
-              className={`group w-full cursor-pointer truncate border-t-[3px] pt-2 text-left text-num text-grey-5 transition-colors data-[dim]:border-grey-3 ${pick(AREA_BORDER, a.colour)}`}
+              className={`group flex h-6 w-full cursor-pointer flex-wrap items-baseline overflow-hidden border-t-[3px] pt-2 text-left text-num leading-4 text-grey-5 transition-colors data-[dim]:border-grey-3 ${pick(AREA_BORDER, a.colour)}`}
             >
               <b className="num mr-1.5 font-medium text-paper in-data-[dim]:text-grey-5">
                 <span className="group-hover:hidden">{fmt(n)}</span>
                 <span className="hidden group-hover:inline">%{Math.round((n / total) * 100)}</span>
               </b>
-              <span className="max-[700px]:hidden">{a.name}</span>
+              {/* Whole or absent (M7): a name with no room wraps to a second line the bar does not show. */}
+              <span className="whitespace-nowrap max-[700px]:hidden">{a.name}</span>
             </button>
           </li>
         ))}
@@ -376,7 +377,7 @@ export function BrainMapView({ map: whole, view, end }: Props) {
           <li
             title="Boşluklar haritada içi boş halkalar."
             data-dim={focus >= 0 ? "" : undefined}
-            className={`group min-w-0 basis-0 truncate border-t-[3px] border-dashed border-grey-4 pt-2 text-num text-grey-5 data-[dim]:border-grey-3 grow-${Math.max(Math.round((holes / total) * 100), 6)}`}
+            className={`group flex h-6 min-w-0 basis-0 flex-wrap items-baseline overflow-hidden border-t-[3px] border-dashed border-grey-4 pt-2 text-num leading-4 text-grey-5 data-[dim]:border-grey-3 grow-${Math.max(Math.round((holes / total) * 100), 6)}`}
           >
             <b className="num mr-1.5 font-medium text-paper in-data-[dim]:text-grey-5">
               <span className="group-hover:hidden">{fmt(holes)}</span>
@@ -384,7 +385,7 @@ export function BrainMapView({ map: whole, view, end }: Props) {
                 %{Math.round((holes / total) * 100)}
               </span>
             </b>
-            <span className="max-[700px]:hidden">Boşluk</span>
+            <span className="whitespace-nowrap max-[700px]:hidden">Boşluk</span>
           </li>
         )}
       </ul>
