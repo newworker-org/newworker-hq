@@ -1508,7 +1508,6 @@ export function roundTests() {
           const out = await post(slug, { depth });
           expect(out.status).toBe(202);
           const id = (out.json as { task_id: string }).task_id;
-          // One round at a time: finish this one so the next depth can start.
           const row = await owner<{
             worker: string;
             kind: string;
@@ -1534,6 +1533,7 @@ export function roundTests() {
           expect(row[0]?.asked_by).not.toBeNull();
           expect(row[0]?.input).toEqual({ depth, note_record_id: null, make_deck: false });
           expect(RESEARCH_QUESTIONS[depth]).toBeGreaterThan(0);
+          // One round at a time: finish this one so the next depth can start.
           if (depth !== "deep") await owner("update task set state = 'done' where id = $1", [id]);
         }
         const listed = (await founder.call(`/api/brains/${slug}/research`)).json as {
