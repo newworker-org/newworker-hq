@@ -269,6 +269,18 @@ describe("the editions", () => {
     expect(screen.getByText("Raporcu yazıyor.")).toBeTruthy();
   });
 
+    it.each([
+    ["the newest edition's own id", REPORT, 2],
+    ["a room edition newer than the newest", uuid(8500), 3],
+  ])("?baski= with %s shows no old-edition banner", async (_, id, edition) => {
+    open(`/brains/${SLUG}/reports?baski=${id}`, {
+      ...base,
+      [`GET ${api}/reports/${id}`]: [200, { report: view(id, edition, { room: id !== REPORT }) }],
+    });
+    expect(await screen.findByText(`${edition}. baskı · 3 Ara · Raporcu`)).toBeTruthy();
+    expect(screen.queryByText(/Bu eski bir baskı/)).toBeNull();
+  });
+
     it("an older edition: the banner, its own lead and the way back", async () => {
     open(`/brains/${SLUG}/reports?baski=${OLDER}`, base);
     expect(await screen.findByText("Bu eski bir baskı. En yenisi: 2. baskı.")).toBeTruthy();

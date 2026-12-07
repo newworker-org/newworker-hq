@@ -216,7 +216,7 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
 
       <div className="grid items-start gap-gutter desk:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="grid min-w-0 gap-6">
-          {baski !== undefined && latest !== null && (
+          {baski !== undefined && shown !== null && latest !== null && shown.edition < latest.edition && (
             <p className="flex flex-wrap items-baseline gap-x-3 text-name text-grey-6">
               {WORDS.old(latest.edition)}
               <Link to="." search={{}} className="underline hover:text-paper">
