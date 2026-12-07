@@ -144,7 +144,7 @@ describe("one Brain", () => {
       within(screen.getByRole("navigation", { name: "Yerler" }))
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["Bugün", "Beyinler", "Harita"]);
+    ).toEqual(["Bugün", "Beyinler", "Harita", "Rapor"]);
     // The sections are the Map's areas now: the groups panel lists them (map/view.test.tsx).
     expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
     // Inside a Brain the row of places is the Brain's, and it marks Harita.

@@ -10,9 +10,15 @@ const brain = (kind: "customer" | "public"): Scope => ({ type: "brain", slug: "o
 describe("the tabs of a scope", () => {
   it("nothing is built yet: Ekipler, Kurallar and a Brain's Geçmiş are left out", () => {
     expect(BUILT).toEqual({ teams: false, rules: false, brainHistory: false });
-    expect(names({ type: "newworker" }, "our")).toEqual(["Bugün", "Beyinler", "Harita", "Geçmiş"]);
-    expect(names(brain("customer"), "our")).toEqual(["Bugün", "Beyinler", "Harita"]);
-    expect(names(brain("public"), "our")).toEqual(["Bugün", "Beyinler", "Harita"]);
+    expect(names({ type: "newworker" }, "our")).toEqual([
+      "Bugün",
+      "Beyinler",
+      "Harita",
+      "Rapor",
+      "Geçmiş",
+    ]);
+    expect(names(brain("customer"), "our")).toEqual(["Bugün", "Beyinler", "Harita", "Rapor"]);
+    expect(names(brain("public"), "our")).toEqual(["Bugün", "Beyinler", "Harita", "Rapor"]);
     expect(names(brain("customer"), "their")).toEqual(["Bugün", "Beyin"]);
   });
 
@@ -24,6 +30,7 @@ describe("the tabs of a scope", () => {
       "Bugün",
       "Beyinler",
       "Harita",
+      "Rapor",
       "Geçmiş",
     ]);
     expect(names(brain("customer"), "our", { ...off, teams: true })).toContain("Ekipler");
@@ -32,6 +39,7 @@ describe("the tabs of a scope", () => {
       "Bugün",
       "Beyinler",
       "Harita",
+      "Rapor",
       "Ekipler",
       "Geçmiş",
       "Kurallar",
@@ -40,6 +48,7 @@ describe("the tabs of a scope", () => {
       "Bugün",
       "Beyinler",
       "Harita",
+      "Rapor",
       "Ekipler",
       "Geçmiş",
       "Kurallar",

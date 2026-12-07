@@ -1,0 +1,333 @@
+// The report page: three scopes, sections only when they have lines, Bilmediklerimiz, the source squares that read
+// nothing, the editions, asking once, the refusals, and the tab. fetch is answered from a table of invented replies.
+
+import { claimSheet, groupsReply, reportsReply, thingSheet } from "@hq/contracts";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { sampleMap } from "../map/sample.js";
+import * as sample from "../test/fixtures.js";
+import { open, type Replies, signedIn } from "../test/open.js";
+
+const SLUG = "ornek-danismanlik";
+const api = `/api/brains/${SLUG}`;
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const THING = uuid(7001);
+const REPORT = uuid(8001);
+const OLDER = uuid(8002);
+const TASK = uuid(8999);
+
+const line = (text: string, n = 1) => ({
+  text,
+  claims: Array.from({ length: n }, (_, i) => uuid(5000 + i)),
+});
+const body = (more: object = {}) => ({
+  lead: line("Örnek Kimya ana müşterimizdir ve sözleşmesi bu yıl yenilenecek.", 2),
+  notable: [line("Örnek Kimya ikinci fabrikasını açtı.", 7)],
+  people: [],
+  changed: [line("Yeni bir sözleşme taslağı geldi.")],
+  gaps: [line("Yenileme tarihi kesin değil.")],
+  next: [line("Sözleşme toplantısını ayarlayın.")],
+  ...more,
+});
+const view = (id: string, edition: number, more: object = {}, scope = "brain", key = "") => ({
+  id,
+  scope,
+  scope_key: key,
+  edition,
+  room: false,
+  frozen: true,
+  written_at: "2026-12-03T10:00:00+03:00",
+  written_by: "reporter",
+  body: body(),
+  ...more,
+});
+const reportsOf = (latest: ReturnType<typeof view> | null, editions?: object[]) =>
+  reportsReply.parse({
+    latest,
+    editions:
+      editions ??
+      (latest === null
+        ? []
+        : [
+            { ...latest, body: undefined },
+            { ...latest, id: OLDER, edition: latest.edition - 1, body: undefined },
+          ].filter((e) => e.edition >= 1)),
+  });
+// In tests the Map is the invented sample (api/queries.ts): its holes are the ones the page shows.
+const holeIn = (code: string) => sampleMap.holes.find((h) => h.section_code === code)?.label ?? "";
+const AREA = sampleMap.holes[0]?.section_code ?? "";
+const OTHER = sampleMap.holes.find((h) => h.section_code !== AREA)?.section_code ?? "";
+const groups = groupsReply.parse({
+  groups: Array.from({ length: 10 }, (_, i) => ({
+    key: `tur${i}`,
+    label: `Örnek tür ${i}`,
+    plural: `Örnek türler ${i}`,
+    area: i === 0 ? AREA : OTHER,
+    source: "core",
+    things: 3 + i,
+    claims: 40 + i,
+  })),
+});
+const sheet = (more: object = {}) =>
+  thingSheet.parse({
+    thing: {
+      id: THING,
+      name: "Örnek Kimya",
+      type_key: "tur0",
+      type_label: "Şirket",
+      section_code: "B",
+      kind: "company",
+    },
+    claims: [],
+    ties: [],
+    open_questions: [{ question_code: "q9", label: "Örnek soru dokuz mu?" }],
+    report: null,
+    ...more,
+  });
+
+const base: Replies = {
+  ...signedIn,
+  [`GET ${api}/groups`]: [200, groups],
+  [`GET ${api}/reports?scope=brain`]: [200, reportsOf(view(REPORT, 2))],
+  [`GET ${api}/reports?scope=group&key=tur0`]: [
+    200,
+    reportsOf(view(REPORT, 1, {}, "group", "tur0")),
+  ],
+  [`GET ${api}/reports?scope=thing&key=${THING}`]: [
+    200,
+    reportsOf(view(REPORT, 1, {}, "thing", THING)),
+  ],
+  [`GET ${api}/things/${THING}`]: [200, sheet()],
+  [`GET ${api}/reports/${OLDER}`]: [
+    200,
+    { report: view(OLDER, 1, { body: body({ lead: line("Eski baskının ilk cümlesi.") }) }) },
+  ],
+  [`POST ${api}/reports`]: [202, { task_id: TASK }],
+};
+const claimCalls = (calls: { call: string }[]) => calls.filter((c) => c.call.includes("/claims/"));
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("the three pages", () => {
+  it("the whole Brain: head, edition line, the sections that have lines, Bilmediklerimiz, Gruplar and Baskılar", async () => {
+    open(`/brains/${SLUG}/reports`, base);
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(
+      "Rapor · Örnek Danışmanlık",
+    );
+    expect(screen.getByText("2. baskı · 3 Ara · Raporcu")).toBeTruthy();
+    expect(screen.getByText(/ana müşterimizdir/)).toBeTruthy();
+    for (const name of [
+      "Öne çıkanlar",
+      "Ne değişti",
+      "Sıradaki adımlar",
+      "Bilmediklerimiz",
+      "Gruplar",
+      "Baskılar",
+    ]) {
+      expect(screen.getByRole("region", { name })).toBeTruthy();
+    }
+    // A section with no lines is not drawn.
+    expect(screen.queryByRole("region", { name: "İnsanlar" })).toBeNull();
+    expect(screen.getByText("1. baskıdan beri")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Yeniden yaz" })).toBeTruthy();
+    const unknowns = within(screen.getByRole("region", { name: "Bilmediklerimiz" }));
+    expect(unknowns.getByText("Yenileme tarihi kesin değil.")).toBeTruthy();
+    expect(await unknowns.findByText(holeIn(AREA))).toBeTruthy();
+    expect(unknowns.getByText(holeIn(OTHER))).toBeTruthy();
+    const list = within(screen.getByRole("region", { name: "Gruplar" }));
+    expect(list.getAllByRole("link")).toHaveLength(8);
+    expect(list.getByRole("button", { name: "Diğer (2)" })).toBeTruthy();
+    expect(list.getAllByRole("link")[0]?.getAttribute("href")).toBe(
+      `/brains/${SLUG}/reports/group/tur0`,
+    );
+  });
+
+  it("a group: its own head, and the holes of its area only", async () => {
+    open(`/brains/${SLUG}/reports/group/tur0`, base);
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(
+      "Rapor · Örnek türler 0",
+    );
+    expect(await screen.findByText(holeIn(AREA))).toBeTruthy();
+    expect(screen.queryByText(holeIn(OTHER))).toBeNull();
+    expect(screen.queryByRole("region", { name: "Gruplar" })).toBeNull();
+  });
+
+  it("a thing: its name, and the open questions of its sheet", async () => {
+    open(`/brains/${SLUG}/reports/thing/${THING}`, base);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Rapor · Örnek Kimya"),
+    );
+    expect(await screen.findByText("Örnek soru dokuz mu?")).toBeTruthy();
+  });
+
+  it("Bilmediklerimiz is drawn with its sentence when there is nothing, and the empty page offers Rapor hazırla", async () => {
+    open(`/brains/${SLUG}/reports/thing/${THING}`, {
+      ...base,
+      [`GET ${api}/things/${THING}`]: [200, sheet({ open_questions: [] })],
+      [`GET ${api}/reports?scope=thing&key=${THING}`]: [200, reportsOf(null)],
+    });
+    expect(await screen.findByText("Bu konuda henüz rapor yok.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Rapor hazırla" })).toBeTruthy();
+    expect(await screen.findByText("Şu an açık bir soru yok.")).toBeTruthy();
+  });
+});
+
+describe("the sources of a line", () => {
+  it("five squares and +N; a press opens the fact; a line of 2000 facts reads no fact until pressed", async () => {
+    const long = view(REPORT, 2, {
+      body: body({ notable: [line("Çok kaynaklı bir cümle.", 2000)] }),
+    });
+    const fact = uuid(5000);
+    const server = open(`/brains/${SLUG}/reports`, {
+      ...base,
+      [`GET ${api}/reports?scope=brain`]: [200, reportsOf(long)],
+      [`GET ${api}/claims/${fact}`]: [
+        200,
+        claimSheet.parse({
+          claim: {
+            id: fact,
+            kind: "fact",
+            short: "Örnek bilgi",
+            body: "Örnek gövde",
+            state: "live",
+            trust: "draft",
+            section_code: "B",
+            true_from: null,
+            true_to: null,
+            quote: null,
+            passage: null,
+            source: null,
+            check_verdict: null,
+            marks: 0,
+          },
+        }),
+      ],
+    });
+    const notable = within(await screen.findByRole("region", { name: "Öne çıkanlar" }));
+    expect(notable.getAllByRole("button", { name: /^Kaynak bilgi \d$/ })).toHaveLength(5);
+    expect(notable.getByRole("button", { name: "Diğer 1995 kaynak bilgi" }).textContent).toBe(
+      "+1995",
+    );
+    expect(claimCalls(server.calls)).toHaveLength(0);
+    await server.user.click(notable.getByRole("button", { name: "Kaynak bilgi 1" }));
+    await waitFor(() => expect(claimCalls(server.calls).length).toBeGreaterThan(0));
+  });
+});
+
+describe("the editions", () => {
+  it("1,000 editions: five rows, then fifty after Tümü; ?baski= shows the banner and the older body", async () => {
+    const editions = Array.from({ length: 1000 }, (_, i) => ({
+      id: uuid(20000 + i),
+      edition: 1000 - i,
+      room: i === 3,
+      frozen: true,
+      written_at: "2026-12-03T10:00:00+03:00",
+      written_by: "reporter",
+    }));
+    const latest = view(editions[0]?.id ?? REPORT, 1000);
+    const { user } = open(`/brains/${SLUG}/reports`, {
+      ...base,
+      [`GET ${api}/reports?scope=brain`]: [200, reportsOf(latest, editions)],
+    });
+    const list = within(await screen.findByRole("region", { name: "Baskılar" }));
+    expect(list.getByText("1.000 baskı")).toBeTruthy();
+    expect(list.getAllByRole("listitem")).toHaveLength(5);
+    expect(list.getByText("Paylaşım baskısı")).toBeTruthy();
+    expect(list.getByText("Gösterilen")).toBeTruthy();
+    await user.click(list.getByRole("button", { name: "Tümü (1.000)" }));
+    expect(list.getAllByRole("listitem")).toHaveLength(50);
+  });
+
+  it("an older edition: the banner, its own lead and the way back", async () => {
+    open(`/brains/${SLUG}/reports?baski=${OLDER}`, base);
+    expect(await screen.findByText("Bu eski bir baskı. En yenisi: 2. baskı.")).toBeTruthy();
+    expect(screen.getByText(/Eski baskının ilk cümlesi/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "En yenisini aç" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Yeniden yaz" })).toBeTruthy();
+  });
+});
+
+describe("asking for a new edition", () => {
+  it("two presses send one POST; the live mark shows; a newer edition replaces the page", async () => {
+    let calls = 0;
+    const server = open(`/brains/${SLUG}/reports`, {
+      ...base,
+      [`GET ${api}/reports?scope=brain`]: () => {
+        calls += 1;
+        const latest =
+          calls > 2
+            ? view(uuid(8100), 3, { body: body({ lead: line("Üçüncü baskının cümlesi.") }) })
+            : view(REPORT, 2);
+        return new Response(JSON.stringify(reportsOf(latest)), { status: 200 });
+      },
+    });
+    const button = await screen.findByRole("button", { name: "Yeniden yaz" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(await screen.findByText("Raporcu yazıyor.")).toBeTruthy();
+    expect(server.count(`POST ${api}/reports`)).toBe(1);
+    await act(async () => {
+      server.queries.invalidateQueries({ queryKey: ["brains", SLUG, "reports", "brain", ""] });
+    });
+    expect(await screen.findByText(/Üçüncü baskının cümlesi/, {}, { timeout: 8000 })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Raporcu yazıyor.")).toBeNull());
+    expect(document.activeElement?.tagName).toBe("H1");
+  }, 15000);
+
+  it("after 1,200 s with no newer edition: the sentence, and the button again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    open(`/brains/${SLUG}/reports`, base);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeniden yaz" }));
+    expect(await screen.findByText("Raporcu yazıyor.")).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_200_000);
+    });
+    expect(
+      await screen.findByText("Yeni baskı gelmedi. Biraz sonra yeniden deneyin."),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Yeniden yaz" })).toBeTruthy();
+  });
+
+  it.each([
+    [429, "budget_reached", "Aylık sınır doldu; rapor şimdi yazılamaz."],
+    [409, "brain_archived", "Bu Beyin arşivde."],
+    [500, "server_error", "Rapor şimdi istenemedi. Biraz sonra yeniden deneyin."],
+  ])("a %s answer says its own sentence", async (status, code, said) => {
+    open(`/brains/${SLUG}/reports`, {
+      ...base,
+      [`POST ${api}/reports`]: [status, { error: code }],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Yeniden yaz" }));
+    expect(await screen.findByText(said)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Yeniden yaz" })).toBeTruthy();
+  });
+
+  it("a 404 is the sheets' own sentence, and u runs the main action", async () => {
+    const server = open(`/brains/${SLUG}/reports`, base);
+    await screen.findByRole("button", { name: "Yeniden yaz" });
+    fireEvent.keyDown(document.body, { key: "u" });
+    await waitFor(() => expect(server.count(`POST ${api}/reports`)).toBe(1));
+    cleanup();
+    open(`/brains/${SLUG}/reports`, {
+      ...base,
+      [`GET ${api}/reports?scope=brain`]: [404, { error: "not_found" }],
+    });
+    expect(await screen.findByText(/Bu sayfa bulunamadı/)).toBeTruthy();
+  });
+});
+
+describe("the way in", () => {
+  it("the tab Rapor stands after Harita, for the whole Brain and for ours", async () => {
+    open("/map", base);
+    const tab = await screen.findByRole("link", { name: "Rapor" });
+    expect(tab.getAttribute("href")).toBe("/report");
+    cleanup();
+    open(`/brains/${SLUG}/reports`, base);
+    const brainTab = await screen.findByRole("link", { name: "Rapor" });
+    expect(brainTab.getAttribute("aria-current")).toBe("page");
+  });
+});

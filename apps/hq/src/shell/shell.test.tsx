@@ -186,6 +186,7 @@ describe("the frame", () => {
       ["Bugün", "/today"],
       ["Beyinler", "/brains"],
       ["Harita", "/map"],
+      ["Rapor", "/report"],
       ["Geçmiş", "/live"],
     ]);
     // No ask field, no Sor and no key button in the top bar: search (Git) and the account mark.

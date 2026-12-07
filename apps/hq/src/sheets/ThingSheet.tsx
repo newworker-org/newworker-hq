@@ -2,6 +2,7 @@
 // its holes, and its latest report's lead. GET things/:id (C3). A press on a row opens the bilgi.
 
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "../api/client.js";
 import { brainQuery, mapQuery, thingQuery, useAsked } from "../api/queries.js";
@@ -9,6 +10,7 @@ import { frameKind } from "../frame/kind.js";
 import { useView } from "../frame/View.js";
 import { AREA_BG, pick } from "../map/colours.js";
 import { forView } from "../map/place.js";
+import { WORDS as REPORT_WORDS } from "../reports/words.js";
 import { usePanel } from "../shell/panel.js";
 import { Failed } from "../ui/states.js";
 import { Cut, Fold, label, ReadOn, type ReadState, TrustMark, Waiting } from "./parts.js";
@@ -101,9 +103,21 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
         <div className="min-w-0 flex-1">
           <h3 className="text-head font-medium break-words">{thing.name}</h3>
           <p className="text-num text-grey-5">
-            {[thing.type_label, area?.name ?? thing.section_code]
-              .filter((x) => x !== null && x !== "")
-              .join(" · ")}
+            {thing.type_label !== null && thing.type_label !== "" && thing.type_key !== null && (
+              <>
+                <Link
+                  to="/brains/$slug/reports/group/$key"
+                  params={{ slug, key: thing.type_key }}
+                  title={REPORT_WORDS.openGroup}
+                  className="hover:text-paper hover:underline"
+                >
+                  {thing.type_label}
+                </Link>
+                {" · "}
+              </>
+            )}
+            {thing.type_key === null && thing.type_label ? `${thing.type_label} · ` : ""}
+            {area?.name ?? thing.section_code}
           </p>
         </div>
       </header>
@@ -117,7 +131,23 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
         <section aria-label={WORDS.latestReport} className="grid gap-1 border-t border-grey-2 pt-3">
           <h4 className={label}>{WORDS.latestReport}</h4>
           <Cut text={report.body.lead.text} className="text-name leading-normal text-grey-6" />
+          <Link
+            to="/brains/$slug/reports/thing/$id"
+            params={{ slug, id }}
+            className="text-num text-grey-6 underline hover:text-paper"
+          >
+            {REPORT_WORDS.openThing}
+          </Link>
         </section>
+      )}
+      {report === null && (
+        <Link
+          to="/brains/$slug/reports/thing/$id"
+          params={{ slug, id }}
+          className="text-num text-grey-6 underline hover:text-paper"
+        >
+          {REPORT_WORDS.thingPage}
+        </Link>
       )}
 
       {shownRows.length === 0 && (
