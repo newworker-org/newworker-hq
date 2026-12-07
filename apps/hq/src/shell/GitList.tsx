@@ -6,9 +6,9 @@
 // A whole name and Enter jumps. The top 7 names show as you type. Esc leaves the list.
 
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
-import { brainsQuery } from "../api/queries.js";
+import { brainsQuery, mapQuery } from "../api/queries.js";
 import { Kbd, Tip } from "../ui/bits.js";
 import { foldName } from "../ui/fold.js";
 import { Icon } from "./icons.js";
@@ -30,8 +30,15 @@ export function GitList() {
   const wrap = useRef<HTMLDivElement>(null);
   // The Brains' names are asked only once the list is used. The page asks for the same list.
   const brains = useQuery({ ...brainsQuery, enabled: gitOpen }).data?.brains;
+  // The things of the Brain the person is in, from its Map (the same read the Map page makes), found by name.
+  const here = (useParams({ strict: false }) as { slug?: string }).slug;
+  const map = useQuery({
+    ...mapQuery(here ?? ""),
+    enabled: gitOpen && here !== undefined && text.trim().length >= 2,
+  }).data;
+  const things = map?.things.map((t) => ({ id: t.id, name: t.name, slug: here as string })) ?? [];
   const asked = text.trim();
-  const names: Row[] = gitOpen ? suggest(text, brains, handledNow()) : [];
+  const names: Row[] = gitOpen ? suggest(text, brains, handledNow(), things) : [];
   const rows: Row[] =
     asked !== "" && commandText(text) === null
       ? [...names, { type: "ask", id: "ask", name: `Beyne sor: "${asked}"`, text: asked }]
@@ -60,7 +67,10 @@ export function GitList() {
       });
       return;
     }
-    if (row.type === "place") {
+    if (row.type === "thing") {
+      leave(false);
+      panel.open("thing", { slug: row.slug, id: row.id, name: row.name });
+    } else if (row.type === "place") {
       leave(false);
       void navigate({ to: row.to });
     } else if (row.type === "brain") {
@@ -177,9 +187,11 @@ export function GitList() {
                     ? "YER"
                     : row.type === "brain"
                       ? "BEYİN"
-                      : row.type === "verb"
-                        ? "EYLEM"
-                        : "SOR"}
+                      : row.type === "thing"
+                        ? "ŞEY"
+                        : row.type === "verb"
+                          ? "EYLEM"
+                          : "SOR"}
                 </span>
                 {row.type === "verb" && <Kbd>{row.verb.key}</Kbd>}
               </div>
