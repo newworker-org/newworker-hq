@@ -1533,7 +1533,7 @@ export function roundTests() {
           expect(row[0]?.asked_by).not.toBeNull();
           expect(row[0]?.input).toEqual({ depth, note_record_id: null, make_deck: false });
           expect(RESEARCH_QUESTIONS[depth]).toBeGreaterThan(0);
-          await owner("update task set state = 'done' where id = $1", [id]);
+          if (depth !== "deep") await owner("update task set state = 'done' where id = $1", [id]);
         }
         const listed = (await founder.call(`/api/brains/${slug}/research`)).json as {
           rounds: { depth: string; state: string; questions_asked: number }[];
@@ -1734,13 +1734,12 @@ export function roundTests() {
           )[0]?.n,
           audits: (
             await owner<{ n: string }>(
-              "select count(*)::text n from audit where action = 'research.start' and target in (select 'task:' || id::text from task where brain_id = $1)",
+              "select count(*)::text n from audit where action = 'research.start' and object in (select 'task:' || id::text from task where brain_id = $1)",
               [brain],
             )
           )[0]?.n,
-          card: (
-            await owner<{ card: unknown }>("select card from brain where id = $1", [brain])
-          )[0]?.card,
+          card: (await owner<{ card: unknown }>("select card from brain where id = $1", [brain]))[0]
+            ?.card,
         });
 
         for (const open of ["queued", "running", "waiting"]) {
@@ -1837,7 +1836,10 @@ export function roundTests() {
           const sql = `select id::text from task where brain_id = $1 and worker = $2
              and parent_id is null and state in ('queued', 'running', 'waiting')
              order by created_at desc limit 1`;
-          const plan = await owner<Record<string, string>>(`explain ${sql}`, [brain, "research-plan"]);
+          const plan = await owner<Record<string, string>>(`explain ${sql}`, [
+            brain,
+            "research-plan",
+          ]);
           const text = plan.map((r) => Object.values(r)[0]).join("\n");
           expect(text).toContain("task_round");
           expect(text).not.toMatch(/Seq Scan on task/);
