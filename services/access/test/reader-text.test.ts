@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { findAll as sharedFindAll, normal as sharedNormal } from "../src/work/quote.js";
-import { checkFact, datesFor, nameIsInText } from "../src/work/reader.js";
+import { checkFact, datesFor, isFileName, nameIsInText } from "../src/work/reader.js";
 import {
   BATCH_HARD_WORDS,
   BATCH_WORDS,
@@ -473,5 +473,13 @@ describe("reader text checks", () => {
       expect(findAll("Incident clock", "ıncident clock")).toHaveLength(1);
       expect(findAll("İstanbul", "Istanbul")).toHaveLength(0);
     });
+  });
+});
+
+describe("a file's own name is never a thing", () => {
+  it("the title with or without its extension is the file", () => {
+    expect(isFileName("Fatura 1", "Fatura 1.pdf")).toBe(true);
+    expect(isFileName("fatura_1", "Fatura 1")).toBe(true);
+    expect(isFileName("Örnek Bursa Ambalaj A.Ş.", "Fatura 1")).toBe(false);
   });
 });
