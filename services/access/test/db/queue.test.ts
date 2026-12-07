@@ -633,6 +633,40 @@ describe("GET /api/queue", () => {
     );
   });
 
+  it("a match of builds asks about companies; a match of two kinds, or of a kind with no noun, asks plainly", async () => {
+    const b = await brain();
+    const thing = async (kind: string, name: string) =>
+      (
+        await asOwner<{ id: string }>(
+          "insert into thing (brain_id, kind, name, section_code) values ($1, $2, $3, 'B') returning id::text",
+          [b.id, kind, name],
+          true,
+        )
+      )[0]?.id as string;
+    const matchOf = async (x: string, y: string) => {
+      const m = (
+        await asOwner<{ id: string }>(
+          "insert into thing_match (brain_id, a_id, b_id, basis, state, by_worker) values ($1, $2, $3, 'suggested', 'suggested', 'ornek-matcher') returning id::text",
+          [b.id, x, y],
+          true,
+        )
+      )[0]?.id as string;
+      return item(b.id, { kind: "match", payload: { match_id: m } });
+    };
+    const builds = await matchOf(
+      await thing("build", "Örnek Yapı A"),
+      await thing("build", "Örnek Yapı B"),
+    );
+    const mixed = await matchOf(
+      await thing("role", "Örnek Kişi"),
+      await thing("org", "Örnek Şirket"),
+    );
+    const read = queueReply.parse((await h.call(`/api/queue?brain=${b.slug}&limit=50`)).json);
+    const split = (id: string) => read.items.find((i) => i.id === id)?.title.split("\u001f") ?? [];
+    expect([split(builds)[0], split(builds)[5]]).toEqual(["Bu iki şirket aynı mı?", "şirket"]);
+    expect([split(mixed)[0], split(mixed)[5]]).toEqual(["Bu ikisi aynı mı?", "şey"]);
+  });
+
   it("a part never holds U+001F: a short line or a stored title with control characters keeps its parts", async () => {
     const b = await brain();
     const src = await record(b.id);

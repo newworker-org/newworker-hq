@@ -120,6 +120,8 @@ const NOUN: Record<string, [string, string]> = {
   role: ["kişi", "Bu iki kişi aynı mı?"],
   org: ["şirket", "Bu iki şirket aynı mı?"],
   company: ["şirket", "Bu iki şirket aynı mı?"],
+  // data/match.ts matches a build with the companies (org, company, build).
+  build: ["şirket", "Bu iki şirket aynı mı?"],
   project: ["proje", "Bu iki proje aynı mı?"],
 };
 /** A part never holds U+001F: every C0 control character in it becomes a space, so the count of parts holds. */
@@ -127,6 +129,8 @@ const NOUN: Record<string, [string, string]> = {
 const C0 = /[\u0000-\u001f]/g;
 const part = (text: string): string => text.replace(C0, " ");
 const pack = (texts: string[]): string => texts.map(part).join(US);
+/** The plain form: MATCH_WORD in apps/hq/src/waiting/words.ts gives "Aynı" / "Farklı" for a noun it does not know. */
+const PLAIN: [string, string] = ["şey", "Bu ikisi aynı mı?"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -161,11 +165,12 @@ async function wordsOf(tx: Tx, rows: LineRow[]): Promise<Map<string, string>> {
           id: string;
           a_name: string;
           a_kind: string;
+          b_kind: string;
           b_name: string;
           a_src: string | null;
           b_src: string | null;
         }>(
-          `select m.id::text as id, ta.name as a_name, ta.kind as a_kind, tb.name as b_name,
+          `select m.id::text as id, ta.name as a_name, ta.kind as a_kind, tb.kind as b_kind, tb.name as b_name,
                   (select r.title from claim c join record r on r.id = c.record_id and r.brain_id = $1::uuid
                     where c.brain_id = $1::uuid and c.about_id = ta.id order by c.created_at, c.id limit 1) as a_src,
                   (select r.title from claim c join record r on r.id = c.record_id and r.brain_id = $1::uuid
@@ -177,7 +182,9 @@ async function wordsOf(tx: Tx, rows: LineRow[]): Promise<Map<string, string>> {
           [brainId, [...want.matches]],
         );
         for (const m of found) {
-          const [noun, question] = NOUN[m.a_kind] ?? ["şey", "Bu ikisi aynı mı?"];
+          // The noun of both sides; when the two differ (or have none) the plain form: "Bu ikisi aynı mı?", "Aynı".
+          const na = NOUN[m.a_kind];
+          const [noun, question] = na !== undefined && NOUN[m.b_kind]?.[0] === na[0] ? na : PLAIN;
           match.set(m.id, pack([question, m.a_name, m.a_src ?? "", m.b_name, m.b_src ?? "", noun]));
         }
       }
