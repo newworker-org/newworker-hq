@@ -32,6 +32,7 @@ export const words = {
   address: "WEB ADRESİ (İSTEĞE BAĞLI)",
   addressHint: "ornek.com.tr",
   depth: "DERİNLİK",
+  depthLine: (questions: number, cap: number) => `${questions} soru · en çok ${cap} $`,
   noRoom: "Bu ay yer yok",
   note: "TALİMAT (İSTEĞE BAĞLI)",
   noteHint: "Neye bakılsın, neye bakılmasın?",

@@ -298,7 +298,7 @@ function Form({
                 />
                 <span className="font-medium">{DEPTHS[d].word}</span>
                 <span className="num text-grey-6">
-                  {DEPTHS[d].questions} soru · en çok {DEPTHS[d].cap} $
+                  {words.depthLine(DEPTHS[d].questions, DEPTHS[d].cap)}
                 </span>
                 {off && <span className="text-grey-5">{words.noRoom}</span>}
               </label>
