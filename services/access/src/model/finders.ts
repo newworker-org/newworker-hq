@@ -57,10 +57,14 @@ const isSpace = charClass(WS_ONE);
 // --- IBAN: two letters, two digits, then as many more as its country's IBAN holds, compact or
 // in groups of 4 ---------------------------------------------------------------------------------
 
-const IBAN_START = /[A-Z]{2}[0-9]{2}/gu;
-const IBAN_COMPACT = /[A-Z0-9]{1,30}/uy;
+// Upper, lower or mixed case: the case is folded before the length lookup and the mod 97 check,
+// and the span keeps the characters as written.
+const IBAN_START = /[A-Za-z]{2}[0-9]{2}/gu;
+const IBAN_COMPACT = /[A-Za-z0-9]{1,30}/uy;
 const isIbanChar = (c: string | undefined) =>
-  c !== undefined && ((c >= "A" && c <= "Z") || (c >= "0" && c <= "9")) && c.length === 1;
+  c !== undefined &&
+  ((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9")) &&
+  c.length === 1;
 
 // IBAN length by country code, as the SWIFT IBAN Registry publishes them (same table as
 // personal.py: no banks, no bank codes).
@@ -81,16 +85,68 @@ const IBAN_LENGTH: Record<string, number> = Object.fromEntries(
     }),
 );
 
-function ibanOk(compact: string): boolean {
-  if (IBAN_LENGTH[compact.slice(0, 2)] !== compact.length) return false;
-  const moved = compact.slice(4) + compact.slice(0, 4);
+/** The same table by the two letters' place, A to Z each, in either case: 0 where none. */
+const IBAN_LENGTH_AT = new Uint8Array(26 * 26);
+for (const [code, n] of Object.entries(IBAN_LENGTH)) {
+  IBAN_LENGTH_AT[(code.charCodeAt(0) - 65) * 26 + code.charCodeAt(1) - 65] = n;
+}
+const letterAt = (text: string, i: number) => {
+  const k = text.charCodeAt(i) | 32; // a capital read as its small letter
+  return k >= 97 && k <= 122 ? k - 97 : -1;
+};
+/** The length of an IBAN whose two country letters, in any case, are at `at`; undefined when no
+ * country has one. Read from the codes: no copy, no case change. */
+const ibanLength = (text: string, at: number): number | undefined => {
+  const a = letterAt(text, at);
+  const b = letterAt(text, at + 1);
+  if (a < 0 || b < 0) return undefined;
+  return IBAN_LENGTH_AT[a * 26 + b] || undefined;
+};
+
+const isUpperAscii = (k: number) => k >= 65 && k <= 90;
+const isLowerAscii = (k: number) => k >= 97 && k <= 122;
+/** The letters after the check digits are written in one style, every run of letters alike: all
+ * capitals ("NWBK"), all small ("nwbk"), each run a capitalised word ("Nwbk", as autocorrect
+ * writes it) or each run the other way round ("nWBK", caps lock on). Letters of random case
+ * glued to digits are a run of words and numbers, not an IBAN. One loop, nothing made. */
+const casesOk = (body: string) => {
+  let up = true;
+  let low = true;
+  let title = true;
+  let inverted = true;
+  let inRun = false;
+  for (let i = 0; i < body.length; i++) {
+    const k = body.charCodeAt(i);
+    const big = isUpperAscii(k);
+    if (!big && !isLowerAscii(k)) {
+      inRun = false;
+      continue;
+    }
+    up &&= big;
+    low &&= !big;
+    // The first letter of a run, then the rest.
+    title &&= inRun ? !big : big;
+    inverted &&= inRun ? big : !big;
+    inRun = true;
+  }
+  return up || low || title || inverted;
+};
+
+/** The exact length for the country and mod 97 decide, in any case. A candidate written glued
+ * together (`glued`) must also keep one style of letters (casesOk): random case glued to digits
+ * is a run of words and numbers. One written in groups of four is found in any case. */
+function ibanOk(written: string, glued: boolean): boolean {
+  if (ibanLength(written, 0) !== written.length) return false;
   let rest = 0;
-  for (let i = 0; i < moved.length; i++) {
-    const k = moved.charCodeAt(i);
+  // Read from the fifth character on, then the first four: the check needs no moved copy.
+  for (let j = 4; j < written.length + 4; j++) {
+    let k = written.charCodeAt(j < written.length ? j : j - written.length);
+    if (k >= 97) k -= 32; // a small letter counts as its capital
     // A digit is itself; a capital is two digits, A 10 to Z 35.
     rest = k <= 57 ? (rest * 10 + (k - 48)) % 97 : (rest * 100 + (k - 55)) % 97;
   }
-  return rest === 1;
+  // The style of the letters last: it is read only where the check holds.
+  return rest === 1 && (!glued || casesOk(written.slice(4)));
 }
 
 /** Where the IBAN whose country code is at `at` ends: after `length` capitals and digits, one
@@ -99,8 +155,8 @@ function ibanOk(compact: string): boolean {
 function ibanEnd(body: string, at: number, length: number): number {
   const n = body.length;
   if ((sticky(IBAN_COMPACT, body, at + 4)?.[0].length ?? 0) >= length - 4) {
-    // Written compact: no walk needed.
-    return ibanOk(body.slice(at, at + length)) ? at + length : -1;
+    // Written compact: no walk needed; the style of the letters counts.
+    return ibanOk(body.slice(at, at + length), true) ? at + length : -1;
   }
   let q = at + 4;
   for (let count = 4; count < length; count++) {
@@ -108,7 +164,8 @@ function ibanEnd(body: string, at: number, length: number): number {
     if (q >= n || !isIbanChar(body[q])) return -1;
     q++;
   }
-  return ibanOk(compactOf(body.slice(at, q))) ? q : -1;
+  // Written in groups (a space was taken, or the walk would have ended): any case.
+  return ibanOk(compactOf(body.slice(at, q)), false) ? q : -1;
 }
 
 /** Each place with two capitals and two digits is read on for its country's length, whatever
@@ -122,7 +179,7 @@ function ibanSpans(body: string): Found[] {
     const m = IBAN_START.exec(body);
     if (m === null) break;
     const at = m.index;
-    const length = IBAN_LENGTH[body.slice(at, at + 2)];
+    const length = ibanLength(body, at);
     const end = length === undefined ? -1 : ibanEnd(body, at, length);
     if (end < 0) {
       pos = at + 1;
@@ -150,10 +207,10 @@ function tcOk(digits: string): boolean {
   return at(9) === (d10 + 10) % 10 && at(10) === sum % 10;
 }
 
-/** A run of exactly 12 or 13 digits: a T.C. number glued to a digit on one side ("Sıra 1" read
- * against the T.C. column of a table). Its first 11 and its last 11 digits are each checked; the
- * one that passes is marked, and when both pass the whole run is. Longer runs stay alone. */
-const TC_GLUED = /(?<![0-9+])[0-9]{12,13}(?![0-9])/gu;
+/** A run of 12 to 14 digits: a T.C. number glued to a digit on one side or on both ("Sıra 1" read
+ * against the T.C. column of a table). Every window of 11 digits in the run is checked; from the
+ * first window that passes to the end of the last one is marked. Longer runs stay alone. */
+const TC_GLUED = /(?<![0-9+])[0-9]{12,14}(?![0-9])/gu;
 
 function tcAt(run: string, from: number): boolean {
   return run[from] !== "0" && tcOk(run.slice(from, from + 11));
@@ -168,20 +225,24 @@ function tcSpans(body: string): Found[] {
   }
   for (const m of body.matchAll(TC_GLUED)) {
     const run = m[0];
-    const head = tcAt(run, 0);
-    const tail = tcAt(run, run.length - 11);
-    const start = m.index + (head ? 0 : run.length - 11);
-    const end = m.index + (tail ? run.length : 11);
-    if (head || tail) found.push({ kind: "tc_kimlik", start, end });
+    let first = -1;
+    let last = -1;
+    for (let i = 0; i + 11 <= run.length; i++) {
+      if (!tcAt(run, i)) continue;
+      if (first < 0) first = i;
+      last = i;
+    }
+    if (first >= 0)
+      found.push({ kind: "tc_kimlik", start: m.index + first, end: m.index + last + 11 });
   }
   return found.sort((a, b) => a.start - b.start);
 }
 
-// --- Phone: trunk 0, +90 or 0090, then 10 national digits starting 2 to 5 --------------------
+// --- Phone: trunk 0, +90 or 0090 (either may stand in brackets), then 10 national digits ---
 
 const SEP = `(?:${WS}|[.-])`;
 const PHONE = new RegExp(
-  `(?<![0-9+])(?:\\(0[2-5][0-9]{2}\\)|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?(?:\\([2-5][0-9]{2}\\)|[2-5][0-9]{2}))${SEP}?[0-9]{3}${SEP}?[0-9]{2}${SEP}?[0-9]{2}(?![0-9])`,
+  `(?<![0-9+])(?:\\(0[2-5][0-9]{2}\\)|(?:\\+90|0090|\\(\\+90\\)|\\(0090\\)|0)(?:${WS_LINE}|[.-])?(?:\\([2-5][0-9]{2}\\)|[2-5][0-9]{2}))${SEP}?[0-9]{3}${SEP}?[0-9]{2}${SEP}?[0-9]{2}(?![0-9])`,
   "gu",
 );
 
@@ -190,10 +251,22 @@ const PHONE = new RegExp(
  * after. */
 const PHONE_90 = /(?<![0-9+])90[2-5][0-9]{9}(?![0-9])/gu;
 
+/** The same written spaced: 90, a space, dot or dash, then the 10 national digits starting 2 to
+ * 5, grouped as a phone is ("90 528 123 45 67", "90 (528) 123 45 67"); also "(90) 528 ...", up to
+ * 3 spaces after the 90, and a dot or dash with a space on each side ("90 - 528 ..."). A line
+ * break after the 90 stays out on purpose: a 90 ending one line and a number starting the next are
+ * too often two things. */
+const PHONE_90_SPACED = new RegExp(
+  `(?<![0-9+])(?:90(?:${WS_LINE}{1,3}|${WS_LINE}?[.-]${WS_LINE}?)|\\(90\\)(?:${WS_LINE}{1,3}|[.-])?)(?:\\([2-5][0-9]{2}\\)|[2-5][0-9]{2})${SEP}?[0-9]{3}${SEP}?[0-9]{2}${SEP}?[0-9]{2}(?![0-9])`,
+  "gu",
+);
+
 function phoneSpans(body: string): Found[] {
   const found: Found[] = [];
-  for (const m of body.matchAll(PHONE_90)) {
-    found.push({ kind: "phone", start: m.index, end: m.index + m[0].length });
+  for (const re of [PHONE_90, PHONE_90_SPACED]) {
+    for (const m of body.matchAll(re)) {
+      found.push({ kind: "phone", start: m.index, end: m.index + m[0].length });
+    }
   }
   for (const m of body.matchAll(PHONE)) {
     const whole = m[0];
@@ -201,7 +274,7 @@ function phoneSpans(body: string): Found[] {
     if (national.startsWith("0090")) national = national.slice(4);
     else if (
       national.startsWith("90") &&
-      whole.replace(new RegExp(`^${WS}+`, "u"), "").startsWith("+")
+      /^\(?\+/u.test(whole.replace(new RegExp(`^${WS}+`, "u"), ""))
     )
       national = national.slice(2);
     else if (national.startsWith("0")) national = national.slice(1);
@@ -406,6 +479,7 @@ const KIND_ORDER: Record<PiiKind, number> = {
   plate: 4,
   card: 5,
 };
+const KINDS = Object.keys(KIND_ORDER) as PiiKind[];
 // The character before a value that hides its start from its finder (the finder's lookbehind),
 // and the character after it that hides its end (the finder's lookahead).
 // (Nothing hides an IBAN, and nothing after an e-mail address hides its end.)
@@ -432,13 +506,17 @@ const AFTER: Record<PiiKind, (c: string) => boolean> = {
 const HEAD = new RegExp(
   `(?<![0-9])(?=` +
     `[1-9][0-9]{10}|[1-9][0-9]{2}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{2}` +
-    `|\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]` +
+    `|\\(0[2-5]|(?:\\+90|0090|\\(\\+90\\)|\\(0090\\)|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]|90(?:${WS_LINE}{1,3}|${WS_LINE}?[.-]${WS_LINE}?)\\(?[2-5]|\\(90\\)(?:${WS_LINE}{1,3}|[.-])?\\(?[2-5]` +
     `|(?:0[1-9]|[1-7][0-9]|8[01])${WS_LINE}[A-Z]` +
     `|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|${WS_LINE})[0-9])` +
-    `|(?=[A-Z]{2}[0-9]{2})`,
+    `|(?=[A-Za-z]{2}[0-9]{2})`,
   "gu",
 );
 const STARTS = new Set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+(");
+/** A small letter starts a value only as an IBAN's head (two letters, two digits): only there is
+ * it a place to look, so prose in small letters adds none. */
+const isSmall = (c: string | undefined) =>
+  c !== undefined && c.length === 1 && c >= "a" && c <= "z";
 const LOCAL_CHAR = charClass(/^[\p{L}\p{N}_.%+-]$/u);
 const LABEL_CHAR = charClass(/^[\p{L}\p{N}]$/u);
 const TLD_CHAR = charClass(/^[\p{L}\p{No}\p{Nl}]$/u);
@@ -449,11 +527,11 @@ const TC_GROUPED = new RegExp(
   "uy",
 );
 const PHONE_HEAD = new RegExp(
-  `\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]`,
+  `\\(0[2-5]|(?:\\+90|0090|\\(\\+90\\)|\\(0090\\)|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]|90(?:${WS_LINE}{1,3}|${WS_LINE}?[.-]${WS_LINE}?)\\(?[2-5]|\\(90\\)(?:${WS_LINE}{1,3}|[.-])?\\(?[2-5]`,
   "uy",
 );
 const PLATE_HEAD = new RegExp(`(?:0[1-9]|[1-7][0-9]|8[01])${WS_LINE}[A-Z]`, "uy");
-const IBAN_HEAD = /[A-Z]{2}[0-9]{2}/uy;
+const IBAN_HEAD = /[A-Za-z]{2}[0-9]{2}/uy;
 
 const isDigit = (c: string | undefined) =>
   c !== undefined && c.length === 1 && c >= "0" && c <= "9";
@@ -464,15 +542,28 @@ const sticky = (re: RegExp, text: string, at: number): RegExpExecArray | null =>
   return re.exec(text);
 };
 
+// No u flag: with it a pair is one code point and the class would not match it.
+const SURROGATE = /[\uD800-\uDFFF]/;
+
 /** A text seen by code points: each code point, and where each starts in UTF-16 units. */
 class Points {
   readonly chars: string[];
   readonly unit: Int32Array;
   private readonly cp: Int32Array;
   constructor(readonly text: string) {
-    this.chars = Array.from(text);
+    // Without a surrogate every code point is one unit: split is several times faster than the
+    // string iterator, and the two tables are the identity.
+    const bmp = !SURROGATE.test(text);
+    this.chars = bmp ? text.split("") : Array.from(text);
     this.unit = new Int32Array(this.chars.length + 1);
     this.cp = new Int32Array(text.length + 1);
+    if (bmp) {
+      for (let i = 0; i <= text.length; i++) {
+        this.unit[i] = i;
+        this.cp[i] = i;
+      }
+      return;
+    }
     for (let i = 0; i < this.chars.length; i++) {
       const at = (this.unit[i] as number) + (this.chars[i] as string).length;
       this.unit[i + 1] = at;
@@ -513,14 +604,14 @@ const ENDS: [PiiKind, string, (t: Points, p: number, keep: (q: number) => boolea
   [
     [
       "iban",
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
       (t, p, keep) => {
         // After as many letters and digits as its country's IBAN holds, one white space allowed
         // before each group of 4: the same reading as ibanSpans. Each of those characters is
         // one UTF-16 unit, so the end in units is the end in code points.
         const at = t.unit[p] as number;
         if (sticky(IBAN_HEAD, t.text, at) === null) return [];
-        const length = IBAN_LENGTH[t.slice(p, p + 2)];
+        const length = ibanLength(t.text, at);
         if (length === undefined) return [];
         const end = ibanEnd(t.text, at, length);
         if (end < 0) return [];
@@ -544,12 +635,12 @@ const ENDS: [PiiKind, string, (t: Points, p: number, keep: (q: number) => boolea
       "phone",
       "(+09",
       (t, p, keep) => {
-        // After its 11th, 12th or 14th digit (0, +90, 90 or 0090 and ten more), within the 20
-        // characters a phone is written in.
+        // After its 11th, 12th or 14th digit (0, +90, 90 or 0090 and ten more), within the 24
+        // characters a phone is written in ("(90)   (528) 123 45 67" is 22).
         if (sticky(PHONE_HEAD, t.text, t.unit[p] as number) === null) return [];
         const out: number[] = [];
         let digits = 0;
-        for (let q = p; q < Math.min(t.length, p + 20); q++) {
+        for (let q = p; q < Math.min(t.length, p + 24); q++) {
           const c = t.chars[q] as string;
           if (!(isDigit(c) || ".()+-".includes(c) || isSpace(c))) break;
           if (!isDigit(c)) continue;
@@ -626,6 +717,8 @@ function touching(t: Points, found: Found[]): Found[] {
   const n = t.length;
   const chars = t.chars;
   const hasAt = t.text.includes("@");
+  const ibanAt = (q: number) =>
+    isSmall(chars[q]) && sticky(IBAN_HEAD, t.text, t.unit[q] as number) !== null;
   if (!hasAt) {
     let digits = 0;
     for (const c of chars) if (isDigit(c)) digits++;
@@ -683,7 +776,7 @@ function touching(t: Points, found: Found[]): Found[] {
 
   /** A value may start at q (with no boundary before it). */
   const canStart = (q: number) =>
-    q < n && (STARTS.has(chars[q] as string) || (mailFrom[q] as number) >= 0);
+    q < n && (STARTS.has(chars[q] as string) || ibanAt(q) || (mailFrom[q] as number) >= 0);
   /** A value of this kind may end at q with its own boundary after it. */
   const endsFree = (q: number, kind: PiiKind) => q >= n || !AFTER[kind](chars[q] as string);
 
@@ -700,13 +793,22 @@ function touching(t: Points, found: Found[]): Found[] {
   // Forward: every place where a value may start, in order, with the values that start there.
   // A place no chain reaches keeps only the values that start with their own boundary and are
   // followed by a place where another may start: no other could be part of a chain.
-  const nodes: { p: number; values: [number, PiiKind][]; mails: number[] }[] = [];
+  // Kept flat, with no array or object made per place: the places in order (nodeP), and the
+  // values and e-mail ends of node i at [valFrom[i], valFrom[i + 1]) and [mailAt[i], mailAt[i +
+  // 1]) of valQ/valKind and mailQ. A text of 100 KB has tens of thousands of places.
+  const nodeP: number[] = [];
+  const valFrom: number[] = [0];
+  const mailAt: number[] = [0];
+  const valQ: number[] = [];
+  const valKind: PiiKind[] = [];
+  const mailQ: number[] = [];
   for (let p = todo.indexOf(1); p >= 0 && p < n; p = todo.indexOf(1, p + 1)) {
     const reached = reach[p] === 1;
     const before = p > 0 ? (chars[p - 1] as string) : "";
-    const values: [number, PiiKind][] = [];
+    const v0 = valQ.length;
+    const m0 = mailQ.length;
     const c = chars[p] as string;
-    if (STARTS.has(c)) {
+    if (STARTS.has(c) || ibanAt(p)) {
       const keep = reached ? anywhere : canStart;
       // A card in groups may start at any group of a run (cardInRun).
       const inRun = p > 1 && isCardSep(before) && isDigit(chars[p - 2]);
@@ -716,13 +818,13 @@ function touching(t: Points, found: Found[]): Found[] {
           continue;
         }
         for (const q of ends(t, p, keep)) {
-          values.push([q, kind]);
+          valQ.push(q);
+          valKind.push(kind);
           reach[q] = 1;
           todo[q] = 1;
         }
       }
     }
-    const mails: number[] = [];
     const a = mailFrom[p] as number;
     if (
       a >= 0 &&
@@ -732,36 +834,55 @@ function touching(t: Points, found: Found[]): Found[] {
     ) {
       for (const q of domainEnds(a)) {
         if (!reached && !canStart(q)) continue;
-        mails.push(q);
+        mailQ.push(q);
         reach[q] = 1;
         todo[q] = 1;
       }
     }
-    if (values.length > 0 || mails.length > 0) nodes.push({ p, values, mails });
+    if (valQ.length > v0 || mailQ.length > m0) {
+      nodeP.push(p);
+      valFrom.push(valQ.length);
+      mailAt.push(mailQ.length);
+    }
   }
 
   // Back: from each place, does a chain reach its end?
   const on = (q: number, kind: PiiKind) => goes[q] === 1 || endsFree(q, kind);
-  for (let i = nodes.length - 1; i >= 0; i--) {
-    const { p, values, mails } = nodes[i] as (typeof nodes)[number];
+  for (let i = nodeP.length - 1; i >= 0; i--) {
+    const p = nodeP[i] as number;
     if (goes[p] === 1) continue;
-    for (const [q, kind] of values) if (on(q, kind)) goes[p] = 1;
-    for (const q of mails) if (on(q, "email")) goes[p] = 1;
+    for (let j = valFrom[i] as number; j < (valFrom[i + 1] as number); j++) {
+      if (on(valQ[j] as number, valKind[j] as PiiKind)) goes[p] = 1;
+    }
+    for (let j = mailAt[i] as number; j < (mailAt[i + 1] as number); j++) {
+      if (on(mailQ[j] as number, "email")) goes[p] = 1;
+    }
   }
 
   // The values on a chain: those that a chain reaches, or that start one, and from whose end a
-  // chain goes on; and those that a chain reaches and that end with their own boundary.
-  const out: Found[] = [];
-  for (const { p, values, mails } of nodes) {
+  // chain goes on; and those that a chain reaches and that end with their own boundary. Given
+  // by kind in KIND_ORDER, each kind by start then end: the places are walked in order, and each
+  // finder in ENDS gives its ends in order, so no sort is needed.
+  const byKind: Found[][] = KINDS.map(() => []);
+  for (let i = 0; i < nodeP.length; i++) {
+    const p = nodeP[i] as number;
     const reached = reach[p] === 1;
-    for (const [q, kind] of values) {
-      if (goes[q] === 1 || (reached && endsFree(q, kind))) out.push({ kind, start: p, end: q });
+    for (let j = valFrom[i] as number; j < (valFrom[i + 1] as number); j++) {
+      const q = valQ[j] as number;
+      const kind = valKind[j] as PiiKind;
+      if (goes[q] === 1 || (reached && endsFree(q, kind))) {
+        (byKind[KIND_ORDER[kind]] as Found[]).push({ kind, start: p, end: q });
+      }
     }
     let last = -1;
-    for (const q of mails) if (goes[q] === 1 || (reached && endsFree(q, "email"))) last = q;
-    if (last >= 0) out.push({ kind: "email", start: p, end: last });
+    for (let j = mailAt[i] as number; j < (mailAt[i + 1] as number); j++) {
+      const q = mailQ[j] as number;
+      if (goes[q] === 1 || (reached && endsFree(q, "email"))) last = q;
+    }
+    if (last >= 0)
+      (byKind[KIND_ORDER.email] as Found[]).push({ kind: "email", start: p, end: last });
   }
-  return out;
+  return byKind.flat();
 }
 
 /** Some place of the span holds `v` in `taken`: a plain loop, with no view made per span. */
@@ -773,9 +894,8 @@ function holds(taken: Uint8Array, s: Found, v: number): boolean {
 /** The values of one pass, in code points, sorted by start, never overlapping (2. above). */
 function onePass(t: Points): Found[] {
   const found = t.spans(0, t.length);
-  const touch = touching(t, found).sort(
-    (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.start - b.start || a.end - b.end,
-  );
+  // Already by kind, then start, then end (touching).
+  const touch = touching(t, found);
   const taken = new Uint8Array(t.length);
   const kept: Found[] = [];
   const lost: Found[] = [];
@@ -891,7 +1011,9 @@ export function findIdentifiers(text: string, limit = MAX_SPANS, passes = MAX_PA
     work = new Points(blanked(work, found));
     found = [];
     for (const [low, high] of around(touched, n)) {
-      for (const s of onePass(new Points(work.slice(low, high)))) {
+      // A stretch over the whole text is the text itself: no second copy to read.
+      const part = low === 0 && high === n ? work : new Points(work.slice(low, high));
+      for (const s of onePass(part)) {
         if ((low > 0 && s.start === 0) || (high < n && s.end === high - low)) continue;
         found.push({ kind: s.kind, start: low + s.start, end: low + s.end });
       }
