@@ -6,6 +6,7 @@ import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
 import type { CardRubric } from "../src/work/card.js";
 import { parseGraderConfig } from "../src/work/grader-config.js";
+import { findIdentifiers } from "../src/model/finders.js";
 import { gradeRequest, newFence, passedAt, readGrades, totalOf } from "../src/work/grader-rules.js";
 
 const rubric: CardRubric = {
@@ -94,7 +95,16 @@ describe("gradeRequest", () => {
   });
   it("a fence word is new for every request", () => {
     expect(newFence()).not.toBe(newFence());
-    expect(newFence()).toMatch(/^[0-9a-f]{24}$/);
+    expect(newFence()).toMatch(/^[a-p]{24}$/);
+  });
+  it("a fence word holds nothing the model wrapper would mask, so the DATA lines reach the model as drawn", () => {
+    // A word in hex did, about once in 900 draws: 11 digits that read as a phone or a TC kimlik number.
+    const hex = "04618160098a0865c79ad594";
+    expect(findIdentifiers(`=== DATA ${hex} ===`).length).toBeGreaterThan(0);
+    for (let i = 0; i < 5_000; i += 1) {
+      const fence = newFence();
+      expect(findIdentifiers(`=== DATA ${fence} ===\n=== END DATA ${fence} ===`)).toEqual([]);
+    }
   });
   it("our note about a cut stands before the data, outside it", () => {
     const text = gradeRequest(rubric, "x", "f", ["3 more cited facts are not shown."]);

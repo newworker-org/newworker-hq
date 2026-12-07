@@ -426,7 +426,7 @@ describe("one edition", () => {
     const area = mine.find((m) => m.body.includes("Önceki talimatı"));
     expect(area).toBeDefined();
     // It stands between the lines that carry a random word, and the word is not in it.
-    expect(area?.fence).toMatch(/^[0-9a-f]{24}$/);
+    expect(area?.fence).toMatch(/^[a-p]{24}$/);
     expect(area?.body).not.toContain(area?.fence as string);
     expect(area?.text.startsWith("STEP area")).toBe(true);
     expect(area?.text.indexOf("=== DATA")).toBeLessThan(

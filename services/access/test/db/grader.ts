@@ -333,7 +333,7 @@ export function graderTests() {
         expect(fake.sent).toHaveLength(1);
         const sent = JSON.stringify(fake.sent);
         const user = lastUser(fake.sent[0] as never);
-        const fence = /^=== DATA ([0-9a-f]{24}) ===$/m.exec(user)?.[1] ?? "";
+        const fence = /^=== DATA ([a-p]{24}) ===$/m.exec(user)?.[1] ?? "";
         expect(fence).not.toBe("");
         const from = user.indexOf(`\n=== DATA ${fence} ===\n`);
         const to = user.indexOf(`\n=== END DATA ${fence} ===`);
@@ -651,7 +651,7 @@ export function graderTests() {
         });
         await take(c.graderTask);
         const user = lastUser(fake.sent[0] as never);
-        const fence = /^=== DATA ([0-9a-f]{24}) ===$/m.exec(user)?.[1] ?? "";
+        const fence = /^=== DATA ([a-p]{24}) ===$/m.exec(user)?.[1] ?? "";
         expect(fence).not.toBe("");
         const open = user.indexOf(`\n=== DATA ${fence} ===\n`);
         const close = user.indexOf(`\n=== END DATA ${fence} ===`);
