@@ -288,7 +288,8 @@ def _all_spans(body: str) -> list[Span]:
 #      length of the text, whatever the text holds. Both ends must be values, so a long number is
 #      not cut into a card and a leftover.
 #   2. Where two values overlap, the earlier kind wins; a loser that reaches past every winner
-#      joins the winner it overlaps, so no character any finder marked is left out.
+#      joins the winner it overlaps, so no character any finder marked is left out. A joined span
+#      takes the kind of its longest part (the earlier kind, then the earlier start, on a tie).
 #   3. Where a value it found touches a character that is not white space, blanking the value
 #      gives that character a boundary it did not have. So it runs again, with every value found
 #      blanked, over the text around those values, until a pass finds none that touches. If
@@ -642,26 +643,26 @@ def _one_pass(body: str) -> list[Span]:
     wider = [s for s in lost if taken.find(0, s.start, s.end) != -1]
     if not wider:
         return sorted(kept, key=lambda s: s.start)
-    rank = {id(s): i for i, s in enumerate(kept)}
     out: list[Span] = []
     group: list[Span] = []
     reach = -1
     for s in sorted([*kept, *wider], key=lambda s: (s.start, s.end)):
         if group and s.start >= reach:
-            out.append(_joined(group, rank))
+            out.append(_joined(group))
             group = []
         group.append(s)
         reach = max(reach, s.end) if len(group) > 1 else s.end
-    out.append(_joined(group, rank))
+    out.append(_joined(group))
     return out
 
 
-def _joined(group: list[Span], rank: dict[int, int]) -> Span:
-    """One span over a group of overlapping spans, of the kind of the first winner among them."""
+def _joined(group: list[Span]) -> Span:
+    """One span over a group of overlapping spans, of the kind of its longest part (on a tie, the
+    earlier kind, then the earlier start): parts of one kind keep it."""
     if len(group) == 1:
         return group[0]
-    first = min((s for s in group if id(s) in rank), key=lambda s: rank[id(s)])
-    return Span(first.kind, min(s.start for s in group), max(s.end for s in group))
+    longest = min(group, key=lambda s: (s.start - s.end, _KIND_ORDER[s.kind], s.start))
+    return Span(longest.kind, min(s.start for s in group), max(s.end for s in group))
 
 
 def find(body: str, *, passes: int = MAX_PASSES) -> list[Span]:

@@ -151,6 +151,21 @@ def _timed(text: str) -> float:
     return time.perf_counter() - start
 
 
+def test_a_joined_span_takes_the_kind_of_its_longest_part() -> None:
+    # The e-mail finder reads "ornek.example10000000146ali.veli" as labels of one address, which
+    # overlaps the T.C. number: the two are joined, and the address is the longer part.
+    glued = "ali.veli@ornek.example10000000146ali.veli@ornek.example"
+    assert _found(f"Örnek: {glued} son.") == [("email", glued)]
+    glued = "34 QX1234TR140000000123456789012345ali.veli@ornek.example"
+    assert _found(f"Örnek: {glued} son.") == [("email", glued)]
+    # Two addresses with a phone between them come out as three values, each of its own kind.
+    assert _found("efe@ornek.example05281234567fatma@ornek.example") == [
+        ("email", "efe@ornek.example"),
+        ("phone", "05281234567"),
+        ("email", "fatma@ornek.example"),
+    ]
+
+
 # Text with no white space, dense with @ and digits, and minified JSON: the walk along the text
 # looks at each place a value may start once, so the time grows with the length. Measured on a
 # shared 4-core machine (best of 3): at most 2.1 ms for 2,000 characters and 145 ms for 100 KB.

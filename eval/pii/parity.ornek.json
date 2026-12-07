@@ -15837,7 +15837,7 @@
   {
     "note": "touching three: email, iban, email",
     "text": "\u00d6rnek: ali.veli@ornek.exampleTR140000000123456789012345ali.veli@ornek.example son.",
-    "spans": [{ "kind": "iban", "start": 7, "end": 77 }]
+    "spans": [{ "kind": "email", "start": 7, "end": 77 }]
   },
   {
     "note": "touching three: email, iban, iban",
@@ -16019,7 +16019,7 @@
   {
     "note": "touching three: email, tc_kimlik, email",
     "text": "\u00d6rnek: ali.veli@ornek.example10000000146ali.veli@ornek.example son.",
-    "spans": [{ "kind": "tc_kimlik", "start": 7, "end": 62 }]
+    "spans": [{ "kind": "email", "start": 7, "end": 62 }]
   },
   {
     "note": "touching three: email, tc_kimlik, iban",
@@ -16925,7 +16925,7 @@
   {
     "note": "touching three: plate, iban, email",
     "text": "\u00d6rnek: 34 QX1234TR140000000123456789012345ali.veli@ornek.example son.",
-    "spans": [{ "kind": "iban", "start": 7, "end": 64 }]
+    "spans": [{ "kind": "email", "start": 7, "end": 64 }]
   },
   {
     "note": "touching three: plate, iban, iban",
@@ -17107,7 +17107,7 @@
   {
     "note": "touching three: plate, tc_kimlik, email",
     "text": "\u00d6rnek: 34 QX123410000000146ali.veli@ornek.example son.",
-    "spans": [{ "kind": "tc_kimlik", "start": 7, "end": 49 }]
+    "spans": [{ "kind": "email", "start": 7, "end": 49 }]
   },
   {
     "note": "touching three: plate, tc_kimlik, iban",

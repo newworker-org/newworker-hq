@@ -322,7 +322,8 @@ function cardInRun(base: number, run: string): Found[] {
 //      length of the text, whatever the text holds. Both ends must be values, so a long number is
 //      not cut into a card and a leftover.
 //   2. Where two values overlap, the earlier kind wins; a loser that reaches past every winner
-//      joins the winner it overlaps, so no character any finder marked is left out.
+//      joins the winner it overlaps, so no character any finder marked is left out. A joined span
+//      takes the kind of its longest part (the earlier kind, then the earlier start, on a tie).
 //   3. Where a value it found touches a character that is not white space, blanking the value
 //      gives that character a boundary it did not have. So it runs again, with every value found
 //      blanked, over the text around those values, until a pass finds none that touches. If
@@ -725,20 +726,6 @@ function onePass(t: Points): Found[] {
   // A loser that reaches past the winners joins the winner it overlaps.
   const wider = lost.filter((s) => taken.subarray(s.start, s.end).includes(0));
   if (wider.length === 0) return kept.sort((a, b) => a.start - b.start);
-  const rank = new Map<Found, number>(kept.map((s, i) => [s, i]));
-  const joined = (group: Found[]): Found => {
-    if (group.length === 1) return group[0] as Found;
-    let first: Found | undefined;
-    for (const s of group) {
-      const r = rank.get(s);
-      if (r !== undefined && (first === undefined || r < (rank.get(first) as number))) first = s;
-    }
-    return {
-      kind: (first as Found).kind,
-      start: Math.min(...group.map((s) => s.start)),
-      end: Math.max(...group.map((s) => s.end)),
-    };
-  };
   const out: Found[] = [];
   let group: Found[] = [];
   let reach = -1;
@@ -752,6 +739,23 @@ function onePass(t: Points): Found[] {
   }
   out.push(joined(group));
   return out;
+}
+
+/** One span over a group of overlapping spans, of the kind of its longest part (on a tie, the
+ * earlier kind, then the earlier start): parts of one kind keep it. */
+function joined(group: Found[]): Found {
+  let longest = group[0] as Found;
+  if (group.length === 1) return longest;
+  for (const s of group) {
+    const d = s.end - s.start - (longest.end - longest.start);
+    const k = KIND_ORDER[s.kind] - KIND_ORDER[longest.kind];
+    if (d > 0 || (d === 0 && (k < 0 || (k === 0 && s.start < longest.start)))) longest = s;
+  }
+  return {
+    kind: longest.kind,
+    start: Math.min(...group.map((s) => s.start)),
+    end: Math.max(...group.map((s) => s.end)),
+  };
 }
 
 /** The text with each value's code points blanked, so the next pass sees a boundary there. */
