@@ -71,7 +71,7 @@ describe("the file's level", () => {
     });
   });
 
-  it("decide: a cv, a people word in the path, or a pii share at the limit keeps 3 by rule, with no call", async () => {
+  it("decide: a cv, a people word in the path, or any one marked passage keeps 3 by rule, with no call", async () => {
     expect(ruleKeeps(plain, rules)).toBeNull();
     expect(ruleKeeps({ ...plain, docKind: "cv" }, rules)).toBe("cv");
     expect(ruleKeeps({ ...plain, path: "İNSAN KAYNAKLARI/2026" }, rules)).toBe("people_word");
@@ -80,8 +80,10 @@ describe("the file's level", () => {
     expect(ruleKeeps({ ...plain, title: "HR_list.xlsx" }, rules)).toBe("people_word");
     // Whole words only: "hr" inside a word, "ik" inside "teknik", "insan" alone.
     expect(ruleKeeps({ ...plain, path: "Shrink/Teknik/İnsan" }, rules)).toBeNull();
-    expect(ruleKeeps({ ...plain, piiPassages: 2 }, rules)).toBe("pii_share");
-    expect(ruleKeeps({ ...plain, piiPassages: 1 }, rules)).toBeNull();
+    // At the limit: one marked passage in a hundred keeps the whole file at 3.
+    expect(ruleKeeps({ ...plain, passages: 100, piiPassages: 1 }, rules)).toBe("pii");
+    expect(ruleKeeps({ ...plain, passages: 20000, piiPassages: 1 }, rules)).toBe("pii");
+    expect(ruleKeeps({ ...plain, passages: 100, piiPassages: 0 }, rules)).toBeNull();
     expect(ruleKeeps({ ...plain, passages: 0 }, rules)).toBeNull();
 
     // The step: a rule keeps 3 and asks nothing.

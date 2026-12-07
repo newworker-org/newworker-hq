@@ -45,7 +45,6 @@ const shape = z
     file_level: z
       .object({
         people_words: z.array(z.string().min(1)).min(1),
-        pii_share_keep: z.number().gt(0).max(1),
         first_chars: count(20000),
         sure_min: z.number().gt(0).max(1),
       })
@@ -69,7 +68,6 @@ export type SorterConfig = {
   /** Task SL1a: a dropped file's level (work/file-level.ts). Each people word is a list of folded words. */
   fileLevel: {
     peopleWords: readonly (readonly string[])[];
-    piiShareKeep: number;
     firstChars: number;
     sureMin: number;
   };
@@ -135,7 +133,6 @@ export function parseSorterConfig(
     page: c.page,
     fileLevel: {
       peopleWords: c.file_level.people_words.map((w) => wordsOf(w)),
-      piiShareKeep: c.file_level.pii_share_keep,
       firstChars: c.file_level.first_chars,
       sureMin: c.file_level.sure_min,
     },

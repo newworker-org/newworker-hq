@@ -3,7 +3,7 @@
 // sorted; intake.md, "Sorting"). Then the fact sorting goes on as before.
 //
 // Safety first. Rules come first and keep the file at 3 with no call and no money: a CV, a people word in the name
-// or folder, or many passages with personal data. Then one call, job "sort", stated as level 3, so a held Brain
+// or folder, or any passage marked with personal data. Then one call, job "sort", stated as level 3, so a held Brain
 // never sends it (and a held Brain is not asked at all: a step says so). The model may set 2, 3 or 4 when it is at
 // least sure_min sure, never 1: level 1 is a person's word. Anything else (unsure, unreadable, cut, failed, held)
 // writes nothing: the file stays 3 and unsorted. This step never fails the task.
@@ -77,7 +77,7 @@ export function readFileLevelReply(text: string): FileLevelReply | null {
   return p.success ? p.data : null;
 }
 
-export type RuleReason = "cv" | "people_word" | "pii_share";
+export type RuleReason = "cv" | "people_word" | "pii";
 
 const holds = (words: readonly string[], seek: readonly string[]): boolean =>
   seek.length > 0 && words.some((_, i) => seek.every((w, j) => words[i + j] === w));
@@ -85,13 +85,14 @@ const holds = (words: readonly string[], seek: readonly string[]): boolean =>
 /** The rule that keeps the file at 3 with no call, or null. */
 export function ruleKeeps(
   file: Pick<FileForLevel, "title" | "path" | "docKind" | "passages" | "piiPassages">,
-  rules: Pick<SorterConfig["fileLevel"], "peopleWords" | "piiShareKeep">,
+  rules: Pick<SorterConfig["fileLevel"], "peopleWords">,
 ): RuleReason | null {
   if (file.docKind === "cv") return "cv";
   const words = wordsOf(`${file.title} ${file.path ?? ""}`);
   if (rules.peopleWords.some((w) => holds(words, w))) return "people_word";
-  if (file.passages > 0 && file.piiPassages / file.passages >= rules.piiShareKeep)
-    return "pii_share";
+  // Any passage marked with personal data shows the file holds people; the name, the role and the pay beside the
+  // mark are not marked. So one mark keeps the whole file at 3 until a person can correct it (task SL1b).
+  if (file.piiPassages > 0) return "pii";
   return null;
 }
 
