@@ -80,11 +80,37 @@ const NETWORK =
 const ACCOUNT_WORDS =
   /credit|billing|balance|spend(ing)? limit|usage limit|payment|plans? ?& ?billing/i;
 /**
- * A 400 that names a parameter our config sets (config/models.yaml and the cards): the model, max_tokens, thinking
- * and its budget, temperature, top_p, top_k, effort, a beta header, a parameter the model does not take.
+ * A 400 about a parameter our config sets (config/models.yaml and the cards): the model, max_tokens, thinking and
+ * its budget, temperature, top_p, top_k, effort. The API names the parameter first in its message ("max_tokens:
+ * ..."), so only a message that starts with one counts (third review R2, finding 5): a 400 about the request's
+ * content may mention "model" or "thinking" anywhere. And two fixed phrases: a parameter the API does not take, and
+ * one that is set only with thinking on.
  */
-const CONFIG_WORDS =
-  /\b(max_tokens|thinking|budget_tokens|temperature|top_p|top_k|effort|output_config|anthropic-beta|model)\b|extra inputs are not permitted|not supported (for|by|on) this model/i;
+const CONFIG_PARAMETER =
+  /^`?(model|max_tokens|thinking(\.budget_tokens)?|temperature|top_[pk]|output_config(\.effort)?)`?\s*:/i;
+const CONFIG_PHRASES = /extra inputs are not permitted|may only be set .* when thinking is enabled/i;
+const configWords = (message: string) => {
+  const inner = innerMessage(message);
+  return CONFIG_PARAMETER.test(inner) || CONFIG_PHRASES.test(inner);
+};
+
+/**
+ * The provider's own words in an SDK error's message: the SDK writes "400 " and then the error body as JSON
+ * ({"type":"error","error":{"message":"..."}}), or "400 " and the words.
+ */
+export function innerMessage(message: string): string {
+  const text = message.replace(/^\d{3}\s+/, "").trim();
+  if (text.startsWith("{")) {
+    try {
+      const body = JSON.parse(text) as { error?: { message?: unknown }; message?: unknown };
+      const words = body.error?.message ?? body.message;
+      if (typeof words === "string") return words.trim();
+    } catch {
+      // Not JSON after all: the words as they are.
+    }
+  }
+  return text;
+}
 /** A 400 about the length of the input: the request's own, even when it names max_tokens. */
 const LENGTH_WORDS = /prompt is too long|input length|context (limit|window)/i;
 /**
@@ -208,7 +234,7 @@ export const FAILURE_TABLE: readonly FailureRow[] = [
     // the 404 for a model name: it waits. A 400 about the length of the input stays the request's own.
     when: "400 invalid_request_error about a setting in config/ (max_tokens, thinking, temperature ...)",
     applies: (f) =>
-      f.status === 400 && CONFIG_WORDS.test(f.message) && !LENGTH_WORDS.test(f.message),
+      f.status === 400 && configWords(f.message) && !LENGTH_WORDS.test(f.message),
     failure: () =>
       wait("model_down", "the provider refused a setting of ours; see config/models.yaml"),
   },

@@ -299,6 +299,23 @@ const ROWS: Row[] = [
     ),
     WAIT(),
   ],
+  // Third review R2, 5: the SDK's message as it really is: the status, then the provider's body as JSON.
+  [
+    "400 max_tokens over the model's limit, in the provider's JSON body",
+    provider(
+      "BadRequestError",
+      400,
+      "invalid_request_error",
+      `400 ${JSON.stringify({
+        type: "error",
+        error: {
+          type: "invalid_request_error",
+          message: "max_tokens: 128000 > 64000, which is the maximum allowed number of output tokens for ornek-model",
+        },
+      })}`,
+    ),
+    WAIT(),
+  ],
   [
     "abort",
     faultOf(Object.assign(new Error("This operation was aborted"), { name: "AbortError" })),
@@ -312,6 +329,33 @@ const ROWS: Row[] = [
       400,
       "invalid_request_error",
       "400 messages.0.content: text content blocks must be non-empty",
+    ),
+    FOR_GOOD(),
+  ],
+  // Third review R2, 5: a content 400 that mentions the model or thinking is still about the request.
+  [
+    "400 content that mentions the model",
+    provider(
+      "BadRequestError",
+      400,
+      "invalid_request_error",
+      "400 this model cannot process the given text",
+    ),
+    FOR_GOOD(),
+  ],
+  [
+    "400 content that mentions thinking, in the provider's JSON body",
+    provider(
+      "BadRequestError",
+      400,
+      "invalid_request_error",
+      `400 ${JSON.stringify({
+        type: "error",
+        error: {
+          type: "invalid_request_error",
+          message: "messages.1.content.0.type: Expected `thinking` or `redacted_thinking`, but found `text`.",
+        },
+      })}`,
     ),
     FOR_GOOD(),
   ],
