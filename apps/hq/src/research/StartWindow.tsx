@@ -532,9 +532,11 @@ export function BrainResearch({ brain }: { brain: { slug: string; name: string }
   const [said, setSaid] = useState("");
   useVerb("send-agent", () => setOpen(true));
   // Asked again every 10 s only while the newest round is open; this component lives on the Brain's page.
+  // A failed read stops it (a reconnect asks again), so an error never asks every 10 s.
   const rounds = useQuery({
     ...roundsQuery(brain.slug),
-    refetchInterval: (q) => (q.state.data?.rounds.some(isOpen) ? 10_000 : false),
+    refetchInterval: (q) =>
+      q.state.status !== "error" && q.state.data?.rounds.some(isOpen) ? 10_000 : false,
   }).data?.rounds;
   const alive = rounds?.[0] !== undefined && isOpen(rounds[0]);
   // Set after the note is drawn, so a reader of the live region hears it.

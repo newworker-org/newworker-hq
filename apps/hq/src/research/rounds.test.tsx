@@ -210,4 +210,23 @@ describe("ARAŞTIR", () => {
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(count(ROUNDS)).toBe(3);
   });
+
+  it("stops asking when a read fails, even with an open round in hand", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let fail = false;
+    const { count } = open(`/brains/${BRAIN}`, {
+      ...signedIn,
+      [ROUNDS]: () =>
+        fail
+          ? new Response(JSON.stringify({ error: "other" }), { status: 500 })
+          : new Response(JSON.stringify({ rounds: [round(1, "running")] }), { status: 200 }),
+    });
+    await screen.findByRole("button", { name: "ARAŞTIR" });
+    await waitFor(() => expect(count(ROUNDS)).toBe(1));
+    fail = true;
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    await waitFor(() => expect(count(ROUNDS)).toBe(2));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(count(ROUNDS)).toBe(2);
+  });
 });
