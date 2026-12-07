@@ -137,7 +137,7 @@ export function stateWord(set: ChangeSetView, now = Date.now()): { word: string;
 export const TELL = {
   open: "Düzeltici'ye anlat",
   title: "Düzeltici'ye anlat",
-  stillWaiting: "Bu bilgi henüz onay bekliyor. Düzeltme onunla birlikte karara bağlanır.",
+  stillWaiting: "Bu bilgi henüz onay bekliyor. Düzeltmeyi onaylarsanız yerine yenisi geçer.",
   fromFact: "Bu bilgiyi değiştirecek bir şey çıkmadı. Doğrusunu daha açık yazın.",
   field: "Ne yanlış, doğrusu ne?",
   count: (n: number, max: number) =>

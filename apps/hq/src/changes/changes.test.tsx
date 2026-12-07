@@ -1102,7 +1102,7 @@ describe("the sheets", () => {
     expect(screen.queryByRole("button", { name: "Elle düzelt" })).toBeNull();
     await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
     await user.click(screen.getByRole("button", { name: "Öneri iste" }));
-    expect(await screen.findByText(/henüz onay bekliyor/)).toBeTruthy();
+    expect(await screen.findByText(/henüz onay bekliyor\. Düzeltmeyi onaylarsanız yerine yenisi geçer\./)).toBeTruthy();
     expect(calls.find((c) => c.call === `POST ${base}/changes`)?.body).toMatchObject({
       instruction: `[bilgi:${FACT}]\nÖrnek bir yanlış`,
     });
