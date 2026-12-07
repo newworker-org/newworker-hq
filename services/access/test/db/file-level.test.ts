@@ -403,6 +403,17 @@ describe("a dropped file's level (SL1a)", () => {
     ]);
   });
 
+  it("a reply of level 4 leaves the file at 3 and unsorted: the model never sets 4", async () => {
+    const brain = await newBrain();
+    const f = await newFile(brain, [{ body: "Örnek: bu belge gizlidir. [level 4 0.99]" }]);
+    const { id } = await run(brain, f.rec);
+    expect(levelCalls()).toHaveLength(1);
+    expect(await recordOf(f.rec)).toEqual({ sensitivity: 3, sorted_by: null, sort_conf: null });
+    expect(await levelSteps(id)).toMatchObject([
+      { state: "skipped", error: "kept 3: the reply was not in the fixed form" },
+    ]);
+  });
+
   it("an unsure reply keeps the file at 3 and unsorted, and is not asked again", async () => {
     const brain = await newBrain();
     const f = await newFile(brain, [{ body: "Örnek not. [level 2 0.55]" }]);

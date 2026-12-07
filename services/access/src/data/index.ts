@@ -1462,7 +1462,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       write: (
         brainId: string,
         recordId: string,
-        level: 2 | 3 | 4,
+        level: 2 | 3,
         by: "rule" | "model",
         conf: number | null,
       ) => workAgain(pool, (tx) => writeLevel(tx, brainId, recordId, level, by, conf)),

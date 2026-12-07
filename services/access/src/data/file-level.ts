@@ -97,7 +97,7 @@ export async function writeLevel(
   tx: Tx,
   brainId: string,
   recordId: string,
-  level: 2 | 3 | 4,
+  level: 2 | 3,
   by: "rule" | "model",
   conf: number | null,
 ): Promise<boolean> {

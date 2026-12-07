@@ -22,15 +22,17 @@ const plain = {
 };
 
 describe("the file's level", () => {
-  it("reads a reply of level 2, 3 or 4 with sure; anything else is unreadable", () => {
+  it("reads a reply of level 2 or 3 with sure; anything else, level 4 and level 1 too, is unreadable", () => {
     expect(readFileLevelReply('{"level": 2, "sure": 0.86}')).toEqual({ level: 2, sure: 0.86 });
     expect(readFileLevelReply(' {"level":3,"sure":1} ')).toEqual({ level: 3, sure: 1 });
-    expect(readFileLevelReply('```json\n{"level": 4, "sure": 0.9}\n```')).toEqual({
-      level: 4,
+    expect(readFileLevelReply('```json\n{"level": 2, "sure": 0.9}\n```')).toEqual({
+      level: 2,
       sure: 0.9,
     });
     for (const bad of [
       '{"level": 1, "sure": 0.99}',
+      '{"level": 4, "sure": 0.99}',
+      '```json\n{"level": 4, "sure": 0.9}\n```',
       '{"level": 5, "sure": 0.99}',
       '{"level": "2", "sure": 0.9}',
       '{"level": 2}',
@@ -58,7 +60,6 @@ describe("the file's level", () => {
       by: "model",
       conf: 0.7,
     });
-    expect(decideFileLevel(null, { level: 4, sure: 0.8 }, rules.sureMin).write?.level).toBe(4);
     expect(decideFileLevel(null, { level: 3, sure: 0.9 }, rules.sureMin).write).toEqual({
       level: 3,
       by: "model",

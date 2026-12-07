@@ -25,8 +25,8 @@ page: 500
 # A dropped file's level (task SL1a). At the start of its run the Sorter decides the level of an uploaded file that
 # nobody has sorted yet. Rules first: they keep it at 3 with no call. A file with even one passage marked with
 # personal data is one of them (a rule in code, not a number here: until a person can see and correct the level,
-# task SL1b, any mark keeps the whole file at 3). Then one call; the model may set 2, 3 or 4, never 1, and only
-# when it is at least sure_min sure. Unsure: the file stays 3 and unsorted.
+# task SL1b, any mark keeps the whole file at 3). Then one call; the model may answer only 2 or "keep 3" (never
+# 1, never 4), and is heard only when it is at least sure_min sure. Unsure: the file stays 3 and unsorted.
 file_level:
   # Words of a file name or folder that keep it at 3, written folded (plainQuestion: Turkish letters as Latin ones,
   # small letters). Whole words only.
