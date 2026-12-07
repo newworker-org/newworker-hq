@@ -130,21 +130,24 @@ export async function readBatch(
     );
     const batch = found[0];
     if (!batch) return null;
-    const rows = await tx.query<{ key: string; n: string }>(
-      "select key, n::text as n from tally_sum where brain_id = $1 and batch_id = $2 order by key",
-      [brainId, batchId],
-    );
-    const counts: Record<string, number> = {};
-    for (const r of rows) counts[r.key] = Number(r.n);
     // A file the record service ended `skipped`, reason `duplicate`, has content the Brain already had (a hash
     // it checked itself): a repeat, counted under Tekrar (`upload:seen`) and never as unread (SW3 review 2,
-    // finding 7). The tally counts it as `file:skipped`, so it moves from there.
-    const copies = await tx.query<{ n: string }>(
-      `select count(*)::text as n from record
+    // finding 7). The tally counts it as `file:skipped`, so it moves from there. Read in the same statement as
+    // the counts, under a key no tally row has (`#duplicate`).
+    const rows = await tx.query<{ key: string; n: string }>(
+      `select key, n::text as n from tally_sum where brain_id = $1 and batch_id = $2
+       union all
+       select '#duplicate', count(*)::text from record
         where brain_id = $1 and batch_id = $2 and state = 'skipped' and meta ->> 'reason' = 'duplicate'`,
       [brainId, batchId],
     );
-    const moved = Math.min(Number(copies[0]?.n ?? 0), counts["file:skipped"] ?? 0);
+    const counts: Record<string, number> = {};
+    let copies = 0;
+    for (const r of rows) {
+      if (r.key === "#duplicate") copies = Number(r.n);
+      else counts[r.key] = Number(r.n);
+    }
+    const moved = Math.min(copies, counts["file:skipped"] ?? 0);
     if (moved > 0) {
       counts["file:skipped"] = (counts["file:skipped"] ?? 0) - moved;
       if (counts["file:skipped"] === 0) delete counts["file:skipped"];
