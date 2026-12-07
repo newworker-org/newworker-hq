@@ -9,6 +9,7 @@ import { claimQuery } from "../api/queries.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
+import { readDates } from "../ui/read-dates.js";
 import { REST_MS } from "../waiting/Item.js";
 import { type Counts, n as count } from "./counts.js";
 import { W } from "./words.js";
@@ -29,7 +30,7 @@ function Fact({ slug, id, label }: { slug: string; id: string; label?: string })
   return (
     <div className="grid min-w-0 content-start gap-2">
       {label && <p className="lbl text-grey-5">{label}</p>}
-      <p className="line-clamp-3 leading-normal">{claim.body}</p>
+      <p className="line-clamp-3 leading-normal">{readDates(claim.body)}</p>
       {when && <p className="num text-grey-5">{when}</p>}
       {claim.source && (
         <p className="num truncate text-grey-5">

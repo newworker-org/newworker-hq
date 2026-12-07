@@ -9,6 +9,7 @@ import { api, failureCode } from "../api/client.js";
 import { changeQuery, claimQuery } from "../api/queries.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
+import { readDates } from "../ui/read-dates.js";
 import { refreshAfterChange } from "./after.js";
 import { ChangeLines } from "./ChangeLines.js";
 import { useInView } from "./useInView.js";
@@ -42,7 +43,7 @@ function Fact({ slug, id, none }: { slug: string; id: string | null; none?: stri
   if (id === null) return <p className="text-grey-5">{none}</p>;
   if (read.isError) return <p className="text-grey-5">{W.readFailed}</p>;
   if (!read.data) return <p className="text-grey-5">{W.reading}</p>;
-  return <p className="line-clamp-3 leading-normal">{read.data.claim.body}</p>;
+  return <p className="line-clamp-3 leading-normal">{readDates(read.data.claim.body)}</p>;
 }
 
 export function ChangeCard({

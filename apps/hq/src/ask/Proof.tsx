@@ -2,6 +2,7 @@
 // Both come from the answer the screen holds. The fact page itself is a later task.
 
 import { stepCost } from "../ui/money.js";
+import { readDates } from "../ui/read-dates.js";
 import { Dot } from "./answer/Answer.js";
 import { inkOf } from "./answer/colours.js";
 import { KIND_WORDS, parts, seconds, stepText } from "./format.js";
@@ -55,7 +56,7 @@ export function ProofView({ answerId, n }: { answerId: string; n: number }) {
       {statement !== undefined && (
         <div className="grid gap-1 text-[14px] leading-[1.55] text-grey-6">
           <span className="text-[12px] text-grey-5">Kaynak {n} · kontrol edildi</span>
-          <p>{statement}</p>
+          <p>{readDates(statement)}</p>
         </div>
       )}
     </div>

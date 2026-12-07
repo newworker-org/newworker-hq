@@ -5,6 +5,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
 import { claimQuery } from "../api/queries.js";
+import { readDates } from "../ui/read-dates.js";
 import { W } from "./words.js";
 
 const PAGE = 200;
@@ -29,7 +30,7 @@ function Side({
   const read = useQuery({ ...claimQuery(slug, id ?? ""), enabled: on && id !== null });
   if (id === null) return <span className="text-grey-5">{none}</span>;
   if (read.isError) return <span className="text-grey-5">{W.readFailed}</span>;
-  return <span>{read.data?.claim.body ?? ""}</span>;
+  return <span>{readDates(read.data?.claim.body ?? "")}</span>;
 }
 
 /** The room of the rows that are not drawn, so the scroll bar is the size of the whole list. A size is an
