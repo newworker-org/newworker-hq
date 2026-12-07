@@ -49,13 +49,22 @@ const dataOf = (request: ModelRequest) => {
   return { text, fence: m?.[1] ?? "", body: m?.[2] ?? "" };
 };
 /** How many sentences the reduce gives, and whether it names a fact it was not given. */
-const mode = { reduce: 4, invented: false };
+const mode = { reduce: 4, invented: false, echo: false };
 fake = new FakeModel(clock);
 fake.script = (request) => {
   const { text, body } = dataOf(request);
   if (text.startsWith("STEP area")) {
     const refs = [...body.matchAll(/^(F\d+) /gm)].map((m) => m[1] as string);
     const first = refs[0] as string;
+    // The reply holds the placeholder the wrapper sent for the e-mail address, as a model would copy it.
+    if (mode.echo && /\[\[email-1\]\]/.test(body)) {
+      return JSON.stringify({
+        sentences: [
+          { text: "Örnek [[email-1]] adresi kayıtlı.", refs: [first] },
+          { text: "Örnek alan cümlesi iki.", refs: [refs[1] ?? first] },
+        ],
+      });
+    }
     return JSON.stringify({
       sentences: [
         { text: `Örnek alan cümlesi bir ${first}.`, refs: [first] },
@@ -66,6 +75,15 @@ fake.script = (request) => {
   const refs = [...body.matchAll(/\[((?:F\d+(?:, )?)+)\]/g)].flatMap((m) =>
     (m[1] as string).split(", "),
   );
+  if (mode.echo) {
+    const line = /^- (.*) \[F\d+/m.exec(body)?.[1] ?? "";
+    return JSON.stringify({
+      sentences: Array.from({ length: 4 }, (_, i) => ({
+        text: `${line} ${i + 1}.`,
+        refs: [refs[i % refs.length] as string],
+      })),
+    });
+  }
   return JSON.stringify({
     sentences: Array.from({ length: mode.reduce }, (_, i) => ({
       text: `Örnek özet cümlesi ${i + 1}.`,
@@ -314,8 +332,7 @@ describe("one edition", () => {
     const gone = await newFile(b.id, batch);
     const goneFact = await newFact(b.id, gone, { body: "GIZLI-SILINEN" });
     const none = {
-      level3: await newFact(b.id, files[0] as string, { body: "GIZLI-SEVIYE-3", sensitivity: 3 }),
-      areaP: await newFact(b.id, files[0] as string, { body: "GIZLI-ALAN-P", section: "P" }),
+      level4: await newFact(b.id, files[0] as string, { body: "GIZLI-SEVIYE-4", sensitivity: 4 }),
       proposed: await newFact(b.id, files[0] as string, {
         body: "GIZLI-ONERILEN",
         state: "proposed",
@@ -324,6 +341,10 @@ describe("one edition", () => {
       removed: goneFact,
       other: await newFact(b.id, await newFile(b.id, null), { body: "GIZLI-BASKA-YUKLEME" }),
     };
+    // The people area is level 3 by itself; level 3 is sent now (masked), so it is sampled and linked.
+    sent.push(
+      await newFact(b.id, files[0] as string, { body: "Örnek kişi bilgisi", section: "P" }),
+    );
     await removeFile(b.id, gone);
     const unread = await newFile(b.id, batch, { state: "failed" });
     const unreadFact = await newFact(b.id, unread, { body: "GIZLI-OKUNMAMIS" });
@@ -366,8 +387,7 @@ describe("one edition", () => {
     expect(new Set(links.filter((l) => l.used).map((l) => l.claim_id))).toEqual(cited);
     for (const bad of Object.values(none)) expect(links.map((l) => l.claim_id)).not.toContain(bad);
     for (const word of [
-      "GIZLI-SEVIYE-3",
-      "GIZLI-ALAN-P",
+      "GIZLI-SEVIYE-4",
       "GIZLI-ONERILEN",
       "GIZLI-DEGISIM-YOK",
       "GIZLI-SILINEN",
@@ -377,10 +397,10 @@ describe("one edition", () => {
       expect(sentTexts().join("\n")).not.toContain(word);
     }
     // The report's level is the database's: the highest of what it links.
-    expect(report?.sensitivity).toBe(2);
-    // 3 areas: 3 map calls and one reduce, each a step of the model.
+    expect(report?.sensitivity).toBe(3);
+    // 4 areas (the people area too): 4 map calls and one reduce, each a step of the model.
     const steps = await stepsOf(id);
-    expect(steps.filter((s) => s.verb === "asked")).toHaveLength(4);
+    expect(steps.filter((s) => s.verb === "asked")).toHaveLength(5);
     expect(steps.some((s) => s.verb === "wrote")).toBe(true);
     // The drop's hint is in no request, no step and no task row.
     expect(sentTexts().join("\n")).not.toContain("GIZLI-IPUCU");
@@ -517,7 +537,7 @@ describe("the ten updates", () => {
     await newFact(b.id, recs[0] as string, { kind: "new_fact" });
     await newFact(b.id, recs[0] as string, { kind: "updated", state: "proposed" });
     await newFact(b.id, recs[0] as string, { kind: "updated", sensitivity: 3 });
-    const top = await data.review.topUpdates(b.id, batch, 10, 3);
+    const top = await data.review.topUpdates(b.id, batch, 10, 3, 2);
     const names = top.map((t) => [...ids.entries()].find(([, v]) => v === t.id)?.[0]);
     // "I" is the first area on the screen (pos 1), then B (2), then D (3).
     expect(names).toEqual([
@@ -543,12 +563,12 @@ describe("the ten updates", () => {
          from generate_series(1, 300) g`,
       [b.id, big],
     );
-    expect(await data.review.topUpdates(b.id, batch, 10, 3)).toHaveLength(3);
+    expect(await data.review.topUpdates(b.id, batch, 10, 3, 2)).toHaveLength(3);
     for (let i = 0; i < 4; i++) {
       const rec = await newFile(b.id, batch);
       for (let k = 0; k < 5; k++) await newFact(b.id, rec, { kind: "updated" });
     }
-    const top = await data.review.topUpdates(b.id, batch, 10, 3);
+    const top = await data.review.topUpdates(b.id, batch, 10, 3, 2);
     expect(top).toHaveLength(10);
     const files = await owner<{ record_id: string; n: string }>(
       "select record_id::text, count(*)::text as n from claim where id = any($1::uuid[]) group by 1",
@@ -977,6 +997,120 @@ describe("the phase ticks", () => {
   });
 });
 
+describe("a drop whose facts are level 3 (the owner's ruling of 7 Dec 2026)", () => {
+  it("writes the running edition and the last edition from level 3 facts, links them, and the report is level 3", async () => {
+    const b = await newBrain();
+    const batch = await newBatch(b.id);
+    for (let i = 0; i < 4; i++) {
+      const rec = await newFile(b.id, batch);
+      for (const section of ["B", "D"]) {
+        await newFact(b.id, rec, {
+          section,
+          sensitivity: 3,
+          body: `Örnek üçüncü düzey bilgi ${i}`,
+        });
+      }
+    }
+    const running = await queued(b.id, batch, `review:${batch}:8`);
+    expect((await run(running)).state).toBe("done");
+    const last = await queued(b.id, batch, `review:${batch}:final`);
+    expect((await run(last)).state).toBe("done");
+    const editions = await reportsOf(b.id, batch);
+    expect(editions.map((e) => [e.edition, e.frozen, e.sensitivity])).toEqual([
+      [1, false, 3],
+      [2, true, 3],
+    ]);
+    const links = await linksOf(editions[1]?.id as string);
+    expect(links.length).toBeGreaterThan(0);
+    expect(sentTexts().join("\n")).toContain("Örnek üçüncü düzey bilgi");
+  }, 10_000);
+
+  it("sends no level 4 fact, and writes nothing from a drop whose facts are all level 4 (a last edition fails as before)", async () => {
+    const b = await newBrain();
+    const batch = await newBatch(b.id);
+    const rec = await newFile(b.id, batch);
+    for (let i = 0; i < 4; i++)
+      await newFact(b.id, rec, { sensitivity: 4, body: `GIZLI-DORDUNCU-${i}` });
+    const running = await queued(b.id, batch, `review:${batch}:4`);
+    const asked = fake.sent.length;
+    expect((await run(running)).state).toBe("done");
+    expect((await tasksOf(b.id, batch))[0]?.handover).toMatch(/nothing written/);
+    const last = await queued(b.id, batch, `review:${batch}:final`);
+    expect((await run(last)).state).toBe("failed");
+    expect(fake.sent.length).toBe(asked);
+    expect(await reportsOf(b.id, batch)).toEqual([]);
+  });
+
+  it("in a held Brain leaves level 3 out of the read, sends the level 2 facts and links no level 3 fact", async () => {
+    const b = await newBrain();
+    await owner("update brain set hold_level3 = true where id = $1", [b.id]);
+    const batch = await newBatch(b.id);
+    const rec = await newFile(b.id, batch);
+    for (let i = 0; i < 4; i++)
+      await newFact(b.id, rec, { sensitivity: 2, body: `Örnek ikinci düzey ${i}` });
+    const three = await newFact(b.id, rec, { sensitivity: 3, body: "GIZLI-UCUNCU-DUZEY" });
+    expect((await run(await queued(b.id, batch, `review:${batch}:5`))).state).toBe("done");
+    expect(sentTexts().join("\n")).not.toContain("GIZLI-UCUNCU-DUZEY");
+    const [report] = await reportsOf(b.id, batch);
+    expect(report?.sensitivity).toBe(2);
+    expect((await linksOf(report?.id as string)).map((l) => l.claim_id)).not.toContain(three);
+  }, 10_000);
+
+  it("in a held Brain with only level 3 facts ends both editions done with a plain reason, no call, no failure", async () => {
+    const b = await newBrain();
+    await owner("update brain set hold_level3 = true where id = $1", [b.id]);
+    const batch = await newBatch(b.id);
+    const rec = await newFile(b.id, batch);
+    for (let i = 0; i < 4; i++)
+      await newFact(b.id, rec, { sensitivity: 3, body: `GIZLI-TUTULAN-${i}` });
+    const asked = fake.sent.length;
+    const running = await queued(b.id, batch, `review:${batch}:4`);
+    expect((await run(running)).state).toBe("done");
+    expect(fake.sent.length).toBe(asked);
+    expect((await tasksOf(b.id, batch))[0]?.handover).toMatch(/holds level 3 back/);
+    expect(await reportsOf(b.id, batch)).toEqual([]);
+    // The switch off again: the same drop gets its summary.
+    await owner("update brain set hold_level3 = false where id = $1", [b.id]);
+    expect((await run(await queued(b.id, batch, `review:${batch}:9`))).state).toBe("done");
+    expect(await reportsOf(b.id, batch)).toHaveLength(1);
+    // The last edition of a held drop ends done with the same plain reason, never failed.
+    await owner("update brain set hold_level3 = true where id = $1", [b.id]);
+    const other = await newBatch(b.id);
+    const rec2 = await newFile(b.id, other);
+    for (let i = 0; i < 4; i++)
+      await newFact(b.id, rec2, { sensitivity: 3, body: `GIZLI-TUTULAN-${i}` });
+    const last = await queued(b.id, other, `review:${other}:final`);
+    expect((await run(last)).state).toBe("done");
+    expect((await tasksOf(b.id, other))[0]?.handover).toMatch(/holds level 3 back/);
+    expect(fake.sent.length).toBe(asked + 2); // the resumed edition only: one area, one map and one reduce
+  }, 10_000);
+
+  it("masks an e-mail address in the request, and the written summary has it put back as for any reply", async () => {
+    const b = await newBrain();
+    const batch = await newBatch(b.id);
+    const rec = await newFile(b.id, batch);
+    for (let i = 0; i < 4; i++) {
+      await newFact(b.id, rec, {
+        sensitivity: 3,
+        body: `Örnek kişi ali.veli@ornek.example ile yazıştı ${i}`,
+      });
+    }
+    mode.echo = true;
+    try {
+      expect((await run(await queued(b.id, batch, `review:${batch}:4`))).state).toBe("done");
+    } finally {
+      mode.echo = false;
+    }
+    const sent = sentTexts().filter((t) => t.includes("yazıştı"));
+    expect(sent.length).toBeGreaterThan(0);
+    for (const t of sent) expect(t).not.toContain("ali.veli@ornek.example");
+    expect(sent.join("\n")).toContain("[[email-1]]");
+    const [report] = await reportsOf(b.id, batch);
+    expect(report?.body.lead.text).toContain("ali.veli@ornek.example");
+    expect(JSON.stringify(report?.body)).not.toContain("[[email-1]]");
+  }, 10_000);
+});
+
 describe("the level of the summary on GET batches/:id", () => {
   it("answers the summary to an asker at its level and null, with the same counts, to one below it", async () => {
     const b = await newBrain();
@@ -1017,6 +1151,20 @@ describe("the level of the summary on GET batches/:id", () => {
     expect(read.summary?.edition).toBe(2);
     expect(read.settled).toBe(true);
     expect(read.counts["facts:live"]).toBe(5);
+  });
+
+  it("hides a summary the run wrote from level 3 facts from an asker at level 2 and shows it at level 3", async () => {
+    const b = await newBrain();
+    const batch = await newBatch(b.id);
+    const rec = await newFile(b.id, batch);
+    for (let i = 0; i < 4; i++) await newFact(b.id, rec, { sensitivity: 3 });
+    expect((await run(await queued(b.id, batch, `review:${batch}:4`))).state).toBe("done");
+    expect((await reportsOf(b.id, batch))[0]?.sensitivity).toBe(3);
+    const at2 = await data.readBatch(b.id, batch, { level: 2, sections: [] });
+    const at3 = await data.readBatch(b.id, batch, { level: 3, sections: [] });
+    expect(at2?.summary).toBeNull();
+    expect(at2?.counts["facts:live"]).toBe(4);
+    expect(at3?.summary?.edition).toBe(1);
   });
 
   it("keeps tally_counts equal to tally_sum after an edition", async () => {
@@ -1090,16 +1238,16 @@ describe("at scale", () => {
     const files = await data.review.sampleFiles(big.id, bigBatch, startBig, 300);
     const sampleMs = performance.now() - t;
     t = performance.now();
-    const facts = await data.review.factsOfFiles(big.id, files, 6);
+    const facts = await data.review.factsOfFiles(big.id, files, 6, 2);
     const factsMs = performance.now() - t;
     t = performance.now();
-    await data.review.factsOfFiles(big.id, files, 6);
+    await data.review.factsOfFiles(big.id, files, 6, 2);
     const factsWarmMs = performance.now() - t;
     t = performance.now();
-    await data.review.topUpdates(big.id, bigBatch, 10, 3);
+    await data.review.topUpdates(big.id, bigBatch, 10, 3, 2);
     const topColdMs = performance.now() - t;
     t = performance.now();
-    const top = await data.review.topUpdates(big.id, bigBatch, 10, 3);
+    const top = await data.review.topUpdates(big.id, bigBatch, 10, 3, 2);
     const topMs = performance.now() - t;
     t = performance.now();
     const files5k = await data.review.sampleFiles(

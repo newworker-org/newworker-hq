@@ -43,12 +43,14 @@ async function askOnce(
   content: string,
   maxTokens: number,
   target: string,
+  level: 1 | 2 | 3 | 4,
 ): Promise<string | null> {
   const answer = await tools.ask({
     target,
     system,
     messages: [{ role: "user", content }],
     maxTokens,
+    level,
     effort: "low",
   });
   // The wrapper wrote its own step. A refusal (a cap, the month) would refuse the next call too.
@@ -100,9 +102,14 @@ export function reporterHandler(data: Data, config: ReviewConfig): Handler {
     }
     const start = startPoint(batchId, key?.tag ?? "hand");
 
-    // The sample: files by key, then their facts. Nothing of level 3 or more, nothing proposed, no removed file.
+    // The sample: files by key, then their facts. Level 3 or lower (a dropped file's facts are level 3 until it is
+    // sorted; the wrapper masks identifiers), nothing proposed, no removed file. A Brain that holds level 3 back
+    // (events.md, "Hold back level 3") leaves level 3 out in the read, so the run goes on with what it may send.
+    const maxLevel = state.hold ? 2 : 3;
     const files = await data.review.sampleFiles(brainId, batchId, start, config.sampleFiles);
-    const rows = await data.review.factsOfFiles(brainId, files, config.factsPerFile);
+    const rows = await data.review.factsOfFiles(brainId, files, config.factsPerFile, maxLevel);
+    // The true highest level of what is sent: the wrapper refuses a call that states 3 in a held Brain.
+    const level = rows.some((r) => r.sensitivity >= 3) ? 3 : 2;
     const facts: SampleFact[] = rows.map((r) => ({
       id: r.id,
       fileId: r.file_id,
@@ -111,13 +118,22 @@ export function reporterHandler(data: Data, config: ReviewConfig): Handler {
       text: r.body,
     }));
     if (facts.length === 0) {
+      // Held, nothing it may send is left: a plain end, not a fault (the switch is the Brain's own choice).
+      if (state.hold)
+        return { handover: "this Brain holds level 3 back; no fact it may send was left" };
       // The Sorter has not given the facts a change kind yet (or the files were removed). A running edition
       // has nothing to say and ends well; the last edition is a real failure.
       if (!final) return { handover: "no sorted fact yet; nothing written" };
       throw new Error("the drop has no facts to write a summary from yet");
     }
     const updates = config.listsInBody
-      ? await data.review.topUpdates(brainId, batchId, config.updates, config.updatesPerFile)
+      ? await data.review.topUpdates(
+          brainId,
+          batchId,
+          config.updates,
+          config.updatesPerFile,
+          maxLevel,
+        )
       : [];
 
     // Map: one call for each area (the smallest joined past the limit).
@@ -132,6 +148,7 @@ export function reporterHandler(data: Data, config: ReviewConfig): Handler {
         areaRequest(call, lines, fence),
         config.mapTokens,
         target,
+        level,
       );
       const given = new Set(call.items.map((i) => i.ref));
       const sentences = text === null ? null : readSentences(text, given);
@@ -161,6 +178,7 @@ export function reporterHandler(data: Data, config: ReviewConfig): Handler {
       reduceRequest(lines, fence),
       config.reduceTokens,
       target,
+      level,
     );
     const read = text === null ? null : readSentences(text, refsOf(sums));
     const sentences = read === null ? null : enough(read, config);
