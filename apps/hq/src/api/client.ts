@@ -56,6 +56,8 @@ import {
   replaceReply,
   reportReply,
   reportsReply,
+  type researchBody,
+  researchReply,
   type resortBody,
   seenReply,
   signOutReply,
@@ -63,6 +65,7 @@ import {
   startersReply,
   stepsReply,
   storageReply,
+  taskStarted,
   teamsReply,
   thingClaimsReply,
   thingSheet,
@@ -169,6 +172,7 @@ export async function ask<T>(
 }
 
 export type NewBrain = z.input<typeof newBrain>;
+export type StartResearch = z.input<typeof researchBody>;
 
 /** The Queue's query (contract queueQuery); `state` is always open. */
 export type QueueFilter = {
@@ -197,6 +201,15 @@ export const api = {
   live: (after: string | null) =>
     ask(liveReply, after !== null && LIVE_CURSOR.test(after) ? `/live?after=${after}` : "/live"),
   month: () => ask(monthReply, "/month"),
+  // Research rounds (C5): start one, and read the newest twenty.
+  startResearch: async (slug: string, body: StartResearch) => {
+    if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
+    return ask(taskStarted, `/brains/${slug}/research`, { method: "POST", body });
+  },
+  rounds: async (slug: string) => {
+    if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
+    return ask(researchReply, `/brains/${slug}/research`);
+  },
   // The teams and what each holds now (contract C6). The route comes with the teams task: until it
   // does, the call fails and the bar and the rail leave the numbers out.
   teams: () => ask(teamsReply, "/teams"),
