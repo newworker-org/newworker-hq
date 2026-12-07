@@ -39,13 +39,19 @@ export function UploadProvider({
   return createElement(Context.Provider, { value: store }, children);
 }
 
+/** The queue the page's hook watches: for a screen that hands it one file of its own (Yeni sürüm). */
+export const useUploadStore = (): UploadStore => useContext(Context);
+
 export type Upload = ReturnType<typeof useUpload>;
 
 /** The drop of one Brain: its lines and what can be done with them. */
 export function useUpload(slug: string) {
   const store = useContext(Context);
   const all = useSyncExternalStore(store.subscribe, store.snapshot);
-  const items = useMemo(() => all.items.filter((i) => i.slug === slug), [all.items, slug]);
+  const items = useMemo(
+    () => all.items.filter((i) => i.slug === slug && i.replaces === undefined),
+    [all.items, slug],
+  );
   const claims = useMemo(() => items.reduce((n, i) => n + (i.line?.claims ?? 0), 0), [items]);
   const batches = useMemo(() => [...new Set(items.map((i) => i.batch))], [items]);
   // The Brain's own count of files it has read, when it has given one (GET batches/:id).

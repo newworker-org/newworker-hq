@@ -308,6 +308,8 @@ describe("the source", () => {
     // square on a team's mark in the rail while one of its agents works (alive).
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
       "ask/Working.tsx:232",
+      // Change sets (B10D): the one square on a set that needs the person or is alive (changes/ChangeCard.tsx Mark).
+      "changes/ChangeCard.tsx:27",
       "frame/BrainBar.tsx:21",
       "frame/Picker.tsx:212",
       "shell/FrameRail.tsx:143",
@@ -315,7 +317,7 @@ describe("the source", () => {
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",
       // Bekleyen (B8B): the mark of a line that waits for a person, the one square (waiting/Item.tsx NeedsMark).
-      "waiting/Item.tsx:34",
+      "waiting/Item.tsx:35",
     ]);
   });
 

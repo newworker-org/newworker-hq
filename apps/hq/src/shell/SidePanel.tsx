@@ -10,6 +10,8 @@ import { useLocation } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Conversation } from "../ask/Conversation.js";
 import { DetailsView, ProofView } from "../ask/Proof.js";
+import { ChangeCard } from "../changes/ChangeCard.js";
+import { ChangesList } from "../changes/ChangesList.js";
 import { FactSheet } from "../sheets/FactSheet.js";
 import { SourceSheet } from "../sheets/SourceSheet.js";
 import { ThingSheet } from "../sheets/ThingSheet.js";
@@ -35,6 +37,8 @@ const TITLES: Record<PanelEntry["kind"], string> = {
   source: "Kaynak",
   details: "Ayrıntılar",
   proof: "Kaynak",
+  change: "Değişiklik",
+  changes: "Değişiklikler",
 };
 
 function Body({ entry }: { entry: PanelEntry }) {
@@ -57,6 +61,10 @@ function Body({ entry }: { entry: PanelEntry }) {
       return <DetailsView about={entry.payload.about} />;
     case "proof":
       return <ProofView answerId={entry.payload.answerId} n={entry.payload.n} />;
+    case "change":
+      return <ChangeCard slug={entry.payload.slug} id={entry.payload.id} />;
+    case "changes":
+      return <ChangesList slug={entry.payload.slug} />;
   }
 }
 

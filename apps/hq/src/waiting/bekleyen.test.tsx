@@ -500,21 +500,24 @@ describe("deciding in place", () => {
     expect(document.querySelector(`[data-item="${guid(1002)}"]`)).not.toBeNull();
   });
 
-  it("an archived Brain keeps the line with its sentence, and a change set has no buttons", async () => {
+  it("an archived Brain keeps the line with its sentence, and a change set opens its card with the same two buttons", async () => {
     const cs = line(3, { points_at: { type: "change_set", id: guid(77) } });
     const { user } = open(
       "/today",
       withQueue({
         [FIRST]: [200, page([line(1), cs])],
         [decideCall(guid(1001))]: [409, { error: "brain_archived" }],
+        // The card's own read: the page of changes is B10D's (changes/changes.test.tsx).
+        [`GET /api/brains/ornek-lojistik/changes/${guid(77)}`]: [404, { error: "not_found" }],
       }),
     );
     await user.click(await screen.findByRole("button", { name: /Örnek iş 1/ }));
     await user.click(screen.getByRole("button", { name: "Onayla" }));
     expect(await screen.findByText("Bu Beyin arşivde.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: /Örnek iş 3/ }));
-    expect(screen.getByText("Bu değişiklik daha sonra onaylanabilecek.")).toBeTruthy();
-    expect(within(row(guid(1003))).queryByRole("button", { name: "Onayla" })).toBeNull();
+    expect(screen.queryByText("Bu değişiklik daha sonra onaylanabilecek.")).toBeNull();
+    expect(within(row(guid(1003))).getByRole("button", { name: "Onayla" })).toBeTruthy();
+    expect(within(row(guid(1003))).getByRole("button", { name: "Reddet" })).toBeTruthy();
   });
 });
 
