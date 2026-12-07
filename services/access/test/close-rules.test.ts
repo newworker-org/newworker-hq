@@ -121,6 +121,23 @@ describe("readClose", () => {
     expect(r?.dropped).toBe(3);
   });
 
+  it("keeps people and level 3 out of the title and the tags, which a share link shows", () => {
+    const r = read({
+      title: { text: "Örnek Kişi'nin şirketi", refs: ["F1", "F4"] },
+      tags: [
+        { text: "Örnek Kişi'nin şirketi", refs: ["F4"] },
+        { text: "gizli köy", refs: ["F5"] },
+        { text: "mobilya", refs: ["F6"] },
+      ],
+    });
+    expect(r?.title).toBeNull();
+    expect(r?.tags).toEqual(["mobilya"]);
+    expect(r?.dropped).toBe(3);
+    const t = read({ title: { text: "Gizli köyün şirketi", refs: ["F5"] } });
+    expect(t?.title).toBeNull();
+    expect(t?.dropped).toBe(1);
+  });
+
   it("checks numbers against the cited facts", () => {
     const r = read({
       fields: [

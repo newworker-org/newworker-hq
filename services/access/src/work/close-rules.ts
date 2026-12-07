@@ -2,8 +2,8 @@
 // (readClose), and how the kept fields join the stored card (mergeFound). No database, no model.
 //
 // The model proposes, code decides: a part is kept only when it cites refs the call gave, when every number it
-// states is held by the facts it cites, and, outside the group "who", when it cites no fact about a person and no
-// fact of level 3 or more (a share link shows the groups shape, what and run). Text from the web is data.
+// states is held by the facts it cites, and, for the title, the tags and every group but "who", when it cites no
+// fact about a person and no fact of level 3 or more (a share link shows the title, the tags, shape, what and run). Text from the web is data.
 
 import { CARD_GROUPS, type CardField, type CompanyCard, companyCard } from "@hq/contracts";
 import type { SampleRow } from "../data/reports.js";
@@ -161,9 +161,17 @@ export function readClose(
     return false;
   };
 
+  /** A part that cites a fact about a person or a fact of level 3 or more: never on what a share link shows. */
+  const private_ = (p: Part): boolean => {
+    if (!p.refs.some((f) => f.grp === PEOPLE_GROUP || f.sensitivity >= 3)) return false;
+    dropped += 1;
+    return true;
+  };
+
+  // share_card() shows the title and the tags beside shape, what and run: the same drop holds for them.
   let title: string | null = null;
   const t = part(reply.title, "text");
-  if (t) {
+  if (t && !private_(t)) {
     const value = cut(t.text, config.valueChars);
     if (held(t, value)) title = value;
   }
@@ -171,7 +179,7 @@ export function readClose(
   const tags: string[] = [];
   for (const raw of Array.isArray(reply.tags) ? reply.tags : []) {
     const p = part(raw, "text");
-    if (!p) continue;
+    if (!p || private_(p)) continue;
     if (Array.from(p.text).length > TAG_CHARS || tags.length >= config.tagsMax) {
       dropped += 1;
       continue;
@@ -201,10 +209,7 @@ export function readClose(
     const p = part(raw, "value");
     if (!p) continue;
     // No person outside "who": a share link shows shape, what and run.
-    if (key !== "who" && p.refs.some((f) => f.grp === PEOPLE_GROUP || f.sensitivity >= 3)) {
-      dropped += 1;
-      continue;
-    }
+    if (key !== "who" && private_(p)) continue;
     const value = cut(p.text, config.valueChars);
     if (!held(p, value)) continue;
     used.add(fold(label));
