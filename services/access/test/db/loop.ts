@@ -821,12 +821,24 @@ export function loopTests() {
         });
         provider.during = () =>
           Promise.race([gate, new Promise<void>((r) => setTimeout(r, 3_000))]);
+        // Review L1, finding 4: how many calls were on their way when the third was refused.
+        let refusedWhile: number | null = null;
+        // A refusal at the cap stops the run: tools.ask throws, so the refusal is seen here as a throw.
+        const refused = () => {
+          refusedWhile = provider.onWay;
+          open();
+        };
         const big: Handler = async (_t, _c, tools) => {
-          const a = await tools.ask({
-            messages: [{ role: "user", content: "Örnek." }],
-            maxTokens: 1000,
-          });
-          if (!a.ok) open();
+          const a = await tools
+            .ask({
+              messages: [{ role: "user", content: "Örnek." }],
+              maxTokens: 1000,
+            })
+            .catch((cause: unknown) => {
+              refused();
+              throw cause;
+            });
+          if (!a.ok) refused();
           return { handover: a.ok ? "Örnek: done." : `no answer: ${a.why}` };
         };
         await runPool(pooled({ [w]: big }, provider), {
@@ -839,6 +851,10 @@ export function loopTests() {
         const rows = await Promise.all(ids.map(taskRow));
         expect(rows.map((r) => r?.state).sort()).toEqual(["done", "done", "stopped"]);
         expect(provider.sent).toHaveLength(2);
+        // Run one after another, this passes too, unless the third was refused while both holds were in: the two
+        // calls let through were on their way together, and the refusal came while they were.
+        expect(provider.most).toBe(2);
+        expect(refusedWhile).toBe(2);
         expect(Number(await data.roundSpend(root))).toBeLessThanOrEqual(0.0025);
         expect(rows.every((r) => r?.held_usd === "0" && r?.lease_until === null)).toBe(true);
       }, 15_000);
@@ -926,13 +942,17 @@ export function loopTests() {
           return { handover: "Örnek: waits.", later: { seconds: 60, wait: "model_down" } };
         };
         const lines: string[] = [];
+        let goingAtCool = 0;
         await runPool(pooled({ [w]: waitsForModel }, provider), {
           slots: 3,
           mode: "until-idle",
           stopped: () => false,
           say: (l) => {
             lines.push(l);
-            if (l.includes("one task at a time")) provider.cooled ??= [];
+            if (l.includes("one task at a time") && provider.cooled === null) {
+              provider.cooled = [];
+              goingAtCool = provider.onWay;
+            }
           },
           idleMs: 50,
         });
@@ -940,7 +960,11 @@ export function loopTests() {
         // Before the 429 more than one call was on its way at once. After it, the runs already going may still send;
         // the three tasks taken after it each went alone (three at once would have sent them together).
         expect(provider.most).toBeGreaterThan(1);
-        expect(provider.cooled?.slice(-3)).toEqual([0, 0, 0]);
+        // Review L1, finding 4: every call sent after the cool-down began, past those of the runs already going then,
+        // went alone, and at least the three tasks taken after it sent one.
+        const cooled = provider.cooled ?? [];
+        expect(cooled.length).toBeGreaterThanOrEqual(3);
+        expect(cooled.slice(goingAtCool).every((n) => n === 0)).toBe(true);
         expect(provider.sent).toHaveLength(6);
         // The one that waits is queued again for later, with no lease.
         const waiting = await asOwner<{ n: number }>(
