@@ -1046,7 +1046,17 @@ describe("the report links of the thing sheet", () => {
     expect(group.getAttribute("title")).toBe("Grubun raporunu aç");
   });
 
-  it("without a report: Rapor sayfası goes to the same page", async () => {
+  it("in our own Brain the group word is plain text, since groups have no report there", async () => {
+    await openThing({
+      [base]: [200, { ...ownBrain, brain: { ...ownBrain.brain, kind: "own" } }],
+      [`${base}/things/${kimya.id}`]: [200, thing([], { report: view })],
+    });
+    await within(side()).findByRole("link", { name: "Raporu aç" });
+    expect(within(side()).queryByRole("link", { name: "Şirket" })).toBeNull();
+    expect(within(side()).getByText(/Şirket ·/)).toBeTruthy();
+  });
+
+    it("without a report: Rapor sayfası goes to the same page", async () => {
     await openThing({ [`${base}/things/${kimya.id}`]: [200, thing([])] });
     const link = await within(side()).findByRole("link", { name: "Rapor sayfası" });
     expect(link.getAttribute("href")).toBe(`/brains/${SLUG}/reports/thing/${kimya.id}`);

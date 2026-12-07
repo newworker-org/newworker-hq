@@ -54,6 +54,12 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
   if (their && areas.some((a) => a.us_only && a.code === thing.section_code)) {
     return <Failed what={WORDS.gone} />;
   }
+  // Groups have reports only in a company Brain: elsewhere the link would always land on "not found".
+  const groupLink =
+    brain?.brain.kind === "company" &&
+    thing.type_label !== null &&
+    thing.type_label !== "" &&
+    thing.type_key !== null;
   const shown =
     their && map !== undefined ? new Set(forView(map, "their").things.map((t) => t.id)) : null;
   const ties = !their
@@ -103,7 +109,7 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
         <div className="min-w-0 flex-1">
           <h3 className="text-head font-medium break-words">{thing.name}</h3>
           <p className="text-num text-grey-5">
-            {thing.type_label !== null && thing.type_label !== "" && thing.type_key !== null && (
+            {groupLink && (
               <>
                 <Link
                   to="/brains/$slug/reports/group/$key"
@@ -116,7 +122,7 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
                 {" · "}
               </>
             )}
-            {thing.type_key === null && thing.type_label ? `${thing.type_label} · ` : ""}
+            {!groupLink && thing.type_label ? `${thing.type_label} · ` : ""}
             {area?.name ?? thing.section_code}
           </p>
         </div>
