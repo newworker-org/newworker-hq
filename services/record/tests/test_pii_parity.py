@@ -32,3 +32,15 @@ def test_the_parity_file_covers_every_separator_and_the_wrapped_values() -> None
     for sep in ("\u0085", "\x1c", "\x1d", "\x1e", "\x1f", "﻿", " ", "　"):
         assert any(f"[U+{ord(sep):04X}]" in note for note in notes)
     assert any(note.startswith("IBAN wrapped") for note in notes)
+
+
+def test_the_parity_file_covers_values_that_touch() -> None:
+    parity = _parity_module()
+    notes = [note for note, _ in parity.texts()]
+    kinds = ["card", "email", "iban", "phone", "plate", "tc_kimlik"]
+    for a in kinds:
+        for b in kinds:
+            assert any(note.startswith(f"touching pair: {a} 1 then {b} 1") for note in notes)
+            assert f"touching pair beside an emoji: {a} then {b}" in notes
+    assert sum(1 for note in notes if note.startswith("touching three: ")) == 216
+    assert "touching: e-mail then phone" in notes

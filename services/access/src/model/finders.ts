@@ -301,29 +301,333 @@ function cardInRun(base: number, run: string): Found[] {
 const FINDERS = [ibanSpans, tcSpans, phoneSpans, emailSpans, plateSpans, cardSpans];
 
 /**
- * Every personal identifier in `text`, sorted by start, never overlapping, at most 500. When two
- * finders mark the same place, the earlier kind wins (iban, tc_kimlik, phone, email, plate,
- * card). Offsets are UTF-16 indexes into `text`, start included, end not. `limit` is the 500 of
- * a passage's `pii`; the mask passes Infinity, because a value left unmasked leaves the machine.
+ * Every span that any of the six finders marks in `text`, as each finder returns it: spans of two
+ * finders may overlap, and none is dropped. For a scrub that must leave nothing of a value that
+ * touches another (src/share/scrub.ts). The mask and a passage's `pii` keep using
+ * findIdentifiers, which keeps one kind for a place.
  */
-export function findIdentifiers(text: string, limit = MAX_SPANS): Found[] {
-  const taken = new Uint8Array(text.length);
-  const kept: Found[] = [];
-  for (const finder of FINDERS) {
-    for (const span of finder(text)) {
-      let free = true;
-      for (let i = span.start; i < span.end; i++) {
-        if (taken[i] === 1) {
-          free = false;
+export function findAllSpans(text: string): Found[] {
+  return FINDERS.flatMap((finder) => finder(text));
+}
+
+// --- Values that touch ------------------------------------------------------------------------
+//
+// Each finder wants a boundary on each side of a value: no letter or digit may touch it. So two
+// values written with no space between them ("0528 123 45 67ornek@example.com") hide each other:
+// one is cut short, or neither is found. findIdentifiers does not lean on those boundaries alone:
+//   1. At each place p where two characters touch and a value may end on the left and begin on
+//      the right, it cuts the text at p. A value that ends at p, followed by a value that starts
+//      at p (or a run of values, each whole on its own, ending in one that starts where the text
+//      lets it), are values that touch. Both sides must be values, so a long number is not cut
+//      into a card and a leftover.
+//   2. Where two values overlap, the earlier kind wins; a loser that reaches past every winner
+//      joins the winner it overlaps, so no character any finder marked is left out.
+//   3. It runs again over the text with every value found blanked, until a pass finds nothing.
+//      A pass that still finds something after MAX_PASSES passes marks the whole text.
+// personal.py does the same steps in the same order. Its windows and distances count code
+// points, so here they do too: the steps work on code point offsets and give UTF-16 ones back.
+
+/** Passes over one text before the whole text is marked. Each pass marks at least one value. */
+export const MAX_PASSES = 8;
+/** The longest e-mail address the touching search looks for (the longest a mail system takes). */
+const LONGEST = 254;
+/** A window for the values other than an e-mail: the longest, an IBAN in groups, is 43. */
+const NEAR = 48;
+const FAR = LONGEST + 2;
+/** An e-mail starts at most 64 characters before its @. */
+const LOCAL = 65;
+/** Values in a run of touching values, each whole on its own, taken in one pass. */
+const LONGEST_RUN = 8;
+/** What stands in a value's place for the next pass: not a letter, a digit or white space. */
+const BLANK = "\u2022";
+const KIND_ORDER: Record<PiiKind, number> = {
+  iban: 0,
+  tc_kimlik: 1,
+  phone: 2,
+  email: 3,
+  plate: 4,
+  card: 5,
+};
+
+const isDigit = (c: string) => c >= "0" && c <= "9" && c.length === 1;
+const isCap = (c: string) => c >= "A" && c <= "Z" && c.length === 1;
+
+/** A text seen by code points: each code point, and where each starts in UTF-16 units. */
+class Points {
+  readonly chars: string[];
+  readonly unit: Int32Array;
+  private readonly cp: Int32Array;
+  constructor(readonly text: string) {
+    this.chars = Array.from(text);
+    this.unit = new Int32Array(this.chars.length + 1);
+    this.cp = new Int32Array(text.length + 1);
+    for (let i = 0; i < this.chars.length; i++) {
+      const at = (this.unit[i] as number) + (this.chars[i] as string).length;
+      this.unit[i + 1] = at;
+      this.cp[at] = i + 1;
+    }
+  }
+  get length(): number {
+    return this.chars.length;
+  }
+  /** The text from code point a to code point b. */
+  slice(a: number, b: number): string {
+    return this.text.slice(this.unit[a], this.unit[b]);
+  }
+  /** The spans of every finder over the text from code point a to b, in code points from a. */
+  spans(a: number, b: number): Found[] {
+    const base = this.unit[a] as number;
+    return findAllSpans(this.slice(a, b)).map((s) => ({
+      kind: s.kind,
+      start: (this.cp[base + s.start] as number) - a,
+      end: (this.cp[base + s.end] as number) - a,
+    }));
+  }
+}
+
+/** Values that touch another value (see 1. above), in code points, in the order found. */
+function touching(t: Points): Found[] {
+  const n = t.length;
+  const chars = t.chars;
+  // Counts before each place (digits, capitals), the last @, white space and dot before each
+  // place, the first @ and white space at or after it, and where each run of digits starts.
+  const digits = new Int32Array(n + 1);
+  const caps = new Int32Array(n + 1);
+  const lastAt = new Int32Array(n + 1).fill(-1);
+  const lastWs = new Int32Array(n + 1).fill(-1);
+  const lastDot = new Int32Array(n + 1).fill(-1);
+  const runStart = new Int32Array(n);
+  const space = new Uint8Array(n);
+  let ats = 0;
+  for (let i = 0; i < n; i++) {
+    const c = chars[i] as string;
+    const digit = isDigit(c);
+    space[i] = isSpace(c) ? 1 : 0;
+    if (c === "@") ats++;
+    digits[i + 1] = (digits[i] as number) + (digit ? 1 : 0);
+    caps[i + 1] = (caps[i] as number) + (isCap(c) ? 1 : 0);
+    lastAt[i + 1] = c === "@" ? i : (lastAt[i] as number);
+    lastWs[i + 1] = space[i] === 1 ? i : (lastWs[i] as number);
+    lastDot[i + 1] = c === "." ? i : (lastDot[i] as number);
+    runStart[i] = digit && i > 0 && isDigit(chars[i - 1] as string) ? (runStart[i - 1] as number) : i;
+  }
+  if (ats === 0 && (digits[n] as number) < 4) return [];
+  const nextAt = new Int32Array(n + 1).fill(n);
+  const nextWs = new Int32Array(n + 1).fill(n);
+  for (let i = n - 1; i >= 0; i--) {
+    nextAt[i] = chars[i] === "@" ? i : (nextAt[i + 1] as number);
+    nextWs[i] = space[i] === 1 ? i : (nextWs[i + 1] as number);
+  }
+  const digitIn = (a: number, b: number) =>
+    (digits[Math.min(n, b)] as number) > (digits[Math.max(0, a)] as number);
+  const capIn = (a: number, b: number) =>
+    (caps[Math.min(n, b)] as number) > (caps[Math.max(0, a)] as number);
+
+  /** An e-mail may end at p: a letter before p, an @ at most 254 before it with no white space
+   * between, and a dot between the two. */
+  const mailEnd = (p: number): boolean => {
+    const left = chars[p - 1] as string;
+    const at = lastAt[p] as number;
+    const letter = (left.codePointAt(0) as number) > 0x7f || /^[A-Za-z]$/.test(left);
+    return (
+      letter &&
+      at >= 0 &&
+      p - at <= LONGEST &&
+      (lastWs[p] as number) < at &&
+      (lastDot[p - 1] as number) > at
+    );
+  };
+  /** An e-mail may start at p: an @ after p, at most 64 on, with no white space between. */
+  const mailStart = (p: number): boolean => {
+    const at = nextAt[p] as number;
+    return p < at && at < n && at - p < LOCAL && (nextWs[p] as number) > at;
+  };
+  /** A value may end at p. A value with its own start (not `cut`) that ends in a digit ends in a
+   * run of digits as long as the end of a value is: 1 to 7 (its last groups) or 10 to 19 (a value
+   * written whole), unless it may be an IBAN, which starts with two capitals. A value after a cut
+   * (the next in a run of values that touch) may start inside a run of digits. */
+  const leftOk = (p: number, cut: boolean): boolean => {
+    const left = chars[p - 1] as string;
+    if (isDigit(left)) {
+      const length = p - (runStart[p - 1] as number);
+      return cut || length <= 7 || (length >= 10 && length <= 19) || capIn(p - NEAR, p);
+    }
+    if (isCap(left) && digitIn(p - NEAR, p)) return true;
+    return mailEnd(p);
+  };
+  /** A value may start at p. */
+  const rightOk = (p: number): boolean => {
+    const right = chars[p] as string;
+    return (
+      isDigit(right) ||
+      ((isCap(right) || right === "+" || right === "(") && digitIn(p, p + NEAR)) ||
+      mailStart(p)
+    );
+  };
+
+  // The places to look at, between two characters that are not white space: `points`, where a
+  // value with its own start may end and another may start, and `cuts`, where the next value of
+  // a run may start.
+  const cuts = new Set<number>();
+  const points: number[] = [];
+  for (let p = 1; p < n; p++) {
+    if (space[p - 1] === 1 || space[p] === 1 || !rightOk(p)) continue;
+    if (leftOk(p, true)) {
+      cuts.add(p);
+      if (leftOk(p, false)) points.push(p);
+    }
+  }
+  if (points.length === 0) return [];
+
+  // The finders over a window of the text around p, never the whole text. A span that touches a
+  // cut edge of a window is not taken: it is longer than any value, and the cut gave it a
+  // boundary the text does not have.
+  const endsAt = (p: number): Found[] => {
+    const from = Math.max(0, p - (mailEnd(p) ? FAR : NEAR));
+    return t
+      .spans(from, p)
+      .filter((s) => s.end === p - from && (from === 0 || s.start > 0))
+      .map((s) => ({ kind: s.kind, start: from + s.start, end: p }));
+  };
+  const startsAt = (p: number): Found[] => {
+    const to = Math.min(n, p + (mailStart(p) ? FAR : NEAR));
+    return t
+      .spans(p, to)
+      .filter((s) => s.start === 0 && (to === n || s.end < to - p))
+      .map((s) => ({ kind: s.kind, start: p, end: p + s.end }));
+  };
+  const whole = (p: number, q: number): Found | null => {
+    for (const s of t.spans(p, q)) {
+      if (s.start === 0 && s.end === q - p) return { kind: s.kind, start: p, end: q };
+    }
+    return null;
+  };
+
+  // The values that start at p and run on, touching, to one that ends where the text lets it.
+  const runs = new Map<number, Found[] | null>();
+  const runFrom = (p: number, depth: number): Found[] | null => {
+    const known = runs.get(p);
+    if (known !== undefined) return known;
+    // So many whole values in a row: take the run so far; the next pass goes on from its end.
+    if (depth >= LONGEST_RUN) return [];
+    let found: Found[] | null = startsAt(p);
+    if (found.length === 0) {
+      found = null;
+      const reach = mailStart(p) ? LONGEST : NEAR;
+      for (let q = p + 1; q <= Math.min(n - 1, p + reach); q++) {
+        if (!cuts.has(q)) continue;
+        const first = whole(p, q);
+        if (first === null) continue;
+        const rest = runFrom(q, depth + 1);
+        if (rest !== null) {
+          found = [first, ...rest];
           break;
         }
       }
-      if (free) {
-        taken.fill(1, span.start, span.end);
-        kept.push(span);
-      }
+    }
+    runs.set(p, found);
+    return found;
+  };
+
+  const out: Found[] = [];
+  for (const p of points) {
+    const left = endsAt(p);
+    if (left.length === 0) continue;
+    const right = runFrom(p, 0);
+    if (right !== null) out.push(...left, ...right);
+  }
+  return out;
+}
+
+/** The values of one pass, in code points, sorted by start, never overlapping (2. above). */
+function onePass(t: Points): Found[] {
+  const touch = touching(t).sort(
+    (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.start - b.start || a.end - b.end,
+  );
+  const taken = new Uint8Array(t.length);
+  const kept: Found[] = [];
+  const lost: Found[] = [];
+  for (const span of [...touch, ...t.spans(0, t.length)]) {
+    if (taken.subarray(span.start, span.end).includes(1)) {
+      lost.push(span);
+    } else {
+      taken.fill(1, span.start, span.end);
+      kept.push(span);
     }
   }
-  kept.sort((a, b) => a.start - b.start);
-  return kept.slice(0, limit);
+  // A loser that reaches past the winners joins the winner it overlaps.
+  const wider = lost.filter((s) => taken.subarray(s.start, s.end).includes(0));
+  if (wider.length === 0) return kept.sort((a, b) => a.start - b.start);
+  const rank = new Map<Found, number>(kept.map((s, i) => [s, i]));
+  const joined = (group: Found[]): Found => {
+    if (group.length === 1) return group[0] as Found;
+    let first: Found | undefined;
+    for (const s of group) {
+      const r = rank.get(s);
+      if (r !== undefined && (first === undefined || r < (rank.get(first) as number))) first = s;
+    }
+    return {
+      kind: (first as Found).kind,
+      start: Math.min(...group.map((s) => s.start)),
+      end: Math.max(...group.map((s) => s.end)),
+    };
+  };
+  const out: Found[] = [];
+  let group: Found[] = [];
+  let reach = -1;
+  for (const s of [...kept, ...wider].sort((a, b) => a.start - b.start || a.end - b.end)) {
+    if (group.length > 0 && s.start >= reach) {
+      out.push(joined(group));
+      group = [];
+    }
+    group.push(s);
+    reach = group.length > 1 ? Math.max(reach, s.end) : s.end;
+  }
+  out.push(joined(group));
+  return out;
+}
+
+/** The text with each value's code points blanked, so the next pass sees a boundary there. */
+function blanked(t: Points, spans: Found[]): string {
+  let out = "";
+  let at = 0;
+  for (const s of spans) {
+    out += t.slice(at, s.start) + BLANK.repeat(s.end - s.start);
+    at = s.end;
+  }
+  return out + t.slice(at, t.length);
+}
+
+/**
+ * Every personal identifier in `text`, sorted by start, never overlapping, at most 500. When two
+ * finders mark the same place, the earlier kind wins (iban, tc_kimlik, phone, email, plate,
+ * card). Values that touch with no space between them are found too (see "Values that touch"
+ * above). Offsets are UTF-16 indexes into `text`, start included, end not. `limit` is the 500 of
+ * a passage's `pii`; the mask passes Infinity, because a value left unmasked leaves the machine.
+ */
+export function findIdentifiers(text: string, limit = MAX_SPANS): Found[] {
+  const first = new Points(text);
+  let work = first;
+  const spans: Found[] = [];
+  let pass = 0;
+  for (; pass < MAX_PASSES; pass++) {
+    const found = onePass(work);
+    if (found.length === 0) break;
+    spans.push(...found);
+    work = new Points(blanked(work, found));
+  }
+  let out = spans;
+  if (pass === MAX_PASSES && onePass(work).length > 0) {
+    let lead = spans[0] as Found;
+    for (const s of spans) if (s.start < lead.start) lead = s;
+    out = [{ kind: lead.kind, start: 0, end: first.length }];
+  }
+  return out
+    .sort((a, b) => a.start - b.start)
+    .slice(0, limit)
+    .map((s) => ({
+      kind: s.kind,
+      start: first.unit[s.start] as number,
+      end: first.unit[s.end] as number,
+    }));
 }
