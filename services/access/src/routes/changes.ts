@@ -75,6 +75,10 @@ export function changeRoutes(_platform: Platform, data: Data) {
     if (!slugShape.safeParse(slug).success) return notFound(c);
     const body = changesBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return badRequest(c);
+    // A gap (SW3 review 2, finding 5): no route has a person's own view yet (level and sections), so none is passed
+    // and startFix and the run both use the Brain's view of v1 (`fixView`: level 4, every section). Once a
+    // person's view exists, pass it here as startFix's `asker` and keep it in the task's input, so the run reads
+    // the fact in the same view. On the contract list with SW1's level-3 note.
     const done = await data.changes.start(slug, c.get("person").id, body.data, FIX_LIMITS);
     if ("refused" in done) return refusal(c, done.refused);
     if ("bad_request" in done.ok) return badRequest(c);
