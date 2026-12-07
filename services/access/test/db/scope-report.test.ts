@@ -404,9 +404,10 @@ describe("the three scopes", () => {
         [merged],
       );
       expect(level[0]?.n).toBeLessThanOrEqual(2);
-      const raised = await owner<{ n: number }>("select sensitivity::int as n from thing where id = $1", [
-        target,
-      ]);
+      const raised = await owner<{ n: number }>(
+        "select sensitivity::int as n from thing where id = $1",
+        [target],
+      );
       expect(raised[0]?.n).toBe(3);
       return b;
     };

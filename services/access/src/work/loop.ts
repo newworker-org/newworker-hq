@@ -323,7 +323,12 @@ export async function reportRound(deps: {
         // ends "nothing to write yet" on a Brain the round picked.
         if (!state.hasBrain && state.live >= config.firstAt) {
           const whole: ScopeKey = { scope: "brain", key: "" };
-          const readable = await deps.data.reports.newSince(b.id, whole, new Date(0), config.firstAt);
+          const readable = await deps.data.reports.newSince(
+            b.id,
+            whole,
+            new Date(0),
+            config.firstAt,
+          );
           if (readable >= config.firstAt) await queueIt(whole, 1);
         }
         for (const s of state.scopes) {
