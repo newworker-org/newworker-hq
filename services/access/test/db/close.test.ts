@@ -9,9 +9,13 @@ import { createData, type Data } from "../../src/data/index.js";
 import type { NewStep } from "../../src/data/money.js";
 import { nodePool } from "../../src/platform/node.js";
 import type { ModelRequest } from "../../src/platform/types.js";
+import { reporterHandler } from "../../src/work/batch-report.js";
 import { readCloseConfig } from "../../src/work/close-config.js";
 import { mergeFound } from "../../src/work/close-rules.js";
+import { graderHandler } from "../../src/work/grader.js";
+import { readGraderConfig } from "../../src/work/grader-config.js";
 import { researchClose } from "../../src/work/research-close.js";
+import { readReviewConfig } from "../../src/work/review-config.js";
 import { type LoopDeps, tick } from "../../src/work/run.js";
 import { PLAIN_SEARCH } from "../../src/work/search-setting.js";
 import { FakeModel } from "../support/model.js";
@@ -46,9 +50,47 @@ const dataOf = (request: ModelRequest) => {
   return { text, body: m?.[2] ?? "", outside: m ? text.replace(m[0], "") : text };
 };
 const mode = { pack: null as string | null, bad: false, leak: null as string | null };
+// W6B: the reporter (STEP group, STEP report) and the grader (a rubric's keys) answer too.
+const lastUser = (req: ModelRequest) => {
+  const m = req.messages.at(-1);
+  return typeof m?.content === "string" ? m.content : JSON.stringify(m?.content);
+};
+const later = { reduceBad: false, score: 2 };
+const reporterOrGrader = (request: ModelRequest): string => {
+  const { text, body } = dataOf(request);
+  const refsOf = () => [...body.matchAll(/^(F\d+) /gm)].map((m) => m[1] as string);
+  if (text.startsWith("STEP group")) {
+    const refs = refsOf();
+    return JSON.stringify({
+      sentences: [{ text: "Örnek grup cümlesi.", refs: [refs[0] as string] }],
+    });
+  }
+  if (text.startsWith("STEP report")) {
+    if (later.reduceBad) return "Rapor hazır değil.";
+    const refs = [...body.matchAll(/\[((?:F\d+(?:, )?)+)\]/g)].flatMap((m) =>
+      (m[1] as string).split(", "),
+    );
+    return JSON.stringify({
+      sentences: ["bir", "iki", "üç", "dört"].map((w, i) => ({
+        text: `Örnek rapor cümlesi ${w}.`,
+        refs: [refs[i % refs.length] as string],
+      })),
+      next: [],
+    });
+  }
+  const keys = [...lastUser(request).matchAll(/^([a-z_]+) \(weight \d+\)/gm)].map(
+    (m) => m[1] ?? "",
+  );
+  if (keys.length > 0) {
+    return JSON.stringify({
+      items: keys.map((key) => ({ key, why: `Örnek neden ${key}.`, score: later.score })),
+    });
+  }
+  return "{}";
+};
 fake.script = (request) => {
   const { text, body } = dataOf(request);
-  if (!text.startsWith("STEP CLOSE")) return "{}";
+  if (!text.startsWith("STEP CLOSE")) return reporterOrGrader(request);
   if (mode.bad) return "Kart şöyle olmalı.";
   const refs = [...body.matchAll(/^(F\d+) /gm)].map((m) => m[1] as string);
   if (mode.leak !== null) {
@@ -140,7 +182,11 @@ const deps = (search = { ...PLAIN_SEARCH, groupProposals: true }): LoopDeps => (
   provider: fake,
   clock,
   log: () => {},
-  handlers: { "research-close": researchClose(data, config) },
+  handlers: {
+    "research-close": researchClose(data, config),
+    reporter: reporterHandler(data, readReviewConfig()),
+    grader: graderHandler(data, readGraderConfig(), {}),
+  },
   search,
   settleMs: 2_000,
   stepRetryMs: [0, 0],
@@ -217,6 +263,15 @@ beforeAll(async () => {
   data = createData(pool);
   await syncCard("research-close", CARD);
   await syncCard("research-plan", PLAN);
+  for (const w of ["reporter", "grader"]) {
+    await syncCard(
+      w,
+      load(readFileSync(join(WORKERS, `${w}.yaml`), "utf8"), { schema: CORE_SCHEMA }) as Record<
+        string,
+        unknown
+      >,
+    );
+  }
   sections = (
     await owner<{ code: string }>(
       "select code from section where brain_kind = 'company' order by code limit 3",
@@ -741,5 +796,258 @@ describe("the close's take", () => {
     } finally {
       await syncCard("research-close", CARD);
     }
+  });
+});
+
+// ---------- W6B: the first report and its grade ----------
+
+describe("the close's edition and its grade (W6B)", () => {
+  const MANY = Array.from(
+    { length: 24 },
+    (_, i) => `Örnek Mobilya hakkında örnek bilgi ${i + 1}: bir müşteri grubu daha.`,
+  );
+  const reporterTasks = (brain: string) =>
+    owner<{ id: string; state: string; input: { edition: number }; parent_id: string | null }>(
+      `select id::text, state, input, parent_id::text from task
+        where brain_id = $1 and worker = 'reporter' order by created_at, id`,
+      [brain],
+    );
+  const graderTasks = (brain: string) =>
+    owner<{ id: string; state: string; dedupe: string; parent_id: string | null }>(
+      `select id::text, state, dedupe, parent_id::text from task
+        where brain_id = $1 and worker = 'grader' order by created_at, id`,
+      [brain],
+    );
+  const editions = (brain: string) =>
+    owner<{ id: string; edition: number; room: boolean; frozen: boolean; written_by: string }>(
+      `select id::text, edition, room, frozen, written_by from report
+        where brain_id = $1 and scope = 'brain' order by edition`,
+      [brain],
+    );
+  const grades = (brain: string) =>
+    owner<{
+      task_id: string;
+      report_id: string;
+      worker: string;
+      card_n: number;
+      total: string;
+      passed: boolean;
+    }>(
+      `select task_id::text, report_id::text, worker, card_n, total::text, passed from grade
+        where brain_id = $1`,
+      [brain],
+    );
+  const closeCardN = async () =>
+    (
+      await owner<{ n: number }>(
+        "select n from worker_card where worker = 'research-close' and status = 'current'",
+      )
+    )[0]?.n;
+  const runEach = async (ids: string[]) => {
+    for (const id of ids) {
+      await again(id);
+      await run(id);
+    }
+  };
+  /** A take that ends later: the task is queued again, waiting for its edition. */
+  const waits = async (id: string) => {
+    await run(id);
+    expect(await taskOf(id)).toEqual({ state: "queued", handover: "waiting for the edition" });
+  };
+  /** The close, then the reporter, then the close again, then the grader: as the loop takes them. */
+  async function closeToGrade(brain: string, id: string) {
+    await waits(id);
+    await runEach((await reporterTasks(brain)).filter((t) => t.state === "queued").map((t) => t.id));
+    await again(id);
+    expect(await run(id)).toMatchObject({ state: "done" });
+    await runEach((await graderTasks(brain)).filter((t) => t.state === "queued").map((t) => t.id));
+  }
+
+  it("from a finished round to a grade: card, pack, one frozen edition, one grade of research-close", async () => {
+    const brain = await newBrain();
+    await plantFacts(brain, MANY);
+    const root = await newRoot(brain);
+    const spentBefore = await data.roundSpend(root);
+    const id = await queueClose(brain, root);
+    later.score = 2;
+    await closeToGrade(brain, id);
+
+    const card = await cardOf(brain);
+    expect(card?.card.title).toBe("Örnek Mobilya");
+    expect(card?.pack).not.toBeNull();
+    const eds = await editions(brain);
+    expect(eds).toEqual([
+      { id: eds[0]?.id, edition: 1, room: false, frozen: true, written_by: "reporter" },
+    ]);
+    const g = await grades(brain);
+    expect(g).toHaveLength(1);
+    expect(g[0]).toMatchObject({
+      task_id: id,
+      report_id: eds[0]?.id,
+      worker: "research-close",
+      card_n: await closeCardN(),
+      passed: true,
+    });
+    expect(Number(g[0]?.total)).toBe(1);
+    expect((await taskOf(id))?.handover).toMatch(
+      /^Closed: card \d+ fields, pack set, \d+ groups proposed, edition 1 asked, grade queued\.$/,
+    );
+    // Outside the round's cap: the reporter and the grader have no parent, and the root's spend did not move.
+    expect((await reporterTasks(brain)).map((t) => t.parent_id)).toEqual([null]);
+    expect((await graderTasks(brain)).map((t) => t.parent_id)).toEqual([null]);
+    expect(await data.roundSpend(root)).toEqual(spentBefore);
+    // The reporter's and the grader's calls are priced steps of their own tasks.
+    const priced = await owner<{ worker: string; n: number }>(
+      `select t.worker, count(*)::int as n from run_step s join task t on t.id = s.task_id
+        where t.brain_id = $1 and t.worker in ('reporter', 'grader') and s.model is not null
+          and s.cost_usd > 0 group by t.worker order by t.worker`,
+      [brain],
+    );
+    expect(priced.map((p) => p.worker)).toEqual(["grader", "reporter"]);
+
+    // Twice: the take again after the grade writes nothing more.
+    await again(id);
+    expect(await run(id)).toMatchObject({ state: "done" });
+    expect(await graderTasks(brain)).toHaveLength(1);
+    expect((await stepsOf(id)).filter((s) => s.target === "close grade")).toHaveLength(1);
+    expect((await stepsOf(id)).filter((s) => s.target === "close report")).toHaveLength(1);
+
+    // A second round on the same Brain: its close asks for edition 2; edition 1 stays.
+    const root2 = await newRoot(brain);
+    const id2 = await queueClose(brain, root2);
+    await closeToGrade(brain, id2);
+    const eds2 = await editions(brain);
+    expect(eds2.map((e) => e.edition)).toEqual([1, 2]);
+    expect(eds2[0]?.id).toBe(eds[0]?.id);
+    expect((await grades(brain)).map((x) => x.report_id).sort()).toEqual(
+      eds2.map((e) => e.id).sort(),
+    );
+    expect((await taskOf(id2))?.handover).toMatch(/, edition 2 asked, grade queued\.$/);
+  });
+
+  it("an edition 1 the reports' round already queued: the close asks for it too and gets the same task", async () => {
+    const brain = await newBrain();
+    await plantFacts(brain, MANY);
+    const first = await data.reports.queue(brain, {
+      scope: "brain",
+      key: "",
+      edition: 1,
+      trigger: "schedule",
+      askedBy: null,
+      tries: 1,
+    });
+    const id = await queueClose(brain, await newRoot(brain));
+    await run(id);
+    const asked = (await stepsOf(id)).find((s) => s.target === "close report");
+    expect(asked?.message).toEqual({ edition: 1, task_id: first.taskId });
+    expect(await reporterTasks(brain)).toHaveLength(1);
+    // Taken again before the edition is written: no second report task, the same number.
+    await again(id);
+    await waits(id);
+    expect(await reporterTasks(brain)).toHaveLength(1);
+    expect((await stepsOf(id)).filter((s) => s.target === "close report")).toHaveLength(1);
+    await runEach([first.taskId]);
+    await again(id);
+    expect(await run(id)).toMatchObject({ state: "done" });
+    await runEach((await graderTasks(brain)).map((t) => t.id));
+    expect(await editions(brain)).toHaveLength(1);
+    expect(await grades(brain)).toHaveLength(1);
+  });
+
+  it("fewer than report_min_facts live facts: no edition asked, no grade, the close ends done", async () => {
+    const brain = await newBrain();
+    await plantFacts(brain);
+    const id = await queueClose(brain, await newRoot(brain));
+    expect(await run(id)).toMatchObject({ state: "done" });
+    expect(await reporterTasks(brain)).toEqual([]);
+    expect(await graderTasks(brain)).toEqual([]);
+    const skipped = (await stepsOf(id)).filter((s) => s.target === "close report");
+    expect(skipped).toEqual([
+      { verb: "skipped", kind: "note", target: "close report", message: { facts: 6 }, error: null },
+    ]);
+    expect((await taskOf(id))?.handover).toMatch(/, edition 0 not asked, grade not queued\.$/);
+  });
+
+  it("every try of the edition fails: the close stops waiting, skips, queues no grade and ends done", async () => {
+    const brain = await newBrain();
+    await plantFacts(brain, MANY);
+    const id = await queueClose(brain, await newRoot(brain));
+    later.reduceBad = true;
+    try {
+      await waits(id);
+      for (let i = 0; i < 4; i += 1) {
+        const open = (await reporterTasks(brain)).filter((t) => t.state === "queued");
+        if (open.length === 0) break;
+        await runEach(open.map((t) => t.id));
+      }
+    } finally {
+      later.reduceBad = false;
+    }
+    expect((await reporterTasks(brain)).every((t) => t.state !== "queued")).toBe(true);
+    await again(id);
+    expect(await run(id)).toMatchObject({ state: "done" });
+    expect(await editions(brain)).toEqual([]);
+    expect(await graderTasks(brain)).toEqual([]);
+    const steps = (await stepsOf(id)).filter((s) => s.target === "close report");
+    expect(steps.map((s) => s.verb)).toEqual(["queued", "skipped"]);
+    expect(steps[1]?.message).toEqual({ edition: 1 });
+    expect((await taskOf(id))?.handover).toMatch(/, edition 1 asked, grade not queued\.$/);
+  });
+
+  it("an edition that never lands: the close stops waiting after report_wait_minutes", async () => {
+    const brain = await newBrain();
+    await plantFacts(brain, MANY);
+    const id = await queueClose(brain, await newRoot(brain));
+    await waits(id);
+    clock.move((config.reportWaitMinutes - 1) * 60_000);
+    await again(id);
+    await waits(id);
+    clock.move(2 * 60_000);
+    await again(id);
+    expect(await run(id)).toMatchObject({ state: "done" });
+    expect(await graderTasks(brain)).toEqual([]);
+    expect((await taskOf(id))?.handover).toMatch(/, edition 1 asked, grade not queued\.$/);
+    await owner("update task set state = 'stopped' where brain_id = $1 and worker = 'reporter'", [
+      brain,
+    ]);
+  });
+
+  it("a lost lease: no edition is asked and no step is written", async () => {
+    const brain = await newBrain();
+    await plantFacts(brain, MANY);
+    const id = await queueClose(brain, await newRoot(brain));
+    const made = await data.close.queueReport(
+      brain,
+      { taskId: id, attempts: 99 },
+      { rootId: id, tries: 2 },
+      { ...closeStep(id), verb: "queued", target: "close report" },
+    );
+    expect(made).toBeNull();
+    expect(await reporterTasks(brain)).toEqual([]);
+    expect(await stepsOf(id)).toEqual([]);
+    const graded = await data.close.queueGrade(
+      brain,
+      { taskId: id, attempts: 99 },
+      { closeTaskId: id, cardN: 1, reportId: id },
+      { ...closeStep(id), verb: "queued", target: "close grade" },
+    );
+    expect(graded).toBeNull();
+    expect(await graderTasks(brain)).toEqual([]);
+  });
+
+  it("the words of a fact or a name reach no step, input or handover of the close's edition and grade", async () => {
+    const brain = await newBrain({ name: "Örnek ZQXWORD Şirket" });
+    await plantFacts(brain, [...MANY, "Örnek ZQXWORD bir müşteridir."]);
+    const id = await queueClose(brain, await newRoot(brain));
+    await closeToGrade(brain, id);
+    const rows = await owner<{ t: string }>(
+      `select coalesce(s.target, '') || ' ' || coalesce(s.message::text, '') || ' ' || coalesce(s.error, '') as t
+         from run_step s where s.task_id = $1
+       union all select input::text || ' ' || coalesce(handover, '') from task where id = $1
+       union all select input::text from task where brain_id = $2 and worker in ('reporter', 'grader')`,
+      [id, brain],
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect(r.t).not.toContain("ZQXWORD");
   });
 });
