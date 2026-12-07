@@ -92,11 +92,12 @@ function inTurn(...answers: (readonly [number, unknown?])[]): Reply {
 }
 
 const wait = { timeout: EVERY_MS * 4 };
+/** Each line of the page: its direct children's text, [time, step and worker, Brain, cost]. */
 const rows = () =>
-  within(screen.getByRole("table"))
-    .getAllByRole("row")
-    .slice(1)
-    .map((row) => Array.from(row.querySelectorAll("td"), (td) => td.textContent));
+  Array.from(document.querySelectorAll("[data-live-step]"), (li) =>
+    Array.from(li.children, (c) => c.textContent),
+  );
+const listed = () => waitFor(() => expect(document.querySelector("[data-live-step]")).not.toBeNull());
 
 let hidden = false;
 Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
@@ -125,14 +126,27 @@ describe("Live", () => {
       "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
     });
     await headingIs("Geçmiş");
-    await screen.findByRole("table");
-    const heads = within(screen.getByRole("table")).getAllByRole("columnheader");
-    expect(heads.map((th) => th.textContent)).toEqual(["SAAT", "BEYİN", "AJAN", "ADIM", "MALİYET"]);
+    await listed();
+    // One head for the day, and no checkbox: time on the left, then the line, the Brain and the cost.
+    expect(screen.getByRole("heading", { level: 2, name: "Bugün" })).toBeTruthy();
+    expect(document.querySelector("input[type=checkbox]")).toBeNull();
     expect(rows()).toEqual([
-      ["", "14:00:03", "Örnek Danışmanlık", "Ajan", "yazıldı · Annual report 20252 bilgi", "$0.42"],
-      ["", "14:00:02", "Örnek Şirket", "Model denemesi", "okundu", "$0.000007"],
-      ["", "14:00:01", "Örnek Şirket", "Model denemesi", "sıraya alındı", ""],
+      ["14:00", "Annual report 2025 yazıldı: 2 bilgiAjan", "Örnek Danışmanlık", "0,42 $"],
+      ["14:00", "Okundu" + "Model denemesi", "Örnek Şirket", "< 0,01 $"],
+      ["14:00", "Sıraya alındıModel denemesi", "Örnek Şirket", ""],
     ]);
+  });
+
+  it("money shows only to the roles that may see it", async () => {
+    open("/live", {
+      ...signedIn,
+      "GET /api/me": [200, { ...sample.me, person: { ...sample.me.person, role: "guest" } }],
+      "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
+    });
+    await headingIs("Geçmiş");
+    await listed();
+    expect(rows().every((r) => r.length === 3)).toBe(true);
+    expect(document.body.textContent).not.toMatch(/\$/);
   });
 
   it("no steps at all: one quiet line, as before", async () => {
@@ -145,7 +159,7 @@ describe("Live", () => {
         "Şu anda çalışan bir şey yok. Bir iş başlayınca satırlar burada görünür.",
       ),
     ).toBeTruthy();
-    expect(screen.queryByRole("table")).toBeNull();
+    expect(document.querySelector("[data-live-step]")).toBeNull();
   });
 
   it("asks again every second with the cursor it got, and shows a step only once", async () => {
@@ -156,11 +170,11 @@ describe("Live", () => {
       "GET /api/live?after=2": [200, { steps: sample.steps.slice(1), cursor: "3", reset: false }],
       "GET /api/live?after=3": [200, { steps: sample.steps.slice(2), cursor: "3", reset: false }],
     });
-    await screen.findByRole("table");
+    await listed();
     expect(rows()).toHaveLength(2);
     await waitFor(() => expect(rows()).toHaveLength(3), wait);
     await waitFor(() => expect(count("GET /api/live?after=3")).toBeGreaterThanOrEqual(1), wait);
-    expect(rows().map((r) => r[1])).toEqual(["14:00:03", "14:00:02", "14:00:01"]);
+    expect(rows().map((r) => r[1]?.replace(/(Ajan|Model denemesi)$/, ""))).toEqual(["Annual report 2025 yazıldı: 2 bilgi", "Okundu", "Sıraya alındı"]);
     expect(count("GET /api/live")).toBe(1);
     expect(count("GET /api/live?after=2")).toBe(1);
   });
@@ -171,7 +185,7 @@ describe("Live", () => {
       "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
       "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
     });
-    await screen.findByRole("table");
+    await listed();
     showTab(false);
     const before = count("GET /api/live?after=3");
     await pause();
@@ -186,7 +200,7 @@ describe("Live", () => {
       "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
       "GET /api/live?after=3": [401, { error: "not_signed_in" }],
     });
-    await screen.findByRole("table");
+    await listed();
     await waitFor(
       () =>
         expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
@@ -210,7 +224,7 @@ describe("Live", () => {
       "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
     };
     open("/live", replies);
-    await screen.findByRole("table");
+    await listed();
     const line =
       "HQ yanıt vermedi. HQ'nun son gönderdiği satırlar gösteriliyor. Yeniden soruluyor.";
     expect(await screen.findByText(line, {}, wait)).toBeTruthy();
@@ -243,7 +257,7 @@ describe("Live", () => {
       "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
       "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
     });
-    await screen.findByRole("table");
+    await listed();
     await jump(user, "Beyinler");
     await headingIs("Beyinler");
     const after = count("GET /api/live?after=3");
@@ -258,7 +272,7 @@ describe("Live", () => {
       "GET /api/live?after=50": [200, answer(range(1, 51))],
       "GET /api/live?after=51": [200, answer(range(1, 51))],
     });
-    await screen.findByRole("table");
+    await listed();
     await waitFor(() => expect(rows()).toHaveLength(4), wait);
     await pause();
     expect(rows()).toHaveLength(4);
@@ -273,7 +287,7 @@ describe("Live", () => {
       "GET /api/live?after=0": inTurn([200, answer([], 0)], [200, answer(steps(1))]),
       "GET /api/live?after=1": [200, answer(steps(1))],
     });
-    await screen.findByRole("table");
+    await listed();
     expect(rows()).toHaveLength(3);
     expect(
       await screen.findByText(
@@ -302,8 +316,8 @@ describe("Live", () => {
 
   it("keeps at most KEEP steps in memory, the newest", async () => {
     open("/live", { ...signedIn, "GET /api/live": [200, answer(range(1, KEEP + 50))] });
-    await screen.findByRole("table");
+    await listed();
     expect(rows()).toHaveLength(KEEP);
-    expect(rows()[0]?.[1]).toBe("14:00:10"); // seq 250: 250 % 60 seconds
+    expect(rows()[0]?.[0]).toBe("14:00"); // seq 250: 250 % 60 seconds
   });
 });

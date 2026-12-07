@@ -41,7 +41,46 @@ const BRAIN_COLUMNS = `id, kind, slug, name, state, sector,
 const HOLES_FROM = `from question q join section s on s.brain_kind = q.brain_kind and s.code = q.section_code
       where q.brain_kind = $2
         and not exists (select 1 from claim c
-                         where c.brain_id = $1 and c.state = 'live' and c.question_code = q.code)`;
+                         where c.brain_id = $1 and c.state = 'live' and c.kind <> 'gap'
+                           and c.question_code = q.code)`;
+
+/**
+ * One count for each word (S3 of the screen walk of 7 Dec 2026). Every screen reads these two and
+ * no other number:
+ *   bilgi   the live facts: live claims that are not gap claims. A gap claim, and the note an Ask
+ *           leaves when it found no answer ("Eksik olarak kaydedildi"), are gap claims: not bilgi.
+ *   boşluk  the open gaps. Of a Brain or an area: the open questions (HOLES_FROM), which a gap claim
+ *           does not close. Of a thing or of a group of things: the live gap claims about them.
+ * The card, the Map (total, areas, things), the bar, the picker, Beyinler and Gruplar all come from here.
+ */
+export const LIVE_FACT = `c.state = 'live' and c.kind <> 'gap'`;
+export type Tally = { bilgi: number; bosluk: number };
+
+/** The two counts of a Brain, of one area of it (`section`), or of some things (`things`, a group). The caller names the Brain. */
+export async function tally(
+  tx: Tx,
+  brainId: string,
+  kind: BrainKind,
+  of: { section?: string; things?: readonly string[] } = {},
+): Promise<Tally> {
+  if (of.things !== undefined) {
+    const rows = await tx.query<Tally>(
+      `select (count(*) filter (where ${LIVE_FACT}))::int as bilgi,
+              (count(*) filter (where c.state = 'live' and c.kind = 'gap'))::int as bosluk
+         from claim c where c.brain_id = $1 and c.about_id = any($2::uuid[])`,
+      [brainId, [...of.things]],
+    );
+    return rows[0] ?? { bilgi: 0, bosluk: 0 };
+  }
+  const where = of.section === undefined ? "" : "and c.section_code = $3";
+  const holeWhere = of.section === undefined ? "" : "and q.section_code = $3";
+  const rows = await tx.query<Tally>(
+    `select (select count(*)::int from claim c where c.brain_id = $1 and ${LIVE_FACT} ${where}) as bilgi,
+            (select count(*)::int ${HOLES_FROM} ${holeWhere}) as bosluk`,
+    of.section === undefined ? [brainId, kind] : [brainId, kind, of.section],
+  );
+  return rows[0] ?? { bilgi: 0, bosluk: 0 };
+}
 
 export type Counts = { claims: number; gaps: number; newest: Date | null; holes?: number };
 
@@ -53,12 +92,14 @@ export type Counts = { claims: number; gaps: number; newest: Date | null; holes?
 export async function claimCounts(tx: Tx, brainId: string, kind?: BrainKind): Promise<Counts> {
   // With the Brain's kind the holes ride in the same statement, so a list adds none per Brain.
   const rows = await tx.query<Counts>(
-    `select count(*) filter (where state = 'live')::int as claims,
-            count(*) filter (where state = 'live' and kind = 'gap')::int as gaps,
-            max(created_at) as newest${
+    `select count(*) filter (where state = 'live' and kind <> 'gap')::int as claims,
+            ${
               kind === undefined
-                ? ""
-                : `,\n            (select count(*)::int ${HOLES_FROM}) as holes`
+                ? "count(*) filter (where state = 'live' and kind = 'gap')::int"
+                : "(select count(*)::int " + HOLES_FROM + ")"
+            } as gaps,
+            max(created_at) as newest${
+              kind === undefined ? "" : `,\n            (select count(*)::int ${HOLES_FROM}) as holes`
             }
        from claim where brain_id = $1`,
     kind === undefined ? [brainId] : [brainId, kind],
@@ -77,7 +118,7 @@ export async function sectionCounts(
   const rows = await tx.query(
     `select s.code, s.name, s.color, s.us_only, s.pos,
             (select count(*)::int from claim c
-              where c.brain_id = $1 and c.section_code = s.code and c.state = 'live') as claims
+              where c.brain_id = $1 and c.section_code = s.code and ${LIVE_FACT}) as claims
        from section s where s.brain_kind = $2 order by s.pos, s.code`,
     [brainId, kind],
   );
@@ -193,7 +234,7 @@ export async function brainMap(
              row_number() over (partition by t.section_code
                                 order by count(c.id) desc, t.name, t.id) as rk
         from thing t
-        left join claim c on c.brain_id = t.brain_id and c.about_id = t.id and c.state = 'live'
+        left join claim c on c.brain_id = t.brain_id and c.about_id = t.id and ${LIVE_FACT}
        where t.brain_id = $1 and t.merged_into is null and t.section_code = any($2::text[])
        group by t.id
     )`;

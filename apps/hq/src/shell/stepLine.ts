@@ -1,0 +1,169 @@
+// One plain Turkish line for a step of /api/live (B3 of the screen walk of 7 Dec 2026).
+//   "Fatura 1 okundu: 3 bilgi"   the file, question or company, then what was done, then what it gave.
+// Never an id, never English, never a doubled word. A step whose detail has no mapping shows the step's
+// own name alone: the raw detail is never printed. The one table of verbs covers every verb of
+// docs/contracts/events.md plus the engine's own (a test walks the contract's list).
+
+import type { LiveStep } from "./liveFeed.js";
+
+/** The verbs of events.md, in the order the contract lists them. A test holds this list to the contract. */
+export const CONTRACT_VERBS = [
+  "queued",
+  "found",
+  "fetched",
+  "read",
+  "wrote",
+  "guessed",
+  "doubted",
+  "checked",
+  "flagged",
+  "merged",
+  "sorted",
+  "asked",
+  "scored",
+  "learned",
+  "briefed",
+  "stopped",
+  "skipped",
+  "failed",
+  "ran",
+] as const;
+
+/** What a step did, as a past-tense word. A verb the screen does not know is "işlem yapıldı". */
+export const STEP_VERB_WORDS: Readonly<Record<string, string>> = {
+  queued: "sıraya alındı",
+  found: "arandı",
+  fetched: "indirildi",
+  read: "okundu",
+  wrote: "yazıldı",
+  guessed: "tahmin edildi",
+  doubted: "şüpheyle işaretlendi",
+  checked: "kontrol edildi",
+  flagged: "işaretlendi",
+  merged: "birleştirildi",
+  sorted: "sıralandı",
+  asked: "modele soruldu",
+  scored: "puanlandı",
+  learned: "öğrenildi",
+  briefed: "özetlendi",
+  stopped: "durduruldu",
+  skipped: "atlandı",
+  failed: "yapılamadı",
+  ran: "çalıştı",
+  // The engine's own verbs.
+  answered: "cevap yazıldı",
+  timed: "süre ölçüldü",
+  sent: "kaynaklar seçildi",
+  extra: "ek kaynak eklendi",
+  split: "soru bölündü",
+  repaired: "onarıldı",
+  judged: "değerlendirildi",
+  not_judged: "değerlendirilmedi",
+  "not graded": "puanlanmadı",
+  end_dates: "bitiş tarihleri bulundu",
+  end_dates_applied: "bitiş tarihleri işlendi",
+  replace_applied: "değişiklik uygulandı",
+};
+
+/** The state's own word when a step did not go through. It takes the place of the verb, so nothing is said twice. */
+const STATE_WORDS: Readonly<Record<string, string>> = {
+  failed: "yapılamadı",
+  skipped: "atlandı",
+  blocked: "engellendi",
+};
+
+/** What the engine calls the thing a step worked on, in Turkish. */
+const ENGINE_NAMES: Readonly<Record<string, string>> = {
+  answer: "Cevap",
+  question: "Soru",
+  passages: "Kaynaklar",
+  citation: "Alıntı",
+  sentence: "Cümle",
+  gap: "Eksik",
+  fact: "Bilgi",
+  split: "Soru",
+  rewrites: "Soru",
+  madeup: "Örnek soru",
+  resort: "Dosyalar",
+  "model:try": "Model denemesi",
+  "meaning:question": "Soru",
+  "meaning:passages": "Kaynaklar",
+  "meaning:claim": "Bilgi",
+  "meaning:fact": "Bilgi",
+  "a web search held back": "Web araması",
+};
+
+type Detail = { name: string | null; tail: string | null };
+const NONE: Detail = { name: null, tail: null };
+
+const count = (n: string) => Number(n).toLocaleString("tr-TR");
+
+/** An id or a code of the engine, never a name: "change_set:0b4c…", "record:a8e4… to:e527…", "claim:…". */
+const ID_SHAPE = /^[a-z_]+:[0-9a-f-]{6,}/i;
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-/i;
+/** Plain English words an engine target is made of. */
+const ENGLISH = /\b(things?|keys?|matches|lines?|of|round|pass|reads?|waiting|replace|record|judged|to)\b/i;
+
+/**
+ * What the detail of a step says: the name to put first, and a short tail. A file name, an address's
+ * name or a question is data and shows as it is; a code or an English count is turned into Turkish or
+ * left out.
+ */
+export function detailOf(verb: string, target: string | null): Detail {
+  const text = target?.trim() ?? "";
+  if (text === "") return NONE;
+  if (verb === "timed" && text === "answer") return { name: "Cevap", tail: null };
+  const known = ENGINE_NAMES[text];
+  if (known !== undefined) return { name: known, tail: null };
+  const things = /^(\d+) things?, (\d+) keys?, (\d+) match(?:es)?$/.exec(text);
+  if (things) return { name: null, tail: `${count(things[3] ?? "0")} eşleşme` };
+  const lines = /^(\d+) lines?$/.exec(text);
+  if (lines) return { name: null, tail: `${count(lines[1] ?? "0")} satır` };
+  const replaced = /^replace (\d+) of (\d+)$/.exec(text);
+  if (replaced) return { name: null, tail: `${count(replaced[2] ?? "0")} satırdan ${count(replaced[1] ?? "0")}` };
+  const round = /^round pass (\d+)/.exec(text);
+  if (round) return { name: `Araştırma turu ${round[1]}`, tail: null };
+  if (/^report:/.test(text)) return { name: "Rapor", tail: null };
+  if (/^claim:/.test(text)) return { name: "Bilgi", tail: null };
+  if (/^record:/.test(text)) return { name: "Dosya", tail: null };
+  if (/^change_set:/.test(text)) return { name: "Değişiklik", tail: null };
+  if (/^meaning:/.test(text)) return { name: "Anlam", tail: null };
+  if (ID_SHAPE.test(text) || UUID.test(text)) return NONE;
+  // An address is data, but only its host is a name a person reads.
+  const address = /^https?:\/\/([^/\s]+)/i.exec(text);
+  if (address) return { name: address[1]?.replace(/^www\./, "") ?? null, tail: null };
+  // A search's query is the question that was asked.
+  if (verb === "found") return { name: text, tail: null };
+  // A file's name: it has an extension, or it holds a capital, a digit or a Turkish letter or a space.
+  if (/\.[A-Za-z0-9]{2,5}$/.test(text)) return { name: text, tail: null };
+  if (/^[a-z_]+(:[a-z_]+)?$/.test(text) || ENGLISH.test(text)) return NONE;
+  return { name: text, tail: null };
+}
+
+const upper = (text: string) => text.charAt(0).toLocaleUpperCase("tr") + text.slice(1);
+
+/** "Fatura 1 okundu: 3 bilgi". The step's own name alone when its detail has no mapping. */
+export function stepLine(step: Pick<LiveStep, "verb" | "target" | "state" | "claims">): string {
+  if (step.verb === "timed" && step.state === "ok") return "Cevap hazır";
+  const { name, tail } = detailOf(step.verb, step.target);
+  const done = STATE_WORDS[step.state] ?? STEP_VERB_WORDS[step.verb] ?? "işlem yapıldı";
+  const said = name === null ? upper(done) : `${name} ${done}`;
+  const more = step.state === "ok" && step.claims > 0 ? `${count(String(step.claims))} bilgi` : tail;
+  return more === null ? said : `${said}: ${more}`;
+}
+
+/** The hour of a step in the browser's own time, "11:13", everywhere. */
+export function hhmm(moment: string): string {
+  const at = new Date(moment);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(at.getHours())}:${two(at.getMinutes())}`;
+}
+
+/** What a step cost, "0,06 $", and "< 0,01 $" under one cent. Nothing when it cost nothing. */
+export function costWord(usd: number): string {
+  if (!(usd > 0)) return "";
+  if (usd < 0.01) return "< 0,01 $";
+  const cents = Math.round(usd * 100);
+  const text = `${Math.floor(cents / 100)},${String(cents % 100).padStart(2, "0")}`;
+  return `${text} $`;
+}

@@ -10,22 +10,19 @@
 // Left and right arrows, Home and End move between the tabs.
 
 import { type KeyboardEvent, useId, useRef, useState } from "react";
-import { stepWords, workerWord } from "../ui/words.js";
+import { workerWord } from "../ui/words.js";
 import type { LiveStep } from "./liveFeed.js";
 import { isWaitNote, RUNNING_MS, type Wait, waitOf } from "./wait.js";
 import { waitingWords } from "./waitWords.js";
+import { hhmm, stepLine } from "./stepLine.js";
 import { ZoneButton } from "./ZoneButton.js";
 
 export { RUNNING_MS };
 /** The lines a tab shows. */
 export const DECK_LINES = 7;
 
-const two = (n: number) => String(n).padStart(2, "0");
-/** "14.30": the hour of a step, in the browser's own time. */
-export function hour(moment: string): string {
-  const at = new Date(moment);
-  return `${two(at.getHours())}.${two(at.getMinutes())}`;
-}
+/** "14:30": the hour of a step, in the browser's own time. */
+export const hour = hhmm;
 
 /** What a step that did not go through says: its state, in one word. */
 export const STATE_WORD: Record<LiveStep["state"], string> = {
@@ -60,7 +57,7 @@ function Line({ step, reason = false }: { step: LiveStep; reason?: boolean }) {
       <span className="num flex-none text-grey-5">{hour(step.at)}</span>
       <span className="flex-none font-medium">{workerWord(step.worker)}</span>
       <span className="min-w-0 truncate text-grey-6">
-        {stepWords(step.verb, step.target)}
+        {stepLine(step)}
         {step.brain_name ? ` · ${step.brain_name}` : ""}
       </span>
       {reason && <span className="ml-auto flex-none text-risk">{problemWord(step)}</span>}

@@ -52,9 +52,9 @@ describe("the live strip", () => {
     await headingIs("Beyinler");
     const line = await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
     expect(line.parentElement?.textContent).toBe(
-      "14.00Ajanyazıldı · Annual report 2025 · Örnek Danışmanlık",
+      "14:00AjanAnnual report 2025 yazıldı: 2 bilgi · Örnek Danışmanlık",
     );
-    expect(hour(new Date(2026, 10, 27, 9, 5, 0).toISOString())).toBe("09.05");
+    expect(hour(new Date(2026, 10, 27, 9, 5, 0).toISOString())).toBe("09:05");
   });
 
   it("speaks Turkish: the Answerer's last step reads Cevaplayıcı · cevap hazır, engine names never show", async () => {
@@ -74,9 +74,9 @@ describe("the live strip", () => {
     const line = await within(strip()).findByText("Cevaplayıcı", {
       selector: "[data-newest] span",
     });
-    expect(line.parentElement?.textContent).toBe("14.00Cevaplayıcıcevap hazır · Örnek Şirket");
+    expect(line.parentElement?.textContent).toBe("14:00CevaplayıcıCevap hazır · Örnek Şirket");
     expect(strip().textContent).not.toMatch(/answerer|timed|answer|meaning/);
-    expect(strip().textContent).toContain("çalıştı");
+    expect(strip().textContent).toContain("Soru çalıştı");
   });
 
   it("the square blinks and is grey while something runs, and never yellow", async () => {
@@ -99,6 +99,21 @@ describe("the live strip", () => {
       timeout: 10_000,
     });
   }, 14_000);
+
+  it("a failure that was seen has left the strip: the newest line is the newest one that is not a failure (M8)", async () => {
+    sessionStorage.setItem("hq.strip.seen", JSON.stringify([3]));
+    await show(
+      "/brains",
+      feed(
+        sample.step(2, { worker: "reader", verb: "read", target: "Fatura 1", claims: 3 }),
+        sample.step(3, { worker: "reporter", verb: "failed", state: "failed", target: null }),
+      ),
+    );
+    const line = await within(strip()).findByText("Okuyucu", { selector: "[data-newest] span" });
+    expect(line.parentElement?.textContent).toContain("Fatura 1 okundu: 3 bilgi");
+    expect(strip().querySelector("[data-newest]")?.textContent).not.toMatch(/Raporcu|olmadı/);
+    sessionStorage.clear();
+  });
 
   it("has no daily count: it cannot be made from the steps the service sends", async () => {
     await show("/brains", feed(...sample.steps));
