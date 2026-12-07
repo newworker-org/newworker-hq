@@ -12,7 +12,7 @@ import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
-import { Compare, olderIdsOf, useClashFiles } from "./Compare.js";
+import { Compare, useClashFiles, useOrientedLine } from "./Compare.js";
 import { type DecideBody, DecideForm } from "./DecideForm.js";
 import { clearDraft } from "./draft.js";
 import { HoldStrip } from "./HoldStrip.js";
@@ -186,7 +186,9 @@ export function ItemBody({
   const match = parts(line).match;
   const changeSet = line.points_at?.type === "change_set";
   const clash = line.kind === "clash" && line.points_at?.type === "claim";
-  const sides = useClashFiles(slug, line, withFact);
+  // The newer file's fact on the new side, as the service decides it.
+  const turned = useOrientedLine(slug, line, withFact);
+  const sides = useClashFiles(slug, line, withFact && !turned.pending, turned.newId);
   const start = (body: DecideBody, button: string, words: string) => {
     startHold(
       key,
@@ -226,8 +228,8 @@ export function ItemBody({
         (clash ? (
           <Compare
             slug={slug}
-            newClaimId={line.points_at.id}
-            olderClaimIds={olderIdsOf(line)}
+            newClaimId={turned.newId}
+            olderClaimIds={turned.olderIds}
             oldFile={sides.oldFile}
           />
         ) : (

@@ -130,11 +130,17 @@ export function Compare({
 }
 
 /**
- * The two files of a single clash line: the new one is its fact's source, the old one is the group's
- * other record. No group (both facts in one file): no old file is named.
+ * The two files of a single clash line: the new one is the source of the new fact (`newClaimId`, the line's own
+ * unless the files' dates turn it round), the old one is the group's other record. No group (both facts in one
+ * file): no old file is named.
  */
-export function useClashFiles(slug: string | null, line: QueueLine, wanted = true) {
-  const claimId = claimIdOf(line);
+export function useClashFiles(
+  slug: string | null,
+  line: QueueLine,
+  wanted = true,
+  newClaimId: string = claimIdOf(line),
+) {
+  const claimId = newClaimId;
   const on = wanted && slug !== null && line.kind === "clash" && claimId !== "";
   const claim = useQuery({ ...claimQuery(slug ?? "", claimId), enabled: on });
   const group = useQuery({
@@ -152,6 +158,21 @@ export function useClashFiles(slug: string | null, line: QueueLine, wanted = tru
 
 const otherRecord = (data: ClashGroupData | undefined, newId: string): FileRef | undefined =>
   data?.group.records.find((r) => r.id !== newId);
+
+/**
+ * A single clash line's two sides, by the files' dates as the service decides it (data/queue.ts, `orient`): with one
+ * older fact whose file is dated after the line's own, the two turn round; else the line's own way holds.
+ */
+export function useOrientedLine(slug: string | null, line: QueueLine, wanted = true) {
+  const own = claimIdOf(line);
+  const older = olderIdsOf(line);
+  const on = wanted && slug !== null && line.kind === "clash" && own !== "" && older.length === 1;
+  const { pairs, pending } = useOrientedPairs(slug ?? "", on ? [line] : [], 1);
+  const pair = pairs[0];
+  return pair
+    ? { newId: pair.newId, olderIds: pair.olderIds, pending }
+    : { newId: own, olderIds: older, pending };
+}
 
 /** One clash of two facts: the newer source on the new side, whichever way round the item was written. */
 export type Pair = { newId: string; olderIds: string[] };

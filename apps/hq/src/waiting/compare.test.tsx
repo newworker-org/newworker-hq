@@ -305,3 +305,34 @@ describe("one clash of two facts, whichever way round it was written", () => {
     );
   });
 });
+
+describe("a lone clash written the wrong way round", () => {
+  // The line was written for fact 1 (in the older file) against fact 2 (in the newer one): the service decides by the
+  // files' dates, so the screen puts fact 2 and its file on Yeni, and the buttons name the files that way.
+  const one = line(1, { group_id: G, other_claim_ids: [guid(5002)] });
+  const replies = (): Replies =>
+    queue([one], {
+      [`${base}/records/${NEW.id}`]: [200, record(NEW, "2026-02-20")],
+      [`${base}/clash-groups/${G}`]: [200, clashGroupReply.parse({ group: view(1), items: [one] })],
+      [`${base}/claims/${guid(5001)}`]: [200, claim(1, OLD)],
+      [`${base}/claims/${guid(5002)}`]: [200, claim(2, NEW)],
+    });
+
+  it("puts the newer file's fact on Yeni, and Yenisi geçsin names the newer file", async () => {
+    const { user } = open("/today", replies());
+    await user.click(await screen.findByRole("button", { name: /Örnek çelişki 1/ }));
+    await waitFor(() =>
+      expect(within(sides().fresh[0] as HTMLElement).getByText("Örnek yeni söz 2.")).toBeTruthy(),
+    );
+    await waitFor(() =>
+      expect(within(sides().old[0] as HTMLElement).getByText("Örnek yeni söz 1.")).toBeTruthy(),
+    );
+    const choices = within(screen.getByRole("group", { name: "Karar" }));
+    await waitFor(() =>
+      expect(choices.getByRole("button", { name: "Yenisi geçsin: Örnek Duyuru 6" })).toBeTruthy(),
+    );
+    expect(
+      choices.getByRole("button", { name: "Eskisi kalsın: Örnek Açıklama 0001" }),
+    ).toBeTruthy();
+  });
+});
