@@ -276,13 +276,19 @@ describe("the source", () => {
     );
   }
 
-  it("lets only the Ekle panel, the Brain place and the review head use the shared yellow square (upload/Alive)", () => {
+  it("lets only the Ekle panel, the Brain place and the review head use the shared yellow square (upload/Alive; the research rounds show it for a round that runs)", () => {
     const users = linesWith(
       /from\s+["'][^"']*upload\/Alive(\.js)?["']|from\s+["']\.\/Alive(\.js)?["']/,
     )
       .map((at) => at.replace(/:\d+$/, ""))
       .sort();
-    expect(users).toEqual(["places/Brain.tsx", "review/Review.tsx", "upload/EklePanel.tsx"]);
+    expect(users).toEqual([
+      "places/Brain.tsx",
+      "research/Rounds.tsx",
+      "research/StartWindow.tsx",
+      "review/Review.tsx",
+      "upload/EklePanel.tsx",
+    ]);
   });
 
   it("never changes the case of text, by CSS or by code", () => {
@@ -326,7 +332,7 @@ describe("the source", () => {
     expect(linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped)).toEqual([
       "places/NewBrain.tsx:106",
       // The same dialog backdrop, in the research start window.
-      "research/StartWindow.tsx:413",
+      "research/StartWindow.tsx:453",
     ]);
   });
 

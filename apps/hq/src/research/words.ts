@@ -54,6 +54,26 @@ export const words = {
   noCap: "Aylık sınır tanımlı değil; tur başlamaz.",
   cap: (cap: string, room: string | null) =>
     `Bu tur en çok ${cap} $ harcar. Bu ay kalan: ${room === null ? "…" : `${room} $`}.`,
+  headAgain: (name: string) => `BİR TUR DAHA · ${name}`,
+  again: "BİR TUR DAHA",
+  againNote: "Yeni tur açık sorulardan başlar; okunmuş sayfalar yeniden okunmaz.",
+  running: "Bir tur sürüyor. Bitince yenisini başlatabilirsiniz.",
+  alreadyRunning: "Bir tur zaten sürüyor.",
+  rounds: "SON TURLAR",
+  noRounds: "Bu Beyinde henüz tur yok.",
+  allRounds: (n: number) => `Tümü (${n.toLocaleString("tr-TR")})`,
+  lastTwenty: "Son 20 tur gösterilir.",
+  deckShort: "Sunum",
+  roundCounts: (a: number, q: number, pages: number, claims: number, gaps: number) =>
+    `${a.toLocaleString("tr-TR")}/${q.toLocaleString("tr-TR")} soru · ${pages.toLocaleString("tr-TR")} sayfa · ${claims.toLocaleString("tr-TR")} yeni bilgi · ${gaps.toLocaleString("tr-TR")} açık soru`,
+  state: {
+    queued: "Sırada",
+    running: "Çalışıyor",
+    waiting: "Bekliyor",
+    done: "Bitti",
+    failed: "Sorun çıktı",
+    stopped: "Durduruldu",
+  },
   started: (word: string, questions: number) => `Araştırma başladı: ${word}, ${questions} soru.`,
   refused: {
     budget_reached: "Aylık sınır doldu; bu tur şimdi başlatılamaz.",
