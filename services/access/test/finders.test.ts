@@ -209,9 +209,12 @@ describe("findIdentifiers: values that touch", () => {
     const many = findIdentifiers(`Örnek ${phone.repeat(120)}`);
     expect(many).toHaveLength(120);
     expect(many.every((s, i) => s.kind === "phone" && s.start === 6 + 11 * i)).toBe(true);
-    // The first pass finds values that touch, so a second pass looks again around them. With
-    // one pass allowed, the whole text is one value.
-    const glued = `Örnek ${PHONE}${MAIL} son.`;
+    // Two values that touch only each other free nothing when both are blanked: one pass does.
+    const pair = `Örnek ${PHONE}${MAIL} son.`;
+    expect(findIdentifiers(pair, 500, 1).map((s) => s.kind)).toEqual(["phone", "email"]);
+    // The first pass finds a value that touches a sign, so a second pass looks again around it.
+    // With one pass allowed, the whole text is one value.
+    const glued = `Örnek ${PHONE}${MAIL}, son.`;
     expect(findIdentifiers(glued, 500, 2).map((s) => s.kind)).toEqual(["phone", "email"]);
     expect(findIdentifiers(glued, 500, 2)).toEqual(findIdentifiers(glued));
     expect(findIdentifiers(glued, 500, 1)).toEqual([

@@ -358,7 +358,8 @@ function cardInRun(base: number, run: string): Found[] {
 //   2. Where two values overlap, the earlier kind wins; a loser that reaches past every winner
 //      joins the winner it overlaps, so no character any finder marked is left out. A joined span
 //      takes the kind of its longest part (the earlier kind, then the earlier start, on a tie).
-//   3. Where a value it found touches a character that is not white space, blanking the value
+//   3. Where a value it found touches a character that is not white space and not inside
+//      another value of the pass, blanking the value
 //      gives that character a boundary it did not have. So it runs again, with every value found
 //      blanked, over the text around those values, until a pass finds none that touches. If
 //      MAX_PASSES passes still find one, the whole text is one value.
@@ -735,6 +736,12 @@ function touching(t: Points, found: Found[]): Found[] {
   return out;
 }
 
+/** Some place of the span holds `v` in `taken`: a plain loop, with no view made per span. */
+function holds(taken: Uint8Array, s: Found, v: number): boolean {
+  for (let i = s.start; i < s.end; i++) if (taken[i] === v) return true;
+  return false;
+}
+
 /** The values of one pass, in code points, sorted by start, never overlapping (2. above). */
 function onePass(t: Points): Found[] {
   const found = t.spans(0, t.length);
@@ -745,7 +752,7 @@ function onePass(t: Points): Found[] {
   const kept: Found[] = [];
   const lost: Found[] = [];
   for (const span of [...touch, ...found]) {
-    if (taken.subarray(span.start, span.end).includes(1)) {
+    if (holds(taken, span, 1)) {
       lost.push(span);
     } else {
       taken.fill(1, span.start, span.end);
@@ -753,7 +760,7 @@ function onePass(t: Points): Found[] {
     }
   }
   // A loser that reaches past the winners joins the winner it overlaps.
-  const wider = lost.filter((s) => taken.subarray(s.start, s.end).includes(0));
+  const wider = lost.filter((s) => holds(taken, s, 0));
   if (wider.length === 0) return kept.sort((a, b) => a.start - b.start);
   const out: Found[] = [];
   let group: Found[] = [];
@@ -811,12 +818,18 @@ function around(spans: Found[], n: number): [number, number][] {
   return out;
 }
 
-/** The span touches a character that is not white space: blanking it gives that character a
- * boundary it did not have, so the next pass may find more. */
-function touches(t: Points, s: Found): boolean {
-  const before = t.chars[s.start - 1];
-  const after = t.chars[s.end];
-  return (before !== undefined && !isSpace(before)) || (after !== undefined && !isSpace(after));
+/** The spans of `found` that touch a character that is not white space and lies outside every
+ * span of `found`: blanking the span gives that character a boundary it did not have, so the next
+ * pass may find more. A neighbour inside another span of the same pass is blanked too, which
+ * frees nothing between them, so it does not count. */
+function touchingOnes(t: Points, found: Found[]): Found[] {
+  const cover = new Uint8Array(t.length);
+  for (const s of found) cover.fill(1, s.start, s.end);
+  const free = (i: number) => {
+    const c = t.chars[i];
+    return c !== undefined && cover[i] !== 1 && !isSpace(c);
+  };
+  return found.filter((s) => free(s.start - 1) || free(s.end));
 }
 
 const FINDERS = [ibanSpans, tcSpans, phoneSpans, emailSpans, plateSpans, cardSpans];
@@ -845,7 +858,7 @@ export function findIdentifiers(text: string, limit = MAX_SPANS, passes = MAX_PA
   let found = onePass(first);
   const spans: Found[] = [...found];
   let work = first;
-  let touched = found.filter((s) => touches(work, s));
+  let touched = touchingOnes(work, found);
   for (let pass = 1; pass < passes && touched.length > 0; pass++) {
     work = new Points(blanked(work, found));
     found = [];
@@ -856,7 +869,7 @@ export function findIdentifiers(text: string, limit = MAX_SPANS, passes = MAX_PA
       }
     }
     spans.push(...found);
-    touched = found.filter((s) => touches(work, s));
+    touched = touchingOnes(work, found);
   }
   let out = spans;
   if (touched.length > 0) {

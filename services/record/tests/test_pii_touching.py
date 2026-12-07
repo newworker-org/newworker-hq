@@ -115,9 +115,12 @@ def test_runs_again_while_a_pass_finds_more_and_marks_the_whole_text_past_the_la
     many = find(f"Örnek {phone * 120}")
     assert len(many) == 120
     assert all(s.kind == "phone" and s.start == 6 + 11 * i for i, s in enumerate(many))
-    # The first pass finds values that touch, so a second pass looks again around them. With
-    # one pass allowed, the whole text is one value.
-    glued = f"Örnek {PHONE}{MAIL} son."
+    # Two values that touch only each other free nothing when both are blanked: one pass does.
+    pair = f"Örnek {PHONE}{MAIL} son."
+    assert [s.kind for s in find(pair, passes=1)] == ["phone", "email"]
+    # The first pass finds a value that touches a sign, so a second pass looks again around it.
+    # With one pass allowed, the whole text is one value.
+    glued = f"Örnek {PHONE}{MAIL}, son."
     assert [s.kind for s in find(glued, passes=2)] == ["phone", "email"]
     assert find(glued, passes=2) == find(glued)
     assert [(s.kind, s.start, s.end) for s in find(glued, passes=1)] == [("phone", 0, len(glued))]

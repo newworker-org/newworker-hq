@@ -326,7 +326,8 @@ def _all_spans(body: str) -> list[Span]:
 #   2. Where two values overlap, the earlier kind wins; a loser that reaches past every winner
 #      joins the winner it overlaps, so no character any finder marked is left out. A joined span
 #      takes the kind of its longest part (the earlier kind, then the earlier start, on a tie).
-#   3. Where a value it found touches a character that is not white space, blanking the value
+#   3. Where a value it found touches a character that is not white space and not inside
+#      another value of the pass, blanking the value
 #      gives that character a boundary it did not have. So it runs again, with every value found
 #      blanked, over the text around those values, until a pass finds none that touches. If
 #      MAX_PASSES passes still find one, the whole text is one value.
@@ -701,7 +702,7 @@ def find(body: str, *, passes: int = MAX_PASSES) -> list[Span]:
     found = _one_pass(body)
     spans = list(found)
     work = body
-    touched = [s for s in found if _touches(work, s)]
+    touched = _touching_ones(work, found)
     for _ in range(passes - 1):
         if not touched:
             break
@@ -713,7 +714,7 @@ def find(body: str, *, passes: int = MAX_PASSES) -> list[Span]:
                     continue
                 found.append(Span(s.kind, low + s.start, low + s.end))
         spans.extend(found)
-        touched = [s for s in found if _touches(work, s)]
+        touched = _touching_ones(work, found)
     if touched:
         first = min(spans, key=lambda s: s.start)
         return [Span(first.kind, 0, n)]
@@ -733,13 +734,20 @@ def _around(spans: Sequence[Span], n: int) -> list[tuple[int, int]]:
     return out
 
 
-def _touches(body: str, span: Span) -> bool:
-    """The span touches a character that is not white space: blanking it gives that character a
-    boundary it did not have, so the next pass may find more."""
-    before = span.start - 1
-    return (before >= 0 and not body[before].isspace()) or (
-        span.end < len(body) and not body[span.end].isspace()
-    )
+def _touching_ones(body: str, found: Sequence[Span]) -> list[Span]:
+    """The spans of `found` that touch a character that is not white space and lies outside every
+    span of `found`: blanking the span gives that character a boundary it did not have, so the
+    next pass may find more. A neighbour inside another span of the same pass is blanked too,
+    which frees nothing between them, so it does not count."""
+    n = len(body)
+    cover = bytearray(n)
+    for s in found:
+        cover[s.start : s.end] = b"\x01" * (s.end - s.start)
+
+    def free(i: int) -> bool:
+        return 0 <= i < n and not cover[i] and not body[i].isspace()
+
+    return [s for s in found if free(s.start - 1) or free(s.end)]
 
 
 def _blanked(body: str, spans: Sequence[Span]) -> str:
