@@ -75,8 +75,10 @@ const brains = createRoute({
   getParentRoute: () => root,
   path: "brains",
   component: Brains,
-  validateSearch: (search: Record<string, unknown>): { yeni?: 1 } =>
-    search.yeni === 1 || search.yeni === "1" ? { yeni: 1 } : {},
+  validateSearch: (search: Record<string, unknown>): { yeni?: 1; arastir?: 1 } => ({
+    ...(search.yeni === 1 || search.yeni === "1" ? { yeni: 1 as const } : {}),
+    ...(search.arastir === 1 || search.arastir === "1" ? { arastir: 1 as const } : {}),
+  }),
 });
 
 const routeTree = root.addChildren([

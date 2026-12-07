@@ -4,6 +4,7 @@
 import type { BrainCard } from "@hq/contracts";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { brainsQuery, useAsked } from "../api/queries.js";
+import { NewResearch } from "../research/StartWindow.js";
 import { Page } from "../ui/bits.js";
 import { shortDay } from "../ui/dates.js";
 import { Empty, Unready } from "../ui/states.js";
@@ -133,10 +134,19 @@ const route = getRouteApi("/brains");
 
 export function Brains() {
   const asked = useAsked(brainsQuery);
+  const search = route.useSearch();
   // Our own Brain is the first group. A state without a group (archived) is not listed.
   const others = asked.data?.brains.filter((b) => GROUPS.some((g) => g.state === b.state));
   return (
-    <Page title="Beyinler" action={<NewBrain startOpen={route.useSearch().yeni === 1} />}>
+    <Page
+      title="Beyinler"
+      action={
+        <div className="flex items-center gap-2">
+          <NewResearch startOpen={search.arastir === 1} />
+          <NewBrain startOpen={search.yeni === 1} />
+        </div>
+      }
+    >
       {others === undefined ? (
         <Unready asked={asked} />
       ) : others.length === 0 ? (

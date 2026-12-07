@@ -11,6 +11,7 @@ import { frameKind } from "../frame/kind.js";
 import { useView } from "../frame/View.js";
 import { BrainMapView } from "../map/BrainMapView.js";
 import type { MapView } from "../map/types.js";
+import { BrainResearch } from "../research/StartWindow.js";
 import { useWait } from "../shell/wait.js";
 import { button, H1, middle, Page, useTitle } from "../ui/bits.js";
 import { Empty, Unready } from "../ui/states.js";
@@ -65,6 +66,8 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   const [stirring, setStirring] = useState(false);
   const queries = useQueryClient();
   const canAdd = brain.state !== "archived";
+  // Only a company Brain is researched, and only in Biz.
+  const canResearch = canAdd && brain.kind === "company" && view === "our";
 
   // New bilgi has landed: ask for the Map again, and let it answer once (no loop).
   const seen = useRef(upload.claims);
@@ -115,12 +118,15 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
               map={map}
               view={view}
               end={
-                canAdd && !panel ? (
-                  <button type="button" onClick={() => setPanel(true)} className={button(true)}>
-                    EKLE
-                    {upload.moving && working && <Alive className="live-blink ml-2" />}
-                  </button>
-                ) : undefined
+                <>
+                  {canResearch && <BrainResearch brain={brain} />}
+                  {canAdd && !panel && (
+                    <button type="button" onClick={() => setPanel(true)} className={button(true)}>
+                      EKLE
+                      {upload.moving && working && <Alive className="live-blink ml-2" />}
+                    </button>
+                  )}
+                </>
               }
             />
           </div>
