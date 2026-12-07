@@ -439,3 +439,73 @@ describe("workers/research-close.yaml", () => {
     expect((config.areas * config.factsPerArea * config.factChars) / 4).toBeLessThanOrEqual(40_000);
   });
 });
+
+describe("at scale (review 2, finding 3)", () => {
+  it("the largest call the config allows: 3,000 facts of 2,000 letters, a card of 1,000 who values, in one pass", () => {
+    const n = 100 * 30;
+    const big = closeFacts(
+      Array.from({ length: n }, (_, i) => ({
+        id: `s${i}`,
+        record_id: null,
+        grp: i % 10 === 0 ? "~people" : "org",
+        label: "Kuruluş",
+        body: `Örnek${i} kelime${i % 97} ${"Örnek Mobilya ofis mobilyası yapar. ".repeat(60)}`,
+        sensitivity: i % 7 === 0 ? 3 : 2,
+      })),
+      2000,
+    );
+    const card: CompanyCard = {
+      title: null,
+      tags: [],
+      groups: [
+        {
+          key: "who",
+          fields: Array.from({ length: 1000 }, (_, i) => ({
+            label: `L${i}`,
+            value: `Örnek Kişi${i} genel müdür`,
+            state: "found" as const,
+          })),
+        },
+      ],
+      voice: null,
+      for_us: [],
+    };
+    const refs = big
+      .filter((f) => f.grp !== "~people" && f.sensitivity < 3)
+      .slice(0, 100)
+      .map((f) => f.ref);
+    const labels = (Object.entries(config.labels) as [string, string[]][]).flatMap(([g, ls]) =>
+      ls.map((l) => field(g, l, "Örnek Mobilya ofis mobilyası yapar", refs)),
+    );
+    const reply = JSON.stringify({
+      title: { text: "Örnek Mobilya", refs },
+      tags: Array.from({ length: 20 }, (_, i) => ({ text: `mobilya ${i}`, refs })),
+      fields: labels,
+      voice: { text: "Örnek Mobilya ofis mobilyası yapar.", refs },
+      pack: "mobilya",
+    });
+    const t0 = performance.now();
+    expect(closeLevel(big, card)).toBe(3);
+    const request = closeRequest({
+      brainName: "Örnek Mobilya",
+      card,
+      facts: big,
+      packs: [],
+      config,
+      draw: () => "kxq",
+    });
+    const r = readClose(reply, big, PACKS, config, card);
+    const m = mergeFound(
+      card,
+      r ?? { title: null, tags: [], fields: [], voice: null },
+      config.tagsMax,
+    );
+    const ms = performance.now() - t0;
+    expect(request.length).toBeGreaterThan(n * 1000);
+    expect(r?.title).toBe("Örnek Mobilya");
+    // Every part cites 100 clean facts: every label of every group is kept.
+    expect(r?.fields).toHaveLength(labels.length);
+    expect(m).not.toBe("unreadable");
+    expect(ms).toBeLessThan(3000);
+  });
+});
