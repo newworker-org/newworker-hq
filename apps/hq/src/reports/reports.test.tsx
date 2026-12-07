@@ -242,7 +242,34 @@ describe("the editions", () => {
     expect(list.getAllByRole("listitem")).toHaveLength(50);
   });
 
-  it("an older edition: the banner, its own lead and the way back", async () => {
+  it("choosing an edition keeps the open list and the writing mark", async () => {
+    const editions = Array.from({ length: 20 }, (_, i) => ({
+      id: uuid(30000 + i),
+      edition: 20 - i,
+      room: false,
+      frozen: true,
+      written_at: "2026-12-03T10:00:00+03:00",
+      written_by: "reporter",
+    }));
+    const tenth = editions[9]?.id ?? "";
+    const { user } = open(`/brains/${SLUG}/reports`, {
+      ...base,
+      [`GET ${api}/reports?scope=brain`]: [200, reportsOf(view(editions[0]?.id ?? REPORT, 20), editions)],
+      [`GET ${api}/reports/${tenth}`]: [200, { report: view(tenth, 11) }],
+    });
+    await user.click(await screen.findByRole("button", { name: "Yeniden yaz" }));
+    expect(await screen.findByText("Raporcu yazıyor.")).toBeTruthy();
+    const list = within(screen.getByRole("region", { name: "Baskılar" }));
+    await user.click(list.getByRole("button", { name: "Tümü (20)" }));
+    await user.click(list.getByRole("link", { name: "11. baskı · 3 Ara" }));
+    expect(await screen.findByText("Bu eski bir baskı. En yenisi: 20. baskı.")).toBeTruthy();
+    const after = within(screen.getByRole("region", { name: "Baskılar" }));
+    expect(after.getAllByRole("listitem")).toHaveLength(20);
+    expect(after.getByText("Gösterilen")).toBeTruthy();
+    expect(screen.getByText("Raporcu yazıyor.")).toBeTruthy();
+  });
+
+    it("an older edition: the banner, its own lead and the way back", async () => {
     open(`/brains/${SLUG}/reports?baski=${OLDER}`, base);
     expect(await screen.findByText("Bu eski bir baskı. En yenisi: 2. baskı.")).toBeTruthy();
     expect(screen.getByText(/Eski baskının ilk cümlesi/)).toBeTruthy();

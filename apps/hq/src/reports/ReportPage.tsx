@@ -112,23 +112,23 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
   const first = latest === null;
   useVerb(first ? "report" : "rewrite", () => void request(), reports.data !== undefined);
 
-  if (
-    reports.data === undefined ||
-    (baski !== undefined && older.data === undefined && older.code === null)
-  ) {
+  if (reports.data === undefined) {
     return (
       <div data-middle="" className={`${middle} px-gutter pt-4 pb-12 desk:pt-gutter`}>
         <Waiting asked={reports} />
       </div>
     );
   }
-  if (baski !== undefined && older.data === undefined) {
+  // A chosen edition that failed to come is said in full; one still on its way waits in the body
+  // alone, so the editions list and the writing mark stay as they are.
+  if (baski !== undefined && older.data === undefined && older.code !== null) {
     return (
       <div data-middle="" className={`${middle} px-gutter pt-4 pb-12 desk:pt-gutter`}>
         <Waiting asked={older} />
       </div>
     );
   }
+  const olderComing = baski !== undefined && older.data === undefined;
 
   // An edition of another scope or another key (any report of this Brain answers GET reports/:id) is not this page's.
   const foreign = older.data?.report;
@@ -224,7 +224,9 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
               </Link>
             </p>
           )}
-          {body === undefined ? (
+          {olderComing ? (
+            <Waiting asked={older} />
+          ) : body === undefined ? (
             <Note>{WORDS.empty}</Note>
           ) : (
             <>

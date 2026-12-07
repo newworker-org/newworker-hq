@@ -9,7 +9,7 @@ import { ReportPage } from "./ReportPage.js";
 export function BrainReport() {
   const { slug } = useParams({ from: "/brains/$slug/reports" });
   const { baski } = useSearch({ from: "/brains/$slug/reports" });
-  return <ReportPage key={`${slug}:${baski}`} slug={slug} aim={{ scope: "brain" }} baski={baski} />;
+  return <ReportPage key={slug} slug={slug} aim={{ scope: "brain" }} baski={baski} />;
 }
 
 export function GroupReport() {
