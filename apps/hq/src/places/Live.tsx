@@ -2,8 +2,8 @@
 // The frame asks GET /api/live once a second (shell/liveFeed.tsx); this page shows what it got.
 
 import { useQuery } from "@tanstack/react-query";
-import { meQuery } from "../api/queries.js";
 import type { FailureCode } from "../api/client.js";
+import { meQuery } from "../api/queries.js";
 import { type LiveStep, useLiveState } from "../shell/liveFeed.js";
 import { costWord, hhmm, stepLine } from "../shell/stepLine.js";
 import { Note, Page } from "../ui/bits.js";
@@ -24,10 +24,7 @@ export function dayHead(moment: string, now: Date): string {
 }
 
 /** The steps (newest first) in runs of one day, each run under its head. */
-export function byDay(
-  steps: readonly LiveStep[],
-  now: Date,
-): { day: string; steps: LiveStep[] }[] {
+export function byDay(steps: readonly LiveStep[], now: Date): { day: string; steps: LiveStep[] }[] {
   const days: { day: string; steps: LiveStep[] }[] = [];
   for (const step of steps) {
     const day = dayHead(step.at, now);
@@ -44,7 +41,9 @@ function Row({ step, money }: { step: LiveStep; money: boolean }) {
     <li
       data-live-step=""
       className={`grid h-9 items-center gap-4 border-t border-grey-2 px-pad first:border-t-0 ${
-        money ? "grid-cols-[56px_minmax(0,1fr)_minmax(0,22%)_72px]" : "grid-cols-[56px_minmax(0,1fr)_minmax(0,22%)]"
+        money
+          ? "grid-cols-[56px_minmax(0,1fr)_minmax(0,22%)_72px]"
+          : "grid-cols-[56px_minmax(0,1fr)_minmax(0,22%)]"
       }`}
     >
       <span className="num whitespace-nowrap text-grey-5">{hhmm(step.at)}</span>

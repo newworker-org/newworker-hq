@@ -5,7 +5,8 @@ import { step } from "../test/fixtures.js";
 import { CONTRACT_VERBS, costWord, hhmm, STEP_VERB_WORDS, stepLine } from "./stepLine.js";
 
 const line = (rest: Parameters<typeof step>[1]) => stepLine(step(1, rest));
-const RAW = /[0-9a-f]{8}-|change_set|record:|claim:|\bthings?\b|\bkeys?\b|\bmatches\b|\blines?\b|olmadı olmadı/;
+const RAW =
+  /[0-9a-f]{8}-|change_set|record:|claim:|\bthings?\b|\bkeys?\b|\bmatches\b|\blines?\b|olmadı olmadı/;
 
 describe("the one Turkish line of a step", () => {
   it("names the file, then what was done, then what it gave", () => {
@@ -14,7 +15,10 @@ describe("the one Turkish line of a step", () => {
 
   it("walks the verbs of docs/contracts/events.md: every one has a word", () => {
     const text = readFileSync(resolve(process.cwd(), "../../docs/contracts/events.md"), "utf8");
-    const listed = /^Verbs: (.+)\.$/m.exec(text)?.[1]?.match(/`([a-z_]+)`/g)?.map((v) => v.slice(1, -1));
+    const listed = /^Verbs: (.+)\.$/m
+      .exec(text)?.[1]
+      ?.match(/`([a-z_]+)`/g)
+      ?.map((v) => v.slice(1, -1));
     expect(listed?.length).toBeGreaterThan(10);
     expect(CONTRACT_VERBS).toEqual(listed);
     for (const verb of listed ?? []) expect(STEP_VERB_WORDS[verb], verb).toBeTruthy();
@@ -34,7 +38,13 @@ describe("the one Turkish line of a step", () => {
       "claim:00000000-46ee-4a1b-9c1d-000000000001",
       "whatever_engine_code",
     ];
-    for (const verb of [...CONTRACT_VERBS, "answered", "timed", "end_dates_applied", "replace_applied"]) {
+    for (const verb of [
+      ...CONTRACT_VERBS,
+      "answered",
+      "timed",
+      "end_dates_applied",
+      "replace_applied",
+    ]) {
       for (const state of ["ok", "failed", "skipped", "blocked"] as const) {
         for (const target of [null, ...shapes]) {
           const said = line({ verb, target, state });
@@ -46,7 +56,13 @@ describe("the one Turkish line of a step", () => {
   });
 
   it("a detail with no mapping shows the step's own name alone", () => {
-    expect(line({ verb: "sorted", target: "record:a8e4aaaa-46ee-4a1b-9c1d-000000000001 to:e5270000-46ee-4a1b-9c1d-000000000002" })).toBe("Dosya sıralandı");
+    expect(
+      line({
+        verb: "sorted",
+        target:
+          "record:a8e4aaaa-46ee-4a1b-9c1d-000000000001 to:e5270000-46ee-4a1b-9c1d-000000000002",
+      }),
+    ).toBe("Dosya sıralandı");
     expect(line({ verb: "merged", target: "whatever_engine_code" })).toBe("Birleştirildi");
   });
 
@@ -56,7 +72,9 @@ describe("the one Turkish line of a step", () => {
   });
 
   it("counts read from the engine come out in Turkish", () => {
-    expect(line({ verb: "read", target: "42 things, 0 keys, 6 matches" })).toBe("Okundu: 6 eşleşme");
+    expect(line({ verb: "read", target: "42 things, 0 keys, 6 matches" })).toBe(
+      "Okundu: 6 eşleşme",
+    );
     expect(line({ verb: "wrote", target: "0 lines" })).toBe("Yazıldı: 0 satır");
   });
 });

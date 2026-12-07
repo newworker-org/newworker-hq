@@ -102,7 +102,8 @@ const count = (n: string) => Number(n).toLocaleString("tr-TR");
 const ID_SHAPE = /^[a-z_]+:[0-9a-f-]{6,}/i;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-/i;
 /** Plain English words an engine target is made of. */
-const ENGLISH = /\b(things?|keys?|matches|lines?|of|round|pass|reads?|waiting|replace|record|judged|to)\b/i;
+const ENGLISH =
+  /\b(things?|keys?|matches|lines?|of|round|pass|reads?|waiting|replace|record|judged|to)\b/i;
 
 /**
  * What the detail of a step says: the name to put first, and a short tail. A file name, an address's
@@ -120,7 +121,11 @@ export function detailOf(verb: string, target: string | null): Detail {
   const lines = /^(\d+) lines?$/.exec(text);
   if (lines) return { name: null, tail: `${count(lines[1] ?? "0")} satır` };
   const replaced = /^replace (\d+) of (\d+)$/.exec(text);
-  if (replaced) return { name: null, tail: `${count(replaced[2] ?? "0")} satırdan ${count(replaced[1] ?? "0")}` };
+  if (replaced)
+    return {
+      name: null,
+      tail: `${count(replaced[2] ?? "0")} satırdan ${count(replaced[1] ?? "0")}`,
+    };
   const round = /^round pass (\d+)/.exec(text);
   if (round) return { name: `Araştırma turu ${round[1]}`, tail: null };
   if (/^report:/.test(text)) return { name: "Rapor", tail: null };
@@ -148,7 +153,8 @@ export function stepLine(step: Pick<LiveStep, "verb" | "target" | "state" | "cla
   const { name, tail } = detailOf(step.verb, step.target);
   const done = STATE_WORDS[step.state] ?? STEP_VERB_WORDS[step.verb] ?? "işlem yapıldı";
   const said = name === null ? upper(done) : `${name} ${done}`;
-  const more = step.state === "ok" && step.claims > 0 ? `${count(String(step.claims))} bilgi` : tail;
+  const more =
+    step.state === "ok" && step.claims > 0 ? `${count(String(step.claims))} bilgi` : tail;
   return more === null ? said : `${said}: ${more}`;
 }
 

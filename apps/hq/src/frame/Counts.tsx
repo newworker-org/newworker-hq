@@ -35,7 +35,8 @@ export function countParts(
     parts.push({ key: "bag", n: map.total.ties, word: "bağ" });
     parts.push({ key: "bosluk", n: map.total.holes, word: "boşluk" });
   }
-  if (waiting !== null) parts.push({
+  if (waiting !== null)
+    parts.push({
       key: "bekliyor",
       n: waiting,
       word: "bekliyor",

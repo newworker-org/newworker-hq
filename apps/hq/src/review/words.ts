@@ -56,7 +56,8 @@ export const W = {
   sentenceFacts: "Bu cümlenin dayandığı bilgiler",
   totalLine: (files: number, pages: number, facts: number) =>
     `${files.toLocaleString("tr-TR")} dosya, ${pages.toLocaleString("tr-TR")} sayfa, ${facts.toLocaleString("tr-TR")} bilgi`,
-  pii: (n: number) => `${n.toLocaleString("tr-TR")} bölümde kişisel veri bulundu; yalnızca 3. düzey ve üstü görür.`,
+  pii: (n: number) =>
+    `${n.toLocaleString("tr-TR")} bölümde kişisel veri bulundu; yalnızca 3. düzey ve üstü görür.`,
   liveNoWait: (n: number) => `${n.toLocaleString("tr-TR")} bilgi onay beklemeden Beyne girdi.`,
   lookAtFiles: "Tek tek bakmak için Dosyalar'da bir dosyayı aç.",
   /** The drop's own number: facts of this drop that still wait for a decision and are not listed above. */

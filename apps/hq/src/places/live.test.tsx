@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, jump, open, type Replies, type Reply, signedIn } from "../test/open.js";
@@ -97,7 +97,8 @@ const rows = () =>
   Array.from(document.querySelectorAll("[data-live-step]"), (li) =>
     Array.from(li.children, (c) => c.textContent),
   );
-const listed = () => waitFor(() => expect(document.querySelector("[data-live-step]")).not.toBeNull());
+const listed = () =>
+  waitFor(() => expect(document.querySelector("[data-live-step]")).not.toBeNull());
 
 let hidden = false;
 Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
@@ -174,7 +175,11 @@ describe("Live", () => {
     expect(rows()).toHaveLength(2);
     await waitFor(() => expect(rows()).toHaveLength(3), wait);
     await waitFor(() => expect(count("GET /api/live?after=3")).toBeGreaterThanOrEqual(1), wait);
-    expect(rows().map((r) => r[1]?.replace(/(Ajan|Model denemesi)$/, ""))).toEqual(["Annual report 2025 yazıldı: 2 bilgi", "Okundu", "Sıraya alındı"]);
+    expect(rows().map((r) => r[1]?.replace(/(Ajan|Model denemesi)$/, ""))).toEqual([
+      "Annual report 2025 yazıldı: 2 bilgi",
+      "Okundu",
+      "Sıraya alındı",
+    ]);
     expect(count("GET /api/live")).toBe(1);
     expect(count("GET /api/live?after=2")).toBe(1);
   });

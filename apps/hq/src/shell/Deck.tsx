@@ -12,9 +12,9 @@
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { workerWord } from "../ui/words.js";
 import type { LiveStep } from "./liveFeed.js";
+import { hhmm, stepLine } from "./stepLine.js";
 import { isWaitNote, RUNNING_MS, type Wait, waitOf } from "./wait.js";
 import { waitingWords } from "./waitWords.js";
-import { hhmm, stepLine } from "./stepLine.js";
 import { ZoneButton } from "./ZoneButton.js";
 
 export { RUNNING_MS };

@@ -99,7 +99,9 @@ export async function claimCounts(tx: Tx, brainId: string, kind?: BrainKind): Pr
                 : "(select count(*)::int " + HOLES_FROM + ")"
             } as gaps,
             max(created_at) as newest${
-              kind === undefined ? "" : `,\n            (select count(*)::int ${HOLES_FROM}) as holes`
+              kind === undefined
+                ? ""
+                : `,\n            (select count(*)::int ${HOLES_FROM}) as holes`
             }
        from claim where brain_id = $1`,
     kind === undefined ? [brainId] : [brainId, kind],
