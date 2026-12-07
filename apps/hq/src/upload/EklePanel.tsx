@@ -118,7 +118,7 @@ function Line({
             {item.path}
           </span>
         )}
-        {stoppable(item) && (
+        {stoppable(item) && item.telling !== true && (
           <button
             type="button"
             aria-label={`Durdur: ${item.name}`}
@@ -180,6 +180,8 @@ export function EklePanel({
   const unknown = live.steps === undefined && live.failed === null;
   const wait: WaitIn = { working: here.running || unknown, reason: here.reason };
   const failed = items.filter((i) => i.phase === "failed").length;
+  // Files the Brain already had, still being told to it: Durdur stops them, Temizle waits for them.
+  const telling = items.filter((i) => i.telling === true).length;
   // What needs a person comes first, so it is never lost below the 50th line.
   const urgent = (i: Item) =>
     i.phase === "failed" || i.phase === "refused" || i.line?.state === "needs_you" ? 0 : 1;
@@ -273,6 +275,7 @@ export function EklePanel({
                 </>
               )}
               {upload.hidden > 0 && ` · ${upload.hidden} gizli dosya atlandı`}
+              {telling > 0 && ` · ${telling} dosya Beyne bildiriliyor, Temizle bunu bekler`}
             </span>
             {items.some(stoppable) && (
               <button

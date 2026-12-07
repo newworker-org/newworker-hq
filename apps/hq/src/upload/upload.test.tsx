@@ -80,6 +80,13 @@ const server = {
   finishCalls: 0,
   /** How many of the next abort calls fail with 503 (the line is down). */
   abortFails: 0,
+  /** How long a tell (POST uploads) takes, how many are out now, the most at once, and how many came. */
+  tellDelay: 0,
+  tellActive: 0,
+  tellPeak: 0,
+  tellCalls: 0,
+  /** When set, POST uploads answers this for a file the Brain has (it is gone and refused). */
+  tellRefusal: null as [number, unknown] | null,
   /** How long GET batches/:id takes, and how many of them are open at once (the peak). */
   batchDelay: 0,
   batchOpen: new Map<string, number>(),
@@ -122,6 +129,11 @@ beforeEach(() => {
     partFails: new Map(),
     held: new Map(),
     closed: new Map(),
+    tellDelay: 0,
+    tellActive: 0,
+    tellPeak: 0,
+    tellCalls: 0,
+    tellRefusal: null,
     batchDelay: 0,
     batchOpen: new Map(),
     batchPeak: new Map(),
@@ -193,6 +205,12 @@ beforeEach(() => {
       if (method === "POST" && tail === "/uploads") {
         const body = JSON.parse(text);
         if (server.has.has(body.sha256)) {
+          server.tellCalls += 1;
+          server.tellActive += 1;
+          server.tellPeak = Math.max(server.tellPeak, server.tellActive);
+          if (server.tellDelay > 0) await new Promise((r) => setTimeout(r, server.tellDelay));
+          server.tellActive -= 1;
+          if (server.tellRefusal) return json(...server.tellRefusal);
           server.told.push(body);
           return json(200, { skipped: "seen", record_id: uuid(800) });
         }
@@ -1380,6 +1398,7 @@ describe("the preflight", () => {
   it("1,000 files the Brain has: 1,000 tells, no file posted, no part, every line ends seen", async () => {
     const files = Array.from({ length: 1000 }, (_, i) => file(`Örnek kopya ${i}.txt`));
     for (const f of files) server.has.add(await shaOf(f.name));
+    server.tellDelay = 2;
     const user = userEvent.setup();
     mount();
     await user.upload(screen.getByLabelText("Dosya seç"), files);
@@ -1392,11 +1411,69 @@ describe("the preflight", () => {
     expect(server.uploads).toHaveLength(0);
     expect(server.parts).toHaveLength(0);
     expect(server.started).toHaveLength(0);
-    expect(server.peak).toBeLessThanOrEqual(4);
+    // The tells are counted by their own handler: the pace of 4 at a time is held, and was reached.
+    expect(server.tellPeak).toBeLessThanOrEqual(4);
+    expect(server.tellPeak).toBeGreaterThan(1);
+    expect(store.peak()).toBeLessThanOrEqual(4);
     const items = store.snapshot().items;
     expect(items).toHaveLength(1000);
     expect(items.every((i) => i.phase === "seen")).toBe(true);
   }, 90_000);
+
+  it("a start with every file taken out sends nothing and says so; a drop of seen files is made", async () => {
+    const store2 = createUploadStore(fast);
+    await store2.plan(SLUG, [{ file: file("Örnek çıkan.txt"), path: "" }]);
+    await waitFor(() => expect(store2.snapshot().plans[SLUG]?.step).toBe("ready"), {
+      timeout: 20_000,
+    });
+    const keys = (store2.snapshot().plans[SLUG]?.files ?? []).map((f) => f.key);
+    store2.takeOut(SLUG, keys, true);
+    store2.start(SLUG);
+    expect(store2.snapshot().nothing[SLUG]).toBe(
+      "Hiçbir dosya gönderilmedi: hepsini çıkardın. Bir yükleme yapılmadı.",
+    );
+    expect(server.batches).toHaveLength(0);
+    store2.reset();
+  });
+
+  it("a seen file the Brain no longer has and has no room for shows the storage sentence, not seen", async () => {
+    server.has.add(await shaOf("Örnek gitmiş.txt"));
+    server.tellRefusal = [409, { error: "storage_full" }];
+    const user = userEvent.setup();
+    mount();
+    await pick(user, "Dosya seç", file("Örnek gitmiş.txt"));
+    expect(await screen.findByText("Depolama dolu: bu dosya eklenmedi.")).toBeTruthy();
+    expect(screen.queryByText("Zaten Beyinde, atlandı.")).toBeNull();
+    expect(store.snapshot().items[0]).toMatchObject({ phase: "refused", why: "full" });
+  });
+
+  it("tells still to go are stopped by Durdur, the page asks before leaving, Temizle waits", async () => {
+    const files = Array.from({ length: 12 }, (_, i) => file(`Örnek bekleyen kopya ${i}.txt`));
+    for (const f of files) server.has.add(await shaOf(f.name));
+    server.tellDelay = 40;
+    const user = userEvent.setup();
+    mount();
+    await pick(user, "Dosya seç", files);
+    await waitFor(() => expect(server.tellCalls).toBeGreaterThan(0));
+    // Calls are still to go: the page asks, the panel says so and offers Durdur, Temizle is not there.
+    expect(store.snapshot().items.some((i) => i.telling === true)).toBe(true);
+    const leave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
+    expect(screen.getByText(/dosya Beyne bildiriliyor, Temizle bunu bekler/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Temizle" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Durdur" }));
+    await new Promise((r) => setTimeout(r, 200));
+    // The calls not yet sent were never sent; the lines stay seen; nothing keeps the page.
+    expect(server.tellCalls).toBeLessThan(12);
+    const items = store.snapshot().items;
+    expect(items).toHaveLength(12);
+    expect(items.every((i) => i.phase === "seen" && i.telling !== true)).toBe(true);
+    const after = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+    expect(await screen.findByRole("button", { name: "Temizle" })).toBeTruthy();
+  });
 
   it("a tell the Brain answers with an upload (the file is gone from it) goes on in parts", async () => {
     const name = "Örnek geri geldi.txt";

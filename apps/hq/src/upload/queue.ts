@@ -97,6 +97,8 @@ export type Item = {
   finishing?: boolean;
   /** A new version of this record (Yeni sürüm): sent in parts, kept out of the Ekle panel's list. */
   replaces?: string;
+  /** A file the Brain already had, whose call (no bytes) is still to go or out: the page asks before leaving. */
+  telling?: boolean;
 };
 
 /** A file the Brain has taken and no longer moves: it is read, or it waits for a person or is left out. */
@@ -112,6 +114,7 @@ export const moving = (item: Item): boolean =>
   item.phase === "hashing" ||
   item.phase === "waiting" ||
   item.phase === "sending" ||
+  item.telling === true ||
   (item.phase === "kept" && !atRest(item.line));
 
 /**
@@ -120,6 +123,7 @@ export const moving = (item: Item): boolean =>
  * how a kept file leaves).
  */
 export const stoppable = (item: Item): boolean =>
+  item.telling === true ||
   item.phase === "hashing" ||
   item.phase === "waiting" ||
   (item.phase === "sending" &&
@@ -235,9 +239,7 @@ function nothingWords(files: readonly PlanFile[]): string {
   const left = files.filter((f) => !f.out);
   if (left.length === 0)
     return "Hiçbir dosya gönderilmedi: hepsini çıkardın. Bir yükleme yapılmadı.";
-  if (left.every((f) => f.verdict === "seen"))
-    return "Hiçbir dosya gönderilmedi: hepsi zaten Beyinde. Yeni bir yükleme yapılmadı.";
-  return "Hiçbir dosya gönderilmedi: kalanlar zaten Beyinde ya da ekranda geri çevrildi. Yeni bir yükleme yapılmadı.";
+  return "Hiçbir dosya gönderilmedi: kalanlar boş ya da ekranda geri çevrildi. Yeni bir yükleme yapılmadı.";
 }
 
 export function createUploadStore(options: Options = {}) {
@@ -611,14 +613,15 @@ export function createUploadStore(options: Options = {}) {
         dateDoubted: doubted(rt.lastModified),
       };
       if (f.verdict === "seen") {
-        fresh.push({ ...base, phase: "seen" });
         // The Brain is still told of it, without its bytes, so the drop counts it (Tekrar) and lists it.
         // An empty file has no hash worth telling.
-        if (rt.sha256 !== undefined && f.bytes > 0) {
+        const tells = rt.sha256 !== undefined && f.bytes > 0;
+        fresh.push({ ...base, phase: "seen", ...(tells ? { telling: true } : {}) });
+        if (tells) {
           runtime.set(base.key, {
             source: rt.source,
             lastModified: rt.lastModified,
-            sha256: rt.sha256,
+            sha256: rt.sha256 as string,
             stage: "tell",
             queue: [],
             out: 0,
@@ -941,6 +944,9 @@ export function createUploadStore(options: Options = {}) {
     }
   }
 
+  /** The answers of the Brain that mean a file will never go in: said on its line, never "already in the Brain". */
+  const REFUSALS = ["storage_full", "too_large", "never_load", "bad_request", "brain_archived"];
+
   /** The drop's row is made before the first file of it goes. A batch from before a reload has one already. */
   const ready = async (batch: string) => (await batches.get(batch)) !== false;
 
@@ -1017,7 +1023,8 @@ export function createUploadStore(options: Options = {}) {
   /**
    * A file the preflight found in the Brain is still told to it, with no byte, so the drop counts it. The Brain
    * says "seen" and the line stays as it is. If it says it is no longer there (the file was removed meanwhile),
-   * the file goes on in parts like any other. A failed call leaves the line "seen": the file is in the Brain.
+   * the file goes on in parts like any other. A call that failed with no answer leaves the line "seen"; an
+   * answer that refuses the file (it is gone and the Brain has no room, say) makes the line a refused one.
    */
   async function tell(key: string, rt: Runtime) {
     const item = itemOf(key);
@@ -1058,10 +1065,15 @@ export function createUploadStore(options: Options = {}) {
         sha256: rt.sha256 as string,
         at: Date.now(),
       });
-      patch(key, { phase: "sending", inParts: true });
+      patch(key, { phase: "sending", inParts: true, telling: false });
       toParts(key);
-    } catch {
-      if (runtime.get(key) === rt) runtime.delete(key);
+    } catch (cause) {
+      if (runtime.get(key) !== rt) return;
+      if (REFUSALS.includes(failureCode(cause))) refuse(key, cause);
+      else runtime.delete(key);
+    } finally {
+      // Whatever came of the call, this line has nothing left to tell.
+      if (itemOf(key)?.telling) patch(key, { telling: false });
     }
   }
 
@@ -1245,6 +1257,11 @@ export function createUploadStore(options: Options = {}) {
       // A finish call in flight is let go on.
       if (rt?.stage === "finishing") continue;
       runtime.delete(i.key);
+      // A file the Brain already had: the tells not yet sent are dropped and the line stays "seen".
+      if (i.telling === true && i.phase === "seen") {
+        patch(i.key, { telling: false });
+        continue;
+      }
       // The abort is kept until the Brain answers, so one lost on the way is sent again.
       if (rt?.uploadId !== undefined) abortOpen(slug, rt.uploadId);
       patch(i.key, { phase: "halted", parts: undefined, inParts: false });
@@ -1443,7 +1460,13 @@ export function createUploadStore(options: Options = {}) {
   if (typeof window !== "undefined") {
     window.addEventListener("beforeunload", (event) => {
       if (
-        items.some((i) => i.phase === "hashing" || i.phase === "waiting" || i.phase === "sending")
+        items.some(
+          (i) =>
+            i.phase === "hashing" ||
+            i.phase === "waiting" ||
+            i.phase === "sending" ||
+            i.telling === true,
+        )
       ) {
         event.preventDefault();
       }
