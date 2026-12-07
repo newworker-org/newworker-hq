@@ -43,6 +43,8 @@ export type RoundTools = {
   counts(recordIds: string[]): Promise<RoundCounts>;
   /** The round's cap and what its tasks have spent or hold. */
   money(): Promise<{ capUsd: string; spentUsd: string }>;
+  /** Queues the round's close (brief W6): one a round. Null when no close card is current. */
+  queueClose(): Promise<string | null>;
 };
 
 export function roundTools(args: {
@@ -125,6 +127,10 @@ export function roundTools(args: {
       const root = await data.roundOf(taskId);
       if (root === null) throw new Error("the task is not the root of a round");
       return { capUsd: root.capUsd, spentUsd: await data.roundSpend(root.id) };
+    },
+    async queueClose() {
+      await ready();
+      return data.close.queue(args.brainId(), taskId);
     },
   };
 }

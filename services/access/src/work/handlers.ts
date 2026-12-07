@@ -7,6 +7,7 @@ import { answerer } from "./answerer.js";
 import { reporterHandler } from "./batch-report.js";
 import { changeApplyHandler } from "./change-apply.js";
 import { checker } from "./checker.js";
+import { type CloseConfig, readCloseConfig } from "./close-config.js";
 import { duzelticiHandler } from "./duzeltici.js";
 import { type DuzelticiConfig, readDuzelticiConfig } from "./duzeltici-config.js";
 import { graderHandler, type Release } from "./grader.js";
@@ -14,6 +15,7 @@ import { type GraderConfig, readGraderConfig } from "./grader-config.js";
 import { readSharedLocalParts } from "./match-config.js";
 import { matcherHandler } from "./matcher.js";
 import { reader } from "./reader.js";
+import { researchClose } from "./research-close.js";
 import { readResearchConfig } from "./research-config.js";
 import { researchPlan } from "./research-plan.js";
 import { type ReviewConfig, readReviewConfig } from "./review-config.js";
@@ -33,6 +35,7 @@ export function createHandlers(
   release: Release = {},
   duzeltici: DuzelticiConfig = readDuzelticiConfig(),
   review: ReviewConfig = readReviewConfig(),
+  close: CloseConfig = readCloseConfig(),
 ): Record<string, Handler> {
   return {
     ...HANDLERS,
@@ -43,5 +46,6 @@ export function createHandlers(
     "change-apply": changeApplyHandler(data),
     duzeltici: duzelticiHandler(data, duzeltici),
     reporter: reporterHandler(data, review),
+    "research-close": researchClose(data, close),
   };
 }

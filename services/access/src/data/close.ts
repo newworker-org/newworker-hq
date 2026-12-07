@@ -1,0 +1,197 @@
+// The close of a research round (brief W6, part A): queueing it at a round's end, the state it waits on, its
+// sample of facts, the packs it may pick, and the card and pack it writes. Every function takes the Brain's id.
+// The facts are read through scopeSample (data/reports.ts), inside the seal. brain.card and brain.pack are written
+// on the brain row by id, under the lock startRound takes (data/research.ts), so a start and a close never lose
+// each other's fields.
+
+import { type KeptClose, mergeFound } from "../work/close-rules.js";
+import { type NewStep, writeStep } from "./money.js";
+import { type SampleRow, scopeSample } from "./reports.js";
+import { ROUND_KIND, ROUND_WORKER, roundOpenTasks } from "./rounds.js";
+import type { Tx } from "./tx.js";
+
+export const CLOSE_WORKER = "research-close";
+export const CLOSE_CARD_TARGET = "close card";
+export const CLOSE_GROUPS_TARGET = "close groups";
+
+/** The statement that queues a close. Its budget is the close card's budget.usd ($3). */
+export const QUEUE_CLOSE_SQL = `insert into task (brain_id, worker, kind, trigger, asked_by, input, budget_usd, state, wake_at, dedupe)
+     select $1, $4, $5, 'hand', r.asked_by, jsonb_build_object('round_task_id', r.id), $3::numeric, 'queued',
+            now() + interval '60 seconds', 'close:' || r.id
+       from task r where r.id = $2 and r.brain_id = $1
+     on conflict (dedupe) do nothing returning id::text`;
+
+/**
+ * Queues the close of a round whose root ends done: one task a round (dedupe close:<root>), no parent, so it is
+ * outside the round's cap. Answers the task's id, the id already queued, or null when no close card is current (the
+ * round still ends done: a missing card never fails a round).
+ */
+export async function queueClose(tx: Tx, brainId: string, rootId: string): Promise<string | null> {
+  const card = await tx.query<{ usd: string | null }>(
+    "select card->'budget'->>'usd' as usd from worker_card where worker = $1 and status = 'current'",
+    [CLOSE_WORKER],
+  );
+  const usd = card[0]?.usd;
+  if (!usd) return null;
+  const made = await tx.query<{ id: string }>(QUEUE_CLOSE_SQL, [
+    brainId,
+    rootId,
+    usd,
+    CLOSE_WORKER,
+    ROUND_KIND,
+  ]);
+  if (made[0]) return made[0].id;
+  const there = await tx.query<{ id: string }>(
+    "select id::text from task where dedupe = $1 and brain_id = $2",
+    [`close:${rootId}`, brainId],
+  );
+  return there[0]?.id ?? null;
+}
+
+export type CloseState = {
+  /** Null: no such Brain. */
+  brain: { name: string; kind: string; state: string; pack: string | null; hold: boolean } | null;
+  /** The root's state. Null: the root is not a round root of this Brain. */
+  root: string | null;
+  /** The round's tasks other than the root that are queued, running or waiting. */
+  open: number;
+  /** When the close task was made. */
+  madeAt: Date | null;
+};
+
+export async function closeState(
+  tx: Tx,
+  brainId: string,
+  rootId: string,
+  closeId: string,
+): Promise<CloseState> {
+  const brains = await tx.query<{
+    name: string;
+    kind: string;
+    state: string;
+    pack: string | null;
+    hold: boolean;
+  }>("select name, kind, state, pack, hold_level3 as hold from brain where id = $1", [brainId]);
+  const roots = await tx.query<{ state: string }>(
+    "select state from task where id = $1 and brain_id = $2 and worker = $3 and kind = $4",
+    [rootId, brainId, ROUND_WORKER, ROUND_KIND],
+  );
+  const made = await tx.query<{ at: Date }>(
+    "select created_at as at from task where id = $1 and brain_id = $2",
+    [closeId, brainId],
+  );
+  const root = roots[0]?.state ?? null;
+  return {
+    brain: brains[0] ?? null,
+    root,
+    open: root === null ? 0 : await roundOpenTasks(tx, rootId),
+    madeAt: made[0]?.at ?? null,
+  };
+}
+
+/** The CLOSE call's facts: the whole Brain's sample, at most areas x facts_per_area rows, in one statement. */
+export function closeSample(
+  tx: Tx,
+  brainId: string,
+  limits: { perArea: number; areas: number },
+): Promise<SampleRow[]> {
+  return scopeSample(
+    tx,
+    brainId,
+    { scope: "brain", key: "" },
+    { perGroup: limits.perArea, groups: limits.areas },
+  );
+}
+
+/** The packs a close may pick (core is not a pack), each with up to 6 of its type labels. */
+export const PACKS_SQL = `select pack, (array_agg(label order by key))[1:6] as labels
+      from thing_type where pack <> 'core' group by pack order by pack limit 50`;
+
+export function packsOf(tx: Tx): Promise<{ pack: string; labels: string[] }[]> {
+  return tx.query<{ pack: string; labels: string[] }>(PACKS_SQL);
+}
+
+export type CloseCardWritten =
+  | { kind: "again" }
+  | {
+      kind: "written";
+      fields: number;
+      keptOurs: number;
+      keptConfirmed: number;
+      packSet: boolean;
+      /** The pack was kept: the Brain had one, or the database refused it (HQ003). */
+      packRefused: boolean;
+      unreadable: boolean;
+    };
+
+/**
+ * The card's found fields and the pack, and the step that says so, all or none. Under the card's lock: a step
+ * "wrote close card" of this task already there writes nothing. A stored card that is not a company card is not
+ * touched. The pack is set only when the Brain has none; a refusal by the database (HQ003) is counted, never thrown.
+ */
+export async function writeCloseCard(
+  tx: Tx,
+  brainId: string,
+  kept: KeptClose,
+  tagsMax: number,
+  step: NewStep,
+): Promise<CloseCardWritten> {
+  const held = await tx.query<{ card: unknown; pack: string | null }>(
+    "select card, pack from brain where id = $1 for update",
+    [brainId],
+  );
+  const row = held[0];
+  if (!row) throw new Error("the Brain is gone");
+  const done = await tx.query(
+    "select 1 from run_step where task_id = $1 and verb = 'wrote' and target = $2 limit 1",
+    [step.taskId, CLOSE_CARD_TARGET],
+  );
+  if (done.length > 0) return { kind: "again" };
+
+  const merged = mergeFound(row.card, kept, tagsMax);
+  const unreadable = merged === "unreadable";
+  if (merged !== "unreadable") {
+    await tx.query("update brain set card = $2::jsonb where id = $1", [
+      brainId,
+      JSON.stringify(merged.card),
+    ]);
+  }
+  let packSet = false;
+  let packRefused = false;
+  if (kept.pack !== null && row.pack === null) {
+    await tx.query("savepoint close_pack");
+    try {
+      const set = await tx.query(
+        "update brain set pack = $2 where id = $1 and pack is null returning 1",
+        [brainId, kept.pack],
+      );
+      packSet = set.length === 1;
+      await tx.query("release savepoint close_pack");
+    } catch (cause) {
+      await tx.query("rollback to savepoint close_pack");
+      await tx.query("release savepoint close_pack");
+      if ((cause as { code?: string }).code !== "HQ003") throw cause;
+      packRefused = true;
+    }
+  } else if (kept.pack !== null) {
+    packRefused = true;
+  }
+  const counts = {
+    fields: merged === "unreadable" ? 0 : merged.fields,
+    keptOurs: merged === "unreadable" ? 0 : merged.keptOurs,
+    keptConfirmed: merged === "unreadable" ? 0 : merged.keptConfirmed,
+  };
+  await writeStep(tx, {
+    ...step,
+    message: {
+      fields: counts.fields,
+      kept_ours: counts.keptOurs,
+      kept_confirmed: counts.keptConfirmed,
+      dropped: kept.dropped,
+      pack_set: packSet,
+      pack_kept: packRefused,
+      unreadable,
+    },
+  });
+  return { kind: "written", ...counts, packSet, packRefused, unreadable };
+}

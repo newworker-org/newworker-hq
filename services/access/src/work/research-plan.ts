@@ -562,6 +562,7 @@ export function researchPlan(config: ResearchConfig): Handler {
     const pass = (lastPass?.pass ?? 0) + 1;
     const asked = askedKeys();
     const done = async (why: string, atCap = false): Promise<HandlerResult> => {
+      await round.queueClose();
       if (atCap) await round.stopQueued("the round's cap was reached");
       const closed = lastPass ? await round.closed([...asked.values()]) : new Set<string>();
       return { handover: `Stopped: ${why}. Answered ${closed.size} of ${asked.size} questions.` };
