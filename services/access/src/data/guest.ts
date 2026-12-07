@@ -38,7 +38,8 @@ export async function guestWork<T>(
     await client.query("begin isolation level read committed");
     await client.query("set local role hq_share");
     await client.query(
-      "select set_config('hq.share_token_sha256', $1, true), set_config('hq.share_code_sha256', $2, true)",
+      // JIT is off for this transaction: compiling a query that runs for milliseconds costs seconds.
+      "select set_config('hq.share_token_sha256', $1, true), set_config('hq.share_code_sha256', $2, true), set_config('jit', 'off', true)",
       [tokenHash, codeHash],
     );
     const tx: GuestTx = {
@@ -78,6 +79,12 @@ type MapParts = {
   total: MapReply["total"];
 };
 
+/**
+ * Things read from the thing table beyond the cap of an area, so that the cut among equal claims is made by
+ * name where the Brain is small (see MAP_SQL). Every thing row read costs a scan of the Brain's claims.
+ */
+const CANDIDATE_SLACK = 10;
+
 /** The most holes and ties one page carries. The totals count them all. */
 const HOLES_LIMIT = 500;
 const TIES_LIMIT = 2000;
@@ -88,15 +95,27 @@ const TIES_LIMIT = 2000;
  * rest summed; holes), read as hq_share. Differences from brainMap, each on purpose:
  *   - The Brain is given by id (from share_brain()) and never named with hq.brain: the row rules of
  *     hq_share keep every table to the link's own Brain and its shown rows. So "claims" and "things"
- *     count what the guest may see, not the Brain's whole.
+ *     count what the guest may see, not the Brain's whole. A thing the guest sees has a shown fact
+ *     about it or to it; one with none is not there.
  *   - Merged things are not left out: hq_share has no grant on thing.merged_into (contract need 3).
  *   - latest_at comes from claim.created_at, the only date hq_share reads on a claim.
  *   - brain.phase is null (not granted).
  *   - A hole is a question with no live claim the guest can see.
- * One statement, because the ranking is used four times and a CTE used more than once is computed once.
- * $1 the Brain's id, $2 its kind, $3 the cap per area.
+ *   - THE THING TABLE IS READ FOR A FEW THINGS ONLY. The row rule thing_share asks, for every thing row it
+ *     reads, "is there a claim about or to it" with an OR that no index serves, so it scans the claims of
+ *     the Brain once for each row (measured: 2.7 ms a row at 120,000 claims; 5,000 things took 2 to 3 s). So
+ *     the ranking is made from the guest's claims alone (they are cheap), and only the best per_area + 10
+ *     things of each area (the candidates) are read from thing, for their name, kind and own area. The cut at
+ *     per_area is then made among the candidates by claims, name, id as in brainMap; among things with equal
+ *     claims past the candidates the cut is by id. A Brain with at most per_area + 10 things in each area is
+ *     exact. An area's totals count things by the area of most of their facts (their own area, where the
+ *     facts stand in the thing's area, which is the normal case). An index on claim (to_id) would let the
+ *     rule run fast and this read take every thing: a contract need, written in the PR.
+ *
+ * One statement, because the claim lists are used several times and a CTE used more than once is computed once.
+ * $1 the Brain's id, $2 its kind, $3 the cap per area, $4 the candidates per area.
  */
-const MAP_SQL = `
+export const MAP_SQL = `
 with sec as (
   select s.code, s.name, s.color, s.pos, s.us_only, coalesce(cc.n, 0) as claims
     from section s
@@ -112,27 +131,58 @@ hole as (
      and not exists (select 1 from claim c
                       where c.brain_id = $1 and c.state = 'live' and c.question_code = q.code)
 ),
+edge as (
+  select c.about_id as id, c.section_code, count(*)::int as n, max(c.created_at) as latest
+    from claim c
+   where c.brain_id = $1 and c.state = 'live' and c.about_id is not null
+   group by c.about_id, c.section_code
+  union all
+  select c.to_id, c.section_code, 0, null
+    from claim c
+   where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation' and c.to_id is not null
+   group by c.to_id, c.section_code
+),
+idx as (
+  select id, sum(n)::int as claims, max(latest) as latest,
+         (array_agg(section_code order by n desc, section_code))[1] as ps
+    from edge group by id
+),
+pick as (
+  select id, claims, latest from (select i.id, i.claims, i.latest,
+                                         row_number() over (partition by i.ps order by i.claims desc, i.id) as pr
+                                    from idx i) x
+   where pr <= $4
+),
 ranked as (
-  select t.id, t.name, t.section_code, t.kind, count(c.id)::int as claims, max(c.created_at) as latest,
-         row_number() over (partition by t.section_code
-                            order by count(c.id) desc, t.name, t.id) as rk
-    from thing t
-    left join claim c on c.brain_id = t.brain_id and c.about_id = t.id and c.state = 'live'
-   where t.brain_id = $1 and t.section_code in (select code from sec)
-   group by t.id
+  select t.id, t.name, t.section_code, t.kind, i.claims, i.latest,
+         row_number() over (partition by t.section_code order by i.claims desc, t.name, t.id) as rk
+    from thing t join pick i on i.id = t.id
+   where t.brain_id = $1 and t.id = any(array(select id from pick))
+     and t.section_code in (select code from sec)
+),
+ptot as (
+  select ps as section_code, count(*)::int as things, sum(claims)::int as claims from idx group by ps
+),
+ltot as (
+  select section_code, count(*)::int as things, sum(claims)::int as claims
+    from ranked where rk <= $3 group by section_code
 ),
 tot as (
-  select section_code, count(*)::int as things,
-         (count(*) filter (where rk > $3))::int as rest_things,
-         (coalesce(sum(claims) filter (where rk > $3), 0))::int as rest_claims
-    from ranked group by section_code
+  select s.code as section_code,
+         greatest(coalesce(p.things, 0), coalesce(l.things, 0)) as things,
+         greatest(coalesce(p.things, 0) - coalesce(l.things, 0), 0) as rest_things,
+         greatest(coalesce(p.claims, 0) - coalesce(l.claims, 0), 0) as rest_claims
+    from sec s left join ptot p on p.section_code = s.code left join ltot l on l.section_code = s.code
 ),
 pairs as (
-  select x.rk <= $3 as lx, y.rk <= $3 as ly,
-         x.id as xi, y.id as yi, x.section_code as xs, y.section_code as ys
+  select (lx.id is not null) as lx, (ly.id is not null) as ly,
+         x.id as xi, y.id as yi,
+         coalesce(lx.section_code, x.ps) as xs, coalesce(ly.section_code, y.ps) as ys
     from claim c
-    join ranked x on x.id = c.about_id
-    join ranked y on y.id = c.to_id
+    join idx x on x.id = c.about_id
+    join idx y on y.id = c.to_id
+    left join ranked lx on lx.id = x.id and lx.rk <= $3
+    left join ranked ly on ly.id = y.id and ly.rk <= $3
    where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation' and c.about_id <> c.to_id
 ),
 shaped as (
@@ -156,11 +206,10 @@ select
             'code', s.code, 'name', s.name, 'color', s.color, 'pos', s.pos, 'us_only', s.us_only,
             'claims', s.claims,
             'holes', (select count(*)::int from hole h where h.section_code = s.code),
-            'things', coalesce(t.things, 0),
-            'rest', jsonb_build_object('things', coalesce(t.rest_things, 0),
-                                       'claims', coalesce(t.rest_claims, 0)))
+            'things', t.things,
+            'rest', jsonb_build_object('things', t.rest_things, 'claims', t.rest_claims))
           order by s.pos, s.code), '[]'::jsonb)
-     from sec s left join tot t on t.section_code = s.code) as sections,
+     from sec s join tot t on t.section_code = s.code) as sections,
   (select coalesce(jsonb_agg(jsonb_build_object(
             'id', r.id::text, 'name', r.name, 'section_code', r.section_code, 'kind', r.kind,
             'claims', r.claims,
@@ -200,7 +249,7 @@ async function guestMap(
   kind: string,
   perArea: number,
 ): Promise<MapParts> {
-  const rows = await tx.query<MapRow>(MAP_SQL, [brainId, kind, perArea]);
+  const rows = await tx.query<MapRow>(MAP_SQL, [brainId, kind, perArea, perArea + CANDIDATE_SLACK]);
   const r = rows[0];
   if (!r) throw new Error("the guest Map read answered no row");
   return {

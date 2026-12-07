@@ -12,8 +12,11 @@ import { createOpenLimiter } from "../share/limit.js";
 import { redactPath, TOKEN } from "../share/path.js";
 
 const BODY_LIMIT_BYTES = 1024;
-/** The Map of a guest page lists this many things in each area. */
-const PER_AREA = 100;
+/**
+ * The Map of a guest page lists this many things in each area (the rest is summed, as in the Map at scale).
+ * Not 100: every thing the guest reads costs a scan of the Brain's claims in its row rule (data/guest.ts, MAP_SQL).
+ */
+const PER_AREA = 40;
 
 export function shareRoutes(platform: Platform, guest?: GuestData) {
   const api = new Hono();
