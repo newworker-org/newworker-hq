@@ -7,6 +7,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { claimQuery } from "../api/queries.js";
 import { overflows } from "../sheets/parts.js";
 import { usePanel } from "../shell/panel.js";
+import { readDates } from "../ui/read-dates.js";
 import { W } from "./words.js";
 
 const LIST_MAX = 5;
@@ -24,7 +25,7 @@ function FactButton({ slug, id }: { slug: string; id: string }) {
         className="w-full cursor-pointer truncate text-left text-grey-6 hover:text-paper"
         onClick={() => panel.open("fact", { slug, id })}
       >
-        {claim ? claim.short || claim.body.split("\n")[0] : "…"}
+        {claim ? readDates(claim.short || claim.body.split("\n")[0]) : "…"}
       </button>
     </li>
   );

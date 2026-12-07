@@ -10,6 +10,7 @@ import type { z } from "zod";
 import { api, failureCode } from "../api/client.js";
 import { claimQuery, clashGroupQuery, doorQuery } from "../api/queries.js";
 import { button } from "../ui/bits.js";
+import { readDates } from "../ui/read-dates.js";
 import { Compare, FileDate, type Pair, useExampleFiles, useOrientedPairs } from "./Compare.js";
 import { clearDraft, readDraft, writeDraft } from "./draft.js";
 import { HoldStrip } from "./HoldStrip.js";
@@ -55,8 +56,9 @@ function GroupLine({
   const [showFact, setShowFact] = useState(false);
   const claimId = line.points_at?.type === "claim" ? line.points_at.id : "";
   const read = useQuery({ ...claimQuery(slug, claimId), enabled: peek && claimId !== "" });
-  const tells =
-    read.data?.claim.short || read.data?.claim.body.split("\n")[0] || parts(line).headline;
+  const tells = readDates(
+    read.data?.claim.short || read.data?.claim.body.split("\n")[0] || parts(line).headline,
+  );
   return (
     <li
       className="border-t border-grey-2 py-2"
