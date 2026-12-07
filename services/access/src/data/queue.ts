@@ -831,18 +831,18 @@ const PAIRS = `members as (
     from items i, jsonb_array_elements_text(coalesce(i.payload->'other_claim_ids', '[]'::jsonb)) with ordinality o(value, n)
    where i.claim_id is not null),
 dated as (
-  select m.item_id, m.created_at, m.cid, m.n, r.doc_date as d
+  select m.item_id, m.created_at, m.cid, m.n, r.doc_date as d,
+         max(r.doc_date) filter (where m.n = 0) over (partition by m.item_id) as own_d
     from members m
     left join claim c on c.brain_id = $1::uuid and c.id = m.cid
     left join record r on r.brain_id = $1::uuid and r.id = c.record_id),
-tops as (
-  select distinct on (m.item_id) m.item_id, m.cid as new_id
-    from dated m join dated o on o.item_id = m.item_id and o.n = 0
-   where m.n = 0 or m.d > o.d
-   order by m.item_id, m.n = 0, m.d desc, m.n),
+ranked as (
+  select m.*, first_value(m.cid) over (
+           partition by m.item_id
+           order by (m.n = 0 or coalesce(m.d > m.own_d, false)) desc, m.n = 0, m.d desc nulls last, m.n) as new_id
+    from dated m),
 pairs as (
-  select m.item_id, m.created_at, t.new_id, m.cid as old_id
-    from dated m join tops t on t.item_id = m.item_id where m.cid <> t.new_id),
+  select m.item_id, m.created_at, m.new_id, m.cid as old_id from ranked m where m.cid <> m.new_id),
 oriented as (
   select distinct on (least(p.new_id, p.old_id), greatest(p.new_id, p.old_id)) p.new_id, p.old_id
     from pairs p
