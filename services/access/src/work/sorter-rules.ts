@@ -39,7 +39,7 @@ export const NOT_COMPARED = "not_compared";
 export const SPOT_TITLE = "Kontrol örneği";
 
 export type Relation = "same" | "clash" | "newer" | "different";
-const RELATIONS: readonly string[] = ["same", "clash", "newer", "different"];
+export const RELATIONS: readonly string[] = ["same", "clash", "newer", "different"];
 
 /** One older fact and how the new one stands to it. Null: the model gave no answer for this pair. */
 export type Judged = { old: OlderFact; relation: Relation | null };

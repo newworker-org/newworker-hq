@@ -71,6 +71,35 @@ export function ownHeaders(given: Headers, key: string, betas: readonly string[]
   return headers;
 }
 
+/**
+ * Third review R2, finding 3: a fault while our own fetch wrapper builds the request. The SDK wraps whatever its
+ * fetch throws in APIConnectionError, so without its own name a bug of ours would read as a lost connection and
+ * wait for ever. src/work/fail.ts sorts an error with this name under it as not known.
+ */
+export class OwnFetchError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause), { cause });
+    this.name = "OwnFetchError";
+  }
+}
+
+/**
+ * The fetch the SDK is given: the request with our own headers only (ownHeaders), sent by `send`. A throw while
+ * the request is built is ours, not the network's: it comes out as an OwnFetchError.
+ */
+export function ownFetch(send: typeof fetch, key: string, betas: readonly string[]): typeof fetch {
+  return (input, init) => {
+    let built: Request;
+    try {
+      const request = new Request(input, init);
+      built = new Request(request, { headers: ownHeaders(request.headers, key, betas) });
+    } catch (cause) {
+      return Promise.reject(new OwnFetchError(cause));
+    }
+    return send(built);
+  };
+}
+
 export type AnthropicOptions = {
   apiKey: string;
   callTimeoutMs?: number;
@@ -91,10 +120,41 @@ export class ProviderError extends Error {
     message: string,
     readonly status: number | null,
     readonly errorType: string | null = null,
+    /** error.details.error_code of the provider's own body ("enforced_spend_limit_reached", say), or null. */
+    readonly errorCode: string | null = null,
+    /**
+     * Task R2: for an error with no status, what lies under it, in a few words ("TypeError: fetch failed
+     * (ECONNRESET)"), so a lost connection is told from a fault in our own code (src/work/fail.ts). Null: nothing.
+     */
+    readonly under: string | null = null,
   ) {
     super(message);
     this.name = name;
   }
+}
+
+/** error.details.error_code of the provider's own body, as the SDK keeps it (APIError.errorCode), or null. */
+export function providerErrorCode(cause: unknown): string | null {
+  const kept = (cause as { errorCode?: unknown } | null)?.errorCode;
+  if (typeof kept === "string" && kept.length > 0) return kept;
+  const body = (cause as { error?: unknown } | null)?.error;
+  const code = (body as { error?: { details?: { error_code?: unknown } } } | null)?.error?.details
+    ?.error_code;
+  return typeof code === "string" && code.length > 0 ? code : null;
+}
+
+/** The causes under an error, up to three deep, as "Name: message (CODE)" joined by " < ". Null: none. */
+export function underOf(cause: unknown): string | null {
+  const parts: string[] = [];
+  let at = (cause as { cause?: unknown } | null)?.cause;
+  for (let depth = 0; depth < 3 && at !== undefined && at !== null; depth += 1) {
+    const name = at instanceof Error ? at.name : typeof at;
+    const message = at instanceof Error ? at.message : String(at);
+    const code = (at as { code?: unknown }).code;
+    parts.push(`${name}: ${message}${typeof code === "string" ? ` (${code})` : ""}`.slice(0, 200));
+    at = (at as { cause?: unknown }).cause;
+  }
+  return parts.length === 0 ? null : parts.join(" < ");
 }
 
 /**
@@ -126,11 +186,15 @@ function clean(cause: unknown, key: string): ProviderError {
   const name = cause instanceof Error ? cause.name : "Error";
   const message = cause instanceof Error ? cause.message : String(cause);
   const errorType = providerErrorType(cause);
+  const errorCode = providerErrorCode(cause);
+  const under = underOf(cause);
   return new ProviderError(
     withoutKey(name, key),
     withoutKey(message, key),
     typeof status === "number" ? status : null,
     errorType === null ? null : withoutKey(errorType, key),
+    errorCode === null ? null : withoutKey(errorCode, key),
+    under === null ? null : withoutKey(under, key),
   );
 }
 
@@ -143,10 +207,7 @@ export function anthropicProvider(options: AnthropicOptions): ModelProvider {
   }
   const send = options.fetch ?? fetch;
   const betas = options.betas ?? BETAS;
-  const ownHeadersOnly: typeof fetch = (input, init) => {
-    const request = new Request(input, init);
-    return send(new Request(request, { headers: ownHeaders(request.headers, key, betas) }));
-  };
+  const ownHeadersOnly = ownFetch(send, key, betas);
   // The betas go with each request as a request option, which the SDK puts last.
   const withBetas = betas.length === 0 ? {} : { headers: { "anthropic-beta": betas.join(",") } };
   const client = new Anthropic({

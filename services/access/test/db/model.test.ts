@@ -52,6 +52,7 @@ import { measureTests } from "./measure.js";
 import { maskTests } from "./model-mask.js";
 import { namedRunTests } from "./named-run.js";
 import { readerTests } from "./reader.js";
+import { readerFailTests } from "./reader-fails.js";
 import { roundTests } from "./rounds.js";
 import { searchTests } from "./search.js";
 import { sorterTests } from "./sorter.js";
@@ -583,6 +584,29 @@ describe("a call that may have been billed", () => {
       throw new TypeError("fetch failed");
     }).ask(ask(taskId));
     await expectWholeHold(taskId, answer, /APIConnectionError: /);
+  });
+
+  it("second review R2, 5: a connection refused before it opened costs nothing, and the hold goes", async () => {
+    const taskId = await newTask();
+    const answer = await realModel(async () => {
+      throw Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), {
+          code: "ECONNREFUSED",
+          syscall: "connect",
+        }),
+      });
+    }).ask(ask(taskId));
+    expect(answer).toMatchObject({ ok: false, why: "failed", unbilled: true });
+    const steps = await stepsOf(taskId);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ state: "failed", cost_usd: "0" });
+    expect(steps[0]?.error).toMatch(/APIConnectionError: /);
+    expect(steps[0]?.error).not.toMatch(/may have been billed/);
+    expect(await taskRow(taskId)).toMatchObject({
+      state: "running",
+      spent_usd: "0",
+      held_usd: "0",
+    });
   });
 
   it("a reply cut after the provider said 200 costs the whole hold", async () => {
@@ -2002,6 +2026,8 @@ followUpTests();
 loopTests();
 checkerTests();
 readerTests();
+// Task R2: a Reader whose calls fail. Right after the Reader's own tests, which set up the same card and route.
+readerFailTests();
 answerTests();
 askEngineTests();
 tapTurnTests();

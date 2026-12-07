@@ -8,6 +8,7 @@
 
 import { z } from "zod";
 import type { DraftRow, DraftView, Verdict } from "../data/checks.js";
+import { BAD_REPLY, type CallFailure } from "./fail.js";
 import { findAll } from "./quote.js";
 import { askForText } from "./reply.js";
 import type { Handler } from "./run.js";
@@ -256,6 +257,8 @@ export const checker: Handler = async (task, card, tools) => {
   }
   const view = await tools.brain.drafts(recordId);
   const tally = { holds: 0, broken: 0, notSure: 0, refused: 0, ignored: 0, left: 0 };
+  /** Task R2: why facts were left unchecked by a call that failed for good. */
+  let lasting: CallFailure | null = null;
 
   // One call per writing task: the Reader runs one task per record, so in practice this is one
   // call per MAX_PER_CALL facts of the record. The claims of one task go together.
@@ -326,6 +329,16 @@ export const checker: Handler = async (task, card, tools) => {
       );
       if (!got.ok) {
         // Refused, cut twice or empty: the step is written already. These facts stay unchecked.
+        const failure = got.why === "refused" ? (tools.failure() ?? BAD_REPLY) : BAD_REPLY;
+        // Task R2: a reason that can pass: the task waits and is taken again. The verdicts written stand, and a run
+        // taken again reads only the drafts still unchecked.
+        if (failure.passing) {
+          return {
+            handover: `Waiting for the model after ${tally.holds + tally.broken + tally.notSure} verdicts: ${failure.words}.`,
+            later: { seconds: 60, wait: "model_down" },
+          };
+        }
+        lasting = failure;
         tally.left += items.length;
         continue;
       }
@@ -368,5 +381,15 @@ export const checker: Handler = async (task, card, tools) => {
       `${tally.left} left unchecked.` +
       (ended ? ` End dates: ${ended.applied} of ${ended.noted} written.` : ""),
     raise: [{ event: "claims.checked", input: { record_id: recordId } }],
+    // Task R2: facts left unchecked by a call that failed for good: the run is failed with its reason, never done.
+    // The event is raised all the same, so the facts it checked go on to the Sorter.
+    ...(lasting
+      ? {
+          failed: {
+            reason: lasting.code,
+            why: `${tally.left} facts left unchecked: ${lasting.words}`,
+          },
+        }
+      : {}),
   };
 };

@@ -166,12 +166,14 @@ import {
   queueList,
 } from "./queue.js";
 import {
+  endReading,
   findOrMakeThing,
   findThing,
   keptOfRecord,
   queueReadTask,
   recordInfo,
   sectionsOfBrain,
+  settleReadRecords,
   writeGroupHint,
 } from "./reading.js";
 import { batchFiles, brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
@@ -986,8 +988,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     ) => work(pool, (tx) => endRun(tx, task, state, handover)),
     stepsOfTask: (taskId: string) => work(pool, (tx) => stepsOfTask(tx, taskId)),
     /** Ends a run that comes back later: queued again with wake_at, its first take given back. False: not running any more. */
-    endLater: (task: { id: string; attempts: number }, seconds: number, handover: string) =>
-      work(pool, (tx) => endLater(tx, task, seconds, handover)),
+    endLater: (
+      task: { id: string; attempts: number },
+      seconds: number,
+      handover: string,
+      giveBack: "only" | "one" = "only",
+    ) => work(pool, (tx) => endLater(tx, task, seconds, handover, giveBack)),
     /** Follow-up tasks for an event, given their budget under the month's lock. "busy": none. */
     startFollowUps: async (
       input: Parameters<typeof startFollowUps>[1],
@@ -1244,6 +1250,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     sectionsOfBrain: (brainId: string) => work(pool, (tx) => sectionsOfBrain(tx, brainId)),
     keptOfRecord: (brainId: string, recordId: string) =>
       work(pool, (tx) => keptOfRecord(tx, brainId, recordId)),
+    /** Task R2: the Reader's end for a record: "read" or "failed", from "parsed" or "sorted" only. */
+    endReading: (brainId: string, recordId: string, state: "read" | "failed") =>
+      work(pool, (tx) => endReading(tx, brainId, recordId, state)),
+    /** Review R2, finding 5: records left "parsed" whose reading is finished move to "read" (engine:settle-read). */
+    settleReadRecords: (brainId: string) => work(pool, (tx) => settleReadRecords(tx, brainId)),
     findThing: (brainId: string, name: string, kind: string | string[]) =>
       work(pool, (tx) => findThing(tx, brainId, name, kind)),
     /** A thing by its exact name, or a new one, held to the task's lease like writeClaims. */
