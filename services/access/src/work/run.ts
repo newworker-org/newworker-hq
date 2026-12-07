@@ -1226,8 +1226,12 @@ async function runTakenInner(
           task: task.id,
           followUps: [],
         };
-      // Stopped by errors in a row: for good unless the last call failed for a reason that can pass.
-      await giveUp(why, s.why, s.why === "errors" && last?.passing !== true);
+      // For good: out of time, or errors in a row unless the last call failed for a reason that can pass.
+      await giveUp(
+        why,
+        s.why,
+        s.why === "seconds" || (s.why === "errors" && last?.passing !== true),
+      );
       return { state: "stopped", why, task: task.id, followUps: [] };
     }
     if (thrown !== null || result === null) {

@@ -50,7 +50,9 @@ export type KeptClaim = {
 /**
  * Task R2: the Reader's end for one record (intake.md, step 4): "read" when every batch was read, "failed" when it
  * failed for a reason that cannot pass, so the record leaves "parsed" and its drop settles, with the file counted
- * as a problem. Only a record still on its way ("parsed" or "sorted") and not removed moves. True: it moved.
+ * as a problem. A record still on its way ("parsed" or "sorted") and not removed moves. Review R2, finding 1: a
+ * "failed" record that has passages (the Reader failed it, not the parser) moves to "read" when a later run read it
+ * all, so a failure can be repaired. True: it moved.
  */
 export async function endReading(
   tx: Tx,
@@ -60,9 +62,12 @@ export async function endReading(
 ): Promise<boolean> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query(
-      `update record set state = $3
-        where brain_id = $1 and id = $2 and state in ('parsed', 'sorted') and removed_at is null
-        returning id`,
+      `update record r set state = $3
+        where r.brain_id = $1 and r.id = $2 and r.removed_at is null
+          and (r.state in ('parsed', 'sorted')
+               or (r.state = 'failed' and $3 = 'read'
+                   and exists (select 1 from passage p where p.brain_id = $1 and p.record_id = r.id)))
+        returning r.id`,
       [brainId, recordId, state],
     );
     return rows.length === 1;

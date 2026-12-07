@@ -292,6 +292,73 @@ export function readerFailTests() {
       expect(await factsOf(f.record)).toBe(2);
     });
 
+    /** One named run of the task (pnpm engine:read, the exam): the tick takes this task only. */
+    const namedTick = (task: string, model?: FakeModel) => tick(deps(model), task, { rounds: false });
+
+    it("review 1: a named run that meets a failure that can pass leaves the record waiting, never failed", async () => {
+      const batch = await newBatch();
+      const f = await newFile(batch, [TEXT]);
+      for (const fail of [
+        providerError(529, "Overloaded", "overloaded_error"),
+        providerError(429, "Rate limited", "rate_limit_error"),
+        Object.assign(new Error("Request timed out."), { name: "APIConnectionTimeoutError" }),
+      ]) {
+        await asOwner("update task set state = 'queued', wake_at = now() where id = $1", [f.task]);
+        fake.fail = fail;
+        const end = await namedTick(f.task);
+        expect(end).toMatchObject({ kind: "ran", state: "failed", task: f.task });
+        expect(await recordState(f.record)).toBe("parsed");
+      }
+      expect(settledOf(await countsOf(batch))).toBe(false);
+      // Asked again by hand once the model is back: read.
+      fake.fail = null;
+      await asOwner("update task set state = 'queued', wake_at = now() where id = $1", [f.task]);
+      expect(await namedTick(f.task)).toMatchObject({ state: "done" });
+      expect(await recordState(f.record)).toBe("read");
+    });
+
+    it("review 1: a record the Reader failed for good is read again, by the loop or by hand", async () => {
+      const batch = await newBatch();
+      const byLoop = await newFile(batch, [TEXT]);
+      const byHand = await newFile(batch, [TEXT]);
+      fake.fail = forGood();
+      await namedTick(byLoop.task);
+      await namedTick(byHand.task);
+      expect(await recordState(byLoop.record)).toBe("failed");
+      expect(await recordState(byHand.record)).toBe("failed");
+      fake.fail = null;
+
+      // A person asks for the task again: the loop takes it and the file is read.
+      await asOwner("update task set state = 'queued', wake_at = now() where id = $1", [
+        byLoop.task,
+      ]);
+      expect(await loopTick()).toMatchObject({ state: "done", task: byLoop.task });
+      expect(await recordState(byLoop.record)).toBe("read");
+      expect(await factsOf(byLoop.record)).toBe(1);
+
+      // pnpm engine:read makes a new task for the record.
+      const again = await data.queueReadTask({
+        brainId: brain,
+        recordId: byHand.record,
+        budgetUsd: "1",
+        dryRun: false,
+      });
+      expect(await namedTick(again)).toMatchObject({ state: "done" });
+      expect(await recordState(byHand.record)).toBe("read");
+      const counts = await countsOf(batch);
+      expect(counts["file:read"]).toBe(2);
+      expect(counts["file:failed"] ?? 0).toBe(0);
+      expect(settledOf(counts)).toBe(true);
+    });
+
+    it("review 1: a record the parser failed (no text) stays failed", async () => {
+      const batch = await newBatch();
+      const f = await newFile(batch, []);
+      await asOwner("update record set state = 'failed' where id = $1", [f.record], true);
+      await loopTick();
+      expect(await recordState(f.record)).toBe("failed");
+    });
+
     it("at scale: a drop of 500 files where 50 fail for good settles and counts them", {
       timeout: 300_000,
     }, async () => {

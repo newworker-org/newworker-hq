@@ -712,13 +712,15 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
 };
 
 /**
- * Task R2: the Reader's task ended failed or was stopped, other than by a money cap (the file then waits for the
- * Queue's spend item) or by a person (the task is not running): the record leaves "parsed" as failed, so its drop
- * settles with the file counted as a problem, never stuck.
+ * Task R2: the Reader's task ended for good (a failure that cannot pass, a fault in the code, an error not known
+ * that used its tries): the record leaves "parsed" as failed, so its drop settles with the file counted as a
+ * problem, never stuck. Not for an end that can pass (a named run whose model was down: the file stays as it was, to
+ * be read again), a money cap (the file waits for the Queue's spend item), a person (the task is not running) or a
+ * model with no route or price (a fix in config/, nothing about the file).
  */
 const readerGiveUp: GiveUp = async (task, _why, end) => {
-  if (task.dryRun || !task.brainId) return;
-  if (end.stopped === "budget" || end.stopped === "ended" || end.stopped === "held") return;
+  if (task.dryRun || !task.brainId || !end.lasting) return;
+  if (end.stopped !== null && end.stopped !== "errors" && end.stopped !== "seconds") return;
   const recordId = String(task.input.record_id ?? "");
   if (!ID.test(recordId)) return;
   await end.data.endReading(task.brainId, recordId, "failed");
