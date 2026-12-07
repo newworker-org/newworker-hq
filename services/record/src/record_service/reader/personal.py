@@ -456,7 +456,10 @@ _HEAD = re.compile(
     r"|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|[^\S\r\n])[0-9])"
     r"|(?=[A-Za-z]{2}[0-9]{2})"
 )
-_STARTS = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+(")
+_STARTS = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+(")
+# A small letter starts a value only as an IBAN's head (two letters, two digits): only there is it
+# a place to look, so prose in small letters adds none (_iban_at in _touching; finders.ts, ibanAt).
+_SMALL = frozenset("abcdefghijklmnopqrstuvwxyz")
 _AT = re.compile(r"@")
 _LOCAL_CHAR = _Chars(r"[\w.%+-]")
 _LOCAL_RUN = re.compile(r"[\w.%+-]{0,64}")
@@ -637,9 +640,13 @@ def _touching(body: str, found: Sequence[Span]) -> list[Span]:
     for m in _HEAD.finditer(body):
         todo[m.start()] = 1
 
+    def iban_at(q: int) -> bool:
+        """A small letter at q is the head of an IBAN (two letters, two digits)."""
+        return body[q] in _SMALL and _IBAN_HEAD.match(body, q) is not None
+
     def can_start(q: int) -> bool:
         """A value may start at q (with no boundary before it)."""
-        return q < n and (body[q] in _STARTS or (has_at and mail_from[q] >= 0))
+        return q < n and (body[q] in _STARTS or iban_at(q) or (has_at and mail_from[q] >= 0))
 
     def ends_free(q: int, kind: str) -> bool:
         """A value of this kind may end at q with its own boundary after it."""
@@ -664,7 +671,7 @@ def _touching(body: str, found: Sequence[Span]) -> list[Span]:
         before = body[p - 1] if p else ""
         values: list[tuple[int, Kind]] = []
         c = body[p]
-        if c in _STARTS:
+        if c in _STARTS or iban_at(p):
             keep = _anywhere if reached else can_start
             # A card in groups may start at any group of a run (_card_in_run).
             in_run = p > 1 and _is_card_sep(before) and "0" <= body[p - 2] <= "9"
