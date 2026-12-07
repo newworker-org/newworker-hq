@@ -290,6 +290,10 @@ export const api = {
     brainSlug(slug);
     return ask(reportReply, `/brains/${slug}/reports/${anId(id)}`);
   },
+  askReport: async (slug: string, body: { scope: "brain" | "group" | "thing"; key?: string }) => {
+    brainSlug(slug);
+    return ask(taskStarted, `/brains/${slug}/reports`, { method: "POST", body });
+  },
   groups: async (slug: string) => {
     brainSlug(slug);
     return ask(groupsReply, `/brains/${slug}/groups`);

@@ -12,6 +12,7 @@ import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
 import { Live } from "./places/Live.js";
 import { BrainSoon, Rules, Teams } from "./places/Soon.js";
+import { BrainReport, GroupReport, OwnReport, ThingReport } from "./reports/Places.js";
 import { Review } from "./review/Review.js";
 import { Gate } from "./shell/Gate.js";
 import { Bekleyen } from "./waiting/Bekleyen.js";
@@ -81,6 +82,12 @@ const brains = createRoute({
   }),
 });
 
+// Reports: the whole Brain, a group (its type's key), a thing (its id), and ?baski=<report id> for an older edition.
+const baskiOf = (search: Record<string, unknown>): { baski?: string } =>
+  typeof search.baski === "string" && UUID.test(search.baski) ? { baski: search.baski } : {};
+const reportAt = <const P extends string>(path: P, component: () => ReactNode) =>
+  createRoute({ getParentRoute: () => root, path, component, validateSearch: baskiOf });
+
 const routeTree = root.addChildren([
   at("/", Home),
   // Home and Harita of newworker are our own Brain's Map. Bugün is Bekleyen: what waits for a person.
@@ -88,6 +95,10 @@ const routeTree = root.addChildren([
   today,
   brains,
   brain,
+  reportAt("brains/$slug/reports", BrainReport),
+  reportAt("brains/$slug/reports/group/$key", GroupReport),
+  reportAt("brains/$slug/reports/thing/$id", ThingReport),
+  reportAt("report", OwnReport),
   brainTab,
   review,
   at("live", Live),
