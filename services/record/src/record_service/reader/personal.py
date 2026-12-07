@@ -160,8 +160,14 @@ _PHONE = re.compile(
 )
 
 
+_PHONE_90 = re.compile(r"(?<![0-9+])90[2-5][0-9]{9}(?![0-9])")
+"""The +90 form written without its plus, as WhatsApp exports and CRM fields hold it: 90, then
+exactly 10 national digits starting 2 to 5, compact, with no digit or plus before and no digit
+after."""
+
+
 def _phone_spans(body: str) -> list[Span]:
-    found: list[Span] = []
+    found = [Span("phone", m.start(), m.end()) for m in _PHONE_90.finditer(body)]
     for m in _PHONE.finditer(body):
         national = re.sub(r"[^0-9]", "", m.group())
         if national.startswith("0090"):
@@ -172,7 +178,7 @@ def _phone_spans(body: str) -> list[Span]:
             national = national[1:]
         if len(national) == 10 and "2" <= national[0] <= "5":
             found.append(Span("phone", m.start(), m.end()))
-    return found
+    return sorted(found, key=lambda s: s.start)
 
 
 # --- E-mail ------------------------------------------------------------------------------------
@@ -409,7 +415,7 @@ _IBAN_CHAR = _Chars(r"[A-Z0-9]")
 _HEAD = re.compile(
     r"(?<![0-9])(?="
     r"[1-9][0-9]{10}|[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}"
-    r"|\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]"
+    r"|\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]"
     r"|(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]"
     r"|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|[^\S\r\n])[0-9])"
     r"|(?=[A-Z]{2}[0-9]{2})"
@@ -422,7 +428,7 @@ _LABEL_CHAR = _Chars(r"[^\W_]")
 _TLD_CHAR = _Chars(r"[^\W\d_]")
 _TC_WHOLE = re.compile(r"[1-9][0-9]{10}")
 _TC_GROUPED = re.compile(r"[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}")
-_PHONE_HEAD = re.compile(r"\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]")
+_PHONE_HEAD = re.compile(r"\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]")
 _PHONE_CHARS = re.compile(r"[0-9.()+\s-]*")
 _PLATE_HEAD = re.compile(r"(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]")
 _IBAN_HEAD = re.compile(r"[A-Z]{2}[0-9]{2}")
@@ -453,7 +459,7 @@ def _tc_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
 
 def _phone_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
     """Where a phone number that starts at p ends, read alone: after its 11th, 12th or 14th digit
-    (0, +90 or 0090 and ten more), within the 20 characters a phone is written in."""
+    (0, +90, 90 or 0090 and ten more), within the 20 characters a phone is written in."""
     if not _PHONE_HEAD.match(body, p):
         return []
     stretch = _PHONE_CHARS.match(body, p, min(len(body), p + 20))
@@ -535,7 +541,7 @@ _ENDS: tuple[tuple[Kind, str, Callable[[str, int, Callable[[int], bool]], list[i
     # that `keep` takes are checked)
     ("iban", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", _iban_ends),
     ("tc_kimlik", "123456789", _tc_ends),
-    ("phone", "(+0", _phone_ends),
+    ("phone", "(+09", _phone_ends),
     ("plate", "012345678", _plate_ends),
     ("card", "234569", _card_ends),
 )

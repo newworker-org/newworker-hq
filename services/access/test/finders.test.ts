@@ -295,6 +295,8 @@ describe("findIdentifiers: values that touch", () => {
     ["minified JSON", JSON_ROW],
     ["an IBAN's head again and again, compact", "AD12"],
     ["an IBAN's head again and again, in groups", "TR12 "],
+    ["a T.C. number in a run of 12 digits", "x110000000146"],
+    ["a phone written 90 with no plus", "x905281234567"],
   ];
   const lineOf = (unit: string, length: number) =>
     unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
@@ -383,6 +385,10 @@ describe("identifiers glued to words and numbers", () => {
   it("finds each kind glued to a word, a sign or a number, by its own grammar", () => {
     const IBAN = "TR140000000123456789012345";
     expect(found("Tel05281234567 ara")).toEqual([["phone", "05281234567"]]);
+    expect(found("WhatsApp 905281234567 yazdı")).toEqual([["phone", "905281234567"]]);
+    expect(found("Tel905281234567ara")).toEqual([["phone", "905281234567"]]);
+    expect(found("Kod 9052812345678 son")).toEqual([]);
+    expect(found("Kod 906281234567 son")).toEqual([]);
     expect(found("GSM:05281234567ara")).toEqual([["phone", "05281234567"]]);
     expect(found("0299 123 45 67/123")).toEqual([["phone", "0299 123 45 67"]]);
     expect(found("02991234567dahili123")).toEqual([["phone", "02991234567"]]);

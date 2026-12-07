@@ -370,6 +370,13 @@ def test_a_card_with_mixed_separators_a_line_break_or_a_digit_touching_is_refuse
     assert texts(f"Örnek {CARD16}7") == []
 
 
+def test_a_phone_written_90_with_no_plus_is_found_compact() -> None:
+    assert texts("WhatsApp 905281234567 yazdı") == [("phone", "905281234567")]
+    assert texts("Tel905281234567ara") == [("phone", "905281234567")]
+    assert texts("Kod 9052812345678 son") == []
+    assert texts("Kod 906281234567 son") == []
+
+
 def test_a_card_glued_to_letters_or_a_sign_is_found() -> None:
     for body in (f"A{CARD16}", f"{CARD16}B", f"_{CARD16}", f"-{CARD16}", f"Kart{CARD16}son"):
         assert texts(body) == [("card", CARD16)]

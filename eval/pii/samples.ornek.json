@@ -881,5 +881,37 @@
     "note": "Glued twin: a run of 14 digits around a T.C. number stays alone",
     "text": "Örnek kod 10000000146000 son.",
     "spans": []
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word",
+    "text": "Örnek Ali WhatsApp905281234567ara.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 18,
+        "end": 30
+      }
+    ]
+  },
+  {
+    "note": "Örnek Ali: a phone written 90 with no plus",
+    "text": "Örnek Ali: 905281234567 tamam.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 11,
+        "end": 23
+      }
+    ]
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone",
+    "text": "Örnek kod 9052812345678 son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone",
+    "text": "Örnek kod 906281234567 son.",
+    "spans": []
   }
 ]

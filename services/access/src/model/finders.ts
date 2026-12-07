@@ -185,8 +185,16 @@ const PHONE = new RegExp(
   "gu",
 );
 
+/** The +90 form written without its plus, as WhatsApp exports and CRM fields hold it: 90, then
+ * exactly 10 national digits starting 2 to 5, compact, with no digit or plus before and no digit
+ * after. */
+const PHONE_90 = /(?<![0-9+])90[2-5][0-9]{9}(?![0-9])/gu;
+
 function phoneSpans(body: string): Found[] {
   const found: Found[] = [];
+  for (const m of body.matchAll(PHONE_90)) {
+    found.push({ kind: "phone", start: m.index, end: m.index + m[0].length });
+  }
   for (const m of body.matchAll(PHONE)) {
     const whole = m[0];
     let national = whole.replace(/[^0-9]/gu, "");
@@ -202,7 +210,7 @@ function phoneSpans(body: string): Found[] {
       found.push({ kind: "phone", start: m.index, end: m.index + whole.length });
     }
   }
-  return found;
+  return found.sort((a, b) => a.start - b.start);
 }
 
 // --- E-mail ------------------------------------------------------------------------------------
@@ -424,7 +432,7 @@ const AFTER: Record<PiiKind, (c: string) => boolean> = {
 const HEAD = new RegExp(
   `(?<![0-9])(?=` +
     `[1-9][0-9]{10}|[1-9][0-9]{2}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{2}` +
-    `|\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]` +
+    `|\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]` +
     `|(?:0[1-9]|[1-7][0-9]|8[01])${WS_LINE}[A-Z]` +
     `|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|${WS_LINE})[0-9])` +
     `|(?=[A-Z]{2}[0-9]{2})`,
@@ -440,7 +448,10 @@ const TC_GROUPED = new RegExp(
   `[1-9][0-9]{2}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{2}`,
   "uy",
 );
-const PHONE_HEAD = new RegExp(`\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]`, "uy");
+const PHONE_HEAD = new RegExp(
+  `\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]`,
+  "uy",
+);
 const PLATE_HEAD = new RegExp(`(?:0[1-9]|[1-7][0-9]|8[01])${WS_LINE}[A-Z]`, "uy");
 const IBAN_HEAD = /[A-Z]{2}[0-9]{2}/uy;
 
@@ -531,9 +542,9 @@ const ENDS: [PiiKind, string, (t: Points, p: number, keep: (q: number) => boolea
     ],
     [
       "phone",
-      "(+0",
+      "(+09",
       (t, p, keep) => {
-        // After its 11th, 12th or 14th digit (0, +90 or 0090 and ten more), within the 20
+        // After its 11th, 12th or 14th digit (0, +90, 90 or 0090 and ten more), within the 20
         // characters a phone is written in.
         if (sticky(PHONE_HEAD, t.text, t.unit[p] as number) === null) return [];
         const out: number[] = [];

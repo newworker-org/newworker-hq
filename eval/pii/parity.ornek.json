@@ -15901,6 +15901,726 @@
     "spans": []
   },
   {
+    "note": "Glued: a phone written 90 with no plus, glued to a word",
+    "text": "\u00d6rnek Ali WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+0009]",
+    "text": "\u00d6rnek\tAli\tWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+000A]",
+    "text": "\u00d6rnek\nAli\nWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+000B]",
+    "text": "\u00d6rnek\u000bAli\u000bWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+000C]",
+    "text": "\u00d6rnek\fAli\fWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+000D]",
+    "text": "\u00d6rnek\rAli\rWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+001C]",
+    "text": "\u00d6rnek\u001cAli\u001cWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+001D]",
+    "text": "\u00d6rnek\u001dAli\u001dWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+001E]",
+    "text": "\u00d6rnek\u001eAli\u001eWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+001F]",
+    "text": "\u00d6rnek\u001fAli\u001fWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+0085]",
+    "text": "\u00d6rnek\u0085Ali\u0085WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+00A0]",
+    "text": "\u00d6rnek\u00a0Ali\u00a0WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+1680]",
+    "text": "\u00d6rnek\u1680Ali\u1680WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+2000]",
+    "text": "\u00d6rnek\u2000Ali\u2000WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+2001]",
+    "text": "\u00d6rnek\u2001Ali\u2001WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+2002]",
+    "text": "\u00d6rnek\u2002Ali\u2002WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+2003]",
+    "text": "\u00d6rnek\u2003Ali\u2003WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+2004]",
+    "text": "\u00d6rnek\u2004Ali\u2004WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+2005]",
+    "text": "\u00d6rnek\u2005Ali\u2005WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+2006]",
+    "text": "\u00d6rnek\u2006Ali\u2006WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+2007]",
+    "text": "\u00d6rnek\u2007Ali\u2007WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+2008]",
+    "text": "\u00d6rnek\u2008Ali\u2008WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+2009]",
+    "text": "\u00d6rnek\u2009Ali\u2009WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+200A]",
+    "text": "\u00d6rnek\u200aAli\u200aWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+2028]",
+    "text": "\u00d6rnek\u2028Ali\u2028WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+2029]",
+    "text": "\u00d6rnek\u2029Ali\u2029WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+202F]",
+    "text": "\u00d6rnek\u202fAli\u202fWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+205F]",
+    "text": "\u00d6rnek\u205fAli\u205fWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+3000]",
+    "text": "\u00d6rnek\u3000Ali\u3000WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+180E]",
+    "text": "\u00d6rnek\u180eAli\u180eWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+200B]",
+    "text": "\u00d6rnek\u200bAli\u200bWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+200C]",
+    "text": "\u00d6rnek\u200cAli\u200cWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+200D]",
+    "text": "\u00d6rnek\u200dAli\u200dWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+2060]",
+    "text": "\u00d6rnek\u2060Ali\u2060WhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+FEFF]",
+    "text": "\u00d6rnek\ufeffAli\ufeffWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "Glued: a phone written 90 with no plus, glued to a word [U+00AD]",
+    "text": "\u00d6rnek\u00adAli\u00adWhatsApp905281234567ara.",
+    "spans": [{ "kind": "phone", "start": 18, "end": 30 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus",
+    "text": "\u00d6rnek Ali: 905281234567 tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+0009]",
+    "text": "\u00d6rnek\tAli:\t905281234567\ttamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+000A]",
+    "text": "\u00d6rnek\nAli:\n905281234567\ntamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+000B]",
+    "text": "\u00d6rnek\u000bAli:\u000b905281234567\u000btamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+000C]",
+    "text": "\u00d6rnek\fAli:\f905281234567\ftamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+000D]",
+    "text": "\u00d6rnek\rAli:\r905281234567\rtamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+001C]",
+    "text": "\u00d6rnek\u001cAli:\u001c905281234567\u001ctamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+001D]",
+    "text": "\u00d6rnek\u001dAli:\u001d905281234567\u001dtamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+001E]",
+    "text": "\u00d6rnek\u001eAli:\u001e905281234567\u001etamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+001F]",
+    "text": "\u00d6rnek\u001fAli:\u001f905281234567\u001ftamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+0085]",
+    "text": "\u00d6rnek\u0085Ali:\u0085905281234567\u0085tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+00A0]",
+    "text": "\u00d6rnek\u00a0Ali:\u00a0905281234567\u00a0tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+1680]",
+    "text": "\u00d6rnek\u1680Ali:\u1680905281234567\u1680tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+2000]",
+    "text": "\u00d6rnek\u2000Ali:\u2000905281234567\u2000tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+2001]",
+    "text": "\u00d6rnek\u2001Ali:\u2001905281234567\u2001tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+2002]",
+    "text": "\u00d6rnek\u2002Ali:\u2002905281234567\u2002tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+2003]",
+    "text": "\u00d6rnek\u2003Ali:\u2003905281234567\u2003tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+2004]",
+    "text": "\u00d6rnek\u2004Ali:\u2004905281234567\u2004tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+2005]",
+    "text": "\u00d6rnek\u2005Ali:\u2005905281234567\u2005tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+2006]",
+    "text": "\u00d6rnek\u2006Ali:\u2006905281234567\u2006tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+2007]",
+    "text": "\u00d6rnek\u2007Ali:\u2007905281234567\u2007tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+2008]",
+    "text": "\u00d6rnek\u2008Ali:\u2008905281234567\u2008tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+2009]",
+    "text": "\u00d6rnek\u2009Ali:\u2009905281234567\u2009tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+200A]",
+    "text": "\u00d6rnek\u200aAli:\u200a905281234567\u200atamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+2028]",
+    "text": "\u00d6rnek\u2028Ali:\u2028905281234567\u2028tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+2029]",
+    "text": "\u00d6rnek\u2029Ali:\u2029905281234567\u2029tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+202F]",
+    "text": "\u00d6rnek\u202fAli:\u202f905281234567\u202ftamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+205F]",
+    "text": "\u00d6rnek\u205fAli:\u205f905281234567\u205ftamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+3000]",
+    "text": "\u00d6rnek\u3000Ali:\u3000905281234567\u3000tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+180E]",
+    "text": "\u00d6rnek\u180eAli:\u180e905281234567\u180etamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+200B]",
+    "text": "\u00d6rnek\u200bAli:\u200b905281234567\u200btamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+200C]",
+    "text": "\u00d6rnek\u200cAli:\u200c905281234567\u200ctamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+200D]",
+    "text": "\u00d6rnek\u200dAli:\u200d905281234567\u200dtamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+2060]",
+    "text": "\u00d6rnek\u2060Ali:\u2060905281234567\u2060tamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+FEFF]",
+    "text": "\u00d6rnek\ufeffAli:\ufeff905281234567\ufefftamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a phone written 90 with no plus [U+00AD]",
+    "text": "\u00d6rnek\u00adAli:\u00ad905281234567\u00adtamam.",
+    "spans": [{ "kind": "phone", "start": 11, "end": 23 }]
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone",
+    "text": "\u00d6rnek kod 9052812345678 son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+0009]",
+    "text": "\u00d6rnek\tkod\t9052812345678\tson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+000A]",
+    "text": "\u00d6rnek\nkod\n9052812345678\nson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+000B]",
+    "text": "\u00d6rnek\u000bkod\u000b9052812345678\u000bson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+000C]",
+    "text": "\u00d6rnek\fkod\f9052812345678\fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+000D]",
+    "text": "\u00d6rnek\rkod\r9052812345678\rson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+001C]",
+    "text": "\u00d6rnek\u001ckod\u001c9052812345678\u001cson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+001D]",
+    "text": "\u00d6rnek\u001dkod\u001d9052812345678\u001dson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+001E]",
+    "text": "\u00d6rnek\u001ekod\u001e9052812345678\u001eson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+001F]",
+    "text": "\u00d6rnek\u001fkod\u001f9052812345678\u001fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+0085]",
+    "text": "\u00d6rnek\u0085kod\u00859052812345678\u0085son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+00A0]",
+    "text": "\u00d6rnek\u00a0kod\u00a09052812345678\u00a0son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+1680]",
+    "text": "\u00d6rnek\u1680kod\u16809052812345678\u1680son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+2000]",
+    "text": "\u00d6rnek\u2000kod\u20009052812345678\u2000son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+2001]",
+    "text": "\u00d6rnek\u2001kod\u20019052812345678\u2001son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+2002]",
+    "text": "\u00d6rnek\u2002kod\u20029052812345678\u2002son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+2003]",
+    "text": "\u00d6rnek\u2003kod\u20039052812345678\u2003son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+2004]",
+    "text": "\u00d6rnek\u2004kod\u20049052812345678\u2004son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+2005]",
+    "text": "\u00d6rnek\u2005kod\u20059052812345678\u2005son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+2006]",
+    "text": "\u00d6rnek\u2006kod\u20069052812345678\u2006son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+2007]",
+    "text": "\u00d6rnek\u2007kod\u20079052812345678\u2007son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+2008]",
+    "text": "\u00d6rnek\u2008kod\u20089052812345678\u2008son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+2009]",
+    "text": "\u00d6rnek\u2009kod\u20099052812345678\u2009son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+200A]",
+    "text": "\u00d6rnek\u200akod\u200a9052812345678\u200ason.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+2028]",
+    "text": "\u00d6rnek\u2028kod\u20289052812345678\u2028son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+2029]",
+    "text": "\u00d6rnek\u2029kod\u20299052812345678\u2029son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+202F]",
+    "text": "\u00d6rnek\u202fkod\u202f9052812345678\u202fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+205F]",
+    "text": "\u00d6rnek\u205fkod\u205f9052812345678\u205fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+3000]",
+    "text": "\u00d6rnek\u3000kod\u30009052812345678\u3000son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+180E]",
+    "text": "\u00d6rnek\u180ekod\u180e9052812345678\u180eson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+200B]",
+    "text": "\u00d6rnek\u200bkod\u200b9052812345678\u200bson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+200C]",
+    "text": "\u00d6rnek\u200ckod\u200c9052812345678\u200cson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+200D]",
+    "text": "\u00d6rnek\u200dkod\u200d9052812345678\u200dson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+2060]",
+    "text": "\u00d6rnek\u2060kod\u20609052812345678\u2060son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+FEFF]",
+    "text": "\u00d6rnek\ufeffkod\ufeff9052812345678\ufeffson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and 11 digits is no phone [U+00AD]",
+    "text": "\u00d6rnek\u00adkod\u00ad9052812345678\u00adson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone",
+    "text": "\u00d6rnek kod 906281234567 son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+0009]",
+    "text": "\u00d6rnek\tkod\t906281234567\tson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+000A]",
+    "text": "\u00d6rnek\nkod\n906281234567\nson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+000B]",
+    "text": "\u00d6rnek\u000bkod\u000b906281234567\u000bson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+000C]",
+    "text": "\u00d6rnek\fkod\f906281234567\fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+000D]",
+    "text": "\u00d6rnek\rkod\r906281234567\rson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+001C]",
+    "text": "\u00d6rnek\u001ckod\u001c906281234567\u001cson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+001D]",
+    "text": "\u00d6rnek\u001dkod\u001d906281234567\u001dson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+001E]",
+    "text": "\u00d6rnek\u001ekod\u001e906281234567\u001eson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+001F]",
+    "text": "\u00d6rnek\u001fkod\u001f906281234567\u001fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+0085]",
+    "text": "\u00d6rnek\u0085kod\u0085906281234567\u0085son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+00A0]",
+    "text": "\u00d6rnek\u00a0kod\u00a0906281234567\u00a0son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+1680]",
+    "text": "\u00d6rnek\u1680kod\u1680906281234567\u1680son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+2000]",
+    "text": "\u00d6rnek\u2000kod\u2000906281234567\u2000son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+2001]",
+    "text": "\u00d6rnek\u2001kod\u2001906281234567\u2001son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+2002]",
+    "text": "\u00d6rnek\u2002kod\u2002906281234567\u2002son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+2003]",
+    "text": "\u00d6rnek\u2003kod\u2003906281234567\u2003son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+2004]",
+    "text": "\u00d6rnek\u2004kod\u2004906281234567\u2004son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+2005]",
+    "text": "\u00d6rnek\u2005kod\u2005906281234567\u2005son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+2006]",
+    "text": "\u00d6rnek\u2006kod\u2006906281234567\u2006son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+2007]",
+    "text": "\u00d6rnek\u2007kod\u2007906281234567\u2007son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+2008]",
+    "text": "\u00d6rnek\u2008kod\u2008906281234567\u2008son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+2009]",
+    "text": "\u00d6rnek\u2009kod\u2009906281234567\u2009son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+200A]",
+    "text": "\u00d6rnek\u200akod\u200a906281234567\u200ason.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+2028]",
+    "text": "\u00d6rnek\u2028kod\u2028906281234567\u2028son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+2029]",
+    "text": "\u00d6rnek\u2029kod\u2029906281234567\u2029son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+202F]",
+    "text": "\u00d6rnek\u202fkod\u202f906281234567\u202fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+205F]",
+    "text": "\u00d6rnek\u205fkod\u205f906281234567\u205fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+3000]",
+    "text": "\u00d6rnek\u3000kod\u3000906281234567\u3000son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+180E]",
+    "text": "\u00d6rnek\u180ekod\u180e906281234567\u180eson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+200B]",
+    "text": "\u00d6rnek\u200bkod\u200b906281234567\u200bson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+200C]",
+    "text": "\u00d6rnek\u200ckod\u200c906281234567\u200cson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+200D]",
+    "text": "\u00d6rnek\u200dkod\u200d906281234567\u200dson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+2060]",
+    "text": "\u00d6rnek\u2060kod\u2060906281234567\u2060son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+FEFF]",
+    "text": "\u00d6rnek\ufeffkod\ufeff906281234567\ufeffson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: 90 and a national number starting 6 is no phone [U+00AD]",
+    "text": "\u00d6rnek\u00adkod\u00ad906281234567\u00adson.",
+    "spans": []
+  },
+  {
     "note": "IBAN wrapped [U+000A]",
     "text": "Hesap TR14 0000 0001 2345\n6789 0123 45 \u00d6rnek Ali.",
     "spans": [{ "kind": "iban", "start": 6, "end": 38 }]
@@ -17082,6 +17802,22 @@
     ]
   },
   {
+    "note": "touching pair: card 1 then phone 19",
+    "text": "\u00d6rnek: 4111111111111111905281234567 son.",
+    "spans": [
+      { "kind": "card", "start": 7, "end": 23 },
+      { "kind": "phone", "start": 23, "end": 35 }
+    ]
+  },
+  {
+    "note": "touching pair: card 1 then phone 20",
+    "text": "\u00d6rnek: 4111111111111111905281234567 son.",
+    "spans": [
+      { "kind": "card", "start": 7, "end": 23 },
+      { "kind": "phone", "start": 23, "end": 35 }
+    ]
+  },
+  {
     "note": "touching pair: card 1 then plate 1",
     "text": "\u00d6rnek: 411111111111111134 QX1234 son.",
     "spans": [
@@ -17970,6 +18706,22 @@
     ]
   },
   {
+    "note": "touching pair: email 1 then phone 19",
+    "text": "\u00d6rnek: ali.veli@ornek.example905281234567 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 29 },
+      { "kind": "phone", "start": 29, "end": 41 }
+    ]
+  },
+  {
+    "note": "touching pair: email 1 then phone 20",
+    "text": "\u00d6rnek: ali.veli@ornek.example905281234567 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 29 },
+      { "kind": "phone", "start": 29, "end": 41 }
+    ]
+  },
+  {
     "note": "touching pair: email 1 then plate 1",
     "text": "\u00d6rnek: ali.veli@ornek.example34 QX1234 son.",
     "spans": [
@@ -18693,6 +19445,22 @@
     ]
   },
   {
+    "note": "touching pair: iban 1 then phone 19",
+    "text": "\u00d6rnek: TR140000000123456789012345905281234567 son.",
+    "spans": [
+      { "kind": "iban", "start": 7, "end": 33 },
+      { "kind": "phone", "start": 33, "end": 45 }
+    ]
+  },
+  {
+    "note": "touching pair: iban 1 then phone 20",
+    "text": "\u00d6rnek: TR140000000123456789012345905281234567 son.",
+    "spans": [
+      { "kind": "iban", "start": 7, "end": 33 },
+      { "kind": "phone", "start": 33, "end": 45 }
+    ]
+  },
+  {
     "note": "touching pair: iban 1 then plate 1",
     "text": "\u00d6rnek: TR14000000012345678901234534 QX1234 son.",
     "spans": [
@@ -19069,6 +19837,22 @@
     ]
   },
   {
+    "note": "touching pair: phone 19 then card 1",
+    "text": "\u00d6rnek: 9052812345674111111111111111 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 19 },
+      { "kind": "card", "start": 19, "end": 35 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 20 then card 1",
+    "text": "\u00d6rnek: 9052812345674111111111111111 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 19 },
+      { "kind": "card", "start": 19, "end": 35 }
+    ]
+  },
+  {
     "note": "touching pair: phone 1 then card 2",
     "text": "\u00d6rnek: 0528 123 45 675500 0055 5555 5559 son.",
     "spans": [
@@ -19317,6 +20101,22 @@
     ]
   },
   {
+    "note": "touching pair: phone 19 then email 1",
+    "text": "\u00d6rnek: 905281234567ali.veli@ornek.example son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 19 },
+      { "kind": "email", "start": 19, "end": 41 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 20 then email 1",
+    "text": "\u00d6rnek: 905281234567ali.veli@ornek.example son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 19 },
+      { "kind": "email", "start": 19, "end": 41 }
+    ]
+  },
+  {
     "note": "touching pair: phone 1 then email 2",
     "text": "\u00d6rnek: 0528 123 45 67ali.veli@ornek.example son.",
     "spans": [
@@ -19506,6 +20306,22 @@
     "spans": [
       { "kind": "phone", "start": 7, "end": 18 },
       { "kind": "iban", "start": 18, "end": 44 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 19 then iban 1",
+    "text": "\u00d6rnek: 905281234567TR140000000123456789012345 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 19 },
+      { "kind": "iban", "start": 19, "end": 45 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 20 then iban 1",
+    "text": "\u00d6rnek: 905281234567TR140000000123456789012345 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 19 },
+      { "kind": "iban", "start": 19, "end": 45 }
     ]
   },
   {
@@ -19717,6 +20533,22 @@
     ]
   },
   {
+    "note": "touching pair: phone 19 then phone 1",
+    "text": "\u00d6rnek: 9052812345670528 123 45 67 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 19 },
+      { "kind": "phone", "start": 19, "end": 33 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 20 then phone 1",
+    "text": "\u00d6rnek: 9052812345670528 123 45 67 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 19 },
+      { "kind": "phone", "start": 19, "end": 33 }
+    ]
+  },
+  {
     "note": "touching pair: phone 1 then phone 2",
     "text": "\u00d6rnek: 0528 123 45 67+90 528 123 45 67 son.",
     "spans": [
@@ -19850,6 +20682,22 @@
     "spans": [
       { "kind": "phone", "start": 7, "end": 21 },
       { "kind": "phone", "start": 21, "end": 32 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 1 then phone 19",
+    "text": "\u00d6rnek: 0528 123 45 67905281234567 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 21 },
+      { "kind": "phone", "start": 21, "end": 33 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 1 then phone 20",
+    "text": "\u00d6rnek: 0528 123 45 67905281234567 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 21 },
+      { "kind": "phone", "start": 21, "end": 33 }
     ]
   },
   {
@@ -19994,6 +20842,22 @@
     "spans": [
       { "kind": "phone", "start": 7, "end": 18 },
       { "kind": "plate", "start": 18, "end": 27 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 19 then plate 1",
+    "text": "\u00d6rnek: 90528123456734 QX1234 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 19 },
+      { "kind": "plate", "start": 19, "end": 28 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 20 then plate 1",
+    "text": "\u00d6rnek: 90528123456734 QX1234 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 19 },
+      { "kind": "plate", "start": 19, "end": 28 }
     ]
   },
   {
@@ -20186,6 +21050,22 @@
     "spans": [
       { "kind": "phone", "start": 7, "end": 18 },
       { "kind": "tc_kimlik", "start": 18, "end": 29 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 19 then tc_kimlik 1",
+    "text": "\u00d6rnek: 90528123456710000000146 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 19 },
+      { "kind": "tc_kimlik", "start": 19, "end": 30 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 20 then tc_kimlik 1",
+    "text": "\u00d6rnek: 90528123456710000000146 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 19 },
+      { "kind": "tc_kimlik", "start": 19, "end": 30 }
     ]
   },
   {
@@ -20802,6 +21682,22 @@
     "spans": [
       { "kind": "plate", "start": 7, "end": 16 },
       { "kind": "phone", "start": 16, "end": 27 }
+    ]
+  },
+  {
+    "note": "touching pair: plate 1 then phone 19",
+    "text": "\u00d6rnek: 34 QX1234905281234567 son.",
+    "spans": [
+      { "kind": "plate", "start": 7, "end": 16 },
+      { "kind": "phone", "start": 16, "end": 28 }
+    ]
+  },
+  {
+    "note": "touching pair: plate 1 then phone 20",
+    "text": "\u00d6rnek: 34 QX1234905281234567 son.",
+    "spans": [
+      { "kind": "plate", "start": 7, "end": 16 },
+      { "kind": "phone", "start": 16, "end": 28 }
     ]
   },
   {
@@ -21546,6 +22442,22 @@
     "spans": [
       { "kind": "tc_kimlik", "start": 7, "end": 18 },
       { "kind": "phone", "start": 18, "end": 29 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 1 then phone 19",
+    "text": "\u00d6rnek: 10000000146905281234567 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "phone", "start": 18, "end": 30 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 1 then phone 20",
+    "text": "\u00d6rnek: 10000000146905281234567 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "phone", "start": 18, "end": 30 }
     ]
   },
   {
