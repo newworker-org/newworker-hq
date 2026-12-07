@@ -205,8 +205,9 @@ export type Answer =
       step: WrittenStep;
       unbilled?: boolean;
     }
-  // "held_back": the call holds more personal values of one kind than a call can mask. Nothing was sent or held.
-  | { ok: false; why: "held_back"; reason: string; step: WrittenStep }
+  // "held_back": the call holds more personal values of one kind than a call can mask, or (level3) its Brain
+  // holds level 3 text back (brain.hold_level3). Nothing was sent or held.
+  | { ok: false; why: "held_back"; reason: string; step: WrittenStep; level3?: true }
   // Busy writes its skipped step when it can, and none when the task's row or the pool was busy.
   | { ok: false; why: "busy"; reason: string; step: WrittenStep | null }
   | { ok: false; why: "task_not_running"; reason: string; step: null };
@@ -507,7 +508,7 @@ export function createModel(deps: ModelDeps) {
       const reason = HELD_BACK_LEVEL3;
       log(`model call for task ${taskOfCall.id} held back: ${reason}`);
       const step = await writeHeldBack(input.task, input.target ?? null, reason);
-      return { ok: false, why: "held_back", reason, step };
+      return { ok: false, why: "held_back", reason, step, level3: true };
     }
 
     // The switch of the Brain, read with the task in this call's own piece of work. A call that

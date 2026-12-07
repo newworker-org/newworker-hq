@@ -271,18 +271,20 @@ const WAIT_WORDS = {
   model_down: "waiting: no model key",
   cap: "waiting: the run's cap is reached",
   no_room: "waiting: the month has no room",
+  held_back: "waiting: this Brain holds level 3 text back",
 } as const;
 
 /**
  * Task A3A: the loop says why work waits. One note for each Brain (kind "note", verb "skipped", state "skipped", the reason) on one task
  * that waits for that reason, at most once for each reason in each Brain in WAIT_NOTE_MS, so the live strip can say "Sırada" and why
  * instead of a mark that blinks for good. For "model_down" and "cap" the task is the oldest due task of a worker that
- * calls a model (`workers`); for "no_room" it is `task`, a follow-up the month has no room for. The task is not taken,
+ * calls a model (`workers`); for "held_back" the oldest due task in each Brain that holds level 3 back, of a worker whose
+ * model work waits there (dueHeldTask); for "no_room" it is `task`, a follow-up the month has no room for. The task is not taken,
  * not leased and not changed. No task: no note. Never throws: a failure is logged.
  */
 export async function waitNotes(
   deps: {
-    data: Pick<Data, "dueModelTask" | "taskWorker" | "writeStep">;
+    data: Pick<Data, "dueModelTask" | "dueHeldTask" | "taskWorker" | "writeStep">;
     clock: Clock;
     log: (line: string) => void;
   },
@@ -298,6 +300,8 @@ export async function waitNotes(
         const t = await deps.data.taskWorker(id);
         if (t) tasks.push({ id, ...t });
       }
+    } else if (input.reason === "held_back") {
+      tasks = await deps.data.dueHeldTask(input.workers);
     } else {
       tasks = await deps.data.dueModelTask(input.workers);
     }

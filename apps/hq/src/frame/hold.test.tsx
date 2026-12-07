@@ -18,7 +18,7 @@ const cust: BrainCard = {
 const OFF =
   "Kapalı: kişisel veriler (kimlik, IBAN, telefon, e-posta, plaka, kart) maskelenerek gönderilir.";
 const ON =
-  "Açık: bu Beyinden modele 3. düzey ve üstü metin gitmez. Şimdilik bu, bu Beynin bütün model işlerini durdurur; dosyalar saklanır ve aramada bulunur.";
+  "Açık: bu Beyinden modele 3. düzey ve üstü metin gitmez. Şimdilik bu Beynin model işleri, kapatılana dek bekler; dosyalar saklanır ve aramada bulunur.";
 
 /** A server of one Brain that keeps its switch, and refuses the post with `refuse` when given. */
 function server(refuse?: { status: number; error: string }) {

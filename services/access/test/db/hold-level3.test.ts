@@ -12,7 +12,7 @@ import { nodePool } from "../../src/platform/node.js";
 import { readWebSearchConfig, toolPricesOf } from "../../src/search/config.js";
 import { createSearcher } from "../../src/search/index.js";
 import { createHandlers } from "../../src/work/handlers.js";
-import { type LoopDeps, tick } from "../../src/work/run.js";
+import { type Handler, HELD_HANDOVER, type LoopDeps, tick } from "../../src/work/run.js";
 import { FakeModel, fakeCards } from "../support/model.js";
 import { devSettings, TestClock } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
@@ -345,6 +345,141 @@ describe("a worker turn that would send a level 3 passage", () => {
       [b.id],
     );
     expect(steps.some((s) => s.state === "skipped")).toBe(true);
+  });
+});
+
+describe("work of the loop while a Brain holds level 3 back", () => {
+  const W = unique("ornek-bekleyen");
+  let flipOn: string | null = null;
+  const runs: string[] = [];
+  // A made-up worker that asks once. On the run named by flipOn it turns its Brain's switch on first.
+  const handler: Handler = async (task, _card, tools) => {
+    runs.push(task.id);
+    if (flipOn === task.id) {
+      flipOn = null;
+      await setSwitch(task.brainId as string, true);
+    }
+    const answer = await tools.ask({
+      messages: [{ role: "user", content: "Örnek soru." }],
+      maxTokens: 10,
+      target: "ornek hedef",
+    });
+    return { handover: answer.ok ? "Örnek iş bitti." : `Örnek: sorulamadı (${answer.why}).` };
+  };
+  const loopDeps = (): LoopDeps => ({
+    data,
+    provider: fake,
+    clock,
+    log: (l) => logs.push(l),
+    handlers: { [W]: handler },
+    settleMs: 2_000,
+    stepRetryMs: [0, 0],
+  });
+  const row = async (id: string) =>
+    (
+      await owner<{ state: string; attempts: number; handover: string | null }>(
+        "select state, attempts, handover from task where id = $1",
+        [id],
+      )
+    )[0];
+  const wakeNow = (id: string) => owner("update task set wake_at = now() where id = $1", [id]);
+
+  beforeAll(async () => {
+    await owner(
+      "insert into worker_card (worker, n, card, status) values ($1, 1, $2::jsonb, 'current')",
+      [
+        W,
+        JSON.stringify({
+          worker: W,
+          job: JOB,
+          budget: { usd: "0.5", seconds: 10 },
+          writes: ["gap"],
+          starts_on: ["hand"],
+          keep_messages: false,
+          instructions: "Örnek: tek sözle yanıtla.",
+        }),
+      ],
+    );
+  });
+
+  it("a task waits while held (not taken, a wait note), is held back mid-run and queued again, then runs to done after the switch goes off", async () => {
+    const b = await newBrain(true);
+    const id = (
+      await owner<{ id: string }>(
+        `insert into task (brain_id, worker, kind, trigger, budget_usd, state)
+         values ($1, $2, 'research', 'hand', 1, 'queued') returning id::text`,
+        [b.id, W],
+      )
+    )[0]?.id as string;
+
+    // Held: the loop does not take it, and says why on it once.
+    expect(await tick(loopDeps())).toMatchObject({ kind: "idle" });
+    expect(runs).toEqual([]);
+    expect(await row(id)).toMatchObject({ state: "queued", attempts: 0 });
+    const notes = await owner<{
+      kind: string;
+      verb: string;
+      state: string;
+      reason: string;
+      error: string;
+      target: string | null;
+    }>("select kind, verb, state, reason, error, target from run_step where task_id = $1", [id]);
+    expect(notes).toEqual([
+      {
+        kind: "note",
+        verb: "skipped",
+        state: "skipped",
+        reason: "held_back",
+        error: "waiting: this Brain holds level 3 text back",
+        target: null,
+      },
+    ]);
+
+    // Off, taken; the switch goes on inside the run: the call is held back and the task waits again.
+    await setSwitch(b.id, false);
+    flipOn = id;
+    expect(await tick(loopDeps())).toMatchObject({
+      kind: "ran",
+      state: "done",
+      why: HELD_HANDOVER,
+    });
+    expect(runs).toEqual([id]);
+    expect(fake.sent).toEqual([]);
+    expect(await row(id)).toMatchObject({ state: "queued", handover: HELD_HANDOVER });
+
+    // Due again, still held: not taken.
+    await wakeNow(id);
+    expect(await tick(loopDeps())).toMatchObject({ kind: "idle" });
+    expect(runs).toEqual([id]);
+
+    // Released: taken again, the call is sent, the task is done.
+    await setSwitch(b.id, false);
+    await wakeNow(id);
+    expect(await tick(loopDeps())).toMatchObject({
+      kind: "ran",
+      state: "done",
+      why: "Örnek iş bitti.",
+    });
+    expect(runs).toEqual([id, id]);
+    expect(fake.sent).toHaveLength(1);
+    expect(await row(id)).toMatchObject({ state: "done", handover: "Örnek iş bitti." });
+  });
+
+  it("a named task (an Ask's way) is still taken in a held Brain, and its handler gets the refusal as an answer", async () => {
+    const b = await newBrain(true);
+    const id = (
+      await owner<{ id: string }>(
+        `insert into task (brain_id, worker, kind, trigger, budget_usd, state)
+         values ($1, $2, 'research', 'hand', 1, 'queued') returning id::text`,
+        [b.id, W],
+      )
+    )[0]?.id as string;
+    expect(await tick(loopDeps(), id)).toMatchObject({
+      kind: "ran",
+      state: "done",
+      why: "Örnek: sorulamadı (held_back).",
+    });
+    expect(fake.sent).toEqual([]);
   });
 });
 

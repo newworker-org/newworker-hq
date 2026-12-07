@@ -62,6 +62,15 @@ describe("waitOf", () => {
     );
   });
 
+  it("held_back is the loop's wait note only with no target; a call or search held back is not", () => {
+    const loopNote = note(1000, "held_back", {
+      error: "waiting: this Brain holds level 3 text back",
+    });
+    expect(isWaitNote(loopNote)).toBe(true);
+    expect(waitOf([loopNote], NOW, null)).toMatchObject({ running: false, reason: "held_back" });
+    expect(isWaitNote(note(1000, "held_back", { target: "a web search held back" }))).toBe(false);
+  });
+
   it("a wait note never makes the Brain work, and a step of another Brain does not either", () => {
     const steps = [
       note(1000, "model_down", { brain_slug: "ornek-a" }),

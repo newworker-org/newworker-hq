@@ -280,7 +280,7 @@ const CAP_WORDS: Record<string, string> = {
 /** A stop: the run ends, and says why. */
 export class StopRun extends Error {
   constructor(
-    readonly why: "budget" | "seconds" | "errors" | "refused" | "ended" | "lost",
+    readonly why: "budget" | "seconds" | "errors" | "refused" | "ended" | "lost" | "held",
     message: string,
     /** For "budget": which cap stopped it (worker, run, named_run, round, month). */
     readonly cap?: string,
@@ -434,9 +434,13 @@ export async function tick(
       : await deps.data.takeTask({
           workers: free,
           leaseSeconds: TAKE_LEASE_SECONDS,
-          ...(only ? { only } : {}),
+          // The loop leaves the model work of a Brain that holds level 3 back where it is: it waits
+          // until the switch goes off. A named task (an Ask, the exam, model:try) is taken as before.
+          ...(only ? { only } : { waitWhenHeld: true }),
         });
-  const ran: TickResult | null = taken ? { kind: "ran", ...(await runTaken(deps, taken)) } : null;
+  const ran: TickResult | null = taken
+    ? { kind: "ran", ...(await runTaken(deps, taken, !only)) }
+    : null;
   // Work that waits says why: after an idle tick, or one that could take only the tasks that need no model.
   if (!only && (!ran || free.length < all.length)) {
     const modelWorkers = all.filter((w) => !free.includes(w));
@@ -448,20 +452,37 @@ export async function tick(
     if (waiting.length > 0 && !deps.modelOff)
       await waitNotes(deps, { reason: "no_room", workers: [], tasks: waiting });
   }
+  // A Brain that holds level 3 back says so on the work it keeps waiting, whatever else ran.
+  if (!only) await waitNotes(deps, { reason: "held_back", workers: all });
   if (ran) return ran;
   return reached === null ? { kind: "idle" } : { kind: "idle", why: reached };
 }
 
-async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
+async function runTaken(deps: LoopDeps, taken: TakenTask, waitWhenHeld = false): Promise<RunEnd> {
   try {
-    return await runTakenInner(deps, taken);
+    return await runTakenInner(deps, taken, waitWhenHeld);
   } finally {
     // Whatever the end, the Brain's counts are folded once: one cheap call (0 when another fold holds the lock).
     await compactAfterTask({ data: deps.data, log: deps.log, brainId: taken.brainId });
   }
 }
 
-async function runTakenInner(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
+/** How long a run held back by its Brain's switch waits before the loop may take it again. */
+export const HELD_WAIT_SECONDS = LATER_SECONDS.min;
+/** The handover of a task that waits while its Brain holds level 3 back. */
+export const HELD_HANDOVER =
+  "Waiting: this Brain holds level 3 text back. The loop takes it again when the switch is off.";
+
+/**
+ * "waitWhenHeld": a model call its Brain holds back (level 3) stops the run and the task is queued again, to wait for
+ * the switch to go off (the loop does not take it meanwhile, takeTask). Without it (a named task), the handler gets
+ * the refusal as an answer, as any failed call.
+ */
+async function runTakenInner(
+  deps: LoopDeps,
+  taken: TakenTask,
+  waitWhenHeld: boolean,
+): Promise<RunEnd> {
   const { data, clock, log } = deps;
   const { card: row, ...rest } = taken;
   // What the tools read is fixed here, once. The handler gets its own frozen copies, so nothing
@@ -738,6 +759,9 @@ async function runTakenInner(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> 
           throw stopWith(new StopRun("refused", answer.reason));
         }
         if (answer.why === "task_not_running") throw stopWith(new StopRun("ended", answer.reason));
+        if (answer.why === "held_back" && answer.level3 && waitWhenHeld) {
+          throw stopWith(new StopRun("held", answer.reason));
+        }
       }
       counted(!answer.ok);
       return answer;
@@ -1025,6 +1049,19 @@ async function runTakenInner(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> 
     if (s?.why === "lost" || (thrown instanceof StopRun && thrown.why === "lost")) {
       log(`task ${task.id}: ${s?.message ?? "lost"}; nothing more is written`);
       return { state: "lost", why: s?.message ?? "lost", task: task.id, followUps: [] };
+    }
+    // Held back by the Brain's switch: the task waits, queued again, untouched otherwise. The held step is written.
+    if (s?.why === "held") {
+      if (await data.endLater(own, HELD_WAIT_SECONDS, HELD_HANDOVER)) {
+        log(`task ${task.id}: waits, its Brain holds level 3 text back`);
+        return { state: "done", why: HELD_HANDOVER, task: task.id, followUps: [] };
+      }
+      return {
+        state: "lost",
+        why: "the task is no longer this runner's",
+        task: task.id,
+        followUps: [],
+      };
     }
     if (s) {
       const why = `Stopped: ${s.message}.`;

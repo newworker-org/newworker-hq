@@ -7,7 +7,7 @@ import { type LiveStep, useLiveState } from "./liveFeed.js";
 
 /** A step younger than this means a runner is on it now. */
 export const RUNNING_MS = 15_000;
-export const WAIT_REASONS = ["model_down", "cap", "no_room"] as const;
+export const WAIT_REASONS = ["model_down", "cap", "no_room", "held_back"] as const;
 export type WaitReason = (typeof WAIT_REASONS)[number];
 /** How long a wait note still names the reason. */
 export const WAIT_FRESH_MS = 10 * 60_000;
@@ -22,13 +22,17 @@ export type Wait = {
   until: number | null;
 };
 
-/** A step the loop wrote to say a task waits. Only these three reasons count. */
+/**
+ * A step the loop wrote to say a task waits. Only these reasons count. "held_back" (the Brain holds level 3 back, H1c)
+ * counts only with no target: the loop's own note has none, while a call or a search held back names what it was.
+ */
 export function isWaitNote(step: LiveStep): boolean {
   return (
     step.kind === "note" &&
     step.verb === "skipped" &&
     step.state === "skipped" &&
-    (WAIT_REASONS as readonly string[]).includes(step.reason ?? "")
+    (WAIT_REASONS as readonly string[]).includes(step.reason ?? "") &&
+    (step.reason !== "held_back" || step.target === null)
   );
 }
 

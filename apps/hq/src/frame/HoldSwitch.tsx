@@ -9,7 +9,7 @@ import { brainQuery } from "../api/queries.js";
 const OFF_LINE =
   "Kapalı: kişisel veriler (kimlik, IBAN, telefon, e-posta, plaka, kart) maskelenerek gönderilir.";
 const ON_LINE =
-  "Açık: bu Beyinden modele 3. düzey ve üstü metin gitmez. Şimdilik bu, bu Beynin bütün model işlerini durdurur; dosyalar saklanır ve aramada bulunur.";
+  "Açık: bu Beyinden modele 3. düzey ve üstü metin gitmez. Şimdilik bu Beynin model işleri, kapatılana dek bekler; dosyalar saklanır ve aramada bulunur.";
 
 const MESSAGE: Record<string, string> = {
   not_allowed: "Bu ayarı yalnızca 4. düzey kişiler değiştirebilir.",
