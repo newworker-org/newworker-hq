@@ -209,7 +209,7 @@ describe("New Brain", () => {
   async function fill(user: ReturnType<typeof open>["user"]) {
     await user.click(await screen.findByRole("button", { name: "Yeni Beyin" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Yeni Beyin" }));
-    await user.type(dialog.getByRole("textbox", { name: "AD" }), "Örnek Sigorta");
+    await user.type(dialog.getByRole("textbox", { name: "Ad" }), "Örnek Sigorta");
     await user.type(dialog.getByRole("textbox", { name: "Sektör" }), " Insurance ");
     return dialog;
   }
@@ -232,7 +232,7 @@ describe("New Brain", () => {
     await user.click(await screen.findByRole("button", { name: "Yeni Beyin" }));
     const dialog = within(await screen.findByRole("dialog"));
     await user.click(dialog.getByRole("radio", { name: "Sektör Beyni" }));
-    await user.type(dialog.getByRole("textbox", { name: "AD" }), "Örnek Sigorta{Enter}");
+    await user.type(dialog.getByRole("textbox", { name: "Ad" }), "Örnek Sigorta{Enter}");
     await waitFor(() => expect(posts(calls)).toHaveLength(1));
     expect(posts(calls)[0]?.body).toEqual({ name: "Örnek Sigorta", kind: "sector" });
   });
@@ -281,7 +281,7 @@ describe("New Brain", () => {
     await user.click(dialog.getByRole("button", { name: "Oluştur" }));
     const line = await dialog.findByRole("alert");
     expect(line.textContent).toBe("Bu ad kullanılıyor.");
-    const name = dialog.getByRole("textbox", { name: "AD" });
+    const name = dialog.getByRole("textbox", { name: "Ad" });
     expect(name.getAttribute("aria-describedby")).toBe(line.id);
     expect(name.getAttribute("aria-invalid")).toBe("true");
     expect(dialog.getByRole("button", { name: "Oluştur" }).getAttribute("aria-disabled")).toBe(
@@ -304,7 +304,7 @@ describe("New Brain", () => {
     await user.click(screen.getByRole("button", { name: "Yeni Beyin" }));
     const again = within(await screen.findByRole("dialog"));
     expect(again.queryByRole("alert")).toBeNull();
-    expect(again.getByRole("textbox", { name: "AD" })).toHaveProperty("value", "");
+    expect(again.getByRole("textbox", { name: "Ad" })).toHaveProperty("value", "");
   });
 
   it.each([
@@ -316,7 +316,7 @@ describe("New Brain", () => {
     const dialog = await fill(user);
     await user.click(dialog.getByRole("button", { name: "Oluştur" }));
     expect((await dialog.findByRole("alert")).textContent).toBe(words);
-    expect(dialog.getByRole("textbox", { name: "AD" })).toHaveProperty("value", "Örnek Sigorta");
+    expect(dialog.getByRole("textbox", { name: "Ad" })).toHaveProperty("value", "Örnek Sigorta");
   });
 
   it("a 201 that cannot be read says it was made, and offers Brains instead of a second create", async () => {
@@ -349,7 +349,7 @@ describe("New Brain", () => {
     const { user, calls } = open("/brains");
     await user.click(await screen.findByRole("button", { name: "Yeni Beyin" }));
     const dialog = within(await screen.findByRole("dialog"));
-    await user.type(dialog.getByRole("textbox", { name: "AD" }), "   ");
+    await user.type(dialog.getByRole("textbox", { name: "Ad" }), "   ");
     await user.click(dialog.getByRole("button", { name: "Oluştur" }));
     expect((await dialog.findByRole("alert")).textContent).toBe("Bir ad verin.");
     expect(posts(calls)).toHaveLength(0);

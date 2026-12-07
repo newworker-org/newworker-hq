@@ -106,7 +106,7 @@ export function DetailsView({ about }: { about: string }) {
       {row("Kaydedildi", answer.kept === null ? "Hayır" : "Evet")}
       {answer.sources.length > 0 && (
         <div className="grid gap-1 border-t border-grey-2 pt-3">
-          <dt className={label}>KAYNAKLAR · {answer.sources.length}</dt>
+          <dt className={label}>Kaynaklar · {answer.sources.length}</dt>
           <dd className="num grid gap-1 text-grey-6">
             {answer.sources.map((s) => (
               <span key={s.n}>

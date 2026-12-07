@@ -122,7 +122,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
             </div>
             <div className={field}>
               <label htmlFor={`${id}name`} className="lbl text-grey-6">
-                AD
+                Ad
               </label>
               <input
                 ref={nameBox}
