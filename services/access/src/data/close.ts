@@ -279,7 +279,7 @@ export type CloseEdition =
 
 /**
  * Whether edition `edition` (or a newer one) of the whole Brain is written, else whether a try of it is still open.
- * Two point reads: the newest edition through report_latest, the tries by their dedupes.
+ * One statement: the newest edition through report_latest, the tries by their dedupes (point look-ups).
  */
 export async function closeEdition(
   tx: Tx,
@@ -287,18 +287,24 @@ export async function closeEdition(
   edition: number,
   tries: number,
 ): Promise<CloseEdition> {
-  const newest = await newestEdition(tx, brainId);
-  if (newest && newest.edition >= edition) {
-    return { kind: "written", reportId: newest.id, edition: newest.edition };
-  }
   const dedupes = Array.from({ length: tries + TRY_LOOKUPS }, (_, i) =>
     reportDedupe(brainId, WHOLE, edition, i + 1),
   );
-  const open = await tx.query(
-    "select 1 from task where dedupe = any($1::text[]) and brain_id = $2 and state = any($3::text[]) limit 1",
-    [dedupes, brainId, OPEN_TRY],
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{ id: string | null; edition: number | null; open: boolean }>(
+      `select n.id, n.edition,
+              exists (select 1 from task t where t.dedupe = any($2::text[]) and t.brain_id = $1
+                         and t.state = any($3::text[])) as open
+         from (select 1) one
+         left join lateral (${NEWEST_EDITION_SQL}) n on true`,
+      [brainId, dedupes, OPEN_TRY],
+    ),
   );
-  return open.length > 0 ? { kind: "open" } : { kind: "none" };
+  const row = rows[0];
+  if (row?.id && row.edition !== null && row.edition >= edition) {
+    return { kind: "written", reportId: row.id, edition: row.edition };
+  }
+  return row?.open ? { kind: "open" } : { kind: "none" };
 }
 
 /** Queues the grade of the close's edition against research-close's rubric, and the step that says so, all or none. */
