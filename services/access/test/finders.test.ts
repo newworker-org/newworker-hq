@@ -422,6 +422,16 @@ describe("identifiers glued to words and numbers", () => {
       ["iban", "Tr14 0000 0001 2345 6789 0123 45"],
     ]);
     expect(found("iban tr150000000123456789012345 son")).toEqual([]);
+    // Bank letters in mixed case, as autocorrect writes them: length and mod 97 decide.
+    expect(found("Hesap Gb80 Ornk 0000 0012 3456 78 son")).toEqual([
+      ["iban", "Gb80 Ornk 0000 0012 3456 78"],
+    ]);
+    expect(found("Hesap gB80oRNK00000012345678son")).toEqual([["iban", "gB80oRNK00000012345678"]]);
+    expect(found("Hesap Gb81 Ornk 0000 0012 3456 78 son")).toEqual([]);
+    expect(found("Hesap Gb80 oRNK 0000 0012 3456 78 son")).toEqual([
+      ["iban", "Gb80 oRNK 0000 0012 3456 78"],
+    ]);
+    expect(found("Hesap GB80 OrNk 0000 0012 3456 78 son")).toEqual([]);
     expect(found("TR14 0000 0001 2345 6789 0123 45 12.500,00 TL")).toEqual([
       ["iban", "TR14 0000 0001 2345 6789 0123 45"],
     ]);

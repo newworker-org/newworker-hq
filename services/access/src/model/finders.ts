@@ -87,13 +87,33 @@ const IBAN_LENGTH: Record<string, number> = Object.fromEntries(
 
 const ibanLength = (code: string): number | undefined => IBAN_LENGTH[code.toUpperCase()];
 
-/** The letters after the check digits are in one case, as an IBAN is written: all capitals, or
- * all small letters when the whole was typed in small letters. A mix is a run of words and
- * numbers, not an IBAN. */
-const oneCase = (body: string) => !(/[a-z]/u.test(body) && /[A-Z]/u.test(body));
+const LETTER_RUN = /[A-Za-z]+/gu;
+const isUpper = (w: string) => w === w.toUpperCase();
+const isLower = (w: string) => w === w.toLowerCase();
+/** The letters after the check digits are written in one style, every run of letters alike: all
+ * capitals ("NWBK"), all small ("nwbk"), each run a capitalised word ("Nwbk", as autocorrect
+ * writes it) or each run the other way round ("nWBK", caps lock on). Letters of random case
+ * glued to digits are a run of words and numbers, not an IBAN. */
+const casesOk = (body: string) => {
+  let up = true;
+  let low = true;
+  let title = true;
+  let inverted = true;
+  for (const [run] of body.matchAll(LETTER_RUN)) {
+    const first = run.charAt(0);
+    const rest = run.slice(1);
+    up &&= isUpper(run);
+    low &&= isLower(run);
+    title &&= isUpper(first) && isLower(rest);
+    inverted &&= isLower(first) && isUpper(rest);
+  }
+  return up || low || title || inverted;
+};
 
+/** Any case the letters are written in, by one style (casesOk); then the exact length for the
+ * country and mod 97 decide. */
 function ibanOk(written: string): boolean {
-  if (!oneCase(written.slice(4))) return false;
+  if (!casesOk(written.slice(4))) return false;
   const compact = written.toUpperCase();
   if (IBAN_LENGTH[compact.slice(0, 2)] !== compact.length) return false;
   const moved = compact.slice(4) + compact.slice(0, 4);

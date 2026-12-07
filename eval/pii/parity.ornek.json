@@ -17341,183 +17341,543 @@
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN",
-    "text": "\u00d6rnek kod nl12aBcD0123456789 son.",
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case",
+    "text": "\u00d6rnek Ali: Gb80 Ornk 0000 0012 3456 78 tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+0009]",
+    "text": "\u00d6rnek\tAli:\tGb80\tOrnk\t0000\t0012\t3456\t78\ttamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+000A]",
+    "text": "\u00d6rnek\nAli:\nGb80\nOrnk\n0000\n0012\n3456\n78\ntamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+000B]",
+    "text": "\u00d6rnek\u000bAli:\u000bGb80\u000bOrnk\u000b0000\u000b0012\u000b3456\u000b78\u000btamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+000C]",
+    "text": "\u00d6rnek\fAli:\fGb80\fOrnk\f0000\f0012\f3456\f78\ftamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+000D]",
+    "text": "\u00d6rnek\rAli:\rGb80\rOrnk\r0000\r0012\r3456\r78\rtamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+001C]",
+    "text": "\u00d6rnek\u001cAli:\u001cGb80\u001cOrnk\u001c0000\u001c0012\u001c3456\u001c78\u001ctamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+001D]",
+    "text": "\u00d6rnek\u001dAli:\u001dGb80\u001dOrnk\u001d0000\u001d0012\u001d3456\u001d78\u001dtamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+001E]",
+    "text": "\u00d6rnek\u001eAli:\u001eGb80\u001eOrnk\u001e0000\u001e0012\u001e3456\u001e78\u001etamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+001F]",
+    "text": "\u00d6rnek\u001fAli:\u001fGb80\u001fOrnk\u001f0000\u001f0012\u001f3456\u001f78\u001ftamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+0085]",
+    "text": "\u00d6rnek\u0085Ali:\u0085Gb80\u0085Ornk\u00850000\u00850012\u00853456\u008578\u0085tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+00A0]",
+    "text": "\u00d6rnek\u00a0Ali:\u00a0Gb80\u00a0Ornk\u00a00000\u00a00012\u00a03456\u00a078\u00a0tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+1680]",
+    "text": "\u00d6rnek\u1680Ali:\u1680Gb80\u1680Ornk\u16800000\u16800012\u16803456\u168078\u1680tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+2000]",
+    "text": "\u00d6rnek\u2000Ali:\u2000Gb80\u2000Ornk\u20000000\u20000012\u20003456\u200078\u2000tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+2001]",
+    "text": "\u00d6rnek\u2001Ali:\u2001Gb80\u2001Ornk\u20010000\u20010012\u20013456\u200178\u2001tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+2002]",
+    "text": "\u00d6rnek\u2002Ali:\u2002Gb80\u2002Ornk\u20020000\u20020012\u20023456\u200278\u2002tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+2003]",
+    "text": "\u00d6rnek\u2003Ali:\u2003Gb80\u2003Ornk\u20030000\u20030012\u20033456\u200378\u2003tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+2004]",
+    "text": "\u00d6rnek\u2004Ali:\u2004Gb80\u2004Ornk\u20040000\u20040012\u20043456\u200478\u2004tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+2005]",
+    "text": "\u00d6rnek\u2005Ali:\u2005Gb80\u2005Ornk\u20050000\u20050012\u20053456\u200578\u2005tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+2006]",
+    "text": "\u00d6rnek\u2006Ali:\u2006Gb80\u2006Ornk\u20060000\u20060012\u20063456\u200678\u2006tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+2007]",
+    "text": "\u00d6rnek\u2007Ali:\u2007Gb80\u2007Ornk\u20070000\u20070012\u20073456\u200778\u2007tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+2008]",
+    "text": "\u00d6rnek\u2008Ali:\u2008Gb80\u2008Ornk\u20080000\u20080012\u20083456\u200878\u2008tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+2009]",
+    "text": "\u00d6rnek\u2009Ali:\u2009Gb80\u2009Ornk\u20090000\u20090012\u20093456\u200978\u2009tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+200A]",
+    "text": "\u00d6rnek\u200aAli:\u200aGb80\u200aOrnk\u200a0000\u200a0012\u200a3456\u200a78\u200atamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+2028]",
+    "text": "\u00d6rnek\u2028Ali:\u2028Gb80\u2028Ornk\u20280000\u20280012\u20283456\u202878\u2028tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+2029]",
+    "text": "\u00d6rnek\u2029Ali:\u2029Gb80\u2029Ornk\u20290000\u20290012\u20293456\u202978\u2029tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+202F]",
+    "text": "\u00d6rnek\u202fAli:\u202fGb80\u202fOrnk\u202f0000\u202f0012\u202f3456\u202f78\u202ftamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+205F]",
+    "text": "\u00d6rnek\u205fAli:\u205fGb80\u205fOrnk\u205f0000\u205f0012\u205f3456\u205f78\u205ftamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+3000]",
+    "text": "\u00d6rnek\u3000Ali:\u3000Gb80\u3000Ornk\u30000000\u30000012\u30003456\u300078\u3000tamam.",
+    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+180E]",
+    "text": "\u00d6rnek\u180eAli:\u180eGb80\u180eOrnk\u180e0000\u180e0012\u180e3456\u180e78\u180etamam.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+0009]",
-    "text": "\u00d6rnek\tkod\tnl12aBcD0123456789\tson.",
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+200B]",
+    "text": "\u00d6rnek\u200bAli:\u200bGb80\u200bOrnk\u200b0000\u200b0012\u200b3456\u200b78\u200btamam.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+000A]",
-    "text": "\u00d6rnek\nkod\nnl12aBcD0123456789\nson.",
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+200C]",
+    "text": "\u00d6rnek\u200cAli:\u200cGb80\u200cOrnk\u200c0000\u200c0012\u200c3456\u200c78\u200ctamam.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+000B]",
-    "text": "\u00d6rnek\u000bkod\u000bnl12aBcD0123456789\u000bson.",
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+200D]",
+    "text": "\u00d6rnek\u200dAli:\u200dGb80\u200dOrnk\u200d0000\u200d0012\u200d3456\u200d78\u200dtamam.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+000C]",
-    "text": "\u00d6rnek\fkod\fnl12aBcD0123456789\fson.",
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+2060]",
+    "text": "\u00d6rnek\u2060Ali:\u2060Gb80\u2060Ornk\u20600000\u20600012\u20603456\u206078\u2060tamam.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+000D]",
-    "text": "\u00d6rnek\rkod\rnl12aBcD0123456789\rson.",
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+FEFF]",
+    "text": "\u00d6rnek\ufeffAli:\ufeffGb80\ufeffOrnk\ufeff0000\ufeff0012\ufeff3456\ufeff78\ufefftamam.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+001C]",
-    "text": "\u00d6rnek\u001ckod\u001cnl12aBcD0123456789\u001cson.",
+    "note": "\u00d6rnek Ali: a foreign IBAN with its bank letters in mixed case [U+00AD]",
+    "text": "\u00d6rnek\u00adAli:\u00adGb80\u00adOrnk\u00ad0000\u00ad0012\u00ad3456\u00ad78\u00adtamam.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+001D]",
-    "text": "\u00d6rnek\u001dkod\u001dnl12aBcD0123456789\u001dson.",
+    "note": "Twin: the same in mixed case with a wrong check",
+    "text": "\u00d6rnek kod Gb81 Ornk 0000 0012 3456 78 son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+001E]",
-    "text": "\u00d6rnek\u001ekod\u001enl12aBcD0123456789\u001eson.",
+    "note": "Twin: the same in mixed case with a wrong check [U+0009]",
+    "text": "\u00d6rnek\tkod\tGb81\tOrnk\t0000\t0012\t3456\t78\tson.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+001F]",
-    "text": "\u00d6rnek\u001fkod\u001fnl12aBcD0123456789\u001fson.",
+    "note": "Twin: the same in mixed case with a wrong check [U+000A]",
+    "text": "\u00d6rnek\nkod\nGb81\nOrnk\n0000\n0012\n3456\n78\nson.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+0085]",
-    "text": "\u00d6rnek\u0085kod\u0085nl12aBcD0123456789\u0085son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+000B]",
+    "text": "\u00d6rnek\u000bkod\u000bGb81\u000bOrnk\u000b0000\u000b0012\u000b3456\u000b78\u000bson.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+00A0]",
-    "text": "\u00d6rnek\u00a0kod\u00a0nl12aBcD0123456789\u00a0son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+000C]",
+    "text": "\u00d6rnek\fkod\fGb81\fOrnk\f0000\f0012\f3456\f78\fson.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+1680]",
-    "text": "\u00d6rnek\u1680kod\u1680nl12aBcD0123456789\u1680son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+000D]",
+    "text": "\u00d6rnek\rkod\rGb81\rOrnk\r0000\r0012\r3456\r78\rson.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+2000]",
-    "text": "\u00d6rnek\u2000kod\u2000nl12aBcD0123456789\u2000son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+001C]",
+    "text": "\u00d6rnek\u001ckod\u001cGb81\u001cOrnk\u001c0000\u001c0012\u001c3456\u001c78\u001cson.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+2001]",
-    "text": "\u00d6rnek\u2001kod\u2001nl12aBcD0123456789\u2001son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+001D]",
+    "text": "\u00d6rnek\u001dkod\u001dGb81\u001dOrnk\u001d0000\u001d0012\u001d3456\u001d78\u001dson.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+2002]",
-    "text": "\u00d6rnek\u2002kod\u2002nl12aBcD0123456789\u2002son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+001E]",
+    "text": "\u00d6rnek\u001ekod\u001eGb81\u001eOrnk\u001e0000\u001e0012\u001e3456\u001e78\u001eson.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+2003]",
-    "text": "\u00d6rnek\u2003kod\u2003nl12aBcD0123456789\u2003son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+001F]",
+    "text": "\u00d6rnek\u001fkod\u001fGb81\u001fOrnk\u001f0000\u001f0012\u001f3456\u001f78\u001fson.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+2004]",
-    "text": "\u00d6rnek\u2004kod\u2004nl12aBcD0123456789\u2004son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+0085]",
+    "text": "\u00d6rnek\u0085kod\u0085Gb81\u0085Ornk\u00850000\u00850012\u00853456\u008578\u0085son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+2005]",
-    "text": "\u00d6rnek\u2005kod\u2005nl12aBcD0123456789\u2005son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+00A0]",
+    "text": "\u00d6rnek\u00a0kod\u00a0Gb81\u00a0Ornk\u00a00000\u00a00012\u00a03456\u00a078\u00a0son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+2006]",
-    "text": "\u00d6rnek\u2006kod\u2006nl12aBcD0123456789\u2006son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+1680]",
+    "text": "\u00d6rnek\u1680kod\u1680Gb81\u1680Ornk\u16800000\u16800012\u16803456\u168078\u1680son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+2007]",
-    "text": "\u00d6rnek\u2007kod\u2007nl12aBcD0123456789\u2007son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+2000]",
+    "text": "\u00d6rnek\u2000kod\u2000Gb81\u2000Ornk\u20000000\u20000012\u20003456\u200078\u2000son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+2008]",
-    "text": "\u00d6rnek\u2008kod\u2008nl12aBcD0123456789\u2008son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+2001]",
+    "text": "\u00d6rnek\u2001kod\u2001Gb81\u2001Ornk\u20010000\u20010012\u20013456\u200178\u2001son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+2009]",
-    "text": "\u00d6rnek\u2009kod\u2009nl12aBcD0123456789\u2009son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+2002]",
+    "text": "\u00d6rnek\u2002kod\u2002Gb81\u2002Ornk\u20020000\u20020012\u20023456\u200278\u2002son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+200A]",
-    "text": "\u00d6rnek\u200akod\u200anl12aBcD0123456789\u200ason.",
+    "note": "Twin: the same in mixed case with a wrong check [U+2003]",
+    "text": "\u00d6rnek\u2003kod\u2003Gb81\u2003Ornk\u20030000\u20030012\u20033456\u200378\u2003son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+2028]",
-    "text": "\u00d6rnek\u2028kod\u2028nl12aBcD0123456789\u2028son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+2004]",
+    "text": "\u00d6rnek\u2004kod\u2004Gb81\u2004Ornk\u20040000\u20040012\u20043456\u200478\u2004son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+2029]",
-    "text": "\u00d6rnek\u2029kod\u2029nl12aBcD0123456789\u2029son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+2005]",
+    "text": "\u00d6rnek\u2005kod\u2005Gb81\u2005Ornk\u20050000\u20050012\u20053456\u200578\u2005son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+202F]",
-    "text": "\u00d6rnek\u202fkod\u202fnl12aBcD0123456789\u202fson.",
+    "note": "Twin: the same in mixed case with a wrong check [U+2006]",
+    "text": "\u00d6rnek\u2006kod\u2006Gb81\u2006Ornk\u20060000\u20060012\u20063456\u200678\u2006son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+205F]",
-    "text": "\u00d6rnek\u205fkod\u205fnl12aBcD0123456789\u205fson.",
+    "note": "Twin: the same in mixed case with a wrong check [U+2007]",
+    "text": "\u00d6rnek\u2007kod\u2007Gb81\u2007Ornk\u20070000\u20070012\u20073456\u200778\u2007son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+3000]",
-    "text": "\u00d6rnek\u3000kod\u3000nl12aBcD0123456789\u3000son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+2008]",
+    "text": "\u00d6rnek\u2008kod\u2008Gb81\u2008Ornk\u20080000\u20080012\u20083456\u200878\u2008son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+180E]",
-    "text": "\u00d6rnek\u180ekod\u180enl12aBcD0123456789\u180eson.",
+    "note": "Twin: the same in mixed case with a wrong check [U+2009]",
+    "text": "\u00d6rnek\u2009kod\u2009Gb81\u2009Ornk\u20090000\u20090012\u20093456\u200978\u2009son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+200B]",
-    "text": "\u00d6rnek\u200bkod\u200bnl12aBcD0123456789\u200bson.",
+    "note": "Twin: the same in mixed case with a wrong check [U+200A]",
+    "text": "\u00d6rnek\u200akod\u200aGb81\u200aOrnk\u200a0000\u200a0012\u200a3456\u200a78\u200ason.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+200C]",
-    "text": "\u00d6rnek\u200ckod\u200cnl12aBcD0123456789\u200cson.",
+    "note": "Twin: the same in mixed case with a wrong check [U+2028]",
+    "text": "\u00d6rnek\u2028kod\u2028Gb81\u2028Ornk\u20280000\u20280012\u20283456\u202878\u2028son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+200D]",
-    "text": "\u00d6rnek\u200dkod\u200dnl12aBcD0123456789\u200dson.",
+    "note": "Twin: the same in mixed case with a wrong check [U+2029]",
+    "text": "\u00d6rnek\u2029kod\u2029Gb81\u2029Ornk\u20290000\u20290012\u20293456\u202978\u2029son.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+2060]",
-    "text": "\u00d6rnek\u2060kod\u2060nl12aBcD0123456789\u2060son.",
+    "note": "Twin: the same in mixed case with a wrong check [U+202F]",
+    "text": "\u00d6rnek\u202fkod\u202fGb81\u202fOrnk\u202f0000\u202f0012\u202f3456\u202f78\u202fson.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+FEFF]",
-    "text": "\u00d6rnek\ufeffkod\ufeffnl12aBcD0123456789\ufeffson.",
+    "note": "Twin: the same in mixed case with a wrong check [U+205F]",
+    "text": "\u00d6rnek\u205fkod\u205fGb81\u205fOrnk\u205f0000\u205f0012\u205f3456\u205f78\u205fson.",
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN [U+00AD]",
-    "text": "\u00d6rnek\u00adkod\u00adnl12aBcD0123456789\u00adson.",
+    "note": "Twin: the same in mixed case with a wrong check [U+3000]",
+    "text": "\u00d6rnek\u3000kod\u3000Gb81\u3000Ornk\u30000000\u30000012\u30003456\u300078\u3000son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the same in mixed case with a wrong check [U+180E]",
+    "text": "\u00d6rnek\u180ekod\u180eGb81\u180eOrnk\u180e0000\u180e0012\u180e3456\u180e78\u180eson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the same in mixed case with a wrong check [U+200B]",
+    "text": "\u00d6rnek\u200bkod\u200bGb81\u200bOrnk\u200b0000\u200b0012\u200b3456\u200b78\u200bson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the same in mixed case with a wrong check [U+200C]",
+    "text": "\u00d6rnek\u200ckod\u200cGb81\u200cOrnk\u200c0000\u200c0012\u200c3456\u200c78\u200cson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the same in mixed case with a wrong check [U+200D]",
+    "text": "\u00d6rnek\u200dkod\u200dGb81\u200dOrnk\u200d0000\u200d0012\u200d3456\u200d78\u200dson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the same in mixed case with a wrong check [U+2060]",
+    "text": "\u00d6rnek\u2060kod\u2060Gb81\u2060Ornk\u20600000\u20600012\u20603456\u206078\u2060son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the same in mixed case with a wrong check [U+FEFF]",
+    "text": "\u00d6rnek\ufeffkod\ufeffGb81\ufeffOrnk\ufeff0000\ufeff0012\ufeff3456\ufeff78\ufeffson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the same in mixed case with a wrong check [U+00AD]",
+    "text": "\u00d6rnek\u00adkod\u00adGb81\u00adOrnk\u00ad0000\u00ad0012\u00ad3456\u00ad78\u00adson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case",
+    "text": "\u00d6rnek kod GB80 OrNk 0000 0012 3456 78 son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+0009]",
+    "text": "\u00d6rnek\tkod\tGB80\tOrNk\t0000\t0012\t3456\t78\tson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+000A]",
+    "text": "\u00d6rnek\nkod\nGB80\nOrNk\n0000\n0012\n3456\n78\nson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+000B]",
+    "text": "\u00d6rnek\u000bkod\u000bGB80\u000bOrNk\u000b0000\u000b0012\u000b3456\u000b78\u000bson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+000C]",
+    "text": "\u00d6rnek\fkod\fGB80\fOrNk\f0000\f0012\f3456\f78\fson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+000D]",
+    "text": "\u00d6rnek\rkod\rGB80\rOrNk\r0000\r0012\r3456\r78\rson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+001C]",
+    "text": "\u00d6rnek\u001ckod\u001cGB80\u001cOrNk\u001c0000\u001c0012\u001c3456\u001c78\u001cson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+001D]",
+    "text": "\u00d6rnek\u001dkod\u001dGB80\u001dOrNk\u001d0000\u001d0012\u001d3456\u001d78\u001dson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+001E]",
+    "text": "\u00d6rnek\u001ekod\u001eGB80\u001eOrNk\u001e0000\u001e0012\u001e3456\u001e78\u001eson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+001F]",
+    "text": "\u00d6rnek\u001fkod\u001fGB80\u001fOrNk\u001f0000\u001f0012\u001f3456\u001f78\u001fson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+0085]",
+    "text": "\u00d6rnek\u0085kod\u0085GB80\u0085OrNk\u00850000\u00850012\u00853456\u008578\u0085son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+00A0]",
+    "text": "\u00d6rnek\u00a0kod\u00a0GB80\u00a0OrNk\u00a00000\u00a00012\u00a03456\u00a078\u00a0son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+1680]",
+    "text": "\u00d6rnek\u1680kod\u1680GB80\u1680OrNk\u16800000\u16800012\u16803456\u168078\u1680son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+2000]",
+    "text": "\u00d6rnek\u2000kod\u2000GB80\u2000OrNk\u20000000\u20000012\u20003456\u200078\u2000son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+2001]",
+    "text": "\u00d6rnek\u2001kod\u2001GB80\u2001OrNk\u20010000\u20010012\u20013456\u200178\u2001son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+2002]",
+    "text": "\u00d6rnek\u2002kod\u2002GB80\u2002OrNk\u20020000\u20020012\u20023456\u200278\u2002son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+2003]",
+    "text": "\u00d6rnek\u2003kod\u2003GB80\u2003OrNk\u20030000\u20030012\u20033456\u200378\u2003son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+2004]",
+    "text": "\u00d6rnek\u2004kod\u2004GB80\u2004OrNk\u20040000\u20040012\u20043456\u200478\u2004son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+2005]",
+    "text": "\u00d6rnek\u2005kod\u2005GB80\u2005OrNk\u20050000\u20050012\u20053456\u200578\u2005son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+2006]",
+    "text": "\u00d6rnek\u2006kod\u2006GB80\u2006OrNk\u20060000\u20060012\u20063456\u200678\u2006son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+2007]",
+    "text": "\u00d6rnek\u2007kod\u2007GB80\u2007OrNk\u20070000\u20070012\u20073456\u200778\u2007son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+2008]",
+    "text": "\u00d6rnek\u2008kod\u2008GB80\u2008OrNk\u20080000\u20080012\u20083456\u200878\u2008son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+2009]",
+    "text": "\u00d6rnek\u2009kod\u2009GB80\u2009OrNk\u20090000\u20090012\u20093456\u200978\u2009son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+200A]",
+    "text": "\u00d6rnek\u200akod\u200aGB80\u200aOrNk\u200a0000\u200a0012\u200a3456\u200a78\u200ason.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+2028]",
+    "text": "\u00d6rnek\u2028kod\u2028GB80\u2028OrNk\u20280000\u20280012\u20283456\u202878\u2028son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+2029]",
+    "text": "\u00d6rnek\u2029kod\u2029GB80\u2029OrNk\u20290000\u20290012\u20293456\u202978\u2029son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+202F]",
+    "text": "\u00d6rnek\u202fkod\u202fGB80\u202fOrNk\u202f0000\u202f0012\u202f3456\u202f78\u202fson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+205F]",
+    "text": "\u00d6rnek\u205fkod\u205fGB80\u205fOrNk\u205f0000\u205f0012\u205f3456\u205f78\u205fson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+3000]",
+    "text": "\u00d6rnek\u3000kod\u3000GB80\u3000OrNk\u30000000\u30000012\u30003456\u300078\u3000son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+180E]",
+    "text": "\u00d6rnek\u180ekod\u180eGB80\u180eOrNk\u180e0000\u180e0012\u180e3456\u180e78\u180eson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+200B]",
+    "text": "\u00d6rnek\u200bkod\u200bGB80\u200bOrNk\u200b0000\u200b0012\u200b3456\u200b78\u200bson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+200C]",
+    "text": "\u00d6rnek\u200ckod\u200cGB80\u200cOrNk\u200c0000\u200c0012\u200c3456\u200c78\u200cson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+200D]",
+    "text": "\u00d6rnek\u200dkod\u200dGB80\u200dOrNk\u200d0000\u200d0012\u200d3456\u200d78\u200dson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+2060]",
+    "text": "\u00d6rnek\u2060kod\u2060GB80\u2060OrNk\u20600000\u20600012\u20603456\u206078\u2060son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+FEFF]",
+    "text": "\u00d6rnek\ufeffkod\ufeffGB80\ufeffOrNk\ufeff0000\ufeff0012\ufeff3456\ufeff78\ufeffson.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case [U+00AD]",
+    "text": "\u00d6rnek\u00adkod\u00adGB80\u00adOrNk\u00ad0000\u00ad0012\u00ad3456\u00ad78\u00adson.",
     "spans": []
   },
   {
@@ -20084,6 +20444,11 @@
     "spans": [{ "kind": "card", "start": 7, "end": 23 }, { "kind": "iban", "start": 23, "end": 49 }]
   },
   {
+    "note": "touching pair: card 1 then iban 12",
+    "text": "\u00d6rnek: 4111111111111111Gb80 Ornk 0000 0012 3456 78 son.",
+    "spans": [{ "kind": "card", "start": 7, "end": 23 }, { "kind": "iban", "start": 23, "end": 50 }]
+  },
+  {
     "note": "touching pair: card 1 then phone 1",
     "text": "\u00d6rnek: 41111111111111110528 123 45 67 son.",
     "spans": [
@@ -21108,6 +21473,14 @@
     ]
   },
   {
+    "note": "touching pair: email 1 then iban 12",
+    "text": "\u00d6rnek: ali.veli@ornek.exampleGb80 Ornk 0000 0012 3456 78 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 29 },
+      { "kind": "iban", "start": 29, "end": 56 }
+    ]
+  },
+  {
     "note": "touching pair: email 1 then phone 1",
     "text": "\u00d6rnek: ali.veli@ornek.example0528 123 45 67 son.",
     "spans": [
@@ -21619,6 +21992,11 @@
     "spans": [{ "kind": "iban", "start": 7, "end": 33 }, { "kind": "card", "start": 33, "end": 49 }]
   },
   {
+    "note": "touching pair: iban 12 then card 1",
+    "text": "\u00d6rnek: Gb80 Ornk 0000 0012 3456 784111111111111111 son.",
+    "spans": [{ "kind": "iban", "start": 7, "end": 34 }, { "kind": "card", "start": 34, "end": 50 }]
+  },
+  {
     "note": "touching pair: iban 1 then card 2",
     "text": "\u00d6rnek: TR1400000001234567890123455500 0055 5555 5559 son.",
     "spans": [{ "kind": "iban", "start": 7, "end": 33 }, { "kind": "card", "start": 33, "end": 52 }]
@@ -21772,6 +22150,14 @@
     ]
   },
   {
+    "note": "touching pair: iban 12 then email 1",
+    "text": "\u00d6rnek: Gb80 Ornk 0000 0012 3456 78ali.veli@ornek.example son.",
+    "spans": [
+      { "kind": "iban", "start": 7, "end": 34 },
+      { "kind": "email", "start": 34, "end": 56 }
+    ]
+  },
+  {
     "note": "touching pair: iban 1 then email 2",
     "text": "\u00d6rnek: TR140000000123456789012345ali.veli@ornek.example son.",
     "spans": [
@@ -21875,6 +22261,11 @@
     "spans": [{ "kind": "iban", "start": 7, "end": 33 }, { "kind": "iban", "start": 33, "end": 59 }]
   },
   {
+    "note": "touching pair: iban 12 then iban 1",
+    "text": "\u00d6rnek: Gb80 Ornk 0000 0012 3456 78TR140000000123456789012345 son.",
+    "spans": [{ "kind": "iban", "start": 7, "end": 34 }, { "kind": "iban", "start": 34, "end": 60 }]
+  },
+  {
     "note": "touching pair: iban 1 then iban 2",
     "text": "\u00d6rnek: TR140000000123456789012345TR14 0000 0001 2345 6789 0123 45 son.",
     "spans": [{ "kind": "iban", "start": 7, "end": 33 }, { "kind": "iban", "start": 33, "end": 65 }]
@@ -21923,6 +22314,11 @@
     "note": "touching pair: iban 1 then iban 11",
     "text": "\u00d6rnek: TR140000000123456789012345Tr140000000123456789012345 son.",
     "spans": [{ "kind": "iban", "start": 7, "end": 33 }, { "kind": "iban", "start": 33, "end": 59 }]
+  },
+  {
+    "note": "touching pair: iban 1 then iban 12",
+    "text": "\u00d6rnek: TR140000000123456789012345Gb80 Ornk 0000 0012 3456 78 son.",
+    "spans": [{ "kind": "iban", "start": 7, "end": 33 }, { "kind": "iban", "start": 33, "end": 60 }]
   },
   {
     "note": "touching pair: iban 1 then phone 1",
@@ -22010,6 +22406,14 @@
     "spans": [
       { "kind": "iban", "start": 7, "end": 33 },
       { "kind": "phone", "start": 33, "end": 47 }
+    ]
+  },
+  {
+    "note": "touching pair: iban 12 then phone 1",
+    "text": "\u00d6rnek: Gb80 Ornk 0000 0012 3456 780528 123 45 67 son.",
+    "spans": [
+      { "kind": "iban", "start": 7, "end": 34 },
+      { "kind": "phone", "start": 34, "end": 48 }
     ]
   },
   {
@@ -22277,6 +22681,14 @@
     ]
   },
   {
+    "note": "touching pair: iban 12 then plate 1",
+    "text": "\u00d6rnek: Gb80 Ornk 0000 0012 3456 7834 QX1234 son.",
+    "spans": [
+      { "kind": "iban", "start": 7, "end": 34 },
+      { "kind": "plate", "start": 34, "end": 43 }
+    ]
+  },
+  {
     "note": "touching pair: iban 1 then plate 2",
     "text": "\u00d6rnek: TR14000000012345678901234534 QX 1234 son.",
     "spans": [
@@ -22410,6 +22822,14 @@
     "spans": [
       { "kind": "iban", "start": 7, "end": 33 },
       { "kind": "tc_kimlik", "start": 33, "end": 44 }
+    ]
+  },
+  {
+    "note": "touching pair: iban 12 then tc_kimlik 1",
+    "text": "\u00d6rnek: Gb80 Ornk 0000 0012 3456 7810000000146 son.",
+    "spans": [
+      { "kind": "iban", "start": 7, "end": 34 },
+      { "kind": "tc_kimlik", "start": 34, "end": 45 }
     ]
   },
   {
@@ -23258,6 +23678,14 @@
     "spans": [
       { "kind": "phone", "start": 7, "end": 21 },
       { "kind": "iban", "start": 21, "end": 47 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 1 then iban 12",
+    "text": "\u00d6rnek: 0528 123 45 67Gb80 Ornk 0000 0012 3456 78 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 21 },
+      { "kind": "iban", "start": 21, "end": 48 }
     ]
   },
   {
@@ -24501,6 +24929,14 @@
     ]
   },
   {
+    "note": "touching pair: plate 1 then iban 12",
+    "text": "\u00d6rnek: 34 QX1234Gb80 Ornk 0000 0012 3456 78 son.",
+    "spans": [
+      { "kind": "plate", "start": 7, "end": 16 },
+      { "kind": "iban", "start": 16, "end": 43 }
+    ]
+  },
+  {
     "note": "touching pair: plate 1 then phone 1",
     "text": "\u00d6rnek: 34 QX12340528 123 45 67 son.",
     "spans": [
@@ -25402,6 +25838,14 @@
     "spans": [
       { "kind": "tc_kimlik", "start": 7, "end": 18 },
       { "kind": "iban", "start": 18, "end": 44 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 1 then iban 12",
+    "text": "\u00d6rnek: 10000000146Gb80 Ornk 0000 0012 3456 78 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "iban", "start": 18, "end": 45 }
     ]
   },
   {

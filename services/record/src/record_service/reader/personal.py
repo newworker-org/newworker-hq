@@ -66,16 +66,29 @@ _IBAN_LENGTH = dict(
 )
 
 
-_SMALL = re.compile(r"[a-z]")
-_CAPITALS = re.compile(r"[A-Z]")
+_LETTER_RUN = re.compile(r"[A-Za-z]+")
+
+
+def _cases_ok(body: str) -> bool:
+    """The letters after the check digits are written in one style, every run of letters alike:
+    all capitals ("NWBK"), all small ("nwbk"), each run a capitalised word ("Nwbk", as autocorrect
+    writes it) or each run the other way round ("nWBK", caps lock on). Letters of random case
+    glued to digits are a run of words and numbers, not an IBAN."""
+    up = low = title = inverted = True
+    for m in _LETTER_RUN.finditer(body):
+        run = m.group()
+        first, rest = run[0], run[1:]
+        up = up and run == run.upper()
+        low = low and run == run.lower()
+        title = title and first == first.upper() and rest == rest.lower()
+        inverted = inverted and first == first.lower() and rest == rest.upper()
+    return up or low or title or inverted
 
 
 def _iban_ok(written: str) -> bool:
-    # The letters after the check digits are in one case, as an IBAN is written: all capitals, or
-    # all small letters when the whole was typed in small letters. A mix is a run of words and
-    # numbers, not an IBAN.
-    body = written[4:]
-    if _SMALL.search(body) and _CAPITALS.search(body):
+    # Any case the letters are written in, by one style (_cases_ok); then the exact length for the
+    # country and mod 97 decide.
+    if not _cases_ok(written[4:]):
         return False
     compact = written.upper()
     if _IBAN_LENGTH.get(compact[:2]) != len(compact):

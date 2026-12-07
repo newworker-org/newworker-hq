@@ -953,8 +953,24 @@
     "spans": []
   },
   {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN",
-    "text": "Örnek kod nl12aBcD0123456789 son.",
+    "note": "Örnek Ali: a foreign IBAN with its bank letters in mixed case",
+    "text": "Örnek Ali: Gb80 Ornk 0000 0012 3456 78 tamam.",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 11,
+        "end": 38
+      }
+    ]
+  },
+  {
+    "note": "Twin: the same in mixed case with a wrong check",
+    "text": "Örnek kod Gb81 Ornk 0000 0012 3456 78 son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: the right check, but the bank letters in random case",
+    "text": "Örnek kod GB80 OrNk 0000 0012 3456 78 son.",
     "spans": []
   },
   {
