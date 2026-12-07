@@ -45,6 +45,9 @@ export const PROBLEM_WORDS: Readonly<Record<string, string>> = {
   tool_errors: "üst üste üç hata",
   model_down: "model yanıt vermedi",
   timeout: "model zamanında yanıt vermedi",
+  held_back: "çok fazla kişisel veri",
+  other: "beklenmeyen bir hata",
+  cap: "harcama sınırı doldu",
 };
 
 /** What a line of Sorunlar says at its end: the reason in words when there is one, else the state. */

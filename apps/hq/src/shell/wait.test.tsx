@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILT } from "../frame/built.js";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, signedIn } from "../test/open.js";
-import { Deck } from "./Deck.js";
+import { Deck, problemWord, STATE_WORD } from "./Deck.js";
 import type { LiveStep } from "./liveFeed.js";
 import { brainWorking, HELD_WAIT_NOTE, isWaitNote, WAIT_FRESH_MS, waitOf } from "./wait.js";
 
@@ -166,6 +166,28 @@ describe("the deck", () => {
       .getAllByRole("listitem")
       .map((li) => li.lastElementChild?.textContent);
     expect(ends).toEqual(["model isteği geri çevirdi", "modelin yanıtı okunamadı", "olmadı"]);
+  });
+
+  it("R2 review 10: every reason a failed end can carry has its words, never the state's word alone", () => {
+    const codes = [
+      "provider_refused",
+      "bad_reply",
+      "tool_errors",
+      "model_down",
+      "timeout",
+      "held_back",
+      "other",
+      "cap",
+    ] as const;
+    const said = codes.map((reason) =>
+      problemWord(work(1000, { kind: "note", verb: "failed", state: "failed", reason })),
+    );
+    expect(said).not.toContain(STATE_WORD.failed);
+    expect(said.slice(-3)).toEqual([
+      "çok fazla kişisel veri",
+      "beklenmeyen bir hata",
+      "harcama sınırı doldu",
+    ]);
   });
 
   it("an offline feed with no fresh rows says only the lost line under Şimdi", () => {
