@@ -123,3 +123,17 @@ describe("a detail with no known shape is never printed", () => {
     );
   });
 });
+
+describe("a line with no name starts with a capital written out, never made by code", () => {
+  it("every verb, as done and as tried", () => {
+    for (const [verb, word] of Object.entries(STEP_VERB_WORDS)) {
+      if (verb === "timed") continue; // a timed step that went through says "Cevap hazır"
+      const said = stepLine({ verb, target: null, state: "ok", claims: 0 });
+      expect([said.slice(1), said.charAt(0) !== word.charAt(0)]).toEqual([word.slice(1), true]);
+    }
+    for (const [verb, word] of Object.entries(STEP_NOUN_WORDS)) {
+      const said = stepLine({ verb, target: null, state: "failed", claims: 0 }, false);
+      expect([said.slice(1), said.charAt(0) !== word.charAt(0)]).toEqual([word.slice(1), true]);
+    }
+  });
+});

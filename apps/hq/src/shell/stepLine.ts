@@ -65,6 +65,41 @@ export const STEP_VERB_WORDS: Readonly<Record<string, string>> = {
   replace_applied: "değişiklik uygulandı",
 };
 
+/** STEP_VERB_WORDS at the start of a line, written out: the code never changes the case of text (look.test.ts). */
+const STEP_VERB_START: Readonly<Record<string, string>> = {
+  queued: "Sıraya alındı",
+  found: "Arandı",
+  fetched: "İndirildi",
+  read: "Okundu",
+  wrote: "Yazıldı",
+  guessed: "Tahmin edildi",
+  doubted: "Şüpheyle işaretlendi",
+  checked: "Kontrol edildi",
+  flagged: "İşaretlendi",
+  merged: "Birleştirildi",
+  sorted: "Sıralandı",
+  asked: "Modele soruldu",
+  scored: "Puanlandı",
+  learned: "Öğrenildi",
+  briefed: "Özetlendi",
+  stopped: "Durduruldu",
+  skipped: "Atlandı",
+  failed: "Yapılamadı",
+  ran: "Çalıştı",
+  answered: "Cevap yazıldı",
+  timed: "Süre ölçüldü",
+  sent: "Kaynaklar seçildi",
+  extra: "Ek kaynak eklendi",
+  split: "Soru bölündü",
+  repaired: "Onarıldı",
+  judged: "Değerlendirildi",
+  not_judged: "Değerlendirilmedi",
+  "not graded": "Puanlanmadı",
+  end_dates: "Bitiş tarihleri bulundu",
+  end_dates_applied: "Bitiş tarihleri işlendi",
+  replace_applied: "Değişiklik uygulandı",
+};
+
 /**
  * What a step tried, as a noun, for a line whose verdict is said beside it (Sorunlar): "kayit.pdf
  * indirme" then "engellendi", never "indirildi" beside "olmadı". Every verb of STEP_VERB_WORDS has one.
@@ -103,11 +138,53 @@ export const STEP_NOUN_WORDS: Readonly<Record<string, string>> = {
   replace_applied: "değişiklik",
 };
 
+/** STEP_NOUN_WORDS at the start of a line, written out. */
+const STEP_NOUN_START: Readonly<Record<string, string>> = {
+  queued: "Sıraya alma",
+  found: "Arama",
+  fetched: "İndirme",
+  read: "Okuma",
+  wrote: "Yazma",
+  guessed: "Tahmin",
+  doubted: "Şüphe işareti",
+  checked: "Kontrol",
+  flagged: "İşaretleme",
+  merged: "Birleştirme",
+  sorted: "Sıralama",
+  asked: "Model sorusu",
+  scored: "Puanlama",
+  learned: "Öğrenme",
+  briefed: "Özet",
+  stopped: "Durdurma",
+  skipped: "Atlama",
+  failed: "İşlem",
+  ran: "Çalışma",
+  answered: "Cevap yazma",
+  timed: "Süre ölçümü",
+  sent: "Kaynak seçimi",
+  extra: "Ek kaynak",
+  split: "Soru bölme",
+  repaired: "Onarım",
+  judged: "Değerlendirme",
+  not_judged: "Değerlendirme",
+  "not graded": "Puanlama",
+  end_dates: "Bitiş tarihleri",
+  end_dates_applied: "Bitiş tarihleri",
+  replace_applied: "Değişiklik",
+};
+
 /** The state's own word when a step did not go through. It takes the place of the verb, so nothing is said twice. */
 const STATE_WORDS: Readonly<Record<string, string>> = {
   failed: "yapılamadı",
   skipped: "atlandı",
   blocked: "engellendi",
+};
+
+/** STATE_WORDS at the start of a line, written out. */
+const STATE_START: Readonly<Record<string, string>> = {
+  failed: "Yapılamadı",
+  skipped: "Atlandı",
+  blocked: "Engellendi",
 };
 
 /** What the engine calls the thing a step worked on, in Turkish. */
@@ -185,8 +262,6 @@ export function detailOf(verb: string, target: string | null): Detail {
   return { name: text, tail: null };
 }
 
-const upper = (text: string) => text.charAt(0).toLocaleUpperCase("tr") + text.slice(1);
-
 /** "Fatura 1 okundu: 3 bilgi". The step's own name alone when its detail has no mapping. */
 export function stepLine(
   step: Pick<LiveStep, "verb" | "target" | "state" | "claims">,
@@ -198,7 +273,10 @@ export function stepLine(
   const done = withState
     ? (STATE_WORDS[step.state] ?? STEP_VERB_WORDS[step.verb] ?? "işlem yapıldı")
     : (STEP_NOUN_WORDS[step.verb] ?? "işlem");
-  const said = name === null ? upper(done) : `${name} ${done}`;
+  const start = withState
+    ? (STATE_START[step.state] ?? STEP_VERB_START[step.verb] ?? "İşlem yapıldı")
+    : (STEP_NOUN_START[step.verb] ?? "İşlem");
+  const said = name === null ? start : `${name} ${done}`;
   const more =
     step.state === "ok" && step.claims > 0 ? `${count(String(step.claims))} bilgi` : tail;
   return more === null ? said : `${said}: ${more}`;
