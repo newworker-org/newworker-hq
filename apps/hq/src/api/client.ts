@@ -29,6 +29,7 @@ import {
   type decideBody,
   decideReply,
   filesReply,
+  groupsReply,
   LIVE_CURSOR,
   liveReply,
   mapReply,
@@ -53,6 +54,8 @@ import {
   removeReply,
   type replaceBody,
   replaceReply,
+  reportReply,
+  reportsReply,
   type resortBody,
   seenReply,
   signOutReply,
@@ -263,6 +266,20 @@ export const api = {
   storage: async (slug: string) => {
     brainSlug(slug);
     return ask(storageReply, `/brains/${slug}/storage`);
+  },
+  // Reports (C4) and the Brain's groups. `key` is empty for the whole Brain.
+  reports: async (slug: string, scope: "brain" | "group" | "thing", key = "") => {
+    brainSlug(slug);
+    const tail = key === "" ? "" : `&key=${encodeURIComponent(key)}`;
+    return ask(reportsReply, `/brains/${slug}/reports?scope=${scope}${tail}`);
+  },
+  report: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(reportReply, `/brains/${slug}/reports/${anId(id)}`);
+  },
+  groups: async (slug: string) => {
+    brainSlug(slug);
+    return ask(groupsReply, `/brains/${slug}/groups`);
   },
   // The sheets behind a dot, and the fix by hand (C3).
   thing: async (slug: string, id: string) => {

@@ -158,6 +158,8 @@ export type TaskState = {
   newer: boolean;
   /** A last-edition task of the drop (another than this one) exists, in any state. */
   finalMade: boolean;
+  /** The Brain holds level 3 back (brain.hold_level3): nothing of level 3 may be sent. */
+  hold: boolean;
 };
 
 /** What a `reporter` task needs to know before it asks anything. */
@@ -175,6 +177,7 @@ export async function taskState(
       mine: boolean;
       newer: boolean;
       final_made: boolean;
+      hold: boolean;
     }>(
       `select exists (select 1 from batch where brain_id = $1 and id = $2::uuid) as batch,
               exists (select 1 from report r
@@ -186,7 +189,8 @@ export async function taskState(
                          and not r.room and r.written_at > t.created_at) as newer,
               exists (select 1 from task f
                        where f.brain_id = $1 and f.id <> t.id
-                         and f.dedupe like 'review:' || $2::text || ':final%') as final_made
+                         and f.dedupe like 'review:' || $2::text || ':final%') as final_made,
+              exists (select 1 from brain b where b.id = $1 and b.hold_level3) as hold
          from task t where t.id = $3::uuid and t.brain_id = $1`,
       [brainId, batchId, taskId],
     );
@@ -199,6 +203,7 @@ export async function taskState(
         mine: false,
         newer: false,
         finalMade: false,
+        hold: false,
       };
     return {
       batch: row.batch,
@@ -207,6 +212,7 @@ export async function taskState(
       mine: row.mine,
       newer: row.newer,
       finalMade: row.final_made,
+      hold: row.hold,
     };
   });
 }
@@ -250,17 +256,21 @@ export type FactRow = {
   area: string;
   area_name: string;
   body: string;
+  sensitivity: number;
 };
 
 /**
- * At most `perFile` facts of each file (through `claim_record`): live, with a change kind, and of level 2 or
- * lower, so no personal data is read and none is sent. One statement whatever the number of files.
+ * At most `perFile` facts of each file (through `claim_record`): live, with a change kind, and of level
+ * `maxLevel` or lower (3 at most: a dropped file's facts are level 3 until sorted, and level 4 is never read).
+ * A Brain that holds level 3 back passes 2, so nothing of level 3 is read to be sent. The wrapper masks the
+ * identifiers in what is sent. One statement whatever the number of files.
  */
 export async function factsOfFiles(
   tx: Tx,
   brainId: string,
   fileIds: string[],
   perFile: number,
+  maxLevel: number,
 ): Promise<FactRow[]> {
   if (fileIds.length === 0) return [];
   // One pass with a row number for each file, not one look-up for each file: with no statistics yet a look-up
@@ -268,17 +278,17 @@ export async function factsOfFiles(
   return inBrain(tx, brainId, () =>
     tx.query<FactRow>(
       `select y.id::text as id, y.record_id::text as file_id, y.section_code as area,
-              s.name as area_name, y.body
-         from (select x.id, x.record_id, x.section_code, x.body, x.created_at,
+              s.name as area_name, y.body, y.sensitivity
+         from (select x.id, x.record_id, x.section_code, x.body, x.sensitivity, x.created_at,
                       row_number() over (partition by x.record_id
                                          order by (x.trust = 'draft'), x.created_at, x.id) as rn
                  from claim x
                 where x.brain_id = $1 and x.record_id = any($2::uuid[]) and x.state = 'live'
-                  and x.change_kind is not null and x.sensitivity <= 2) y
+                  and x.change_kind is not null and x.sensitivity <= $4) y
          join section s on s.brain_kind = (select kind from brain where id = $1) and s.code = y.section_code
         where y.rn <= $3
         order by y.record_id, y.created_at, y.id`,
-      [brainId, fileIds, perFile],
+      [brainId, fileIds, perFile, maxLevel],
     ),
   );
 }
@@ -287,7 +297,7 @@ export type UpdateRow = { id: string; short: string };
 
 /**
  * The most important updates of the drop, in one statement: live facts with the change kind `updated` and a
- * level of 2 or lower, in files not removed, ranked by trust (checked or confirmed first), the area's
+ * level of `maxLevel` or lower (see factsOfFiles), in files not removed, ranked by trust (checked or confirmed first), the area's
  * screen order, a dated change before an undated one (newest first), then newest, then id; at most
  * `perFile` of one file, so one price list cannot fill the list.
  */
@@ -297,6 +307,7 @@ export async function topUpdates(
   batchId: string,
   limit: number,
   perFile: number,
+  maxLevel: number,
 ): Promise<UpdateRow[]> {
   return inBrain(tx, brainId, () =>
     tx.query<UpdateRow>(
@@ -311,12 +322,12 @@ export async function topUpdates(
            join claim c on c.record_id = r.id and c.brain_id = r.brain_id
            join section s on s.brain_kind = (select kind from brain where id = $1) and s.code = c.section_code
           where r.brain_id = $1 and r.batch_id = $2::uuid and r.removed_at is null
-            and c.state = 'live' and c.change_kind = 'updated' and c.sensitivity <= 2)
+            and c.state = 'live' and c.change_kind = 'updated' and c.sensitivity <= $5)
        select id::text as id, short from u
         where rn <= $4
         order by sure desc, pos, (true_from is not null) desc, true_from desc nulls last, created_at desc, id
         limit $3`,
-      [brainId, batchId, limit, perFile],
+      [brainId, batchId, limit, perFile, maxLevel],
     ),
   );
 }
