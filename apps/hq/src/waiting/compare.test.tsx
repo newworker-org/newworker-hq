@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeQueryClient } from "../api/queries.js";
 import { PanelProvider } from "../shell/panel.js";
 import { answerWith, later, open, type Replies, signedIn } from "../test/open.js";
-import { Compare } from "./Compare.js";
+import { Compare, newestOf } from "./Compare.js";
 import { HOLD, resetHolds } from "./hold.js";
 
 const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -334,5 +334,22 @@ describe("a lone clash written the wrong way round", () => {
     expect(
       choices.getByRole("button", { name: "Eskisi kalsın: Örnek Açıklama 0001" }),
     ).toBeTruthy();
+  });
+});
+
+describe("newestOf: the service's rule for which fact is new", () => {
+  const days: Record<string, string | null> = { a: "2025-01-10", b: "2026-03-02", c: "2025-06-01", d: null };
+  const dayOf = (id: string) => days[id] ?? null;
+  it("the newest file among the own fact and all its older facts is new; the rest are old", () => {
+    expect(newestOf("a", ["c", "b"], dayOf)).toEqual({ newId: "b", olderIds: ["a", "c"] });
+    expect(newestOf("b", ["a", "c"], dayOf)).toEqual({ newId: "b", olderIds: ["a", "c"] });
+  });
+  it("a missing or equal date keeps the own way", () => {
+    expect(newestOf("d", ["b"], dayOf)).toEqual({ newId: "d", olderIds: ["b"] });
+    expect(newestOf("a", ["d"], dayOf)).toEqual({ newId: "a", olderIds: ["d"] });
+    expect(newestOf("a", ["a2"], (id) => (id === "a2" ? "2025-01-10" : dayOf(id)))).toEqual({
+      newId: "a",
+      olderIds: ["a2"],
+    });
   });
 });

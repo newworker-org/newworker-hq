@@ -408,8 +408,9 @@ const CLASH = new Set<string>(["keep_old", "take_new", "both_true"]);
 
 /**
  * The new and the older facts of a clash item, by the dates of their files (record.doc_date). The item was written
- * for `own` against `older`; when it has one older fact and that fact's file is dated after `own`'s, the two turn
- * round. With a date missing (or equal, or several older facts) the item's own way holds.
+ * for `own` against `older`; the newest file among them all is new and the rest are old. An older fact is new only when
+ * its file is dated after `own`'s (both dates known); among several, the newest, then the first listed. With a date
+ * missing or equal the item's own way holds. A group decides each item by the same rule (`PAIRS`).
  */
 async function orient(
   tx: Tx,
@@ -417,17 +418,21 @@ async function orient(
   own: string,
   older: string[],
 ): Promise<{ newId: string; older: string[] }> {
-  const other = older[0];
-  if (older.length !== 1 || other === undefined) return { newId: own, older };
-  const rows = await tx.query<{ newer: boolean }>(
-    `select coalesce(ry.doc_date > rx.doc_date, false) as newer
-       from claim cx join claim cy on cy.brain_id = $1 and cy.id = $3::uuid
-       left join record rx on rx.brain_id = $1 and rx.id = cx.record_id
-       left join record ry on ry.brain_id = $1 and ry.id = cy.record_id
-      where cx.brain_id = $1 and cx.id = $2::uuid`,
-    [brainId, own, other],
+  if (older.length === 0) return { newId: own, older };
+  const rows = await tx.query<{ id: string }>(
+    `with m as (
+       select x.id, x.n, r.doc_date as d
+         from unnest($2::uuid[]) with ordinality x(id, n)
+         left join claim c on c.brain_id = $1 and c.id = x.id
+         left join record r on r.brain_id = $1 and r.id = c.record_id)
+     select m.id::text from m, m o
+      where o.n = 1 and (m.n = 1 or m.d > o.d)
+      order by m.n = 1, m.d desc, m.n limit 1`,
+    [brainId, [own, ...older]],
   );
-  return rows[0]?.newer === true ? { newId: other, older: [own] } : { newId: own, older };
+  const top = rows[0]?.id ?? own;
+  if (top === own) return { newId: own, older };
+  return { newId: top, older: [own, ...older.filter((x) => x !== top)] };
 }
 
 /** Locks facts of one Brain in the order of their ids. */
@@ -803,37 +808,50 @@ const ITEMS = `with items as (
   select q.id, q.claim_id, q.payload, q.created_at from queue_item q
    where q.brain_id = $1::uuid and q.group_id = $2::uuid and q.id = any($3::uuid[]))`;
 /**
- * The pairs of those items, each turned by its files' dates (record.doc_date): the fact of the newer file is new,
- * whichever way round the item was written; with a date missing or equal the item's own way holds. A pair written both
- * ways round is one pair, taken the way of its first item (by created_at, id).
+ * The pairs of those items, by its files' dates (record.doc_date), as `orient` decides one item: of an item's own fact
+ * and its older facts, the newest file's fact is new (an older fact only when its file is dated after the own fact's,
+ * both dates known; among several the newest, then the first listed), and each of the others is old against it. A pair
+ * written both ways round is one pair, taken the way of its first item (by created_at, id).
  */
-const PAIRS = `pairs as (
-  select i.claim_id as x, o.value::uuid as y, i.created_at, i.id as item_id
-    from items i, jsonb_array_elements_text(coalesce(i.payload->'other_claim_ids', '[]'::jsonb)) o
+const PAIRS = `members as (
+  select i.id as item_id, i.created_at, i.claim_id as cid, 0::bigint as n from items i where i.claim_id is not null
+  union all
+  select i.id, i.created_at, o.value::uuid, o.n
+    from items i, jsonb_array_elements_text(coalesce(i.payload->'other_claim_ids', '[]'::jsonb)) with ordinality o(value, n)
    where i.claim_id is not null),
+dated as (
+  select m.item_id, m.created_at, m.cid, m.n, r.doc_date as d
+    from members m
+    left join claim c on c.brain_id = $1::uuid and c.id = m.cid
+    left join record r on r.brain_id = $1::uuid and r.id = c.record_id),
+tops as (
+  select distinct on (m.item_id) m.item_id, m.cid as new_id
+    from dated m join dated o on o.item_id = m.item_id and o.n = 0
+   where m.n = 0 or m.d > o.d
+   order by m.item_id, m.n = 0, m.d desc, m.n),
+pairs as (
+  select m.item_id, m.created_at, t.new_id, m.cid as old_id
+    from dated m join tops t on t.item_id = m.item_id where m.cid <> t.new_id),
 oriented as (
-  select distinct on (least(p.x, p.y), greatest(p.x, p.y))
-         case when coalesce(ry.doc_date > rx.doc_date, false) then p.y else p.x end as new_id,
-         case when coalesce(ry.doc_date > rx.doc_date, false) then p.x else p.y end as old_id
+  select distinct on (least(p.new_id, p.old_id), greatest(p.new_id, p.old_id)) p.new_id, p.old_id
     from pairs p
-    left join claim cx on cx.brain_id = $1::uuid and cx.id = p.x
-    left join record rx on rx.brain_id = $1::uuid and rx.id = cx.record_id
-    left join claim cy on cy.brain_id = $1::uuid and cy.id = p.y
-    left join record ry on ry.brain_id = $1::uuid and ry.id = cy.record_id
-   order by least(p.x, p.y), greatest(p.x, p.y), p.created_at, p.item_id)`;
+   order by least(p.new_id, p.old_id), greatest(p.new_id, p.old_id), p.created_at, p.item_id)`;
 /**
  * The facts a decision touches, new (`is_new`) and older, each once: the new side of each pair, an item's fact with
- * no pair, and the older side of each pair; a fact that is new in one pair wins over being older in another.
+ * no pair, and the older side of each pair. A fact that is new in one pair and old in another (a chain of files) is
+ * old when the newer side is taken, so only the newest stays live; else it is new, so only the oldest stays live.
  */
-const TARGETS = `news as (
+const TARGETS = (decision: ClashDecision) => `news as (
   select o.new_id as id from oriented o
   union
   select i.claim_id from items i
    where i.claim_id is not null and not exists (select 1 from oriented o where o.old_id = i.claim_id)),
 targets as (
   select n.id, true as is_new from news n
+   ${decision === "take_new" ? "where not exists (select 1 from oriented o where o.old_id = n.id)" : ""}
   union all
-  select distinct o.old_id, false from oriented o where not exists (select 1 from news n where n.id = o.old_id))`;
+  select distinct o.old_id, false from oriented o
+   ${decision === "take_new" ? "" : "where not exists (select 1 from news n where n.id = o.old_id)"})`;
 
 /** The one claim statement of each decision. $4 is the person. Answers each fact it changed and whether it was new. */
 const CLAIM_STEP: Record<ClashDecision, string> = {
@@ -937,8 +955,8 @@ export async function decideGroup(
            join claim c on c.brain_id = $1::uuid and c.id = i.claim_id and c.created_by = $4::uuid
          union
          select p.item_id::text from pairs p
-           join oriented o on o.new_id = p.y and o.old_id = p.x
-           join claim c on c.brain_id = $1::uuid and c.id = p.y and c.created_by = $4::uuid`,
+           join oriented o on o.new_id = p.new_id and o.old_id = p.old_id
+           join claim c on c.brain_id = $1::uuid and c.id = p.new_id and c.created_by = $4::uuid`,
         [brainId, id, ids, personId],
       );
       const skip = new Set(mine.map((r) => r.id));
@@ -947,7 +965,7 @@ export async function decideGroup(
     const args = [brainId, id, ids];
     // Facts first, in one statement.
     const touched = await tx.query<{ id: string; is_new: boolean }>(
-      `${ITEMS}, ${PAIRS}, ${TARGETS} ${CLAIM_STEP[body.decision]}`,
+      `${ITEMS}, ${PAIRS}, ${TARGETS(body.decision)} ${CLAIM_STEP[body.decision]}`,
       [...args, personId],
     );
     // The facts that left live: a new fact rejected, an older one superseded.

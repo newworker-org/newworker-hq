@@ -1554,6 +1554,63 @@ describe("a pair of facts is one decision on every path", () => {
     }
   }, 30_000);
 
+  it("an item with several older facts: the newest file is new, alone and in a group alike", async () => {
+    const f = await files();
+    const mid = await record(f.b.id, "Örnek orta");
+    await asOwner("update record set doc_date = '2025-08-01' where id = $1", [mid.rec], true);
+    for (const path of ["single", "group"] as const) {
+      for (const decision of ["take_new", "keep_old"] as const) {
+        // The item's own fact comes from the middle file; one older fact is newer than it, one older.
+        const own = await claim(f.b.id, mid);
+        const nw = await claim(f.b.id, f.newer, { state: "live", trust: "checked" });
+        const old = await claim(f.b.id, f.older, { state: "live", trust: "checked" });
+        const gg = path === "group" ? await groupOf(f.b.id, mid.rec, (await record(f.b.id)).rec) : null;
+        const it1 = await item(f.b.id, {
+          kind: "clash",
+          claim: own,
+          group: gg,
+          payload: { other_claim_ids: [old, nw] },
+        });
+        if (gg === null) ok(await decide(it1, { decision }));
+        else {
+          const r = await h.call(`/api/brains/${f.b.slug}/clash-groups/${gg}/decide`, {
+            method: "POST",
+            body: { decision },
+          });
+          expect(clashDecideReply.parse(r.json).closed).toBe(1);
+        }
+        const live = await liveOf([own, nw, old]);
+        if (decision === "take_new") expect(live, path).toEqual([nw]);
+        else expect(live, path).toEqual([own, old]);
+        expect(await openOn([own, nw, old])).toBe(0);
+      }
+    }
+    await noDrift(f.b.id);
+  });
+
+  it("a chain of three files in one group: take_new leaves the newest live, keep_old the oldest", async () => {
+    const f = await files();
+    const mid = await record(f.b.id, "Örnek orta");
+    await asOwner("update record set doc_date = '2025-08-01' where id = $1", [mid.rec], true);
+    for (const decision of ["take_new", "keep_old"] as const) {
+      const g = await groupOf(f.b.id, mid.rec, (await record(f.b.id)).rec);
+      const a = await claim(f.b.id, mid);
+      const b0 = await claim(f.b.id, f.older, { state: "live", trust: "checked" });
+      const d = await claim(f.b.id, f.newer);
+      // Pairs (a, b0) and (d, a): a is new in one and old in the other.
+      await item(f.b.id, { kind: "clash", claim: a, group: g, payload: { other_claim_ids: [b0] } });
+      await item(f.b.id, { kind: "clash", claim: d, group: g, payload: { other_claim_ids: [a] } });
+      const r = await h.call(`/api/brains/${f.b.slug}/clash-groups/${g}/decide`, {
+        method: "POST",
+        body: { decision },
+      });
+      expect(clashDecideReply.parse(r.json).closed).toBe(2);
+      expect(await liveOf([a, b0, d])).toEqual(decision === "take_new" ? [d] : [b0]);
+      expect(await openOn([a, b0, d])).toBe(0);
+    }
+    await noDrift(f.b.id);
+  });
+
   it("a group decision closes a twin outside the group", async () => {
     const f = await files();
     for (const decision of ["take_new", "keep_old"] as const) {

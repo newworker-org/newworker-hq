@@ -160,13 +160,13 @@ const otherRecord = (data: ClashGroupData | undefined, newId: string): FileRef |
   data?.group.records.find((r) => r.id !== newId);
 
 /**
- * A single clash line's two sides, by the files' dates as the service decides it (data/queue.ts, `orient`): with one
- * older fact whose file is dated after the line's own, the two turn round; else the line's own way holds.
+ * A single clash line's sides, by the files' dates as the service decides it (data/queue.ts, `orient`): the newest
+ * file among the line's own fact and its older facts is new; with a date missing or equal the line's own way holds.
  */
 export function useOrientedLine(slug: string | null, line: QueueLine, wanted = true) {
   const own = claimIdOf(line);
   const older = olderIdsOf(line);
-  const on = wanted && slug !== null && line.kind === "clash" && own !== "" && older.length === 1;
+  const on = wanted && slug !== null && line.kind === "clash" && own !== "" && older.length > 0;
   const { pairs, pending } = useOrientedPairs(slug ?? "", on ? [line] : [], 1);
   const pair = pairs[0];
   return pair
@@ -176,6 +176,26 @@ export function useOrientedLine(slug: string | null, line: QueueLine, wanted = t
 
 /** One clash of two facts: the newer source on the new side, whichever way round the item was written. */
 export type Pair = { newId: string; olderIds: string[] };
+
+/**
+ * The service's rule (data/queue.ts, `orient`): an older fact is new only when its file is dated after the own fact's
+ * (both dates known); among several the newest, then the first listed; else the own fact stays new.
+ */
+export function newestOf(own: string, older: string[], dayOf: (id: string) => string | null): Pair {
+  const mine = dayOf(own);
+  let top: string | null = null;
+  let best: string | null = mine;
+  for (const id of older) {
+    const d = dayOf(id);
+    if (mine !== null && d !== null && best !== null && d > best) {
+      top = id;
+      best = d;
+    }
+  }
+  return top === null
+    ? { newId: own, olderIds: older }
+    : { newId: top, olderIds: [own, ...older.filter((id) => id !== top)] };
+}
 
 /**
  * The example pairs of a group. A pair of facts is one clash whichever fact the item was written for, and the
@@ -194,7 +214,7 @@ export function useOrientedPairs(slug: string, lines: QueueLine[], max = 3) {
     raw.push({ x, rest: older });
     if (raw.length >= max) break;
   }
-  const ids = [...new Set(raw.flatMap((r) => [r.x, ...r.rest.slice(0, 1)]))];
+  const ids = [...new Set(raw.flatMap((r) => [r.x, ...r.rest]))];
   const claims = useQueries({ queries: ids.map((id) => claimQuery(slug, id)) });
   const sourceOf = new Map<string, string>();
   ids.forEach((id, i) => {
@@ -207,14 +227,7 @@ export function useOrientedPairs(slug: string, lines: QueueLine[], max = 3) {
     const rec = sourceOf.get(claimId);
     return rec === undefined ? null : (recs[recIds.indexOf(rec)]?.data?.record.doc_date ?? null);
   };
-  const pairs: Pair[] = raw.map(({ x, rest }) => {
-    const y = rest[0];
-    const dx = dayOf(x);
-    const dy = y === undefined ? null : dayOf(y);
-    if (y !== undefined && dx !== null && dy !== null && dy > dx)
-      return { newId: y, olderIds: [x] };
-    return { newId: x, olderIds: rest };
-  });
+  const pairs: Pair[] = raw.map(({ x, rest }) => newestOf(x, rest, dayOf));
   const pending = claims.some((r) => r.isPending) || recs.some((r) => r.isPending);
   return { pairs, pending };
 }
