@@ -864,10 +864,15 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         work(pool, (tx) => review.taskState(tx, brainId, batchId, taskId)),
       sampleFiles: (brainId: string, batchId: string, start: string, limit: number) =>
         work(pool, (tx) => review.sampleFiles(tx, brainId, batchId, start, limit)),
-      factsOfFiles: (brainId: string, fileIds: string[], perFile: number) =>
-        work(pool, (tx) => review.factsOfFiles(tx, brainId, fileIds, perFile)),
-      topUpdates: (brainId: string, batchId: string, limit: number, perFile: number) =>
-        work(pool, (tx) => review.topUpdates(tx, brainId, batchId, limit, perFile)),
+      factsOfFiles: (brainId: string, fileIds: string[], perFile: number, maxLevel: number) =>
+        work(pool, (tx) => review.factsOfFiles(tx, brainId, fileIds, perFile, maxLevel)),
+      topUpdates: (
+        brainId: string,
+        batchId: string,
+        limit: number,
+        perFile: number,
+        maxLevel: number,
+      ) => work(pool, (tx) => review.topUpdates(tx, brainId, batchId, limit, perFile, maxLevel)),
       /** One edition, all or none, under the drop's lock. */
       write: (brainId: string, edition: Parameters<typeof review.writeEdition>[2]) =>
         work(pool, (tx) => review.writeEdition(tx, brainId, edition)),
