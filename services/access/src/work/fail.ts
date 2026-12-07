@@ -67,6 +67,8 @@ const unknown = (f: Fault): CallFailure => ({
 /** The SDK's class for a client timeout, and the abort that ends a fetch. */
 const TIMEOUT_NAMES = new Set(["APIConnectionTimeoutError", "AbortError", "TimeoutError"]);
 const TIMEOUT_WORDS = /\btime(d)?[ -]?out\b/i;
+/** The name of a fault in our own fetch wrapper (OwnFetchError in src/model/anthropic.ts). */
+const OWN_FETCH = /\bOwnFetchError\b/;
 /** A connection lost or refused on its way (Node's and undici's codes), or fetch's own failure. */
 const NETWORK =
   /\b(ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN|UND_ERR_[A-Z_]+)\b|fetch failed|socket hang up|other side closed|terminated/i;
@@ -118,6 +120,14 @@ const is = (status: number) => (f: Fault) => f.status === status;
 export const FAILURE_TABLE: readonly FailureRow[] = [
   // No status: no answer came from the provider.
   {
+    // Third review R2, finding 3: a fault in our own fetch wrapper (OwnFetchError in src/model/anthropic.ts),
+    // which the SDK wraps in APIConnectionError. It is ours, not the network's: not known.
+    when: "no status, a fault in our own fetch wrapper",
+    applies: (f) =>
+      f.status === null && (OWN_FETCH.test(f.name) || OWN_FETCH.test(f.under ?? "")),
+    failure: unknown,
+  },
+  {
     when: "no status, a client timeout or an abort",
     applies: (f) =>
       f.status === null &&
@@ -127,9 +137,9 @@ export const FAILURE_TABLE: readonly FailureRow[] = [
     failure: () => wait("timeout", "the model did not answer in time"),
   },
   {
-    // The SDK raises APIConnectionError only when fetch itself failed (client.ts: no middleware is set, so nothing
-    // of ours is wrapped in it). What lies under it differs by runtime: "fetch failed" on Node, "Network connection
-    // lost." or "internal error" on a Cloudflare Worker (second review R2, finding 2). So the class alone decides.
+    // The SDK raises APIConnectionError when its fetch failed. Our own fetch wrapper names its faults (the row
+    // above); what else lies under it differs by runtime: "fetch failed" on Node, "Network connection lost." or
+    // "internal error" on a Cloudflare Worker (second review R2, finding 2). So the class alone decides.
     when: "no status, the connection was lost or refused",
     applies: (f) =>
       f.status === null &&

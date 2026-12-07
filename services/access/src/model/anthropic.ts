@@ -71,6 +71,35 @@ export function ownHeaders(given: Headers, key: string, betas: readonly string[]
   return headers;
 }
 
+/**
+ * Third review R2, finding 3: a fault while our own fetch wrapper builds the request. The SDK wraps whatever its
+ * fetch throws in APIConnectionError, so without its own name a bug of ours would read as a lost connection and
+ * wait for ever. src/work/fail.ts sorts an error with this name under it as not known.
+ */
+export class OwnFetchError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause), { cause });
+    this.name = "OwnFetchError";
+  }
+}
+
+/**
+ * The fetch the SDK is given: the request with our own headers only (ownHeaders), sent by `send`. A throw while
+ * the request is built is ours, not the network's: it comes out as an OwnFetchError.
+ */
+export function ownFetch(send: typeof fetch, key: string, betas: readonly string[]): typeof fetch {
+  return (input, init) => {
+    let built: Request;
+    try {
+      const request = new Request(input, init);
+      built = new Request(request, { headers: ownHeaders(request.headers, key, betas) });
+    } catch (cause) {
+      return Promise.reject(new OwnFetchError(cause));
+    }
+    return send(built);
+  };
+}
+
 export type AnthropicOptions = {
   apiKey: string;
   callTimeoutMs?: number;
@@ -178,10 +207,7 @@ export function anthropicProvider(options: AnthropicOptions): ModelProvider {
   }
   const send = options.fetch ?? fetch;
   const betas = options.betas ?? BETAS;
-  const ownHeadersOnly: typeof fetch = (input, init) => {
-    const request = new Request(input, init);
-    return send(new Request(request, { headers: ownHeaders(request.headers, key, betas) }));
-  };
+  const ownHeadersOnly = ownFetch(send, key, betas);
   // The betas go with each request as a request option, which the SDK puts last.
   const withBetas = betas.length === 0 ? {} : { headers: { "anthropic-beta": betas.join(",") } };
   const client = new Anthropic({

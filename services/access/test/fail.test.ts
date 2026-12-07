@@ -2,7 +2,14 @@
 // documented shapes: the SDK's error classes (core/error.ts, resources/shared.ts) and the API's errors page.
 
 import { describe, expect, it } from "vitest";
-import { ProviderError, providerErrorCode, underOf } from "../src/model/anthropic.js";
+import {
+  anthropicProvider,
+  OwnFetchError,
+  ownFetch,
+  ProviderError,
+  providerErrorCode,
+  underOf,
+} from "../src/model/anthropic.js";
 import { faultOf } from "../src/model/index.js";
 import {
   FAILURE_TABLE,
@@ -236,6 +243,19 @@ const ROWS: Row[] = [
     ),
     WAIT(),
   ],
+  // Third review R2, 3: a fault while our own fetch wrapper builds the request is ours, not the network's.
+  [
+    "a connection error over a fault in our own fetch wrapper",
+    provider(
+      "APIConnectionError",
+      null,
+      null,
+      "Connection error.",
+      null,
+      "OwnFetchError: TypeError: Cannot read properties of undefined (reading 'get') < TypeError: Cannot read properties of undefined (reading 'get')",
+    ),
+    NOT_KNOWN,
+  ],
   // Second review R2, 3: a slow line, not the file.
   [
     "400 request_body_timeout code",
@@ -394,6 +414,39 @@ describe("what a provider's error means (R2)", () => {
     });
     expect(underOf(lost)).toBe("TypeError: fetch failed < Error: read ECONNRESET (ECONNRESET)");
     expect(underOf(new Error("none"))).toBeNull();
+  });
+
+  it("third review R2, 3: a fault in our own fetch wrapper is not known, not a lost connection", async () => {
+    const sent: Request[] = [];
+    const send: typeof fetch = async (input) => {
+      sent.push(input as Request);
+      return new Response("{}");
+    };
+    const wrapped = ownFetch(send, "ornek-key", []);
+    const failed = await Promise.resolve(wrapped("not a url")).catch((e: unknown) => e);
+    expect(failed).toBeInstanceOf(OwnFetchError);
+    expect(sent).toHaveLength(0);
+    // Through the SDK: a beta list that throws while our headers are built.
+    const broken = {
+      length: 1,
+      join: () => "ornek-beta",
+      filter: () => {
+        throw new TypeError("Cannot read properties of undefined (reading 'get')");
+      },
+    } as unknown as string[];
+    const client = anthropicProvider({ apiKey: "ornek-key", fetch: send, betas: broken });
+    const error = await client
+      .create({
+        model: "ornek-model",
+        max_tokens: 10,
+        messages: [{ role: "user", content: "Örnek" }],
+      } as never)
+      .catch((e: unknown) => e);
+    const fault = faultOf(error);
+    expect(fault).toMatchObject({ name: "APIConnectionError", status: null });
+    expect(fault.under).toMatch(/^OwnFetchError: TypeError: Cannot read/);
+    expect(failureOfFault(fault)).toMatchObject(NOT_KNOWN);
+    expect(sent).toHaveLength(0);
   });
 });
 
