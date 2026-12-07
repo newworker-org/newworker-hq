@@ -183,6 +183,7 @@ import {
   undoReplace,
   writeReplaceMarks,
 } from "./replace.js";
+import * as reports from "./reports.js";
 import { listRounds, startRound } from "./research.js";
 import * as review from "./review.js";
 import {
@@ -213,7 +214,6 @@ import {
 } from "./runs.js";
 import { type FetchAddress, keepLookup, type LookupRecord, queueFetches } from "./search.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
-import * as reports from "./reports.js";
 import * as sheets from "./sheets.js";
 import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
 import { roomFor, storageUsed } from "./storage.js";

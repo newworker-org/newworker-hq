@@ -6,11 +6,11 @@
 // values as parameters. Nothing is counted on load.
 
 import { type ReportBody, reportBody } from "@hq/contracts";
-import { askedAsOf } from "./ask.js";
 import type { AskerView } from "./answer.js";
+import { askedAsOf } from "./ask.js";
 import { LockWaitEnded, lockTimedOut, MONTH_LOCK, type MonthWindow, monthSpend } from "./money.js";
-import { allowedTypes } from "./types.js";
 import { inBrain, type Tx } from "./tx.js";
+import { allowedTypes } from "./types.js";
 
 /** The scopes a call may name. `batch` is the review's own and answers 400 here. */
 export type ReportScope = "brain" | "group" | "thing";
