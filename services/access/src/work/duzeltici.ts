@@ -26,7 +26,8 @@ import {
   understandRequest,
 } from "./duzeltici-rules.js";
 import { askForText } from "./reply.js";
-import { type Handler, type LoopTask, StopRun } from "./run.js";
+import { BAD_REPLY } from "./fail.js";
+import { type Handler, type HandlerResult, type LoopTask, StopRun } from "./run.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AREA = /^[A-Za-z0-9_]{1,8}$/;
@@ -87,6 +88,22 @@ export function duzelticiHandler(
       return { handover: `${task.dryRun ? "Dry run. " : ""}The set failed: ${code}. ${why}` };
     };
 
+    /**
+     * Task R2: a call that gave no answer. For a reason that can pass the set stays proposed and the task waits and is
+     * taken again (a run taken again starts over: nothing is written before the end). Otherwise the set fails, and
+     * its handover says what happened (run 6, finding 6: it said "refused" for any failure).
+     */
+    const noAnswer = async (which: string): Promise<HandlerResult> => {
+      const failure = tools.failure();
+      if (failure?.passing) {
+        return {
+          handover: `Waiting for the model: ${failure.words}.`,
+          later: { seconds: 60, wait: "model_down" },
+        };
+      }
+      return await fail("error", `${which} gave no answer: ${(failure ?? BAD_REPLY).words}.`);
+    };
+
     try {
       // 2. Call 1, understand.
       let understood: ReturnType<typeof readUnderstood> = null;
@@ -108,7 +125,7 @@ export function duzelticiHandler(
           },
           { target },
         );
-        if (!got.ok) return await fail("error", `The first call gave no answer (${got.why}).`);
+        if (!got.ok) return await noAnswer("The first call");
         understood = readUnderstood(got.text, config);
         if (understood === null) {
           await tools.step({
@@ -207,9 +224,7 @@ export function duzelticiHandler(
             },
             { target },
           );
-          if (!got.ok) {
-            return await fail("error", `A judge call gave no answer (${got.why}).`);
-          }
+          if (!got.ok) return await noAnswer("A judge call");
           read = readJudged(got.text, new Set(call.facts.keys()), doWhat);
           if (read === null) {
             notInForm += 1;

@@ -150,6 +150,15 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
         for (const [id, list] of await askCall(tools, card.instructions, recordId, call)) {
           judged.set(id, list);
         }
+        // Task R2: a call that failed for a reason that can pass does not send this page's facts to a person as low
+        // confidence: nothing of the page is written, the task waits and is taken again from this page.
+        const failure = tools.failure();
+        if (failure?.passing) {
+          return {
+            handover: `Waiting for the model after ${run.live + run.waiting} facts: ${failure.words}.`,
+            later: { seconds: 60, wait: "model_down" as const },
+          };
+        }
       }
       const decisions: Decision[] = page.facts.map((f) =>
         decideFact(f, judged.get(f.id) ?? [], config, areas),

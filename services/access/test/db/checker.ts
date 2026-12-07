@@ -10,7 +10,7 @@ import { nodePool } from "../../src/platform/node.js";
 import { checker } from "../../src/work/checker.js";
 import { type Handler, type LoopDeps, tick } from "../../src/work/run.js";
 import { PLAIN_SEARCH } from "../../src/work/search-setting.js";
-import { cutReply, FakeModel, reply } from "../support/model.js";
+import { cutReply, FakeModel, providerError, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
@@ -551,11 +551,40 @@ export function checkerTests() {
         const id = await newCheck(name, brainA, src.rec);
         const ran = await tick(deps(name), id);
         expect(ran.kind === "ran" && ran.why).toContain("1 left unchecked");
+        // Task R2: a fact left unchecked by a reply that is never in the form is not "done": failed, with its reason.
+        expect(ran).toMatchObject({ state: "failed" });
         expect(fake.sent).toHaveLength(2);
         const steps = await stepsOf(id);
-        expect(steps.filter((x) => x.state === "failed")).toHaveLength(2);
+        expect(steps.filter((x) => x.state === "failed" && x.kind !== "note")).toHaveLength(2);
+        expect(steps.at(-1)).toMatchObject({ kind: "note", verb: "failed", state: "failed" });
         expect(JSON.stringify(steps)).not.toContain("fixed form");
         expect(await claim(c as string)).toMatchObject({ trust: "draft", check_verdict: null });
+      });
+    });
+
+    describe("a call that fails for a reason that can pass (R2)", () => {
+      it("the task waits with a wait note, is taken again, and checks the fact once the model answers", async () => {
+        const name = await newChecker();
+        const src = await newRecord(brainA);
+        const [c] = await draft(brainA, src, ["Örnek Ortak sözleşmeyi imzalamadı."]);
+        says([{ id: c, verdict: "holds" }]);
+        fake.fail = providerError(429, "Örnek rate limit", "rate_limit_error");
+        const id = await newCheck(name, brainA, src.rec);
+        // The loop's own take (not a named task), as work:run does it.
+        await tick(deps(name), undefined, { rounds: false });
+        const row = await asOwner<{ state: string; attempts: number }>(
+          "select state, attempts from task where id = $1",
+          [id],
+        );
+        expect(row[0]).toEqual({ state: "queued", attempts: 0 });
+        expect((await stepsOf(id)).at(-1)).toMatchObject({ kind: "note", verb: "skipped", state: "skipped" });
+        expect(await claim(c as string)).toMatchObject({ trust: "draft", check_verdict: null });
+
+        fake.fail = null;
+        await asOwner("update task set wake_at = now() where id = $1", [id]);
+        const back = await tick(deps(name), undefined, { rounds: false });
+        expect(back).toMatchObject({ kind: "ran", state: "done", task: id });
+        expect(await claim(c as string)).toMatchObject({ trust: "checked", check_verdict: "holds" });
       });
     });
 

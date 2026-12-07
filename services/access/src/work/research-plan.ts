@@ -264,7 +264,13 @@ export function researchPlan(config: ResearchConfig): Handler {
           },
           { target },
         );
-        if (!got.ok) return null;
+        if (!got.ok) {
+          // Task R2: a call that failed for a reason that can pass never ends the round as "no new query". The
+          // take stops here, and the loop makes the task wait for the model and takes it again (run.ts).
+          const failure = tools.failure();
+          if (failure?.passing) throw new Error(`waiting for the model: ${failure.words}`);
+          return null;
+        }
         const value = jsonOf(got.text);
         if (value !== null && typeof value === "object" && !Array.isArray(value)) return value;
         await tools.step({

@@ -136,6 +136,21 @@ describe("the deck", () => {
     expect(document.querySelectorAll("li").length).toBe(0);
   });
 
+  it("R2: Sorunlar says why a task failed, in words, and the state's word when there is no reason", async () => {
+    const steps = [
+      work(2000, { task_id: "00000000-0000-4000-8000-000000000901", kind: "note", verb: "failed", state: "failed", reason: "provider_refused" }),
+      work(3000, { task_id: "00000000-0000-4000-8000-000000000902", kind: "note", verb: "failed", state: "failed", reason: "bad_reply" }),
+      work(4000, { task_id: "00000000-0000-4000-8000-000000000903", verb: "read", state: "failed", reason: null }),
+    ];
+    render(<Deck steps={steps} now={NOW} />);
+    screen.getByRole("tab", { name: /Sorunlar/ }).click();
+    const list = await screen.findByRole("list", { name: "Sorunlar" });
+    const ends = within(list)
+      .getAllByRole("listitem")
+      .map((li) => li.lastElementChild?.textContent);
+    expect(ends).toEqual(["model isteği geri çevirdi", "modelin yanıtı okunamadı", "olmadı"]);
+  });
+
   it("an offline feed with no fresh rows says only the lost line under Şimdi", () => {
     render(<Deck steps={[work(60_000)]} now={NOW} failed="network" />);
     const text = document.body.textContent ?? "";
