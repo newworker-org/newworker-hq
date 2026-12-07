@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { findIdentifiers } from "../src/model/finders.js";
+import { findIdentifiers, MAX_PASSES } from "../src/model/finders.js";
 
 type Sample = {
   note: string;
@@ -60,6 +60,22 @@ describe("findIdentifiers", () => {
     }
   });
 
+  it("covers values that touch in the parity file: pairs both ways, threes, beside an emoji", () => {
+    const kinds = ["card", "email", "iban", "phone", "plate", "tc_kimlik"];
+    for (const a of kinds) {
+      for (const b of kinds) {
+        expect(parity.some((s) => s.note.startsWith(`touching pair: ${a} 1 then ${b} 1`))).toBe(
+          true,
+        );
+        expect(parity.some((s) => s.note === `touching pair beside an emoji: ${a} then ${b}`)).toBe(
+          true,
+        );
+      }
+    }
+    expect(parity.filter((s) => s.note.startsWith("touching three: "))).toHaveLength(216);
+    expect(parity.some((s) => s.note === "touching: e-mail then phone")).toBe(true);
+  });
+
   it("returns on a text of 200,000 digits and separators", () => {
     const groups = ["123", "45", "6789", "0", "98765"];
     const seps = [" ", "-", ". ", "\n"];
@@ -73,5 +89,221 @@ describe("findIdentifiers", () => {
     expect(findIdentifiers(digits)).toEqual([]);
     const spaced = "1 ".repeat(100_000);
     expect(Array.isArray(findIdentifiers(spaced))).toBe(true);
+  });
+});
+
+// Values written with no space between them. Each finder wants a boundary on each side of a value,
+// so two that touch used to hide each other: one was cut short, or neither was found.
+describe("findIdentifiers: values that touch", () => {
+  const PHONE = "0528 123 45 67";
+  const IBAN = "TR14 0000 0001 2345 6789 0123 45";
+  const MAIL = "ornek@example.com";
+  const found = (text: string) =>
+    findIdentifiers(text).map((f) => [f.kind, text.slice(f.start, f.end)]);
+
+  it("finds both of a phone and an e-mail, an IBAN and an e-mail, an e-mail and a phone", () => {
+    expect(found(`Örnek Ali ${PHONE}${MAIL}`)).toEqual([
+      ["phone", PHONE],
+      ["email", MAIL],
+    ]);
+    expect(found(`${IBAN}${MAIL}`)).toEqual([
+      ["iban", IBAN],
+      ["email", MAIL],
+    ]);
+    expect(found(`${MAIL}${PHONE}`)).toEqual([
+      ["email", MAIL],
+      ["phone", PHONE],
+    ]);
+  });
+
+  it("finds three in a row", () => {
+    expect(found(`Örnek: 10000000146${PHONE}4111111111111111 son.`)).toEqual([
+      ["tc_kimlik", "10000000146"],
+      ["phone", PHONE],
+      ["card", "4111111111111111"],
+    ]);
+    expect(found(`Örnek: ${MAIL}${IBAN}${PHONE} son.`)).toEqual([
+      ["email", MAIL],
+      ["iban", IBAN],
+      ["phone", PHONE],
+    ]);
+  });
+
+  // Every value of the samples that hold one, by kind.
+  const byKind = new Map<string, string[]>();
+  for (const s of samples) {
+    if (s.spans.length !== 1) continue;
+    const p = s.spans[0] as Sample["spans"][number];
+    const chars = Array.from(s.text);
+    byKind.set(p.kind, [...(byKind.get(p.kind) ?? []), chars.slice(p.start, p.end).join("")]);
+  }
+  const kinds = [...byKind.keys()].sort();
+  /** What of `values`, glued after `lead`, no span covers, and what a span covers outside them. */
+  const gaps = (lead: string, values: string[], tail: string): string[] => {
+    const text = `${lead}${values.join("")}${tail}`;
+    const covered = new Uint8Array(text.length);
+    const out: string[] = [];
+    for (const f of findIdentifiers(text)) {
+      covered.fill(1, f.start, f.end);
+      if (f.start < lead.length || f.end > text.length - tail.length) {
+        out.push(`${JSON.stringify(text)}: ${f.kind} reaches past the values`);
+      }
+    }
+    if (covered.subarray(lead.length, text.length - tail.length).includes(0)) {
+      out.push(`${JSON.stringify(text)}: a part of a value is not found`);
+    }
+    return out;
+  };
+
+  it("every value of every kind glued to every other, in both orders: nothing is left", () => {
+    expect(kinds).toEqual(["card", "email", "iban", "phone", "plate", "tc_kimlik"]);
+    const misses: string[] = [];
+    let pairs = 0;
+    for (const a of kinds) {
+      for (const b of kinds) {
+        for (const x of byKind.get(a) as string[]) {
+          for (const y of byKind.get(b) as string[]) {
+            pairs++;
+            misses.push(...gaps("Örnek: ", [x, y], " son."));
+          }
+        }
+      }
+    }
+    expect(pairs).toBeGreaterThan(1500);
+    expect(misses).toEqual([]);
+  });
+
+  it("every three kinds in a row, and beside characters outside the BMP: nothing is left", () => {
+    const misses: string[] = [];
+    for (const a of kinds) {
+      for (const b of kinds) {
+        const x = (byKind.get(a) as string[])[0] as string;
+        const y = (byKind.get(b) as string[])[0] as string;
+        misses.push(...gaps("😀", [x, y], "😀 son"));
+        for (const c of kinds) {
+          misses.push(...gaps("Örnek: ", [x, y, (byKind.get(c) as string[])[0] as string], "."));
+        }
+      }
+    }
+    expect(misses).toEqual([]);
+  });
+
+  it("a long number is not cut into a value and a leftover", () => {
+    for (const text of [
+      "Kod 41111111111111111115 son.",
+      "Kod 411111111111111111 son.",
+      "Kod 1000000014600 son.",
+      `Kod ${"7".repeat(40)} son.`,
+    ]) {
+      expect(findIdentifiers(text)).toEqual([]);
+    }
+  });
+
+  it("runs again while a pass finds more, and marks the whole text past the last pass", () => {
+    expect(MAX_PASSES).toBe(8);
+    const phone = PHONE.replaceAll(" ", "");
+    const thirty = `Örnek ${phone.repeat(30)}`;
+    const spans = findIdentifiers(thirty);
+    expect(spans).toHaveLength(30);
+    expect(spans.every((s, i) => s.kind === "phone" && s.start === 6 + 11 * i)).toBe(true);
+    const many = findIdentifiers(`Örnek ${phone.repeat(120)}`);
+    expect(many).toHaveLength(120);
+    expect(many.every((s, i) => s.kind === "phone" && s.start === 6 + 11 * i)).toBe(true);
+    // The first pass finds values that touch, so a second pass looks again around them. With
+    // one pass allowed, the whole text is one value.
+    const glued = `Örnek ${PHONE}${MAIL} son.`;
+    expect(findIdentifiers(glued, 500, 2).map((s) => s.kind)).toEqual(["phone", "email"]);
+    expect(findIdentifiers(glued, 500, 2)).toEqual(findIdentifiers(glued));
+    expect(findIdentifiers(glued, 500, 1)).toEqual([
+      { kind: "phone", start: 0, end: glued.length },
+    ]);
+  });
+
+  it("gives UTF-16 offsets beside characters outside the BMP", () => {
+    const text = `😀😀 ${MAIL}${PHONE} 🚀`;
+    expect(found(text)).toEqual([
+      ["email", MAIL],
+      ["phone", PHONE],
+    ]);
+  });
+
+  it("reads a 2,000-character line dense with numbers in tens of milliseconds", () => {
+    // A fixed line of digits, spaces, dashes and dots, with three values glued here and there.
+    let seed = 7;
+    const next = () => {
+      seed = (seed * 48271) % 2147483647;
+      return seed / 2147483647;
+    };
+    const chars = "0123456789 0123456789-.";
+    let line = "";
+    while (line.length < 2000) {
+      line +=
+        next() < 0.05
+          ? ` ${PHONE}${MAIL}10000000146 `
+          : Array.from({ length: 12 }, () => chars[Math.floor(next() * chars.length)]).join("");
+    }
+    line = line.slice(0, 2000);
+    expect(findIdentifiers(line).filter((f) => f.kind === "email").length).toBeGreaterThan(2);
+    let best = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 3; i++) {
+      const t = performance.now();
+      findIdentifiers(line);
+      best = Math.min(best, performance.now() - t);
+    }
+    expect(best).toBeLessThan(100);
+  });
+
+  it("gives a joined span the kind of its longest part", () => {
+    // The e-mail finder reads "ornek.example10000000146ali.veli" as labels of one address, which
+    // overlaps the T.C. number: the two are joined, and the address is the longer part.
+    let glued = "ali.veli@ornek.example10000000146ali.veli@ornek.example";
+    expect(found(`Örnek: ${glued} son.`)).toEqual([["email", glued]]);
+    glued = "34 QX1234TR140000000123456789012345ali.veli@ornek.example";
+    expect(found(`Örnek: ${glued} son.`)).toEqual([["email", glued]]);
+    // Two addresses with a phone between them come out as three values, each of its own kind.
+    expect(found("efe@ornek.example05281234567fatma@ornek.example")).toEqual([
+      ["email", "efe@ornek.example"],
+      ["phone", "05281234567"],
+      ["email", "fatma@ornek.example"],
+    ]);
+  });
+
+  // Text with no white space, dense with @ and digits, and minified JSON: the walk along the text
+  // looks at each place a value may start once, so the time grows with the length. Measured on a
+  // shared 4-core machine (best of 3): at most 1.1 ms for 2,000 characters and 38 ms for 100 KB.
+  // The limits allow about 5 times that (10 ms for the short line, where a millisecond is noise),
+  // well inside 50 ms and 1 s. Before, 2,000 such characters took up to 1.1 s and 100 KB 58 s.
+  const JSON_ROW = `{"mail":"${MAIL}","card":"4111111111111111","tel":"05281234567"},`;
+  const DENSE: [string, string][] = [
+    ["an e-mail glued to a card", "a@b.co4111111111111111"],
+    ["an @ before every short address", "@a.bc4"],
+    ["an address glued to a digit", "a@b.cd1"],
+    ["a card, a phone and a T.C. number glued", "41111111111111110528123456710000000146"],
+    ["minified JSON", JSON_ROW],
+  ];
+  const lineOf = (unit: string, length: number) =>
+    unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
+  const bestOf3 = (text: string) => {
+    let best = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 3; i++) {
+      const t = performance.now();
+      findIdentifiers(text, Number.POSITIVE_INFINITY);
+      best = Math.min(best, performance.now() - t);
+    }
+    return best;
+  };
+
+  for (const [name, unit] of DENSE) {
+    it(`reads ${name}, with no white space, in time that grows with its length`, () => {
+      expect(bestOf3(lineOf(unit, 2_000))).toBeLessThan(10);
+      expect(bestOf3(lineOf(unit, 100_000))).toBeLessThan(200);
+    });
+  }
+
+  it("still finds every value of minified JSON", () => {
+    const text = JSON_ROW.repeat(1_000);
+    const spans = findIdentifiers(text, Number.POSITIVE_INFINITY);
+    expect(spans).toHaveLength(3_000);
+    expect(spans.filter((s) => s.kind === "email")).toHaveLength(1_000);
   });
 });

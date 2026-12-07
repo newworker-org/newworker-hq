@@ -15,7 +15,7 @@ Every pattern runs in linear time: only bounded repeats, no nested quantifiers.
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -224,7 +224,8 @@ def _card_ok(digits: str) -> bool:
 def _card_spans(body: str) -> list[Span]:
     found = [Span("card", m.start(), m.end()) for m in _CARD.finditer(body) if _card_ok(m.group())]
     for m in _RUN.finditer(body):
-        found.extend(_card_in_run(body, m.start(), m.group()))
+        if m.end() - m.start() >= 13:  # fewer characters cannot hold 13 digits
+            found.extend(_card_in_run(body, m.start(), m.group()))
     return found
 
 
@@ -261,21 +262,470 @@ def _card_in_run(body: str, base: int, run: str) -> list[Span]:
 _FINDERS = (_iban_spans, _tc_spans, _phone_spans, _email_spans, _plate_spans, _card_spans)
 
 
-def find(body: str) -> list[Span]:
+_CAPITAL = re.compile(r"[A-Z]")
+
+
+def _all_spans(body: str) -> list[Span]:
+    """Every span any finder marks, as each finder gives it, in the finders' order: spans of two
+    finders may overlap. (An IBAN and a plate hold a capital: without one, they are not looked
+    for. That changes nothing found, only the time the touching search takes.)"""
+    if _CAPITAL.search(body):
+        return [span for finder in _FINDERS for span in finder(body)]
+    return [*_tc_spans(body), *_phone_spans(body), *_email_spans(body), *_card_spans(body)]
+
+
+# --- Values that touch ------------------------------------------------------------------------
+#
+# Each finder wants a boundary on each side of a value: no letter or digit may touch it. So two
+# values written with no space between them ("0528 123 45 67ornek@example.com") hide each other:
+# one is cut short, or neither is found. `find` does not lean on those boundaries alone:
+#   1. A chain is two values or more, each whole when read alone, written one after the other
+#      with nothing between them, where the first starts where its finder lets a value start and
+#      the last ends where its finder lets a value end. A value any finder found counts as such a
+#      start and end too. Every chain is found, in one walk along the text: forward, the places a
+#      chain can reach; back, the places from which a chain can reach its end. Only the few places
+#      where a value can start are looked at, and each only once, so the time grows with the
+#      length of the text, whatever the text holds. Both ends must be values, so a long number is
+#      not cut into a card and a leftover.
+#   2. Where two values overlap, the earlier kind wins; a loser that reaches past every winner
+#      joins the winner it overlaps, so no character any finder marked is left out. A joined span
+#      takes the kind of its longest part (the earlier kind, then the earlier start, on a tie).
+#   3. Where a value it found touches a character that is not white space, blanking the value
+#      gives that character a boundary it did not have. So it runs again, with every value found
+#      blanked, over the text around those values, until a pass finds none that touches. If
+#      MAX_PASSES passes still find one, the whole text is one value.
+# The same steps, in the same order, are in the access service's copy (finders.ts), which counts
+# in code points as this file does; eval/pii/parity.ornek.json holds the two equal.
+
+MAX_PASSES = 8
+"""Passes over one text before the whole text is marked."""
+_AROUND = 600
+"""A later pass looks again only this far around each value of the pass before that touched a
+character that is not white space: only there did blanking give a value a new boundary."""
+_BLANK = "•"
+"""What stands in a value's place for the next pass: not a letter, a digit or white space."""
+_KIND_ORDER: dict[str, int] = {
+    "iban": 0,
+    "tc_kimlik": 1,
+    "phone": 2,
+    "email": 3,
+    "plate": 4,
+    "card": 5,
+}
+
+
+class _Chars(dict[str, bool]):
+    """A class of characters, as one pattern takes them: `chars[c]` is True when `c` is in it.
+    ASCII is read from a table; any other character is matched, and not kept."""
+
+    def __init__(self, pattern: str) -> None:
+        self.pattern = re.compile(pattern)
+        super().__init__((chr(i), self.pattern.match(chr(i)) is not None) for i in range(128))
+
+    def __missing__(self, c: str) -> bool:
+        return self.pattern.match(c) is not None
+
+
+# The character before a value that hides its start from its finder (the finder's lookbehind),
+# and the character after it that hides its end (the finder's lookahead).
+_BEFORE: dict[str, _Chars] = {
+    "iban": _Chars(r"[^\W_]"),
+    "tc_kimlik": _Chars(r"[^\W_]|\+"),
+    "phone": _Chars(r"[^\W_]|\+"),
+    "email": _Chars(r"[\w.%+-]"),
+    "plate": _Chars(r"\w"),
+    "card": _Chars(r"[\w+-]"),
+}
+_AFTER: dict[str, _Chars] = {
+    "iban": _Chars(r"[^\W_]"),
+    "tc_kimlik": _Chars(r"[0-9]"),
+    "phone": _Chars(r"[0-9]"),
+    "email": _Chars(r"[\w-]"),
+    "plate": _Chars(r"\w"),
+    "card": _Chars(r"\w"),
+}
+# A place where a value other than an e-mail may start with its own boundary before it: the head
+# of a T.C. number, a phone, a plate, an IBAN or a card (whole, or its first group).
+_HEAD = re.compile(
+    r"(?<![^\W_])(?="
+    r"[1-9][0-9]{10}|[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}"
+    r"|\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]"
+    r"|(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]"
+    r"|[A-Z]{2}[0-9]{2}"
+    r"|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|[^\S\r\n])[0-9])"
+)
+_STARTS = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+(")
+_AT = re.compile(r"@")
+_LOCAL_CHAR = _Chars(r"[\w.%+-]")
+_LOCAL_RUN = re.compile(r"[\w.%+-]{0,64}")
+_LABEL_CHAR = _Chars(r"[^\W_]")
+_TLD_CHAR = _Chars(r"[^\W\d_]")
+_TC_WHOLE = re.compile(r"[1-9][0-9]{10}")
+_TC_GROUPED = re.compile(r"[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}")
+_PHONE_HEAD = re.compile(r"\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]")
+_PHONE_CHARS = re.compile(r"[0-9.()+\s-]*")
+_PLATE_HEAD = re.compile(r"(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]")
+_IBAN_HEAD = re.compile(r"[A-Z]{2}[0-9]{2}")
+
+
+def _is_card_sep(c: str) -> bool:
+    return c == "-" or (c.isspace() and c not in "\r\n")
+
+
+def _anywhere(q: int) -> bool:
+    return True
+
+
+def _whole(finder: Callable[[str], list[Span]], piece: str) -> bool:
+    """`piece`, read alone, is one value of the finder's kind, from its first character to its
+    last."""
+    return any(s.start == 0 and s.end == len(piece) for s in finder(piece))
+
+
+def _tc_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
+    """Where a T.C. number that starts at p ends, read alone."""
+    for pattern in (_TC_WHOLE, _TC_GROUPED):
+        m = pattern.match(body, p)
+        if m and keep(m.end()) and _tc_ok("".join(m.group().split())):
+            return [m.end()]
+    return []
+
+
+def _phone_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
+    """Where a phone number that starts at p ends, read alone: after its 11th, 12th or 14th digit
+    (0, +90 or 0090 and ten more), within the 20 characters a phone is written in."""
+    if not _PHONE_HEAD.match(body, p):
+        return []
+    stretch = _PHONE_CHARS.match(body, p, min(len(body), p + 20))
+    last = p if stretch is None else stretch.end()
+    out: list[int] = []
+    digits = 0
+    for q in range(p, last):
+        if "0" <= body[q] <= "9":
+            digits += 1
+            if digits in (11, 12, 14) and keep(q + 1) and _whole(_phone_spans, body[p : q + 1]):
+                out.append(q + 1)
+    return out
+
+
+def _plate_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
+    """Where a plate that starts at p ends, read alone: 8 to 10 characters on."""
+    if not _PLATE_HEAD.match(body, p):
+        return []
+    return [
+        q
+        for q in range(p + 8, min(len(body), p + 10) + 1)
+        if keep(q) and _whole(_plate_spans, body[p:q])
+    ]
+
+
+def _iban_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
+    """Where an IBAN that starts at p ends, read alone: after as many letters and digits as its
+    country's IBAN holds, in groups split by one white space or none."""
+    if not _IBAN_HEAD.match(body, p):
+        return []
+    length = _IBAN_LENGTH.get(body[p : p + 2])
+    if length is None:
+        return []
+    n = len(body)
+    q, count, space = p, 0, False
+    while q < n and count < length:
+        c = body[q]
+        if "A" <= c <= "Z" or "0" <= c <= "9":
+            count, space = count + 1, False
+        elif c.isspace() and not space:
+            space = True
+        else:
+            break
+        q += 1
+    if count == length and keep(q) and _whole(_iban_spans, body[p:q]):
+        return [q]
+    return []
+
+
+def _card_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
+    """Where a card that starts at p ends, read alone: 13 to 19 digits written whole, or groups
+    of 1 to 6 digits split by one separator, at most 7 groups, holding 13 to 19 digits (the last
+    group may be the first digits of a longer run, which the next value goes on from)."""
+    if body[p] not in "234569":
+        return []
+    n = len(body)
+    # A run is read at most 20 digits on, and a group 7: no card needs more to be told apart.
+    run = _DIGITS.match(body, p, p + 20)
+    end = p if run is None else run.end()
+    out: list[int] = []
+    if end - p >= 13:
+        for q in range(p + 13, min(p + 19, end) + 1):
+            if keep(q) and _card_ok(body[p:q]):
+                out.append(q)
+        return out
+    if end - p > 6 or end + 1 >= n or not _is_card_sep(body[end]):
+        return out
+    sep, digits, at = body[end], body[p:end], end
+    for _ in range(_MAX_GROUPS - 1):
+        if at >= n or body[at] != sep:
+            break
+        group = _DIGITS.match(body, at + 1, at + 8)
+        if group is None:
+            break
+        a, b = group.start(), group.end()
+        for k in range(1, min(6, b - a) + 1):
+            if 13 <= len(digits) + k <= 19 and keep(a + k) and _card_ok(digits + body[a : a + k]):
+                out.append(a + k)
+        if b - a > 6:
+            break
+        digits += body[a:b]
+        if len(digits) >= 19:
+            break
+        at = b
+    return out
+
+
+_ENDS: tuple[tuple[Kind, str, Callable[[str, int, Callable[[int], bool]], list[int]]], ...] = (
+    # (kind, the characters a value of that kind may start with, where it ends; only the ends
+    # that `keep` takes are checked)
+    ("iban", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", _iban_ends),
+    ("tc_kimlik", "123456789", _tc_ends),
+    ("phone", "(+0", _phone_ends),
+    ("plate", "012345678", _plate_ends),
+    ("card", "234569", _card_ends),
+)
+
+
+def _touching(body: str, found: Sequence[Span]) -> list[Span]:
+    """The values of every chain (see 1. above). `found` is what the finders found in `body`."""
+    n = len(body)
+    has_at = "@" in body
+    if not has_at and sum(map(body.count, "0123456789")) < 4:
+        return []
+
+    domains: dict[int, list[int]] = {}
+
+    def domain_ends(a: int) -> list[int]:
+        """Where an e-mail whose @ is at a may end, read alone: up to 8 labels of letters, digits
+        and dashes, each followed by a dot, then 2 to 24 letters."""
+        if a in domains:
+            return domains[a]
+        out: list[int] = []
+        labels, length, letters = 0, 0, True
+        for i in range(a + 1, n):
+            c = body[i]
+            if c == ".":
+                if length == 0 or labels == 8:
+                    break
+                labels, length, letters = labels + 1, 0, True
+            elif _LABEL_CHAR[c] or (c == "-" and length > 0):
+                length += 1
+                if length > 63:
+                    break
+                letters = letters and _TLD_CHAR[c]
+                if labels and letters and 2 <= length <= 24:
+                    out.append(i + 1)
+            else:
+                break
+        domains[a] = out
+        return out
+
+    # Where an e-mail may start: each place of the run of characters an address's first part is
+    # written in, at most 64 before its @. The run's first place is a start with its own boundary.
+    mail_from = [-1] * (n + 1) if has_at else []
+    todo = bytearray(n + 1)
+    if has_at:
+        backwards = body[::-1]
+        for m in _AT.finditer(body):
+            a = m.start()
+            local = _LOCAL_RUN.match(backwards, n - a)
+            first = a - (0 if local is None else local.end() - local.start())
+            mail_from[first:a] = [a] * (a - first)
+            if first < a and (first == 0 or not _LOCAL_CHAR[body[first - 1]]) and domain_ends(a):
+                todo[first] = 1
+    for m in _HEAD.finditer(body):
+        todo[m.start()] = 1
+
+    def can_start(q: int) -> bool:
+        """A value may start at q (with no boundary before it)."""
+        return q < n and (body[q] in _STARTS or (has_at and mail_from[q] >= 0))
+
+    def ends_free(q: int, kind: str) -> bool:
+        """A value of this kind may end at q with its own boundary after it."""
+        if q >= n:
+            return True
+        if kind == "iban":
+            return not body[q].isalnum()
+        return not _AFTER[kind][body[q]]
+
+    # A place that a chain reaches (a value ends there that starts where a chain may start), and
+    # a place from which a chain reaches its end. A value a finder found is both.
+    reach = bytearray(n + 1)
+    goes = bytearray(n + 1)
+    for s in found:
+        reach[s.end] = 1
+        todo[s.end] = 1
+        goes[s.start] = 1
+
+    # Forward: every place where a value may start, in order, with the values that start there.
+    # A place no chain reaches keeps only the values that start with their own boundary and are
+    # followed by a place where another may start: no other could be part of a chain.
+    nodes: list[tuple[int, list[tuple[int, Kind]], list[int]]] = []
+    p = todo.find(1)
+    while 0 <= p < n:
+        reached = reach[p]
+        before = body[p - 1] if p else ""
+        values: list[tuple[int, Kind]] = []
+        c = body[p]
+        if c in _STARTS:
+            keep = _anywhere if reached else can_start
+            # A card in groups may start at any group of a run (_card_in_run).
+            in_run = p > 1 and _is_card_sep(before) and "0" <= body[p - 2] <= "9"
+            for kind, firsts, ends in _ENDS:
+                if c not in firsts:
+                    continue
+                if not reached and before and _BEFORE[kind][before]:
+                    if not (kind == "card" and in_run):
+                        continue
+                for q in ends(body, p, keep):
+                    values.append((q, kind))
+                    reach[q] = 1
+                    todo[q] = 1
+        mails: list[int] = []
+        a = mail_from[p] if has_at else -1
+        if (
+            a >= 0
+            and (reached or not before or not _BEFORE["email"][before])
+            and domain_ends(a)
+            and _dots_ok(body[p:a])
+        ):
+            mails = [q for q in domain_ends(a) if reached or can_start(q)]
+            for q in mails:
+                reach[q] = 1
+                todo[q] = 1
+        if values or mails:
+            nodes.append((p, values, mails))
+        p = todo.find(1, p + 1)
+
+    # Back: from each place, does a chain reach its end?
+    for p, values, mails in reversed(nodes):
+        if goes[p]:
+            continue
+        if any(goes[q] or ends_free(q, kind) for q, kind in values) or any(
+            goes[q] or ends_free(q, "email") for q in mails
+        ):
+            goes[p] = 1
+
+    # The values on a chain: those that a chain reaches, or that start one, and from whose end a
+    # chain goes on; and those that a chain reaches and that end with their own boundary.
+    out: list[Span] = []
+    for p, values, mails in nodes:
+        reached = reach[p]
+        for q, kind in values:
+            if goes[q] or (reached and ends_free(q, kind)):
+                out.append(Span(kind, p, q))
+        taken = [q for q in mails if goes[q] or (reached and ends_free(q, "email"))]
+        if taken:
+            out.append(Span("email", p, max(taken)))
+    return out
+
+
+def _one_pass(body: str) -> list[Span]:
+    """The values of one pass, sorted by start, never overlapping (see 2. above)."""
+    found = _all_spans(body)
+    touching = sorted(_touching(body, found), key=lambda s: (_KIND_ORDER[s.kind], s.start, s.end))
+    taken = bytearray(len(body))
+    kept: list[Span] = []
+    lost: list[Span] = []
+    for span in [*touching, *found]:
+        if taken.find(1, span.start, span.end) == -1:
+            taken[span.start : span.end] = b"\x01" * (span.end - span.start)
+            kept.append(span)
+        else:
+            lost.append(span)
+    # A loser that reaches past the winners joins the winner it overlaps.
+    wider = [s for s in lost if taken.find(0, s.start, s.end) != -1]
+    if not wider:
+        return sorted(kept, key=lambda s: s.start)
+    out: list[Span] = []
+    group: list[Span] = []
+    reach = -1
+    for s in sorted([*kept, *wider], key=lambda s: (s.start, s.end)):
+        if group and s.start >= reach:
+            out.append(_joined(group))
+            group = []
+        group.append(s)
+        reach = max(reach, s.end) if len(group) > 1 else s.end
+    out.append(_joined(group))
+    return out
+
+
+def _joined(group: list[Span]) -> Span:
+    """One span over a group of overlapping spans, of the kind of its longest part (on a tie, the
+    earlier kind, then the earlier start): parts of one kind keep it."""
+    if len(group) == 1:
+        return group[0]
+    longest = min(group, key=lambda s: (s.start - s.end, _KIND_ORDER[s.kind], s.start))
+    return Span(longest.kind, min(s.start for s in group), max(s.end for s in group))
+
+
+def find(body: str, *, passes: int = MAX_PASSES) -> list[Span]:
     """Every personal value in `body`, sorted by start, never overlapping, at most 500.
 
     When two finders mark the same place, the earlier kind wins (iban, tc_kimlik, phone, email,
-    plate, card).
+    plate, card). Values that touch with no space between them are found too (see "Values that
+    touch" above). `passes` is for tests: how many passes before the whole text is marked.
     """
-    taken = bytearray(len(body))
-    kept: list[Span] = []
-    for finder in _FINDERS:
-        for span in finder(body):
-            if taken.find(1, span.start, span.end) == -1:
-                taken[span.start : span.end] = b"\x01" * (span.end - span.start)
-                kept.append(span)
-    kept.sort(key=lambda s: s.start)
-    return kept[:MAX_SPANS]
+    n = len(body)
+    found = _one_pass(body)
+    spans = list(found)
+    work = body
+    touched = [s for s in found if _touches(work, s)]
+    for _ in range(passes - 1):
+        if not touched:
+            break
+        work = _blanked(work, found)
+        found = []
+        for low, high in _around(touched, n):
+            for s in _one_pass(work[low:high]):
+                if (low > 0 and s.start == 0) or (high < n and s.end == high - low):
+                    continue
+                found.append(Span(s.kind, low + s.start, low + s.end))
+        spans.extend(found)
+        touched = [s for s in found if _touches(work, s)]
+    if touched:
+        first = min(spans, key=lambda s: s.start)
+        return [Span(first.kind, 0, n)]
+    spans.sort(key=lambda s: s.start)
+    return spans[:MAX_SPANS]
+
+
+def _around(spans: Sequence[Span], n: int) -> list[tuple[int, int]]:
+    """The stretches of text within _AROUND of the spans, merged where they meet."""
+    out: list[tuple[int, int]] = []
+    for s in sorted(spans, key=lambda s: s.start):
+        low, high = max(0, s.start - _AROUND), min(n, s.end + _AROUND)
+        if out and low <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], high))
+        else:
+            out.append((low, high))
+    return out
+
+
+def _touches(body: str, span: Span) -> bool:
+    """The span touches a character that is not white space: blanking it gives that character a
+    boundary it did not have, so the next pass may find more."""
+    before = span.start - 1
+    return (before >= 0 and not body[before].isspace()) or (
+        span.end < len(body) and not body[span.end].isspace()
+    )
+
+
+def _blanked(body: str, spans: Sequence[Span]) -> str:
+    out: list[str] = []
+    at = 0
+    for s in spans:
+        out.append(body[at : s.start])
+        out.append(_BLANK * (s.end - s.start))
+        at = s.end
+    out.append(body[at:])
+    return "".join(out)
 
 
 def as_json(spans: Sequence[Span]) -> str | None:

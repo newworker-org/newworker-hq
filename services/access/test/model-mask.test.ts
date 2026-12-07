@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { PII_PLACEHOLDER_MAX } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { describe, expect, it } from "vitest";
-import { findIdentifiers } from "../src/model/finders.js";
+import { compactOf, findIdentifiers } from "../src/model/finders.js";
 import { MaskFull, maskRequest, unmaskReply } from "../src/model/mask.js";
 import type { ModelReply, ModelRequest } from "../src/model/provider.js";
 import { readLoopCard } from "../src/work/card.js";
@@ -366,6 +366,98 @@ describe("maskRequest: no block goes out empty", () => {
     expect(unmaskReply(answer, back).content[0]).toMatchObject({
       text: "[[iban-1+1]] ve 6789 0123 45",
     });
+  });
+});
+
+describe("maskRequest: values that touch", () => {
+  const MAIL = "ornek@example.com";
+  const SPACED_IBAN = "TR14 0000 0001 2345 6789 0123 45";
+  const one = (text: string) => {
+    const { request, back } = maskRequest(base({ messages: [{ role: "user", content: text }] }));
+    return { out: request.messages[0]?.content as string, back };
+  };
+  const putBack = (text: string, back: Map<string, string>) =>
+    (unmaskReply(reply("m", {}, text), back).content[0] as { text: string }).text;
+
+  it("masks both of a phone and an e-mail, an IBAN and an e-mail, an e-mail and a phone", () => {
+    for (const [text, want] of [
+      [`Örnek Ali ${PHONE}${MAIL}`, "Örnek Ali [[phone-1]][[email-1]]"],
+      [`${SPACED_IBAN}${MAIL}`, "[[iban-1]][[email-1]]"],
+      [`${MAIL}${PHONE}`, "[[email-1]][[phone-1]]"],
+    ] as const) {
+      const { out, back } = one(text);
+      expect(out).toBe(want);
+      expect(putBack(out, back)).toBe(text);
+    }
+  });
+
+  it("gives one value one mark, glued or not, and three in a row three marks", () => {
+    const text = `Örnek: ${TC}${PHONE}${CARD} son, yine ${PHONE} ve ${MAIL}${IBAN}.`;
+    const { out, back } = one(text);
+    expect(out).toBe(
+      "Örnek: [[tc_kimlik-1]][[phone-1]][[card-1]] son, yine [[phone-1]] ve [[email-1]][[iban-1]].",
+    );
+    expect(putBack(out, back)).toBe(text);
+  });
+
+  it("every value of the samples glued to every other: nothing is left, and it comes back", () => {
+    type Sample = { text: string; spans: { kind: string; start: number; end: number }[] };
+    const samples = JSON.parse(
+      readFileSync(
+        resolve(dirname(fileURLToPath(import.meta.url)), "../../../eval/pii/samples.ornek.json"),
+        "utf8",
+      ),
+    ) as Sample[];
+    const values = samples
+      .filter((s) => s.spans.length === 1)
+      .map((s) => {
+        const p = s.spans[0] as Sample["spans"][number];
+        return Array.from(s.text).slice(p.start, p.end).join("");
+      });
+    const misses: string[] = [];
+    for (const x of values) {
+      for (const y of values) {
+        const text = `Örnek: ${x}${y} son.`;
+        const { out, back } = one(text);
+        if (!/^Örnek: \[\[[a-z_]+-1\]\](\[\[[a-z_]+-[12]\]\])? son\.$/.test(out)) {
+          misses.push(`${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
+        }
+        if (findIdentifiers(out).length > 0) misses.push(`${JSON.stringify(text)}: left`);
+        // One value written two ways has one mark, put back as the first way met.
+        if (compactOf(putBack(out, back)) !== compactOf(text)) {
+          misses.push(`${JSON.stringify(text)}: not put back`);
+        }
+      }
+    }
+    expect(values.length).toBeGreaterThan(40);
+    expect(misses).toEqual([]);
+  });
+
+  it("a value that touches another across two blocks: each block keeps its place", () => {
+    const { request, back } = maskRequest(
+      base({
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "Hesap TR14 0000 0001 2345" },
+              { type: "text", text: `6789 0123 45${MAIL} son.` },
+            ],
+          },
+        ],
+      }),
+    );
+    const out = ((request.messages[0]?.content ?? []) as { text: string }[]).map((b) => b.text);
+    expect(out).toEqual(["Hesap [[iban-1]]", "[[email-1]] son."]);
+    expect(back.get("[[iban-1]]")).toBe("TR14 0000 0001 2345\n6789 0123 45");
+    expect(back.get("[[email-1]]")).toBe(MAIL);
+  });
+
+  it("120 phones glued in a row go out as 120 marks of the one value, and come back whole", () => {
+    const text = `Örnek ${PHONE.replaceAll(" ", "").repeat(120)}`;
+    const { out, back } = one(text);
+    expect(out).toBe(`Örnek ${"[[phone-1]]".repeat(120)}`);
+    expect(putBack(out, back)).toBe(text);
   });
 });
 
