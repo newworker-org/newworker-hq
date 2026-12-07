@@ -7,6 +7,10 @@ export function underNeverLoadNames(
   list: readonly (readonly string[])[],
 ): string | null {
   const small = names.filter((n) => n !== "").map((n) => n.toLocaleLowerCase("tr"));
+  // An office program's lock file (".~lock.Teklif.docx#" from LibreOffice, "~$Teklif.docx" from Word) holds the
+  // name of the open file and nothing else. It is never a record.
+  const last = small[small.length - 1];
+  if (last !== undefined && (last.startsWith(".~lock.") || last.startsWith("~$"))) return "lock-file";
   for (const folder of list) {
     if (folder.length === 0) continue;
     for (let i = 0; i + folder.length <= small.length; i++) {
