@@ -532,6 +532,23 @@ describe("the close's take", () => {
     expect((await taskOf(id))?.handover).toMatch(/, 0 groups proposed\.$/);
   });
 
+  it("the seal: a close of Brain A sends nothing of Brain B, and writes nothing to it", async () => {
+    const word = `Örnekmuhur${Date.now()}`;
+    const b = await newBrain({ name: `Örnek ${word}` });
+    await plantFacts(b, [`${word} Örnek B'nin gizli bilgisi.`]);
+    const a = await newBrain();
+    await plantFacts(a);
+    const id = await queueClose(a, await newRoot(a));
+    const before = fake.sent.length;
+    expect((await run(id)).state).toBe("done");
+    expect(fake.sent.length).toBeGreaterThan(before);
+    expect(
+      fake.sent.slice(before).some((r) => String(r.messages[0]?.content ?? "").includes(word)),
+    ).toBe(false);
+    expect((await cardOf(b))?.card).toBeNull();
+    expect((await cardOf(a))?.card).not.toBeNull();
+  });
+
   it("a close card cap too small refuses the call, writes no card, and ends failed", async () => {
     const brain = await newBrain();
     await plantFacts(brain);
