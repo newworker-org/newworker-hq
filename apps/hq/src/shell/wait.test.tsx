@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILT } from "../frame/built.js";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, signedIn } from "../test/open.js";
-import { Deck } from "./Deck.js";
+import { Deck, problemWord, STATE_WORD } from "./Deck.js";
 import type { LiveStep } from "./liveFeed.js";
 import { brainWorking, HELD_WAIT_NOTE, isWaitNote, WAIT_FRESH_MS, waitOf } from "./wait.js";
 
@@ -134,6 +134,60 @@ describe("the deck", () => {
     expect(text).toContain("Şu an çalışan bir iş yok.");
     expect(text).toContain("Sırada: model bekleniyor.");
     expect(document.querySelectorAll("li").length).toBe(0);
+  });
+
+  it("R2: Sorunlar says why a task failed, in words, and the state's word when there is no reason", async () => {
+    const steps = [
+      work(2000, {
+        task_id: "00000000-0000-4000-8000-000000000901",
+        kind: "note",
+        verb: "failed",
+        state: "failed",
+        reason: "provider_refused",
+      }),
+      work(3000, {
+        task_id: "00000000-0000-4000-8000-000000000902",
+        kind: "note",
+        verb: "failed",
+        state: "failed",
+        reason: "bad_reply",
+      }),
+      work(4000, {
+        task_id: "00000000-0000-4000-8000-000000000903",
+        verb: "read",
+        state: "failed",
+        reason: null,
+      }),
+    ];
+    render(<Deck steps={steps} now={NOW} />);
+    screen.getByRole("tab", { name: /Sorunlar/ }).click();
+    const list = await screen.findByRole("list", { name: "Sorunlar" });
+    const ends = within(list)
+      .getAllByRole("listitem")
+      .map((li) => li.lastElementChild?.textContent);
+    expect(ends).toEqual(["model isteği geri çevirdi", "modelin yanıtı okunamadı", "olmadı"]);
+  });
+
+  it("R2 review 10: every reason a failed end can carry has its words, never the state's word alone", () => {
+    const codes = [
+      "provider_refused",
+      "bad_reply",
+      "tool_errors",
+      "model_down",
+      "timeout",
+      "held_back",
+      "other",
+      "cap",
+    ] as const;
+    const said = codes.map((reason) =>
+      problemWord(work(1000, { kind: "note", verb: "failed", state: "failed", reason })),
+    );
+    expect(said).not.toContain(STATE_WORD.failed);
+    expect(said.slice(-3)).toEqual([
+      "çok fazla kişisel veri",
+      "beklenmeyen bir hata",
+      "harcama sınırı doldu",
+    ]);
   });
 
   it("an offline feed with no fresh rows says only the lost line under Şimdi", () => {

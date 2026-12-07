@@ -204,6 +204,10 @@ export type Answer =
       reason: string;
       step: WrittenStep;
       unbilled?: boolean;
+      /** A failed call: the status the provider answered, or null when none came (a timeout, a lost connection). */
+      status?: number | null;
+      /** Task R2: a failed call, the error as src/work/fail.ts sorts it (what it means, not only its status). */
+      fault?: Fault;
     }
   // "held_back": the call holds more personal values of one kind than a call can mask, or (level3) its Brain
   // holds level 3 text back (brain.hold_level3). Nothing was sent or held.
@@ -356,6 +360,94 @@ export function refusedByProvider(cause: unknown): boolean {
     typeof errorType === "string" &&
     errorType.length > 0
   );
+}
+
+/**
+ * Codes of a connection that never opened: the name did not resolve, or the host refused or could not be reached
+ * (Node's and undici's codes). No request left this process, so nothing was billed. Node's codes count only from
+ * the connect phase (third review R2, finding 1): on an open socket Linux can also report EHOSTUNREACH or
+ * ENETUNREACH ("read EHOSTUNREACH"), after the request was sent.
+ */
+const CONNECT_CODES = ["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH"] as const;
+const LOOKUP_CODES = ["ENOTFOUND", "EAI_AGAIN"] as const;
+/** undici's own code, raised only while it connects. */
+const CONNECT_TIMEOUT = "UND_ERR_CONNECT_TIMEOUT";
+const NEVER_CONNECTED = new RegExp(
+  `\\bconnect (${CONNECT_CODES.join("|")})\\b|\\bgetaddrinfo (${LOOKUP_CODES.join("|")})\\b|\\(${CONNECT_TIMEOUT}\\)`,
+);
+
+/** Whether one error of a cause chain is a Node or undici code from before the connection opened. */
+function connectPhase(at: unknown): boolean {
+  const { code, syscall } = at as { code?: unknown; syscall?: unknown };
+  if (code === CONNECT_TIMEOUT) return true;
+  if (typeof code !== "string") return false;
+  if (syscall === "connect") return (CONNECT_CODES as readonly string[]).includes(code);
+  if (syscall === "getaddrinfo") return (LOOKUP_CODES as readonly string[]).includes(code);
+  return false;
+}
+
+/**
+ * Second review R2, finding 5: whether a call failed before its connection opened, so the provider never saw it and
+ * billed nothing (events.md, "Money", rule 4: "may have been billed" is a request that may have reached the
+ * provider). Only an error with no status: by the causes under it (ProviderError.under in ./anthropic.ts,
+ * "Error: connect ECONNREFUSED ... (ECONNREFUSED)"), or an error in its cause chain whose syscall is connect or
+ * getaddrinfo. A lost connection (ECONNRESET, "read EHOSTUNREACH"), a timeout or a Worker's "Network connection
+ * lost." may have reached the provider and stay billed at the worst case.
+ */
+export function neverConnected(cause: unknown): boolean {
+  if (statusOf(cause) !== null) return false;
+  const under = (cause as { under?: unknown } | null)?.under;
+  if (typeof under === "string" && NEVER_CONNECTED.test(under)) return true;
+  let at: unknown = cause;
+  for (let depth = 0; depth < 4 && at !== null && at !== undefined; depth += 1) {
+    if (connectPhase(at)) return true;
+    at = (at as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/** The status a provider error carries (ProviderError.status in ./anthropic.ts), or null. */
+export function statusOf(cause: unknown): number | null {
+  const status = (cause as { status?: unknown } | null)?.status;
+  return typeof status === "number" ? status : null;
+}
+
+/**
+ * Task R2: a failed call's error, as much as src/work/fail.ts needs to sort it: the status, the type and the code
+ * of the provider's own body, the error's class name, its words, and what lay under it. Never the request.
+ */
+export type Fault = {
+  status: number | null;
+  /** error.type of the provider's body ("overloaded_error"), or null when the body was not the provider's. */
+  type: string | null;
+  /** error.details.error_code of the provider's body ("enforced_spend_limit_reached"), or null. */
+  code: string | null;
+  /** The error's class name: "RateLimitError", "APIConnectionError", "TypeError" ... */
+  name: string;
+  message: string;
+  /** For an error with no status: the causes under it (ProviderError.under in ./anthropic.ts), or null. */
+  under: string | null;
+};
+
+const textOr = (value: unknown): string | null =>
+  typeof value === "string" && value.length > 0 ? value : null;
+
+/** The fault of an error a provider threw: a ProviderError, or any other error (a fault in our own code). */
+export function faultOf(cause: unknown): Fault {
+  const c = (cause ?? {}) as {
+    errorType?: unknown;
+    type?: unknown;
+    errorCode?: unknown;
+    under?: unknown;
+  };
+  return {
+    status: statusOf(cause),
+    type: textOr(c.errorType) ?? textOr(c.type),
+    code: textOr(c.errorCode),
+    name: cause instanceof Error ? cause.name : typeof cause,
+    message: cause instanceof Error ? cause.message : String(cause),
+    under: textOr(c.under),
+  };
 }
 
 const usd = (atto: bigint) => `$${attoToUsd(atto)}`;
@@ -938,8 +1030,8 @@ export function createModel(deps: ModelDeps) {
         result = await call.send();
       } catch (cause) {
         const ended = clock.now();
-        // Refused: the provider billed nothing. Otherwise it may have, and the step costs the hold.
-        const refused = refusedByProvider(cause);
+        // Refused, or never sent: the provider billed nothing. Otherwise it may have, and the step costs the hold.
+        const refused = refusedByProvider(cause) || neverConnected(cause);
         const reason = refused
           ? errorText(cause)
           : `it may have been billed, so it costs its price: ${errorText(cause)}`;
@@ -992,8 +1084,9 @@ export function createModel(deps: ModelDeps) {
 
     async function failedCall(cause: unknown): Promise<Answer> {
       const ended = clock.now();
-      // Refused: the provider billed nothing. Otherwise it may have, and the step costs the hold.
-      const refused = refusedByProvider(cause);
+      // Refused, or never sent (the connection never opened): the provider billed nothing. Otherwise it may have,
+      // and the step costs the hold.
+      const refused = refusedByProvider(cause) || neverConnected(cause);
       const reason = refused
         ? errorText(cause)
         : `it may have been billed, so it costs its worst case: ${errorText(cause)}`;
@@ -1017,7 +1110,15 @@ export function createModel(deps: ModelDeps) {
           : `it failed and may have been billed, up to its worst case of $${held}: ${reason}`
         ).slice(0, 300),
       );
-      return { ok: false, why: "failed", reason, step, unbilled: refused };
+      return {
+        ok: false,
+        why: "failed",
+        reason,
+        step,
+        unbilled: refused,
+        status: statusOf(cause),
+        fault: faultOf(cause),
+      };
     }
 
     /** A call that answered: its tokens, its cost and its step. "trying" is said just before. */
