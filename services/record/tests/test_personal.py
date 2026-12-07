@@ -101,8 +101,11 @@ def test_a_tc_kimlik_in_a_run_of_12_or_13_digits_is_found_by_its_check() -> None
 
 def test_a_tc_kimlik_in_a_longer_run_or_inside_an_iban_is_not_its_own_span() -> None:
     good = tc()
-    assert texts(f"123{good}") == []
-    assert texts(f"{good}567") == []
+    # A run of 12 to 14 digits is read window by window (test_pii_touching.py); a longer run stays
+    # alone.
+    assert texts(f"123{good}") == [("tc_kimlik", good)]
+    assert texts(f"1234{good}") == []
+    assert texts(f"{good}5678") == []
     assert texts(f"+{good}") == []
     # An IBAN whose digits hold a valid T.C. shape gives the iban span only.
     inside = iban("TR", "00000" + "0" + good + "00000")
@@ -294,7 +297,9 @@ def test_an_iban_needs_a_real_country_code_and_its_length() -> None:
     assert texts(iban("GB", "0" * 18)) == [("iban", iban("GB", "0" * 18))]
     rng = random.Random(7)
     codes = [f"AB{rng.randrange(10)}2026{rng.randrange(10**9):09d}" for _ in range(5000)]
-    assert sum(len(find(c)) for c in codes) == 0
+    # Their 14 digits may hold a T.C. number (a window of 11 that passes its check): only the IBAN
+    # finder is asked here.
+    assert sum(1 for c in codes for s in find(c) if s.kind == "iban") == 0
 
 
 @pytest.mark.parametrize(
@@ -370,11 +375,62 @@ def test_a_card_with_mixed_separators_a_line_break_or_a_digit_touching_is_refuse
     assert texts(f"Örnek {CARD16}7") == []
 
 
+def test_a_lower_or_mixed_case_iban_is_found_by_its_length_and_check() -> None:
+    lower = "tr140000000123456789012345"
+    assert texts(f"iban{lower}tl") == [("iban", lower)]
+    assert texts("Tr14 0000 0001 2345 6789 0123 45 ara") == [
+        ("iban", "Tr14 0000 0001 2345 6789 0123 45")
+    ]
+    assert texts("iban tr150000000123456789012345 son") == []
+    # Bank letters in mixed case, as autocorrect writes them: length and mod 97 decide.
+    assert texts("Hesap Gb80 Ornk 0000 0012 3456 78 son") == [
+        ("iban", "Gb80 Ornk 0000 0012 3456 78")
+    ]
+    assert texts("Hesap gB80oRNK00000012345678son") == [("iban", "gB80oRNK00000012345678")]
+    assert texts("Hesap Gb81 Ornk 0000 0012 3456 78 son") == []
+    assert texts("Hesap Gb80 oRNK 0000 0012 3456 78 son") == [
+        ("iban", "Gb80 oRNK 0000 0012 3456 78")
+    ]
+    # In groups of four, any case: length and mod 97 decide. Glued, the letters keep one style.
+    assert texts("Hesap GB80 OrNk 0000 0012 3456 78 son") == [
+        ("iban", "GB80 OrNk 0000 0012 3456 78")
+    ]
+    assert texts("Hesap GB80 ORnk 0000 0012 3456 78 son") == [
+        ("iban", "GB80 ORnk 0000 0012 3456 78")
+    ]
+    assert texts("Hesap GB80OrNk00000012345678son") == []
+    assert texts("Hesap GB80ORnk00000012345678son") == []
+
+
 def test_a_phone_written_90_with_no_plus_is_found_compact() -> None:
     assert texts("WhatsApp 905281234567 yazdı") == [("phone", "905281234567")]
     assert texts("Tel905281234567ara") == [("phone", "905281234567")]
     assert texts("Kod 9052812345678 son") == []
     assert texts("Kod 906281234567 son") == []
+
+
+def test_a_phone_written_spaced_with_90_or_90_in_brackets_is_found() -> None:
+    assert texts("Tel 90 528 123 45 67 ara.") == [("phone", "90 528 123 45 67")]
+    assert texts("Tel (90) 528 123 45 67 ara.") == [("phone", "(90) 528 123 45 67")]
+    assert texts("Tel (90)528 123 45 67 ara.") == [("phone", "(90)528 123 45 67")]
+    assert texts("Tel 90  528 123 45 67 ara.") == [("phone", "90  528 123 45 67")]
+    assert texts("Tel (90)   (528) 123 45 67") == [("phone", "(90)   (528) 123 45 67")]
+    # Twins: a wrong area digit, a digit before, four spaces, and a line break after the 90.
+    assert texts("Kod (90) 628 123 45 67 son.") == []
+    assert texts("Kod 1(90) 528 123 45 67 son.") == []
+    assert texts("Kod 90    528 123 45 67 son.") == []
+    assert texts("Kod 90\n528 123 45 67 son.") == []
+    # The plus or the 00 in brackets, and a dash with spaces round it after the 90.
+    assert texts("Tel (+90) 528 123 45 67 ara") == [("phone", "(+90) 528 123 45 67")]
+    assert texts("Tel (0090) 528 123 45 67 ara") == [("phone", "(0090) 528 123 45 67")]
+    assert texts("Tel 90 - 528 123 45 67 ara") == [("phone", "90 - 528 123 45 67")]
+    assert texts("Tel (+90)(528) 123 45 67") == [("phone", "(+90)(528) 123 45 67")]
+    # Twins: a wrong area digit, a digit before, one digit too many.
+    assert texts("Kod (+90) 628 123 45 67 son.") == []
+    assert texts("Kod (0090) 628 123 45 67 son.") == []
+    assert texts("Kod 90 - 628 123 45 67 son.") == []
+    assert texts("Kod 1(+90) 528 123 45 67 son.") == []
+    assert texts("Kod (+90) 528 123 45 678 son.") == []
 
 
 def test_a_card_glued_to_letters_or_a_sign_is_found() -> None:
