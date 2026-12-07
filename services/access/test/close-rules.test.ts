@@ -1,0 +1,318 @@
+// The close of a research round, the pure part (brief W6, part A): readClose, mergeFound, the config and the card.
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { CompanyCard } from "@hq/contracts";
+import { CORE_SCHEMA, load } from "js-yaml";
+import { describe, expect, it } from "vitest";
+import { CLOSE_FILE, parseCloseConfig, readCloseConfig } from "../src/work/close-config.js";
+import {
+  type CloseFact,
+  closeFacts,
+  closeRequest,
+  mergeFound,
+  readClose,
+} from "../src/work/close-rules.js";
+
+const ROOT = join(import.meta.dirname, "..", "..", "..");
+const config = readCloseConfig();
+
+const facts: CloseFact[] = closeFacts(
+  [
+    {
+      id: "a1",
+      record_id: null,
+      grp: "org",
+      label: "Kuruluş",
+      body: "Örnek Mobilya 1998'de Bursa'da kuruldu.",
+      sensitivity: 1,
+    },
+    {
+      id: "a2",
+      record_id: null,
+      grp: "org",
+      label: "Kuruluş",
+      body: "Örnek Mobilya'da 2.500 kişi çalışıyor.",
+      sensitivity: 1,
+    },
+    {
+      id: "a3",
+      record_id: null,
+      grp: "org",
+      label: "Kuruluş",
+      body: "Ciro 2500 TL oldu.",
+      sensitivity: 2,
+    },
+    {
+      id: "a4",
+      record_id: null,
+      grp: "~people",
+      label: null,
+      body: "Örnek Kişi genel müdürdür.",
+      sensitivity: 2,
+    },
+    {
+      id: "a5",
+      record_id: null,
+      grp: "org",
+      label: "Kuruluş",
+      body: "Örnek Mobilya'nın bir tesisi gizli bir köydedir.",
+      sensitivity: 3,
+    },
+    {
+      id: "a6",
+      record_id: null,
+      grp: "org",
+      label: "Kuruluş",
+      body: "Biz  her evin   ustasıyız. Örnek Mobilya ofis mobilyası yapar.",
+      sensitivity: 1,
+    },
+  ],
+  400,
+);
+const PACKS = ["mobilya", "lojistik"];
+const read = (reply: unknown) => readClose(JSON.stringify(reply), facts, PACKS, config);
+const field = (group: string, label: string, value: string, refs: string[]) => ({
+  group,
+  label,
+  value,
+  refs,
+});
+
+describe("readClose", () => {
+  it("keeps only refs the call gave and drops a part with no ref left", () => {
+    const r = read({
+      title: { text: "Örnek Mobilya", refs: ["F1", "F99"] },
+      tags: [{ text: "mobilya", refs: ["F99"] }],
+      fields: [field("who", "Kuruluş", "1998, Bursa", ["F9"])],
+      voice: null,
+      pack: null,
+    });
+    expect(r?.title).toBe("Örnek Mobilya");
+    expect(r?.tags).toEqual([]);
+    expect(r?.fields).toEqual([]);
+    expect(r?.dropped).toBe(2);
+  });
+
+  it("drops a label not in its group's list and a second field of one label", () => {
+    const r = read({
+      fields: [
+        field("shape", "Kuruluş", "1998", ["F1"]),
+        field("who", " kuruluş ", "1998", ["F1"]),
+        field("who", "Kuruluş", "Bursa", ["F1"]),
+        field("who", "Uydurma", "x", ["F1"]),
+      ],
+    });
+    expect(r?.fields).toEqual([{ group: "who", label: "Kuruluş", value: "1998" }]);
+    expect(r?.dropped).toBe(3);
+  });
+
+  it("keeps people and level 3 out of shape, what and run, and lets them in who", () => {
+    const r = read({
+      fields: [
+        field("shape", "Tesis", "bir köy", ["F5"]),
+        field("run", "Araçlar", "Örnek Kişi", ["F4"]),
+        field("what", "Ürün", "ofis mobilyası", ["F6", "F4"]),
+        field("who", "Yönetim", "Örnek Kişi, genel müdür", ["F4"]),
+        field("who", "Adres", "gizli bir köy", ["F5"]),
+      ],
+    });
+    expect(r?.fields.map((f) => f.label)).toEqual(["Yönetim", "Adres"]);
+    expect(r?.dropped).toBe(3);
+  });
+
+  it("checks numbers against the cited facts", () => {
+    const r = read({
+      fields: [
+        field("shape", "Çalışan", "3.000 kişi", ["F2"]),
+        field("shape", "Ciro", "2.500 TL", ["F3"]),
+      ],
+    });
+    expect(r?.fields).toEqual([{ group: "shape", label: "Ciro", value: "2.500 TL" }]);
+    expect(r?.dropped).toBe(1);
+  });
+
+  it("cuts a long value at value_chars", () => {
+    const r = read({ fields: [field("what", "Hizmet", "ç".repeat(600), ["F6"])] });
+    expect(Array.from(r?.fields[0]?.value ?? "")).toHaveLength(config.valueChars);
+  });
+
+  it("keeps a voice only in its cited fact's own words", () => {
+    const yes = read({ voice: { text: "Biz her evin ustasıyız.", refs: ["F6"] } });
+    expect(yes?.voice).toBe("Biz her evin ustasıyız.");
+    const no = read({ voice: { text: "Biz dünyanın en iyisiyiz.", refs: ["F6"] } });
+    expect(no?.voice).toBeNull();
+    expect(no?.dropped).toBe(1);
+  });
+
+  it("keeps a pack only from the list", () => {
+    expect(read({ pack: "mobilya" })?.pack).toBe("mobilya");
+    expect(read({ pack: "uzay" })?.pack).toBeNull();
+  });
+
+  it("caps the tags and drops a long one", () => {
+    const tags = Array.from({ length: 12 }, (_, i) => ({
+      text: `etiket ${String.fromCharCode(97 + i)}`,
+      refs: ["F1"],
+    }));
+    tags.push({ text: "u".repeat(41), refs: ["F1"] });
+    expect(read({ tags })?.tags).toHaveLength(config.tagsMax);
+  });
+
+  it("refuses prose around the JSON, and takes a JSON code block", () => {
+    expect(readClose('İşte kart: {"pack": null}', facts, PACKS, config)).toBeNull();
+    expect(readClose("not json", facts, PACKS, config)).toBeNull();
+    expect(readClose('```json\n{"pack": "mobilya"}\n```', facts, PACKS, config)?.pack).toBe(
+      "mobilya",
+    );
+  });
+});
+
+describe("closeRequest", () => {
+  it("puts the name, the card and the facts between the fence lines only", () => {
+    const card: CompanyCard = {
+      title: null,
+      tags: [],
+      groups: [{ key: "who", fields: [{ label: "Adres", value: "Örnek Sokak 1", state: "ours" }] }],
+      voice: null,
+      for_us: [],
+    };
+    const text = closeRequest({
+      brainName: "Örnek Mobilya",
+      card,
+      facts,
+      packs: [{ pack: "mobilya", labels: ["Ürün tipi"] }],
+      config,
+      draw: () => "kxq",
+    });
+    const start = text.indexOf("=== DATA kxq ===\n");
+    const end = text.lastIndexOf("=== END DATA kxq ===");
+    expect(text.startsWith("STEP CLOSE\n")).toBe(true);
+    for (const inside of [
+      "Company: Örnek Mobilya",
+      "who / Adres: Örnek Sokak 1 [ours]",
+      "GROUP İnsanlar",
+      "F1 Örnek Mobilya 1998",
+    ]) {
+      const at = text.indexOf(inside);
+      expect(at).toBeGreaterThan(start);
+      expect(at).toBeLessThan(end);
+    }
+    expect(text.indexOf("mobilya: Ürün tipi")).toBeLessThan(start);
+  });
+});
+
+describe("mergeFound", () => {
+  const stored: CompanyCard = {
+    title: "Örnek Eski",
+    tags: ["mobilya"],
+    groups: [
+      {
+        key: "who",
+        fields: [
+          { label: "Kuruluş", value: "1990", state: "confirmed" },
+          { label: "Adres", value: "Örnek Sokak", state: "ours" },
+          { label: "Web sitesi", value: "eski", state: "found" },
+        ],
+      },
+    ],
+    voice: { label: "Ses", value: "eski", state: "ours" },
+    for_us: [{ label: "Not", value: "bizim" }],
+  };
+
+  it("keeps confirmed and ours, replaces found, appends new, makes missing groups", () => {
+    const m = mergeFound(
+      stored,
+      {
+        title: "Örnek Yeni",
+        tags: ["Mobilya", "Bursa"],
+        voice: "yeni",
+        fields: [
+          { group: "who", label: "Kuruluş", value: "1998" },
+          { group: "who", label: "Adres", value: "Bursa" },
+          { group: "who", label: "Web sitesi", value: "yeni" },
+          { group: "shape", label: "Çalışan", value: "2.500" },
+        ],
+      },
+      2,
+    );
+    if (m === "unreadable") throw new Error("unreadable");
+    const who = m.card.groups.find((g) => g.key === "who")?.fields;
+    expect(who).toEqual([
+      { label: "Kuruluş", value: "1990", state: "confirmed" },
+      { label: "Adres", value: "Örnek Sokak", state: "ours" },
+      { label: "Web sitesi", value: "yeni", state: "found" },
+    ]);
+    expect(m.card.groups.map((g) => g.key)).toEqual(["who", "shape", "what", "run"]);
+    expect(m.card.groups.find((g) => g.key === "shape")?.fields).toEqual([
+      { label: "Çalışan", value: "2.500", state: "found" },
+    ]);
+    expect(m.card.title).toBe("Örnek Eski");
+    expect(m.card.tags).toEqual(["mobilya", "Bursa"]);
+    expect(m.card.voice?.value).toBe("eski");
+    expect(m.card.for_us).toEqual(stored.for_us);
+    expect(m).toMatchObject({ fields: 2, keptOurs: 1, keptConfirmed: 1 });
+    expect(stored.groups).toHaveLength(1);
+  });
+
+  it("writes the title and voice when there are none, and refuses a card of another shape", () => {
+    const m = mergeFound(null, { title: "Örnek", tags: [], fields: [], voice: "söz" }, 8);
+    if (m === "unreadable") throw new Error("unreadable");
+    expect(m.card.title).toBe("Örnek");
+    expect(m.card.voice).toEqual({ label: "Ses", value: "söz", state: "found" });
+    expect(mergeFound({ title: 3 }, { title: null, tags: [], fields: [], voice: null }, 8)).toBe(
+      "unreadable",
+    );
+  });
+});
+
+describe("config/close.yaml", () => {
+  const text = readFileSync(CLOSE_FILE, "utf8");
+  it("refuses an unknown key", () => {
+    expect(() => parseCloseConfig(`${text}\nextra: 1\n`)).toThrow(/not valid/);
+  });
+  it("refuses wait_seconds outside 60 to 3,600", () => {
+    expect(() => parseCloseConfig(text.replace(/wait_seconds: 60/, "wait_seconds: 59"))).toThrow();
+    expect(() =>
+      parseCloseConfig(text.replace(/wait_seconds: 60/, "wait_seconds: 3601")),
+    ).toThrow();
+    expect(
+      parseCloseConfig(text.replace(/wait_seconds: 60/, "wait_seconds: 3600")).waitSeconds,
+    ).toBe(3600);
+  });
+});
+
+describe("workers/research-close.yaml", () => {
+  const card = load(readFileSync(join(ROOT, "workers", "research-close.yaml"), "utf8"), {
+    schema: CORE_SCHEMA,
+  }) as { instructions: string; job: string; budget: { usd: number } };
+  const models = load(readFileSync(join(ROOT, "config", "models.yaml"), "utf8"), {
+    schema: CORE_SCHEMA,
+  }) as {
+    routes?: Record<string, string>;
+    prices?: { model: string; usd_in: number; usd_out: number }[];
+  };
+
+  it("holds the fixed step, the JSON form and the field names", () => {
+    expect(card.instructions).toContain('STEP "CLOSE".');
+    expect(card.instructions).toContain(
+      'Answer with JSON only:\n{"title": {"text": "...", "refs": ["F1"]}, "tags": [{"text": "...", "refs": ["F2"]}],\n "fields": [{"group": "shape", "label": "...", "value": "...", "refs": ["F3"]}],\n "voice": {"text": "...", "refs": ["F4"]}, "pack": "..."}',
+    );
+    expect(card.job).toBe("plan");
+  });
+
+  it("has a budget that covers two CLOSE calls at their limits", () => {
+    const text = JSON.stringify(models);
+    const route = /"plan":"([^"]+)"/.exec(text)?.[1];
+    expect(route).toBe("claude-opus-5-5");
+    const price = models.prices?.find((p) => p.model === route);
+    expect(price).toMatchObject({ usd_in: 4, usd_out: 20 });
+    const one = (40_000 * (price?.usd_in ?? 0) + config.maxTokens * (price?.usd_out ?? 0)) / 1e6;
+    expect(one).toBeCloseTo(0.24, 6);
+    expect(2 * one).toBeCloseTo(0.48, 6);
+    expect(card.budget.usd).toBe(0.6);
+    expect(2 * one).toBeLessThan(card.budget.usd);
+    // 300 facts of 400 characters at about 4 characters a token, with the labels and the card: about 40k tokens.
+    expect((config.areas * config.factsPerArea * config.factChars) / 4).toBeLessThanOrEqual(40_000);
+  });
+});

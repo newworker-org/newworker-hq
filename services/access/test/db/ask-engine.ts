@@ -44,8 +44,10 @@ const OFF = (v: unknown) => v === false || v === 0;
  * quoteFallback: task A20f, kept by the judge of page 20h (3 Dec 2026).
  * noSayEmpty: task A20j, kept by judge 20m (3 Dec 2026). It reads the reply's first text block in readCited(), after
  * the answer call came back; nothing it does is sent, and its count is not among the steps the guard records.
+ * groupProposals: task B5, on since W6. It acts only in the Reader (a hint row after a fact is written) and the Matcher
+ * (a proposal); the Ask path the recording holds never reads it, so the recording still matches request for request.
  */
-const KEPT_ON = new Set(["quoteFallback", "noSayEmpty"]);
+const KEPT_ON = new Set(["quoteFallback", "noSayEmpty", "groupProposals"]);
 
 /**
  * Switches a judge kept that DO change what is sent. Each names its one known difference, as a change to the
