@@ -35,6 +35,25 @@ export const STATE_WORD: Record<LiveStep["state"], string> = {
   blocked: "engellendi",
 };
 
+/**
+ * Task R2: why a task ended, in plain words, for the codes the loop writes on a failed end. Any other code, or none,
+ * keeps the state's one word.
+ */
+export const PROBLEM_WORDS: Readonly<Record<string, string>> = {
+  provider_refused: "model isteği geri çevirdi",
+  bad_reply: "modelin yanıtı okunamadı",
+  tool_errors: "üst üste üç hata",
+  model_down: "model yanıt vermedi",
+  timeout: "model zamanında yanıt vermedi",
+  held_back: "çok fazla kişisel veri",
+  other: "beklenmeyen bir hata",
+  cap: "harcama sınırı doldu",
+};
+
+/** What a line of Sorunlar says at its end: the reason in words when there is one, else the state. */
+export const problemWord = (step: LiveStep): string =>
+  (step.reason ? PROBLEM_WORDS[step.reason] : undefined) ?? STATE_WORD[step.state];
+
 function Line({ step, reason = false }: { step: LiveStep; reason?: boolean }) {
   return (
     <>
@@ -44,7 +63,7 @@ function Line({ step, reason = false }: { step: LiveStep; reason?: boolean }) {
         {stepWords(step.verb, step.target)}
         {step.brain_name ? ` · ${step.brain_name}` : ""}
       </span>
-      {reason && <span className="ml-auto flex-none text-risk">{STATE_WORD[step.state]}</span>}
+      {reason && <span className="ml-auto flex-none text-risk">{problemWord(step)}</span>}
     </>
   );
 }
