@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { engineSettleRead } from "../../src/cli/engine-settle-read.js";
 import { createData, type Data } from "../../src/data/index.js";
 import { settledOf } from "../../src/data/uploads.js";
 import { nodePool } from "../../src/platform/node.js";
@@ -412,6 +413,38 @@ export function readerFailTests() {
       await asOwner("update record set state = 'failed' where id = $1", [f.record], true);
       await loopTick();
       expect(await recordState(f.record)).toBe("failed");
+    });
+
+    it("review 5: engine:settle-read moves old parsed files whose reading is finished, and only those, once", async () => {
+      const batch = await newBatch();
+      // Read whole before R2, left parsed: its task is done and its one batch was read.
+      const whole = await newFile(batch, [TEXT]);
+      expect(await loopTick()).toMatchObject({ state: "done", task: whole.task });
+      // Done with no text, left parsed.
+      const empty = await newFile(batch, []);
+      // Done, but no batch was read ("Read 0 of 1 batches" before R2): it stays parsed.
+      const unread = await newFile(batch, [TEXT]);
+      for (const f of [whole, empty, unread]) {
+        await asOwner("update record set state = 'parsed' where id = $1", [f.record], true);
+      }
+      await asOwner("update task set state = 'done' where id = any($1::uuid[])", [
+        [empty.task, unread.task],
+      ]);
+      expect(settledOf(await countsOf(batch))).toBe(false);
+
+      const said: string[] = [];
+      const run = () =>
+        engineSettleRead({ ACCESS_DATABASE_URL: ACCESS_URL }, [], (line) => said.push(line));
+      expect(await run()).toBe(0);
+      expect(await recordState(whole.record)).toBe("read");
+      expect(await recordState(empty.record)).toBe("read");
+      expect(await recordState(unread.record)).toBe("parsed");
+      expect(said.join("\n")).toMatch(/files moved to read in all/);
+      // Twice: nothing more moves.
+      expect(await data.settleReadRecords(brain)).toEqual([]);
+      said.length = 0;
+      expect(await run()).toBe(0);
+      expect(await recordState(unread.record)).toBe("parsed");
     });
 
     it("at scale: a drop of 500 files where 50 fail for good settles and counts them", {

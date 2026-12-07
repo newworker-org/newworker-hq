@@ -74,6 +74,37 @@ export async function endReading(
   });
 }
 
+/**
+ * Review R2, finding 5 (pnpm engine:settle-read, a one-off): records left "parsed" by a Reader that ended "done"
+ * before task R2, whose reading is in fact finished, move to "read", so their drops settle. Finished: a Reader task
+ * of the record (not a dry run) is done, and either the record has no text or that task's steps hold an ok "read"
+ * for every batch it counted (record:<id> batch i/N, for each i of N). The rest stay "parsed", for pnpm engine:read.
+ * Safe to run twice: a record already moved is not "parsed". Returns the ids moved.
+ */
+export async function settleReadRecords(tx: Tx, brainId: string): Promise<string[]> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ id: string }>(
+      `update record r set state = 'read'
+        where r.brain_id = $1 and r.state = 'parsed' and r.removed_at is null
+          and exists (
+            select 1 from task t
+             where t.brain_id = $1 and t.worker = 'reader' and t.state = 'done' and not t.dry_run
+               and t.input->>'record_id' = r.id::text
+               and (not exists (select 1 from passage p where p.brain_id = $1 and p.record_id = r.id)
+                    or exists (
+                      select 1 from run_step s
+                       where s.task_id = t.id and s.verb = 'read' and s.state = 'ok'
+                         and s.target ~ ('^record:' || r.id::text || ' batch [0-9]+/[0-9]+$')
+                       group by substring(s.target from '/([0-9]+)$')
+                      having count(distinct substring(s.target from ' batch ([0-9]+)/'))
+                             = min(substring(s.target from '/([0-9]+)$')::int))))
+        returning r.id::text`,
+      [brainId],
+    );
+    return rows.map((r) => r.id);
+  });
+}
+
 /** The claims the Reader already wrote for one record, so a second run writes no doubles. */
 export async function keptOfRecord(
   tx: Tx,

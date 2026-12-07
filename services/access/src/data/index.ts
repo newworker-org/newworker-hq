@@ -173,6 +173,7 @@ import {
   queueReadTask,
   recordInfo,
   sectionsOfBrain,
+  settleReadRecords,
   writeGroupHint,
 } from "./reading.js";
 import { batchFiles, brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
@@ -1222,6 +1223,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** Task R2: the Reader's end for a record: "read" or "failed", from "parsed" or "sorted" only. */
     endReading: (brainId: string, recordId: string, state: "read" | "failed") =>
       work(pool, (tx) => endReading(tx, brainId, recordId, state)),
+    /** Review R2, finding 5: records left "parsed" whose reading is finished move to "read" (engine:settle-read). */
+    settleReadRecords: (brainId: string) => work(pool, (tx) => settleReadRecords(tx, brainId)),
     findThing: (brainId: string, name: string, kind: string | string[]) =>
       work(pool, (tx) => findThing(tx, brainId, name, kind)),
     /** A thing by its exact name, or a new one, held to the task's lease like writeClaims. */
