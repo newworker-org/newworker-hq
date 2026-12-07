@@ -10,13 +10,16 @@ import { join } from "node:path";
 import { CLAIM_CHANGE_KINDS } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { WrittenStep } from "../../src/data/index.js";
 import { createData, type Data } from "../../src/data/index.js";
+import type { Answer } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import type { DbClient, DbPool, ModelRequest } from "../../src/platform/types.js";
-import { type Handler, type LoopDeps, tick } from "../../src/work/run.js";
+import { failureOf } from "../../src/work/fail.js";
+import { type Handler, type LoopDeps, type Tools, tick } from "../../src/work/run.js";
 import { sorterHandler } from "../../src/work/sorter.js";
 import { readSorterConfig, type SorterConfig } from "../../src/work/sorter-config.js";
-import { FakeModel } from "../support/model.js";
+import { cutReply, FakeModel } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, unique } from "./support.js";
 
@@ -855,21 +858,169 @@ export function sorterTests() {
       ).toHaveLength(4);
     });
 
-    it("review R2, 8: a call that fails for good ends the Sorter's task failed, with nothing sent to a person", async () => {
-      const { name, handler, task, ids } = await fourToJudge();
-      fake.fail = Object.assign(new Error("Örnek: the request is not valid"), {
-        status: 400,
-        errorType: "invalid_request_error",
+    /**
+     * Six facts, each with an older fact to be judged against, on three pages of two: one call a page. "wrap"
+     * changes the tools the handler gets (a held-back call).
+     */
+    async function threePages(wrap?: (tools: Tools) => Tools) {
+      const brain = await newBrain();
+      const oldSrc = await newRecord(brain);
+      const src = await newRecord(brain);
+      const parent = await newParent(brain);
+      const yapi = await newThing(brain, "Örnek Yapı");
+      const ids: string[] = [];
+      for (let i = 0; i < 6; i++) {
+        const k = `${letters(i + 7000)} ${letters(i + 8000)} ${letters(i + 9000)}`;
+        await plant(brain, oldSrc, {
+          thing: yapi,
+          section: "B",
+          body: `Örnek Yapı ${k} hükmü [different]`,
+        });
+        ids.push(
+          await plant(brain, src, {
+            thing: yapi,
+            section: "B",
+            checkedTask: parent,
+            body: `Örnek Yapı ${k} hükmü`,
+          }),
+        );
+      }
+      const { name, handler } = await newSorter((c) => {
+        const real = sorterHandler(data, {
+          ...c,
+          page: 2,
+          compare: { ...c.compare, factsPerCall: 2 },
+        });
+        return wrap ? (task, card, tools) => real(task, card, wrap(tools)) : real;
       });
-      const ran = await tick(deps(name, handler), task);
+      const task = await newSort(name, brain, src.rec, { parent });
+      // The pages run in the order of the facts' ids.
+      const sorted = ids.slice().sort();
+      return {
+        name,
+        handler,
+        task,
+        pages: [sorted.slice(0, 2), sorted.slice(2, 4), sorted.slice(4)],
+      };
+    }
+
+    /** The file is sorted to its end; the middle page's facts wait for a person as low confidence. */
+    async function middlePageToAPerson(t: Awaited<ReturnType<typeof threePages>>, reason: string) {
+      const ran = await tick(deps(t.name, t.handler), t.task);
+      expect(ran).toMatchObject({ kind: "ran", state: "done" });
+      const sorted = (await stepsOf(t.task)).filter((x) => x.verb === "sorted" && x.state === "ok");
+      expect(sorted).toHaveLength(3);
+      for (const id of [...(t.pages[0] ?? []), ...(t.pages[2] ?? [])]) {
+        expect(await claim(id)).toMatchObject({ state: "live" });
+        expect(await itemsOf(id)).toHaveLength(0);
+      }
+      for (const id of t.pages[1] ?? []) {
+        expect(await claim(id)).toMatchObject({ state: "proposed" });
+        const items = await itemsOf(id);
+        expect(items).toHaveLength(1);
+        // As before task R2: a pair the model did not judge is low confidence, and the fact was not compared.
+        expect(items[0]?.payload.reasons).toEqual(["low_confidence", "not_compared"]);
+      }
+      const notJudged = await asOwner<{ state: string; reason: string | null; target: string }>(
+        "select state, reason, target from run_step where task_id = $1 and verb = 'not_judged'",
+        [t.task],
+      );
+      expect(notJudged).toHaveLength(1);
+      expect(notJudged[0]).toMatchObject({
+        state: "failed",
+        reason,
+        target: expect.stringMatching(/^record:/),
+      });
+    }
+
+    it("second review R2, 1: a 400 about one page's content sends that page to a person and sorts the pages after it", async () => {
+      const t = await threePages();
+      fake.during = async () => {
+        fake.fail =
+          fake.sent.length === 2
+            ? Object.assign(new Error("Örnek: the request is not valid"), {
+                status: 400,
+                errorType: "invalid_request_error",
+              })
+            : null;
+      };
+      await middlePageToAPerson(t, "provider_refused");
+      expect(fake.sent).toHaveLength(3);
+    });
+
+    it("second review R2, 1: a 413 about one page sends that page to a person and sorts the pages after it", async () => {
+      const t = await threePages();
+      fake.during = async () => {
+        fake.fail =
+          fake.sent.length === 2
+            ? Object.assign(new Error("Örnek: too large"), {
+                status: 413,
+                errorType: "request_too_large",
+              })
+            : null;
+      };
+      await middlePageToAPerson(t, "provider_refused");
+      expect(fake.sent).toHaveLength(3);
+    });
+
+    it("second review R2, 1: a reply cut at max_tokens twice sends that page to a person and sorts the pages after it", async () => {
+      const t = await threePages();
+      // Page 2's call and its one try with the cap doubled are both cut.
+      fake.intercept = (req) =>
+        fake.sent.length === 2 || fake.sent.length === 3 ? cutReply(MODEL, req.max_tokens) : null;
+      await middlePageToAPerson(t, "bad_reply");
+      expect(fake.sent).toHaveLength(4);
+    });
+
+    it("second review R2, 1: a call with too many personal values sends that page to a person and sorts the pages after it", async () => {
+      let asked = 0;
+      let held: Answer | null = null;
+      const t = await threePages((tools) => ({
+        ...tools,
+        ask: async (input) => {
+          asked += 1;
+          if (asked !== 2) {
+            held = null;
+            return tools.ask(input);
+          }
+          // What the money wrapper answers for a call with more personal values of one kind than it can mask.
+          held = {
+            ok: false,
+            why: "held_back",
+            reason: "held back: too many personal values in one call",
+            step: null as unknown as WrittenStep,
+          };
+          return held;
+        },
+        failure: () => (held && !held.ok ? failureOf(held) : tools.failure()),
+      }));
+      await middlePageToAPerson(t, "held_back");
+      expect(fake.sent).toHaveLength(2);
+    });
+
+    it("second review R2, 1: a call with no route still ends the Sorter's task failed", async () => {
+      const t = await threePages((tools) => ({
+        ...tools,
+        failure: () => ({
+          passing: false,
+          code: "other",
+          words: "the model has no route or no price",
+        }),
+        ask: async (input) => {
+          const got = await tools.ask(input);
+          return got.ok
+            ? ({ ok: false, why: "no_route", reason: "no route", step: got.step } as Answer)
+            : got;
+        },
+      }));
+      const ran = await tick(deps(t.name, t.handler), t.task);
       expect(ran).toMatchObject({ kind: "ran", state: "failed" });
-      expect(fake.sent).toHaveLength(1);
       const end = await asOwner<{ reason: string | null }>(
         "select reason from run_step where task_id = $1 order by n desc limit 1",
-        [task],
+        [t.task],
       );
-      expect(end[0]?.reason).toBe("provider_refused");
-      for (const id of ids) expect(await itemsOf(id)).toHaveLength(0);
+      expect(end[0]?.reason).toBe("other");
+      for (const id of t.pages.flat()) expect(await itemsOf(id)).toHaveLength(0);
     });
 
     it("a dry run writes nothing but steps", async () => {

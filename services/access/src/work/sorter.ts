@@ -150,7 +150,21 @@ async function askCall(
       error: "the answer was not in the fixed form: the facts of this call wait as low confidence",
     });
   }
-  const judged = judgedOf(call, answers);
+  await keepJudged(tools, recordId, call, answers, before);
+  return { judged: judgedOf(call, answers), failed: false };
+}
+
+/**
+ * Keeps a call's answers in a note, so a run taken again does not pay for it twice. "answers" null: none of its
+ * pairs was judged (a reply not in the form, or a call that can never pass): its facts wait as low confidence.
+ */
+async function keepJudged(
+  tools: Pick<Tools, "step">,
+  recordId: string,
+  call: Call,
+  answers: Map<string, Relation> | null,
+  before: Map<string, Relation | null>,
+): Promise<void> {
   const pairs: JudgedNote["pairs"] = call.pairs.map((p) => [
     p.fact.id,
     p.old.id,
@@ -165,7 +179,6 @@ async function askCall(
     error: `${pairs.length} pairs judged`,
     message: { pairs } satisfies JudgedNote,
   });
-  return { judged, failed: false };
 }
 
 export function sorterHandler(data: Data, config: SorterConfig): Handler {
@@ -212,10 +225,9 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
         const asked = await askCall(tools, card.instructions, recordId, call, before);
         for (const [id, list] of asked.judged) judged.set(id, list);
         if (!asked.failed) continue;
-        // Task R2: a call that failed does not send this page's facts to a person as low confidence: nothing of the
-        // page is written. A reason that can pass: the task waits and is taken again from this page, and the calls
-        // that answered are not paid again. A reason that cannot (review R2, finding 8): the task ends failed, so
-        // it shows in Sorunlar and can be asked again.
+        // Task R2: a call that failed for a reason that can pass does not send this page's facts to a person:
+        // nothing of the page is written, the task waits and is taken again from this page, and the calls that
+        // answered are not paid again.
         const failure = tools.failure();
         if (failure?.passing) {
           return {
@@ -223,11 +235,27 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
             later: { seconds: 60, wait: "model_down" as const },
           };
         }
+        // No route or no price: nothing of any page can be asked. The task ends failed and shows in Sorunlar.
+        if (failure?.code === "other") {
+          return {
+            handover: `Sorted ${run.live + run.waiting} facts in ${pages - 1} pages; page ${pages} was not sorted.`,
+            failed: { reason: failure.code, why: `a call failed: ${failure.words}` },
+          };
+        }
+        // Second review R2, finding 1: this one call can never pass (too many personal values, a request the
+        // provider refuses for its content, a reply cut at its cap or empty): asking again fails the same way. Its
+        // facts wait for a person as low confidence, as before task R2, a failed step names the reason, and the
+        // later calls and pages are sorted. The note keeps the call as judged, so a run taken again does not ask it.
         const why = failure ?? BAD_REPLY;
-        return {
-          handover: `Sorted ${run.live + run.waiting} facts in ${pages - 1} pages; page ${pages} was not sorted.`,
-          failed: { reason: why.code, why: `a call failed: ${why.words}` },
-        };
+        await tools.step({
+          kind: "note",
+          verb: "not_judged",
+          state: "failed",
+          target: `record:${recordId}`,
+          reason: why.code,
+          error: `a call could not be judged (${why.words}): its ${call.pairs.length} pairs wait for a person as low confidence`,
+        });
+        await keepJudged(tools, recordId, call, null, before);
       }
       const decisions: Decision[] = page.facts.map((f) =>
         decideFact(f, judged.get(f.id) ?? [], config, areas),

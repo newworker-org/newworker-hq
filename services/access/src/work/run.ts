@@ -109,6 +109,8 @@ export type StepInput = {
   message?: unknown;
   /** Milliseconds the step stands for, when the handler timed it (task P2). Model and meaning steps set their own. */
   ms?: number;
+  /** A REASON_CODES code for a failed or waiting step (run_step.reason), so a screen can name why. */
+  reason?: ReasonCode;
 };
 
 export type ClaimsWritten = {
@@ -731,6 +733,7 @@ async function runTakenInner(
     error: input.error ? cut(input.error) : null,
     message: input.message ?? null,
     at: clock.now(),
+    ...(input.reason ? { reason: input.reason } : {}),
     ...more,
   });
   const brainId = (): string => {
@@ -844,7 +847,9 @@ async function runTakenInner(
     async step(input) {
       await ready();
       const written = await track(data.writeStep(stepOf(input)));
-      counted(input.state === "failed");
+      // A note records what happened; it is not a tool error (worker.md: "three tool errors in a row"). The Sorter's
+      // note on a call that can never pass would otherwise count that one failure twice (second review R2, 1).
+      counted(input.state === "failed" && input.kind !== "note");
       return written;
     },
     brain: {
