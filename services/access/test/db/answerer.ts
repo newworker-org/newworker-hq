@@ -1109,6 +1109,69 @@ export function answerTests() {
       )[0]?.id as string;
       return { record: rec, passage, claim };
     }
+
+    it("a follow-up is searched with the subject of the turn before it (S11: two companies, one kind of fact)", async () => {
+      await reset();
+      const a = await thing("Örnek Bursa Ambalaj A.Ş.");
+      const b = await thing("Örnek Bursa Lojistik Ltd. Şti.");
+      const FA = "Örnek Bursa Ambalaj A.Ş. ödeme vadesi 45 gündür.";
+      const FB = "Örnek Bursa Lojistik Ltd. Şti. ödeme vadesi 45 gündür.";
+      const fa = await fact(FA, { thing: a });
+      await fact(FB, { thing: b });
+      const by = (
+        await asOwner<{ id: string }>(
+          "insert into person (email, name, role) values ($1, 'Örnek Kişi', 'founder') returning id::text",
+          [`${unique("ornek")}@example.com`],
+        )
+      )[0]?.id as string;
+      const conversation = (
+        await asOwner<{ id: string }>(
+          "insert into conversation (brain_id, started_by) values ($1, $2) returning id::text",
+          [brain, by],
+          true,
+        )
+      )[0]?.id as string;
+      const turn = async (question: string, n: number) => {
+        const { task, answer } = await data.queueAnswer(
+          brain,
+          { question, asked_by: by, asked_as: { level: 2, sections: ["B"] } },
+          "0.5",
+        );
+        await asOwner(
+          "update answer set conversation_id = $3, turn = $4 where brain_id = $1 and id = $2",
+          [brain, answer, conversation, n],
+          true,
+        );
+        return { ran: await tick(deps, task), task };
+      };
+      said = {
+        sort: { names: [], words: ["vadesi"], kind: "lookup" },
+        answer: (res) => [
+          { text: FA, citations: [cite(res, Math.max(0, res.findIndex((r) => r.content.some((c) => c.text === FA))))] },
+        ],
+      };
+      const first = await turn("Örnek Bursa Ambalaj A.Ş. ile ödeme vadesi kaç gün?", 1);
+      expect(first.ran).toMatchObject({ kind: "ran", state: "done" });
+      const before = fake.sent.length;
+      const second = await turn("Bu vade hangi tarihten beri geçerli?", 2);
+      expect(second.ran).toMatchObject({ kind: "ran", state: "done" });
+      // The sort and the rewrites of the follow-up carry the first turn's subject: the thing its answer rested on.
+      const asks = fake.sent
+        .slice(before)
+        .map((r) => userText(r))
+        .filter((t) => t.startsWith("SORT:") || t.startsWith("REWRITE:"));
+      expect(asks.length).toBeGreaterThan(0);
+      for (const t of asks) {
+        expect(t).toContain("Örnek Bursa Ambalaj A.Ş.");
+        expect(t).not.toContain("Lojistik");
+      }
+      // The answer's own request still holds the question as the person asked it, with the turn before it.
+      const last = answerCalls().at(-1);
+      const texts = JSON.stringify(last?.messages[0]?.content);
+      expect(texts).toContain("Question: Bu vade hangi tarihten beri geçerli?");
+      expect(texts).toContain("Earlier question in this conversation: Örnek Bursa Ambalaj");
+      expect(fa).not.toBe("");
+    });
   });
 
   describe("more_jobs: one card, three kinds of call (E5)", () => {

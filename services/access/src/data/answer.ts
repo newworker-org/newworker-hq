@@ -461,6 +461,41 @@ export async function questionOf(
   });
 }
 
+/** The turn before this one in its conversation: its question, and the things its answer rested on (most used first). */
+export type EarlierTurn = { question: string; things: string[] };
+
+/**
+ * What the previous turn of this answer's conversation was about (conversational query rewriting without a model:
+ * the stored turn already holds it). Null: this is the first turn, or the row is not this task's. The things are the
+ * live, not merged things of the facts the previous answer used, at most three, most used first.
+ */
+export async function earlierTurnOf(
+  tx: Tx,
+  brainId: string,
+  taskId: string,
+  answerId: string,
+): Promise<EarlierTurn | null> {
+  return inBrain(tx, brainId, async () => {
+    const prev = await tx.query<{ id: string; question: string }>(
+      `select p.id::text, p.question from answer a
+         join answer p on p.brain_id = a.brain_id and p.conversation_id = a.conversation_id and p.turn = a.turn - 1
+        where a.brain_id = $1 and a.id = $2 and a.task_id = $3 and a.conversation_id is not null`,
+      [brainId, answerId, taskId],
+    );
+    const before = prev[0];
+    if (!before) return null;
+    const things = await tx.query<{ name: string }>(
+      `select t.name from answer_fact f
+         join claim c on c.brain_id = f.brain_id and c.id = f.claim_id
+         join thing t on t.brain_id = c.brain_id and t.id = c.about_id
+        where f.brain_id = $1 and f.answer_id = $2 and f.use = 'used' and t.merged_into is null
+        group by t.id, t.name order by count(*) desc, t.name limit 3`,
+      [brainId, before.id],
+    );
+    return { question: before.question, things: things.map((t) => t.name) };
+  });
+}
+
 /**
  * Fills the answer row the task's maker wrote (found false, known empty, ms_total null): the Known
  * sentences, Thinking, one row per fact seen and per fact a Known sentence names, and the gap, all

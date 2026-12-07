@@ -151,12 +151,31 @@ export async function sortQuestion(
   return fallbackSort(question);
 }
 
+/**
+ * The question as it is searched. A first turn is searched as asked. A follow-up carries the subject of the turn
+ * before it: the names of the things that answer rested on, or, when it rested on none, the earlier question
+ * itself (it holds the company's name). Cut so it stays one short line.
+ */
+export function withSubject(
+  asked: string,
+  earlier: { question: string; things: string[] } | null,
+): string {
+  if (earlier === null) return asked;
+  const subject = earlier.things.length > 0 ? earlier.things.join(", ") : earlier.question.trim();
+  if (subject === "" || asked.includes(subject)) return asked;
+  return `${asked} (${subject})`.slice(0, 600);
+}
+
 export const answerer: Handler = async (task, card, tools) => {
   const started = Date.now();
   const input = AnswerInput.safeParse(task.input);
   if (!input.success) throw new Error(`the task's input is not a question: ${input.error.message}`);
   const { answer_id: answerId, asked_as: view } = input.data;
-  const question = await tools.brain.answers.question(answerId);
+  const asked = await tools.brain.answers.question(answerId);
+  // A follow-up ("Bu vade hangi tarihten beri geçerli?") has its subject in the turn before. Conversational query
+  // rewriting (Anantha et al. 2021, QReCC; Yu et al. 2020), done by code from the stored turn: no extra model call.
+  const earlier = (await tools.brain.answers.earlier?.(answerId)) ?? null;
+  const question = withSubject(asked, earlier);
 
   // 1. Sort the question and write three rewrites of it, at the same time (./search-prep.ts). The question's own
   // numbers come from the meaning door at the same moment, each rewrite's in a second call. If the question's
@@ -386,7 +405,10 @@ export const answerer: Handler = async (task, card, tools) => {
                 ...sent.map(searchResultBlock),
                 ...linkAdd.notes.map((text) => ({ type: "text" as const, text })),
                 ...(timeNote ? [{ type: "text" as const, text: timeNote }] : []),
-                { type: "text", text: `Question: ${question}` },
+                ...(earlier
+                  ? [{ type: "text" as const, text: `Earlier question in this conversation: ${earlier.question}` }]
+                  : []),
+                { type: "text", text: `Question: ${asked}` },
               ],
             },
           ],
@@ -465,11 +487,11 @@ export const answerer: Handler = async (task, card, tools) => {
       : {
           level: view.level,
           section: view.sections[0],
-          short: `Cevap yok: ${question}`.slice(0, 48),
+          short: `Cevap yok: ${asked}`.slice(0, 48),
           body:
             sent.length === 0
-              ? `Soru Beyin'de cevaplanamadı, hiç kayıt bulunamadı: ${question}`
-              : `Soru Beyin'de cevaplanamadı, bulunan kayıtlar kontrolden geçmedi: ${question}`,
+              ? `Soru Beyin'de cevaplanamadı, hiç kayıt bulunamadı: ${asked}`
+              : `Soru Beyin'de cevaplanamadı, bulunan kayıtlar kontrolden geçmedi: ${asked}`,
         };
   const done = await lap("write", () =>
     tools.brain.answers.write(

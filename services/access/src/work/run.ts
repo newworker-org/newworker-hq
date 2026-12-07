@@ -163,6 +163,8 @@ export type AnswerTools = {
   ): Promise<ExtraPassage[]>;
   /** The question in the answer row the task's maker wrote. */
   question(answerId: string): Promise<string>;
+  /** The previous turn of this answer's conversation (its question and its things). Null: the first turn. Optional: only the real tools have it. */
+  earlier?(answerId: string): Promise<{ question: string; things: string[] } | null>;
   /** Fills that row, its packet and, when nothing is known, the gap: all or none. Once. */
   write(
     answerId: string,
@@ -1087,6 +1089,11 @@ async function runTakenInner(
           const q = await data.questionOf(brainId(), taskId, answerId);
           if (q === null) throw new Error("the task's answer row is not there");
           return q;
+        },
+        async earlier(answerId) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.earlierTurnOf(brainId(), taskId, answerId);
         },
         async write(answerId, answer, packet) {
           await ready();
