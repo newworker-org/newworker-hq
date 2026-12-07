@@ -17,6 +17,8 @@ describe("readDates", () => {
       "2025-13-40 ve 12345-01-01 ve 2025-02-30",
     );
     expect(readDates("Fatura 2024-0001")).toBe("Fatura 2024-0001");
+    // Review SW6, 7: a day with a time after it is a timestamp, left whole.
+    expect(readDates("2022-07-15T10:00 ve 2022-07-15:x")).toBe("2022-07-15T10:00 ve 2022-07-15:x");
   });
 });
 

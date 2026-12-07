@@ -6,7 +6,7 @@ const AYLAR = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", 
 /** Every whole ISO day in the text, written as "15 Tem 2022". A number that is not a real day stays as it was. */
 export function readDates(text: string): string {
   return text.replace(
-    /(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])/g,
+    /(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\dT:-])/g,
     (whole, y: string, m: string, d: string) => {
       const month = Number(m);
       const day = Number(d);
