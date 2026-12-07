@@ -552,7 +552,7 @@ describe("the Ekle panel", () => {
     mount();
     await pick(user, "Dosya seç", file("Örnek tekrar.txt"));
     expect(await screen.findByText("Dosya gitmedi.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "TEKRAR DENE" }));
+    await user.click(screen.getByRole("button", { name: "Tekrar dene" }));
     await waitFor(() =>
       expect(stepsOf("Örnek tekrar.txt")).toEqual(["done", "now", "next", "next"]),
     );
@@ -722,7 +722,7 @@ describe("a drop on the Map", () => {
     fireEvent.click(go);
     await screen.findByText("Örnek ekle.txt");
     fireEvent.click(screen.getByRole("button", { name: "Kapat" }));
-    const ekle = await screen.findByRole("button", { name: /EKLE/ });
+    const ekle = await screen.findByRole("button", { name: /Ekle/ });
     // The file is on its way and nobody works: no blink on the button.
     expect(ekle.querySelector(".live-blink")).toBeNull();
     // A step from now: the Brain works, and the button blinks.
@@ -734,7 +734,7 @@ describe("a drop on the Map", () => {
       failed: null,
     };
     fireEvent.click(await screen.findByRole("button", { name: "Kapat" }));
-    const again = await screen.findByRole("button", { name: /EKLE/ });
+    const again = await screen.findByRole("button", { name: /Ekle/ });
     await waitFor(() => expect(again.querySelector(".live-blink")).not.toBeNull());
     feed.state = { steps: undefined, failed: null };
   });
@@ -742,7 +742,7 @@ describe("a drop on the Map", () => {
   it("the Ekle button opens the panel; an archived Brain has none", async () => {
     const { open } = await import("../test/open.js");
     const first = open("/brains/ornek-danismanlik");
-    await first.user.click(await screen.findByRole("button", { name: /EKLE/ }));
+    await first.user.click(await screen.findByRole("button", { name: /Ekle/ }));
     expect(await screen.findByRole("region", { name: "Ekle" })).toBeTruthy();
   });
 });
@@ -1035,7 +1035,7 @@ describe("a drop of many files, and a big file in parts", () => {
       },
     });
     await pick(user, "Dosya seç", [flaky, file("Örnek iyi.pdf")]);
-    await user.click(await screen.findByRole("button", { name: /TEKRAR DENE/ }));
+    await user.click(await screen.findByRole("button", { name: /Tekrar dene/ }));
     await waitFor(() => expect(calls).toBe(2));
     expect(screen.getByText("Hazırlanıyor.")).toBeTruthy();
     await user.click(screen.getAllByRole("button", { name: /^Durdur/ })[0] as HTMLElement);

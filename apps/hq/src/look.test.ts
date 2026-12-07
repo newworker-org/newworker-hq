@@ -123,7 +123,7 @@ describe("the tokens", () => {
     expect(css).toMatch(/--nw-sign:\s*420ms;/);
   });
 
-  it("name the type: Archivo for text, Chivo Mono for labels and numbers", () => {
+  it("name the type: Archivo for every word, Chivo Mono kept for a bare figure", () => {
     const css = read("index.css");
     expect(css).toMatch(/--nw-sans:\s*"Archivo"/);
     expect(css).toMatch(/--nw-mono:\s*"Chivo Mono"/);
@@ -297,6 +297,98 @@ describe("the source", () => {
       [],
     );
     expect(linesWith(/toUpperCase|toLocaleUpperCase/)).toEqual([]);
+  });
+
+  it("speaks in Archivo: the mono face only on a bare figure, never on words (SW5, design/README.md section 2)", () => {
+    // The shared label and small-line classes are Archivo.
+    const css = read("index.css");
+    for (const name of ["lbl", "num"]) {
+      const body = new RegExp(`@utility ${name} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+      expect(body, name).toMatch(/var\(--font-sans\)/);
+      expect(body, name).not.toMatch(/mono/);
+    }
+    // The mono face is named in index.css only by its two token lines (and comments): no other
+    // rule or @utility may set it, since a class built on it could be put on words.
+    const monoRules = css
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .split("\n")
+      .filter((line) => /--font-mono|--nw-mono/.test(line))
+      .map((line) => line.trim());
+    expect(monoRules).toEqual([
+      '--nw-mono: "Chivo Mono", ui-monospace, Menlo, monospace;',
+      "--font-mono: var(--nw-mono);",
+    ]);
+    // A mono class may stand only on an element whose own text has no letters: a count, a time,
+    // money. The text is read as the lines that follow the class up to the element's end.
+    // An arbitrary font-[...mono...] counts as a mono class. Known limit: words that arrive through a
+    // plain {variable} are not seen, since the braces are dropped before the letters are looked for.
+    const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|\.css$/.test(file));
+    const wrong = shipped.flatMap((file) => {
+      const lines = readFileSync(file, "utf8").split("\n");
+      return lines.flatMap((line, i) => {
+        if (!/(?<![\w-])font-mono(?![\w-])|--font-mono|--nw-mono|font-\[[^\]]*[Mm]ono/.test(line))
+          return [];
+        const after = [
+          line.slice(line.search(/font-mono|--font-mono|--nw-mono|font-\[[^\]]*[Mm]ono/)),
+          ...lines.slice(i + 1, i + 4),
+        ]
+          .join(" ")
+          .split(/<\//)[0] as string;
+        const text = after.slice(after.indexOf(">") + 1).replace(/\{[^}]*\}/g, "");
+        return /\p{L}/u.test(text) ? [`${relative(src, file)}:${i + 1}`] : [];
+      });
+    });
+    expect(wrong).toEqual([]);
+    // No label typed in capitals. Five shapes, each one a way a capitals label once slipped through:
+    // a string of two or more capital words; one long capital word alone on its line; a quoted
+    // capital word with a Turkish letter; JSX text that starts with a capital word and runs to a
+    // tag or a {value} with no small letter ("KAYNAKLAR · {n}"); a capital word of any length
+    // alone on its line (a field label "AD"). A match whose capital words are all short marks
+    // that are meant to be capitals (team marks, units) is allowed. A ">" with a space or "=" before
+    // it is a comparison or an arrow, and a word that runs on into "_" is a constant, not text.
+    const MARKS = new Set(["AR", "TO", "SU", "BE", "GB", "MB", "KB", "HQ"]);
+    const shapes = [
+      /["`>]\s*[A-ZÇĞİÖŞÜ]{2,}(\s+[A-ZÇĞİÖŞÜ]{2,})+\s*["`<]/,
+      /^\s*[A-ZÇĞİÖŞÜ]{4,}(\s+[A-ZÇĞİÖŞÜ]+)*\s*$/,
+      /"[A-ZÇĞİÖŞÜ]*[ÇĞİÖŞÜ][A-ZÇĞİÖŞÜ]*"/,
+      /(?<![\s=-])>\s*[A-ZÇĞİÖŞÜ]{2,}(?!\w)[^a-zçğıöşü<]*(<|\{)/,
+      /^\s*[A-ZÇĞİÖŞÜ]{2,}\s*$/,
+    ];
+    const capsAt = (line: string) =>
+      shapes.some((shape) => {
+        const found = shape.exec(line)?.[0];
+        return (
+          found !== undefined &&
+          !(found.match(/[A-ZÇĞİÖŞÜ]{2,}/g) ?? []).every((word) => MARKS.has(word))
+        );
+      });
+    // The two labels that once slipped through, and what must stay allowed.
+    expect(capsAt("          <dt className={label}>KAYNAKLAR · {answer.sources.length}</dt>")).toBe(
+      true,
+    );
+    expect(capsAt("                AD")).toBe(true);
+    expect(capsAt("    if (chosen.size > MAX_UPLOAD_BYTES) {")).toBe(false);
+    expect(capsAt("          <span>{n} MB</span>")).toBe(false);
+    const caps = shipped.flatMap((file) =>
+      readFileSync(file, "utf8")
+        .split("\n")
+        .flatMap((line, i) =>
+          /^\s*(\/\/|\*|\/\*)/.test(line) || !capsAt(line)
+            ? []
+            : [`${relative(src, file)}:${i + 1}`],
+        ),
+    );
+    // The research window is another builder's, in flight: its capitals labels are pinned line by
+    // line, so the list can only shrink. The follow-up ("Capitals in research/", after SW5) sets them
+    // in sentence case and empties this list.
+    expect(caps).toEqual([
+      "research/words.ts:26",
+      "research/words.ts:27",
+      "research/words.ts:28",
+      "research/words.ts:31",
+      "research/words.ts:34",
+      "research/words.ts:47",
+    ]);
   });
 
   it("sets no inline style: every colour and size comes from index.css", () => {

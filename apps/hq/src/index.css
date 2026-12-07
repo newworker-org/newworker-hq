@@ -224,16 +224,17 @@
   }
 }
 
-/* A label: Chivo Mono (--nw-mono), small, spaced. The capitals are typed in the source. */
+/* A label: Archivo (--nw-sans), small, in sentence case. Words on screen are Archivo; the mono face
+   is not the screen's voice (design/README.md, section 2; SW5). */
 @utility lbl {
-  font: 500 var(--text-lbl) / 1 var(--font-mono);
-  letter-spacing: 0.1em;
+  font: 500 var(--text-lbl) / 1.2 var(--font-sans);
   white-space: nowrap;
 }
 
-/* A number, or a line in the mono face. */
+/* A small quiet line: a count, a time, a date with its words. Archivo with figures of one width, so
+   a column of numbers stands straight. The mono face is for a bare figure only (font-mono). */
 @utility num {
-  font: 400 var(--text-num) / 1 var(--font-mono);
+  font: 400 var(--text-num) / 1.3 var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 

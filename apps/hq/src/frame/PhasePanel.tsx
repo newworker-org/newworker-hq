@@ -1,5 +1,5 @@
 // The phase in the bar, for newworker only: six squares, the phase's name, the line "Sıradaki: …"
-// (or "Sonraki faza hazır"), and the panel it opens: the gate's list with the system's ticks and the hand
+// (or "Sonraki aşamaya hazır"), and the panel it opens: the gate's list with the system's ticks and the hand
 // ticks ("elle"), the move to the next phase, the picker (any phase, backwards too, nothing is
 // deleted) and the confirm window that lists what is missing. The rules are in phases.ts.
 //
@@ -143,7 +143,7 @@ function Item({ item, source }: { item: GateItem; source: PhaseSource }) {
           id={`gate-${item.id}`}
           checked={done}
           onChange={(event) => void source.tick?.(item, event.target.checked)}
-          className="size-3 flex-none cursor-pointer self-center accent-paper"
+          className="size-2.5 flex-none cursor-pointer appearance-none self-center border border-grey-5 checked:border-paper checked:bg-paper"
         />
       )}
       <span className="min-w-0 flex-1">
@@ -153,7 +153,7 @@ function Item({ item, source }: { item: GateItem; source: PhaseSource }) {
           <label htmlFor={`gate-${item.id}`}>{item.text}</label>
         )}
         <span className="block text-[12px] text-grey-5">
-          {tick ? tick.note : item.auto ? "otomatik · sistem henüz görmedi" : "elle işaretlenir"}
+          {tick ? tick.note : item.auto ? "Otomatik: henüz olmadı" : "Elle işaretlenir"}
         </span>
       </span>
     </li>
@@ -190,7 +190,7 @@ function Confirm({
           </Dialog.Title>
           {missing.length > 0 && (
             <section aria-label="Eksik olanlar" className="mt-4">
-              <h3 className="lbl mb-2 text-grey-5">EKSİK OLANLAR</h3>
+              <h3 className="lbl mb-2 text-grey-5">Eksik olanlar</h3>
               <ul>
                 {missing.map((item) => (
                   <li key={item.id} className="border-b border-grey-2 py-1.5 last:border-b-0">
@@ -264,7 +264,7 @@ function Panel({
             </div>
             <div className="px-5 py-3">
               {phase === "P5" ? (
-                <p className="py-2 text-grey-6">Son faz. Geçilecek bir şey kalmadı.</p>
+                <p className="py-2 text-grey-6">Son aşama. Geçilecek bir şey kalmadı.</p>
               ) : (
                 <ul aria-label="Geçiş listesi">
                   {GATES[phase].map((item) => (
@@ -274,7 +274,7 @@ function Panel({
               )}
             </div>
             {picking && (
-              <ul aria-label="Fazlar" className="mx-5 mb-3 border border-grey-2">
+              <ul aria-label="Aşamalar" className="mx-5 mb-3 border border-grey-2">
                 {PHASE_LIST.map((p) => (
                   <li key={p} className="border-b border-grey-2 last:border-b-0">
                     <button
@@ -298,11 +298,11 @@ function Panel({
                 className={button}
                 onClick={() => setPicking(!picking)}
               >
-                Faz seç
+                Aşama seç
               </button>
               {next && (
                 <button type="button" className={main} onClick={() => setTo(next)}>
-                  {missing.length === 0 ? "Sonraki faza geç" : "Eksikle geç…"}
+                  {missing.length === 0 ? "Sonraki aşamaya geç" : "Eksiklerle geç"}
                 </button>
               )}
             </div>
@@ -328,7 +328,7 @@ function Panel({
 }
 
 /**
- * The phase in the bar: the squares and the name, then "Sıradaki: …" (or "Sonraki faza hazır"), which opens
+ * The phase in the bar: the squares and the name, then "Sıradaki: …" (or "Sonraki aşamaya hazır"), which opens
  * the panel. Only newworker's own view draws it: the caller does not call it in Onlar. Without a
  * source that can tick and move, only the squares and the name are drawn.
  */
@@ -347,7 +347,7 @@ export function PhaseBits({ brain, source }: { brain: BrainCard; source?: PhaseS
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}
-        className="h-6 max-w-[170px] cursor-pointer truncate border border-grey-3 px-2 text-[12px] whitespace-nowrap text-grey-6 -outline-offset-2 hover:bg-grey-2 hover:text-paper"
+        className="h-6 max-w-[280px] cursor-pointer truncate border border-grey-3 px-2 text-[12px] whitespace-nowrap text-grey-6 -outline-offset-2 hover:bg-grey-2 hover:text-paper"
       >
         {nextLine(brain.phase, use.ticks)}
       </button>
