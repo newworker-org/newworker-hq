@@ -562,6 +562,16 @@ export function researchPlan(config: ResearchConfig): Handler {
     const pass = (lastPass?.pass ?? 0) + 1;
     const asked = askedKeys();
     const done = async (why: string, atCap = false): Promise<HandlerResult> => {
+      // No current close card: the round still ends done, and one step says no close was queued (brief W6).
+      if ((await round.queueClose()) === null) {
+        await tools.step({
+          kind: "note",
+          verb: "skipped",
+          state: "skipped",
+          target: "close",
+          error: "no current research-close card: the round's close was not queued",
+        });
+      }
       if (atCap) await round.stopQueued("the round's cap was reached");
       const closed = lastPass ? await round.closed([...asked.values()]) : new Set<string>();
       return { handover: `Stopped: ${why}. Answered ${closed.size} of ${asked.size} questions.` };

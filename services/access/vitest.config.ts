@@ -16,6 +16,7 @@ import { defineConfig } from "vitest/config";
 // slowest run there (rounded up to 10 s or 15 s), so a loaded machine does not fail it.
 export const OWN_DATABASE = [
   "test/db/model.test.ts",
+  "test/db/close.test.ts",
   "test/db/hold-level3.test.ts",
   "test/db/file-level.test.ts",
   "test/db/meaning.test.ts",

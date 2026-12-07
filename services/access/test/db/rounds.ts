@@ -12,6 +12,7 @@ import { CORE_SCHEMA, load } from "js-yaml";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
+import type { NewStep } from "../../src/data/money.js";
 import { OPEN_ROUND_SQL } from "../../src/data/research.js";
 import { knownAddresses, queueFetches } from "../../src/data/search.js";
 import { type Tx, work } from "../../src/data/tx.js";
@@ -19,6 +20,7 @@ import { createModel } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import type { FileStore, ModelRequest } from "../../src/platform/types.js";
 import { readWebSearchConfig, type WebSearchConfig } from "../../src/search/config.js";
+import { mergeFound } from "../../src/work/close-rules.js";
 import { reader } from "../../src/work/reader.js";
 import { type ResearchConfig, readResearchConfig } from "../../src/work/research-config.js";
 import { researchPlan } from "../../src/work/research-plan.js";
@@ -1158,16 +1160,64 @@ export function roundTests() {
       });
 
       it("a Brain with no open question has nothing to plan", async () => {
-        const { id: brain } = await newBrain();
-        await owner(
-          `insert into claim (brain_id, kind, section_code, question_code, short, body, origin, state, sensitivity)
-           select $1, 'fact', q.section_code, q.code, 'Örnek', 'Örnek cümle.', 'hand', 'live', 1
-             from question q where q.brain_kind = 'company'`,
-          [brain],
+        // Ended done through done(): with a current close card the close is queued once; with none, one step says
+        // so. Both branches run: the test sets the close card's status itself, then puts it back as it was.
+        const answered = async () => {
+          const { id: brain } = await newBrain();
+          await owner(
+            `insert into claim (brain_id, kind, section_code, question_code, short, body, origin, state, sensitivity)
+             select $1, 'fact', q.section_code, q.code, 'Örnek', 'Örnek cümle.', 'hand', 'live', 1
+               from question q where q.brain_kind = 'company'`,
+            [brain],
+          );
+          const root = await newRound(brain);
+          expect((await turn(root)).state).toBe("done");
+          expect((await taskRow(root))?.handover).toContain("no open question");
+          const close = await owner("select 1 from task where dedupe = $1", [`close:${root}`]);
+          const skipped = (await stepsOf(root)).filter((s) => s.target === "close");
+          return { close, skipped };
+        };
+        const current = await owner<{ n: number }>(
+          "update worker_card set status = 'retired' where worker = 'research-close' and status = 'current' returning n",
         );
-        const root = await newRound(brain);
-        expect((await turn(root)).state).toBe("done");
-        expect((await taskRow(root))?.handover).toContain("no open question");
+        try {
+          const none = await answered();
+          expect(none.close).toEqual([]);
+          expect(none.skipped).toMatchObject([
+            {
+              kind: "note",
+              verb: "skipped",
+              state: "skipped",
+              error: "no current research-close card: the round's close was not queued",
+            },
+          ]);
+          const card = load(readFileSync(join(WORKERS, "research-close.yaml"), "utf8"), {
+            schema: CORE_SCHEMA,
+          }) as Record<string, unknown>;
+          const added = await owner<{ n: number }>(
+            `insert into worker_card (worker, n, card, status)
+             values ('research-close', (select coalesce(max(n), 0) + 1 from worker_card where worker = 'research-close'), $1::jsonb, 'current')
+             returning n`,
+            [JSON.stringify(card)],
+          );
+          try {
+            const one = await answered();
+            expect(one.close).toHaveLength(1);
+            expect(one.skipped).toEqual([]);
+          } finally {
+            await owner(
+              "update worker_card set status = 'retired' where worker = 'research-close' and n = $1",
+              [added[0]?.n],
+            );
+          }
+        } finally {
+          for (const c of current) {
+            await owner(
+              "update worker_card set status = 'current' where worker = 'research-close' and n = $1",
+              [c.n],
+            );
+          }
+        }
       });
     });
 
@@ -1805,6 +1855,76 @@ export function roundTests() {
             g.fields.filter((f) => f.state === "ours").map((f) => f.label),
           );
           expect(labels).toEqual([want]);
+        });
+
+        it("two closes and a POST research at once: every field lands, none is lost (W6A)", async () => {
+          const { id: brain, slug } = await newBrain();
+          const closeTask = async () =>
+            (
+              await owner<{ id: string }>(
+                `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state, attempts, lease_until)
+                 values ($1, 'research-close', 'research', 'hand', '{}'::jsonb, 1, 'running', 1,
+                         now() + interval '5 minutes') returning id::text`,
+                [brain],
+              )
+            )[0]?.id ?? "";
+          const step = (taskId: string): NewStep => ({
+            taskId,
+            worker: "research-close",
+            workerVersion: 1,
+            kind: "action",
+            verb: "wrote",
+            target: "close card",
+            state: "ok",
+            model: null,
+            tokensIn: null,
+            tokensOut: null,
+            tokensCacheRead: null,
+            tokensCacheWrite: null,
+            tokensCacheWrite1h: null,
+            costUsd: "0",
+            ms: null,
+            error: null,
+            message: null,
+            at: new Date(),
+          });
+          const close = (taskId: string, group: "what" | "shape", label: string, value: string) => {
+            const kept = {
+              title: null,
+              tags: [],
+              fields: [{ group, label, value }],
+              voice: null,
+              pack: null,
+              dropped: 0,
+            };
+            return data.close.writeCard(
+              brain,
+              { taskId, attempts: 1 },
+              kept,
+              (stored) => mergeFound(stored, kept, 8),
+              step(taskId),
+            );
+          };
+          const [a, b] = [await closeTask(), await closeTask()];
+          const out = await Promise.all([
+            close(a, "what", "Ürün", "ofis mobilyası"),
+            close(b, "shape", "Çalışan", "Örnek ekip"),
+            post(slug, { depth: "light", card: { "Örnek üç": "3" } }),
+          ]);
+          expect(out[0]).toMatchObject({ kind: "written" });
+          expect(out[1]).toMatchObject({ kind: "written" });
+          expect(out[2].status).toBe(202);
+          const card = (
+            await owner<{ card: CompanyCard }>("select card from brain where id = $1", [brain])
+          )[0]?.card as CompanyCard;
+          const all = card.groups.flatMap((g) =>
+            g.fields.map((f) => `${g.key}/${f.label}/${f.state}`),
+          );
+          expect(all.sort()).toEqual([
+            "shape/Çalışan/found",
+            "what/Ürün/found",
+            "who/Örnek üç/ours",
+          ]);
         });
 
         it("a round of Brain A does not stop a start in Brain B", async () => {

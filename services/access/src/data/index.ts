@@ -60,6 +60,14 @@ import { currentCard, syncCards } from "./cards.js";
 import * as changeSets from "./changes.js";
 import { checkSummary, draftsOf, queueCheck, writeVerdicts } from "./checks.js";
 import {
+  type CloseCardWritten,
+  closeSample,
+  closeState,
+  packsOf,
+  queueClose,
+  writeCloseCard,
+} from "./close.js";
+import {
   applyEndDates,
   type EndRefusal,
   endCounts,
@@ -1506,6 +1514,30 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       ) => work(pool, (tx) => giveUpGrade(tx, brainId, by, target, why, release)),
       /** GET grades: newest first. Null: no Brain with this slug. */
       list: (slug: string, page: GradesPage) => work(pool, (tx) => listGrades(tx, slug, page)),
+    },
+
+    // ---------- the close of a research round (src/data/close.ts; brief W6) ----------
+    close: {
+      /** Queues the close of a round whose root ends done. Null: no close card is current. */
+      queue: (brainId: string, rootId: string) =>
+        work(pool, (tx) => queueClose(tx, brainId, rootId)),
+      state: (brainId: string, rootId: string, closeId: string) =>
+        work(pool, (tx) => closeState(tx, brainId, rootId, closeId)),
+      sample: (brainId: string, limits: { perArea: number; areas: number }) =>
+        work(pool, (tx) => closeSample(tx, brainId, limits)),
+      packs: () => work(pool, (tx) => packsOf(tx)),
+      /** The card, the pack and the step, held to the task's lease. Null: the task is no longer this runner's. */
+      writeCard: (
+        brainId: string,
+        by: { taskId: string; attempts: number },
+        kept: Parameters<typeof writeCloseCard>[2],
+        merge: Parameters<typeof writeCloseCard>[3],
+        step: Parameters<typeof writeCloseCard>[4],
+      ) =>
+        work(pool, async (tx): Promise<CloseCardWritten | null> => {
+          if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) return null;
+          return writeCloseCard(tx, brainId, kept, merge, step);
+        }),
     },
   };
 }

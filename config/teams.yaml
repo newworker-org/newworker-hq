@@ -28,7 +28,6 @@ teams:
       # left; how often depends on the depth of the round.
       - id: close
         worker: research-close
-        planned: true
         next: {to: report, when: report_asked}
         loop: {to: plan, when: gaps_left, limit: {light: 1, standard: 2, deep: 4}}
         branch: {team: sunum, when: deck_ticked}
