@@ -20,7 +20,8 @@ import {
   WebGLRenderer,
 } from "three";
 import { AREA_FILL, pick as colourClass } from "./colours.js";
-import { cut, fitLabels, LABEL_H, type Want } from "./labels.js";
+import { cut, type Dot, fitLabels, LABEL_H, thingLabelShown, type Want } from "./labels.js";
+import { litLines } from "./lit.js";
 import type { Placed, Vec } from "./place.js";
 
 export type MapEvents = {
@@ -356,10 +357,11 @@ export function createBrainMap(
         area: ai,
       });
     });
+    // Every listed thing has a label, shown only while its area is chosen or it is selected
+    // (thingLabelShown): then Gruplar's open list names the same things.
     [...P.things]
       .filter((t) => t.rest === 0)
       .sort((a, b) => b.claims - a.claims)
-      .slice(0, 40)
       .forEach((t) => {
         const el = document.createElementNS(SVGNS, "text");
         el.setAttribute("class", "fill-grey-6 text-num");
@@ -437,13 +439,11 @@ export function createBrainMap(
       st.fill(0);
       if (h >= 0) for (let i = 0; i < D.dots.n; i++) if (thingOf[i] === h) st[i] = 1;
       for (let q = adj.off[S] ?? 0; q < (adj.off[S + 1] ?? 0); q++) st[adj.nb[q] ?? 0] = 1;
+      // The centre is not lit for a selection (lit.ts): it is far off, and so is its line.
+      if (S !== 0) st[0] = 0;
       st[S] = 2;
-      st[0] = Math.max(st[0] ?? 0, 1);
-      rel.forEach((r, e) => {
-        const hit =
-          r[0] === S || r[1] === S || (h >= 0 && thingOf[r[0]] === h && thingOf[r[1]] === h);
-        ls[e * 2] = ls[e * 2 + 1] = hit ? 2 : 0;
-      });
+      const lit = litLines(rel, S, thingOf, D.dots.level);
+      for (let e = 0; e < rel.length; e++) ls[e * 2] = ls[e * 2 + 1] = lit[e] ?? 0;
     } else if (V.filt >= 0) {
       for (let i = 0; i < D.dots.n; i++) st[i] = D.dots.area[i] === V.filt || i === 0 ? 1 : 0;
       rel.forEach((r, e) => {
@@ -586,26 +586,38 @@ export function createBrainMap(
           owners.push(L);
         }
       } else if (L.dot !== undefined && L.r !== undefined) {
-        const o = project(at(L.dot));
+        const shown = thingLabelShown({
+          filt: V.filt,
+          sel: V.sel,
+          area: D.dots.area[L.dot] ?? -1,
+          selThing: V.sel >= 0 ? (D.dots.thing[V.sel] ?? -1) : -1,
+          thing: D.dots.thing[L.dot] ?? -1,
+        });
+        const o = shown ? project(at(L.dot)) : null;
         if (o) {
           const px = L.r * (height() / (2 * o.w * TAN));
-          const th = D.dots.thing[L.dot] ?? -1;
-          const area = D.dots.area[L.dot] ?? -1;
-          const inF = (V.filt < 0 || V.filt === area) && (V.sel < 0 || D.dots.thing[V.sel] === th);
-          if (inF && px > 34 && o.x > 0 && o.y > 40 && o.y < height() - 60) {
+          if (px > 34 && o.x > 0 && o.y > 40 && o.y < height() - 60) {
             wants.push({ kind: "thing", x: o.x, y: o.y, w: L.w, side: px });
             owners.push(L);
           }
         }
       }
     }
-    // The hub dots that are lit: a label never lies on one.
+    // A label never lies on a lit dot, nor on a thing's ball.
     const st = stOf();
-    const dots: { x: number; y: number; r: number }[] = [];
-    for (const t of D.things) {
-      if (st && (st[t.dot] ?? 0) < 0.5) continue;
-      const o = project(at(t.dot));
-      if (o) dots.push({ x: o.x, y: o.y, r: sizeOf(t.dot) / 2 });
+    const dots: Dot[] = [];
+    if (wants.length > 0) {
+      for (let i = 0; i < D.dots.n; i++) {
+        if (st && (st[i] ?? 0) < 0.5) continue;
+        const o = project(at(i));
+        if (o) dots.push({ x: o.x, y: o.y, r: sizeOf(i) / 2 });
+      }
+      for (const L of labels) {
+        if (L.dot === undefined || L.r === undefined) continue;
+        if (st && (st[L.dot] ?? 0) < 0.5) continue;
+        const o = project(at(L.dot));
+        if (o) dots.push({ x: o.x, y: o.y, r: L.r * (height() / (2 * o.w * TAN)) });
+      }
     }
     const boxes = fitLabels(wants, room(), dots, V.sel >= 0 ? 1 : 8);
     const shownAt = new Map(owners.map((L, i) => [L, boxes[i] ?? null]));

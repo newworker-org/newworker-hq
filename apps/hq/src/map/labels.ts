@@ -1,6 +1,6 @@
 // Where the labels of the Map go, on the screen. Pure: the drawing part gives it points and widths
 // and gets back boxes, so it is tested without WebGL. No label lies on an earlier label, on a hub
-// dot, or outside the room the Map has (the groups panel and a side panel are not in it).
+// dot or a ball, or outside the room the Map has (the groups panel and a side panel are not in it).
 
 export type Box = { x: number; y: number; w: number; h: number };
 export type Room = { left: number; right: number; top: number; bottom: number };
@@ -15,6 +15,23 @@ export type Want = {
   side: number;
 };
 export type Dot = { x: number; y: number; r: number };
+
+/**
+ * Whether a thing's label is wanted. At rest only the areas are named (they are Gruplar's rows); a
+ * thing is named while its area is chosen (`filt`) or a dot of it is selected (`sel`), when Gruplar's
+ * open list shows the same names.
+ */
+export function thingLabelShown(at: {
+  filt: number;
+  sel: number;
+  area: number;
+  selThing: number;
+  thing: number;
+}): boolean {
+  if (at.sel >= 0) return at.thing >= 0 && at.thing === at.selThing;
+  if (at.filt >= 0) return at.area === at.filt;
+  return false;
+}
 
 /** The height of a label's box, in px. */
 export const LABEL_H = 14;
@@ -43,7 +60,7 @@ const meets = (a: Box, b: Box) =>
   a.y < b.y + b.h + APART &&
   a.y + a.h + APART > b.y;
 
-const onDot = (b: Box, d: Dot) => {
+export const onDot = (b: Box, d: Dot) => {
   const nx = Math.min(Math.max(d.x, b.x), b.x + b.w);
   const ny = Math.min(Math.max(d.y, b.y), b.y + b.h);
   const r = d.r + 2;
@@ -78,8 +95,9 @@ export function fitLabels(
       }
     } else {
       const y = want.y - LABEL_H / 2;
-      const right = want.x + want.side * 0.75 + 4;
-      const left = want.x - want.side * 0.75 - 4 - want.w;
+      // Clear of its ball: the label starts past the ball's edge, never on it.
+      const right = want.x + want.side + 6;
+      const left = want.x - want.side - 6 - want.w;
       for (const x of right + want.w > room.right ? [left, right] : [right, left]) {
         const b = { x, y, w: want.w, h: LABEL_H };
         if (free(b) && !dots.some((d) => onDot(b, d))) {

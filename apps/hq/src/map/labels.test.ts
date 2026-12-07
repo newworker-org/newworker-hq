@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
-import { type Box, cut, fitLabels, type Room } from "./labels.js";
+import { type Box, cut, type Dot, fitLabels, onDot, type Room, thingLabelShown } from "./labels.js";
 
 const seven = (s: string) => s.length * 7;
 const room: Room = { left: 100, right: 700, top: 16, bottom: 500 };
@@ -102,5 +102,63 @@ describe("fitLabels", () => {
       expect((nx - dot.x) ** 2 + (ny - dot.y) ** 2).toBeGreaterThanOrEqual((dot.r + 2) ** 2);
     }
     expect(b === null || (b as Box).y !== 200 - 7).toBe(true);
+  });
+});
+
+describe("thingLabelShown (M6)", () => {
+  const at = (filt: number, sel: number, area: number, thing: number, selThing = -1) =>
+    thingLabelShown({ filt, sel, area, selThing, thing });
+
+  it("wants no thing label at rest: only the areas are named", () => {
+    for (let area = 0; area < 6; area++) expect(at(-1, -1, area, area * 3)).toBe(false);
+  });
+
+  it("with area 2 chosen, wants the things of area 2 only", () => {
+    expect(at(2, -1, 2, 7)).toBe(true);
+    expect(at(2, -1, 1, 4)).toBe(false);
+    expect(at(2, -1, 3, 9)).toBe(false);
+  });
+
+  it("with a dot selected, wants its own thing only", () => {
+    expect(at(-1, 40, 2, 7, 7)).toBe(true);
+    expect(at(-1, 40, 2, 8, 7)).toBe(false);
+    expect(at(2, 40, 2, 8, 7)).toBe(false);
+  });
+});
+
+describe("no label on a dot (M5)", () => {
+  it("starts a thing label clear of its ball", () => {
+    const [b] = fitLabels([{ kind: "thing", x: 500, y: 300, w: 80, side: 40 }], room, []);
+    expect(b).not.toBeNull();
+    const box = b as Box;
+    expect(box.x >= 546 || box.x + box.w <= 454).toBe(true);
+  });
+
+  it("in a field of 50 small dots and 6 balls, no box meets any of them", () => {
+    let seed = 7;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    const small: Dot[] = Array.from({ length: 50 }, () => ({
+      x: 120 + rnd() * 560,
+      y: 40 + rnd() * 440,
+      r: 1 + rnd() * 4,
+    }));
+    const balls: Dot[] = Array.from({ length: 6 }, (_, i) => ({
+      x: 180 + i * 90,
+      y: 120 + (i % 3) * 120,
+      r: 20 + i * 3,
+    }));
+    const wants = [
+      ...balls.map((b) => ({ kind: "thing" as const, x: b.x, y: b.y, w: 70, side: b.r })),
+      { kind: "area" as const, x: 300, y: 200, w: 90, side: 0 },
+      { kind: "area" as const, x: 520, y: 360, w: 90, side: 0 },
+    ];
+    const boxes = fitLabels(wants, room, [...small, ...balls]).filter(
+      (b): b is Box => b !== null,
+    );
+    expect(boxes.length).toBeGreaterThan(0);
+    for (const b of boxes) for (const d of [...small, ...balls]) expect(onDot(b, d)).toBe(false);
   });
 });
