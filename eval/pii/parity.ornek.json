@@ -17881,183 +17881,183 @@
     "spans": []
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word)",
-    "text": "\u00d6rnek Ali: GB80 ORnk 0000 0012 3456 78 tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word)",
+    "text": "\u00d6rnek Ay\u015fe: GB80 ORnk 0000 0012 3456 78 tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+0009]",
-    "text": "\u00d6rnek\tAli:\tGB80\tORnk\t0000\t0012\t3456\t78\ttamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+0009]",
+    "text": "\u00d6rnek\tAy\u015fe:\tGB80\tORnk\t0000\t0012\t3456\t78\ttamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+000A]",
-    "text": "\u00d6rnek\nAli:\nGB80\nORnk\n0000\n0012\n3456\n78\ntamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+000A]",
+    "text": "\u00d6rnek\nAy\u015fe:\nGB80\nORnk\n0000\n0012\n3456\n78\ntamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+000B]",
-    "text": "\u00d6rnek\u000bAli:\u000bGB80\u000bORnk\u000b0000\u000b0012\u000b3456\u000b78\u000btamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+000B]",
+    "text": "\u00d6rnek\u000bAy\u015fe:\u000bGB80\u000bORnk\u000b0000\u000b0012\u000b3456\u000b78\u000btamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+000C]",
-    "text": "\u00d6rnek\fAli:\fGB80\fORnk\f0000\f0012\f3456\f78\ftamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+000C]",
+    "text": "\u00d6rnek\fAy\u015fe:\fGB80\fORnk\f0000\f0012\f3456\f78\ftamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+000D]",
-    "text": "\u00d6rnek\rAli:\rGB80\rORnk\r0000\r0012\r3456\r78\rtamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+000D]",
+    "text": "\u00d6rnek\rAy\u015fe:\rGB80\rORnk\r0000\r0012\r3456\r78\rtamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+001C]",
-    "text": "\u00d6rnek\u001cAli:\u001cGB80\u001cORnk\u001c0000\u001c0012\u001c3456\u001c78\u001ctamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+001C]",
+    "text": "\u00d6rnek\u001cAy\u015fe:\u001cGB80\u001cORnk\u001c0000\u001c0012\u001c3456\u001c78\u001ctamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+001D]",
-    "text": "\u00d6rnek\u001dAli:\u001dGB80\u001dORnk\u001d0000\u001d0012\u001d3456\u001d78\u001dtamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+001D]",
+    "text": "\u00d6rnek\u001dAy\u015fe:\u001dGB80\u001dORnk\u001d0000\u001d0012\u001d3456\u001d78\u001dtamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+001E]",
-    "text": "\u00d6rnek\u001eAli:\u001eGB80\u001eORnk\u001e0000\u001e0012\u001e3456\u001e78\u001etamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+001E]",
+    "text": "\u00d6rnek\u001eAy\u015fe:\u001eGB80\u001eORnk\u001e0000\u001e0012\u001e3456\u001e78\u001etamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+001F]",
-    "text": "\u00d6rnek\u001fAli:\u001fGB80\u001fORnk\u001f0000\u001f0012\u001f3456\u001f78\u001ftamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+001F]",
+    "text": "\u00d6rnek\u001fAy\u015fe:\u001fGB80\u001fORnk\u001f0000\u001f0012\u001f3456\u001f78\u001ftamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+0085]",
-    "text": "\u00d6rnek\u0085Ali:\u0085GB80\u0085ORnk\u00850000\u00850012\u00853456\u008578\u0085tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+0085]",
+    "text": "\u00d6rnek\u0085Ay\u015fe:\u0085GB80\u0085ORnk\u00850000\u00850012\u00853456\u008578\u0085tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+00A0]",
-    "text": "\u00d6rnek\u00a0Ali:\u00a0GB80\u00a0ORnk\u00a00000\u00a00012\u00a03456\u00a078\u00a0tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+00A0]",
+    "text": "\u00d6rnek\u00a0Ay\u015fe:\u00a0GB80\u00a0ORnk\u00a00000\u00a00012\u00a03456\u00a078\u00a0tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+1680]",
-    "text": "\u00d6rnek\u1680Ali:\u1680GB80\u1680ORnk\u16800000\u16800012\u16803456\u168078\u1680tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+1680]",
+    "text": "\u00d6rnek\u1680Ay\u015fe:\u1680GB80\u1680ORnk\u16800000\u16800012\u16803456\u168078\u1680tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2000]",
-    "text": "\u00d6rnek\u2000Ali:\u2000GB80\u2000ORnk\u20000000\u20000012\u20003456\u200078\u2000tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2000]",
+    "text": "\u00d6rnek\u2000Ay\u015fe:\u2000GB80\u2000ORnk\u20000000\u20000012\u20003456\u200078\u2000tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2001]",
-    "text": "\u00d6rnek\u2001Ali:\u2001GB80\u2001ORnk\u20010000\u20010012\u20013456\u200178\u2001tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2001]",
+    "text": "\u00d6rnek\u2001Ay\u015fe:\u2001GB80\u2001ORnk\u20010000\u20010012\u20013456\u200178\u2001tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2002]",
-    "text": "\u00d6rnek\u2002Ali:\u2002GB80\u2002ORnk\u20020000\u20020012\u20023456\u200278\u2002tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2002]",
+    "text": "\u00d6rnek\u2002Ay\u015fe:\u2002GB80\u2002ORnk\u20020000\u20020012\u20023456\u200278\u2002tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2003]",
-    "text": "\u00d6rnek\u2003Ali:\u2003GB80\u2003ORnk\u20030000\u20030012\u20033456\u200378\u2003tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2003]",
+    "text": "\u00d6rnek\u2003Ay\u015fe:\u2003GB80\u2003ORnk\u20030000\u20030012\u20033456\u200378\u2003tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2004]",
-    "text": "\u00d6rnek\u2004Ali:\u2004GB80\u2004ORnk\u20040000\u20040012\u20043456\u200478\u2004tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2004]",
+    "text": "\u00d6rnek\u2004Ay\u015fe:\u2004GB80\u2004ORnk\u20040000\u20040012\u20043456\u200478\u2004tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2005]",
-    "text": "\u00d6rnek\u2005Ali:\u2005GB80\u2005ORnk\u20050000\u20050012\u20053456\u200578\u2005tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2005]",
+    "text": "\u00d6rnek\u2005Ay\u015fe:\u2005GB80\u2005ORnk\u20050000\u20050012\u20053456\u200578\u2005tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2006]",
-    "text": "\u00d6rnek\u2006Ali:\u2006GB80\u2006ORnk\u20060000\u20060012\u20063456\u200678\u2006tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2006]",
+    "text": "\u00d6rnek\u2006Ay\u015fe:\u2006GB80\u2006ORnk\u20060000\u20060012\u20063456\u200678\u2006tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2007]",
-    "text": "\u00d6rnek\u2007Ali:\u2007GB80\u2007ORnk\u20070000\u20070012\u20073456\u200778\u2007tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2007]",
+    "text": "\u00d6rnek\u2007Ay\u015fe:\u2007GB80\u2007ORnk\u20070000\u20070012\u20073456\u200778\u2007tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2008]",
-    "text": "\u00d6rnek\u2008Ali:\u2008GB80\u2008ORnk\u20080000\u20080012\u20083456\u200878\u2008tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2008]",
+    "text": "\u00d6rnek\u2008Ay\u015fe:\u2008GB80\u2008ORnk\u20080000\u20080012\u20083456\u200878\u2008tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2009]",
-    "text": "\u00d6rnek\u2009Ali:\u2009GB80\u2009ORnk\u20090000\u20090012\u20093456\u200978\u2009tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2009]",
+    "text": "\u00d6rnek\u2009Ay\u015fe:\u2009GB80\u2009ORnk\u20090000\u20090012\u20093456\u200978\u2009tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+200A]",
-    "text": "\u00d6rnek\u200aAli:\u200aGB80\u200aORnk\u200a0000\u200a0012\u200a3456\u200a78\u200atamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+200A]",
+    "text": "\u00d6rnek\u200aAy\u015fe:\u200aGB80\u200aORnk\u200a0000\u200a0012\u200a3456\u200a78\u200atamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2028]",
-    "text": "\u00d6rnek\u2028Ali:\u2028GB80\u2028ORnk\u20280000\u20280012\u20283456\u202878\u2028tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2028]",
+    "text": "\u00d6rnek\u2028Ay\u015fe:\u2028GB80\u2028ORnk\u20280000\u20280012\u20283456\u202878\u2028tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2029]",
-    "text": "\u00d6rnek\u2029Ali:\u2029GB80\u2029ORnk\u20290000\u20290012\u20293456\u202978\u2029tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2029]",
+    "text": "\u00d6rnek\u2029Ay\u015fe:\u2029GB80\u2029ORnk\u20290000\u20290012\u20293456\u202978\u2029tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+202F]",
-    "text": "\u00d6rnek\u202fAli:\u202fGB80\u202fORnk\u202f0000\u202f0012\u202f3456\u202f78\u202ftamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+202F]",
+    "text": "\u00d6rnek\u202fAy\u015fe:\u202fGB80\u202fORnk\u202f0000\u202f0012\u202f3456\u202f78\u202ftamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+205F]",
-    "text": "\u00d6rnek\u205fAli:\u205fGB80\u205fORnk\u205f0000\u205f0012\u205f3456\u205f78\u205ftamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+205F]",
+    "text": "\u00d6rnek\u205fAy\u015fe:\u205fGB80\u205fORnk\u205f0000\u205f0012\u205f3456\u205f78\u205ftamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+3000]",
-    "text": "\u00d6rnek\u3000Ali:\u3000GB80\u3000ORnk\u30000000\u30000012\u30003456\u300078\u3000tamam.",
-    "spans": [{ "kind": "iban", "start": 11, "end": 38 }]
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+3000]",
+    "text": "\u00d6rnek\u3000Ay\u015fe:\u3000GB80\u3000ORnk\u30000000\u30000012\u30003456\u300078\u3000tamam.",
+    "spans": [{ "kind": "iban", "start": 12, "end": 39 }]
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+180E]",
-    "text": "\u00d6rnek\u180eAli:\u180eGB80\u180eORnk\u180e0000\u180e0012\u180e3456\u180e78\u180etamam.",
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+180E]",
+    "text": "\u00d6rnek\u180eAy\u015fe:\u180eGB80\u180eORnk\u180e0000\u180e0012\u180e3456\u180e78\u180etamam.",
     "spans": []
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+200B]",
-    "text": "\u00d6rnek\u200bAli:\u200bGB80\u200bORnk\u200b0000\u200b0012\u200b3456\u200b78\u200btamam.",
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+200B]",
+    "text": "\u00d6rnek\u200bAy\u015fe:\u200bGB80\u200bORnk\u200b0000\u200b0012\u200b3456\u200b78\u200btamam.",
     "spans": []
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+200C]",
-    "text": "\u00d6rnek\u200cAli:\u200cGB80\u200cORnk\u200c0000\u200c0012\u200c3456\u200c78\u200ctamam.",
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+200C]",
+    "text": "\u00d6rnek\u200cAy\u015fe:\u200cGB80\u200cORnk\u200c0000\u200c0012\u200c3456\u200c78\u200ctamam.",
     "spans": []
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+200D]",
-    "text": "\u00d6rnek\u200dAli:\u200dGB80\u200dORnk\u200d0000\u200d0012\u200d3456\u200d78\u200dtamam.",
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+200D]",
+    "text": "\u00d6rnek\u200dAy\u015fe:\u200dGB80\u200dORnk\u200d0000\u200d0012\u200d3456\u200d78\u200dtamam.",
     "spans": []
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2060]",
-    "text": "\u00d6rnek\u2060Ali:\u2060GB80\u2060ORnk\u20600000\u20600012\u20603456\u206078\u2060tamam.",
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+2060]",
+    "text": "\u00d6rnek\u2060Ay\u015fe:\u2060GB80\u2060ORnk\u20600000\u20600012\u20603456\u206078\u2060tamam.",
     "spans": []
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+FEFF]",
-    "text": "\u00d6rnek\ufeffAli:\ufeffGB80\ufeffORnk\ufeff0000\ufeff0012\ufeff3456\ufeff78\ufefftamam.",
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+FEFF]",
+    "text": "\u00d6rnek\ufeffAy\u015fe:\ufeffGB80\ufeffORnk\ufeff0000\ufeff0012\ufeff3456\ufeff78\ufefftamam.",
     "spans": []
   },
   {
-    "note": "\u00d6rnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+00AD]",
-    "text": "\u00d6rnek\u00adAli:\u00adGB80\u00adORnk\u00ad0000\u00ad0012\u00ad3456\u00ad78\u00adtamam.",
+    "note": "\u00d6rnek Ay\u015fe: in groups of four, the bank letters partly in capitals (caps lock mid-word) [U+00AD]",
+    "text": "\u00d6rnek\u00adAy\u015fe:\u00adGB80\u00adORnk\u00ad0000\u00ad0012\u00ad3456\u00ad78\u00adtamam.",
     "spans": []
   },
   {

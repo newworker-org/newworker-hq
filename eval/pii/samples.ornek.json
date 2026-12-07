@@ -980,13 +980,13 @@
     ]
   },
   {
-    "note": "Örnek Ali: in groups of four, the bank letters partly in capitals (caps lock mid-word)",
-    "text": "Örnek Ali: GB80 ORnk 0000 0012 3456 78 tamam.",
+    "note": "Örnek Ayşe: in groups of four, the bank letters partly in capitals (caps lock mid-word)",
+    "text": "Örnek Ayşe: GB80 ORnk 0000 0012 3456 78 tamam.",
     "spans": [
       {
         "kind": "iban",
-        "start": 11,
-        "end": 38
+        "start": 12,
+        "end": 39
       }
     ]
   },
