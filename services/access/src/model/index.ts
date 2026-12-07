@@ -116,6 +116,13 @@ export const withMargin = (counted: number) =>
 const HELD_BACK_MODEL = "held back: too many personal values in one call";
 /** The error of a call held back because its Brain holds level 3 text back. */
 const HELD_BACK_LEVEL3 = "held back: this Brain holds level 3 text back";
+/**
+ * The level a call carries, denying by default: only a stated 1 or 2 is below 3. Anything else
+ * (left out, 3, 4, or a value untyped code passed: 0, null, "3", 2.5) is 4.
+ */
+export function levelOf(stated: unknown): 1 | 2 | 4 {
+  return stated === 1 || stated === 2 ? stated : 4;
+}
 /** Texts in a step (target, error) are cut to this many characters. */
 const STEP_TEXT = 500;
 /** How long to wait before writing a step again, after each failed try. Three tries in all. */
@@ -491,10 +498,11 @@ export function createModel(deps: ModelDeps) {
       step: null,
     });
     if (task.state !== "running") return notRunning(task.state);
+    const level = levelOf(input.level);
 
     // The switch of the Brain, read with the task in this call's own piece of work. A call that
     // states no level is level 4. Nothing is counted, held or sent; no Queue item; the task goes on.
-    if (plan.holdLevel3 && (input.level ?? 4) >= 3) {
+    if (plan.holdLevel3 && level >= 3) {
       const reason = HELD_BACK_LEVEL3;
       log(`model call for task ${task.id} held back: ${reason}`);
       const step = await writeHeldBack(input.task, input.target ?? null, reason);
