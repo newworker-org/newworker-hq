@@ -620,12 +620,43 @@ function touching(t: Points): Found[] {
     return found;
   };
 
+  // A value of a run that ends where it touches the next character, where a value may start, is
+  // a place to look at too: the finders do not see that value end there, as it has no boundary
+  // before it, so it is taken as the value on the left. Each place is looked at once, after every
+  // place before it: the runs found before it have all named their values that end there.
+  const todo = new Uint8Array(n + 1);
+  for (const p of points) todo[p] = 1;
+  const given = new Map<number, Found[]>();
+  const more = (values: Found[]): void => {
+    for (const s of values) {
+      // The value may also end sooner, where it touches a value that starts there: a value with
+      // its own start has those places among the points, this one has none.
+      const reach = mailStart(s.start) ? LONGEST : NEAR;
+      for (let e = s.start + 1; e <= Math.min(n - 1, s.start + reach); e++) {
+        let short: Found | null;
+        if (e === s.end) short = s;
+        else if (cutOk(e)) short = whole(s.start, e);
+        else continue;
+        if (short === null || isWs(e) || !rightOk(e)) continue;
+        const named = given.get(e);
+        if (named) named.push(short);
+        else given.set(e, [short]);
+        todo[e] = 1;
+      }
+    }
+  };
+
   const out: Found[] = [];
-  for (const p of points) {
+  for (let p = 1; p < n; p++) {
+    if (todo[p] !== 1) continue;
     const left = endsAt(p);
+    left.push(...(given.get(p) ?? []));
     if (left.length === 0) continue;
     const right = runFrom(p, 0);
-    if (right !== null) out.push(...left, ...right);
+    if (right !== null) {
+      out.push(...left, ...right);
+      more(right);
+    }
   }
   return out;
 }
@@ -727,8 +758,9 @@ export function findAllSpans(text: string): Found[] {
  * finders mark the same place, the earlier kind wins (iban, tc_kimlik, phone, email, plate,
  * card). Offsets are UTF-16 indexes into `text`, start included, end not. `limit` is the 500 of
  * a passage's `pii`; the mask passes Infinity, because a value left unmasked leaves the machine.
+ * `passes` is for tests: how many passes before the whole text is one value.
  */
-export function findIdentifiers(text: string, limit = MAX_SPANS): Found[] {
+export function findIdentifiers(text: string, limit = MAX_SPANS, passes = MAX_PASSES): Found[] {
   // Values that touch are found too: see "Values that touch" above.
   const first = new Points(text);
   const n = first.length;
@@ -736,7 +768,7 @@ export function findIdentifiers(text: string, limit = MAX_SPANS): Found[] {
   const spans: Found[] = [...found];
   let work = first;
   let touched = found.filter((s) => touches(work, s));
-  for (let pass = 1; pass < MAX_PASSES && touched.length > 0; pass++) {
+  for (let pass = 1; pass < passes && touched.length > 0; pass++) {
     work = new Points(blanked(work, found));
     found = [];
     for (const [low, high] of around(touched, n)) {

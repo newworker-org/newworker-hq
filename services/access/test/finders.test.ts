@@ -206,8 +206,17 @@ describe("findIdentifiers: values that touch", () => {
     const spans = findIdentifiers(thirty);
     expect(spans).toHaveLength(30);
     expect(spans.every((s, i) => s.kind === "phone" && s.start === 6 + 11 * i)).toBe(true);
-    const more = `Örnek ${phone.repeat(120)}`;
-    expect(findIdentifiers(more)).toEqual([{ kind: "phone", start: 0, end: more.length }]);
+    const many = findIdentifiers(`Örnek ${phone.repeat(120)}`);
+    expect(many).toHaveLength(120);
+    expect(many.every((s, i) => s.kind === "phone" && s.start === 6 + 11 * i)).toBe(true);
+    // The first pass finds values that touch, so a second pass looks again around them. With
+    // one pass allowed, the whole text is one value.
+    const glued = `Örnek ${PHONE}${MAIL} son.`;
+    expect(findIdentifiers(glued, 500, 2).map((s) => s.kind)).toEqual(["phone", "email"]);
+    expect(findIdentifiers(glued, 500, 2)).toEqual(findIdentifiers(glued));
+    expect(findIdentifiers(glued, 500, 1)).toEqual([
+      { kind: "phone", start: 0, end: glued.length },
+    ]);
   });
 
   it("gives UTF-16 offsets beside characters outside the BMP", () => {

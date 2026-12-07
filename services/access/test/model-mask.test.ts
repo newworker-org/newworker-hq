@@ -453,10 +453,10 @@ describe("maskRequest: values that touch", () => {
     expect(back.get("[[email-1]]")).toBe(MAIL);
   });
 
-  it("a text its passes cannot finish goes out as one mark, and comes back whole", () => {
+  it("120 phones glued in a row go out as 120 marks of the one value, and come back whole", () => {
     const text = `Örnek ${PHONE.replaceAll(" ", "").repeat(120)}`;
     const { out, back } = one(text);
-    expect(out).toBe("[[phone-1]]");
+    expect(out).toBe(`Örnek ${"[[phone-1]]".repeat(120)}`);
     expect(putBack(out, back)).toBe(text);
   });
 });
