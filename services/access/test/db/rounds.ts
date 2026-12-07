@@ -1158,28 +1158,30 @@ export function roundTests() {
       });
 
       it("a Brain with no open question has nothing to plan", async () => {
-        const { id: brain } = await newBrain();
-        await owner(
-          `insert into claim (brain_id, kind, section_code, question_code, short, body, origin, state, sensitivity)
-           select $1, 'fact', q.section_code, q.code, 'Örnek', 'Örnek cümle.', 'hand', 'live', 1
-             from question q where q.brain_kind = 'company'`,
-          [brain],
+        // Ended done through done(): with a current close card the close is queued once; with none, one step says
+        // so. Both branches run: the test sets the close card's status itself, then puts it back as it was.
+        const answered = async () => {
+          const { id: brain } = await newBrain();
+          await owner(
+            `insert into claim (brain_id, kind, section_code, question_code, short, body, origin, state, sensitivity)
+             select $1, 'fact', q.section_code, q.code, 'Örnek', 'Örnek cümle.', 'hand', 'live', 1
+               from question q where q.brain_kind = 'company'`,
+            [brain],
+          );
+          const root = await newRound(brain);
+          expect((await turn(root)).state).toBe("done");
+          expect((await taskRow(root))?.handover).toContain("no open question");
+          const close = await owner("select 1 from task where dedupe = $1", [`close:${root}`]);
+          const skipped = (await stepsOf(root)).filter((s) => s.target === "close");
+          return { close, skipped };
+        };
+        const current = await owner<{ n: number }>(
+          "update worker_card set status = 'retired' where worker = 'research-close' and status = 'current' returning n",
         );
-        const root = await newRound(brain);
-        expect((await turn(root)).state).toBe("done");
-        expect((await taskRow(root))?.handover).toContain("no open question");
-        // Ended done through done(): the close is queued once, or, with no current close card, one step says so.
-        const card = await owner(
-          "select 1 from worker_card where worker = 'research-close' and status = 'current'",
-        );
-        const close = await owner("select 1 from task where dedupe = $1", [`close:${root}`]);
-        const skipped = (await stepsOf(root)).filter((s) => s.target === "close");
-        if (card.length > 0) {
-          expect(close).toHaveLength(1);
-          expect(skipped).toEqual([]);
-        } else {
-          expect(close).toEqual([]);
-          expect(skipped).toMatchObject([
+        try {
+          const none = await answered();
+          expect(none.close).toEqual([]);
+          expect(none.skipped).toMatchObject([
             {
               kind: "note",
               verb: "skipped",
@@ -1187,6 +1189,32 @@ export function roundTests() {
               error: "no current research-close card: the round's close was not queued",
             },
           ]);
+          const card = load(readFileSync(join(WORKERS, "research-close.yaml"), "utf8"), {
+            schema: CORE_SCHEMA,
+          }) as Record<string, unknown>;
+          const added = await owner<{ n: number }>(
+            `insert into worker_card (worker, n, card, status)
+             values ('research-close', (select coalesce(max(n), 0) + 1 from worker_card where worker = 'research-close'), $1::jsonb, 'current')
+             returning n`,
+            [JSON.stringify(card)],
+          );
+          try {
+            const one = await answered();
+            expect(one.close).toHaveLength(1);
+            expect(one.skipped).toEqual([]);
+          } finally {
+            await owner(
+              "update worker_card set status = 'retired' where worker = 'research-close' and n = $1",
+              [added[0]?.n],
+            );
+          }
+        } finally {
+          for (const c of current) {
+            await owner(
+              "update worker_card set status = 'current' where worker = 'research-close' and n = $1",
+              [c.n],
+            );
+          }
         }
       });
     });
