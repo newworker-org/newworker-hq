@@ -8,11 +8,11 @@ import { ApiFailure, api } from "../api/client.js";
 import {
   brainQuery,
   groupsQuery,
+  mapQuery,
   reportQuery,
   reportsQuery,
   thingQuery,
   useAsked,
-  useBrainMap,
 } from "../api/queries.js";
 import { Cut, Waiting } from "../sheets/parts.js";
 import { WORDS as SHEET_WORDS } from "../sheets/words.js";
@@ -57,7 +57,8 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
   });
   const older = useAsked({ ...reportQuery(slug, baski ?? ""), enabled: baski !== undefined });
   const groups = useAsked({ ...groupsQuery(slug), enabled: aim.scope !== "thing" }).data?.groups;
-  const map = useBrainMap(slug);
+  // The thing page takes its questions from the sheet: the Map is not read there.
+  const map = useAsked({ ...mapQuery(slug), enabled: aim.scope !== "thing" });
   const thing = useAsked({ ...thingQuery(slug, key), enabled: aim.scope === "thing" }).data;
 
   const latest = reports.data?.latest ?? null;

@@ -104,6 +104,11 @@ const base: Replies = {
   ],
   [`POST ${api}/reports`]: [202, { task_id: TASK }],
 };
+/** How many watchers of the Map would read it: the ones that are not switched off. */
+const asking = (queries: ReturnType<typeof open>["queries"]) =>
+  (queries.getQueryCache().find({ queryKey: ["brains", SLUG, "map"] })?.observers ?? []).filter(
+    (o) => o.options.enabled !== false,
+  ).length;
 const claimCalls = (calls: { call: string }[]) => calls.filter((c) => c.call.includes("/claims/"));
 
 afterEach(() => {
@@ -157,11 +162,17 @@ describe("the three pages", () => {
   });
 
   it("a thing: its name, and the open questions of its sheet", async () => {
-    open(`/brains/${SLUG}/reports/thing/${THING}`, base);
+    const server = open(`/brains/${SLUG}/reports/thing/${THING}`, base);
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Rapor · Örnek Kimya"),
     );
     expect(await screen.findByText("Örnek soru dokuz mu?")).toBeTruthy();
+    // Its questions come from the sheet: the page does not watch the Map (the frame's counts may).
+    const onThing = asking(server.queries);
+    cleanup();
+    const group = open(`/brains/${SLUG}/reports/group/tur0`, base);
+    expect(await screen.findByText(holeIn(AREA))).toBeTruthy();
+    expect(asking(group.queries) - onThing).toBe(1);
   });
 
   it("Bilmediklerimiz: the first seven questions, then Tümü; one label in two places is listed twice", async () => {
