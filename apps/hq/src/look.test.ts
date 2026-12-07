@@ -427,8 +427,17 @@ describe("the source", () => {
             : [`${relative(src, file)}:${i + 1}`],
         ),
     );
-    // The research window is another builder's, in flight (SW5 left it alone; it follows).
-    expect(caps.filter((at) => !/^research[/\\]/.test(at))).toEqual([]);
+    // The research window is another builder's, in flight: its capitals labels are pinned line by
+    // line, so the list can only shrink. The follow-up ("Capitals in research/", after SW5) sets them
+    // in sentence case and empties this list.
+    expect(caps).toEqual([
+      "research/words.ts:26",
+      "research/words.ts:27",
+      "research/words.ts:28",
+      "research/words.ts:31",
+      "research/words.ts:34",
+      "research/words.ts:47",
+    ]);
   });
 
   it("sets no inline style: every colour and size comes from index.css", () => {
