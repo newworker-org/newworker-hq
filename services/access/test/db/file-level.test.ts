@@ -63,18 +63,28 @@ type Part = { body: string; pii?: boolean; person?: boolean };
 async function newFile(
   brain: string,
   parts: Part[],
-  o: { title?: string; path?: string | null; sortedBy?: string | null; fetchedAt?: string } = {},
+  o: {
+    title?: string;
+    path?: string | null;
+    sortedBy?: string | null;
+    fetchedAt?: string;
+    meta?: Record<string, unknown>;
+    state?: string;
+  } = {},
 ) {
   const rec = (
     await owner<{ id: string }>(
-      `insert into record (brain_id, kind, origin, title, path, state, sensitivity, sorted_by, fetched_at)
-       values ($1, 'file', 'upload', $2, $3, 'read', 3, $4, coalesce($5::timestamptz, now())) returning id::text`,
+      `insert into record (brain_id, kind, origin, title, path, state, sensitivity, sorted_by, fetched_at, meta)
+       values ($1, 'file', 'upload', $2, $3, $7, 3, $4, coalesce($5::timestamptz, now()), $6::jsonb)
+       returning id::text`,
       [
         brain,
         o.title ?? "Örnek fiyat listesi.pdf",
         o.path ?? "Satış",
         o.sortedBy ?? null,
         o.fetchedAt ?? null,
+        JSON.stringify(o.meta ?? {}),
+        o.state ?? "read",
       ],
     )
   )[0]?.id as string;
@@ -335,6 +345,35 @@ describe("a dropped file's level (SL1a)", () => {
     await run(brain, fits.rec);
     expect(levelCalls()).toHaveLength(1);
     expect(await recordOf(fits.rec)).toMatchObject({ sensitivity: 2, sorted_by: "model" });
+  });
+
+  it("a short file whose reader left pages or text out stays 3 by rule long, with no call", async () => {
+    // A cover page the model could read, and pages it never saw: scanned pages waiting for text recognition, or text
+    // the reader cut. The model never levels text it did not read.
+    const brain = await newBrain();
+    const max = config.fileLevel.firstChars;
+    for (const meta of [
+      { ocr_pages: [2] },
+      { cut: [{ page: 3 }] },
+      { ocr_pages: [2, 3], cut: ["x"] },
+    ]) {
+      const f = await newFile(brain, [{ body: "Örnek ön yazı. [level 2 0.95]" }], { meta });
+      expect(
+        await data.fileLevel.read(brain, f.rec, max, config.fileLevel.cutAfter),
+        JSON.stringify(meta),
+      ).toMatchObject({ whole: false });
+      const { id } = await run(brain, f.rec);
+      expect(levelCalls()).toEqual([]);
+      expect(await recordOf(f.rec)).toEqual({ sensitivity: 3, sorted_by: "rule", sort_conf: null });
+      expect(await levelSteps(id)).toMatchObject([{ state: "ok", error: "kept 3: rule long" }]);
+    }
+    // Empty lists mean nothing was left out: the file goes to the model.
+    const done = await newFile(brain, [{ body: "Örnek ön yazı. [level 2 0.95]" }], {
+      meta: { ocr_pages: [], cut: [] },
+    });
+    await run(brain, done.rec);
+    expect(levelCalls()).toHaveLength(1);
+    expect(await recordOf(done.rec)).toMatchObject({ sensitivity: 2, sorted_by: "model" });
   });
 
   it("a file written lower never carries a passage with personal data down", async () => {

@@ -35,8 +35,8 @@ export type FileForLevel = {
   /** The first passages in passage_record_order, joined, at most firstChars characters. */
   firstText: string;
   /**
-   * True only when firstText is the whole text of the file: every passage was read, none was cut, and the joined
-   * text fits in firstChars. A file longer than what the model is sent stays 3 (work/file-level.ts, rule "long").
+   * True only when firstText is the whole text of the file: the reader left no page and no text out (record.meta
+   * ocr_pages and cut), every passage was read, none was cut, and the joined text fits in firstChars. A file longer than what the model is sent stays 3 (work/file-level.ts, rule "long").
    */
   whole: boolean;
 };
@@ -56,8 +56,13 @@ export async function readForLevel(
       doc_kind: string | null;
       held: boolean;
       cut_before: boolean;
+      unread: boolean;
     }>(
-      `select r.title, r.path, r.doc_kind, b.hold_level3 as held, r.fetched_at < $3::timestamptz as cut_before
+      // unread: the reader left pages for text recognition (meta.ocr_pages) or left text out (meta.cut). Anything
+      // there but an empty list counts, so a value of an odd shape errs to "long".
+      `select r.title, r.path, r.doc_kind, b.hold_level3 as held, r.fetched_at < $3::timestamptz as cut_before,
+              coalesce((r.meta ? 'ocr_pages' and r.meta -> 'ocr_pages' <> '[]'::jsonb)
+                    or (r.meta ? 'cut' and r.meta -> 'cut' <> '[]'::jsonb), false) as unread
          from record r join brain b on b.id = r.brain_id
         where r.brain_id = $1 and r.id = $2 and r.origin = 'upload'
           and r.sorted_by is null and r.removed_at is null`,
@@ -81,6 +86,7 @@ export async function readForLevel(
     const passages = counts[0]?.n ?? 0;
     const joined = first.map((p) => p.body).join("\n\n");
     const whole =
+      !row.unread &&
       passages <= first.length &&
       first.every((p) => p.len <= firstChars) &&
       joined.length <= firstChars;
