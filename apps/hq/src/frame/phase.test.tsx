@@ -52,7 +52,7 @@ function Harness({
 async function panel(ui: ReactNode) {
   const user = userEvent.setup();
   render(ui);
-  await user.click(screen.getByRole("button", { name: /^(Sıradaki|Sonraki faza hazır|Son faz)/ }));
+  await user.click(screen.getByRole("button", { name: /^(Sıradaki|Sonraki aşamaya hazır|Son aşama)/ }));
   return { user, win: await screen.findByRole("dialog") };
 }
 
@@ -69,9 +69,9 @@ describe("the rules of a phase (phases.ts)", () => {
   it("the line says the first missing item, or that the next phase is ready", () => {
     expect(nextLine("P0", {})).toBe("Sıradaki: Dış Beyin onaylandı");
     const all: Ticks = Object.fromEntries(GATES.P1.map((i) => [i.id, system()]));
-    expect(nextLine("P1", all)).toBe("Sonraki faza hazır");
+    expect(nextLine("P1", all)).toBe("Sonraki aşamaya hazır");
     expect(nextLine("P2", {})).toBe("Sıradaki: İlk paket geldi");
-    expect(nextLine("P5", {})).toBe("Son faz");
+    expect(nextLine("P5", {})).toBe("Son aşama");
   });
 
   it("a move leaves open what every gate it crosses is missing; backwards leaves nothing", () => {
@@ -102,7 +102,7 @@ describe("the phase panel", () => {
     expect(item("p0-dis-beyin").getAttribute("data-done")).toBe("true");
     // The system's item has no box: only a person ticks by hand.
     expect(within(item("p0-dis-beyin")).queryByRole("checkbox")).toBeNull();
-    expect(item("p0-gorusme").textContent).toContain("elle işaretlenir");
+    expect(item("p0-gorusme").textContent).toContain("Elle işaretlenir");
     await user.click(within(win).getByRole("checkbox", { name: "Görüşme yapıldı" }));
     expect(item("p0-gorusme").textContent).toContain("elle · ÖK · 5 Ara");
     expect(item("p0-gorusme").getAttribute("data-done")).toBe("true");
@@ -116,8 +116,8 @@ describe("the phase panel", () => {
     const move = vi.fn();
     const full: Ticks = Object.fromEntries(GATES.P1.map((i) => [i.id, system()]));
     const { user, win } = await panel(<Harness phase="P1" start={full} move={move} />);
-    expect(screen.getByRole("button", { name: "Sonraki faza hazır", hidden: true })).toBeTruthy();
-    await user.click(within(win).getByRole("button", { name: "Sonraki faza geç" }));
+    expect(screen.getByRole("button", { name: "Sonraki aşamaya hazır", hidden: true })).toBeTruthy();
+    await user.click(within(win).getByRole("button", { name: "Sonraki aşamaya geç" }));
     const sure = await screen.findByRole("dialog", { name: /Görüşüldü → Açıldı/ });
     // Leaving P1 ends the share link: the confirm says it.
     expect(within(sure).getByText("Paylaşım bağlantısı kapanır, hesaplar açılır.")).toBeTruthy();
@@ -151,7 +151,7 @@ describe("the phase panel", () => {
     const move = vi.fn();
     const { user, win } = await panel(<Harness phase="P3" move={move} />);
     await user.click(within(win).getByRole("button", { name: "Aşama seç" }));
-    const phases = within(win).getByRole("list", { name: "Fazlar" });
+    const phases = within(win).getByRole("list", { name: "Aşamalar" });
     expect(within(phases).getAllByRole("button")).toHaveLength(6);
     expect(
       within(phases).getByRole("button", { name: "Veri yükleniyor" }).hasAttribute("disabled"),
@@ -178,7 +178,7 @@ describe("the phase panel", () => {
 
   it("the last phase has no list to leave, and no way forward", async () => {
     const { win } = await panel(<Harness phase="P5" />);
-    expect(within(win).getByText("Son faz. Geçilecek bir şey kalmadı.")).toBeTruthy();
+    expect(within(win).getByText("Son aşama. Geçilecek bir şey kalmadı.")).toBeTruthy();
     expect(within(win).queryByRole("button", { name: /geç/ })).toBeNull();
     expect(within(win).getByRole("button", { name: "Aşama seç" })).toBeTruthy();
   });

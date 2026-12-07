@@ -1,5 +1,5 @@
 // The phase in the bar, for newworker only: six squares, the phase's name, the line "Sıradaki: …"
-// (or "Sonraki faza hazır"), and the panel it opens: the gate's list with the system's ticks and the hand
+// (or "Sonraki aşamaya hazır"), and the panel it opens: the gate's list with the system's ticks and the hand
 // ticks ("elle"), the move to the next phase, the picker (any phase, backwards too, nothing is
 // deleted) and the confirm window that lists what is missing. The rules are in phases.ts.
 //
@@ -153,7 +153,7 @@ function Item({ item, source }: { item: GateItem; source: PhaseSource }) {
           <label htmlFor={`gate-${item.id}`}>{item.text}</label>
         )}
         <span className="block text-[12px] text-grey-5">
-          {tick ? tick.note : item.auto ? "Otomatik: henüz olmadı" : "elle işaretlenir"}
+          {tick ? tick.note : item.auto ? "Otomatik: henüz olmadı" : "Elle işaretlenir"}
         </span>
       </span>
     </li>
@@ -264,7 +264,7 @@ function Panel({
             </div>
             <div className="px-5 py-3">
               {phase === "P5" ? (
-                <p className="py-2 text-grey-6">Son faz. Geçilecek bir şey kalmadı.</p>
+                <p className="py-2 text-grey-6">Son aşama. Geçilecek bir şey kalmadı.</p>
               ) : (
                 <ul aria-label="Geçiş listesi">
                   {GATES[phase].map((item) => (
@@ -274,7 +274,7 @@ function Panel({
               )}
             </div>
             {picking && (
-              <ul aria-label="Fazlar" className="mx-5 mb-3 border border-grey-2">
+              <ul aria-label="Aşamalar" className="mx-5 mb-3 border border-grey-2">
                 {PHASE_LIST.map((p) => (
                   <li key={p} className="border-b border-grey-2 last:border-b-0">
                     <button
@@ -302,7 +302,7 @@ function Panel({
               </button>
               {next && (
                 <button type="button" className={main} onClick={() => setTo(next)}>
-                  {missing.length === 0 ? "Sonraki faza geç" : "Eksiklerle geç"}
+                  {missing.length === 0 ? "Sonraki aşamaya geç" : "Eksiklerle geç"}
                 </button>
               )}
             </div>
@@ -328,7 +328,7 @@ function Panel({
 }
 
 /**
- * The phase in the bar: the squares and the name, then "Sıradaki: …" (or "Sonraki faza hazır"), which opens
+ * The phase in the bar: the squares and the name, then "Sıradaki: …" (or "Sonraki aşamaya hazır"), which opens
  * the panel. Only newworker's own view draws it: the caller does not call it in Onlar. Without a
  * source that can tick and move, only the squares and the name are drawn.
  */
