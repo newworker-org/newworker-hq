@@ -894,16 +894,35 @@ describe("clash groups", () => {
       // A group with the pair written the wrong way round.
       const g1 = await group();
       const p1 = await pair();
-      await item(b.id, { kind: "clash", claim: p1.x, group: g1, payload: { other_claim_ids: [p1.y] } });
+      await item(b.id, {
+        kind: "clash",
+        claim: p1.x,
+        group: g1,
+        payload: { other_claim_ids: [p1.y] },
+      });
       expect((await decideGroup(g1, decision)).closed).toBe(1);
       expect(await live(p1.y)).toBe(decision === "take_new");
       expect(await live(p1.x)).toBe(decision === "keep_old");
       // A group with the pair written both ways round: one decision, one fact live.
       const g2 = await group();
       const p2 = await pair();
-      await asOwner("update claim set state = 'proposed', trust = 'draft' where id = $1", [p2.y], true);
-      await item(b.id, { kind: "clash", claim: p2.x, group: g2, payload: { other_claim_ids: [p2.y] } });
-      await item(b.id, { kind: "clash", claim: p2.y, group: g2, payload: { other_claim_ids: [p2.x] } });
+      await asOwner(
+        "update claim set state = 'proposed', trust = 'draft' where id = $1",
+        [p2.y],
+        true,
+      );
+      await item(b.id, {
+        kind: "clash",
+        claim: p2.x,
+        group: g2,
+        payload: { other_claim_ids: [p2.y] },
+      });
+      await item(b.id, {
+        kind: "clash",
+        claim: p2.y,
+        group: g2,
+        payload: { other_claim_ids: [p2.x] },
+      });
       expect((await decideGroup(g2, decision)).closed).toBe(2);
       expect(await live(p2.y)).toBe(decision === "take_new");
       expect(await live(p2.x)).toBe(decision === "keep_old");
