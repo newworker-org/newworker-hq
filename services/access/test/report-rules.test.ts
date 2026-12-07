@@ -110,6 +110,16 @@ describe("numbersHeld", () => {
     expect(numbersHeld("Sayı yok.", [])).toBe(true);
     expect(numbersHeld("12 Mart.", ["Tarih 12.03.2026"])).toBe(true);
   });
+  it("reads Turkish thousands and decimals as numbers: a piece of a number is not held", () => {
+    expect(numbersHeld("Tutar 500 TL.", ["Örnek tutar 2.500 TL"])).toBe(false);
+    expect(numbersHeld("Tutar 000 TL.", ["Örnek tutar 2.500 TL"])).toBe(false);
+    expect(numbersHeld("Tutar 2 TL.", ["Örnek tutar 2.000 TL"])).toBe(false);
+    expect(numbersHeld("Oran 25.", ["Örnek oran 2,5"])).toBe(false);
+    expect(numbersHeld("Oran 2,5.", ["Örnek oran 2,50"])).toBe(true);
+    expect(numbersHeld("Tutar 1.250.000 TL.", ["Örnek tutar 1250000 TL"])).toBe(true);
+    expect(numbersHeld("Tutar 2.500,75 TL.", ["Örnek tutar 2500,75 TL"])).toBe(true);
+    expect(numbersHeld("Tutar 500 TL.", ["Örnek tutar 1.250.500 TL"])).toBe(false);
+  });
 });
 
 describe("the body, the links and the prune", () => {

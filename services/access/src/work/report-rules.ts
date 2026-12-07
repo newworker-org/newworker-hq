@@ -124,13 +124,33 @@ export const refsOf = (sums: GroupSum[]): Set<string> =>
 // ---------- the number check ----------
 
 const RUN = /\d+(?:[.,]\d+)*/g;
-const bare = (run: string): string => run.replace(/[.,]/g, "");
+
+/** A number as digits with no leading zeros and, after a ".", no trailing zeros: "007" is "7", "2,50" is "2.5". */
+function canon(whole: string, part: string): string {
+  const w = whole.replace(/^0+(?=\d)/, "");
+  const p = part.replace(/0+$/, "");
+  return p === "" ? w : `${w}.${p}`;
+}
 
 /**
- * Every run of digits in a sentence, with "." and "," between digits taken out ("2.500" is "2500"), must stand the same
- * way in the text of at least one fact the sentence cites (a fact's own run also counts by its pieces: "12.03.2026"
- * holds "12"). A sentence with no digits holds. Numbers written as words ("üç bin") are not checked: that needs the
- * language, and the refs and the facts stay the sentence's proof for them.
+ * What a run of digits says, read the Turkish way: "." between groups of three is the thousands ("2.500" is 2500), ","
+ * is the decimal ("2,5" is 2.5), a lone "." not followed by three digits is a decimal too ("2.5"). Anything else (a
+ * date "12.03.2026", a list "1,2,3") is kept as written. So "500" never equals "2.500", and "2.500" equals "2500".
+ */
+function numberOf(run: string): string {
+  let m = /^(\d{1,3}(?:\.\d{3})+)(?:,(\d+))?$/.exec(run);
+  if (m) return canon((m[1] as string).replaceAll(".", ""), m[2] ?? "");
+  m = /^(\d+)(?:[,.](\d+))?$/.exec(run);
+  if (m) return canon(m[1] as string, m[2] ?? "");
+  return `as written ${run}`;
+}
+
+/**
+ * Every run of digits in a sentence must say the same number as a run in the text of at least one fact the sentence
+ * cites, compared as numbers read the Turkish way (numberOf). A fact's run with two or more separators that is not a
+ * number (a date: "12.03.2026") also holds its pieces ("12", "03", "2026"); a number's pieces never count, so "500" is
+ * not held by "2.500". A sentence with no digits holds. Numbers written as words ("üç bin") are not checked: that needs
+ * the language, and the refs and the facts stay the sentence's proof for them.
  */
 export function numbersHeld(sentence: string, cited: string[]): boolean {
   const runs = sentence.match(RUN);
@@ -138,11 +158,14 @@ export function numbersHeld(sentence: string, cited: string[]): boolean {
   const known = new Set<string>();
   for (const text of cited) {
     for (const run of text.match(RUN) ?? []) {
-      known.add(bare(run));
-      for (const piece of run.split(/[.,]/)) known.add(piece);
+      const said = numberOf(run);
+      known.add(said);
+      if (said.startsWith("as written ")) {
+        for (const piece of run.split(/[.,]/)) known.add(numberOf(piece));
+      }
     }
   }
-  return runs.every((run) => known.has(bare(run)));
+  return runs.every((run) => known.has(numberOf(run)));
 }
 
 /** Sentences whose numbers are held by the facts they cite; the count of the others. `textOf` gives a ref's fact text. */
