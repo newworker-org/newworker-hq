@@ -27,7 +27,7 @@ import { readSerperKey, readWebSearchConfig } from "../search/config.js";
 import { readModelSettings } from "../settings.js";
 import { readAskConfig } from "../work/ask-config.js";
 import { createHandlers } from "../work/handlers.js";
-import { poolSizeFor, readSlots, runPool, slotsDoNotFit } from "../work/pool.js";
+import { poolSizeFor, readSlots, runPool, slotsDoNotFit, slotsTight } from "../work/pool.js";
 import type { Handler } from "../work/run.js";
 import { meaningFromEnv, readSearchConfig } from "../work/search-config.js";
 
@@ -85,11 +85,14 @@ export async function workRun(
   try {
     const data = createData(pool);
     await data.checkLogin();
-    const tooMany = slotsDoNotFit(slots.slots, await data.connectionRoom());
+    const room = await data.connectionRoom();
+    const tooMany = slotsDoNotFit(slots.slots, room.total);
     if (tooMany !== null) {
       say(tooMany);
       return 2;
     }
+    const tight = slotsTight(slots.slots, room.free);
+    if (tight !== null) say(tight);
     const deps = {
       data,
       provider,

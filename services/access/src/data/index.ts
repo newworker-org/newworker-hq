@@ -334,21 +334,35 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
      * The service runs this before it takes requests.
      */
     /**
-     * Review L1, finding 5: how many connections this login may hold at once: the server's max_connections less those
-     * kept for superusers, and the login's own limit when it has one. The loop (pnpm work:run) refuses to start with
-     * more tasks at once than that leaves room for.
+     * Review L1, finding 5, and its second look, finding 2: the room this login has for connections. "total": the
+     * server's max_connections less those kept for superusers and for pg_use_reserved_connections (PostgreSQL 16 and
+     * later), or the login's own limit when that is less. "free": the same less the connections in use now by every
+     * other client (the access service, the record service, a second loop), this check's own left out. The loop
+     * (pnpm work:run) refuses to start when its pool cannot fit in "total", and warns when it does not fit in "free".
+     * Behind a pooler (PgBouncer, Supavisor) these are the server's numbers, not the pooler's: it cannot know.
      */
     connectionRoom: () =>
       asLogin(pool, async (tx) => {
-        const rows = await tx.query<{ server: number; own: number }>(
+        const rows = await tx.query<{ server: number; others: number; own: number; mine: number }>(
           `select current_setting('max_connections')::int
-                    - current_setting('superuser_reserved_connections')::int as server,
-                  r.rolconnlimit as own
+                    - current_setting('superuser_reserved_connections')::int
+                    - coalesce(nullif(current_setting('reserved_connections', true), '')::int, 0) as server,
+                  (select count(*)::int from pg_catalog.pg_stat_activity a
+                    where a.backend_type = 'client backend' and a.pid <> pg_backend_pid()) as others,
+                  r.rolconnlimit as own,
+                  (select count(*)::int from pg_catalog.pg_stat_activity a
+                    where a.backend_type = 'client backend' and a.pid <> pg_backend_pid()
+                      and a.usename = session_user) as mine
              from pg_catalog.pg_roles r where r.rolname = session_user`,
         );
         const row = rows[0];
         if (!row) throw new Error("The database did not say who this login is.");
-        return row.own >= 0 ? Math.min(row.server, row.own) : row.server;
+        const total = row.own >= 0 ? Math.min(row.server, row.own) : row.server;
+        const free =
+          row.own >= 0
+            ? Math.min(row.server - row.others, row.own - row.mine)
+            : row.server - row.others;
+        return { total, free: Math.max(0, free) };
       }),
     checkLogin: async () => {
       const me = await asLogin(pool, async (tx) => {

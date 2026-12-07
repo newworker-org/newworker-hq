@@ -36,11 +36,21 @@ export function poolSizeFor(slots: number): number {
   return Math.max(10, 2 * slots + 4);
 }
 
-/** Null when the pool for `slots` fits in `room` connections; else why the loop cannot start. */
-export function slotsDoNotFit(slots: number, room: number): string | null {
+/**
+ * Null when the pool for `slots` can fit in the login's `total` room (src/data/index.ts, connectionRoom); else why the
+ * loop cannot start. Behind a pooler the room is the server's, not the pooler's: this check cannot know it.
+ */
+export function slotsDoNotFit(slots: number, total: number): string | null {
   const need = poolSizeFor(slots);
-  if (need <= room) return null;
-  return `HQ_WORK_SLOTS=${slots} needs ${need} database connections, and the database allows this login ${room}. Set HQ_WORK_SLOTS lower, or let the login hold more connections.`;
+  if (need <= total) return null;
+  return `HQ_WORK_SLOTS=${slots} needs ${need} database connections, and the database allows this login ${total}. Set HQ_WORK_SLOTS lower, or let the login hold more connections.`;
+}
+
+/** Null when the pool for `slots` fits in the connections `free` now; else a plain warning. The loop still starts. */
+export function slotsTight(slots: number, free: number): string | null {
+  const need = poolSizeFor(slots);
+  if (need <= free) return null;
+  return `Warning: HQ_WORK_SLOTS=${slots} needs up to ${need} database connections, and only ${free} are free now: the other services share this room. Tasks may wait for a connection. Set HQ_WORK_SLOTS lower if they do.`;
 }
 
 /** The number of tasks at once from the environment, or why the value cannot be used. */

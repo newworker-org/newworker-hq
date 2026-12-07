@@ -810,8 +810,22 @@ export function loopTests() {
 
       it("the database leaves this login room for the pool of 8 tasks at once (review L1, finding 5)", async () => {
         const room = await data.connectionRoom();
-        expect(room).toBeGreaterThan(0);
-        expect(slotsDoNotFit(8, room)).toBeNull();
+        expect(room.total).toBeGreaterThan(0);
+        expect(slotsDoNotFit(8, room.total)).toBeNull();
+      });
+
+      it("the room free now leaves out the connections other clients hold (second look at L1, finding 2)", async () => {
+        const before = await data.connectionRoom();
+        // Three more clients hold a connection each, as the access and record services would.
+        const held = [1, 2, 3].map(() => new pg.Client({ connectionString: ACCESS_URL }));
+        await Promise.all(held.map((c) => c.connect()));
+        try {
+          const now = await data.connectionRoom();
+          expect(now.total).toBe(before.total);
+          expect(now.free).toBeLessThanOrEqual(before.free - 3);
+        } finally {
+          await Promise.all(held.map((c) => c.end()));
+        }
       });
 
       it("three tasks of a round at once against a cap that fits two: spent plus held never passes it", async () => {

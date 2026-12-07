@@ -13,7 +13,7 @@ const ticks: { next: (deps: LoopDeps, background: Background) => Promise<StartRe
 vi.mock("../src/work/run.js", () => ({
   tickStart: (deps: LoopDeps, background: Background) => ticks.next(deps, background),
 }));
-const { poolSizeFor, runPool, slotsDoNotFit } = await import("../src/work/pool.js");
+const { poolSizeFor, runPool, slotsDoNotFit, slotsTight } = await import("../src/work/pool.js");
 
 const deps = {} as LoopDeps;
 const end = (task: string, more: Partial<Exclude<RunEnd, { state: "lost" }>> = {}): RunEnd => ({
@@ -97,6 +97,11 @@ describe("the loop's own waits (review L1, finding 5)", () => {
     expect(slotsDoNotFit(8, 20)).toBeNull();
     expect(slotsDoNotFit(8, 19)).toMatch(
       /HQ_WORK_SLOTS=8 needs 20 database connections.*allows this login 19/,
+    );
+    // Second look at L1, finding 2: what other clients hold now only warns.
+    expect(slotsTight(8, 20)).toBeNull();
+    expect(slotsTight(8, 12)).toMatch(
+      /needs up to 20 .*only 12 are free now: the other services share/,
     );
   });
 });
