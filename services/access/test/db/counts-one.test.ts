@@ -79,7 +79,7 @@ describe("one count of bilgi and of boşluk", () => {
     expect(map.sections.reduce((n, s) => n + s.claims, 0)).toBe(bilgi);
     expect(map.things.find((t) => t.id === about)?.claims).toBe(1);
 
-    const pool = nodePool(ACCESS_URL);
+    const pool = nodePool(ACCESS_URL, () => {});
     try {
       const read = (of?: { section?: string; things?: string[] }) =>
         work(pool, (tx) => inBrain(tx, brain.id, () => tally(tx, brain.id, "company", of)));
