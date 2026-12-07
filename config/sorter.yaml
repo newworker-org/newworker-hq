@@ -32,5 +32,5 @@ file_level:
   # small letters). Whole words only.
   people_words: [cv, ozgecmis, bordro, personel, maas, ucret, saglik, kimlik, insan kaynaklari, ik, aday, izin,
                  payroll, resume, employee, salary, medical, health, hr]
-  first_chars: 4000     # characters of the first page sent to the model
+  first_chars: 4000     # the most characters of text sent to the model; a longer file stays 3 with no call
   sure_min: 0.7         # the model's level is kept only at or above this

@@ -9,7 +9,8 @@
 // record_level_changed, passage_inherit and claim_level move them, and a passage with personal data stays at 3.
 //
 // Bounded: the share of passages with personal data is one count over the record's passages (index passage_record);
-// the first page reads at most FIRST_PASSAGES passages in passage_record_order, each cut in the database.
+// the first page reads at most FIRST_PASSAGES passages in passage_record_order, each cut in the database. Whether
+// that was the whole file is told by the count and the lengths (whole).
 
 import { inBrain, type Tx } from "./tx.js";
 
@@ -27,6 +28,11 @@ export type FileForLevel = {
   piiPassages: number;
   /** The first passages in passage_record_order, joined, at most firstChars characters. */
   firstText: string;
+  /**
+   * True only when firstText is the whole text of the file: every passage was read, none was cut, and the joined
+   * text fits in firstChars. A file longer than what the model is sent stays 3 (work/file-level.ts, rule "long").
+   */
+  whole: boolean;
 };
 
 /** The file, or null when it is not an upload waiting for its level in this Brain. */
@@ -57,24 +63,28 @@ export async function readForLevel(
          from passage where record_id = $2 and brain_id = $1`,
       [brainId, recordId],
     );
-    const first = await tx.query<{ body: string }>(
-      `select left(body, $3) as body from passage
+    const first = await tx.query<{ body: string; len: number }>(
+      `select left(body, $3) as body, length(body) as len from passage
         where record_id = $2 and brain_id = $1
         order by page, start_char, id
         limit $4`,
       [brainId, recordId, firstChars, FIRST_PASSAGES],
     );
+    const passages = counts[0]?.n ?? 0;
+    const joined = first.map((p) => p.body).join("\n\n");
+    const whole =
+      passages <= first.length &&
+      first.every((p) => p.len <= firstChars) &&
+      joined.length <= firstChars;
     return {
       title: row.title,
       path: row.path,
       docKind: row.doc_kind,
       held: row.held,
-      passages: counts[0]?.n ?? 0,
+      passages,
       piiPassages: counts[0]?.pii ?? 0,
-      firstText: first
-        .map((p) => p.body)
-        .join("\n\n")
-        .slice(0, firstChars),
+      firstText: joined.slice(0, firstChars),
+      whole,
     };
   });
 }

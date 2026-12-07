@@ -18,6 +18,7 @@ const plain = {
   docKind: null,
   passages: 10,
   piiPassages: 0,
+  whole: true,
 };
 
 describe("the file's level", () => {
@@ -85,6 +86,8 @@ describe("the file's level", () => {
     expect(ruleKeeps({ ...plain, passages: 20000, piiPassages: 1 }, rules)).toBe("pii");
     expect(ruleKeeps({ ...plain, passages: 100, piiPassages: 0 }, rules)).toBeNull();
     expect(ruleKeeps({ ...plain, passages: 0 }, rules)).toBeNull();
+    // A file longer than what the model would be sent stays 3: the model never levels text it did not read.
+    expect(ruleKeeps({ ...plain, whole: false }, rules)).toBe("long");
 
     // The step: a rule keeps 3 and asks nothing.
     const asked: unknown[] = [];

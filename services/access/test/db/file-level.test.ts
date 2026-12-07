@@ -279,6 +279,47 @@ describe("a dropped file's level (SL1a)", () => {
     expect(await level2Read(brain, f.rec)).toEqual({ facts: [], seen: [] });
   });
 
+  it("a file longer than what the model is sent stays 3 by rule, with no call, whatever its first page says", async () => {
+    const brain = await newBrain();
+    const max = config.fileLevel.firstChars;
+    // Page 1 is clean and asks for 2; a late passage holds a name and a pay figure, with no span and no person thing.
+    const late = "Örnek Ayşe, muhasebe, aylık 85.000 TL.";
+    const long = await newFile(brain, [
+      { body: "Örnek işletme el kitabı. [level 2 0.95]" },
+      { body: "x".repeat(max) },
+      { body: late },
+    ]);
+    const { id } = await run(brain, long.rec);
+    expect(levelCalls()).toEqual([]);
+    expect(await recordOf(long.rec)).toEqual({ sensitivity: 3, sorted_by: "rule", sort_conf: null });
+    expect(await levelSteps(id)).toMatchObject([{ state: "ok", error: "kept 3: rule long" }]);
+    expect(await level2Read(brain, long.rec)).toEqual({ facts: [], seen: [] });
+
+    // More passages than the first page reads, each short: also long.
+    const many = await newFile(
+      brain,
+      Array.from({ length: 41 }, (_, i) => ({ body: `Örnek satır ${i}. [level 2 0.95]` })),
+    );
+    expect(await data.fileLevel.read(brain, many.rec, max)).toMatchObject({ whole: false });
+    await run(brain, many.rec);
+    expect(levelCalls()).toEqual([]);
+    expect(await recordOf(many.rec)).toMatchObject({ sensitivity: 3, sorted_by: "rule" });
+
+    // One passage longer than first_chars on its own: long.
+    const one = await newFile(brain, [{ body: `Örnek. [level 2 0.95] ${"y".repeat(max)}` }]);
+    expect(await data.fileLevel.read(brain, one.rec, max)).toMatchObject({ whole: false });
+
+    // At the limit: a text of exactly first_chars, joined, is whole and goes to the model.
+    const head = "Örnek fiyat. [level 2 0.9]";
+    const fits = await newFile(brain, [{ body: head }, { body: "z".repeat(max - head.length - 2) }]);
+    const read = await data.fileLevel.read(brain, fits.rec, max);
+    expect(read).toMatchObject({ whole: true });
+    expect(read?.firstText.length).toBe(max);
+    await run(brain, fits.rec);
+    expect(levelCalls()).toHaveLength(1);
+    expect(await recordOf(fits.rec)).toMatchObject({ sensitivity: 2, sorted_by: "model" });
+  });
+
   it("a file written lower never carries a passage with personal data down", async () => {
     // The database's own backstop, under the rule: a write of 2 leaves the marked passage and a person's fact at 3.
     const brain = await newBrain();
@@ -445,7 +486,7 @@ describe("a dropped file's level (SL1a)", () => {
     await owner("analyze passage");
 
     const file = await data.fileLevel.read(brain, rec, config.fileLevel.firstChars);
-    expect(file).toMatchObject({ passages: 20000, piiPassages: 200, held: false });
+    expect(file).toMatchObject({ passages: 20000, piiPassages: 200, held: false, whole: false });
     expect(file?.firstText.length).toBeLessThanOrEqual(config.fileLevel.firstChars);
 
     // The two reads use the record's index, never a scan of every passage.
