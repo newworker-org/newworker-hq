@@ -1,5 +1,7 @@
 // "Ne kattı": the eleven counts, a line with the sizes, the bars by area, and the one line on what went in
 // without waiting. Everything is counted, nothing is listed: a count opens nothing (there is no read behind it).
+// Every number is a kept row of the drop's tally: the total line's bilgi is `facts`, the line on what went in
+// without waiting is `facts:live`, a bar is `area:<code>`. A drop keeps no boşluk count, so none is shown.
 
 import { mapQuery, useAsked } from "../api/queries.js";
 import { AREA_BG, pick } from "../map/colours.js";
