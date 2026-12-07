@@ -933,11 +933,12 @@ export function loopTests() {
         await asOwner("update task set state = 'stopped' where id = $1", [late]);
       }, 15_000);
 
-      it("a stop gives the runs still going after the grace back: queued, no lease, no hold, no take burned", async () => {
+      it("a stop gives the runs still going after the grace back: each call cut and costed at its hold, queued, no lease, no take burned", async () => {
         const w = await newWorker({ budget: { usd: "0.5", seconds: 600 } });
         const ids = [await newTask(w), await newTask(w), await newTask(w)];
         const provider = new Counting(clock);
-        // The calls stay on their way until the test lets them answer, after the stop reached the runs.
+        // The calls do not answer within the grace, nor within the settle: the provider ignores the cut and answers
+        // only when the test lets it, after the loop has ended.
         let answer!: () => void;
         const gate = new Promise<void>((r) => {
           answer = r;
@@ -968,26 +969,40 @@ export function loopTests() {
         expect(held.every((r) => Number(r?.held_usd) > 0)).toBe(true);
         const at = performance.now();
         stop.abort();
-        // The grace passes, the stop reaches the runs; then their calls answer and write their steps.
-        await new Promise((r) => setTimeout(r, 500));
-        answer();
+        // The grace passes, the stop reaches the runs and cuts their calls; the loop ends with no answer.
         await ran;
         expect(performance.now() - at).toBeLessThan(5_000);
+        expect(provider.onWay).toBe(3);
         expect(
           lines.some((l) => l.includes("3 task(s) still running after 0.3 s are given back")),
         ).toBe(true);
-        for (const id of ids) {
-          expect(await taskRow(id)).toMatchObject({
-            state: "queued",
-            attempts: 0,
-            lease_until: null,
-            held_usd: "0",
-          });
-          expect((await stepsOf(id)).filter((st) => st.kind === "model")).toHaveLength(1);
-        }
+        const settled = async () => {
+          for (const [i, id] of ids.entries()) {
+            const hold = held[i]?.held_usd ?? "";
+            // Maybe billed (events.md, "Money", rule 4): the step costs the whole hold, never 0.
+            expect(await taskRow(id)).toMatchObject({
+              state: "queued",
+              attempts: 0,
+              lease_until: null,
+              held_usd: "0",
+              spent_usd: hold,
+            });
+            const model = (await stepsOf(id)).filter((st) => st.kind === "model");
+            expect(model).toHaveLength(1);
+            expect(model[0]).toMatchObject({ state: "failed", cost_usd: hold });
+            expect(model[0]?.error).toContain("may have been billed");
+            expect(model[0]?.error).toContain("CallCut");
+          }
+        };
+        await settled();
         expect(
           await asOwner("select 1 from worker_beat where task_id = any($1::uuid[])", [ids]),
         ).toEqual([]);
+        // A late reply after the cut is not read: no second step, no money moves.
+        answer();
+        while (provider.onWay > 0) await new Promise((r) => setTimeout(r, 20));
+        await new Promise((r) => setTimeout(r, 100));
+        await settled();
         // Not left for another test's loop.
         await asOwner("update task set state = 'stopped' where id = any($1::uuid[])", [ids]);
       }, 15_000);

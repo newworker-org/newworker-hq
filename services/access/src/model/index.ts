@@ -232,7 +232,43 @@ export type ModelDeps = {
    * input tokens one search's results may add to the call (they are billed as input).
    */
   toolPrices?: { web_search: { usdPerSearch: string; resultTokensMax: number } };
+  /**
+   * Second look at L1, finding 1: fired when the loop process stops (src/work/pool.ts, after its grace). A call on
+   * its way is cut at once and settled as any failure with no status: it may have been billed, so its step costs its
+   * hold (events.md, "Money", rule 4). A reply that comes after the cut is not read and writes nothing. A call not
+   * yet sent when it fires is not sent: its step costs 0. Left out: nothing cuts a call.
+   */
+  signal?: AbortSignal;
 };
+
+/** The error of a call the loop's stop cut after it was sent. No status: the wrapper costs it at its hold. */
+export class CallCut extends Error {
+  constructor() {
+    super("the loop stopped and cut the call after it was sent");
+    this.name = "CallCut";
+  }
+}
+
+/** `sent`, or a CallCut as soon as `signal` fires. Whatever `sent` does after that is not read. */
+function orCut<T>(sent: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return sent;
+  sent.catch(() => {}); // a provider that fails after the cut is not an unhandled rejection
+  return new Promise<T>((done, fail) => {
+    const onCut = () => fail(new CallCut());
+    if (signal.aborted) return onCut();
+    signal.addEventListener("abort", onCut, { once: true });
+    sent.then(
+      (v) => {
+        signal.removeEventListener("abort", onCut);
+        done(v);
+      },
+      (e: unknown) => {
+        signal.removeEventListener("abort", onCut);
+        fail(e);
+      },
+    );
+  });
+}
 
 /** The calendar month of a moment, in UTC: [first moment, first moment of the next]. */
 export function monthOf(at: Date): [Date, Date] {
@@ -544,15 +580,27 @@ export function createModel(deps: ModelDeps) {
     return (await guarded(input.task.id, () => askOnce(asked, input))) as PricedAnswer<T>;
   }
 
+  // Every ask and priced call of this wrapper until it has ended, its step written (ended()).
+  const going = new Set<Promise<unknown>>();
+
   async function guarded(taskId: string, run: () => Promise<unknown>): Promise<unknown> {
+    const p = run();
+    going.add(p);
     try {
-      return await run();
+      return await p;
     } catch (cause) {
       if (!(cause instanceof PoolWaitEnded)) throw cause;
       const reason = `${cause.message}; no call was made`;
       log(`model call for task ${taskId} not made: ${reason}`);
       return { ok: false, why: "busy", reason, step: null };
+    } finally {
+      going.delete(p);
     }
+  }
+
+  /** When every call of this wrapper that was going has ended: its step written, or its task marked unrecorded. */
+  async function ended(): Promise<void> {
+    while (going.size > 0) await Promise.allSettled([...going]);
   }
 
   async function askOnce(
@@ -985,10 +1033,12 @@ export function createModel(deps: ModelDeps) {
     const taskId: string = task.id;
     const routedPrice = price as PriceRow;
     const started = clock.now();
+    // The loop stopped while this call was made ready: it is not sent, and its hold goes at 0.
+    if (deps.signal?.aborted) return notSent();
     if (priced !== undefined) return pricedCall(priced);
     let reply: ModelReply;
     try {
-      reply = await provider.create(request);
+      reply = await orCut(provider.create(request, deps.signal), deps.signal);
     } catch (cause) {
       return failedCall(cause);
     }
@@ -1023,11 +1073,35 @@ export function createModel(deps: ModelDeps) {
       throw cause;
     }
 
+    /** A call the loop's stop reached before it was sent: one step at 0, and its hold goes. */
+    async function notSent(): Promise<Answer> {
+      const reason = "not sent: the loop is stopping";
+      log(`model call for task ${taskId} ${reason}`);
+      const step = await record(
+        {
+          ...base,
+          callId,
+          kind: priced === undefined ? "model" : "tool",
+          verb: priced?.verb ?? input.verb ?? "asked",
+          state: "skipped",
+          costUsd: "0",
+          ...(priced === undefined ? {} : { model: null }),
+          ms: 0,
+          error: reason,
+          message: null,
+          at: clock.now(),
+        },
+        hold,
+        `nothing: ${reason}`,
+      );
+      return { ok: false, why: "failed", reason, step, unbilled: true, status: null };
+    }
+
     /** A priced call that is not a model call: sent once, one step of its price. */
     async function pricedCall(call: PricedAsk<unknown>): Promise<PricedAnswer<unknown>> {
       let result: unknown;
       try {
-        result = await call.send();
+        result = await orCut(call.send(), deps.signal);
       } catch (cause) {
         const ended = clock.now();
         // Refused, or never sent: the provider billed nothing. Otherwise it may have, and the step costs the hold.
@@ -1242,7 +1316,7 @@ export function createModel(deps: ModelDeps) {
     );
   }
 
-  return { ask, callPriced, heldBack };
+  return { ask, callPriced, heldBack, ended };
 }
 
 export type Model = ReturnType<typeof createModel>;

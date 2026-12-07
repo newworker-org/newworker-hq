@@ -226,6 +226,32 @@ describe("the real provider, against a fetch that stays in this process", () => 
     }
   });
 
+  it("a stop cuts a call on its way: the signal reaches the fetch, and the call fails with no status", async () => {
+    let reached: AbortSignal | null = null;
+    const fake: typeof fetch = (input, init) => {
+      const signal = new Request(input, init).signal;
+      reached = signal;
+      // Never answers; ends only when the signal fires.
+      return new Promise((_ok, fail) => {
+        signal.addEventListener("abort", () => fail(signal.reason), { once: true });
+      });
+    };
+    const provider = anthropicProvider({ apiKey: "ornek-key", fetch: fake });
+    const stop = new AbortController();
+    const going = provider.create(small, stop.signal);
+    while (reached === null) await new Promise((r) => setTimeout(r, 5));
+    stop.abort();
+    const cause = await going.then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(cause).toBeInstanceOf(Error);
+    expect((cause as { status?: unknown }).status ?? null).toBeNull();
+    // Not a refusal and not a connection that never opened: the wrapper costs it at its hold.
+    expect(refusedByProvider(cause)).toBe(false);
+    expect(neverConnected(cause)).toBe(false);
+  });
+
   it("the API version pinned here is the one the SDK sends: an SDK that changes it fails here", async () => {
     vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", ""); // the SDK on its own, whatever this shell says
     let sent: string | null = null;

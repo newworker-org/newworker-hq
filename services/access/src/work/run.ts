@@ -764,6 +764,9 @@ async function runTakenInner(
     ...(deps.stepRetryMs ? { stepRetryMs: deps.stepRetryMs } : {}),
     // The price of the search tool that runs at the provider, when searches can be made here.
     ...(deps.web ? { toolPrices: toolPricesOf(deps.web.config) } : {}),
+    // Second look at L1, finding 1: when the loop stops after its grace, a call on its way is cut and costed at its
+    // hold (it may have been billed), never left for the sweep to set to 0.
+    ...(deps.stopping ? { signal: deps.stopping } : {}),
   });
   // With no meaning server the rewrites would be paid for and never searched: they are off.
   const asked = deps.search ?? PLAIN_SEARCH;
@@ -1286,6 +1289,9 @@ async function runTakenInner(
     // holds settled as for any stop); the task is queued again at once, with no lease, and this take given back, so a
     // host that stops the process burns no attempt (MAX_TAKES).
     if (s?.why === "stopping") {
+      // Second look at L1, finding 1: the stop cut every call on its way (ModelDeps.signal). Each has written its
+      // step, at its hold when it was sent, before the task is given back: never past the settle above.
+      await model.ended();
       if (await data.endLater(own, 0, STOPPING_HANDOVER, "one")) {
         log(`task ${task.id}: given back, the loop is stopping`);
         return { state: "done", why: STOPPING_HANDOVER, task: task.id, followUps: [] };

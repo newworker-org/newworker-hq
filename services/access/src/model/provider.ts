@@ -19,7 +19,7 @@ export interface ModelProvider {
   countTokens(request: ModelRequest): Promise<number>;
   /**
    * One call, sent once: no retry inside. A refusal or a fault of the provider is thrown, and
-   * its text never holds the key.
+   * its text never holds the key. `signal` cuts the call (the loop is stopping); the wrapper does not wait for it.
    */
-  create(request: ModelRequest): Promise<ModelReply>;
+  create(request: ModelRequest, signal?: AbortSignal): Promise<ModelReply>;
 }

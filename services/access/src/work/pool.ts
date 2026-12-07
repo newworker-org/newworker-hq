@@ -14,7 +14,8 @@
 // cool-down lives in this process only: a second `pnpm work:run` does not see it.
 //
 // A stop takes no new task. The tasks running have STOP_GRACE_MS to end on their own. Then each still running is
-// stopped (LoopDeps.stopping): the calls on their way write their steps, so their holds settle, and its task is queued
+// stopped (LoopDeps.stopping): the calls on their way are cut and write their steps at their holds (they may have
+// been billed, events.md "Money" rule 4), and only then is its task queued
 // again with no lease and its take given back (src/work/run.ts, "stopping"). A host that kills the process after its
 // own grace then finds nothing held and no attempt burned.
 
