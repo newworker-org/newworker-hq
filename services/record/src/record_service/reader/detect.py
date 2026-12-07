@@ -13,6 +13,7 @@ DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 ZIP = "application/zip"
+ODS = "application/vnd.oasis.opendocument.spreadsheet"
 OLD_OFFICE = "application/x-ole-storage"
 HTML = "text/html"
 MARKDOWN = "text/markdown"
@@ -75,6 +76,13 @@ def _office_part(
     return None
 
 
+def _open_document(head: bytes) -> str | None:
+    """An OpenDocument spreadsheet (.ods): a zip whose first member, `mimetype`, holds its type."""
+    if head[30:38] == b"mimetype" and head[38:].startswith(ODS.encode()):
+        return ODS
+    return None
+
+
 def detect(head: bytes, tail: bytes, name: str, stated: str | None) -> str:
     """`head` and `tail` are the first and last few thousand bytes of the file."""
     if b"%PDF-" in head[:1024]:
@@ -86,7 +94,7 @@ def detect(head: bytes, tail: bytes, name: str, stated: str | None) -> str:
             return kind
     if head.startswith(b"PK\x03\x04"):
         # Office files are zip files. The names of their parts sit unpacked in the zip's list.
-        return _office_part(head) or _office_part(tail) or ZIP
+        return _office_part(head) or _office_part(tail) or _open_document(head) or ZIP
     wide = head.startswith((b"\xff\xfe", b"\xfe\xff"))  # UTF-16 text is full of zero bytes
     if not wide and (b"\x00" in head or len(_CONTROL.findall(head)) > max(4, len(head) // 50)):
         return UNKNOWN
