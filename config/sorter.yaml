@@ -22,3 +22,14 @@ spot_check:
   per_record: 2         # at most this many from one record
 # Facts read in one page. Each page is read, decided and written on its own.
 page: 500
+# A dropped file's level (task SL1a). At the start of its run the Sorter decides the level of an uploaded file that
+# nobody has sorted yet. Rules first: they keep it at 3 with no call. Then one call; the model may set 2, 3 or 4,
+# never 1, and only when it is at least sure_min sure. Unsure: the file stays 3 and unsorted.
+file_level:
+  # Words of a file name or folder that keep it at 3, written folded (plainQuestion: Turkish letters as Latin ones,
+  # small letters). Whole words only.
+  people_words: [cv, ozgecmis, bordro, personel, maas, ucret, saglik, kimlik, insan kaynaklari, ik, aday, izin,
+                 payroll, resume, employee, salary, medical, health, hr]
+  pii_share_keep: 0.2   # share of the file's passages with personal data at or above which it stays 3
+  first_chars: 4000     # characters of the first page sent to the model
+  sure_min: 0.7         # the model's level is kept only at or above this

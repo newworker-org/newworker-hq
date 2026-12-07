@@ -1,0 +1,145 @@
+// Task SL1a: a dropped file's level (src/work/file-level.ts). Pure parts and the step with stand-in tools. Örnek data.
+
+import { describe, expect, it } from "vitest";
+import {
+  decideFileLevel,
+  fileLevelPrompt,
+  levelFile,
+  readFileLevelReply,
+  ruleKeeps,
+} from "../src/work/file-level.js";
+import { readSorterConfig } from "../src/work/sorter-config.js";
+
+const config = readSorterConfig();
+const rules = config.fileLevel;
+const plain = {
+  title: "Örnek fiyat listesi.pdf",
+  path: "Satış/2026",
+  docKind: null,
+  passages: 10,
+  piiPassages: 0,
+};
+
+describe("the file's level", () => {
+  it("reads a reply of level 2, 3 or 4 with sure; anything else is unreadable", () => {
+    expect(readFileLevelReply('{"level": 2, "sure": 0.86}')).toEqual({ level: 2, sure: 0.86 });
+    expect(readFileLevelReply(' {"level":3,"sure":1} ')).toEqual({ level: 3, sure: 1 });
+    expect(readFileLevelReply('```json\n{"level": 4, "sure": 0.9}\n```')).toEqual({
+      level: 4,
+      sure: 0.9,
+    });
+    for (const bad of [
+      '{"level": 1, "sure": 0.99}',
+      '{"level": 5, "sure": 0.99}',
+      '{"level": "2", "sure": 0.9}',
+      '{"level": 2}',
+      '{"level": 2, "sure": 1.2}',
+      '{"level": 2, "sure": -0.1}',
+      '{"level": 2, "sure": 0.9, "why": "x"}',
+      'Level: {"level": 2, "sure": 0.9}',
+      '{"level": 2, "sure": 0.9} done',
+      "{level: 2}",
+      "",
+    ]) {
+      expect(readFileLevelReply(bad), bad).toBeNull();
+    }
+  });
+
+  it("decide: level 2 below sure_min keeps the file unsorted at 3", () => {
+    expect(rules.sureMin).toBe(0.7);
+    expect(decideFileLevel(null, { level: 2, sure: 0.69 }, rules.sureMin)).toEqual({
+      write: null,
+      words: "kept 3: unsure 0.69",
+    });
+    expect(decideFileLevel(null, null, rules.sureMin).write).toBeNull();
+    expect(decideFileLevel(null, { level: 2, sure: 0.7 }, rules.sureMin).write).toEqual({
+      level: 2,
+      by: "model",
+      conf: 0.7,
+    });
+    expect(decideFileLevel(null, { level: 4, sure: 0.8 }, rules.sureMin).write?.level).toBe(4);
+    expect(decideFileLevel(null, { level: 3, sure: 0.9 }, rules.sureMin).write).toEqual({
+      level: 3,
+      by: "model",
+      conf: 0.9,
+    });
+    // A rule wins over any reply.
+    expect(decideFileLevel("cv", { level: 2, sure: 1 }, rules.sureMin).write).toEqual({
+      level: 3,
+      by: "rule",
+      conf: null,
+    });
+  });
+
+  it("decide: a cv, a people word in the path, or a pii share at the limit keeps 3 by rule, with no call", async () => {
+    expect(ruleKeeps(plain, rules)).toBeNull();
+    expect(ruleKeeps({ ...plain, docKind: "cv" }, rules)).toBe("cv");
+    expect(ruleKeeps({ ...plain, path: "İNSAN KAYNAKLARI/2026" }, rules)).toBe("people_word");
+    expect(ruleKeeps({ ...plain, path: "Arşiv/Bordro-Ocak" }, rules)).toBe("people_word");
+    expect(ruleKeeps({ ...plain, title: "Örnek Özgeçmiş.docx" }, rules)).toBe("people_word");
+    expect(ruleKeeps({ ...plain, title: "HR_list.xlsx" }, rules)).toBe("people_word");
+    // Whole words only: "hr" inside a word, "ik" inside "teknik", "insan" alone.
+    expect(ruleKeeps({ ...plain, path: "Shrink/Teknik/İnsan" }, rules)).toBeNull();
+    expect(ruleKeeps({ ...plain, piiPassages: 2 }, rules)).toBe("pii_share");
+    expect(ruleKeeps({ ...plain, piiPassages: 1 }, rules)).toBeNull();
+    expect(ruleKeeps({ ...plain, passages: 0 }, rules)).toBeNull();
+
+    // The step: a rule keeps 3 and asks nothing.
+    const asked: unknown[] = [];
+    const steps: Record<string, unknown>[] = [];
+    const written: unknown[] = [];
+    await levelFile(
+      {
+        fileLevel: {
+          read: async () => ({ ...plain, path: "Personel", held: false, firstText: "Örnek" }),
+          write: async (...a: unknown[]) => {
+            written.push(a);
+            return true;
+          },
+        },
+      } as never,
+      rules,
+      {
+        ask: async (i: unknown) => {
+          asked.push(i);
+          throw new Error("no call expected");
+        },
+        step: async (s: Record<string, unknown>) => {
+          steps.push(s);
+          return {} as never;
+        },
+        failure: () => null,
+      } as never,
+      { brainId: "b", recordId: "r", dryRun: false, stepsBefore: [] },
+    );
+    expect(asked).toEqual([]);
+    expect(written).toEqual([["b", "r", 3, "rule", null]]);
+    expect(steps).toMatchObject([
+      {
+        verb: "levelled",
+        state: "ok",
+        target: "record:r level",
+        error: "kept 3: rule people_word",
+      },
+    ]);
+  });
+
+  it("the prompt holds the name, the path and at most first_chars of text, inside the data block, with < escaped", () => {
+    const text = `<b>Örnek</b> ${"a".repeat(rules.firstChars * 2)}`;
+    const fence = "abcdabcdabcdabcdabcdabcd";
+    const prompt = fileLevelPrompt(
+      { name: "Örnek <dosya>.pdf", path: "Satış/<2026>", text },
+      rules.firstChars,
+      fence,
+    );
+    const lines = prompt.split("\n");
+    expect(lines[1]).toBe(`=== DATA ${fence} ===`);
+    expect(lines[3]).toBe(`=== END DATA ${fence} ===`);
+    expect(lines).toHaveLength(4);
+    expect(prompt).not.toContain("<");
+    const block = JSON.parse(lines[2] as string) as { name: string; folder: string; text: string };
+    expect(block.name).toBe("Örnek <dosya>.pdf");
+    expect(block.folder).toBe("Satış/<2026>");
+    expect(block.text).toBe(text.slice(0, rules.firstChars));
+  });
+});

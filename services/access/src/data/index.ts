@@ -217,6 +217,7 @@ import {
 import { type FetchAddress, keepLookup, type LookupRecord, queueFetches } from "./search.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import * as sheets from "./sheets.js";
+import { readForLevel, writeLevel } from "./file-level.js";
 import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
 import { roomFor, storageUsed } from "./storage.js";
 import { teamCounts, teamTasks } from "./teams.js";
@@ -1450,6 +1451,21 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** A Sorter task that waits to be taken, for pnpm engine:sort. Answers its id. */
       queue: (brainId: string, recordId: string, budgetUsd: string) =>
         work(pool, (tx) => queueSort(tx, brainId, recordId, budgetUsd)),
+    },
+
+    // ---------- a dropped file's level (src/data/file-level.ts; task SL1a) ----------
+    fileLevel: {
+      /** The file, when it is an upload nobody has sorted: its name, path, kind, counts and first page. */
+      read: (brainId: string, recordId: string, firstChars: number) =>
+        work(pool, (tx) => readForLevel(tx, brainId, recordId, firstChars)),
+      /** One piece of work under the record's lock, run again whole on 40P01 or 40001. True: a row changed. */
+      write: (
+        brainId: string,
+        recordId: string,
+        level: 2 | 3 | 4,
+        by: "rule" | "model",
+        conf: number | null,
+      ) => workAgain(pool, (tx) => writeLevel(tx, brainId, recordId, level, by, conf)),
     },
 
     // ---------- grades (src/data/grades.ts; task T7) ----------

@@ -1,0 +1,107 @@
+// A dropped file's level (task SL1a; docs/contracts/data.md, "Levels", the Record row; intake.md, "Sorting").
+// The Sorter decides it at the start of its run (src/work/file-level.ts). This file reads what the rules and the
+// one call need, and writes the level. Every statement names the Brain (inBrain), so the seal decides row by row.
+// SQL takes parameters only.
+//
+// Only an upload nobody has sorted is ever read or written here: origin 'upload', sorted_by null, not removed.
+// A level a person set (sorted_by 'hand') is never touched. The write sets sensitivity and sorted_by in one
+// statement (check record_unsorted_is_personal), and writes no passage or claim level: the triggers
+// record_level_changed, passage_inherit and claim_level move them, and a passage with personal data stays at 3.
+//
+// Bounded: the share of passages with personal data is one count over the record's passages (index passage_record);
+// the first page reads at most FIRST_PASSAGES passages in passage_record_order, each cut in the database.
+
+import { inBrain, type Tx } from "./tx.js";
+
+/** At most this many passages make the first page; the text is then cut to first_chars in code. */
+export const FIRST_PASSAGES = 40;
+
+export type FileForLevel = {
+  title: string;
+  path: string | null;
+  docKind: string | null;
+  /** The Brain holds level 3 text back (brain.hold_level3): no call is made. */
+  held: boolean;
+  passages: number;
+  /** Passages with at least one personal data span (passage.pii, a non-empty array). */
+  piiPassages: number;
+  /** The first passages in passage_record_order, joined, at most firstChars characters. */
+  firstText: string;
+};
+
+/** The file, or null when it is not an upload waiting for its level in this Brain. */
+export async function readForLevel(
+  tx: Tx,
+  brainId: string,
+  recordId: string,
+  firstChars: number,
+): Promise<FileForLevel | null> {
+  return inBrain(tx, brainId, async () => {
+    const rec = await tx.query<{
+      title: string;
+      path: string | null;
+      doc_kind: string | null;
+      held: boolean;
+    }>(
+      `select r.title, r.path, r.doc_kind, b.hold_level3 as held
+         from record r join brain b on b.id = r.brain_id
+        where r.brain_id = $1 and r.id = $2 and r.origin = 'upload'
+          and r.sorted_by is null and r.removed_at is null`,
+      [brainId, recordId],
+    );
+    const row = rec[0];
+    if (!row) return null;
+    const counts = await tx.query<{ n: number; pii: number }>(
+      `select count(*)::int as n,
+              count(*) filter (where jsonb_typeof(pii) = 'array' and jsonb_array_length(pii) > 0)::int as pii
+         from passage where record_id = $2 and brain_id = $1`,
+      [brainId, recordId],
+    );
+    const first = await tx.query<{ body: string }>(
+      `select left(body, $3) as body from passage
+        where record_id = $2 and brain_id = $1
+        order by page, start_char, id
+        limit $4`,
+      [brainId, recordId, firstChars, FIRST_PASSAGES],
+    );
+    return {
+      title: row.title,
+      path: row.path,
+      docKind: row.doc_kind,
+      held: row.held,
+      passages: counts[0]?.n ?? 0,
+      piiPassages: counts[0]?.pii ?? 0,
+      firstText: first
+        .map((p) => p.body)
+        .join("\n\n")
+        .slice(0, firstChars),
+    };
+  });
+}
+
+/**
+ * Writes the level under the record's lock, only while the file is still an unsorted upload. True when a row
+ * changed; false when someone sorted it first (a second run writes nothing).
+ */
+export async function writeLevel(
+  tx: Tx,
+  brainId: string,
+  recordId: string,
+  level: 2 | 3 | 4,
+  by: "rule" | "model",
+  conf: number | null,
+): Promise<boolean> {
+  return inBrain(tx, brainId, async () => {
+    await tx.query("select id from record where brain_id = $1 and id = $2 for update", [
+      brainId,
+      recordId,
+    ]);
+    const rows = await tx.query<{ id: string }>(
+      `update record set sensitivity = $3, sorted_by = $4, sort_conf = $5
+        where brain_id = $1 and id = $2 and origin = 'upload' and sorted_by is null and removed_at is null
+       returning id::text`,
+      [brainId, recordId, level, by, conf],
+    );
+    return rows.length > 0;
+  });
+}
