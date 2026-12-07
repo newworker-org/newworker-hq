@@ -101,8 +101,11 @@ def test_a_tc_kimlik_in_a_run_of_12_or_13_digits_is_found_by_its_check() -> None
 
 def test_a_tc_kimlik_in_a_longer_run_or_inside_an_iban_is_not_its_own_span() -> None:
     good = tc()
-    assert texts(f"123{good}") == []
-    assert texts(f"{good}567") == []
+    # A run of 12 to 14 digits is read window by window (test_pii_touching.py); a longer run stays
+    # alone.
+    assert texts(f"123{good}") == [("tc_kimlik", good)]
+    assert texts(f"1234{good}") == []
+    assert texts(f"{good}5678") == []
     assert texts(f"+{good}") == []
     # An IBAN whose digits hold a valid T.C. shape gives the iban span only.
     inside = iban("TR", "00000" + "0" + good + "00000")
@@ -294,7 +297,9 @@ def test_an_iban_needs_a_real_country_code_and_its_length() -> None:
     assert texts(iban("GB", "0" * 18)) == [("iban", iban("GB", "0" * 18))]
     rng = random.Random(7)
     codes = [f"AB{rng.randrange(10)}2026{rng.randrange(10**9):09d}" for _ in range(5000)]
-    assert sum(len(find(c)) for c in codes) == 0
+    # Their 14 digits may hold a T.C. number (a window of 11 that passes its check): only the IBAN
+    # finder is asked here.
+    assert sum(1 for c in codes for s in find(c) if s.kind == "iban") == 0
 
 
 @pytest.mark.parametrize(

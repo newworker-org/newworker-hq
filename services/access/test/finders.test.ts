@@ -192,14 +192,14 @@ describe("findIdentifiers: values that touch", () => {
     for (const text of [
       "Kod 41111111111111111115 son.",
       "Kod 411111111111111111 son.",
-      "Kod 10000000146000 son.",
+      "Kod 710000000146033 son.",
       `Kod ${"7".repeat(40)} son.`,
     ]) {
       expect(findIdentifiers(text)).toEqual([]);
     }
   });
 
-  it("finds a T.C. number in a run of 12 or 13 digits by its first or last 11 digits", () => {
+  it("finds a T.C. number in a run of 12 to 14 digits, at any of its windows of 11", () => {
     const found = (text: string) =>
       findIdentifiers(text).map((s) => [s.kind, text.slice(s.start, s.end)]);
     expect(found("Sıra 110000000146 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
@@ -207,6 +207,11 @@ describe("findIdentifiers: values that touch", () => {
     expect(found("Sıra 1210000000146 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
     expect(found("Sipariş 123456789012 tamam.")).toEqual([]);
     expect(found("Sipariş 1234567890123 tamam.")).toEqual([]);
+    expect(found("Kod 10000000146000 son.")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Sıra 7100000001460 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Sıra 71000000014603 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Sipariş 12345678901234 tamam.")).toEqual([]);
+    expect(found("Kod 710000000146033 son.")).toEqual([]);
   });
 
   it("runs again while a pass finds more, and marks the whole text past the last pass", () => {
@@ -296,6 +301,8 @@ describe("findIdentifiers: values that touch", () => {
     ["an IBAN's head again and again, compact", "AD12"],
     ["an IBAN's head again and again, in groups", "TR12 "],
     ["a T.C. number in a run of 12 digits", "x110000000146"],
+    ["a T.C. number with a digit glued on each side", "x7100000001460"],
+    ["runs of 14 digits", "x12345678901234"],
     ["a phone written 90 with no plus", "x905281234567"],
     ["a lower-case IBAN's head again and again", "tr12"],
     ["a lower-case IBAN glued to words", "iban tr140000000123456789012345tl"],

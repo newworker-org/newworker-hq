@@ -100,19 +100,28 @@ def test_a_long_number_is_not_cut_into_a_value_and_a_leftover() -> None:
     for text in (
         "Kod 41111111111111111115 son.",
         "Kod 411111111111111111 son.",
-        "Kod 10000000146000 son.",
+        "Kod 710000000146033 son.",
         f"Kod {'7' * 40} son.",
     ):
         assert find(text) == []
 
 
-def test_finds_a_tc_number_in_a_run_of_12_or_13_digits_by_its_first_or_last_11() -> None:
-    for text in ("Sıra 110000000146 tamam.", "Kod 1000000014600 son.", "Sıra 1210000000146 tamam."):
+def test_finds_a_tc_number_in_a_run_of_12_to_14_digits_at_any_window_of_11() -> None:
+    for text in (
+        "Sıra 110000000146 tamam.",
+        "Kod 1000000014600 son.",
+        "Sıra 1210000000146 tamam.",
+        "Kod 10000000146000 son.",
+        "Sıra 7100000001460 tamam.",
+        "Sıra 71000000014603 tamam.",
+    ):
         assert [(s.kind, text[s.start : s.end]) for s in find(text)] == [
             ("tc_kimlik", "10000000146")
         ]
     assert find("Sipariş 123456789012 tamam.") == []
     assert find("Sipariş 1234567890123 tamam.") == []
+    assert find("Sipariş 12345678901234 tamam.") == []
+    assert find("Kod 710000000146033 son.") == []
 
 
 def test_runs_again_while_a_pass_finds_more_and_marks_the_whole_text_past_the_last() -> None:
@@ -194,6 +203,8 @@ DENSE = [
     "AD12",  # an IBAN's head again and again, compact
     "TR12 ",  # an IBAN's head again and again, in groups
     "x110000000146",  # a T.C. number in a run of 12 digits
+    "x7100000001460",  # a T.C. number with a digit glued on each side
+    "x12345678901234",  # runs of 14 digits
     "x905281234567",  # a phone written 90 with no plus
     "tr12",  # a lower-case IBAN's head again and again
     "iban tr140000000123456789012345tl",  # a lower-case IBAN glued to words

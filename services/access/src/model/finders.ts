@@ -163,10 +163,10 @@ function tcOk(digits: string): boolean {
   return at(9) === (d10 + 10) % 10 && at(10) === sum % 10;
 }
 
-/** A run of exactly 12 or 13 digits: a T.C. number glued to a digit on one side ("Sıra 1" read
- * against the T.C. column of a table). Its first 11 and its last 11 digits are each checked; the
- * one that passes is marked, and when both pass the whole run is. Longer runs stay alone. */
-const TC_GLUED = /(?<![0-9+])[0-9]{12,13}(?![0-9])/gu;
+/** A run of 12 to 14 digits: a T.C. number glued to a digit on one side or on both ("Sıra 1" read
+ * against the T.C. column of a table). Every window of 11 digits in the run is checked; from the
+ * first window that passes to the end of the last one is marked. Longer runs stay alone. */
+const TC_GLUED = /(?<![0-9+])[0-9]{12,14}(?![0-9])/gu;
 
 function tcAt(run: string, from: number): boolean {
   return run[from] !== "0" && tcOk(run.slice(from, from + 11));
@@ -181,11 +181,15 @@ function tcSpans(body: string): Found[] {
   }
   for (const m of body.matchAll(TC_GLUED)) {
     const run = m[0];
-    const head = tcAt(run, 0);
-    const tail = tcAt(run, run.length - 11);
-    const start = m.index + (head ? 0 : run.length - 11);
-    const end = m.index + (tail ? run.length : 11);
-    if (head || tail) found.push({ kind: "tc_kimlik", start, end });
+    let first = -1;
+    let last = -1;
+    for (let i = 0; i + 11 <= run.length; i++) {
+      if (!tcAt(run, i)) continue;
+      if (first < 0) first = i;
+      last = i;
+    }
+    if (first >= 0)
+      found.push({ kind: "tc_kimlik", start: m.index + first, end: m.index + last + 11 });
   }
   return found.sort((a, b) => a.start - b.start);
 }

@@ -136,10 +136,10 @@ def _tc_ok(digits: str) -> bool:
     return d[9] == d10 and d[10] == sum(d[:10]) % 10
 
 
-_TC_GLUED = re.compile(r"(?<![0-9+])[0-9]{12,13}(?![0-9])")
-"""A run of exactly 12 or 13 digits: a T.C. number glued to a digit on one side ("Sıra 1" read
-against the T.C. column of a table). Its first 11 and its last 11 digits are each checked; the one
-that passes is marked, and when both pass the whole run is. Longer runs stay alone."""
+_TC_GLUED = re.compile(r"(?<![0-9+])[0-9]{12,14}(?![0-9])")
+"""A run of 12 to 14 digits: a T.C. number glued to a digit on one side or on both ("Sıra 1" read
+against the T.C. column of a table). Every window of 11 digits in the run is checked; from the
+first window that passes to the end of the last one is marked. Longer runs stay alone."""
 
 
 def _tc_at(run: str, start: int) -> bool:
@@ -154,12 +154,9 @@ def _tc_spans(body: str) -> list[Span]:
     ]
     for m in _TC_GLUED.finditer(body):
         run = m.group()
-        head = _tc_at(run, 0)
-        tail = _tc_at(run, len(run) - 11)
-        if head or tail:
-            start = m.start() + (0 if head else len(run) - 11)
-            end = m.start() + (len(run) if tail else 11)
-            found.append(Span("tc_kimlik", start, end))
+        passing = [i for i in range(len(run) - 10) if _tc_at(run, i)]
+        if passing:
+            found.append(Span("tc_kimlik", m.start() + passing[0], m.start() + passing[-1] + 11))
     return sorted(found, key=lambda s: s.start)
 
 

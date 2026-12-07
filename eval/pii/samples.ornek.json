@@ -878,9 +878,15 @@
     "spans": []
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14",
     "text": "Örnek kod 10000000146000 son.",
-    "spans": []
+    "spans": [
+      {
+        "kind": "tc_kimlik",
+        "start": 10,
+        "end": 21
+      }
+    ]
   },
   {
     "note": "Glued: a phone written 90 with no plus, glued to a word",
@@ -949,6 +955,38 @@
   {
     "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN",
     "text": "Örnek kod nl12aBcD0123456789 son.",
+    "spans": []
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13",
+    "text": "Örnek Ayşe Sıra 7100000001460 tamam.",
+    "spans": [
+      {
+        "kind": "tc_kimlik",
+        "start": 17,
+        "end": 28
+      }
+    ]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14",
+    "text": "Örnek Ayşe Sıra 71000000014603 tamam.",
+    "spans": [
+      {
+        "kind": "tc_kimlik",
+        "start": 17,
+        "end": 28
+      }
+    ]
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number",
+    "text": "Örnek kod 12345678901234 son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone",
+    "text": "Örnek kod 710000000146033 son.",
     "spans": []
   }
 ]

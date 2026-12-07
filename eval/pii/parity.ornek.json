@@ -15721,184 +15721,184 @@
     "spans": []
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14",
     "text": "\u00d6rnek kod 10000000146000 son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+0009]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+0009]",
     "text": "\u00d6rnek\tkod\t10000000146000\tson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+000A]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+000A]",
     "text": "\u00d6rnek\nkod\n10000000146000\nson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+000B]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+000B]",
     "text": "\u00d6rnek\u000bkod\u000b10000000146000\u000bson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+000C]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+000C]",
     "text": "\u00d6rnek\fkod\f10000000146000\fson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+000D]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+000D]",
     "text": "\u00d6rnek\rkod\r10000000146000\rson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+001C]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+001C]",
     "text": "\u00d6rnek\u001ckod\u001c10000000146000\u001cson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+001D]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+001D]",
     "text": "\u00d6rnek\u001dkod\u001d10000000146000\u001dson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+001E]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+001E]",
     "text": "\u00d6rnek\u001ekod\u001e10000000146000\u001eson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+001F]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+001F]",
     "text": "\u00d6rnek\u001fkod\u001f10000000146000\u001fson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+0085]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+0085]",
     "text": "\u00d6rnek\u0085kod\u008510000000146000\u0085son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+00A0]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+00A0]",
     "text": "\u00d6rnek\u00a0kod\u00a010000000146000\u00a0son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+1680]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+1680]",
     "text": "\u00d6rnek\u1680kod\u168010000000146000\u1680son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+2000]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+2000]",
     "text": "\u00d6rnek\u2000kod\u200010000000146000\u2000son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+2001]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+2001]",
     "text": "\u00d6rnek\u2001kod\u200110000000146000\u2001son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+2002]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+2002]",
     "text": "\u00d6rnek\u2002kod\u200210000000146000\u2002son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+2003]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+2003]",
     "text": "\u00d6rnek\u2003kod\u200310000000146000\u2003son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+2004]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+2004]",
     "text": "\u00d6rnek\u2004kod\u200410000000146000\u2004son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+2005]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+2005]",
     "text": "\u00d6rnek\u2005kod\u200510000000146000\u2005son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+2006]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+2006]",
     "text": "\u00d6rnek\u2006kod\u200610000000146000\u2006son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+2007]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+2007]",
     "text": "\u00d6rnek\u2007kod\u200710000000146000\u2007son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+2008]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+2008]",
     "text": "\u00d6rnek\u2008kod\u200810000000146000\u2008son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+2009]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+2009]",
     "text": "\u00d6rnek\u2009kod\u200910000000146000\u2009son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+200A]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+200A]",
     "text": "\u00d6rnek\u200akod\u200a10000000146000\u200ason.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+2028]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+2028]",
     "text": "\u00d6rnek\u2028kod\u202810000000146000\u2028son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+2029]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+2029]",
     "text": "\u00d6rnek\u2029kod\u202910000000146000\u2029son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+202F]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+202F]",
     "text": "\u00d6rnek\u202fkod\u202f10000000146000\u202fson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+205F]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+205F]",
     "text": "\u00d6rnek\u205fkod\u205f10000000146000\u205fson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+3000]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+3000]",
     "text": "\u00d6rnek\u3000kod\u300010000000146000\u3000son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+180E]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+180E]",
     "text": "\u00d6rnek\u180ekod\u180e10000000146000\u180eson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+200B]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+200B]",
     "text": "\u00d6rnek\u200bkod\u200b10000000146000\u200bson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+200C]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+200C]",
     "text": "\u00d6rnek\u200ckod\u200c10000000146000\u200cson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+200D]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+200D]",
     "text": "\u00d6rnek\u200dkod\u200d10000000146000\u200dson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+2060]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+2060]",
     "text": "\u00d6rnek\u2060kod\u206010000000146000\u2060son.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+FEFF]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+FEFF]",
     "text": "\u00d6rnek\ufeffkod\ufeff10000000146000\ufeffson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone [U+00AD]",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14 [U+00AD]",
     "text": "\u00d6rnek\u00adkod\u00ad10000000146000\u00adson.",
-    "spans": []
+    "spans": [{ "kind": "tc_kimlik", "start": 10, "end": 21 }]
   },
   {
     "note": "Glued: a phone written 90 with no plus, glued to a word",
@@ -17521,6 +17521,726 @@
     "spans": []
   },
   {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13",
+    "text": "\u00d6rnek Ay\u015fe S\u0131ra 7100000001460 tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+0009]",
+    "text": "\u00d6rnek\tAy\u015fe\tS\u0131ra\t7100000001460\ttamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+000A]",
+    "text": "\u00d6rnek\nAy\u015fe\nS\u0131ra\n7100000001460\ntamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+000B]",
+    "text": "\u00d6rnek\u000bAy\u015fe\u000bS\u0131ra\u000b7100000001460\u000btamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+000C]",
+    "text": "\u00d6rnek\fAy\u015fe\fS\u0131ra\f7100000001460\ftamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+000D]",
+    "text": "\u00d6rnek\rAy\u015fe\rS\u0131ra\r7100000001460\rtamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+001C]",
+    "text": "\u00d6rnek\u001cAy\u015fe\u001cS\u0131ra\u001c7100000001460\u001ctamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+001D]",
+    "text": "\u00d6rnek\u001dAy\u015fe\u001dS\u0131ra\u001d7100000001460\u001dtamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+001E]",
+    "text": "\u00d6rnek\u001eAy\u015fe\u001eS\u0131ra\u001e7100000001460\u001etamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+001F]",
+    "text": "\u00d6rnek\u001fAy\u015fe\u001fS\u0131ra\u001f7100000001460\u001ftamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+0085]",
+    "text": "\u00d6rnek\u0085Ay\u015fe\u0085S\u0131ra\u00857100000001460\u0085tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+00A0]",
+    "text": "\u00d6rnek\u00a0Ay\u015fe\u00a0S\u0131ra\u00a07100000001460\u00a0tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+1680]",
+    "text": "\u00d6rnek\u1680Ay\u015fe\u1680S\u0131ra\u16807100000001460\u1680tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+2000]",
+    "text": "\u00d6rnek\u2000Ay\u015fe\u2000S\u0131ra\u20007100000001460\u2000tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+2001]",
+    "text": "\u00d6rnek\u2001Ay\u015fe\u2001S\u0131ra\u20017100000001460\u2001tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+2002]",
+    "text": "\u00d6rnek\u2002Ay\u015fe\u2002S\u0131ra\u20027100000001460\u2002tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+2003]",
+    "text": "\u00d6rnek\u2003Ay\u015fe\u2003S\u0131ra\u20037100000001460\u2003tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+2004]",
+    "text": "\u00d6rnek\u2004Ay\u015fe\u2004S\u0131ra\u20047100000001460\u2004tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+2005]",
+    "text": "\u00d6rnek\u2005Ay\u015fe\u2005S\u0131ra\u20057100000001460\u2005tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+2006]",
+    "text": "\u00d6rnek\u2006Ay\u015fe\u2006S\u0131ra\u20067100000001460\u2006tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+2007]",
+    "text": "\u00d6rnek\u2007Ay\u015fe\u2007S\u0131ra\u20077100000001460\u2007tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+2008]",
+    "text": "\u00d6rnek\u2008Ay\u015fe\u2008S\u0131ra\u20087100000001460\u2008tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+2009]",
+    "text": "\u00d6rnek\u2009Ay\u015fe\u2009S\u0131ra\u20097100000001460\u2009tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+200A]",
+    "text": "\u00d6rnek\u200aAy\u015fe\u200aS\u0131ra\u200a7100000001460\u200atamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+2028]",
+    "text": "\u00d6rnek\u2028Ay\u015fe\u2028S\u0131ra\u20287100000001460\u2028tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+2029]",
+    "text": "\u00d6rnek\u2029Ay\u015fe\u2029S\u0131ra\u20297100000001460\u2029tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+202F]",
+    "text": "\u00d6rnek\u202fAy\u015fe\u202fS\u0131ra\u202f7100000001460\u202ftamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+205F]",
+    "text": "\u00d6rnek\u205fAy\u015fe\u205fS\u0131ra\u205f7100000001460\u205ftamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+3000]",
+    "text": "\u00d6rnek\u3000Ay\u015fe\u3000S\u0131ra\u30007100000001460\u3000tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+180E]",
+    "text": "\u00d6rnek\u180eAy\u015fe\u180eS\u0131ra\u180e7100000001460\u180etamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+200B]",
+    "text": "\u00d6rnek\u200bAy\u015fe\u200bS\u0131ra\u200b7100000001460\u200btamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+200C]",
+    "text": "\u00d6rnek\u200cAy\u015fe\u200cS\u0131ra\u200c7100000001460\u200ctamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+200D]",
+    "text": "\u00d6rnek\u200dAy\u015fe\u200dS\u0131ra\u200d7100000001460\u200dtamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+2060]",
+    "text": "\u00d6rnek\u2060Ay\u015fe\u2060S\u0131ra\u20607100000001460\u2060tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+FEFF]",
+    "text": "\u00d6rnek\ufeffAy\u015fe\ufeffS\u0131ra\ufeff7100000001460\ufefftamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13 [U+00AD]",
+    "text": "\u00d6rnek\u00adAy\u015fe\u00adS\u0131ra\u00ad7100000001460\u00adtamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14",
+    "text": "\u00d6rnek Ay\u015fe S\u0131ra 71000000014603 tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+0009]",
+    "text": "\u00d6rnek\tAy\u015fe\tS\u0131ra\t71000000014603\ttamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+000A]",
+    "text": "\u00d6rnek\nAy\u015fe\nS\u0131ra\n71000000014603\ntamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+000B]",
+    "text": "\u00d6rnek\u000bAy\u015fe\u000bS\u0131ra\u000b71000000014603\u000btamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+000C]",
+    "text": "\u00d6rnek\fAy\u015fe\fS\u0131ra\f71000000014603\ftamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+000D]",
+    "text": "\u00d6rnek\rAy\u015fe\rS\u0131ra\r71000000014603\rtamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+001C]",
+    "text": "\u00d6rnek\u001cAy\u015fe\u001cS\u0131ra\u001c71000000014603\u001ctamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+001D]",
+    "text": "\u00d6rnek\u001dAy\u015fe\u001dS\u0131ra\u001d71000000014603\u001dtamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+001E]",
+    "text": "\u00d6rnek\u001eAy\u015fe\u001eS\u0131ra\u001e71000000014603\u001etamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+001F]",
+    "text": "\u00d6rnek\u001fAy\u015fe\u001fS\u0131ra\u001f71000000014603\u001ftamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+0085]",
+    "text": "\u00d6rnek\u0085Ay\u015fe\u0085S\u0131ra\u008571000000014603\u0085tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+00A0]",
+    "text": "\u00d6rnek\u00a0Ay\u015fe\u00a0S\u0131ra\u00a071000000014603\u00a0tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+1680]",
+    "text": "\u00d6rnek\u1680Ay\u015fe\u1680S\u0131ra\u168071000000014603\u1680tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+2000]",
+    "text": "\u00d6rnek\u2000Ay\u015fe\u2000S\u0131ra\u200071000000014603\u2000tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+2001]",
+    "text": "\u00d6rnek\u2001Ay\u015fe\u2001S\u0131ra\u200171000000014603\u2001tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+2002]",
+    "text": "\u00d6rnek\u2002Ay\u015fe\u2002S\u0131ra\u200271000000014603\u2002tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+2003]",
+    "text": "\u00d6rnek\u2003Ay\u015fe\u2003S\u0131ra\u200371000000014603\u2003tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+2004]",
+    "text": "\u00d6rnek\u2004Ay\u015fe\u2004S\u0131ra\u200471000000014603\u2004tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+2005]",
+    "text": "\u00d6rnek\u2005Ay\u015fe\u2005S\u0131ra\u200571000000014603\u2005tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+2006]",
+    "text": "\u00d6rnek\u2006Ay\u015fe\u2006S\u0131ra\u200671000000014603\u2006tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+2007]",
+    "text": "\u00d6rnek\u2007Ay\u015fe\u2007S\u0131ra\u200771000000014603\u2007tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+2008]",
+    "text": "\u00d6rnek\u2008Ay\u015fe\u2008S\u0131ra\u200871000000014603\u2008tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+2009]",
+    "text": "\u00d6rnek\u2009Ay\u015fe\u2009S\u0131ra\u200971000000014603\u2009tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+200A]",
+    "text": "\u00d6rnek\u200aAy\u015fe\u200aS\u0131ra\u200a71000000014603\u200atamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+2028]",
+    "text": "\u00d6rnek\u2028Ay\u015fe\u2028S\u0131ra\u202871000000014603\u2028tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+2029]",
+    "text": "\u00d6rnek\u2029Ay\u015fe\u2029S\u0131ra\u202971000000014603\u2029tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+202F]",
+    "text": "\u00d6rnek\u202fAy\u015fe\u202fS\u0131ra\u202f71000000014603\u202ftamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+205F]",
+    "text": "\u00d6rnek\u205fAy\u015fe\u205fS\u0131ra\u205f71000000014603\u205ftamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+3000]",
+    "text": "\u00d6rnek\u3000Ay\u015fe\u3000S\u0131ra\u300071000000014603\u3000tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+180E]",
+    "text": "\u00d6rnek\u180eAy\u015fe\u180eS\u0131ra\u180e71000000014603\u180etamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+200B]",
+    "text": "\u00d6rnek\u200bAy\u015fe\u200bS\u0131ra\u200b71000000014603\u200btamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+200C]",
+    "text": "\u00d6rnek\u200cAy\u015fe\u200cS\u0131ra\u200c71000000014603\u200ctamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+200D]",
+    "text": "\u00d6rnek\u200dAy\u015fe\u200dS\u0131ra\u200d71000000014603\u200dtamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+2060]",
+    "text": "\u00d6rnek\u2060Ay\u015fe\u2060S\u0131ra\u206071000000014603\u2060tamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+FEFF]",
+    "text": "\u00d6rnek\ufeffAy\u015fe\ufeffS\u0131ra\ufeff71000000014603\ufefftamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14 [U+00AD]",
+    "text": "\u00d6rnek\u00adAy\u015fe\u00adS\u0131ra\u00ad71000000014603\u00adtamam.",
+    "spans": [{ "kind": "tc_kimlik", "start": 17, "end": 28 }]
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number",
+    "text": "\u00d6rnek kod 12345678901234 son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+0009]",
+    "text": "\u00d6rnek\tkod\t12345678901234\tson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+000A]",
+    "text": "\u00d6rnek\nkod\n12345678901234\nson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+000B]",
+    "text": "\u00d6rnek\u000bkod\u000b12345678901234\u000bson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+000C]",
+    "text": "\u00d6rnek\fkod\f12345678901234\fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+000D]",
+    "text": "\u00d6rnek\rkod\r12345678901234\rson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+001C]",
+    "text": "\u00d6rnek\u001ckod\u001c12345678901234\u001cson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+001D]",
+    "text": "\u00d6rnek\u001dkod\u001d12345678901234\u001dson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+001E]",
+    "text": "\u00d6rnek\u001ekod\u001e12345678901234\u001eson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+001F]",
+    "text": "\u00d6rnek\u001fkod\u001f12345678901234\u001fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+0085]",
+    "text": "\u00d6rnek\u0085kod\u008512345678901234\u0085son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+00A0]",
+    "text": "\u00d6rnek\u00a0kod\u00a012345678901234\u00a0son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+1680]",
+    "text": "\u00d6rnek\u1680kod\u168012345678901234\u1680son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+2000]",
+    "text": "\u00d6rnek\u2000kod\u200012345678901234\u2000son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+2001]",
+    "text": "\u00d6rnek\u2001kod\u200112345678901234\u2001son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+2002]",
+    "text": "\u00d6rnek\u2002kod\u200212345678901234\u2002son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+2003]",
+    "text": "\u00d6rnek\u2003kod\u200312345678901234\u2003son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+2004]",
+    "text": "\u00d6rnek\u2004kod\u200412345678901234\u2004son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+2005]",
+    "text": "\u00d6rnek\u2005kod\u200512345678901234\u2005son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+2006]",
+    "text": "\u00d6rnek\u2006kod\u200612345678901234\u2006son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+2007]",
+    "text": "\u00d6rnek\u2007kod\u200712345678901234\u2007son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+2008]",
+    "text": "\u00d6rnek\u2008kod\u200812345678901234\u2008son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+2009]",
+    "text": "\u00d6rnek\u2009kod\u200912345678901234\u2009son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+200A]",
+    "text": "\u00d6rnek\u200akod\u200a12345678901234\u200ason.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+2028]",
+    "text": "\u00d6rnek\u2028kod\u202812345678901234\u2028son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+2029]",
+    "text": "\u00d6rnek\u2029kod\u202912345678901234\u2029son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+202F]",
+    "text": "\u00d6rnek\u202fkod\u202f12345678901234\u202fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+205F]",
+    "text": "\u00d6rnek\u205fkod\u205f12345678901234\u205fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+3000]",
+    "text": "\u00d6rnek\u3000kod\u300012345678901234\u3000son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+180E]",
+    "text": "\u00d6rnek\u180ekod\u180e12345678901234\u180eson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+200B]",
+    "text": "\u00d6rnek\u200bkod\u200b12345678901234\u200bson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+200C]",
+    "text": "\u00d6rnek\u200ckod\u200c12345678901234\u200cson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+200D]",
+    "text": "\u00d6rnek\u200dkod\u200d12345678901234\u200dson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+2060]",
+    "text": "\u00d6rnek\u2060kod\u206012345678901234\u2060son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+FEFF]",
+    "text": "\u00d6rnek\ufeffkod\ufeff12345678901234\ufeffson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number [U+00AD]",
+    "text": "\u00d6rnek\u00adkod\u00ad12345678901234\u00adson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone",
+    "text": "\u00d6rnek kod 710000000146033 son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+0009]",
+    "text": "\u00d6rnek\tkod\t710000000146033\tson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+000A]",
+    "text": "\u00d6rnek\nkod\n710000000146033\nson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+000B]",
+    "text": "\u00d6rnek\u000bkod\u000b710000000146033\u000bson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+000C]",
+    "text": "\u00d6rnek\fkod\f710000000146033\fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+000D]",
+    "text": "\u00d6rnek\rkod\r710000000146033\rson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+001C]",
+    "text": "\u00d6rnek\u001ckod\u001c710000000146033\u001cson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+001D]",
+    "text": "\u00d6rnek\u001dkod\u001d710000000146033\u001dson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+001E]",
+    "text": "\u00d6rnek\u001ekod\u001e710000000146033\u001eson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+001F]",
+    "text": "\u00d6rnek\u001fkod\u001f710000000146033\u001fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+0085]",
+    "text": "\u00d6rnek\u0085kod\u0085710000000146033\u0085son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+00A0]",
+    "text": "\u00d6rnek\u00a0kod\u00a0710000000146033\u00a0son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+1680]",
+    "text": "\u00d6rnek\u1680kod\u1680710000000146033\u1680son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+2000]",
+    "text": "\u00d6rnek\u2000kod\u2000710000000146033\u2000son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+2001]",
+    "text": "\u00d6rnek\u2001kod\u2001710000000146033\u2001son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+2002]",
+    "text": "\u00d6rnek\u2002kod\u2002710000000146033\u2002son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+2003]",
+    "text": "\u00d6rnek\u2003kod\u2003710000000146033\u2003son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+2004]",
+    "text": "\u00d6rnek\u2004kod\u2004710000000146033\u2004son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+2005]",
+    "text": "\u00d6rnek\u2005kod\u2005710000000146033\u2005son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+2006]",
+    "text": "\u00d6rnek\u2006kod\u2006710000000146033\u2006son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+2007]",
+    "text": "\u00d6rnek\u2007kod\u2007710000000146033\u2007son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+2008]",
+    "text": "\u00d6rnek\u2008kod\u2008710000000146033\u2008son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+2009]",
+    "text": "\u00d6rnek\u2009kod\u2009710000000146033\u2009son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+200A]",
+    "text": "\u00d6rnek\u200akod\u200a710000000146033\u200ason.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+2028]",
+    "text": "\u00d6rnek\u2028kod\u2028710000000146033\u2028son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+2029]",
+    "text": "\u00d6rnek\u2029kod\u2029710000000146033\u2029son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+202F]",
+    "text": "\u00d6rnek\u202fkod\u202f710000000146033\u202fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+205F]",
+    "text": "\u00d6rnek\u205fkod\u205f710000000146033\u205fson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+3000]",
+    "text": "\u00d6rnek\u3000kod\u3000710000000146033\u3000son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+180E]",
+    "text": "\u00d6rnek\u180ekod\u180e710000000146033\u180eson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+200B]",
+    "text": "\u00d6rnek\u200bkod\u200b710000000146033\u200bson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+200C]",
+    "text": "\u00d6rnek\u200ckod\u200c710000000146033\u200cson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+200D]",
+    "text": "\u00d6rnek\u200dkod\u200d710000000146033\u200dson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+2060]",
+    "text": "\u00d6rnek\u2060kod\u2060710000000146033\u2060son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+FEFF]",
+    "text": "\u00d6rnek\ufeffkod\ufeff710000000146033\ufeffson.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone [U+00AD]",
+    "text": "\u00d6rnek\u00adkod\u00ad710000000146033\u00adson.",
+    "spans": []
+  },
+  {
     "note": "IBAN wrapped [U+000A]",
     "text": "Hesap TR14 0000 0001 2345\n6789 0123 45 \u00d6rnek Ali.",
     "spans": [{ "kind": "iban", "start": 6, "end": 38 }]
@@ -19040,6 +19760,30 @@
     ]
   },
   {
+    "note": "touching pair: card 1 then tc_kimlik 7",
+    "text": "\u00d6rnek: 411111111111111110000000146 son.",
+    "spans": [
+      { "kind": "card", "start": 7, "end": 23 },
+      { "kind": "tc_kimlik", "start": 23, "end": 34 }
+    ]
+  },
+  {
+    "note": "touching pair: card 1 then tc_kimlik 8",
+    "text": "\u00d6rnek: 411111111111111110000000146 son.",
+    "spans": [
+      { "kind": "card", "start": 7, "end": 23 },
+      { "kind": "tc_kimlik", "start": 23, "end": 34 }
+    ]
+  },
+  {
+    "note": "touching pair: card 1 then tc_kimlik 9",
+    "text": "\u00d6rnek: 411111111111111110000000146 son.",
+    "spans": [
+      { "kind": "card", "start": 7, "end": 23 },
+      { "kind": "tc_kimlik", "start": 23, "end": 34 }
+    ]
+  },
+  {
     "note": "touching pair: email 1 then card 1",
     "text": "\u00d6rnek: ali.veli@ornek.example4111111111111111 son.",
     "spans": [
@@ -19841,6 +20585,30 @@
   },
   {
     "note": "touching pair: email 1 then tc_kimlik 6",
+    "text": "\u00d6rnek: ali.veli@ornek.example10000000146 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 29 },
+      { "kind": "tc_kimlik", "start": 29, "end": 40 }
+    ]
+  },
+  {
+    "note": "touching pair: email 1 then tc_kimlik 7",
+    "text": "\u00d6rnek: ali.veli@ornek.example10000000146 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 29 },
+      { "kind": "tc_kimlik", "start": 29, "end": 40 }
+    ]
+  },
+  {
+    "note": "touching pair: email 1 then tc_kimlik 8",
+    "text": "\u00d6rnek: ali.veli@ornek.example10000000146 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 29 },
+      { "kind": "tc_kimlik", "start": 29, "end": 40 }
+    ]
+  },
+  {
+    "note": "touching pair: email 1 then tc_kimlik 9",
     "text": "\u00d6rnek: ali.veli@ornek.example10000000146 son.",
     "spans": [
       { "kind": "email", "start": 7, "end": 29 },
@@ -20706,6 +21474,30 @@
   },
   {
     "note": "touching pair: iban 1 then tc_kimlik 6",
+    "text": "\u00d6rnek: TR14000000012345678901234510000000146 son.",
+    "spans": [
+      { "kind": "iban", "start": 7, "end": 33 },
+      { "kind": "tc_kimlik", "start": 33, "end": 44 }
+    ]
+  },
+  {
+    "note": "touching pair: iban 1 then tc_kimlik 7",
+    "text": "\u00d6rnek: TR14000000012345678901234510000000146 son.",
+    "spans": [
+      { "kind": "iban", "start": 7, "end": 33 },
+      { "kind": "tc_kimlik", "start": 33, "end": 44 }
+    ]
+  },
+  {
+    "note": "touching pair: iban 1 then tc_kimlik 8",
+    "text": "\u00d6rnek: TR14000000012345678901234510000000146 son.",
+    "spans": [
+      { "kind": "iban", "start": 7, "end": 33 },
+      { "kind": "tc_kimlik", "start": 33, "end": 44 }
+    ]
+  },
+  {
+    "note": "touching pair: iban 1 then tc_kimlik 9",
     "text": "\u00d6rnek: TR14000000012345678901234510000000146 son.",
     "spans": [
       { "kind": "iban", "start": 7, "end": 33 },
@@ -22145,6 +22937,30 @@
     ]
   },
   {
+    "note": "touching pair: phone 1 then tc_kimlik 7",
+    "text": "\u00d6rnek: 0528 123 45 6710000000146 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 21 },
+      { "kind": "tc_kimlik", "start": 21, "end": 32 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 1 then tc_kimlik 8",
+    "text": "\u00d6rnek: 0528 123 45 6710000000146 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 21 },
+      { "kind": "tc_kimlik", "start": 21, "end": 32 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 1 then tc_kimlik 9",
+    "text": "\u00d6rnek: 0528 123 45 6710000000146 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 21 },
+      { "kind": "tc_kimlik", "start": 21, "end": 32 }
+    ]
+  },
+  {
     "note": "touching pair: plate 1 then card 1",
     "text": "\u00d6rnek: 34 QX12344111111111111111 son.",
     "spans": [
@@ -22953,6 +23769,30 @@
     ]
   },
   {
+    "note": "touching pair: plate 1 then tc_kimlik 7",
+    "text": "\u00d6rnek: 34 QX123410000000146 son.",
+    "spans": [
+      { "kind": "plate", "start": 7, "end": 16 },
+      { "kind": "tc_kimlik", "start": 16, "end": 27 }
+    ]
+  },
+  {
+    "note": "touching pair: plate 1 then tc_kimlik 8",
+    "text": "\u00d6rnek: 34 QX123410000000146 son.",
+    "spans": [
+      { "kind": "plate", "start": 7, "end": 16 },
+      { "kind": "tc_kimlik", "start": 16, "end": 27 }
+    ]
+  },
+  {
+    "note": "touching pair: plate 1 then tc_kimlik 9",
+    "text": "\u00d6rnek: 34 QX123410000000146 son.",
+    "spans": [
+      { "kind": "plate", "start": 7, "end": 16 },
+      { "kind": "tc_kimlik", "start": 16, "end": 27 }
+    ]
+  },
+  {
     "note": "touching pair: tc_kimlik 1 then card 1",
     "text": "\u00d6rnek: 100000001464111111111111111 son.",
     "spans": [
@@ -22994,6 +23834,30 @@
   },
   {
     "note": "touching pair: tc_kimlik 6 then card 1",
+    "text": "\u00d6rnek: 100000001464111111111111111 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "card", "start": 18, "end": 34 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 7 then card 1",
+    "text": "\u00d6rnek: 100000001464111111111111111 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "card", "start": 18, "end": 34 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 8 then card 1",
+    "text": "\u00d6rnek: 100000001464111111111111111 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "card", "start": 18, "end": 34 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 9 then card 1",
     "text": "\u00d6rnek: 100000001464111111111111111 son.",
     "spans": [
       { "kind": "tc_kimlik", "start": 7, "end": 18 },
@@ -23153,6 +24017,30 @@
     ]
   },
   {
+    "note": "touching pair: tc_kimlik 7 then email 1",
+    "text": "\u00d6rnek: 10000000146ali.veli@ornek.example son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "email", "start": 18, "end": 40 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 8 then email 1",
+    "text": "\u00d6rnek: 10000000146ali.veli@ornek.example son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "email", "start": 18, "end": 40 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 9 then email 1",
+    "text": "\u00d6rnek: 10000000146ali.veli@ornek.example son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "email", "start": 18, "end": 40 }
+    ]
+  },
+  {
     "note": "touching pair: tc_kimlik 1 then email 2",
     "text": "\u00d6rnek: 10000000146ali.veli@ornek.example son.",
     "spans": [
@@ -23242,6 +24130,30 @@
   },
   {
     "note": "touching pair: tc_kimlik 6 then iban 1",
+    "text": "\u00d6rnek: 10000000146TR140000000123456789012345 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "iban", "start": 18, "end": 44 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 7 then iban 1",
+    "text": "\u00d6rnek: 10000000146TR140000000123456789012345 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "iban", "start": 18, "end": 44 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 8 then iban 1",
+    "text": "\u00d6rnek: 10000000146TR140000000123456789012345 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "iban", "start": 18, "end": 44 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 9 then iban 1",
     "text": "\u00d6rnek: 10000000146TR140000000123456789012345 son.",
     "spans": [
       { "kind": "tc_kimlik", "start": 7, "end": 18 },
@@ -23370,6 +24282,30 @@
   },
   {
     "note": "touching pair: tc_kimlik 6 then phone 1",
+    "text": "\u00d6rnek: 100000001460528 123 45 67 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "phone", "start": 18, "end": 32 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 7 then phone 1",
+    "text": "\u00d6rnek: 100000001460528 123 45 67 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "phone", "start": 18, "end": 32 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 8 then phone 1",
+    "text": "\u00d6rnek: 100000001460528 123 45 67 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "phone", "start": 18, "end": 32 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 9 then phone 1",
     "text": "\u00d6rnek: 100000001460528 123 45 67 son.",
     "spans": [
       { "kind": "tc_kimlik", "start": 7, "end": 18 },
@@ -23577,6 +24513,30 @@
     ]
   },
   {
+    "note": "touching pair: tc_kimlik 7 then plate 1",
+    "text": "\u00d6rnek: 1000000014634 QX1234 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "plate", "start": 18, "end": 27 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 8 then plate 1",
+    "text": "\u00d6rnek: 1000000014634 QX1234 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "plate", "start": 18, "end": 27 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 9 then plate 1",
+    "text": "\u00d6rnek: 1000000014634 QX1234 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "plate", "start": 18, "end": 27 }
+    ]
+  },
+  {
     "note": "touching pair: tc_kimlik 1 then plate 2",
     "text": "\u00d6rnek: 1000000014634 QX 1234 son.",
     "spans": [
@@ -23673,6 +24633,30 @@
     ]
   },
   {
+    "note": "touching pair: tc_kimlik 7 then tc_kimlik 1",
+    "text": "\u00d6rnek: 1000000014610000000146 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "tc_kimlik", "start": 18, "end": 29 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 8 then tc_kimlik 1",
+    "text": "\u00d6rnek: 1000000014610000000146 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "tc_kimlik", "start": 18, "end": 29 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 9 then tc_kimlik 1",
+    "text": "\u00d6rnek: 1000000014610000000146 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "tc_kimlik", "start": 18, "end": 29 }
+    ]
+  },
+  {
     "note": "touching pair: tc_kimlik 1 then tc_kimlik 2",
     "text": "\u00d6rnek: 10000000146100 000 002 14 son.",
     "spans": [
@@ -23706,6 +24690,30 @@
   },
   {
     "note": "touching pair: tc_kimlik 1 then tc_kimlik 6",
+    "text": "\u00d6rnek: 1000000014610000000146 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "tc_kimlik", "start": 18, "end": 29 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 1 then tc_kimlik 7",
+    "text": "\u00d6rnek: 1000000014610000000146 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "tc_kimlik", "start": 18, "end": 29 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 1 then tc_kimlik 8",
+    "text": "\u00d6rnek: 1000000014610000000146 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "tc_kimlik", "start": 18, "end": 29 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 1 then tc_kimlik 9",
     "text": "\u00d6rnek: 1000000014610000000146 son.",
     "spans": [
       { "kind": "tc_kimlik", "start": 7, "end": 18 },

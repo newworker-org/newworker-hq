@@ -87,8 +87,7 @@ function touching(text: string): Span[] {
       END.test(l) ||
       (MAIL_END.test(l) && atWithin(p - LONGEST, p)) ||
       (ibanBefore && SMALL.test(l));
-    const rightOk =
-      START.test(r) || (MAIL_START.test(r) && atWithin(p, p + 65)) || headSet.has(p);
+    const rightOk = START.test(r) || (MAIL_START.test(r) && atWithin(p, p + 65)) || headSet.has(p);
     if (leftOk && rightOk) points.push(p);
   }
   if (points.length === 0) return [];
