@@ -349,14 +349,20 @@ function Form({
             <p className="num text-grey-6">
               {words.cap(fixed(DEPTHS[depth].cap, 2), room === null ? null : fixed(room, 2))}
             </p>
-            {refused !== null && <p role="alert">{refused}</p>}
-            <button
-              type="submit"
-              aria-disabled={busy || nothingFits}
-              className="flex h-9 w-full cursor-pointer items-center bg-paper px-pad font-medium text-night"
-            >
-              {busy ? words.starting : words.start}
-            </button>
+            {nothingFits ? (
+              <p>{words.refused.budget_reached}</p>
+            ) : (
+              <>
+                {refused !== null && <p role="alert">{refused}</p>}
+                <button
+                  type="submit"
+                  aria-disabled={busy}
+                  className="flex h-9 w-full cursor-pointer items-center bg-paper px-pad font-medium text-night"
+                >
+                  {busy ? words.starting : words.start}
+                </button>
+              </>
+            )}
           </>
         )}
       </div>

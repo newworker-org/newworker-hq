@@ -253,6 +253,15 @@ describe("the cap line", () => {
     expect(screen.getByText("Bu tur en çok 3.00 $ harcar. Bu ay kalan: 10.00 $.")).toBeTruthy();
   });
 
+  it("says the month is full and draws no BAŞLAT when no depth fits", async () => {
+    window_({ "GET /api/month": [200, { month: "2026-12", spent_usd: 149, cap_usd: 150 }] }, here);
+    expect(await screen.findByText("Aylık sınır doldu; bu tur şimdi başlatılamaz.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "BAŞLAT" })).toBeNull();
+    for (const name of [/Hafif/, /Standart/, /Derin/]) {
+      expect(screen.getByRole("radio", { name })).toHaveProperty("disabled", true);
+    }
+  });
+
   it("draws no BAŞLAT without a month cap", async () => {
     window_({ "GET /api/month": [200, { month: "2026-12", spent_usd: 1, cap_usd: null }] }, here);
     expect(await screen.findByText("Aylık sınır tanımlı değil; tur başlamaz.")).toBeTruthy();
