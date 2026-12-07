@@ -51,6 +51,8 @@ export type MoneyPlan = {
   model: string | null;
   price: PriceRow | null;
   spend: Spend;
+  /** The task's Brain holds level 3 text back (brain.hold_level3), read with the task. False for a task with no Brain. */
+  holdLevel3: boolean;
 };
 
 /**
@@ -178,8 +180,10 @@ export async function moneyPlan(
 ): Promise<MoneyPlan> {
   // First the holds whose runner is gone, so that no cap counts them against this call.
   await releaseDeadHolds(tx);
-  const tasks = await tx.query<TaskForMoney>(
-    "select id, brain_id, worker, state, budget_usd::text from task where id = $1",
+  const tasks = await tx.query<TaskForMoney & { hold_level3: boolean }>(
+    `select t.id, t.brain_id, t.worker, t.state, t.budget_usd::text,
+            coalesce(b.hold_level3, false) as hold_level3
+       from task t left join brain b on b.id = t.brain_id where t.id = $1`,
     [input.taskId],
   );
   const routes = await tx.query<{ model: string }>("select model from model_route where job = $1", [
@@ -187,11 +191,13 @@ export async function moneyPlan(
   ]);
   const model = routes[0]?.model ?? null;
   const price = model === null ? null : await priceOn(tx, model, input.day);
+  const { hold_level3: holdLevel3, ...task } = tasks[0] ?? { hold_level3: false };
   return {
-    task: tasks[0] ?? null,
+    task: tasks[0] ? (task as TaskForMoney) : null,
     model,
     price,
     spend: await spendOf(tx, input.taskId, input.month, input.round),
+    holdLevel3,
   };
 }
 
@@ -236,8 +242,11 @@ async function waitFor<T>(lock: BusyLock, take: () => Promise<T>): Promise<T> {
   }
 }
 
-/** What a reservation sees, under its locks. */
-export type ReserveView = Spend & { state: string; budgetUsd: string };
+/**
+ * What a reservation sees, under its locks. "holdLevel3": the task's Brain holds level 3 text back,
+ * read again here, the last piece of work before the request leaves (false for a task with no Brain).
+ */
+export type ReserveView = Spend & { state: string; budgetUsd: string; holdLevel3: boolean };
 
 /**
  * A call's hold, as its step takes it back: what it held, and the last release by the sweep
@@ -259,7 +268,7 @@ async function lastRelease(tx: Tx, taskId: string): Promise<string> {
  * What "decide" answers: the call may go (null), may go and the open run says it passed 80
  * percent of its cap (a warning), is refused, or finds its task not running.
  */
-export type Decision = null | Warning | Refusal | "not_running";
+export type Decision = null | Warning | Refusal | "not_running" | "held_back";
 
 /** The open run's one line at 80 percent: a step of the call's task, and an audit line. */
 export type Warning = {
@@ -270,6 +279,8 @@ export type Reserved =
   | { kind: "held"; sweptUpTo: string; warned: string | null }
   | { kind: "busy"; lock: BusyLock }
   | { kind: "not_running"; state: string }
+  // The Brain's switch was turned on after the call's plan was read: nothing is held or written.
+  | { kind: "held_back" }
   | { kind: "refused"; written: WrittenStep & { queueItem: string } };
 
 /**
@@ -308,8 +319,10 @@ export async function reserve(
   const left = Math.max(1, Math.ceil(input.lockWaitMs - (performance.now() - started)));
   await tx.query("select set_config('lock_timeout', $1, true)", [`${left}ms`]);
   const rows = await waitFor("task", () =>
-    tx.query<{ state: string; budget_usd: string }>(
-      "select state, budget_usd::text from task where id = $1 for update",
+    tx.query<{ state: string; budget_usd: string; hold_level3: boolean }>(
+      `select t.state, t.budget_usd::text, coalesce(b.hold_level3, false) as hold_level3
+         from task t left join brain b on b.id = t.brain_id
+        where t.id = $1 for update of t`,
       [input.taskId],
     ),
   );
@@ -319,9 +332,11 @@ export async function reserve(
     ...(await spendOf(tx, input.taskId, input.month, input.round)),
     state: row.state,
     budgetUsd: row.budget_usd,
+    holdLevel3: row.hold_level3,
   };
   const decision = decide(view);
   if (decision === "not_running") return { kind: "not_running", state: row.state };
+  if (decision === "held_back") return { kind: "held_back" };
   if (decision !== null && !("warn" in decision)) {
     return { kind: "refused", written: await refuse(tx, decision) };
   }

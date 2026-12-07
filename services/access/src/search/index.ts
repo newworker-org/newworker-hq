@@ -86,6 +86,8 @@ export type SearchAnswer =
       stepN: number | null;
       /** For "cap": which cap refused (the wrapper's payload.cap: worker, run, named_run, round, month). */
       cap?: string;
+      /** For "held_back": its Brain holds level 3 text back (brain.hold_level3), so the search may wait. */
+      level3?: true;
     };
 
 /** A query is cut to this many characters in a step and a record's title (a step cuts at 500). */
@@ -147,6 +149,7 @@ export function createSearcher(deps: SearcherDeps) {
             reason: answer.reason,
             stepN: answer.step?.n ?? null,
             ...("cap" in answer && answer.cap !== undefined ? { cap: answer.cap } : {}),
+            ...(answer.why === "held_back" && answer.level3 ? { level3: true as const } : {}),
           },
         };
       }
@@ -210,6 +213,7 @@ export function createSearcher(deps: SearcherDeps) {
           reason: withoutKey(answer.reason, key),
           stepN: answer.step?.n ?? null,
           ...("cap" in answer && answer.cap !== undefined ? { cap: answer.cap } : {}),
+          ...(answer.why === "held_back" && answer.level3 ? { level3: true as const } : {}),
         },
       };
     }

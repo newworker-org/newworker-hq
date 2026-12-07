@@ -90,6 +90,7 @@ import { replaceWordPassages, scanRecords } from "./links-scan.js";
 import { type NewLink, writeLink } from "./links-write.js";
 import { liveSteps } from "./live.js";
 import {
+  dueHeldTask,
   dueModelTask,
   endLater,
   endRun,
@@ -155,6 +156,7 @@ import {
   switchOffPerson,
 } from "./people.js";
 import { movePhase, phaseView, systemTick, tickItem } from "./phases.js";
+import { setHoldLevel3 } from "./privacy.js";
 import {
   clashGroup,
   clashItems,
@@ -683,6 +685,20 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     teamTasks: (workers: string[], page: Parameters<typeof teamTasks>[2]) =>
       work(pool, (tx) => teamTasks(tx, workers, page)),
 
+    // ---------- the level 3 switch (src/data/privacy.ts) ----------
+    /** POST /api/brains/:slug/privacy. "not_found" for no Brain; "brain_archived" for an archived one. */
+    setHoldLevel3: (slug: string, personId: string, on: boolean) =>
+      workAgain(pool, async (tx) => {
+        const rows = await tx.query<{ id: string; state: string }>(
+          "select id::text, state from brain where slug = $1",
+          [slug],
+        );
+        const brain = rows[0];
+        if (!brain) return "not_found" as const;
+        if (brain.state === "archived") return "brain_archived" as const;
+        return setHoldLevel3(tx, brain.id, personId, on);
+      }),
+
     // ---------- Bekleyen and the clash groups (src/data/queue.ts) ----------
     queue: {
       /** GET /api/queue. Null: no Brain with this slug. */
@@ -928,6 +944,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     // ---------- the worker loop: steps 1, 2 and 7 (src/work/run.ts) ----------
     takeTask: (input: Parameters<typeof takeTask>[1]) => work(pool, (tx) => takeTask(tx, input)),
     dueModelTask: (workers: string[]) => work(pool, (tx) => dueModelTask(tx, workers)),
+    dueHeldTask: (workers: string[]) => work(pool, (tx) => dueHeldTask(tx, workers)),
     taskWorker: (id: string) => work(pool, (tx) => taskWorker(tx, id)),
     keepLease: (task: { id: string; attempts: number }, seconds: number) =>
       work(pool, (tx) => keepLease(tx, task, seconds)),

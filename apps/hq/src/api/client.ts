@@ -45,6 +45,7 @@ import {
   partsMissing,
   phaseReply,
   pickReply,
+  privacyReply,
   type QueueItemKind,
   queueReply,
   recordPagesReply,
@@ -400,6 +401,14 @@ export const api = {
   undoMark: async (slug: string, markId: string) => {
     brainSlug(slug);
     return ask(markReply, `/brains/${slug}/marks/${anId(markId)}/undo`, { method: "POST" });
+  },
+  // The switch that holds level 3 text back from models (api.md, "Personal data and the model").
+  setHoldLevel3: async (slug: string, on: boolean) => {
+    brainSlug(slug);
+    return ask(privacyReply, `/brains/${slug}/privacy`, {
+      method: "POST",
+      body: { hold_level3: on },
+    });
   },
   // Bekleyen (C7) and the clash groups. `which` keys are the contract's query names.
   queue: (which: QueueFilter = {}) => {
