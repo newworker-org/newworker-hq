@@ -69,6 +69,7 @@ import {
   undoEndDates,
 } from "./end-dates.js";
 import * as fileActions from "./file-actions.js";
+import { readForLevel, writeLevel } from "./file-level.js";
 import { staleFileRecords } from "./file-sync.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
 import {
@@ -217,7 +218,6 @@ import {
 import { type FetchAddress, keepLookup, type LookupRecord, queueFetches } from "./search.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import * as sheets from "./sheets.js";
-import { readForLevel, writeLevel } from "./file-level.js";
 import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
 import { roomFor, storageUsed } from "./storage.js";
 import { teamCounts, teamTasks } from "./teams.js";
