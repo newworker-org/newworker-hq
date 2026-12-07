@@ -1,4 +1,4 @@
-// The rounds in the start window, "Bir tur daha", and the live mark on ARAŞTIR.
+// The rounds in the start window, "Bir tur daha", and the live mark on Araştır.
 
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -56,17 +56,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("SON TURLAR", () => {
+describe("Son turlar", () => {
   it("says so when there is no round, and the window is as before", async () => {
     window_(list([]));
     expect(await screen.findByText("Bu Beyinde henüz tur yok.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "BAŞLAT" })).toBeTruthy();
-    expect(screen.queryByText("BİR TUR DAHA", { exact: false })).toBeNull();
+    expect(screen.getByRole("button", { name: "Başlat" })).toBeTruthy();
+    expect(screen.queryByText("Bir tur daha", { exact: false })).toBeNull();
   });
 
   it("draws one round in two rows, with Sunum, and no money", async () => {
     window_(list([round(1, "done", { make_deck: true })]));
-    const rounds = await screen.findByRole("region", { name: "SON TURLAR" });
+    const rounds = await screen.findByRole("region", { name: "Son turlar" });
     expect(within(rounds).getByText(/Standart/)).toBeTruthy();
     expect(within(rounds).getByText("Bitti")).toBeTruthy();
     expect(within(rounds).getByText("Sunum")).toBeTruthy();
@@ -79,7 +79,7 @@ describe("SON TURLAR", () => {
   it("shows three, then all twenty on Tümü, and says the last twenty are shown", async () => {
     const twenty = Array.from({ length: 20 }, (_, i) => round(i + 1));
     const { user } = window_(list(twenty));
-    const rounds = await screen.findByRole("region", { name: "SON TURLAR" });
+    const rounds = await screen.findByRole("region", { name: "Son turlar" });
     expect(within(rounds).getAllByRole("listitem")).toHaveLength(3);
     expect(within(rounds).queryByText("Son 20 tur gösterilir.")).toBeNull();
     await user.click(within(rounds).getByRole("button", { name: "Tümü (20)" }));
@@ -103,7 +103,7 @@ describe("SON TURLAR", () => {
     ];
     for (const [state, word] of states) {
       window_(list([round(1, state)]));
-      const rounds = await screen.findByRole("region", { name: "SON TURLAR" });
+      const rounds = await screen.findByRole("region", { name: "Son turlar" });
       expect(within(rounds).getByText(word)).toBeTruthy();
       const open = state === "queued" || state === "running" || state === "waiting";
       expect(rounds.querySelectorAll(".live-blink").length).toBe(open ? 1 : 0);
@@ -118,7 +118,7 @@ describe("Bir tur daha", () => {
       ...list([round(2, "done", { depth: "deep", make_deck: true }), round(1)]),
       [RESEARCH]: [202, { task_id: id(3) }],
     });
-    expect(await screen.findByText("BİR TUR DAHA · Örnek Danışmanlık")).toBeTruthy();
+    expect(await screen.findByText("Bir tur daha · Örnek Danışmanlık")).toBeTruthy();
     expect(
       screen.getByText("Yeni tur açık sorulardan başlar; okunmuş sayfalar yeniden okunmaz."),
     ).toBeTruthy();
@@ -127,7 +127,7 @@ describe("Bir tur daha", () => {
       "checked",
       true,
     );
-    await user.click(screen.getByRole("button", { name: "BİR TUR DAHA" }));
+    await user.click(screen.getByRole("button", { name: "Bir tur daha" }));
     await waitFor(() =>
       expect(calls.filter((c) => c.call === RESEARCH).map((c) => c.body)).toEqual([
         { depth: "deep", make_deck: true },
@@ -141,7 +141,7 @@ describe("Bir tur daha", () => {
       ...list([round(1, "done", { depth: "deep" })]),
       "GET /api/month": [200, { ...sample.month, spent_usd: 130, cap_usd: 150 }],
     });
-    expect(await screen.findByText("BİR TUR DAHA · Örnek Danışmanlık")).toBeTruthy();
+    expect(await screen.findByText("Bir tur daha · Örnek Danışmanlık")).toBeTruthy();
     const deep = screen.getByRole("radio", { name: /Derin/ });
     await waitFor(() =>
       expect(screen.getByRole("radio", { name: /Standart/ })).toHaveProperty("checked", true),
@@ -172,8 +172,8 @@ describe("Bir tur daha", () => {
       queries,
     );
     expect(await screen.findByDisplayValue("https://ornek.com.tr")).toBeTruthy();
-    await user.click(await screen.findByRole("button", { name: "BİR TUR DAHA" }));
-    expect(screen.getByLabelText(/TALİMAT/)).toHaveProperty("value", "");
+    await user.click(await screen.findByRole("button", { name: "Bir tur daha" }));
+    expect(screen.getByLabelText(/Talimat/)).toHaveProperty("value", "");
     await waitFor(() =>
       expect(calls.filter((c) => c.call === RESEARCH).map((c) => c.body)).toEqual([
         { depth: "standard" },
@@ -201,7 +201,7 @@ describe("Bir tur daha", () => {
     const { user } = window_({ [ROUNDS]: slow.reply });
     await user.click(await screen.findByRole("radio", { name: /Hafif/ }));
     await act(async () => slow.answer(200, { rounds: [round(1, "done", { depth: "deep" })] }));
-    expect(await screen.findByText("BİR TUR DAHA · Örnek Danışmanlık")).toBeTruthy();
+    expect(await screen.findByText("Bir tur daha · Örnek Danışmanlık")).toBeTruthy();
     expect(screen.getByRole("radio", { name: /Hafif/ })).toHaveProperty("checked", true);
   });
 
@@ -210,8 +210,8 @@ describe("Bir tur daha", () => {
     expect(
       await screen.findByText("Bir tur sürüyor. Bitince yenisini başlatabilirsiniz."),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /BAŞLAT|BİR TUR DAHA/ })).toBeNull();
-    expect(screen.queryByLabelText(/TALİMAT/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Başlat|Bir tur daha/ })).toBeNull();
+    expect(screen.queryByLabelText(/Talimat/)).toBeNull();
   });
 });
 
@@ -224,9 +224,9 @@ describe("a round started elsewhere", () => {
       [RESEARCH]: [202, { task_id: id(9) }],
     });
     expect(await screen.findByText("Bu Beyinde henüz tur yok.")).toBeTruthy();
-    await user.type(screen.getByLabelText(/TALİMAT/), "Örnek talimat");
+    await user.type(screen.getByLabelText(/Talimat/), "Örnek talimat");
     at.now = [round(9, "running")];
-    await user.click(screen.getByRole("button", { name: "BAŞLAT" }));
+    await user.click(screen.getByRole("button", { name: "Başlat" }));
     expect(await screen.findByText("Bir tur zaten sürüyor.")).toBeTruthy();
     expect(screen.queryByText(/Araştırma başladı/)).toBeNull();
     expect(started).not.toHaveBeenCalled();
@@ -237,7 +237,7 @@ describe("a round started elsewhere", () => {
     // When that round ends, the form comes back with the note as it was typed.
     at.now = [round(9, "done")];
     await act(() => queries.invalidateQueries({ queryKey: ["brains", BRAIN, "research"] }));
-    const note = await screen.findByLabelText(/TALİMAT/);
+    const note = await screen.findByLabelText(/Talimat/);
     expect(note).toHaveProperty("value", "Örnek talimat");
     expect(screen.queryByText("Bir tur zaten sürüyor.")).toBeNull();
   });
@@ -247,24 +247,24 @@ describe("a round started elsewhere", () => {
       ...list([round(4, "done")]),
       [RESEARCH]: [202, { task_id: id(4) }],
     });
-    await user.click(await screen.findByRole("button", { name: "BİR TUR DAHA" }));
+    await user.click(await screen.findByRole("button", { name: "Bir tur daha" }));
     expect(await screen.findByText("Bir tur zaten sürüyor.")).toBeTruthy();
     expect(started).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });
 
-describe("ARAŞTIR", () => {
+describe("Araştır", () => {
   const company = (rounds: object[]): Replies => ({ ...signedIn, ...list(rounds) });
 
   it("carries the live mark with a running round, and none with a done one", async () => {
     const running = open(`/brains/${BRAIN}`, company([round(1, "running")]));
-    const button = await screen.findByRole("button", { name: "ARAŞTIR" });
+    const button = await screen.findByRole("button", { name: "Araştır" });
     await waitFor(() => expect(button.querySelector(".live-blink")).not.toBeNull());
     cleanup();
     void running;
     open(`/brains/${BRAIN}`, company([round(1, "done")]));
-    const second = await screen.findByRole("button", { name: "ARAŞTIR" });
+    const second = await screen.findByRole("button", { name: "Araştır" });
     await waitFor(() => expect(second.querySelector(".live-blink")).toBeNull());
   });
 
@@ -275,7 +275,7 @@ describe("ARAŞTIR", () => {
       ...signedIn,
       [ROUNDS]: () => new Response(JSON.stringify({ rounds: now }), { status: 200 }),
     });
-    await screen.findByRole("button", { name: "ARAŞTIR" });
+    await screen.findByRole("button", { name: "Araştır" });
     await waitFor(() => expect(count(ROUNDS)).toBe(1));
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     await waitFor(() => expect(count(ROUNDS)).toBe(2));
@@ -296,7 +296,7 @@ describe("ARAŞTIR", () => {
           ? new Response(JSON.stringify({ error: "other" }), { status: 500 })
           : new Response(JSON.stringify({ rounds: [round(1, "running")] }), { status: 200 }),
     });
-    await screen.findByRole("button", { name: "ARAŞTIR" });
+    await screen.findByRole("button", { name: "Araştır" });
     await waitFor(() => expect(count(ROUNDS)).toBe(1));
     fail = true;
     await act(() => vi.advanceTimersByTimeAsync(10_000));

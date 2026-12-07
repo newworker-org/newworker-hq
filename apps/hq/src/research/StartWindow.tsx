@@ -457,10 +457,10 @@ export function StartWindow({
   onClose: (made: string | null) => void;
   onStarted: (done: Started) => void;
 }) {
-  // True from the press on BAŞLAT until the answer. A ref, because two presses can land before the
+  // True from the press on Başlat until the answer. A ref, because two presses can land before the
   // page has drawn the first one. No way out meanwhile: a Brain made cannot be taken back.
   const sending = useRef(false);
-  // A Brain made here outlives the window: closing then goes to it, where ARAŞTIR starts the round.
+  // A Brain made here outlives the window: closing then goes to it, where Araştır starts the round.
   const made = useRef<string | null>(null);
   return (
     <Dialog.Root
@@ -499,7 +499,7 @@ export function StartWindow({
  */
 const toSay = new Map<string, string>();
 
-/** "YENİ ARAŞTIRMA" on Beyinler: a new company. `startOpen` is the address /brains?arastir=1. */
+/** "Yeni araştırma" on Beyinler: a new company. `startOpen` is the address /brains?arastir=1. */
 export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const [said, setSaid] = useState("");
@@ -535,7 +535,7 @@ export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
   );
 }
 
-/** "ARAŞTIR" on a company Brain's page, and the key `b`. */
+/** "Araştır" on a company Brain's page, and the key `b`. */
 export function BrainResearch({ brain }: { brain: { slug: string; name: string } }) {
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState("");

@@ -61,7 +61,7 @@ function window_(
 const here = { slug: BRAIN, name: "Örnek Danışmanlık" };
 const ok: Replies = { [RESEARCH]: [202, { task_id: TASK }] };
 const press = (user: ReturnType<typeof userEvent.setup>) =>
-  user.click(screen.getByRole("button", { name: "BAŞLAT" }));
+  user.click(screen.getByRole("button", { name: "Başlat" }));
 
 afterEach(() => {
   cleanup();
@@ -75,8 +75,8 @@ describe("the depths", () => {
       expect(await screen.findByText(text)).toBeTruthy();
     }
     expect(screen.getByRole("radio", { name: /Standart/ })).toHaveProperty("checked", true);
-    expect(screen.getByRole("group", { name: "DERİNLİK" })).toBeTruthy();
-    expect(screen.getByText("DERİNLİK").className).not.toMatch(/sr-only/);
+    expect(screen.getByRole("group", { name: "Derinlik" })).toBeTruthy();
+    expect(screen.getByText("Derinlik").className).not.toMatch(/sr-only/);
     const yaml = readFileSync(join(import.meta.dirname, "../../../../config/budgets.yaml"), "utf8");
     const cap = (key: string) =>
       Number(new RegExp(`run:${key}[^\\n]*?(\\d+(\\.\\d+)?)`).exec(yaml)?.[1]);
@@ -134,8 +134,8 @@ describe("webAddress", () => {
 describe("the body", () => {
   it("sends no note for spaces, and the address and the filled rows as the card", async () => {
     const { user, calls, started } = window_(ok, here, holding(card([])));
-    await user.type(await screen.findByLabelText(/WEB ADRESİ/), "ornek.com.tr");
-    await user.type(screen.getByLabelText(/TALİMAT/), "   ");
+    await user.type(await screen.findByLabelText(/Web adresi/), "ornek.com.tr");
+    await user.type(screen.getByLabelText(/Talimat/), "   ");
     await user.click(screen.getByRole("button", { name: "Alan ekle" }));
     await user.click(screen.getByRole("button", { name: "Alan ekle" }));
     const [first, second] = screen.getAllByLabelText("Alan");
@@ -155,7 +155,7 @@ describe("the body", () => {
 
   it("leaves a confirmed label out with its line, and stops on a duplicate", async () => {
     const { user, calls } = window_(ok, here, holding(card([["Kuruluş", "1987", "confirmed"]])));
-    await screen.findByLabelText(/WEB ADRESİ/);
+    await screen.findByLabelText(/Web adresi/);
     await user.click(screen.getByRole("button", { name: "Alan ekle" }));
     await user.type(screen.getByLabelText("Alan"), "kuruluş");
     await user.type(screen.getByLabelText("Değer"), "1990");
@@ -181,7 +181,7 @@ describe("the body", () => {
     const stored = "http://ornek.com.tr:8080/?a=1";
     const { user, calls } = window_(ok, here, holding(card([["Web sitesi", stored, "found"]])));
     await waitFor(() =>
-      expect((screen.getByLabelText(/WEB ADRESİ/) as HTMLInputElement).value).toBe(stored),
+      expect((screen.getByLabelText(/Web adresi/) as HTMLInputElement).value).toBe(stored),
     );
     await press(user);
     await waitFor(() => expect(sent(calls, RESEARCH)).toEqual([{ depth: "standard" }]));
@@ -198,10 +198,10 @@ describe("the body", () => {
 
   it("refuses a bad address with its line and the focus", async () => {
     const { user, calls } = window_(ok, here);
-    await user.type(await screen.findByLabelText(/WEB ADRESİ/), "ornek");
+    await user.type(await screen.findByLabelText(/Web adresi/), "ornek");
     await press(user);
     expect((await screen.findByRole("alert")).textContent).toBe("Geçerli bir web adresi yazın.");
-    expect(document.activeElement).toBe(screen.getByLabelText(/WEB ADRESİ/));
+    expect(document.activeElement).toBe(screen.getByLabelText(/Web adresi/));
     expect(sent(calls, RESEARCH)).toEqual([]);
   });
 });
@@ -224,11 +224,11 @@ describe("a new company", () => {
       },
       null,
     );
-    await user.type(await screen.findByLabelText("ŞİRKETİN ADI"), "Örnek Sigorta");
+    await user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Sigorta");
     await press(user);
     expect(await screen.findByText("Aylık sınır doldu; bu tur şimdi başlatılamaz.")).toBeTruthy();
-    expect(screen.queryByLabelText("ŞİRKETİN ADI")).toBeNull();
-    expect(screen.getByText("ARAŞTIRMA · Örnek Sigorta")).toBeTruthy();
+    expect(screen.queryByLabelText("Şirketin adı")).toBeNull();
+    expect(screen.getByText("Araştırma · Örnek Sigorta")).toBeTruthy();
     expect(sent(calls, NEW)).toEqual([{ name: "Örnek Sigorta", kind: "company" }]);
     await press(user);
     await waitFor(() => expect(count(`POST /api/brains/${sample.created.slug}/research`)).toBe(2));
@@ -241,7 +241,7 @@ describe("a new company", () => {
       [NEW]: [201, { brain: sample.created }],
       [`POST /api/brains/${sample.created.slug}/research`]: [429, { error: "budget_reached" }],
     });
-    await user.type(await screen.findByLabelText("ŞİRKETİN ADI"), "Örnek Sigorta");
+    await user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Sigorta");
     await press(user);
     expect(await screen.findByText("Aylık sınır doldu; bu tur şimdi başlatılamaz.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Kapat" }));
@@ -258,7 +258,7 @@ describe("a new company", () => {
       [`POST /api/brains/${slug}/research`]: [202, { task_id: TASK }],
       [`GET /api/brains/${slug}`]: [200, { ...sample.brain, brain: sample.created }],
     });
-    await user.type(await screen.findByLabelText("ŞİRKETİN ADI"), "Örnek Sigorta");
+    await user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Sigorta");
     await press(user);
     await waitFor(() => expect(router.state.location.pathname).toBe(`/brains/${slug}`));
     await waitFor(() =>
@@ -274,7 +274,7 @@ describe("a new company", () => {
     const { user } = window_({ [NEW]: [409, { error: "slug_taken" }] }, null);
     await press(await Promise.resolve(user));
     expect((await screen.findByRole("alert")).textContent).toBe("Bir ad verin.");
-    await user.type(screen.getByLabelText("ŞİRKETİN ADI"), "Örnek Sigorta");
+    await user.type(screen.getByLabelText("Şirketin adı"), "Örnek Sigorta");
     await press(user);
     expect(await screen.findByText("Bu ad kullanılıyor.")).toBeTruthy();
   });
@@ -284,7 +284,7 @@ describe("pressed twice", () => {
   it("sends one round", async () => {
     const slow = later();
     const { user, count } = window_({ [RESEARCH]: slow.reply }, here);
-    const start = await screen.findByRole("button", { name: "BAŞLAT" });
+    const start = await screen.findByRole("button", { name: "Başlat" });
     await user.dblClick(start);
     expect(count(RESEARCH)).toBe(1);
     await act(async () => slow.answer(202, { task_id: TASK }));
@@ -297,8 +297,8 @@ describe("pressed twice", () => {
       { "POST /api/brains": made.reply, [round]: [202, { task_id: TASK }] },
       null,
     );
-    await user.type(await screen.findByLabelText("ŞİRKETİN ADI"), "Örnek Sigorta");
-    await user.dblClick(screen.getByRole("button", { name: "BAŞLAT" }));
+    await user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Sigorta");
+    await user.dblClick(screen.getByRole("button", { name: "Başlat" }));
     expect(count("POST /api/brains")).toBe(1);
     await act(async () => made.answer(201, { brain: sample.created }));
     await waitFor(() => expect(count(round)).toBe(1));
@@ -320,19 +320,19 @@ describe("the cap line", () => {
     expect(screen.getByText("Bu tur en çok 3.00 $ harcar. Bu ay kalan: 10.00 $.")).toBeTruthy();
   });
 
-  it("says the month is full and draws no BAŞLAT when no depth fits", async () => {
+  it("says the month is full and draws no Başlat when no depth fits", async () => {
     window_({ "GET /api/month": [200, { month: "2026-12", spent_usd: 149, cap_usd: 150 }] }, here);
     expect(await screen.findByText("Aylık sınır doldu; bu tur şimdi başlatılamaz.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "BAŞLAT" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Başlat" })).toBeNull();
     for (const name of [/Hafif/, /Standart/, /Derin/]) {
       expect(screen.getByRole("radio", { name })).toHaveProperty("disabled", true);
     }
   });
 
-  it("draws no BAŞLAT without a month cap", async () => {
+  it("draws no Başlat without a month cap", async () => {
     window_({ "GET /api/month": [200, { month: "2026-12", spent_usd: 1, cap_usd: null }] }, here);
     expect(await screen.findByText("Aylık sınır tanımlı değil; tur başlamaz.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "BAŞLAT" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Başlat" })).toBeNull();
   });
 });
 
@@ -366,15 +366,15 @@ describe("the refusals", () => {
 
 describe("where it opens", () => {
   const company = { ...signedIn, [RESEARCH]: [202, { task_id: TASK }] as const };
-  it("shows ARAŞTIR on a company Brain in Biz, and key b opens the window", async () => {
+  it("shows Araştır on a company Brain in Biz, and key b opens the window", async () => {
     const { user } = open(`/brains/${BRAIN}`, company);
-    const button = await screen.findByRole("button", { name: "ARAŞTIR" });
+    const button = await screen.findByRole("button", { name: "Araştır" });
     await user.click(button);
-    expect(await screen.findByText("ARAŞTIRMA · Örnek Danışmanlık")).toBeTruthy();
+    expect(await screen.findByText("Araştırma · Örnek Danışmanlık")).toBeTruthy();
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByText("ARAŞTIRMA · Örnek Danışmanlık")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Araştırma · Örnek Danışmanlık")).toBeNull());
     await user.keyboard("b");
-    expect(await screen.findByText("ARAŞTIRMA · Örnek Danışmanlık")).toBeTruthy();
+    expect(await screen.findByText("Araştırma · Örnek Danışmanlık")).toBeTruthy();
   });
 
   it("is not on our own Brain, a sector Brain or an archived Brain", async () => {
@@ -389,15 +389,15 @@ describe("where it opens", () => {
       });
       await screen.findByRole("heading", { level: 1, hidden: true });
       await waitFor(() => expect(queries.isFetching()).toBe(0));
-      expect(screen.queryByRole("button", { name: "ARAŞTIR" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Araştır" })).toBeNull();
       cleanup();
     }
   });
 
   it("opens in new-company mode at /brains?arastir=1", async () => {
     open("/brains?arastir=1");
-    expect(await screen.findByLabelText("ŞİRKETİN ADI")).toBeTruthy();
-    const button = screen.getByRole("button", { name: "YENİ ARAŞTIRMA", hidden: true });
+    expect(await screen.findByLabelText("Şirketin adı")).toBeTruthy();
+    const button = screen.getByRole("button", { name: "Yeni araştırma", hidden: true });
     expect(within(document.body).getByRole("dialog")).toBeTruthy();
     expect(button).toBeTruthy();
   });
@@ -420,7 +420,7 @@ describe("at scale", () => {
     };
     // Drawn first with an empty card, the 8 rows typed: only what follows is measured.
     const { user, calls, queries } = window_(ok, here, holding(card([])));
-    await screen.findByLabelText(/WEB ADRESİ/);
+    await screen.findByLabelText(/Web adresi/);
     for (let i = 0; i < 8; i++) {
       await user.click(screen.getByRole("button", { name: "Alan ekle" }));
     }
@@ -430,7 +430,7 @@ describe("at scale", () => {
       fireEvent.change(box, { target: { value: i % 2 ? `Alan ${i * 3}` : `Yeni ${i}` } });
       fireEvent.change(values[i] as HTMLElement, { target: { value: `v${i}` } });
     }
-    const start = screen.getByRole("button", { name: "BAŞLAT" });
+    const start = screen.getByRole("button", { name: "Başlat" });
     // The card's arrival is drawn at once, inside the measure, not on the next timer.
     notifyManager.setScheduler((run) => run());
     const t0 = performance.now();
