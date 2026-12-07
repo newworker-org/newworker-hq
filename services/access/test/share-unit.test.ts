@@ -14,7 +14,7 @@ import type { DbClient, DbPool } from "../src/platform/types.js";
 import { GUEST_HEADERS, guestHeaders } from "../src/share/headers.js";
 import { createOpenLimiter } from "../src/share/limit.js";
 import { redactPath, TOKEN } from "../src/share/path.js";
-import { MASK, scrub } from "../src/share/scrub.js";
+import { MASK, MAX_PASSES, scrub } from "../src/share/scrub.js";
 import { ORIGIN, testPlatform } from "./support/platform.js";
 
 const SRC = join(import.meta.dirname, "..", "src");
@@ -101,6 +101,72 @@ describe("scrub", () => {
   it("leaves plain words alone", () => {
     expect(scrub("Örnek Mobilya, 40 çalışan.")).toBe("Örnek Mobilya, 40 çalışan.");
   });
+
+  // Values that touch with no space between them: the finders want a boundary, so one hides the other.
+  const PHONE = "0528 123 45 67";
+  const IBAN = "TR14 0000 0001 2345 6789 0123 45";
+  const MAIL = "ornek@example.com";
+
+  it("a phone glued to an e-mail: nothing of either is left", () => {
+    expect(scrub(`Ali ${PHONE}${MAIL}`)).toBe(`Ali ${MASK}`);
+    expect(scrub(`Ali ${MAIL}${PHONE} son`)).toBe(`Ali ${MASK} son`);
+  });
+
+  it("an IBAN glued to an e-mail: nothing of either is left", () => {
+    expect(scrub(`${IBAN}${MAIL}`)).toBe(MASK);
+    expect(scrub(`Hesap ${MAIL}${IBAN} son`)).toBe(`Hesap ${MASK} son`);
+    expect(scrub("TR140000000123456789012345ornek@example.com")).toBe(MASK);
+  });
+
+  it("three glued in a row: nothing of any is left", () => {
+    expect(scrub(`Örnek: ${PHONE}${MAIL}${IBAN} son.`)).toBe(`Örnek: ${MASK} son.`);
+    expect(scrub(`Örnek: ${MAIL}${IBAN}${PHONE} son.`)).toBe(`Örnek: ${MASK} son.`);
+    expect(scrub(`Örnek: 10000000146${PHONE}4111111111111111 son.`)).toBe(`Örnek: ${MASK} son.`);
+  });
+
+  // Every value of the checked list, by kind (the spans of the samples that hold exactly one).
+  const byKind = new Map<string, string[]>();
+  for (const s of samples) {
+    if (s.spans.length !== 1) continue;
+    const p = s.spans[0] as Sample["spans"][number];
+    const value = s.text.slice(p.start, p.end);
+    byKind.set(p.kind, [...(byKind.get(p.kind) ?? []), value]);
+  }
+
+  it("every pair of kinds, glued in both orders: nothing of either is left", () => {
+    const kinds = [...byKind.keys()].sort();
+    expect(kinds).toEqual(["card", "email", "iban", "phone", "plate", "tc_kimlik"]);
+    const misses: string[] = [];
+    let pairs = 0;
+    for (const a of kinds) {
+      for (const b of kinds) {
+        // both orders come from the two loops; every value of one kind beside every value of the other
+        for (const x of byKind.get(a) as string[]) {
+          for (const y of byKind.get(b) as string[]) {
+            pairs++;
+            const text = `Örnek: ${x}${y} son.`;
+            const out = scrub(text);
+            if (out !== `Örnek: ${MASK} son.`)
+              misses.push(`${a}+${b}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
+          }
+        }
+      }
+    }
+    expect(pairs).toBeGreaterThan(400);
+    expect(misses).toEqual([]);
+  });
+
+  it("stops after a fixed number of passes, and then masks the whole text", () => {
+    // Each pass masks at least one value, so the bound is reached only by a text it cannot finish.
+    expect(MAX_PASSES).toBeGreaterThanOrEqual(4);
+    const many = Array.from({ length: 30 }, () => PHONE.replaceAll(" ", "")).join("");
+    const out = scrub(`Örnek ${many}`);
+    expect(findIdentifiers(out)).toEqual([]);
+    expect(out).not.toMatch(/[0-9]{4}/);
+    // Too many to finish in MAX_PASSES passes: the whole text is masked.
+    const more = Array.from({ length: 120 }, () => PHONE.replaceAll(" ", "")).join("");
+    expect(scrub(`Örnek ${more}`)).toBe(MASK);
+  });
 });
 
 describe("the open limiter", () => {
@@ -171,7 +237,11 @@ function recordingPool(onQuery?: (sql: string) => void): DbPool & { seen: string
       onQuery?.(sql);
       if (sql === "commit") return { rows: [], rowCount: 0, command: "COMMIT" };
       if (sql.includes("share_unlock"))
-        return { rows: [{ answer: "wrong" }] as never[], rowCount: 1, command: "SELECT" };
+        return {
+          rows: [{ answer: "wrong" }] as never[],
+          rowCount: 1,
+          command: "SELECT",
+        };
       return { rows: [], rowCount: 0, command: "SELECT" };
     },
     release() {},
@@ -182,7 +252,10 @@ function recordingPool(onQuery?: (sql: string) => void): DbPool & { seen: string
 const unlock = (app: ReturnType<typeof buildApp>, token: string, code: unknown = "123456") =>
   app.request(`${ORIGIN}/api/p/${token}/unlock`, {
     method: "POST",
-    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    headers: {
+      "content-type": "application/json",
+      "sec-fetch-site": "same-origin",
+    },
     body: JSON.stringify({ code }),
   });
 
@@ -211,7 +284,10 @@ describe("the route, without a database", () => {
     expect((await unlock(app, TOKEN_43, 123456)).status).toBe(400);
     const big = await app.request(`${ORIGIN}/api/p/${TOKEN_43}/unlock`, {
       method: "POST",
-      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      headers: {
+        "content-type": "application/json",
+        "sec-fetch-site": "same-origin",
+      },
       body: JSON.stringify({ code: "1".repeat(2000) }),
     });
     expect(big.status).toBe(400);
@@ -223,7 +299,10 @@ describe("the route, without a database", () => {
     const app = buildApp(testPlatform({ guestDb: pool }));
     const r = await app.request(`${ORIGIN}/api/p/${TOKEN_43}/unlock`, {
       method: "POST",
-      headers: { "content-type": "application/json", "sec-fetch-site": "cross-site" },
+      headers: {
+        "content-type": "application/json",
+        "sec-fetch-site": "cross-site",
+      },
       body: JSON.stringify({ code: "123456" }),
     });
     expect(r.status).toBe(403);

@@ -301,6 +301,16 @@ function cardInRun(base: number, run: string): Found[] {
 const FINDERS = [ibanSpans, tcSpans, phoneSpans, emailSpans, plateSpans, cardSpans];
 
 /**
+ * Every span that any of the six finders marks in `text`, as each finder returns it: spans of two
+ * finders may overlap, and none is dropped. For a scrub that must leave nothing of a value that
+ * touches another (src/share/scrub.ts). The mask and a passage's `pii` keep using
+ * findIdentifiers, which keeps one kind for a place.
+ */
+export function findAllSpans(text: string): Found[] {
+  return FINDERS.flatMap((finder) => finder(text));
+}
+
+/**
  * Every personal identifier in `text`, sorted by start, never overlapping, at most 500. When two
  * finders mark the same place, the earlier kind wins (iban, tc_kimlik, phone, email, plate,
  * card). Offsets are UTF-16 indexes into `text`, start included, end not. `limit` is the 500 of
