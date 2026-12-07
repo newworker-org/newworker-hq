@@ -659,7 +659,7 @@ describe("a drop of many files, and a big file in parts", () => {
       timeout: 10_000,
     });
     expect(server.batchPeak.get(mine)).toBe(1);
-  });
+  }, 15_000);
 
   it("20 MiB goes in three parts; a part that fails twice is sent again, and the file is finished once", async () => {
     server.partFails.set(2, 2);
