@@ -25,8 +25,8 @@ import {
   type Source,
   understandRequest,
 } from "./duzeltici-rules.js";
-import { askForText } from "./reply.js";
 import { BAD_REPLY } from "./fail.js";
+import { askForText } from "./reply.js";
 import { type Handler, type HandlerResult, type LoopTask, StopRun } from "./run.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

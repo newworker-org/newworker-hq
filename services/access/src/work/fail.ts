@@ -43,7 +43,11 @@ export function failureOf(answer: Exclude<Answer, { ok: true }>): CallFailure {
         return { passing: true, code: "timeout", words: "the model did not answer in time" };
       }
       if (status === 429) {
-        return { passing: true, code: "model_down", words: "the provider's rate limit was reached" };
+        return {
+          passing: true,
+          code: "model_down",
+          words: "the provider's rate limit was reached",
+        };
       }
       if (status === 401 || status === 403) {
         return { passing: true, code: "model_down", words: "the provider did not take the key" };
@@ -51,17 +55,29 @@ export function failureOf(answer: Exclude<Answer, { ok: true }>): CallFailure {
       if (status >= 500) {
         return { passing: true, code: "model_down", words: "the provider is down or overloaded" };
       }
-      return { passing: false, code: "provider_refused", words: "the provider refused the request" };
+      return {
+        passing: false,
+        code: "provider_refused",
+        words: "the provider refused the request",
+      };
     }
     case "not_counted":
-      return { passing: true, code: "model_down", words: "the provider could not count the request" };
+      return {
+        passing: true,
+        code: "model_down",
+        words: "the provider could not count the request",
+      };
     case "busy":
       return { passing: true, code: "model_down", words: "the month's lock was busy" };
     case "held_back":
       // The Brain's switch can go off. A call with more personal values than it can mask stays so.
       return "level3" in answer && answer.level3
         ? { passing: true, code: "held_back", words: "the Brain holds level 3 text back" }
-        : { passing: false, code: "held_back", words: "the request holds too many personal values" };
+        : {
+            passing: false,
+            code: "held_back",
+            words: "the request holds too many personal values",
+          };
     case "cap":
       return { passing: true, code: "cap", words: "a money cap was reached" };
     case "no_route":

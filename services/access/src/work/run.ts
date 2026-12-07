@@ -64,6 +64,7 @@ import { toolPricesOf, type WebSearchConfig } from "../search/config.js";
 import { createSearcher, type QueueAnswer, type SearchAnswer } from "../search/index.js";
 import type { SearchOptions } from "../search/types.js";
 import { startBeat } from "./beat.js";
+import { type LoopCard, readLoopCard } from "./card.js";
 import {
   type CallFailure,
   failureOf,
@@ -71,7 +72,6 @@ import {
   MODEL_WAIT_WORDS,
   modelWaitSeconds,
 } from "./fail.js";
-import { type LoopCard, readLoopCard } from "./card.js";
 import {
   abortRound,
   compactAfterTask,
@@ -1071,7 +1071,12 @@ async function runTakenInner(
     ).length;
     const seconds = modelWaitSeconds(before);
     if (!(await data.endLater(own, seconds, handover))) {
-      return { state: "lost", why: "the task is no longer this runner's", task: taskId, followUps: [] };
+      return {
+        state: "lost",
+        why: "the task is no longer this runner's",
+        task: taskId,
+        followUps: [],
+      };
     }
     try {
       // A wait note as the loop writes one (A3): the screen says "Sırada: model bekleniyor". Never "working".
@@ -1093,11 +1098,17 @@ async function runTakenInner(
     failed: { reason: ReasonCode; why: string },
     events: NonNullable<HandlerResult["raise"]>,
   ): Promise<RunEnd> => {
-    const followUps = task.dryRun || events.length === 0 ? [] : await raise(deps, task, frozen(events));
+    const followUps =
+      task.dryRun || events.length === 0 ? [] : await raise(deps, task, frozen(events));
     const why = `Failed: ${failed.why}. ${handover}`;
     await note("failed", "failed", failed.why, version, failed.reason);
     if (!(await data.endRun(own, "failed", why))) {
-      return { state: "lost", why: "the task is no longer this runner's", task: taskId, followUps: [] };
+      return {
+        state: "lost",
+        why: "the task is no longer this runner's",
+        task: taskId,
+        followUps: [],
+      };
     }
     await giveUp(why);
     return { state: "failed", why, task: taskId, followUps };

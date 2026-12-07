@@ -384,7 +384,12 @@ export const checker: Handler = async (task, card, tools) => {
     // Task R2: facts left unchecked by a call that failed for good: the run is failed with its reason, never done.
     // The event is raised all the same, so the facts it checked go on to the Sorter.
     ...(lasting
-      ? { failed: { reason: lasting.code, why: `${tally.left} facts left unchecked: ${lasting.words}` } }
+      ? {
+          failed: {
+            reason: lasting.code,
+            why: `${tally.left} facts left unchecked: ${lasting.words}`,
+          },
+        }
       : {}),
   };
 };

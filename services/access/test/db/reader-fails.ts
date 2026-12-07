@@ -37,7 +37,8 @@ const FACT = {
   key: null,
 };
 /** The provider refuses the request itself: it fails again, whatever the wait. */
-const forGood = () => providerError(400, "Örnek: the request is not valid", "invalid_request_error");
+const forGood = () =>
+  providerError(400, "Örnek: the request is not valid", "invalid_request_error");
 
 /** A fake whose calls for a source titled "... bozuk ..." are refused for good; the others answer. */
 class SplitModel extends FakeModel {
@@ -240,7 +241,9 @@ export function readerFailTests() {
       expect(done).toMatchObject({ kind: "ran", state: "failed", task: f.task });
       const row = await taskRow(f.task);
       expect(row?.state).toBe("failed");
-      expect(row?.handover).toMatch(/^Failed: 1 of 1 batches unread: the provider refused the request\./);
+      expect(row?.handover).toMatch(
+        /^Failed: 1 of 1 batches unread: the provider refused the request\./,
+      );
       // The end is a failed step with its code: Sorunlar shows it in words.
       expect((await stepsOf(f.task)).at(-1)).toMatchObject({
         kind: "note",
@@ -289,53 +292,53 @@ export function readerFailTests() {
       expect(await factsOf(f.record)).toBe(2);
     });
 
-    it(
-      "at scale: a drop of 500 files where 50 fail for good settles and counts them",
-      { timeout: 300_000 },
-      async () => {
-        const batch = await newBatch();
-        const split = new SplitModel(clock);
-        split.answer = fake.answer;
-        const files: { record: string; task: string; bad: boolean }[] = [];
-        for (let i = 0; i < 500; i += 1) {
-          const bad = i % 10 === 0;
-          const title = bad ? `Örnek bozuk belge ${i}` : `Örnek belge ${i}`;
-          files.push({ ...(await newFile(batch, [TEXT], title)), bad });
-        }
-        expect((await countsOf(batch))["file:parsed"]).toBe(500);
-        let ticks = 0;
-        const started = Date.now();
-        for (;;) {
-          const done = await loopTick(split);
-          if (done.kind === "idle") break;
-          ticks += 1;
-          if (ticks > 600) throw new Error("the loop did not come to rest");
-        }
-        const ms = Date.now() - started;
-        expect(ticks).toBe(500);
-        const counts = await countsOf(batch);
-        expect(counts["file:read"]).toBe(450);
-        expect(counts["file:failed"]).toBe(50);
-        expect(counts["file:parsed"] ?? 0).toBe(0);
-        expect(settledOf(counts)).toBe(true);
-        // Each good file's fact once, and nothing from a failed one.
-        const facts = await asOwner<{ n: number; files: number }>(
-          `select count(*)::int as n, count(distinct record_id)::int as files from claim
+    it("at scale: a drop of 500 files where 50 fail for good settles and counts them", {
+      timeout: 300_000,
+    }, async () => {
+      const batch = await newBatch();
+      const split = new SplitModel(clock);
+      split.answer = fake.answer;
+      const files: { record: string; task: string; bad: boolean }[] = [];
+      for (let i = 0; i < 500; i += 1) {
+        const bad = i % 10 === 0;
+        const title = bad ? `Örnek bozuk belge ${i}` : `Örnek belge ${i}`;
+        files.push({ ...(await newFile(batch, [TEXT], title)), bad });
+      }
+      expect((await countsOf(batch))["file:parsed"]).toBe(500);
+      let ticks = 0;
+      const started = Date.now();
+      for (;;) {
+        const done = await loopTick(split);
+        if (done.kind === "idle") break;
+        ticks += 1;
+        if (ticks > 600) throw new Error("the loop did not come to rest");
+      }
+      const ms = Date.now() - started;
+      expect(ticks).toBe(500);
+      const counts = await countsOf(batch);
+      expect(counts["file:read"]).toBe(450);
+      expect(counts["file:failed"]).toBe(50);
+      expect(counts["file:parsed"] ?? 0).toBe(0);
+      expect(settledOf(counts)).toBe(true);
+      // Each good file's fact once, and nothing from a failed one.
+      const facts = await asOwner<{ n: number; files: number }>(
+        `select count(*)::int as n, count(distinct record_id)::int as files from claim
             where record_id = any($1::uuid[]) and kind = 'fact'`,
-          [files.map((f) => f.record)],
-          true,
-        );
-        expect(facts[0]).toEqual({ n: 450, files: 450 });
-        const states = await asOwner<{ state: string; n: number }>(
-          "select state, count(*)::int as n from task where id = any($1::uuid[]) group by state order by state",
-          [files.map((f) => f.task)],
-        );
-        expect(states).toEqual([
-          { state: "done", n: 450 },
-          { state: "failed", n: 50 },
-        ]);
-        console.log(`R2 at scale: 500 Reader tasks, 50 failed for good, in ${ms} ms (${ticks} ticks)`);
-      },
-    );
+        [files.map((f) => f.record)],
+        true,
+      );
+      expect(facts[0]).toEqual({ n: 450, files: 450 });
+      const states = await asOwner<{ state: string; n: number }>(
+        "select state, count(*)::int as n from task where id = any($1::uuid[]) group by state order by state",
+        [files.map((f) => f.task)],
+      );
+      expect(states).toEqual([
+        { state: "done", n: 450 },
+        { state: "failed", n: 50 },
+      ]);
+      console.log(
+        `R2 at scale: 500 Reader tasks, 50 failed for good, in ${ms} ms (${ticks} ticks)`,
+      );
+    });
   });
 }

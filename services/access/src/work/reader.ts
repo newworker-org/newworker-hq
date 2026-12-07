@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { AllowedType, PassageRow, WorkerClaim } from "../data/index.js";
 import type { LoopCard } from "./card.js";
+import { BAD_REPLY, type CallFailure } from "./fail.js";
 import { cardText, endDateOf, firstDateExcept, linkProblem, type Side } from "./reader-ends.js";
 import {
   batches,
@@ -27,7 +28,6 @@ import {
   wordCount,
 } from "./reader-text.js";
 import { unitProblem } from "./reader-units.js";
-import { BAD_REPLY, type CallFailure } from "./fail.js";
 import { askForText } from "./reply.js";
 import type { GiveUp, Handler, HandlerResult, LoopTask, Tools } from "./run.js";
 
@@ -704,7 +704,10 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
   return {
     handover,
     raise,
-    failed: { reason: why.code, why: `${parts.length - read} of ${parts.length} batches unread: ${why.words}` },
+    failed: {
+      reason: why.code,
+      why: `${parts.length - read} of ${parts.length} batches unread: ${why.words}`,
+    },
   };
 };
 

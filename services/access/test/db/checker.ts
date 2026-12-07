@@ -577,14 +577,21 @@ export function checkerTests() {
           [id],
         );
         expect(row[0]).toEqual({ state: "queued", attempts: 0 });
-        expect((await stepsOf(id)).at(-1)).toMatchObject({ kind: "note", verb: "skipped", state: "skipped" });
+        expect((await stepsOf(id)).at(-1)).toMatchObject({
+          kind: "note",
+          verb: "skipped",
+          state: "skipped",
+        });
         expect(await claim(c as string)).toMatchObject({ trust: "draft", check_verdict: null });
 
         fake.fail = null;
         await asOwner("update task set wake_at = now() where id = $1", [id]);
         const back = await tick(deps(name), undefined, { rounds: false });
         expect(back).toMatchObject({ kind: "ran", state: "done", task: id });
-        expect(await claim(c as string)).toMatchObject({ trust: "checked", check_verdict: "holds" });
+        expect(await claim(c as string)).toMatchObject({
+          trust: "checked",
+          check_verdict: "holds",
+        });
       });
     });
 
