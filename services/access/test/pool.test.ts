@@ -183,6 +183,7 @@ describe("the idle wait (review L1, finding 6)", () => {
     // A promise that counts the reactions hung on it, and on what the pool makes from it (its kind passes on).
     let hung = 0;
     class Counted<T> extends Promise<T> {
+      // biome-ignore lint/suspicious/noThenProperty: a Promise subclass that counts the reactions hung on it
       override then<A = T, B = never>(
         ok?: ((v: T) => A | PromiseLike<A>) | null,
         no?: ((e: unknown) => B | PromiseLike<B>) | null,
