@@ -276,7 +276,7 @@ describe("the source", () => {
     );
   }
 
-  it("lets only the Ekle panel, the Brain place and the review head use the shared yellow square (upload/Alive; the research rounds show it for a round that runs)", () => {
+  it("lets only the Ekle panel, the Brain place, the review head and the report page (its writing mark) use the shared yellow square (upload/Alive; the research rounds show it for a round that runs)", () => {
     const users = linesWith(
       /from\s+["'][^"']*upload\/Alive(\.js)?["']|from\s+["']\.\/Alive(\.js)?["']/,
     )
@@ -284,6 +284,7 @@ describe("the source", () => {
       .sort();
     expect(users).toEqual([
       "places/Brain.tsx",
+      "reports/ReportPage.tsx",
       "research/Rounds.tsx",
       "research/StartWindow.tsx",
       "review/Review.tsx",

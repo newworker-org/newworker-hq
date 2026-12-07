@@ -45,6 +45,7 @@ export function tabsFor(scope: Scope, view: View, built: typeof BUILT = BUILT): 
       { name: "Bugün", to: "/today" },
       { name: "Beyinler", to: "/brains" },
       { name: "Harita", to: "/map" },
+      { name: "Rapor", to: "/report" },
       ...(built.teams ? [{ name: "Ekipler", to: "/teams" }] : []),
       { name: "Geçmiş", to: "/live" },
       ...(built.rules ? [{ name: "Kurallar", to: "/rules" }] : []),
@@ -68,6 +69,7 @@ export function tabsFor(scope: Scope, view: View, built: typeof BUILT = BUILT): 
     { name: "Bugün", to: "/today" },
     { name: "Beyinler", to: "/brains" },
     { name: "Harita", to: map },
+    { name: "Rapor", to: `/brains/${scope.slug}/reports` },
     ...teams,
     ...history,
     ...rules,
@@ -81,6 +83,9 @@ export function activeTab(tabs: readonly Tab[], path: string): number {
   if (at >= 0) return at;
   // "/" is our own Brain's Map: the tab Harita, until Bugün has a page of its own.
   if (clean === "/") return tabs.findIndex((t) => t.to === "/map");
+  // A group's or a thing's report belongs to the tab Rapor.
+  const reports = tabs.findIndex((t) => t.name === "Rapor");
+  if (reports >= 0 && /\/reports(\/|$)/.test(clean)) return reports;
   if (clean === "/ask") return tabs.findIndex((t) => t.to === "/brains");
   return -1;
 }

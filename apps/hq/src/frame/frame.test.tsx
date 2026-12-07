@@ -66,10 +66,10 @@ describe("the kind of frame", () => {
 });
 
 describe("the tabs follow the scope", () => {
-  it("newworker: Bugün, Beyinler, Harita, Geçmiş (Ekipler and Kurallar are not built); the line is under the open one", async () => {
+  it("newworker: Bugün, Beyinler, Harita, Rapor, Geçmiş (Ekipler and Kurallar are not built); the line is under the open one", async () => {
     open("/", replies);
     await headingIs("Örnek Şirket");
-    expect(tabs()).toEqual(["Bugün", "Beyinler", "Harita", "Geçmiş"]);
+    expect(tabs()).toEqual(["Bugün", "Beyinler", "Harita", "Rapor", "Geçmiş"]);
     // "/" is our own Brain's Map: Harita is the open tab until Bugün has a page of its own.
     expect(banner().getByRole("link", { name: "Harita" }).getAttribute("aria-current")).toBe(
       "page",
@@ -135,7 +135,7 @@ describe("the tabs follow the scope", () => {
   it("a customer's Brain in Biz: Bugün, Beyinler, Harita; in Onlar: Bugün, Beyin", async () => {
     const { user, router } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    expect(tabs()).toEqual(["Bugün", "Beyinler", "Harita"]);
+    expect(tabs()).toEqual(["Bugün", "Beyinler", "Harita", "Rapor"]);
     expect(banner().getByRole("button", { name: "Biz" }).getAttribute("aria-pressed")).toBe("true");
     expect(bar().querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
     expect(screen.getByRole("button", { name: /Beyin seç/ })).toBeTruthy();
@@ -158,7 +158,7 @@ describe("the tabs follow the scope", () => {
     // Back to Biz, where there is no Bugün: the bar goes to the Map.
     await user.click(banner().getByRole("button", { name: "Biz" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/brains/ornek-tekstil"));
-    expect(tabs()).toEqual(["Bugün", "Beyinler", "Harita"]);
+    expect(tabs()).toEqual(["Bugün", "Beyinler", "Harita", "Rapor"]);
   });
 
   it("the phase word of P3 does not read as a loading message, and P0 is Aday", async () => {
@@ -179,7 +179,7 @@ describe("the tabs follow the scope", () => {
   it("a public Brain: Bugün, Beyinler and Harita, the phase, the chip with its time left, no copy, no Biz / Onlar, no money", async () => {
     open("/brains/ornek-kimya", replies);
     await headingIs("Örnek Kimya");
-    expect(tabs()).toEqual(["Bugün", "Beyinler", "Harita"]);
+    expect(tabs()).toEqual(["Bugün", "Beyinler", "Harita", "Rapor"]);
     const phase = bar().querySelector("[data-phase]") as HTMLElement;
     expect(phase.textContent).toBe("Görüşüldü");
     expect(phase.querySelectorAll("i.border-data-1")).toHaveLength(2);
