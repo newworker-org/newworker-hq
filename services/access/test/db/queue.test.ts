@@ -633,6 +633,23 @@ describe("GET /api/queue", () => {
     );
   });
 
+  it("a part never holds U+001F: a short line or a stored title with control characters keeps its parts", async () => {
+    const b = await brain();
+    const src = await record(b.id);
+    const f = await claim(b.id, src);
+    await asOwner("update claim set short = $2 where id = $1", [f, "Örnek\u001fkısa\nsöz"], true);
+    const fact = await item(b.id, {
+      kind: "approve",
+      claim: f,
+      title: "Riskli alan:\u001fİnsanlar",
+    });
+    const bare = await item(b.id, { kind: "approve", title: "Örnek\u001fbaşlık" });
+    const read = queueReply.parse((await h.call(`/api/queue?brain=${b.slug}&limit=50`)).json);
+    const titleOf = (id: string) => read.items.find((i) => i.id === id)?.title;
+    expect(titleOf(fact)).toBe("Örnek kısa söz\u001fRiskli alan: İnsanlar");
+    expect(titleOf(bare)).toBe("Örnek başlık");
+  });
+
   it("120 items sharing one moment, paged by 50, give each once", async () => {
     const b = await brain();
     await asOwner(

@@ -122,9 +122,19 @@ const NOUN: Record<string, [string, string]> = {
   company: ["şirket", "Bu iki şirket aynı mı?"],
   project: ["proje", "Bu iki proje aynı mı?"],
 };
+/** A part never holds U+001F: every C0 control character in it becomes a space, so the count of parts holds. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what is taken out.
+const C0 = /[\u0000-\u001f]/g;
+const part = (text: string): string => text.replace(C0, " ");
+const pack = (texts: string[]): string => texts.map(part).join(US);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Reads, per Brain and in keyed statements, the short line of each fact and the two things of each match. */
+/**
+ * Reads, per Brain and in keyed statements, the short line of each fact and the two things of each match.
+ * Risk (contract list): the packed title carries a fact's short line and a person-thing's name (`role`, level 3) to
+ * every reader of GET /api/queue, with no level check, while GET things/:id answers 404 below level 3. In v1 every
+ * reader is level 4, so nothing leaks today; when levels arrive, these parts must be left out above the reader's level.
+ */
 async function wordsOf(tx: Tx, rows: LineRow[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const byBrain = new Map<string, { claims: Set<string>; matches: Set<string> }>();
@@ -168,10 +178,7 @@ async function wordsOf(tx: Tx, rows: LineRow[]): Promise<Map<string, string>> {
         );
         for (const m of found) {
           const [noun, question] = NOUN[m.a_kind] ?? ["şey", "Bu ikisi aynı mı?"];
-          match.set(
-            m.id,
-            [question, m.a_name, m.a_src ?? "", m.b_name, m.b_src ?? "", noun].join(US),
-          );
+          match.set(m.id, pack([question, m.a_name, m.a_src ?? "", m.b_name, m.b_src ?? "", noun]));
         }
       }
     });
@@ -180,7 +187,7 @@ async function wordsOf(tx: Tx, rows: LineRow[]): Promise<Map<string, string>> {
     if (r.at_id === null) continue;
     if (r.at_type === "claim") {
       const s = short.get(r.at_id);
-      if (s) out.set(r.id, `${s}${US}${r.title}`);
+      if (s) out.set(r.id, pack([s, r.title]));
     } else if (r.at_type === "thing_match") {
       const m = match.get(r.at_id);
       if (m) out.set(r.id, m);
@@ -195,7 +202,8 @@ async function linesOf(tx: Tx, rows: LineRow[]): Promise<QueueLine[]> {
   return rows.map((r) => {
     const line = lineOf(r, own);
     const title = words.get(r.id);
-    return title === undefined ? line : { ...line, title };
+    // A stored title that is not packed is one part too: it never holds U+001F either.
+    return { ...line, title: title ?? part(r.title) };
   });
 }
 
