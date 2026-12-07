@@ -133,8 +133,9 @@ async function askCall(
     tools,
     {
       target: `record:${recordId}`,
-      // The shared instructions end the cached prefix (prompt caching: a mark on the last system block).
-      system: [{ type: "text", text: instructions, cache_control: { type: "ephemeral" } }],
+      // No cache mark: the instructions (about 2,000 characters) are under the model's cacheable minimum (512
+      // tokens for Claude Haiku 5.5), and nothing else stable is sent before the data (review SW6, 3).
+      system: instructions,
       messages: [{ role: "user", content: call.text }],
       maxTokens: maxTokensFor(call.pairs.length),
       effort: "low",

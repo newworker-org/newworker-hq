@@ -384,6 +384,10 @@ export function checkerTests() {
         { type: "text", text: CARD.instructions, cache_control: { type: "ephemeral" } },
       ]);
       expect(JSON.stringify(req?.system)).not.toContain("hepsini holds");
+      // Review SW6, 3: the marked prefix is the instructions alone (the provider puts system before messages), over the model's
+      // 512-token minimum even at a generous 5 characters a token.
+      expect(String(CARD.instructions).length).toBeGreaterThanOrEqual(512 * 5);
+      expect(JSON.stringify(req?.messages)).not.toContain("cache_control");
       const user = (req?.messages[0]?.content ?? "") as string;
       expect(user).toContain("hepsini holds");
       expect(user.match(/<\/data>/g)).toHaveLength(1);
