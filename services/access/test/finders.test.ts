@@ -188,18 +188,49 @@ describe("findIdentifiers: values that touch", () => {
     expect(misses).toEqual([]);
   });
 
+  it("finds a phone written spaced with 90 and no plus", () => {
+    const found = (text: string) =>
+      findIdentifiers(text).map((s) => [s.kind, text.slice(s.start, s.end)]);
+    expect(found("Tel 90 528 123 45 67 ara.")).toEqual([["phone", "90 528 123 45 67"]]);
+    expect(found("Tel 90 (528) 123 45 67 ara.")).toEqual([["phone", "90 (528) 123 45 67"]]);
+    expect(found("Tel 90-528-123-45-67")).toEqual([["phone", "90-528-123-45-67"]]);
+    expect(found("Kod 90 628 123 45 67 son.")).toEqual([]);
+    expect(found("Kod 190 528 123 45 67 son.")).toEqual([]);
+    expect(found("Kod 90 528 123 45 678 son.")).toEqual([]);
+    expect(found("Tel (90) 528 123 45 67 ara.")).toEqual([["phone", "(90) 528 123 45 67"]]);
+    expect(found("Tel (90)528 123 45 67 ara.")).toEqual([["phone", "(90)528 123 45 67"]]);
+    expect(found("Tel 90  528 123 45 67 ara.")).toEqual([["phone", "90  528 123 45 67"]]);
+    expect(found("Tel (90)   (528) 123 45 67")).toEqual([["phone", "(90)   (528) 123 45 67"]]);
+    // Twins: a wrong area digit, a digit before, four spaces, and a line break after the 90.
+    expect(found("Kod (90) 628 123 45 67 son.")).toEqual([]);
+    expect(found("Kod 1(90) 528 123 45 67 son.")).toEqual([]);
+    expect(found("Kod 90    528 123 45 67 son.")).toEqual([]);
+    expect(found("Kod 90\n528 123 45 67 son.")).toEqual([]);
+    // The plus or the 00 in brackets, and a dash with spaces round it after the 90.
+    expect(found("Tel (+90) 528 123 45 67 ara")).toEqual([["phone", "(+90) 528 123 45 67"]]);
+    expect(found("Tel (0090) 528 123 45 67 ara")).toEqual([["phone", "(0090) 528 123 45 67"]]);
+    expect(found("Tel 90 - 528 123 45 67 ara")).toEqual([["phone", "90 - 528 123 45 67"]]);
+    expect(found("Tel (+90)(528) 123 45 67")).toEqual([["phone", "(+90)(528) 123 45 67"]]);
+    // Twins: a wrong area digit, a digit before, one digit too many.
+    expect(found("Kod (+90) 628 123 45 67 son.")).toEqual([]);
+    expect(found("Kod (0090) 628 123 45 67 son.")).toEqual([]);
+    expect(found("Kod 90 - 628 123 45 67 son.")).toEqual([]);
+    expect(found("Kod 1(+90) 528 123 45 67 son.")).toEqual([]);
+    expect(found("Kod (+90) 528 123 45 678 son.")).toEqual([]);
+  });
+
   it("a long number is not cut into a value and a leftover", () => {
     for (const text of [
       "Kod 41111111111111111115 son.",
       "Kod 411111111111111111 son.",
-      "Kod 10000000146000 son.",
+      "Kod 710000000146033 son.",
       `Kod ${"7".repeat(40)} son.`,
     ]) {
       expect(findIdentifiers(text)).toEqual([]);
     }
   });
 
-  it("finds a T.C. number in a run of 12 or 13 digits by its first or last 11 digits", () => {
+  it("finds a T.C. number in a run of 12 to 14 digits, at any of its windows of 11", () => {
     const found = (text: string) =>
       findIdentifiers(text).map((s) => [s.kind, text.slice(s.start, s.end)]);
     expect(found("Sıra 110000000146 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
@@ -207,6 +238,11 @@ describe("findIdentifiers: values that touch", () => {
     expect(found("Sıra 1210000000146 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
     expect(found("Sipariş 123456789012 tamam.")).toEqual([]);
     expect(found("Sipariş 1234567890123 tamam.")).toEqual([]);
+    expect(found("Kod 10000000146000 son.")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Sıra 7100000001460 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Sıra 71000000014603 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Sipariş 12345678901234 tamam.")).toEqual([]);
+    expect(found("Kod 710000000146033 son.")).toEqual([]);
   });
 
   it("runs again while a pass finds more, and marks the whole text past the last pass", () => {
@@ -283,9 +319,11 @@ describe("findIdentifiers: values that touch", () => {
 
   // Text with no white space, dense with @ and digits, and minified JSON: the walk along the text
   // looks at each place a value may start once, so the time grows with the length. Measured on a
-  // shared 4-core machine (best of 3): at most 1.1 ms for 2,000 characters and 38 ms for 100 KB.
-  // The limits allow about 5 times that (10 ms for the short line, where a millisecond is noise),
-  // well inside 50 ms and 1 s. Before, 2,000 such characters took up to 1.1 s and 100 KB 58 s.
+  // shared 4-core machine: at most 2.2 ms for 2,000 characters (best of 3) and, since the walk
+  // keeps its places flat (SW4b review), 35 to 50 ms for the 100 KB line of an @ before every
+  // short address (best of 5 after a warm-up; 65 to 86 ms before). The limits allow about 4 times
+  // that (10 ms for the short line, where a millisecond is noise). Before SW4, 2,000 such
+  // characters took up to 1.1 s and 100 KB 58 s.
   const JSON_ROW = `{"mail":"${MAIL}","card":"4111111111111111","tel":"05281234567"},`;
   const DENSE: [string, string][] = [
     ["an e-mail glued to a card", "a@b.co4111111111111111"],
@@ -296,24 +334,56 @@ describe("findIdentifiers: values that touch", () => {
     ["an IBAN's head again and again, compact", "AD12"],
     ["an IBAN's head again and again, in groups", "TR12 "],
     ["a T.C. number in a run of 12 digits", "x110000000146"],
+    ["a T.C. number with a digit glued on each side", "x7100000001460"],
+    ["runs of 14 digits", "x12345678901234"],
     ["a phone written 90 with no plus", "x905281234567"],
+    ["a phone written 90 and spaced", "x90 528 123 45 67"],
+    ["90 and a space at every word", "x90 5"],
+    ["(90) and three spaces again and again", "x(90)   5"],
+    ["90 and three spaces again and again", "x90   5"],
+    ["(+90) and a space again and again", "x(+90) 5"],
+    ["(0090) and a space again and again", "x(0090) 5"],
+    ["90, a dash and spaces again and again", "x90 - 5"],
+    ["a lower-case IBAN's head again and again", "tr12"],
+    ["a lower-case IBAN glued to words", "iban tr140000000123456789012345tl"],
   ];
   const lineOf = (unit: string, length: number) =>
     unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
-  const bestOf3 = (text: string) => {
-    let best = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < 3; i++) {
+
+  // Time that grows with the length: after a warm-up, the 2,000 and the 100,000 line are timed in
+  // turn, five times each, so a busy moment of the machine falls on both, and the best of each is
+  // kept. Linear time gives 50 times as long for 50 times the text, n^1.5 about 350, quadratic
+  // 2,500. Measured on a 4-core machine shared with four other agents (load 11 to 13, 7 Dec 2026),
+  // the worst of the fifteen units gave 86 to 142 over five whole runs (most units 45 to 100: the
+  // short line fits the processor's caches). The bound of 300 keeps twice the worst seen and fails
+  // anything growing as n^1.46 or faster. (A ratio of 25,000 to 100,000 was tried first: linear 4,
+  // quadratic 16, and the noise of a loaded machine reached 11.)
+  const grows = (unit: string) => {
+    const short = lineOf(unit, 2_000);
+    const long = lineOf(unit, 100_000);
+    const time = (text: string) => {
       const t = performance.now();
       findIdentifiers(text, Number.POSITIVE_INFINITY);
-      best = Math.min(best, performance.now() - t);
+      return performance.now() - t;
+    };
+    time(short);
+    time(short);
+    time(long);
+    let small = Number.POSITIVE_INFINITY;
+    let large = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 5; i++) {
+      small = Math.min(small, time(short));
+      large = Math.min(large, time(long));
     }
-    return best;
+    return { small, large, ratio: large / small };
   };
 
   for (const [name, unit] of DENSE) {
     it(`reads ${name}, with no white space, in time that grows with its length`, () => {
-      expect(bestOf3(lineOf(unit, 2_000))).toBeLessThan(10);
-      expect(bestOf3(lineOf(unit, 100_000))).toBeLessThan(200);
+      const { small, large, ratio } = grows(unit);
+      expect(small).toBeLessThan(10);
+      expect(large).toBeLessThan(200);
+      expect(ratio).toBeLessThan(300);
     });
   }
 
@@ -394,6 +464,30 @@ describe("identifiers glued to words and numbers", () => {
     expect(found("02991234567dahili123")).toEqual([["phone", "02991234567"]]);
     expect(found(`${IBAN}1250`)).toEqual([["iban", IBAN]]);
     expect(found(`IBAN${IBAN}TL`)).toEqual([["iban", IBAN]]);
+    const lower = IBAN.toLowerCase();
+    expect(found(`iban${lower}tl`)).toEqual([["iban", lower]]);
+    expect(found("Tr14 0000 0001 2345 6789 0123 45 ara")).toEqual([
+      ["iban", "Tr14 0000 0001 2345 6789 0123 45"],
+    ]);
+    expect(found("iban tr150000000123456789012345 son")).toEqual([]);
+    // Bank letters in mixed case, as autocorrect writes them: length and mod 97 decide.
+    expect(found("Hesap Gb80 Ornk 0000 0012 3456 78 son")).toEqual([
+      ["iban", "Gb80 Ornk 0000 0012 3456 78"],
+    ]);
+    expect(found("Hesap gB80oRNK00000012345678son")).toEqual([["iban", "gB80oRNK00000012345678"]]);
+    expect(found("Hesap Gb81 Ornk 0000 0012 3456 78 son")).toEqual([]);
+    expect(found("Hesap Gb80 oRNK 0000 0012 3456 78 son")).toEqual([
+      ["iban", "Gb80 oRNK 0000 0012 3456 78"],
+    ]);
+    // In groups of four, any case: length and mod 97 decide. Glued, the letters keep one style.
+    expect(found("Hesap GB80 OrNk 0000 0012 3456 78 son")).toEqual([
+      ["iban", "GB80 OrNk 0000 0012 3456 78"],
+    ]);
+    expect(found("Hesap GB80 ORnk 0000 0012 3456 78 son")).toEqual([
+      ["iban", "GB80 ORnk 0000 0012 3456 78"],
+    ]);
+    expect(found("Hesap GB80OrNk00000012345678son")).toEqual([]);
+    expect(found("Hesap GB80ORnk00000012345678son")).toEqual([]);
     expect(found("TR14 0000 0001 2345 6789 0123 45 12.500,00 TL")).toEqual([
       ["iban", "TR14 0000 0001 2345 6789 0123 45"],
     ]);

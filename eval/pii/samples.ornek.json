@@ -878,9 +878,15 @@
     "spans": []
   },
   {
-    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone",
+    "note": "Glued: a T.C. number with a digit after it and two more, in a run of 14",
     "text": "Örnek kod 10000000146000 son.",
-    "spans": []
+    "spans": [
+      {
+        "kind": "tc_kimlik",
+        "start": 10,
+        "end": 21
+      }
+    ]
   },
   {
     "note": "Glued: a phone written 90 with no plus, glued to a word",
@@ -912,6 +918,241 @@
   {
     "note": "Glued twin: 90 and a national number starting 6 is no phone",
     "text": "Örnek kod 906281234567 son.",
+    "spans": []
+  },
+  {
+    "note": "Örnek Ali: IBAN in lower case, in groups",
+    "text": "Örnek Ali: tr14 0000 0001 2345 6789 0123 45 tamam.",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 11,
+        "end": 43
+      }
+    ]
+  },
+  {
+    "note": "Glued: an IBAN in mixed case glued to words",
+    "text": "Örnek Ali IBANTr140000000123456789012345TL.",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 14,
+        "end": 40
+      }
+    ]
+  },
+  {
+    "note": "Glued twin: a lower-case IBAN with a wrong check",
+    "text": "Örnek Ali iban tr150000000123456789012345 son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: lower-case letters and digits that are no IBAN",
+    "text": "Örnek kod tr12abcd34 son.",
+    "spans": []
+  },
+  {
+    "note": "Örnek Ali: a foreign IBAN with its bank letters in mixed case",
+    "text": "Örnek Ali: Gb80 Ornk 0000 0012 3456 78 tamam.",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 11,
+        "end": 38
+      }
+    ]
+  },
+  {
+    "note": "Twin: the same in mixed case with a wrong check",
+    "text": "Örnek kod Gb81 Ornk 0000 0012 3456 78 son.",
+    "spans": []
+  },
+  {
+    "note": "Örnek Ali: in groups of four, the right check and the bank letters in random case",
+    "text": "Örnek kod GB80 OrNk 0000 0012 3456 78 son.",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 10,
+        "end": 37
+      }
+    ]
+  },
+  {
+    "note": "Örnek Ayşe: in groups of four, the bank letters partly in capitals (caps lock mid-word)",
+    "text": "Örnek Ayşe: GB80 ORnk 0000 0012 3456 78 tamam.",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 12,
+        "end": 39
+      }
+    ]
+  },
+  {
+    "note": "Glued twin: the right check, but glued and the bank letters in random case",
+    "text": "Örnek kod GB80OrNk00000012345678 son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: the right check, glued, the bank letters partly in capitals",
+    "text": "Örnek kod GB80ORnk00000012345678 son.",
+    "spans": []
+  },
+  {
+    "note": "Glued: a T.C. number with a digit glued on each side, a run of 13",
+    "text": "Örnek Ayşe Sıra 7100000001460 tamam.",
+    "spans": [
+      {
+        "kind": "tc_kimlik",
+        "start": 17,
+        "end": 28
+      }
+    ]
+  },
+  {
+    "note": "Glued: a T.C. number with digits glued on both sides, a run of 14",
+    "text": "Örnek Ayşe Sıra 71000000014603 tamam.",
+    "spans": [
+      {
+        "kind": "tc_kimlik",
+        "start": 17,
+        "end": 28
+      }
+    ]
+  },
+  {
+    "note": "Glued twin: a run of 14 digits that holds no T.C. number",
+    "text": "Örnek kod 12345678901234 son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 15 digits around a T.C. number stays alone",
+    "text": "Örnek kod 710000000146033 son.",
+    "spans": []
+  },
+  {
+    "note": "Örnek Can: phone spaced with 90 and no plus",
+    "text": "Örnek Can Tel 90 528 123 45 67 ara.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 14,
+        "end": 30
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone with 90, no plus, and its area code in brackets",
+    "text": "Örnek Can Tel 90 (528) 123 45 67 ara.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 14,
+        "end": 32
+      }
+    ]
+  },
+  {
+    "note": "Glued: a phone spaced with 90, between letters",
+    "text": "Örnek Can90 528 123 45 67ara",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 9,
+        "end": 25
+      }
+    ]
+  },
+  {
+    "note": "Twin: 90 and a spaced number whose area code is no phone's",
+    "text": "Örnek kod 90 628 123 45 67 son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 spaced, glued to a digit before it",
+    "text": "Örnek kod 190 528 123 45 67 son.",
+    "spans": []
+  },
+  {
+    "note": "Örnek Can: phone written '(90) 528 123 45 67'",
+    "text": "Örnek Can Tel (90) 528 123 45 67 ara.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 14,
+        "end": 32
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written 90 and two spaces",
+    "text": "Örnek Can Tel 90  528 123 45 67 ara.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 14,
+        "end": 31
+      }
+    ]
+  },
+  {
+    "note": "Twin: (90) with a wrong area digit",
+    "text": "Örnek kod (90) 628 123 45 67 son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 then four spaces",
+    "text": "Örnek kod 90    528 123 45 67 son.",
+    "spans": []
+  },
+  {
+    "note": "Örnek Can: phone written '(+90) 528 123 45 67'",
+    "text": "Örnek Can Tel (+90) 528 123 45 67 ara.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 14,
+        "end": 33
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written '(0090) 528 123 45 67'",
+    "text": "Örnek Can Tel (0090) 528 123 45 67 ara.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 14,
+        "end": 34
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written '90 - 528 123 45 67'",
+    "text": "Örnek Can Tel 90 - 528 123 45 67 ara.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 14,
+        "end": 32
+      }
+    ]
+  },
+  {
+    "note": "Twin: (+90) with a wrong area digit",
+    "text": "Örnek kod (+90) 628 123 45 67 son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: (0090) with a wrong area digit",
+    "text": "Örnek kod (0090) 628 123 45 67 son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 - with a wrong area digit",
+    "text": "Örnek kod 90 - 628 123 45 67 son.",
     "spans": []
   }
 ]
