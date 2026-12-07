@@ -28,10 +28,10 @@ import { uploads } from "../upload/queue.js";
 import { HOLD, resetHolds } from "../waiting/hold.js";
 import { ChangeCard } from "./ChangeCard.js";
 import { ChangeLines } from "./ChangeLines.js";
-import { ChangesList } from "./ChangesList.js";
+import { ChangesList, FILE_PAGES } from "./ChangesList.js";
 import { FileActions } from "./FileActions.js";
 import { TellForm, WAIT } from "./TellForm.js";
-import { canUndo, failedWord, stateWord } from "./words.js";
+import { canUndo, failedWord, stateWord, W } from "./words.js";
 
 const SLUG = "ornek-danismanlik";
 const base = `/api/brains/${SLUG}`;
@@ -421,6 +421,50 @@ describe("Değişiklikler", () => {
     expect(list.getAllByRole("article")).toHaveLength(2);
     expect(list.queryByText("Örnek başka.pdf")).toBeNull();
     expect(screen.getByText("Bu dosyanın değişiklikleri")).toBeTruthy();
+  });
+
+  it("opened from a file whose changes are older than a page: the older pages are read by themselves, a few at most", async () => {
+    const FILE_ID = uuid(780);
+    const page = (from: number) =>
+      changesReply.parse({
+        sets: Array.from({ length: 50 }, (_, i) =>
+          set({ id: uuid(2000 + from + i), kind: "remove_file", record_id: uuid(781) }),
+        ),
+      });
+    const mine = set({ id: uuid(316), kind: "remove_file", state: "applied", record_id: FILE_ID });
+    const older = `GET ${base}/changes?${new URLSearchParams({ before: made, limit: "50" })}`;
+    let n = 0;
+    const { calls } = show(<ChangesList slug={SLUG} recordId={FILE_ID} />, {
+      [`GET ${base}/changes?limit=50`]: [200, page(0)],
+      [older]: () => {
+        n++;
+        return new Response(
+          JSON.stringify(n < 2 ? page(50 * n) : changesReply.parse({ sets: [mine] })),
+        );
+      },
+      [`GET ${base}/changes/${mine.id}`]: [
+        200,
+        changeRead.parse({ set: mine, by_action: { retire: 0, replace: 0 }, examples: [] }),
+      ],
+    });
+    const list = within(await screen.findByRole("list", { name: "Değişiklikler" }));
+    expect(list.getAllByRole("article")).toHaveLength(1);
+    expect(calls.filter((c) => c.call === older)).toHaveLength(2);
+  });
+
+  it("opened from a file with none of its changes in the first pages: says so after a few pages", async () => {
+    const page = changesReply.parse({
+      sets: Array.from({ length: 50 }, (_, i) =>
+        set({ id: uuid(3000 + i), kind: "remove_file", record_id: uuid(782) }),
+      ),
+    });
+    const older = `GET ${base}/changes?${new URLSearchParams({ before: made, limit: "50" })}`;
+    const { calls } = show(<ChangesList slug={SLUG} recordId={uuid(783)} />, {
+      [`GET ${base}/changes?limit=50`]: [200, page],
+      [older]: () => new Response(JSON.stringify(page)),
+    });
+    expect(await screen.findByText(W.noneForFile)).toBeTruthy();
+    expect(calls.filter((c) => c.call.includes("/changes?"))).toHaveLength(FILE_PAGES);
   });
 
   it("a fix card is titled Düzeltme önerisi with its day and time", async () => {
@@ -1102,7 +1146,11 @@ describe("the sheets", () => {
     expect(screen.queryByRole("button", { name: "Elle düzelt" })).toBeNull();
     await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
     await user.click(screen.getByRole("button", { name: "Öneri iste" }));
-    expect(await screen.findByText(/henüz onay bekliyor\. Düzeltmeyi onaylarsanız yerine yenisi geçer\./)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        /henüz onay bekliyor\. Düzeltmeyi onaylarsanız yerine yenisi geçer\./,
+      ),
+    ).toBeTruthy();
     expect(calls.find((c) => c.call === `POST ${base}/changes`)?.body).toMatchObject({
       instruction: `[bilgi:${FACT}]\nÖrnek bir yanlış`,
     });
