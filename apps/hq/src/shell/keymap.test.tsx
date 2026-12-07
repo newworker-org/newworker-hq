@@ -97,8 +97,9 @@ describe("a tip never promises a dead key", () => {
     // pass-through (the header button of the conversation) may do it.
     const hidden = [...text.matchAll(/<Tip\b[^>]*?\bkeys=\{([^}]*)\}/g)].map((m) => m[1]);
     expect(hidden).toEqual(["keys"]);
-    // Pin the reach: if the scan shrinks back to one folder, these fail.
-    expect(promised).toEqual(expect.arrayContaining(["k", "c", "Esc", "/", ","]));
+    // Pin the reach: if the scan shrinks back to one folder, these fail. ("k", Sakla, left the row
+    // under an answer for its "…" menu in SW5, so it has no tip; its verb is still handled below.)
+    expect(promised).toEqual(expect.arrayContaining(["c", "Esc", "/", ","]));
     expect(handled.has("keep")).toBe(true);
     expect(promised.filter((k) => !allowed.has(k))).toEqual([]);
   });
