@@ -789,6 +789,89 @@ export function sorterTests() {
       }
     });
 
+    /** Four facts of one page that each have an older fact to be judged against: two calls of two. */
+    async function fourToJudge() {
+      const brain = await newBrain();
+      const oldSrc = await newRecord(brain);
+      const src = await newRecord(brain);
+      const parent = await newParent(brain);
+      const yapi = await newThing(brain, "Örnek Yapı");
+      const ids: string[] = [];
+      for (let i = 0; i < 4; i++) {
+        const k = `${letters(i + 4000)} ${letters(i + 5000)} ${letters(i + 6000)}`;
+        await plant(brain, oldSrc, {
+          thing: yapi,
+          section: "B",
+          body: `Örnek Yapı ${k} hükmü [different]`,
+        });
+        ids.push(
+          await plant(brain, src, {
+            thing: yapi,
+            section: "B",
+            checkedTask: parent,
+            body: `Örnek Yapı ${k} hükmü`,
+          }),
+        );
+      }
+      const { name, handler } = await newSorter((c) =>
+        sorterHandler(data, { ...c, compare: { ...c.compare, factsPerCall: 2 } }),
+      );
+      const task = await newSort(name, brain, src.rec, { parent });
+      return { name, handler, task, ids };
+    }
+
+    it("review R2, 7: a call that answered is not paid again when the task runs again", async () => {
+      const { name, handler, task, ids } = await fourToJudge();
+      // The first call answers; the second meets an overloaded provider.
+      fake.script = (request) => {
+        fake.fail = new Error("Overloaded");
+        Object.assign(fake.fail, { status: 529, errorType: "overloaded_error" });
+        return answerOf(request);
+      };
+      const first = await tick(deps(name, handler), task);
+      expect(first).toMatchObject({ kind: "ran", state: "failed" });
+      expect(fake.sent).toHaveLength(2);
+      // Nothing of the page was written.
+      expect(
+        await asOwner(
+          "select 1 from claim where id = any($1::uuid[]) and change_kind is not null",
+          [ids],
+          true,
+        ),
+      ).toHaveLength(0);
+
+      // The provider is back: only the call that failed is asked again.
+      fake.fail = null;
+      fake.script = answerOf;
+      await asOwner("update task set state = 'queued', wake_at = now() where id = $1", [task]);
+      expect(await tick(deps(name, handler), task)).toMatchObject({ kind: "ran", state: "done" });
+      expect(fake.sent).toHaveLength(3);
+      expect(
+        await asOwner(
+          "select 1 from claim where id = any($1::uuid[]) and change_kind is not null",
+          [ids],
+          true,
+        ),
+      ).toHaveLength(4);
+    });
+
+    it("review R2, 8: a call that fails for good ends the Sorter's task failed, with nothing sent to a person", async () => {
+      const { name, handler, task, ids } = await fourToJudge();
+      fake.fail = Object.assign(new Error("Örnek: the request is not valid"), {
+        status: 400,
+        errorType: "invalid_request_error",
+      });
+      const ran = await tick(deps(name, handler), task);
+      expect(ran).toMatchObject({ kind: "ran", state: "failed" });
+      expect(fake.sent).toHaveLength(1);
+      const end = await asOwner<{ reason: string | null }>(
+        "select reason from run_step where task_id = $1 order by n desc limit 1",
+        [task],
+      );
+      expect(end[0]?.reason).toBe("provider_refused");
+      for (const id of ids) expect(await itemsOf(id)).toHaveLength(0);
+    });
+
     it("a dry run writes nothing but steps", async () => {
       const s = await scenario();
       const before = await snapshot(s.brain);
@@ -1134,8 +1217,9 @@ export function sorterTests() {
       crash.on = false;
       await asOwner("update task set state = 'queued', lease_until = null where id = $1", [task]);
       expect(await tick(deps(name, handler), task)).toMatchObject({ kind: "ran", state: "done" });
-      // The page was read, decided and asked again (the live facts are still in the run) ...
-      expect(fake.sent).toHaveLength(2);
+      // The page was read and decided again, from the answers the first run kept: nothing is paid twice
+      // (review R2, finding 7; it was asked again before) ...
+      expect(fake.sent).toHaveLength(1);
       // ... and wrote nothing new.
       expect(await snapshot(s.brain)).toEqual(written);
       const sorted = (await stepsOf(task)).filter((x) => x.verb === "sorted" && x.state === "ok");
