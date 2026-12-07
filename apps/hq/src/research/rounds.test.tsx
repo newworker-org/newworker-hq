@@ -5,7 +5,8 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeQueryClient } from "../api/queries.js";
-import { answerWith, open, type Replies, signedIn } from "../test/open.js";
+import * as sample from "../test/fixtures.js";
+import { answerWith, later, open, type Replies, signedIn } from "../test/open.js";
 import { StartWindow } from "./StartWindow.js";
 
 const BRAIN = "ornek-danismanlik";
@@ -31,9 +32,8 @@ const round = (n: number, state: State = "done", more: object = {}) => ({
 });
 const list = (rounds: object[]): Replies => ({ [ROUNDS]: [200, { rounds }] });
 
-function window_(replies: Replies) {
+function window_(replies: Replies, queries = makeQueryClient()) {
   const server = answerWith({ ...signedIn, ...replies });
-  const queries = makeQueryClient();
   const started = vi.fn();
   render(
     <QueryClientProvider client={queries}>
@@ -128,6 +128,70 @@ describe("Bir tur daha", () => {
         { depth: "deep", make_deck: true },
       ]),
     );
+  });
+
+  it("takes the first depth that fits when the newest round's does not", async () => {
+    // 20 $ left this month: room for Standart (12 $), none for Derin (40 $).
+    window_({
+      ...list([round(1, "done", { depth: "deep" })]),
+      "GET /api/month": [200, { ...sample.month, spent_usd: 130, cap_usd: 150 }],
+    });
+    expect(await screen.findByText("BİR TUR DAHA · Örnek Danışmanlık")).toBeTruthy();
+    const deep = screen.getByRole("radio", { name: /Derin/ });
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: /Standart/ })).toHaveProperty("checked", true),
+    );
+    expect(deep).toHaveProperty("disabled", true);
+    expect(deep.closest("label")?.textContent).toContain("Bu ay yer yok");
+  });
+
+  it("sends no note, no rows and not the card's own address", async () => {
+    const queries = makeQueryClient();
+    queries.setQueryData(["brains", BRAIN, "card"], {
+      phase: null,
+      card: {
+        title: "Örnek",
+        tags: [],
+        groups: [
+          { key: "who", fields: [{ label: "Web sitesi", value: "https://ornek.com.tr", state: "found" }] },
+        ],
+        voice: null,
+        for_us: [],
+      },
+    });
+    const { user, calls } = window_(
+      { ...list([round(1)]), [RESEARCH]: [202, { task_id: id(2) }] },
+      queries,
+    );
+    expect(await screen.findByDisplayValue("https://ornek.com.tr")).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: "BİR TUR DAHA" }));
+    expect(screen.getByLabelText(/TALİMAT/)).toHaveProperty("value", "");
+    await waitFor(() =>
+      expect(calls.filter((c) => c.call === RESEARCH).map((c) => c.body)).toEqual([
+        { depth: "standard" },
+      ]),
+    );
+  });
+
+  it("seeds from the list read now, not a stale cached one", async () => {
+    const queries = makeQueryClient();
+    queries.setQueryData(["brains", BRAIN, "research"], {
+      rounds: [round(1, "done", { depth: "deep" })],
+    });
+    window_(list([round(2, "done", { depth: "light" }), round(1, "done", { depth: "deep" })]), queries);
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: /Hafif/ })).toHaveProperty("checked", true),
+    );
+    expect(screen.getByRole("radio", { name: /Derin/ })).toHaveProperty("checked", false);
+  });
+
+  it("never overwrites a depth the person picked before the list came", async () => {
+    const slow = later();
+    const { user } = window_({ [ROUNDS]: slow.reply });
+    await user.click(await screen.findByRole("radio", { name: /Hafif/ }));
+    await act(async () => slow.answer(200, { rounds: [round(1, "done", { depth: "deep" })] }));
+    expect(await screen.findByText("BİR TUR DAHA · Örnek Danışmanlık")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /Hafif/ })).toHaveProperty("checked", true);
   });
 
   it("has no main button and no fields while a round is open", async () => {

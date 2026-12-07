@@ -69,11 +69,12 @@ function Form({
 
   const month = useQuery(monthQuery).data;
   // The Brain's rounds, asked again when the window opens.
-  const asked = useQuery({
+  const read = useQuery({
     ...roundsQuery(target?.slug ?? ""),
     enabled: target !== null,
     refetchOnMount: "always",
-  }).data?.rounds;
+  });
+  const asked = read.data?.rounds;
   const running = asked?.some(isOpen) ?? false;
   const again = asked !== undefined && asked.length > 0 && !running;
   const newest = asked?.[0];
@@ -81,14 +82,17 @@ function Form({
   useEffect(() => {
     if (!running) setRefused((was) => (was === words.alreadyRunning ? null : was));
   }, [running]);
-  // "Bir tur daha" starts from the newest round's depth, once.
+  // "Bir tur daha" starts from the newest round's depth, once: from a list read since the window opened
+  // (a cached one may be stale), and never over a depth or Sunum the person has already picked.
   const seeded = useRef(false);
+  const picked = useRef(false);
+  const readNow = read.isFetchedAfterMount && !read.isError;
   useEffect(() => {
-    if (seeded.current || !newest) return;
+    if (seeded.current || picked.current || !readNow || !newest) return;
     seeded.current = true;
     setDepth(newest.depth);
     setDeck(newest.make_deck && newest.depth !== "light");
-  }, [newest]);
+  }, [newest, readNow]);
   const card = useQuery({
     ...cardQuery(target?.slug ?? "", target?.name ?? ""),
     enabled: target !== null,
@@ -118,10 +122,11 @@ function Form({
   const noCap = month !== undefined && month.cap_usd === null;
   const fits = (d: Depth) => room === null || room >= DEPTHS[d].cap;
   const nothingFits = month !== undefined && !DEPTH_ORDER.some(fits);
-  // The depth chosen at first may not fit the month: the first one that does is taken.
+  // The depth chosen may not fit the month: the deepest shallower one that does is taken, else any.
   useEffect(() => {
     if (!fits(depth)) {
-      const first = DEPTH_ORDER.find(fits);
+      const shallower = DEPTH_ORDER.slice(0, DEPTH_ORDER.indexOf(depth)).reverse();
+      const first = shallower.find(fits) ?? DEPTH_ORDER.find(fits);
       if (first) {
         setDepth(first);
         if (first === "light") setDeck(false);
@@ -348,6 +353,7 @@ function Form({
                       disabled={off}
                       className="sr-only"
                       onChange={() => {
+                        picked.current = true;
                         setDepth(d);
                         if (d === "light") setDeck(false);
                       }}
@@ -396,7 +402,10 @@ function Form({
                 type="checkbox"
                 checked={deckOn}
                 disabled={depth === "light"}
-                onChange={(e) => setDeck(e.target.checked)}
+                onChange={(e) => {
+                  picked.current = true;
+                  setDeck(e.target.checked);
+                }}
                 className="size-3.5 accent-paper"
               />
               {words.deck}
