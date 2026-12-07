@@ -147,7 +147,9 @@ describe("Aç and the thing sheet", () => {
     expect(within(panel).getByRole("heading", { level: 2 }).textContent).toBe("Örnek Kimya");
     expect(within(panel).getByRole("heading", { name: "Örnek Kimya", level: 3 })).toBeTruthy();
     expect(within(panel).getByRole("region", { name: "Kararlar" })).toBeTruthy();
-    expect(within(panel).getByText("Şirket · Pazar")).toBeTruthy();
+    expect(within(panel).getByRole("link", { name: "Şirket" }).parentElement?.textContent).toBe(
+      "Şirket · Pazar",
+    );
   });
 
   it("a row opens the bilgi, its source button opens the source, and Geri walks back", async () => {
@@ -1012,5 +1014,51 @@ describe("the sheets read on, a page a press", () => {
       expect(await within(panel).findByText("Okunamadı. Yeniden deneyin.")).toBeTruthy();
       expect(within(panel).getByRole("button", { name: "Metnin devamını göster" })).toBeTruthy();
     });
+  });
+});
+
+describe("the report links of the thing sheet", () => {
+  const view = {
+    id: uuid(8001),
+    scope: "thing",
+    scope_key: kimya.id,
+    edition: 1,
+    room: false,
+    frozen: true,
+    written_at: "2026-12-03T10:00:00+03:00",
+    written_by: "reporter",
+    body: {
+      lead: { text: "Örnek Kimya için ilk cümle.", claims: [] },
+      notable: [],
+      people: [],
+      changed: [],
+      gaps: [],
+      next: [],
+    },
+  };
+
+  it("with a report: Raporu aç goes to the thing's page, and the group word goes to the group's page", async () => {
+    await openThing({ [`${base}/things/${kimya.id}`]: [200, thing([], { report: view })] });
+    const link = await within(side()).findByRole("link", { name: "Raporu aç" });
+    expect(link.getAttribute("href")).toBe(`/brains/${SLUG}/reports/thing/${kimya.id}`);
+    const group = within(side()).getByRole("link", { name: "Şirket" });
+    expect(group.getAttribute("href")).toBe(`/brains/${SLUG}/reports/group/company`);
+    expect(group.getAttribute("title")).toBe("Grubun raporunu aç");
+  });
+
+  it("in our own Brain the group word is plain text, since groups have no report there", async () => {
+    await openThing({
+      [base]: [200, { ...ownBrain, brain: { ...ownBrain.brain, kind: "own" } }],
+      [`${base}/things/${kimya.id}`]: [200, thing([], { report: view })],
+    });
+    await within(side()).findByRole("link", { name: "Raporu aç" });
+    expect(within(side()).queryByRole("link", { name: "Şirket" })).toBeNull();
+    expect(within(side()).getByText(/Şirket ·/)).toBeTruthy();
+  });
+
+  it("without a report: Rapor sayfası goes to the same page", async () => {
+    await openThing({ [`${base}/things/${kimya.id}`]: [200, thing([])] });
+    const link = await within(side()).findByRole("link", { name: "Rapor sayfası" });
+    expect(link.getAttribute("href")).toBe(`/brains/${SLUG}/reports/thing/${kimya.id}`);
   });
 });
