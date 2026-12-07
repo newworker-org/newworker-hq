@@ -47,9 +47,13 @@ export function harness(settings: Settings, parts: Partial<Platform> = {}) {
   const clock = new TestClock();
   const pool = nodePool(ACCESS_URL, () => {});
   const logs: string[] = [];
+  const guestPool = process.env.GUEST_DATABASE_URL
+    ? nodePool(process.env.GUEST_DATABASE_URL, () => {})
+    : undefined;
   const platform: Platform = {
     settings,
     db: pool,
+    ...(guestPool ? { guestDb: guestPool } : {}),
     clock,
     crypto: nodeCrypto,
     accessKeys: null,
@@ -104,7 +108,18 @@ export function harness(settings: Settings, parts: Partial<Platform> = {}) {
     };
   }
 
-  return { app, platform, clock, pool, data, logs, call, end: () => pool.end() };
+  return {
+    app,
+    platform,
+    clock,
+    pool,
+    data,
+    logs,
+    call,
+    end: async () => {
+      await Promise.all([pool.end(), guestPool?.end()]);
+    },
+  };
 }
 
 /** The Set-Cookie line of an answer, or null. */

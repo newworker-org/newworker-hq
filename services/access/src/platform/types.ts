@@ -135,6 +135,11 @@ export interface Platform {
   settings: Settings;
   /** The pool that signs in as hq_access (ACCESS_DATABASE_URL). Never the owner. */
   db: DbPool;
+  /**
+   * The pool that signs in as hq_guest (GUEST_DATABASE_URL): the only pool a request through a share link
+   * uses (src/data/guest.ts). Missing: the two guest calls answer 500 server_error and log "no guest pool".
+   */
+  guestDb?: DbPool;
   clock: Clock;
   crypto: Crypto;
   /** Null when Cloudflare Access is not configured. */

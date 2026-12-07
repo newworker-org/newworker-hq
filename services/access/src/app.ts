@@ -9,10 +9,15 @@ import { createData } from "./data/index.js";
 import type { Platform } from "./platform/types.js";
 import { apiRoutes } from "./routes/api.js";
 import { pageRoute } from "./routes/page.js";
+import { guestHeaders } from "./share/headers.js";
+import { redactPath } from "./share/path.js";
 
 export function buildApp(platform: Platform) {
   const data = createData(platform.db);
   const app = new Hono();
+
+  // Every reply under /api/p/ (the guest door) is not indexed, not cached and sends no Referer.
+  app.use("/api/p/*", guestHeaders);
 
   // A call that changes something must come from the HQ page itself (see auth/same-origin.ts).
   // The refusal comes before the sign-in check (docs/contracts/api.md).
@@ -27,7 +32,12 @@ export function buildApp(platform: Platform) {
 
   // Anything that breaks is logged here and answered without its details.
   app.onError((cause, c) => {
-    platform.log(`${c.req.method} ${new URL(c.req.url).pathname} failed: ${String(cause)}`);
+    // A guest address holds its token: write the path without it and the error's name only, not its text.
+    const path = new URL(c.req.url).pathname;
+    const guest = redactPath(path) !== path;
+    platform.log(
+      `${c.req.method} ${redactPath(path)} failed: ${guest && cause instanceof Error ? cause.name : String(cause)}`,
+    );
     return c.json({ error: "server_error" }, 500);
   });
 

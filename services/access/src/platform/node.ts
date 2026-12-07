@@ -305,17 +305,20 @@ export function folderStore(folder: string): FileStore {
 export function nodePlatform(options: {
   settings: Settings;
   databaseUrl: string;
+  /** GUEST_DATABASE_URL, the hq_guest login. Left out: the share link's two calls answer 500 and say why. */
+  guestDatabaseUrl?: string;
   pageFolder: string;
   /** The folder store (STORAGE_DIR). */
   storageFolder: string;
   /** config/teams.yaml, read by the caller (readTeams in ../teams-file.ts). */
   teams?: Team[];
   log?: (line: string) => void;
-}): Platform & { db: pg.Pool } {
+}): Platform & { db: pg.Pool; guestDb?: pg.Pool } {
   const log = options.log ?? ((line: string) => console.log(line));
   return {
     settings: options.settings,
     db: nodePool(options.databaseUrl, log),
+    ...(options.guestDatabaseUrl ? { guestDb: nodePool(options.guestDatabaseUrl, log) } : {}),
     clock: nodeClock,
     crypto: nodeCrypto,
     accessKeys: options.settings.access ? remoteAccessKeys(options.settings.access) : null,

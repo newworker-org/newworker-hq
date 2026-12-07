@@ -5,10 +5,9 @@
 //     "set local role" and, for knowledge, names each Brain with set_config(…, true) (see tx.ts).
 //   - SQL takes parameters only.
 //
-// Not here yet: share links. A request through a share link signs in as hq_guest
-// (GUEST_DATABASE_URL), steps into hq_share and names the link with
-// set_config('hq.share_token_sha256', $1, true). That is a second pool and a second "work"
-// function of its own, beside this one, and comes with the Share task (SH1 on docs/board.md).
+// Share links are not here. A request through a share link signs in as hq_guest (GUEST_DATABASE_URL), steps
+// into hq_share and names the link with set_config('hq.share_token_sha256', $1, true). That is a second pool
+// and a second "work" function of its own, in src/data/guest.ts, used only by src/routes/share.ts.
 
 import type { BrainState, Person, PersonRole, Phase } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
