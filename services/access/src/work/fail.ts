@@ -90,7 +90,8 @@ const ACCOUNT_WORDS =
  */
 const CONFIG_PARAMETER =
   /^`?(model|max_tokens|thinking(\.budget_tokens)?|temperature|top_[pk]|output_config(\.effort)?)`?\s*:/i;
-const CONFIG_PHRASES = /extra inputs are not permitted|may only be set .* when thinking is enabled/i;
+const CONFIG_PHRASES =
+  /extra inputs are not permitted|may only be set .* when thinking is enabled/i;
 const configWords = (message: string) => {
   const inner = innerMessage(message);
   return CONFIG_PARAMETER.test(inner) || CONFIG_PHRASES.test(inner);
@@ -151,8 +152,7 @@ export const FAILURE_TABLE: readonly FailureRow[] = [
     // Third review R2, finding 3: a fault in our own fetch wrapper (OwnFetchError in src/model/anthropic.ts),
     // which the SDK wraps in APIConnectionError. It is ours, not the network's: not known.
     when: "no status, a fault in our own fetch wrapper",
-    applies: (f) =>
-      f.status === null && (OWN_FETCH.test(f.name) || OWN_FETCH.test(f.under ?? "")),
+    applies: (f) => f.status === null && (OWN_FETCH.test(f.name) || OWN_FETCH.test(f.under ?? "")),
     failure: unknown,
   },
   {
@@ -235,8 +235,7 @@ export const FAILURE_TABLE: readonly FailureRow[] = [
     // parameter the routed model does not take: thinking, temperature ...), not about the file. A config fix, like
     // the 404 for a model name: it waits. A 400 about the length of the input stays the request's own.
     when: "400 invalid_request_error about a setting in config/ (max_tokens, thinking, temperature ...)",
-    applies: (f) =>
-      f.status === 400 && configWords(f.message) && !LENGTH_WORDS.test(f.message),
+    applies: (f) => f.status === 400 && configWords(f.message) && !LENGTH_WORDS.test(f.message),
     failure: () =>
       wait("model_down", "the provider refused a setting of ours; see config/models.yaml"),
   },

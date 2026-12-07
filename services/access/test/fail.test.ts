@@ -310,7 +310,8 @@ const ROWS: Row[] = [
         type: "error",
         error: {
           type: "invalid_request_error",
-          message: "max_tokens: 128000 > 64000, which is the maximum allowed number of output tokens for ornek-model",
+          message:
+            "max_tokens: 128000 > 64000, which is the maximum allowed number of output tokens for ornek-model",
         },
       })}`,
     ),
@@ -353,7 +354,8 @@ const ROWS: Row[] = [
         type: "error",
         error: {
           type: "invalid_request_error",
-          message: "messages.1.content.0.type: Expected `thinking` or `redacted_thinking`, but found `text`.",
+          message:
+            "messages.1.content.0.type: Expected `thinking` or `redacted_thinking`, but found `text`.",
         },
       })}`,
     ),
