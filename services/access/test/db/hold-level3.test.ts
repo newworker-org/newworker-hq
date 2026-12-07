@@ -178,6 +178,32 @@ describe("the door, while a Brain holds level 3 back", () => {
     expect(fake.sent).toHaveLength(2);
   });
 
+  it("is read again at the last point before the request leaves: turned on while the tokens are counted, the call is not sent and holds nothing", async () => {
+    const b = await newBrain(false);
+    const taskId = await newTask(b.id);
+    const before = await taskOf(taskId);
+    // The first read (the plan) finds it off; the switch goes on during the count; the second
+    // read (under the task's row, in reserve) finds it on.
+    const flipping = new (class extends FakeModel {
+      override async countTokens(request: Parameters<FakeModel["countTokens"]>[0]) {
+        await setSwitch(b.id, true);
+        return super.countTokens(request);
+      }
+    })(clock);
+    fake = flipping;
+    expect(await model().ask(askOf(taskId, b.id))).toMatchObject({ ok: false, why: "held_back" });
+    expect(flipping.counted).toHaveLength(1);
+    expect(flipping.sent).toEqual([]);
+    const steps = await stepsOf(taskId);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ state: "skipped", reason: "held_back", cost_usd: "0" });
+    const after = await taskOf(taskId);
+    expect(after?.held_usd).toBe(before?.held_usd);
+    expect(after?.spent_usd).toBe(before?.spent_usd);
+    expect(after?.state).toBe("running");
+    expect(await queueOf(taskId)).toEqual([]);
+  });
+
   it("a held call is not tried again by the wrapper, and a failed call of a held Brain keeps no text back: asking again is held too", async () => {
     const b = await newBrain(true);
     const taskId = await newTask(b.id);
