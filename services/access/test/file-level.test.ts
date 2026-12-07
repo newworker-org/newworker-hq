@@ -7,6 +7,7 @@ import {
   levelFile,
   readFileLevelReply,
   ruleKeeps,
+  SURE_MIN,
 } from "../src/work/file-level.js";
 import { readSorterConfig } from "../src/work/sorter-config.js";
 
@@ -48,25 +49,25 @@ describe("the file's level", () => {
     }
   });
 
-  it("decide: level 2 below sure_min keeps the file unsorted at 3", () => {
-    expect(rules.sureMin).toBe(0.7);
-    expect(decideFileLevel(null, { level: 2, sure: 0.69 }, rules.sureMin)).toEqual({
+  it("decide: level 2 below SURE_MIN (0.7) keeps the file unsorted at 3", () => {
+    expect(SURE_MIN).toBe(0.7);
+    expect(decideFileLevel(null, { level: 2, sure: 0.69 })).toEqual({
       write: null,
       words: "kept 3: unsure 0.69",
     });
-    expect(decideFileLevel(null, null, rules.sureMin).write).toBeNull();
-    expect(decideFileLevel(null, { level: 2, sure: 0.7 }, rules.sureMin).write).toEqual({
+    expect(decideFileLevel(null, null).write).toBeNull();
+    expect(decideFileLevel(null, { level: 2, sure: 0.7 }).write).toEqual({
       level: 2,
       by: "model",
       conf: 0.7,
     });
-    expect(decideFileLevel(null, { level: 3, sure: 0.9 }, rules.sureMin).write).toEqual({
+    expect(decideFileLevel(null, { level: 3, sure: 0.9 }).write).toEqual({
       level: 3,
       by: "model",
       conf: 0.9,
     });
     // A rule wins over any reply.
-    expect(decideFileLevel("cv", { level: 2, sure: 1 }, rules.sureMin).write).toEqual({
+    expect(decideFileLevel("cv", { level: 2, sure: 1 }).write).toEqual({
       level: 3,
       by: "rule",
       conf: null,

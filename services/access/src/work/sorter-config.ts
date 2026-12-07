@@ -46,7 +46,6 @@ const shape = z
       .object({
         people_words: z.array(z.string().min(1)).min(1),
         first_chars: count(20000),
-        sure_min: z.number().gt(0).max(1),
         cut_after: z.iso.datetime({ offset: true }),
       })
       .strict(),
@@ -70,7 +69,6 @@ export type SorterConfig = {
   fileLevel: {
     peopleWords: readonly (readonly string[])[];
     firstChars: number;
-    sureMin: number;
     /** A file that came in before this time stays 3 and unsorted: its passages were cut by the older finders. */
     cutAfter: string;
   };
@@ -140,7 +138,6 @@ export function parseSorterConfig(
     fileLevel: {
       peopleWords: c.file_level.people_words.map((w) => wordsOf(w)),
       firstChars: c.file_level.first_chars,
-      sureMin: c.file_level.sure_min,
       cutAfter: c.file_level.cut_after,
     },
   };

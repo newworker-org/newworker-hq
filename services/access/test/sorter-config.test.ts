@@ -50,6 +50,13 @@ describe("config/sorter.yaml", () => {
       parse(FILE.replace("company: {people: [P]", "company: {peple: [R], people: [P]")),
     ).toThrow();
   });
+  it("has no setting for how sure the model must be: the floor of 0.7 is in code (SURE_MIN)", () => {
+    expect(FILE).not.toMatch(/sure_min/);
+    expect(() =>
+      parse(FILE.replace("  first_chars:", "  sure_min: 0.3\n  first_chars:")),
+    ).toThrow();
+    expect(readSorterConfig().fileLevel).not.toHaveProperty("sureMin");
+  });
   it("refuses an area that config/sections.yaml does not have for that kind of Brain", () => {
     expect(() => parse(FILE.replace("company: {people: [P]", "company: {people: [Z]"))).toThrow(
       /area "Z"/,

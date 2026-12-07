@@ -5,7 +5,7 @@
 // Safety first. Rules come first and keep the file at 3 with no call and no money: a CV, a people word in the name
 // or folder, any passage marked with personal data, or a file longer than what the model would be sent. Then one
 // call, job "sort", stated as level 3, so a held Brain never sends it (and a held Brain is not asked at all: a step
-// says so). The model may answer only 2 or "keep 3", and is heard only when at least sure_min sure: never 1 (a
+// says so). The model may answer only 2 or "keep 3", and is heard only when at least SURE_MIN sure: never 1 (a
 // person's word) and never 4 (until a person can see and correct a level, task SL1b, a wrong or planted "secret"
 // would hide a file from staff for good). Anything else (unsure, unreadable, cut, failed, held)
 // writes nothing: the file stays 3 and unsorted. This step never fails the task.
@@ -35,6 +35,12 @@ Answer with JSON only, no other text. Form: {"level": 2, "sure": 0.9}, where "su
 
 /** A short reply after a low-effort think. A cut asks once more with double (src/work/reply.ts). */
 export const FILE_LEVEL_MAX_TOKENS = 200;
+
+/**
+ * The model's level is heard only at or above this. A rule in code, not a setting: a config edit must not let an
+ * unsure 2 through (the lead's ruling of 8 Dec 2026).
+ */
+export const SURE_MIN = 0.7;
 
 export const LEVEL_VERB = "levelled";
 export const levelTarget = (recordId: string) => `record:${recordId} level`;
@@ -106,15 +112,14 @@ export type LevelOutcome = {
   words: string;
 };
 
-/** Pure: the rule's reason, else the model's reply (null: none usable). The model sets only 2 or 3, never below sureMin. */
+/** Pure: the rule's reason, else the model's reply (null: none usable). The model sets only 2 or 3, never below SURE_MIN. */
 export function decideFileLevel(
   rule: RuleReason | null,
   reply: FileLevelReply | null,
-  sureMin: number,
 ): LevelOutcome {
   if (rule) return { write: { level: 3, by: "rule", conf: null }, words: `kept 3: rule ${rule}` };
   if (!reply) return { write: null, words: "kept 3: no usable reply" };
-  if (reply.sure < sureMin) return { write: null, words: `kept 3: unsure ${reply.sure}` };
+  if (reply.sure < SURE_MIN) return { write: null, words: `kept 3: unsure ${reply.sure}` };
   return {
     write: { level: reply.level, by: "model", conf: reply.sure },
     words:
@@ -205,7 +210,7 @@ export async function levelFile(
       return;
     }
   }
-  const out = decideFileLevel(rule, reply, rules.sureMin);
+  const out = decideFileLevel(rule, reply);
   if (!out.write) {
     // An unsure answer is a decision: it is not asked again in this task.
     await note("ok", out.words);
