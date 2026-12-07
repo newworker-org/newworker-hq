@@ -285,6 +285,21 @@ describe("pressed twice", () => {
     expect(count(RESEARCH)).toBe(1);
     await act(async () => slow.answer(202, { task_id: TASK }));
   });
+
+  it("makes one Brain and sends one round for a new company", async () => {
+    const made = later();
+    const round = `POST /api/brains/${sample.created.slug}/research`;
+    const { user, count } = window_(
+      { "POST /api/brains": made.reply, [round]: [202, { task_id: TASK }] },
+      null,
+    );
+    await user.type(await screen.findByLabelText("ŞİRKETİN ADI"), "Örnek Sigorta");
+    await user.dblClick(screen.getByRole("button", { name: "BAŞLAT" }));
+    expect(count("POST /api/brains")).toBe(1);
+    await act(async () => made.answer(201, { brain: sample.created }));
+    await waitFor(() => expect(count(round)).toBe(1));
+    expect(count("POST /api/brains")).toBe(1);
+  });
 });
 
 describe("the cap line", () => {
