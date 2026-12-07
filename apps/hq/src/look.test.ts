@@ -20,29 +20,19 @@ function colour(text: string): string | null {
   const hex = /^#([0-9a-f]{3,8})$/i.exec(text)?.[1];
   if (hex && [3, 4, 6, 8].includes(hex.length)) {
     const full = hex.length < 6 ? hex.replace(/./g, "$&$&") : hex;
-    const [r, g, b, a = 255] = (full.match(/../g) ?? []).map((pair) =>
-      Number.parseInt(pair, 16),
-    );
+    const [r, g, b, a = 255] = (full.match(/../g) ?? []).map((pair) => Number.parseInt(pair, 16));
     return [r, g, b, Math.round((a / 255) * 100) / 100].join(",");
   }
   const parts = /^rgba?\(([^)]*)\)$/i
     .exec(text)?.[1]
     ?.split(/[\s,/]+/)
     .filter(Boolean);
-  if (
-    !parts ||
-    parts.length < 3 ||
-    parts.some((part) => !/^[\d.]+%?$/.test(part))
-  )
-    return null;
+  if (!parts || parts.length < 3 || parts.some((part) => !/^[\d.]+%?$/.test(part))) return null;
   const [r, g, b, a = "1"] = parts;
   const alpha = a.endsWith("%") ? Number.parseFloat(a) / 100 : Number(a);
-  return [Number(r), Number(g), Number(b), Math.round(alpha * 100) / 100].join(
-    ",",
-  );
+  return [Number(r), Number(g), Number(b), Math.round(alpha * 100) / 100].join(",");
 }
-const literal =
-  /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)/gi;
+const literal = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)/gi;
 const colours = (text: string) =>
   (text.match(literal) ?? []).map((found) => colour(found) ?? found);
 
@@ -68,26 +58,23 @@ const NAMED = new Set(
 
 /** The colour tokens of the brand, as index.css lists them in :root: --nw-night: #131312; and so on. */
 const tokens = new Map(
-  Array.from(
-    read("index.css").matchAll(/--nw-([\w-]+):\s*(#[0-9a-f]{3,8})\s*;/gi),
-    (found) => [found[1] as string, colour(found[2] as string) as string],
-  ),
+  Array.from(read("index.css").matchAll(/--nw-([\w-]+):\s*(#[0-9a-f]{3,8})\s*;/gi), (found) => [
+    found[1] as string,
+    colour(found[2] as string) as string,
+  ]),
 );
 const allowed = new Set(tokens.values());
 /** The names for a job (--nw-ground: var(--nw-night);), each the name of one colour token. */
 const aliases = new Map(
-  Array.from(
-    read("index.css").matchAll(/--nw-([\w-]+):\s*var\(--nw-([\w-]+)\)\s*;/g),
-    (found) => [found[1] as string, found[2] as string],
-  ),
+  Array.from(read("index.css").matchAll(/--nw-([\w-]+):\s*var\(--nw-([\w-]+)\)\s*;/g), (found) => [
+    found[1] as string,
+    found[2] as string,
+  ]),
 );
 
 describe("the tokens", () => {
   const page = read("..", "..", "..", "design", "README.md");
-  const section = page.slice(
-    page.indexOf("## Tokens"),
-    page.indexOf("## Logo"),
-  );
+  const section = page.slice(page.indexOf("## Tokens"), page.indexOf("## Logo"));
 
   it("are the colours of design/README.md, all of them and no other", () => {
     const approved = new Set(colours(section));
@@ -106,27 +93,24 @@ describe("the tokens", () => {
 
   it("are the only colours Tailwind knows: each --color-* is one --nw-* token", () => {
     const theme = read("index.css");
-    const named = Array.from(
-      theme.matchAll(/--color-([\w-]+):\s*([^;]+);/g),
-      (found) => [found[1], found[2]?.trim()],
-    );
+    const named = Array.from(theme.matchAll(/--color-([\w-]+):\s*([^;]+);/g), (found) => [
+      found[1],
+      found[2]?.trim(),
+    ]);
     expect(named.length).toBe(tokens.size + aliases.size);
     for (const [name, value] of named) expect(value).toBe(`var(--nw-${name})`);
   });
 
   it("name a job with an alias of one brand colour, as design/README.md lists them, and add no colour", () => {
     const listed = new Map(
-      Array.from(
-        section.matchAll(/`--nw-([\w-]+)` = `--nw-([\w-]+)`/g),
-        (found) => [found[1] as string, found[2] as string],
-      ),
+      Array.from(section.matchAll(/`--nw-([\w-]+)` = `--nw-([\w-]+)`/g), (found) => [
+        found[1] as string,
+        found[2] as string,
+      ]),
     );
     expect([...aliases.entries()].sort()).toEqual([...listed.entries()].sort());
-    expect([...aliases.keys()].sort()).toEqual(
-      ["ground", "ground-raised", "ground-hover"].sort(),
-    );
-    for (const target of aliases.values())
-      expect(tokens.has(target)).toBe(true);
+    expect([...aliases.keys()].sort()).toEqual(["ground", "ground-raised", "ground-hover"].sort());
+    for (const target of aliases.values()) expect(tokens.has(target)).toBe(true);
   });
 
   it("keep the brand's form and motion: radius 0, 8 px unit, 180, 320 and 420 ms", () => {
@@ -165,20 +149,15 @@ describe("the built CSS", () => {
     );
     css = files
       .flatMap((file) =>
-        file.type === "asset" && file.fileName.endsWith(".css")
-          ? [file.source]
-          : [],
+        file.type === "asset" && file.fileName.endsWith(".css") ? [file.source] : [],
       )
       .join("\n")
       // A condition is a question to the browser. Nothing in it is drawn.
       .replace(/@(supports|media|container)[^{]*\{/g, "@$1{");
-    rules = Array.from(
-      css.matchAll(/(?<=[{;])\s*([-\w]+)\s*:\s*([^;{}]+)/g),
-      (found) => ({
-        name: found[1] as string,
-        value: (found[2] as string).trim(),
-      }),
-    );
+    rules = Array.from(css.matchAll(/(?<=[{;])\s*([-\w]+)\s*:\s*([^;{}]+)/g), (found) => ({
+      name: found[1] as string,
+      value: (found[2] as string).trim(),
+    }));
   }, 60_000);
 
   const lines = (wrong: (rule: { name: string; value: string }) => boolean) =>
@@ -195,22 +174,16 @@ describe("the built CSS", () => {
   });
 
   it("has no shadow, no glow, no blur", () => {
-    const shadow =
-      /^(box-shadow|text-shadow|filter|backdrop-filter|-webkit-backdrop-filter)$/;
-    expect(
-      lines((rule) => shadow.test(rule.name) && rule.value !== "none"),
-    ).toEqual([]);
+    const shadow = /^(box-shadow|text-shadow|filter|backdrop-filter|-webkit-backdrop-filter)$/;
+    expect(lines((rule) => shadow.test(rule.name) && rule.value !== "none")).toEqual([]);
   });
 
   it("has no radius", () => {
-    expect(
-      lines((rule) => /radius/.test(rule.name) && !/^0(px)?$/.test(rule.value)),
-    ).toEqual([]);
+    expect(lines((rule) => /radius/.test(rule.name) && !/^0(px)?$/.test(rule.value))).toEqual([]);
   });
 
   it("has no gradient and no background picture", () => {
-    const picture =
-      /^(background-image|border-image|mask|mask-image|-webkit-mask-image)/;
+    const picture = /^(background-image|border-image|mask|mask-image|-webkit-mask-image)/;
     expect(
       lines(
         (rule) =>
@@ -228,33 +201,21 @@ describe("the built CSS", () => {
     const time = /^(transition|animation)(-duration|-delay)?$/;
     const literal = /(?<![\w-])(\d*\.?\d+)(ms|s)\b/;
     expect(
-      lines(
-        (rule) =>
-          time.test(rule.name) &&
-          literal.test(rule.value.replace(/\b0s\b/g, "")),
-      ),
+      lines((rule) => time.test(rule.name) && literal.test(rule.value.replace(/\b0s\b/g, ""))),
     ).toEqual([]);
     const ease = /^(transition|animation)-timing-function$/;
     const token =
       /^var\(--nw-ease\)$|^var\(--tw-ease,\s*var\(--default-transition-timing-function\)\)$/;
-    expect(
-      lines((rule) => ease.test(rule.name) && !token.test(rule.value)),
-    ).toEqual([]);
-    expect(read("index.css")).toMatch(
-      /--default-transition-duration:\s*var\(--nw-fast\)/,
-    );
-    expect(read("index.css")).toMatch(
-      /--default-transition-timing-function:\s*var\(--nw-ease\)/,
-    );
+    expect(lines((rule) => ease.test(rule.name) && !token.test(rule.value))).toEqual([]);
+    expect(read("index.css")).toMatch(/--default-transition-duration:\s*var\(--nw-fast\)/);
+    expect(read("index.css")).toMatch(/--default-transition-timing-function:\s*var\(--nw-ease\)/);
     expect(
       lines(
         (rule) =>
           /^animation(-iteration-count)?$/.test(rule.name) &&
           /infinite/.test(rule.value) &&
           // The one loop design/README.md names for the screen: the live blink.
-          !/^nw-blink calc\(var\(--nw-sign\) \* 2\) steps\(1, ?end\) infinite$/.test(
-            rule.value,
-          ),
+          !/^nw-blink calc\(var\(--nw-sign\) \* 2\) steps\(1, ?end\) infinite$/.test(rule.value),
       ),
     ).toEqual([]);
   });
@@ -276,9 +237,7 @@ describe("the built CSS", () => {
       ),
     ).toEqual([]);
     const wrong = lines((rule) => {
-      const value = rule.value
-        .replace(/--[\w-]+/g, "")
-        .replace(/"[^"]*"|'[^']*'/g, "");
+      const value = rule.value.replace(/--[\w-]+/g, "").replace(/"[^"]*"|'[^']*'/g, "");
       const names = value.toLowerCase().split(/[^a-z-]+/);
       return (
         colours(value).some((found) => !allowed.has(found) && !clear(found)) ||
@@ -287,26 +246,17 @@ describe("the built CSS", () => {
     });
     expect(wrong.filter((line) => line !== reset)).toEqual([]);
     // Anywhere else in the file too: a selector, an at-rule.
-    expect(
-      colours(css).filter((found) => !allowed.has(found) && !clear(found)),
-    ).toEqual([]);
+    expect(colours(css).filter((found) => !allowed.has(found) && !clear(found))).toEqual([]);
     expect(css).toContain("::placeholder{color:var(--color-grey-5)}");
   });
 
   it("ships only woff2 files of Latin and Latin Extended", () => {
-    const fonts = Array.from(
-      css.matchAll(/url\(([^)]+)\)/g),
-      (found) => found[1] as string,
-    );
+    const fonts = Array.from(css.matchAll(/url\(([^)]+)\)/g), (found) => found[1] as string);
     expect(fonts.length).toBe(8);
-    expect(fonts.filter((file) => !/archivo|chivo-mono/.test(file))).toEqual(
+    expect(fonts.filter((file) => !/archivo|chivo-mono/.test(file))).toEqual([]);
+    expect(fonts.filter((file) => !/-latin(-ext)?-\d00-normal-[\w-]+\.woff2$/.test(file))).toEqual(
       [],
     );
-    expect(
-      fonts.filter(
-        (file) => !/-latin(-ext)?-\d00-normal-[\w-]+\.woff2$/.test(file),
-      ),
-    ).toEqual([]);
   });
 });
 
@@ -322,9 +272,7 @@ describe("the source", () => {
     return among.flatMap((file) =>
       readFileSync(file, "utf8")
         .split("\n")
-        .flatMap((line, i) =>
-          pattern.test(line) ? [`${relative(src, file)}:${i + 1}`] : [],
-        ),
+        .flatMap((line, i) => (pattern.test(line) ? [`${relative(src, file)}:${i + 1}`] : [])),
     );
   }
 
@@ -334,21 +282,15 @@ describe("the source", () => {
     )
       .map((at) => at.replace(/:\d+$/, ""))
       .sort();
-    expect(users).toEqual([
-      "places/Brain.tsx",
-      "review/Review.tsx",
-      "upload/EklePanel.tsx",
-    ]);
+    expect(users).toEqual(["places/Brain.tsx", "review/Review.tsx", "upload/EklePanel.tsx"]);
   });
 
   it("never changes the case of text, by CSS or by code", () => {
     expect(files.length).toBeGreaterThan(15);
     expect(linesWith(/text-transform|textTransform/)).toEqual([]);
-    expect(
-      linesWith(
-        /(?<![\w-])(uppercase|lowercase|capitalize|normal-case)(?![\w-])/,
-      ),
-    ).toEqual([]);
+    expect(linesWith(/(?<![\w-])(uppercase|lowercase|capitalize|normal-case)(?![\w-])/)).toEqual(
+      [],
+    );
     expect(linesWith(/toUpperCase|toLocaleUpperCase/)).toEqual([]);
   });
 
@@ -356,30 +298,38 @@ describe("the source", () => {
     // The shared label and small-line classes are Archivo.
     const css = read("index.css");
     for (const name of ["lbl", "num"]) {
-      const body =
-        new RegExp(`@utility ${name} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+      const body = new RegExp(`@utility ${name} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
       expect(body, name).toMatch(/var\(--font-sans\)/);
       expect(body, name).not.toMatch(/mono/);
     }
+    // The mono face is named in index.css only by its two token lines (and comments): no other
+    // rule or @utility may set it, since a class built on it could be put on words.
+    const monoRules = css
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .split("\n")
+      .filter((line) => /--font-mono|--nw-mono/.test(line))
+      .map((line) => line.trim());
+    expect(monoRules).toEqual([
+      '--nw-mono: "Chivo Mono", ui-monospace, Menlo, monospace;',
+      "--font-mono: var(--nw-mono);",
+    ]);
     // A mono class may stand only on an element whose own text has no letters: a count, a time,
     // money. The text is read as the lines that follow the class up to the element's end.
-    const shipped = files.filter(
-      (file) => !/[/\\]test[/\\]|\.test\.tsx?$|\.css$/.test(file),
-    );
+    // An arbitrary font-[...mono...] counts as a mono class. Known limit: words that arrive through a
+    // plain {variable} are not seen, since the braces are dropped before the letters are looked for.
+    const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|\.css$/.test(file));
     const wrong = shipped.flatMap((file) => {
       const lines = readFileSync(file, "utf8").split("\n");
       return lines.flatMap((line, i) => {
-        if (!/(?<![\w-])font-mono(?![\w-])|--font-mono|--nw-mono/.test(line))
+        if (!/(?<![\w-])font-mono(?![\w-])|--font-mono|--nw-mono|font-\[[^\]]*[Mm]ono/.test(line))
           return [];
         const after = [
-          line.slice(line.search(/font-mono|--font-mono|--nw-mono/)),
+          line.slice(line.search(/font-mono|--font-mono|--nw-mono|font-\[[^\]]*[Mm]ono/)),
           ...lines.slice(i + 1, i + 4),
         ]
           .join(" ")
           .split(/<\//)[0] as string;
-        const text = after
-          .slice(after.indexOf(">") + 1)
-          .replace(/\{[^}]*\}/g, "");
+        const text = after.slice(after.indexOf(">") + 1).replace(/\{[^}]*\}/g, "");
         return /\p{L}/u.test(text) ? [`${relative(src, file)}:${i + 1}`] : [];
       });
     });
@@ -404,17 +354,13 @@ describe("the source", () => {
         const found = shape.exec(line)?.[0];
         return (
           found !== undefined &&
-          !(found.match(/[A-ZÇĞİÖŞÜ]{2,}/g) ?? []).every((word) =>
-            MARKS.has(word),
-          )
+          !(found.match(/[A-ZÇĞİÖŞÜ]{2,}/g) ?? []).every((word) => MARKS.has(word))
         );
       });
     // The two labels that once slipped through, and what must stay allowed.
-    expect(
-      capsAt(
-        "          <dt className={label}>KAYNAKLAR · {answer.sources.length}</dt>",
-      ),
-    ).toBe(true);
+    expect(capsAt("          <dt className={label}>KAYNAKLAR · {answer.sources.length}</dt>")).toBe(
+      true,
+    );
     expect(capsAt("                AD")).toBe(true);
     expect(capsAt("    if (chosen.size > MAX_UPLOAD_BYTES) {")).toBe(false);
     expect(capsAt("          <span>{n} MB</span>")).toBe(false);
@@ -445,18 +391,14 @@ describe("the source", () => {
   });
 
   it('uses yellow only for the logo and the three places ask.md names: it means "alive or needs you"', () => {
-    const shipped = files.filter(
-      (file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file),
-    );
+    const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
     // The approved Ask look (preview 2): yellow only for alive or needs-you (the working sign's moving point), never on a finished
     // answer, so the proof line and the on-state of Sakla and İşaretle are no longer yellow. Listed
     // by line, so one more yellow anywhere, in any file or folder, fails here.
     // Frame round 3 adds three: our own Brain's live square (now only in the picker, B1a), and the
     // yellow corner of the company card drawing (the approved drawing, call 3). B1a adds the small
     // square on a team's mark in the rail while one of its agents works (alive).
-    expect(
-      linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped),
-    ).toEqual([
+    expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
       "ask/Working.tsx:232",
       // Change sets (B10D): the one square on a set that needs the person or is alive (changes/ChangeCard.tsx Mark).
       "changes/ChangeCard.tsx:38",
@@ -472,12 +414,8 @@ describe("the source", () => {
   });
 
   it("shades no token by opacity, except the dialog scrim", () => {
-    const shipped = files.filter(
-      (file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file),
-    );
-    expect(
-      linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped),
-    ).toEqual([
+    const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
+    expect(linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped)).toEqual([
       "places/NewBrain.tsx:106",
       // The same dialog backdrop, in the research start window.
       "research/StartWindow.tsx:413",
@@ -486,18 +424,12 @@ describe("the source", () => {
 
   it("asks for no weight the fonts do not have: the rule is Archivo 400 and 500 (brand book), and only those files are shipped", () => {
     expect(
-      linesWith(
-        /(?<![\w-])font-(thin|extralight|light|semibold|bold|extrabold|black)\b/,
-      ),
+      linesWith(/(?<![\w-])font-(thin|extralight|light|semibold|bold|extrabold|black)\b/),
     ).toEqual([]);
   });
 
   it("names no colour outside index.css", () => {
-    const shipped = files.filter(
-      (file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file),
-    );
-    expect(
-      linesWith(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|oklch|oklab)\(/i, shipped),
-    ).toEqual([]);
+    const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
+    expect(linesWith(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|oklch|oklab)\(/i, shipped)).toEqual([]);
   });
 });
