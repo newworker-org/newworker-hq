@@ -62,7 +62,7 @@ TOUCHING = [
     ("touching: e-mail, IBAN, phone", "Örnek: ornek@example.comTR14 0000 0001 2345 6789 0123 450528 123 45 67 son."),
     ("touching: T.C. number, phone, card", "Örnek: 100000001460528 123 45 674111111111111111 son."),
     ("touching: 30 phones in a row", "Örnek " + "05281234567" * 30),
-    ("touching: 120 phones in a row, more than the passes finish", "Örnek " + "05281234567" * 120),
+    ("touching: 120 phones in a row", "Örnek " + "05281234567" * 120),
     ("touching: 4 kinds, twice", "Örnek " + ("0528 123 45 67" + "10000000146" + "4111111111111111" + "TR140000000123456789012345") * 2),
 ]
 

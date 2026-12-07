@@ -13,6 +13,7 @@ trunk 0 and never between a number and the letters after it.
 Every pattern runs in linear time: only bounded repeats, no nested quantifiers.
 """
 
+import heapq
 import json
 import re
 from collections.abc import Sequence
@@ -579,15 +580,46 @@ def _touching(body: str) -> list[Span]:
         runs[p] = found
         return found
 
+    # A value of a run that ends where it touches the next character, where a value may start, is
+    # a place to look at too: the finders do not see that value end there, as it has no boundary
+    # before it, so it is taken as the value on the left.
+    # Each place is looked at once, after every place before it: the runs found before it have
+    # all named their values that end there.
+    given: dict[int, list[Span]] = {}
+
+    def more(spans: list[Span]) -> None:
+        for s in spans:
+            # The value may also end sooner, where it touches a value that starts there: a value
+            # with its own start has those places among the points, this one has none.
+            reach = _LONGEST if mail_start(s.start) else _NEAR
+            for e in range(s.start + 1, min(n - 1, s.start + reach) + 1):
+                if e == s.end:
+                    short: Span | None = s
+                elif cut_ok(e):
+                    short = whole(s.start, e)
+                else:
+                    continue
+                if short is None or body[e].isspace() or not right_ok(e):
+                    continue
+                given.setdefault(e, []).append(short)
+                if e not in seen:
+                    seen.add(e)
+                    heapq.heappush(todo, e)
+
     out: list[Span] = []
-    for p in points:
+    todo = list(points)
+    seen = set(points)
+    while todo:
+        p = heapq.heappop(todo)
         left_values = ends_at(p)
+        left_values.extend(given.get(p, ()))
         if not left_values:
             continue
         right_values = run_from(p, 0)
         if right_values is not None:
             out.extend(left_values)
             out.extend(right_values)
+            more(right_values)
     return out
 
 
@@ -629,19 +661,19 @@ def _joined(group: list[Span], rank: dict[int, int]) -> Span:
     return Span(first.kind, min(s.start for s in group), max(s.end for s in group))
 
 
-def find(body: str) -> list[Span]:
+def find(body: str, *, passes: int = MAX_PASSES) -> list[Span]:
     """Every personal value in `body`, sorted by start, never overlapping, at most 500.
 
     When two finders mark the same place, the earlier kind wins (iban, tc_kimlik, phone, email,
     plate, card). Values that touch with no space between them are found too (see "Values that
-    touch" above).
+    touch" above). `passes` is for tests: how many passes before the whole text is marked.
     """
     n = len(body)
     found = _one_pass(body)
     spans = list(found)
     work = body
     touched = [s for s in found if _touches(work, s)]
-    for _ in range(MAX_PASSES - 1):
+    for _ in range(passes - 1):
         if not touched:
             break
         work = _blanked(work, found)

@@ -109,8 +109,15 @@ def test_runs_again_while_a_pass_finds_more_and_marks_the_whole_text_past_the_la
     spans = find(f"Örnek {phone * 30}")
     assert len(spans) == 30
     assert all(s.kind == "phone" and s.start == 6 + 11 * i for i, s in enumerate(spans))
-    more = f"Örnek {phone * 120}"
-    assert [(s.kind, s.start, s.end) for s in find(more)] == [("phone", 0, len(more))]
+    many = find(f"Örnek {phone * 120}")
+    assert len(many) == 120
+    assert all(s.kind == "phone" and s.start == 6 + 11 * i for i, s in enumerate(many))
+    # The first pass finds values that touch, so a second pass looks again around them. With
+    # one pass allowed, the whole text is one value.
+    glued = f"Örnek {PHONE}{MAIL} son."
+    assert [s.kind for s in find(glued, passes=2)] == ["phone", "email"]
+    assert find(glued, passes=2) == find(glued)
+    assert [(s.kind, s.start, s.end) for s in find(glued, passes=1)] == [("phone", 0, len(glued))]
 
 
 def test_a_2000_character_line_dense_with_numbers_takes_tens_of_milliseconds() -> None:

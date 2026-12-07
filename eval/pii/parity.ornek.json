@@ -11465,9 +11465,130 @@
     ]
   },
   {
-    "note": "touching: 120 phones in a row, more than the passes finish",
+    "note": "touching: 120 phones in a row",
     "text": "\u00d6rnek 052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567052812345670528123456705281234567",
-    "spans": [{ "kind": "phone", "start": 0, "end": 1326 }]
+    "spans": [
+      { "kind": "phone", "start": 6, "end": 17 },
+      { "kind": "phone", "start": 17, "end": 28 },
+      { "kind": "phone", "start": 28, "end": 39 },
+      { "kind": "phone", "start": 39, "end": 50 },
+      { "kind": "phone", "start": 50, "end": 61 },
+      { "kind": "phone", "start": 61, "end": 72 },
+      { "kind": "phone", "start": 72, "end": 83 },
+      { "kind": "phone", "start": 83, "end": 94 },
+      { "kind": "phone", "start": 94, "end": 105 },
+      { "kind": "phone", "start": 105, "end": 116 },
+      { "kind": "phone", "start": 116, "end": 127 },
+      { "kind": "phone", "start": 127, "end": 138 },
+      { "kind": "phone", "start": 138, "end": 149 },
+      { "kind": "phone", "start": 149, "end": 160 },
+      { "kind": "phone", "start": 160, "end": 171 },
+      { "kind": "phone", "start": 171, "end": 182 },
+      { "kind": "phone", "start": 182, "end": 193 },
+      { "kind": "phone", "start": 193, "end": 204 },
+      { "kind": "phone", "start": 204, "end": 215 },
+      { "kind": "phone", "start": 215, "end": 226 },
+      { "kind": "phone", "start": 226, "end": 237 },
+      { "kind": "phone", "start": 237, "end": 248 },
+      { "kind": "phone", "start": 248, "end": 259 },
+      { "kind": "phone", "start": 259, "end": 270 },
+      { "kind": "phone", "start": 270, "end": 281 },
+      { "kind": "phone", "start": 281, "end": 292 },
+      { "kind": "phone", "start": 292, "end": 303 },
+      { "kind": "phone", "start": 303, "end": 314 },
+      { "kind": "phone", "start": 314, "end": 325 },
+      { "kind": "phone", "start": 325, "end": 336 },
+      { "kind": "phone", "start": 336, "end": 347 },
+      { "kind": "phone", "start": 347, "end": 358 },
+      { "kind": "phone", "start": 358, "end": 369 },
+      { "kind": "phone", "start": 369, "end": 380 },
+      { "kind": "phone", "start": 380, "end": 391 },
+      { "kind": "phone", "start": 391, "end": 402 },
+      { "kind": "phone", "start": 402, "end": 413 },
+      { "kind": "phone", "start": 413, "end": 424 },
+      { "kind": "phone", "start": 424, "end": 435 },
+      { "kind": "phone", "start": 435, "end": 446 },
+      { "kind": "phone", "start": 446, "end": 457 },
+      { "kind": "phone", "start": 457, "end": 468 },
+      { "kind": "phone", "start": 468, "end": 479 },
+      { "kind": "phone", "start": 479, "end": 490 },
+      { "kind": "phone", "start": 490, "end": 501 },
+      { "kind": "phone", "start": 501, "end": 512 },
+      { "kind": "phone", "start": 512, "end": 523 },
+      { "kind": "phone", "start": 523, "end": 534 },
+      { "kind": "phone", "start": 534, "end": 545 },
+      { "kind": "phone", "start": 545, "end": 556 },
+      { "kind": "phone", "start": 556, "end": 567 },
+      { "kind": "phone", "start": 567, "end": 578 },
+      { "kind": "phone", "start": 578, "end": 589 },
+      { "kind": "phone", "start": 589, "end": 600 },
+      { "kind": "phone", "start": 600, "end": 611 },
+      { "kind": "phone", "start": 611, "end": 622 },
+      { "kind": "phone", "start": 622, "end": 633 },
+      { "kind": "phone", "start": 633, "end": 644 },
+      { "kind": "phone", "start": 644, "end": 655 },
+      { "kind": "phone", "start": 655, "end": 666 },
+      { "kind": "phone", "start": 666, "end": 677 },
+      { "kind": "phone", "start": 677, "end": 688 },
+      { "kind": "phone", "start": 688, "end": 699 },
+      { "kind": "phone", "start": 699, "end": 710 },
+      { "kind": "phone", "start": 710, "end": 721 },
+      { "kind": "phone", "start": 721, "end": 732 },
+      { "kind": "phone", "start": 732, "end": 743 },
+      { "kind": "phone", "start": 743, "end": 754 },
+      { "kind": "phone", "start": 754, "end": 765 },
+      { "kind": "phone", "start": 765, "end": 776 },
+      { "kind": "phone", "start": 776, "end": 787 },
+      { "kind": "phone", "start": 787, "end": 798 },
+      { "kind": "phone", "start": 798, "end": 809 },
+      { "kind": "phone", "start": 809, "end": 820 },
+      { "kind": "phone", "start": 820, "end": 831 },
+      { "kind": "phone", "start": 831, "end": 842 },
+      { "kind": "phone", "start": 842, "end": 853 },
+      { "kind": "phone", "start": 853, "end": 864 },
+      { "kind": "phone", "start": 864, "end": 875 },
+      { "kind": "phone", "start": 875, "end": 886 },
+      { "kind": "phone", "start": 886, "end": 897 },
+      { "kind": "phone", "start": 897, "end": 908 },
+      { "kind": "phone", "start": 908, "end": 919 },
+      { "kind": "phone", "start": 919, "end": 930 },
+      { "kind": "phone", "start": 930, "end": 941 },
+      { "kind": "phone", "start": 941, "end": 952 },
+      { "kind": "phone", "start": 952, "end": 963 },
+      { "kind": "phone", "start": 963, "end": 974 },
+      { "kind": "phone", "start": 974, "end": 985 },
+      { "kind": "phone", "start": 985, "end": 996 },
+      { "kind": "phone", "start": 996, "end": 1007 },
+      { "kind": "phone", "start": 1007, "end": 1018 },
+      { "kind": "phone", "start": 1018, "end": 1029 },
+      { "kind": "phone", "start": 1029, "end": 1040 },
+      { "kind": "phone", "start": 1040, "end": 1051 },
+      { "kind": "phone", "start": 1051, "end": 1062 },
+      { "kind": "phone", "start": 1062, "end": 1073 },
+      { "kind": "phone", "start": 1073, "end": 1084 },
+      { "kind": "phone", "start": 1084, "end": 1095 },
+      { "kind": "phone", "start": 1095, "end": 1106 },
+      { "kind": "phone", "start": 1106, "end": 1117 },
+      { "kind": "phone", "start": 1117, "end": 1128 },
+      { "kind": "phone", "start": 1128, "end": 1139 },
+      { "kind": "phone", "start": 1139, "end": 1150 },
+      { "kind": "phone", "start": 1150, "end": 1161 },
+      { "kind": "phone", "start": 1161, "end": 1172 },
+      { "kind": "phone", "start": 1172, "end": 1183 },
+      { "kind": "phone", "start": 1183, "end": 1194 },
+      { "kind": "phone", "start": 1194, "end": 1205 },
+      { "kind": "phone", "start": 1205, "end": 1216 },
+      { "kind": "phone", "start": 1216, "end": 1227 },
+      { "kind": "phone", "start": 1227, "end": 1238 },
+      { "kind": "phone", "start": 1238, "end": 1249 },
+      { "kind": "phone", "start": 1249, "end": 1260 },
+      { "kind": "phone", "start": 1260, "end": 1271 },
+      { "kind": "phone", "start": 1271, "end": 1282 },
+      { "kind": "phone", "start": 1282, "end": 1293 },
+      { "kind": "phone", "start": 1293, "end": 1304 },
+      { "kind": "phone", "start": 1304, "end": 1315 },
+      { "kind": "phone", "start": 1315, "end": 1326 }
+    ]
   },
   {
     "note": "touching: 4 kinds, twice",
@@ -15348,7 +15469,8 @@
     "text": "\u00d6rnek: 4111111111111111TR140000000123456789012345ali.veli@ornek.example son.",
     "spans": [
       { "kind": "card", "start": 7, "end": 23 },
-      { "kind": "email", "start": 23, "end": 71 }
+      { "kind": "iban", "start": 23, "end": 49 },
+      { "kind": "email", "start": 49, "end": 71 }
     ]
   },
   {
@@ -15409,7 +15531,8 @@
     "text": "\u00d6rnek: 41111111111111110528 123 45 67ali.veli@ornek.example son.",
     "spans": [
       { "kind": "card", "start": 7, "end": 23 },
-      { "kind": "phone", "start": 23, "end": 59 }
+      { "kind": "phone", "start": 23, "end": 37 },
+      { "kind": "email", "start": 37, "end": 59 }
     ]
   },
   {
@@ -15530,7 +15653,11 @@
   {
     "note": "touching three: card, tc_kimlik, email",
     "text": "\u00d6rnek: 411111111111111110000000146ali.veli@ornek.example son.",
-    "spans": [{ "kind": "tc_kimlik", "start": 7, "end": 56 }]
+    "spans": [
+      { "kind": "card", "start": 7, "end": 23 },
+      { "kind": "tc_kimlik", "start": 23, "end": 34 },
+      { "kind": "email", "start": 34, "end": 56 }
+    ]
   },
   {
     "note": "touching three: card, tc_kimlik, iban",
@@ -15651,7 +15778,8 @@
     "text": "\u00d6rnek: ali.veli@ornek.exampleali.veli@ornek.exampleali.veli@ornek.example son.",
     "spans": [
       { "kind": "email", "start": 7, "end": 24 },
-      { "kind": "email", "start": 24, "end": 73 }
+      { "kind": "email", "start": 24, "end": 46 },
+      { "kind": "email", "start": 46, "end": 73 }
     ]
   },
   {
@@ -15710,10 +15838,7 @@
   {
     "note": "touching three: email, iban, email",
     "text": "\u00d6rnek: ali.veli@ornek.exampleTR140000000123456789012345ali.veli@ornek.example son.",
-    "spans": [
-      { "kind": "email", "start": 7, "end": 24 },
-      { "kind": "email", "start": 24, "end": 77 }
-    ]
+    "spans": [{ "kind": "iban", "start": 7, "end": 77 }]
   },
   {
     "note": "touching three: email, iban, iban",
@@ -15773,7 +15898,8 @@
     "text": "\u00d6rnek: ali.veli@ornek.example0528 123 45 67ali.veli@ornek.example son.",
     "spans": [
       { "kind": "email", "start": 7, "end": 29 },
-      { "kind": "phone", "start": 29, "end": 65 }
+      { "kind": "phone", "start": 29, "end": 43 },
+      { "kind": "email", "start": 43, "end": 65 }
     ]
   },
   {
@@ -16012,7 +16138,8 @@
     "text": "\u00d6rnek: TR140000000123456789012345ali.veli@ornek.exampleali.veli@ornek.example son.",
     "spans": [
       { "kind": "iban", "start": 7, "end": 33 },
-      { "kind": "email", "start": 33, "end": 77 }
+      { "kind": "email", "start": 33, "end": 50 },
+      { "kind": "email", "start": 50, "end": 77 }
     ]
   },
   {
@@ -16070,7 +16197,8 @@
     "text": "\u00d6rnek: TR140000000123456789012345TR140000000123456789012345ali.veli@ornek.example son.",
     "spans": [
       { "kind": "iban", "start": 7, "end": 33 },
-      { "kind": "email", "start": 33, "end": 81 }
+      { "kind": "iban", "start": 33, "end": 59 },
+      { "kind": "email", "start": 59, "end": 81 }
     ]
   },
   {
@@ -16131,7 +16259,8 @@
     "text": "\u00d6rnek: TR1400000001234567890123450528 123 45 67ali.veli@ornek.example son.",
     "spans": [
       { "kind": "iban", "start": 7, "end": 33 },
-      { "kind": "phone", "start": 33, "end": 69 }
+      { "kind": "phone", "start": 33, "end": 47 },
+      { "kind": "email", "start": 47, "end": 69 }
     ]
   },
   {
@@ -16252,7 +16381,11 @@
   {
     "note": "touching three: iban, tc_kimlik, email",
     "text": "\u00d6rnek: TR14000000012345678901234510000000146ali.veli@ornek.example son.",
-    "spans": [{ "kind": "iban", "start": 7, "end": 66 }]
+    "spans": [
+      { "kind": "iban", "start": 7, "end": 33 },
+      { "kind": "tc_kimlik", "start": 33, "end": 44 },
+      { "kind": "email", "start": 44, "end": 66 }
+    ]
   },
   {
     "note": "touching three: iban, tc_kimlik, iban",
@@ -16373,7 +16506,8 @@
     "text": "\u00d6rnek: 0528 123 45 67ali.veli@ornek.exampleali.veli@ornek.example son.",
     "spans": [
       { "kind": "phone", "start": 7, "end": 21 },
-      { "kind": "email", "start": 21, "end": 65 }
+      { "kind": "email", "start": 21, "end": 38 },
+      { "kind": "email", "start": 38, "end": 65 }
     ]
   },
   {
@@ -16434,7 +16568,8 @@
     "text": "\u00d6rnek: 0528 123 45 67TR140000000123456789012345ali.veli@ornek.example son.",
     "spans": [
       { "kind": "phone", "start": 7, "end": 21 },
-      { "kind": "email", "start": 21, "end": 69 }
+      { "kind": "iban", "start": 21, "end": 47 },
+      { "kind": "email", "start": 47, "end": 69 }
     ]
   },
   {
@@ -16495,7 +16630,8 @@
     "text": "\u00d6rnek: 0528 123 45 670528 123 45 67ali.veli@ornek.example son.",
     "spans": [
       { "kind": "phone", "start": 7, "end": 21 },
-      { "kind": "phone", "start": 21, "end": 57 }
+      { "kind": "phone", "start": 21, "end": 35 },
+      { "kind": "email", "start": 35, "end": 57 }
     ]
   },
   {
@@ -16616,7 +16752,11 @@
   {
     "note": "touching three: phone, tc_kimlik, email",
     "text": "\u00d6rnek: 0528 123 45 6710000000146ali.veli@ornek.example son.",
-    "spans": [{ "kind": "tc_kimlik", "start": 7, "end": 54 }]
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 21 },
+      { "kind": "tc_kimlik", "start": 21, "end": 32 },
+      { "kind": "email", "start": 32, "end": 54 }
+    ]
   },
   {
     "note": "touching three: phone, tc_kimlik, iban",
@@ -16788,10 +16928,7 @@
   {
     "note": "touching three: plate, iban, email",
     "text": "\u00d6rnek: 34 QX1234TR140000000123456789012345ali.veli@ornek.example son.",
-    "spans": [
-      { "kind": "plate", "start": 7, "end": 15 },
-      { "kind": "email", "start": 15, "end": 64 }
-    ]
+    "spans": [{ "kind": "iban", "start": 7, "end": 64 }]
   },
   {
     "note": "touching three: plate, iban, iban",
@@ -16851,7 +16988,8 @@
     "text": "\u00d6rnek: 34 QX12340528 123 45 67ali.veli@ornek.example son.",
     "spans": [
       { "kind": "plate", "start": 7, "end": 16 },
-      { "kind": "phone", "start": 16, "end": 52 }
+      { "kind": "phone", "start": 16, "end": 30 },
+      { "kind": "email", "start": 30, "end": 52 }
     ]
   },
   {
@@ -17093,7 +17231,8 @@
     "text": "\u00d6rnek: 10000000146ali.veli@ornek.exampleali.veli@ornek.example son.",
     "spans": [
       { "kind": "tc_kimlik", "start": 7, "end": 18 },
-      { "kind": "email", "start": 18, "end": 62 }
+      { "kind": "email", "start": 18, "end": 35 },
+      { "kind": "email", "start": 35, "end": 62 }
     ]
   },
   {
@@ -17154,7 +17293,8 @@
     "text": "\u00d6rnek: 10000000146TR140000000123456789012345ali.veli@ornek.example son.",
     "spans": [
       { "kind": "tc_kimlik", "start": 7, "end": 18 },
-      { "kind": "email", "start": 18, "end": 66 }
+      { "kind": "iban", "start": 18, "end": 44 },
+      { "kind": "email", "start": 44, "end": 66 }
     ]
   },
   {
@@ -17215,7 +17355,8 @@
     "text": "\u00d6rnek: 100000001460528 123 45 67ali.veli@ornek.example son.",
     "spans": [
       { "kind": "tc_kimlik", "start": 7, "end": 18 },
-      { "kind": "phone", "start": 18, "end": 54 }
+      { "kind": "phone", "start": 18, "end": 32 },
+      { "kind": "email", "start": 32, "end": 54 }
     ]
   },
   {
@@ -17336,7 +17477,11 @@
   {
     "note": "touching three: tc_kimlik, tc_kimlik, email",
     "text": "\u00d6rnek: 1000000014610000000146ali.veli@ornek.example son.",
-    "spans": [{ "kind": "tc_kimlik", "start": 7, "end": 51 }]
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "tc_kimlik", "start": 18, "end": 29 },
+      { "kind": "email", "start": 29, "end": 51 }
+    ]
   },
   {
     "note": "touching three: tc_kimlik, tc_kimlik, iban",
