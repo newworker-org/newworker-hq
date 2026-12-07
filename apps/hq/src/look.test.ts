@@ -309,7 +309,10 @@ describe("the source", () => {
       const lines = readFileSync(file, "utf8").split("\n");
       return lines.flatMap((line, i) => {
         if (!/(?<![\w-])font-mono(?![\w-])|--font-mono|--nw-mono/.test(line)) return [];
-        const after = [line.slice(line.search(/font-mono|--font-mono|--nw-mono/)), ...lines.slice(i + 1, i + 4)]
+        const after = [
+          line.slice(line.search(/font-mono|--font-mono|--nw-mono/)),
+          ...lines.slice(i + 1, i + 4),
+        ]
           .join(" ")
           .split(/<\//)[0] as string;
         const text = after.slice(after.indexOf(">") + 1).replace(/\{[^}]*\}/g, "");

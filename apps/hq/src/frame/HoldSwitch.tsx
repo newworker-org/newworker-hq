@@ -72,9 +72,7 @@ export function HoldSwitch({ slug }: { slug: string }) {
       aria-label="Kişisel veri ve model"
       className="border-b border-grey-2 bg-grey-1 px-6 py-4 desk:sticky desk:bottom-0 desk:-mt-px desk:border-t"
     >
-      <h3 className="mb-2 text-[11px] font-medium text-grey-5">
-        Kişisel veri ve model
-      </h3>
+      <h3 className="mb-2 text-[11px] font-medium text-grey-5">Kişisel veri ve model</h3>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
         <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5">
           {/* A square box of our own look over the native checkbox, which keeps its role, keys and label. */}

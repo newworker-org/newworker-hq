@@ -658,7 +658,8 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
     .map((_, i) => i)
     .sort(
       (a, b) =>
-        (claimsPer[b] as number) + (holesPer[b] as number) -
+        (claimsPer[b] as number) +
+          (holesPer[b] as number) -
           ((claimsPer[a] as number) + (holesPer[a] as number)) || a - b,
     );
   const colourOf = new Map(bySize.map((at, rank) => [at, rank < 6 ? rank + 1 : 7]));

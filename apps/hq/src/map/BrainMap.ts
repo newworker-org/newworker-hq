@@ -178,7 +178,9 @@ export function createBrainMap(
   const pxPer = () => height() / (2 * V.dist * TAN);
   const colourOf = (dot: number): [number, number, number] => {
     const a = D?.dots.area[dot] ?? -1;
-    return a < 0 ? PAPER : (COL[Math.min(D?.areas[a]?.colour ?? 1, 7) - 1] as [number, number, number]);
+    return a < 0
+      ? PAPER
+      : (COL[Math.min(D?.areas[a]?.colour ?? 1, 7) - 1] as [number, number, number]);
   };
   const at = (i: number): Vec => [
     D?.dots.p[i * 3] ?? 0,

@@ -267,10 +267,14 @@ describe("the nine states and the two more (ask.md section 5)", () => {
 
   it("not saved: a keep that is not stored shows Kaydedilmedi on the answer", async () => {
     const { user } = await inPanel("not-saved");
-    await user.click(within(side()).getAllByRole("button", { name: "Daha fazla" })[0] as HTMLElement);
+    await user.click(
+      within(side()).getAllByRole("button", { name: "Daha fazla" })[0] as HTMLElement,
+    );
     await user.click(await screen.findByRole("menuitem", { name: "Sakla" }));
     expect(within(side()).getAllByText("Kaydedilmedi").length).toBe(2);
-    await user.click(within(side()).getAllByRole("button", { name: "Daha fazla" })[0] as HTMLElement);
+    await user.click(
+      within(side()).getAllByRole("button", { name: "Daha fazla" })[0] as HTMLElement,
+    );
     expect(await screen.findByRole("menuitem", { name: "Sakla" })).toBeTruthy();
   });
 });
