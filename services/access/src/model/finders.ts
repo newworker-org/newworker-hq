@@ -85,27 +85,49 @@ const IBAN_LENGTH: Record<string, number> = Object.fromEntries(
     }),
 );
 
-const ibanLength = (code: string): number | undefined => IBAN_LENGTH[code.toUpperCase()];
+/** The same table by the two letters' place, A to Z each, in either case: 0 where none. */
+const IBAN_LENGTH_AT = new Uint8Array(26 * 26);
+for (const [code, n] of Object.entries(IBAN_LENGTH)) {
+  IBAN_LENGTH_AT[(code.charCodeAt(0) - 65) * 26 + code.charCodeAt(1) - 65] = n;
+}
+const letterAt = (text: string, i: number) => {
+  const k = text.charCodeAt(i) | 32; // a capital read as its small letter
+  return k >= 97 && k <= 122 ? k - 97 : -1;
+};
+/** The length of an IBAN whose two country letters, in any case, are at `at`; undefined when no
+ * country has one. Read from the codes: no copy, no case change. */
+const ibanLength = (text: string, at: number): number | undefined => {
+  const a = letterAt(text, at);
+  const b = letterAt(text, at + 1);
+  if (a < 0 || b < 0) return undefined;
+  return IBAN_LENGTH_AT[a * 26 + b] || undefined;
+};
 
-const LETTER_RUN = /[A-Za-z]+/gu;
-const isUpper = (w: string) => w === w.toUpperCase();
-const isLower = (w: string) => w === w.toLowerCase();
+const isUpperAscii = (k: number) => k >= 65 && k <= 90;
+const isLowerAscii = (k: number) => k >= 97 && k <= 122;
 /** The letters after the check digits are written in one style, every run of letters alike: all
  * capitals ("NWBK"), all small ("nwbk"), each run a capitalised word ("Nwbk", as autocorrect
  * writes it) or each run the other way round ("nWBK", caps lock on). Letters of random case
- * glued to digits are a run of words and numbers, not an IBAN. */
+ * glued to digits are a run of words and numbers, not an IBAN. One loop, nothing made. */
 const casesOk = (body: string) => {
   let up = true;
   let low = true;
   let title = true;
   let inverted = true;
-  for (const [run] of body.matchAll(LETTER_RUN)) {
-    const first = run.charAt(0);
-    const rest = run.slice(1);
-    up &&= isUpper(run);
-    low &&= isLower(run);
-    title &&= isUpper(first) && isLower(rest);
-    inverted &&= isLower(first) && isUpper(rest);
+  let inRun = false;
+  for (let i = 0; i < body.length; i++) {
+    const k = body.charCodeAt(i);
+    const big = isUpperAscii(k);
+    if (!big && !isLowerAscii(k)) {
+      inRun = false;
+      continue;
+    }
+    up &&= big;
+    low &&= !big;
+    // The first letter of a run, then the rest.
+    title &&= inRun ? !big : big;
+    inverted &&= inRun ? big : !big;
+    inRun = true;
   }
   return up || low || title || inverted;
 };
@@ -113,17 +135,17 @@ const casesOk = (body: string) => {
 /** Any case the letters are written in, by one style (casesOk); then the exact length for the
  * country and mod 97 decide. */
 function ibanOk(written: string): boolean {
-  if (!casesOk(written.slice(4))) return false;
-  const compact = written.toUpperCase();
-  if (IBAN_LENGTH[compact.slice(0, 2)] !== compact.length) return false;
-  const moved = compact.slice(4) + compact.slice(0, 4);
+  if (ibanLength(written, 0) !== written.length) return false;
   let rest = 0;
-  for (let i = 0; i < moved.length; i++) {
-    const k = moved.charCodeAt(i);
+  // Read from the fifth character on, then the first four: the check needs no moved copy.
+  for (let j = 4; j < written.length + 4; j++) {
+    let k = written.charCodeAt(j < written.length ? j : j - written.length);
+    if (k >= 97) k -= 32; // a small letter counts as its capital
     // A digit is itself; a capital is two digits, A 10 to Z 35.
     rest = k <= 57 ? (rest * 10 + (k - 48)) % 97 : (rest * 100 + (k - 55)) % 97;
   }
-  return rest === 1;
+  // The style of the letters last: it is read only where the check holds.
+  return rest === 1 && casesOk(written.slice(4));
 }
 
 /** Where the IBAN whose country code is at `at` ends: after `length` capitals and digits, one
@@ -155,7 +177,7 @@ function ibanSpans(body: string): Found[] {
     const m = IBAN_START.exec(body);
     if (m === null) break;
     const at = m.index;
-    const length = ibanLength(body.slice(at, at + 2));
+    const length = ibanLength(body, at);
     const end = length === undefined ? -1 : ibanEnd(body, at, length);
     if (end < 0) {
       pos = at + 1;
@@ -586,7 +608,7 @@ const ENDS: [PiiKind, string, (t: Points, p: number, keep: (q: number) => boolea
         // one UTF-16 unit, so the end in units is the end in code points.
         const at = t.unit[p] as number;
         if (sticky(IBAN_HEAD, t.text, at) === null) return [];
-        const length = ibanLength(t.slice(p, p + 2));
+        const length = ibanLength(t.text, at);
         if (length === undefined) return [];
         const end = ibanEnd(t.text, at, length);
         if (end < 0) return [];
