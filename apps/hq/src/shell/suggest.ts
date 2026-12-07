@@ -10,7 +10,14 @@ import { PLACES, VERBS, type Verb } from "./keys.js";
 export type Suggestion =
   | { type: "place"; id: string; name: string; to: string }
   | { type: "brain"; id: string; name: string; slug: string; own: boolean }
-  | { type: "verb"; id: string; name: string; verb: Verb };
+  | { type: "verb"; id: string; name: string; verb: Verb }
+  | { type: "thing"; id: string; name: string; slug: string };
+
+/** A thing of the Brain in scope, as the Git list finds it by name. */
+export type Findable = { id: string; name: string; slug: string };
+
+/** How many things show under the places and Brains. */
+export const MOST_THINGS = 8;
 
 /** How many suggestions show. */
 export const MOST_SHOWN = 7;
@@ -43,6 +50,7 @@ export function suggest(
   text: string,
   brains: readonly BrainCard[] = [],
   handled?: ReadonlySet<string>,
+  things: readonly Findable[] = [],
 ): Suggestion[] {
   const command = commandText(text);
   if (command !== null) {
@@ -82,8 +90,17 @@ export function suggest(
     }
   }
   // Starts-with before holds; places before Brains; names in order. The sort is stable.
-  return found
+  const names = found
     .sort((a, b) => a.r - b.r)
     .map((x) => x.s)
     .slice(0, MOST_SHOWN);
+  // Things of the Brain in scope come after, found by name (two letters at least), at most 8.
+  if (wanted.length < 2) return names;
+  const hits: { r: number; s: Suggestion }[] = [];
+  for (const t of things) {
+    const r = rank([t.name], wanted);
+    if (r !== null) hits.push({ r, s: { type: "thing", id: t.id, name: t.name, slug: t.slug } });
+  }
+  hits.sort((a, b) => a.r - b.r || a.s.name.localeCompare(b.s.name, "tr"));
+  return [...names, ...hits.slice(0, MOST_THINGS).map((x) => x.s)];
 }

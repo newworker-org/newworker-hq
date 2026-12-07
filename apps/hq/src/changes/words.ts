@@ -19,6 +19,7 @@ export const FAILED_WORD: Record<string, string> = {
   cap: "Aylık sınır doldu; öneri hazırlanamadı.",
   error: "Öneri hazırlanamadı.",
   not_read: "Öneri hazırlanamadı.",
+  out_of_reach: "Bu bilgiye artık ulaşılamıyor.",
 };
 export const failedWord = (note: string | null): string =>
   FAILED_WORD[note ?? ""] ?? FAILED_WORD.error ?? "";
@@ -65,7 +66,17 @@ export const W = {
   undoNote: "Geri alma bir kez yapılır.",
   more: "Daha eski değişiklikler",
   ownFile: "Dosya",
+  forFile: "Bu dosyanın değişiklikleri",
+  noneForFile: "Bu dosyada henüz bir değişiklik yok.",
 };
+
+/** "7 Ara 11:21": the day and the time of a moment, in the browser's own time. */
+export function dayTime(moment: string): string {
+  const at = new Date(moment);
+  const hh = String(at.getHours()).padStart(2, "0");
+  const mm = String(at.getMinutes()).padStart(2, "0");
+  return `${at.getDate()} ${DAYS[at.getMonth()]} ${hh}:${mm}`;
+}
 
 export type Tense = "will" | "did" | "would";
 /** The tense of the counts: what will change, what changed, what would have changed. */
@@ -123,8 +134,10 @@ export function stateWord(set: ChangeSetView, now = Date.now()): { word: string;
 }
 
 export const TELL = {
-  open: "Düzelt: söyle",
-  title: "Düzelt: söyle",
+  open: "Düzeltici'ye anlat",
+  title: "Düzeltici'ye anlat",
+  stillWaiting: "Bu bilgi henüz onay bekliyor. Düzeltmeyi onaylarsanız yerine yenisi geçer.",
+  fromFact: "Bu bilgiyi değiştirecek bir şey çıkmadı. Doğrusunu daha açık yazın.",
   field: "Ne yanlış, doğrusu ne?",
   count: (n: number, max: number) =>
     `${n.toLocaleString("tr-TR")} / ${max.toLocaleString("tr-TR")}`,
@@ -134,12 +147,13 @@ export const TELL = {
   asking: "Gönderiliyor",
   working: "Düzeltici çalışıyor.",
   waitedLong: "Öneri henüz gelmedi. Değişiklikler'den bakabilirsiniz.",
-  failed: "Öneri hazırlanamadı.",
   lookAgain: "Yeniden bak",
   onTheWay: "Öneri hazır olunca onay için Bekleyen'e düşer.",
   another: "Yeni bir istek yaz",
   cancel: "Vazgeç",
   empty: "Önce ne yanlış olduğunu yazın.",
+  marker:
+    "Metin [bilgi: ile başlayamaz. Bir bilgiyi düzeltmek için o bilginin sayfasından anlatın.",
   tooLong: (max: number) => `En çok ${max.toLocaleString("tr-TR")} karakter olabilir.`,
   refused: {
     bad_request: "İstek kabul edilmedi. Metni kontrol edin; yazdığınız duruyor.",

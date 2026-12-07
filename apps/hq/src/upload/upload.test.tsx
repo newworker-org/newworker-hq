@@ -1392,12 +1392,8 @@ describe("the preflight", () => {
     server.has.add(await shaOf("Örnek eski.txt"));
     const user = userEvent.setup();
     mount();
-    await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek eski.txt"));
-    const go = (await screen.findByRole("button", {
-      name: "Yüklemeyi başlat",
-    })) as HTMLButtonElement;
-    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
-    await user.click(go);
+    // One new file beside it: a drop where no file is new is not started at all (only Kapat).
+    await pick(user, "Dosya seç", [file("Örnek eski.txt"), file("Örnek yeni.txt")]);
     await waitFor(() => expect(server.told).toHaveLength(1));
     expect(server.told[0]).toMatchObject({
       name: "Örnek eski.txt",
@@ -1407,8 +1403,9 @@ describe("the preflight", () => {
       sha256: await shaOf("Örnek eski.txt"),
     });
     expect(server.batches).toHaveLength(1);
-    expect(server.batches[0]?.files).toBe(1);
-    expect(server.uploads).toHaveLength(0);
+    expect(server.batches[0]?.files).toBe(2);
+    // Only the new file was posted.
+    expect(server.uploads).toHaveLength(1);
     expect(server.parts).toHaveLength(0);
     expect(await screen.findByText("Zaten Beyinde, atlandı.")).toBeTruthy();
     expect(screen.queryByText(/Hiçbir dosya gönderilmedi/)).toBeNull();
@@ -1420,14 +1417,15 @@ describe("the preflight", () => {
     server.tellDelay = 2;
     const user = userEvent.setup();
     mount();
-    await user.upload(screen.getByLabelText("Dosya seç"), files);
+    await user.upload(screen.getByLabelText("Dosya seç"), [...files, file("Örnek yeni.txt")]);
     const go = (await screen.findByRole("button", {
       name: "Yüklemeyi başlat",
     })) as HTMLButtonElement;
     await waitFor(() => expect(go.disabled).toBe(false), { timeout: 60_000 });
     await user.click(go);
     await waitFor(() => expect(server.told).toHaveLength(1000), { timeout: 30_000 });
-    expect(server.uploads).toHaveLength(0);
+    // Only the new file was posted.
+    expect(server.uploads).toHaveLength(1);
     expect(server.parts).toHaveLength(0);
     expect(server.started).toHaveLength(0);
     // The tells are counted by their own handler: the pace of 4 at a time is held, and was reached.
@@ -1435,8 +1433,8 @@ describe("the preflight", () => {
     expect(server.tellPeak).toBeGreaterThan(1);
     expect(store.peak()).toBeLessThanOrEqual(4);
     const items = store.snapshot().items;
-    expect(items).toHaveLength(1000);
-    expect(items.every((i) => i.phase === "seen")).toBe(true);
+    expect(items).toHaveLength(1001);
+    expect(items.filter((i) => i.phase === "seen")).toHaveLength(1000);
   }, 90_000);
 
   it("a start with every file taken out sends nothing and says so; a drop of seen files is made", async () => {
@@ -1460,10 +1458,13 @@ describe("the preflight", () => {
     server.tellRefusal = [409, { error: "storage_full" }];
     const user = userEvent.setup();
     mount();
-    await pick(user, "Dosya seç", file("Örnek gitmiş.txt"));
+    await pick(user, "Dosya seç", [file("Örnek gitmiş.txt"), file("Örnek yeni.txt")]);
     expect(await screen.findByText("Depolama dolu: bu dosya eklenmedi.")).toBeTruthy();
     expect(screen.queryByText("Zaten Beyinde, atlandı.")).toBeNull();
-    expect(store.snapshot().items[0]).toMatchObject({ phase: "refused", why: "full" });
+    expect(store.snapshot().items.find((i) => i.name === "Örnek gitmiş.txt")).toMatchObject({
+      phase: "refused",
+      why: "full",
+    });
   });
 
   it("tells still to go are stopped by Durdur, the page asks before leaving, Temizle waits", async () => {
@@ -1472,7 +1473,7 @@ describe("the preflight", () => {
     server.tellDelay = 40;
     const user = userEvent.setup();
     mount();
-    await pick(user, "Dosya seç", files);
+    await pick(user, "Dosya seç", [...files, file("Örnek yeni.txt")]);
     await waitFor(() => expect(server.tellCalls).toBeGreaterThan(0));
     // Calls are still to go: the page asks, the panel says so and offers Durdur, Temizle is not there.
     expect(store.snapshot().items.some((i) => i.telling === true)).toBe(true);
@@ -1486,8 +1487,8 @@ describe("the preflight", () => {
     // The calls not yet sent were never sent; the lines stay seen; nothing keeps the page.
     expect(server.tellCalls).toBeLessThan(12);
     const items = store.snapshot().items;
-    expect(items).toHaveLength(12);
-    expect(items.every((i) => i.phase === "seen" && i.telling !== true)).toBe(true);
+    expect(items).toHaveLength(13);
+    expect(items.filter((i) => i.phase === "seen" && i.telling !== true)).toHaveLength(12);
     const after = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(after);
     expect(after.defaultPrevented).toBe(false);
@@ -1500,7 +1501,7 @@ describe("the preflight", () => {
     server.has.add(sha);
     const user = userEvent.setup();
     mount();
-    await user.upload(screen.getByLabelText("Dosya seç"), file(name));
+    await user.upload(screen.getByLabelText("Dosya seç"), [file(name), file("Örnek yeni.txt")]);
     const go = (await screen.findByRole("button", {
       name: "Yüklemeyi başlat",
     })) as HTMLButtonElement;
@@ -1518,7 +1519,8 @@ describe("the preflight", () => {
     await waitFor(() => expect(server.started).toHaveLength(1));
     await waitFor(() => expect(server.finished).toHaveLength(1));
     expect(server.parts.length).toBeGreaterThan(0);
-    expect(server.uploads).toHaveLength(0);
+    // Only the new file was posted.
+    expect(server.uploads).toHaveLength(1);
     store.reset();
   });
 
@@ -1528,7 +1530,7 @@ describe("the preflight", () => {
     server.has.add(hex(await crypto.subtle.digest("SHA-256", new Uint8Array())));
     const user = userEvent.setup();
     mount();
-    await user.upload(screen.getByLabelText("Dosya seç"), empty);
+    await user.upload(screen.getByLabelText("Dosya seç"), [empty, file("Örnek yeni.txt")]);
     await screen.findByRole("button", { name: "Yüklemeyi başlat" });
     await user.click(await screen.findByRole("button", { name: "Yüklemeyi başlat" }));
     await new Promise((r) => setTimeout(r, 100));

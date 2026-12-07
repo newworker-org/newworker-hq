@@ -179,3 +179,31 @@ describe("the preflight's frame", () => {
     }
   });
 });
+
+describe("a drop where no file is new", () => {
+  it("says so in one sentence and offers only Kapat", async () => {
+    const seen: PlanState = {
+      ...plan,
+      files: files.slice(0, 3).map((f) => ({ ...f, verdict: "seen" as const })),
+    };
+    const closed = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Preflight
+          plan={seen}
+          onStart={() => {}}
+          onCancel={closed}
+          onTakeOut={() => {}}
+          onTakeOutFolder={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+    expect(
+      await screen.findByText("Bu dosyaların hepsi zaten Beyinde. Gönderilecek bir şey yok."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Yüklemeyi başlat" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Vazgeç" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Kapat" }));
+    expect(closed).toHaveBeenCalledOnce();
+  });
+});

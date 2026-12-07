@@ -15,6 +15,7 @@ import { engineChange } from "../../src/cli/engine-change.js";
 import { CANDIDATE_GROUP_SQL, CANDIDATE_PAGE_SQL } from "../../src/data/changes.js";
 import type { Data } from "../../src/data/index.js";
 import { work } from "../../src/data/tx.js";
+import { FIX_LIMITS } from "../../src/fix-limits.js";
 import type { ModelRequest } from "../../src/platform/types.js";
 import { duzelticiHandler } from "../../src/work/duzeltici.js";
 import { type DuzelticiConfig, readDuzelticiConfig } from "../../src/work/duzeltici-config.js";
@@ -953,6 +954,174 @@ export function duzelticiTests() {
       understood = { do: "replace", names: ["Zeytinyağı Kooperatifi"], words: ["zeytinyağı"] };
       await failed(s, "no_match");
       expect(JSON.stringify(fake.sent)).not.toContain("Zeytinyağı Kooperatifi kirası");
+    });
+
+    describe("a request made from a fact's own sheet", () => {
+      const from = (id: string, text = INSTRUCTION) => `[bilgi:${id}]\n${text}`;
+      it("always holds that fact, though the person's words reach no thing; the marker is not kept in the note", async () => {
+        const s = await scenario();
+        understood = { do: "replace", names: ["Hiç Kimse A.Ş."], words: ["kira"] };
+        // The words reach only the address by name; the target's own id still decides.
+        const r = await post(s.b.slug, { instruction: from(s.rent) });
+        expect(r.status, JSON.stringify(r.json)).toBe(202);
+        const taskId = changeStarted.parse(r.json).task_id;
+        const task = await taskOf(taskId);
+        expect(task.input).toMatchObject({ claim_id: s.rent });
+        const setId = (
+          await row<{ id: string }>("select id::text from change_set where task_id = $1", [taskId])
+        ).id;
+        const note = await owner<{ body: string }>(
+          "select p.body from passage p join change_set c on c.instruction_record_id = p.record_id where c.id = $1",
+          [setId],
+        );
+        expect(note.map((n) => n.body).join("")).toBe(INSTRUCTION);
+        await run(taskId);
+        const lines = await linesOf(setId);
+        expect(lines.map((l) => l.claim_id)).toEqual([s.rent]);
+        expect(lines[0]).toMatchObject({ action: "replace", before_state: "live" });
+      });
+
+      it("a fact still waiting (proposed) is replaced too, and its line says it was waiting", async () => {
+        const s = await scenario();
+        await owner("update claim set state = 'proposed' where id = $1", [s.rent]);
+        const { taskId, setId } = await (async () => {
+          const r = await post(s.b.slug, { instruction: from(s.rent) });
+          expect(r.status, JSON.stringify(r.json)).toBe(202);
+          const t = changeStarted.parse(r.json).task_id;
+          const set = await row<{ id: string }>(
+            "select id::text from change_set where task_id = $1",
+            [t],
+          );
+          return { taskId: t, setId: set.id };
+        })();
+        await run(taskId);
+        expect(await setOf(setId)).toMatchObject({ state: "proposed" });
+        const lines = await linesOf(setId);
+        // The words reach the thing's other rent too (live); the waiting fact is there with its own state.
+        expect(lines.find((l) => l.claim_id === s.rent)).toMatchObject({
+          action: "replace",
+          before_state: "proposed",
+        });
+        expect(lines.find((l) => l.claim_id === s.hand)?.before_state).toBe("live");
+      });
+
+      it("a fact of another Brain is refused and never reached", async () => {
+        const s = await scenario();
+        const other = await newBrain();
+        const osrc = await source(other.id, "Örnek Yapı kirası 4.000 TL.", 2);
+        const foreign = await fact(other.id, osrc, { body: "Örnek Yapı kirası 4.000 TL." });
+        const r = await post(s.b.slug, { instruction: from(foreign) });
+        expect(r.status).toBe(400);
+        expect(
+          await owner("select 1 from change_set where brain_id = $1 and kind = 'fix'", [s.b.id]),
+        ).toHaveLength(0);
+        // A marker with nothing after it is a bad request too.
+        expect((await post(s.b.slug, { instruction: `[bilgi:${s.rent}]` })).status).toBe(400);
+      });
+
+      // SW3 review, finding 3: the target is checked in the asker's view, as the run reads it, and every miss is the
+      // same 400 as a fact that does not exist (no paid run starts on a fact the asker cannot reach).
+      const noFix = async (brainId: string) =>
+        expect(
+          await owner("select 1 from change_set where brain_id = $1 and kind = 'fix'", [brainId]),
+        ).toHaveLength(0);
+
+      it("a fact above the asker's level is refused like one that does not exist", async () => {
+        const s = await scenario({ level: 3 });
+        const view = await data.changes.fixView(s.b.id);
+        const above = await data.changes.start(
+          s.b.slug,
+          me,
+          { instruction: from(s.rent) },
+          FIX_LIMITS,
+          { ...view, level: 2 },
+        );
+        const none = await data.changes.start(
+          s.b.slug,
+          me,
+          { instruction: from("00000000-0000-4000-8000-000000000001") },
+          FIX_LIMITS,
+          { ...view, level: 2 },
+        );
+        expect([above, none]).toEqual([
+          { ok: { bad_request: true } },
+          { ok: { bad_request: true } },
+        ]);
+        await noFix(s.b.id);
+        // At the level of v1 the same request starts.
+        expect(
+          await data.changes.start(s.b.slug, me, { instruction: from(s.rent) }, FIX_LIMITS),
+        ).toHaveProperty("ok.task_id");
+      });
+
+      it("a fact outside the asker's sections is refused", async () => {
+        const s = await scenario();
+        const view = await data.changes.fixView(s.b.id);
+        const r = await data.changes.start(
+          s.b.slug,
+          me,
+          { instruction: from(s.rent) },
+          FIX_LIMITS,
+          { ...view, sections: view.sections.filter((c) => c !== "B") },
+        );
+        expect(r).toEqual({ ok: { bad_request: true } });
+        await noFix(s.b.id);
+      });
+
+      it("a fact of a removed file is refused", async () => {
+        const s = await scenario();
+        await owner(
+          `with s as (insert into change_set (brain_id, kind, state, record_id, made_by)
+                      values ($1, 'remove_file', 'applied', $2, $3) returning id)
+           update record set removed_at = now(), removed_by = (select id from s) where id = $2`,
+          [s.b.id, s.src.rec, me],
+        );
+        expect((await post(s.b.slug, { instruction: from(s.rent) })).status).toBe(400);
+        await noFix(s.b.id);
+      });
+
+      it("a fact that left the asker's reach before the run ends the set out_of_reach, not no_match", async () => {
+        const s = await scenario();
+        const r = await post(s.b.slug, { instruction: from(s.rent) });
+        expect(r.status, JSON.stringify(r.json)).toBe(202);
+        const taskId = changeStarted.parse(r.json).task_id;
+        const setId = (
+          await row<{ id: string }>("select id::text from change_set where task_id = $1", [taskId])
+        ).id;
+        await owner("update claim set state = 'superseded' where id = $1", [s.rent]);
+        await run(taskId);
+        expect(await setOf(setId)).toMatchObject({ state: "failed", note: "out_of_reach" });
+        // SW3 review 2, finding 6: found before any paid call.
+        expect(fake.sent).toHaveLength(0);
+      });
+
+      it("a fact of a kind the Düzeltici does not write is refused at the start, and found before any paid call in a run", async () => {
+        const s = await scenario();
+        await owner("update claim set kind = 'guess' where id = $1", [s.rent]);
+        expect((await post(s.b.slug, { instruction: from(s.rent) })).status).toBe(400);
+        await noFix(s.b.id);
+        // A fact whose kind changes after the start ends the set out_of_reach, with no model call.
+        await owner("update claim set kind = 'fact' where id = $1", [s.rent]);
+        const r = await post(s.b.slug, { instruction: from(s.rent) });
+        expect(r.status, JSON.stringify(r.json)).toBe(202);
+        const taskId = changeStarted.parse(r.json).task_id;
+        const setId = (
+          await row<{ id: string }>("select id::text from change_set where task_id = $1", [taskId])
+        ).id;
+        await owner("update claim set kind = 'guess' where id = $1", [s.rent]);
+        await run(taskId);
+        expect(await setOf(setId)).toMatchObject({ state: "failed", note: "out_of_reach" });
+        expect(fake.sent).toHaveLength(0);
+      });
+
+      it("a second marker after the first is refused, never kept as words", async () => {
+        const s = await scenario();
+        const r = await post(s.b.slug, {
+          instruction: from(s.rent, `[bilgi:${s.hand}]\n${INSTRUCTION}`),
+        });
+        expect(r.status).toBe(400);
+        await noFix(s.b.id);
+      });
     });
 
     it("an area narrows the candidates", async () => {

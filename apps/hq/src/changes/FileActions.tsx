@@ -246,7 +246,7 @@ export function FileActions({
               type="button"
               onClick={() => {
                 setListed(false);
-                panel.open("changes", { slug });
+                panel.open("changes", { slug, recordId });
               }}
               className="flex h-8 w-full cursor-pointer items-center px-2.5 text-left text-name hover:bg-grey-2"
             >

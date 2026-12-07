@@ -68,7 +68,7 @@ export const WORDS = {
   page: (p: number, last?: number | null) =>
     last != null && last > p ? `s. ${p} – ${last}` : `s. ${p}`,
   marks: (n: number) => `${n.toLocaleString("tr-TR")} işaret`,
-  fix: "Düzelt",
+  fix: "Elle düzelt",
   edited: "Elle düzeltildi",
   old: "Önceki hâli",
   replaced: "Bu bilgi düzeltildi.",

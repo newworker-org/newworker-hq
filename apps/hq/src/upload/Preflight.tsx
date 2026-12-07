@@ -10,6 +10,7 @@ import type { PlanState } from "./queue.js";
 import { RATES, type Rates } from "./rates.js";
 
 const PAGE = 50;
+const ALL_SEEN = "Bu dosyaların hepsi zaten Beyinde. Gönderilecek bir şey yok.";
 const reasonWord: Record<PlanFile["verdict"], string> = {
   read: "okunacak",
   seen: "zaten Beyinde",
@@ -123,6 +124,8 @@ export function Preflight({
   const t = tally(plan.files, rates);
   const top = folders(plan.files);
   const ready = plan.step === "ready";
+  // Every file the Brain has already: nothing to send, so the only thing to press is Kapat.
+  const nothingNew = ready && t.total > 0 && t.seen === t.total;
   return (
     <div
       data-preflight=""
@@ -131,7 +134,7 @@ export function Preflight({
       <div data-part="head" className="grid min-w-0 flex-none gap-3 px-3 pt-3">
         {ready ? (
           <p role="status" className="leading-normal">
-            {sentence(t)}
+            {nothingNew ? ALL_SEEN : sentence(t)}
           </p>
         ) : (
           <p role="status" className="leading-normal text-grey-6">
@@ -189,28 +192,38 @@ export function Preflight({
         data-part="foot"
         className="grid min-w-0 flex-none gap-3 border-t border-grey-2 px-3 py-3"
       >
-        <label className="grid gap-1">
-          <span className="text-grey-6">Bu yükleme ne?</span>
-          <input
-            type="text"
-            value={hint}
-            maxLength={200}
-            onChange={(e) => setHint(e.target.value)}
-            className="h-7 border border-grey-3 bg-night px-2 text-paper"
-          />
-        </label>
+        {!nothingNew && (
+          <label className="grid gap-1">
+            <span className="text-grey-6">Bu yükleme ne?</span>
+            <input
+              type="text"
+              value={hint}
+              maxLength={200}
+              onChange={(e) => setHint(e.target.value)}
+              className="h-7 border border-grey-3 bg-night px-2 text-paper"
+            />
+          </label>
+        )}
         <div className="flex gap-2">
-          <button
-            type="button"
-            className={`${button(true)} disabled:cursor-default disabled:border-grey-3 disabled:bg-grey-2 disabled:text-grey-5`}
-            disabled={!ready || t.total === 0}
-            onClick={() => onStart(hint)}
-          >
-            Yüklemeyi başlat
-          </button>
-          <button type="button" className={button()} onClick={onCancel}>
-            Vazgeç
-          </button>
+          {nothingNew ? (
+            <button type="button" className={button(true)} onClick={onCancel}>
+              Kapat
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={`${button(true)} disabled:cursor-default disabled:border-grey-3 disabled:bg-grey-2 disabled:text-grey-5`}
+                disabled={!ready || t.total === 0}
+                onClick={() => onStart(hint)}
+              >
+                Yüklemeyi başlat
+              </button>
+              <button type="button" className={button()} onClick={onCancel}>
+                Vazgeç
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>
