@@ -461,8 +461,11 @@ export async function questionOf(
   });
 }
 
-/** The turn before this one in its conversation: its question, and the things its answer rested on (most used first). */
-export type EarlierTurn = { question: string; things: string[] };
+/**
+ * The turn before this one in its conversation: its question, and the things its answer rested on (most used first).
+ * "ownThing": the question asked now names a thing of the Brain itself, so the earlier subject is not carried.
+ */
+export type EarlierTurn = { question: string; things: string[]; ownThing: boolean };
 
 /**
  * What the previous turn of this answer's conversation was about (conversational query rewriting without a model:
@@ -474,6 +477,7 @@ export async function earlierTurnOf(
   brainId: string,
   taskId: string,
   answerId: string,
+  asked: string,
 ): Promise<EarlierTurn | null> {
   return inBrain(tx, brainId, async () => {
     const prev = await tx.query<{ id: string; question: string }>(
@@ -492,7 +496,22 @@ export async function earlierTurnOf(
         group by t.id, t.name order by count(*) desc, t.name limit 3`,
       [brainId, before.id],
     );
-    return { question: before.question, things: things.map((t) => t.name) };
+    // A follow-up that names a thing of its own changes subject (review SW6, 4): rewriting resolves a reference, it
+    // never stacks two subjects. A name or alias of three letters or more, found in the question as asked.
+    const own = await tx.query<{ hit: boolean }>(
+      `select exists (
+         select 1 from thing t
+          where t.brain_id = $1 and t.merged_into is null
+            and ((length(t.name) >= 3 and strpos(lower($2), lower(t.name)) > 0)
+                 or exists (select 1 from unnest(t.aliases) as a(name)
+                             where length(a.name) >= 3 and strpos(lower($2), lower(a.name)) > 0))) as hit`,
+      [brainId, asked],
+    );
+    return {
+      question: before.question,
+      things: things.map((t) => t.name),
+      ownThing: own[0]?.hit === true,
+    };
   });
 }
 

@@ -154,13 +154,14 @@ export async function sortQuestion(
 /**
  * The question as it is searched. A first turn is searched as asked. A follow-up carries the subject of the turn
  * before it: the names of the things that answer rested on, or, when it rested on none, the earlier question
- * itself (it holds the company's name). Cut so it stays one short line.
+ * itself (it holds the company's name). A follow-up that names a thing of its own has changed subject and is searched
+ * as asked. Cut so it stays one short line.
  */
 export function withSubject(
   asked: string,
-  earlier: { question: string; things: string[] } | null,
+  earlier: { question: string; things: string[]; ownThing?: boolean } | null,
 ): string {
-  if (earlier === null) return asked;
+  if (earlier === null || earlier.ownThing === true) return asked;
   const subject = earlier.things.length > 0 ? earlier.things.join(", ") : earlier.question.trim();
   if (subject === "" || asked.includes(subject)) return asked;
   return `${asked} (${subject})`.slice(0, 600);
@@ -174,7 +175,7 @@ export const answerer: Handler = async (task, card, tools) => {
   const asked = await tools.brain.answers.question(answerId);
   // A follow-up ("Bu vade hangi tarihten beri geçerli?") has its subject in the turn before. Conversational query
   // rewriting (Anantha et al. 2021, QReCC; Yu et al. 2020), done by code from the stored turn: no extra model call.
-  const earlier = (await tools.brain.answers.earlier?.(answerId)) ?? null;
+  const earlier = (await tools.brain.answers.earlier?.(answerId, asked)) ?? null;
   const question = withSubject(asked, earlier);
 
   // 1. Sort the question and write three rewrites of it, at the same time (./search-prep.ts). The question's own
