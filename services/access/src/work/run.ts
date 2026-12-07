@@ -704,6 +704,10 @@ async function runTakenInner(
             if (answer.why === "task_not_running") {
               throw stopWith(new StopRun("ended", answer.reason));
             }
+            // A search its Brain holds back (level 3) waits like a held model call: never an error.
+            if (answer.why === "held_back" && answer.level3 && waitWhenHeld) {
+              throw stopWith(new StopRun("held", answer.reason));
+            }
           }
           counted(!answer.ok);
           return answer;

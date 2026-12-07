@@ -13,8 +13,8 @@ import { readWebSearchConfig, toolPricesOf } from "../../src/search/config.js";
 import { createSearcher } from "../../src/search/index.js";
 import { createHandlers } from "../../src/work/handlers.js";
 import { type Handler, HELD_HANDOVER, type LoopDeps, tick } from "../../src/work/run.js";
-import { FakeModel, fakeCards } from "../support/model.js";
-import { devSettings, TestClock } from "../support/platform.js";
+import { FakeModel, fakeCards, reply } from "../support/model.js";
+import { devSettings, noFiles, TestClock } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
 
 const MODEL = "ornek-model-hold";
@@ -463,6 +463,124 @@ describe("work of the loop while a Brain holds level 3 back", () => {
     expect(runs).toEqual([id, id]);
     expect(fake.sent).toHaveLength(1);
     expect(await row(id)).toMatchObject({ state: "done", handover: "Örnek iş bitti." });
+  });
+
+  it("a research task whose web search is held back mid-run waits (never stopped by three held searches), then runs to done after the switch goes off", async () => {
+    const WS = unique("ornek-arayan");
+    await owner(
+      "insert into worker_card (worker, n, card, status) values ($1, 1, $2::jsonb, 'current')",
+      [
+        WS,
+        JSON.stringify({
+          worker: WS,
+          job: JOB,
+          budget: { usd: "0.5", seconds: 10 },
+          writes: ["gap"],
+          tools: ["search_web"],
+          starts_on: ["hand"],
+          keep_messages: false,
+          instructions: "Örnek: ara.",
+        }),
+      ],
+    );
+    const b = await newBrain(false);
+    const id = (
+      await owner<{ id: string }>(
+        `insert into task (brain_id, worker, kind, trigger, budget_usd, state)
+         values ($1, $2, 'research', 'hand', 1, 'queued') returning id::text`,
+        [b.id, WS],
+      )
+    )[0]?.id as string;
+    let searched = 0;
+    let turnOn = true;
+    // Three searches in a row, as a research task makes them. On the first run the switch goes on first.
+    const searcher: Handler = async (task, _card, tools) => {
+      if (turnOn) {
+        turnOn = false;
+        await setSwitch(task.brainId as string, true);
+      }
+      for (const q of ["Örnek sorgu bir", "Örnek sorgu iki", "Örnek sorgu üç"]) {
+        searched += 1;
+        await tools.web?.search({ query: q, options: {} });
+      }
+      return { handover: "Örnek arama bitti." };
+    };
+    const search = readWebSearchConfig();
+    const webDeps = (): LoopDeps => ({
+      ...loopDeps(),
+      handlers: { [WS]: searcher },
+      web: {
+        config: { ...search, engines: ["claude"], claude: { ...search.claude, job: JOB } },
+        serperKey: null,
+        files: { ...noFiles, put: async () => {} },
+      },
+    });
+
+    // Taken, the switch goes on, the first search is held back: the run ends at once and the task waits.
+    expect(await tick(webDeps())).toMatchObject({
+      kind: "ran",
+      state: "done",
+      why: HELD_HANDOVER,
+    });
+    expect(searched).toBe(1);
+    expect(fake.sent).toEqual([]);
+    expect(await row(id)).toMatchObject({ state: "queued", handover: HELD_HANDOVER });
+    const held = await stepsOf(id);
+    expect(held.filter((s) => s.reason === "held_back")).toHaveLength(1);
+    expect(held.some((s) => s.state === "failed")).toBe(false);
+
+    // Due again, still held: not taken, so no second or third held search is ever counted as an error.
+    await wakeNow(id);
+    expect(await tick(webDeps())).toMatchObject({ kind: "idle" });
+    expect(searched).toBe(1);
+    expect(await row(id)).toMatchObject({ state: "queued" });
+
+    // Released: taken again, the searches are sent (each answered with one Örnek result), the task is done.
+    fake.intercept = (req) => {
+      const made = reply(req.model, {
+        input_tokens: 20,
+        output_tokens: 10,
+        server_tool_use: { web_search_requests: 1, web_fetch_requests: 0 },
+      });
+      made.content = [
+        { type: "text", text: "ok", citations: null },
+        {
+          type: "server_tool_use",
+          id: "srvtoolu_ornek",
+          name: "web_search",
+          input: { query: "Örnek sorgu" },
+          caller: { type: "direct" },
+        },
+        {
+          type: "web_search_tool_result",
+          tool_use_id: "srvtoolu_ornek",
+          caller: { type: "direct" },
+          content: [
+            {
+              type: "web_search_result",
+              title: "Örnek sonuç",
+              url: "https://ornek.example.com/sonuc",
+              page_age: null,
+              encrypted_content: "SEALED-ORNEK",
+            },
+          ],
+        },
+      ] as never;
+      return made;
+    };
+    await setSwitch(b.id, false);
+    await wakeNow(id);
+    expect(await tick(webDeps())).toMatchObject({
+      kind: "ran",
+      state: "done",
+      why: "Örnek arama bitti.",
+    });
+    expect(searched).toBe(4);
+    expect(fake.sent).toHaveLength(3);
+    expect(await row(id)).toMatchObject({ state: "done", handover: "Örnek arama bitti." });
+    expect((await stepsOf(id)).filter((s) => s.verb === "found" && s.state === "ok")).toHaveLength(
+      3,
+    );
   });
 
   it("a named task (an Ask's way) is still taken in a held Brain, and its handler gets the refusal as an answer", async () => {
