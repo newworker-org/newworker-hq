@@ -31,7 +31,6 @@ const shape = z
     auto_per_day: count(1000),
     round_seconds: count(86400),
     round_scopes: count(5000),
-    tries_per_edition: count(10),
   })
   .strict();
 
@@ -54,7 +53,6 @@ export type ReportConfig = {
   autoPerDay: number;
   roundSeconds: number;
   roundScopes: number;
-  triesPerEdition: number;
 };
 
 export function parseReportConfig(text: string, name = "config/reports.yaml"): ReportConfig {
@@ -81,7 +79,6 @@ export function parseReportConfig(text: string, name = "config/reports.yaml"): R
     autoPerDay: c.auto_per_day,
     roundSeconds: c.round_seconds,
     roundScopes: c.round_scopes,
-    triesPerEdition: c.tries_per_edition,
   };
 }
 

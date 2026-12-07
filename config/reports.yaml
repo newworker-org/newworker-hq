@@ -19,4 +19,3 @@ rest_hours: 6          # no edition of a scope by itself sooner than this after 
 auto_per_day: 6        # editions the round starts in one Brain in 24 hours, at most
 round_seconds: 600     # the loop looks at the scopes this often
 round_scopes: 200      # scopes the round looks at in one Brain
-tries_per_edition: 3   # task tries for one edition number
