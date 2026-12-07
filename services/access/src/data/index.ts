@@ -61,10 +61,14 @@ import * as changeSets from "./changes.js";
 import { checkSummary, draftsOf, queueCheck, writeVerdicts } from "./checks.js";
 import {
   type CloseCardWritten,
+  closeEdition,
   closeSample,
   closeState,
+  liveFacts,
   packsOf,
   queueClose,
+  queueCloseGrade,
+  queueCloseReport,
   writeCloseCard,
 } from "./close.js";
 import {
@@ -1537,6 +1541,32 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         work(pool, async (tx): Promise<CloseCardWritten | null> => {
           if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) return null;
           return writeCloseCard(tx, brainId, kept, merge, step);
+        }),
+      // W6B: the first report and its grade.
+      liveFacts: (brainId: string) => work(pool, (tx) => liveFacts(tx, brainId)),
+      /** Asks for the next whole-Brain edition, held to the task's lease. Null: the task is no longer this runner's. */
+      queueReport: (
+        brainId: string,
+        by: { taskId: string; attempts: number },
+        input: { rootId: string; tries: number },
+        step: NewStep,
+      ) =>
+        work(pool, async (tx) => {
+          if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) return null;
+          return queueCloseReport(tx, brainId, input, step);
+        }),
+      edition: (brainId: string, edition: number, tries: number) =>
+        work(pool, (tx) => closeEdition(tx, brainId, edition, tries)),
+      /** Queues the edition's grade, held to the task's lease. Null: the task is no longer this runner's. */
+      queueGrade: (
+        brainId: string,
+        by: { taskId: string; attempts: number },
+        input: { closeTaskId: string; cardN: number; reportId: string },
+        step: NewStep,
+      ) =>
+        work(pool, async (tx) => {
+          if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) return null;
+          return queueCloseGrade(tx, brainId, input, step);
         }),
     },
   };
