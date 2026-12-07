@@ -43,7 +43,13 @@ const server = {
   /** Hashes the Brain already has. */
   has: new Set<string>(),
   /** POST uploads for a file the Brain already has: told of, no byte sent. */
-  told: [] as { name: string; path: string; bytes: number; last_modified: number; sha256: string }[],
+  told: [] as {
+    name: string;
+    path: string;
+    bytes: number;
+    last_modified: number;
+    sha256: string;
+  }[],
   // a file in parts
   started: [] as { name: string; path: string; bytes: number; sha256: string; batch_id: string }[],
   parts: [] as { id: string; n: number; length: number }[],
@@ -679,7 +685,9 @@ describe("a drop on the Map", () => {
     // A step from now: the Brain works, and the button blinks.
     fireEvent.click(ekle);
     feed.state = {
-      steps: [{ ...sample.step(1, { brain_slug: slug }), at: new Date().toISOString() } as LiveStep],
+      steps: [
+        { ...sample.step(1, { brain_slug: slug }), at: new Date().toISOString() } as LiveStep,
+      ],
       failed: null,
     };
     fireEvent.click(await screen.findByRole("button", { name: "Kapat" }));

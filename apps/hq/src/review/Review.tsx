@@ -8,11 +8,11 @@ import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { useRef } from "react";
 import { failureCode } from "../api/client.js";
 import { batchQuery } from "../api/queries.js";
-import { H1, middle, useTitle } from "../ui/bits.js";
-import { trDay } from "../ui/dates.js";
 import { useLiveState } from "../shell/liveFeed.js";
 import { useWait } from "../shell/wait.js";
 import { waitingWords } from "../shell/waitWords.js";
+import { H1, middle, useTitle } from "../ui/bits.js";
+import { trDay } from "../ui/dates.js";
 import { Failed, Loading } from "../ui/states.js";
 import { Alive } from "../upload/Alive.js";
 import { Added } from "./Added.js";

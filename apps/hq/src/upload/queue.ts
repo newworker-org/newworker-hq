@@ -682,7 +682,9 @@ export function createUploadStore(options: Options = {}) {
     ];
     // A file the Brain already had is told to it too: it needs the drop's row, though it sends no byte.
     const told = fresh.filter((i) => i.phase === "seen" && runtime.has(i.key));
-    const toSend = fresh.filter((i) => runtime.has(i.key) && i.batch === batch && i.phase !== "seen");
+    const toSend = fresh.filter(
+      (i) => runtime.has(i.key) && i.batch === batch && i.phase !== "seen",
+    );
     // Files a reload stopped carry on in the batch they began in: they are sent, so nothing "was not sent".
     const resumed = fresh.filter((i) => runtime.has(i.key) && i.batch !== batch).length;
     if (toSend.length + told.length > 0) {
@@ -1020,7 +1022,8 @@ export function createUploadStore(options: Options = {}) {
       );
       // Cleared or stopped while the call was out.
       if (runtime.get(key) !== rt) {
-        if (!("skipped" in started)) void api.abortUpload(item.slug, started.upload.id).catch(() => {});
+        if (!("skipped" in started))
+          void api.abortUpload(item.slug, started.upload.id).catch(() => {});
         return;
       }
       if ("skipped" in started) {

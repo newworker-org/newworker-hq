@@ -15,7 +15,7 @@ import {
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as sample from "../test/fixtures.js";
-import { later, open, type Reply, type Replies, signedIn } from "../test/open.js";
+import { later, open, type Replies, type Reply, signedIn } from "../test/open.js";
 import { HOLD, resetHolds } from "../waiting/hold.js";
 import { FAST_MS, GIVE_UP_MS, readEvery, SETTLED_FOR_MS, SLOW_MS } from "./Review.js";
 import { waitingTiming } from "./Waiting.js";
