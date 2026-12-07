@@ -356,12 +356,29 @@ describe("running and queued", () => {
         (sum, n) => sum + n["Actual Rows"] * n["Actual Loops"],
         0,
       );
+      // The bound is the open tasks that exist now, not a fixed 50: other test files of the shared
+      // group leave open tasks and open items of their own, and the planner's choice between a
+      // hashed look-up of the open items and one look-up a row (two a row here: the join and the
+      // "held" test) follows how many open items the whole database holds. Either way the rows
+      // read grow with the open tasks and never with the 10,000 finished ones.
+      const openNow = Number(
+        (
+          await client.query(
+            `select count(*) as n from task t
+              where t.state in ('queued', 'running', 'waiting', 'stopped')
+                 or t.id in (select q.task_id from queue_item q where q.state = 'open' and q.task_id is not null)`,
+          )
+        ).rows[0].n,
+      );
+      expect(openNow).toBeGreaterThanOrEqual(50);
+      expect(openNow).toBeLessThan(10000);
       expect(fed).toBeLessThanOrEqual(50);
       const itemLooks = nodes
         .filter((n) => n["Relation Name"] === "queue_item")
         .reduce((sum, n) => sum + n["Actual Loops"], 0);
-      // Once for the list of open items, once for each row read, never for the 10,000 finished tasks.
-      expect(itemLooks).toBeLessThanOrEqual(50 + 5);
+      // At most two looks for each open task, plus the lists of open items: never one for each of
+      // the 10,000 finished tasks.
+      expect(itemLooks).toBeLessThanOrEqual(2 * openNow + 5);
       await client.query("rollback");
     } finally {
       await client.end();
