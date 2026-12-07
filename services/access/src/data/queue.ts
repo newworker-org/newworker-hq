@@ -878,13 +878,12 @@ export async function decideGroup(
       // The fact it would confirm is the new side of each of its pairs (by the files' dates), or its own with none.
       const mine = await tx.query<{ id: string }>(
         `${ITEMS}, ${PAIRS}
-         select distinct i.id::text from items i
-           join claim c on c.brain_id = $1::uuid and c.created_by = $4::uuid
-          where c.id = i.claim_id
-             or exists (select 1 from oriented o
-                         where o.new_id = c.id and o.old_id = i.claim_id
-                           and c.id in (select v.value::uuid from jsonb_array_elements_text(
-                                          coalesce(i.payload->'other_claim_ids', '[]'::jsonb)) v))`,
+         select i.id::text from items i
+           join claim c on c.brain_id = $1::uuid and c.id = i.claim_id and c.created_by = $4::uuid
+         union
+         select p.item_id::text from pairs p
+           join oriented o on o.new_id = p.y and o.old_id = p.x
+           join claim c on c.brain_id = $1::uuid and c.id = p.y and c.created_by = $4::uuid`,
         [brainId, id, ids, personId],
       );
       const skip = new Set(mine.map((r) => r.id));
