@@ -8,7 +8,7 @@
 import { CARD_GROUPS, type CardField, type CompanyCard, companyCard } from "@hq/contracts";
 import type { SampleRow } from "../data/reports.js";
 import type { CardGroupKey, CloseConfig } from "./close-config.js";
-import { numbersHeld } from "./report-rules.js";
+import { levelOf, numbersHeld } from "./report-rules.js";
 
 /** The group of the sample that holds the facts about people (data/reports.ts scopeSample). */
 export const PEOPLE_GROUP = "~people";
@@ -40,6 +40,20 @@ export function closeFacts(rows: SampleRow[], factChars: number): CloseFact[] {
     text: cut(collapse(r.body), factChars),
     sensitivity: r.sensitivity,
   }));
+}
+
+/** The level a stored "who" value is taken to have: it may rest on a fact of level 3, and the card keeps no refs. */
+export const WHO_LEVEL = 3;
+
+/**
+ * The level the CLOSE call states: the highest of its facts, and 3 when the request also sends a stored "who" value
+ * (closeRequest sends every stored value; a "who" value may rest on a level 3 fact).
+ */
+export function closeLevel(facts: CloseFact[], card: CompanyCard | null): 1 | 2 | 3 | 4 {
+  const who = (card?.groups ?? []).some(
+    (g) => g.key === "who" && g.fields.some((f) => f.value !== null),
+  );
+  return levelOf(Math.max(1, ...facts.map((f) => f.sensitivity), who ? WHO_LEVEL : 1));
 }
 
 export type PackChoice = { pack: string; labels: string[] };

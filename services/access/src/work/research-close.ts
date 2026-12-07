@@ -21,12 +21,12 @@ import {
   AGAIN,
   closeFacts,
   closeHandover,
+  closeLevel,
   closeRequest,
   mergeFound,
   readClose,
 } from "./close-rules.js";
 import { newFence } from "./grader-rules.js";
-import { levelOf } from "./report-rules.js";
 import type { Handler, HandlerResult } from "./run.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -93,15 +93,16 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
         const brain = await data.brainForRound(brainId);
         const stored = companyCard.safeParse(brain?.card ?? null);
         const facts = closeFacts(rows, config.factChars);
+        const storedCard = stored.success ? stored.data : null;
         const request = closeRequest({
           brainName: brain?.name ?? "",
-          card: stored.success ? stored.data : null,
+          card: storedCard,
           facts,
           packs,
           config,
           draw: newFence,
         });
-        const level = levelOf(Math.max(1, ...facts.map((f) => f.sensitivity)));
+        const level = closeLevel(facts, storedCard);
         const names = packs.map((p) => p.pack);
         const ask = async (content: string) => {
           const text = await askOnce(

@@ -434,6 +434,43 @@ describe("the close's take", () => {
     ).toHaveLength(1);
   });
 
+  it("a stored who value makes the call level 3: a Brain that holds level 3 back sends nothing", async () => {
+    const word = `Örnekkisi${Date.now()}`;
+    const stored = {
+      title: null,
+      tags: [],
+      groups: [{ key: "who", fields: [{ label: "Yönetim", value: word, state: "found" }] }],
+      voice: null,
+      for_us: [],
+    };
+    // Held: the facts are level 2, the stored who value is not sent, nothing is written.
+    const held = await newBrain({ card: stored });
+    await plantFacts(held);
+    await owner("update brain set hold_level3 = true where id = $1", [held]);
+    const id = await queueClose(held, await newRoot(held));
+    const before = closeCalls().length;
+    expect((await run(id)).state).not.toBe("done");
+    expect(closeCalls().length).toBe(before);
+    expect(fake.sent.some((r) => String(r.messages[0]?.content ?? "").includes(word))).toBe(false);
+    expect(
+      (await stepsOf(id)).some((s) => s.verb === "skipped" && /held back/.test(s.error ?? "")),
+    ).toBe(true);
+    expect((await cardOf(held))?.card).toEqual(stored);
+    // Held, with no stored who value: the call states the facts' level 2 and is sent.
+    const plain = await newBrain();
+    await plantFacts(plain);
+    await owner("update brain set hold_level3 = true where id = $1", [plain]);
+    const id2 = await queueClose(plain, await newRoot(plain));
+    expect((await run(id2)).state).toBe("done");
+    expect(closeCalls().length).toBe(before + 1);
+    // Not held: the call with the who value is sent.
+    const open = await newBrain({ card: stored });
+    await plantFacts(open);
+    const id3 = await queueClose(open, await newRoot(open));
+    expect((await run(id3)).state).toBe("done");
+    expect(dataOf(closeCalls().at(-1) as ModelRequest).body).toContain(word);
+  });
+
   it("a close card cap too small refuses the call, writes no card, and ends failed", async () => {
     const brain = await newBrain();
     await plantFacts(brain);

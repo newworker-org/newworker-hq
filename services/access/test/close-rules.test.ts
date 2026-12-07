@@ -9,6 +9,7 @@ import { CLOSE_FILE, parseCloseConfig, readCloseConfig } from "../src/work/close
 import {
   type CloseFact,
   closeFacts,
+  closeLevel,
   closeRequest,
   mergeFound,
   readClose,
@@ -216,6 +217,36 @@ describe("closeRequest", () => {
       expect(at).toBeLessThan(end);
     }
     expect(text.indexOf("mobilya: Ürün tipi")).toBeLessThan(start);
+  });
+});
+
+describe("closeLevel", () => {
+  const low = facts.filter((f) => f.sensitivity <= 2);
+  const card = (who: (string | null)[]): CompanyCard => ({
+    title: null,
+    tags: [],
+    groups: [
+      { key: "who", fields: who.map((value, i) => ({ label: `L${i}`, value, state: "found" })) },
+      { key: "what", fields: [{ label: "Ürün", value: "ofis mobilyası", state: "found" }] },
+    ],
+    voice: null,
+    for_us: [],
+  });
+
+  it("states the highest level of the facts", () => {
+    expect(closeLevel(low, null)).toBe(2);
+    expect(closeLevel(facts, null)).toBe(3);
+  });
+
+  it("states 3 when a stored who value is sent, which may rest on a level 3 fact", () => {
+    expect(closeLevel(low, card(["Örnek Kişi, genel müdür"]))).toBe(3);
+    expect(closeLevel(low, card([null]))).toBe(2);
+    expect(
+      closeLevel(
+        low.filter((f) => f.sensitivity === 1),
+        card([]),
+      ),
+    ).toBe(1);
   });
 });
 
