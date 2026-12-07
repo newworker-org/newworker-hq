@@ -11,7 +11,7 @@ import {
   queueLine,
   queueReply,
 } from "@hq/contracts";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as sample from "../test/fixtures.js";
@@ -1076,6 +1076,35 @@ describe("every row says what it is about", () => {
     expect(head.getAttribute("aria-expanded")).toBe("true");
     const spots = screen.getByRole("button", { name: /Kontrol örneği.*10/ });
     expect(spots.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("a head says its true count: the service's total for a kind's only area, else at least the loaded rows", async () => {
+    const items = [
+      ...Array.from({ length: 33 }, (_, i) => fact(i)),
+      ...Array.from({ length: 17 }, (_, i) => fact(100 + i, "Riskli alan: Para ve kurallar")),
+    ];
+    const peopleOnly = Array.from({ length: 50 }, (_, i) => fact(i));
+    const last = (l: typeof items) => l[49] as { created_at: string; id: string };
+    open(
+      "/today",
+      withQueue({ [FIRST]: [200, page(items, last(items).created_at, last(items).id, 66)] }),
+    );
+    const people = await screen.findByRole("button", { name: /Riskli alan: İnsanlar/ });
+    expect(people.textContent).toContain("en az 33");
+    expect(people.textContent).not.toContain("+");
+    cleanup();
+    open(
+      "/today?tur=approve",
+      withQueue({
+        "GET /api/queue?state=open&kind=approve&limit=50": [
+          200,
+          page(peopleOnly, last(peopleOnly).created_at, last(peopleOnly).id, 66),
+        ],
+      }),
+    );
+    const only = await screen.findByRole("button", { name: /Riskli alan: İnsanlar/ });
+    expect(only.textContent).toContain("66");
+    expect(only.textContent).not.toContain("en az");
   });
 
   it("10,000 open items: one keyed page of 50 is read, and it stands in a few heads", async () => {

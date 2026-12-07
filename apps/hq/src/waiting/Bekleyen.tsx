@@ -446,7 +446,7 @@ export function Bekleyen({ brain }: { brain?: string }) {
   // Past 30 rows (a clash group is one row) the list folds into one head for each kind and area, with the count it holds.
   const folded = rows.length > GROUP_PAST;
   const buckets = (() => {
-    const out: { key: string; name: string; n: number; rows: Row[] }[] = [];
+    const out: { key: string; kind: string; name: string; n: number; rows: Row[] }[] = [];
     const by = new Map<string, (typeof out)[number]>();
     for (const row of rows) {
       const key = row.type === "line" ? `${row.line.kind}|${groupName(row.line)}` : "clash|";
@@ -457,13 +457,30 @@ export function Bekleyen({ brain }: { brain?: string }) {
         found.n += n;
         found.rows.push(row);
       } else {
-        const made = { key, name, n, rows: [row] };
+        const made = {
+          key,
+          kind: row.type === "line" ? row.line.kind : "clash",
+          name,
+          n,
+          rows: [row],
+        };
         by.set(key, made);
         out.push(made);
       }
     }
     return out;
   })();
+  // What a head's count says. All read: the loaded count. More to read: the service's total when the list is of one
+  // kind and this head is that kind's only area; else "en az N", as more may come on the next page.
+  const headCount = (b: (typeof buckets)[number]): string => {
+    const n = b.n.toLocaleString("tr-TR");
+    if (!more) return n;
+    const alone = buckets.filter((x) => x.kind === b.kind).length === 1;
+    if (kind === b.kind && alone && total !== undefined && total >= b.n) {
+      return total.toLocaleString("tr-TR");
+    }
+    return W.atLeast(n);
+  };
   // A line the address or the keys open sits in a head that is open.
   const openedKey = pinned ?? hot;
   useEffect(() => {
@@ -616,10 +633,7 @@ export function Bekleyen({ brain }: { brain?: string }) {
                       <i aria-hidden="true" className="block size-square flex-none bg-grey-3" />
                       <span className="flex min-w-0 items-baseline gap-3">
                         <span className="truncate font-medium">{b.name}</span>
-                        <span className="num flex-none text-grey-5">
-                          {b.n.toLocaleString("tr-TR")}
-                          {more ? "+" : ""}
-                        </span>
+                        <span className="num flex-none text-grey-5">{headCount(b)}</span>
                       </span>
                     </button>
                     {unfolded.has(b.key) && <ul>{b.rows.map(renderRow)}</ul>}

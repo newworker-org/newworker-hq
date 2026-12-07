@@ -96,6 +96,7 @@ export const W = {
   sourceOf: "Kaynak",
   noSource: "Kaynak yok",
   onlyN: (n: number) => `${n.toLocaleString("tr-TR")} iş`,
+  atLeast: (n: string) => `en az ${n}`,
 } as const;
 
 /** A file's title cut at 40 letters for a button. */
