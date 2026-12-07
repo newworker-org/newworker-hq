@@ -846,6 +846,71 @@ describe("clash groups", () => {
     await noDrift(b.id);
   }, 15_000);
 
+  it("new and old follow the files' dates, for one item, a group and a pair written both ways round", async () => {
+    const b = await brain();
+    const older = await record(b.id, "Örnek eski");
+    const newer = await record(b.id, "Örnek yeni");
+    await asOwner("update record set doc_date = '2025-01-10' where id = $1", [older.rec], true);
+    await asOwner("update record set doc_date = '2026-03-02' where id = $1", [newer.rec], true);
+    // Written the wrong way round: the item's own fact comes from the older file.
+    const pair = async () => ({
+      x: await claim(b.id, older),
+      y: await claim(b.id, newer, { state: "live", trust: "checked" }),
+    });
+    const group = async () => groupOf(b.id, older.rec, (await record(b.id)).rec);
+    const decideGroup = async (g: string, decision: string) =>
+      clashDecideReply.parse(
+        (
+          await h.call(`/api/brains/${b.slug}/clash-groups/${g}/decide`, {
+            method: "POST",
+            body: { decision },
+          })
+        ).json,
+      );
+    const live = async (id: string) => (await claimOf(id)).state === "live";
+
+    // One item, "Yenisi geçsin": the newer file's fact is live, the older one's is not.
+    const s1 = await pair();
+    ok(
+      await decide(
+        await item(b.id, { kind: "clash", claim: s1.x, payload: { other_claim_ids: [s1.y] } }),
+        { decision: "take_new" },
+      ),
+    );
+    expect(await claimOf(s1.y)).toMatchObject({ state: "live", trust: "confirmed" });
+    expect(await live(s1.x)).toBe(false);
+    // One item, "Eskisi kalsın": the reverse.
+    const s2 = await pair();
+    ok(
+      await decide(
+        await item(b.id, { kind: "clash", claim: s2.x, payload: { other_claim_ids: [s2.y] } }),
+        { decision: "keep_old" },
+      ),
+    );
+    expect(await claimOf(s2.x)).toMatchObject({ state: "live", trust: "confirmed" });
+    expect(await live(s2.y)).toBe(false);
+
+    for (const decision of ["take_new", "keep_old"] as const) {
+      // A group with the pair written the wrong way round.
+      const g1 = await group();
+      const p1 = await pair();
+      await item(b.id, { kind: "clash", claim: p1.x, group: g1, payload: { other_claim_ids: [p1.y] } });
+      expect((await decideGroup(g1, decision)).closed).toBe(1);
+      expect(await live(p1.y)).toBe(decision === "take_new");
+      expect(await live(p1.x)).toBe(decision === "keep_old");
+      // A group with the pair written both ways round: one decision, one fact live.
+      const g2 = await group();
+      const p2 = await pair();
+      await asOwner("update claim set state = 'proposed', trust = 'draft' where id = $1", [p2.y], true);
+      await item(b.id, { kind: "clash", claim: p2.x, group: g2, payload: { other_claim_ids: [p2.y] } });
+      await item(b.id, { kind: "clash", claim: p2.y, group: g2, payload: { other_claim_ids: [p2.x] } });
+      expect((await decideGroup(g2, decision)).closed).toBe(2);
+      expect(await live(p2.y)).toBe(decision === "take_new");
+      expect(await live(p2.x)).toBe(decision === "keep_old");
+    }
+    await noDrift(b.id);
+  }, 15_000);
+
   it("keep_old and both_true by group follow the table", async () => {
     const b = await brain();
     const a = await record(b.id, "Örnek A");

@@ -389,6 +389,32 @@ async function goldCase(
   );
 }
 
+const CLASH = new Set<string>(["keep_old", "take_new", "both_true"]);
+
+/**
+ * The new and the older facts of a clash item, by the dates of their files (record.doc_date). The item was written
+ * for `own` against `older`; when it has one older fact and that fact's file is dated after `own`'s, the two turn
+ * round. With a date missing (or equal, or several older facts) the item's own way holds.
+ */
+async function orient(
+  tx: Tx,
+  brainId: string,
+  own: string,
+  older: string[],
+): Promise<{ newId: string; older: string[] }> {
+  const other = older[0];
+  if (older.length !== 1 || other === undefined) return { newId: own, older };
+  const rows = await tx.query<{ newer: boolean }>(
+    `select coalesce(ry.doc_date > rx.doc_date, false) as newer
+       from claim cx join claim cy on cy.brain_id = $1 and cy.id = $3::uuid
+       left join record rx on rx.brain_id = $1 and rx.id = cx.record_id
+       left join record ry on ry.brain_id = $1 and ry.id = cy.record_id
+      where cx.brain_id = $1 and cx.id = $2::uuid`,
+    [brainId, own, other],
+  );
+  return rows[0]?.newer === true ? { newId: other, older: [own] } : { newId: own, older };
+}
+
 /** A fact that waits (or is live and not sure) becomes live and confirmed. */
 async function confirmNew(tx: Tx, brainId: string, claimId: string, personId: string) {
   const rows = await tx.query(
@@ -419,8 +445,14 @@ async function applyDecision(
   body: DecideBody,
 ): Promise<string[]> {
   const gone: string[] = [];
-  const claimId = item.claim_id;
   const factKind = fact || item.kind === "clash" || item.kind === "score";
+  // A clash is decided by its files' dates: the fact of the newer file is the new one, whichever way round the item
+  // was written (`orient`). Only the three clash decisions turn; a dismiss still answers the item's own fact.
+  const turned =
+    item.kind === "clash" && item.claim_id !== null && CLASH.has(body.decision)
+      ? await orient(tx, brainId, item.claim_id, idList(item.payload.other_claim_ids))
+      : null;
+  const claimId = turned?.newId ?? item.claim_id;
   if (factKind && claimId !== null) {
     const found = await tx.query<ClaimRow>(
       "select created_by::text, worker, worker_version from claim where brain_id = $1 and id = $2",
@@ -459,20 +491,23 @@ async function applyDecision(
         break;
     }
     if (item.kind === "clash") {
-      const older = idList(item.payload.other_claim_ids);
+      const older = turned?.older ?? idList(item.payload.other_claim_ids);
       if (body.decision === "keep_old" || body.decision === "both_true") {
-        // Each older fact that is live and not yet confirmed; one a person wrote is left as it is.
+        // Each older fact that waits or is live and not yet confirmed; one a person wrote is left as it is. An older
+        // fact that waits is there when the item was written the wrong way round (the older file's fact was new).
         await tx.query(
-          `update claim set trust = 'confirmed', confirmed_by = $3::uuid, confirmed_at = now()
-            where brain_id = $1 and id = any($2::uuid[]) and state = 'live' and trust <> 'confirmed'
+          `update claim set state = 'live', trust = 'confirmed', confirmed_by = $3::uuid, confirmed_at = now()
+            where brain_id = $1 and id = any($2::uuid[]) and state in ('proposed', 'live') and trust <> 'confirmed'
               and created_by is distinct from $3::uuid`,
           [brainId, older, personId],
         );
       }
       if (body.decision === "take_new") {
+        // A live older fact is superseded; one that only waited is rejected.
         const out = await tx.query<{ id: string }>(
-          `update claim set state = 'superseded', retired_reason = 'take_new'
-            where brain_id = $1 and id = any($2::uuid[]) and state = 'live' returning id::text`,
+          `update claim set state = case when state = 'live' then 'superseded' else 'rejected' end,
+                            retired_reason = 'take_new'
+            where brain_id = $1 and id = any($2::uuid[]) and state in ('proposed', 'live') returning id::text`,
           [brainId, older],
         );
         gone.push(...out.map((r) => r.id));
@@ -709,47 +744,72 @@ export async function clashItems(
  * the same set whatever happens to other items meanwhile. $1 is the Brain.
  */
 const ITEMS = `with items as (
-  select q.id, q.claim_id, q.payload from queue_item q
+  select q.id, q.claim_id, q.payload, q.created_at from queue_item q
    where q.brain_id = $1::uuid and q.group_id = $2::uuid and q.id = any($3::uuid[]))`;
-/** The older facts of those items, from each payload's other_claim_ids (ids only, written by the Sorter). */
-const OLDER = `olds as (
-  select distinct o.value::uuid as id
-    from items i, jsonb_array_elements_text(coalesce(i.payload->'other_claim_ids', '[]'::jsonb)) o)`;
-/** The facts a decision touches, new (`is_new`) and older, each once; a fact that is new wins over being older. */
-const TARGETS = `targets as (
-  select distinct i.claim_id as id, true as is_new from items i where i.claim_id is not null
+/**
+ * The pairs of those items, each turned by its files' dates (record.doc_date): the fact of the newer file is new,
+ * whichever way round the item was written; with a date missing or equal the item's own way holds. A pair written both
+ * ways round is one pair, taken the way of its first item (by created_at, id).
+ */
+const PAIRS = `pairs as (
+  select i.claim_id as x, o.value::uuid as y, i.created_at, i.id as item_id
+    from items i, jsonb_array_elements_text(coalesce(i.payload->'other_claim_ids', '[]'::jsonb)) o
+   where i.claim_id is not null),
+oriented as (
+  select distinct on (least(p.x, p.y), greatest(p.x, p.y))
+         case when coalesce(ry.doc_date > rx.doc_date, false) then p.y else p.x end as new_id,
+         case when coalesce(ry.doc_date > rx.doc_date, false) then p.x else p.y end as old_id
+    from pairs p
+    left join claim cx on cx.brain_id = $1::uuid and cx.id = p.x
+    left join record rx on rx.brain_id = $1::uuid and rx.id = cx.record_id
+    left join claim cy on cy.brain_id = $1::uuid and cy.id = p.y
+    left join record ry on ry.brain_id = $1::uuid and ry.id = cy.record_id
+   order by least(p.x, p.y), greatest(p.x, p.y), p.created_at, p.item_id)`;
+/**
+ * The facts a decision touches, new (`is_new`) and older, each once: the new side of each pair, an item's fact with
+ * no pair, and the older side of each pair; a fact that is new in one pair wins over being older in another.
+ */
+const TARGETS = `news as (
+  select o.new_id as id from oriented o
+  union
+  select i.claim_id from items i
+   where i.claim_id is not null and not exists (select 1 from oriented o where o.old_id = i.claim_id)),
+targets as (
+  select n.id, true as is_new from news n
   union all
-  select o.id, false from olds o where not exists (select 1 from items i where i.claim_id = o.id))`;
+  select distinct o.old_id, false from oriented o where not exists (select 1 from news n where n.id = o.old_id))`;
 
 /** The one claim statement of each decision. $4 is the person. Answers each fact it changed and whether it was new. */
 const CLAIM_STEP: Record<ClashDecision, string> = {
   keep_old: `update claim c set
-       state = case when t.is_new then 'rejected' else c.state end,
+       state = case when t.is_new then 'rejected' else 'live' end,
        retired_reason = case when t.is_new then 'keep_old' else c.retired_reason end,
        trust = case when t.is_new then c.trust else 'confirmed' end,
        confirmed_by = case when t.is_new then c.confirmed_by else $4::uuid end,
        confirmed_at = case when t.is_new then c.confirmed_at else now() end
      from targets t where c.brain_id = $1::uuid and c.id = t.id
       and ((t.is_new and c.state in ('proposed', 'live'))
-        or (not t.is_new and c.state = 'live' and c.trust <> 'confirmed' and c.created_by is distinct from $4::uuid))
+        or (not t.is_new and c.state in ('proposed', 'live') and c.trust <> 'confirmed'
+            and c.created_by is distinct from $4::uuid))
      returning c.id::text, t.is_new`,
   take_new: `update claim c set
-       state = case when t.is_new then 'live' else 'superseded' end,
+       state = case when t.is_new then 'live' when c.state = 'live' then 'superseded' else 'rejected' end,
        retired_reason = case when t.is_new then c.retired_reason else 'take_new' end,
        trust = case when t.is_new then 'confirmed' else c.trust end,
        confirmed_by = case when t.is_new then coalesce(c.confirmed_by, $4::uuid) else c.confirmed_by end,
        confirmed_at = case when t.is_new then coalesce(c.confirmed_at, now()) else c.confirmed_at end
      from targets t where c.brain_id = $1::uuid and c.id = t.id
-      and ((t.is_new and c.state in ('proposed', 'live')) or (not t.is_new and c.state = 'live'))
+      and ((t.is_new and c.state in ('proposed', 'live')) or (not t.is_new and c.state in ('proposed', 'live')))
      returning c.id::text, t.is_new`,
   both_true: `update claim c set
-       state = case when t.is_new then 'live' else c.state end,
+       state = 'live',
        trust = 'confirmed',
        confirmed_by = case when t.is_new then coalesce(c.confirmed_by, $4::uuid) else $4::uuid end,
        confirmed_at = case when t.is_new then coalesce(c.confirmed_at, now()) else now() end
      from targets t where c.brain_id = $1::uuid and c.id = t.id
       and ((t.is_new and c.state in ('proposed', 'live'))
-        or (not t.is_new and c.state = 'live' and c.trust <> 'confirmed' and c.created_by is distinct from $4::uuid))
+        or (not t.is_new and c.state in ('proposed', 'live') and c.trust <> 'confirmed'
+            and c.created_by is distinct from $4::uuid))
      returning c.id::text, t.is_new`,
 };
 
@@ -800,10 +860,17 @@ export async function decideGroup(
     let ids = open.map((r) => r.id);
     if (body.decision !== "keep_old" && ids.length > 0) {
       // Never confirm a fact the person wrote: that item stays open, for someone else.
+      // The fact it would confirm is the new side of each of its pairs (by the files' dates), or its own with none.
       const mine = await tx.query<{ id: string }>(
-        `select q.id::text from queue_item q join claim c on c.brain_id = $1::uuid and c.id = q.claim_id
-          where q.id = any($2::uuid[]) and c.created_by = $3::uuid`,
-        [brainId, ids, personId],
+        `${ITEMS}, ${PAIRS}
+         select distinct i.id::text from items i
+           join claim c on c.brain_id = $1::uuid and c.created_by = $4::uuid
+          where c.id = i.claim_id
+             or exists (select 1 from oriented o
+                         where o.new_id = c.id and o.old_id = i.claim_id
+                           and c.id in (select v.value::uuid from jsonb_array_elements_text(
+                                          coalesce(i.payload->'other_claim_ids', '[]'::jsonb)) v))`,
+        [brainId, id, ids, personId],
       );
       const skip = new Set(mine.map((r) => r.id));
       ids = ids.filter((x) => !skip.has(x));
@@ -811,7 +878,7 @@ export async function decideGroup(
     const args = [brainId, id, ids];
     // Facts first, in one statement.
     const touched = await tx.query<{ id: string; is_new: boolean }>(
-      `${ITEMS}, ${OLDER}, ${TARGETS} ${CLAIM_STEP[body.decision]}`,
+      `${ITEMS}, ${PAIRS}, ${TARGETS} ${CLAIM_STEP[body.decision]}`,
       [...args, personId],
     );
     // The facts that left live: a new fact rejected, an older one superseded.
@@ -822,12 +889,10 @@ export async function decideGroup(
       .map((r) => r.id);
     if (body.decision === "both_true") {
       await tx.query(
-        `${ITEMS}
+        `${ITEMS}, ${PAIRS}
          insert into claim_tie (brain_id, from_id, to_id, tie)
-         select distinct $1::uuid, i.claim_id, c.id, 'settled'
-           from items i, jsonb_array_elements_text(coalesce(i.payload->'other_claim_ids', '[]'::jsonb)) o
-           join claim c on c.brain_id = $1::uuid and c.id = o.value::uuid and c.state = 'live'
-          where i.claim_id is not null
+         select distinct $1::uuid, o.new_id, c.id, 'settled'
+           from oriented o join claim c on c.brain_id = $1::uuid and c.id = o.old_id and c.state = 'live'
          on conflict do nothing`,
         args,
       );
