@@ -1100,7 +1100,7 @@ async function runTakenInner(
       );
     }
     const seconds = modelWaitSeconds(before);
-    if (!(await data.endLater(own, seconds, handover))) {
+    if (!(await data.endLater(own, seconds, handover, "one"))) {
       return {
         state: "lost",
         why: "the task is no longer this runner's",

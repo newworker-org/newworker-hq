@@ -17,7 +17,7 @@ import { createData, type Data } from "../../src/data/index.js";
 import { settledOf } from "../../src/data/uploads.js";
 import { nodePool } from "../../src/platform/node.js";
 import type { ModelRequest } from "../../src/platform/types.js";
-import { MODEL_WAIT_TARGET } from "../../src/work/fail.js";
+import { MODEL_RETRY_TARGET, MODEL_WAIT_TARGET } from "../../src/work/fail.js";
 import { reader } from "../../src/work/reader.js";
 import { tick } from "../../src/work/run.js";
 import { FakeModel, providerError, reply } from "../support/model.js";
@@ -198,7 +198,9 @@ export function readerFailTests() {
       expect(first).toMatchObject({ kind: "ran", task: f.task });
       let row = await taskRow(f.task);
       expect(row).toMatchObject({ state: "queued", attempts: 0 });
-      expect(row?.waits).toBeGreaterThanOrEqual(55); // a minute
+      // A minute, with a spread of plus or minus 20 percent.
+      expect(row?.waits).toBeGreaterThanOrEqual(47);
+      expect(row?.waits).toBeLessThanOrEqual(73);
       expect(row?.handover).toContain("Read 0 of 1 batches");
       expect(await recordState(f.record)).toBe("parsed");
       expect(await factsOf(f.record)).toBe(0);
@@ -219,7 +221,8 @@ export function readerFailTests() {
       await loopTick();
       row = await taskRow(f.task);
       expect(row?.state).toBe("queued");
-      expect(row?.waits).toBeGreaterThanOrEqual(115);
+      expect(row?.waits).toBeGreaterThanOrEqual(95);
+      expect(row?.waits).toBeLessThanOrEqual(145);
 
       // The model is back: the task is done, its fact written once, and the record is read.
       fake.fail = null;
@@ -230,6 +233,47 @@ export function readerFailTests() {
       expect(await factsOf(f.record)).toBe(1);
       expect(await recordState(f.record)).toBe("read");
       expect(settledOf(await countsOf(batch))).toBe(true);
+    });
+
+    it("review 3: an error that is not known is tried 5 times, then failed with other and its class name; nothing stays held", async () => {
+      const batch = await newBatch();
+      const f = await newFile(batch, [TEXT]);
+      fake.fail = new TypeError("Cannot read properties of undefined (reading 'content')");
+      const held = async () =>
+        (
+          await asOwner<{ held: string }>("select held_usd::text as held from task where id = $1", [
+            f.task,
+          ])
+        )[0]?.held;
+      for (let n = 1; n <= 4; n += 1) {
+        await wake(f.task);
+        expect(await loopTick()).toMatchObject({ kind: "ran", task: f.task });
+        expect(await taskRow(f.task)).toMatchObject({ state: "queued", attempts: 0 });
+        expect(await held()).toBe("0");
+        expect(await recordState(f.record)).toBe("parsed");
+      }
+      await wake(f.task);
+      expect(await loopTick()).toMatchObject({ kind: "ran", state: "failed", task: f.task });
+      expect(await held()).toBe("0");
+      const steps = await stepsOf(f.task);
+      expect(steps.filter((s) => s.kind === "model")).toHaveLength(5);
+      expect(steps.filter((s) => s.target === MODEL_RETRY_TARGET)).toHaveLength(4);
+      expect(steps.at(-1)).toMatchObject({ kind: "note", state: "failed", reason: "other" });
+      expect((await taskRow(f.task))?.handover).toContain("TypeError");
+      expect(await recordState(f.record)).toBe("failed");
+    });
+
+    it("review 4: a wait gives back its own take at any count, so a lapsed lease does not add up", async () => {
+      const batch = await newBatch();
+      const f = await newFile(batch, [TEXT]);
+      fake.fail = providerError(529, "Overloaded", "overloaded_error");
+      // One take already lapsed: the task was queued again with that take counted.
+      await asOwner("update task set attempts = 1 where id = $1", [f.task]);
+      for (let n = 0; n < 4; n += 1) {
+        await wake(f.task);
+        await loopTick();
+        expect(await taskRow(f.task)).toMatchObject({ state: "queued", attempts: 1 });
+      }
     });
 
     it("every call fails for good: failed with its reason, the record failed, the drop settles", async () => {
@@ -293,7 +337,8 @@ export function readerFailTests() {
     });
 
     /** One named run of the task (pnpm engine:read, the exam): the tick takes this task only. */
-    const namedTick = (task: string, model?: FakeModel) => tick(deps(model), task, { rounds: false });
+    const namedTick = (task: string, model?: FakeModel) =>
+      tick(deps(model), task, { rounds: false });
 
     it("review 1: a named run that meets a failure that can pass leaves the record waiting, never failed", async () => {
       const batch = await newBatch();

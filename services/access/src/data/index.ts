@@ -957,8 +957,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     ) => work(pool, (tx) => endRun(tx, task, state, handover)),
     stepsOfTask: (taskId: string) => work(pool, (tx) => stepsOfTask(tx, taskId)),
     /** Ends a run that comes back later: queued again with wake_at, its first take given back. False: not running any more. */
-    endLater: (task: { id: string; attempts: number }, seconds: number, handover: string) =>
-      work(pool, (tx) => endLater(tx, task, seconds, handover)),
+    endLater: (
+      task: { id: string; attempts: number },
+      seconds: number,
+      handover: string,
+      giveBack: "only" | "one" = "only",
+    ) => work(pool, (tx) => endLater(tx, task, seconds, handover, giveBack)),
     /** Follow-up tasks for an event, given their budget under the month's lock. "busy": none. */
     startFollowUps: async (
       input: Parameters<typeof startFollowUps>[1],

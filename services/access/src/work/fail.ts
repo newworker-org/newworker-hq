@@ -76,8 +76,18 @@ const NETWORK =
  */
 const ACCOUNT_WORDS =
   /credit|billing|balance|spend(ing)? limit|usage limit|payment|plans? ?& ?billing/i;
-/** error.details.error_code values of a 400 that are about the organisation or its keys, never the request. */
+/**
+ * error.details.error_code values (resources/shared.ts) about the organisation, its spend, its keys or its
+ * encryption, never the request: with any status, nothing about the file is wrong.
+ */
 const ACCOUNT_CODES = new Set([
+  "contract_spend_limit_reached",
+  "enforced_spend_limit_reached",
+  "linked_organization_billing_unavailable",
+  "linked_organization_spend_limit_reached",
+  "ramp_limit_exceeded",
+  "cmek_context_unavailable",
+  "cmek_key_unreachable",
   "organization_on_hold",
   "organization_type_not_supported",
   "parent_organization_required",
@@ -154,12 +164,11 @@ export const FAILURE_TABLE: readonly FailureRow[] = [
       wait("model_down", "the provider does not know the model; see config/models.yaml"),
   },
   {
-    when: "400 about the account: billing_error, credit or a spend limit in its words, or an organisation's code",
+    when: "about the account: billing_error, an organisation's or spend code, or a 400 that speaks of credit or a limit",
     applies: (f) =>
-      f.status === 400 &&
-      (f.type === "billing_error" ||
-        (f.code !== null && ACCOUNT_CODES.has(f.code)) ||
-        ACCOUNT_WORDS.test(f.message)),
+      f.type === "billing_error" ||
+      (f.code !== null && ACCOUNT_CODES.has(f.code)) ||
+      (f.status === 400 && ACCOUNT_WORDS.test(f.message)),
     failure: () => wait("model_down", "the provider's account has no credit or reached a limit"),
   },
   {

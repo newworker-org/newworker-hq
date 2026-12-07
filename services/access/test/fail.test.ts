@@ -71,6 +71,44 @@ const ROWS: Row[] = [
     WAIT(),
   ],
   [
+    "400 linked_organization_spend_limit_reached code",
+    provider(
+      "BadRequestError",
+      400,
+      "invalid_request_error",
+      "400 limit",
+      "linked_organization_spend_limit_reached",
+    ),
+    WAIT(),
+  ],
+  [
+    "400 cmek_key_unreachable code",
+    provider("BadRequestError", 400, "invalid_request_error", "400 key", "cmek_key_unreachable"),
+    WAIT(),
+  ],
+  [
+    "409 contract_spend_limit_reached code, a status not listed",
+    provider(
+      "ConflictError",
+      409,
+      "invalid_request_error",
+      "409 limit",
+      "contract_spend_limit_reached",
+    ),
+    WAIT(),
+  ],
+  [
+    "400 request_body_too_large_after_decoding code: the request itself",
+    provider(
+      "BadRequestError",
+      400,
+      "invalid_request_error",
+      "400 body",
+      "request_body_too_large_after_decoding",
+    ),
+    FOR_GOOD(),
+  ],
+  [
     "401 key",
     provider("AuthenticationError", 401, "authentication_error", "401 invalid x-api-key"),
     WAIT(),
