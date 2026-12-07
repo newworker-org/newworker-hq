@@ -33,13 +33,22 @@ const list = (rounds: object[]): Replies => ({ [ROUNDS]: [200, { rounds }] });
 
 function window_(replies: Replies) {
   const server = answerWith({ ...signedIn, ...replies });
+  const queries = makeQueryClient();
+  const started = vi.fn();
   render(
-    <QueryClientProvider client={makeQueryClient()}>
-      <StartWindow open brain={here} onClose={() => {}} onStarted={() => {}} />
+    <QueryClientProvider client={queries}>
+      <StartWindow open brain={here} onClose={() => {}} onStarted={started} />
     </QueryClientProvider>,
   );
-  return { ...server, user: userEvent.setup() };
+  return { ...server, queries, started, user: userEvent.setup() };
 }
+
+/** The list as another tab changes it: each read answers what `now` holds at that moment. */
+const changing = (first: object[]) => {
+  const at = { now: first };
+  const reply = () => new Response(JSON.stringify({ rounds: at.now }), { status: 200 });
+  return { at, replies: { [ROUNDS]: reply } as Replies };
+};
 
 afterEach(() => {
   cleanup();
@@ -128,6 +137,45 @@ describe("Bir tur daha", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /BAŞLAT|BİR TUR DAHA/ })).toBeNull();
     expect(screen.queryByLabelText(/TALİMAT/)).toBeNull();
+  });
+});
+
+describe("a round started elsewhere", () => {
+  it("reads the rounds fresh before the send: one opened in another tab stops it, the note kept", async () => {
+    // This tab drew the list with no round; another tab starts one before this press.
+    const { at, replies } = changing([]);
+    const { user, calls, count, queries, started } = window_({
+      ...replies,
+      [RESEARCH]: [202, { task_id: id(9) }],
+    });
+    expect(await screen.findByText("Bu Beyinde henüz tur yok.")).toBeTruthy();
+    await user.type(screen.getByLabelText(/TALİMAT/), "Örnek talimat");
+    at.now = [round(9, "running")];
+    await user.click(screen.getByRole("button", { name: "BAŞLAT" }));
+    expect(await screen.findByText("Bir tur zaten sürüyor.")).toBeTruthy();
+    expect(screen.queryByText(/Araştırma başladı/)).toBeNull();
+    expect(started).not.toHaveBeenCalled();
+    expect(count(RESEARCH)).toBe(0);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    // The read just before the press was a fresh one, not the list the window drew from.
+    expect(calls.filter((c) => c.call === ROUNDS).length).toBeGreaterThanOrEqual(2);
+    // When that round ends, the form comes back with the note as it was typed.
+    at.now = [round(9, "done")];
+    await act(() => queries.invalidateQueries({ queryKey: ["brains", BRAIN, "research"] }));
+    const note = await screen.findByLabelText(/TALİMAT/);
+    expect(note).toHaveProperty("value", "Örnek talimat");
+    expect(screen.queryByText("Bir tur zaten sürüyor.")).toBeNull();
+  });
+
+  it("says so when the 202 names a round the fresh read listed, never that one began", async () => {
+    const { user, started } = window_({
+      ...list([round(4, "done")]),
+      [RESEARCH]: [202, { task_id: id(4) }],
+    });
+    await user.click(await screen.findByRole("button", { name: "BİR TUR DAHA" }));
+    expect(await screen.findByText("Bir tur zaten sürüyor.")).toBeTruthy();
+    expect(started).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });
 

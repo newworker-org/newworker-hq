@@ -77,6 +77,10 @@ function Form({
   const running = asked?.some(isOpen) ?? false;
   const again = asked !== undefined && asked.length > 0 && !running;
   const newest = asked?.[0];
+  // "Bir tur zaten sürüyor." belongs to the open round: once it ends, the sentence goes with it.
+  useEffect(() => {
+    if (!running) setRefused((was) => (was === words.alreadyRunning ? null : was));
+  }, [running]);
   // "Bir tur daha" starts from the newest round's depth, once.
   const seeded = useRef(false);
   useEffect(() => {
@@ -192,6 +196,7 @@ function Form({
     try {
       let slug = (target ?? made.current)?.slug;
       const isNew = !brain;
+      const madeNow = slug === undefined;
       if (slug === undefined) {
         const { brain: fresh } = await api.newBrain({ name: typed, kind: "company" });
         made.current = { slug: fresh.slug, name: fresh.name };
@@ -201,9 +206,19 @@ function Form({
         void queries.invalidateQueries({ queryKey: brainsQuery.queryKey });
       }
       step = "round";
+      // The rounds read fresh right before the send, never from the cache: another tab or person may
+      // have started one since the list was drawn. A Brain made by this press has none.
+      const before = madeNow ? [] : (await api.rounds(slug)).rounds;
+      if (before.some(isOpen)) {
+        // Not sent. The list shows the open round; the note and rows stay as typed for later.
+        queries.setQueryData(roundsQuery(slug).queryKey, { rounds: before });
+        setRefused(words.alreadyRunning);
+        return;
+      }
       const { task_id } = await api.startResearch(slug, body.data);
-      // The answer names a round the window already listed as open: nothing new began.
-      if (asked?.some((r) => r.task_id === task_id && isOpen(r))) {
+      // The answer names a round the fresh read already listed: nothing new began. (A round opened
+      // between the read and the send is still reported as new; only the 202 itself could tell.)
+      if (before.some((r) => r.task_id === task_id)) {
         void queries.invalidateQueries({ queryKey: roundsQuery(slug).queryKey });
         setRefused(words.alreadyRunning);
         return;

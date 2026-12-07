@@ -18,6 +18,7 @@ import { DEPTHS } from "./words.js";
 const TASK = "00000000-0000-4000-8000-0000000000aa";
 const BRAIN = "ornek-danismanlik";
 const RESEARCH = `POST /api/brains/${BRAIN}/research`;
+const ROUNDS = `GET /api/brains/${BRAIN}/research`;
 const sent = (calls: { call: string; body: unknown }[], call: string) =>
   calls.filter((c) => c.call === call).map((c) => c.body);
 
@@ -47,7 +48,8 @@ function window_(
   brain: { slug: string; name: string } | null,
   queries = makeQueryClient(),
 ) {
-  const server = answerWith({ ...signedIn, ...replies });
+  // No round yet: the read just before each send answers an empty list, unless a test says otherwise.
+  const server = answerWith({ ...signedIn, [ROUNDS]: [200, { rounds: [] }], ...replies });
   const started = vi.fn();
   render(
     <QueryClientProvider client={queries}>
@@ -211,6 +213,8 @@ describe("a new company", () => {
     const { user, calls, count } = window_(
       {
         [NEW]: [201, { brain: sample.created }],
+        // The second press reads the made Brain's rounds before it sends.
+        [`GET /api/brains/${sample.created.slug}/research`]: [200, { rounds: [] }],
         [`POST /api/brains/${sample.created.slug}/research`]: () => {
           round += 1;
           return round === 1
