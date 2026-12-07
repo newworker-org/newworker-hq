@@ -913,42 +913,5 @@
     "note": "Glued twin: 90 and a national number starting 6 is no phone",
     "text": "Örnek kod 906281234567 son.",
     "spans": []
-  },
-  {
-    "note": "Örnek Ali: IBAN in lower case, in groups",
-    "text": "Örnek Ali: tr14 0000 0001 2345 6789 0123 45 tamam.",
-    "spans": [
-      {
-        "kind": "iban",
-        "start": 11,
-        "end": 43
-      }
-    ]
-  },
-  {
-    "note": "Glued: an IBAN in mixed case glued to words",
-    "text": "Örnek Ali IBANTr140000000123456789012345TL.",
-    "spans": [
-      {
-        "kind": "iban",
-        "start": 14,
-        "end": 40
-      }
-    ]
-  },
-  {
-    "note": "Glued twin: a lower-case IBAN with a wrong check",
-    "text": "Örnek Ali iban tr150000000123456789012345 son.",
-    "spans": []
-  },
-  {
-    "note": "Glued twin: lower-case letters and digits that are no IBAN",
-    "text": "Örnek kod tr12abcd34 son.",
-    "spans": []
-  },
-  {
-    "note": "Glued twin: letters of both cases after an IBAN's head are no IBAN",
-    "text": "Örnek kod nl12aBcD0123456789 son.",
-    "spans": []
   }
 ]

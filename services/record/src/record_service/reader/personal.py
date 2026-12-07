@@ -42,9 +42,7 @@ class Span:
 # --- IBAN: two letters, two digits, then as many more as its country's IBAN holds, compact or
 # in groups of 4 ---------------------------------------------------------------------------------
 
-# Upper, lower or mixed case: the case is folded before the length lookup and the mod 97 check,
-# and the span keeps the characters as written.
-_IBAN_START = re.compile(r"[A-Za-z]{2}[0-9]{2}")
+_IBAN_START = re.compile(r"[A-Z]{2}[0-9]{2}")
 
 # IBAN length by country code, as the SWIFT IBAN Registry publishes them (a public standard of
 # formats: no banks, no bank codes). Written from the registry's known values on 6 Dec 2026, not
@@ -66,18 +64,7 @@ _IBAN_LENGTH = dict(
 )
 
 
-_SMALL = re.compile(r"[a-z]")
-_CAPITALS = re.compile(r"[A-Z]")
-
-
-def _iban_ok(written: str) -> bool:
-    # The letters after the check digits are in one case, as an IBAN is written: all capitals, or
-    # all small letters when the whole was typed in small letters. A mix is a run of words and
-    # numbers, not an IBAN.
-    body = written[4:]
-    if _SMALL.search(body) and _CAPITALS.search(body):
-        return False
-    compact = written.upper()
+def _iban_ok(compact: str) -> bool:
     if _IBAN_LENGTH.get(compact[:2]) != len(compact):
         return False
     moved = compact[4:] + compact[:4]
@@ -86,7 +73,7 @@ def _iban_ok(written: str) -> bool:
 
 # Each capital as the number mod 97 reads it: A is 10, Z is 35.
 _IBAN_DIGITS = str.maketrans({chr(c): str(c - 55) for c in range(ord("A"), ord("Z") + 1)})
-_IBAN_COMPACT = re.compile(r"[A-Za-z0-9]+")
+_IBAN_COMPACT = re.compile(r"[A-Z0-9]+")
 
 
 def _iban_end(body: str, at: int, length: int) -> int:
@@ -113,7 +100,7 @@ def _iban_spans(body: str) -> list[Span]:
     pos = 0
     while m := _IBAN_START.search(body, pos):
         at = m.start()
-        length = _IBAN_LENGTH.get(body[at : at + 2].upper())
+        length = _IBAN_LENGTH.get(body[at : at + 2])
         end = -1 if length is None else _iban_end(body, at, length)
         if end < 0:
             pos = at + 1
@@ -336,14 +323,14 @@ def _card_in_run(body: str, base: int, run: str) -> list[Span]:
 _FINDERS = (_iban_spans, _tc_spans, _phone_spans, _email_spans, _plate_spans, _card_spans)
 
 
-_LETTER = re.compile(r"[A-Za-z]")
+_CAPITAL = re.compile(r"[A-Z]")
 
 
 def _all_spans(body: str) -> list[Span]:
     """Every span any finder marks, as each finder gives it, in the finders' order: spans of two
-    finders may overlap. (An IBAN and a plate hold a Latin letter: without one, they are not
-    looked for. That changes nothing found, only the time the touching search takes.)"""
-    if _LETTER.search(body):
+    finders may overlap. (An IBAN and a plate hold a capital: without one, they are not looked
+    for. That changes nothing found, only the time the touching search takes.)"""
+    if _CAPITAL.search(body):
         return [span for finder in _FINDERS for span in finder(body)]
     return [*_tc_spans(body), *_phone_spans(body), *_email_spans(body), *_card_spans(body)]
 
@@ -421,7 +408,7 @@ _AFTER: dict[str, _Chars] = {
     "plate": _Chars(r"\w"),
     "card": _Chars(r"[0-9]"),
 }
-_IBAN_CHAR = _Chars(r"[A-Za-z0-9]")
+_IBAN_CHAR = _Chars(r"[A-Z0-9]")
 # A place where a value other than an e-mail may start with its own boundary before it: the head
 # of a T.C. number, a phone, a plate, an IBAN or a card (whole, or its first group).
 # (A head after a letter is a place too: _BEFORE then says which kinds may start there.)
@@ -431,9 +418,9 @@ _HEAD = re.compile(
     r"|\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]"
     r"|(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]"
     r"|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|[^\S\r\n])[0-9])"
-    r"|(?=[A-Za-z]{2}[0-9]{2})"
+    r"|(?=[A-Z]{2}[0-9]{2})"
 )
-_STARTS = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+(")
+_STARTS = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+(")
 _AT = re.compile(r"@")
 _LOCAL_CHAR = _Chars(r"[\w.%+-]")
 _LOCAL_RUN = re.compile(r"[\w.%+-]{0,64}")
@@ -444,7 +431,7 @@ _TC_GROUPED = re.compile(r"[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r
 _PHONE_HEAD = re.compile(r"\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]")
 _PHONE_CHARS = re.compile(r"[0-9.()+\s-]*")
 _PLATE_HEAD = re.compile(r"(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]")
-_IBAN_HEAD = re.compile(r"[A-Za-z]{2}[0-9]{2}")
+_IBAN_HEAD = re.compile(r"[A-Z]{2}[0-9]{2}")
 
 
 def _is_card_sep(c: str) -> bool:
@@ -503,7 +490,7 @@ def _iban_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
     country's IBAN holds, one white space allowed before each group of 4."""
     if not _IBAN_HEAD.match(body, p):
         return []
-    length = _IBAN_LENGTH.get(body[p : p + 2].upper())
+    length = _IBAN_LENGTH.get(body[p : p + 2])
     if length is None:
         return []
     # The same reading as _iban_spans: read alone, the piece from p to q is one IBAN.
@@ -552,7 +539,7 @@ def _card_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
 _ENDS: tuple[tuple[Kind, str, Callable[[str, int, Callable[[int], bool]], list[int]]], ...] = (
     # (kind, the characters a value of that kind may start with, where it ends; only the ends
     # that `keep` takes are checked)
-    ("iban", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", _iban_ends),
+    ("iban", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", _iban_ends),
     ("tc_kimlik", "123456789", _tc_ends),
     ("phone", "(+09", _phone_ends),
     ("plate", "012345678", _plate_ends),

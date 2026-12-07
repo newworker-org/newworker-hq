@@ -370,15 +370,6 @@ def test_a_card_with_mixed_separators_a_line_break_or_a_digit_touching_is_refuse
     assert texts(f"Örnek {CARD16}7") == []
 
 
-def test_a_lower_or_mixed_case_iban_is_found_by_its_length_and_check() -> None:
-    lower = "tr140000000123456789012345"
-    assert texts(f"iban{lower}tl") == [("iban", lower)]
-    assert texts("Tr14 0000 0001 2345 6789 0123 45 ara") == [
-        ("iban", "Tr14 0000 0001 2345 6789 0123 45")
-    ]
-    assert texts("iban tr150000000123456789012345 son") == []
-
-
 def test_a_phone_written_90_with_no_plus_is_found_compact() -> None:
     assert texts("WhatsApp 905281234567 yazdı") == [("phone", "905281234567")]
     assert texts("Tel905281234567ara") == [("phone", "905281234567")]

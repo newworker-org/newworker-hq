@@ -297,8 +297,6 @@ describe("findIdentifiers: values that touch", () => {
     ["an IBAN's head again and again, in groups", "TR12 "],
     ["a T.C. number in a run of 12 digits", "x110000000146"],
     ["a phone written 90 with no plus", "x905281234567"],
-    ["a lower-case IBAN's head again and again", "tr12"],
-    ["a lower-case IBAN glued to words", "iban tr140000000123456789012345tl"],
   ];
   const lineOf = (unit: string, length: number) =>
     unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
@@ -396,12 +394,6 @@ describe("identifiers glued to words and numbers", () => {
     expect(found("02991234567dahili123")).toEqual([["phone", "02991234567"]]);
     expect(found(`${IBAN}1250`)).toEqual([["iban", IBAN]]);
     expect(found(`IBAN${IBAN}TL`)).toEqual([["iban", IBAN]]);
-    const lower = IBAN.toLowerCase();
-    expect(found(`iban${lower}tl`)).toEqual([["iban", lower]]);
-    expect(found("Tr14 0000 0001 2345 6789 0123 45 ara")).toEqual([
-      ["iban", "Tr14 0000 0001 2345 6789 0123 45"],
-    ]);
-    expect(found("iban tr150000000123456789012345 son")).toEqual([]);
     expect(found("TR14 0000 0001 2345 6789 0123 45 12.500,00 TL")).toEqual([
       ["iban", "TR14 0000 0001 2345 6789 0123 45"],
     ]);
