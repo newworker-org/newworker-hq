@@ -11,6 +11,7 @@ import { createData, type Data } from "../../src/data/index.js";
 import { createModel } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import { queueFollowUps } from "../../src/work/loop.js";
+import { readSlots, runPool, slotsDoNotFit } from "../../src/work/pool.js";
 import { type Handler, type HandlerResult, type LoopDeps, tick } from "../../src/work/run.js";
 import { FakeModel, providerError } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
@@ -730,6 +731,369 @@ export function loopTests() {
       expect(answer).toMatchObject({ ok: false, why: "cap" });
       expect(fake.sent).toHaveLength(0);
       expect(await taskRow(id)).toMatchObject({ spent_usd: "0", held_usd: "0" });
+    });
+
+    // ---------- task L1: several tasks at once (src/work/pool.ts) ----------
+    describe("several tasks at once (L1)", () => {
+      /** A provider that counts the calls on their way at once, and the most there ever were. */
+      class Counting extends FakeModel {
+        onWay = 0;
+        most = 0;
+        /** At each call's send: how many others were on their way. */
+        others: number[] = [];
+        /** The same, only for calls sent after the loop said it goes one at a time. */
+        cooled: number[] | null = null;
+        /** The first `failFirst` calls answer 429. */
+        failFirst = 0;
+        override async create(request: Parameters<FakeModel["create"]>[0]) {
+          this.others.push(this.onWay);
+          this.cooled?.push(this.onWay);
+          this.onWay += 1;
+          this.most = Math.max(this.most, this.onWay);
+          try {
+            if (this.failFirst > 0) {
+              this.failFirst -= 1;
+              this.sent.push(request);
+              throw providerError(429, "Rate limited", "rate_limit_error");
+            }
+            return await super.create(request);
+          } finally {
+            this.onWay -= 1;
+          }
+        }
+      }
+
+      const pooled = (handlers: Record<string, Handler>, provider: FakeModel): LoopDeps => ({
+        ...deps(handlers),
+        provider,
+      });
+
+      async function round(budget: string) {
+        const rows = await asOwner<{ id: string }>(
+          `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state)
+           values ($1, 'research-plan', 'research', 'ask', '{"depth": "light"}'::jsonb, $2::numeric, 'running')
+           returning id::text`,
+          [brainA, budget],
+        );
+        return rows[0]?.id ?? "";
+      }
+      async function below(worker: string, parent: string) {
+        const rows = await asOwner<{ id: string }>(
+          `insert into task (brain_id, worker, kind, trigger, parent_id, budget_usd, state)
+           values ($1, $2, 'intake', 'hand', $3, 1, 'queued') returning id::text`,
+          [brainA, worker, parent],
+        );
+        return rows[0]?.id ?? "";
+      }
+
+      it("reads its bounds from the environment: empty is 3, 1 to 8, anything else is refused", () => {
+        expect(readSlots({})).toEqual({ slots: 3 });
+        expect(readSlots({ HQ_WORK_SLOTS: " " })).toEqual({ slots: 3 });
+        expect(readSlots({ HQ_WORK_SLOTS: "1" })).toEqual({ slots: 1 });
+        expect(readSlots({ HQ_WORK_SLOTS: "8" })).toEqual({ slots: 8 });
+        for (const bad of ["0", "9", "-1", "2.5", "3x", "üç"]) {
+          expect(readSlots({ HQ_WORK_SLOTS: bad })).toHaveProperty("why");
+        }
+        const run = (slots: number) =>
+          runPool(deps({}), {
+            slots,
+            mode: "once",
+            stopped: () => false,
+            say: () => {},
+            idleMs: 1,
+          });
+        return Promise.all([
+          expect(run(0)).rejects.toThrow(/1 to 8/),
+          expect(run(9)).rejects.toThrow(/1 to 8/),
+        ]);
+      });
+
+      it("the database leaves this login room for the pool of 8 tasks at once (review L1, finding 5)", async () => {
+        const room = await data.connectionRoom();
+        expect(room.total).toBeGreaterThan(0);
+        expect(slotsDoNotFit(8, room.total)).toBeNull();
+      });
+
+      it("the room free now leaves out the connections other clients hold (second look at L1, finding 2)", async () => {
+        const before = await data.connectionRoom();
+        // Three more clients hold a connection each, as the access and record services would.
+        const held = [1, 2, 3].map(() => new pg.Client({ connectionString: ACCESS_URL }));
+        await Promise.all(held.map((c) => c.connect()));
+        try {
+          const now = await data.connectionRoom();
+          expect(now.total).toBe(before.total);
+          expect(now.free).toBeLessThanOrEqual(before.free - 3);
+        } finally {
+          await Promise.all(held.map((c) => c.end()));
+        }
+      });
+
+      it("three tasks of a round at once against a cap that fits two: spent plus held never passes it", async () => {
+        const w = await newWorker();
+        // A call holds 20 counted tokens and 1,000 out at a millionth of a dollar each: 0.00102.
+        const root = await round("0.0025");
+        const ids = [await below(w, root), await below(w, root), await below(w, root)];
+        const provider = new Counting(clock);
+        // Every call let through stays on its way until the third has been refused, so all holds are in at once.
+        let open!: () => void;
+        const gate = new Promise<void>((r) => {
+          open = r;
+        });
+        provider.during = () =>
+          Promise.race([gate, new Promise<void>((r) => setTimeout(r, 3_000))]);
+        // Review L1, finding 4: how many calls were on their way when the third was refused.
+        let refusedWhile: number | null = null;
+        // A refusal at the cap stops the run: tools.ask throws, so the refusal is seen here as a throw.
+        const refused = () => {
+          refusedWhile = provider.onWay;
+          open();
+        };
+        const big: Handler = async (_t, _c, tools) => {
+          const a = await tools
+            .ask({
+              messages: [{ role: "user", content: "Örnek." }],
+              maxTokens: 1000,
+            })
+            .catch((cause: unknown) => {
+              refused();
+              throw cause;
+            });
+          if (!a.ok) refused();
+          return { handover: a.ok ? "Örnek: done." : `no answer: ${a.why}` };
+        };
+        await runPool(pooled({ [w]: big }, provider), {
+          slots: 3,
+          mode: "until-idle",
+          stopped: () => false,
+          say: (l) => logs.push(l),
+          idleMs: 50,
+        });
+        const rows = await Promise.all(ids.map(taskRow));
+        expect(rows.map((r) => r?.state).sort()).toEqual(["done", "done", "stopped"]);
+        expect(provider.sent).toHaveLength(2);
+        // Run one after another, this passes too, unless the third was refused while both holds were in: the two
+        // calls let through were on their way together, and the refusal came while they were.
+        expect(provider.most).toBe(2);
+        expect(refusedWhile).toBe(2);
+        expect(Number(await data.roundSpend(root))).toBeLessThanOrEqual(0.0025);
+        expect(rows.every((r) => r?.held_usd === "0" && r?.lease_until === null)).toBe(true);
+      }, 15_000);
+
+      it("no task is taken twice: two loops of four at once over twelve tasks run each once", async () => {
+        const w = await newWorker();
+        const ids: string[] = [];
+        for (let i = 0; i < 12; i++) ids.push(await newTask(w));
+        const runs = new Map<string, number>();
+        const counted: Handler = async (task, card, tools) => {
+          runs.set(task.id, (runs.get(task.id) ?? 0) + 1);
+          await new Promise((r) => setTimeout(r, 50));
+          return echo(task, card, tools);
+        };
+        const provider = new Counting(clock);
+        provider.waitsMs = 100;
+        const loop = () =>
+          runPool(pooled({ [w]: counted }, provider), {
+            slots: 4,
+            mode: "until-idle",
+            stopped: () => false,
+            say: () => {},
+            idleMs: 50,
+          });
+        await Promise.all([loop(), loop()]);
+        expect([...runs.keys()].sort()).toEqual([...ids].sort());
+        expect([...runs.values()].every((n) => n === 1)).toBe(true);
+        for (const id of ids)
+          expect(await taskRow(id)).toMatchObject({ state: "done", attempts: 1 });
+        expect(provider.sent).toHaveLength(12);
+        // Each loop ran up to four at once: more than one call was on its way together.
+        expect(provider.most).toBeGreaterThan(1);
+        expect(provider.most).toBeLessThanOrEqual(8);
+      }, 15_000);
+
+      it("a stop takes no new task: the running ones end and give their lease back", async () => {
+        const w = await newWorker();
+        const first = [await newTask(w), await newTask(w), await newTask(w)];
+        let started = 0;
+        let release!: () => void;
+        const held = new Promise<void>((r) => {
+          release = r;
+        });
+        const waits: Handler = async (task, card, tools) => {
+          started += 1;
+          await held;
+          return echo(task, card, tools);
+        };
+        let stop = false;
+        const ran = runPool(pooled({ [w]: waits }, new Counting(clock)), {
+          slots: 3,
+          mode: "loop",
+          stopped: () => stop,
+          say: () => {},
+          idleMs: 50,
+        });
+        while (started < 3) await new Promise((r) => setTimeout(r, 20));
+        stop = true;
+        const late = await newTask(w);
+        release();
+        await ran;
+        for (const id of first) {
+          expect(await taskRow(id)).toMatchObject({ state: "done", lease_until: null });
+        }
+        expect(await taskRow(late)).toMatchObject({ state: "queued", attempts: 0 });
+        expect(
+          await asOwner("select 1 from worker_beat where task_id = any($1::uuid[])", [first]),
+        ).toEqual([]);
+        // Not left for another test's loop.
+        await asOwner("update task set state = 'stopped' where id = $1", [late]);
+      }, 15_000);
+
+      it("a stop gives the runs still going after the grace back: each call cut and costed at its hold, queued, no lease, no take burned", async () => {
+        const w = await newWorker({ budget: { usd: "0.5", seconds: 600 } });
+        const ids = [await newTask(w), await newTask(w), await newTask(w)];
+        const provider = new Counting(clock);
+        // The calls do not answer within the grace, nor within the settle: the provider ignores the cut and answers
+        // only when the test lets it, after the loop has ended.
+        let answer!: () => void;
+        const gate = new Promise<void>((r) => {
+          answer = r;
+        });
+        provider.during = () => gate;
+        let asked = 0;
+        // Each run makes one call, then works on, never listening for a stop.
+        const forever: Handler = async (_t, _c, tools) => {
+          asked += 1;
+          await tools.ask({ messages: [{ role: "user", content: "Örnek." }], maxTokens: 10 });
+          await new Promise(() => {});
+          return { handover: "never" };
+        };
+        const stop = new AbortController();
+        const lines: string[] = [];
+        const ran = runPool(pooled({ [w]: forever }, provider), {
+          slots: 3,
+          mode: "loop",
+          stopped: () => false,
+          stop: stop.signal,
+          say: (l) => lines.push(l),
+          idleMs: 50,
+          graceMs: 300,
+        });
+        while (asked < 3 || provider.onWay < 3) await new Promise((r) => setTimeout(r, 20));
+        const held = await Promise.all(ids.map(taskRow));
+        expect(held.every((r) => r?.state === "running" && r?.attempts === 1)).toBe(true);
+        expect(held.every((r) => Number(r?.held_usd) > 0)).toBe(true);
+        const at = performance.now();
+        stop.abort();
+        // The grace passes, the stop reaches the runs and cuts their calls; the loop ends with no answer.
+        await ran;
+        expect(performance.now() - at).toBeLessThan(5_000);
+        expect(provider.onWay).toBe(3);
+        expect(
+          lines.some((l) => l.includes("3 task(s) still running after 0.3 s are given back")),
+        ).toBe(true);
+        const settled = async () => {
+          for (const [i, id] of ids.entries()) {
+            const hold = held[i]?.held_usd ?? "";
+            // Maybe billed (events.md, "Money", rule 4): the step costs the whole hold, never 0.
+            expect(await taskRow(id)).toMatchObject({
+              state: "queued",
+              attempts: 0,
+              lease_until: null,
+              held_usd: "0",
+              spent_usd: hold,
+            });
+            const model = (await stepsOf(id)).filter((st) => st.kind === "model");
+            expect(model).toHaveLength(1);
+            expect(model[0]).toMatchObject({ state: "failed", cost_usd: hold });
+            expect(model[0]?.error).toContain("may have been billed");
+            expect(model[0]?.error).toContain("CallCut");
+          }
+        };
+        await settled();
+        expect(
+          await asOwner("select 1 from worker_beat where task_id = any($1::uuid[])", [ids]),
+        ).toEqual([]);
+        // A late reply after the cut is not read: no second step, no money moves.
+        answer();
+        while (provider.onWay > 0) await new Promise((r) => setTimeout(r, 20));
+        await new Promise((r) => setTimeout(r, 100));
+        await settled();
+        // Not left for another test's loop.
+        await asOwner("update task set state = 'stopped' where id = any($1::uuid[])", [ids]);
+      }, 15_000);
+
+      it("a provider that asks to wait (429) puts the loop back to one task at a time", async () => {
+        const w = await newWorker();
+        for (let i = 0; i < 6; i++) await newTask(w);
+        const provider = new Counting(clock);
+        provider.failFirst = 1;
+        provider.waitsMs = 1_000;
+        const waitsForModel: Handler = async (_t, _c, tools) => {
+          const a = await tools.ask({
+            messages: [{ role: "user", content: "Örnek." }],
+            maxTokens: 10,
+          });
+          if (a.ok) return { handover: "Örnek: done." };
+          return { handover: "Örnek: waits.", later: { seconds: 60, wait: "model_down" } };
+        };
+        const lines: string[] = [];
+        let goingAtCool = 0;
+        await runPool(pooled({ [w]: waitsForModel }, provider), {
+          slots: 3,
+          mode: "until-idle",
+          stopped: () => false,
+          say: (l) => {
+            lines.push(l);
+            if (l.includes("one task at a time") && provider.cooled === null) {
+              provider.cooled = [];
+              goingAtCool = provider.onWay;
+            }
+          },
+          idleMs: 50,
+        });
+        expect(lines.some((l) => l.includes("one task at a time"))).toBe(true);
+        // Before the 429 more than one call was on its way at once. After it, the runs already going may still send;
+        // the three tasks taken after it each went alone (three at once would have sent them together).
+        expect(provider.most).toBeGreaterThan(1);
+        // Review L1, finding 4: every call sent after the cool-down began, past those of the runs already going then,
+        // went alone, and at least the three tasks taken after it sent one.
+        const cooled = provider.cooled ?? [];
+        expect(cooled.length).toBeGreaterThanOrEqual(3);
+        expect(cooled.slice(goingAtCool).every((n) => n === 0)).toBe(true);
+        expect(provider.sent).toHaveLength(6);
+        // The one that waits is queued again for later, with no lease.
+        const waiting = await asOwner<{ n: number }>(
+          "select count(*)::int as n from task where worker = $1 and state = 'queued' and lease_until is null",
+          [w],
+        );
+        expect(waiting[0]?.n).toBe(1);
+        await asOwner("update task set state = 'stopped' where worker = $1 and state = 'queued'", [
+          w,
+        ]);
+      }, 15_000);
+
+      it("three at once with a provider that takes 2 s a call is about three times faster than one at a time", async () => {
+        const time = async (slots: number) => {
+          const w = await newWorker();
+          for (let i = 0; i < 3; i++) await newTask(w);
+          const provider = new Counting(clock);
+          provider.waitsMs = 2_000;
+          const started = performance.now();
+          await runPool(pooled({ [w]: echo }, provider), {
+            slots,
+            mode: "until-idle",
+            stopped: () => false,
+            say: () => {},
+            idleMs: 50,
+          });
+          expect(provider.sent).toHaveLength(3);
+          return performance.now() - started;
+        };
+        const one = await time(1);
+        const three = await time(3);
+        expect(one).toBeGreaterThanOrEqual(6_000);
+        expect(three).toBeLessThan(4_000);
+        expect(one / three).toBeGreaterThan(2.2);
+      }, 30_000);
     });
   });
 }

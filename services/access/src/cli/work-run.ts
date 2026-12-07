@@ -1,6 +1,15 @@
 // pnpm work:run                runs the worker loop (src/work/run.ts) until it is stopped
 // pnpm work:run --once         one tick
-// pnpm work:run --until-idle   ticks until nothing is due
+// pnpm work:run --until-idle   ticks until nothing is due and nothing runs
+//
+// It runs up to HQ_WORK_SLOTS tasks at once (default 3, 1 to 8; src/work/pool.ts, task L1). Each task keeps its own
+// lease and its model calls one after another; the caps hold as with two loops at once. The database pool holds about
+// two connections a task (poolSizeFor), and the loop refuses to start when the database leaves this login less room.
+// When the provider asks to wait, this process goes back to one task at a time for a while; that cool-down lives in
+// this process only, so a second work:run beside it does not see it.
+//
+// SIGINT or SIGTERM: no new task is taken; the tasks running have 30 s to end (STOP_GRACE_MS), then each is stopped and
+// queued again with its lease and its take given back, its calls' holds settled.
 //
 // With the key (ANTHROPIC_API_KEY or HQ_MODEL_KEY) a worker's model calls go through the money wrapper with the real
 // provider. Without it the loop starts anyway, with the off provider (src/model/off.ts): only the workers that call no
@@ -18,7 +27,8 @@ import { readSerperKey, readWebSearchConfig } from "../search/config.js";
 import { readModelSettings } from "../settings.js";
 import { readAskConfig } from "../work/ask-config.js";
 import { createHandlers } from "../work/handlers.js";
-import { type Handler, tick } from "../work/run.js";
+import { poolSizeFor, readSlots, runPool, slotsDoNotFit, slotsTight } from "../work/pool.js";
+import type { Handler } from "../work/run.js";
 import { meaningFromEnv, readSearchConfig } from "../work/search-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
@@ -43,6 +53,11 @@ export async function workRun(
     say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
     return 2;
   }
+  const slots = readSlots(env);
+  if ("why" in slots) {
+    say(slots.why);
+    return 2;
+  }
   const key = settings.anthropicApiKey;
   const modelOff = key === null;
   if (modelOff) {
@@ -55,17 +70,29 @@ export async function workRun(
     : options.provider
       ? options.provider(key)
       : realProvider(key);
-  const pool = nodePool(url, say);
-  let stop = false;
+  // Room for every task at once (its work and its beat), the tick between them and the rest (review L1, finding 5).
+  const pool = nodePool(url, say, { max: poolSizeFor(slots.slots) });
+  const stop = new AbortController();
   const onSignal = () => {
-    stop = true;
-    say("Stopping after this tick.");
+    if (stop.signal.aborted) return;
+    stop.abort();
+    say(
+      "Stopping: no new task is taken; the tasks running have 30 s to end, then they are given back.",
+    );
   };
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
   try {
     const data = createData(pool);
     await data.checkLogin();
+    const room = await data.connectionRoom();
+    const tooMany = slotsDoNotFit(slots.slots, room.total);
+    if (tooMany !== null) {
+      say(tooMany);
+      return 2;
+    }
+    const tight = slotsTight(slots.slots, room.free);
+    if (tight !== null) say(tight);
     const deps = {
       data,
       provider,
@@ -85,19 +112,14 @@ export async function workRun(
       // Uploads left sending for 7 days are aborted by the loop.
       files: folderStore(storageDir(env)),
     };
-    let ticks = 0;
-    let saidCap: string | null = null;
-    while (!stop && !(options.stopped?.() ?? false)) {
-      const done = await tick(deps);
-      ticks += 1;
-      if (done.kind === "ran") say(`task ${done.task}: ${done.state}: ${done.why}`.slice(0, 300));
-      // The open run's cap keeps tasks waiting: said once, and again when it changes.
-      const capped = done.kind === "idle" ? (done.why ?? null) : null;
-      if (capped !== null && capped !== saidCap) say(capped);
-      saidCap = capped;
-      if (once || (untilIdle && done.kind === "idle")) break;
-      if (done.kind === "idle") await new Promise((r) => setTimeout(r, IDLE_MS));
-    }
+    const ticks = await runPool(deps, {
+      slots: slots.slots,
+      mode: once ? "once" : untilIdle ? "until-idle" : "loop",
+      stopped: () => stop.signal.aborted || (options.stopped?.() ?? false),
+      stop: stop.signal,
+      say,
+      idleMs: IDLE_MS,
+    });
     say(`${ticks} tick(s).`);
     return 0;
   } finally {

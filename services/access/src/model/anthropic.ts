@@ -237,10 +237,11 @@ export function anthropicProvider(options: AnthropicOptions): ModelProvider {
         throw clean(cause, key);
       }
     },
-    async create(request: ModelRequest) {
+    async create(request: ModelRequest, signal?: AbortSignal) {
       try {
         return await client.messages.create(request, {
           ...withBetas,
+          ...(signal === undefined ? {} : { signal }),
           maxRetries: 0,
           timeout: options.callTimeoutMs ?? CALL_TIMEOUT_MS,
         });

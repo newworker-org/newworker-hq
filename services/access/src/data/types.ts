@@ -99,6 +99,11 @@ export async function proposeGroups(
       brainId,
     ]);
     if (company.length === 0) return [];
+    // Review L1, finding 1: two Matchers of one Brain may run at once now (src/work/pool.ts). The look at the held
+    // labels and the insert are one step per Brain, under a lock for this transaction only (a parameter, never text).
+    await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `types:propose:${brainId}`,
+    ]);
     // The hints live in their sealed table (migration 0020). One row a group, in SQL: at least GROUP_MIN
     // untyped, unmerged things with one label_key, newest first, bounded (the index group_hint_key serves it).
     // Held keys go in SQL before the limit, so the newest 50 are 50 real candidates, not groups already held.

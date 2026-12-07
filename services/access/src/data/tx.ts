@@ -121,7 +121,7 @@ export async function workAgain<T>(
 /**
  * Reads the server's catalog about the login itself, in a read-only transaction that steps into
  * no role: the question is what the login could do, before it picks hq_app. It touches no table
- * of ours. Only checkLogin uses it.
+ * of ours. Only checkLogin and connectionRoom use it.
  */
 export async function asLogin<T>(pool: DbPool, run: (tx: Tx) => Promise<T>): Promise<T> {
   const client = await pool.connect();

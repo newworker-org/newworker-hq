@@ -303,6 +303,11 @@ export type LoopDeps = {
   web?: { config: WebSearchConfig; serperKey: string | null; files: FileStore };
   /** Kept files, for the round that aborts uploads left sending. Left out: that round does nothing. */
   files?: FileStore;
+  /**
+   * Review L1, finding 2: the loop process is stopping (src/work/pool.ts fires it after a grace). A run still going
+   * stops at once, and its task is queued again with its lease and its take given back (STOPPING_HANDOVER).
+   */
+  stopping?: AbortSignal;
   /** Tests make these short. */
   settleMs?: number;
   lockWaitMs?: number;
@@ -310,11 +315,25 @@ export type LoopDeps = {
 };
 
 export type RunEnd =
-  | { state: "done" | "failed" | "stopped"; why: string; task: string; followUps: string[] }
+  | {
+      state: "done" | "failed" | "stopped";
+      why: string;
+      task: string;
+      followUps: string[];
+      /**
+       * Task L1: the run ended waiting for the model (a rate limit, the provider down or overloaded, a timeout), with
+       * this reason. The loop of several tasks at once (src/work/pool.ts) then goes back to one task at a time for a while.
+       */
+      modelWait?: ReasonCode;
+      /** Review L1, finding 5: the run ended on our own wait ("busy"), in these words. It does not slow the loop. */
+      ownWait?: string;
+    }
   | { state: "lost"; why: string; task: string; followUps: [] };
 
 /** "why" is there only when the open run's cap kept tasks from being taken. */
 export type TickResult = { kind: "idle"; why?: string } | ({ kind: "ran" } & RunEnd);
+/** Task L1: what tickStart answers. "started": a task was taken and its run handed to `background`. */
+export type StartResult = { kind: "idle"; why?: string } | { kind: "started"; task: string };
 
 /** What a stop by "budget" names, by the cap that refused (src/model/index.ts, payload.cap). */
 const CAP_WORDS: Record<string, string> = {
@@ -328,7 +347,15 @@ const CAP_WORDS: Record<string, string> = {
 /** A stop: the run ends, and says why. */
 export class StopRun extends Error {
   constructor(
-    readonly why: "budget" | "seconds" | "errors" | "refused" | "ended" | "lost" | "held",
+    readonly why:
+      | "budget"
+      | "seconds"
+      | "errors"
+      | "refused"
+      | "ended"
+      | "lost"
+      | "held"
+      | "stopping",
     message: string,
     /** For "budget": which cap stopped it (worker, run, named_run, round, month). */
     readonly cap?: string,
@@ -458,6 +485,26 @@ export async function tick(
   only?: string,
   options: { rounds?: boolean } = {},
 ): Promise<TickResult> {
+  return (await tickWith(deps, only, options)) as TickResult;
+}
+
+/**
+ * Task L1: a tick of the loop that does not wait for the task it takes. The run is handed to `background`, and the
+ * tick answers "started". The run is exactly the one tick() waits for: its lease, its card, its caps, its calls one
+ * after another. src/work/pool.ts keeps several of them running at once.
+ */
+export async function tickStart(
+  deps: LoopDeps,
+  background: (run: Promise<RunEnd>, task: string) => void,
+): Promise<StartResult> {
+  return (await tickWith(deps, undefined, { background })) as StartResult;
+}
+
+async function tickWith(
+  deps: LoopDeps,
+  only: string | undefined,
+  options: { rounds?: boolean; background?: (run: Promise<RunEnd>, task: string) => void },
+): Promise<TickResult | StartResult> {
   let round: Awaited<ReturnType<typeof queueFollowUps>> | null = null;
   if (options.rounds !== false) {
     round = await queueFollowUps({ data: deps.data, clock: deps.clock, log: deps.log });
@@ -486,9 +533,13 @@ export async function tick(
           // until the switch goes off. A named task (an Ask, the exam, model:try) is taken as before.
           ...(only ? { only } : { waitWhenHeld: true }),
         });
-  const ran: TickResult | null = taken
-    ? { kind: "ran", ...(await runTaken(deps, taken, !only)) }
-    : null;
+  let ran: TickResult | StartResult | null = null;
+  if (taken && options.background) {
+    options.background(runTaken(deps, taken, !only), taken.id);
+    ran = { kind: "started", task: taken.id };
+  } else if (taken) {
+    ran = { kind: "ran", ...(await runTaken(deps, taken, !only)) };
+  }
   // Work that waits says why: after an idle tick, or one that could take only the tasks that need no model.
   if (!only && (!ran || free.length < all.length)) {
     const modelWorkers = all.filter((w) => !free.includes(w));
@@ -517,6 +568,10 @@ async function runTaken(deps: LoopDeps, taken: TakenTask, waitWhenHeld = false):
 
 /** How long a run held back by its Brain's switch waits before the loop may take it again. */
 export const HELD_WAIT_SECONDS = LATER_SECONDS.min;
+/** Review L1, finding 2: why a run ends when its loop process stops, and the handover its task is queued with. */
+export const STOPPING_WORDS = "the loop was stopped";
+export const STOPPING_HANDOVER =
+  "Waiting: the loop was stopped while it ran. The loop takes it again.";
 /** The handover of a task that waits while its Brain holds level 3 back. */
 export const HELD_HANDOVER =
   "Waiting: this Brain holds level 3 text back. The loop takes it again when the switch is off.";
@@ -655,6 +710,10 @@ async function runTakenInner(
     () => stopWith(new StopRun("seconds", `the card's ${seconds} seconds ran out`)),
     seconds * 1000,
   );
+  // Review L1, finding 2: the loop process stops. The run ends now and its task is given back, not burned.
+  const onStopping = () => stopWith(new StopRun("stopping", STOPPING_WORDS));
+  if (deps.stopping?.aborted) onStopping();
+  else deps.stopping?.addEventListener("abort", onStopping, { once: true });
 
   const onWay = new Set<Promise<unknown>>();
   const track = <T>(p: Promise<T>): Promise<T> => {
@@ -705,6 +764,9 @@ async function runTakenInner(
     ...(deps.stepRetryMs ? { stepRetryMs: deps.stepRetryMs } : {}),
     // The price of the search tool that runs at the provider, when searches can be made here.
     ...(deps.web ? { toolPrices: toolPricesOf(deps.web.config) } : {}),
+    // Second look at L1, finding 1: when the loop stops after its grace, a call on its way is cut and costed at its
+    // hold (it may have been billed), never left for the sweep to set to 0.
+    ...(deps.stopping ? { signal: deps.stopping } : {}),
   });
   // With no meaning server the rewrites would be paid for and never searched: they are off.
   const asked = deps.search ?? PLAIN_SEARCH;
@@ -1142,7 +1204,18 @@ async function runTakenInner(
       log(`task ${taskId}: the wait note could not be written: ${String(cause)}`);
     }
     log(`task ${taskId}: waits ${seconds} s for the model (${failure.code}: ${failure.words})`);
-    return { state: "done", why: handover, task: taskId, followUps: [] };
+    return {
+      state: "done",
+      why: handover,
+      task: taskId,
+      followUps: [],
+      // A Brain's own level 3 switch is not the provider: it does not slow the loop.
+      ...(failure.code === "held_back"
+        ? {}
+        : failure.ours
+          ? { ownWait: failure.words }
+          : { modelWait: failure.code }),
+    };
   };
   /** Task R2: the run ends failed with its reason: the events first (what was done goes on), then the end. */
   const endFailed = async (
@@ -1179,6 +1252,7 @@ async function runTakenInner(
     thrown = cause;
   } finally {
     clearTimeout(timer);
+    deps.stopping?.removeEventListener("abort", onStopping);
   }
 
   try {
@@ -1203,6 +1277,24 @@ async function runTakenInner(
       if (await data.endLater(own, HELD_WAIT_SECONDS, HELD_HANDOVER)) {
         log(`task ${task.id}: waits, its Brain holds level 3 text back`);
         return { state: "done", why: HELD_HANDOVER, task: task.id, followUps: [] };
+      }
+      return {
+        state: "lost",
+        why: "the task is no longer this runner's",
+        task: task.id,
+        followUps: [],
+      };
+    }
+    // Review L1, finding 2: the loop process stopped. The calls on their way have written their steps above (their
+    // holds settled as for any stop); the task is queued again at once, with no lease, and this take given back, so a
+    // host that stops the process burns no attempt (MAX_TAKES).
+    if (s?.why === "stopping") {
+      // Second look at L1, finding 1: the stop cut every call on its way (ModelDeps.signal). Each has written its
+      // step, at its hold when it was sent, before the task is given back: never past the settle above.
+      await model.ended();
+      if (await data.endLater(own, 0, STOPPING_HANDOVER, "one")) {
+        log(`task ${task.id}: given back, the loop is stopping`);
+        return { state: "done", why: STOPPING_HANDOVER, task: task.id, followUps: [] };
       }
       return {
         state: "lost",
