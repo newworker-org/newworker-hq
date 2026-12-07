@@ -7,7 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { RESEARCH_QUESTIONS } from "@hq/contracts";
+import { type CompanyCard, companyCard, RESEARCH_QUESTIONS } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
@@ -1774,8 +1774,8 @@ export function roundTests() {
         it("two starts at once make one round, one note and one audit line", async () => {
           const { id: brain, slug } = await newBrain();
           const both = await Promise.all([
-            post(slug, { depth: "light", note: "Örnek not bir" }),
-            post(slug, { depth: "light", note: "Örnek not iki" }),
+            post(slug, { depth: "light", note: "Örnek not bir", card: { "Örnek bir": "1" } }),
+            post(slug, { depth: "light", note: "Örnek not iki", card: { "Örnek iki": "2" } }),
           ]);
           expect(both.map((r) => r.status)).toEqual([202, 202]);
           const ids = both.map((r) => (r.json as { task_id: string }).task_id);
@@ -1784,6 +1784,20 @@ export function roundTests() {
           expect(c.notes).toBe("1");
           expect(c.tasks).toBe("1");
           expect(c.audits).toBe("1");
+          // The card is whole and holds only the label sent with the note that was kept.
+          expect(companyCard.safeParse(c.card).success).toBe(true);
+          const kept = (
+            await owner<{ body: string }>(
+              "select body from passage where brain_id = $1 order by record_id, page",
+              [brain],
+            )
+          )[0]?.body;
+          const want = kept === "Örnek not bir" ? "Örnek bir" : "Örnek iki";
+          expect(["Örnek not bir", "Örnek not iki"]).toContain(kept);
+          const labels = (c.card as CompanyCard).groups.flatMap((g) =>
+            g.fields.filter((f) => f.state === "ours").map((f) => f.label),
+          );
+          expect(labels).toEqual([want]);
         });
 
         it("a round of Brain A does not stop a start in Brain B", async () => {
