@@ -52,7 +52,7 @@ const page = (l: { token: string }, code: string) =>
   h.call(`/api/p/${l.token}/page`, { headers: { "x-share-code": code } });
 
 describe("at scale: 100,000 room facts in 5 shown areas, 5,000 things, 20,000 facts not for the room", () => {
-  it("answers the page in under 1.5 s with at most 40 things an area, and an unlock in under 20 ms", async () => {
+  it("answers the page in under 1.5 s with at most 40 things an area, and an unlock that does not grow with the Brain", async () => {
     const brain = await madeBrain();
     const AREAS = ["I", "B", "D", "N", "Y"];
     await asOwner(
@@ -113,7 +113,8 @@ describe("at scale: 100,000 room facts in 5 shown areas, 5,000 things, 20,000 fa
     const pageMs = performance.now() - t0;
     expect(reply.answer).toBe("ok");
     if (reply.answer !== "ok") return;
-    expect((pieces[1] as string[]).length).toBeLessThanOrEqual(8);
+    const readStatements = (pieces[1] as string[]).length;
+    expect(readStatements).toBeLessThanOrEqual(8);
     const map: MapReply = reply.page.map;
     for (const code of AREAS) {
       expect(map.things.filter((t) => t.section_code === code).length).toBeLessThanOrEqual(40);
@@ -121,27 +122,54 @@ describe("at scale: 100,000 room facts in 5 shown areas, 5,000 things, 20,000 fa
     expect(map.things.length).toBe(200);
     expect(map.sections.reduce((n, s) => n + (s.things ?? 0), 0)).toBe(5000);
     expect(map.total.claims).toBe(100_000); // only the room's facts: the 20,000 of ours are not counted
-    // The unlock is one statement on the link, found by its token's hash: it does not grow with the Brain. What the
-    // 20 ms guards is that cost, so it is the best of five warm calls; one call alone also measured the machine (64 ms
-    // once on GitHub, while the processor was busy). Five wrong codes stay under the lock at ten.
-    const wrong = "000000".replace(/0/g, l.code === "000000" ? "1" : "0");
-    let unlockMs = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < 5; i += 1) {
+    // The unlock is one statement on the link, found by its token's hash: it does not grow with the Brain. That is
+    // what is measured: the same unlock on a link of a new, empty Brain and on this one, taken in turn (so load on
+    // the machine falls on both alike), best of seven each, and the statements each sends. The time of one unlock is
+    // mostly the commit of its try count, which measures the disk and the processor, not the Brain (T9b; the old
+    // absolute 20 ms went red at 21 to 27 ms under load). Seven wrong codes stay under the lock at ten.
+    const small = await link((await madeBrain()).id);
+    const unlockStatements: number[][] = [[], []];
+    const timed = async (l: { token: string; code: string }, side: 0 | 1) => {
+      const w = "000000".replace(/0/g, l.code === "000000" ? "1" : "0");
+      pieces.length = 0;
       const u0 = performance.now();
-      const u = await unlock(l, wrong);
-      unlockMs = Math.min(unlockMs, performance.now() - u0);
-      expect(u.status).toBe(403);
+      const answer = await data.unlock(l.token, w);
+      const ms = performance.now() - u0;
+      expect(answer).toBe("wrong");
+      unlockStatements[side]?.push(pieces.flat().length);
+      return ms;
+    };
+    let smallMs = Number.POSITIVE_INFINITY;
+    let bigMs = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 7; i += 1) {
+      smallMs = Math.min(smallMs, await timed(small, 0));
+      bigMs = Math.min(bigMs, await timed(l, 1));
     }
+    // The same fixed number of statements for both links, every time.
+    const sent = new Set(unlockStatements.flat());
+    expect(sent.size, JSON.stringify(unlockStatements)).toBe(1);
+    // The link is found through the index on its token's hash, not by a walk of the table.
+    const plan = JSON.stringify(
+      await asOwner("explain (format json) select 1 from share_link where token_sha256 = $1", ["ornek"], true),
+    );
+    expect(plan).toMatch(/Index (Only )?Scan/);
+    expect(plan).not.toMatch(/Seq Scan/);
+    // MARGIN: the big Brain's best unlock against the empty one's, in the same run. Measured (T9b, this 4-core
+    // machine, 20 runs with a heavy db run beside it): see the PR; a lookup that touches the Brain's 120,000 facts
+    // costs tens of ms more and fails.
+    expect(bigMs, `unlock: big ${bigMs.toFixed(1)} ms, small ${smallMs.toFixed(1)} ms`).toBeLessThan(
+      smallMs * 1.5 + 2,
+    );
+    const unlockMs = bigMs;
     // the http route too
     const t1 = performance.now();
     const viaRoute = await page(l, l.code);
     const routeMs = performance.now() - t1;
     expect(viaRoute.status).toBe(200);
     console.log(
-      `S4A scale: page ${pageMs.toFixed(0)} ms (data), ${routeMs.toFixed(0)} ms (route); unlock ${unlockMs.toFixed(1)} ms (best of 5); statements in the read piece: ${(pieces[1] as string[]).length}`,
+      `S4A scale: page ${pageMs.toFixed(0)} ms (data), ${routeMs.toFixed(0)} ms (route); unlock ${unlockMs.toFixed(1)} ms big, ${smallMs.toFixed(1)} ms small (best of 7 each), ${[...sent][0]} statements each; statements in the read piece: ${readStatements}`,
     );
     expect(pageMs).toBeLessThan(1500);
     expect(routeMs).toBeLessThan(1500);
-    expect(unlockMs).toBeLessThan(20);
   }, 600_000);
 });
