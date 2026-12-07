@@ -985,6 +985,39 @@ export function sorterTests() {
       ).toHaveLength(0);
     });
 
+    it("third review R2, 8: a run taken again after a call that could not be judged asks nothing again", async () => {
+      // The first run stops right after the note that keeps page 2's call, before the page is written.
+      let notes = 0;
+      const t = await threePages((tools) => ({
+        ...tools,
+        step: async (input) => {
+          const written = await tools.step(input);
+          if (input.kind === "note" && input.verb === "scored") {
+            notes += 1;
+            if (notes === 2) throw new Error("Örnek: the lease ran out");
+          }
+          return written;
+        },
+      }));
+      fake.during = async () => {
+        fake.fail =
+          fake.sent.length === 2
+            ? Object.assign(new Error("Örnek: the request is not valid"), {
+                status: 400,
+                errorType: "invalid_request_error",
+              })
+            : null;
+      };
+      const first = await tick(deps(t.name, t.handler), t.task);
+      expect(first).toMatchObject({ kind: "ran", state: "failed" });
+      expect(fake.sent).toHaveLength(2);
+      for (const id of t.pages[1] ?? []) expect(await itemsOf(id)).toHaveLength(0);
+      await asOwner("update task set state = 'queued', wake_at = now() where id = $1", [t.task]);
+      // Taken again: page 2's call is not asked again; only page 3's is.
+      await middlePageToAPerson(t, "provider_refused");
+      expect(fake.sent).toHaveLength(3);
+    });
+
     it("second review R2, 1: a 413 about one page sends that page to a person and sorts the pages after it", async () => {
       const t = await threePages();
       fake.during = async () => {
