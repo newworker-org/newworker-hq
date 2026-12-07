@@ -23,8 +23,15 @@ export type Wait = {
 };
 
 /**
- * A step the loop wrote to say a task waits. Only these reasons count. "held_back" (the Brain holds level 3 back, H1c)
- * counts only with no target: the loop's own note has none, while a call or a search held back names what it was.
+ * The loop's own note that a task waits while its Brain holds level 3 back (H1c): its fixed `error` text, written by
+ * services/access/src/work/loop.ts (WAIT_WORDS.held_back). A call or a search held back writes another text
+ * ("held back: …", "… was held back: …"), whatever its target. Both sides pin this text in a test.
+ */
+export const HELD_WAIT_NOTE = "waiting: this Brain holds level 3 text back";
+
+/**
+ * A step the loop wrote to say a task waits. Only these reasons count. "held_back" counts only with the loop's own
+ * text (HELD_WAIT_NOTE): a call or a search held back has the same reason and is not a wait.
  */
 export function isWaitNote(step: LiveStep): boolean {
   return (
@@ -32,7 +39,7 @@ export function isWaitNote(step: LiveStep): boolean {
     step.verb === "skipped" &&
     step.state === "skipped" &&
     (WAIT_REASONS as readonly string[]).includes(step.reason ?? "") &&
-    (step.reason !== "held_back" || step.target === null)
+    (step.reason !== "held_back" || step.error === HELD_WAIT_NOTE)
   );
 }
 

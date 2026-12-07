@@ -271,6 +271,7 @@ const WAIT_WORDS = {
   model_down: "waiting: no model key",
   cap: "waiting: the run's cap is reached",
   no_room: "waiting: the month has no room",
+  // The screen reads this exact text as the loop's wait note (apps/hq/src/shell/wait.ts, HELD_WAIT_NOTE).
   held_back: "waiting: this Brain holds level 3 text back",
 } as const;
 
@@ -339,27 +340,25 @@ async function writeNote(
   reason: keyof typeof WAIT_WORDS,
   now: Date,
 ): Promise<void> {
-  {
-    await data.writeStep({
-      taskId: task.id,
-      worker: task.worker,
-      workerVersion: null,
-      kind: "note",
-      verb: "skipped",
-      target: null,
-      state: "skipped",
-      model: null,
-      tokensIn: null,
-      tokensOut: null,
-      tokensCacheRead: null,
-      tokensCacheWrite: null,
-      tokensCacheWrite1h: null,
-      costUsd: "0",
-      ms: null,
-      error: WAIT_WORDS[reason],
-      message: null,
-      at: now,
-      reason: reason satisfies ReasonCode,
-    });
-  }
+  await data.writeStep({
+    taskId: task.id,
+    worker: task.worker,
+    workerVersion: null,
+    kind: "note",
+    verb: "skipped",
+    target: null,
+    state: "skipped",
+    model: null,
+    tokensIn: null,
+    tokensOut: null,
+    tokensCacheRead: null,
+    tokensCacheWrite: null,
+    tokensCacheWrite1h: null,
+    costUsd: "0",
+    ms: null,
+    error: WAIT_WORDS[reason],
+    message: null,
+    at: now,
+    reason: reason satisfies ReasonCode,
+  });
 }

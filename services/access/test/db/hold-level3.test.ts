@@ -430,6 +430,7 @@ describe("work of the loop while a Brain holds level 3 back", () => {
         verb: "skipped",
         state: "skipped",
         reason: "held_back",
+        // The screen tells this note from a held call by this text (apps/hq/src/shell/wait.ts, HELD_WAIT_NOTE).
         error: "waiting: this Brain holds level 3 text back",
         target: null,
       },

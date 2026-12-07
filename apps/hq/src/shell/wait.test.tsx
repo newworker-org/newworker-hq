@@ -8,7 +8,7 @@ import * as sample from "../test/fixtures.js";
 import { headingIs, open, signedIn } from "../test/open.js";
 import { Deck } from "./Deck.js";
 import type { LiveStep } from "./liveFeed.js";
-import { brainWorking, isWaitNote, WAIT_FRESH_MS, waitOf } from "./wait.js";
+import { brainWorking, HELD_WAIT_NOTE, isWaitNote, WAIT_FRESH_MS, waitOf } from "./wait.js";
 
 const NOW = new Date(2026, 10, 27, 14, 30, 0).getTime();
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
@@ -62,13 +62,28 @@ describe("waitOf", () => {
     );
   });
 
-  it("held_back is the loop's wait note only with no target; a call or search held back is not", () => {
-    const loopNote = note(1000, "held_back", {
-      error: "waiting: this Brain holds level 3 text back",
-    });
+  it("held_back is the loop's wait note only by its own text; a call or search held back is not, with or without a target", () => {
+    // The same text the loop writes (services/access/test/db/hold-level3.test.ts pins it there).
+    expect(HELD_WAIT_NOTE).toBe("waiting: this Brain holds level 3 text back");
+    const loopNote = note(1000, "held_back", { error: HELD_WAIT_NOTE, target: null });
     expect(isWaitNote(loopNote)).toBe(true);
     expect(waitOf([loopNote], NOW, null)).toMatchObject({ running: false, reason: "held_back" });
-    expect(isWaitNote(note(1000, "held_back", { target: "a web search held back" }))).toBe(false);
+    // A held call that names no target (Ask.target is optional) is not read as the loop's note.
+    const heldCall = note(1000, "held_back", {
+      error: "held back: this Brain holds level 3 text back",
+      target: null,
+    });
+    expect(isWaitNote(heldCall)).toBe(false);
+    expect(waitOf([heldCall], NOW, null)).toMatchObject({ reason: null });
+    expect(
+      isWaitNote(
+        note(1000, "held_back", {
+          error: "A web search was held back: it holds a personal identifier",
+          target: "a web search held back",
+        }),
+      ),
+    ).toBe(false);
+    expect(isWaitNote(note(1000, "held_back", { error: null, target: null }))).toBe(false);
   });
 
   it("a wait note never makes the Brain work, and a step of another Brain does not either", () => {
