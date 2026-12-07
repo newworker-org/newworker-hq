@@ -15,7 +15,7 @@ import { useBrainWait } from "../shell/wait.js";
 import { button } from "../ui/bits.js";
 import { Alive } from "./Alive.js";
 import { fromList } from "./collect.js";
-import { dropWords } from "./drops.js";
+import { dropWords, HALF_DONE, halfDone } from "./drops.js";
 import { Preflight } from "./Preflight.js";
 import { Storage } from "./Storage.js";
 import { STEPS, type WaitIn, whereIs } from "./steps.js";
@@ -56,7 +56,21 @@ function DropName({ slug, batch }: { slug: string; batch: BatchView }) {
     queryFn: () => api.files(slug, batch.id, undefined, { limit: 1 }),
     staleTime: 60_000,
   });
-  return <>{dropWords(batch.made_at, first.data?.files[0]?.name, batch.files)}</>;
+  // A drop whose sending stopped (a reload or a closed tab cut it) and has not moved since: "Yarım kaldı".
+  const read = useQuery({
+    queryKey: ["brains", slug, "batch-half", batch.id],
+    queryFn: () => api.batch(slug, batch.id),
+    staleTime: 60_000,
+  });
+  const half =
+    read.data !== undefined &&
+    halfDone(read.data.settled, read.data.counts, batch.made_at, Date.now());
+  return (
+    <>
+      {dropWords(batch.made_at, first.data?.files[0]?.name, batch.files)}
+      {half ? ` · ${HALF_DONE}` : ""}
+    </>
+  );
 }
 
 /** With no drop in hand: the Brain's last 5 drops, each a link to its review. */

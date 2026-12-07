@@ -20,6 +20,7 @@ import {
 import type { z } from "zod";
 import { ApiFailure, api, type FailureCode, failureCode } from "../api/client.js";
 import type { Picked } from "./collect.js";
+import { REOPEN_WITHIN_MS } from "./drops.js";
 import { hashAndPages, hashSource } from "./hashing.js";
 import { kindOfName, officePages } from "./pages.js";
 import {
@@ -164,6 +165,33 @@ function writeSaved(all: Saved[]): void {
     localStorage.setItem(STORE_KEY, JSON.stringify(all));
   } catch {
     // A full or blocked store only costs the resume after a reload.
+  }
+}
+
+/**
+ * The drop this browser started last in each Brain, and when it last moved: only that drop comes back after a
+ * reload, never a colleague's or another browser's (SW3 review, finding 2).
+ */
+type Mine = { batch: string; at: number };
+const MINE_KEY = "hq.drop.v1";
+
+export { REOPEN_WITHIN_MS };
+
+function readMine(): Record<string, Mine> {
+  try {
+    return JSON.parse(localStorage.getItem(MINE_KEY) ?? "{}") as Record<string, Mine>;
+  } catch {
+    return {};
+  }
+}
+function writeMine(slug: string, mine: Mine | null): void {
+  try {
+    const all = readMine();
+    if (mine === null) delete all[slug];
+    else all[slug] = mine;
+    localStorage.setItem(MINE_KEY, JSON.stringify(all));
+  } catch {
+    // A full or blocked store only costs the reopening after a reload.
   }
 }
 
@@ -709,6 +737,7 @@ export function createUploadStore(options: Options = {}) {
         api.makeBatch(slug, body).then(
           () => {
             made = { ...made, [slug]: batch };
+            writeMine(slug, { batch, at: Date.now() });
             emit();
             return true;
           },
@@ -1382,6 +1411,7 @@ export function createUploadStore(options: Options = {}) {
     }
     const goneKeys = new Set(gone.map((i) => i.key));
     items = items.filter((i) => !goneKeys.has(i.key));
+    if (!items.some((i) => i.slug === slug)) writeMine(slug, null);
     hidden = { ...hidden, [slug]: 0 };
     emit();
   }
@@ -1433,6 +1463,11 @@ export function createUploadStore(options: Options = {}) {
           counts = { ...counts, [batch]: count.counts };
           changed = true;
         }
+        // The drop this browser started moved (or settled): its mark is kept fresh, or let go.
+        if (readMine()[slug]?.batch === batch) {
+          if (count.settled) writeMine(slug, null);
+          else if (changed) writeMine(slug, { batch, at: Date.now() });
+        }
         if (changed) {
           changedAt = Date.now();
           emit();
@@ -1459,22 +1494,32 @@ export function createUploadStore(options: Options = {}) {
   // ---------- after a reload: the drop that was still running ----------
   const reopened = new Set<string>();
   /**
-   * A reload loses the lines of a drop that is still being read. Once for each Brain, the newest drop is asked
-   * for; if it is not settled its files come back as lines of the Ekle panel, with their steps, and the polling
-   * goes on. Nothing is made when the person has already picked or started something here.
+   * A reload loses the lines of a drop that is still being read. Once for each Brain, the drop this browser
+   * started last is asked for (never the Brain's newest, which may be a colleague's); if it is not settled, moved
+   * in the last 10 minutes and has no file still being sent (a reload cut those sends: that drop is left to the
+   * list of last drops, "Yarım kaldı"), its files come back as lines of the Ekle panel, with their steps, and the
+   * polling goes on. Nothing is made when the person has already picked or started something here.
    */
   async function reopen(slug: string): Promise<void> {
     if (reopened.has(slug)) return;
     reopened.add(slug);
     if (items.some((i) => i.slug === slug) || plans[slug] !== undefined) return;
+    const mine = readMine()[slug];
+    if (mine === undefined) return;
+    if (Date.now() - mine.at > REOPEN_WITHIN_MS) {
+      writeMine(slug, null);
+      return;
+    }
     try {
-      const newest = (await api.batches(slug, 1)).batches[0];
-      if (newest === undefined) return;
+      const newest = { id: mine.batch };
       const [count, lines] = await Promise.all([
         api.batch(slug, newest.id),
         allLines(slug, newest.id),
       ]);
-      if (count.settled || lines.length === 0) return;
+      if (count.settled || lines.length === 0 || (count.counts["upload:sending"] ?? 0) > 0) {
+        writeMine(slug, null);
+        return;
+      }
       if (items.some((i) => i.slug === slug) || plans[slug] !== undefined) return;
       const back: Item[] = lines.map((f) => ({
         key: `f${++counter}`,
