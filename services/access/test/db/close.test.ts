@@ -483,6 +483,20 @@ describe("the close's take", () => {
     expect((await cardOf(brain))?.card).toBeNull();
   });
 
+  it("a root that failed or was stopped after it queued the close: no call, no card, no step", async () => {
+    for (const end of ["failed", "stopped"]) {
+      const brain = await newBrain();
+      await plantFacts(brain);
+      const id = await queueClose(brain, await newRoot(brain, end));
+      const before = fake.sent.length;
+      expect((await run(id)).state).toBe("done");
+      expect((await taskOf(id))?.handover).toBe("the round did not end done; nothing was closed");
+      expect(fake.sent.length).toBe(before);
+      expect((await cardOf(brain))?.card).toBeNull();
+      expect(await stepsOf(id)).toEqual([]);
+    }
+  });
+
   it("a dry run closes nothing; an archived Brain closes nothing", async () => {
     const brain = await newBrain();
     await plantFacts(brain);

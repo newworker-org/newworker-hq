@@ -63,6 +63,11 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
         later: { seconds: config.waitSeconds },
       };
     }
+    // A root that threw or was stopped after it queued the close (research-plan.ts, done()) did not end done: the
+    // close closes only a round that ended done (brief W6, Question 10). A root still open past the wait goes on.
+    if (state.root !== "done" && !OPEN.has(state.root)) {
+      return { handover: "the round did not end done; nothing was closed" };
+    }
 
     const steps = await tools.stepsBefore();
     const has = (verb: string, target: string) =>
