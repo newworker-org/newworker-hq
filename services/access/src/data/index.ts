@@ -333,6 +333,23 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
      * can step into hq_maint, hq_share or hq_ingest. It must be able to step into hq_app.
      * The service runs this before it takes requests.
      */
+    /**
+     * Review L1, finding 5: how many connections this login may hold at once: the server's max_connections less those
+     * kept for superusers, and the login's own limit when it has one. The loop (pnpm work:run) refuses to start with
+     * more tasks at once than that leaves room for.
+     */
+    connectionRoom: () =>
+      asLogin(pool, async (tx) => {
+        const rows = await tx.query<{ server: number; own: number }>(
+          `select current_setting('max_connections')::int
+                    - current_setting('superuser_reserved_connections')::int as server,
+                  r.rolconnlimit as own
+             from pg_catalog.pg_roles r where r.rolname = session_user`,
+        );
+        const row = rows[0];
+        if (!row) throw new Error("The database did not say who this login is.");
+        return row.own >= 0 ? Math.min(row.server, row.own) : row.server;
+      }),
     checkLogin: async () => {
       const me = await asLogin(pool, async (tx) => {
         const rows = await tx.query<{

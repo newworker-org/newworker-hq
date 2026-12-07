@@ -40,6 +40,11 @@ export type CallFailure = {
   tries?: number;
   /** For an error that is not known: its class name, for the end note. */
   name?: string;
+  /**
+   * Review L1, finding 5: the wait is our own (the month's lock, the task's row or a database connection was not free
+   * in time), not the provider's. It does not slow the loop of several tasks (src/work/pool.ts).
+   */
+  ours?: true;
 };
 
 /** A reply that was not in the one form twice, cut at its cap, empty or refused: asking again gives the same. */
@@ -299,7 +304,13 @@ export function failureOf(answer: Exclude<Answer, { ok: true }>): CallFailure {
     case "not_counted":
       return wait("model_down", "the provider could not count the request");
     case "busy":
-      return wait("model_down", "the month's lock was busy");
+      return {
+        ...wait(
+          "model_down",
+          "our own database was busy (the month's lock, the task's row or a free connection)",
+        ),
+        ours: true,
+      };
     case "held_back":
       // The Brain's switch can go off. A call with more personal values than it can mask stays so.
       return "level3" in answer && answer.level3

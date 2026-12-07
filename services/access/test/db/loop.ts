@@ -11,7 +11,7 @@ import { createData, type Data } from "../../src/data/index.js";
 import { createModel } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import { queueFollowUps } from "../../src/work/loop.js";
-import { readSlots, runPool } from "../../src/work/pool.js";
+import { readSlots, runPool, slotsDoNotFit } from "../../src/work/pool.js";
 import { type Handler, type HandlerResult, type LoopDeps, tick } from "../../src/work/run.js";
 import { FakeModel, providerError } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
@@ -808,6 +808,12 @@ export function loopTests() {
         ]);
       });
 
+      it("the database leaves this login room for the pool of 8 tasks at once (review L1, finding 5)", async () => {
+        const room = await data.connectionRoom();
+        expect(room).toBeGreaterThan(0);
+        expect(slotsDoNotFit(8, room)).toBeNull();
+      });
+
       it("three tasks of a round at once against a cap that fits two: spent plus held never passes it", async () => {
         const w = await newWorker();
         // A call holds 20 counted tokens and 1,000 out at a millionth of a dollar each: 0.00102.
@@ -925,6 +931,65 @@ export function loopTests() {
         ).toEqual([]);
         // Not left for another test's loop.
         await asOwner("update task set state = 'stopped' where id = $1", [late]);
+      }, 15_000);
+
+      it("a stop gives the runs still going after the grace back: queued, no lease, no hold, no take burned", async () => {
+        const w = await newWorker({ budget: { usd: "0.5", seconds: 600 } });
+        const ids = [await newTask(w), await newTask(w), await newTask(w)];
+        const provider = new Counting(clock);
+        // The calls stay on their way until the test lets them answer, after the stop reached the runs.
+        let answer!: () => void;
+        const gate = new Promise<void>((r) => {
+          answer = r;
+        });
+        provider.during = () => gate;
+        let asked = 0;
+        // Each run makes one call, then works on, never listening for a stop.
+        const forever: Handler = async (_t, _c, tools) => {
+          asked += 1;
+          await tools.ask({ messages: [{ role: "user", content: "Örnek." }], maxTokens: 10 });
+          await new Promise(() => {});
+          return { handover: "never" };
+        };
+        const stop = new AbortController();
+        const lines: string[] = [];
+        const ran = runPool(pooled({ [w]: forever }, provider), {
+          slots: 3,
+          mode: "loop",
+          stopped: () => false,
+          stop: stop.signal,
+          say: (l) => lines.push(l),
+          idleMs: 50,
+          graceMs: 300,
+        });
+        while (asked < 3 || provider.onWay < 3) await new Promise((r) => setTimeout(r, 20));
+        const held = await Promise.all(ids.map(taskRow));
+        expect(held.every((r) => r?.state === "running" && r?.attempts === 1)).toBe(true);
+        expect(held.every((r) => Number(r?.held_usd) > 0)).toBe(true);
+        const at = performance.now();
+        stop.abort();
+        // The grace passes, the stop reaches the runs; then their calls answer and write their steps.
+        await new Promise((r) => setTimeout(r, 500));
+        answer();
+        await ran;
+        expect(performance.now() - at).toBeLessThan(5_000);
+        expect(
+          lines.some((l) => l.includes("3 task(s) still running after 0.3 s are given back")),
+        ).toBe(true);
+        for (const id of ids) {
+          expect(await taskRow(id)).toMatchObject({
+            state: "queued",
+            attempts: 0,
+            lease_until: null,
+            held_usd: "0",
+          });
+          expect((await stepsOf(id)).filter((st) => st.kind === "model")).toHaveLength(1);
+        }
+        expect(
+          await asOwner("select 1 from worker_beat where task_id = any($1::uuid[])", [ids]),
+        ).toEqual([]);
+        // Not left for another test's loop.
+        await asOwner("update task set state = 'stopped' where id = any($1::uuid[])", [ids]);
       }, 15_000);
 
       it("a provider that asks to wait (429) puts the loop back to one task at a time", async () => {

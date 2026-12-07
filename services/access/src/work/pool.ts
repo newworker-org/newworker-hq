@@ -9,10 +9,14 @@
 //
 // What slows it: when a run ends waiting for the model (a rate limit, the provider down or overloaded, a timeout), the
 // loop takes one task at a time again, as it did before, until COOL_MS after the last such wait. So a provider that
-// says "slow down" is not asked by several tasks at once.
+// says "slow down" is not asked by several tasks at once. Our own waits (the month's lock or a database connection
+// that was not free in time: "busy") are not the provider's: they are logged as ours and do not cool the loop. The
+// cool-down lives in this process only: a second `pnpm work:run` does not see it.
 //
-// A stop takes no new task. The tasks running go on to their end, as the one running task did before, and each ends
-// with its lease given back (endRun, endLater).
+// A stop takes no new task. The tasks running have STOP_GRACE_MS to end on their own. Then each still running is
+// stopped (LoopDeps.stopping): the calls on their way write their steps, so their holds settle, and its task is queued
+// again with no lease and its take given back (src/work/run.ts, "stopping"). A host that kills the process after its
+// own grace then finds nothing held and no attempt burned.
 
 import { type LoopDeps, type RunEnd, type StartResult, tickStart } from "./run.js";
 
@@ -20,6 +24,23 @@ import { type LoopDeps, type RunEnd, type StartResult, tickStart } from "./run.j
 export const SLOTS = { fallback: 3, min: 1, max: 8 } as const;
 /** After a run ended waiting for the model, one task at a time for this long. */
 export const COOL_MS = 60_000;
+/** After a stop, how long the tasks running may go on before they are stopped and given back. */
+export const STOP_GRACE_MS = 30_000;
+
+/**
+ * The database connections a loop of `slots` tasks at once asks for: about two a task (its work and its beat, which
+ * writes every 5 s), and four for the tick between them, the rounds and the rest.
+ */
+export function poolSizeFor(slots: number): number {
+  return Math.max(10, 2 * slots + 4);
+}
+
+/** Null when the pool for `slots` fits in `room` connections; else why the loop cannot start. */
+export function slotsDoNotFit(slots: number, room: number): string | null {
+  const need = poolSizeFor(slots);
+  if (need <= room) return null;
+  return `HQ_WORK_SLOTS=${slots} needs ${need} database connections, and the database allows this login ${room}. Set HQ_WORK_SLOTS lower, or let the login hold more connections.`;
+}
 
 /** The number of tasks at once from the environment, or why the value cannot be used. */
 export function readSlots(env: NodeJS.ProcessEnv): { slots: number } | { why: string } {
@@ -39,10 +60,13 @@ export type PoolOptions = {
   /** "once": one tick, and its task to the end. "until-idle": until nothing is due and nothing runs. */
   mode: "loop" | "once" | "until-idle";
   stopped: () => boolean;
+  /** Fired on a stop, so a loop waiting for a slot or sleeping hears it at once. */
+  stop?: AbortSignal;
   say: (line: string) => void;
   idleMs: number;
   /** Tests make these short. */
   coolMs?: number;
+  graceMs?: number;
   /** Real time, for the cool-down. Tests pass their own. */
   now?: () => number;
 };
@@ -58,16 +82,44 @@ export async function runPool(deps: LoopDeps, o: PoolOptions): Promise<number> {
   }
   const now = o.now ?? (() => Date.now());
   const coolMs = o.coolMs ?? COOL_MS;
+  const graceMs = o.graceMs ?? STOP_GRACE_MS;
+  // Fired when the grace after a stop is over: every run still going stops and gives its task back.
+  const stopping = new AbortController();
+  const runDeps: LoopDeps = { ...deps, stopping: stopping.signal };
   const running = new Set<Promise<void>>();
   let coolUntil = Number.NEGATIVE_INFINITY;
   let failure: { cause: unknown } | null = null;
   let ticks = 0;
   let saidCap: string | null = null;
+  // One waiter at a time, woken when a run ends or the loop is stopped. A single callback, not a reaction hung on
+  // the running runs for each wait, so a long task with many idle waits beside it keeps nothing (review L1, finding 6).
+  let wake: (() => void) | null = null;
+  const wakeUp = () => {
+    const w = wake;
+    wake = null;
+    w?.();
+  };
+  o.stop?.addEventListener("abort", wakeUp);
+  /** Until a run ends or the loop is stopped, or `ms` when given. */
+  const nap = (ms: number | null) =>
+    new Promise<void>((r) => {
+      if (o.stop?.aborted || o.stopped()) return r();
+      const t = ms === null ? undefined : setTimeout(wakeUp, ms);
+      wake = () => {
+        clearTimeout(t);
+        r();
+      };
+    });
 
   const limit = () => (now() < coolUntil ? 1 : o.slots);
   const ended = (end: RunEnd) => {
     o.say(`task ${end.task}: ${end.state}: ${end.why}`.slice(0, 300));
-    if (end.state !== "lost" && end.modelWait !== undefined) {
+    if (end.state === "lost") return;
+    if (end.ownWait !== undefined) {
+      o.say(`Our own wait (${end.ownWait}), not the model's: the loop goes on as it was.`);
+      return;
+    }
+    if (end.modelWait !== undefined) {
       if (now() >= coolUntil && o.slots > 1) {
         o.say(
           `The model asks to wait (${end.modelWait}): one task at a time for ${Math.round(coolMs / 1000)} s.`,
@@ -81,25 +133,19 @@ export async function runPool(deps: LoopDeps, o: PoolOptions): Promise<number> {
       failure ??= { cause };
     });
     running.add(p);
-    void p.finally(() => running.delete(p));
-  };
-  const sleep = (ms: number) =>
-    new Promise<void>((r) => {
-      const t = setTimeout(r, ms);
-      // Woken early when a run ends: a slot is free again.
-      void Promise.race(running).then(() => {
-        clearTimeout(t);
-        r();
-      });
+    void p.finally(() => {
+      running.delete(p);
+      wakeUp();
     });
+  };
 
   try {
-    while (!o.stopped() && failure === null) {
+    while (!o.stopped() && !o.stop?.aborted && failure === null) {
       if (running.size >= limit()) {
-        await Promise.race(running);
+        await nap(null);
         continue;
       }
-      const done: StartResult = await tickStart(deps, background);
+      const done: StartResult = await tickStart(runDeps, background);
       ticks += 1;
       // The open run's cap keeps tasks waiting: said once, and again when it changes.
       const capped = done.kind === "idle" ? (done.why ?? null) : null;
@@ -109,12 +155,30 @@ export async function runPool(deps: LoopDeps, o: PoolOptions): Promise<number> {
       if (done.kind !== "idle") continue;
       if (o.mode === "until-idle" && running.size === 0) break;
       // Nothing due: wait, or less when a running task ends (it may have started follow-ups).
-      if (running.size > 0 && o.mode === "until-idle") await Promise.race(running);
-      else await sleep(o.idleMs);
+      await nap(o.mode === "until-idle" ? null : o.idleMs);
     }
   } finally {
-    // A stop, a failure or the end of "once": the tasks running go on to their end, and nothing new is taken.
-    await Promise.allSettled([...running]);
+    o.stop?.removeEventListener("abort", wakeUp);
+    // Nothing new is taken. After a stop the runs going have the grace to end; then they are stopped and given back.
+    // A failure or the end of "once" or "until-idle" lets them go on to their end, as before.
+    const all = Promise.allSettled([...running]);
+    if ((o.stopped() || o.stop?.aborted) && running.size > 0) {
+      let t: ReturnType<typeof setTimeout> | undefined;
+      const over = await Promise.race([
+        all.then(() => false),
+        new Promise<boolean>((r) => {
+          t = setTimeout(() => r(true), graceMs);
+        }),
+      ]);
+      clearTimeout(t);
+      if (over) {
+        o.say(
+          `Stopping: ${running.size} task(s) still running after ${graceMs / 1000} s are given back.`,
+        );
+        stopping.abort();
+      }
+    }
+    await all;
   }
   if (failure !== null) throw (failure as { cause: unknown }).cause;
   return ticks;
