@@ -1168,6 +1168,26 @@ export function roundTests() {
         const root = await newRound(brain);
         expect((await turn(root)).state).toBe("done");
         expect((await taskRow(root))?.handover).toContain("no open question");
+        // Ended done through done(): the close is queued once, or, with no current close card, one step says so.
+        const card = await owner(
+          "select 1 from worker_card where worker = 'research-close' and status = 'current'",
+        );
+        const close = await owner("select 1 from task where dedupe = $1", [`close:${root}`]);
+        const skipped = (await stepsOf(root)).filter((s) => s.target === "close");
+        if (card.length > 0) {
+          expect(close).toHaveLength(1);
+          expect(skipped).toEqual([]);
+        } else {
+          expect(close).toEqual([]);
+          expect(skipped).toMatchObject([
+            {
+              kind: "note",
+              verb: "skipped",
+              state: "skipped",
+              error: "no current research-close card: the round's close was not queued",
+            },
+          ]);
+        }
       });
     });
 
