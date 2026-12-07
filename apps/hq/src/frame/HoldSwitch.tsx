@@ -5,11 +5,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
 import { brainQuery } from "../api/queries.js";
+import { Icon } from "../shell/icons.js";
 
 const OFF_LINE =
   "Kapalı: kişisel veriler (kimlik, IBAN, telefon, e-posta, plaka, kart) maskelenerek gönderilir.";
-const ON_LINE =
-  "Açık: bu Beyinden modele 3. düzey ve üstü metin gitmez. Şimdilik bu Beynin model işleri, kapatılana dek bekler; dosyalar saklanır ve aramada bulunur.";
+/** Two short lines, so neither runs past three lines on a phone (design 1). */
+const ON_LINES = [
+  "Açık: bu Beyinden modele 3. düzey ve üstü metin gitmez.",
+  "Şimdilik bu Beynin model işleri, kapatılana dek bekler; dosyalar saklanır ve aramada bulunur.",
+] as const;
 
 const MESSAGE: Record<string, string> = {
   not_allowed: "Bu ayarı yalnızca 4. düzey kişiler değiştirebilir.",
@@ -63,30 +67,56 @@ export function HoldSwitch({ slug }: { slug: string }) {
   }
 
   return (
-    <section aria-label="Kişisel veri ve model" className="border-b border-grey-2 px-6 py-4">
+    // On a desk the section stays at the foot of the window while the card scrolls, so the switch is in sight.
+    <section
+      aria-label="Kişisel veri ve model"
+      className="border-b border-grey-2 bg-grey-1 px-6 py-4 desk:sticky desk:bottom-0 desk:-mt-px desk:border-t"
+    >
       <h3 className="mb-2 text-[11px] font-medium tracking-[0.09em] text-grey-5">
         KİŞİSEL VERİ VE MODEL
       </h3>
-      <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5 text-[13px]">
-        <input
-          ref={box}
-          id={id}
-          type="checkbox"
-          checked={on}
-          disabled={busy}
-          onChange={() => {
-            setProblem(null);
-            if (on) setAsking(true);
-            else void set(true);
-          }}
-          className="size-4 flex-none cursor-pointer accent-paper"
-        />
-        3. düzey metni modele gönderme
-      </label>
-      <p className="mt-2 text-[13px] text-grey-7">{on ? ON_LINE : OFF_LINE}</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+        <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5">
+          {/* A square box of our own look over the native checkbox, which keeps its role, keys and label. */}
+          <span className="grid size-4 flex-none place-items-center">
+            <input
+              ref={box}
+              id={id}
+              type="checkbox"
+              checked={on}
+              disabled={busy}
+              onChange={() => {
+                setProblem(null);
+                if (on) setAsking(true);
+                else void set(true);
+              }}
+              className="peer col-start-1 row-start-1 size-4 cursor-pointer appearance-none border border-grey-5 bg-night checked:border-paper checked:bg-paper disabled:cursor-default disabled:border-grey-4 disabled:checked:bg-grey-5"
+            />
+            <Icon
+              name="check"
+              size={12}
+              className="pointer-events-none col-start-1 row-start-1 hidden text-night peer-checked:block"
+            />
+          </span>
+          3. düzey metni modele gönderme
+        </label>
+        {/* While the post runs the switch is disabled; this says so in words, not by a dimmer look alone. */}
+        {busy && (
+          <span role="status" className="text-grey-5">
+            Kaydediliyor
+          </span>
+        )}
+      </div>
+      {(on ? ON_LINES : [OFF_LINE]).map((line) => (
+        <p key={line} className="mt-2 text-[13px] text-pretty text-grey-7">
+          {line}
+        </p>
+      ))}
       {asking && (
         <fieldset aria-label="Onay" className="mt-3 flex flex-wrap items-center gap-3">
-          <p className="text-[13px]">Kapatınca 3. düzey metin yeniden modele gidebilir.</p>
+          <p className="text-[13px] text-pretty">
+            Kapatınca 3. düzey metin yeniden modele gidebilir.
+          </p>
           <button type="button" className={main} disabled={busy} onClick={() => void set(false)}>
             Kapat
           </button>
@@ -102,7 +132,7 @@ export function HoldSwitch({ slug }: { slug: string }) {
         </fieldset>
       )}
       {problem && (
-        <p role="alert" className="mt-2 text-[13px] text-paper">
+        <p role="alert" className="mt-2 text-[13px] text-risk">
           {problem}
         </p>
       )}

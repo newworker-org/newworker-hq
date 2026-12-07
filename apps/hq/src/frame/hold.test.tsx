@@ -17,8 +17,9 @@ const cust: BrainCard = {
 
 const OFF =
   "Kapalı: kişisel veriler (kimlik, IBAN, telefon, e-posta, plaka, kart) maskelenerek gönderilir.";
-const ON =
-  "Açık: bu Beyinden modele 3. düzey ve üstü metin gitmez. Şimdilik bu Beynin model işleri, kapatılana dek bekler; dosyalar saklanır ve aramada bulunur.";
+const ON = "Açık: bu Beyinden modele 3. düzey ve üstü metin gitmez.";
+const ON_MORE =
+  "Şimdilik bu Beynin model işleri, kapatılana dek bekler; dosyalar saklanır ve aramada bulunur.";
 
 /** A server of one Brain that keeps its switch, and refuses the post with `refuse` when given. */
 function server(refuse?: { status: number; error: string }) {
@@ -101,6 +102,8 @@ describe("the level 3 switch in the company window", () => {
     });
     await user.click(box);
     await within(win).findByText(ON);
+    expect(within(win).getByText(ON_MORE)).toBeTruthy();
+    expect(within(win).queryByText(OFF)).toBeNull();
     expect(posts(app)).toHaveLength(1);
     expect(posts(app)[0]?.body).toEqual({ hold_level3: true });
     expect((box as HTMLInputElement).checked).toBe(true);
@@ -131,6 +134,33 @@ describe("the level 3 switch in the company window", () => {
     expect(posts(app)).toHaveLength(2);
     expect(posts(app)[1]?.body).toEqual({ hold_level3: false });
     expect((box as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("while the post runs the switch is disabled and says so; two quick presses post once", async () => {
+    let release: () => void = () => {};
+    const base = server();
+    const app = await openWindow({
+      ...base,
+      "POST /api/brains/ornek-tekstil/privacy": async (init?: RequestInit) => {
+        await new Promise<void>((done) => {
+          release = done;
+        });
+        return base["POST /api/brains/ornek-tekstil/privacy"](init);
+      },
+      // The test helper answers a promise too; the server's own type says a Response.
+    } as unknown as ReturnType<typeof server>);
+    const box = (await within(app.win).findByRole("checkbox", {
+      name: "3. düzey metni modele gönderme",
+    })) as HTMLInputElement;
+    await app.user.click(box);
+    await app.user.click(box);
+    expect(box.disabled).toBe(true);
+    expect(within(app.win).getByRole("status").textContent).toBe("Kaydediliyor");
+    release();
+    await within(app.win).findByText(ON);
+    await waitFor(() => expect(box.disabled).toBe(false));
+    expect(within(app.win).queryByRole("status")).toBeNull();
+    expect(posts(app)).toHaveLength(1);
   });
 
   it("after a 200 the switch shows the new value even when reading the Brain again fails", async () => {
