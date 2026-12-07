@@ -26,6 +26,7 @@ import {
   clashItemsReply,
   conversationsReply,
   countsReply,
+  groupsReply,
   type decideBody,
   decideReply,
   filesReply,
@@ -70,6 +71,12 @@ import {
   uploadGetReply,
   uploadReply,
   uploadStartReply,
+} from "@hq/contracts";
+import {
+  type reportAsk,
+  reportReply,
+  reportsReply,
+  taskStarted as reportTaskStarted,
 } from "@hq/contracts";
 import type { z } from "zod";
 import { HUBS_PER_AREA } from "../map/summarise.js";
@@ -263,6 +270,24 @@ export const api = {
   storage: async (slug: string) => {
     brainSlug(slug);
     return ask(storageReply, `/brains/${slug}/storage`);
+  },
+  // Reports (C4) and the Brain's groups. `key` is empty for the whole Brain.
+  reports: async (slug: string, scope: "brain" | "group" | "thing", key = "") => {
+    brainSlug(slug);
+    const tail = key === "" ? "" : `&key=${encodeURIComponent(key)}`;
+    return ask(reportsReply, `/brains/${slug}/reports?scope=${scope}${tail}`);
+  },
+  report: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(reportReply, `/brains/${slug}/reports/${anId(id)}`);
+  },
+  askReport: async (slug: string, body: z.input<typeof reportAsk>) => {
+    brainSlug(slug);
+    return ask(reportTaskStarted, `/brains/${slug}/reports`, { method: "POST", body });
+  },
+  groups: async (slug: string) => {
+    brainSlug(slug);
+    return ask(groupsReply, `/brains/${slug}/groups`);
   },
   // The sheets behind a dot, and the fix by hand (C3).
   thing: async (slug: string, id: string) => {

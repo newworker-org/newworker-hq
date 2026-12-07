@@ -94,6 +94,7 @@ import { readLoopCard } from "../work/card.js";
 import { changeRoutes } from "./changes.js";
 import { privacyRoutes } from "./privacy.js";
 import { queueRoutes } from "./queue.js";
+import { reportRoutes } from "./reports.js";
 import { sheetRoutes } from "./sheets.js";
 
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
@@ -351,6 +352,7 @@ export function apiRoutes(platform: Platform, data: Data) {
   });
 
   api.route("/", sheetRoutes(platform, data));
+  api.route("/", reportRoutes(platform, data));
   api.route("/", changeRoutes(platform, data));
   // ---------- Phases (api.md, "Phases"; migration 0019) ----------
   api.get("/brains/:slug/phase", async (c) => {
