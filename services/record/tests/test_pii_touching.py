@@ -5,6 +5,7 @@ tests; eval/pii/parity.ornek.json holds the two equal."""
 
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -178,6 +179,8 @@ DENSE = [
     "a@b.cd1",  # an address glued to a digit
     "41111111111111110528123456710000000146",  # a card, a phone and a T.C. number glued
     JSON_ROW,  # minified JSON
+    "AD12",  # an IBAN's head again and again, compact
+    "TR12 ",  # an IBAN's head again and again, in groups
 ]
 
 
@@ -195,3 +198,66 @@ def test_minified_json_still_gives_every_value() -> None:
     spans = find(JSON_ROW * 100)
     assert len(spans) == 300
     assert sum(1 for s in spans if s.kind == "email") == 100
+
+
+# Glued values (SW4): an identifier glued to a word or a number is read by its own grammar, so
+# letters and digits around it are walked once, never tried again and again. 100 KB of letters and
+# digits glued together, with no identifier and with one every 200 characters: under 400 ms each.
+GLUED_VALUES = [
+    "05281234567",  # phone
+    "10000000146",  # T.C. number
+    "4111111111111111",  # card
+    "TR140000000123456789012345",  # IBAN
+    "efe@ornek.example",  # e-mail
+]
+
+
+def _glued_filler(length: int, seed: int = 11) -> str:
+    """Letters and runs of 1 to 10 digits, glued: no T.C. number, card or phone fits in it."""
+    following = _lcg(seed)
+    letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    out: list[str] = []
+    size = 0
+    while size < length:
+        size_of_word = 1 + int(following() * 6)
+        word = "".join(letters[int(following() * len(letters))] for _ in range(size_of_word))
+        digits = "".join(str(int(following() * 10)) for _ in range(1 + int(following() * 10)))
+        out.append(word + digits)
+        size += len(word) + len(digits)
+    return "".join(out)[:length]
+
+
+def _lcg(seed: int) -> Callable[[], float]:
+    state = [seed]
+
+    def following() -> float:
+        state[0] = (state[0] * 16807) % 2147483647
+        return state[0] / 2147483647
+
+    return following
+
+
+def _glued_text(length: int) -> tuple[str, list[str]]:
+    filler = _glued_filler(length)
+    parts: list[str] = []
+    values: list[str] = []
+    for i in range(0, length, 200):
+        value = GLUED_VALUES[(i // 200) % len(GLUED_VALUES)]
+        parts.append(filler[i : i + 200 - len(value) - 2] + "x" + value + "y")
+        values.append(value)
+    return "".join(parts), values
+
+
+def test_glued_letters_and_digits_with_no_identifier_are_read_in_linear_time() -> None:
+    text = _glued_filler(100_000)
+    assert find(text) == []
+    assert min(_timed(text) for _ in range(3)) < 0.4
+
+
+def test_an_identifier_glued_every_200_characters_is_found_in_linear_time() -> None:
+    text, values = _glued_text(100_000)
+    spans = find(text)
+    assert len(spans) == len(values)
+    for span, value in zip(spans, values, strict=True):
+        assert value in text[span.start : span.end]
+    assert min(_timed(text) for _ in range(3)) < 0.4

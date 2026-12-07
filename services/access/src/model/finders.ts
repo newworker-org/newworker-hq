@@ -17,6 +17,13 @@
 // (WS without \r and \n, Python's `[^\S\r\n]`). eval/pii/parity.ornek.json, made by Python,
 // holds the two copies equal over every separator. Every pattern runs in linear time: bounded
 // repeats only, no nested quantifiers.
+//
+// Glued values: a value is found when a letter, a digit or a sign touches it, by its own grammar
+// and check, never by a word boundary alone. An IBAN ends where its country's length ends, so
+// letters or digits may touch it on either side. A T.C. number, a phone and a card are digits, so
+// only another digit (or a "+") touching them hides them: letters and signs do not. An e-mail
+// address takes at most 64 characters before its @, and anything may follow its last letter. A
+// plate keeps its boundaries: a province and a few letters inside a word are too common.
 
 import type { PiiKind } from "@hq/contracts";
 
@@ -45,19 +52,15 @@ function charClass(re: RegExp): (c: string) => boolean {
   };
 }
 
-const ALNUM = /[\p{L}\p{N}]/u;
 const isSpace = charClass(WS_ONE);
-const isAlnumAt = (text: string, i: number): boolean => {
-  const cp = text.codePointAt(i);
-  return cp !== undefined && ALNUM.test(String.fromCodePoint(cp));
-};
 
-// --- IBAN: two letters, two digits, 11 to 30 more, compact or in groups of 4 ---------------
+// --- IBAN: two letters, two digits, then as many more as its country's IBAN holds, compact or
+// in groups of 4 ---------------------------------------------------------------------------------
 
-const IBAN = new RegExp(
-  `(?<![\\p{L}\\p{N}])[A-Z]{2}[0-9]{2}(?:${WS}?[A-Z0-9]{4}){2,7}(?:${WS}?[A-Z0-9]{1,3})?`,
-  "gu",
-);
+const IBAN_START = /[A-Z]{2}[0-9]{2}/gu;
+const IBAN_COMPACT = /[A-Z0-9]{1,30}/uy;
+const isIbanChar = (c: string | undefined) =>
+  c !== undefined && ((c >= "A" && c <= "Z") || (c >= "0" && c <= "9")) && c.length === 1;
 
 // IBAN length by country code, as the SWIFT IBAN Registry publishes them (same table as
 // personal.py: no banks, no bank codes).
@@ -82,35 +85,50 @@ function ibanOk(compact: string): boolean {
   if (IBAN_LENGTH[compact.slice(0, 2)] !== compact.length) return false;
   const moved = compact.slice(4) + compact.slice(0, 4);
   let rest = 0;
-  for (const c of moved) {
-    for (const d of String(Number.parseInt(c, 36))) rest = (rest * 10 + Number(d)) % 97;
+  for (let i = 0; i < moved.length; i++) {
+    const k = moved.charCodeAt(i);
+    // A digit is itself; a capital is two digits, A 10 to Z 35.
+    rest = k <= 57 ? (rest * 10 + (k - 48)) % 97 : (rest * 100 + (k - 55)) % 97;
   }
   return rest === 1;
 }
 
+/** Where the IBAN whose country code is at `at` ends: after `length` capitals and digits, one
+ * white space allowed before each group of 4. -1 when it is not one (shape or check). A white
+ * space is one UTF-16 unit, as every character of WS is. */
+function ibanEnd(body: string, at: number, length: number): number {
+  const n = body.length;
+  if ((sticky(IBAN_COMPACT, body, at + 4)?.[0].length ?? 0) >= length - 4) {
+    // Written compact: no walk needed.
+    return ibanOk(body.slice(at, at + length)) ? at + length : -1;
+  }
+  let q = at + 4;
+  for (let count = 4; count < length; count++) {
+    if (count % 4 === 0 && q + 1 < n && isSpace(body.charAt(q)) && isIbanChar(body[q + 1])) q++;
+    if (q >= n || !isIbanChar(body[q])) return -1;
+    q++;
+  }
+  return ibanOk(compactOf(body.slice(at, q))) ? q : -1;
+}
+
+/** Each place with two capitals and two digits is read on for its country's length, whatever
+ * touches it on either side: the length and the mod 97 check decide. At most 34 characters and 8
+ * spaces are read from each place, so the time grows with the length of the text. */
 function ibanSpans(body: string): Found[] {
   const found: Found[] = [];
   let pos = 0;
   for (;;) {
-    IBAN.lastIndex = pos;
-    const m = IBAN.exec(body);
+    IBAN_START.lastIndex = pos;
+    const m = IBAN_START.exec(body);
     if (m === null) break;
-    const text = m[0];
     const at = m.index;
-    // A following capital word can join the match: try it shorter, by whole trailing groups,
-    // down to 15 characters.
-    const ends: number[] = [];
-    for (let i = text.length - 1; i > 0; i--) if (isSpace(text.charAt(i))) ends.push(i);
-    pos = at + 1; // on failure, every later start is tried too
-    for (const cut of [text.length, ...ends]) {
-      const compact = compactOf(text.slice(0, cut));
-      if (compact.length < 15) break;
-      const after = at + cut >= body.length ? "" : body.charAt(at + cut);
-      if ((after === "" || !isAlnumAt(body, at + cut)) && ibanOk(compact)) {
-        found.push({ kind: "iban", start: at, end: at + cut });
-        pos = at + cut;
-        break;
-      }
+    const length = IBAN_LENGTH[body.slice(at, at + 2)];
+    const end = length === undefined ? -1 : ibanEnd(body, at, length);
+    if (end < 0) {
+      pos = at + 1;
+    } else {
+      found.push({ kind: "iban", start: at, end });
+      pos = end;
     }
   }
   return found;
@@ -119,7 +137,7 @@ function ibanSpans(body: string): Found[] {
 // --- T.C. kimlik no: 11 digits, two check digits ---------------------------------------------
 
 const TC = new RegExp(
-  `(?<![\\p{L}\\p{N}+])(?:[1-9][0-9]{10}|[1-9][0-9]{2}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{2})(?![0-9])`,
+  `(?<![0-9+])(?:[1-9][0-9]{10}|[1-9][0-9]{2}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{2})(?![0-9])`,
   "gu",
 );
 
@@ -146,7 +164,7 @@ function tcSpans(body: string): Found[] {
 
 const SEP = `(?:${WS}|[.-])`;
 const PHONE = new RegExp(
-  `(?<![\\p{L}\\p{N}+])(?:\\(0[2-5][0-9]{2}\\)|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?(?:\\([2-5][0-9]{2}\\)|[2-5][0-9]{2}))${SEP}?[0-9]{3}${SEP}?[0-9]{2}${SEP}?[0-9]{2}(?![0-9])`,
+  `(?<![0-9+])(?:\\(0[2-5][0-9]{2}\\)|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?(?:\\([2-5][0-9]{2}\\)|[2-5][0-9]{2}))${SEP}?[0-9]{3}${SEP}?[0-9]{2}${SEP}?[0-9]{2}(?![0-9])`,
   "gu",
 );
 
@@ -172,24 +190,40 @@ function phoneSpans(body: string): Found[] {
 
 // --- E-mail ------------------------------------------------------------------------------------
 
-const EMAIL =
-  /(?<![\p{L}\p{N}_.%+-])[\p{L}\p{N}_.%+-]{1,64}@(?:[\p{L}\p{N}](?:[\p{L}\p{N}]|-){0,62}\.){1,8}[\p{L}\p{No}\p{Nl}]{2,24}(?![\p{L}\p{N}_-])/gu;
+// The part after the @: up to 8 labels, each followed by a dot, then 2 to 24 letters. Sticky.
+const DOMAIN = /(?:[\p{L}\p{N}](?:[\p{L}\p{N}]|-){0,62}\.){1,8}[\p{L}\p{No}\p{Nl}]{2,24}/uy;
 
 const dotsOk = (part: string) =>
   part !== "" && !part.startsWith(".") && !part.endsWith(".") && !part.includes("..");
 
+/** From each @: back over at most 64 characters an address's first part is written in (never
+ * into the address before), forward over its domain. Anything may touch either end. The 64 are
+ * counted in code points, as personal.py counts them. */
 function emailSpans(body: string): Found[] {
   if (!body.includes("@")) return [];
   const found: Found[] = [];
-  for (const m of body.matchAll(EMAIL)) {
-    let text = m[0];
-    let n = text.length;
-    while (n > 0 && (text.charAt(n - 1) === "." || text.charAt(n - 1) === ",")) n--;
-    text = text.slice(0, n);
-    const cut = text.indexOf("@");
-    if (dotsOk(text.slice(0, cut)) && dotsOk(text.slice(cut + 1))) {
-      found.push({ kind: "email", start: m.index, end: m.index + text.length });
+  let done = 0;
+  for (let a = body.indexOf("@"); a >= 0; ) {
+    let first = a;
+    for (let k = 0; k < 64 && first > done; k++) {
+      const low = body.charCodeAt(first - 1);
+      const wide = low >= 0xdc00 && low <= 0xdfff && first - 2 >= done;
+      const c = wide ? body.slice(first - 2, first) : body.charAt(first - 1);
+      if (!LOCAL_CHAR(c)) break;
+      first -= c.length;
     }
+    while (first < a && body.charAt(first) === ".") first++;
+    DOMAIN.lastIndex = a + 1;
+    const m = first < a ? DOMAIN.exec(body) : null;
+    if (m !== null) {
+      let end = a + 1 + m[0].length;
+      while (end > a + 1 && (body.charAt(end - 1) === "." || body.charAt(end - 1) === ",")) end--;
+      if (dotsOk(body.slice(first, a)) && dotsOk(body.slice(a + 1, end))) {
+        found.push({ kind: "email", start: first, end });
+        done = end;
+      }
+    }
+    a = body.indexOf("@", Math.max(a + 1, done));
   }
   return found;
 }
@@ -220,11 +254,11 @@ function plateSpans(body: string): Found[] {
 
 // --- Card: 13 to 19 digits, whole or in groups split by one space or dash, Luhn check ----------
 
-const CARD = /(?<![\p{L}\p{N}_+-])[0-9]{13,19}(?![\p{L}\p{N}_])/gu;
+const CARD = /(?<![0-9+])[0-9]{13,19}(?![0-9])/gu;
 // A whole run of groups of 1 to 6 digits split by one kind of separator. A card is searched for
 // inside the run, a window of at most 7 groups at a time.
 const RUN = new RegExp(
-  `(?<![\\p{L}\\p{N}_+-])[0-9]{1,6}(?<sep>-|${WS_LINE})[0-9]{1,6}(?:\\k<sep>[0-9]{1,6})*(?![\\p{L}\\p{N}_])`,
+  `(?<![0-9+])[0-9]{1,6}(?<sep>-|${WS_LINE})[0-9]{1,6}(?:\\k<sep>[0-9]{1,6})*(?![0-9])`,
   "gu",
 );
 const MAX_GROUPS = 7;
@@ -348,31 +382,34 @@ const KIND_ORDER: Record<PiiKind, number> = {
 };
 // The character before a value that hides its start from its finder (the finder's lookbehind),
 // and the character after it that hides its end (the finder's lookahead).
+// (Nothing hides an IBAN, and nothing after an e-mail address hides its end.)
+const nothing = (_c: string) => false;
 const BEFORE: Record<PiiKind, (c: string) => boolean> = {
-  iban: charClass(/^[\p{L}\p{N}]$/u),
-  tc_kimlik: charClass(/^[\p{L}\p{N}+]$/u),
-  phone: charClass(/^[\p{L}\p{N}+]$/u),
+  iban: nothing,
+  tc_kimlik: charClass(/^[0-9+]$/u),
+  phone: charClass(/^[0-9+]$/u),
   email: charClass(/^[\p{L}\p{N}_.%+-]$/u),
   plate: charClass(/^[\p{L}\p{N}_]$/u),
-  card: charClass(/^[\p{L}\p{N}_+-]$/u),
+  card: charClass(/^[0-9+]$/u),
 };
 const AFTER: Record<PiiKind, (c: string) => boolean> = {
-  iban: charClass(/^[\p{L}\p{N}]$/u),
+  iban: nothing,
   tc_kimlik: charClass(/^[0-9]$/u),
   phone: charClass(/^[0-9]$/u),
-  email: charClass(/^[\p{L}\p{N}_-]$/u),
+  email: nothing,
   plate: charClass(/^[\p{L}\p{N}_]$/u),
-  card: charClass(/^[\p{L}\p{N}_]$/u),
+  card: charClass(/^[0-9]$/u),
 };
 // A place where a value other than an e-mail may start with its own boundary before it: the head
-// of a T.C. number, a phone, a plate, an IBAN or a card (whole, or its first group).
+// of a T.C. number, a phone, a plate, an IBAN or a card (whole, or its first group). A head after
+// a letter is a place too: BEFORE then says which kinds may start there.
 const HEAD = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?=` +
+  `(?<![0-9])(?=` +
     `[1-9][0-9]{10}|[1-9][0-9]{2}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{2}` +
     `|\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]` +
     `|(?:0[1-9]|[1-7][0-9]|8[01])${WS_LINE}[A-Z]` +
-    `|[A-Z]{2}[0-9]{2}` +
-    `|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|${WS_LINE})[0-9])`,
+    `|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|${WS_LINE})[0-9])` +
+    `|(?=[A-Z]{2}[0-9]{2})`,
   "gu",
 );
 const STARTS = new Set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+(");
@@ -449,25 +486,17 @@ const ENDS: [PiiKind, string, (t: Points, p: number, keep: (q: number) => boolea
       "iban",
       "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
       (t, p, keep) => {
-        // After as many letters and digits as its country's IBAN holds, in groups split by one
-        // white space or none.
-        if (sticky(IBAN_HEAD, t.text, t.unit[p] as number) === null) return [];
+        // After as many letters and digits as its country's IBAN holds, one white space allowed
+        // before each group of 4: the same reading as ibanSpans. Each of those characters is
+        // one UTF-16 unit, so the end in units is the end in code points.
+        const at = t.unit[p] as number;
+        if (sticky(IBAN_HEAD, t.text, at) === null) return [];
         const length = IBAN_LENGTH[t.slice(p, p + 2)];
         if (length === undefined) return [];
-        let q = p;
-        let count = 0;
-        let space = false;
-        while (q < t.length && count < length) {
-          const c = t.chars[q] as string;
-          if ((c >= "A" && c <= "Z") || isDigit(c)) {
-            count++;
-            space = false;
-          } else if (isSpace(c) && !space) {
-            space = true;
-          } else break;
-          q++;
-        }
-        return count === length && keep(q) && whole(ibanSpans, t.slice(p, q)) ? [q] : [];
+        const end = ibanEnd(t.text, at, length);
+        if (end < 0) return [];
+        const q = p + (end - at);
+        return keep(q) ? [q] : [];
       },
     ],
     [

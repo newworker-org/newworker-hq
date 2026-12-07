@@ -68,13 +68,20 @@ def _iban_ok(compact: str) -> bool:
     if _IBAN_LENGTH.get(compact[:2]) != len(compact):
         return False
     moved = compact[4:] + compact[:4]
-    return int("".join(str(int(c, 36)) for c in moved)) % 97 == 1
+    return int(moved.translate(_IBAN_DIGITS)) % 97 == 1
+
+
+# Each capital as the number mod 97 reads it: A is 10, Z is 35.
+_IBAN_DIGITS = str.maketrans({chr(c): str(c - 55) for c in range(ord("A"), ord("Z") + 1)})
+_IBAN_COMPACT = re.compile(r"[A-Z0-9]+")
 
 
 def _iban_end(body: str, at: int, length: int) -> int:
     """Where the IBAN whose country code is at `at` ends: after `length` capitals and digits, one
     white space allowed before each group of 4. -1 when it is not one (shape or check)."""
     n = len(body)
+    if _IBAN_COMPACT.fullmatch(body, at + 4, at + length):  # written compact: no walk needed
+        return at + length if _iban_ok(body[at : at + length]) else -1
     q, count = at + 4, 4
     while count < length:
         if count % 4 == 0 and q + 1 < n and body[q].isspace() and _IBAN_CHAR[body[q + 1]]:
@@ -454,26 +461,15 @@ def _plate_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
 
 def _iban_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
     """Where an IBAN that starts at p ends, read alone: after as many letters and digits as its
-    country's IBAN holds, in groups split by one white space or none."""
+    country's IBAN holds, one white space allowed before each group of 4."""
     if not _IBAN_HEAD.match(body, p):
         return []
     length = _IBAN_LENGTH.get(body[p : p + 2])
     if length is None:
         return []
-    n = len(body)
-    q, count, space = p, 0, False
-    while q < n and count < length:
-        c = body[q]
-        if "A" <= c <= "Z" or "0" <= c <= "9":
-            count, space = count + 1, False
-        elif c.isspace() and not space:
-            space = True
-        else:
-            break
-        q += 1
-    if count == length and keep(q) and _whole(_iban_spans, body[p:q]):
-        return [q]
-    return []
+    # The same reading as _iban_spans: read alone, the piece from p to q is one IBAN.
+    q = _iban_end(body, p, length)
+    return [q] if q >= 0 and keep(q) else []
 
 
 def _card_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:

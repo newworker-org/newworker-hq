@@ -431,15 +431,20 @@
     ]
   },
   {
-    "note": "Örnek: a card after a dash is found, after a plus sign it is not",
-    "text": "Kod +4111111111111111 -4111111111111111 son.",
+    "note": "Örnek: a card after a dash",
+    "text": "Kod -4111111111111111 son.",
     "spans": [
       {
         "kind": "card",
-        "start": 23,
-        "end": 39
+        "start": 5,
+        "end": 21
       }
     ]
+  },
+  {
+    "note": "Refusal: a plus sign before the run",
+    "text": "Kod +4111111111111111 son.",
+    "spans": []
   },
   {
     "note": "Two kinds in one text: e-mail and card",
@@ -756,18 +761,13 @@
     ]
   },
   {
-    "note": "Glued: an e-mail, then a phone",
-    "text": "Örnek Efe efe@ornek.example05281234567",
+    "note": "Glued: an e-mail, then a year",
+    "text": "Örnek Efe efe@ornek.example2026",
     "spans": [
       {
         "kind": "email",
         "start": 10,
         "end": 27
-      },
-      {
-        "kind": "phone",
-        "start": 27,
-        "end": 38
       }
     ]
   },

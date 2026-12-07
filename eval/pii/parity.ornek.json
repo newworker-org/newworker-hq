@@ -7345,184 +7345,364 @@
     ]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not",
-    "text": "Kod +4111111111111111 -4111111111111111 son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash",
+    "text": "Kod -4111111111111111 son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+0009]",
-    "text": "Kod\t+4111111111111111\t-4111111111111111\tson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+0009]",
+    "text": "Kod\t-4111111111111111\tson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+000A]",
-    "text": "Kod\n+4111111111111111\n-4111111111111111\nson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+000A]",
+    "text": "Kod\n-4111111111111111\nson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+000B]",
-    "text": "Kod\u000b+4111111111111111\u000b-4111111111111111\u000bson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+000B]",
+    "text": "Kod\u000b-4111111111111111\u000bson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+000C]",
-    "text": "Kod\f+4111111111111111\f-4111111111111111\fson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+000C]",
+    "text": "Kod\f-4111111111111111\fson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+000D]",
-    "text": "Kod\r+4111111111111111\r-4111111111111111\rson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+000D]",
+    "text": "Kod\r-4111111111111111\rson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+001C]",
-    "text": "Kod\u001c+4111111111111111\u001c-4111111111111111\u001cson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+001C]",
+    "text": "Kod\u001c-4111111111111111\u001cson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+001D]",
-    "text": "Kod\u001d+4111111111111111\u001d-4111111111111111\u001dson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+001D]",
+    "text": "Kod\u001d-4111111111111111\u001dson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+001E]",
-    "text": "Kod\u001e+4111111111111111\u001e-4111111111111111\u001eson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+001E]",
+    "text": "Kod\u001e-4111111111111111\u001eson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+001F]",
-    "text": "Kod\u001f+4111111111111111\u001f-4111111111111111\u001fson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+001F]",
+    "text": "Kod\u001f-4111111111111111\u001fson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+0085]",
-    "text": "Kod\u0085+4111111111111111\u0085-4111111111111111\u0085son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+0085]",
+    "text": "Kod\u0085-4111111111111111\u0085son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+00A0]",
-    "text": "Kod\u00a0+4111111111111111\u00a0-4111111111111111\u00a0son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+00A0]",
+    "text": "Kod\u00a0-4111111111111111\u00a0son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+1680]",
-    "text": "Kod\u1680+4111111111111111\u1680-4111111111111111\u1680son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+1680]",
+    "text": "Kod\u1680-4111111111111111\u1680son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+2000]",
-    "text": "Kod\u2000+4111111111111111\u2000-4111111111111111\u2000son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+2000]",
+    "text": "Kod\u2000-4111111111111111\u2000son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+2001]",
-    "text": "Kod\u2001+4111111111111111\u2001-4111111111111111\u2001son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+2001]",
+    "text": "Kod\u2001-4111111111111111\u2001son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+2002]",
-    "text": "Kod\u2002+4111111111111111\u2002-4111111111111111\u2002son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+2002]",
+    "text": "Kod\u2002-4111111111111111\u2002son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+2003]",
-    "text": "Kod\u2003+4111111111111111\u2003-4111111111111111\u2003son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+2003]",
+    "text": "Kod\u2003-4111111111111111\u2003son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+2004]",
-    "text": "Kod\u2004+4111111111111111\u2004-4111111111111111\u2004son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+2004]",
+    "text": "Kod\u2004-4111111111111111\u2004son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+2005]",
-    "text": "Kod\u2005+4111111111111111\u2005-4111111111111111\u2005son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+2005]",
+    "text": "Kod\u2005-4111111111111111\u2005son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+2006]",
-    "text": "Kod\u2006+4111111111111111\u2006-4111111111111111\u2006son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+2006]",
+    "text": "Kod\u2006-4111111111111111\u2006son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+2007]",
-    "text": "Kod\u2007+4111111111111111\u2007-4111111111111111\u2007son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+2007]",
+    "text": "Kod\u2007-4111111111111111\u2007son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+2008]",
-    "text": "Kod\u2008+4111111111111111\u2008-4111111111111111\u2008son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+2008]",
+    "text": "Kod\u2008-4111111111111111\u2008son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+2009]",
-    "text": "Kod\u2009+4111111111111111\u2009-4111111111111111\u2009son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+2009]",
+    "text": "Kod\u2009-4111111111111111\u2009son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+200A]",
-    "text": "Kod\u200a+4111111111111111\u200a-4111111111111111\u200ason.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+200A]",
+    "text": "Kod\u200a-4111111111111111\u200ason.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+2028]",
-    "text": "Kod\u2028+4111111111111111\u2028-4111111111111111\u2028son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+2028]",
+    "text": "Kod\u2028-4111111111111111\u2028son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+2029]",
-    "text": "Kod\u2029+4111111111111111\u2029-4111111111111111\u2029son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+2029]",
+    "text": "Kod\u2029-4111111111111111\u2029son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+202F]",
-    "text": "Kod\u202f+4111111111111111\u202f-4111111111111111\u202fson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+202F]",
+    "text": "Kod\u202f-4111111111111111\u202fson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+205F]",
-    "text": "Kod\u205f+4111111111111111\u205f-4111111111111111\u205fson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+205F]",
+    "text": "Kod\u205f-4111111111111111\u205fson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+3000]",
-    "text": "Kod\u3000+4111111111111111\u3000-4111111111111111\u3000son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+3000]",
+    "text": "Kod\u3000-4111111111111111\u3000son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+180E]",
-    "text": "Kod\u180e+4111111111111111\u180e-4111111111111111\u180eson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+180E]",
+    "text": "Kod\u180e-4111111111111111\u180eson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+200B]",
-    "text": "Kod\u200b+4111111111111111\u200b-4111111111111111\u200bson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+200B]",
+    "text": "Kod\u200b-4111111111111111\u200bson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+200C]",
-    "text": "Kod\u200c+4111111111111111\u200c-4111111111111111\u200cson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+200C]",
+    "text": "Kod\u200c-4111111111111111\u200cson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+200D]",
-    "text": "Kod\u200d+4111111111111111\u200d-4111111111111111\u200dson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+200D]",
+    "text": "Kod\u200d-4111111111111111\u200dson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+2060]",
-    "text": "Kod\u2060+4111111111111111\u2060-4111111111111111\u2060son.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+2060]",
+    "text": "Kod\u2060-4111111111111111\u2060son.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+FEFF]",
-    "text": "Kod\ufeff+4111111111111111\ufeff-4111111111111111\ufeffson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+FEFF]",
+    "text": "Kod\ufeff-4111111111111111\ufeffson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
   },
   {
-    "note": "\u00d6rnek: a card after a dash is found, after a plus sign it is not [U+00AD]",
-    "text": "Kod\u00ad+4111111111111111\u00ad-4111111111111111\u00adson.",
-    "spans": [{ "kind": "card", "start": 23, "end": 39 }]
+    "note": "\u00d6rnek: a card after a dash [U+00AD]",
+    "text": "Kod\u00ad-4111111111111111\u00adson.",
+    "spans": [{ "kind": "card", "start": 5, "end": 21 }]
+  },
+  {
+    "note": "Refusal: a plus sign before the run",
+    "text": "Kod +4111111111111111 son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+0009]",
+    "text": "Kod\t+4111111111111111\tson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+000A]",
+    "text": "Kod\n+4111111111111111\nson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+000B]",
+    "text": "Kod\u000b+4111111111111111\u000bson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+000C]",
+    "text": "Kod\f+4111111111111111\fson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+000D]",
+    "text": "Kod\r+4111111111111111\rson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+001C]",
+    "text": "Kod\u001c+4111111111111111\u001cson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+001D]",
+    "text": "Kod\u001d+4111111111111111\u001dson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+001E]",
+    "text": "Kod\u001e+4111111111111111\u001eson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+001F]",
+    "text": "Kod\u001f+4111111111111111\u001fson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+0085]",
+    "text": "Kod\u0085+4111111111111111\u0085son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+00A0]",
+    "text": "Kod\u00a0+4111111111111111\u00a0son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+1680]",
+    "text": "Kod\u1680+4111111111111111\u1680son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+2000]",
+    "text": "Kod\u2000+4111111111111111\u2000son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+2001]",
+    "text": "Kod\u2001+4111111111111111\u2001son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+2002]",
+    "text": "Kod\u2002+4111111111111111\u2002son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+2003]",
+    "text": "Kod\u2003+4111111111111111\u2003son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+2004]",
+    "text": "Kod\u2004+4111111111111111\u2004son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+2005]",
+    "text": "Kod\u2005+4111111111111111\u2005son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+2006]",
+    "text": "Kod\u2006+4111111111111111\u2006son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+2007]",
+    "text": "Kod\u2007+4111111111111111\u2007son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+2008]",
+    "text": "Kod\u2008+4111111111111111\u2008son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+2009]",
+    "text": "Kod\u2009+4111111111111111\u2009son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+200A]",
+    "text": "Kod\u200a+4111111111111111\u200ason.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+2028]",
+    "text": "Kod\u2028+4111111111111111\u2028son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+2029]",
+    "text": "Kod\u2029+4111111111111111\u2029son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+202F]",
+    "text": "Kod\u202f+4111111111111111\u202fson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+205F]",
+    "text": "Kod\u205f+4111111111111111\u205fson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+3000]",
+    "text": "Kod\u3000+4111111111111111\u3000son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+180E]",
+    "text": "Kod\u180e+4111111111111111\u180eson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+200B]",
+    "text": "Kod\u200b+4111111111111111\u200bson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+200C]",
+    "text": "Kod\u200c+4111111111111111\u200cson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+200D]",
+    "text": "Kod\u200d+4111111111111111\u200dson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+2060]",
+    "text": "Kod\u2060+4111111111111111\u2060son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+FEFF]",
+    "text": "Kod\ufeff+4111111111111111\ufeffson.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a plus sign before the run [U+00AD]",
+    "text": "Kod\u00ad+4111111111111111\u00adson.",
+    "spans": []
   },
   {
     "note": "Two kinds in one text: e-mail and card",
@@ -12841,292 +13021,184 @@
     "spans": [{ "kind": "email", "start": 10, "end": 30 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone",
-    "text": "\u00d6rnek Efe efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year",
+    "text": "\u00d6rnek Efe efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+0009]",
-    "text": "\u00d6rnek\tEfe\tefe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+0009]",
+    "text": "\u00d6rnek\tEfe\tefe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+000A]",
-    "text": "\u00d6rnek\nEfe\nefe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+000A]",
+    "text": "\u00d6rnek\nEfe\nefe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+000B]",
-    "text": "\u00d6rnek\u000bEfe\u000befe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+000B]",
+    "text": "\u00d6rnek\u000bEfe\u000befe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+000C]",
-    "text": "\u00d6rnek\fEfe\fefe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+000C]",
+    "text": "\u00d6rnek\fEfe\fefe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+000D]",
-    "text": "\u00d6rnek\rEfe\refe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+000D]",
+    "text": "\u00d6rnek\rEfe\refe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+001C]",
-    "text": "\u00d6rnek\u001cEfe\u001cefe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+001C]",
+    "text": "\u00d6rnek\u001cEfe\u001cefe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+001D]",
-    "text": "\u00d6rnek\u001dEfe\u001defe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+001D]",
+    "text": "\u00d6rnek\u001dEfe\u001defe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+001E]",
-    "text": "\u00d6rnek\u001eEfe\u001eefe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+001E]",
+    "text": "\u00d6rnek\u001eEfe\u001eefe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+001F]",
-    "text": "\u00d6rnek\u001fEfe\u001fefe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+001F]",
+    "text": "\u00d6rnek\u001fEfe\u001fefe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+0085]",
-    "text": "\u00d6rnek\u0085Efe\u0085efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+0085]",
+    "text": "\u00d6rnek\u0085Efe\u0085efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+00A0]",
-    "text": "\u00d6rnek\u00a0Efe\u00a0efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+00A0]",
+    "text": "\u00d6rnek\u00a0Efe\u00a0efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+1680]",
-    "text": "\u00d6rnek\u1680Efe\u1680efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+1680]",
+    "text": "\u00d6rnek\u1680Efe\u1680efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+2000]",
-    "text": "\u00d6rnek\u2000Efe\u2000efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+2000]",
+    "text": "\u00d6rnek\u2000Efe\u2000efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+2001]",
-    "text": "\u00d6rnek\u2001Efe\u2001efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+2001]",
+    "text": "\u00d6rnek\u2001Efe\u2001efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+2002]",
-    "text": "\u00d6rnek\u2002Efe\u2002efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+2002]",
+    "text": "\u00d6rnek\u2002Efe\u2002efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+2003]",
-    "text": "\u00d6rnek\u2003Efe\u2003efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+2003]",
+    "text": "\u00d6rnek\u2003Efe\u2003efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+2004]",
-    "text": "\u00d6rnek\u2004Efe\u2004efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+2004]",
+    "text": "\u00d6rnek\u2004Efe\u2004efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+2005]",
-    "text": "\u00d6rnek\u2005Efe\u2005efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+2005]",
+    "text": "\u00d6rnek\u2005Efe\u2005efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+2006]",
-    "text": "\u00d6rnek\u2006Efe\u2006efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+2006]",
+    "text": "\u00d6rnek\u2006Efe\u2006efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+2007]",
-    "text": "\u00d6rnek\u2007Efe\u2007efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+2007]",
+    "text": "\u00d6rnek\u2007Efe\u2007efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+2008]",
-    "text": "\u00d6rnek\u2008Efe\u2008efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+2008]",
+    "text": "\u00d6rnek\u2008Efe\u2008efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+2009]",
-    "text": "\u00d6rnek\u2009Efe\u2009efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+2009]",
+    "text": "\u00d6rnek\u2009Efe\u2009efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+200A]",
-    "text": "\u00d6rnek\u200aEfe\u200aefe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+200A]",
+    "text": "\u00d6rnek\u200aEfe\u200aefe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+2028]",
-    "text": "\u00d6rnek\u2028Efe\u2028efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+2028]",
+    "text": "\u00d6rnek\u2028Efe\u2028efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+2029]",
-    "text": "\u00d6rnek\u2029Efe\u2029efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+2029]",
+    "text": "\u00d6rnek\u2029Efe\u2029efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+202F]",
-    "text": "\u00d6rnek\u202fEfe\u202fefe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+202F]",
+    "text": "\u00d6rnek\u202fEfe\u202fefe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+205F]",
-    "text": "\u00d6rnek\u205fEfe\u205fefe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+205F]",
+    "text": "\u00d6rnek\u205fEfe\u205fefe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+3000]",
-    "text": "\u00d6rnek\u3000Efe\u3000efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+3000]",
+    "text": "\u00d6rnek\u3000Efe\u3000efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+180E]",
-    "text": "\u00d6rnek\u180eEfe\u180eefe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+180E]",
+    "text": "\u00d6rnek\u180eEfe\u180eefe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+200B]",
-    "text": "\u00d6rnek\u200bEfe\u200befe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+200B]",
+    "text": "\u00d6rnek\u200bEfe\u200befe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+200C]",
-    "text": "\u00d6rnek\u200cEfe\u200cefe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+200C]",
+    "text": "\u00d6rnek\u200cEfe\u200cefe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+200D]",
-    "text": "\u00d6rnek\u200dEfe\u200defe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+200D]",
+    "text": "\u00d6rnek\u200dEfe\u200defe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+2060]",
-    "text": "\u00d6rnek\u2060Efe\u2060efe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+2060]",
+    "text": "\u00d6rnek\u2060Efe\u2060efe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+FEFF]",
-    "text": "\u00d6rnek\ufeffEfe\ufeffefe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+FEFF]",
+    "text": "\u00d6rnek\ufeffEfe\ufeffefe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
-    "note": "Glued: an e-mail, then a phone [U+00AD]",
-    "text": "\u00d6rnek\u00adEfe\u00adefe@ornek.example05281234567",
-    "spans": [
-      { "kind": "email", "start": 10, "end": 27 },
-      { "kind": "phone", "start": 27, "end": 38 }
-    ]
+    "note": "Glued: an e-mail, then a year [U+00AD]",
+    "text": "\u00d6rnek\u00adEfe\u00adefe@ornek.example2026",
+    "spans": [{ "kind": "email", "start": 10, "end": 27 }]
   },
   {
     "note": "Glued: an e-mail after a long word",
@@ -16097,6 +16169,14 @@
   },
   {
     "note": "touching pair: card 1 then email 6",
+    "text": "\u00d6rnek: 4111111111111111efe@ornek.example son.",
+    "spans": [
+      { "kind": "card", "start": 7, "end": 23 },
+      { "kind": "email", "start": 23, "end": 40 }
+    ]
+  },
+  {
+    "note": "touching pair: card 1 then email 7",
     "text": "\u00d6rnek: 4111111111111111xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxefe@ornek.example son.",
     "spans": [
       { "kind": "card", "start": 7, "end": 23 },
@@ -16799,6 +16879,14 @@
   },
   {
     "note": "touching pair: email 6 then card 1",
+    "text": "\u00d6rnek: efe@ornek.example4111111111111111 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 24 },
+      { "kind": "card", "start": 24, "end": 40 }
+    ]
+  },
+  {
+    "note": "touching pair: email 7 then card 1",
     "text": "\u00d6rnek: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxefe@ornek.example4111111111111111 son.",
     "spans": [
       { "kind": "email", "start": 7, "end": 85 },
@@ -16951,6 +17039,14 @@
   },
   {
     "note": "touching pair: email 6 then email 1",
+    "text": "\u00d6rnek: efe@ornek.exampleali.veli@ornek.example son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 31 },
+      { "kind": "email", "start": 31, "end": 46 }
+    ]
+  },
+  {
+    "note": "touching pair: email 7 then email 1",
     "text": "\u00d6rnek: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxefe@ornek.exampleali.veli@ornek.example son.",
     "spans": [
       { "kind": "email", "start": 7, "end": 92 },
@@ -16991,6 +17087,14 @@
   },
   {
     "note": "touching pair: email 1 then email 6",
+    "text": "\u00d6rnek: ali.veli@ornek.exampleefe@ornek.example son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 31 },
+      { "kind": "email", "start": 31, "end": 46 }
+    ]
+  },
+  {
+    "note": "touching pair: email 1 then email 7",
     "text": "\u00d6rnek: ali.veli@ornek.examplexxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxefe@ornek.example son.",
     "spans": [
       { "kind": "email", "start": 7, "end": 46 },
@@ -17039,6 +17143,14 @@
   },
   {
     "note": "touching pair: email 6 then iban 1",
+    "text": "\u00d6rnek: efe@ornek.exampleTR140000000123456789012345 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 24 },
+      { "kind": "iban", "start": 24, "end": 50 }
+    ]
+  },
+  {
+    "note": "touching pair: email 7 then iban 1",
     "text": "\u00d6rnek: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxefe@ornek.exampleTR140000000123456789012345 son.",
     "spans": [
       { "kind": "email", "start": 7, "end": 85 },
@@ -17151,6 +17263,14 @@
   },
   {
     "note": "touching pair: email 6 then phone 1",
+    "text": "\u00d6rnek: efe@ornek.example0528 123 45 67 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 24 },
+      { "kind": "phone", "start": 24, "end": 38 }
+    ]
+  },
+  {
+    "note": "touching pair: email 7 then phone 1",
     "text": "\u00d6rnek: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxefe@ornek.example0528 123 45 67 son.",
     "spans": [
       { "kind": "email", "start": 7, "end": 85 },
@@ -17335,6 +17455,14 @@
   },
   {
     "note": "touching pair: email 6 then plate 1",
+    "text": "\u00d6rnek: efe@ornek.example34 QX1234 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 24 },
+      { "kind": "plate", "start": 24, "end": 33 }
+    ]
+  },
+  {
+    "note": "touching pair: email 7 then plate 1",
     "text": "\u00d6rnek: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxefe@ornek.example34 QX1234 son.",
     "spans": [
       { "kind": "email", "start": 7, "end": 85 },
@@ -17431,6 +17559,14 @@
   },
   {
     "note": "touching pair: email 6 then tc_kimlik 1",
+    "text": "\u00d6rnek: efe@ornek.example10000000146 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 24 },
+      { "kind": "tc_kimlik", "start": 24, "end": 35 }
+    ]
+  },
+  {
+    "note": "touching pair: email 7 then tc_kimlik 1",
     "text": "\u00d6rnek: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxefe@ornek.example10000000146 son.",
     "spans": [
       { "kind": "email", "start": 7, "end": 85 },
@@ -17677,6 +17813,14 @@
   },
   {
     "note": "touching pair: iban 1 then email 6",
+    "text": "\u00d6rnek: TR140000000123456789012345efe@ornek.example son.",
+    "spans": [
+      { "kind": "iban", "start": 7, "end": 33 },
+      { "kind": "email", "start": 33, "end": 50 }
+    ]
+  },
+  {
+    "note": "touching pair: iban 1 then email 7",
     "text": "\u00d6rnek: TR140000000123456789012345xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxefe@ornek.example son.",
     "spans": [
       { "kind": "iban", "start": 7, "end": 33 },
@@ -18618,6 +18762,14 @@
   },
   {
     "note": "touching pair: phone 1 then email 6",
+    "text": "\u00d6rnek: 0528 123 45 67efe@ornek.example son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 21 },
+      { "kind": "email", "start": 21, "end": 38 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 1 then email 7",
     "text": "\u00d6rnek: 0528 123 45 67xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxefe@ornek.example son.",
     "spans": [
       { "kind": "phone", "start": 7, "end": 21 },
@@ -19722,6 +19874,14 @@
   },
   {
     "note": "touching pair: plate 1 then email 6",
+    "text": "\u00d6rnek: 34 QX1234efe@ornek.example son.",
+    "spans": [
+      { "kind": "plate", "start": 7, "end": 15 },
+      { "kind": "email", "start": 15, "end": 33 }
+    ]
+  },
+  {
+    "note": "touching pair: plate 1 then email 7",
     "text": "\u00d6rnek: 34 QX1234xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxefe@ornek.example son.",
     "spans": [
       { "kind": "plate", "start": 7, "end": 16 },
@@ -20426,6 +20586,14 @@
   },
   {
     "note": "touching pair: tc_kimlik 1 then email 6",
+    "text": "\u00d6rnek: 10000000146efe@ornek.example son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "email", "start": 18, "end": 35 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 1 then email 7",
     "text": "\u00d6rnek: 10000000146xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxefe@ornek.example son.",
     "spans": [
       { "kind": "tc_kimlik", "start": 7, "end": 18 },
