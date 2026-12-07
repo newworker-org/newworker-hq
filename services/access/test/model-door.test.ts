@@ -24,6 +24,7 @@ import {
   dayOf,
   errorText,
   monthOf,
+  neverConnected,
   refusedByProvider,
   withMargin,
 } from "../src/model/index.js";
@@ -312,6 +313,43 @@ describe("the real provider, against a fetch that stays in this process", () => 
     expect(failed).toMatchObject({ status: 529, errorType: "overloaded_error" });
     expect(refusedByProvider(failed)).toBe(true);
     expect(sent).toBe(1);
+  });
+
+  it("second review R2, 5: a connection that never opened was never sent; a lost one may have been", async () => {
+    const throwing =
+      (cause: Error): typeof fetch =>
+      async () => {
+        throw Object.assign(new TypeError("fetch failed"), { cause });
+      };
+    const code = (message: string, c: string) => Object.assign(new Error(message), { code: c });
+    for (const [c, message] of [
+      ["ECONNREFUSED", "connect ECONNREFUSED 127.0.0.1:443"],
+      ["ENOTFOUND", "getaddrinfo ENOTFOUND ornek.example"],
+      ["EAI_AGAIN", "getaddrinfo EAI_AGAIN ornek.example"],
+      ["EHOSTUNREACH", "connect EHOSTUNREACH 10.0.0.1:443"],
+    ] as const) {
+      const provider = anthropicProvider({
+        apiKey: "ornek-key",
+        fetch: throwing(code(message, c)),
+      });
+      const failed = await provider.create(ask).catch((cause: unknown) => cause);
+      expect([c, failed]).toMatchObject([c, { name: "APIConnectionError", status: null }]);
+      expect([c, neverConnected(failed)]).toEqual([c, true]);
+    }
+    for (const cause of [
+      code("read ECONNRESET", "ECONNRESET"),
+      new Error("Network connection lost."),
+      new Error("other side closed"),
+    ]) {
+      const provider = anthropicProvider({ apiKey: "ornek-key", fetch: throwing(cause) });
+      const failed = await provider.create(ask).catch((e: unknown) => e);
+      expect([cause.message, neverConnected(failed)]).toEqual([cause.message, false]);
+    }
+    // A status means the provider answered: never "never connected".
+    expect(neverConnected(Object.assign(providerError(503), { under: "x (ECONNREFUSED)" }))).toBe(
+      false,
+    );
+    expect(neverConnected(null)).toBe(false);
   });
 
   it("an error page from a gateway keeps its status, but has no provider error type", async () => {

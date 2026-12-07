@@ -362,6 +362,41 @@ export function refusedByProvider(cause: unknown): boolean {
   );
 }
 
+/**
+ * Codes of a connection that never opened: the name did not resolve, or the host refused or could not be reached
+ * (Node's and undici's codes). No request left this process, so nothing was billed.
+ */
+const NEVER_CONNECTED_CODES = [
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+] as const;
+const NEVER_CONNECTED = new RegExp(`\\((${NEVER_CONNECTED_CODES.join("|")})\\)`);
+
+/**
+ * Second review R2, finding 5: whether a call failed before its connection opened, so the provider never saw it and
+ * billed nothing (events.md, "Money", rule 4: "may have been billed" is a request that may have reached the
+ * provider). Only an error with no status: by the codes under it (ProviderError.under in ./anthropic.ts, "... (CODE)"),
+ * or the code of an error in its cause chain. A lost connection (ECONNRESET), a timeout or a Worker's "Network
+ * connection lost." may have reached the provider and stay billed at the worst case.
+ */
+export function neverConnected(cause: unknown): boolean {
+  if (statusOf(cause) !== null) return false;
+  const under = (cause as { under?: unknown } | null)?.under;
+  if (typeof under === "string" && NEVER_CONNECTED.test(under)) return true;
+  let at: unknown = cause;
+  for (let depth = 0; depth < 4 && at !== null && at !== undefined; depth += 1) {
+    const code = (at as { code?: unknown }).code;
+    if (typeof code === "string" && (NEVER_CONNECTED_CODES as readonly string[]).includes(code))
+      return true;
+    at = (at as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 /** The status a provider error carries (ProviderError.status in ./anthropic.ts), or null. */
 export function statusOf(cause: unknown): number | null {
   const status = (cause as { status?: unknown } | null)?.status;
@@ -986,8 +1021,8 @@ export function createModel(deps: ModelDeps) {
         result = await call.send();
       } catch (cause) {
         const ended = clock.now();
-        // Refused: the provider billed nothing. Otherwise it may have, and the step costs the hold.
-        const refused = refusedByProvider(cause);
+        // Refused, or never sent: the provider billed nothing. Otherwise it may have, and the step costs the hold.
+        const refused = refusedByProvider(cause) || neverConnected(cause);
         const reason = refused
           ? errorText(cause)
           : `it may have been billed, so it costs its price: ${errorText(cause)}`;
@@ -1040,8 +1075,9 @@ export function createModel(deps: ModelDeps) {
 
     async function failedCall(cause: unknown): Promise<Answer> {
       const ended = clock.now();
-      // Refused: the provider billed nothing. Otherwise it may have, and the step costs the hold.
-      const refused = refusedByProvider(cause);
+      // Refused, or never sent (the connection never opened): the provider billed nothing. Otherwise it may have,
+      // and the step costs the hold.
+      const refused = refusedByProvider(cause) || neverConnected(cause);
       const reason = refused
         ? errorText(cause)
         : `it may have been billed, so it costs its worst case: ${errorText(cause)}`;

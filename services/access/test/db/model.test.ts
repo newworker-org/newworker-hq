@@ -586,6 +586,28 @@ describe("a call that may have been billed", () => {
     await expectWholeHold(taskId, answer, /APIConnectionError: /);
   });
 
+  it("second review R2, 5: a connection refused before it opened costs nothing, and the hold goes", async () => {
+    const taskId = await newTask();
+    const answer = await realModel(async () => {
+      throw Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), {
+          code: "ECONNREFUSED",
+        }),
+      });
+    }).ask(ask(taskId));
+    expect(answer).toMatchObject({ ok: false, why: "failed", unbilled: true });
+    const steps = await stepsOf(taskId);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ state: "failed", cost_usd: "0" });
+    expect(steps[0]?.error).toMatch(/APIConnectionError: /);
+    expect(steps[0]?.error).not.toMatch(/may have been billed/);
+    expect(await taskRow(taskId)).toMatchObject({
+      state: "running",
+      spent_usd: "0",
+      held_usd: "0",
+    });
+  });
+
   it("a reply cut after the provider said 200 costs the whole hold", async () => {
     const taskId = await newTask();
     const full = JSON.stringify(reply(BASE, { input_tokens: 100, output_tokens: 10 }));
