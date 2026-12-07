@@ -36,9 +36,17 @@ if (!databaseUrl) {
   stop("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
 }
 
+const guestDatabaseUrl = process.env.GUEST_DATABASE_URL?.trim();
+if (!guestDatabaseUrl) {
+  console.log(
+    "GUEST_DATABASE_URL is not set: share links will answer 500 (the hq_guest login is missing).",
+  );
+}
+
 const platform = nodePlatform({
   settings,
   databaseUrl,
+  ...(guestDatabaseUrl ? { guestDatabaseUrl } : {}),
   pageFolder: join(REPO_ROOT, "apps", "hq", "dist"),
   storageFolder: storageDir(process.env),
   teams: readTeams(),
@@ -83,6 +91,6 @@ const server = serve({ fetch: buildApp(platform).fetch, port }, (info) => {
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     server.close();
-    void platform.db.end().finally(() => process.exit(0));
+    void Promise.all([platform.db.end(), platform.guestDb?.end()]).finally(() => process.exit(0));
   });
 }

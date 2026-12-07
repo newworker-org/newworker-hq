@@ -95,6 +95,7 @@ import { changeRoutes } from "./changes.js";
 import { privacyRoutes } from "./privacy.js";
 import { queueRoutes } from "./queue.js";
 import { reportRoutes } from "./reports.js";
+import { shareRoutes } from "./share.js";
 import { sheetRoutes } from "./sheets.js";
 
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
@@ -173,6 +174,9 @@ export function apiRoutes(platform: Platform, data: Data) {
     await signOut(c, platform, data);
     return c.json(signOutReply.parse({ next: platform.settings.access ? ACCESS_SIGN_OUT : null }));
   });
+
+  // The guest door: no sign-in, no cookie (src/routes/share.ts). It must stay above the sign-in check.
+  api.route("/", shareRoutes(platform));
 
   // Everything below needs a person.
   api.use("*", signIn(platform, data));

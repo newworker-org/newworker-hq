@@ -66,22 +66,36 @@ export const nodeCrypto: Crypto = {
 
 /**
  * A "pg" pool. Errors on idle connections are logged, not thrown: the pool replaces them.
- * The pool itself puts no end to the wait for a free connection: the step of a model call that
+ * By default it puts no end to the wait for a free connection: the step of a model call that
  * was sent must wait until it can be written. The work that may give up says so itself
- * (work() in src/data/tx.ts, with a wait).
+ * (work() in src/data/tx.ts, with a wait). The guest pool sets `connectionTimeoutMillis` (GUEST_POOL).
  */
 export function nodePool(
   url: string,
   log: (line: string) => void,
-  options: { max?: number } = {},
+  options: { max?: number; connectionTimeoutMillis?: number } = {},
 ): DbPool & pg.Pool {
   const pool = new pg.Pool({
     connectionString: url,
     max: options.max ?? 10,
     idleTimeoutMillis: 30_000,
+    ...(options.connectionTimeoutMillis !== undefined
+      ? { connectionTimeoutMillis: options.connectionTimeoutMillis }
+      : {}),
   });
   pool.on("error", (cause) => log(`database connection lost: ${cause.message}`));
   return pool;
+}
+
+/**
+ * The guest pool (hq_guest): small, and a request that waits more than 5 s for a free connection
+ * gives up (the route answers the bare 500). So guests, who need no sign-in, hold at most 4
+ * connections of the database and never queue without end; the signed-in HQ has its own pool.
+ */
+export const GUEST_POOL = { max: 4, connectionTimeoutMillis: 5_000 } as const;
+
+export function guestPool(url: string, log: (line: string) => void): DbPool & pg.Pool {
+  return nodePool(url, log, GUEST_POOL);
 }
 
 const TYPES: Readonly<Record<string, string>> = {
@@ -305,17 +319,20 @@ export function folderStore(folder: string): FileStore {
 export function nodePlatform(options: {
   settings: Settings;
   databaseUrl: string;
+  /** GUEST_DATABASE_URL, the hq_guest login. Left out: the share link's two calls answer 500 and say why. */
+  guestDatabaseUrl?: string;
   pageFolder: string;
   /** The folder store (STORAGE_DIR). */
   storageFolder: string;
   /** config/teams.yaml, read by the caller (readTeams in ../teams-file.ts). */
   teams?: Team[];
   log?: (line: string) => void;
-}): Platform & { db: pg.Pool } {
+}): Platform & { db: pg.Pool; guestDb?: pg.Pool } {
   const log = options.log ?? ((line: string) => console.log(line));
   return {
     settings: options.settings,
     db: nodePool(options.databaseUrl, log),
+    ...(options.guestDatabaseUrl ? { guestDb: guestPool(options.guestDatabaseUrl, log) } : {}),
     clock: nodeClock,
     crypto: nodeCrypto,
     accessKeys: options.settings.access ? remoteAccessKeys(options.settings.access) : null,
