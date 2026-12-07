@@ -276,13 +276,18 @@ describe("the source", () => {
     );
   }
 
-  it("lets only the Ekle panel, the Brain place and the review head use the shared yellow square (upload/Alive)", () => {
+  it("lets only the Ekle panel, the Brain place, the review head and the report page (its writing mark) use the shared yellow square (upload/Alive)", () => {
     const users = linesWith(
       /from\s+["'][^"']*upload\/Alive(\.js)?["']|from\s+["']\.\/Alive(\.js)?["']/,
     )
       .map((at) => at.replace(/:\d+$/, ""))
       .sort();
-    expect(users).toEqual(["places/Brain.tsx", "review/Review.tsx", "upload/EklePanel.tsx"]);
+    expect(users).toEqual([
+      "places/Brain.tsx",
+      "reports/ReportPage.tsx",
+      "review/Review.tsx",
+      "upload/EklePanel.tsx",
+    ]);
   });
 
   it("never changes the case of text, by CSS or by code", () => {
