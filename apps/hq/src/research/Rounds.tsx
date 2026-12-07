@@ -48,7 +48,12 @@ export function Rounds({ rounds }: { rounds: Round[] }) {
       {rounds.length === 0 ? (
         <p className="px-pad py-3 text-grey-6">{words.noRounds}</p>
       ) : (
-        <ul className="mt-2">
+        // After "Tümü" the list scrolls inside about three rounds' height, so the form below stays on
+        // screen; it takes the focus so the keys scroll it too.
+        <ul
+          className={all ? "mt-2 max-h-[13rem] overflow-y-auto" : "mt-2"}
+          {...(all ? { tabIndex: 0, "aria-label": words.rounds } : {})}
+        >
           {shown.map((round) => (
             <Line key={round.task_id} round={round} />
           ))}

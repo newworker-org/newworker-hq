@@ -85,6 +85,11 @@ describe("SON TURLAR", () => {
     await user.click(within(rounds).getByRole("button", { name: "Tümü (20)" }));
     expect(within(rounds).getAllByRole("listitem")).toHaveLength(20);
     expect(within(rounds).getByText("Son 20 tur gösterilir.")).toBeTruthy();
+    // The twenty scroll inside their own bounded height, so the form stays where it was.
+    const scroller = within(rounds).getByRole("list");
+    expect(scroller.className).toMatch(/max-h-\[13rem\]/);
+    expect(scroller.className).toMatch(/overflow-y-auto/);
+    expect(scroller.tabIndex).toBe(0);
   });
 
   it("has a word for each state, and the live mark only while one is open", async () => {
