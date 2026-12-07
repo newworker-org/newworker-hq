@@ -68,6 +68,7 @@ import { type LoopCard, readLoopCard } from "./card.js";
 import {
   type CallFailure,
   failureOf,
+  MODEL_RETRY_TARGET,
   MODEL_WAIT_TARGET,
   MODEL_WAIT_WORDS,
   modelWaitSeconds,
@@ -264,7 +265,16 @@ export type Handler = (task: LoopTask, card: LoopCard, tools: Tools) => Promise<
 export type GiveUp = (
   task: LoopTask,
   why: string,
-  end: { data: Data; stopped: StopRun["why"] | null },
+  end: {
+    data: Data;
+    stopped: StopRun["why"] | null;
+    /**
+     * Task R2: true when the work ended for good for a reason about the task itself (a failure that cannot pass, a
+     * fault in the worker's code, an error not known that used its tries). False when it ended for a reason that
+     * can pass (a named run whose model was down), or by a stop that is not about the task (a cap, a person).
+     */
+    lasting: boolean;
+  },
 ) => Promise<void>;
 
 export type LoopDeps = {
@@ -579,11 +589,15 @@ async function runTakenInner(
   const handler = deps.handlers[task.worker] as Handler;
   // A handler that has a giveUp (the grader) is told when its task ended failed or stopped, so work held
   // for its result is released and not left held for good. Its own failure is logged, never thrown.
-  const giveUp = async (why: string, stopped: StopRun["why"] | null = null) => {
+  const giveUp = async (
+    why: string,
+    stopped: StopRun["why"] | null = null,
+    lasting = stopped === null,
+  ) => {
     const hook = (handler as Handler & { giveUp?: GiveUp }).giveUp;
     if (!hook) return;
     try {
-      await hook(task, why, { data, stopped });
+      await hook(task, why, { data, stopped, lasting });
     } catch (cause) {
       log(`task ${task.id}: the give-up of ${task.worker} failed: ${String(cause)}`);
     }
@@ -1064,11 +1078,27 @@ async function runTakenInner(
     failure: () => lastFailure,
   };
 
-  /** Task R2: the run waits for the model: one wait note, then queued again, each wait twice the last. */
+  /**
+   * Task R2: the run waits for the model: one wait note, then queued again, each wait about twice the last, with a
+   * spread (modelWaitSeconds). The count is the task's own notes, so it survives a restart. An error that is not
+   * known is tried at most failure.tries times: then the task ends failed with "other" and the error's class name.
+   */
   const waitForModel = async (handover: string, failure: CallFailure): Promise<RunEnd> => {
+    const target = failure.tries === undefined ? MODEL_WAIT_TARGET : MODEL_RETRY_TARGET;
     const before = (await data.stepsOfTask(taskId)).filter(
-      (st) => st.kind === "note" && st.target === MODEL_WAIT_TARGET,
+      (st) => st.kind === "note" && st.target === target,
     ).length;
+    if (failure.tries !== undefined && before + 1 >= failure.tries) {
+      return await endFailed(
+        handover,
+        {
+          reason: "other",
+          why: `${failure.name ?? "an error that is not known"}: the call failed ${before + 1} times with an error that is not known`,
+        },
+        [],
+        true,
+      );
+    }
     const seconds = modelWaitSeconds(before);
     if (!(await data.endLater(own, seconds, handover))) {
       return {
@@ -1081,7 +1111,7 @@ async function runTakenInner(
     try {
       // A wait note as the loop writes one (A3): the screen says "Sırada: model bekleniyor". Never "working".
       await data.writeStep({
-        ...stepOf({ kind: "note", verb: "skipped", state: "skipped", target: MODEL_WAIT_TARGET }),
+        ...stepOf({ kind: "note", verb: "skipped", state: "skipped", target }),
         workerVersion: null,
         error: `${MODEL_WAIT_WORDS} (${failure.words}, in ${seconds} s)`,
         reason: failure.code === "held_back" ? "held_back" : "model_down",
@@ -1097,6 +1127,7 @@ async function runTakenInner(
     handover: string,
     failed: { reason: ReasonCode; why: string },
     events: NonNullable<HandlerResult["raise"]>,
+    lasting: boolean,
   ): Promise<RunEnd> => {
     const followUps =
       task.dryRun || events.length === 0 ? [] : await raise(deps, task, frozen(events));
@@ -1110,7 +1141,7 @@ async function runTakenInner(
         followUps: [],
       };
     }
-    await giveUp(why);
+    await giveUp(why, null, lasting);
     return { state: "failed", why, task: taskId, followUps };
   };
 
@@ -1195,7 +1226,8 @@ async function runTakenInner(
           task: task.id,
           followUps: [],
         };
-      await giveUp(why, s.why);
+      // Stopped by errors in a row: for good unless the last call failed for a reason that can pass.
+      await giveUp(why, s.why, s.why === "errors" && last?.passing !== true);
       return { state: "stopped", why, task: task.id, followUps: [] };
     }
     if (thrown !== null || result === null) {
@@ -1203,7 +1235,8 @@ async function runTakenInner(
       const why = `The worker's code failed: ${text}`;
       await note("failed", "failed", why, card.version);
       await data.endRun(own, "failed", why);
-      await giveUp(why);
+      // A named run whose last call failed for a reason that can pass leaves its work as it was.
+      await giveUp(why, null, last?.passing !== true);
       return { state: "failed", why, task: task.id, followUps: [] };
     }
     const handover = result.handover;
@@ -1216,10 +1249,11 @@ async function runTakenInner(
         words: "the model did not answer",
       };
       if (waitWhenHeld) return await waitForModel(handover, failure);
-      return await endFailed(handover, { reason: failure.code, why: failure.words }, []);
+      // A named run (a command): failed now, and its file left as it was, to be asked again.
+      return await endFailed(handover, { reason: failure.code, why: failure.words }, [], false);
     }
     if (result.failed !== undefined) {
-      return await endFailed(handover, result.failed, result.raise ?? []);
+      return await endFailed(handover, result.failed, result.raise ?? [], true);
     }
     // A run that comes back later is queued again; it raises no event (no follow-up is made).
     if (result.later !== undefined) {

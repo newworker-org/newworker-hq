@@ -206,6 +206,8 @@ export type Answer =
       unbilled?: boolean;
       /** A failed call: the status the provider answered, or null when none came (a timeout, a lost connection). */
       status?: number | null;
+      /** Task R2: a failed call, the error as src/work/fail.ts sorts it (what it means, not only its status). */
+      fault?: Fault;
     }
   // "held_back": the call holds more personal values of one kind than a call can mask, or (level3) its Brain
   // holds level 3 text back (brain.hold_level3). Nothing was sent or held.
@@ -364,6 +366,44 @@ export function refusedByProvider(cause: unknown): boolean {
 export function statusOf(cause: unknown): number | null {
   const status = (cause as { status?: unknown } | null)?.status;
   return typeof status === "number" ? status : null;
+}
+
+/**
+ * Task R2: a failed call's error, as much as src/work/fail.ts needs to sort it: the status, the type and the code
+ * of the provider's own body, the error's class name, its words, and what lay under it. Never the request.
+ */
+export type Fault = {
+  status: number | null;
+  /** error.type of the provider's body ("overloaded_error"), or null when the body was not the provider's. */
+  type: string | null;
+  /** error.details.error_code of the provider's body ("enforced_spend_limit_reached"), or null. */
+  code: string | null;
+  /** The error's class name: "RateLimitError", "APIConnectionError", "TypeError" ... */
+  name: string;
+  message: string;
+  /** For an error with no status: the causes under it (ProviderError.under in ./anthropic.ts), or null. */
+  under: string | null;
+};
+
+const textOr = (value: unknown): string | null =>
+  typeof value === "string" && value.length > 0 ? value : null;
+
+/** The fault of an error a provider threw: a ProviderError, or any other error (a fault in our own code). */
+export function faultOf(cause: unknown): Fault {
+  const c = (cause ?? {}) as {
+    errorType?: unknown;
+    type?: unknown;
+    errorCode?: unknown;
+    under?: unknown;
+  };
+  return {
+    status: statusOf(cause),
+    type: textOr(c.errorType) ?? textOr(c.type),
+    code: textOr(c.errorCode),
+    name: cause instanceof Error ? cause.name : typeof cause,
+    message: cause instanceof Error ? cause.message : String(cause),
+    under: textOr(c.under),
+  };
 }
 
 const usd = (atto: bigint) => `$${attoToUsd(atto)}`;
@@ -1025,7 +1065,15 @@ export function createModel(deps: ModelDeps) {
           : `it failed and may have been billed, up to its worst case of $${held}: ${reason}`
         ).slice(0, 300),
       );
-      return { ok: false, why: "failed", reason, step, unbilled: refused, status: statusOf(cause) };
+      return {
+        ok: false,
+        why: "failed",
+        reason,
+        step,
+        unbilled: refused,
+        status: statusOf(cause),
+        fault: faultOf(cause),
+      };
     }
 
     /** A call that answered: its tokens, its cost and its step. "trying" is said just before. */

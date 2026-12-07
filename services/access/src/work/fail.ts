@@ -1,85 +1,243 @@
 // Why a model call failed, and whether that can pass (task R2; run 6, finding 2).
 //
-// A call that failed for a reason that can pass (the provider is down or overloaded, a rate limit, a lost
-// connection, a timeout, no key or a key refused, our own month lock busy, the level 3 hold) is not the end of
-// the work: the task waits, with a wait note, and the loop takes it again. A call that failed for a reason that
-// cannot pass (the provider refused the request itself, a reply that is never in the form) ends the task failed,
-// with that reason, so it shows in Sorunlar and its file is counted as a problem.
+// A call is sorted by what its error MEANS, not only by its status. One question decides: is anything about this
+// file (this request) wrong?
+//   - No: the provider is down or overloaded, a rate limit or the provider's spend limit, no credit left, a key that
+//     was refused, a model name the provider does not know, a lost connection, a timeout, our own month lock busy,
+//     the level 3 hold. Asking again later can work: the task waits, with a wait note, and the loop takes it again,
+//     at most once an hour, for as long as it takes. The reason is the nearest existing code ("model_down",
+//     "timeout", "held_back", "cap").
+//   - Yes: the request's own content was refused (too large after our own splitting, not valid, unprocessable), or
+//     the reply is never in the form after the tries the card allows, or the model refused it. The same request
+//     fails again: the task ends failed with that reason, so it shows in Sorunlar and its file is a problem.
+//   - Not known: an error with no status that is not a lost connection or a timeout (a fault in our own code, say),
+//     or a status the provider's documents do not list. It is tried at most UNKNOWN_TRIES times, with the same
+//     back-off, and then the task ends failed with "other" and the error's class name.
+//
+// The rows of FAILURE_TABLE follow the provider's documented error shapes: the Anthropic SDK's error classes
+// (node_modules/@anthropic-ai/sdk/src/core/error.ts and its error codes in resources/shared.ts, SDK 1.11.0) and the
+// API's errors page (platform.claude.com/docs/en/api/errors, read 7 Dec 2026). test/fail.test.ts has a row each.
 //
 // The reason is a code of REASON_CODES (packages/contracts). The contract has no code for a rate limit or a
 // provider that is down: both are "model_down" here, the nearest one (listed under "Contract needs" in the PR).
 
 import type { ReasonCode } from "@hq/contracts";
-import type { Answer } from "../model/index.js";
+import type { Answer, Fault } from "../model/index.js";
 
 export type CallFailure = {
-  /** True: asking again later can work. False: the same request fails again. */
+  /** True: asking again later can work (the task waits). False: the same request fails again. */
   passing: boolean;
   code: ReasonCode;
   /** Plain English for a person, with no Brain words: it goes into a step's error. */
   words: string;
+  /**
+   * Not known whether it can pass: the most tries before the task ends failed with "other". Left out: a reason
+   * that can pass waits for as long as it takes.
+   */
+  tries?: number;
+  /** For an error that is not known: its class name, for the end note. */
+  name?: string;
 };
 
-/** A reply that was not in the one form twice, cut at its cap or empty: asking again gives the same. */
+/** A reply that was not in the one form twice, cut at its cap, empty or refused: asking again gives the same. */
 export const BAD_REPLY: CallFailure = {
   passing: false,
   code: "bad_reply",
   words: "the model's reply could not be read",
 };
 
-const TIMEOUT = /time(d)?[ -]?out|abort/i;
+/** How many times a call whose error is not known is tried before its task ends failed. */
+export const UNKNOWN_TRIES = 5;
+
+const wait = (code: ReasonCode, words: string): CallFailure => ({ passing: true, code, words });
+const lasting = (words: string): CallFailure => ({
+  passing: false,
+  code: "provider_refused",
+  words,
+});
+const unknown = (f: Fault): CallFailure => ({
+  passing: true,
+  code: "other",
+  words: `an error that is not known (${f.name})`,
+  tries: UNKNOWN_TRIES,
+  name: f.name,
+});
+
+/** The SDK's class for a client timeout, and the abort that ends a fetch. */
+const TIMEOUT_NAMES = new Set(["APIConnectionTimeoutError", "AbortError", "TimeoutError"]);
+const TIMEOUT_WORDS = /\btime(d)?[ -]?out\b/i;
+/** A connection lost or refused on its way (Node's and undici's codes), or fetch's own failure. */
+const NETWORK =
+  /\b(ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN|UND_ERR_[A-Z_]+)\b|fetch failed|socket hang up|other side closed|terminated/i;
+/**
+ * A 400 that is about the account, not the request: the spend limit the organisation set (the API answers 400
+ * for it, errors page), credit or billing. The SDK says not to match its words; the API gives no code for this one,
+ * so the words are the only way (the lead's ruling, R2 review).
+ */
+const ACCOUNT_WORDS =
+  /credit|billing|balance|spend(ing)? limit|usage limit|payment|plans? ?& ?billing/i;
+/** error.details.error_code values of a 400 that are about the organisation or its keys, never the request. */
+const ACCOUNT_CODES = new Set([
+  "organization_on_hold",
+  "organization_type_not_supported",
+  "parent_organization_required",
+  "cmek_key_disabled",
+  "cmek_key_network_blocked",
+  "claude_code_key_creator_not_member",
+  "claude_code_version_too_old",
+]);
+
+/** One row of the table: when it applies, and what the failure is. The first row that applies wins. */
+export type FailureRow = {
+  when: string;
+  applies: (f: Fault) => boolean;
+  failure: (f: Fault) => CallFailure;
+};
+
+const is = (status: number) => (f: Fault) => f.status === status;
+
+export const FAILURE_TABLE: readonly FailureRow[] = [
+  // No status: no answer came from the provider.
+  {
+    when: "no status, a client timeout or an abort",
+    applies: (f) =>
+      f.status === null &&
+      (TIMEOUT_NAMES.has(f.name) ||
+        TIMEOUT_WORDS.test(f.message) ||
+        TIMEOUT_WORDS.test(f.under ?? "")),
+    failure: () => wait("timeout", "the model did not answer in time"),
+  },
+  {
+    when: "no status, the connection was lost or refused",
+    applies: (f) =>
+      f.status === null &&
+      ((f.name === "APIConnectionError" && (f.under === null || NETWORK.test(f.under))) ||
+        NETWORK.test(f.message) ||
+        NETWORK.test(f.under ?? "")),
+    failure: () => wait("model_down", "the model could not be reached"),
+  },
+  {
+    when: "no status, anything else (a fault in our own code, say)",
+    applies: (f) => f.status === null,
+    failure: unknown,
+  },
+  // The provider answered with a status.
+  {
+    when: "408 request_timeout",
+    applies: is(408),
+    failure: () => wait("timeout", "the model did not answer in time"),
+  },
+  {
+    when: "429 rate_limit_error: a rate limit, a ramp limit or a spend limit (enforced_spend_limit_reached ...)",
+    applies: is(429),
+    failure: () => wait("model_down", "the provider's rate or spend limit was reached"),
+  },
+  {
+    when: "401 authentication_error: the key",
+    applies: is(401),
+    failure: () => wait("model_down", "the provider did not take the key"),
+  },
+  {
+    when: "402 billing_error: billing or payment",
+    applies: is(402),
+    failure: () => wait("model_down", "the provider's account cannot be billed"),
+  },
+  {
+    when: "403 permission_error: the key may not use it",
+    applies: is(403),
+    failure: () => wait("model_down", "the key may not use the model"),
+  },
+  {
+    when: "404 not_found_error: a model name the provider does not know",
+    applies: is(404),
+    failure: () =>
+      wait("model_down", "the provider does not know the model; see config/models.yaml"),
+  },
+  {
+    when: "400 about the account: billing_error, credit or a spend limit in its words, or an organisation's code",
+    applies: (f) =>
+      f.status === 400 &&
+      (f.type === "billing_error" ||
+        (f.code !== null && ACCOUNT_CODES.has(f.code)) ||
+        ACCOUNT_WORDS.test(f.message)),
+    failure: () => wait("model_down", "the provider's account has no credit or reached a limit"),
+  },
+  {
+    when: "413 request_too_large: too large after our own splitting",
+    applies: is(413),
+    failure: () => lasting("the request is too large for the provider"),
+  },
+  {
+    when: "400 invalid_request_error: the request's own content",
+    applies: is(400),
+    failure: () => lasting("the provider refused the request"),
+  },
+  {
+    when: "422 unprocessable",
+    applies: is(422),
+    failure: () => lasting("the provider could not process the request"),
+  },
+  {
+    when: "504, or timeout_error with any status",
+    applies: (f) => f.status === 504 || f.type === "timeout_error",
+    failure: () => wait("timeout", "the model did not answer in time"),
+  },
+  {
+    when: "500 to 599: api_error, 503, 529 overloaded_error",
+    applies: (f) => f.status !== null && f.status >= 500 && f.status <= 599,
+    failure: () => wait("model_down", "the provider is down or overloaded"),
+  },
+  {
+    when: "499 client closed: we gave up waiting",
+    applies: is(499),
+    failure: () => wait("timeout", "the model did not answer in time"),
+  },
+  {
+    when: "any other status (409, 412, 431 ...)",
+    applies: () => true,
+    failure: unknown,
+  },
+];
+
+/** The failure of one error, by the first row of FAILURE_TABLE that applies. */
+export function failureOfFault(fault: Fault): CallFailure {
+  for (const row of FAILURE_TABLE) {
+    if (row.applies(fault)) return row.failure(fault);
+  }
+  return unknown(fault);
+}
 
 /** The failure of a call that did not answer, as the money wrapper told it. */
 export function failureOf(answer: Exclude<Answer, { ok: true }>): CallFailure {
   switch (answer.why) {
     case "failed": {
+      if ("fault" in answer && answer.fault) return failureOfFault(answer.fault);
+      // An answer from before faults were kept: its status only.
       const status = "status" in answer ? (answer.status ?? null) : null;
-      if (status === null) {
-        return TIMEOUT.test(answer.reason)
-          ? { passing: true, code: "timeout", words: "the model did not answer in time" }
-          : { passing: true, code: "model_down", words: "the model could not be reached" };
-      }
-      if (status === 408) {
-        return { passing: true, code: "timeout", words: "the model did not answer in time" };
-      }
-      if (status === 429) {
-        return {
-          passing: true,
-          code: "model_down",
-          words: "the provider's rate limit was reached",
-        };
-      }
-      if (status === 401 || status === 403) {
-        return { passing: true, code: "model_down", words: "the provider did not take the key" };
-      }
-      if (status >= 500) {
-        return { passing: true, code: "model_down", words: "the provider is down or overloaded" };
-      }
-      return {
-        passing: false,
-        code: "provider_refused",
-        words: "the provider refused the request",
-      };
+      return failureOfFault({
+        status,
+        type: null,
+        code: null,
+        name: "Error",
+        message: answer.reason,
+        under: null,
+      });
     }
     case "not_counted":
-      return {
-        passing: true,
-        code: "model_down",
-        words: "the provider could not count the request",
-      };
+      return wait("model_down", "the provider could not count the request");
     case "busy":
-      return { passing: true, code: "model_down", words: "the month's lock was busy" };
+      return wait("model_down", "the month's lock was busy");
     case "held_back":
       // The Brain's switch can go off. A call with more personal values than it can mask stays so.
       return "level3" in answer && answer.level3
-        ? { passing: true, code: "held_back", words: "the Brain holds level 3 text back" }
+        ? wait("held_back", "the Brain holds level 3 text back")
         : {
             passing: false,
             code: "held_back",
             words: "the request holds too many personal values",
           };
     case "cap":
-      return { passing: true, code: "cap", words: "a money cap was reached" };
+      return wait("cap", "a money cap was reached");
     case "no_route":
     case "no_price":
       return { passing: false, code: "other", words: "the model has no route or no price" };
@@ -88,13 +246,27 @@ export function failureOf(answer: Exclude<Answer, { ok: true }>): CallFailure {
   }
 }
 
-/** How long a task waits for the model before the loop takes it again: 1, 2, 4 ... minutes, at most an hour. */
-export function modelWaitSeconds(waitsBefore: number): number {
-  return Math.min(3600, 60 * 2 ** Math.min(Math.max(waitsBefore, 0), 6));
+/** The longest base wait, so that a wait with its spread is never under an hour once it has grown: 3600 / 0.8. */
+const LONGEST_BASE_SECONDS = 4500;
+/** The spread of every wait: plus or minus this share, so tasks that failed together do not wake together. */
+export const WAIT_SPREAD = 0.2;
+
+/**
+ * How long a task waits for the model before the loop takes it again: 1, 2, 4 ... minutes, each with a random spread
+ * of plus or minus 20 percent, in milliseconds' steps. Once grown, the wait is 60 to 90 minutes: at most once an
+ * hour. "random" is a number in [0, 1).
+ */
+export function modelWaitSeconds(waitsBefore: number, random: () => number = Math.random): number {
+  const n = Math.min(Math.max(Math.floor(waitsBefore), 0), 7);
+  const base = Math.min(LONGEST_BASE_SECONDS, 60 * 2 ** n);
+  const spread = 1 - WAIT_SPREAD + 2 * WAIT_SPREAD * Math.min(Math.max(random(), 0), 0.999_999);
+  return Math.round(base * spread * 1000) / 1000;
 }
 
-/** The target of the loop's wait note for a task whose calls failed: counted for the next wait's length. */
+/** The target of the loop's wait note for a task whose calls failed for a reason that can pass. */
 export const MODEL_WAIT_TARGET = "model:wait";
+/** The target of the loop's note for a task whose call failed with an error that is not known: counted to its tries. */
+export const MODEL_RETRY_TARGET = "model:retry";
 
 /** The fixed text of that note (events.md, "A step": no Brain words). */
 export const MODEL_WAIT_WORDS = "waiting: the model did not answer; the task is taken again later";
