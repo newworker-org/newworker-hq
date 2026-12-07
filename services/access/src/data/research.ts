@@ -25,7 +25,7 @@ export type ResearchBody = z.infer<typeof researchBody>;
 const NOTE_PASSAGE_CHARS = 4000;
 
 export type StartedRound =
-  | { kind: "started"; taskId: string }
+  | { kind: "started"; taskId: string; open?: true }
   | { kind: "not_found" }
   | { kind: "archived" }
   /** The stored card does not read as a company card: it is never replaced, so the round does not start. */
@@ -116,6 +116,17 @@ export async function startRound(
     if (lockTimedOut(cause)) throw new LockWaitEnded("month", { cause });
     throw cause;
   }
+  // A Brain runs one round at a time: while a root round task is open, its id is the answer and
+  // nothing is written. Read under the month's lock, so a second start sees the first one's task.
+  const open = await tx.query<{ id: string }>(
+    `select id::text from task
+      where brain_id = $1 and worker = $2 and parent_id is null
+        and state in ('queued', 'running', 'waiting')
+      order by created_at desc limit 1`,
+    [brain.id, ROUND_WORKER],
+  );
+  if (open[0]) return { kind: "started", taskId: open[0].id, open: true };
+
   const caps = await tx.query<{ usd: string }>("select usd::text from budget where scope = $1", [
     `run:${depth}`,
   ]);

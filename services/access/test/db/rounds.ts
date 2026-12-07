@@ -1507,6 +1507,7 @@ export function roundTests() {
           const out = await post(slug, { depth });
           expect(out.status).toBe(202);
           const id = (out.json as { task_id: string }).task_id;
+          // One round at a time: finish this one so the next depth can start.
           const row = await owner<{
             worker: string;
             kind: string;
@@ -1532,6 +1533,7 @@ export function roundTests() {
           expect(row[0]?.asked_by).not.toBeNull();
           expect(row[0]?.input).toEqual({ depth, note_record_id: null, make_deck: false });
           expect(RESEARCH_QUESTIONS[depth]).toBeGreaterThan(0);
+          await owner("update task set state = 'done' where id = $1", [id]);
         }
         const listed = (await founder.call(`/api/brains/${slug}/research`)).json as {
           rounds: { depth: string; state: string; questions_asked: number }[];
@@ -1679,7 +1681,7 @@ export function roundTests() {
         expect(started?.title).toBeNull();
         expect(started?.groups).toHaveLength(4);
       });
-      it("a stored card that does not read is left as it is and no round starts; two starts at once lose no field", async () => {
+      it("a stored card that does not read is left as it is and no round starts; a second start after the first keeps the first one's field", async () => {
         const bad = await newBrain();
         const broken = { title: "Örnek", tags: null, extra: { keep: true } };
         await owner("update brain set card = $2::jsonb where id = $1", [
@@ -1702,11 +1704,11 @@ export function roundTests() {
         expect((await post(bad.slug, { depth: "light" })).status).toBe(202);
 
         const two = await newBrain();
-        const both = await Promise.all([
-          post(two.slug, { depth: "light", card: { "Örnek bir": "1" } }),
-          post(two.slug, { depth: "light", card: { "Örnek iki": "2" } }),
-        ]);
-        expect(both.map((r) => r.status)).toEqual([202, 202]);
+        const first = await post(two.slug, { depth: "light", card: { "Örnek bir": "1" } });
+        expect(first.status).toBe(202);
+        await owner("update task set state = 'done' where brain_id = $1", [two.id]);
+        const second = await post(two.slug, { depth: "light", card: { "Örnek iki": "2" } });
+        expect(second.status).toBe(202);
         const card = (
           await owner<{ card: { groups: { fields: { label: string }[] }[] } }>(
             "select card from brain where id = $1",
@@ -1715,6 +1717,137 @@ export function roundTests() {
         )[0]?.card;
         const labels = card?.groups.flatMap((g) => g.fields.map((f) => f.label)) ?? [];
         expect(labels.sort()).toEqual(["Örnek bir", "Örnek iki"]);
+      });
+
+      describe("one round at a time", () => {
+        const counts = async (brain: string) => ({
+          notes: (
+            await owner<{ n: string }>(
+              "select count(*)::text n from record where brain_id = $1 and kind = 'note'",
+              [brain],
+            )
+          )[0]?.n,
+          tasks: (
+            await owner<{ n: string }>("select count(*)::text n from task where brain_id = $1", [
+              brain,
+            ])
+          )[0]?.n,
+          audits: (
+            await owner<{ n: string }>(
+              "select count(*)::text n from audit where action = 'research.start' and target in (select 'task:' || id::text from task where brain_id = $1)",
+              [brain],
+            )
+          )[0]?.n,
+          card: (
+            await owner<{ card: unknown }>("select card from brain where id = $1", [brain])
+          )[0]?.card,
+        });
+
+        for (const open of ["queued", "running", "waiting"]) {
+          it(`a start while a round is ${open} answers that round and writes nothing`, async () => {
+            const { id: brain, slug } = await newBrain();
+            const first = await post(slug, { depth: "light" });
+            const id = (first.json as { task_id: string }).task_id;
+            await owner("update task set state = $2 where id = $1", [id, open]);
+            const before = await counts(brain);
+            const again = await post(slug, {
+              depth: "deep",
+              note: "Örnek ikinci not",
+              card: { "Örnek alan": "değer" },
+            });
+            expect(again.status).toBe(202);
+            expect(again.json).toEqual({ task_id: id });
+            expect(await counts(brain)).toEqual(before);
+          });
+        }
+
+        for (const closed of ["done", "failed", "stopped"]) {
+          it(`after the round is ${closed} a start makes a new round`, async () => {
+            const { slug } = await newBrain();
+            const first = (await post(slug, { depth: "light" })).json as { task_id: string };
+            await owner("update task set state = $2 where id = $1", [first.task_id, closed]);
+            const next = await post(slug, { depth: "light" });
+            expect(next.status).toBe(202);
+            expect((next.json as { task_id: string }).task_id).not.toBe(first.task_id);
+          });
+        }
+
+        it("two starts at once make one round, one note and one audit line", async () => {
+          const { id: brain, slug } = await newBrain();
+          const both = await Promise.all([
+            post(slug, { depth: "light", note: "Örnek not bir" }),
+            post(slug, { depth: "light", note: "Örnek not iki" }),
+          ]);
+          expect(both.map((r) => r.status)).toEqual([202, 202]);
+          const ids = both.map((r) => (r.json as { task_id: string }).task_id);
+          expect(ids[0]).toBe(ids[1]);
+          const c = await counts(brain);
+          expect(c.notes).toBe("1");
+          expect(c.tasks).toBe("1");
+          expect(c.audits).toBe("1");
+        });
+
+        it("a round of Brain A does not stop a start in Brain B", async () => {
+          const a = await newBrain();
+          const b = await newBrain();
+          const one = await post(a.slug, { depth: "light" });
+          const two = await post(b.slug, { depth: "light" });
+          expect(two.status).toBe(202);
+          expect((two.json as { task_id: string }).task_id).not.toBe(
+            (one.json as { task_id: string }).task_id,
+          );
+        });
+
+        it("an archived Brain still answers 409, and a month with no room answers the open round", async () => {
+          const { id: brain, slug } = await newBrain();
+          const id = ((await post(slug, { depth: "light" })).json as { task_id: string }).task_id;
+          await owner("update budget set usd = '0.5' where scope = 'month'");
+          try {
+            const out = await post(slug, { depth: "deep" });
+            expect(out.status).toBe(202);
+            expect(out.json).toEqual({ task_id: id });
+          } finally {
+            await owner("update budget set usd = '100000' where scope = 'month'");
+          }
+          await owner("update brain set state = 'archived' where id = $1", [brain]);
+          const gone = await post(slug, { depth: "light" });
+          expect(gone.status).toBe(409);
+          expect(gone.json).toEqual({ error: "brain_archived" });
+        });
+
+        it("at scale: 1,000 finished rounds and 50,000 other tasks, the open-round check is one indexed statement", {
+          timeout: 180_000,
+        }, async () => {
+          const { id: brain } = await newBrain();
+          await owner(
+            `insert into task (brain_id, worker, kind, trigger, state, input)
+             select $1, 'research-plan', 'research', 'ask', 'done', '{}'::jsonb
+               from generate_series(1, 1000)`,
+            [brain],
+          );
+          for (let page = 0; page < 10; page += 1) {
+            await owner(
+              `insert into task (brain_id, worker, kind, trigger, state)
+               select $1, case when i % 2 = 0 then 'fetcher' else 'reader' end, 'intake', 'hand', 'done'
+                 from generate_series(1, 5000) i`,
+              [brain],
+            );
+          }
+          await owner("analyze task");
+          const sql = `select id::text from task where brain_id = $1 and worker = $2
+             and parent_id is null and state in ('queued', 'running', 'waiting')
+             order by created_at desc limit 1`;
+          const plan = await owner<Record<string, string>>(`explain ${sql}`, [brain, "research-plan"]);
+          const text = plan.map((r) => Object.values(r)[0]).join("\n");
+          expect(text).toContain("task_round");
+          expect(text).not.toMatch(/Seq Scan on task/);
+          const t0 = performance.now();
+          const rows = await owner(sql, [brain, "research-plan"]);
+          const ms = performance.now() - t0;
+          console.log(`W5A open-round check at scale: ${ms.toFixed(2)} ms`);
+          expect(rows).toEqual([]);
+          expect(ms).toBeLessThan(20);
+        });
       });
     });
 
