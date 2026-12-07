@@ -51,7 +51,14 @@ const server = {
     sha256: string;
   }[],
   // a file in parts
-  started: [] as { name: string; path: string; bytes: number; sha256: string; batch_id: string }[],
+  started: [] as {
+    name: string;
+    path: string;
+    bytes: number;
+    sha256: string;
+    batch_id: string;
+    replaces?: string;
+  }[],
   parts: [] as { id: string; n: number; length: number }[],
   /** Part numbers whose next sends fail with 503, and how many times. */
   partFails: new Map<number, number>(),
@@ -809,6 +816,26 @@ describe("a drop of many files, and a big file in parts", () => {
     await waitFor(() =>
       expect(stepsOf("Örnek büyük.dat")).toEqual(["done", "now", "next", "next"]),
     );
+  }, 30_000);
+
+  it("a new version goes by the same parts road: `replaces` is sent, a failed part is sent again, and the Ekle list does not show it", async () => {
+    server.partFails.set(2, 2);
+    const user = userEvent.setup();
+    mount();
+    const key = store.replaceFile(SLUG, uuid(77), big("Örnek yeni sürüm.dat", 20 * MIB));
+    expect(
+      screen.queryByRole("list", { name: "Dosyalar" })?.querySelectorAll("li[data-file]") ?? [],
+    ).toHaveLength(0);
+    const done = await store.outcome(key);
+    expect(done.phase).toBe("kept");
+    expect(server.started).toHaveLength(1);
+    expect(server.started[0]).toMatchObject({ replaces: uuid(77), bytes: 20 * MIB });
+    expect(server.seenCalls).toHaveLength(0);
+    expect(server.finished).toHaveLength(1);
+    expect(server.parts.length).toBeGreaterThanOrEqual(3);
+    expect(server.peak).toBeLessThanOrEqual(4);
+    await waitFor(() => expect(store.snapshot().items.some((i) => i.key === key)).toBe(false));
+    void user;
   }, 30_000);
 
   it("Durdur right after the start drops the files still waiting, lets the calls in flight finish, and sends nothing more", async () => {

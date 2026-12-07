@@ -95,6 +95,8 @@ export type Item = {
   inParts?: boolean;
   /** The finish call is out: Durdur has nothing left to stop. */
   finishing?: boolean;
+  /** A new version of this record (Yeni sürüm): sent in parts, kept out of the Ekle panel's list. */
+  replaces?: string;
 };
 
 /** A file the Brain has taken and no longer moves: it is read, or it waits for a person or is left out. */
@@ -176,6 +178,8 @@ type Runtime = {
   done: Set<number>;
   resume: boolean;
   gaps: number;
+  /** The record this file is a new version of. */
+  replaces?: string;
 };
 
 export type Snapshot = {
@@ -855,6 +859,12 @@ export function createUploadStore(options: Options = {}) {
           // Durdur came while it was being hashed: the hash is not used, and the Brain is not asked.
           if (itemOf(item.key)?.phase !== "hashing") continue;
           rt.sha256 = sha256;
+          // A new version is not asked about: the Brain answers "seen" when its upload starts.
+          if (rt.replaces !== undefined) {
+            patch(item.key, { phase: "waiting" });
+            pump();
+            continue;
+          }
           const list = pendingSeen.get(item.slug) ?? [];
           list.push({ key: item.key, sha256 });
           pendingSeen.set(item.slug, list);
@@ -904,12 +914,16 @@ export function createUploadStore(options: Options = {}) {
     }
   }
 
+  /** Why a new version (Yeni sürüm) failed, by its key: `outcome` hands it on. */
+  const causes = new Map<string, unknown>();
+
   /** A call the Brain refused for good, or one that failed in a way a person may try again. */
   function refuse(key: string, cause: unknown) {
     // A call that failed because Durdur aborted its upload is not a failure of the file.
     if (itemOf(key)?.phase === "halted") return;
     const code = failureCode(cause);
     const rt = runtime.get(key);
+    if (rt?.replaces !== undefined) causes.set(key, cause);
     const stop = (change: Partial<Item>) => {
       forget(rt?.uploadId);
       runtime.delete(key);
@@ -943,7 +957,7 @@ export function createUploadStore(options: Options = {}) {
       if (item.phase === "waiting" && rt.stage === "idle") {
         // A file over 50 MiB, or one that was started before a reload, goes in parts. An empty file and
         // every other file go in one call.
-        const big = rt.resume || item.bytes > oneCall_();
+        const big = rt.resume || rt.replaces !== undefined || item.bytes > oneCall_();
         rt.stage = big ? "starting" : "idle";
         patch(item.key, big ? { phase: "sending", inParts: true } : { phase: "sending" });
         return { key: item.key, run: () => (big ? startParts(item.key) : oneCall(item.key)) };
@@ -1102,6 +1116,7 @@ export function createUploadStore(options: Options = {}) {
         bytes: item.bytes,
         last_modified: rt.lastModified,
         sha256: rt.sha256 as string,
+        ...(rt.replaces !== undefined ? { replaces: rt.replaces } : {}),
       }),
     );
     if (runtime.get(key) !== rt) {
@@ -1237,6 +1252,93 @@ export function createUploadStore(options: Options = {}) {
     pump();
   }
 
+  /**
+   * Yeni sürüm of a big file (B10D): the file goes the way a drop's big file does (hash, start with `replaces`,
+   * parts four at a time, each retried, finish), but alone and out of the Ekle panel's list. Returns its key.
+   */
+  function replaceFile(slug: string, recordId: string, file: File): string {
+    const key = `f${++counter}`;
+    items = [
+      ...items,
+      {
+        key,
+        slug,
+        name: file.name,
+        path: "",
+        file,
+        batch: crypto.randomUUID(),
+        phase: "hashing",
+        bytes: file.size,
+        replaces: recordId,
+      },
+    ];
+    runtime.set(key, {
+      source: { kind: "blob", blob: file },
+      lastModified: file.lastModified,
+      stage: "idle",
+      queue: [],
+      out: 0,
+      done: new Set(),
+      resume: false,
+      gaps: 0,
+      replaces: recordId,
+    });
+    changedAt = Date.now();
+    stalled = false;
+    emit();
+    void hashLoop();
+    return key;
+  }
+
+  /**
+   * What became of a new version: it resolves when the file is kept, seen or stopped, and rejects with the call's
+   * own failure when it failed or was refused. A failed one stays (its parts go on with `retry`); the others leave
+   * the queue as they are told.
+   */
+  function outcome(
+    key: string,
+  ): Promise<{ phase: "kept"; id: string } | { phase: "seen" } | { phase: "halted" }> {
+    return new Promise((resolve, reject) => {
+      const look = () => {
+        const item = itemOf(key);
+        if (!item) return false;
+        const gone = () =>
+          void Promise.resolve().then(() => {
+            items = items.filter((i) => i.key !== key);
+            causes.delete(key);
+            emit();
+          });
+        if (item.phase === "kept") resolve({ phase: "kept", id: item.id as string });
+        else if (item.phase === "seen") resolve({ phase: "seen" });
+        else if (item.phase === "halted") resolve({ phase: "halted" });
+        else if (item.phase === "failed") return (reject(causes.get(key)), true);
+        else if (item.phase === "refused") reject(causes.get(key));
+        else return false;
+        gone();
+        return true;
+      };
+      if (look()) return;
+      const off = () => listeners.delete(check);
+      const check = () => {
+        if (look()) off();
+      };
+      listeners.add(check);
+    });
+  }
+
+  /** Lets go of a new version that failed (its upload is aborted, its line leaves). */
+  function discard(key: string) {
+    const item = itemOf(key);
+    if (!item) return;
+    if (stoppable(item)) return stop(item.slug, key);
+    const rt = runtime.get(key);
+    runtime.delete(key);
+    causes.delete(key);
+    if (rt?.uploadId !== undefined) abortOpen(item.slug, rt.uploadId);
+    items = items.filter((i) => i.key !== key);
+    emit();
+  }
+
   function refresh() {
     changedAt = Date.now();
     stalled = false;
@@ -1366,6 +1468,9 @@ export function createUploadStore(options: Options = {}) {
     retry,
     retryAll,
     stop,
+    replaceFile,
+    outcome,
+    discard,
     refresh,
     clear,
     /** What the storage read says is left of the Brain's room (null: unknown). Files larger than it are refused at start. */
