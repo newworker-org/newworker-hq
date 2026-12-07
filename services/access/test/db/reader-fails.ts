@@ -294,6 +294,8 @@ export function readerFailTests() {
         verb: "failed",
         state: "failed",
         reason: "provider_refused",
+        // Review 9: the line names the file.
+        target: "Örnek belge",
       });
       expect(await recordState(f.record)).toBe("failed");
       const counts = await countsOf(batch);

@@ -518,7 +518,7 @@ export function readerTests() {
       const stepsOf = (id: string) =>
         asOwner<{ verb: string; state: string; error: string | null }>(
           // The worker's own steps: the loop's end note (task R2) is read on its own.
-          "select verb, state, error from run_step where task_id = $1 and verb in ('failed', 'read') and target is not null order by n",
+          "select verb, state, error from run_step where task_id = $1 and verb in ('failed', 'read') and target like 'record:%' order by n",
           [id],
         );
 
@@ -593,7 +593,7 @@ export function readerTests() {
       };
       const stepsOf = (id: string) =>
         asOwner<{ verb: string; state: string; error: string | null }>(
-          "select verb, state, error from run_step where task_id = $1 and verb in ('failed', 'skipped', 'repaired', 'read') and target is not null order by n",
+          "select verb, state, error from run_step where task_id = $1 and verb in ('failed', 'skipped', 'repaired', 'read') and target like 'record:%' order by n",
           [id],
         );
       const userOf = (n: number) => JSON.stringify(fake.sent[n]?.messages);

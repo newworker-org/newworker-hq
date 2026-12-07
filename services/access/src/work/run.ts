@@ -546,6 +546,7 @@ async function runTakenInner(
     error: string | null,
     version: number | null,
     reason: ReasonCode | null = null,
+    target: string | null = null,
   ) =>
     data.writeStep({
       taskId: task.id,
@@ -553,7 +554,7 @@ async function runTakenInner(
       workerVersion: version,
       kind: "note",
       verb,
-      target: null,
+      target,
       state,
       model: null,
       tokensIn: null,
@@ -568,6 +569,22 @@ async function runTakenInner(
       at: clock.now(),
       ...(reason ? { reason } : {}),
     });
+
+  /**
+   * Review R2, finding 9: the file a failed end is about, by its name, so the line in Sorunlar names it: the task's
+   * record_id, read in its Brain. Null when the task has no file or its name cannot be read (the end goes on).
+   */
+  const fileOfTask = async (): Promise<string | null> => {
+    const recordId = String(task.input.record_id ?? "");
+    if (!task.brainId || !ID.test(recordId)) return null;
+    try {
+      const title = (await data.recordInfo(task.brainId, recordId))?.title?.trim();
+      return title ? title : null;
+    } catch (cause) {
+      log(`task ${task.id}: the file of its end could not be read: ${String(cause)}`);
+      return null;
+    }
+  };
 
   // The card the run uses is the row, not the file: the record service and A2 read the row too.
   let card: LoopCard;
@@ -1132,7 +1149,7 @@ async function runTakenInner(
     const followUps =
       task.dryRun || events.length === 0 ? [] : await raise(deps, task, frozen(events));
     const why = `Failed: ${failed.why}. ${handover}`;
-    await note("failed", "failed", failed.why, version, failed.reason);
+    await note("failed", "failed", failed.why, version, failed.reason, await fileOfTask());
     if (!(await data.endRun(own, "failed", why))) {
       return {
         state: "lost",
@@ -1237,7 +1254,7 @@ async function runTakenInner(
     if (thrown !== null || result === null) {
       const text = thrown instanceof Error ? `${thrown.name}: ${thrown.message}` : String(thrown);
       const why = `The worker's code failed: ${text}`;
-      await note("failed", "failed", why, card.version);
+      await note("failed", "failed", why, card.version, null, await fileOfTask());
       await data.endRun(own, "failed", why);
       // A named run whose last call failed for a reason that can pass leaves its work as it was.
       await giveUp(why, null, last?.passing !== true);
