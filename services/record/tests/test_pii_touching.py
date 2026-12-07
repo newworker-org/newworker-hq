@@ -219,7 +219,7 @@ DENSE = [
     "x12345678901234",  # runs of 14 digits
     "x905281234567",  # a phone written 90 with no plus
     "x90 528 123 45 67",  # a phone written 90 and spaced
-    "90 5",  # 90 and spaces again and again
+    "x90 5",  # 90 and a space at every word
     "tr12",  # a lower-case IBAN's head again and again
     "iban tr140000000123456789012345tl",  # a lower-case IBAN glued to words
 ]
