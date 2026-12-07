@@ -454,6 +454,7 @@ const KIND_ORDER: Record<PiiKind, number> = {
   plate: 4,
   card: 5,
 };
+const KINDS = Object.keys(KIND_ORDER) as PiiKind[];
 // The character before a value that hides its start from its finder (the finder's lookbehind),
 // and the character after it that hides its end (the finder's lookahead).
 // (Nothing hides an IBAN, and nothing after an e-mail address hides its end.)
@@ -516,15 +517,28 @@ const sticky = (re: RegExp, text: string, at: number): RegExpExecArray | null =>
   return re.exec(text);
 };
 
+// No u flag: with it a pair is one code point and the class would not match it.
+const SURROGATE = /[\uD800-\uDFFF]/;
+
 /** A text seen by code points: each code point, and where each starts in UTF-16 units. */
 class Points {
   readonly chars: string[];
   readonly unit: Int32Array;
   private readonly cp: Int32Array;
   constructor(readonly text: string) {
-    this.chars = Array.from(text);
+    // Without a surrogate every code point is one unit: split is several times faster than the
+    // string iterator, and the two tables are the identity.
+    const bmp = !SURROGATE.test(text);
+    this.chars = bmp ? text.split("") : Array.from(text);
     this.unit = new Int32Array(this.chars.length + 1);
     this.cp = new Int32Array(text.length + 1);
+    if (bmp) {
+      for (let i = 0; i <= text.length; i++) {
+        this.unit[i] = i;
+        this.cp[i] = i;
+      }
+      return;
+    }
     for (let i = 0; i < this.chars.length; i++) {
       const at = (this.unit[i] as number) + (this.chars[i] as string).length;
       this.unit[i + 1] = at;
@@ -754,11 +768,20 @@ function touching(t: Points, found: Found[]): Found[] {
   // Forward: every place where a value may start, in order, with the values that start there.
   // A place no chain reaches keeps only the values that start with their own boundary and are
   // followed by a place where another may start: no other could be part of a chain.
-  const nodes: { p: number; values: [number, PiiKind][]; mails: number[] }[] = [];
+  // Kept flat, with no array or object made per place: the places in order (nodeP), and the
+  // values and e-mail ends of node i at [valFrom[i], valFrom[i + 1]) and [mailAt[i], mailAt[i +
+  // 1]) of valQ/valKind and mailQ. A text of 100 KB has tens of thousands of places.
+  const nodeP: number[] = [];
+  const valFrom: number[] = [0];
+  const mailAt: number[] = [0];
+  const valQ: number[] = [];
+  const valKind: PiiKind[] = [];
+  const mailQ: number[] = [];
   for (let p = todo.indexOf(1); p >= 0 && p < n; p = todo.indexOf(1, p + 1)) {
     const reached = reach[p] === 1;
     const before = p > 0 ? (chars[p - 1] as string) : "";
-    const values: [number, PiiKind][] = [];
+    const v0 = valQ.length;
+    const m0 = mailQ.length;
     const c = chars[p] as string;
     if (STARTS.has(c) || ibanAt(p)) {
       const keep = reached ? anywhere : canStart;
@@ -770,13 +793,13 @@ function touching(t: Points, found: Found[]): Found[] {
           continue;
         }
         for (const q of ends(t, p, keep)) {
-          values.push([q, kind]);
+          valQ.push(q);
+          valKind.push(kind);
           reach[q] = 1;
           todo[q] = 1;
         }
       }
     }
-    const mails: number[] = [];
     const a = mailFrom[p] as number;
     if (
       a >= 0 &&
@@ -786,36 +809,55 @@ function touching(t: Points, found: Found[]): Found[] {
     ) {
       for (const q of domainEnds(a)) {
         if (!reached && !canStart(q)) continue;
-        mails.push(q);
+        mailQ.push(q);
         reach[q] = 1;
         todo[q] = 1;
       }
     }
-    if (values.length > 0 || mails.length > 0) nodes.push({ p, values, mails });
+    if (valQ.length > v0 || mailQ.length > m0) {
+      nodeP.push(p);
+      valFrom.push(valQ.length);
+      mailAt.push(mailQ.length);
+    }
   }
 
   // Back: from each place, does a chain reach its end?
   const on = (q: number, kind: PiiKind) => goes[q] === 1 || endsFree(q, kind);
-  for (let i = nodes.length - 1; i >= 0; i--) {
-    const { p, values, mails } = nodes[i] as (typeof nodes)[number];
+  for (let i = nodeP.length - 1; i >= 0; i--) {
+    const p = nodeP[i] as number;
     if (goes[p] === 1) continue;
-    for (const [q, kind] of values) if (on(q, kind)) goes[p] = 1;
-    for (const q of mails) if (on(q, "email")) goes[p] = 1;
+    for (let j = valFrom[i] as number; j < (valFrom[i + 1] as number); j++) {
+      if (on(valQ[j] as number, valKind[j] as PiiKind)) goes[p] = 1;
+    }
+    for (let j = mailAt[i] as number; j < (mailAt[i + 1] as number); j++) {
+      if (on(mailQ[j] as number, "email")) goes[p] = 1;
+    }
   }
 
   // The values on a chain: those that a chain reaches, or that start one, and from whose end a
-  // chain goes on; and those that a chain reaches and that end with their own boundary.
-  const out: Found[] = [];
-  for (const { p, values, mails } of nodes) {
+  // chain goes on; and those that a chain reaches and that end with their own boundary. Given
+  // by kind in KIND_ORDER, each kind by start then end: the places are walked in order, and each
+  // finder in ENDS gives its ends in order, so no sort is needed.
+  const byKind: Found[][] = KINDS.map(() => []);
+  for (let i = 0; i < nodeP.length; i++) {
+    const p = nodeP[i] as number;
     const reached = reach[p] === 1;
-    for (const [q, kind] of values) {
-      if (goes[q] === 1 || (reached && endsFree(q, kind))) out.push({ kind, start: p, end: q });
+    for (let j = valFrom[i] as number; j < (valFrom[i + 1] as number); j++) {
+      const q = valQ[j] as number;
+      const kind = valKind[j] as PiiKind;
+      if (goes[q] === 1 || (reached && endsFree(q, kind))) {
+        (byKind[KIND_ORDER[kind]] as Found[]).push({ kind, start: p, end: q });
+      }
     }
     let last = -1;
-    for (const q of mails) if (goes[q] === 1 || (reached && endsFree(q, "email"))) last = q;
-    if (last >= 0) out.push({ kind: "email", start: p, end: last });
+    for (let j = mailAt[i] as number; j < (mailAt[i + 1] as number); j++) {
+      const q = mailQ[j] as number;
+      if (goes[q] === 1 || (reached && endsFree(q, "email"))) last = q;
+    }
+    if (last >= 0)
+      (byKind[KIND_ORDER.email] as Found[]).push({ kind: "email", start: p, end: last });
   }
-  return out;
+  return byKind.flat();
 }
 
 /** Some place of the span holds `v` in `taken`: a plain loop, with no view made per span. */
@@ -827,9 +869,8 @@ function holds(taken: Uint8Array, s: Found, v: number): boolean {
 /** The values of one pass, in code points, sorted by start, never overlapping (2. above). */
 function onePass(t: Points): Found[] {
   const found = t.spans(0, t.length);
-  const touch = touching(t, found).sort(
-    (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.start - b.start || a.end - b.end,
-  );
+  // Already by kind, then start, then end (touching).
+  const touch = touching(t, found);
   const taken = new Uint8Array(t.length);
   const kept: Found[] = [];
   const lost: Found[] = [];
@@ -945,7 +986,9 @@ export function findIdentifiers(text: string, limit = MAX_SPANS, passes = MAX_PA
     work = new Points(blanked(work, found));
     found = [];
     for (const [low, high] of around(touched, n)) {
-      for (const s of onePass(new Points(work.slice(low, high)))) {
+      // A stretch over the whole text is the text itself: no second copy to read.
+      const part = low === 0 && high === n ? work : new Points(work.slice(low, high));
+      for (const s of onePass(part)) {
         if ((low > 0 && s.start === 0) || (high < n && s.end === high - low)) continue;
         found.push({ kind: s.kind, start: low + s.start, end: low + s.end });
       }

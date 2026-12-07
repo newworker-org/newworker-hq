@@ -308,9 +308,11 @@ describe("findIdentifiers: values that touch", () => {
 
   // Text with no white space, dense with @ and digits, and minified JSON: the walk along the text
   // looks at each place a value may start once, so the time grows with the length. Measured on a
-  // shared 4-core machine (best of 3): at most 1.1 ms for 2,000 characters and 38 ms for 100 KB.
-  // The limits allow about 5 times that (10 ms for the short line, where a millisecond is noise),
-  // well inside 50 ms and 1 s. Before, 2,000 such characters took up to 1.1 s and 100 KB 58 s.
+  // shared 4-core machine: at most 2.2 ms for 2,000 characters (best of 3) and, since the walk
+  // keeps its places flat (SW4b review), 35 to 50 ms for the 100 KB line of an @ before every
+  // short address (best of 5 after a warm-up; 65 to 86 ms before). The limits allow about 4 times
+  // that (10 ms for the short line, where a millisecond is noise). Before SW4, 2,000 such
+  // characters took up to 1.1 s and 100 KB 58 s.
   const JSON_ROW = `{"mail":"${MAIL}","card":"4111111111111111","tel":"05281234567"},`;
   const DENSE: [string, string][] = [
     ["an e-mail glued to a card", "a@b.co4111111111111111"],
@@ -341,10 +343,36 @@ describe("findIdentifiers: values that touch", () => {
     return best;
   };
 
+  // Time that grows with the length: after a warm-up, the 25,000 and the 100,000 line are timed in
+  // turn, five times each, so a busy moment of the machine falls on both, and the best of each is
+  // kept. Linear time gives 4 times as long for 4 times the text, quadratic 16. Measured on a
+  // 4-core machine shared with four other agents (load 9 to 12, 7 Dec 2026), the worst unit of the
+  // fifteen gave 5.1 to 7.7 over five whole runs (most units 3 to 5; a unit whose 100 KB line ends
+  // in the middle of a value takes a second pass that its 25 KB line does not). The bound of 10
+  // fails anything growing as n^1.7 or faster and keeps 30% over the worst seen.
+  const grows = (unit: string) => {
+    const quarter = lineOf(unit, 25_000);
+    const whole = lineOf(unit, 100_000);
+    findIdentifiers(quarter, Number.POSITIVE_INFINITY);
+    let small = Number.POSITIVE_INFINITY;
+    let large = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 5; i++) {
+      let t = performance.now();
+      findIdentifiers(quarter, Number.POSITIVE_INFINITY);
+      small = Math.min(small, performance.now() - t);
+      t = performance.now();
+      findIdentifiers(whole, Number.POSITIVE_INFINITY);
+      large = Math.min(large, performance.now() - t);
+    }
+    return { large, ratio: large / small };
+  };
+
   for (const [name, unit] of DENSE) {
     it(`reads ${name}, with no white space, in time that grows with its length`, () => {
       expect(bestOf3(lineOf(unit, 2_000))).toBeLessThan(10);
-      expect(bestOf3(lineOf(unit, 100_000))).toBeLessThan(200);
+      const { large, ratio } = grows(unit);
+      expect(large).toBeLessThan(200);
+      expect(ratio).toBeLessThan(10);
     });
   }
 
