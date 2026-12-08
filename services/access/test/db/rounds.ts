@@ -952,9 +952,10 @@ export function roundTests() {
           )[0]?.id ?? "";
         const asleep = async (id: string) =>
           (
-            await owner<{ asleep: boolean }>("select wake_at > now() as asleep from task where id = $1", [
-              id,
-            ])
+            await owner<{ asleep: boolean }>(
+              "select wake_at > now() as asleep from task where id = $1",
+              [id],
+            )
           )[0]?.asleep;
         const running = async (brain: string, w: string) => {
           const t = await queued(brain, w);
@@ -1367,7 +1368,9 @@ export function roundTests() {
               JSON.stringify({
                 title: null,
                 tags: [],
-                groups: [{ key: "who", fields: [{ label: "Web sitesi", value: web, state: "ours" }] }],
+                groups: [
+                  { key: "who", fields: [{ label: "Web sitesi", value: web, state: "ours" }] },
+                ],
                 voice: null,
                 for_us: [],
               }),

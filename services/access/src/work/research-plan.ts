@@ -27,12 +27,12 @@ import { usdToAtto } from "../model/price.js";
 import { keptKey } from "../search/address.js";
 import { resultLine, type SearchResult } from "../search/types.js";
 import type { LoopCard } from "./card.js";
+import { readCloseConfig } from "./close-config.js";
 import { newFence } from "./grader-rules.js";
 import { askForText } from "./reply.js";
-import { readCloseConfig } from "./close-config.js";
-import { givenHost } from "./site-rules.js";
 import type { ResearchConfig } from "./research-config.js";
 import type { Handler, HandlerResult, LoopTask, Tools, WebTools } from "./run.js";
+import { givenHost } from "./site-rules.js";
 
 /** The longest a question is told to the model, in characters. */
 const QUESTION_CHARS = 300;
