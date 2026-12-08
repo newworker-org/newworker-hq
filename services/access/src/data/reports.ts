@@ -640,11 +640,31 @@ export function wholeLine(body: string, n: number): string {
   const text = body.replace(/\s+/g, " ").trim();
   const chars = Array.from(text);
   if (chars.length <= n) return text;
-  const head = chars.slice(0, n).join("");
   let end = -1;
-  for (const m of head.matchAll(/[.?!](?=\s|$)/g)) end = (m.index ?? 0) + 1;
-  if (end > 0) return head.slice(0, end).trimEnd();
+  for (let i = 0; i < n; i++) if (sentenceEnd(chars, i)) end = i + 1;
+  if (end > 0) return chars.slice(0, end).join("").trimEnd();
   return `${wordCut(chars, n - 1)}…`;
+}
+
+/** Short words that end with a dot and do not end a sentence (compared in lower case). */
+const ABBREVIATIONS = new Set(["ltd", "şti", "vb", "vs", "no", "dr", "sn", "bkz", "tel"]);
+
+/**
+ * Whether `chars[i]` ends a sentence: a `.`, `?` or `!` followed, in the whole text, by a space or the end. A dot does
+ * not end one when it closes a single letter (`A.Ş.`), a run of digits (`3. çeyrek`, `1.250`) or a short word of
+ * `ABBREVIATIONS` (`Ltd. Şti.`).
+ */
+function sentenceEnd(chars: string[], i: number): boolean {
+  const c = chars[i];
+  if (c !== "." && c !== "?" && c !== "!") return false;
+  const next = chars[i + 1];
+  if (next !== undefined && !/\s/.test(next)) return false;
+  if (c !== ".") return true;
+  let j = i;
+  while (j > 0 && !/[\s.]/.test(chars[j - 1] ?? "")) j--;
+  const token = chars.slice(j, i).join("");
+  if (/^\p{L}$/u.test(token) || /^\d+$/.test(token)) return false;
+  return !ABBREVIATIONS.has(token.toLocaleLowerCase("tr"));
 }
 
 /** The first `n` characters, cut back to the last whole word (a single over-long word is cut where it must be). */

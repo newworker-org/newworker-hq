@@ -36,9 +36,32 @@ describe("a report's line from a fact's body", () => {
     expect(body.startsWith(`${kept} `)).toBe(true);
   });
 
-  it("a dot inside a number is not a sentence end", () => {
-    const body = `Örnek ciro 1.250 bin lira ${"ve devamı ".repeat(30)}`;
-    expect(wholeLine(body, 60).endsWith("…")).toBe(true);
+  const longCut = (body: string) => {
+    expect(Array.from(body).length).toBeGreaterThan(240);
+    const line = wholeLine(body, 240);
+    expect(Array.from(line).length).toBeLessThanOrEqual(240);
+    expect(line.endsWith("…")).toBe(true);
+    expect(body.startsWith(`${line.slice(0, -1)} `)).toBe(true);
+    return line;
+  };
+
+  it.each([
+    ["A.Ş.", "Örnek Yapı A.Ş. 2019 yılında kuruldu ve"],
+    ["an ordinal", "Şirket 2024 yılının 3. çeyreğinde büyüdü ve"],
+    ["Ltd. Şti.", "Örnek Ticaret Ltd. Şti. bu yıl açıldı ve"],
+    ["Dr., No., Tel., Sn., vb.", "Sn. Örnek Dr. Örnek No. 5 Tel. 0 ve vb. konular ile"],
+    ["a number", "Örnek ciro 1.250 bin lira oldu ve"],
+  ])("%s is not a sentence end", (_, start) => {
+    longCut(`${start} ${"devamında başka işler de yapıldı ".repeat(10)}sonra bitti.`);
+  });
+
+  it("a dot at the cut point followed by a digit is not a sentence end", () => {
+    const lead = "devamında başka işler de yapıldı ".repeat(6);
+    const pad = "x".repeat(239 - Array.from(`Örnek ${lead} ciro 1`).length);
+    const body = `Örnek ${lead}${pad} ciro 1.250 bin lira ${"ve devamı ".repeat(5)}bitti.`;
+    expect(Array.from(body)[239]).toBe(".");
+    expect(Array.from(body)[240]).toBe("2");
+    expect(longCut(body).endsWith("ciro…")).toBe(true);
   });
 });
 
