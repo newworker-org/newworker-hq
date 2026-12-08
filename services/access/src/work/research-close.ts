@@ -40,7 +40,7 @@ import {
 } from "./close-rules.js";
 import { newFence } from "./grader-rules.js";
 import type { Handler, HandlerResult } from "./run.js";
-import { givenHost } from "./site-rules.js";
+import { givenSite } from "./site-rules.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const OPEN = new Set(["queued", "running", "waiting"]);
@@ -115,12 +115,7 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
           brainId,
           rows.flatMap((r) => (r.record_id === null ? [] : [r.record_id])),
         );
-        const facts = closeFacts(
-          rows,
-          config.factChars,
-          sources,
-          givenHost(storedCard, config.webLabel),
-        );
+        const facts = closeFacts(rows, config.factChars, sources, givenSite(storedCard, config));
         const request = closeRequest({
           brainName: brain?.name ?? "",
           card: storedCard,

@@ -12,7 +12,7 @@ import { CARD_GROUPS, type CardField, type CompanyCard, companyCard } from "@hq/
 import type { SampleRow } from "../data/reports.js";
 import type { CardGroupKey, CloseConfig } from "./close-config.js";
 import { levelOf, numbersHeld } from "./report-rules.js";
-import { type Standing, standing } from "./site-rules.js";
+import { type GivenSite, type Standing, standing } from "./site-rules.js";
 
 /** The group of the sample that holds the facts about people (data/reports.ts scopeSample). */
 export const PEOPLE_GROUP = "~people";
@@ -54,7 +54,7 @@ export function closeFacts(
   rows: SampleRow[],
   factChars: number,
   sources: readonly CloseSource[] = [],
-  given: string | null = null,
+  given: GivenSite | null = null,
 ): CloseFact[] {
   const byId = new Map(sources.map((s) => [s.id, s]));
   return rows.map((r, i) => {

@@ -12,6 +12,17 @@ report_min_facts: 10      # W6B: fewer live facts in the Brain: no edition is as
 report_tries: 2           # W6B: tries of the edition the close asks for
 report_wait_minutes: 30   # W6B: the close stops waiting for its edition after this long
 web_label: Web sitesi      # the one who label that holds the company's web address (brief R4): a site a person gave there is the company's
+shared_hosts:             # platforms where many companies have a page (brief R4): an address given there is the given page and the pages under it, never the whole host
+  - linkedin.com
+  - instagram.com
+  - facebook.com
+  - x.com
+  - twitter.com
+  - youtube.com
+  - sites.google.com      # Google Sites
+  - google.com            # Google Maps (google.com/maps) and the rest of Google
+  - maps.app.goo.gl       # Google Maps short links
+  - goo.gl
 labels:                   # the card's labels, research standard section 7. The lead may change the words; tests read them from here
   who:   [Kuruluş, Adres, Grup, Sahip, Yönetim, Web sitesi, Bağlantılar]
   shape: [Çalışan, Ülke, Ciro, Büyüme, Tesis]

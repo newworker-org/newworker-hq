@@ -15,7 +15,7 @@ import {
   mergeFound,
   readClose,
 } from "../src/work/close-rules.js";
-import { givenHost, hostOf, standing } from "../src/work/site-rules.js";
+import { givenHost, givenSite, hostOf, standing } from "../src/work/site-rules.js";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 const config = readCloseConfig();
@@ -558,7 +558,7 @@ describe("a site found by name (brief R4, item 1)", () => {
     pack: null,
   };
   const close = (card: CompanyCard | null) => {
-    const f = closeFacts(rows, 400, sources, givenHost(card, webLabel));
+    const f = closeFacts(rows, 400, sources, givenSite(card, config));
     return readClose(JSON.stringify(reply), f, [], config, card);
   };
 
@@ -588,8 +588,8 @@ describe("a site found by name (brief R4, item 1)", () => {
       voice: null,
       for_us: [],
     };
-    expect(givenHost(card, renamed.webLabel)).toBe("ornek-deneme.example");
-    expect(givenHost(card, webLabel)).toBeNull();
+    expect(givenHost(card, renamed)).toBe("ornek-deneme.example");
+    expect(givenHost(card, config)).toBeNull();
   });
 
   it("(a) no web address: a part citing only the crawl facts is dropped as unconfirmed_site", () => {
@@ -612,8 +612,8 @@ describe("a site found by name (brief R4, item 1)", () => {
   });
 
   it("(c) www. and a subdomain of the given host count as given; a longer name does not", () => {
-    const given = givenHost(cardWith("https://www.ornek-deneme.example/", "ours"), webLabel);
-    expect(given).toBe("ornek-deneme.example");
+    const given = givenSite(cardWith("https://www.ornek-deneme.example/", "ours"), config);
+    expect(given).toEqual({ host: "ornek-deneme.example", path: null });
     expect(standing("crawl", "https://www.ornek-deneme.example/a", given)).toBe("given");
     expect(standing("lookup", "https://bilgi.ornek-deneme.example", given)).toBe("given");
     expect(standing("crawl", "https://ornek-deneme-insaat.example", given)).toBe("unconfirmed");
@@ -634,13 +634,55 @@ describe("a site found by name (brief R4, item 1)", () => {
     expect(hostOf("bir site değil")).toBeNull();
   });
 
+  it("(e) on a shared platform the given page and the pages under it are given, never the whole host (review, finding 3)", () => {
+    expect(config.sharedHosts).toEqual(
+      expect.arrayContaining([
+        "linkedin.com",
+        "instagram.com",
+        "facebook.com",
+        "x.com",
+        "twitter.com",
+        "youtube.com",
+      ]),
+    );
+    const at = (value: string) => givenSite(cardWith(value, "ours"), config);
+    const li = at("https://www.linkedin.com/company/Ornek-Deneme/");
+    expect(li).toEqual({ host: "linkedin.com", path: "/company/ornek-deneme" });
+    expect(standing("crawl", "https://linkedin.com/company/ornek-deneme", li)).toBe("given");
+    expect(standing("crawl", "https://tr.linkedin.com/company/ornek-deneme/about", li)).toBe(
+      "given",
+    );
+    expect(standing("crawl", "https://www.linkedin.com/company/ornek-yapi", li)).toBe(
+      "unconfirmed",
+    );
+    expect(standing("crawl", "https://www.linkedin.com/company/ornek-deneme-2", li)).toBe(
+      "unconfirmed",
+    );
+    expect(standing("crawl", "https://www.linkedin.com/", li)).toBe("unconfirmed");
+    const ig = at("instagram.com/ornekdeneme");
+    expect(standing("lookup", "https://www.instagram.com/ornekdeneme/", ig)).toBe("given");
+    expect(standing("lookup", "https://www.instagram.com/ornekyapi", ig)).toBe("unconfirmed");
+    const gs = at("https://sites.google.com/view/ornek");
+    expect(standing("crawl", "https://sites.google.com/view/ornek/iletisim", gs)).toBe("given");
+    expect(standing("crawl", "https://sites.google.com/view/ornekyapi", gs)).toBe("unconfirmed");
+    expect(standing("crawl", "https://www.google.com/maps/place/ornek", gs)).toBe("unconfirmed");
+    // A bare shared host names no company: nothing is given.
+    expect(at("https://www.instagram.com/")).toBeNull();
+    expect(at("linkedin.com")).toBeNull();
+    // An own host keeps its whole site, a path or not.
+    expect(at("https://ornek-deneme.example/hakkimizda")).toEqual({
+      host: "ornek-deneme.example",
+      path: null,
+    });
+  });
+
   it("(d) the request's fact lines carry the three tags, and one line says what the site tag means", () => {
     // The uploaded facts, the crawl facts at the given host, and one fact of a page at another host.
     const f = closeFacts(
       [...rows, { ...(rows[0] as (typeof rows)[number]), id: "o1", record_id: "other" }],
       400,
       [...sources, { id: "other", origin: "lookup", url: "https://ornek-deneme-insaat.example" }],
-      "ornek-deneme.example",
+      { host: "ornek-deneme.example", path: null },
     );
     const text = closeRequest({
       brainName: "Örnek Deneme A.Ş.",
@@ -693,7 +735,9 @@ describe("a site found by name (brief R4, item 1)", () => {
     expect(performance.now() - t0).toBeLessThan(500);
     expect(f.filter((x) => x.standing === "unconfirmed")).toHaveLength(1500);
     expect(
-      closeFacts(many, 400, src, "ornek-deneme.example").every((x) => x.standing !== "unconfirmed"),
+      closeFacts(many, 400, src, { host: "ornek-deneme.example", path: null }).every(
+        (x) => x.standing !== "unconfirmed",
+      ),
     ).toBe(true);
   });
 });
