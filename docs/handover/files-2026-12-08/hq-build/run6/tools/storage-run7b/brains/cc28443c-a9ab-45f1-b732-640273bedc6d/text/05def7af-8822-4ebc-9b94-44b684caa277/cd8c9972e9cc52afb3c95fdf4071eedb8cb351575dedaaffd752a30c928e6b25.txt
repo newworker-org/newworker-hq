@@ -1,0 +1,2 @@
+Konu | Özellik | Değer | Geçerlilik başlangıcı
+Örnek Trabzon Ağı 22 | Tedarikçi sayısı | 70 | 02.08.2025

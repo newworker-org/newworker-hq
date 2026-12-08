@@ -1,0 +1,33 @@
+%PDF-1.4
+%‚„œ”
+3 0 obj
+<< /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [208 /Gbreve 221 /Idotaccent /Scedilla 240 /gbreve 253 /dotlessi /scedilla] >>
+endobj
+4 0 obj
+<<  /Length 307 >>
+stream
+/CIDInit /ProcSet findresource begin 12 dict begin begincmap
+/CMapName /OrnekTr def /CMapType 2 def
+1 begincodespacerange <00> <FF> endcodespacerange
+6 beginbfchar
+<D0> <011E>
+<DD> <0130>
+<DE> <015E>
+<F0> <011F>
+<FD> <0131>
+<FE> <015F>
+endbfchar
+endcmap CMapName currentdict /CMap defineresource pop end end
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding 3 0 R /ToUnicode 4 0 R >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding 3 0 R /ToUnicode 4 0 R >>
+endobj
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Typ

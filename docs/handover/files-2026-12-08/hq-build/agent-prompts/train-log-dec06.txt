@@ -1,0 +1,63 @@
+train start; base wt /home/user/wt/base @80fa287
+BASELINE main 80fa287: pnpm check steps1-7 pass; step 8 stops in access test:db with 3 fails: meaning-index-script x2 (halfvec missing), model.test.ts "a kept hold from last month..." (0.70672 vs 0.70644). W4 round-cap test passed on main this run. Later check-db substeps not reached.
+BASELINE run2 (check-db-local, carries on past access fail): rest of check-db passes (record 120 pass). Access db fails vary run to run: meaning-index-script x2 (always, halfvec); plus flaky model.test.ts (1 differing test each run) and match.test.ts timeout once. Local runner copy: /home/user/wt/a2/scripts/check-db-local.ts (untracked, prints LOCAL and continues).
+PR161 merged; checks: only baseline meaning x2
+{"message":"Pull Request is not mergeable","documentation_url":"https://docs.github.com/rest/pulls/pulls#merge-a-pull-request","status":"405"}434fba35f4db185ba5f113ecd6fed444724a938d Pull Request successfully merged
+PR154 merged 434fba3 (app checks green)
+f11aea6d0f6611f5f1e251447deab74058119b22 Pull Request successfully merged
+PR155: full check; 2 Duzeltici tests timed out under load, pass alone (37 pass); model hold test is baseline-flaky. job fix follow-up owed after 162
+NOTE: runcheck now builds local runner from worktree's own check-db.ts (old copy had stale PROBE_IDS; g6 changes check-db.ts)
+5476a22d1eb933ecf618da3edb825bd7019d5489 Pull Request successfully merged
+PR162: check green except baseline meaning x2 + load flakes (types proposal timeout, model run-full, B10B plan/timeout) all pass alone (B10B 37 pass)
+c21c127751b06aaa6c677af3e2028ba21a32f89d Pull Request successfully merged
+PR 163 (job fix follow-up) merged
+3f916a93d6f15758bed73d059068f46f81e5d90d Pull Request successfully merged
+PR158: full check; loop-wait, review, model run-full flaked under load, pass alone
+280bbdb49f65ef614e1862500c141f692b869491 Pull Request successfully merged
+PR157: committed biome format fix of apps/hq/src/places/live.test.tsx after merge; app checks, config tests, cloud+sorter-config pass
+a539cf1e49c57bb92b2a25651f56da98bf6ea9e3 Pull Request successfully merged
+PR156: conflicts resolved (Brain.tsx NotFound keeps lead ruling + A4 sentence; tests Turkish headings), app checks green
+714acf6913680488e6c18d0e87865e360282be72 Pull Request successfully merged
+PR159: committed biome fixes (place.test.ts imports, view-scale.test.tsx format); app checks green
+b40e18f3f4061baeb6503cede00d3e9be1bbd339 Pull Request successfully merged
+PR160: conflicts in Item.tsx/look.test.ts resolved (pin :34); review.test.tsx adapted to A2 hold
+PR170: app checks green; merged (see sha above)
+PR170 merged 625cced
+PR164: check green; access db fails only meaning x2 baseline + load timeouts in files untouched (match, model x2, queue, review); record-only PR
+{"message":"Pull Request is not mergeable","documentation_url":"https://docs.github.com/rest/pulls/pulls#merge-a-pull-request","status":"405"}b14798bdfdd00b96036472372d00868577bb0400
+Pull Request successfully merged
+PR164 merged b14798b
+PR172: comment fix committed, merged main clean, running check
+PR172: check green except baseline meaning x2 + known load flakes (match, model run-full/B10B scale)
+aa517d2c8e0b5397551206f084594866db4dd123
+Pull Request successfully merged
+PR172 merged aa517d2; PR167 merged main clean, checking
+PR167: check green except baseline meaning x2 + load flakes in model.test (hold sweep, B10B eval/scale); map-per-area test passes
+122a493bf95fdadd2f97ddb669099be2730048e3
+Pull Request successfully merged
+PR167 merged 122a493; PR168 merged main clean, checking
+PR168: biome errors in own files fixed+committed; rerunning full check
+PR168: full check; fails were load timeouts + meaning x2 baseline; queue, record-seen, model files pass alone
+d61ff81be159c46978a81f314deea7b4b73b3eb4
+Pull Request successfully merged
+PR168 merged d61ff81; PR169 merged main clean, checking
+PR169: full check; fails meaning x2 baseline + load (review, queue, model scale); review/queue/model pass alone
+d7cecb5143aa17a526a03a8f2b889fa7ee6d7eba
+Pull Request successfully merged
+PR169 merged d7cecb5; PR171 fix committed, main merged clean, checking
+PR171: full check; load flakes (model W4 rounds, record-seen, review, queue, B10B scale) pass alone; sheets.test passes
+9a9f27c6c57cee12a2d3547b83de8fe70294114f
+Pull Request successfully merged
+PR171 merged 9a9f27c; PR166 main merged clean, app checks
+PR166: biome format fix committed
+PR166: app checks green
+6030b5ea50e3d5fe8041609661d6d4dc623bb694
+Pull Request successfully merged
+PR166 merged 6030b5e; PR165 main merged clean, app checks
+PR165: biome format fix committed
+PR165: app checks green
+97153b77401600299048e6e06fa77bb8d9873fce
+Pull Request successfully merged
+PR165 merged 97153b7; all 9 merged; considering step 4b
+step 4b: already in main (Counts.tsx waitingCount uses total); no follow-up PR needed. Final check on main 97153b7 running
+FINAL main 97153b7: steps 1-7 pass; access db fails meaning x2 (baseline) + load flakes (loop-wait, model A2 budget x3, B10B scale, queue scale, review scale); model+loop-wait pass alone; rest of check-db passes

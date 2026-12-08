@@ -1,0 +1,6 @@
+Konu | Özellik | Değer | Geçerlilik başlangıcı
+Örnek ISO 9001 Belgesi 18 | Geçerlilik tarihi | 2028-11-04 | 2025-12-17
+Örnek ISO 9001 Belgesi 30 | Geçerlilik tarihi | 2029-01-18 | 2025-04-29
+Örnek Bursa Lojistik Ltd. Şti. No 1 | Ödeme vadesi (gün) | 45 | 2025-03-01
+Örnek Teklif Kalemi 5 | Birim fiyat (TL) | 408.16 | 2025-03-12
+Örnek Teklif Kalemi 11 | Birim fiyat (TL) | 664.55 | 2025-03-12

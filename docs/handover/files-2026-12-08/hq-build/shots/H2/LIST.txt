@@ -1,0 +1,4 @@
+H2 storage line in the Ekle panel (Playwright, deviceScaleFactor 1, api answered with Orn data)
+1-uyari-83-{1536x730,390x844}.png      warn: 41,6 / 50 GB, "%83'u"
+2-dolu-{1536x730,390x844}.png          full: both lines
+3-reddedilen-dosya-{1536x730,390x844}.png  full, one file refused: "Depolama dolu: bu dosya eklenmedi."

@@ -1,0 +1,448 @@
+{
+  "version": 1,
+  "previewLabel": "ÖNİZLEME",
+  "cover": {
+    "lead": "Şirketinizin Beyni. Tanışmadan önce, açık kaynaklardan kurduk.",
+    "countLabels": [
+      "SAYFA OKUNDU",
+      "KAYIT ÇIKARILDI",
+      "BAĞ KURULDU"
+    ]
+  },
+  "two": {
+    "section": "BİZ",
+    "title": "İki şey kuruyoruz.",
+    "lead": "Önce şirketinizin Beyni. Sonra o Beynin üstünde çalışan ajan ekipleri.",
+    "cards": [
+      {
+        "no": "01",
+        "name": "Beyin",
+        "text": "Şirketinizin bildiği her şey, tek yerde. Her cevap kaynağıyla gelir."
+      },
+      {
+        "no": "02",
+        "name": "Ajan ekipleri",
+        "text": "Tekrar eden işi Beynin üstünde yapar. Son kararı bir kişi verir."
+      }
+    ]
+  },
+  "why": {
+    "section": "NEDEN ŞİMDİ",
+    "title": "Neden şimdi?",
+    "lead": "Modeller hazır. Eksik olan hafıza.",
+    "cols": [
+      {
+        "tag": "2028",
+        "numeral": "%15",
+        "text": "Günlük iş kararlarının %15'ini yapay zekâ ajanları kendi başına verecek.",
+        "source": "Gartner · Haziran 2025"
+      },
+      {
+        "tag": "2027",
+        "numeral": "%40",
+        "text": "Ajan projelerinin %40'ından fazlası 2027 bitmeden iptal edilecek.",
+        "source": "Gartner · Haziran 2025"
+      },
+      {
+        "tag": "FARK",
+        "numeral": "Hafıza",
+        "text": "“Sıradaki aşama: birçok modeli ve ajanı yöneten, hafızayı hesaba katan yapılar.”",
+        "source": "Satya Nadella, Microsoft CEO'su · Aralık 2025"
+      }
+    ]
+  },
+  "moments": {
+    "section": "BEYİN",
+    "title": "Altı an. Beyin olmadan ve Beyinle.",
+    "lead": "İşinizde her hafta yaşanan anlardan seçtik.",
+    "heads": [
+      "AN",
+      "BEYİN OLMADAN",
+      "BEYİNLE"
+    ]
+  },
+  "engine": {
+    "section": "MOTOR",
+    "word": "newengine",
+    "version": "1.0",
+    "title": "Klasörlerin ve belgelerin ötesinde düşünün.",
+    "text": "newengine belgelerinizi saklamakla kalmaz. Okur, birbirine bağlar, temiz tutar, eksiği gösterir.",
+    "steps": [
+      {
+        "no": "01",
+        "name": "Okur",
+        "text": "Her belgeyi, satır satır."
+      },
+      {
+        "no": "02",
+        "name": "Bağlar",
+        "text": "Kişiyi, kurumu, projeyi, tarihi."
+      },
+      {
+        "no": "03",
+        "name": "Temizler",
+        "text": "Her gece. Çift ve eskimiş kayıtlar."
+      },
+      {
+        "no": "04",
+        "name": "Boşluğu işaretler",
+        "text": "Her hafta. Eksikler listesi."
+      },
+      {
+        "no": "05",
+        "name": "Cevaplar",
+        "text": "Her cümle kaynağıyla."
+      }
+    ]
+  },
+  "numbers": {
+    "section": "MOTOR",
+    "title": "newengine, rakamlarla.",
+    "blocks": [
+      {
+        "title": "Cevap başına ortalama maliyet",
+        "rows": [
+          {
+            "label": "newengine 1.0",
+            "value": "0,06 $",
+            "bar": 0.02,
+            "hero": true
+          },
+          {
+            "label": "DOSYALARI BÜYÜK MODELE OKUTMAK",
+            "value": "2,70 $",
+            "bar": 1
+          },
+          {
+            "label": "DOSYALARI KÜÇÜK MODELE OKUTMAK",
+            "value": "0,54 $",
+            "bar": 0.2
+          }
+        ]
+      },
+      {
+        "title": "Türkçe soru-cevap · RAGTurk",
+        "rows": [
+          {
+            "label": "newengine 1.0",
+            "value": "83",
+            "bar": 0.976,
+            "hero": true
+          },
+          {
+            "label": "YAYIMLANMIŞ EN İYİ YÖNTEM",
+            "value": "85",
+            "bar": 1
+          },
+          {
+            "label": "DÜZ YÖNTEM",
+            "value": "78,7",
+            "bar": 0.926
+          }
+        ]
+      },
+      {
+        "title": "Arşiv boyutu",
+        "rows": [
+          {
+            "label": "newengine 1.0",
+            "value": "100 GB",
+            "bar": 1,
+            "hero": true
+          },
+          {
+            "label": "1 MİLYON TOKEN BAĞLAM",
+            "value": "4 MB",
+            "bar": 0.012
+          },
+          {
+            "label": "200 BİN TOKEN BAĞLAM",
+            "value": "0,8 MB",
+            "bar": 0.008
+          }
+        ]
+      },
+      {
+        "title": "Cevap süresi",
+        "rows": [
+          {
+            "label": "newengine 1.0",
+            "value": "7 sn",
+            "bar": 0.01,
+            "hero": true
+          },
+          {
+            "label": "CHATGPT ARAŞTIRMA MODU",
+            "value": "5 – 30 dk",
+            "bar": 1
+          },
+          {
+            "label": "CLAUDE ARAŞTIRMA MODU",
+            "value": "5 – 15 dk",
+            "bar": 0.5
+          }
+        ]
+      }
+    ],
+    "note": "Karşılaştırmalar yayımlanmış değerlerdir: RAGTurk (2026), OpenAI ve Anthropic ürün sayfaları, model fiyat listeleri. newengine değerleri 1.0 sürümünün teknik özellikleridir."
+  },
+  "answer": {
+    "section": "BEYİN",
+    "title": "Bir soru, kaynağıyla bir cevap.",
+    "lead": "Örnek değil. Açık kaynaklardan kurduğumuz Beyninizin bugünkü cevabı.",
+    "heads": [
+      "SORU",
+      "BEYNİN CEVABI",
+      "KAYNAKLAR"
+    ],
+    "unknownLabel": "BİLİNMEYEN"
+  },
+  "memory": {
+    "section": "BEYİN",
+    "title": "Hafızaya ne girer, ne girmez.",
+    "lead": "Sınır ilk gün yazılır. Sürüş yazılımınıza dokunmayız.",
+    "goesLabel": "GİRER",
+    "staysLabel": "GİRMEZ",
+    "staleLabel": "BİLGİ DE ESKİR",
+    "currentLabel": "GÜNCEL"
+  },
+  "loop": {
+    "section": "BİZ",
+    "title": "Bütün ekipler tek Beyinden çalışır.",
+    "lead": "Her iş aynı döngüden geçer. Her adım kayda girer.",
+    "readLabel": "BEYİNDEN OKUR",
+    "returnLabel": "EKSİKSE GERİ YOLLAR",
+    "writeLabel": "SONUÇ BEYNE YAZILIR. SIRADAKİ EKİP ORADAN DEVAM EDER.",
+    "brainLabel": "BEYİN",
+    "logLabel": "KAYIT",
+    "steps": [
+      {
+        "label": "GÖREV",
+        "name": "Gelir",
+        "text": "Sizden ya da takvimden."
+      },
+      {
+        "label": "AJANLAR",
+        "name": "Çalışır",
+        "text": "Beyindeki belgelerle."
+      },
+      {
+        "label": "KONTROLCÜ",
+        "name": "Denetler",
+        "text": "Her cümleyi kaynağıyla."
+      },
+      {
+        "label": "SİZ",
+        "name": "Onaylarsınız",
+        "text": "Son karar insanda."
+      }
+    ],
+    "log": [
+      {
+        "time": "09:02",
+        "who": "AJAN 1",
+        "text": "14 belge okudu."
+      },
+      {
+        "time": "09:05",
+        "who": "AJAN 2",
+        "text": "Taslağı yazdı, 9 kaynak."
+      },
+      {
+        "time": "09:06",
+        "who": "KONTROLCÜ",
+        "text": "2 maddeyi geri yolladı."
+      },
+      {
+        "time": "09:11",
+        "who": "KONTROLCÜ",
+        "text": "Onaya gönderdi."
+      },
+      {
+        "time": "09:40",
+        "who": "SİZ",
+        "text": "Onayladınız."
+      }
+    ]
+  },
+  "around": {
+    "section": "ÖNERİ",
+    "title": "Bir Beyin. Çevresinde ekipler.",
+    "lead": "Önerimiz, Beyniniz ve ilk ekibinizle başlamak. Diğer ekipler aynı Beyne sonradan bağlanır.",
+    "brainLabel": "BEYİN",
+    "brainSuffix": "Beyni",
+    "brainTeam": {
+      "name": "Beyin ekibi",
+      "text": "3 ajan. Okur, bağlar, temiz tutar."
+    },
+    "firstBadge": "İLK EKİP",
+    "agentUnit": "AJAN"
+  },
+  "first": {
+    "section": "İLK EKİP",
+    "titlePrefix": "İlk ekibiniz: ",
+    "lead": "Dört ajan, bir sorumlu. Taslağı ekip hazırlar, imza sizde kalır.",
+    "personLabel": "SİZ",
+    "todayLabel": "BUGÜN",
+    "withLabel": "EKİPLE",
+    "agentLabel": "AJAN"
+  },
+  "doors": {
+    "section": "BEYİN",
+    "title": "Beyne nereden ulaşılır?",
+    "lead": "Tek hafıza, birçok kapı. Ekip nerede çalışıyorsa orada.",
+    "liveLabel": "CANLIDA",
+    "nextLabel": "SONRAKİ SÜRÜMLER",
+    "closing": "Hangi kapıdan girilirse girilsin yetki aynıdır. Kimse görebildiğinden fazlasını göremez.",
+    "doors": [
+      {
+        "name": "HQ",
+        "text": "Tarayıcıda. Soru, cevap, onay.",
+        "live": true
+      },
+      {
+        "name": "Sabah özeti",
+        "text": "Her sabah, role göre.",
+        "live": true
+      },
+      {
+        "name": "Ajan ekipleri",
+        "text": "Aynı Beyinden okur, ona yazar.",
+        "live": true
+      },
+      {
+        "name": "Telefon",
+        "text": "Sahada ve yolda.",
+        "live": false
+      },
+      {
+        "name": "Kendi asistanlarınız",
+        "text": "Kullandığınız yapay zekâ araçları tek kapıdan bağlanır.",
+        "live": false
+      }
+    ]
+  },
+  "assurance": {
+    "section": "GÜVENCE",
+    "title": "Sizin olan, sizde kalır.",
+    "lead": "Altı güvence. Her biri sistemin bir özelliğidir ve kabulde sınanır.",
+    "wallLabel": "ORTAK DUVARI",
+    "wallText": "Bir üreticinin dosyasını yalnızca o işte çalışanlar görür. Duvar veritabanında durur, ajanlar da geçemez.",
+    "items": [
+      {
+        "no": "01",
+        "name": "Beyniniz mühürlü",
+        "text": "AB'deki kurulumumuzda çalışır. Veritabanında yalnızca size mühürlüdür."
+      },
+      {
+        "no": "02",
+        "name": "Veri Avrupa'da",
+        "text": "AB içinde saklanır ve işlenir."
+      },
+      {
+        "no": "03",
+        "name": "Eğitim yok",
+        "text": "Hiçbir model verinizle eğitilmez. Biz de eğitmeyiz."
+      },
+      {
+        "no": "04",
+        "name": "Her bakışımız kayıtlı",
+        "text": "İçeriğinize her bakışımız kayda geçer. Yöneticiniz okur."
+      },
+      {
+        "no": "05",
+        "name": "Her eylem kayıtlı",
+        "text": "Kayıt yalnızca eklenir. İz bırakmadan değiştirilemez."
+      },
+      {
+        "no": "06",
+        "name": "Çıkış hazır",
+        "text": "Ayrılırsanız veritabanınız ve arşiviniz sizde kalır."
+      }
+    ]
+  },
+  "together": {
+    "section": "BİRLİKTE",
+    "title": "Nasıl ilerleriz?",
+    "lead": "12 haftada canlı. 10. günde Beyniniz cevap verir.",
+    "path": [
+      {
+        "when": "1 SAAT",
+        "name": "Tanışma",
+        "text": "Önizlemeyi birlikte açarız."
+      },
+      {
+        "when": "1. GÜN",
+        "name": "El sıkışma",
+        "text": "Kurulum o gün başlar."
+      },
+      {
+        "when": "10. GÜN",
+        "name": "İlk cevaplar",
+        "text": "Beyniniz kendi belgelerinizle cevap verir."
+      },
+      {
+        "when": "12. HAFTA",
+        "name": "Canlı",
+        "text": "Beyin ve ilk ekip her gün işte."
+      }
+    ],
+    "youLabel": "1. GÜN, SİZDEN",
+    "you": [
+      {
+        "no": "01",
+        "name": "Gizlilik sözleşmesi",
+        "text": "Karşılıklı. İlk belgeden önce imzalanır."
+      },
+      {
+        "no": "02",
+        "name": "Veri sözleşmesi",
+        "text": "Verinin nerede ve nasıl tutulacağı yazılı."
+      },
+      {
+        "no": "03",
+        "name": "10 proje dosyası",
+        "text": "5 iyi giden, 5 zor geçen. Tüm belgeleriyle."
+      },
+      {
+        "no": "04",
+        "name": "20 gerçek soru",
+        "text": "Ekibinizin her hafta sorduğu sorular."
+      },
+      {
+        "no": "05",
+        "name": "Bir sorumlu",
+        "text": "İşi en iyi bilen kişi. Haftada bir saat."
+      }
+    ]
+  },
+  "team": {
+    "section": "BİZ",
+    "title": "Ekibimiz.",
+    "people": [
+      {
+        "name": "Alp Süleyman Bağırgan",
+        "role": "KURUCU ORTAK · BÜYÜME",
+        "text": "12 yıldır girişim büyütüyor. Blockville'i 57 milyon dolar değerlemeye taşıdı.",
+        "photo": "team/alp.jpg"
+      },
+      {
+        "name": "Mahmud Esad Tutar",
+        "role": "KURUCU ORTAK · YAPAY ZEKÂ",
+        "text": "9 yıldır yapay zekâ sistemleri geliştiriyor. Türk Hava Yolları, Sinpaş ve İTÜ için çalıştı.",
+        "photo": "team/esad.jpg"
+      }
+    ],
+    "brain": {
+      "name": "newworker Beyni",
+      "role": "KENDİ HAFIZAMIZ",
+      "text": "Bütün ekibimizi birbirine bağlar. İlk müşterimiz biziz."
+    },
+    "agents": {
+      "name": "Ajan ekipleri",
+      "role": "EKİBİN GERİ KALANI",
+      "text": "Aynı Beyinden çalışır. Karar insanda kalır."
+    },
+    "closing": "Şirketiniz bildiğini unutmasın."
+  }
+}

@@ -1,0 +1,8 @@
+1-map-card-ac: the Map with the card of Örnek Kimya (10.000 bilgi), Aç beside Sor
+2-thing-sheet: the thing sheet in the side panel; count 10.000, "ilk 200 gösteriliyor", report lead, kinds with 7 rows
+2b-thing-sheet-unfolded: the same, a group unfolded with Tümü (54)
+3-fact-sheet: one bilgi: words, period, Denetçi, Düzelt, quote, page "s. 4 - 6", text around it, source button
+4-source-sheet-page4: the source sheet scrolled to page 4
+5-fix-form: Düzelt open: body, short (20 / 48), two day fields, Kaydet and Vazgeç
+6-new-fact-edited: the new bilgi after Kaydet, with "Elle düzeltildi" and "eskisi"
+Each at 1536x730, 1280x600, 1440x900 and 390x844 (suffix in the name), after the fixes of the review. Made with /home/user/wt/B4B-shots/shots.cjs (not committed), API mocked. On the phone the thing, bilgi and source sheets lie over the page (the panel now stands above the Map's cards), and the dot card stands above the Sor bar so Aç can be pressed.

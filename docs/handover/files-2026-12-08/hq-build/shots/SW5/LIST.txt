@@ -1,0 +1,6 @@
+SW5 clean look, branch t/SW5-clean-look. 1536x730, deviceScaleFactor 1, /api answered by page.route with Örnek data parsed through the contract shapes. Own check only, not a tour.
+01-bugun-1536x730.png  Bugün with eight items
+02-acik-is-1536x730.png  Bugün with one item open (pinned)
+03-beyinler-1536x730.png  Beyinler, sentence-case heads, Archivo
+04-harita-1536x730.png  A Brain's Map: six areas, each in its own data colour (no grey area here: the grey path for a seventh area and on is proven by map/place.test.ts only; a shot with more than six areas is still to take)
+05-harita-kart-1536x730.png  The Map with an area chosen in the size bar

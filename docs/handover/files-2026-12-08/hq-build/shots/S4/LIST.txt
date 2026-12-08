@@ -1,0 +1,6 @@
+S4D, "Paylaş" (PC only, esad's ruling; 1536x730 and 1440x900). Script: /home/user/wt/S4-shots/s4d.ts, replies parsed through the contract shapes.
+8-paylas-baski-yok-<size>.png    the dialog with no shareable edition
+9-paylas-hazir-<size>.png        ready to make: the room edition and "Bağlantı oluştur"
+10-paylas-olustu-<size>.png      made: the address, the code "042 917" shown once, Bitiş, 5 gün uzat; chip "5 gün"
+11-paylas-uzatildi-<size>.png    after "5 gün uzat": the new Bitiş; chip "10 gün"
+12-dis-beyin-kalan-<size>.png    dialog closed: the chip "Dış Beyin 10 gün" in the Brain bar

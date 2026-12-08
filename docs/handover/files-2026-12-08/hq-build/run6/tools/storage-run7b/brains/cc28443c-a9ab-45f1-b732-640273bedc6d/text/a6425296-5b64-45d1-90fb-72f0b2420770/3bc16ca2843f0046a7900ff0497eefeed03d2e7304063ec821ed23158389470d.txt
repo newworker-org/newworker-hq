@@ -1,0 +1,258 @@
+Teklif
+
+Örnek Teklif Kalemi 1 birim fiyatı 550,82 TL (KDV hariç).
+Müşteri hizmetleri eksik evrakları tamamlamak için çalıştı. Önemli bir engel görülmedi.
+Ekip bir sonraki dönem için plan hazırladı. Herkes kendi payına düşen işi bildirdi.
+Yönetim bir sonraki dönem için plan hazırladı.
+Müşteri hizmetleri raporun taslağını ilgili kişilere iletti. Önemli bir engel görülmedi.
+Müşteri hizmetleri yeni sürecin adımlarını anlattı. Ayrıntılar ilgili klasörde
+saklanmaktadır. Planlama birimi geçen dönemin notlarını arşivledi.
+Yönetim ortak bir çalışma takvimi üzerinde anlaştı. Ayrıntılar ilgili klasörde
+saklanmaktadır. Satın alma eksik evrakları tamamlamak için çalıştı.
+Ekip bir sonraki dönem için plan hazırladı. Eksikler yazılı olarak istendi. Satın alma
+geçen dönemin notlarını arşivledi.
+Satış birimi stok sayımını bitirdi. Eksikler yazılı olarak istendi.
+Satın alma tedarikçilerle görüşmeleri sürdürdü. Herkes kendi payına düşen işi bildirdi.
+Depo ekibi raporun taslağını ilgili kişilere iletti.
+Planlama birimi haftalık toplantıda sonuçları gözden geçirdi. Önemli bir engel
+görülmedi. Üretim hattı yeni sürecin adımlarını anlattı.
+Üretim hattı stok sayımını bitirdi. Konu bir sonraki görüşmede yeniden ele alınacak.
+Ekip tedarikçilerle görüşmeleri sürdürdü. Eksikler yazılı olarak istendi. Müşteri
+hizmetleri geçen dönemin notlarını arşivledi.
+Sevkiyat ekibi tedarikçilerle görüşmeleri sürdürdü. Sorumlular belirlendi. Satın alma
+yeni sürecin adımlarını anlattı.
+Yönetim stok sayımını bitirdi. Herkes kendi payına düşen işi bildirdi.
+
+Örnek Teklif Kalemi 2 siparişleri 7 gün içinde teslim edilir.
+Depo ekibi yeni sürecin adımlarını anlattı. Eksikler yazılı olarak istendi. Satın alma
+ortak bir çalışma takvimi üzerinde anlaştı.
+Satış birimi geçen dönemin notlarını arşivledi. Eksikler yazılı olarak istendi. Satış
+birimi stok sayımını bitirdi.
+Üretim hattı stok sayımını bitirdi. Eksikler yazılı olarak istendi. Kalite birimi
+müşteri taleplerini sıraya koydu.
+Planlama birimi stok sayımını bitirdi. Herkes kendi payına düşen işi bildirdi. Satın
+alma tedarikçilerle görüşmeleri sürdürdü.
+Sevkiyat ekibi haftalık toplantıda sonuçları gözden geçirdi. Konu bir sonraki görüşmede
+yeniden ele alınacak.
+Satış birimi tedarikçilerle görüşmeleri sürdürdü. Önemli bir engel görülmedi.
+Muhasebe ortak bir çalışma takvimi üzerinde anlaştı. Herkes kendi payına düşen işi
+bildirdi. Müşteri hizmetleri eksik evrakları tamamlamak için çalıştı.
+Ekip ortak bir çalışma takvimi üzerinde anlaştı. Sorumlular belirlendi.
+Ekip müşteri taleplerini sıraya koydu. Eksikler yazılı olarak istendi.
+Kalite birimi raporun taslağını ilgili kişilere iletti. Sorumlular belirlendi. Üretim
+hattı stok sayımını bitirdi.
+Müşteri hizmetleri tedarikçilerle görüşmeleri sürdürdü. Herkes kendi payına düşen işi
+bildirdi.
+Planlama birimi geçen dönemin notlarını arşivledi. Herkes kendi payına düşen işi
+bildirdi. Ekip müşteri taleplerini sıraya koydu.
+Üretim hattı tedarikçilerle görüşmeleri sürdürdü. Sorumlular belirlendi.
+Planlama birimi bir sonraki dönem için plan hazırladı. Sorumlular belirlendi.
+
+Örnek Teklif Kalemi 3 için liste fiyatı 470,06 TL olarak belirlenmiştir.
+Muhasebe müşteri taleplerini sıraya koydu. Sorumlular belirlendi. Satış birimi haftalık
+toplantıda sonuçları gözden geçirdi.
+Yönetim haftalık toplantıda sonuçları gözden geçirdi. Sorumlular belirlendi.
+Satış birimi raporun taslağını ilgili kişilere iletti. Ayrıntılar ilgili klasörde
+saklanmaktadır. Müşteri hizmetleri raporun taslağını ilgili kişilere iletti.
+Depo ekibi bir sonraki dönem için plan hazırladı. Önemli bir engel görülmedi.
+Üretim hattı müşteri taleplerini sıraya koydu. Ayrıntılar ilgili klasörde
+saklanmaktadır.
+Kalite birimi raporun taslağını ilgili kişilere iletti. Konu bir sonraki görüşmede
+yeniden ele alınacak. Üretim hattı yeni sürecin adımlarını anlattı.
+Ekip yeni sürecin adımlarını anlattı. Önemli bir engel görülmedi.
+Satın alma stok sayımını bitirdi. Ayrıntılar ilgili klasörde saklanmaktadır.
+Sevkiyat ekibi geçen dönemin notlarını arşivledi. Ayrıntılar ilgili klasörde
+saklanmaktadır. Satın alma eksik evrakları tamamlamak için çalıştı.
+Yönetim eksik evrakları tamamlamak için çalıştı. Konu bir sonraki görüşmede yeniden ele
+alınacak.
+Satın alma raporun taslağını ilgili kişilere iletti. Herkes kendi payına düşen işi
+bildirdi.
+Sevkiyat ekibi geçen dönemin notlarını arşivledi. Konu bir sonraki görüşmede yeniden ele
+alınacak.
+Üretim hattı tedarikçilerle görüşmeleri sürdürdü. Eksikler yazılı olarak istendi.
+Planlama birimi yeni sürecin adımlarını anlattı. Konu bir sonraki görüşmede yeniden ele
+alınacak. Kalite birimi tedarikçilerle görüşmeleri sürdürdü.
+
+Örnek Teklif Kalemi 4 siparişleri 32 gün içinde teslim edilir.
+Teklifimizde Örnek Teklif Kalemi 5 kalemi 408,16 TL tutarındadır.
+Depo ekibi müşteri taleplerini sıraya koydu. Herkes kendi payına düşen işi bildirdi.
+Depo ekibi yeni sürecin adımlarını anlattı.
+Depo ekibi müşteri taleplerini sıraya koydu. Ayrıntılar ilgili klasörde saklanmaktadır.
+Kalite birimi yeni sürecin adımlarını anlattı. Ayrıntılar ilgili klasörde
+saklanmaktadır.
+Sevkiyat ekibi geçen dönemin notlarını arşivledi. Ayrıntılar ilgili klasörde
+saklanmaktadır.
+Depo ekibi raporun taslağını ilgili kişilere iletti. Önemli bir engel görülmedi. Müşteri
+hizmetleri yeni sürecin adımlarını anlattı.
+Sevkiyat ekibi haftalık toplantıda sonuçları gözden geçirdi. Eksikler yazılı olarak
+istendi.
+Üretim hattı eksik evrakları tamamlamak için çalıştı. Önemli bir engel görülmedi.
+Muhasebe bir sonraki dönem için plan hazırladı.
+Kalite birimi eksik evrakları tamamlamak için çalıştı. Herkes kendi payına düşen işi
+bildirdi.
+Satış birimi eksik evrakları tamamlamak için çalıştı. Önemli bir engel görülmedi. Satış
+birimi müşteri taleplerini sıraya koydu.
+Ekip müşteri taleplerini sıraya koydu. Konu bir sonraki görüşmede yeniden ele alınacak.
+Ekip müşteri taleplerini sıraya koydu.
+Satış birimi raporun taslağını ilgili kişilere iletti. Konu bir sonraki görüşmede
+yeniden ele alınacak.
+Ekip bir sonraki dönem için plan hazırladı. Önemli bir engel görülmedi.
+Depo ekibi haftalık toplantıda sonuçları gözden geçirdi. Ayrıntılar ilgili klasörde
+saklanmaktadır. Ekip ortak bir çalışma takvimi üzerinde anlaştı.
+
+Örnek Teklif Kalemi 6 siparişleri 4 gün içinde teslim edilir.
+Satın alma ortak bir çalışma takvimi üzerinde anlaştı. Konu bir sonraki görüşmede
+yeniden ele alınacak.
+Yönetim geçen dönemin notlarını arşivledi. Önemli bir engel görülmedi.
+Sevkiyat ekibi ortak bir çalışma takvimi üzerinde anlaştı. Herkes kendi payına düşen işi
+bildirdi. Üretim hattı yeni sürecin adımlarını anlattı.
+Planlama birimi müşteri taleplerini sıraya koydu. Önemli bir engel görülmedi. Sevkiyat
+ekibi stok sayımını bitirdi.
+Müşteri hizmetleri raporun taslağını ilgili kişilere iletti. Eksikler yazılı olarak
+istendi. Satın alma müşteri taleplerini sıraya koydu.
+Üretim hattı bir sonraki dönem için plan hazırladı. Konu bir sonraki görüşmede yeniden
+ele alınacak.
+Ekip eksik evrakları tamamlamak için çalıştı. Önemli bir engel görülmedi. Planlama
+birimi haftalık toplantıda sonuçları gözden geçirdi.
+Kalite birimi ortak bir çalışma takvimi üzerinde anlaştı. Ayrıntılar ilgili klasörde
+saklanmaktadır. Müşteri hizmetleri raporun taslağını ilgili kişilere iletti.
+Üretim hattı eksik evrakları tamamlamak için çalıştı. Herkes kendi payına düşen işi
+bildirdi.
+Muhasebe müşteri taleplerini sıraya koydu. Konu bir sonraki görüşmede yeniden ele
+alınacak.
+Satış birimi stok sayımını bitirdi. Eksikler yazılı olarak istendi. Kalite birimi
+müşteri taleplerini sıraya koydu.
+Ekip tedarikçilerle görüşmeleri sürdürdü. Önemli bir engel görülmedi.
+Müşteri hizmetleri raporun taslağını ilgili kişilere iletti. Herkes kendi payına düşen
+işi bildirdi. Satın alma tedarikçilerle görüşmeleri sürdürdü.
+Muhasebe raporun taslağını ilgili kişilere iletti. Önemli bir engel görülmedi.
+
+Örnek Teklif Kalemi 7 birim fiyatı 790,81 TL (KDV hariç).
+Satış birimi geçen dönemin notlarını arşivledi. Önemli bir engel görülmedi.
+Ekip ortak bir çalışma takvimi üzerinde anlaştı. Konu bir sonraki görüşmede yeniden ele
+alınacak.
+Depo ekibi tedarikçilerle görüşmeleri sürdürdü. Eksikler yazılı olarak istendi. Ekip
+raporun taslağını ilgili kişilere iletti.
+Satın alma bir sonraki dönem için plan hazırladı. Sorumlular belirlendi.
+Kalite birimi raporun taslağını ilgili kişilere iletti. Ayrıntılar ilgili klasörde
+saklanmaktadır.
+Kalite birimi geçen dönemin notlarını arşivledi. Sorumlular belirlendi. Satış birimi bir
+sonraki dönem için plan hazırladı.
+Üretim hattı geçen dönemin notlarını arşivledi. Eksikler yazılı olarak istendi.
+Planlama birimi geçen dönemin notlarını arşivledi. Sorumlular belirlendi. Yönetim
+tedarikçilerle görüşmeleri sürdürdü.
+Satış birimi haftalık toplantıda sonuçları gözden geçirdi. Önemli bir engel görülmedi.
+Muhasebe bir sonraki dönem için plan hazırladı.
+Satın alma yeni sürecin adımlarını anlattı. Ayrıntılar ilgili klasörde saklanmaktadır.
+Kalite birimi haftalık toplantıda sonuçları gözden geçirdi.
+Planlama birimi raporun taslağını ilgili kişilere iletti. Ayrıntılar ilgili klasörde
+saklanmaktadır.
+Müşteri hizmetleri eksik evrakları tamamlamak için çalıştı. Sorumlular belirlendi. Depo
+ekibi eksik evrakları tamamlamak için çalıştı.
+Satın alma müşteri taleplerini sıraya koydu. Eksikler yazılı olarak istendi. Üretim
+hattı raporun taslağını ilgili kişilere iletti.
+Depo ekibi yeni sürecin adımlarını anlattı. Konu bir sonraki görüşmede yeniden ele
+alınacak. Satış birimi eksik evrakları tamamlamak için çalıştı.
+
+Örnek Teklif Kalemi 8 siparişleri 29 gün içinde teslim edilir.
+Örnek Teklif Kalemi 9 için liste fiyatı 847,65 TL olarak belirlenmiştir.
+Planlama birimi bir sonraki dönem için plan hazırladı. Konu bir sonraki görüşmede
+yeniden ele alınacak. Depo ekibi yeni sürecin adımlarını anlattı.
+Kalite birimi tedarikçilerle görüşmeleri sürdürdü. Ayrıntılar ilgili klasörde
+saklanmaktadır.
+Üretim hattı müşteri taleplerini sıraya koydu. Ayrıntılar ilgili klasörde
+saklanmaktadır.
+Üretim hattı tedarikçilerle görüşmeleri sürdürdü. Eksikler yazılı olarak istendi.
+Planlama birimi yeni sürecin adımlarını anlattı.
+Sevkiyat ekibi eksik evrakları tamamlamak için çalıştı. Eksikler yazılı olarak istendi.
+Yönetim raporun taslağını ilgili kişilere iletti. Eksikler yazılı olarak istendi.
+Sevkiyat ekibi bir sonraki dönem için plan hazırladı.
+Muhasebe ortak bir çalışma takvimi üzerinde anlaştı. Önemli bir engel görülmedi.
+Ekip stok sayımını bitirdi. Konu bir sonraki görüşmede yeniden ele alınacak. Depo ekibi
+müşteri taleplerini sıraya koydu.
+Kalite birimi geçen dönemin notlarını arşivledi. Eksikler yazılı olarak istendi.
+Ekip stok sayımını bitirdi. Herkes kendi payına düşen işi bildirdi.
+Depo ekibi haftalık toplantıda sonuçları gözden geçirdi. Herkes kendi payına düşen işi
+bildirdi.
+Depo ekibi yeni sürecin adımlarını anlattı. Herkes kendi payına düşen işi bildirdi.
+Satış birimi geçen dönemin notlarını arşivledi. Herkes kendi payına düşen işi bildirdi.
+Muhasebe stok sayımını bitirdi.
+
+Örnek Teklif Kalemi 10 siparişleri 17 gün içinde teslim edilir.
+Satış birimi ortak bir çalışma takvimi üzerinde anlaştı. Ayrıntılar ilgili klasörde
+saklanmaktadır.
+Muhasebe stok sayımını bitirdi. Sorumlular belirlendi. Depo ekibi stok sayımını bitirdi.
+Ekip ortak bir çalışma takvimi üzerinde anlaştı. Konu bir sonraki görüşmede yeniden ele
+alınacak. Satın alma müşteri taleplerini sıraya koydu.
+Muhasebe geçen dönemin notlarını arşivledi. Ayrıntılar ilgili klasörde saklanmaktadır.
+Satış birimi bir sonraki dönem için plan hazırladı. Önemli bir engel görülmedi. Yönetim
+ortak bir çalışma takvimi üzerinde anlaştı.
+Sevkiyat ekibi haftalık toplantıda sonuçları gözden geçirdi. Sorumlular belirlendi.
+Sevkiyat ekibi geçen dönemin notlarını arşivledi. Ayrıntılar ilgili klasörde
+saklanmaktadır. Satın alma haftalık toplantıda sonuçları gözden geçirdi.
+Planlama birimi haftalık toplantıda sonuçları gözden geçirdi. Konu bir sonraki görüşmede
+yeniden ele alınacak. Depo ekibi yeni sürecin adımlarını anlattı.
+Satış birimi yeni sürecin adımlarını anlattı. Eksikler yazılı olarak istendi. Satın alma
+geçen dönemin notlarını arşivledi.
+Kalite birimi yeni sürecin adımlarını anlattı. Eksikler yazılı olarak istendi. Müşteri
+hizmetleri raporun taslağını ilgili kişilere iletti.
+Yönetim geçen dönemin notlarını arşivledi. Sorumlular belirlendi. Yönetim stok sayımını
+bitirdi.
+Üretim hattı yeni sürecin adımlarını anlattı. Önemli bir engel görülmedi. Üretim hattı
+eksik evrakları tamamlamak için çalıştı.
+Kalite birimi müşteri taleplerini sıraya koydu. Sorumlular belirlendi. Ekip yeni sürecin
+adımlarını anlattı.
+Sevkiyat ekibi raporun taslağını ilgili kişilere iletti. Önemli bir engel görülmedi.
+
+Teklifimizde Örnek Teklif Kalemi 11 kalemi 664,55 TL tutarındadır.
+Ekip bir sonraki dönem için plan hazırladı. Ayrıntılar ilgili klasörde saklanmaktadır.
+Üretim hattı bir sonraki dönem için plan hazırladı.
+Üretim hattı tedarikçilerle görüşmeleri sürdürdü. Sorumlular belirlendi.
+Kalite birimi raporun taslağını ilgili kişilere iletti. Ayrıntılar ilgili klasörde
+saklanmaktadır. Üretim hattı raporun taslağını ilgili kişilere iletti.
+Üretim hattı bir sonraki dönem için plan hazırladı. Konu bir sonraki görüşmede yeniden
+ele alınacak. Depo ekibi tedarikçilerle görüşmeleri sürdürdü.
+Sevkiyat ekibi bir sonraki dönem için plan hazırladı. Ayrıntılar ilgili klasörde
+saklanmaktadır. Muhasebe raporun taslağını ilgili kişilere iletti.
+Muhasebe bir sonraki dönem için plan hazırladı. Önemli bir engel görülmedi. Sevkiyat
+ekibi bir sonraki dönem için plan hazırladı.
+Müşteri hizmetleri raporun taslağını ilgili kişilere iletti. Sorumlular belirlendi.
+Sevkiyat ekibi geçen dönemin notlarını arşivledi.
+Satın alma yeni sürecin adımlarını anlattı. Sorumlular belirlendi. Müşteri hizmetleri
+eksik evrakları tamamlamak için çalıştı.
+Sevkiyat ekibi eksik evrakları tamamlamak için çalıştı. Ayrıntılar ilgili klasörde
+saklanmaktadır.
+Sevkiyat ekibi raporun taslağını ilgili kişilere iletti. Konu bir sonraki görüşmede
+yeniden ele alınacak. Kalite birimi müşteri taleplerini sıraya koydu.
+Satış birimi tedarikçilerle görüşmeleri sürdürdü. Önemli bir engel görülmedi.
+Sevkiyat ekibi stok sayımını bitirdi. Ayrıntılar ilgili klasörde saklanmaktadır.
+Yönetim geçen dönemin notlarını arşivledi. Sorumlular belirlendi. Muhasebe müşteri
+taleplerini sıraya koydu.
+Muhasebe yeni sürecin adımlarını anlattı. Konu bir sonraki görüşmede yeniden ele
+alınacak. Ekip müşteri taleplerini sıraya koydu.
+
+Örnek Teklif Kalemi 12 siparişleri 14 gün içinde teslim edilir.
+Yönetim raporun taslağını ilgili kişilere iletti. Herkes kendi payına düşen işi
+bildirdi.
+Planlama birimi raporun taslağını ilgili kişilere iletti. Konu bir sonraki görüşmede
+yeniden ele alınacak. Planlama birimi stok sayımını bitirdi.
+Üretim hattı ortak bir çalışma takvimi üzerinde anlaştı. Konu bir sonraki görüşmede
+yeniden ele alınacak.
+Üretim hattı müşteri taleplerini sıraya koydu. Ayrıntılar ilgili klasörde
+saklanmaktadır.
+Muhasebe yeni sürecin adımlarını anlattı. Ayrıntılar ilgili klasörde saklanmaktadır.
+Üretim hattı raporun taslağını ilgili kişilere iletti. Ayrıntılar ilgili klasörde
+saklanmaktadır. Muhasebe müşteri taleplerini sıraya koydu.
+Planlama birimi tedarikçilerle görüşmeleri sürdürdü. Önemli bir engel görülmedi.
+Planlama birimi geçen dönemin notlarını arşivledi. Sorumlular belirlendi.
+Sevkiyat ekibi yeni sürecin adımlarını anlattı. Sorumlular belirlendi.
+Sevkiyat ekibi geçen dönemin notlarını arşivledi. Eksikler yazılı olarak istendi. Satın
+alma eksik evrakları tamamlamak için çalıştı.
+Planlama birimi haftalık toplantıda sonuçları gözden geçirdi. Sorumlular belirlendi.
+Kalite birimi haftalık toplantıda sonuçları gözden geçirdi.
+Satış birimi stok sayımını bitirdi. Önemli bir engel görülmedi. Kalite birimi eksik
+evrakları tamamlamak için çalıştı.
+Yönetim ortak bir çalışma takvimi üzerinde anlaştı. Ayrıntılar ilgili klasörde
+saklanmaktadır. Kalite birimi haftalık toplantıda sonuçları gözden geçirdi.
+Ekip bir sonraki dönem için plan hazırladı. Önemli bir engel görülmedi. Satış birimi
+müşteri taleplerini sıraya koydu.

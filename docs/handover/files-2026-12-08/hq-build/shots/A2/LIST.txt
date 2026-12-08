@@ -1,0 +1,7 @@
+A2 clash decisions: compare view, hold with Geri al, draft after a 401, fix form. Playwright, Chromium, deviceScaleFactor 1, the API answered with Örnek data (script kept out of the repository). Each at 1536x730 and 390x844.
+1-tek-celisme-acik     a clash group of one line open: new bilgi beside the old file (date, "henüz gösterilemiyor" line), files named under it, named buttons
+2-grup-3-acik          a group of 3 open: three example pairs (top of the panel)
+2b-grup-3-dugmeler     the same panel scrolled to its foot: "Yeni:" and "Eski:" lines, the three named buttons
+3-grup-bekliyor        Yenisi geçsin pressed: the panel is shut, the strip under the row says what will happen, Geri al
+4-taslak-401-sonra     Reddet with reason and fix, the send answered 401, the address reloaded: line pinned, reason and fix back, "Bu karar kaydedilmedi" line
+5-duzelt-kisa-bos      Düzelt: the body changed, the short line emptied with its line under it

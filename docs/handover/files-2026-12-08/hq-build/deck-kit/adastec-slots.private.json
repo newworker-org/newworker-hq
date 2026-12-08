@@ -1,0 +1,307 @@
+{
+  "version": 1,
+  "company": {
+    "name": "ADASTEC",
+    "host": "adastec.newworker.site"
+  },
+  "cover": {
+    "pages": 60,
+    "records": 386,
+    "links": 496,
+    "areas": [
+      {
+        "code": "D",
+        "label": "Hatlar ve projeler",
+        "short": "Hatlar",
+        "count": 120
+      },
+      {
+        "code": "B",
+        "label": "Onaylar ve kurallar",
+        "short": "Onaylar",
+        "count": 110
+      },
+      {
+        "code": "F",
+        "label": "flowride.ai",
+        "short": "flowride.ai",
+        "count": 30
+      },
+      {
+        "code": "I",
+        "label": "Üreticiler ve ortaklar",
+        "short": "Ortaklar",
+        "count": 60
+      },
+      {
+        "code": "P",
+        "label": "Ekip ve ofisler",
+        "short": "Ekip",
+        "count": 25
+      },
+      {
+        "code": "H",
+        "label": "Fonlar ve yatırım",
+        "short": "Fonlar",
+        "count": 18
+      }
+    ]
+  },
+  "world": {
+    "tag": "2030 · PWC · SİZİN DÜNYANIZ",
+    "line": {
+      "text": "Almanya'da 50.000'den fazla otobüs şoförü eksik olacak. Sürücüsüz hat çoğalacak; her hat yeni bilgi demek. Onu Beyniniz taşır.",
+      "claims": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    }
+  },
+  "moments": [
+    {
+      "name": "Yeni bir ülke için izin dosyası",
+      "without": "Dosya baştan kurulur.",
+      "with": "Önceki izinlerden başlar. Her madde kaynağıyla."
+    },
+    {
+      "name": "Üretici soruyor: hangi sürüm onaylıydı?",
+      "without": "Yazışmalar aranır.",
+      "with": "Sürüm, hat, tarih ve onaylayan tek cevapta."
+    },
+    {
+      "name": "Ekibe yeni bir mühendis katıldı",
+      "without": "Öğrenmek aylar sürer.",
+      "with": "İlk gün sorar: hatlar, kararlar, dersler."
+    },
+    {
+      "name": "Biri ekipten ayrıldı",
+      "without": "Bildiği onunla gider.",
+      "with": "Kararları ve notları hafızada kalır."
+    },
+    {
+      "name": "Fon raporu zamanı geldi",
+      "without": "Bilgi tek tek toplanır.",
+      "with": "Proje, bütçe ve çıktılar birbirine bağlıdır."
+    },
+    {
+      "name": "Gece sahadan bir sorun geldi",
+      "without": "Benzeri hatırlanırsa bulunur.",
+      "with": "Benzer sorunlar çözümleriyle çıkar."
+    }
+  ],
+  "answer": {
+    "question": "Hangi ülkelerde izin aldık, izni kim verdi?",
+    "items": [
+      {
+        "head": "ABD",
+        "text": "NHTSA onayı.",
+        "refs": [
+          1
+        ],
+        "claims": [
+          "00000000-0000-4000-8000-000000000002"
+        ]
+      },
+      {
+        "head": "Norveç",
+        "text": "TÜV Nord onayı. Nisan 2026: Stavanger hattında güvenlik sürücüsü olmadan sefer izni.",
+        "refs": [
+          1,
+          2
+        ],
+        "claims": [
+          "00000000-0000-4000-8000-000000000003"
+        ]
+      },
+      {
+        "head": "Almanya",
+        "text": "KBA test onayı. Hannover izni 13 Mayıs 2025.",
+        "refs": [
+          3,
+          4
+        ],
+        "claims": [
+          "00000000-0000-4000-8000-000000000004"
+        ]
+      },
+      {
+        "head": "Kural",
+        "text": "Norveç'te her hat ve araç için ayrı güvenlik dosyası gerekir.",
+        "refs": [
+          5
+        ],
+        "claims": [
+          "00000000-0000-4000-8000-000000000005"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "Webrazzi, yatırım haberi",
+        "date": "19 MAR 2024"
+      },
+      {
+        "name": "Sustainable Bus, Stavanger izni",
+        "date": "14 NİS 2026"
+      },
+      {
+        "name": "Karsan, basın bülteni",
+        "date": "1 EYL 2025"
+      },
+      {
+        "name": "heise online, Hannover",
+        "date": "15 MAY 2025"
+      },
+      {
+        "name": "Urban Transport Magazine",
+        "date": "8 HAZ 2026"
+      }
+    ],
+    "unknown": {
+      "text": "İzin belgelerinin numaraları ve kapsam metinleri açık kaynaklarda yok. Beyin bunu uydurmaz, boşluk olarak işaretler.",
+      "claims": [
+        "00000000-0000-4000-8000-000000000006"
+      ]
+    }
+  },
+  "memory": {
+    "goes": [
+      {
+        "name": "İzin ve güvenlik dosyaları",
+        "note": "Her ülke, hat ve araç için."
+      },
+      {
+        "name": "Test ve saha raporları",
+        "note": "Sorun, çözüm ve çıkan ders."
+      },
+      {
+        "name": "Sözleşmeler ve proje dosyaları",
+        "note": "Üreticiler, işletmeciler, fonlar."
+      },
+      {
+        "name": "Kararlar ve toplantı notları",
+        "note": "Kim, ne zaman, neden."
+      },
+      {
+        "name": "Yönetim sistemi belgeleri",
+        "note": "Politika ve prosedürler."
+      }
+    ],
+    "stays": [
+      {
+        "name": "Sürüş yazılımı ve kaynak kod",
+        "note": "Ürününüz sizde kalır."
+      },
+      {
+        "name": "Ham araç ve sensör verisi",
+        "note": "Yalnızca yazılı raporu girer."
+      },
+      {
+        "name": "Kişisel posta kutuları",
+        "note": "Bir kişinin bütün postası girmez."
+      },
+      {
+        "name": "Özlük ve İK dosyaları",
+        "note": "Her zaman dışarıda."
+      }
+    ],
+    "stale": {
+      "question": "“Mart 2026'da Stavanger'da geçerli olan neydi?”",
+      "closedLabel": "KAPANDI · NİSAN 2026",
+      "closedText": "Güvenlik sürücüsüyle sefer",
+      "currentText": "Seçili bölümlerde sürücüsüz",
+      "claims": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    }
+  },
+  "teams": [
+    {
+      "name": "Onay ve güvenlik dosyası ekibi",
+      "text": "Yeni hat ve ülke için güvenlik belgelerinizi hazırlar.",
+      "agents": 4
+    },
+    {
+      "name": "Proje ve fon ekibi",
+      "text": "Fon başvurularını ve proje raporlarını yazar.",
+      "agents": 3
+    },
+    {
+      "name": "Saha destek ekibi",
+      "text": "Yoldaki otobüsten gelen sorunu geçmiş çözümlerle eşler.",
+      "agents": 3
+    },
+    {
+      "name": "Entegrasyon ekibi",
+      "text": "Yeni üretici için araç ve sensör paketini hazırlar.",
+      "agents": 2
+    }
+  ],
+  "firstTeam": {
+    "name": "Onay ve güvenlik dosyası",
+    "agents": [
+      {
+        "verb": "Toplar",
+        "text": "Hattın, aracın ve ülkenin kurallarını toplar."
+      },
+      {
+        "verb": "Eşleştirir",
+        "text": "Önceki izin dosyalarınızla karşılaştırır."
+      },
+      {
+        "verb": "Yazar",
+        "text": "Güvenlik dosyasının taslağını hazırlar."
+      },
+      {
+        "verb": "Denetler",
+        "text": "Her maddeyi kaynağına ve kurala bağlar."
+      }
+    ],
+    "person": {
+      "verb": "Onaylar",
+      "text": "Güvenlik sorumlusu okur, imzalar."
+    },
+    "shifts": [
+      {
+        "label": "YENİ ÜLKE DOSYASI",
+        "today": "Her ülke için ayrı dosya",
+        "with": "Önceki izinlerden başlar",
+        "todayBar": 1,
+        "withBar": 0.4
+      },
+      {
+        "label": "KURAL TAKİBİ",
+        "today": "Ülke ülke, ayrı ayrı",
+        "with": "Her sabah, tüm ülkeler",
+        "todayBar": 1,
+        "withBar": 1
+      },
+      {
+        "label": "TARANAN GEÇMİŞ İŞ",
+        "today": "Son birkaç dosya",
+        "with": "2021'den bu yana tüm hatlar",
+        "todayBar": 0.4,
+        "withBar": 1
+      }
+    ]
+  },
+  "partners": [
+    {
+      "name": "KARSAN",
+      "claims": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    },
+    {
+      "name": "MAN",
+      "claims": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    },
+    {
+      "name": "VİCİNİTY",
+      "claims": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    }
+  ]
+}

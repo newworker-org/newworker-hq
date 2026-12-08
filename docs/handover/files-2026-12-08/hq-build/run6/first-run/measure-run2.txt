@@ -1,0 +1,69 @@
+== model steps by worker and model (calls, tokens, dollars, seconds)
+  worker  |       model       | calls | tok_in | tok_out | cache_read | cache_write | dollars | avg_s | max_s 
+----------+-------------------+-------+--------+---------+------------+-------------+---------+-------+-------
+ checker  | claude-haiku-5-5  |    28 |  96598 |   13473 |          0 |           0 |  0.0164 |  2.19 |  5.27
+ reader   | claude-haiku-5-5  |    45 |  99043 |   60302 |      41272 |         938 |  0.0406 |  5.54 | 14.25
+ reporter | claude-sonnet-5-5 |     9 |   9292 |    2975 |          0 |           0 |  0.0483 |  2.49 |  4.88
+ sorter   | claude-haiku-5-5  |    21 |  34416 |    6680 |          0 |           0 |  0.0068 |  1.84 |  3.49
+(4 rows)
+
+== all steps by kind and state
+  kind  |  state  | count 
+--------+---------+-------
+ action | ok      |   139
+ action | skipped |    21
+ model  | ok      |   103
+ note   | ok      |    94
+ tool   | ok      |    33
+ tool   | skipped |    10
+(6 rows)
+
+== refused and failed steps
+ worker | kind | state | reason | error | count 
+--------+------+-------+--------+-------+-------
+(0 rows)
+
+== tasks by worker and state (spent and held dollars)
+  worker  | state | count | spent  |  held  
+----------+-------+-------+--------+--------
+ checker  | done  |    28 | 0.0164 | 0.0000
+ matcher  | done  |    28 | 0.0000 | 0.0000
+ parser   | done  |    43 | 0.0000 | 0.0000
+ reader   | done  |    31 | 0.0406 | 0.0000
+ reporter | done  |     2 | 0.0483 | 0.0000
+ sorter   | done  |    28 | 0.0068 | 0.0000
+(6 rows)
+
+== files by state
+   state   |   reason    | count 
+-----------+-------------+-------
+ needs_ocr | needs_ocr   |     3
+ read      | -           |    31
+ skipped   | damaged     |     1
+ skipped   | no_text     |     1
+ skipped   | password    |     1
+ skipped   | unsupported |     4
+(6 rows)
+
+== uploads that did not become files
+  state  |   reason   | count 
+---------+------------+-------
+ refused | never_load |     2
+ seen    | -          |     1
+(2 rows)
+
+== facts by state and trust
+  state   |  trust  | count 
+----------+---------+-------
+ live     | checked |    93
+ live     | draft   |    62
+ proposed | checked |    53
+ proposed | draft   |     1
+(4 rows)
+
+== Teklif 0001.pdf: kept, parsed, first fact
+             kept              |            parsed             |          first_fact           | kept_to_parsed_s | kept_to_first_fact_s 
+-------------------------------+-------------------------------+-------------------------------+------------------+----------------------
+ 2026-12-07 13:40:43.232196+00 | 2026-12-07 13:40:58.109179+00 | 2026-12-07 13:41:33.703605+00 |             14.9 |                 50.5
+(1 row)
+

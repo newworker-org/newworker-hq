@@ -1,0 +1,66 @@
+%PDF-1.4
+%‚„œ”
+3 0 obj
+<< /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [208 /Gbreve 221 /Idotaccent /Scedilla 240 /gbreve 253 /dotlessi /scedilla] >>
+endobj
+4 0 obj
+<<  /Length 307 >>
+stream
+/CIDInit /ProcSet findresource begin 12 dict begin begincmap
+/CMapName /OrnekTr def /CMapType 2 def
+1 begincodespacerange <00> <FF> endcodespacerange
+6 beginbfchar
+<D0> <011E>
+<DD> <0130>
+<DE> <015E>
+<F0> <011F>
+<FD> <0131>
+<FE> <015F>
+endbfchar
+endcmap CMapName currentdict /CMap defineresource pop end end
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding 3 0 R /ToUnicode 4 0 R >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding 3 0 R /ToUnicode 4 0 R >>
+endobj
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 1 /Kids [9 0 R] >>
+endobj
+7 0 obj
+<< /Title <feff005200610070006f007200200031> /Author <feff00d60072006e0065006b002000590061007001310020004f0066006900730069> /CreationDate (D:20250110091500+03'00') >>
+endobj
+8 0 obj
+<<  /Length 791 >>
+stream
+BT /F1 10 Tf 1 0 0 1 60 775 Tm <d6726e656b2044656e697a6c692048617474fd2031312069e7696e20e7657972656b74652067656c656e20fe696b6179657420736179fd73fd20313033206f6c6172616b20736179fd6c64fd2e> Tj ET
+BT /F1 10 Tf 1 0 0 1 60 745 Tm <d6726e656b2044656e697a6c692048617474fd2032332069e7696e20e7657972656b74652067656c656e20fe696b6179657420736179fd73fd203231206f6c6172616b20736179fd6c64fd2e> Tj ET
+BT /F1 10 Tf 1 0 0 1 60 715 Tm <d6726e656b204275727361204c6f6a697374696b204c74642e20de74692e204e6f203120696c6520f664656d65207661646573692033302067fc6e206f6c6172616b206b617261726c61fe74fd72fd6c64fd2e> Tj ET
+BT /F1 10 Tf 1 0 0 1 60 685 Tm <d6726e656b20427572736120416d62616c616a20412ede2e204e6f203130303020696c6520f664656d65207661646573692033302067fc6e206f6c6172616b206b617261726c61fe74fd72fd6c64fd2e> Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 8 0 R >>
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000742 00000 n 
+0000000791 00000 n 
+0000000015 00000 n 
+0000000172 00000 n 
+0000000531 00000 n 
+0000000634 00000 n 
+0000000848 00000 n 
+0000001030 00000 n 
+0000001873 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R /Info 7 0 R >>
+startxref
+2009
+%%EOF

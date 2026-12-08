@@ -1,0 +1,8 @@
+T3 lane B, the page /tasks/<id>, mocked /api/** (Örnek data parsed through taskTrace), each at 1536x730, 1440x900, 1920x950:
+1-bitmis-tur          a finished round of 8 stations, the first block with a stop (İndirme) chosen
+2-sorunlar            "Sorunlar (2)" chosen
+3-harcama-acik        "Harcama" open (the page scrolls to show all of it)
+4-calisiyor           a running task (the yellow square blinks; it may be caught in its off phase)
+5-arsivle-durdu       "Durdu · Beyin arşivlendi"
+6-2000-adim-son-sayfa a 2,000-step trace over 9 stations, last page of İndirme, "İlk 2.000 adım gösteriliyor."
+Lane C's shot (7) is not here: lane C is not built.

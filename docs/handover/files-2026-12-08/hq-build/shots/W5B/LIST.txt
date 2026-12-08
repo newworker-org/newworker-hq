@@ -1,0 +1,9 @@
+W5B review fixes, branch t/W5B-start-window. 1536x730, deviceScaleFactor 1, /api answered by page.route with Örnek data.
+1-yeni-bos-1536x730.png  (1) new company, empty
+2-dolu-1536x730.png  (2) filled: name, address, Derin, instructions, three card rows, Sunum ticked, the cap line
+3-hafif-1536x730.png  (3) Hafif chosen, with the Sunum sentence
+4-yanlis-1536x730.png  (4) a wrong address and a duplicate label
+5-derin-yer-yok-1536x730.png  (5) the month with no room for Derin (spent 120 of 150)
+6-429-beyin-yapildi-1536x730.png  (6) 429 after the Brain was made: this-Brain mode with the sentence
+7-arastir-ekle-1536x730.png  (7) ARAŞTIR beside EKLE on a company Brain
+8-ay-dolu-1536x730.png  (extra, review 1) month with under 3 $ left: the sentence, no BAŞLAT

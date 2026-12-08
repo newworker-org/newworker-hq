@@ -1,0 +1,136 @@
+# The questions a Brain tries to answer, by kind of Brain.
+# Taken from the first design preview (Q and OWN.Q). That preview is in git history.
+# "pnpm db:seed" loads this into the question table.
+# code: the section letter and a number. label: two or three words for the screen. body: the full question.
+
+company:
+  - code: I1
+    label: Legal entity
+    body: Which legal entity is this, exactly?
+  - code: I2
+    label: Age and owner
+    body: How old is it and who owns it?
+  - code: I3
+    label: Headcount
+    body: How many people work there?
+  - code: I4
+    label: Offices
+    body: Where are its offices?
+
+  - code: B1
+    label: What they sell
+    body: What do they sell, and to whom?
+  - code: B2
+    label: Who pays
+    body: Who pays them?
+  - code: B3
+    label: Big contracts
+    body: What were their biggest recent contracts?
+  - code: B4
+    label: Win rate
+    body: How often do they win?
+  - code: B5
+    label: Partners
+    body: Who do they bid with?
+
+  - code: P1
+    label: Who decides
+    body: Who decides on a purchase like ours?
+  - code: P2
+    label: Who hurts
+    body: Who lives with the pain every day?
+  - code: P3
+    label: Who runs IT
+    body: Who runs their IT?
+  - code: P4
+    label: Champion
+    body: Who could be our champion?
+
+  - code: D1
+    label: Where work lives
+    body: Where does their work live?
+  - code: D2
+    label: How much
+    body: How much of it is there?
+  - code: D3
+    label: How messy
+    body: How messy is it?
+  - code: D4
+    label: Sensitive data
+    body: Is there sensitive data?
+
+  - code: H1
+    label: Lost time
+    body: Where do they lose time?
+  - code: H2
+    label: Tried before
+    body: What have they already tried?
+  - code: H3
+    label: Cost of a miss
+    body: What does one miss cost them?
+  - code: H4
+    label: Why now
+    body: Why now?
+
+  - code: F1
+    label: Brain size
+    body: Which Brain size fits?
+  - code: F2
+    label: First workers
+    body: Which two workers first?
+  - code: F3
+    label: Price band
+    body: What price band?
+  - code: F4
+    label: How to win
+    body: How do we win them?
+
+own:
+  - code: M1
+    label: Sectors
+    body: Which sectors do we know?
+  - code: M2
+    label: Signals
+    body: What is moving?
+
+  - code: R1
+    label: Standing
+    body: Where does each company stand?
+  - code: R2
+    label: Next touch
+    body: What is the next touch?
+
+  - code: O1
+    label: Offer
+    body: What did we offer?
+  - code: O2
+    label: Outcome
+    body: How did it go?
+
+  - code: D1
+    label: Build
+    body: How far is each build?
+  - code: D2
+    label: Promise
+    body: What did we promise?
+
+  - code: C1
+    label: Worker
+    body: Which workers exist?
+  - code: C2
+    label: Draft
+    body: Which are drafts?
+
+  - code: Y1
+    label: Money
+    body: What is paid, due and spent?
+  - code: Y2
+    label: Open
+    body: What is open?
+
+  - code: L1
+    label: Lesson
+    body: What have we learnt?
+  - code: L2
+    label: Wish
+    body: What do customers ask of us?

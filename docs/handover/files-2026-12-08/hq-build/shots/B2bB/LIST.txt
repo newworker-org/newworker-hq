@@ -1,0 +1,17 @@
+B2bB shots, each at 1536x730, 1440x900, 1280x600 and 390x844 (mocked API, Örnek data).
+1-yuklenirken-5000        running, 5,000 files, counts first, 10 waiting lines
+2-bitti                   at rest, all parts
+3-bekleyen-grup-300       a clash group of 300 decided in place
+4-guncelleme-acik         an update pinned open (Önce / Sonra)
+5-dosyalar-sorunlu        Dosyalar tab, filter Sorunlu
+6-bes-dosya               a drop of five files
+7-ilk-dakika              first minute, nothing read yet
+8-onizleme-1240           preflight in the Ekle panel, 1,210 files
+9-onizleme-liste-klasor-cikarildi  preflight, folder taken out, Tümü list open
+10-ozet-gizli-seviye      summary hidden by level (counts only)
+11-hata                   error
+12-bilgi-cikmadi          nothing learned from the drop
+13-kontrol-ornegi-acik    spot check opened
+14-ekle-son-yuklemeler    Ekle panel with the last drops
+15-bitti-son-ozet         at rest, last edition not frozen: "Son özet", no "Şimdiye kadar", no live mark
+Retaken 6 Dec after the fixes: 1, 2, 5, 6 (head, Turkish kinds, "Bu yüklemeden N bilgi daha onay bekliyor" with a plain link), 8 and 9 (about 28,500 pages for 78,4 MB of small text files; the held-back sentence; "desteklenmeyen olabilir").

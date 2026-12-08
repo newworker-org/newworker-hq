@@ -1,0 +1,9 @@
+Ad Soyad | Görev | İşe başlama | T.C. Kimlik No | IBAN | Telefon | E-posta | Araç plakası
+Örnek Ayşe Demir | Satış Müdürü | 2021-03-18 | 10000000146 | TR510000000947300917027811 | +90 528 681 89 40 | ayse.demir@ornek-yapi.example | 42 BQ064
+Örnek Mehmet Demir | Muhasebe Uzmanı | 2018-03-01 | 10000000214 | TR730000008194853643982270 | +90 528 885 18 57 | mehmet.demir@ornek-yapi.example | 28 NQ091
+Örnek Fatma Demir | Depo Sorumlusu | 2024-12-25 | 10000000382 | TR360000005127059784275611 | +90 528 425 26 26 | fatma.demir@ornek-yapi.example | 10 YQK401
+Örnek Mustafa Demir | Satın Alma Uzmanı | 2022-07-15 | 10000000450 | TR980000006601181071847562 | +90 528 862 91 18 | mustafa.demir@ornek-yapi.example | 61 X67236
+Örnek Zeynep Demir | Üretim Şefi | 2024-04-03 | 10000000528 | TR640000004808754638895661 | +90 528 606 36 96 | zeynep.demir@ornek-yapi.example | 29 QRE97
+Örnek Ahmet Demir | İnsan Kaynakları Uzmanı | 2018-07-19 | 10000000696 | TR520000009808609979713186 | +90 528 489 66 72 | ahmet.demir@ornek-yapi.example | 55 AQ614
+Örnek Elif Demir | Lojistik Planlama Uzmanı | 2022-06-27 | 10000000764 | TR910000003064318579251795 | +90 528 319 54 46 | elif.demir@ornek-yapi.example | 01 UZW56
+Örnek Hüseyin Demir | Kalite Kontrol Mühendisi | 2023-03-21 | 10000000832 | TR650000009284549275167627 | +90 528 418 10 50 | huseyin.demir@ornek-yapi.example | 23 QA5354

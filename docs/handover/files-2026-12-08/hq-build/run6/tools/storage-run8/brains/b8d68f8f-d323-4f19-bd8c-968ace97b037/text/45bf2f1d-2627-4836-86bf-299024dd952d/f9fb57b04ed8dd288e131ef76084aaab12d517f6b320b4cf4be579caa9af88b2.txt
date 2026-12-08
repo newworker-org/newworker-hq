@@ -1,0 +1,3 @@
+Konu | Özellik | Değer | Geçerlilik başlangıcı
+Örnek Adana Şubesi 19 | Çalışan sayısı | 518 | 27.05.2025
+Örnek İzmir Tedarik A.Ş. No 2 | Ödeme vadesi (gün) | 45 | 01.03.2025

@@ -1,0 +1,11 @@
+B10D, the change screens. Each at 1536x730 and 1440x900 (deviceScaleFactor 1), the API answered by Örnek data.
+1-duzelt-soyle          Düzelt: söyle typed, in the fact sheet (area Fit chosen from the fact)
+2-duzeltici-calisiyor   Düzeltici çalışıyor.
+3-bekleyen-oneri-812    a proposal of 812 lines in Bekleyen: counts and ten before-and-after examples
+4-tam-liste             Tümünü göster, the full list scrolled
+5-uygulandi-geri-al     Uygulandı, with Geri al and the last day
+6-geri-alindi           Geri alındı
+7-basarisiz-oneri       a failed proposal (too_many)
+8-dosya-islemleri       the source sheet, the three file actions and Değişiklikler under the dots
+9-kaldir-onay           the Kaldır confirm
+10-degisiklikler        Değişiklikler: a removed file and a fix, each with Geri al

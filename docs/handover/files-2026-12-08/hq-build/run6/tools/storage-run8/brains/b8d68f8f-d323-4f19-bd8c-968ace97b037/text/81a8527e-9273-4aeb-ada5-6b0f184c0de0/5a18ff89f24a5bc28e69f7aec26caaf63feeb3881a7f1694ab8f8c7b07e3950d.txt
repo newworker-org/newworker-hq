@@ -1,0 +1,13 @@
+From: Örnek Gönderen Birimi
+To: Örnek Alıcı Birimi
+Date: Mon, 18 Aug 2025 09:15:00 +0300
+Subject: Yazışma 5
+Content-Type: text/plain; charset=utf-8
+
+Örnek Kum 1 ton Seri 0015 için teslim süresi 40 gün olarak taahhüt edilmiştir.
+
+Örnek Çelik Hasır Seri 0027 için teslim süresi 52 gün olarak taahhüt edilmiştir.
+
+Saygılarımla Örnek Ayşe Demir, Telefon: 0528 681 89 40, E-posta: ayse.demir@ornek-yapi.example.
+
+Ortak posta kutusu: muhasebe@örnek-yapı.example, dış temsilci: temsilci.1@example.com.

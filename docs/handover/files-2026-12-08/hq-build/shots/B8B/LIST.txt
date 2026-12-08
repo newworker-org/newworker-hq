@@ -1,0 +1,18 @@
+B8B Bekleyen on Bugün. Playwright, Chromium, deviceScaleFactor 1, the API answered with Örnek data (script kept out of the repository).
+Each shot at 1536x730 and 1440x900 (name-WxH.png).
+1-bugun-karisik        Bugün with a mixed list: one clash group (300), Onay lines (Para ve kurallar, İnsanlar, Düşük güven), a spot check, a proposal, a match
+2-bilgi-acik           a fact item pinned open: the fact (3 lines), when it was true, trust, quote, source with page, Bilgiyi aç, Kaynağı aç, Onayla, Reddet
+3-reddet-nedenler      Reddet chosen: the five reasons, one chosen, "Doğrusu ne?" filled, Gönder on
+4-celiski-grubu-300    the clash group of 300 open, two lines taken out ("Ayrı karar"), the three group decisions
+5-bos                  empty: "Sizi bekleyen iş yok."
+6a-karar-yerinde-sonra a decision made in place: the line has left, the heading counts one less
+6b-zaten-karar         409 already_decided: the line left and its sentence is shown
+7-hata-kendi-yazdigi   403 not_allowed: the line stays open with "Kendi yazdığınızı onaylayamazsınız."
+8-liste-hatasi         the list could not be read: sentence and Yeniden dene
+9-musteri-onlar-bugun  a customer's Brain, Onlar, tab Bugün: the same list for that Brain only
+Retaken after the fixer round (1536x730, 1280x600 and 390x844, name-WxH.png; the 1440x900 files of these are from the first round):
+1-bugun-karisik        mixed list at all three sizes: heading counts the group by its open count (307+: 7 lines and the 300 of the group)
+4-celiski-grubu-300    the clash group open: two lines taken out (each shows its fact's short line and its own form, "Bilgiyi göster" reads the fact only when asked), the rest show their age
+6a-karar-yerinde-sonra a line decided in place: nothing open or greyed, the next line holds the focus, a line that came back closed is gone (305+)
+10-grup-baska-karar    a clash group someone else decided: one line, "karara bağlandı · 3 iş", it does not unfold into its closed lines
+Taken at 1280x600 and 390x844 as the brief asks. Others (2, 3, 5, 6b, 7, 8, 9) are unchanged by the fixes and stay as first taken.

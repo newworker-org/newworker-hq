@@ -1,0 +1,5 @@
+B1b shots after the review fixes, each at 1536x730, 1280x600 and 390x844 (invented data, API answered by the screenshot script).
+01 newworker Bugun with the strip | 02 deck open on Simdi (one row for each working task) | 04 deck on Sorunlar (deck pinned: Sabit; no count; a step the task did again is not listed)
+05 company Brain in Biz: card with counts and the phase squares and name only (the service has no tick or move call, so no line, no panel) | 06 same Brain in Onlar: card only, no phase | 07 public Brain (P1): squares and name only
+08 side pinned (Sor opened, a column on a desk, a sheet on a phone) | 09 side tucked, resting on the edge slides it over, with the conversation in it | 10 side tucked at rest (a 4 px handle in the row)
+Removed: 03 deck on Sirada (the tab is left out until the queue has a read); 11 phase panel and 12 phase confirm window (the panel is drawn only when a source can tick and move; no such call exists yet, so they cannot be shown in the real app).

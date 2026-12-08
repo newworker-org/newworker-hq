@@ -1,0 +1,4 @@
+Örnek Denizli Hattı 11 için çeyrekte gelen şikayet sayısı 103 olarak sayıldı.
+Örnek Denizli Hattı 23 için çeyrekte gelen şikayet sayısı 21 olarak sayıldı.
+Örnek Bursa Lojistik Ltd. Şti. No 1 ile ödeme vadesi 30 gün olarak kararlaştırıldı.
+Örnek Bursa Ambalaj A.Ş. No 1000 ile ödeme vadesi 30 gün olarak kararlaştırıldı.

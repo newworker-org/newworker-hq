@@ -1,0 +1,14 @@
+Rapor 1
+
+Müşteri hizmetleri raporun taslağını ilgili kişilere iletti. Önemli bir engel görülmedi.
+Yönetim haftalık toplantıda sonuçları gözden geçirdi.
+Müşteri hizmetleri raporun taslağını ilgili kişilere iletti. Herkes kendi payına düşen
+işi bildirdi.
+Satış birimi geçen dönemin notlarını arşivledi. Sorumlular belirlendi.
+Kalite birimi tedarikçilerle görüşmeleri sürdürdü. Eksikler yazılı olarak istendi.
+Satış birimi yeni sürecin adımlarını anlattı. Ayrıntılar ilgili klasörde saklanmaktadır.
+Yönetim haftalık toplantıda sonuçları gözden geçirdi. Konu bir sonraki görüşmede yeniden
+ele alınacak. Muhasebe müşteri taleplerini sıraya koydu.
+Muhasebe müşteri taleplerini sıraya koydu. Ayrıntılar ilgili klasörde saklanmaktadır.
+Satış birimi stok sayımını bitirdi. Herkes kendi payına düşen işi bildirdi. Muhasebe
+ortak bir çalışma takvimi üzerinde anlaştı.

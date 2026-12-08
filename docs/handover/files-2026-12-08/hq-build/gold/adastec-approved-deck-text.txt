@@ -1,0 +1,437 @@
+newworker ×
+ADASTEC
+Şirketinizin Beyni. Tanışmadan
+önce, açık kaynaklardan kurduk.
+
+
+
+
+60                      386                          496
+SAYFA OKUNDU            KAYIT ÇIKARILDI              BAĞ KURULDU
+
+
+
+
+  Hatlar ve projeler        Üreticiler ve ortaklar
+  Onaylar ve kurallar       Ekip ve ofisler
+  flowride.ai               Fonlar ve yatırım
+
+
+
+
+  ÖNİZLEME adastec.newworker.site                                  01 / 15
+                                                                                                                         BİZ
+
+
+
+
+İki şey kuruyoruz.
+Önce şirketinizin Beyni. Sonra o Beynin üstünde çalışan ajan ekipleri.
+
+
+
+
+    01                                                                   02
+
+    Beyin                                                                Ajan ekipleri
+    Şirketinizin bildiği her şey, tek yerde. Her                         Tekrar eden işi Beynin üstünde yapar. Son
+    cevap kaynağıyla gelir.                                              kararı bir kişi verir.
+
+
+
+
+                                                                                                                     02 / 15
+                                                                                                                                     NEDEN ŞİMDİ
+
+
+
+
+Neden şimdi?
+Modeller hazır. Eksik olan hafıza.
+
+
+
+2028                                            2027                                        FARK
+
+
+
+
+%15                                             %40                                         Hafıza
+Günlük iş kararlarının %15'ini yapay zekâ       Ajan projelerinin %40'ından fazlası 2027    “Sıradaki aşama: birçok modeli ve ajanı
+ajanları kendi başına verecek.                  bitmeden iptal edilecek.                    yöneten, hafızayı hesaba katan yapılar.”
+Gartner · Haziran 2025                          Gartner · Haziran 2025                      Satya Nadella, Microsoft CEO'su · Aralık 2025
+
+
+
+
+   2030 · PWC · SİZİN DÜNYANIZ
+                                     Almanya'da 50.000'den fazla otobüs şoförü eksik olacak. Sürücüsüz hat çoğalacak; her hat
+                                     yeni bilgi demek. Onu Beyniniz taşır.
+
+                                                                                                                                            03 / 15
+                                                                                                                                  BEYİN
+
+
+
+
+Altı an. Beyin olmadan ve Beyinle.
+İşinizde her hafta yaşanan anlardan seçtik.
+
+AN                                            BEYİN OLMADAN                   BEYİNLE
+
+
+Yeni bir ülke için izin dosyası               Dosya baştan kurulur.             Önceki izinlerden başlar. Her madde kaynağıyla.
+
+Üretici soruyor: hangi sürüm onaylıydı?       Yazışmalar aranır.                Sürüm, hat, tarih ve onaylayan tek cevapta.
+
+Ekibe yeni bir mühendis katıldı               Öğrenmek aylar sürer.             İlk gün sorar: hatlar, kararlar, dersler.
+
+Biri ekipten ayrıldı                          Bildiği onunla gider.             Kararları ve notları hafızada kalır.
+
+Fon raporu zamanı geldi                       Bilgi tek tek toplanır.           Proje, bütçe ve çıktılar birbirine bağlıdır.
+
+Gece sahadan bir sorun geldi                  Benzeri hatırlanırsa bulunur.     Benzer sorunlar çözümleriyle çıkar.
+
+
+
+                                                                                                                               04 / 15
+                                                                                                                                             MOTOR
+
+
+
+
+                                                                                       01
+
+
+      newengine                  1.0
+                                                                                    Okur
+                                                                             Her belgeyi, satır satır.
+
+
+
+Klasörlerin ve
+belgelerin ötesinde
+düşünün.
+                                                           05                                                      02
+                                               Cevaplar                                                            Bağlar
+                                        Her cümle kaynağıyla.                                                      Kişiyi, kurumu, projeyi, tarihi.
+newengine belgelerinizi saklamakla
+kalmaz. Okur, birbirine bağlar, temiz
+tutar, eksiği gösterir.
+
+                                                                       04                                03
+                                            Boşluğu işaretler                                            Temizler
+                                              Her hafta. Eksikler listesi.                               Her gece. Çift ve eskimiş
+                                                                                                         kayıtlar.
+
+
+
+
+                                                                                                                                          05 / 15
+                                                                                                                                                                       MOTOR
+
+
+
+
+newengine, rakamlarla.                                                                                                                                newengine             1.0
+
+
+
+
+Cevap başına ortalama maliyet                                                             Türkçe soru-cevap · RAGTurk
+newengine 1.0             0,06 $                                                          newengine 1.0                                                         83
+DOSYALARI BÜYÜK MODELE                                               2,70 $               YAYIMLANMIŞ EN İYİ                                                    85
+OKUTMAK                                                                                   YÖNTEM
+DOSYALARI KÜÇÜK MODELE             0,54 $                                                 DÜZ YÖNTEM                                                        78,7
+OKUTMAK
+
+
+
+Arşiv boyutu                                                                              Cevap süresi
+newengine 1.0                                                        100 GB               newengine 1.0             7 sn
+1 MİLYON TOKEN BAĞLAM     4 MB                                                            CHATGPT ARAŞTIRMA MODU                                                5 – 30 dk
+200 BİN TOKEN BAĞLAM      0,8 MB                                                          CLAUDE ARAŞTIRMA MODU                          5 – 15 dk
+
+
+
+
+Karşılaştırmalar yayımlanmış değerlerdir: RAGTurk (2026), OpenAI ve Anthropic ürün sayfaları, model fiyat listeleri. newengine değerleri 1.0 sürümünün teknik
+özellikleridir.
+
+                                                                                                                                                                     06 / 15
+                                                                                                                                                                 BEYİN
+
+
+
+
+Bir soru, kaynağıyla bir cevap.
+Örnek değil. Açık kaynaklardan kurduğumuz Beyninizin bugünkü cevabı.
+
+SORU                                BEYNİN CEVABI                                                                       KAYNAKLAR
+
+
+
+Hangi ülkelerde izin aldık,         ABD                                                                                  1   Webrazzi, yatırım haberi
+                                                                                                                             19 MAR 2024
+izni kim verdi?                     NHTSA onayı. 1
+                                                                                                                         2   Sustainable Bus, Stavanger izni
+                                                                                                                             14 NİS 2026
+                                    Norveç
+                                    TÜV Nord onayı. Nisan 2026: Stavanger hattında güvenlik sürücüsü olmadan             3   Karsan, basın bülteni
+                                                                                                                             1 EYL 2025
+                                    sefer izni. 1 2
+                                                                                                                         4   heise online, Hannover
+                                                                                                                             15 MAY 2025
+                                    Almanya
+                                    KBA test onayı. Hannover izni 13 Mayıs 2025. 3 4                                     5   Urban Transport Magazine
+                                                                                                                             8 HAZ 2026
+
+
+                                    Kural
+                                    Norveç'te her hat ve araç için ayrı güvenlik dosyası gerekir. 5
+
+
+BİLİNMEYEN                          İzin belgelerinin numaraları ve kapsam metinleri açık kaynaklarda yok. Beyin bunu uydurmaz, boşluk olarak işaretler.
+
+                                                                                                                                                               07 / 15
+                                                                                                                                                              BEYİN
+
+
+
+
+Hafızaya ne girer, ne girmez.
+Sınır ilk gün yazılır. Sürüş yazılımınıza dokunmayız.
+
+   GİRER                                                                                    GİRMEZ
+
+İzin ve güvenlik dosyaları       Her ülke, hat ve araç için.                             Sürüş yazılımı ve kaynak kod   Ürününüz sizde kalır.
+
+Test ve saha raporları           Sorun, çözüm ve çıkan ders.                             Ham araç ve sensör verisi      Yalnızca yazılı raporu girer.
+
+Sözleşmeler ve proje dosyaları   Üreticiler, işletmeciler, fonlar.                       Kişisel posta kutuları         Bir kişinin bütün postası girmez.
+
+Kararlar ve toplantı notları     Kim, ne zaman, neden.                                   Özlük ve İK dosyaları          Her zaman dışarıda.
+
+Yönetim sistemi belgeleri        Politika ve prosedürler.
+
+
+
+    BİLGİ DE ESKİR                                          KAPANDI · NİSAN 2026                                             GÜNCEL
+    “Mart 2026'da Stavanger'da geçerli
+    olan neydi?”                                            Güvenlik sürücüsüyle sefer                                       Seçili bölümlerde sürücüsüz
+
+
+                                                                                                                                                            08 / 15
+                                                                                                                                                           BİZ
+
+
+
+
+Bütün ekipler tek Beyinden çalışır.
+Her iş aynı döngüden geçer. Her adım kayda girer.
+
+                                            BEYİNDEN OKUR
+
+                                                                                       EKSİKSE GERİ YOLLAR
+
+
+
+
+                                                GÖREV                      AJANLAR                      KONTROLCÜ                 SİZ
+                                                Gelir                      Çalışır                      Denetler                  Onaylarsınız
+                                                Sizden ya da takvimden.    Beyindeki belgelerle.        Her cümleyi kaynağıyla.   Son karar insanda.
+
+
+              BEYİN             SONUÇ BEYNE YAZILIR. SIRADAKİ EKİP ORADAN DEVAM EDER.
+
+
+
+
+KAYIT         09:02                           09:05                        09:06                             09:11                      09:40
+              AJAN 1                          AJAN 2                       KONTROLCÜ                         KONTROLCÜ                  SİZ
+              14 belge okudu.                 Taslağı yazdı, 9 kaynak.     2 maddeyi geri yolladı.           Onaya gönderdi.            Onayladınız.
+
+
+                                                                                                                                                       09 / 15
+                                                                                                                                        ÖNERİ
+
+
+
+
+Bir Beyin. Çevresinde ekipler.
+Önerimiz, Beyniniz ve ilk ekibinizle başlamak. Diğer ekipler aynı Beyne sonradan bağlanır.
+
+
+
+   BEYİN
+                                                                       Onay ve güvenlik dosyası ekibi                            İLK EKİP
+   ADASTEC Beyni                                                       Yeni hat ve ülke için güvenlik belgelerinizi hazırlar.      4 AJAN
+
+
+
+        Hatlar                      Ortaklar
+                                                                       Proje ve fon ekibi                                          3 AJAN
+        Onaylar                     Ekip                               Fon başvurularını ve proje raporlarını yazar.
+
+
+        flowride.ai                 Fonlar
+                                                                       Saha destek ekibi                                           3 AJAN
+                                                                       Yoldaki otobüsten gelen sorunu geçmiş çözümlerle eşler.
+
+   Beyin ekibi
+   3 ajan. Okur, bağlar, temiz tutar.                                  Entegrasyon ekibi                                           2 AJAN
+                                                                       Yeni üretici için araç ve sensör paketini hazırlar.
+
+
+
+                                                                                                                                      10 / 15
+                                                                                                                                                         İLK EKİP
+
+
+
+
+İlk ekibiniz: Onay ve güvenlik dosyası.
+Dört ajan, bir sorumlu. Taslağı ekip hazırlar, imza sizde kalır.
+
+
+
+
+AJAN 1                            AJAN 2                                AJAN 3                 AJAN 4                             SİZ
+
+Toplar                            Eşleştirir                            Yazar                  Denetler                           Onaylar
+Hattın, aracın ve ülkenin         Önceki izin dosyalarınızla            Güvenlik dosyasının    Her maddeyi kaynağına ve           Güvenlik sorumlusu okur,
+kurallarını toplar.               karşılaştırır.                        taslağını hazırlar.    kurala bağlar.                     imzalar.
+
+
+
+
+YENİ ÜLKE DOSYASI                                              KURAL TAKİBİ                                 TARANAN GEÇMİŞ İŞ
+
+BUGÜN        Her ülke için ayrı dosya                          BUGÜN    Ülke ülke, ayrı ayrı                BUGÜN         Son birkaç dosya
+
+             Önceki izinlerden                                          Her sabah, tüm                                    2021'den bu yana
+             başlar                                                     ülkeler                                           tüm hatlar
+EKİPLE                                                         EKİPLE                                       EKİPLE
+
+
+
+
+                                                                                                                                                             11 / 15
+                                                                                                                            BEYİN
+
+
+
+
+Beyne nereden ulaşılır?
+Tek hafıza, birçok kapı. Ekip nerede çalışıyorsa orada.
+                                                                                           CANLIDA
+
+
+                       CANLIDA
+                                                                                           Ajan ekipleri
+                                                                                           Aynı Beyinden okur, ona yazar.
+                          HQ
+  Tarayıcıda. Soru, cevap, onay.
+
+                                                                                           SONRAKİ SÜRÜMLER
+
+                                                                                           Telefon
+                                                                                           Sahada ve yolda.
+
+                       CANLIDA
+
+             Sabah özeti                                                                   SONRAKİ SÜRÜMLER
+           Her sabah, role göre.                                                           Kendi asistanlarınız
+                                                                                           Kullandığınız yapay zekâ araçları tek
+                                                                                           kapıdan bağlanır.
+
+
+Hangi kapıdan girilirse girilsin yetki aynıdır. Kimse görebildiğinden fazlasını göremez.
+
+                                                                                                                         12 / 15
+                                                                                                                                                                 GÜVENCE
+
+
+
+
+Sizin olan, sizde kalır.
+Altı güvence. Her biri sistemin bir özelliğidir ve kabulde sınanır.
+
+ORTAK DUVARI
+                                                                      01                                             02
+KARSAN                     MAN                        VİCİNİTY        Beyniniz mühürlü                               Veri Avrupa'da
+                                                                      AB'deki kurulumumuzda çalışır. Veritabanında   AB içinde saklanır ve işlenir.
+                                                                      yalnızca size mühürlüdür.
+
+                                                                      03                                             04
+
+                                                                      Eğitim yok                                     Her bakışımız kayıtlı
+                                                                      Hiçbir model verinizle eğitilmez. Biz de       İçeriğinize her bakışımız kayda geçer. Yöneticiniz
+                                                                      eğitmeyiz.                                     okur.
+
+                                                                      05                                             06
+
+Bir üreticinin dosyasını yalnızca o işte çalışanlar görür. Duvar      Her eylem kayıtlı                              Çıkış hazır
+veritabanında durur, ajanlar da geçemez.                              Kayıt yalnızca eklenir. İz bırakmadan          Ayrılırsanız veritabanınız ve arşiviniz sizde kalır.
+                                                                      değiştirilemez.
+
+
+
+
+                                                                                                                                                                 13 / 15
+                                                                                                                                                                                    BİRLİKTE
+
+
+
+
+Nasıl ilerleriz?
+12 haftada canlı. 10. günde Beyniniz cevap verir.
+
+
+1 SAAT                                     1. GÜN                                           10. GÜN                                           12. HAFTA
+
+
+
+
+Tanışma                                    El sıkışma                                       İlk cevaplar                                      Canlı
+Önizlemeyi birlikte açarız.                Kurulum o gün başlar.                            Beyniniz kendi belgelerinizle                     Beyin ve ilk ekip her gün işte.
+                                                                                            cevap verir.
+
+
+
+
+1. GÜN, SİZDEN
+
+
+  01                              02                                   03                                      04                                     05
+
+  Gizlilik sözleşmesi             Veri sözleşmesi                      10 proje dosyası                        20 gerçek soru                         Bir sorumlu
+  Karşılıklı. İlk belgeden önce   Verinin nerede ve nasıl tutulacağı   5 iyi giden, 5 zor geçen. Tüm           Ekibinizin her hafta sorduğu           İşi en iyi bilen kişi. Haftada bir
+  imzalanır.                      yazılı.                              belgeleriyle.                           sorular.                               saat.
+
+
+
+
+                                                                                                                                                                                     14 / 15
+                                                                                                                                                                            BİZ
+
+
+
+
+Ekibimiz.
+
+
+
+
+Alp Süleyman Bağırgan                       Mahmud Esad Tutar                            newworker Beyni                         Ajan ekipleri
+KURUCU ORTAK · BÜYÜME                       KURUCU ORTAK · YAPAY ZEKÂ                    KENDİ HAFIZAMIZ                         EKİBİN GERİ KALANI
+12 yıldır girişim büyütüyor. Blockville'i   9 yıldır yapay zekâ sistemleri               Bütün ekibimizi birbirine bağlar. İlk   Aynı Beyinden çalışır. Karar insanda
+57 milyon dolar değerlemeye taşıdı.         geliştiriyor. Türk Hava Yolları, Sinpaş ve   müşterimiz biziz.                       kalır.
+                                            İTÜ için çalıştı.
+
+
+
+
+Şirketiniz bildiğini unutmasın.
+   ÖNİZLEME adastec.newworker.site                                                                                                                                      15 / 15
+

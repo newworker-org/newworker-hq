@@ -1,0 +1,21 @@
+1536x730-1-bugun.png: Harita (the Map) of newworker, the open tab for "/": wordmark picker, six tabs, counts, slim rail (Bugun has its own page that says what will be there)
+1536x730-2-musteri-biz.png: A customer's Brain in Biz: card, phase, Sabitle, four tabs, Biz/Onlar
+1536x730-3-musteri-onlar.png: The same Brain in Onlar: no phase anywhere, the name as plain text (no picker), five tabs from Bugun
+1536x730-4-acik-beyin.png: A public Brain: Harita and Gecmis, phase, Dis Beyin chip
+1536x730-5-secici.png: The Brain picker open: search, newworker first, phase groups, foot rows
+1536x730-6-rail-dinlenirken.png: Rail at rest: slim 48 px, marks AR TP SU BE, yellow square on a working team, chip on one that waits
+1536x730-7-rail-acik.png: Rail with the pointer resting: 220 px over the page, names and what each team does
+1280x600-1-bugun.png: Harita of newworker, open tab for "/", counts, slim rail
+1280x600-2-musteri-biz.png: A customer's Brain in Biz
+1280x600-3-musteri-onlar.png: The same Brain in Onlar: no phase, plain name, five tabs
+1280x600-4-acik-beyin.png: A public Brain: Harita and Gecmis, phase, Dis Beyin chip
+1280x600-5-secici.png: The Brain picker open
+1280x600-6-rail-dinlenirken.png: Rail at rest: slim 48 px
+1280x600-7-rail-acik.png: Rail with the pointer resting: 220 px
+390x844-1-bugun.png: Phone: Harita of newworker, two-row bar (81 px)
+390x844-2-musteri-biz.png: Phone: a customer's Brain in Biz, tabs on the second row
+390x844-3-musteri-onlar.png: Phone: the same Brain in Onlar
+390x844-4-acik-beyin.png: Phone: a public Brain
+390x844-5-secici.png: Phone: the Brain picker open
+390x844-6-menu.png: Phone: the menu holds the counts and the rail contents
+768x1024-1-musteri-biz.png: Upright iPad: a customer's Brain in Biz, one row, four tabs whole beside Biz/Onlar, search, menu and account; the counts are in the menu

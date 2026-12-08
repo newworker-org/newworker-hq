@@ -1,0 +1,17 @@
+Konu | Özellik | Değer | Geçerlilik başlangıcı
+Örnek Çimento 42,5 kg Torba | Birim fiyat (TL) | 2858.32 | 2025-01-01
+Örnek Seramik Karo 60x60 | Birim fiyat (TL) | 1877.68 | 2025-01-01
+Örnek PVC Pencere Profili | Birim fiyat (TL) | 3654.76 | 2025-01-01
+Örnek Boru 50 mm | Birim fiyat (TL) | 2594.76 | 2025-01-01
+Örnek Alçı Levha 12 mm | Birim fiyat (TL) | 3467.48 | 2025-01-01
+Örnek Yalıtım Levhası | Birim fiyat (TL) | 3597.31 | 2025-01-01
+Örnek Boya 15 litre | Birim fiyat (TL) | 428.36 | 2025-01-01
+Örnek Parke 8 mm | Birim fiyat (TL) | 3190.35 | 2025-01-01
+Örnek Çelik Hasır | Birim fiyat (TL) | 800.11 | 2025-01-01
+Örnek Kapı Kolu Seti | Birim fiyat (TL) | 766.93 | 2025-01-01
+Örnek Mutfak Dolabı Modülü | Birim fiyat (TL) | 2224.04 | 2025-01-01
+Örnek Lavabo Bataryası | Birim fiyat (TL) | 1792.07 | 2025-01-01
+
+Not
+Fiyatlar KDV hariçtir.
+Liste 1 Ocak 2025 tarihinden itibaren geçerlidir.

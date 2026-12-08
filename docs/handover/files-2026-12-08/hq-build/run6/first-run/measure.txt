@@ -1,0 +1,82 @@
+== model steps by worker and model (calls, tokens, dollars, seconds)
+  worker   |      model       | calls | tok_in | tok_out | cache_read | cache_write | dollars | avg_s | max_s 
+-----------+------------------+-------+--------+---------+------------+-------------+---------+-------+-------
+ answerer  | claude-haiku-5-5 |     1 |    367 |      56 |          0 |           0 |  0.0001 |  0.77 |  0.77
+ answerer  | claude-opus-5-5  |     1 |  13911 |     351 |          0 |           0 |  0.0627 |  3.38 |  3.38
+ checker   | claude-haiku-5-5 |    30 | 105801 |   15711 |          0 |           0 |  0.0184 |  2.29 |  4.18
+ duzeltici | claude-haiku-5-5 |     3 |   3643 |     985 |          0 |           0 |  0.0009 |  1.69 |  2.06
+ model-try | claude-haiku-5-5 |     1 |     21 |      62 |          0 |           0 |  0.0000 |  0.82 |  0.82
+ reader    | claude-haiku-5-5 |    45 |  99085 |   60839 |      41272 |         938 |  0.0409 |  5.40 | 13.93
+ sorter    | claude-haiku-5-5 |    24 |  63268 |   12764 |          0 |           0 |  0.0127 |  2.50 |  4.41
+(7 rows)
+
+== all steps by kind and state
+  kind  |  state  | count 
+--------+---------+-------
+ action | ok      |   146
+ action | skipped |    14
+ model  | ok      |   105
+ note   | failed  |     1
+ note   | ok      |   105
+ note   | skipped |     1
+ tool   | ok      |    33
+ tool   | skipped |    10
+(8 rows)
+
+== refused and failed steps
+  worker  | kind | state  | reason |                                 error                                  | count 
+----------+------+--------+--------+------------------------------------------------------------------------+-------
+ reporter | note | failed | -      | The worker's code failed: Error: the drop has no facts to write a summ |     1
+(1 row)
+
+== tasks by worker and state (spent and held dollars)
+    worker    | state  | count | spent  |  held  
+--------------+--------+-------+--------+--------
+ answerer     | done   |     1 | 0.0627 | 0.0000
+ change-apply | done   |     1 | 0.0000 | 0.0000
+ checker      | done   |    30 | 0.0184 | 0.0000
+ duzeltici    | done   |     2 | 0.0009 | 0.0000
+ matcher      | done   |    31 | 0.0000 | 0.0000
+ model-try    | done   |     1 | 0.0000 | 0.0000
+ parser       | done   |    43 | 0.0000 | 0.0000
+ reader       | done   |    31 | 0.0409 | 0.0000
+ reporter     | done   |     2 | 0.0000 | 0.0000
+ reporter     | failed |     1 | 0.0000 | 0.0000
+ sorter       | done   |    30 | 0.0127 | 0.0000
+(11 rows)
+
+== files by state
+   state   |   reason    | count 
+-----------+-------------+-------
+ needs_ocr | needs_ocr   |     3
+ read      | -           |    31
+ skipped   | damaged     |     1
+ skipped   | no_text     |     1
+ skipped   | password    |     1
+ skipped   | unsupported |     4
+(6 rows)
+
+== uploads that did not become files
+  state  |   reason   | count 
+---------+------------+-------
+ refused | never_load |     2
+ seen    | -          |     1
+(2 rows)
+
+== facts by state and trust
+   state    |  trust  | count 
+------------+---------+-------
+ live       | checked |   109
+ live       | draft   |    61
+ proposed   | checked |    51
+ proposed   | draft   |     2
+ rejected   | draft   |     1
+ superseded | checked |     1
+(6 rows)
+
+== Teklif 0001.pdf: kept, parsed, first fact
+             kept              |            parsed             |          first_fact           | kept_to_parsed_s | kept_to_first_fact_s 
+-------------------------------+-------------------------------+-------------------------------+------------------+----------------------
+ 2026-12-07 09:18:18.510942+00 | 2026-12-07 09:18:35.204365+00 | 2026-12-07 09:20:39.819018+00 |             16.7 |                141.3
+(1 row)
+

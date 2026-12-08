@@ -1,0 +1,10 @@
+1-off-1536x730.png: the company window (Biz), the switch off, as it opens
+2-on-1536x730.png: the switch turned on, the on line
+3-question-1536x730.png: turning it off asks first, in place
+4-error-1536x730.png: a refused post (403): the error line, the switch back on
+5-busy-1536x730.png: while the post runs the switch is disabled
+1-off-390x844.png: the company window (Biz), the switch off, as it opens
+2-on-390x844.png: the switch turned on, the on line
+3-question-390x844.png: turning it off asks first, in place
+4-error-390x844.png: a refused post (403): the error line, the switch back on
+5-busy-390x844.png: while the post runs the switch is disabled

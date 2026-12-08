@@ -1,0 +1,15 @@
+# SW6. Answer and fact quality: follow-ups keep their subject, no junk facts, dates read as dates
+
+Written 7 Dec 2026 by the v1 controller, against origin/main after PRs 196 to 200. Size M. Branch `t/SW6-answer-quality`, worktree `/home/user/wt/SW6`.
+
+Read the findings **S11, S12, M11** in `/mnt/project-files/hq-audit/2026-12-07-screen-walk.md` (shots 42-ask-followup-c-done.png, 50b-source-more.png, 11-bugun-risky-item.png in `/mnt/project-files/hq-build/shots/walk-dec07/`). Also the first-run findings 3 and 6 at the foot of `/mnt/project-files/hq-build/board.md` ("Wave 6").
+
+## What done looks like
+1. **S11.** A follow-up question searches with the previous turn's subject (the things its answer rested on) carried in, so "Bu vade hangi tarihten beri geçerli?" stays on the company of the first question. Name the published method you follow in the PR (conversational query rewriting; cite the paper). No extra model call if the stored turn already holds the things; otherwise one cheap rewrite call through `services/access/src/model/` on the route config names, counted by the money wrapper. Test with the fake provider: two companies with the same kind of fact; the follow-up answers about the first.
+2. **S12.** (a) The Checker drops a sentence that only says what the source does not state; it is never stored as a fact (a gap is the right form if the contract's gap rules fit, else nothing). (b) A file's own name never becomes a thing. (c) Office lock files (`.~lock.*`, `~$*`) are on the never-load list in the service AND the browser list (`apps/hq/src/upload/never.ts`), kept in step by the existing test. (d) Düzeltici requests are not listed among a Brain's files.
+3. **M11.** Dates inside fact text shown on screen read "15 Tem 2022": format at the one place fact text is drawn (a pure helper in `apps/hq/src/ui/`, used by sheets, Bekleyen and Ask), never by rewriting stored text. ISO stays in the data.
+4. **Caching (run finding 3).** Checker and Sorter calls read 0 cached tokens. Find why (prefix under the model's minimum, or no cache mark) and fix it in `services/access/src/model/` or the handlers' call shape so the shared instructions are cached; a test asserts the request carries the mark. Read the provider's current caching rules before you decide (the minimum cacheable length differs by model); cite the page and date in the PR.
+5. **Run finding 6.** Say in the PR why 32 live facts stayed unchecked drafts (read the Checker's selection), and fix it if it is a fault.
+
+## You own
+`services/access/src/work/` (answerer, ask-runner, checker, sorter handlers; not `duzeltici*.ts`, not report files), `services/access/src/data/ask.ts`, `data/follow-ups.ts`, `data/search.ts`, `never-load*.ts`, `workers/checker.yaml`, `workers/answerer.yaml`, `apps/hq/src/upload/never.ts`, one new helper in `apps/hq/src/ui/` and its call sites (a one-line change each). Another builder sweeps all of `apps/hq/src` for look now: keep your screen edits to those one-liners. Never make a real model call.

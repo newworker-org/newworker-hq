@@ -1,0 +1,438 @@
+<title>HQ Harita</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&display=swap">
+<style>
+/* Layout: the Map fills the screen. A thin line on top, a standalone groups panel on the left, tools top right, the size chart at the bottom. */
+:root{
+  color-scheme:dark;
+  --nw-night:#131312; --nw-paper:#F2F2EE; --nw-yellow:#FFD400;
+  --nw-grey-1:#1B1B19; --nw-grey-2:#2A2A27; --nw-grey-3:#4A4A46; --nw-grey-4:#73736E;
+  --nw-grey-5:#9C9C96; --nw-grey-6:#C4C4BD; --nw-grey-7:#DEDED8;
+  --nw-data-1:#5BA4F5; --nw-data-2:#F2A54A; --nw-data-3:#B98CF2; --nw-data-4:#FFFFFF; --nw-data-5:#4CC38A; --nw-data-6:#F07178;
+  --nw-sans:'Archivo','Helvetica Neue',Arial,sans-serif;
+  --nw-ease:cubic-bezier(.2,0,0,1); --nw-fast:180ms; --nw-panel:320ms;
+  --gl:max(16px, env(safe-area-inset-left, 0px)); --gr:max(16px, env(safe-area-inset-right, 0px));
+}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{background:var(--nw-night);color:var(--nw-paper);font:400 14px/1.45 var(--nw-sans);-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:inherit}
+button:focus-visible{outline:1px solid var(--nw-grey-6);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+svg.ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;flex:none}
+.lab{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--nw-grey-5);font-weight:500}
+@keyframes fade{from{opacity:0}}
+
+#app{height:100%;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;gap:14px;height:48px;padding:0 var(--gr) 0 var(--gl);border-bottom:1px solid var(--nw-grey-2);flex:none;white-space:nowrap}
+.top .mk{width:18px;height:18px;flex:none}
+.top h1{font-size:16px;font-weight:600;letter-spacing:-.01em}
+.top .live{width:8px;height:8px;background:var(--nw-yellow)}
+.top .hl{margin-left:auto;font-size:13px;color:var(--nw-grey-5);overflow:hidden;text-overflow:ellipsis}
+.top .hl b{color:var(--nw-paper);font-weight:500}
+
+#map{position:relative;flex:1;min-height:0;overflow:hidden}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;background:var(--nw-night)}
+#gl.drag{cursor:grabbing}
+#gl.hit{cursor:pointer}
+.seg{display:flex;border:1px solid var(--nw-grey-3);background:var(--nw-night);flex:none}
+.seg button{padding:4px 10px;font-size:12px;font-weight:500;color:var(--nw-grey-5)}
+.seg button:hover{color:var(--nw-paper)}
+.seg button.on{background:var(--nw-paper);color:var(--nw-night)}
+.ib{width:28px;height:28px;display:grid;place-items:center;color:var(--nw-grey-6);flex:none;border:1px solid var(--nw-grey-3);background:var(--nw-night)}
+.ib:hover,.ib.on{background:var(--nw-grey-2);color:var(--nw-paper)}
+.tools{position:absolute;top:16px;right:var(--gr);display:flex;gap:8px;align-items:center;z-index:5}
+.tools .dn i{display:inline-block;width:3px;background:currentColor;margin-right:2px;vertical-align:-1px}
+.tools .dn button{display:flex;align-items:flex-end;gap:0;padding:6px 9px;height:27px}
+
+.tip{position:absolute;z-index:6;pointer-events:none;background:var(--nw-paper);color:var(--nw-night);padding:3px 8px;font-size:12px;font-weight:500;white-space:nowrap;margin:-11px 0 0 12px}
+.tip span{font-weight:400;color:var(--nw-grey-3);margin-left:8px}
+.mark{position:absolute;z-index:4;pointer-events:none;border:1px solid var(--nw-paper)}
+.labs{position:absolute;inset:0;z-index:3;pointer-events:none;overflow:hidden}
+.labs span{position:absolute;left:0;top:0;white-space:nowrap;font-size:12px;color:var(--nw-grey-6);transition:opacity var(--nw-panel) var(--nw-ease)}
+.labs span.ar{font-size:11px;letter-spacing:.09em;text-transform:uppercase;font-weight:500;color:var(--c)}
+
+/* the groups panel: its own piece, parents with dropdowns */
+.grp{position:absolute;top:16px;left:var(--gl);width:232px;max-height:calc(100% - 96px);z-index:6;background:var(--nw-grey-1);border:1px solid var(--nw-grey-3);display:flex;flex-direction:column;opacity:.999}
+.grp header{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 12px;border-bottom:1px solid var(--nw-grey-2)}
+.grp header .lab{flex:1}
+.grp header .ib{border:0;background:none}
+.grp.shut{width:auto}
+.grp.shut header{border:0;padding:0}.grp.shut header .lab,.grp.shut .list{display:none}
+.grp .list{overflow:auto;padding:4px 0}
+.row{display:flex;align-items:center;gap:8px;width:100%;padding:6px 10px 6px 6px;font-size:13px;color:var(--nw-grey-6)}
+.row:hover{background:var(--nw-grey-2);color:var(--nw-paper)}
+.row.on{color:var(--nw-paper);background:var(--nw-grey-2)}
+.row .ch{width:18px;height:18px;display:grid;place-items:center;color:var(--nw-grey-5);transition:transform var(--nw-fast) var(--nw-ease)}
+.row.open .ch{transform:rotate(90deg)}
+.row i{width:9px;height:9px;background:var(--c);flex:none}
+.row .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.row .d{font-size:12px;color:var(--nw-grey-5)}
+.subs{max-height:216px;overflow:auto;border-left:1px solid var(--nw-grey-3);margin:0 0 4px 14px}
+.subs .row{padding:4px 10px 4px 12px;font-size:12px}
+.subs .row .t{font-weight:400}
+.subs .row i{width:6px;height:6px;border:1px solid var(--c);background:none}
+.subs .row.on i{background:var(--c)}
+
+.card{position:absolute;top:56px;right:var(--gr);width:270px;max-height:calc(100% - 140px);z-index:7;background:var(--nw-grey-1);border:1px solid var(--nw-grey-3);display:flex;flex-direction:column;opacity:.999;animation:fade var(--nw-panel) var(--nw-ease)}
+.card header{display:flex;gap:10px;align-items:flex-start;padding:12px 8px 12px 14px;border-bottom:1px solid var(--nw-grey-2)}
+.card header i{width:10px;height:10px;background:var(--c);margin-top:6px;flex:none}
+.card header div{flex:1;min-width:0}
+.card h2{font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.card p{font-size:12px;color:var(--nw-grey-5)}
+.card header .ib{border:0;background:none}
+.card .body{overflow:auto;padding:12px 14px}
+.card .say{font-size:13px;color:var(--nw-grey-6);margin-bottom:12px}.card .say b{color:var(--nw-paper);font-weight:500}
+.card ul{list-style:none;margin-top:4px}
+.card li button{display:flex;align-items:center;gap:10px;width:100%;padding:5px 0;font-size:13px}
+.card li button:hover .t{text-decoration:underline}
+.card li i{width:8px;height:8px;background:var(--c);flex:none}
+.card li .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card li .d{font-size:12px;color:var(--nw-grey-5)}
+
+/* the size chart under the Map */
+.under{position:absolute;left:var(--gl);right:var(--gr);bottom:12px;z-index:5;display:flex;gap:2px}
+.under button{min-width:0;padding-top:9px;border-top:3px solid var(--c);font-size:12px;color:var(--nw-grey-5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity var(--nw-fast) var(--nw-ease)}
+.under button b{color:var(--nw-paper);font-weight:500;margin-right:6px}
+.under button .pc{display:none}
+.under button:hover .pc{display:inline}.under button:hover .ct{display:none}
+.under.pick button:not(.on){opacity:.35}
+
+@media (max-width:700px){
+  .top .hl span{display:none}
+  .card{top:auto;left:var(--gl);right:var(--gr);width:auto;bottom:64px;max-height:46%}
+  .under button .nm{display:none}
+  .grp{max-height:60%}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+
+<div id="app">
+  <div class="top">
+    <svg class="mk" viewBox="0 0 18 18"><path d="M11 1.5H1.5v15h15V7" fill="none" stroke="#F2F2EE" stroke-width="1.6"/><rect x="12.5" y="0" width="5.5" height="5.5" fill="#FFD400"/></svg>
+    <h1>newworker</h1><i class="live" title="Çalışıyor"></i>
+    <div class="hl" id="hl"></div>
+  </div>
+  <div id="map">
+    <canvas id="gl" aria-label="Beyin haritası"></canvas>
+    <div class="grp" id="grp">
+      <header><span class="lab">Gruplar</span><button class="ib" id="g-tog" title="Grupları aç veya kapat" aria-label="Grupları aç veya kapat"><svg class="ic" viewBox="0 0 16 16"><path d="M2.5 4h11M2.5 8h11M2.5 12h7"/></svg></button></header>
+      <div class="list" id="g-list"></div>
+    </div>
+    <div class="tools">
+      <button class="ib" id="b-turn" title="Dönüşü durdur veya sürdür" aria-label="Dönüşü durdur veya sürdür"></button>
+      <button class="ib" id="b-fit" title="Tümünü göster" aria-label="Tümünü göster"><svg class="ic" viewBox="0 0 16 16"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
+    </div>
+    <div class="tip" id="tip" hidden></div>
+    <div class="mark" id="mark" hidden></div>
+    <div class="card" id="card" hidden></div>
+    <div class="labs" id="labs"></div>
+    <div class="under" id="leg"></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const el=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;return e};
+const tok=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt=n=>Math.round(n).toLocaleString('tr-TR');
+const COL=[1,2,3,4,5,6].map(i=>tok('--nw-data-'+i)), PAPER=tok('--nw-paper'), NIGHT=tok('--nw-night');
+const hex=h=>[1,3,5].map(k=>parseInt(h.slice(k,k+2),16)/255);
+const RGB=COL.map(hex);
+const REDUCED=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+/* ---------- our Brain, sample data. The shape of an area follows the kind of knowledge in it. ---------- */
+const SEK=['Tekstil','Gıda','Enerji','Yapı','Lojistik','Mobilya','Kimya','Otomotiv','Plastik','Cam','Makine','Kağıt','Tarım','İlaç','Turizm','Çelik','Ambalaj','Boya','Seramik','Elektrik','Maden','Deri','Kablo','Yazılım'];
+/* Placement rules. No dot gets a place by chance.
+   1 A thing is a hub. Its bilgi sit packed around it at one fixed spacing, so the size of a ball is its count.
+   2 Distance from the centre is how tied a thing is: many ties, near the middle; few ties, at the rim.
+   3 Each area owns its own slice of the sphere, with a clear gap to the next. The slice grows with the count.
+   4 Tied things pull toward each other. Balls never overlap.
+   5 New bilgi lands on the outside of its own ball. Empty places a thing should have are drawn as outlines. */
+const AREAS=[
+ {name:'Şirketler',c:1,share:.30,tie:.42,per:34,hole:.05,d:[1,.05,.08],subs:null,leaf:['Haber','Ürün sayfası','İş ilanı','Rapor satırı','Yönetici','Fuar kaydı']},
+ {name:'Projeler',c:0,share:.22,tie:.78,per:38,hole:.02,d:[-1,-.04,.06],subs:['HQ','Beyin motoru','Örnek Tekstil kurulumu','Örnek Gıda kurulumu','Sınav','Araştırma ekibi','Şirket kitabı','Marka','Örnek Enerji kurulumu','Kişisel Beyin','Sunum','Fiyat planı'],leaf:['İş adımı','Karar','Teslim','Not']},
+ {name:'Ürün',c:4,share:.15,tie:.6,per:34,hole:.03,d:[0,-.8,.6],subs:['Harita','Sor','Kaynaklar','Rapor','Yükleme','Paylaş','Kurallar','Ajan şeridi'],leaf:['Özellik','Ölçüm','Hata','Sürüm']},
+ {name:'Görüşmeler',c:2,share:.14,tie:.52,per:24,hole:.02,d:[0,.8,.6],subs:['Örnek Kimya görüşmesi','Örnek Otomotiv görüşmesi','Haftalık toplantı','Örnek Tekstil açılışı','Hukuk görüşmesi','Yatırımcı görüşmesi','Örnek Gıda sınavı'],leaf:['Karar','Soru','Söz','İstek']},
+ {name:'İnsanlar',c:3,share:.10,tie:1,per:22,hole:.01,d:[0,.6,-.8],subs:['Kurucular','Ajan ekipleri','Danışmanlar','Müşteri temsilcileri','Adaylar'],leaf:['Örnek Kişi','Görev','Yetki']},
+ {name:'Para',c:5,share:.09,tie:.32,per:24,hole:.04,d:[0,-.6,-.8],subs:['Gelir','Model gideri','Bulut gideri','Teklifler','Faturalar'],leaf:['Fatura','Ödeme','Teklif satırı']}
+];
+const COUNT=3400, FILL=.34, SCALE=430;
+
+function gen(n){
+  const R=mulberry(20261204);
+  const nrm=v=>{const l=Math.hypot(v[0],v[1],v[2])||1;return[v[0]/l,v[1]/l,v[2]/l]};
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  // things per area, and how many bilgi each holds
+  const heads=[];
+  AREAS.forEach((A,ai)=>{
+    A.dn=nrm(A.d);A.half=Math.acos(1-2*A.share*.6);
+    const na=Math.round(n*A.share),H=Math.max(4,Math.round(na/A.per)),w=[];let s=0;
+    for(let j=0;j<H;j++){const x=.35+1/Math.pow(R()*.92+.08,.7);w.push(x);s+=x}
+    for(let j=0;j<H;j++){const k=Math.max(4,Math.round(na*w[j]/s));
+      heads.push({a:ai,j,k,holes:Math.round(k*A.hole*(.3+R()*1.4)),T:A.tie*(.55+R()*.9)*(1+.35*Math.log(k/A.per+.5)),hi:heads.length,leaves:[]})}
+  });
+  // ties between things: more ties for things with a higher tie weight; half stay in their own area
+  const ties=[],seen=new Set(),Tsum=heads.reduce((q,h)=>q+h.T,0);
+  const pickT=()=>{let x=R()*Tsum;for(const h of heads){x-=h.T;if(x<=0)return h}return heads[heads.length-1]};
+  for(let t=0,g=0;t<Math.round(heads.length*1.3)&&g<20000;g++){const a=pickT();let b;
+    if(R()<.5){const same=heads.filter(h=>h.a===a.a&&h!==a);b=same[Math.floor(R()*same.length)]}else b=pickT();
+    if(!b||b===a)continue;const key=Math.min(a.hi,b.hi)+'-'+Math.max(a.hi,b.hi);if(seen.has(key))continue;seen.add(key);ties.push([a,b]);a.deg=(a.deg||0)+1;b.deg=(b.deg||0)+1;t++}
+  // rule 2: rank by ties, then the target distance from the centre
+  heads.forEach(h=>{h.w=(h.deg||0)+h.T*2;h.br=.62*Math.cbrt(h.k+h.holes)+.35});
+  const byW=heads.slice().sort((x,y)=>y.w-x.w);byW.forEach((h,i)=>h.rank=i/(heads.length-1));
+  const vol=heads.reduce((q,h)=>q+Math.pow(h.br+.9,3),0),Rmax=Math.cbrt(vol/(FILL*.6)),rMin=Rmax*.2;
+  heads.forEach(h=>{const A=AREAS[h.a];h.tr=rMin+Math.pow(h.rank,1.25)*(Rmax*.84-rMin);
+    const u=nrm([A.dn[1]-A.dn[2],A.dn[2]-A.dn[0],A.dn[0]-A.dn[1]]),v=[A.dn[1]*u[2]-A.dn[2]*u[1],A.dn[2]*u[0]-A.dn[0]*u[2],A.dn[0]*u[1]-A.dn[1]*u[0]];
+    const ang=R()*6.2832,off=Math.sqrt(R())*A.half*.85,ca=Math.cos(off),sa=Math.sin(off);
+    const dv=[A.dn[0]*ca+(u[0]*Math.cos(ang)+v[0]*Math.sin(ang))*sa,A.dn[1]*ca+(u[1]*Math.cos(ang)+v[1]*Math.sin(ang))*sa,A.dn[2]*ca+(u[2]*Math.cos(ang)+v[2]*Math.sin(ang))*sa];
+    h.p=[dv[0]*h.tr,dv[1]*h.tr,dv[2]*h.tr]});
+  // rule 3 and 4: keep each thing in its slice, pull tied things together, push balls apart
+  for(let it=0;it<260;it++){
+    const cool=1-it/300;
+    for(const [a,b] of ties){if(a.a!==b.a&&Math.abs(a.a-b.a)>9)continue;const dx=b.p[0]-a.p[0],dy=b.p[1]-a.p[1],dz=b.p[2]-a.p[2],m=.012*cool;a.p[0]+=dx*m;a.p[1]+=dy*m;a.p[2]+=dz*m;b.p[0]-=dx*m;b.p[1]-=dy*m;b.p[2]-=dz*m}
+    for(let i=0;i<heads.length;i++){const A=heads[i];for(let j=i+1;j<heads.length;j++){const B=heads[j];
+      const dx=B.p[0]-A.p[0],dy=B.p[1]-A.p[1],dz=B.p[2]-A.p[2],d=Math.hypot(dx,dy,dz)||.01,need=A.br+B.br+.9;
+      if(d<need){const q=(need-d)/d*.5;A.p[0]-=dx*q;A.p[1]-=dy*q;A.p[2]-=dz*q;B.p[0]+=dx*q;B.p[1]+=dy*q;B.p[2]+=dz*q}}}
+    for(const h of heads){const A=AREAS[h.a];let r=Math.hypot(h.p[0],h.p[1],h.p[2])||1;let v=[h.p[0]/r,h.p[1]/r,h.p[2]/r];
+      r+=(h.tr-r)*.18;r=Math.max(r,rMin*.7);
+      const lim=A.half-Math.asin(Math.min(.9,h.br/r)),c=dot(v,A.dn);
+      if(c<Math.cos(lim)){const w=nrm([v[0]-c*A.dn[0],v[1]-c*A.dn[1],v[2]-c*A.dn[2]]),cl=Math.cos(lim),sl=Math.sin(lim);v=[A.dn[0]*cl+w[0]*sl,A.dn[1]*cl+w[1]*sl,A.dn[2]*cl+w[2]*sl]}
+      h.p=[v[0]*r,v[1]*r,v[2]*r]}
+  }
+  // the dots
+  const k=SCALE/Rmax,P=[],ar=[],lv=[],hd=[],sz=[],ho=[],rel=[];
+  const add=(p,a,l,h,s,o)=>{P.push(p[0],p[1],p[2]);ar.push(a);lv.push(l);hd.push(h);sz.push(s);ho.push(o?1:0);return ar.length-1};
+  const core=add([0,0,0],-1,0,-1,24,0);
+  const kmax=Math.max(...heads.map(h=>h.k));
+  heads.forEach(h=>{const A=AREAS[h.a],c=h.p.map(x=>x*k);h.i=add(c,h.a,1,h.hi,7+6*Math.sqrt(h.k/kmax),0);rel.push([core,h.i,A.c,1]);
+    // rule 1 and 5: bilgi fill the ball from the inside out; the newest sit on the outside; empty places last
+    const tot=h.k+h.holes,BR=h.br*k-.35*k;
+    for(let t=0;t<tot;t++){const f=(t+.5+tot*.06)/(tot*1.06),r=BR*Math.cbrt(f),z=1-2*((t*.7548776662+.13)%1),th=6.2832*((t*.5698402910+.41)%1),s=Math.sqrt(1-z*z),j=.06*k;
+      const p=[c[0]+r*s*Math.cos(th)+(R()-.5)*j,c[1]+r*s*Math.sin(th)+(R()-.5)*j,c[2]+r*z+(R()-.5)*j];
+      const hole=t>=h.k,i=add(p,h.a,2,h.hi,3.5,hole);rel.push([h.i,i,A.c,0]);if(!hole)h.leaves.push(i);else(h.holeIx=h.holeIx||[]).push(i)}
+    h.r=BR});
+  ties.forEach(([a,b])=>rel.push([a.i,b.i,AREAS[a.a].c,a.a===b.a?2:3]));
+  const N=ar.length,d3=[];for(let i=0;i<N;i++)d3.push(Math.hypot(P[i*3],P[i*3+1],P[i*3+2]));d3.sort((x,y)=>x-y);
+  const PP=new Float32Array(P);
+  return {N,P:PP,Q:PP,ar,lv,hd,sz,ho,heads,rel,core,box:[0,0,0,0],r3:d3[Math.floor(N*.99)]};
+}
+function headName(D,h){const A=AREAS[h.a];if(!A.subs)return 'Örnek '+SEK[h.j%SEK.length]+(h.j>=SEK.length?[' Sanayi',' Holding',' Grup'][(Math.floor(h.j/SEK.length)-1)%3]:'');const L=A.subs.length;return A.subs[h.j%L]+(h.j>=L?' '+(Math.floor(h.j/L)+1):'')}
+function nameOf(D,i){if(i===D.core)return 'newworker';if(D.lv[i]===1)return headName(D,D.heads[D.hd[i]]);const A=AREAS[D.ar[i]];return A.leaf[(i*7)%A.leaf.length]+' '+(101+(i*37)%880)}
+const colOf=(D,i)=>D.ar[i]<0?PAPER:COL[AREAS[D.ar[i]].c];
+
+/* ================= the Map: one closed part. Data in, it draws and answers touch. ================= */
+const BrainMap=(function(){
+  const cv=$('#gl'), wrap=$('#map'), tip=$('#tip'), mk=$('#mark');
+  const ren=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true,premultipliedAlpha:false});
+  ren.setClearColor(new THREE.Color(NIGHT),1);
+  const scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(38,1,1,20000), grp=new THREE.Group(), pv=new THREE.Group();scene.add(grp);grp.add(pv);
+  const U={uMorph:{value:0},uPx:{value:1},uD:{value:1},uTime:{value:0},uDist:{value:900},uNight:{value:new THREE.Vector3(...hex(NIGHT))}};
+  // dots keep their full colour. Far dots are a little smaller and a little quieter, so the cloud reads as a body.
+  const VP=`attribute vec3 pos2;attribute vec3 col;attribute float lv;attribute float sz;attribute float st;attribute float born;attribute float hole;
+uniform float uMorph,uPx,uD,uTime,uDist;varying vec3 vC;varying float vPx;varying float vL;varying float vF;varying float vS;varying float vH;
+void main(){vS=st;vH=hole;vec3 p=mix(position,pos2,uMorph);vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
+float per=clamp(uDist/-mv.z,.55,1.9);float age=uTime-born;float pop=age<0.?0.:age<.45?age/.45*2.2:age<1.2?mix(2.2,1.,(age-.45)/.75):1.;
+float s=sz*pow(uPx,.62)*1.25*per*uD;float mn=(lv<.5?16.:lv<1.5?6.:1.7)*uD;float mx=(lv<.5?34.:lv<1.5?22.:8.)*uD;s=clamp(s,mn,mx);
+if(st>1.5)s*=1.3;s*=pop;gl_PointSize=s;vPx=s;vL=lv;vF=clamp((per-.75)/.5,0.,1.);
+vec3 c=mix(vec3(1.,.831,0.),col,clamp((age-.5)/1.8,0.,1.));vC=st<.5?vec3(.2,.2,.19):c;}`;
+  const FP=`uniform float uD;uniform vec3 uNight;varying vec3 vC;varying float vPx;varying float vL;varying float vF;varying float vS;varying float vH;
+void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;vec3 c=mix(mix(vC,uNight,.3),vC,vF);
+if(vL<.5){c=r<.5?vC:r<.72?uNight:r<.9?vC:uNight;}
+else if(vL<1.5){float e=2.*uD/vPx;c=r<.36?mix(vC,vec3(1.),vS<.5?0.:.75):r<.36+e?uNight:r>1.-e?uNight:c;}
+else if(vH>.5){if(r<1.-min(.55,2.*uD/vPx))discard;}
+else if(vPx>5.*uD&&r>1.-1.6*uD/vPx)c=uNight;
+gl_FragColor=vec4(c,1.);}`;
+  const VL=`attribute vec3 pos2;attribute vec3 col;attribute float al;attribute float st;attribute float born;uniform float uMorph,uTime;varying vec4 vC;
+void main(){vec3 p=mix(position,pos2,uMorph);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+float a=st<.5?.03:st>1.5?.6:al;vC=vec4(st<.5?vec3(.3,.3,.29):col,a*step(born,uTime));}`;
+  const FL=`varying vec4 vC;void main(){if(vC.a<.01)discard;gl_FragColor=vC;}`;
+  const mP=new THREE.ShaderMaterial({uniforms:U,vertexShader:VP,fragmentShader:FP});
+  const mL=new THREE.ShaderMaterial({uniforms:U,vertexShader:VL,fragmentShader:FL,transparent:true,depthWrite:false});
+  let pts=null,lines=null,D=null,cur=null,adj=null,queue=[];
+  const V={rx:.2,ry:-.35,dist:900,dT:900,t:[0,0,0],tT:[0,0,0],morph:0,mT:0,turn:!REDUCED,sel:-1,hov:-1,filt:-1,sub:-1,t0:performance.now(),mDirty:false,padL:0};
+  const on={select(){},pop(){},turn(){}};
+  const TAN=Math.tan(19*Math.PI/180);
+  const AL=[.1,.14,.36,.17];   // thing to its bilgi, centre to thing, tie in one area, tie across areas
+
+  function load(data){
+    if(pts){pv.remove(pts);pv.remove(lines);pts.geometry.dispose();lines.geometry.dispose()}
+    D=data;const N=D.N;
+    const col=new Float32Array(N*3),st=new Float32Array(N).fill(1),born=new Float32Array(N).fill(-100);
+    for(let i=0;i<N;i++)col.set(D.ar[i]<0?hex(PAPER):RGB[AREAS[D.ar[i]].c],i*3);
+    queue=[];
+    if(!REDUCED){const R=mulberry(77),hs=D.heads.filter(h=>h.k>10);for(let q=0;q<60;q++){const h=hs[Math.floor(R()*hs.length)],i=h.leaves[h.leaves.length-1-Math.floor(R()*4)];if(i!=null&&born[i]<0&&D.lv[i]===2){born[i]=1e9;queue.push(i)}}}
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.BufferAttribute(D.P,3));g.setAttribute('pos2',new THREE.BufferAttribute(D.Q,3));
+    g.setAttribute('col',new THREE.BufferAttribute(col,3));g.setAttribute('lv',new THREE.BufferAttribute(new Float32Array(D.lv),1));
+    g.setAttribute('sz',new THREE.BufferAttribute(new Float32Array(D.sz),1));g.setAttribute('hole',new THREE.BufferAttribute(new Float32Array(D.ho),1));g.setAttribute('st',new THREE.BufferAttribute(st,1));g.setAttribute('born',new THREE.BufferAttribute(born,1));
+    pts=new THREE.Points(g,mP);pts.frustumCulled=false;pts.renderOrder=2;
+    const E=D.rel.length,lp=new Float32Array(E*6),lq=new Float32Array(E*6),lc=new Float32Array(E*6),la=new Float32Array(E*2),lb=new Float32Array(E*2);
+    D.rel.forEach((r,e)=>{const a=r[0],c=r[1],rgb=RGB[r[2]],bo=Math.max(born[a],born[c]);
+      for(let k=0;k<3;k++){lp[e*6+k]=D.P[a*3+k];lp[e*6+3+k]=D.P[c*3+k];lq[e*6+k]=D.Q[a*3+k];lq[e*6+3+k]=D.Q[c*3+k];lc[e*6+k]=rgb[k];lc[e*6+3+k]=rgb[k]}
+      la[e*2]=la[e*2+1]=AL[r[3]];lb[e*2]=lb[e*2+1]=bo});
+    const gl2=new THREE.BufferGeometry();
+    gl2.setAttribute('position',new THREE.BufferAttribute(lp,3));gl2.setAttribute('pos2',new THREE.BufferAttribute(lq,3));
+    gl2.setAttribute('col',new THREE.BufferAttribute(lc,3));gl2.setAttribute('al',new THREE.BufferAttribute(la,1));
+    gl2.setAttribute('st',new THREE.BufferAttribute(new Float32Array(E*2).fill(1),1));gl2.setAttribute('born',new THREE.BufferAttribute(lb,1));
+    lines=new THREE.LineSegments(gl2,mL);lines.frustumCulled=false;lines.renderOrder=1;
+    pv.add(lines);pv.add(pts);
+    cur=new Float32Array(N*3);mixCur();
+    const off=new Uint32Array(N+1);D.rel.forEach(r=>{off[r[0]+1]++;off[r[1]+1]++});for(let i=0;i<N;i++)off[i+1]+=off[i];
+    const fp=off.slice(0,N),nb=new Uint32Array(E*2);D.rel.forEach(r=>{nb[fp[r[0]]++]=r[1];nb[fp[r[1]]++]=r[0]});
+    adj={off,nb};D.deg=i=>off[i+1]-off[i];
+    V.sel=-1;V.hov=-1;V.filt=-1;V.sub=-1;V.t0=performance.now();V.nextPop=3;U.uTime.value=0;
+    tip.hidden=true;mk.hidden=true;fit();V.dist=V.dT*1.25;V.t=V.tT.slice();
+  }
+  function mixCur(){const m=V.morph,P=D.P,Q=D.Q;for(let i=0;i<cur.length;i++)cur[i]=P[i]+(Q[i]-P[i])*m}
+  function fit(){const W=(wrap.clientWidth||1)-V.padL,H=wrap.clientHeight||1,asp=W/H,pad=H>500?1.14:1.2;
+    if(V.mT>.5){const B=D.box,bx=(B[1]-B[0])/2,by=(B[3]-B[2])/2;V.dT=Math.max(by/TAN*pad,bx/(TAN*asp)*1.04);V.tT=[(B[0]+B[1])/2,(B[2]+B[3])/2-by*.06,0]}
+    else{const r=D.r3;V.dT=Math.max(r/TAN*.92,r/(TAN*asp)*.8)*pad;V.tT=[0,-r*.05,0]}}
+  function resize(){const W=wrap.clientWidth,H=wrap.clientHeight;if(!W||!H)return;const dpr=Math.min(devicePixelRatio||1,2);ren.setPixelRatio(dpr);ren.setSize(W,H,false);cam.aspect=W/H;if(V.padL)cam.setViewOffset(W,H,-V.padL/2,0,W,H);else cam.clearViewOffset();cam.updateProjectionMatrix();U.uD.value=dpr;if(D&&V.sel<0&&V.filt<0)fit()}
+  new ResizeObserver(resize).observe(wrap);
+  const pxPer=()=>wrap.clientHeight/(2*V.dist*TAN);
+  const sizeOf=i=>{const l=D.lv[i],s=D.sz[i]*Math.pow(pxPer(),.62)*1.25;return Math.min(Math.max(s,l===0?16:l===1?6:1.7),l===0?34:l===1?22:11)};
+  const mvp=new THREE.Matrix4();
+  function project(i,out){const e=mvp.elements,x=cur[i*3],y=cur[i*3+1],z=cur[i*3+2],w=e[3]*x+e[7]*y+e[11]*z+e[15];if(w<=0)return false;out.x=((e[0]*x+e[4]*y+e[8]*z+e[12])/w*.5+.5)*wrap.clientWidth;out.y=(-(e[1]*x+e[5]*y+e[9]*z+e[13])/w*.5+.5)*wrap.clientHeight;out.w=w;return true}
+  const born=()=>pts.geometry.attributes.born.array;
+  function pick(mx,my){
+    const bo=born(),st=pts.geometry.attributes.st.array,now=U.uTime.value,o={};let best=-1,bs=1e9;
+    for(let i=0;i<D.N;i++){if(bo[i]>now||st[i]<.5)continue;if(!project(i,o))continue;const dx=o.x-mx,dy=o.y-my,d=dx*dx+dy*dy,r=sizeOf(i)/2+4;if(d<r*r){const s=d-(2-D.lv[i])*70+o.w*.02;if(s<bs){bs=s;best=i}}}
+    return best;
+  }
+  function paint(){
+    const st=pts.geometry.attributes.st.array,ls=lines.geometry.attributes.st.array;
+    if(V.sel>=0){const S=V.sel,h=D.lv[S]===1?D.hd[S]:-1;st.fill(0);
+      if(h>=0){for(let i=0;i<D.N;i++)if(D.hd[i]===h)st[i]=1}
+      for(let q=adj.off[S];q<adj.off[S+1];q++)st[adj.nb[q]]=1;st[S]=2;st[D.core]=Math.max(st[D.core],1);
+      D.rel.forEach((r,e)=>{const hit=r[0]===S||r[1]===S;ls[e*2]=ls[e*2+1]=hit||(h>=0&&D.hd[r[0]]===h&&D.hd[r[1]]===h)?2:0})}
+    else if(V.filt>=0){for(let i=0;i<D.N;i++)st[i]=D.ar[i]===V.filt||i===D.core?1:0;D.rel.forEach((r,e)=>{ls[e*2]=ls[e*2+1]=(st[r[0]]&&st[r[1]])?1:0})}
+    else{st.fill(1);ls.fill(1)}
+    pts.geometry.attributes.st.needsUpdate=true;lines.geometry.attributes.st.needsUpdate=true;
+  }
+  const at=i=>[0,1,2].map(k=>D.P[i*3+k]+(D.Q[i*3+k]-D.P[i*3+k])*V.mT);
+  function select(i,fly){V.sel=i;if(i>=0)V.filt=-1;paint();
+    if(i>=0&&fly){V.tT=at(i);const h=D.lv[i]===1?D.heads[D.hd[i]]:null;V.dT=Math.min(V.dT,Math.max(240,(h?h.r:30)*4.2))}
+    on.select(i)}
+  function setFilter(a){V.sel=-1;V.filt=a;paint();
+    if(a>=0){let c=[0,0,0],m=0,r=0;for(let i=0;i<D.N;i+=3)if(D.ar[i]===a){const p=at(i);c[0]+=p[0];c[1]+=p[1];c[2]+=p[2];m++}
+      c=c.map(x=>x/m);for(let i=0;i<D.N;i+=3)if(D.ar[i]===a){const p=at(i);r=Math.max(r,Math.hypot(p[0]-c[0],p[1]-c[1],p[2]-c[2]))}
+      V.tT=c;const W=(wrap.clientWidth-V.padL)/wrap.clientHeight;V.dT=Math.max(r/TAN,r/(TAN*W))*1.02}
+    on.select(-1)}
+  function setMode(two){V.mT=two?1:0;if(two)V.ry=((V.ry+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;if(V.sel>=0)V.tT=at(V.sel);else if(V.filt>=0)setFilter(V.filt);else fit()}
+  function neighbours(i){return Array.from(adj.nb.subarray(adj.off[i],adj.off[i+1]))}
+
+  const ptr=new Map();let moved=0,pinch=0;
+  const clampD=d=>Math.min(Math.max(d,90),D.r3*9);
+  cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);moved=0;if(V.turn&&V.mT<.5){V.turn=false;on.turn()}cv.classList.add('drag');if(ptr.size===2){const p=[...ptr.values()];pinch=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1])}});
+  cv.addEventListener('pointermove',e=>{
+    const r=cv.getBoundingClientRect();V.mx=e.clientX-r.left;V.my=e.clientY-r.top;V.mDirty=true;
+    const p=ptr.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];ptr.set(e.pointerId,[e.clientX,e.clientY]);moved+=Math.abs(dx)+Math.abs(dy);
+    if(ptr.size===2){const q=[...ptr.values()],d=Math.hypot(q[0][0]-q[1][0],q[0][1]-q[1][1]);if(pinch)V.dT=clampD(V.dT*pinch/d);pinch=d;return}
+    if(V.mT>.5){const k=1/pxPer();V.tT=[V.tT[0]-dx*k,V.tT[1]+dy*k,0];V.t=V.tT.slice()}
+    else{V.ry+=dx*.006;V.rx=Math.max(-1.4,Math.min(1.4,V.rx+dy*.006))}
+  });
+  const up=e=>{ptr.delete(e.pointerId);pinch=0;cv.classList.remove('drag');if(e.type==='pointerup'&&moved<6){const r=cv.getBoundingClientRect();select(pick(e.clientX-r.left,e.clientY-r.top))}};
+  cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+  cv.addEventListener('pointerleave',()=>{V.hov=-1;tip.hidden=true;cv.classList.remove('hit')});
+  cv.addEventListener('wheel',e=>{e.preventDefault();V.dT=clampD(V.dT*Math.exp(e.deltaY*.0012))},{passive:false});
+
+  const o={};
+  function tick(now,dt){
+    const t=(now-V.t0)/1000;U.uTime.value=t;
+    if(V.turn&&V.mT<.5&&!ptr.size&&V.hov<0)V.ry+=dt*.045;
+    const k=1-Math.exp(-dt*5);
+    if(Math.abs(V.morph-V.mT)>.0005){V.morph+=(V.mT-V.morph)*(1-Math.exp(-dt*3.2));if(Math.abs(V.morph-V.mT)<.002)V.morph=V.mT;mixCur()}
+    U.uMorph.value=V.morph;V.dist+=(V.dT-V.dist)*k;for(let q=0;q<3;q++)V.t[q]+=(V.tT[q]-V.t[q])*k;
+    const flat=V.morph;grp.rotation.set(V.rx*(1-flat),V.ry*(1-flat),0);pv.position.set(-V.t[0],-V.t[1],-V.t[2]);
+    cam.position.set(0,0,V.dist);cam.near=Math.max(1,V.dist-D.r3*4);cam.far=V.dist+D.r3*4;cam.updateProjectionMatrix();
+    U.uPx.value=pxPer();U.uDist.value=V.dist;
+    grp.updateMatrixWorld(true);cam.updateMatrixWorld();mvp.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse).multiply(pv.matrixWorld);
+    if(queue.length&&t>V.nextPop){
+      const i=queue.pop(),bo=pts.geometry.attributes.born;bo.array[i]=t;bo.needsUpdate=true;
+      const lb=lines.geometry.attributes.born;D.rel.forEach((r,e)=>{if(r[0]===i||r[1]===i)lb.array[e*2]=lb.array[e*2+1]=t+.25});lb.needsUpdate=true;
+      V.nextPop=t+2.2+Math.random()*2.6;on.pop(i);
+    }
+    if(V.mDirty&&!ptr.size){V.mDirty=false;const h=pick(V.mx,V.my);V.hov=h;cv.classList.toggle('hit',h>=0)}
+    if(V.hov>=0&&V.hov!==V.sel&&project(V.hov,o)){tip.hidden=false;tip.style.left=o.x+'px';tip.style.top=o.y+'px';const a=D.ar[V.hov];tip.innerHTML=nameOf(D,V.hov)+(a>=0?`<span>${D.lv[V.hov]===2?headName(D,D.heads[D.hd[V.hov]]):AREAS[a].name}</span>`:'')}else tip.hidden=true;
+    if(V.sel>=0&&project(V.sel,o)){const s=sizeOf(V.sel)*1.3+10;mk.hidden=false;mk.style.left=(o.x-s/2)+'px';mk.style.top=(o.y-s/2)+'px';mk.style.width=mk.style.height=s+'px'}else mk.hidden=true;
+    ren.render(scene,cam);
+  }
+  function mvpOf(){return p=>{const e=mvp.elements,x=p[0],y=p[1],z=p[2],w=e[3]*x+e[7]*y+e[11]*z+e[15];if(w<=0)return null;return{x:((e[0]*x+e[4]*y+e[8]*z+e[12])/w*.5+.5)*wrap.clientWidth,y:(-(e[1]*x+e[5]*y+e[9]*z+e[13])/w*.5+.5)*wrap.clientHeight}}}
+  function seen(){const bo=born(),now=U.uTime.value,out=new Uint8Array(D.N);for(let i=0;i<D.N;i++)out[i]=bo[i]<=now?1:0;return out}
+  return {load,tick,fit,select,setFilter,setMode,neighbours,resize,seen,project,mvpOf,pxAt:w=>wrap.clientHeight/(2*w*TAN),V,on,get D(){return D}};
+})();
+const V=BrainMap.V;
+
+/* ---------- the page around the Map ---------- */
+const state={dens:1,open:-1};
+const PLAY='<svg class="ic" viewBox="0 0 16 16"><path d="M5 3.5l7 4.5-7 4.5z"/></svg>',PAUSE='<svg class="ic" viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>';
+const turnBtn=()=>{const b=$('#b-turn');b.innerHTML=V.turn?PAUSE:PLAY;b.hidden=V.mT>.5};
+BrainMap.on.turn=turnBtn;
+$('#b-turn').onclick=()=>{V.turn=!V.turn;turnBtn()};
+$('#b-fit').onclick=()=>{state.open=-1;BrainMap.setFilter(-1);BrainMap.fit();V.rx=.2;panel()};
+
+function open(){BrainMap.load(gen(COUNT));labsInit();state.open=-1;$('#card').hidden=true;health();panel()}
+function health(){const D=BrainMap.D,c=counts(),ho=D.ho.reduce((q,x)=>q+x,0);$('#hl').innerHTML=`<b class="num">${fmt(c.reduce((q,x)=>q+x,0))}</b> bilgi · <b class="num">${fmt(D.rel.length)}</b> bağ<span> · <b class="num">${fmt(ho)}</b> boşluk</span>`}
+function counts(){const D=BrainMap.D,seen=BrainMap.seen(),c=AREAS.map(()=>0);for(let i=1;i<D.N;i++)if(!D.ho[i]&&seen[i])c[D.ar[i]]++;return c}
+
+function panel(){
+  const D=BrainMap.D,L=$('#g-list'),c=counts(),selHead=V.sel>=0?D.hd[V.sel]:-1;
+  L.innerHTML='';
+  AREAS.map((A,ai)=>({A,ai,n:c[ai]})).sort((a,b)=>b.n-a.n).forEach(({A,ai,n})=>{
+    const isOpen=state.open===ai,r=el('button','row'+(isOpen?' open':'')+(V.filt===ai?' on':''),`<span class="ch"><svg class="ic" viewBox="0 0 16 16"><path d="M6 3.5l4.5 4.5L6 12.5"/></svg></span><i style="--c:${COL[A.c]}"></i><span class="t">${A.name}</span><span class="d num">${fmt(n)}</span>`);
+    r.onclick=()=>{if(isOpen&&V.filt===ai&&V.sel<0){state.open=-1;BrainMap.setFilter(-1);BrainMap.fit()}else{state.open=ai;BrainMap.setFilter(ai)}panel()};
+    L.appendChild(r);
+    if(isOpen){const box=el('div','subs');D.heads.filter(h=>h.a===ai).sort((a,b)=>b.leaves.length-a.leaves.length).forEach(h=>{
+      const s=el('button','row'+(selHead===h.hi?' on':''),`<i style="--c:${COL[A.c]}"></i><span class="t">${headName(D,h)}</span><span class="d num">${fmt(h.leaves.length)}</span>`);
+      s.onclick=()=>BrainMap.select(h.i,true);box.appendChild(s)});L.appendChild(box)}
+  });
+  const G=$('#leg'),tot=D.N-1,fa=V.filt>=0?V.filt:(V.sel>0?D.ar[V.sel]:-1);G.innerHTML='';G.classList.toggle('pick',fa>=0);
+  AREAS.map((A,ai)=>({A,ai,n:c[ai]})).sort((a,b)=>b.n-a.n).forEach(({A,ai,n})=>{const b=el('button',fa===ai?'on':'',`<b class="num"><span class="ct">${fmt(n)}</span><span class="pc">%${(n/tot*100).toFixed(0)}</span></b><span class="nm">${A.name}</span>`);b.style.flex=`${Math.max(n/tot,.07)*100} 1 0`;b.style.setProperty('--c',COL[A.c]);b.title=A.name;b.onclick=()=>{state.open=ai;BrainMap.setFilter(ai);panel()};G.appendChild(b)});
+}
+$('#g-tog').onclick=()=>{const g=$('#grp');g.classList.toggle('shut');padLeft()};
+function padLeft(){const g=$('#grp');V.padL=innerWidth>700&&!g.classList.contains('shut')?g.offsetWidth+16:0;BrainMap.resize()}
+
+BrainMap.on.select=i=>{
+  const card=$('#card'),D=BrainMap.D;if(i<0){card.hidden=true;panel();return}
+  const a=D.ar[i],A=a>=0?AREAS[a]:null,lvl=D.lv[i],h=lvl>=1?D.heads[D.hd[i]]:null;
+  if(A)state.open=a;
+  const ns=BrainMap.neighbours(i).sort((x,y)=>D.lv[x]-D.lv[y]||D.deg(y)-D.deg(x)).slice(0,8);
+  const say=lvl===0?`<b class="num">${fmt(D.N-1)}</b> bilgi, <b class="num">${AREAS.length}</b> grup.`:lvl===1?`<b class="num">${fmt(h.leaves.length)}</b> bilgi tutuyor.`:`<b class="num">${D.deg(i)}</b> bağı var.`;
+  const sub=lvl===0?'Yapay zekâ · İstanbul':lvl===1?A.name:`${A.name} › ${headName(D,h)}`;
+  card.hidden=false;card.style.animation='none';card.offsetWidth;card.style.animation='';
+  card.innerHTML=`<header><i style="--c:${colOf(D,i)}"></i><div><h2>${nameOf(D,i)}</h2><p>${sub}</p></div><button class="ib" data-x title="Kapat" aria-label="Kapat"><svg class="ic" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></header>
+  <div class="body"><p class="say">${say}</p><div class="lab">Bağlı olduğu</div><ul>${ns.map(j=>`<li><button data-i="${j}"><i style="--c:${colOf(D,j)}"></i><span class="t">${nameOf(D,j)}</span><span class="d num">${D.lv[j]<2?fmt(D.deg(j)):''}</span></button></li>`).join('')}</ul></div>`;
+  card.querySelector('[data-x]').onclick=()=>BrainMap.select(-1);
+  card.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>BrainMap.select(+b.dataset.i,true));
+  panel();
+};
+BrainMap.on.pop=()=>{health();if(V.filt>=0||V.sel>=0)return;panel()};
+/* names on the Map: areas always, the biggest things as you come closer */
+let LAB=[];
+function labsInit(){const D=BrainMap.D,box=$('#labs');box.innerHTML='';LAB=[];
+  AREAS.forEach((A,ai)=>{const hs=D.heads.filter(h=>h.a===ai);let c=[0,0,0],m=0;hs.forEach(h=>{const w=h.k;for(let q=0;q<3;q++)c[q]+=D.P[h.i*3+q]*w;m+=w});c=c.map(x=>x/m);
+    let far=0;hs.forEach(h=>{far=Math.max(far,Math.hypot(...[0,1,2].map(q=>D.P[h.i*3+q]-c[q]))+h.r)});const l=Math.hypot(...c)||1,o=c.map(x=>x+x/l*far*.9);
+    const s=el('span','ar',A.name);s.style.setProperty('--c',COL[A.c]);box.appendChild(s);LAB.push({s,p:o,ar:ai})});
+  D.heads.slice().sort((a,b)=>b.k-a.k).slice(0,40).forEach(h=>{const s=el('span','',headName(D,h));box.appendChild(s);LAB.push({s,h})})}
+const lo={};let labT=0;
+function labs(){const D=BrainMap.D,W=$('#map').clientWidth,H=$('#map').clientHeight;if(!D)return;const now=performance.now();if(now-labT<40)return;labT=now;
+  const mvp=BrainMap.mvpOf(),used=[];let shown=0;
+  const vis=(x,y,w)=>{for(const u of used)if(x<u[2]&&x+w>u[0]&&Math.abs(y-u[1])<16)return false;used.push([x,y,x+w]);return true};
+  for(const L of LAB){let ok=false;
+    if(L.ar!=null){const p=mvp(L.p);ok=p&&(V.filt<0||V.filt===L.ar)&&V.sel<0;if(ok){const lw=L.s.offsetWidth,x=Math.min(Math.max(p.x-lw/2,8),W-lw-8),y=Math.min(Math.max(p.y-8,8),H-84);L.s.style.transform=`translate(${Math.round(x)}px,${Math.round(y)}px)`;vis(x,y+8,lw)}}
+    else{const h=L.h;if(BrainMap.project(h.i,lo)){const px=h.r*BrainMap.pxAt(lo.w);const inF=(V.filt<0||V.filt===h.a)&&(V.sel<0||D.hd[V.sel]===h.hi);
+      if(inF&&px>34&&shown<(V.sel>=0?1:8)&&lo.x>0&&lo.x<W-60&&lo.y>40&&lo.y<H-60){const x=lo.x+px*.75+4;if(vis(x,lo.y,L.s.offsetWidth||80)){ok=true;shown++;L.s.style.transform=`translate(${Math.round(x)}px,${Math.round(lo.y-8)}px)`}}}}
+    L.s.style.opacity=ok?1:0}}
+
+if(innerWidth<=700)$('#grp').classList.add('shut');
+open();padLeft();BrainMap.fit();V.dist=V.dT*1.25;turnBtn();
+addEventListener('resize',padLeft);
+let last=performance.now();
+(function loop(now){const dt=Math.min((now-last)/1000,.05);last=now;BrainMap.tick(now,dt);labs();requestAnimationFrame(loop)})(last);
+window.__hq={BrainMap,V,open,state,panel};
+</script>
