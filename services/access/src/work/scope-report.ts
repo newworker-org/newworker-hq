@@ -8,9 +8,11 @@
 // none of its cited facts holds are dropped, and the write keeps only facts that are still live. Safe twice: a task taken
 // again, or two tasks for one edition, write one edition.
 
+import { companyCard } from "@hq/contracts";
 import type { Data } from "../data/index.js";
 import type { ReportScope, ScopeKey } from "../data/reports.js";
 import { askOnce } from "./batch-report.js";
+import { type CloseConfig, readCloseConfig } from "./close-config.js";
 import { newFence } from "./grader-rules.js";
 import type { ReportConfig } from "./report-config.js";
 import {
@@ -33,6 +35,7 @@ import {
 } from "./report-rules.js";
 import { readSentences } from "./review-rules.js";
 import type { Handler } from "./run.js";
+import { givenSite, standing } from "./site-rules.js";
 
 const SCOPES = new Set(["brain", "group", "thing"]);
 const DAY_NOTE = {
@@ -42,7 +45,26 @@ const DAY_NOTE = {
   changed: "the facts changed while the calls ran; the next edition takes it",
 } as const;
 
-export function scopeReport(data: Data, config: ReportConfig): Handler {
+/**
+ * Sentences with the ones whose cited facts all stand on a site nobody gave (brief R4, item 1) behind the others, so the
+ * lead is never one of them: they stay, as notable. A fact a person confirmed counts as given. With no other sentence
+ * the order stays (a report needs a lead) and `leadUnconfirmed` says so.
+ */
+export function leadOffNamesake(
+  sentences: Sentence[],
+  unconfirmed: (ref: string) => boolean,
+): { sentences: Sentence[]; leadUnconfirmed: boolean } {
+  const bad = (s: Sentence) => s.refs.length > 0 && s.refs.every(unconfirmed);
+  const sure = sentences.filter((s) => !bad(s));
+  if (sure.length === 0) return { sentences, leadUnconfirmed: sentences.length > 0 };
+  return { sentences: [...sure, ...sentences.filter(bad)], leadUnconfirmed: false };
+}
+
+export function scopeReport(
+  data: Data,
+  config: ReportConfig,
+  site: CloseConfig = readCloseConfig(),
+): Handler {
   return async (task, card, tools) => {
     if (!task.brainId) throw new Error("a reporter task needs a Brain");
     const brainId = task.brainId;
@@ -164,6 +186,40 @@ export function scopeReport(data: Data, config: ReportConfig): Handler {
       );
     }
 
+    let leadUnconfirmed = false;
+    if (at.scope === "brain") {
+      // The facts of a site nobody gave never lead the report (the Brain's own files and the given site decide).
+      const recordOf = new Map(rows.map((r) => [r.id, r.record_id] as const));
+      const idByRef = new Map(
+        calls.flatMap((c) => c.items.map((i) => [i.ref, i.fact.id] as const)),
+      );
+      const sources = new Map(
+        (
+          await data.close.sources(
+            brainId,
+            rows.flatMap((r) => (r.record_id === null ? [] : [r.record_id])),
+          )
+        ).map((x) => [x.id, x] as const),
+      );
+      const brain = await data.brainForRound(brainId);
+      const stored = companyCard.safeParse(brain?.card ?? null);
+      const given = givenSite(stored.success ? stored.data : null, site);
+      const confirmed = new Set(await data.close.confirmed(brainId, [...recordOf.keys()]));
+      const unconfirmed = (ref: string): boolean => {
+        const id = idByRef.get(ref);
+        if (id === undefined) return false;
+        const rec = recordOf.get(id) ?? null;
+        if (rec === null) return false;
+        const src = sources.get(rec);
+        // A record missing from the sources is a guess, never the company's own (as in the close).
+        const where = src ? standing(src.origin, src.url, given) : "unconfirmed";
+        return where === "unconfirmed" && !confirmed.has(id);
+      };
+      const moved = leadOffNamesake(sentences, unconfirmed);
+      sentences = moved.sentences;
+      leadUnconfirmed = moved.leadUnconfirmed;
+    }
+
     const changed: Line[] =
       state.previousAt === null
         ? []
@@ -191,6 +247,7 @@ export function scopeReport(data: Data, config: ReportConfig): Handler {
       facts: idOf.size,
       dropped_refs: droppedRefs,
       dropped_numbers: droppedNumbers,
+      ...(leadUnconfirmed ? { lead_unconfirmed: true } : {}),
     };
 
     if (task.dryRun) {

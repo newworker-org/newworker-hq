@@ -47,11 +47,12 @@ const dataOf = (request: ModelRequest) => {
   return { text, body: m?.[2] ?? "" };
 };
 // echo: the reduce's first sentence names the first group's label, as a real model may.
-const mode = { invented: false, reduce: 4, number: false, echo: false };
+const mode = { invented: false, reduce: 4, number: false, echo: false, siteLead: false, site: "" };
 fake.script = (request) => {
   const { text, body } = dataOf(request);
   if (text.startsWith("STEP group")) {
     const refs = [...body.matchAll(/^(F\d+) /gm)].map((m) => m[1] as string);
+    mode.site = /^(F\d+) .*ÖRNEK-SİTE/m.exec(body)?.[1] ?? mode.site;
     const first = refs[0] as string;
     return JSON.stringify({
       sentences: [
@@ -71,7 +72,13 @@ fake.script = (request) => {
           : mode.echo && i === 0
             ? `Örnek konu ${/^GROUP (.*)$/m.exec(body)?.[1] ?? ""}.`
             : `Örnek rapor cümlesi ${["bir", "iki", "üç", "dört", "beş", "altı"][i]}.`,
-      refs: [mode.invented ? "F99999" : (refs[i % refs.length] as string)],
+      refs: [
+        mode.invented
+          ? "F99999"
+          : mode.siteLead && i === 0
+            ? mode.site
+            : (refs[i % refs.length] as string),
+      ],
     })),
     next: [{ text: "Örnek adım.", refs: [refs[0] as string] }],
   });
@@ -581,6 +588,59 @@ describe("the three scopes", () => {
     const sent = fake.sent.length;
     expect((await run(await queue(b, "brain", "", 1))).state).toBe("done");
     expect(sentTexts().slice(sent).join("\n")).not.toContain("GIZLI-KALDIRILMIS");
+  }, 20_000);
+});
+
+describe("a lead on a site nobody gave (brief R4)", () => {
+  async function siteBrain(web: string | null) {
+    const b = await newBrain();
+    const crawl = await owner<{ id: string }>(
+      `insert into record (brain_id, kind, origin, title, url, sensitivity, state)
+       values ($1, 'web', 'crawl', 'Örnek Deneme Ana Sayfa', 'https://ornek-deneme.example/', 2, 'read') returning id::text`,
+      [b],
+    );
+    for (let i = 0; i < 5; i++) await newFact(b, { body: `Örnek dosya bilgisi ${i}` });
+    await newFact(b, { body: "ÖRNEK-SİTE bilgisi", rec: crawl[0]?.id });
+    if (web !== null) {
+      const card = {
+        title: null,
+        tags: [],
+        groups: [{ key: "who", fields: [{ label: "Web sitesi", value: web, state: "ours" }] }],
+        voice: null,
+        for_us: [],
+      };
+      await owner("update brain set card = $2::jsonb where id = $1", [b, JSON.stringify(card)]);
+    }
+    return b;
+  }
+
+  it("moves the sentence resting on the unconfirmed site to notable; a given address keeps it as the lead", async () => {
+    mode.invented = false;
+    mode.reduce = 4;
+    mode.number = false;
+    mode.siteLead = true;
+    try {
+      const none = await siteBrain(null);
+      expect((await run(await queue(none, "brain", "", 1))).state).toBe("done");
+      const [r] = await reportsOf(none, "brain");
+      const site = await owner<{ id: string }>(
+        "select id::text from claim where brain_id = $1 and body like '%ÖRNEK-SİTE%'",
+        [none],
+      );
+      expect(r?.body.lead.claims).not.toContain(site[0]?.id);
+      expect(r?.body.notable.flatMap((l) => l.claims)).toContain(site[0]?.id);
+
+      const given = await siteBrain("www.ornek-deneme.example");
+      expect((await run(await queue(given, "brain", "", 1))).state).toBe("done");
+      const [g] = await reportsOf(given, "brain");
+      const gs = await owner<{ id: string }>(
+        "select id::text from claim where brain_id = $1 and body like '%ÖRNEK-SİTE%'",
+        [given],
+      );
+      expect(g?.body.lead.claims).toContain(gs[0]?.id);
+    } finally {
+      mode.siteLead = false;
+    }
   }, 20_000);
 });
 

@@ -10,6 +10,7 @@ import type { Grade } from "../data/grades.js";
 import type { Data } from "../data/index.js";
 import type { Tx } from "../data/tx.js";
 import { readLoopCard } from "./card.js";
+import { readCloseConfig } from "./close-config.js";
 import type { GraderConfig } from "./grader-config.js";
 import {
   gradeRequest,
@@ -70,7 +71,12 @@ export function graderHandler(data: Data, config: GraderConfig, release: Release
     let level: 1 | 2 | 3 | 4 | undefined;
     const notes: string[] = [];
     if (target.form === "report") {
-      const report = await data.grades.readReport(brainId, target.id, config.maxFacts);
+      const report = await data.grades.readReport(
+        brainId,
+        target.id,
+        config.maxFacts,
+        readCloseConfig(),
+      );
       if (!report) throw new Error("no such report in this Brain");
       level = report.level;
       if (report.factsLeftOut > 0) {
@@ -78,19 +84,21 @@ export function graderHandler(data: Data, config: GraderConfig, release: Release
           `${report.factsLeftOut} more cited facts are not shown, so some lines show fewer facts than they cite.`,
         );
       }
-      work = report.lists
-        .map((l) => {
-          const lines = l.lines
-            .map((line) =>
-              [
-                line.text,
-                ...line.facts.map((f) => `- ${f.body} (source: ${f.source}, ${f.date})`),
-              ].join("\n"),
-            )
-            .join("\n");
-          return `${l.name.toUpperCase()}\n${lines === "" ? "(none)" : lines}`;
-        })
-        .join("\n\n");
+      work =
+        `Şirket: ${report.about.name}. Verilen adres: ${report.about.address ?? "adres verilmedi"}.\n\n` +
+        report.lists
+          .map((l) => {
+            const lines = l.lines
+              .map((line) =>
+                [
+                  line.text,
+                  ...line.facts.map((f) => `- ${f.body} (source: ${f.source}, ${f.date})`),
+                ].join("\n"),
+              )
+              .join("\n");
+            return `${l.name.toUpperCase()}\n${lines === "" ? "(none)" : lines}`;
+          })
+          .join("\n\n");
     } else if (target.form === "meeting") {
       const meeting = await data.grades.readMeeting(brainId, target.id, target.taskId, {
         maxFacts: config.maxFacts,
