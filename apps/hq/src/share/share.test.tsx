@@ -124,6 +124,17 @@ describe("the code step", () => {
     expect((await screen.findByText(sentence)).getAttribute("role")).toBe("alert");
   });
 
+  it.each(["123", "1234567", "12ab56", "0429 7"])(
+    "a code of %s is wrong and no call is sent",
+    async (code) => {
+      const calls = stub([{ status: 200, body: { ok: true } }]);
+      render(<SharePage token={TOKEN} />);
+      await type(code);
+      expect((await screen.findByText("Kod yanlış.")).getAttribute("role")).toBe("alert");
+      expect(calls).toHaveLength(0);
+    },
+  );
+
   it("offline says so", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     render(<SharePage token={TOKEN} />);

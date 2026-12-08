@@ -35,6 +35,11 @@ function CodeStep({ token, onOpen }: { token: string; onOpen: (d: ProspectPage) 
     e.preventDefault();
     const typed = code.trim();
     if (busy.current || typed === "") return;
+    // A code is six digits. Anything else is wrong, and no call is sent for it.
+    if (!/^\d{6}$/.test(typed)) {
+      setSaid(W.wrong);
+      return;
+    }
     busy.current = true;
     setSaid("");
     try {
