@@ -221,11 +221,17 @@ describe("the dialog", () => {
 
 describe("the words", () => {
   it("are Turkish, with no money", () => {
-    const all =
-      JSON.stringify(WORDS) +
-      WORDS.head("Örnek") +
-      WORDS.edition(2, "3 Ara") +
-      WORDS.ends("3 Ara 10:00");
+    // The values only: the keys are the contract's error codes.
+    const values = (o: object): string[] =>
+      Object.values(o).flatMap((v) =>
+        typeof v === "string" ? [v] : typeof v === "object" ? values(v) : [],
+      );
+    const all = [
+      ...values(WORDS),
+      WORDS.head("Örnek"),
+      WORDS.edition(2, "3 Ara"),
+      WORDS.ends("3 Ara 10:00"),
+    ].join(" ");
     expect(englishIn(all)).toEqual([]);
     expect(all).not.toMatch(/\$/);
   });
