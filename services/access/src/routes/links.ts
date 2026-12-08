@@ -1,0 +1,60 @@
+// Making and extending a share link (api.md C11). Signed in. The guest's two calls are routes/share.ts.
+// The token and the code are made here, hashed here, and leave only in the 201 reply.
+
+import {
+  extendReply,
+  linkBody,
+  linkReply,
+  SHARE_LINK_EXTEND_DAYS,
+  slug as slugShape,
+} from "@hq/contracts";
+import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import type { SignedIn } from "../auth/sign-in.js";
+import type { Data } from "../data/index.js";
+import type { Platform } from "../platform/types.js";
+import { sixDigits } from "../share/code.js";
+
+const BODY_LIMIT_BYTES = 16 * 1024;
+/** A link lives five days when the screen sends no number. */
+const DEFAULT_DAYS = SHARE_LINK_EXTEND_DAYS;
+
+export function linkRoutes(platform: Platform, data: Data) {
+  const api = new Hono<SignedIn>();
+  const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
+  const badRequest = (c: Context) => c.json({ error: "bad_request" }, 400);
+  const small = bodyLimit({ maxSize: BODY_LIMIT_BYTES, onError: (c) => badRequest(c) });
+
+  api.post("/brains/:slug/links", small, async (c) => {
+    const slug = c.req.param("slug") ?? "";
+    if (!slugShape.safeParse(slug).success) return notFound(c);
+    const body = linkBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!body.success) return badRequest(c);
+    const token = platform.crypto.randomToken();
+    const code = sixDigits();
+    const made = await data.links.make(slug, {
+      reportId: body.data.report_id,
+      sections: body.data.sections ?? null,
+      days: body.data.days ?? DEFAULT_DAYS,
+      personId: c.get("person").id,
+      tokenHash: await platform.crypto.sha256Hex(token),
+      codeHash: await platform.crypto.sha256Hex(code),
+    });
+    if ("refused" in made) {
+      if (made.refused === "not_found") return notFound(c);
+      if (made.refused === "brain_archived") return c.json({ error: "brain_archived" }, 409);
+      return badRequest(c);
+    }
+    c.header("Cache-Control", "no-store");
+    return c.json(linkReply.parse({ link: made.link, path: `/p/${token}`, code }), 201);
+  });
+
+  api.post("/links/:id/extend", async (c) => {
+    const done = await data.links.extend(c.req.param("id") ?? "", c.get("person").id);
+    if (done === "not_found") return notFound(c);
+    if (done === "already_decided") return c.json({ error: "already_decided" }, 409);
+    return c.json(extendReply.parse(done));
+  });
+
+  return api;
+}

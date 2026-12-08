@@ -232,6 +232,7 @@ import {
 } from "./runs.js";
 import { type FetchAddress, keepLookup, type LookupRecord, queueFetches } from "./search.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
+import * as shareLinks from "./share-links.js";
 import * as sheets from "./sheets.js";
 import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
 import { roomFor, storageUsed } from "./storage.js";
@@ -497,6 +498,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         input: sheets.Replace,
         view: AskerView | null = null,
       ) => work(pool, (tx) => sheets.replaceClaim(tx, slug, id, personId, input, view)),
+    },
+
+    // ---------- Share links: making and extending (S4B; data/share-links.ts). The guest side is data/guest.ts ----------
+    links: {
+      make: (slug: string, input: shareLinks.MakeLink) => shareLinks.makeLink(pool, slug, input),
+      extend: (id: string, personId: string) => shareLinks.extendLink(pool, id, personId),
     },
 
     // ---------- Reports: the reads and the ask (C4; data/reports.ts). Null: not found ----------
