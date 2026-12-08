@@ -47,6 +47,7 @@ export const ALONE = [
   "test/db/share-scale.test.ts",
   "test/db/scope-report-scale.test.ts",
   "test/db/close-scale.test.ts",
+  "test/db/archive-scale.test.ts",
 ];
 
 export default defineConfig({

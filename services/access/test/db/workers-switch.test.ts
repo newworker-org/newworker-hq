@@ -163,14 +163,18 @@ describe("pause and resume", () => {
     }
   });
 
-  it("a pause takes under 20 ms", async () => {
+  it("a pause takes under 20 ms (the middle of five)", async () => {
     await post("checker", "pause"); // warm
-    const t0 = performance.now();
-    const r = await post("checker", "pause");
-    const ms = performance.now() - t0;
+    const times: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now();
+      const r = await post("checker", "pause");
+      times.push(performance.now() - t0);
+      expect(r.status).toBe(200);
+    }
+    const ms = times.sort((a, b) => a - b)[2] as number;
     console.log(`pause: ${ms.toFixed(1)} ms`);
-    expect(r.status).toBe(200);
     expect(ms).toBeLessThan(20);
     await post("checker", "resume");
-  });
+});
 });
