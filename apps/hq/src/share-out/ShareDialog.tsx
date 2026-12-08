@@ -152,7 +152,23 @@ function Body({ slug, making }: { slug: string; making: { current: boolean } }) 
     <>
       {link}
       {edition === null ? (
-        <p className="p-pad">{WORDS.none}</p>
+        newest === null && <p className="p-pad">{WORDS.none}</p>
+      ) : newest !== null ? (
+        // A link of this visit is on screen. While its code shows nothing else is offered; once the
+        // code is gone (the dialog was closed), a quiet way to make a new link with a new code.
+        code?.id !== newest.id && (
+          <div className="grid gap-3 p-pad">
+            {makeLine !== null && <p role="alert">{makeLine}</p>}
+            <button
+              type="button"
+              aria-disabled={make.isPending}
+              className={`${button()} justify-self-start aria-disabled:cursor-default aria-disabled:text-grey-5`}
+              onClick={() => pressMake(edition.id)}
+            >
+              {make.isPending ? WORDS.making : WORDS.makeNew}
+            </button>
+          </div>
+        )
       ) : (
         <div className="grid gap-3 p-pad">
           <p className="font-medium">{WORDS.edition(edition.edition, trDay(edition.written_at))}</p>

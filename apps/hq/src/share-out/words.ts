@@ -7,6 +7,7 @@ export const WORDS = {
   edition: (n: number, day: string) => `${n}. paylaşım baskısı · ${day}`,
   what: "Paylaşılacak: rapor, harita ve şirket kartı (Biçim, Ne yapar, Nasıl çalışır). İnsanlar ve yalnızca bizim gördüğümüz alanlar paylaşılmaz.",
   make: "Bağlantı oluştur",
+  makeNew: "Yeni bağlantı oluştur",
   making: "Oluşturuluyor",
   address: "Adres",
   copyLink: "Bağlantıyı kopyala",

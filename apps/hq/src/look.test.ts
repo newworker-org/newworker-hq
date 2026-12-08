@@ -417,7 +417,7 @@ describe("the source", () => {
       // The same dialog backdrop, in the research start window.
       "research/StartWindow.tsx:477",
       // And in "Paylaş", the share dialog (S4D).
-      "share-out/ShareDialog.tsx:200",
+      "share-out/ShareDialog.tsx:216",
     ]);
   });
 

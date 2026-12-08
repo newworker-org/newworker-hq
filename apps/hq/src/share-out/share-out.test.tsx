@@ -122,6 +122,7 @@ describe("the dialog", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
     answer.answer(201, made());
     expect(await within(box).findByText("042 917")).toBeTruthy();
+    expect(within(box).queryByRole("button", { name: WORDS.make })).toBeNull();
     expect(count(MAKE)).toBe(1);
     expect(calls.find((c) => c.call === MAKE)?.body).toEqual({ report_id: ROOM_ID });
     expect(within(box).getByText(`${location.origin}/p/${TOKEN}`)).toBeTruthy();
@@ -159,6 +160,11 @@ describe("the dialog", () => {
     expect(await within(box).findByText(`${location.origin}/p/${TOKEN}`)).toBeTruthy();
     expect(document.body.innerHTML).not.toMatch(/042\s?917/);
     expect(within(box).getByRole("button", { name: WORDS.extend })).toBeTruthy();
+    // A new link with a new code can be made; while a code shows, nothing else is offered.
+    await user.click(within(box).getByRole("button", { name: WORDS.makeNew }));
+    expect(await within(box).findByText("042 917")).toBeTruthy();
+    expect(within(box).queryByRole("button", { name: WORDS.makeNew })).toBeNull();
+    expect(within(box).queryByRole("button", { name: WORDS.make })).toBeNull();
   });
 
   it("5 gün uzat: one POST for two presses, the new Bitiş shown, a failure not sent again", async () => {
@@ -282,7 +288,10 @@ describe("the Dış Beyin chip", () => {
     await user.click(chip);
     const box = await screen.findByRole("dialog");
     expect(within(box).getByText("Paylaş · Örnek Kimya")).toBeTruthy();
-    expect(await within(box).findByText(WORDS.none)).toBeTruthy();
+    // The link of this visit, without its code; its edition is no longer offered, so nothing more.
+    expect(await within(box).findByText(`${location.origin}/p/${TOKEN}`)).toBeTruthy();
+    expect(within(box).getByRole("button", { name: WORDS.extend })).toBeTruthy();
+    expect(within(box).queryByText(WORDS.none)).toBeNull();
     expect(document.body.textContent).not.toMatch(/\$/);
   });
 });
