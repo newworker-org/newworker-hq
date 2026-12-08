@@ -7,10 +7,12 @@ import type { BrainCard, FieldState } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { cardQuery } from "../api/queries.js";
+import { timeLeft, useNewest } from "../share-out/made.js";
+import { ShareDialog } from "../share-out/ShareDialog.js";
+import { WORDS } from "../share-out/words.js";
 import { CompanyWindow, STATE_WORD } from "./CompanyWindow.js";
 import { frameKind } from "./kind.js";
 import { PhaseBits, usePhaseSource } from "./PhasePanel.js";
-import { SAMPLE_LINK_LEFT } from "./sampleCard.js";
 
 /** The card drawing: a small grey card with a yellow corner. */
 function CardDrawing() {
@@ -24,22 +26,29 @@ function CardDrawing() {
 }
 
 /**
- * "Dış Beyin" and how long the view link still lives. The copy button waits until a read gives the
- * real view link: copying the HQ's own address would hand out an internal link. (review t3, 1)
- * It is a label, not a control: no frame, so only the phase name beside it reads as a button.
+ * "Dış Beyin": a button that opens "Paylaş" (share-out/ShareDialog.tsx), with the time left of the
+ * newest link made in this visit (share-out/made.ts; no call reads a Brain's links yet). With none,
+ * "Dış Beyin" alone. A still label, no yellow.
  */
-function PublicChip() {
-  // No read gives the link's time left yet: it is shown only in development, from the sample. (call)
-  const left = import.meta.env.DEV ? SAMPLE_LINK_LEFT : null;
+function PublicChip({ brain }: { brain: BrainCard }) {
+  const newest = useNewest(brain.slug);
+  const left = newest ? timeLeft(newest.expires_at, Date.now()) : null;
   return (
-    <span className="flex h-6 flex-none items-center gap-2 text-num whitespace-nowrap text-grey-6">
-      Dış Beyin
-      {left && (
-        <b className="font-medium text-paper" title="Bağlantının kalan süresi">
-          {left}
-        </b>
-      )}
-    </span>
+    <ShareDialog
+      slug={brain.slug}
+      name={brain.name}
+      triggerClass="flex h-6 flex-none cursor-pointer items-center gap-2 text-num whitespace-nowrap text-grey-6 hover:text-paper"
+      trigger={
+        <>
+          Dış Beyin
+          {left && (
+            <b className="font-medium text-paper" title={WORDS.left}>
+              {left}
+            </b>
+          )}
+        </>
+      }
+    />
   );
 }
 
@@ -128,7 +137,7 @@ export function BrainBits({
   const rest = (
     <>
       {brain.phase && !their && <PhaseOfService brain={brain} />}
-      {kind === "public" && <PublicChip />}
+      {kind === "public" && <PublicChip brain={brain} />}
     </>
   );
   return (

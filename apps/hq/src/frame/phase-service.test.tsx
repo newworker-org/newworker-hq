@@ -132,22 +132,25 @@ describe("the bar with the service behind it", () => {
     await headingIs("Örnek Tekstil");
     await waitFor(() => expect(document.querySelector("[data-phase]")?.textContent).toBe("Aday"));
     expect(bar().queryByRole("button", { name: "Aday" })).toBeNull();
-    expect(document.querySelector('[aria-haspopup="dialog"]')).toBeNull();
+    // The phase opens no dialog: the only opener left is the Dış Beyin chip (Paylaş, S4D).
+    expect(
+      Array.from(document.querySelectorAll('[aria-haspopup="dialog"]')).map((b) => b.textContent),
+    ).toEqual(["Dış Beyin"]);
   });
 });
 
 describe("the public Brain's bar has one control for the phase dialog (M17)", () => {
-  it("the phase's name is the one button with a dialog, no Sıradaki line; Dış Beyin is plain text and opens nothing", async () => {
+  it("the phase's name and Dış Beyin are the two buttons with a dialog, no Sıradaki line; Dış Beyin opens Paylaş", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
     const phase = await screen.findByRole("button", { name: "Aday" });
+    const chip = screen.getByRole("button", { name: "Dış Beyin" });
     const openers = Array.from(document.querySelectorAll('[aria-haspopup="dialog"]'));
-    expect(openers).toEqual([phase]);
+    expect(openers).toEqual([phase, chip]);
     expect(screen.getByRole("banner").textContent).not.toMatch(/Sıradaki/);
-    const chip = screen.getByText("Dış Beyin");
-    expect(chip.closest("button")).toBeNull();
+    // A label, not a framed control: only the phase name beside it reads as a button.
     expect(chip.className).not.toMatch(/border|px-/);
     await user.click(chip);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((await screen.findByRole("dialog")).textContent).toMatch(/^Paylaş · Örnek Tekstil/);
   });
 });

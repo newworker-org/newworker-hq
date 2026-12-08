@@ -28,9 +28,12 @@ import {
   countsReply,
   type decideBody,
   decideReply,
+  extendReply,
   filesReply,
   groupsReply,
   LIVE_CURSOR,
+  type linkBody,
+  linkReply,
   liveReply,
   mapReply,
   type markBody,
@@ -534,6 +537,13 @@ export const api = {
     brainSlug(slug);
     return ask(changeStarted, `/brains/${slug}/changes`, { method: "POST", body });
   },
+  // The share link (C11): make one for a frozen room edition (the code comes back once), and five days more.
+  makeLink: async (slug: string, body: z.input<typeof linkBody>) => {
+    brainSlug(slug);
+    return ask(linkReply, `/brains/${slug}/links`, { method: "POST", body });
+  },
+  extendLink: async (id: string) =>
+    ask(extendReply, `/links/${anId(id)}/extend`, { method: "POST" }),
 };
 
 /** A slug without the contract's shape names no Brain, and is never put in an address. */
