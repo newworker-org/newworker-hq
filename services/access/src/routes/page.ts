@@ -5,6 +5,7 @@
 
 import type { Context } from "hono";
 import type { Platform } from "../platform/types.js";
+import { GUEST_HEADERS } from "../share/headers.js";
 
 const NAMES_A_FILE = /\/[^/]*\.[A-Za-z0-9]+$/;
 
@@ -12,6 +13,13 @@ const NAMES_A_FILE = /\/[^/]*\.[A-Za-z0-9]+$/;
 function cacheFor(path: string): string {
   return path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache";
 }
+
+/** The prospect's page: /p/<token> and nothing deeper. */
+const SHARE_PATH = /^\/p\/[^/]+\/?$/;
+
+/** What share.html may do: its own files only, no frames, no form posted out, no base tag, no plug-ins. */
+export const SHARE_CSP =
+  "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'";
 
 function withHeaders(file: Response, path: string): Response {
   const headers = new Headers(file.headers);
@@ -23,6 +31,14 @@ function withHeaders(file: Response, path: string): Response {
 export function pageRoute(platform: Platform) {
   return async (c: Context) => {
     const path = new URL(c.req.url).pathname;
+    if (SHARE_PATH.test(path)) {
+      const share = await platform.assets.get("/share.html");
+      if (!share) return c.text("The prospect's page is not built.", 404);
+      const headers = new Headers(share.headers);
+      for (const [name, value] of Object.entries(GUEST_HEADERS)) headers.set(name, value);
+      headers.set("content-security-policy", SHARE_CSP);
+      return new Response(share.body, { status: 200, headers });
+    }
     if (path !== "/" && path !== "/index.html") {
       const file = await platform.assets.get(path);
       if (file) return withHeaders(file, path);

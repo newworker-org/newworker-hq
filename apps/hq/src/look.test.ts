@@ -432,6 +432,8 @@ describe("the source", () => {
       "ask/answer/Answer.tsx",
       // Not in either lane of SW5b: the report's lead keeps the answer's 18 px until its own pass.
       "reports/ReportPage.tsx",
+      // The prospect's page (S4C): its summary is the answer's one size, 18 px.
+      "share/SharePage.tsx",
     ];
     const shipped = files.filter(
       (file) =>
