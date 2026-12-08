@@ -592,6 +592,14 @@ describe("a site found by name (brief R4, item 1)", () => {
     expect(standing("lookup", "https://bilgi.ornek-deneme.example", given)).toBe("given");
     expect(standing("crawl", "https://ornek-deneme-insaat.example", given)).toBe("unconfirmed");
     expect(standing("crawl", "https://xornek-deneme.example", given)).toBe("unconfirmed");
+    // Lookalikes (review, finding 8): the given name inside another host, and a user part before another host.
+    expect(standing("crawl", "https://ornek-deneme.example.evil.example", given)).toBe(
+      "unconfirmed",
+    );
+    expect(standing("crawl", "https://ornek-deneme.example@evil.example", given)).toBe(
+      "unconfirmed",
+    );
+    expect(standing("crawl", "http://ORNEK-DENEME.EXAMPLE:8080/a", given)).toBe("given");
     expect(standing("crawl", SITE, null)).toBe("unconfirmed");
     for (const origin of ["upload", "typed", "import", "share_link"]) {
       expect(standing(origin, SITE, null)).toBe("own");
