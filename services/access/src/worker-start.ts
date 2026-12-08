@@ -7,7 +7,9 @@
 // for it:
 //   - the settings are read (src/settings.ts). A setting that is not safe, such as
 //     DEV_SIGN_IN_EMAIL with HQ_ENV=production, means this copy never serves anything
-//   - the HYPERDRIVE, ASSETS and FILES (R2) bindings must be there
+//   - the HYPERDRIVE, ASSETS and FILES (R2) bindings must be there. HYPERDRIVE_GUEST (the
+//     hq_guest login, for the share link's two calls) may be missing: then those two calls
+//     answer 500 and the log says why once
 //   - the database login must be hq_access (checkLogin), never the owner. A database that
 //     does not answer is asked again on the next request
 // Until it has started, every request gets 503 and a plain line. Why is written to the log,
@@ -27,6 +29,7 @@ import type { Team } from "./teams.js";
 
 export type WorkerEnv = {
   HYPERDRIVE?: HyperdriveBinding;
+  HYPERDRIVE_GUEST?: HyperdriveBinding;
   ASSETS?: AssetsBinding;
   FILES?: R2BucketBinding;
   [name: string]: unknown;
@@ -61,6 +64,7 @@ async function start(
   log: (line: string) => void,
   pool?: (hyperdrive: HyperdriveBinding) => DbPool,
   teams?: Team[],
+  guestPool?: (hyperdrive: HyperdriveBinding) => DbPool,
 ): Promise<Handler> {
   let settings: ReturnType<typeof readSettings>;
   try {
@@ -81,6 +85,9 @@ async function start(
   if (!files || typeof files.put !== "function") {
     throw new NotStarted("The FILES binding (the R2 bucket) is missing. See wrangler.jsonc.", true);
   }
+  const guest = env.HYPERDRIVE_GUEST;
+  const guestHyperdrive =
+    guest && typeof guest.connectionString === "string" ? guest : undefined;
   const platform = workerPlatform({
     settings,
     hyperdrive,
@@ -88,11 +95,16 @@ async function start(
     files,
     log,
     ...(pool ? { pool: pool(hyperdrive) } : {}),
+    ...(guestHyperdrive ? { guestHyperdrive } : {}),
+    ...(guestHyperdrive && guestPool ? { guestPool: guestPool(guestHyperdrive) } : {}),
     ...(teams ? { teams } : {}),
   });
   try {
     const login = await createData(platform.db).checkLogin();
     log(`database login: ${login}`);
+    if (!guestHyperdrive) {
+      log("no HYPERDRIVE_GUEST binding: the share link's two calls answer 500. See wrangler.jsonc.");
+    }
   } catch (cause) {
     throw new NotStarted(cause instanceof Error ? cause.message : String(cause), false);
   }
@@ -112,6 +124,8 @@ export function accessWorker(
   options: {
     log?: (line: string) => void;
     pool?: (hyperdrive: HyperdriveBinding) => DbPool;
+    /** The guest's database, for tests, as "pool" is: made from HYPERDRIVE_GUEST when it is there. */
+    guestPool?: (hyperdrive: HyperdriveBinding) => DbPool;
     /** config/teams.yaml, read by src/worker.ts (the Worker reads no files). */
     teams?: Team[];
   } = {},
@@ -123,7 +137,7 @@ export function accessWorker(
   return {
     async fetch(request: Request, env: WorkerEnv): Promise<Response> {
       if (refused !== null) return notRunning();
-      starting ??= start(env, log, options.pool, options.teams);
+      starting ??= start(env, log, options.pool, options.teams, options.guestPool);
       let handler: Handler;
       try {
         handler = await starting;

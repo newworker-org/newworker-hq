@@ -138,6 +138,53 @@ describe("the Worker, started", () => {
     expect(w.logs).toContain("database login: hq_access");
   });
 
+  it("a share link's call uses the HYPERDRIVE_GUEST pool, never the hq_access one", async () => {
+    const main = fakeDb(HQ_ACCESS);
+    const guest = { connects: 0, from: "" };
+    const logs: string[] = [];
+    const w = accessWorker({
+      pool: () => main.pool,
+      guestPool: (binding) => {
+        guest.from = binding.connectionString;
+        return {
+          async connect(): Promise<DbClient> {
+            guest.connects++;
+            throw new Error("the guest's database is a fake here");
+          },
+        };
+      },
+      log: (line) => logs.push(line),
+    });
+    const env: WorkerEnv = {
+      ...PRODUCTION,
+      HYPERDRIVE_GUEST: { connectionString: "postgres://hq_guest:x@hyperdrive.local:5432/hq" },
+    };
+    expect((await w.fetch(new Request("https://hq.example.com/api/health"), env)).status).toBe(200);
+    const before = main.seen.connects;
+    const page = `https://hq.example.com/api/p/${"a".repeat(43)}/page`;
+    const answer = await w.fetch(
+      new Request(page, { headers: { "x-share-code": "000000" } }),
+      env,
+    );
+    expect(answer.status).toBe(500);
+    expect(guest.from).toBe("postgres://hq_guest:x@hyperdrive.local:5432/hq");
+    expect(guest.connects).toBeGreaterThan(0);
+    // The share link's call did not touch the hq_access pool.
+    expect(main.seen.connects).toBe(before);
+    expect(logs.join("\n")).not.toMatch(/no HYPERDRIVE_GUEST/);
+  });
+
+  it("without HYPERDRIVE_GUEST it still serves, the share link's calls answer 500, and the log says why once", async () => {
+    const w = worker(HQ_ACCESS);
+    const page = `/api/p/${"a".repeat(43)}/page`;
+    expect((await w.ask("/api/health")).status).toBe(200);
+    const before = w.seen.connects;
+    expect((await w.ask(page)).status).toBe(500);
+    expect((await w.ask(page)).status).toBe(500);
+    expect(w.logs.filter((l) => /no HYPERDRIVE_GUEST binding/.test(l))).toHaveLength(1);
+    expect(w.seen.connects).toBe(before);
+  });
+
   it("every request needs a Cloudflare Access token in production", async () => {
     const w = worker(HQ_ACCESS);
     expect((await w.ask("/api/me")).status).toBe(401);
