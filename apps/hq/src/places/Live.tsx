@@ -36,7 +36,7 @@ export function byDay(steps: readonly LiveStep[], now: Date): { day: string; ste
 }
 
 function Row({ step, money }: { step: LiveStep; money: boolean }) {
-  const cost = money ? costWord(step.cost_usd) : "";
+  const cost = money && step.cost_usd !== null ? costWord(step.cost_usd) : "";
   return (
     <li
       data-live-step=""

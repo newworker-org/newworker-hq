@@ -90,6 +90,9 @@ export const API_ERROR_CODES = [
   // Phase 6 (contract PR 3)
   "too_many_fixes",
   "storage_full",
+  // Contract PR 4 (C13): a room report whose facts are no longer room-safe (W6 need 6); a guest who asks too often (S4 need 2).
+  "room_report_stale",
+  "too_many_requests",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -179,9 +182,12 @@ export const liveStep = runStep
     reason: z.enum(REASON_CODES).nullable().optional(),
     seq: z.number().int().positive(),
     at: moment,
-    cost_usd: z.number().nonnegative(),
+    // Contract PR 4 (C13): null for a role that may not see money (api.md, money rule C10).
+    cost_usd: z.number().nonnegative().nullable(),
     brain_slug: z.string().nullable(),
     brain_name: z.string().nullable(),
+    // Contract PR 4 (C13): the file the step worked on, only when its level is at most the reader's; optional.
+    file: z.object({ id: z.guid(), name: z.string() }).nullable().optional(),
     // The 1-hour cache writes. The access service sends it from task A1c on; until then it may
     // be left out, and the screen takes a missing one as empty.
     tokens_cache_write_1h: z.number().int().nullable().optional(),
@@ -468,6 +474,8 @@ export const cardField = z.object({
   label: z.string(),
   value: z.string().nullable(),
   state: fieldState.nullable(),
+  /** Contract PR 4 (C13, W6 need 1): the facts the value rests on, at most 5, written by research-close. Optional. */
+  claims: z.array(id).max(5).optional(),
 });
 export type CardField = z.infer<typeof cardField>;
 /** Screen: Kim, Biçim, Ne yapar, Nasıl çalışır. Research standard section 7. */
@@ -532,6 +540,15 @@ export const fileLine = z.object({
   summary: z.string().max(240).optional(),
   bytes: z.number().int().min(0).optional(),
   pages: z.number().int().min(0).optional(),
+  // Contract PR 4 (C13, SL1b): the record's level and who set it (`record.sorted_by`, null while unsorted). Optional.
+  level: z.number().int().min(1).max(4).optional(),
+  level_by: z.enum(["rule", "model", "hand"]).nullable().optional(),
+});
+/** Contract PR 4 (C13, SL1b): POST files/:id/level. A person sets a file's level; the reply says it is theirs. */
+export const fileLevelBody = z.object({ level: z.number().int().min(1).max(4) });
+export const fileLevelReply = z.object({
+  level: z.number().int().min(1).max(4),
+  level_by: z.literal("hand"),
 });
 /** `next` is the cursor of the next page of lines, or left out on the last page. */
 export const filesReply = z.object({ files: z.array(fileLine), next: z.string().optional() });
@@ -607,6 +624,8 @@ export const claimSheet = z.object({
     body: z.string(),
     state: z.enum(CLAIM_STATES),
     trust: z.enum(CLAIM_TRUST),
+    /** Contract PR 4 (C13): when the Brain learned it. Optional. */
+    created_at: moment.optional(),
     // Contract PR 3, change 5 (and A2): all optional, sent by the job that next touches sheets.ts.
     /** Where the fact came from; `hand` is a person's fix, shown as "Elle düzeltildi". */
     origin: z.enum(CLAIM_ORIGINS).optional(),
@@ -696,6 +715,8 @@ export const researchInput = z.object({
   make_deck: z.boolean(),
 });
 export const taskStarted = z.object({ task_id: id });
+/** Contract PR 4 (C13, W5C): POST research answers 202 and says whether a round of the Brain was already open. */
+export const researchStarted = taskStarted.extend({ already_open: z.boolean().optional() });
 export const researchRound = z.object({
   task_id: id,
   depth: researchDepth,
@@ -708,6 +729,11 @@ export const researchRound = z.object({
   gaps_left: count,
   make_deck: z.boolean(),
   cost_usd: money,
+  /** Contract PR 4 (C13, W6 need 4): the round's close, when it has one. Optional. */
+  close: z
+    .object({ state: z.enum(TASK_STATES), report_id: id.nullable() })
+    .nullable()
+    .optional(),
 });
 export const researchReply = z.object({ rounds: z.array(researchRound) });
 
@@ -846,6 +872,25 @@ export const queueLine = z.object({
   group_id: id.nullable().optional(),
   // Contract PR 3, change 6 (and A2): a `clash` or `approve` item's older facts, copied from `payload.other_claim_ids` of the Sorter. Left out on other kinds.
   other_claim_ids: z.array(id).max(5).optional(),
+  // Contract PR 4 (C13): what was packed into `title` with U+001F, as fields. Optional; `title` stays.
+  headline: z.string().optional(),
+  group: z.string().optional(),
+  match: z
+    .object({
+      noun: z.string(),
+      a: z.object({ name: z.string(), source: z.string().nullable() }),
+      b: z.object({ name: z.string(), source: z.string().nullable() }),
+    })
+    .optional(),
+});
+/** Contract PR 4 (C13, R4): the payload of "Bu site bu şirketin mi?", an approve item on a record. */
+export const siteItemPayload = z.object({ site: z.string().min(1).max(253) });
+/** Contract PR 4 (C13, W6 need 6): the payload of a room report's approve item. */
+export const roomReportPayload = z.object({ report_id: id });
+/** Contract PR 4 (C13): GET find?q=&limit=8, for Git search. */
+export const findReply = z.object({
+  things: z.array(z.object({ id, name: z.string(), section_code: z.string() })).max(8),
+  records: z.array(z.object({ id, title: z.string().nullable() })).max(8),
 });
 export const queueReply = z.object({
   items: z.array(queueLine),
@@ -990,6 +1035,9 @@ export const linkReply = z.object({
   code: shareCode,
 });
 export const extendReply = z.object({ expires_at: moment });
+/** Contract PR 4 (C13, S4 need 1): GET links, a Brain's links newest first, at most 20, no hashes; POST /api/links/:id/revoke. */
+export const linksReply = z.object({ links: z.array(linkView).max(20) });
+export const revokeReply = z.object({ link: linkView });
 export const unlockBody = z.object({ code: shareCode });
 export const unlockReply = z.object({ ok: z.literal(true) });
 /** The card a share link shows: never "who", never "for_us" (share_card()). */
@@ -1006,6 +1054,20 @@ export const prospectPage = z.object({
     .nullable(),
   map: mapReply,
   card: sharedCard.nullable(),
+  // Contract PR 4 (C13, S4 needs 4 and 5). Optional.
+  expires_at: moment.optional(),
+  questions: z
+    .array(z.object({ code: z.string(), body: z.string() }))
+    .max(50)
+    .optional(),
+});
+/** Contract PR 4 (C13, S4 need 6): GET /api/p/:token/claims/:id, a fact of the link's report opened by its guest. */
+export const sharedClaimReply = z.object({
+  short: z.string(),
+  body: z.string(),
+  record: z
+    .object({ title: z.string().nullable(), url: z.string().nullable(), doc_date: day.nullable() })
+    .nullable(),
 });
 
 // C12. Archive a Brain.
@@ -1146,6 +1208,8 @@ export const batchView = z.object({
   bytes: count.nullable(),
   pages: count.nullable(),
   made_at: moment,
+  /** Contract PR 4 (C13): who made the drop. Optional. */
+  made_by: z.object({ id, name: z.string() }).nullable().optional(),
 });
 /** POST batches. `hint` ("Bu yükleme ne?") is a hint for the Sorter, never an instruction. The estimates come from the preflight. */
 export const batchBody = z.object({
@@ -1350,6 +1414,8 @@ export const changeSetView = z.object({
   undo_until: moment.nullable(),
   undone_at: moment.nullable(),
   note: z.string().nullable(),
+  /** Contract PR 4 (C13): a short title for the set. Optional. */
+  title: z.string().nullable().optional(),
 });
 export type ChangeSetView = z.infer<typeof changeSetView>;
 export const changeLine = z.object({
@@ -1364,6 +1430,8 @@ export const changeLine = z.object({
 export const changesBody = z.object({
   instruction: z.string().trim().min(1).max(4000),
   area: z.string().min(1).max(8).optional(),
+  /** Contract PR 4 (C13): the fact the person started from, instead of a `[bilgi:<id>]` first line. Optional. */
+  claim_id: id.optional(),
 });
 /** `202 { task_id }`: the task is the Düzeltici's (`taskStarted`). */
 /** GET changes?state=&before=&limit=: newest first (`change_set_brain`). */
