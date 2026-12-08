@@ -1008,6 +1008,43 @@ describe("the close's edition and its grade (W6B)", () => {
     expect((await taskOf(id))?.handover).toMatch(/, edition 1 asked, grade not queued\.$/);
   });
 
+  it("a held Brain: its level 2 edition is graded, and nothing of level 3 is sent", async () => {
+    const word = `Örnekgizli${Date.now()}`;
+    const brain = await newBrain();
+    await plantFacts(brain, [...MANY, `Örnek Mobilya ${word} ile çalışır.`]);
+    await owner(
+      "update claim set sensitivity = 3, sensitivity_stated = 3 where brain_id = $1 and body like $2",
+      [brain, `%${word}%`],
+    );
+    await owner("update brain set hold_level3 = true where id = $1", [brain]);
+    const sentBefore = fake.sent.length;
+    const id = await queueClose(brain, await newRoot(brain));
+    await closeToGrade(brain, id);
+
+    const levels = await owner<{ level: number }>(
+      "select sensitivity::int as level from report where brain_id = $1 and scope = 'brain'",
+      [brain],
+    );
+    expect(levels).toEqual([{ level: 2 }]);
+    const eds = await editions(brain);
+    const g = await grades(brain);
+    expect(g).toHaveLength(1);
+    expect(g[0]).toMatchObject({ task_id: id, report_id: eds[0]?.id, worker: "research-close" });
+    expect((await graderTasks(brain)).map((t) => t.state)).toEqual(["done"]);
+    expect((await taskOf(id))?.handover).toMatch(/, edition 1 asked, grade queued\.$/);
+    // Nothing of level 3 left: no request since the close began carries the level 3 fact's words.
+    const sent = fake.sent.slice(sentBefore);
+    expect(sent.length).toBeGreaterThan(0);
+    for (const r of sent) expect(JSON.stringify(r.messages)).not.toContain(word);
+    // No call of this Brain was held back: the grader stated the report's level 2.
+    const held = await owner<{ n: number }>(
+      `select count(*)::int as n from run_step s join task t on t.id = s.task_id
+        where t.brain_id = $1 and s.error like '%held back%'`,
+      [brain],
+    );
+    expect(held).toEqual([{ n: 0 }]);
+  });
+
   it("an edition that never lands: the close stops waiting after report_wait_minutes", async () => {
     const brain = await newBrain();
     await plantFacts(brain, MANY);
