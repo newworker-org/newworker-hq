@@ -57,7 +57,9 @@
     "CF_ACCESS_AUD": ""
   },
 
-  "observability": { "enabled": true },
+  // Invocation logs off: Cloudflare writes "<Method> <URL>" for every request, and a share
+  // link's URL holds its token. Our own log lines stay (they redact the path).
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
 
   // Staging: a second copy of the HQ for judging a branch before main (docs/deploy.md,
   // "Staging"; .github/workflows/deploy-staging.yml deploys it with --env staging). Bindings and
@@ -95,7 +97,7 @@
         "CF_ACCESS_TEAM_DOMAIN": "",
         "CF_ACCESS_AUD": ""
       },
-      "observability": { "enabled": true }
+      "observability": { "enabled": true, "logs": { "invocation_logs": false } }
     }
   }
 }
