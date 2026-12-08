@@ -199,6 +199,13 @@ One rule covers both copies, `hq` and `hq-staging`: it matches the path only.
 
 (developers.cloudflare.com/waf/rate-limiting-rules, "Availability", read on 2026-12-08.)
 
+**What Cloudflare keeps.** The HQ turns off the Worker's own request logs, so a share link's
+address is not written there. But Cloudflare's security logs (the blocked calls under
+**Security**, **Events**, and Access's own logs) show the path of each call, token included, for
+as long as Cloudflare keeps them. That cannot be turned off. A token alone opens nothing: it also
+needs its code, and a link that is locked (after 10 wrong codes) or past its end date is worth
+nothing.
+
 ## 8. File storage: the R2 bucket, in the EU
 
 Every kept file and the text read from it goes into one bucket. Its place is fixed when it is
