@@ -191,11 +191,12 @@ is public, so those files hold nothing secret.
 
 One rule covers both copies, `hq` and `hq-staging`: it matches the path only.
 
-A 1-minute period and a 10-minute block need the **Pro** plan on `newworker.site` or higher. On
-the **Free** plan the dashboard offers only 10 seconds for both, and one rule in all
-(developers.cloudflare.com/waf/rate-limiting-rules, "Availability", read on 2026-12-08). On Free,
-set **5** requests in **10 seconds** and block for **10 seconds**, and tell the lead: that is
-weaker than asked for. The HQ itself still locks a link for good after 10 wrong codes.
+**Decide, and tell the lead which:**
+- **Pro plan** on `newworker.site`: the rule as above, 30 a minute, blocked 10 minutes.
+- **Free plan**: a 10-second period and a 10-second block only, so set **5** requests in
+  **10 seconds** (the same pace as 30 a minute) and block for **10 seconds**.
+
+(developers.cloudflare.com/waf/rate-limiting-rules, "Availability", read on 2026-12-08.)
 
 ## 8. File storage: the R2 bucket, in the EU
 
