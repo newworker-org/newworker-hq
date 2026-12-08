@@ -27,10 +27,12 @@ import { usdToAtto } from "../model/price.js";
 import { keptKey } from "../search/address.js";
 import { resultLine, type SearchResult } from "../search/types.js";
 import type { LoopCard } from "./card.js";
+import { readCloseConfig } from "./close-config.js";
 import { newFence } from "./grader-rules.js";
 import { askForText } from "./reply.js";
 import type { ResearchConfig } from "./research-config.js";
 import type { Handler, HandlerResult, LoopTask, Tools, WebTools } from "./run.js";
+import { givenHost } from "./site-rules.js";
 
 /** The longest a question is told to the model, in characters. */
 const QUESTION_CHARS = 300;
@@ -139,8 +141,20 @@ function addTo(lists: Record<string, string[]>, key: string, id: string) {
 
 const plain = (text: string | null | undefined, n: number) => cut(text ?? "", n);
 
-export function researchPlan(config: ResearchConfig): Handler {
-  return async (task: LoopTask, card: LoopCard, tools: Tools): Promise<HandlerResult> => {
+export function researchPlan(
+  config: ResearchConfig,
+  site: { webLabel: string; sharedHosts: readonly string[] } = readCloseConfig(),
+): Handler {
+  /**
+   * `again` is true on the one second go of a take (brief R4 item 6): a pass that queued no read does not wait, the
+   * flow runs again with fresh steps and goes on to the check. At most once a pass.
+   */
+  const run = async (
+    task: LoopTask,
+    card: LoopCard,
+    tools: Tools,
+    again: boolean,
+  ): Promise<HandlerResult> => {
     const input = researchInput.parse(task.input);
     if (task.dryRun) return { handover: "A dry run: no round was started." };
     if (!tools.web) throw new Error("the round has no search tool: the card must list search_web");
@@ -203,9 +217,13 @@ export function researchPlan(config: ResearchConfig): Handler {
     const noteText = input.note_record_id
       ? plain(await round.textOf(input.note_record_id), config.noteMaxChars)
       : "";
+    const given = stored.success ? givenHost(stored.data, site) : null;
     const room = [
       `Company: ${plain(brain.name, 200)}`,
       ...cardLines,
+      given !== null
+        ? `Web address given by our team: ${given}.`
+        : "No web address was given. A site whose address matches the company's name may belong to another company with the same name; prefer pages that name something our team said (the note, the card).",
       ...(noteText ? [`Note from our team: ${noteText}`] : []),
     ];
 
@@ -503,6 +521,7 @@ export function researchPlan(config: ResearchConfig): Handler {
         error: null,
       });
       const count = Object.values(reads).flat().length;
+      if (count === 0 && !again) return run(task, card, tools, true);
       return later(
         `Pass ${pass}: ${planned.length} questions, ${count} pages queued. Looking again later.`,
       );
@@ -713,4 +732,5 @@ export function researchPlan(config: ResearchConfig): Handler {
     }
     return searchAndPick(pass, planned, texts);
   };
+  return (task, card, tools) => run(task, card, tools, false);
 }

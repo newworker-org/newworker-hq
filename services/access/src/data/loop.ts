@@ -150,7 +150,20 @@ export async function endRun(
       where id = $1 and attempts = $2 and state in ('running', 'stopped') returning id`,
     [task.id, task.attempts, state, handover.slice(0, 1000)],
   );
-  return rows.length === 1;
+  if (rows.length !== 1) return false;
+  // Brief R4 item 6: wake on the event. A task of a Brain that ended (not one that only sleeps again through
+  // endLater) wakes that Brain's waiting round root and close now; they check, and sleep again if not settled.
+  // wait_seconds and settle_check_seconds stay as the fallback.
+  await tx.query(
+    `update task set wake_at = now()
+      where id in (select t.id from task t
+                    where t.brain_id = (select brain_id from task where id = $1)
+                      and t.id <> $1 and t.state = 'queued' and t.wake_at > now()
+                      and ((t.worker = 'research-plan' and t.parent_id is null) or t.worker = 'research-close')
+                    order by t.wake_at limit 5)`,
+    [task.id],
+  );
+  return true;
 }
 
 /**
