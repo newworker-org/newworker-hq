@@ -288,6 +288,8 @@ describe("the source", () => {
       "research/Rounds.tsx",
       "research/StartWindow.tsx",
       "review/Review.tsx",
+      // The task trace (T3): the blinking square beside "Çalışıyor" in the head, while the task runs.
+      "trace/TracePage.tsx",
       "upload/EklePanel.tsx",
     ]);
   });

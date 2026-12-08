@@ -70,6 +70,11 @@ function Trace({ id }: { id: string }) {
       </Frame>
     );
   }
+  return <TraceView task={task} />;
+}
+
+/** The page once the trace is here. */
+export function TraceView({ task }: { task: Task }) {
   const groups = stations(task.steps);
   const money = task.steps.length > 0 && task.steps.every((s) => s.cost_usd !== null);
   return (
@@ -85,7 +90,7 @@ function Trace({ id }: { id: string }) {
   );
 }
 
-type Task = {
+export type Task = {
   worker: string;
   state: string;
   handover: string | null;
