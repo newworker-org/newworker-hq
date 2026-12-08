@@ -21,6 +21,14 @@ const SHARE_PATH = /^\/p\/[^/]+\/?$/;
 export const SHARE_CSP =
   "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'";
 
+/** The guest's own 404: plain Turkish, every guest header and the CSP, never the HQ's page. */
+function guestNotFound(c: Context): Response {
+  const response = c.text("Sayfa bulunamadı.", 404);
+  for (const [name, value] of Object.entries(GUEST_HEADERS)) response.headers.set(name, value);
+  response.headers.set("content-security-policy", SHARE_CSP);
+  return response;
+}
+
 function withHeaders(file: Response, path: string): Response {
   const headers = new Headers(file.headers);
   headers.set("cache-control", cacheFor(path));
@@ -33,12 +41,14 @@ export function pageRoute(platform: Platform) {
     const path = new URL(c.req.url).pathname;
     if (SHARE_PATH.test(path)) {
       const share = await platform.assets.get("/share.html");
-      if (!share) return c.text("The prospect's page is not built.", 404);
+      if (!share) return guestNotFound(c);
       const headers = new Headers(share.headers);
       for (const [name, value] of Object.entries(GUEST_HEADERS)) headers.set(name, value);
       headers.set("content-security-policy", SHARE_CSP);
       return new Response(share.body, { status: 200, headers });
     }
+    // Everything else under /p/ is the guest's 404, never the HQ's index.html.
+    if (path.startsWith("/p/")) return guestNotFound(c);
     if (path !== "/" && path !== "/index.html") {
       const file = await platform.assets.get(path);
       if (file) return withHeaders(file, path);

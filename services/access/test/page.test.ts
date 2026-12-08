@@ -162,4 +162,31 @@ describe("the prospect's page", () => {
     expect(response.headers.get("x-robots-tag")).toBeNull();
     expect(response.headers.get("cache-control")).toBe("no-cache");
   });
+
+  it("every other address under /p/ is the guest's own 404, with every guest header and never index.html", async () => {
+    for (const path of [`/p/${token}/x`, "/p/", "/p/a/b", `/p/${token}/assets/x.js`, "/p/..%2fx"]) {
+      const response = await app.request(path);
+      const text = await response.text();
+      expect(response.status, path).toBe(404);
+      expect(text, path).toBe("Sayfa bulunamadı.");
+      expect(text).not.toContain("Örnek HQ");
+      expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow, noarchive");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("x-frame-options")).toBe("DENY");
+      expect(response.headers.get("content-security-policy") ?? "").toContain("default-src 'self'");
+    }
+  });
+
+  it("a build without share.html answers the same 404 for /p/<token>", async () => {
+    const empty = join(outer, "no-share");
+    mkdirSync(empty);
+    writeFileSync(join(empty, "index.html"), "<!doctype html><title>Örnek HQ</title>");
+    const bare = buildApp(testPlatform({ assets: folderAssets(empty) }));
+    const response = await bare.request(`/p/${token}`);
+    expect(response.status).toBe(404);
+    expect(await response.text()).toBe("Sayfa bulunamadı.");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow, noarchive");
+    expect(response.headers.get("content-security-policy") ?? "").toContain("frame-ancestors 'none'");
+  });
 });
