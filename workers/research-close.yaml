@@ -21,7 +21,7 @@ rubric:
   pass: 0.7
   items:
     - {key: sourced, weight: 5, says: "Every line rests on facts with a source, and no line says more than its facts say."}
-    - {key: right_company, weight: 4, says: "Every fact is about this company, not a namesake or a firm with a similar name."}
+    - {key: right_company, weight: 4, says: "Every fact is about this company. A line that rests only on a site found by its name and not confirmed scores at most 1; the lead or most of the card resting on such a site scores 0, unless a file of the company or a given address agrees."}
     - {key: questions, weight: 4, says: "It answers what the open web can answer: legal entity, age and owner, size, offices, what they sell and to whom, who pays, big contracts, partners."}
     - {key: primary, weight: 3, says: "Where a primary source exists (own site, registry, KAP, regulator, funder notice), the line rests on it, not on a snippet or a copy."}
     - {key: dated, weight: 3, says: "Figures and events carry their date or period; the newest value leads and an older one is marked as older."}

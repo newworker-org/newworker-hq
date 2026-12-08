@@ -5,8 +5,10 @@
 // The grader sees the graded work and the rubric only. Nothing here reads the producer's steps,
 // messages, handover or card instructions.
 
-import type { gradeScores } from "@hq/contracts";
+import { companyCard, type gradeScores } from "@hq/contracts";
 import type { z } from "zod";
+import { readCloseConfig } from "../work/close-config.js";
+import { givenSite, hostOf, standing } from "../work/site-rules.js";
 import { type NewStep, writeStep } from "./money.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -114,7 +116,16 @@ export function readGradeInput(input: Record<string, unknown>): GradeTarget | st
   return { form: "meeting", ...base, id: record as string };
 }
 
+/** The words the grader reads for where a web record stands (brief R4, item 1). */
+export const STANDING_WORDS = {
+  own: "dosya",
+  given: "verilen site",
+  unconfirmed: "ad ile bulunan site, doğrulanmadı",
+} as const;
+
 export type GradedReport = {
+  /** The Brain's name and the address our team gave ("adres verilmedi" when none): the work's first line. */
+  about: { name: string; address: string | null };
   /** The report's level (report.sensitivity, the database's): what a call that carries it states. */
   level: 1 | 2 | 3 | 4;
   /** Each list of the body: its name, and its lines with the facts each cites. */
@@ -132,6 +143,7 @@ export async function readReport(
   brainId: string,
   reportId: string,
   maxFacts: number,
+  site: { webLabel: string; sharedHosts: readonly string[] } = readCloseConfig(),
 ): Promise<GradedReport | null> {
   return inBrain(tx, brainId, async () => {
     const reports = await tx.query<{ body: Record<string, unknown>; level: 1 | 2 | 3 | 4 }>(
@@ -140,8 +152,23 @@ export async function readReport(
     );
     const report = reports[0];
     if (!report) return null;
-    const facts = await tx.query<{ id: string; body: string; source: string | null; date: string }>(
-      `select c.id::text, c.body, r.title as source, (c.created_at at time zone 'UTC')::date::text as date
+    const brains = await tx.query<{ name: string; card: unknown }>(
+      "select name, card from brain where id = $1",
+      [brainId],
+    );
+    const stored = companyCard.safeParse(brains[0]?.card ?? null);
+    const given = givenSite(stored.success ? stored.data : null, site);
+    const facts = await tx.query<{
+      id: string;
+      body: string;
+      source: string | null;
+      origin: string | null;
+      url: string | null;
+      trust: string;
+      date: string;
+    }>(
+      `select c.id::text, c.body, r.title as source, r.origin, r.url, c.trust::text as trust,
+              (c.created_at at time zone 'UTC')::date::text as date
          from report_claim rc
          join claim c on c.brain_id = rc.brain_id and c.id = rc.claim_id
          left join record r on r.brain_id = c.brain_id and r.id = c.record_id
@@ -153,8 +180,18 @@ export async function readReport(
       "select count(*)::text as n from report_claim where report_id = $2 and brain_id = $1 and used",
       [brainId, reportId],
     );
+    // A web record shows where it stands: our own file, the site our team gave, or a site found by name (a guess).
+    const sourceOf = (f: (typeof facts)[number]): string => {
+      const title = f.source ?? "no source";
+      if (f.origin === null) return title;
+      let where = standing(f.origin, f.url, given);
+      if (where === "unconfirmed" && f.trust === "confirmed") where = "given";
+      if (f.origin !== "crawl" && f.origin !== "lookup") return title;
+      const host = f.url === null ? null : hostOf(f.url);
+      return `${title} (${STANDING_WORDS[where]}${host === null ? "" : `: ${host}`})`;
+    };
     const byId = new Map(
-      facts.map((f) => [f.id, { body: f.body, source: f.source ?? "no source", date: f.date }]),
+      facts.map((f) => [f.id, { body: f.body, source: sourceOf(f), date: f.date }]),
     );
     const lists = LISTS.map((name) => {
       const raw = report.body[name];
@@ -173,6 +210,7 @@ export async function readReport(
       };
     });
     return {
+      about: { name: brains[0]?.name ?? "", address: given?.host ?? null },
       level: report.level,
       lists,
       factsLeftOut: Math.max(0, Number(cited[0]?.n ?? 0) - facts.length),

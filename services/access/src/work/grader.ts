@@ -78,19 +78,21 @@ export function graderHandler(data: Data, config: GraderConfig, release: Release
           `${report.factsLeftOut} more cited facts are not shown, so some lines show fewer facts than they cite.`,
         );
       }
-      work = report.lists
-        .map((l) => {
-          const lines = l.lines
-            .map((line) =>
-              [
-                line.text,
-                ...line.facts.map((f) => `- ${f.body} (source: ${f.source}, ${f.date})`),
-              ].join("\n"),
-            )
-            .join("\n");
-          return `${l.name.toUpperCase()}\n${lines === "" ? "(none)" : lines}`;
-        })
-        .join("\n\n");
+      work =
+        `Şirket: ${report.about.name}. Verilen adres: ${report.about.address ?? "adres verilmedi"}.\n\n` +
+        report.lists
+          .map((l) => {
+            const lines = l.lines
+              .map((line) =>
+                [
+                  line.text,
+                  ...line.facts.map((f) => `- ${f.body} (source: ${f.source}, ${f.date})`),
+                ].join("\n"),
+              )
+              .join("\n");
+            return `${l.name.toUpperCase()}\n${lines === "" ? "(none)" : lines}`;
+          })
+          .join("\n\n");
     } else if (target.form === "meeting") {
       const meeting = await data.grades.readMeeting(brainId, target.id, target.taskId, {
         maxFacts: config.maxFacts,

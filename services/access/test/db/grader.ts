@@ -311,6 +311,40 @@ export function graderTests() {
     // ---------- the take ----------
 
     describe("a report", () => {
+      it("shows where each web source stands and the given address, or that none was given", async () => {
+        scoreOf = {};
+        const c = await reportCase({ pass: 0.8 });
+        await take(c.graderTask);
+        const first = lastUser(fake.sent[0] as never);
+        expect(first).toContain("Şirket: Örnek Şirket. Verilen adres: adres verilmedi.");
+        expect(first).toContain("Örnek Kaynak Sayfası (ad ile bulunan site, doğrulanmadı)");
+
+        const card = JSON.stringify({
+          title: null,
+          tags: [],
+          groups: [
+            {
+              key: "who",
+              fields: [{ label: "Web sitesi", value: "ornek-site.example", state: "ours" }],
+            },
+          ],
+          voice: null,
+          for_us: [],
+        });
+        const d = await reportCase({ pass: 0.8 });
+        await owner("update brain set card = $2::jsonb where id = $1", [d.brain.id, card]);
+        await owner(
+          "update record set url = 'https://www.ornek-site.example/hakkimizda' where brain_id = $1",
+          [d.brain.id],
+        );
+        await owner("update record set origin = 'crawl' where brain_id = $1", [d.brain.id]);
+        fake.sent.length = 0;
+        await take(d.graderTask);
+        const second = lastUser(fake.sent[0] as never);
+        expect(second).toContain("Verilen adres: ornek-site.example.");
+        expect(second).toContain("(verilen site: ornek-site.example)");
+      });
+
       it("is graded: one grade row, the cited facts between the DATA lines, nothing of the producer", async () => {
         scoreOf = { sade: 1 }; // kaynak 2 (weight 3), sade 1 (weight 1): (6 + 1) / 8 = 0.875
         const c = await reportCase({ pass: 0.8 });
@@ -343,7 +377,9 @@ export function graderTests() {
         for (const f of ["ÖRNEK-OLGU-BİR", "ÖRNEK-OLGU-İKİ", "ÖRNEK-OLGU-ÜÇ"]) {
           expect(between).toContain(f);
         }
-        expect(between).toContain("(source: Örnek Kaynak Sayfası, ");
+        expect(between).toContain(
+          "(source: Örnek Kaynak Sayfası (ad ile bulunan site, doğrulanmadı), ",
+        );
         expect(sent).not.toContain("ÖRNEK-GÖRÜLEN-AMA-ANILMAYAN");
         for (const word of [
           "PRODUCER-INSTRUCTIONS-ZXQ",
