@@ -24,7 +24,8 @@ const parity = JSON.parse(
   readFileSync(resolve(here, "../../../eval/pii/parity.ornek.json"), "utf8"),
 ) as Sample[];
 
-const inCodePoints = (text: string, i: number) => Array.from(text.slice(0, i)).length;
+const inCodePoints = (text: string, i: number) =>
+  Array.from(text.slice(0, i)).length;
 
 describe("findIdentifiers", () => {
   it("has samples to hold the two copies together", () => {
@@ -49,13 +50,23 @@ describe("findIdentifiers", () => {
         start: inCodePoints(sample.text, f.start),
         end: inCodePoints(sample.text, f.end),
       }));
-      if (JSON.stringify(found) !== JSON.stringify(sample.spans)) differ.push(sample.note);
+      if (JSON.stringify(found) !== JSON.stringify(sample.spans))
+        differ.push(sample.note);
     }
     expect(differ).toEqual([]);
   });
 
   it("covers NEL, U+001C to U+001F and U+FEFF in the parity file", () => {
-    for (const code of ["0085", "001C", "001D", "001E", "001F", "FEFF", "2028", "3000"]) {
+    for (const code of [
+      "0085",
+      "001C",
+      "001D",
+      "001E",
+      "001F",
+      "FEFF",
+      "2028",
+      "3000",
+    ]) {
       expect(parity.some((s) => s.note.includes(`[U+${code}]`))).toBe(true);
     }
   });
@@ -64,16 +75,24 @@ describe("findIdentifiers", () => {
     const kinds = ["card", "email", "iban", "phone", "plate", "tc_kimlik"];
     for (const a of kinds) {
       for (const b of kinds) {
-        expect(parity.some((s) => s.note.startsWith(`touching pair: ${a} 1 then ${b} 1`))).toBe(
-          true,
-        );
-        expect(parity.some((s) => s.note === `touching pair beside an emoji: ${a} then ${b}`)).toBe(
-          true,
-        );
+        expect(
+          parity.some((s) =>
+            s.note.startsWith(`touching pair: ${a} 1 then ${b} 1`),
+          ),
+        ).toBe(true);
+        expect(
+          parity.some(
+            (s) => s.note === `touching pair beside an emoji: ${a} then ${b}`,
+          ),
+        ).toBe(true);
       }
     }
-    expect(parity.filter((s) => s.note.startsWith("touching three: "))).toHaveLength(216);
-    expect(parity.some((s) => s.note === "touching: e-mail then phone")).toBe(true);
+    expect(
+      parity.filter((s) => s.note.startsWith("touching three: ")),
+    ).toHaveLength(216);
+    expect(parity.some((s) => s.note === "touching: e-mail then phone")).toBe(
+      true,
+    );
   });
 
   it("returns on a text of 200,000 digits and separators", () => {
@@ -135,7 +154,10 @@ describe("findIdentifiers: values that touch", () => {
     if (s.spans.length !== 1) continue;
     const p = s.spans[0] as Sample["spans"][number];
     const chars = Array.from(s.text);
-    byKind.set(p.kind, [...(byKind.get(p.kind) ?? []), chars.slice(p.start, p.end).join("")]);
+    byKind.set(p.kind, [
+      ...(byKind.get(p.kind) ?? []),
+      chars.slice(p.start, p.end).join(""),
+    ]);
   }
   const kinds = [...byKind.keys()].sort();
   /** What of `values`, glued after `lead`, no span covers, and what a span covers outside them. */
@@ -156,7 +178,14 @@ describe("findIdentifiers: values that touch", () => {
   };
 
   it("every value of every kind glued to every other, in both orders: nothing is left", () => {
-    expect(kinds).toEqual(["card", "email", "iban", "phone", "plate", "tc_kimlik"]);
+    expect(kinds).toEqual([
+      "card",
+      "email",
+      "iban",
+      "phone",
+      "plate",
+      "tc_kimlik",
+    ]);
     const misses: string[] = [];
     let pairs = 0;
     for (const a of kinds) {
@@ -181,7 +210,13 @@ describe("findIdentifiers: values that touch", () => {
         const y = (byKind.get(b) as string[])[0] as string;
         misses.push(...gaps("😀", [x, y], "😀 son"));
         for (const c of kinds) {
-          misses.push(...gaps("Örnek: ", [x, y, (byKind.get(c) as string[])[0] as string], "."));
+          misses.push(
+            ...gaps(
+              "Örnek: ",
+              [x, y, (byKind.get(c) as string[])[0] as string],
+              ".",
+            ),
+          );
         }
       }
     }
@@ -191,26 +226,48 @@ describe("findIdentifiers: values that touch", () => {
   it("finds a phone written spaced with 90 and no plus", () => {
     const found = (text: string) =>
       findIdentifiers(text).map((s) => [s.kind, text.slice(s.start, s.end)]);
-    expect(found("Tel 90 528 123 45 67 ara.")).toEqual([["phone", "90 528 123 45 67"]]);
-    expect(found("Tel 90 (528) 123 45 67 ara.")).toEqual([["phone", "90 (528) 123 45 67"]]);
-    expect(found("Tel 90-528-123-45-67")).toEqual([["phone", "90-528-123-45-67"]]);
+    expect(found("Tel 90 528 123 45 67 ara.")).toEqual([
+      ["phone", "90 528 123 45 67"],
+    ]);
+    expect(found("Tel 90 (528) 123 45 67 ara.")).toEqual([
+      ["phone", "90 (528) 123 45 67"],
+    ]);
+    expect(found("Tel 90-528-123-45-67")).toEqual([
+      ["phone", "90-528-123-45-67"],
+    ]);
     expect(found("Kod 90 628 123 45 67 son.")).toEqual([]);
     expect(found("Kod 190 528 123 45 67 son.")).toEqual([]);
     expect(found("Kod 90 528 123 45 678 son.")).toEqual([]);
-    expect(found("Tel (90) 528 123 45 67 ara.")).toEqual([["phone", "(90) 528 123 45 67"]]);
-    expect(found("Tel (90)528 123 45 67 ara.")).toEqual([["phone", "(90)528 123 45 67"]]);
-    expect(found("Tel 90  528 123 45 67 ara.")).toEqual([["phone", "90  528 123 45 67"]]);
-    expect(found("Tel (90)   (528) 123 45 67")).toEqual([["phone", "(90)   (528) 123 45 67"]]);
+    expect(found("Tel (90) 528 123 45 67 ara.")).toEqual([
+      ["phone", "(90) 528 123 45 67"],
+    ]);
+    expect(found("Tel (90)528 123 45 67 ara.")).toEqual([
+      ["phone", "(90)528 123 45 67"],
+    ]);
+    expect(found("Tel 90  528 123 45 67 ara.")).toEqual([
+      ["phone", "90  528 123 45 67"],
+    ]);
+    expect(found("Tel (90)   (528) 123 45 67")).toEqual([
+      ["phone", "(90)   (528) 123 45 67"],
+    ]);
     // Twins: a wrong area digit, a digit before, four spaces, and a line break after the 90.
     expect(found("Kod (90) 628 123 45 67 son.")).toEqual([]);
     expect(found("Kod 1(90) 528 123 45 67 son.")).toEqual([]);
     expect(found("Kod 90    528 123 45 67 son.")).toEqual([]);
     expect(found("Kod 90\n528 123 45 67 son.")).toEqual([]);
     // The plus or the 00 in brackets, and a dash with spaces round it after the 90.
-    expect(found("Tel (+90) 528 123 45 67 ara")).toEqual([["phone", "(+90) 528 123 45 67"]]);
-    expect(found("Tel (0090) 528 123 45 67 ara")).toEqual([["phone", "(0090) 528 123 45 67"]]);
-    expect(found("Tel 90 - 528 123 45 67 ara")).toEqual([["phone", "90 - 528 123 45 67"]]);
-    expect(found("Tel (+90)(528) 123 45 67")).toEqual([["phone", "(+90)(528) 123 45 67"]]);
+    expect(found("Tel (+90) 528 123 45 67 ara")).toEqual([
+      ["phone", "(+90) 528 123 45 67"],
+    ]);
+    expect(found("Tel (0090) 528 123 45 67 ara")).toEqual([
+      ["phone", "(0090) 528 123 45 67"],
+    ]);
+    expect(found("Tel 90 - 528 123 45 67 ara")).toEqual([
+      ["phone", "90 - 528 123 45 67"],
+    ]);
+    expect(found("Tel (+90)(528) 123 45 67")).toEqual([
+      ["phone", "(+90)(528) 123 45 67"],
+    ]);
     // Twins: a wrong area digit, a digit before, one digit too many.
     expect(found("Kod (+90) 628 123 45 67 son.")).toEqual([]);
     expect(found("Kod (0090) 628 123 45 67 son.")).toEqual([]);
@@ -233,14 +290,26 @@ describe("findIdentifiers: values that touch", () => {
   it("finds a T.C. number in a run of 12 to 14 digits, at any of its windows of 11", () => {
     const found = (text: string) =>
       findIdentifiers(text).map((s) => [s.kind, text.slice(s.start, s.end)]);
-    expect(found("Sıra 110000000146 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
-    expect(found("Kod 1000000014600 son.")).toEqual([["tc_kimlik", "10000000146"]]);
-    expect(found("Sıra 1210000000146 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Sıra 110000000146 tamam.")).toEqual([
+      ["tc_kimlik", "10000000146"],
+    ]);
+    expect(found("Kod 1000000014600 son.")).toEqual([
+      ["tc_kimlik", "10000000146"],
+    ]);
+    expect(found("Sıra 1210000000146 tamam.")).toEqual([
+      ["tc_kimlik", "10000000146"],
+    ]);
     expect(found("Sipariş 123456789012 tamam.")).toEqual([]);
     expect(found("Sipariş 1234567890123 tamam.")).toEqual([]);
-    expect(found("Kod 10000000146000 son.")).toEqual([["tc_kimlik", "10000000146"]]);
-    expect(found("Sıra 7100000001460 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
-    expect(found("Sıra 71000000014603 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Kod 10000000146000 son.")).toEqual([
+      ["tc_kimlik", "10000000146"],
+    ]);
+    expect(found("Sıra 7100000001460 tamam.")).toEqual([
+      ["tc_kimlik", "10000000146"],
+    ]);
+    expect(found("Sıra 71000000014603 tamam.")).toEqual([
+      ["tc_kimlik", "10000000146"],
+    ]);
     expect(found("Sipariş 12345678901234 tamam.")).toEqual([]);
     expect(found("Kod 710000000146033 son.")).toEqual([]);
   });
@@ -251,17 +320,27 @@ describe("findIdentifiers: values that touch", () => {
     const thirty = `Örnek ${phone.repeat(30)}`;
     const spans = findIdentifiers(thirty);
     expect(spans).toHaveLength(30);
-    expect(spans.every((s, i) => s.kind === "phone" && s.start === 6 + 11 * i)).toBe(true);
+    expect(
+      spans.every((s, i) => s.kind === "phone" && s.start === 6 + 11 * i),
+    ).toBe(true);
     const many = findIdentifiers(`Örnek ${phone.repeat(120)}`);
     expect(many).toHaveLength(120);
-    expect(many.every((s, i) => s.kind === "phone" && s.start === 6 + 11 * i)).toBe(true);
+    expect(
+      many.every((s, i) => s.kind === "phone" && s.start === 6 + 11 * i),
+    ).toBe(true);
     // Two values that touch only each other free nothing when both are blanked: one pass does.
     const pair = `Örnek ${PHONE}${MAIL} son.`;
-    expect(findIdentifiers(pair, 500, 1).map((s) => s.kind)).toEqual(["phone", "email"]);
+    expect(findIdentifiers(pair, 500, 1).map((s) => s.kind)).toEqual([
+      "phone",
+      "email",
+    ]);
     // The first pass finds a value that touches a sign, so a second pass looks again around it.
     // With one pass allowed, the whole text is one value.
     const glued = `Örnek ${PHONE}${MAIL}, son.`;
-    expect(findIdentifiers(glued, 500, 2).map((s) => s.kind)).toEqual(["phone", "email"]);
+    expect(findIdentifiers(glued, 500, 2).map((s) => s.kind)).toEqual([
+      "phone",
+      "email",
+    ]);
     expect(findIdentifiers(glued, 500, 2)).toEqual(findIdentifiers(glued));
     expect(findIdentifiers(glued, 500, 1)).toEqual([
       { kind: "phone", start: 0, end: glued.length },
@@ -289,10 +368,15 @@ describe("findIdentifiers: values that touch", () => {
       line +=
         next() < 0.05
           ? ` ${PHONE}${MAIL}10000000146 `
-          : Array.from({ length: 12 }, () => chars[Math.floor(next() * chars.length)]).join("");
+          : Array.from(
+              { length: 12 },
+              () => chars[Math.floor(next() * chars.length)],
+            ).join("");
     }
     line = line.slice(0, 2000);
-    expect(findIdentifiers(line).filter((f) => f.kind === "email").length).toBeGreaterThan(2);
+    expect(
+      findIdentifiers(line).filter((f) => f.kind === "email").length,
+    ).toBeGreaterThan(2);
     let best = Number.POSITIVE_INFINITY;
     for (let i = 0; i < 3; i++) {
       const t = performance.now();
@@ -324,28 +408,43 @@ describe("findIdentifiers: values that touch", () => {
   // short address (best of 5 after a warm-up; 65 to 86 ms before). The limits allow about 4 times
   // that (10 ms for the short line, where a millisecond is noise). Before SW4, 2,000 such
   // characters took up to 1.1 s and 100 KB 58 s.
+  // The third number of each unit (T9b, 7 Dec 2026) bounds its constant factor: the 100 KB line's
+  // best time over the best time of 100 KB of plain prose read in turn with it (both feel the same
+  // load). It is twice the worst of 8 whole runs on a shared 4-core machine (load 0.3 to 4, some
+  // runs with a second test run beside); the factors seen run 3.2 (the phone units) to 18.8. It
+  // replaces an absolute 200 ms on the 100 KB line, which measured the runner as much as the walk
+  // (217 ms once on GitHub, for a line that takes 10 to 15 ms here). A walk run three times fails
+  // every unit. The short line stays under 10 ms: its worst seen is 0.92 ms.
   const JSON_ROW = `{"mail":"${MAIL}","card":"4111111111111111","tel":"05281234567"},`;
-  const DENSE: [string, string][] = [
-    ["an e-mail glued to a card", "a@b.co4111111111111111"],
-    ["an @ before every short address", "@a.bc4"],
-    ["an address glued to a digit", "a@b.cd1"],
-    ["a card, a phone and a T.C. number glued", "41111111111111110528123456710000000146"],
-    ["minified JSON", JSON_ROW],
-    ["an IBAN's head again and again, compact", "AD12"],
-    ["an IBAN's head again and again, in groups", "TR12 "],
-    ["a T.C. number in a run of 12 digits", "x110000000146"],
-    ["a T.C. number with a digit glued on each side", "x7100000001460"],
-    ["runs of 14 digits", "x12345678901234"],
-    ["a phone written 90 with no plus", "x905281234567"],
-    ["a phone written 90 and spaced", "x90 528 123 45 67"],
-    ["90 and a space at every word", "x90 5"],
-    ["(90) and three spaces again and again", "x(90)   5"],
-    ["90 and three spaces again and again", "x90   5"],
-    ["(+90) and a space again and again", "x(+90) 5"],
-    ["(0090) and a space again and again", "x(0090) 5"],
-    ["90, a dash and spaces again and again", "x90 - 5"],
-    ["a lower-case IBAN's head again and again", "tr12"],
-    ["a lower-case IBAN glued to words", "iban tr140000000123456789012345tl"],
+  const DENSE: [string, string, number][] = [
+    ["an e-mail glued to a card", "a@b.co4111111111111111", 23.1],
+    ["an @ before every short address", "@a.bc4", 24.8],
+    ["an address glued to a digit", "a@b.cd1", 25.9],
+    [
+      "a card, a phone and a T.C. number glued",
+      "41111111111111110528123456710000000146",
+      20.9,
+    ],
+    ["minified JSON", JSON_ROW, 10.1],
+    ["an IBAN's head again and again, compact", "AD12", 17.4],
+    ["an IBAN's head again and again, in groups", "TR12 ", 30.8],
+    ["a T.C. number in a run of 12 digits", "x110000000146", 21.9],
+    ["a T.C. number with a digit glued on each side", "x7100000001460", 21.3],
+    ["runs of 14 digits", "x12345678901234", 15.7],
+    ["a phone written 90 with no plus", "x905281234567", 30.4],
+    ["a phone written 90 and spaced", "x90 528 123 45 67", 30.1],
+    ["90 and a space at every word", "x90 5", 17.2],
+    ["(90) and three spaces again and again", "x(90)   5", 5.7],
+    ["90 and three spaces again and again", "x90   5", 8.5],
+    ["(+90) and a space again and again", "x(+90) 5", 6.1],
+    ["(0090) and a space again and again", "x(0090) 5", 6.0],
+    ["90, a dash and spaces again and again", "x90 - 5", 8.7],
+    ["a lower-case IBAN's head again and again", "tr12", 18.1],
+    [
+      "a lower-case IBAN glued to words",
+      "iban tr140000000123456789012345tl",
+      12.1,
+    ],
   ];
   const lineOf = (unit: string, length: number) =>
     unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
@@ -358,6 +457,13 @@ describe("findIdentifiers: values that touch", () => {
   // short line fits the processor's caches). The bound of 300 keeps twice the worst seen and fails
   // anything growing as n^1.46 or faster. (A ratio of 25,000 to 100,000 was tried first: linear 4,
   // quadratic 16, and the noise of a loaded machine reached 11.)
+  // The same machine at the same moment, without the finders: 100 KB of plain Örnek prose, with no digit and no @,
+  // cut into its words by one regular expression. It must not call the finders, or a slower walk would slow the
+  // reference too and the factor would not move.
+  const PROSE = lineOf(
+    "Örnek Mobilya'nın çalışanları her sabah siparişleri birlikte okur ve sıraya koyar. ",
+    100_000,
+  );
   const grows = (unit: string) => {
     const short = lineOf(unit, 2_000);
     const long = lineOf(unit, 100_000);
@@ -366,24 +472,41 @@ describe("findIdentifiers: values that touch", () => {
       findIdentifiers(text, Number.POSITIVE_INFINITY);
       return performance.now() - t;
     };
+    const reference = () => {
+      const t = performance.now();
+      if ((PROSE.match(/\p{L}+/gu)?.length ?? 0) < 10_000)
+        throw new Error("the prose is not prose");
+      return performance.now() - t;
+    };
     time(short);
     time(short);
     time(long);
+    reference();
     let small = Number.POSITIVE_INFINITY;
     let large = Number.POSITIVE_INFINITY;
+    let prose = Number.POSITIVE_INFINITY;
     for (let i = 0; i < 5; i++) {
       small = Math.min(small, time(short));
       large = Math.min(large, time(long));
+      prose = Math.min(prose, reference());
     }
-    return { small, large, ratio: large / small };
+    return { small, large, prose, ratio: large / small, factor: large / prose };
   };
 
-  for (const [name, unit] of DENSE) {
+  for (const [name, unit, most] of DENSE) {
     it(`reads ${name}, with no white space, in time that grows with its length`, () => {
-      const { small, large, ratio } = grows(unit);
+      const { small, large, prose, ratio, factor } = grows(unit);
+      if (process.env.T9B)
+        console.log(
+          `T9B\t${name}\t${small.toFixed(2)}\t${large.toFixed(1)}\t${prose.toFixed(1)}\t${ratio.toFixed(0)}\t${factor.toFixed(2)}`,
+        );
       expect(small).toBeLessThan(10);
-      expect(large).toBeLessThan(200);
       expect(ratio).toBeLessThan(300);
+      // The constant factor: the 100 KB line against 100 KB of plain prose, timed in turn on the same machine.
+      expect(
+        factor,
+        `${large.toFixed(1)} ms against ${prose.toFixed(1)} ms of prose`,
+      ).toBeLessThan(most);
     });
   }
 
@@ -455,7 +578,9 @@ describe("identifiers glued to words and numbers", () => {
   it("finds each kind glued to a word, a sign or a number, by its own grammar", () => {
     const IBAN = "TR140000000123456789012345";
     expect(found("Tel05281234567 ara")).toEqual([["phone", "05281234567"]]);
-    expect(found("WhatsApp 905281234567 yazdı")).toEqual([["phone", "905281234567"]]);
+    expect(found("WhatsApp 905281234567 yazdı")).toEqual([
+      ["phone", "905281234567"],
+    ]);
     expect(found("Tel905281234567ara")).toEqual([["phone", "905281234567"]]);
     expect(found("Kod 9052812345678 son")).toEqual([]);
     expect(found("Kod 906281234567 son")).toEqual([]);
@@ -474,7 +599,9 @@ describe("identifiers glued to words and numbers", () => {
     expect(found("Hesap Gb80 Ornk 0000 0012 3456 78 son")).toEqual([
       ["iban", "Gb80 Ornk 0000 0012 3456 78"],
     ]);
-    expect(found("Hesap gB80oRNK00000012345678son")).toEqual([["iban", "gB80oRNK00000012345678"]]);
+    expect(found("Hesap gB80oRNK00000012345678son")).toEqual([
+      ["iban", "gB80oRNK00000012345678"],
+    ]);
     expect(found("Hesap Gb81 Ornk 0000 0012 3456 78 son")).toEqual([]);
     expect(found("Hesap Gb80 oRNK 0000 0012 3456 78 son")).toEqual([
       ["iban", "Gb80 oRNK 0000 0012 3456 78"],
@@ -491,12 +618,16 @@ describe("identifiers glued to words and numbers", () => {
     expect(found("TR14 0000 0001 2345 6789 0123 45 12.500,00 TL")).toEqual([
       ["iban", "TR14 0000 0001 2345 6789 0123 45"],
     ]);
-    expect(found("efe@ornek.example- yaz")).toEqual([["email", "efe@ornek.example"]]);
+    expect(found("efe@ornek.example- yaz")).toEqual([
+      ["email", "efe@ornek.example"],
+    ]);
     expect(found(`${"x".repeat(70)}efe@ornek.example`)).toEqual([
       ["email", `${"x".repeat(61)}efe@ornek.example`],
     ]);
     expect(found("TC10000000146ara")).toEqual([["tc_kimlik", "10000000146"]]);
-    expect(found("Kart4111111111111111son")).toEqual([["card", "4111111111111111"]]);
+    expect(found("Kart4111111111111111son")).toEqual([
+      ["card", "4111111111111111"],
+    ]);
   });
 
   it("leaves an ordinary number glued to a word alone", () => {
