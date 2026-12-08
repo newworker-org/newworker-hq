@@ -408,7 +408,7 @@ export function sorterTests() {
       // The Checker wrote an approve item for the not sure fact, as data/checks.ts does.
       await asOwner(
         `insert into queue_item (brain_id, kind, title, payload, claim_id, record_id, task_id, worker)
-         values ($1, 'approve', 'The Checker is not sure about this fact.', '{}'::jsonb, $2, $3, $4, 'ornek-checker')`,
+         values ($1, 'approve', 'Denetçi emin değil.', '{}'::jsonb, $2, $3, $4, 'ornek-checker')`,
         [brain, facts.notSure, src.rec, parent],
         true,
       );
@@ -489,7 +489,7 @@ export function sorterTests() {
       const notSure = await itemsOf(s.facts.notSure);
       expect(notSure).toHaveLength(1);
       expect(notSure[0]).toMatchObject({
-        title: "The Checker is not sure about this fact.",
+        title: "Denetçi emin değil.",
         worker: "ornek-checker",
       });
 

@@ -112,10 +112,10 @@ export type AppliedMatch = {
 };
 
 const QUEUE_TITLE: Record<string, string> = {
-  role: "Are these two people the same person?",
-  org: "Are these two companies the same company?",
-  company: "Are these two companies the same company?",
-  project: "Are these two projects the same project?",
+  role: "Bu iki kişi aynı kişi mi?",
+  org: "Bu iki şirket aynı şirket mi?",
+  company: "Bu iki şirket aynı şirket mi?",
+  project: "Bu iki proje aynı proje mi?",
 };
 
 /**
@@ -188,7 +188,7 @@ export async function applyMatches(
          values ($1, 'match', $2, $3::jsonb, $4, $5)`,
         [
           brainId,
-          QUEUE_TITLE[kindOf(action.a)] ?? "Are these two things the same?",
+          QUEUE_TITLE[kindOf(action.a)] ?? "Bu ikisi aynı şey mi?",
           JSON.stringify({ match_id: matchId, a_id: action.a, b_id: action.b }),
           by.taskId,
           by.worker,

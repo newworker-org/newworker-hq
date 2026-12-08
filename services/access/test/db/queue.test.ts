@@ -615,7 +615,7 @@ describe("GET /api/queue", () => {
     const mi = await item(b.id, {
       kind: "match",
       payload: { match_id: m },
-      title: "Are these two companies the same company?",
+      title: "Bu iki şirket aynı şirket mi?",
     });
     const US = "\u001f";
     const read = queueReply.parse((await h.call(`/api/queue?brain=${b.slug}&limit=50`)).json);

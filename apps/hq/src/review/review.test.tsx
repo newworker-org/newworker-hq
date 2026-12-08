@@ -811,6 +811,22 @@ describe("the updates", () => {
     expect(document.activeElement?.textContent).toBe("Örnek iki");
   });
 
+  it("a long line wraps to two lines, never cut to one", async () => {
+    const text = `Örnek şirketin kira sözleşmesi ${"bir yıl daha uzatıldı ve ".repeat(8)}yenilendi.`;
+    open(
+      address,
+      withApi({
+        ...quiet,
+        [BATCH_CALL]: [200, read(BIG, { settled: true, summary: summary(true, [sentence(text)]) })],
+      }),
+    );
+    const row = await screen.findByRole("button", { name: text });
+    const line = row.querySelector("span");
+    expect(line?.textContent).toBe(text);
+    expect(line?.className).toContain("line-clamp-2");
+    expect(line?.className).not.toContain("truncate");
+  });
+
   it("draws no section when the summary holds no updates", async () => {
     open(
       address,

@@ -108,6 +108,15 @@ const cut = (text: string, n: number) => {
         .trimEnd() + "…";
 };
 
+/** A short label of at most `n` characters, cut at the last whole word, never inside one, with "…". */
+export const cutWord = (text: string, n: number) => {
+  const chars = Array.from(text.replace(/\s+/g, " ").trim());
+  if (chars.length <= n) return chars.join("");
+  const room = chars.slice(0, n - 1).join("");
+  const kept = chars[n - 1] === " " ? room.trimEnd() : room.replace(/\S*$/, "").trimEnd();
+  return `${kept === "" ? room.trimEnd() : kept}…`;
+};
+
 /** The model's text, without a code fence around it. */
 function jsonText(text: string): string {
   const t = text.trim();
@@ -620,7 +629,7 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
         ...(answered?.kind === "hole" && answered.code ? { questionCode: answered.code } : {}),
         ...(answered?.kind === "gap" && answered.claim_id ? { closesId: answered.claim_id } : {}),
         section: fact.section,
-        short: cut(`${name}: ${fact.statement.trim()}`, 48),
+        short: cutWord(`${name}: ${fact.statement.trim()}`, 48),
         body: fact.statement.trim(),
         recordId,
         passageId: checked.passage.id,
@@ -644,7 +653,7 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
         continue;
       }
       seen.add(id);
-      claims.push({ kind: "gap", section: gap.section, short: cut(body, 48), body, recordId });
+      claims.push({ kind: "gap", section: gap.section, short: cutWord(body, 48), body, recordId });
     }
     let kept = 0;
     let gaps = 0;

@@ -569,7 +569,7 @@ export function searchTests() {
         expect(await stepsOf(taskId)).toHaveLength(1);
       });
 
-      it("without a key goes to claude, and says so in a step and in the record", async () => {
+      it("without a key goes to claude, writes no skipped step, and keeps the note in the record", async () => {
         const taskId = await newTask();
         fake.answer = searched(["https://ornek.example.com/"], 1, { ran: "Örnek sıra anahtarsız" });
         const out = await search(taskId, null, "Örnek sıra anahtarsız");
@@ -578,11 +578,8 @@ export function searchTests() {
         expect(serperFetch.calls).toHaveLength(0);
         expect(out.note).toMatch(/^serper: HQ_SERPER_KEY is not set.*, answered by claude$/);
         const steps = await stepsOf(taskId);
-        expect(steps.map((x) => [x.verb, x.state])).toEqual([
-          ["found", "ok"],
-          ["skipped", "skipped"],
-        ]);
-        expect(steps[1]?.error).toBe(out.note);
+        expect(steps.map((x) => [x.verb, x.state])).toEqual([["found", "ok"]]);
+        expect(steps.some((x) => x.state === "skipped")).toBe(false);
         const rec = await owner<{ meta: { engine: string; fallback: string } }>(
           "select meta from record where id = $1",
           [out.recordId],
@@ -608,7 +605,6 @@ export function searchTests() {
           expect(steps.map((x) => [x.verb, x.state, x.cost_usd])).toEqual([
             ["found", "failed", "0"],
             ["found", "ok", "0.12"],
-            ["skipped", "skipped", "0"],
           ]);
         });
       }

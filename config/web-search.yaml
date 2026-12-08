@@ -5,9 +5,9 @@
 #   serper   Google results from serper.dev. Needs HQ_SERPER_KEY.
 #   claude   Claude's web search tool, called through the money wrapper on the key the HQ already has.
 # A search tries the first. It goes on to the next only when the first has no key, refuses for credits or
-# quota (HTTP 402, 403 with a credit message, 429), or failed without being billed. Every fallback is written
-# in the step ("serper: <reason>, answered by claude"). A call that may have been billed is never tried again
-# on the next engine in the same call: it fails. "pnpm search:compare" runs both on our gold companies.
+# quota (HTTP 402, 403 with a credit message, 429), or failed without being billed. A fallback is kept in the
+# record's meta.fallback; a "skipped" step is written only when no engine answered. A call that may have
+# been billed is never tried again on the next engine in the same call: it fails. "pnpm search:compare" runs both on our gold companies.
 engines: [serper, claude]
 
 # Results asked for each query, and where the reader is. Turkey first; "en" is set per call for foreign sources.
