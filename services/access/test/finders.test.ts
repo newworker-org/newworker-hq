@@ -324,35 +324,35 @@ describe("findIdentifiers: values that touch", () => {
   // short address (best of 5 after a warm-up; 65 to 86 ms before). The limits allow about 4 times
   // that (10 ms for the short line, where a millisecond is noise). Before SW4, 2,000 such
   // characters took up to 1.1 s and 100 KB 58 s.
-  // The third number of each unit (T9b, 7 Dec 2026) bounds its constant factor: the 100 KB line's
-  // best time over the best time of 100 KB of plain prose read in turn with it (both feel the same
-  // load). It is twice the worst of 8 whole runs on a shared 4-core machine (load 0.3 to 4, some
-  // runs with a second test run beside); the factors seen run 3.2 (the phone units) to 18.8. It
+  // The third number of each unit (T9b, 8 Dec 2026) bounds its constant factor: the 100 KB line's
+  // best time over the best time of a plain character walk over 100 KB of prose, ten times, taken
+  // in turn with it (both feel the same load). It is twice the worst of 5 whole runs on a shared
+  // 4-core machine (load 0.5 to 1); the factors seen run 2.0 (the phone units) to 12.6. It
   // replaces an absolute 200 ms on the 100 KB line, which measured the runner as much as the walk
   // (217 ms once on GitHub, for a line that takes 10 to 15 ms here). A walk run three times fails
-  // every unit. The short line stays under 10 ms: its worst seen is 0.92 ms.
+  // 19 of the 20 units (not minified JSON). The short line stays under 10 ms: worst seen 0.92 ms.
   const JSON_ROW = `{"mail":"${MAIL}","card":"4111111111111111","tel":"05281234567"},`;
   const DENSE: [string, string, number][] = [
-    ["an e-mail glued to a card", "a@b.co4111111111111111", 23.1],
-    ["an @ before every short address", "@a.bc4", 24.8],
-    ["an address glued to a digit", "a@b.cd1", 25.9],
-    ["a card, a phone and a T.C. number glued", "41111111111111110528123456710000000146", 20.9],
-    ["minified JSON", JSON_ROW, 10.1],
-    ["an IBAN's head again and again, compact", "AD12", 17.4],
-    ["an IBAN's head again and again, in groups", "TR12 ", 30.8],
-    ["a T.C. number in a run of 12 digits", "x110000000146", 21.9],
-    ["a T.C. number with a digit glued on each side", "x7100000001460", 21.3],
-    ["runs of 14 digits", "x12345678901234", 15.7],
-    ["a phone written 90 with no plus", "x905281234567", 30.4],
-    ["a phone written 90 and spaced", "x90 528 123 45 67", 30.1],
-    ["90 and a space at every word", "x90 5", 17.2],
-    ["(90) and three spaces again and again", "x(90)   5", 5.7],
-    ["90 and three spaces again and again", "x90   5", 8.5],
-    ["(+90) and a space again and again", "x(+90) 5", 6.1],
-    ["(0090) and a space again and again", "x(0090) 5", 6.0],
-    ["90, a dash and spaces again and again", "x90 - 5", 8.7],
-    ["a lower-case IBAN's head again and again", "tr12", 18.1],
-    ["a lower-case IBAN glued to words", "iban tr140000000123456789012345tl", 12.1],
+    ["an e-mail glued to a card", "a@b.co4111111111111111", 16.8],
+    ["an @ before every short address", "@a.bc4", 19.9],
+    ["an address glued to a digit", "a@b.cd1", 19.1],
+    ["a card, a phone and a T.C. number glued", "41111111111111110528123456710000000146", 15.9],
+    ["minified JSON", JSON_ROW, 8.3],
+    ["an IBAN's head again and again, compact", "AD12", 13.4],
+    ["an IBAN's head again and again, in groups", "TR12 ", 25.3],
+    ["a T.C. number in a run of 12 digits", "x110000000146", 18.1],
+    ["a T.C. number with a digit glued on each side", "x7100000001460", 17.4],
+    ["runs of 14 digits", "x12345678901234", 12.3],
+    ["a phone written 90 with no plus", "x905281234567", 22.4],
+    ["a phone written 90 and spaced", "x90 528 123 45 67", 22.2],
+    ["90 and a space at every word", "x90 5", 12.9],
+    ["(90) and three spaces again and again", "x(90)   5", 4.4],
+    ["90 and three spaces again and again", "x90   5", 6.3],
+    ["(+90) and a space again and again", "x(+90) 5", 4.9],
+    ["(0090) and a space again and again", "x(0090) 5", 4.5],
+    ["90, a dash and spaces again and again", "x90 - 5", 8.9],
+    ["a lower-case IBAN's head again and again", "tr12", 12.8],
+    ["a lower-case IBAN glued to words", "iban tr140000000123456789012345tl", 9.2],
   ];
   const lineOf = (unit: string, length: number) =>
     unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
@@ -365,9 +365,9 @@ describe("findIdentifiers: values that touch", () => {
   // short line fits the processor's caches). The bound of 300 keeps twice the worst seen and fails
   // anything growing as n^1.46 or faster. (A ratio of 25,000 to 100,000 was tried first: linear 4,
   // quadratic 16, and the noise of a loaded machine reached 11.)
-  // The same machine at the same moment, without the finders: 100 KB of plain Örnek prose, with no digit and no @,
-  // cut into its words by one regular expression. It must not call the finders, or a slower walk would slow the
-  // reference too and the factor would not move.
+  // The same machine at the same moment, without the finders: 100 KB of plain Örnek prose, with no
+  // digit and no @, counted into words. It must not call the finders, or a slower walk would slow
+  // the reference too and the factor would not move.
   const PROSE = lineOf(
     "Örnek Mobilya'nın çalışanları her sabah siparişleri birlikte okur ve sıraya koyar. ",
     100_000,
@@ -380,10 +380,23 @@ describe("findIdentifiers: values that touch", () => {
       findIdentifiers(text, Number.POSITIVE_INFINITY);
       return performance.now() - t;
     };
+    // A walk of the same kind as the finders' (one character at a time, in JavaScript, with a test on
+    // each), so a different processor moves both alike. A regular expression ran 2.3 times as fast
+    // against the walk on GitHub's runner as here, and made the bound depend on the machine.
     const reference = () => {
       const t = performance.now();
-      if ((PROSE.match(/\p{L}+/gu)?.length ?? 0) < 10_000)
-        throw new Error("the prose is not prose");
+      let words = 0;
+      // ten times over, so the reference takes milliseconds, not a fraction of one
+      for (let r = 0; r < 10; r++) {
+        let inWord = false;
+        for (let k = 0; k < PROSE.length; k++) {
+          const c = PROSE.charCodeAt(k);
+          const letter = c > 64 && c !== 32 && c !== 46 && c !== 39 && c !== 44;
+          if (letter && !inWord) words++;
+          inWord = letter;
+        }
+      }
+      if (words < 100_000) throw new Error("the prose is not prose");
       return performance.now() - t;
     };
     time(short);
