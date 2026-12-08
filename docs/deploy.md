@@ -150,7 +150,8 @@ fails when it is not.
    Audience (AUD) Tag**. Keep it for step 10 as `CF_ACCESS_AUD`.
 
 The HQ checks the signed token from Access on every request, so a request that goes around
-Access is refused anyway. Access keeps strangers from even seeing the page.
+Access is refused anyway. The one exception is the share link's few paths (step 7a), which ask
+for the link's code instead. Access keeps strangers from even seeing the page.
 
 ## 7a. The share link: let a prospect in, and slow down guessing
 
