@@ -114,6 +114,8 @@ export function closeRequest(input: {
       data.push(`${g.key} / ${collapse(f.label)}: ${collapse(f.value)} [${f.state ?? "-"}]`);
     }
   }
+  if (input.card?.title) data.push(`title: ${collapse(input.card.title)} [found]`);
+  for (const tag of input.card?.tags ?? []) data.push(`tag: ${collapse(tag)} [found]`);
   let group: string | null = null;
   for (const f of input.facts) {
     if (f.grp !== group) {
@@ -134,6 +136,8 @@ export function closeRequest(input: {
       : input.packs.map((p) => `${p.pack}: ${p.labels.join(", ")}`)),
     `At most ${config.tagsMax} tags. A value is at most ${config.valueChars} characters.`,
     'Give the pack as {"name": "...", "refs": ["F5"]}, with the refs of the facts its types fit, or null.',
+    "The card's title, its tags and every value marked [found] are checked again each time: give again, with its refs, " +
+      "each one the facts still hold. One you do not give again is removed.",
     `Each fact carries a tag after its ref: ${STANDING_TAG.own} the company's own record, ` +
       `${STANDING_TAG.given} the site our team gave, ${STANDING_TAG.unconfirmed} a site found by the company's name.`,
     "A fact tagged as a site found by name may be about another company with the same name. " +
@@ -369,6 +373,32 @@ export function readClose(
     }
   }
 
+  // What an earlier close wrote and this reply does not give again: removed by mergeFound, counted here as a part with
+  // no refs. A part the reply gave again and code dropped is already counted under its own reason.
+  const gaveTitle = reply.title !== null && reply.title !== undefined;
+  if (card?.title && !gaveTitle) drop("no_refs");
+  const gaveTags = new Set(
+    (Array.isArray(reply.tags) ? reply.tags : []).flatMap((x) => {
+      const t = (x as Record<string, unknown> | null)?.text;
+      return typeof t === "string" ? [fold(t)] : [];
+    }),
+  );
+  for (const tag of card?.tags ?? []) if (!gaveTags.has(fold(tag))) drop("no_refs");
+  const gaveFields = new Set(
+    (Array.isArray(reply.fields) ? reply.fields : []).flatMap((x) => {
+      const r = (x ?? {}) as Record<string, unknown>;
+      return typeof r.group === "string" && typeof r.label === "string"
+        ? [`${r.group.trim()}/${fold(r.label)}`]
+        : [];
+    }),
+  );
+  for (const g of card?.groups ?? []) {
+    for (const f of g.fields) {
+      if (f.state !== "found" || f.value === null || f.value.trim() === "") continue;
+      if (!gaveFields.has(`${g.key}/${fold(f.label)}`)) drop("no_refs");
+    }
+  }
+
   const dropped = DROP_REASONS.reduce((n, k) => n + droppedWhy[k], 0);
   return { title, tags, fields, voice, pack, dropped, droppedWhy };
 }
@@ -391,8 +421,9 @@ const emptyCard = (): CompanyCard => ({
 
 /**
  * The stored card with the kept parts written in as found. A value our team typed (ours) and a confirmed one stay;
- * an older found value, or a field with no value, is replaced. "unreadable": the stored card is not a company card,
- * and is never replaced. `for_us` is never touched.
+ * an older found value, or a field with no value, is replaced. Every close checks again what an earlier one wrote: a
+ * found field this close did not keep is removed, and the title and the tags are this close's own (only a close writes
+ * them). "unreadable": the stored card is not a company card, and is never replaced. `for_us` is never touched.
  */
 export function mergeFound(
   stored: unknown,
@@ -409,6 +440,16 @@ export function mergeFound(
   let fields = 0;
   let keptOurs = 0;
   let keptConfirmed = 0;
+  const keep = new Set(kept.fields.map((k) => `${k.group}/${fold(k.label)}`));
+  for (const g of card.groups) {
+    g.fields = g.fields.filter(
+      (f) =>
+        f.state !== "found" ||
+        f.value === null ||
+        f.value.trim() === "" ||
+        keep.has(`${g.key}/${fold(f.label)}`),
+    );
+  }
   for (const k of kept.fields) {
     // A label is matched inside its own group only: a who value never lands in a group a share link shows, even
     // when an older card keeps that label in another group.
@@ -427,7 +468,8 @@ export function mergeFound(
     own?.fields.push({ label: k.label, value: k.value, state: "found" });
     fields += 1;
   }
-  if (card.title === null && kept.title !== null) card.title = kept.title;
+  card.title = kept.title;
+  card.tags = [];
   for (const tag of kept.tags) {
     if (card.tags.length >= tagsMax) break;
     if (!card.tags.some((x) => fold(x) === fold(tag))) card.tags.push(tag);
