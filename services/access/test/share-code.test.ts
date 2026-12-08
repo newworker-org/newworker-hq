@@ -31,7 +31,11 @@ describe("sixDigits", () => {
     for (let i = 0; i < N; i++) {
       const code = sixDigits();
       expect(code).toMatch(/^\d{6}$/);
-      for (let p = 0; p < 6; p++) (counts[p] as number[])[Number(code[p])]++;
+      for (let p = 0; p < 6; p++) {
+        const column = counts[p] as number[];
+        const digit = Number(code.charAt(p));
+        column[digit] = (column[digit] ?? 0) + 1;
+      }
     }
     for (const position of counts) {
       const expected = N / 10;
