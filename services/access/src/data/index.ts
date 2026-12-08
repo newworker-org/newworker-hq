@@ -1103,6 +1103,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           const rows = await tx.query<{ id: string; brainId: string }>(
             `select id::text, brain_id::text as "brainId" from task
               where worker = $1 and state = 'queued' and wake_at <= now() and brain_id is not null
+                and not exists (select 1 from brain b where b.id = task.brain_id and b.state = 'archived')
               order by wake_at limit 1`,
             [worker],
           );

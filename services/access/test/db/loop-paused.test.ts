@@ -5,11 +5,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
-import {
-  PAUSED_EVERY_MS,
-  pausedNotes,
-  WAIT_NOTE_MS,
-} from "../../src/work/loop.js";
+import { PAUSED_EVERY_MS, pausedNotes, WAIT_NOTE_MS } from "../../src/work/loop.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
@@ -17,10 +13,10 @@ const pool = nodePool(ACCESS_URL, () => {});
 const data: Data = createData(pool);
 afterAll(() => pool.end());
 
-async function brain() {
+async function brain(state = "target") {
   const r = await asOwner<{ id: string }>(
-    "insert into brain (kind, slug, name, state) values ('company', $1, 'Örnek Zeytin A.Ş.', 'target') returning id::text",
-    [unique("ornek-zeytin")],
+    "insert into brain (kind, slug, name, state) values ('company', $1, 'Örnek Zeytin A.Ş.', $2) returning id::text",
+    [unique("ornek-zeytin"), state],
   );
   return r[0]?.id as string;
 }
@@ -56,11 +52,10 @@ const notesOf = (task: string) =>
 
 const row = async (id: string) =>
   (
-    await asOwner<{
-      state: string;
-      attempts: number;
-      lease_until: Date | null;
-    }>("select state, attempts, lease_until from task where id = $1", [id])
+    await asOwner<{ state: string; attempts: number; lease_until: Date | null }>(
+      "select state, attempts, lease_until from task where id = $1",
+      [id],
+    )
   )[0];
 
 /** The data of this file: its own paused workers only, and a copy of its own for the throttle. */
@@ -126,13 +121,7 @@ describe("a paused worker with work due (T6)", () => {
       await task(a, w, 60, "done"),
     ];
     await pause(w);
-    expect(
-      await pausedNotes({
-        data: mine([w]),
-        clock: new TestClock(),
-        log: () => {},
-      }),
-    ).toBe(0);
+    expect(await pausedNotes({ data: mine([w]), clock: new TestClock(), log: () => {} })).toBe(0);
     for (const id of ids) expect(await notesOf(id)).toEqual([]);
   });
 
@@ -145,11 +134,7 @@ describe("a paused worker with work due (T6)", () => {
     await pause(one);
     await pause(two);
     expect(
-      await pausedNotes({
-        data: mine([one, two]),
-        clock: new TestClock(),
-        log: () => {},
-      }),
+      await pausedNotes({ data: mine([one, two]), clock: new TestClock(), log: () => {} }),
     ).toBe(2);
     expect(await notesOf(t1)).toHaveLength(1);
     expect(await notesOf(t2)).toHaveLength(1);
@@ -161,15 +146,21 @@ describe("a paused worker with work due (T6)", () => {
       writeStep: data.writeStep,
     };
     expect(
-      await pausedNotes({
-        data: broken,
-        clock: new TestClock(),
-        log: (l) => lines.push(l),
-      }),
+      await pausedNotes({ data: broken, clock: new TestClock(), log: (l) => lines.push(l) }),
     ).toBe(0);
-    expect(lines).toEqual([
-      "paused note failed, the next tick tries again: Örnek arıza",
-    ]);
+    expect(lines).toEqual(["paused note failed, the next tick tries again: Örnek arıza"]);
+  });
+
+  it("no note in an archived Brain: the oldest due task of a live Brain gets it", async () => {
+    const w = unique("ornek-arsiv");
+    const gone = await brain("archived");
+    const live = await brain();
+    const old = await task(gone, w, 3600);
+    const kept = await task(live, w, 60);
+    await pause(w);
+    expect(await pausedNotes({ data: mine([w]), clock: new TestClock(), log: () => {} })).toBe(1);
+    expect(await notesOf(old)).toEqual([]);
+    expect(await notesOf(kept)).toEqual([{ worker: w, ...NOTE }]);
   });
 
   it("the read runs at most once a minute: a second call within the minute does not read", async () => {
@@ -196,13 +187,12 @@ describe("a paused worker with work due (T6)", () => {
   let planted: string[] = [];
   it("at scale: 50 paused workers with 2,000 due tasks each, the read under 500 ms", async () => {
     const workers = Array.from({ length: 50 }, () => unique("ornek-olcek"));
-    planted = workers;
     const a = await brain();
+    planted = workers;
     try {
-      await asOwner(
-        `insert into worker_switch (worker, paused) select unnest($1::text[]), true`,
-        [workers],
-      );
+      await asOwner(`insert into worker_switch (worker, paused) select unnest($1::text[]), true`, [
+        workers,
+      ]);
       await asOwner(
         `insert into task (brain_id, worker, kind, trigger, budget_usd, state, wake_at)
          select $1, ($2::text[])[1 + i % 50], 'research', 'hand', 1, 'queued', now() - make_interval(secs => i)
@@ -229,21 +219,11 @@ describe("a paused worker with work due (T6)", () => {
       expect(round).toBeLessThan(3000);
     } finally {
       // Leave the shared database as it was found: its 100,000 tasks, their notes and the 50 paused workers.
-      await asOwner(
-        "delete from run_step where task_id in (select id from task where worker = any($1::text[]))",
-        [workers],
-        true,
-      );
-      await asOwner(
-        "delete from task where worker = any($1::text[])",
-        [workers],
-        true,
-      );
-      await asOwner(
-        "delete from worker_switch where worker = any($1::text[])",
-        [workers],
-        true,
-      );
+      const sql =
+        "delete from run_step where task_id in (select id from task where worker = any($1::text[]))";
+      await asOwner(sql, [workers], true);
+      await asOwner("delete from task where worker = any($1::text[])", [workers], true);
+      await asOwner("delete from worker_switch where worker = any($1::text[])", [workers], true);
       await asOwner("delete from brain where id = $1", [a], true);
     }
   }, 120_000);

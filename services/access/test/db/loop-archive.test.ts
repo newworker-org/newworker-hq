@@ -5,11 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import { work } from "../../src/data/tx.js";
 import { nodePool } from "../../src/platform/node.js";
-import {
-  ARCHIVE_BATCH,
-  ARCHIVE_EVERY_MS,
-  archiveRound,
-} from "../../src/work/loop.js";
+import { ARCHIVE_BATCH, ARCHIVE_EVERY_MS, archiveRound } from "../../src/work/loop.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
@@ -63,10 +59,7 @@ const row = async (id: string) =>
   )[0];
 
 /** Only this file's tasks are stopped: other files' archived Brains are left alone. */
-function stopsIn(
-  brains: string[],
-  calls: { n: number },
-): Pick<Data, "stopArchivedTasks"> {
+function stopsIn(brains: string[], calls: { n: number }): Pick<Data, "stopArchivedTasks"> {
   return {
     stopArchivedTasks: async (limit: number) => {
       calls.n += 1;
@@ -93,13 +86,9 @@ describe("an archived Brain in the loop (T6)", () => {
     const live = await brain();
     const a = await task(gone, w);
     const b = await task(live, w);
-    expect(
-      await data.takeTask({ workers: [w], leaseSeconds: 60, only: a }),
-    ).toBeNull();
+    expect(await data.takeTask({ workers: [w], leaseSeconds: 60, only: a })).toBeNull();
     expect(await row(a)).toMatchObject({ state: "queued", attempts: 0 });
-    expect(
-      (await data.takeTask({ workers: [w], leaseSeconds: 60, only: b }))?.id,
-    ).toBe(b);
+    expect((await data.takeTask({ workers: [w], leaseSeconds: 60, only: b }))?.id).toBe(b);
     expect(await data.takeTask({ workers: [w], leaseSeconds: 60 })).toBeNull();
   });
 
@@ -115,24 +104,11 @@ describe("an archived Brain in the loop (T6)", () => {
     const clock = new TestClock();
     const lines: string[] = [];
     const calls = { n: 0 };
-    const deps = {
-      data: stopsIn([gone, live], calls),
-      clock,
-      log: (l: string) => lines.push(l),
-    };
+    const deps = { data: stopsIn([gone, live], calls), clock, log: (l: string) => lines.push(l) };
     expect(await archiveRound(deps)).toBe(2);
-    expect(await row(queued)).toMatchObject({
-      state: "stopped",
-      handover: "brain archived",
-    });
-    expect(await row(waiting)).toMatchObject({
-      state: "stopped",
-      handover: "brain archived",
-    });
-    expect(await row(running)).toMatchObject({
-      state: "running",
-      handover: null,
-    });
+    expect(await row(queued)).toMatchObject({ state: "stopped", handover: "brain archived" });
+    expect(await row(waiting)).toMatchObject({ state: "stopped", handover: "brain archived" });
+    expect(await row(running)).toMatchObject({ state: "running", handover: null });
     expect(await row(done)).toMatchObject({ state: "done", handover: null });
     expect(await row(other)).toMatchObject({ state: "queued", handover: null });
     expect(lines).toEqual(["archived Brains: 2 tasks stopped"]);
@@ -144,10 +120,7 @@ describe("an archived Brain in the loop (T6)", () => {
     expect(await row(late)).toMatchObject({ state: "queued" });
     clock.move(1);
     expect(await archiveRound(deps)).toBe(1);
-    expect(await row(late)).toMatchObject({
-      state: "stopped",
-      handover: "brain archived",
-    });
+    expect(await row(late)).toMatchObject({ state: "stopped", handover: "brain archived" });
   });
 
   it("the data's own statement stops tasks of archived Brains only", async () => {
@@ -170,15 +143,9 @@ describe("an archived Brain in the loop (T6)", () => {
       },
     };
     expect(
-      await archiveRound({
-        data: broken,
-        clock: new TestClock(),
-        log: (l) => lines.push(l),
-      }),
+      await archiveRound({ data: broken, clock: new TestClock(), log: (l) => lines.push(l) }),
     ).toBe(0);
-    expect(lines).toEqual([
-      "archive round failed, the next one tries again: Örnek arıza",
-    ]);
+    expect(lines).toEqual(["archive round failed, the next one tries again: Örnek arıza"]);
   });
 
   let scaleBrains: string[] = [];
@@ -235,9 +202,7 @@ describe("an archived Brain in the loop (T6)", () => {
             order by t.wake_at, t.created_at limit 1 for update of t skip locked`,
           [[w]],
         );
-        const line = plan
-          .map((p) => p["QUERY PLAN"])
-          .find((l) => l.startsWith("Execution Time"));
+        const line = plan.map((p) => p["QUERY PLAN"]).find((l) => l.startsWith("Execution Time"));
         return Number(/([0-9.]+) ms/.exec(line ?? "")?.[1] ?? Number.NaN);
       };
       const before = await choose(false);
@@ -270,16 +235,8 @@ describe("an archived Brain in the loop (T6)", () => {
     } finally {
       // Leave the shared database as other files expect it, also when an assertion failed.
       scaleBrains = [...gone, ...live];
-      await asOwner(
-        "delete from task where brain_id = any($1::uuid[])",
-        [scaleBrains],
-        true,
-      );
-      await asOwner(
-        "delete from brain where id = any($1::uuid[])",
-        [scaleBrains],
-        true,
-      );
+      await asOwner("delete from task where brain_id = any($1::uuid[])", [scaleBrains], true);
+      await asOwner("delete from brain where id = any($1::uuid[])", [scaleBrains], true);
     }
   }, 120_000);
 

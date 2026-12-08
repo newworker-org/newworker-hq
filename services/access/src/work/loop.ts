@@ -31,20 +31,14 @@ export async function queueFollowUps(deps: {
     ...(deps.limit === undefined ? {} : { limit: deps.limit }),
   });
   if (round.kind === "busy") {
-    deps.log(
-      "follow-up tasks: the month's lock was busy; the next round tries again",
-    );
+    deps.log("follow-up tasks: the month's lock was busy; the next round tries again");
     return round;
   }
   for (const f of round.funded) {
-    deps.log(
-      `follow-up task ${f.task} of ${f.worker} queued with ${f.budgetUsd} dollars`,
-    );
+    deps.log(`follow-up task ${f.task} of ${f.worker} queued with ${f.budgetUsd} dollars`);
   }
   if (round.waiting.length > 0) {
-    deps.log(
-      `follow-up tasks: ${round.waiting.length} wait, the month has no room for them yet`,
-    );
+    deps.log(`follow-up tasks: ${round.waiting.length} wait, the month has no room for them yet`);
   }
   return round;
 }
@@ -66,11 +60,7 @@ export async function ownerRound(deps: {
 }): Promise<number> {
   if (typeof deps.data.recordsForOwner !== "function") return 0;
   const now = deps.clock.now().getTime();
-  if (
-    now - (ownerLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) <
-    OWNER_EVERY_MS
-  )
-    return 0;
+  if (now - (ownerLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) < OWNER_EVERY_MS) return 0;
   ownerLast.set(deps.data, now);
   let done = 0;
   try {
@@ -87,15 +77,11 @@ export async function ownerRound(deps: {
         b.id,
         rows.map((r) => ({
           id: r.id,
-          owner: findOwner(
-            { title: r.title, first: r.first, last: r.last },
-            r.sha256,
-          ),
+          owner: findOwner({ title: r.title, first: r.first, last: r.last }, r.sha256),
         })),
       );
     }
-    if (done > 0)
-      deps.log(`owner: ${done} records read for whose paper they are`);
+    if (done > 0) deps.log(`owner: ${done} records read for whose paper they are`);
   } catch (cause) {
     deps.log(
       `owner round failed, the next one tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
@@ -119,17 +105,12 @@ export async function tallyRound(deps: {
   log: (line: string) => void;
 }): Promise<number> {
   const now = deps.clock.now().getTime();
-  if (
-    now - (tallyLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) <
-    TALLY_EVERY_MS
-  )
-    return 0;
+  if (now - (tallyLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) < TALLY_EVERY_MS) return 0;
   tallyLast.set(deps.data, now);
   let folded = 0;
   try {
     for (const b of await deps.data.brainsForDrift()) {
-      if (await deps.data.tallyBacklog(b.id))
-        folded += await deps.data.tallyCompact(b.id);
+      if (await deps.data.tallyBacklog(b.id)) folded += await deps.data.tallyCompact(b.id);
     }
     if (folded > 0) deps.log(`counts: ${folded} delta rows folded`);
   } catch (cause) {
@@ -172,20 +153,12 @@ export async function abortRound(deps: {
 }): Promise<number> {
   if (!deps.files) return 0;
   const now = deps.clock.now().getTime();
-  if (
-    now - (abortLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) <
-    ABORT_EVERY_MS
-  )
-    return 0;
+  if (now - (abortLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) < ABORT_EVERY_MS) return 0;
   abortLast.set(deps.data, now);
   let done = 0;
   try {
     for (const b of await deps.data.brainsForDrift()) {
-      for (const u of await deps.data.staleUploads(
-        b.id,
-        UPLOAD_ABORT_DAYS,
-        ABORT_BATCH,
-      )) {
+      for (const u of await deps.data.staleUploads(b.id, UPLOAD_ABORT_DAYS, ABORT_BATCH)) {
         try {
           if (u.storage_key !== null && u.r2_upload_id !== null) {
             await deps.files.abortParts(u.storage_key, u.r2_upload_id);
@@ -201,10 +174,7 @@ export async function abortRound(deps: {
         }
       }
     }
-    if (done > 0)
-      deps.log(
-        `uploads: ${done} left sending for ${UPLOAD_ABORT_DAYS} days, aborted`,
-      );
+    if (done > 0) deps.log(`uploads: ${done} left sending for ${UPLOAD_ABORT_DAYS} days, aborted`);
   } catch (cause) {
     deps.log(
       `abort round failed, the next one tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
@@ -228,11 +198,7 @@ export async function archiveRound(deps: {
   log: (line: string) => void;
 }): Promise<number> {
   const now = deps.clock.now().getTime();
-  if (
-    now - (archiveLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) <
-    ARCHIVE_EVERY_MS
-  )
-    return 0;
+  if (now - (archiveLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) < ARCHIVE_EVERY_MS) return 0;
   archiveLast.set(deps.data, now);
   try {
     const stopped = (await deps.data.stopArchivedTasks(ARCHIVE_BATCH)).length;
@@ -254,7 +220,8 @@ export const PAUSED_EVERY_MS = 60_000;
 /**
  * Task T6: while a paused worker has work due, one note (reason "paused") on its oldest due task, at most once for
  * each worker in WAIT_NOTE_MS, so the screen can say who is paused after a reload. The task is not taken, leased
- * or changed. No due task: no note. The read runs at most once in PAUSED_EVERY_MS. Never throws: a failure is logged.
+ * or changed. No due task: no note. The read runs at most once in PAUSED_EVERY_MS. Never throws: a failure is
+ * logged.
  */
 export async function pausedNotes(deps: {
   data: Pick<Data, "duePausedTasks" | "writeStep">;
@@ -262,12 +229,8 @@ export async function pausedNotes(deps: {
   log: (line: string) => void;
 }): Promise<number> {
   const now = deps.clock.now();
-  if (
-    now.getTime() -
-      (pausedRoundLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) <
-    PAUSED_EVERY_MS
-  )
-    return 0;
+  const since = now.getTime() - (pausedRoundLast.get(deps.data) ?? Number.NEGATIVE_INFINITY);
+  if (since < PAUSED_EVERY_MS) return 0;
   pausedRoundLast.set(deps.data, now.getTime());
   const last = pausedLast.get(deps.data) ?? new Map<string, number>();
   pausedLast.set(deps.data, last);
@@ -275,11 +238,7 @@ export async function pausedNotes(deps: {
   try {
     for (const task of await deps.data.duePausedTasks()) {
       const key = `paused:${task.worker}`;
-      if (
-        now.getTime() - (last.get(key) ?? Number.NEGATIVE_INFINITY) <
-        WAIT_NOTE_MS
-      )
-        continue;
+      if (now.getTime() - (last.get(key) ?? Number.NEGATIVE_INFINITY) < WAIT_NOTE_MS) continue;
       try {
         await writeNote(deps.data, task, "paused", now);
         // Set after the write: a failed write is tried again on the next tick.
@@ -321,30 +280,21 @@ export async function reviewRound(deps: {
 }): Promise<number> {
   const config = deps.config ?? readReviewConfig();
   const now = deps.clock.now().getTime();
-  if (
-    now - (reviewLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) <
-    config.roundSeconds * 1000
-  )
+  if (now - (reviewLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) < config.roundSeconds * 1000)
     return 0;
   reviewLast.set(deps.data, now);
   let queued = 0;
   try {
     const since = new Date(now - config.lookBackDays * DAY_MS);
     for (const b of await deps.data.brainsForDrift()) {
-      for (const drop of await deps.data.review.roundBatches(
-        b.id,
-        since,
-        REVIEW_BATCHES,
-      )) {
+      for (const drop of await deps.data.review.roundBatches(b.id, since, REVIEW_BATCHES)) {
         const batchId = drop.id;
         try {
           const made = new Set(drop.tasks.map((t) => t.dedupe));
           const finals = drop.tasks.filter((t) => readKey(t.dedupe)?.final);
           // The last edition, when it is due, is the only one queued: a running edition beside it repeats it.
           if (drop.settled) {
-            const open = finals.some((t) =>
-              ["queued", "running", "waiting"].includes(t.state),
-            );
+            const open = finals.some((t) => ["queued", "running", "waiting"].includes(t.state));
             const last = finals.reduce((m, t) => Math.max(m, t.lastMs), 0);
             const waits =
               open ||
@@ -366,22 +316,12 @@ export async function reviewRound(deps: {
           }
           // A running edition, once for each step; none once a last edition has been asked for.
           const step = stepOf(drop.live, config.stepFactor);
-          if (
-            step > 0 &&
-            finals.length === 0 &&
-            !made.has(stepKey(batchId, step))
-          ) {
+          if (step > 0 && finals.length === 0 && !made.has(stepKey(batchId, step))) {
             if (
-              (await deps.data.review.queue(
-                b.id,
-                batchId,
-                stepKey(batchId, step),
-              )) === "queued"
+              (await deps.data.review.queue(b.id, batchId, stepKey(batchId, step))) === "queued"
             ) {
               queued += 1;
-              deps.log(
-                `review: an edition of drop ${batchId} queued at ${step} live facts`,
-              );
+              deps.log(`review: an edition of drop ${batchId} queued at ${step} live facts`);
             }
           }
         } catch (cause) {
@@ -418,40 +358,23 @@ export async function reportRound(deps: {
 }): Promise<number> {
   const config = deps.config ?? readReportConfig();
   const now = deps.clock.now().getTime();
-  if (
-    now - (reportLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) <
-    config.roundSeconds * 1000
-  )
+  if (now - (reportLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) < config.roundSeconds * 1000)
     return 0;
   reportLast.set(deps.data, now);
   let queued = 0;
   try {
     for (const b of await deps.data.brainsForDrift()) {
       try {
-        const state = await deps.data.reports.round(
-          b.id,
-          config.roundScopes,
-          config.autoPerDay,
-        );
+        const state = await deps.data.reports.round(b.id, config.roundScopes, config.autoPerDay);
         if (state.archived) continue;
         let auto = state.auto;
-        const queueIt = async (
-          at: ScopeKey,
-          edition: number,
-        ): Promise<void> => {
+        const queueIt = async (at: ScopeKey, edition: number): Promise<void> => {
           if (auto >= config.autoPerDay) return;
-          if (
-            await deps.data.reports.dedupeTaken(
-              reportDedupe(b.id, at, edition, 1),
-            )
-          )
-            return;
+          if (await deps.data.reports.dedupeTaken(reportDedupe(b.id, at, edition, 1))) return;
           if (!(await deps.data.reports.scopeState(b.id, at)).exists) return;
           const month = monthWindow(deps.clock.now());
           if (!(await deps.data.reports.monthRoom(month, MONTH_LOCK_WAIT_MS))) {
-            deps.log(
-              `reports: the month has no room; ${at.scope} of Brain ${b.id} waits`,
-            );
+            deps.log(`reports: the month has no room; ${at.scope} of Brain ${b.id} waits`);
             return;
           }
           const made = await deps.data.reports.queue(b.id, {
@@ -485,8 +408,7 @@ export async function reportRound(deps: {
         }
         for (const s of state.scopes) {
           if (auto >= config.autoPerDay) break;
-          if (now - s.writtenAt.getTime() < config.restHours * HOUR_MS)
-            continue;
+          if (now - s.writtenAt.getTime() < config.restHours * HOUR_MS) continue;
           const at: ScopeKey = { scope: s.scope, key: s.key };
           // roundScopes already left out a scope whose next edition has a first try, before any newSince walk.
           const fresh = await deps.data.reports.newSince(
@@ -536,18 +458,11 @@ const WAIT_WORDS = {
  */
 export async function waitNotes(
   deps: {
-    data: Pick<
-      Data,
-      "dueModelTask" | "dueHeldTask" | "taskWorker" | "writeStep"
-    >;
+    data: Pick<Data, "dueModelTask" | "dueHeldTask" | "taskWorker" | "writeStep">;
     clock: Clock;
     log: (line: string) => void;
   },
-  input: {
-    reason: keyof typeof WAIT_WORDS;
-    workers: string[];
-    tasks?: string[];
-  },
+  input: { reason: keyof typeof WAIT_WORDS; workers: string[]; tasks?: string[] },
 ): Promise<boolean> {
   try {
     const now = deps.clock.now();
@@ -571,11 +486,7 @@ export async function waitNotes(
       if (seen.has(task.brainId)) continue;
       seen.add(task.brainId);
       const key = `${input.reason}:${task.brainId}`;
-      if (
-        now.getTime() - (last.get(key) ?? Number.NEGATIVE_INFINITY) <
-        WAIT_NOTE_MS
-      )
-        continue;
+      if (now.getTime() - (last.get(key) ?? Number.NEGATIVE_INFINITY) < WAIT_NOTE_MS) continue;
       try {
         await writeNote(deps.data, task, input.reason, now);
         // Set after the write: a failed write is tried again on the next tick.
