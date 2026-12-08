@@ -7,7 +7,10 @@ const sentence = (n: number, end = ".") => {
   const words = "Örnek şirketin resmi unvanı ve sahibinin kim olduğu belgelerde açıkça yazmıyor";
   let s = "";
   while (Array.from(s).length < n) s += `${words} `;
-  return `${Array.from(s).slice(0, n - 1).join("").trimEnd()}${end}`;
+  return `${Array.from(s)
+    .slice(0, n - 1)
+    .join("")
+    .trimEnd()}${end}`;
 };
 
 describe("a report's line from a fact's body", () => {
@@ -41,7 +44,8 @@ describe("a report's line from a fact's body", () => {
 
 describe("a Reader's short label", () => {
   it("ends on a whole word, never inside one", () => {
-    const text = "Örnek Yapı: şirketin resmi unvanı, sahibinin kim olduğu ve kuruluş yılı belgelerde yok";
+    const text =
+      "Örnek Yapı: şirketin resmi unvanı, sahibinin kim olduğu ve kuruluş yılı belgelerde yok";
     const short = cutWord(text, 48);
     expect(Array.from(short).length).toBeLessThanOrEqual(48);
     expect(short.endsWith("…")).toBe(true);
