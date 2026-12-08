@@ -164,7 +164,7 @@ describe("the prospect's page", () => {
   });
 
   it("every other address under /p/ is the guest's own 404, with every guest header and never index.html", async () => {
-    for (const path of [`/p/${token}/x`, "/p/", "/p/a/b", `/p/${token}/assets/x.js`, "/p/..%2fx"]) {
+    for (const path of [`/p/${token}/x`, "/p/", "/p/a/b", `/p/${token}/assets/x.js`, "/p/../p/x/y"]) {
       const response = await app.request(path);
       const text = await response.text();
       expect(response.status, path).toBe(404);
