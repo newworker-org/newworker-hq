@@ -66,10 +66,13 @@ export function graderHandler(data: Data, config: GraderConfig, release: Release
       target.form === "meeting" ? target.taskId : target.id
     }`;
     let work: string;
+    // The level of what the call carries: a report's own level; else none stated (4, held back in a held Brain).
+    let level: 1 | 2 | 3 | 4 | undefined;
     const notes: string[] = [];
     if (target.form === "report") {
       const report = await data.grades.readReport(brainId, target.id, config.maxFacts);
       if (!report) throw new Error("no such report in this Brain");
+      level = report.level;
       if (report.factsLeftOut > 0) {
         notes.push(
           `${report.factsLeftOut} more cited facts are not shown, so some lines show fewer facts than they cite.`,
@@ -128,6 +131,7 @@ export function graderHandler(data: Data, config: GraderConfig, release: Release
           messages: [{ role: "user", content }],
           maxTokens: config.maxTokens,
           effort: "low",
+          level,
         },
         { target: where },
       );

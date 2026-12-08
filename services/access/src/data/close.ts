@@ -5,14 +5,24 @@
 // each other's fields.
 
 import type { CompanyCard } from "@hq/contracts";
+import { queueGrade } from "./grades.js";
 import { type NewStep, writeStep } from "./money.js";
-import { type SampleRow, scopeSample } from "./reports.js";
+import {
+  queueReport,
+  reportDedupe,
+  reportLockKey,
+  type SampleRow,
+  SPENT_SLACK,
+  scopeSample,
+} from "./reports.js";
 import { ROUND_KIND, ROUND_WORKER, roundOpenTasks } from "./rounds.js";
-import type { Tx } from "./tx.js";
+import { inBrain, type Tx } from "./tx.js";
 
 export const CLOSE_WORKER = "research-close";
 export const CLOSE_CARD_TARGET = "close card";
 export const CLOSE_GROUPS_TARGET = "close groups";
+export const CLOSE_REPORT_TARGET = "close report";
+export const CLOSE_GRADE_TARGET = "close grade";
 
 /** The statement that queues a close. Its budget is the close card's budget.usd ($3). */
 export const QUEUE_CLOSE_SQL = `insert into task (brain_id, worker, kind, trigger, asked_by, input, budget_usd, state, wake_at, dedupe)
@@ -199,4 +209,158 @@ export async function writeCloseCard(
     },
   });
   return { kind: "written", ...counts, packSet, packRefused, unreadable };
+}
+
+// ---------- W6B: the first report and its grade ----------
+
+const WHOLE = { scope: "brain" as const, key: "" };
+const OPEN_TRY = ["queued", "running", "waiting"];
+
+/** The Brain's live facts, from its counts (tally_sum `facts:live`), in one statement. */
+export function liveFacts(tx: Tx, brainId: string): Promise<number> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ n: number }>(
+      `select coalesce(sum(n), 0)::int as n from tally_sum
+        where brain_id = $1 and batch_id is null and key = 'facts:live'`,
+      [brainId],
+    );
+    return rows[0]?.n ?? 0;
+  });
+}
+
+/** The newest whole-Brain edition that is not a room edition, through report_latest. Null: there is none. */
+export const NEWEST_EDITION_SQL = `select id::text, edition from report
+      where brain_id = $1 and scope = 'brain' and scope_key = '' and not room
+      order by edition desc limit 1`;
+
+export function newestEdition(
+  tx: Tx,
+  brainId: string,
+): Promise<{ id: string; edition: number } | null> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ id: string; edition: number }>(NEWEST_EDITION_SQL, [brainId]);
+    return rows[0] ?? null;
+  });
+}
+
+/**
+ * Asks the reporter for the next whole-Brain edition, and writes the step that says so, all or none. Under the
+ * reporter's own write lock on the scope (data/reports.ts, writeScopeEdition), so the newest number cannot move under
+ * it. An edition already queued (reportRound's first edition) answers its open task: nothing is queued twice.
+ */
+export async function queueCloseReport(
+  tx: Tx,
+  brainId: string,
+  input: { rootId: string; tries: number },
+  step: NewStep,
+): Promise<{ edition: number; taskId: string }> {
+  await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+    reportLockKey(brainId, WHOLE),
+  ]);
+  const newest = await newestEdition(tx, brainId);
+  const edition = (newest?.edition ?? 0) + 1;
+  const root = await tx.query<{ asked_by: string | null }>(
+    "select asked_by::text from task where id = $1 and brain_id = $2",
+    [input.rootId, brainId],
+  );
+  const made = await queueReport(tx, brainId, {
+    ...WHOLE,
+    edition,
+    trigger: "hand",
+    askedBy: root[0]?.asked_by ?? null,
+    tries: input.tries,
+  });
+  await writeStep(tx, { ...step, message: { edition, task_id: made.taskId } });
+  return { edition, taskId: made.taskId };
+}
+
+/**
+ * Asks once more for edition `edition` when it is not written, no try of it is open and fewer than `tries` tries of it
+ * were made (the tasks that hold its dedupes). Under the reporter's write lock, as queueCloseReport; no step is written
+ * (the close's one `close report` step stays). Created false: nothing was queued.
+ */
+export async function askCloseReportAgain(
+  tx: Tx,
+  brainId: string,
+  input: { rootId: string; edition: number; tries: number },
+): Promise<{ created: boolean }> {
+  await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+    reportLockKey(brainId, WHOLE),
+  ]);
+  const newest = await newestEdition(tx, brainId);
+  if (newest !== null && newest.edition >= input.edition) return { created: false };
+  const dedupes = Array.from({ length: input.tries + SPENT_SLACK }, (_, i) =>
+    reportDedupe(brainId, WHOLE, input.edition, i + 1),
+  );
+  const made = await tx.query<{ n: number; open: boolean }>(
+    `select count(*)::int as n, coalesce(bool_or(state = any($3::text[])), false) as open
+       from task where dedupe = any($2::text[]) and brain_id = $1`,
+    [brainId, dedupes, OPEN_TRY],
+  );
+  const m = made[0];
+  if (!m || m.open || m.n >= input.tries) return { created: false };
+  const root = await tx.query<{ asked_by: string | null }>(
+    "select asked_by::text from task where id = $1 and brain_id = $2",
+    [input.rootId, brainId],
+  );
+  const again = await queueReport(tx, brainId, {
+    ...WHOLE,
+    edition: input.edition,
+    trigger: "hand",
+    askedBy: root[0]?.asked_by ?? null,
+    tries: input.tries,
+  });
+  return { created: again.created };
+}
+
+export type CloseEdition =
+  | { kind: "written"; reportId: string; edition: number }
+  | { kind: "open" }
+  | { kind: "none" };
+
+/**
+ * Whether edition `edition` (or a newer one) of the whole Brain is written, else whether a try of it is still open.
+ * One statement: the newest edition through report_latest, the tries by their dedupes (point look-ups).
+ */
+export async function closeEdition(
+  tx: Tx,
+  brainId: string,
+  edition: number,
+  tries: number,
+): Promise<CloseEdition> {
+  const dedupes = Array.from({ length: tries + SPENT_SLACK }, (_, i) =>
+    reportDedupe(brainId, WHOLE, edition, i + 1),
+  );
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{ id: string | null; edition: number | null; open: boolean }>(
+      `select n.id, n.edition,
+              exists (select 1 from task t where t.dedupe = any($2::text[]) and t.brain_id = $1
+                         and t.state = any($3::text[])) as open
+         from (select 1) one
+         left join lateral (${NEWEST_EDITION_SQL}) n on true`,
+      [brainId, dedupes, OPEN_TRY],
+    ),
+  );
+  const row = rows[0];
+  if (row?.id && row.edition !== null && row.edition >= edition) {
+    return { kind: "written", reportId: row.id, edition: row.edition };
+  }
+  return row?.open ? { kind: "open" } : { kind: "none" };
+}
+
+/** Queues the grade of the close's edition against research-close's rubric, and the step that says so, all or none. */
+export async function queueCloseGrade(
+  tx: Tx,
+  brainId: string,
+  input: { closeTaskId: string; cardN: number; reportId: string },
+  step: NewStep,
+): Promise<string> {
+  const id = await queueGrade(tx, brainId, {
+    taskId: input.closeTaskId,
+    worker: CLOSE_WORKER,
+    cardN: input.cardN,
+    reportId: input.reportId,
+  });
+  await writeStep(tx, { ...step, message: { report_id: input.reportId, task_id: id } });
+  return id;
 }

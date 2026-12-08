@@ -8,11 +8,23 @@
 //   card   one CLOSE call fills the card's found fields and picks the pack; code keeps what its facts hold
 //          (close-rules.ts) and writes card, pack and step in one piece of work ("wrote close card").
 //   groups the Brain's untyped things that share a hint become proposals for a person ("ran close groups").
+//   report (W6B) the next whole-Brain edition is asked of the reporter ("queued close report"), unless the Brain
+//          holds fewer than report_min_facts live facts.
+//   wait   while a try of that edition is open and fewer than report_wait_minutes have passed: later. Every try ended
+//          and fewer than report_tries made: the next try is asked (no second step), later.
+//   grade  the edition is graded against this card's rubric ("queued close grade"). An ordinary edition is frozen when
+//          written (B6B), so it needs no approval.
 // Facts, the Brain's name and the card's values reach the model only between the fence lines. Steps, input and
 // handover hold ids and numbers only.
 
 import { companyCard } from "@hq/contracts";
-import { CLOSE_CARD_TARGET, CLOSE_GROUPS_TARGET, CLOSE_WORKER } from "../data/close.js";
+import {
+  CLOSE_CARD_TARGET,
+  CLOSE_GRADE_TARGET,
+  CLOSE_GROUPS_TARGET,
+  CLOSE_REPORT_TARGET,
+  CLOSE_WORKER,
+} from "../data/close.js";
 import type { Data } from "../data/index.js";
 import type { NewStep } from "../data/money.js";
 import { askOnce } from "./batch-report.js";
@@ -196,6 +208,111 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
       });
     }
 
-    return { handover: closeHandover(fields, packSet, proposed) };
+    // ---------- W6B: the next whole-Brain edition, then its grade ----------
+    const action = (verb: string, target: string): NewStep => ({
+      taskId: task.id,
+      worker: CLOSE_WORKER,
+      workerVersion: card.version,
+      kind: "action",
+      verb,
+      target,
+      state: "ok",
+      model: null,
+      tokensIn: null,
+      tokensOut: null,
+      tokensCacheRead: null,
+      tokensCacheWrite: null,
+      tokensCacheWrite1h: null,
+      costUsd: "0",
+      ms: null,
+      error: null,
+      message: null,
+      at: tools.now(),
+    });
+    const lost = (what: string) =>
+      new Error(`the task is no longer this runner's: ${what} was not queued`);
+    const report = { edition: 0, asked: false, graded: false };
+    const end = () => ({ handover: closeHandover(fields, packSet, proposed, report) });
+
+    const graded = has("queued", CLOSE_GRADE_TARGET);
+    const asked = has("queued", CLOSE_REPORT_TARGET);
+    if (asked) {
+      report.edition = counted(asked.message, "edition");
+      report.asked = true;
+    }
+    if (graded) {
+      report.graded = true;
+      return end();
+    }
+    if (has("skipped", CLOSE_REPORT_TARGET)) return end();
+
+    if (!asked) {
+      const facts = await data.close.liveFacts(brainId);
+      if (facts < config.reportMinFacts) {
+        await tools.step({
+          kind: "note",
+          verb: "skipped",
+          state: "skipped",
+          target: CLOSE_REPORT_TARGET,
+          message: { facts },
+        });
+        return end();
+      }
+      const made = await data.close.queueReport(
+        brainId,
+        { taskId: task.id, attempts: task.attempts },
+        { rootId, tries: config.reportTries },
+        action("queued", CLOSE_REPORT_TARGET),
+      );
+      if (made === null) throw lost("the edition");
+      report.edition = made.edition;
+      report.asked = true;
+    }
+
+    const edition = await data.close.edition(brainId, report.edition, config.reportTries);
+    if (edition.kind !== "written") {
+      const askedAt = asked?.at.getTime() ?? tools.now().getTime();
+      const waited = tools.now().getTime() - askedAt;
+      const waiting = waited < config.reportWaitMinutes * 60_000;
+      if (edition.kind === "open" && waiting) {
+        return {
+          handover: "waiting for the edition",
+          later: { seconds: config.waitSeconds },
+        };
+      }
+      if (waiting) {
+        // Every try ended and none wrote the edition: the next try while report_tries are left. No second step.
+        const again = await data.close.askReportAgain(
+          brainId,
+          { taskId: task.id, attempts: task.attempts },
+          { rootId, edition: report.edition, tries: config.reportTries },
+        );
+        if (again === null) throw lost("the next try");
+        if (again.created) {
+          return {
+            handover: "waiting for the edition",
+            later: { seconds: config.waitSeconds },
+          };
+        }
+      }
+      await tools.step({
+        kind: "note",
+        verb: "skipped",
+        state: "skipped",
+        target: CLOSE_REPORT_TARGET,
+        message: { edition: report.edition },
+      });
+      return end();
+    }
+
+    const grade = await data.close.queueGrade(
+      brainId,
+      { taskId: task.id, attempts: task.attempts },
+      { closeTaskId: task.id, cardN: card.version, reportId: edition.reportId },
+      action("queued", CLOSE_GRADE_TARGET),
+    );
+    if (grade === null) throw lost("the grade");
+    report.graded = true;
+    return end();
   };
 }
