@@ -41,7 +41,8 @@ RUN apt-get update \
  && apt-get install --yes --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
-    /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
+    /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-* \
+    /usr/local/bin/docker-entrypoint.sh
 COPY --from=build --chmod=a+rX,go-w /build/out/work-run.mjs /app/services/access/dist/cli/work-run.mjs
 COPY --chmod=a+rX,go-w config /app/config
 COPY --chmod=a+rX,go-w workers /app/workers
