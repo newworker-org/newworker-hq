@@ -41,7 +41,7 @@ export function createHandlers(
     ...HANDLERS,
     matcher: matcherHandler(data, shared),
     sorter: sorterHandler(data, sorter),
-    "research-plan": researchPlan(research),
+    "research-plan": researchPlan(research, close),
     grader: graderHandler(data, grader, release),
     "change-apply": changeApplyHandler(data),
     duzeltici: duzelticiHandler(data, duzeltici),

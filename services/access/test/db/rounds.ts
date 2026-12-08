@@ -940,6 +940,62 @@ export function roundTests() {
         expect(await take({ [w]: handler }, t)).toEqual({ kind: "idle" });
       });
 
+      describe("wake on the event (R4)", () => {
+        const sleeping = async (brain: string, worker: string, parent: string | null = null) =>
+          (
+            await owner<{ id: string }>(
+              `insert into task (brain_id, worker, kind, trigger, budget_usd, state, wake_at, parent_id)
+               values ($1, $2, 'research', 'hand', 1, 'queued', now() + interval '1 hour', $3)
+               returning id::text`,
+              [brain, worker, parent],
+            )
+          )[0]?.id ?? "";
+        const asleep = async (id: string) =>
+          (
+            await owner<{ asleep: boolean }>("select wake_at > now() as asleep from task where id = $1", [
+              id,
+            ])
+          )[0]?.asleep;
+        const running = async (brain: string, w: string) => {
+          const t = await queued(brain, w);
+          await owner(
+            "update task set state = 'running', attempts = 1, lease_until = now() + interval '1 minute' where id = $1",
+            [t],
+          );
+          return t;
+        };
+
+        it("a task ending wakes the same Brain's waiting root and close, and no other Brain's", async () => {
+          const { id: brain } = await newBrain();
+          const { id: other } = await newBrain();
+          const w = await plainWorker();
+          const root = await sleeping(brain, "research-plan");
+          const close = await sleeping(brain, "research-close", root);
+          const foreign = await sleeping(other, "research-close");
+          const t = await running(brain, w);
+          expect(await data.endRun({ id: t, attempts: 1 }, "done", "ok")).toBe(true);
+          expect(await asleep(root)).toBe(false);
+          expect(await asleep(close)).toBe(false);
+          expect(await asleep(foreign)).toBe(true);
+        });
+
+        it("a task that only sleeps again wakes nothing", async () => {
+          const { id: brain } = await newBrain();
+          const w = await plainWorker();
+          const close = await sleeping(brain, "research-close");
+          const t = await running(brain, w);
+          expect(await data.endLater({ id: t, attempts: 1 }, 60, "later")).toBe(true);
+          expect(await asleep(close)).toBe(true);
+        });
+
+        it("a Brain with no round has nothing to wake", async () => {
+          const { id: brain } = await newBrain();
+          const w = await plainWorker();
+          const t = await running(brain, w);
+          expect(await data.endRun({ id: t, attempts: 1 }, "done", "ok")).toBe(true);
+        });
+      });
+
       it("keeps its count after a take whose lease lapsed, so MAX_TAKES still counts", async () => {
         const { id: brain } = await newBrain();
         const w = await plainWorker();
@@ -1284,6 +1340,58 @@ export function roundTests() {
         expect((await taskRow(root))?.handover).toContain(
           "answered nothing and queued nothing new",
         );
+      });
+
+      it("a pass whose PICK chose nothing is checked in the same take, no wait (R4)", async () => {
+        const { id: brain } = await newBrain();
+        const root = await newRound(brain, { depth: "standard" });
+        behave.pick = () => [];
+        const { state } = await turn(root);
+        expect(state).toBe("done");
+        const steps = await stepsOf(root);
+        expect(steps.filter((s) => s.target === "round pass 1 reads")).toHaveLength(1);
+        expect(steps.filter((s) => s.verb === "checked").map((s) => s.target)).toEqual([
+          "round pass 1",
+        ]);
+        expect(steps.some((s) => s.target === "round pass 1 waiting")).toBe(false);
+      });
+
+      it("PLAN and PICK hold the web address line, given or not given (R4)", async () => {
+        const GIVEN = "Web address given by our team: ornek-deneme.example.";
+        const NONE = "No web address was given.";
+        const asked = async (web: string | null) => {
+          const { id: brain } = await newBrain();
+          if (web !== null)
+            await owner("update brain set card = $2::jsonb where id = $1", [
+              brain,
+              JSON.stringify({
+                title: null,
+                tags: [],
+                groups: [{ key: "who", fields: [{ label: "Web sitesi", value: web, state: "ours" }] }],
+                voice: null,
+                for_us: [],
+              }),
+            ]);
+          const root = await newRound(brain);
+          const before = fake.sent.length;
+          await turn(root);
+          return fake.sent
+            .slice(before)
+            .filter((r) => /^STEP: (PLAN|PICK)/.test(lastUser(r)))
+            .map(lastUser);
+        };
+        const without = await asked(null);
+        expect(without.length).toBeGreaterThanOrEqual(2);
+        for (const t of without) {
+          expect(t).toContain(NONE);
+          expect(t).not.toContain(GIVEN);
+        }
+        const withGiven = await asked("www.ornek-deneme.example");
+        expect(withGiven.length).toBeGreaterThanOrEqual(2);
+        for (const t of withGiven) {
+          expect(t).toContain(GIVEN);
+          expect(t).not.toContain(NONE);
+        }
       });
 
       it("NEXT gives no query: the round ends, and says so", async () => {

@@ -13,7 +13,7 @@ depths:
   deep:     { passes: 4, queries_per_question: 3, reads_per_question: 4 }
 candidates_per_question: 2   # the plan sees up to questions x this candidates
 gap_max_level: 2             # gaps above this level never become questions (they would reach a search engine)
-settle_check_seconds: 90     # how long a round waits before it looks whether its pages are read (60 to 3600)
+settle_check_seconds: 90     # fallback: how long a round waits before it looks whether its pages are read (60 to 3600). A task of the Brain ending wakes it at once (data/loop.ts endRun)
 settle_max_minutes: 20       # a pass is settled after this long, whatever is still queued
 stop_at_percent: 85          # stop planning once the round has spent or holds this share of its cap
 searches_at_once: 4
