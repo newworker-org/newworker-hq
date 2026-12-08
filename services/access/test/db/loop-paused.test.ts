@@ -38,7 +38,14 @@ const pause = (w: string, paused = true) =>
   );
 
 const notesOf = (task: string) =>
-  asOwner<{ worker: string; kind: string; verb: string; state: string; reason: string; error: string }>(
+  asOwner<{
+    worker: string;
+    kind: string;
+    verb: string;
+    state: string;
+    reason: string;
+    error: string;
+  }>(
     "select worker, kind, verb, state, reason, error from run_step where task_id = $1 order by n",
     [task],
   );
@@ -123,7 +130,9 @@ describe("a paused worker with work due (T6)", () => {
     const t2 = await task(a, two, 60);
     await pause(one);
     await pause(two);
-    expect(await pausedNotes({ data: mine([one, two]), clock: new TestClock(), log: () => {} })).toBe(2);
+    expect(
+      await pausedNotes({ data: mine([one, two]), clock: new TestClock(), log: () => {} }),
+    ).toBe(2);
     expect(await notesOf(t1)).toHaveLength(1);
     expect(await notesOf(t2)).toHaveLength(1);
     const lines: string[] = [];
@@ -133,17 +142,18 @@ describe("a paused worker with work due (T6)", () => {
       },
       writeStep: data.writeStep,
     };
-    expect(await pausedNotes({ data: broken, clock: new TestClock(), log: (l) => lines.push(l) })).toBe(0);
+    expect(
+      await pausedNotes({ data: broken, clock: new TestClock(), log: (l) => lines.push(l) }),
+    ).toBe(0);
     expect(lines).toEqual(["paused note failed, the next tick tries again: Örnek arıza"]);
   });
 
   it("at scale: 50 paused workers with 2,000 due tasks each, the read under 500 ms", async () => {
     const workers = Array.from({ length: 50 }, () => unique("ornek-olcek"));
     const a = await brain();
-    await asOwner(
-      `insert into worker_switch (worker, paused) select unnest($1::text[]), true`,
-      [workers],
-    );
+    await asOwner(`insert into worker_switch (worker, paused) select unnest($1::text[]), true`, [
+      workers,
+    ]);
     await asOwner(
       `insert into task (brain_id, worker, kind, trigger, budget_usd, state, wake_at)
        select $1, ($2::text[])[1 + i % 50], 'research', 'hand', 1, 'queued', now() - make_interval(secs => i)
