@@ -15,6 +15,7 @@ import { BrainSoon, Rules, Teams } from "./places/Soon.js";
 import { BrainReport, GroupReport, OwnReport, ThingReport } from "./reports/Places.js";
 import { Review } from "./review/Review.js";
 import { Gate } from "./shell/Gate.js";
+import { TracePage } from "./trace/TracePage.js";
 import { Bekleyen } from "./waiting/Bekleyen.js";
 import { KIND_FILTERS, type KindFilter } from "./waiting/words.js";
 
@@ -105,6 +106,8 @@ const routeTree = root.addChildren([
   at("ask", AskPage),
   at("teams", Teams),
   at("rules", Rules),
+  // One task and what it did, step by step (T3). Anything but a uuid is the not-found place.
+  at("tasks/$id", TracePage),
 ]);
 
 export function makeRouter(history?: RouterHistory) {

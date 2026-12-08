@@ -1,6 +1,6 @@
 // What the screen keeps of the access service's answers, and when it asks again.
 
-import type { CardReply } from "@hq/contracts";
+import type { CardReply, taskTrace } from "@hq/contracts";
 import {
   MutationCache,
   QueryCache,
@@ -11,7 +11,9 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { useRef } from "react";
+import type { z } from "zod";
 import type { MapReply } from "../map/types.js";
+import { RUNNING_MS } from "../shell/wait.js";
 import { api, type FailureCode, failureCode, type QueueFilter } from "./client.js";
 
 export const meQuery = queryOptions({ queryKey: ["me"], queryFn: api.me });
@@ -184,3 +186,21 @@ export const changesQuery = (
 /** One change set: its counts by action and its first ten lines. */
 export const changeQuery = (slug: string, id: string) =>
   queryOptions({ queryKey: ["changes", slug, "set", id], queryFn: () => api.change(slug, id) });
+
+/** Asked again every 3 s while the task is open, or its newest step is younger than RUNNING_MS (T3). */
+export const TRACE_EVERY_MS = 3_000;
+export function traceAlive(task: z.infer<typeof taskTrace>["task"], now = Date.now()): boolean {
+  if (task.state === "queued" || task.state === "running" || task.state === "waiting") return true;
+  const newest = task.steps.reduce((most, step) => Math.max(most, Date.parse(step.at)), 0);
+  return newest > 0 && now - newest < RUNNING_MS;
+}
+/** One task and its trace: GET /api/tasks/:id. */
+export const traceQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["tasks", id],
+    queryFn: () => api.trace(id),
+    refetchInterval: (query) => {
+      const task = query.state.data?.task;
+      return task !== undefined && traceAlive(task) ? TRACE_EVERY_MS : false;
+    },
+  });

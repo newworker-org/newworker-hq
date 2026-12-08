@@ -69,6 +69,7 @@ import {
   stepsReply,
   storageReply,
   taskStarted,
+  taskTrace,
   teamsReply,
   thingClaimsReply,
   thingSheet,
@@ -216,6 +217,8 @@ export const api = {
   // The teams and what each holds now (contract C6). The route comes with the teams task: until it
   // does, the call fails and the bar and the rail leave the numbers out.
   teams: () => ask(teamsReply, "/teams"),
+  // One task and its trace (C6, T3): its steps and those of the tasks below it.
+  trace: async (id: string) => ask(taskTrace, `/tasks/${anId(id)}`),
   // Ask: the list of conversations and one conversation's turn lines (docs/contracts/api.md).
   conversations: async (slug: string) => {
     if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
