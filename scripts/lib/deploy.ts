@@ -10,6 +10,8 @@ import { isLocalDatabase } from "./logins.js";
 
 /** What the Hyperdrive config is called on Cloudflare. It signs in as hq_access. */
 export const HYPERDRIVE_NAME = "hq-access";
+/** The second Hyperdrive config: it signs in as hq_guest, for the share link's two calls only. */
+export const GUEST_HYPERDRIVE_NAME = "hq-guest";
 /** The id in services/access/wrangler.jsonc that the deploy replaces. Not a real id. */
 export const PLACEHOLDER_ID = "00000000000000000000000000000000";
 /** The HQ's own address, also in services/access/wrangler.jsonc. */
@@ -24,6 +26,8 @@ export type Target = {
   name: "production" | "staging";
   host: string;
   hyperdrive: string;
+  /** The Hyperdrive config of the hq_guest login (binding HYPERDRIVE_GUEST). */
+  guestHyperdrive: string;
   /** The wrangler environment: none for production. */
   wranglerEnv: string | null;
 };
@@ -31,12 +35,14 @@ export const PRODUCTION: Target = {
   name: "production",
   host: HQ_HOST,
   hyperdrive: HYPERDRIVE_NAME,
+  guestHyperdrive: GUEST_HYPERDRIVE_NAME,
   wranglerEnv: null,
 };
 export const STAGING: Target = {
   name: "staging",
   host: "hq-staging.newworker.site",
   hyperdrive: "hq-staging",
+  guestHyperdrive: "hq-guest-staging",
   wranglerEnv: "staging",
 };
 /** DEPLOY_TARGET: "staging", or empty/"production". Anything else stops. */
@@ -146,23 +152,50 @@ async function cloudflare<T>(
   return parsed.result;
 }
 
+/** The two logins a Hyperdrive config may sign in as. */
+export type HyperdriveLogin = "hq_access" | "hq_guest";
+
+type EnsureOptions = {
+  fetcher: Fetch;
+  token: string;
+  accountId: string;
+  origin: Origin;
+  say: (line: string) => void;
+  target?: Target;
+};
+
 /**
  * Makes the Hyperdrive config "hq-access", or puts it right: the direct database address,
  * signed in as hq_access, caching off. Caching is off because Live asks every second and must
  * see new steps, and because a cached answer is not a question the database's seal was asked.
  * Read back afterwards, so a change Cloudflare ignored stops the deploy. Answers the id.
  */
-export async function ensureHyperdrive(options: {
-  fetcher: Fetch;
-  token: string;
-  accountId: string;
-  origin: Origin;
-  accessPassword: string;
-  say: (line: string) => void;
-  target?: Target;
-}): Promise<string> {
+export async function ensureHyperdrive(
+  options: EnsureOptions & { accessPassword: string },
+): Promise<string> {
+  return ensureConfig(options, "hq_access", options.accessPassword);
+}
+
+/**
+ * Makes the Hyperdrive config "hq-guest" ("hq-guest-staging" on staging), or puts it right:
+ * the same direct address, signed in as hq_guest, caching off. Only the share link's two
+ * calls use it (binding HYPERDRIVE_GUEST). Caching is off for a further reason here: a cached
+ * read could hand one link's answer to another request. Read back like the first. Answers the id.
+ */
+export async function ensureGuestHyperdrive(
+  options: EnsureOptions & { guestPassword: string },
+): Promise<string> {
+  return ensureConfig(options, "hq_guest", options.guestPassword);
+}
+
+async function ensureConfig(
+  options: EnsureOptions,
+  login: HyperdriveLogin,
+  password: string,
+): Promise<string> {
   const { fetcher, token, accountId, origin, say } = options;
-  const hyperdriveName = (options.target ?? PRODUCTION).hyperdrive;
+  const target = options.target ?? PRODUCTION;
+  const hyperdriveName = login === "hq_guest" ? target.guestHyperdrive : target.hyperdrive;
   if (!/^[0-9a-f]{32}$/.test(accountId)) {
     throw new DeployError(
       "CLOUDFLARE_ACCOUNT_ID must be 32 small hex letters, as the dashboard shows it.",
@@ -176,8 +209,8 @@ export async function ensureHyperdrive(options: {
       host: origin.host,
       port: origin.port,
       database: origin.database,
-      user: "hq_access",
-      password: options.accessPassword,
+      user: login,
+      password,
     },
     caching: { disabled: true },
   };
@@ -202,8 +235,7 @@ export async function ensureHyperdrive(options: {
   const now = await cloudflare<HyperdriveConfig>(fetcher, token, "GET", `${base}/${id}`);
   const wrong: string[] = [];
   if (now.caching?.disabled !== true) wrong.push("caching is not off");
-  if (now.origin?.user !== "hq_access")
-    wrong.push(`it signs in as ${now.origin?.user ?? "nobody"}`);
+  if (now.origin?.user !== login) wrong.push(`it signs in as ${now.origin?.user ?? "nobody"}`);
   if (now.origin?.host !== origin.host) wrong.push("it points at another host");
   if (now.origin?.database !== origin.database) wrong.push("it names another database");
   if (wrong.length > 0) {
@@ -211,7 +243,7 @@ export async function ensureHyperdrive(options: {
       `The Hyperdrive config ${id} is not as it was asked to be: ${wrong.join(", ")}.`,
     );
   }
-  say(`hyperdrive: ${origin.host}/${origin.database} as hq_access, caching off`);
+  say(`hyperdrive: ${origin.host}/${origin.database} as ${login}, caching off`);
   return id;
 }
 
@@ -253,16 +285,27 @@ function once(text: string, from: string, to: string): string {
 /** Where the section "env" starts in services/access/wrangler.jsonc: it is the last key. */
 const ENV_SECTION = '\n  "env": {';
 
+/** A Hyperdrive binding with the placeholder id, as services/access/wrangler.jsonc writes it. */
+function placeholderBinding(binding: string): string {
+  return `{ "binding": "${binding}", "id": "${PLACEHOLDER_ID}" }`;
+}
+
 /**
- * services/access/wrangler.jsonc with the Hyperdrive id and the two Access values filled in.
- * The text is changed in three exact places, so the comments stay and nothing else moves.
+ * services/access/wrangler.jsonc with the two Hyperdrive ids (HYPERDRIVE, as hq_access, and
+ * HYPERDRIVE_GUEST, as hq_guest) and the two Access values filled in. The text is changed in
+ * four exact places, so the comments stay and nothing else moves.
  * The file has the production settings first and the section "env" (staging) last: a staging
  * deploy fills in the places inside "env", a production deploy the places before it, and the
  * other part keeps its placeholders.
  */
 export function deployConfig(
   template: string,
-  values: { hyperdriveId: string; teamDomain: string; audience: string },
+  values: {
+    hyperdriveId: string;
+    guestHyperdriveId: string;
+    teamDomain: string;
+    audience: string;
+  },
   target: Target = PRODUCTION,
 ): string {
   const at = template.indexOf(ENV_SECTION);
@@ -277,8 +320,13 @@ export function deployConfig(
   const fill = (part: string) => {
     let text = once(
       part,
-      `"id": "${PLACEHOLDER_ID}"`,
-      `"id": ${JSON.stringify(values.hyperdriveId)}`,
+      placeholderBinding("HYPERDRIVE"),
+      `{ "binding": "HYPERDRIVE", "id": ${JSON.stringify(values.hyperdriveId)} }`,
+    );
+    text = once(
+      text,
+      placeholderBinding("HYPERDRIVE_GUEST"),
+      `{ "binding": "HYPERDRIVE_GUEST", "id": ${JSON.stringify(values.guestHyperdriveId)} }`,
     );
     text = once(
       text,

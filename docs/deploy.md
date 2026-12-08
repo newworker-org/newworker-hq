@@ -4,8 +4,10 @@ This puts the HQ on https://hq.newworker.site. You set up five accounts by hand,
 workflow in GitHub does the rest, and you can run it again whenever you like.
 
 What runs where: the HQ page and its API run as one Cloudflare Worker. The database is Neon in
-Frankfurt, reached through Cloudflare Hyperdrive. Cloudflare Access stands in front: only the two
-listed e-mail addresses get in, with a code sent by e-mail. Kept files go into one R2 bucket in
+Frankfurt, reached through Cloudflare Hyperdrive: the config `hq-access` for the HQ, and
+`hq-guest` for share links only, both made by the workflow. Cloudflare Access stands in front:
+only the two listed e-mail addresses get in, with a code sent by e-mail. The one way past it is a
+share link's page, on a few paths only (step 7a). Kept files go into one R2 bucket in
 the EU. The file reader (the record service) runs in a Cloudflare container in the EU, with the
 R2 key you make in step 9. A second, small Worker, `hq-record`, keeps that container running.
 It has no address: nobody can call it, and it never calls the HQ.
@@ -148,7 +150,61 @@ fails when it is not.
    Audience (AUD) Tag**. Keep it for step 10 as `CF_ACCESS_AUD`.
 
 The HQ checks the signed token from Access on every request, so a request that goes around
-Access is refused anyway. Access keeps strangers from even seeing the page.
+Access is refused anyway. The one exception is the share link's few paths (step 7a), which ask
+for the link's code instead. Access keeps strangers from even seeing the page.
+
+## 7a. The share link: let a prospect in, and slow down guessing
+
+A prospect opens a share link (`/p/...`) with no sign-in. So Cloudflare Access must let those
+few paths through, and nothing else. And a rule must slow down anyone who guesses codes. Do both
+once, by hand. The workflow cannot do them.
+
+**Step A. Let the share link's paths past Access.**
+
+1. On the Cloudflare dashboard, open **Zero Trust**, then **Access controls**, then
+   **Applications**, then **Create new application**, then **Self-hosted and private**.
+2. Name: `HQ share link`.
+3. Choose **Add public hostname** four times, each with subdomain `hq` and domain
+   `newworker.site`, and these four paths, one on each: `p/*`, `api/p/*`, `assets/*` and
+   `favicon.svg`.
+4. Under **Access policies**, create a new policy. Name: `Share link, everyone`. Action:
+   **Bypass**. Add a rule: **Include**, selector **Everyone**.
+5. Choose **Create**.
+6. Add no other path. Everything else on `hq.newworker.site` stays behind the application `HQ`
+   of step 7. Access uses the application with the longer, more exact path, so these four win
+   only on their own paths.
+
+Why `assets/*` and `favicon.svg`: the prospect's page needs its own built files. The repository
+is public, so those files hold nothing secret.
+
+**Step B. A rate limit on the share link's calls.**
+
+1. On the Cloudflare dashboard, open the domain `newworker.site`.
+2. Open **Security**, then **Security rules** (on some screens: **Security**, **WAF**, **Rate
+   limiting rules**). Choose **Create rule**, then **Rate limiting rules**.
+3. Rule name: `Share link calls`.
+4. **If incoming requests match**: Field **URI Path**, Operator **starts with**, Value `/api/p/`.
+5. **With the same characteristics**: **IP**.
+6. **When rate exceeds**: **30** requests, period **1 minute**.
+7. **Then take action**: **Block**. Leave the answer as it is: Cloudflare answers `429`.
+8. **For duration**: **10 minutes**.
+9. Choose **Deploy**.
+
+One rule covers both copies, `hq` and `hq-staging`: it matches the path only.
+
+**Decide, and tell the lead which:**
+- **Pro plan** on `newworker.site`: the rule as above, 30 a minute, blocked 10 minutes.
+- **Free plan**: a 10-second period and a 10-second block only, so set **5** requests in
+  **10 seconds** (the same pace as 30 a minute) and block for **10 seconds**.
+
+(developers.cloudflare.com/waf/rate-limiting-rules, "Availability", read on 2026-12-08.)
+
+**What Cloudflare keeps.** The HQ turns off the Worker's own request logs, so a share link's
+address is not written there. But Cloudflare's security logs (the blocked calls under
+**Security**, **Events**, and Access's own logs) show the path of each call, token included, for
+as long as Cloudflare keeps them. That cannot be turned off. A token alone opens nothing: it also
+needs its code, and a link that is locked (after 10 wrong codes) or past its end date is worth
+nothing.
 
 ## 8. File storage: the R2 bucket, in the EU
 
@@ -434,6 +490,9 @@ The prices above are for a runner that never sleeps. With the working-hours time
 - The Brain seal through Hyperdrive. Every piece of work is one transaction, which is what
   Hyperdrive keeps together, but nobody has run the leak probes through it yet.
 - Live asked every second through Hyperdrive.
+- The share link through its own Hyperdrive config, `hq-guest`. The tests run its calls on a
+  local database as `hq_guest`; nobody has run them through Hyperdrive yet. S11 is the first
+  check.
 - The logins on Neon. Neon takes a password only in plain text, and hashes it itself when it
   keeps it (neon.com/docs/manage/roles). So away from a laptop, `pnpm db:logins` sends the
   plain password, quoted by the database driver. This has not run against Neon yet.
@@ -458,7 +517,8 @@ match.
 
 What runs where: the workflow `deploy staging` (`.github/workflows/deploy-staging.yml`) does what
 `deploy` does, with other names. The Worker is `hq-access-staging`, the file reader's Worker
-`hq-record-staging` with its own container, the Hyperdrive config `hq-staging`, the bucket
+`hq-record-staging` with its own container, the Hyperdrive configs `hq-staging` and
+`hq-guest-staging`, the bucket
 `hq-files-staging`. The settings are the section `env.staging` of `services/access/wrangler.jsonc`
 and `infra/record/wrangler.jsonc`. The workflow reads only the GitHub environment `staging` and
 secrets whose names start with `STAGING_`. A step at its start fails the run when the file names
@@ -563,11 +623,31 @@ As step 9, with its own key, so that a mistake on staging cannot reach the real 
 3. Create it. Copy the **Access Key ID** and the **Secret Access Key** now. Keep them for S8 as
    `STAGING_R2_ACCESS_KEY_ID` and `STAGING_R2_SECRET_ACCESS_KEY`.
 
-## S7. The Hyperdrive config
+## S4a. The share link on staging
 
-Nothing to click. The workflow makes (or puts right) the Hyperdrive config `hq-staging` itself, as
-the staging copy of `hq-access`: the direct address of the branch `staging`, signed in as
-`hq_access`, caching off. It is the reason the token of S8 needs **Hyperdrive Edit**.
+As step 7a, step A, with the staging address. Step B needs nothing more: its one rule already
+covers `hq-staging`.
+
+1. **Zero Trust**, **Access controls**, **Applications**, **Create new application**,
+   **Self-hosted and private**.
+2. Name: `HQ staging share link`. **Add public hostname** four times, each with subdomain
+   `hq-staging` and domain `newworker.site`, and the paths `p/*`, `api/p/*`, `assets/*` and
+   `favicon.svg`, one on each.
+3. Policy: you may reuse `Share link, everyone` of step 7a (**Select existing policies**).
+   Action **Bypass**, include **Everyone**. **Create**.
+4. Add no other path.
+
+## S7. The Hyperdrive configs
+
+Nothing to click. The workflow makes (or puts right) two Hyperdrive configs itself, both on the
+direct address of the branch `staging`, both with caching off:
+
+- `hq-staging`, the staging copy of `hq-access`, signed in as `hq_access`.
+- `hq-guest-staging`, the staging copy of `hq-guest`, signed in as `hq_guest`. Only the share
+  link's two calls use it. Caching is off so that one link's answer can never be handed to
+  another request.
+
+They are the reason the token of S8 needs **Hyperdrive Edit**.
 
 ## S8. GitHub: the environment `staging` and its secrets
 
@@ -686,11 +766,41 @@ here, and a pull request that you read before it reaches `staging` is the review
    why it stopped. A missing secret is named by the first step and nothing is changed. The
    order is: the file checks itself, the secrets are counted, the database is refused if it is
    the real one, the branch is reset (only when asked), then the migrations, the seed, the three
-   logins, the page, the Hyperdrive config, the Worker, the file reader and the Access check.
+   logins, the page, the two Hyperdrive configs, the Worker, the file reader and the Access check.
 6. Open https://hq-staging.newworker.site and sign in with a code, as in step 12.
 
 Running it again is safe, as for production. The branch's migrations run on the data that is
 there; if one fails, run it by hand with the reset box ticked.
+
+## S11. Check the share link on staging
+
+Do this once S4a and step 7a, step B, are done, and a share link has been made on staging. You
+need its address (`https://hq-staging.newworker.site/p/...`).
+
+1. Open a private window in your browser, so that you are not signed in to Access.
+2. Open the share link's address. You see the page that asks for the code. Access does not ask
+   for your e-mail.
+3. In the same window, open `https://hq-staging.newworker.site/brains`. Access asks for your
+   e-mail. The HQ itself does not show.
+4. In the same window, open `https://hq-staging.newworker.site/api/brains`. Access refuses it.
+   You see no list of Brains.
+5. The rate limit. On your computer, in a terminal, send 40 unlock calls in a row. Use an
+   address with a made-up token, so no real link loses its tries:
+
+   ```
+   for n in $(seq 1 40); do
+     curl -s -o /dev/null -w "%{http_code}\n" -X POST \
+       -H "Origin: https://hq-staging.newworker.site" -H "content-type: application/json" \
+       -d '{"code":"000000"}' \
+       "https://hq-staging.newworker.site/api/p/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/unlock"
+   done
+   ```
+
+   The first answer `404` (no such link). Within a few seconds after 30 calls, the answers turn
+   to `429`, from Cloudflare. A few more `404`s first are normal: Cloudflare counts with a delay
+   of a few seconds. On the Free plan's rule (step 7a), the answers turn to `429` within a few
+   seconds after the fifth call.
+6. Wait 10 minutes before you use a share link from that computer again.
 
 ## What staging costs
 

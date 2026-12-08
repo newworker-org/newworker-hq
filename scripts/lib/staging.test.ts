@@ -11,6 +11,7 @@ import {
   checkAccessInFront,
   DeployError,
   deployConfig,
+  ensureGuestHyperdrive,
   ensureHyperdrive,
   type Fetch,
   PLACEHOLDER_ID,
@@ -384,6 +385,52 @@ describe("resetStaging", () => {
   });
 });
 
+describe("the guest's Hyperdrive config on staging", () => {
+  it("is hq-guest-staging, as hq_guest with caching off, and touches no production config", async () => {
+    const seen: string[] = [];
+    const production = [
+      { id: "2".repeat(32), name: "hq-access" },
+      { id: "3".repeat(32), name: "hq-guest" },
+    ];
+    let stored: Record<string, unknown> | null = null;
+    let sent: Record<string, unknown> | null = null;
+    const fake: Fetch = async (url, init) => {
+      seen.push(`${init?.method ?? "GET"} ${url}`);
+      if (init?.method === "POST") {
+        sent = JSON.parse(String(init.body));
+        stored = { id: "1".repeat(32), ...sent };
+      }
+      const listing = url.endsWith("/configs") && init?.method !== "POST";
+      const result = listing ? (stored ? [...production, stored] : production) : (stored ?? []);
+      return Response.json({ success: true, result });
+    };
+    await ensureGuestHyperdrive({
+      fetcher: fake,
+      token: "t",
+      accountId: "0123456789abcdef0123456789abcdef",
+      origin: { host: "h.example.com", port: 5432, database: "neondb" },
+      guestPassword: "p",
+      say: () => {},
+      target: STAGING,
+    });
+    const body = sent as unknown as { name: string; origin: { user: string }; caching: unknown };
+    expect(body.name).toBe("hq-guest-staging");
+    expect(body.origin.user).toBe("hq_guest");
+    expect(body.caching).toEqual({ disabled: true });
+    for (const c of production) expect(seen.filter((s) => s.includes(c.id))).toEqual([]);
+  });
+
+  it("the staging workflow hands the cloudflare step the staging guest password only", () => {
+    const workflow = readFileSync(
+      join(REPO_ROOT, ".github", "workflows", "deploy-staging.yml"),
+      "utf8",
+    );
+    const step = workflow.slice(workflow.indexOf("- name: Hyperdrive and the Worker's settings"));
+    const env = step.slice(0, step.indexOf("- name:", 10));
+    expect(env).toContain("HQ_GUEST_DB_PASSWORD: ${{ secrets.STAGING_HQ_GUEST_DB_PASSWORD }}");
+  });
+});
+
 describe("the staging target", () => {
   it("DEPLOY_TARGET picks the target, and anything else stops", () => {
     expect(targetOf({})).toBe(PRODUCTION);
@@ -395,6 +442,7 @@ describe("the staging target", () => {
   const TEMPLATE = readFileSync(join(REPO_ROOT, "services", "access", "wrangler.jsonc"), "utf8");
   const VALUES = {
     hyperdriveId: "f".repeat(32),
+    guestHyperdriveId: "e".repeat(32),
     teamDomain: "t.example.com",
     audience: "a".repeat(64),
   };
@@ -405,6 +453,8 @@ describe("the staging target", () => {
     expect(text.slice(0, at)).toContain(PLACEHOLDER_ID);
     expect(text.slice(at)).not.toContain(PLACEHOLDER_ID);
     expect(text.slice(at)).toContain(VALUES.hyperdriveId);
+    expect(text.slice(at)).toContain(VALUES.guestHyperdriveId);
+    expect(text.slice(0, at)).not.toContain(VALUES.guestHyperdriveId);
     expect(text.slice(at)).toContain("hq-files-staging");
   });
 
@@ -412,6 +462,8 @@ describe("the staging target", () => {
     const text = deployConfig(TEMPLATE, VALUES);
     const at = text.indexOf('"env": {');
     expect(text.slice(0, at)).toContain(VALUES.hyperdriveId);
+    expect(text.slice(0, at)).toContain(VALUES.guestHyperdriveId);
+    expect(text.slice(at)).not.toContain(VALUES.guestHyperdriveId);
     expect(text.slice(at)).toContain(PLACEHOLDER_ID);
   });
 

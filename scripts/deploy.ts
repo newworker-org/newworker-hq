@@ -2,8 +2,9 @@
 // .github/workflows/deploy.yml runs them in this order, around the migrations and the logins:
 //
 //   address     DATABASE_URL is a direct address of a database that is not on this machine
-//   cloudflare  makes or puts right the Hyperdrive config "hq-access" (as hq_access, caching
-//               off), checks the Worker's settings the way the Worker does, and writes
+//   cloudflare  makes or puts right the Hyperdrive configs "hq-access" (as hq_access) and
+//               "hq-guest" (as hq_guest, for the share link's two calls), both caching off,
+//               checks the Worker's settings the way the Worker does, and writes
 //               services/access/wrangler.deploy.jsonc for "wrangler deploy"
 //   seen-drift  after the logins: the drift check of migration 0012 (pnpm db:seen-drift) in every Brain,
 //               signed in as hq_access. Anything that differs stops the deploy
@@ -16,8 +17,9 @@
 //   model-try   one real model call (pnpm model:try), signed in as hq_access
 //
 // DEPLOY_TARGET=staging (set by .github/workflows/deploy-staging.yml) points the cloudflare and
-// front steps at the staging copy: the Hyperdrive config hq-staging, the section "env.staging"
-// of the Worker's settings file, and hq-staging.newworker.site. Empty means production.
+// front steps at the staging copy: the Hyperdrive configs hq-staging and hq-guest-staging, the
+// section "env.staging" of the Worker's settings file, and hq-staging.newworker.site. Empty
+// means production.
 //
 // Each step reads only the environment. None prints a secret.
 
@@ -33,6 +35,7 @@ import {
   DeployError,
   deployConfig,
   directOrigin,
+  ensureGuestHyperdrive,
   ensureHyperdrive,
   recordSecrets,
   targetOf,
@@ -67,20 +70,28 @@ async function main(step: string | undefined, file: string | undefined): Promise
     }
     case "cloudflare": {
       const access = checkWorkerSettings(process.env);
-      const id = await ensureHyperdrive({
+      const cloudflare = {
         fetcher: fetch,
         token: need("CLOUDFLARE_API_TOKEN"),
         accountId: need("CLOUDFLARE_ACCOUNT_ID"),
         origin: directOrigin(need("DATABASE_URL")),
-        accessPassword: need("HQ_ACCESS_DB_PASSWORD"),
         say,
         target,
+      };
+      const id = await ensureHyperdrive({
+        ...cloudflare,
+        accessPassword: need("HQ_ACCESS_DB_PASSWORD"),
+      });
+      const guestId = await ensureGuestHyperdrive({
+        ...cloudflare,
+        guestPassword: need("HQ_GUEST_DB_PASSWORD"),
       });
       const folder = join(REPO_ROOT, "services", "access");
       const text = deployConfig(
         readFileSync(join(folder, "wrangler.jsonc"), "utf8"),
         {
           hyperdriveId: id,
+          guestHyperdriveId: guestId,
           ...access,
         },
         target,

@@ -265,16 +265,28 @@ export function bindingAssets(binding: AssetsBinding): Assets {
 export function workerPlatform(options: {
   settings: Settings;
   hyperdrive: HyperdriveBinding;
+  /**
+   * HYPERDRIVE_GUEST: the Hyperdrive config that signs in as hq_guest, caching off
+   * (wrangler.jsonc). Only a request through a share link uses it. Left out: no guestDb.
+   */
+  guestHyperdrive?: HyperdriveBinding;
   assets: AssetsBinding;
   files: R2BucketBinding;
   log?: (line: string) => void;
   pool?: DbPool;
+  guestPool?: DbPool;
   teams?: Team[];
 }): Platform {
   const log = options.log ?? ((line: string) => console.log(line));
+  const guestDb =
+    options.guestPool ??
+    (options.guestHyperdrive
+      ? hyperdrivePool(options.guestHyperdrive.connectionString, log)
+      : undefined);
   return {
     settings: options.settings,
     db: options.pool ?? hyperdrivePool(options.hyperdrive.connectionString, log),
+    ...(guestDb ? { guestDb } : {}),
     clock: workerClock,
     crypto: webCrypto,
     accessKeys: options.settings.access ? remoteAccessKeys(options.settings.access) : null,
