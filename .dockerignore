@@ -10,3 +10,13 @@
 !config/fetch.yaml
 **/__pycache__
 **/*.pyc
+# infra/work/Dockerfile (the worker loop): what its build stage installs and bundles, and config/.
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!services/access/package.json
+!services/access/src
+!packages/contracts/package.json
+!packages/contracts/src
+!infra/work/bundle.mjs
+!config

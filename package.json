@@ -73,6 +73,7 @@
     "@hq/contracts": "workspace:*",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
+    "esbuild": "0.28.2",
     "js-yaml": "^5.5.0",
     "pg": "catalog:",
     "tsx": "^4.23.15",
