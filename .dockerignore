@@ -7,5 +7,6 @@
 !services/record/uv.lock
 !services/record/src
 !workers
+!config/fetch.yaml
 **/__pycache__
 **/*.pyc
