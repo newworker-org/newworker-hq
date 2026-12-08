@@ -39,6 +39,7 @@ import {
   readClose,
 } from "./close-rules.js";
 import { newFence } from "./grader-rules.js";
+import { givenHost } from "./site-rules.js";
 import type { Handler, HandlerResult } from "./run.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -109,8 +110,12 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
         const packs = await data.close.packs();
         const brain = await data.brainForRound(brainId);
         const stored = companyCard.safeParse(brain?.card ?? null);
-        const facts = closeFacts(rows, config.factChars);
         const storedCard = stored.success ? stored.data : null;
+        const sources = await data.close.sources(
+          brainId,
+          rows.flatMap((r) => (r.record_id === null ? [] : [r.record_id])),
+        );
+        const facts = closeFacts(rows, config.factChars, sources, givenHost(storedCard));
         const request = closeRequest({
           brainName: brain?.name ?? "",
           card: storedCard,
@@ -232,7 +237,8 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
     const lost = (what: string) =>
       new Error(`the task is no longer this runner's: ${what} was not queued`);
     const report = { edition: 0, asked: false, graded: false };
-    const end = () => ({ handover: closeHandover(fields, packSet, proposed, report) });
+    const pack = packSet ? "set" : state.brain.pack !== null ? "kept" : "none";
+    const end = () => ({ handover: closeHandover(fields, pack, proposed, report) });
 
     const graded = has("queued", CLOSE_GRADE_TARGET);
     const asked = has("queued", CLOSE_REPORT_TARGET);

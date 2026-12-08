@@ -378,7 +378,7 @@ describe("the close's take", () => {
     expect(after?.pack).not.toBeNull();
     const handover = (await taskOf(id))?.handover;
     expect(handover).toMatch(
-      /^Closed: card 2 fields, pack set, \d+ groups proposed, edition 0 not asked, grade not queued\.$/,
+      /^Closed: card 2 fields, pack set, \d+ groups proposed, edition not asked, grade not queued\.$/,
     );
     // Taken again: no call, no second step, the same card.
     await again(id);
@@ -627,7 +627,7 @@ describe("the close's take", () => {
     expect(items).toHaveLength(1);
     expect(items[0]?.worker).toBe("research-close");
     expect(Object.keys(items[0]?.payload ?? {})).toEqual(["brain_type_key"]);
-    expect((await taskOf(id))?.handover).toMatch(/, 1 groups proposed, edition 0 not asked, /);
+    expect((await taskOf(id))?.handover).toMatch(/, 1 groups proposed, edition not asked, /);
     // A second round's close proposes nothing more.
     const id2 = await queueClose(brain, await newRoot(brain));
     await run(id2);
@@ -731,7 +731,7 @@ describe("the close's take", () => {
     expect(
       await owner("select 1 from queue_item where brain_id = $1 and kind = 'proposal'", [brain]),
     ).toEqual([]);
-    expect((await taskOf(id))?.handover).toMatch(/, 0 groups proposed, edition 0 not asked, /);
+    expect((await taskOf(id))?.handover).toMatch(/, 0 groups proposed, edition not asked, /);
   });
 
   it("the seal: a close of Brain A sends nothing of Brain B, and writes nothing to it", async () => {
@@ -967,7 +967,7 @@ describe("the close's edition and its grade (W6B)", () => {
     expect(skipped).toEqual([
       { verb: "skipped", kind: "note", target: "close report", message: { facts: 6 }, error: null },
     ]);
-    expect((await taskOf(id))?.handover).toMatch(/, edition 0 not asked, grade not queued\.$/);
+    expect((await taskOf(id))?.handover).toMatch(/, edition not asked, grade not queued\.$/);
   });
 
   it("every try of the edition fails: the close asks report_tries times, then skips, queues no grade and ends done", async () => {

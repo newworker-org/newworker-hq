@@ -5,11 +5,14 @@
 // states is held by the facts it cites, and, for the title, the tags and every group but "who", when it cites no
 // fact about a person and no fact of level 3 or more, and copies no word that only such a fact or a stored "who" value
 // of the request holds (a share link shows the title, the tags, shape, what and run). Text from the web is data.
+// A part whose cited facts all come from a site nobody gave (site-rules.ts, "unconfirmed") is dropped (brief R4): a
+// site found by the company's name may be another company's.
 
 import { CARD_GROUPS, type CardField, type CompanyCard, companyCard } from "@hq/contracts";
 import type { SampleRow } from "../data/reports.js";
 import type { CardGroupKey, CloseConfig } from "./close-config.js";
 import { levelOf, numbersHeld } from "./report-rules.js";
+import { type Standing, standing } from "./site-rules.js";
 
 /** The group of the sample that holds the facts about people (data/reports.ts scopeSample). */
 export const PEOPLE_GROUP = "~people";
@@ -33,17 +36,39 @@ export type CloseFact = {
   label: string;
   text: string;
   sensitivity: number;
+  /** Where the fact's record stands (site-rules.ts). A fact with no record, or one not in the sources, is own. */
+  standing: Standing;
 };
 
-export function closeFacts(rows: SampleRow[], factChars: number): CloseFact[] {
-  return rows.map((r, i) => ({
-    ref: `F${i + 1}`,
-    id: r.id,
-    grp: r.grp,
-    label: r.grp === PEOPLE_GROUP ? PEOPLE_LABEL : (r.label ?? "Diğer"),
-    text: cut(collapse(r.body), factChars),
-    sensitivity: r.sensitivity,
-  }));
+/** A record of the sample: its id, origin and address (data/close.ts closeSources). */
+export type CloseSource = { id: string; origin: string; url: string | null };
+
+/** The tag the CLOSE call shows after a fact's ref. */
+export const STANDING_TAG: Record<Standing, string> = {
+  own: "[dosya]",
+  given: "[verilen site]",
+  unconfirmed: "[ad ile bulunan site, doğrulanmadı]",
+};
+
+export function closeFacts(
+  rows: SampleRow[],
+  factChars: number,
+  sources: readonly CloseSource[] = [],
+  given: string | null = null,
+): CloseFact[] {
+  const byId = new Map(sources.map((s) => [s.id, s]));
+  return rows.map((r, i) => {
+    const source = r.record_id === null ? undefined : byId.get(r.record_id);
+    return {
+      ref: `F${i + 1}`,
+      id: r.id,
+      grp: r.grp,
+      label: r.grp === PEOPLE_GROUP ? PEOPLE_LABEL : (r.label ?? "Diğer"),
+      text: cut(collapse(r.body), factChars),
+      sensitivity: r.sensitivity,
+      standing: source ? standing(source.origin, source.url, given) : "own",
+    };
+  });
 }
 
 /** The level a stored "who" value is taken to have: it may rest on a fact of level 3, and the card keeps no refs. */
@@ -85,7 +110,7 @@ export function closeRequest(input: {
       group = f.grp;
       data.push(`GROUP ${collapse(f.label)}`);
     }
-    data.push(`${f.ref} ${f.text}`);
+    data.push(`${f.ref} ${STANDING_TAG[f.standing]} ${f.text}`);
   }
   let fence = input.draw();
   while (data.some((l) => l.includes(fence))) fence = input.draw();
@@ -98,6 +123,9 @@ export function closeRequest(input: {
       ? ["(none)"]
       : input.packs.map((p) => `${p.pack}: ${p.labels.join(", ")}`)),
     `At most ${config.tagsMax} tags. A value is at most ${config.valueChars} characters.`,
+    `Each fact carries a tag after its ref: ${STANDING_TAG.own} the company's own record, ` +
+      `${STANDING_TAG.given} the site our team gave, ${STANDING_TAG.unconfirmed} a site found by the company's name.`,
+    "A fact tagged as a site found by name may be about another company with the same name. Do not fill a field from such facts alone.",
   ];
   return (
     `${ours.join("\n")}\n\n` +
@@ -108,6 +136,17 @@ export function closeRequest(input: {
 }
 
 export type KeptField = { group: CardGroupKey; label: string; value: string };
+
+/** Why code dropped a part of the reply: codes only, never words of a fact. */
+export const DROP_REASONS = [
+  "no_refs",
+  "number_not_held",
+  "private_word",
+  "unconfirmed_site",
+  "other",
+] as const;
+export type DropReason = (typeof DROP_REASONS)[number];
+export type DropCounts = Record<DropReason, number>;
 export type KeptClose = {
   title: string | null;
   tags: string[];
@@ -116,6 +155,8 @@ export type KeptClose = {
   pack: string | null;
   /** Parts of the reply dropped by code. */
   dropped: number;
+  /** The same parts counted by reason. */
+  droppedWhy: DropCounts;
 };
 
 const unfenced = (text: string): string => {
@@ -148,9 +189,21 @@ export function readClose(
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const reply = parsed as Record<string, unknown>;
   const byRef = new Map(facts.map((f) => [f.ref, f]));
-  let dropped = 0;
+  const droppedWhy: DropCounts = {
+    no_refs: 0,
+    number_not_held: 0,
+    private_word: 0,
+    unconfirmed_site: 0,
+    other: 0,
+  };
+  const drop = (why: DropReason): void => {
+    droppedWhy[why] += 1;
+  };
 
-  /** A part's text and its refs, or null (dropped and counted) when it has no text or no ref the call gave. */
+  /**
+   * A part's text and its refs, or null (dropped and counted) when it has no text or no ref the call gave, or when
+   * every fact it cites comes from a site nobody gave.
+   */
   const part = (raw: unknown, textKey: "text" | "value"): Part | null => {
     if (raw === null || raw === undefined) return null;
     const r = raw as Record<string, unknown>;
@@ -163,7 +216,11 @@ export function readClose(
       }
     }
     if (said === "" || refs.length === 0) {
-      dropped += 1;
+      drop("no_refs");
+      return null;
+    }
+    if (refs.every((f) => f.standing === "unconfirmed")) {
+      drop("unconfirmed_site");
       return null;
     }
     return { text: said, refs };
@@ -176,7 +233,7 @@ export function readClose(
       )
     )
       return true;
-    dropped += 1;
+    drop("number_not_held");
     return false;
   };
 
@@ -201,7 +258,7 @@ export function readClose(
       const own = new Set(p.refs.flatMap((f) => words(f.text)));
       if (!words(p.text).some((w) => secret.has(w) && !own.has(w))) return false;
     }
-    dropped += 1;
+    drop("private_word");
     return true;
   };
 
@@ -218,7 +275,7 @@ export function readClose(
     const p = part(raw, "text");
     if (!p || private_(p)) continue;
     if (Array.from(p.text).length > TAG_CHARS || tags.length >= config.tagsMax) {
-      dropped += 1;
+      drop("other");
       continue;
     }
     if (!held(p, p.text)) continue;
@@ -232,7 +289,7 @@ export function readClose(
     const r = (raw ?? {}) as Record<string, unknown>;
     const group = typeof r.group === "string" ? r.group.trim() : "";
     if (!(CARD_GROUPS as readonly string[]).includes(group)) {
-      dropped += 1;
+      drop("other");
       continue;
     }
     const key = group as CardGroupKey;
@@ -240,7 +297,7 @@ export function readClose(
       (l) => typeof r.label === "string" && fold(l) === fold(r.label),
     );
     if (label === undefined || used.has(fold(label))) {
-      dropped += 1;
+      drop("other");
       continue;
     }
     const p = part(raw, "value");
@@ -257,16 +314,17 @@ export function readClose(
   const v = part(reply.voice, "text");
   if (v) {
     if (v.refs.some((f) => f.text.includes(v.text))) voice = cut(v.text, config.valueChars);
-    else dropped += 1;
+    else drop("other");
   }
 
   let pack: string | null = null;
   if (typeof reply.pack === "string" && reply.pack.trim() !== "") {
     if (packs.includes(reply.pack.trim())) pack = reply.pack.trim();
-    else dropped += 1;
+    else drop("other");
   }
 
-  return { title, tags, fields, voice, pack, dropped };
+  const dropped = DROP_REASONS.reduce((n, k) => n + droppedWhy[k], 0);
+  return { title, tags, fields, voice, pack, dropped, droppedWhy };
 }
 
 export type Merged = {
@@ -334,10 +392,13 @@ export function mergeFound(
   return { card, fields, keptOurs, keptConfirmed };
 }
 
-/** The handover of the close (W6A, W6B): numbers and fixed words only. Edition 0: none was asked for. */
+/**
+ * The handover of the close (W6A, W6B): numbers and fixed words only. The pack: set by this close, kept (the Brain
+ * had one), or none. The edition's number only when one was asked for.
+ */
 export const closeHandover = (
   fields: number,
-  packSet: boolean,
+  pack: "set" | "kept" | "none",
   proposed: number,
   report: { edition: number; asked: boolean; graded: boolean } = {
     edition: 0,
@@ -345,5 +406,5 @@ export const closeHandover = (
     graded: false,
   },
 ): string =>
-  `Closed: card ${fields} fields, pack ${packSet ? "set" : "kept"}, ${proposed} groups proposed, ` +
-  `edition ${report.edition} ${report.asked ? "asked" : "not asked"}, grade ${report.graded ? "queued" : "not queued"}.`;
+  `Closed: card ${fields} fields, pack ${pack}, ${proposed} groups proposed, ` +
+  `${report.asked ? `edition ${report.edition} asked` : "edition not asked"}, grade ${report.graded ? "queued" : "not queued"}.`;

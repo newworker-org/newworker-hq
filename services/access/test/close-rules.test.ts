@@ -9,11 +9,13 @@ import { CLOSE_FILE, parseCloseConfig, readCloseConfig } from "../src/work/close
 import {
   type CloseFact,
   closeFacts,
+  closeHandover,
   closeLevel,
   closeRequest,
   mergeFound,
   readClose,
 } from "../src/work/close-rules.js";
+import { givenHost, hostOf, standing, webLabelOf } from "../src/work/site-rules.js";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 const config = readCloseConfig();
@@ -258,7 +260,7 @@ describe("closeRequest", () => {
       "Company: Örnek Mobilya",
       "who / Adres: Örnek Sokak 1 [ours]",
       "GROUP İnsanlar",
-      "F1 Örnek Mobilya 1998",
+      "F1 [dosya] Örnek Mobilya 1998",
     ]) {
       const at = text.indexOf(inside);
       expect(at).toBeGreaterThan(start);
@@ -507,5 +509,200 @@ describe("at scale (review 2, finding 3)", () => {
     expect(r?.fields).toHaveLength(labels.length);
     expect(m).not.toBe("unreadable");
     expect(ms).toBeLessThan(3000);
+  });
+});
+
+// ---------- brief R4: a site found by the company's name, the handover's words, the drops by reason ----------
+
+describe("a site found by name (brief R4, item 1)", () => {
+  const SITE = "https://ornek-deneme.example/hakkimizda";
+  const sources = [
+    { id: "up", origin: "upload", url: null },
+    { id: "web", origin: "crawl", url: SITE },
+  ];
+  const rows = [
+    ...Array.from({ length: 6 }, (_, i) => ({
+      id: `u${i + 1}`,
+      record_id: "up",
+      grp: "org",
+      label: "Kuruluş",
+      body: `Örnek Deneme A.Ş. dosya bilgisi ${i + 1}.`,
+      sensitivity: 1,
+    })),
+    ...Array.from({ length: 4 }, (_, i) => ({
+      id: `w${i + 1}`,
+      record_id: "web",
+      grp: "org",
+      label: "Kuruluş",
+      body: `Örnek Deneme sitesi bilgisi ${i + 1}.`,
+      sensitivity: 1,
+    })),
+  ];
+  const webLabel = webLabelOf(config.labels.who);
+  const cardWith = (value: string, state: "ours" | "confirmed" | "found"): CompanyCard => ({
+    title: null,
+    tags: [],
+    groups: [{ key: "who", fields: [{ label: webLabel, value, state }] }],
+    voice: null,
+    for_us: [],
+  });
+  // F1..F6 the uploaded facts, F7..F10 the crawl facts.
+  const reply = {
+    title: { text: "Örnek Deneme", refs: ["F7", "F8"] },
+    tags: [],
+    fields: [
+      { group: "what", label: "Ürün", value: "site bilgisi", refs: ["F7", "F9"] },
+      { group: "what", label: "Hizmet", value: "dosya bilgisi", refs: ["F1", "F10"] },
+    ],
+    voice: null,
+    pack: null,
+  };
+  const close = (card: CompanyCard | null) => {
+    const f = closeFacts(rows, 400, sources, givenHost(card));
+    return readClose(JSON.stringify(reply), f, [], config, card);
+  };
+
+  it("the web label is read from config/close.yaml", () => {
+    expect(config.labels.who).toContain(webLabel);
+  });
+
+  it("(a) no web address: a part citing only the crawl facts is dropped as unconfirmed_site", () => {
+    const r = close(null);
+    expect(r?.title).toBeNull();
+    expect(r?.fields.map((f) => f.label)).toEqual(["Hizmet"]);
+    expect(r?.dropped).toBe(2);
+    expect(r?.droppedWhy.unconfirmed_site).toBe(2);
+    // A found web field is no address a person gave.
+    expect(close(cardWith("ornek-deneme.example", "found"))?.droppedWhy.unconfirmed_site).toBe(2);
+  });
+
+  it("(b) the address given, ours or confirmed: the same reply keeps all three", () => {
+    for (const state of ["ours", "confirmed"] as const) {
+      const r = close(cardWith("ornek-deneme.example", state));
+      expect(r?.title).toBe("Örnek Deneme");
+      expect(r?.fields.map((f) => f.label)).toEqual(["Ürün", "Hizmet"]);
+      expect(r?.dropped).toBe(0);
+    }
+  });
+
+  it("(c) www. and a subdomain of the given host count as given; a longer name does not", () => {
+    const given = givenHost(cardWith("https://www.ornek-deneme.example/", "ours"));
+    expect(given).toBe("ornek-deneme.example");
+    expect(standing("crawl", "https://www.ornek-deneme.example/a", given)).toBe("given");
+    expect(standing("lookup", "https://bilgi.ornek-deneme.example", given)).toBe("given");
+    expect(standing("crawl", "https://ornek-deneme-insaat.example", given)).toBe("unconfirmed");
+    expect(standing("crawl", "https://xornek-deneme.example", given)).toBe("unconfirmed");
+    expect(standing("crawl", SITE, null)).toBe("unconfirmed");
+    for (const origin of ["upload", "typed", "import", "share_link"]) {
+      expect(standing(origin, SITE, null)).toBe("own");
+    }
+    expect(hostOf("WWW.Ornek-Deneme.Example.")).toBe("ornek-deneme.example");
+    expect(hostOf("bir site değil")).toBeNull();
+  });
+
+  it("(d) the request's fact lines carry the three tags, and one line says what the site tag means", () => {
+    // The uploaded facts, the crawl facts at the given host, and one fact of a page at another host.
+    const f = closeFacts(
+      [...rows, { ...(rows[0] as (typeof rows)[number]), id: "o1", record_id: "other" }],
+      400,
+      [...sources, { id: "other", origin: "lookup", url: "https://ornek-deneme-insaat.example" }],
+      "ornek-deneme.example",
+    );
+    const text = closeRequest({
+      brainName: "Örnek Deneme A.Ş.",
+      card: null,
+      facts: f,
+      packs: [],
+      config,
+      draw: () => "kxq",
+    });
+    const start = text.indexOf("=== DATA kxq ===");
+    expect(text).toContain("F1 [dosya] Örnek Deneme A.Ş. dosya bilgisi 1.");
+    expect(text).toContain("F7 [verilen site] Örnek Deneme sitesi bilgisi 1.");
+    expect(text).toContain("F11 [ad ile bulunan site, doğrulanmadı] Örnek Deneme A.Ş. dosya bilgisi 1.");
+    const rule = text.indexOf("Do not fill a field from such facts alone.");
+    expect(rule).toBeGreaterThan(0);
+    expect(rule).toBeLessThan(start);
+  });
+
+  it("at scale: 3,000 facts of 1,000 records sort and tag in one pass", () => {
+    const many = Array.from({ length: 3000 }, (_, i) => ({
+      id: `m${i}`,
+      record_id: `r${i % 1000}`,
+      grp: "org",
+      label: "Kuruluş",
+      body: "Örnek bilgi.",
+      sensitivity: 1,
+    }));
+    const src = Array.from({ length: 1000 }, (_, i) => ({
+      id: `r${i}`,
+      origin: i % 2 === 0 ? "upload" : "crawl",
+      url: i % 2 === 0 ? null : `https://s${i}.ornek-deneme.example`,
+    }));
+    const t0 = performance.now();
+    const f = closeFacts(many, 400, src, null);
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(f.filter((x) => x.standing === "unconfirmed")).toHaveLength(1500);
+    expect(closeFacts(many, 400, src, "ornek-deneme.example").every((x) => x.standing !== "unconfirmed")).toBe(true);
+  });
+});
+
+describe("the drops by reason (brief R4, item 8)", () => {
+  it("one part of each kind gives one of each count", () => {
+    const f = closeFacts(
+      [
+        ...facts.map((x) => ({
+          id: x.id,
+          record_id: null,
+          grp: x.grp,
+          label: x.label,
+          body: x.text,
+          sensitivity: x.sensitivity,
+        })),
+        { id: "w", record_id: "web", grp: "org", label: "Kuruluş", body: "Örnek sitesi.", sensitivity: 1 },
+      ],
+      400,
+      [{ id: "web", origin: "crawl", url: "https://ornek.example" }],
+      null,
+    );
+    const r = readClose(
+      JSON.stringify({
+        title: null,
+        tags: [],
+        fields: [
+          { group: "what", label: "Ürün", value: "masa", refs: ["F99"] },
+          { group: "shape", label: "Çalışan", value: "9.999 kişi", refs: ["F2"] },
+          { group: "shape", label: "Tesis", value: "köyde", refs: ["F5"] },
+          { group: "what", label: "Hizmet", value: "site", refs: ["F7"] },
+          { group: "nowhere", label: "Ürün", value: "masa", refs: ["F1"] },
+        ],
+        voice: null,
+        pack: null,
+      }),
+      f,
+      PACKS,
+      config,
+    );
+    expect(r?.droppedWhy).toEqual({
+      no_refs: 1,
+      number_not_held: 1,
+      private_word: 1,
+      unconfirmed_site: 1,
+      other: 1,
+    });
+    expect(r?.dropped).toBe(5);
+  });
+});
+
+describe("closeHandover (brief R4, item 3)", () => {
+  it("says set, kept or none of the pack, and names an edition only when one was asked", () => {
+    const none = { edition: 0, asked: false, graded: false };
+    expect(closeHandover(4, "none", 0, none)).toBe(
+      "Closed: card 4 fields, pack none, 0 groups proposed, edition not asked, grade not queued.",
+    );
+    expect(closeHandover(4, "kept", 1, none)).toContain("pack kept, 1 groups proposed, edition not asked,");
+    expect(closeHandover(4, "set", 0, { edition: 2, asked: true, graded: true })).toBe(
+      "Closed: card 4 fields, pack set, 0 groups proposed, edition 2 asked, grade queued.",
+    );
   });
 });

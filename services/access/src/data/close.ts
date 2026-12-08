@@ -113,6 +113,26 @@ export function closeSample(
   );
 }
 
+/** The statement of closeSources: $1 the Brain, $2 the sample's record ids. */
+export const CLOSE_SOURCES_SQL = `select id::text, origin, url from record
+      where brain_id = $1 and id = any($2::uuid[])`;
+
+/**
+ * The records the sample's facts stand on (brief R4): id, origin and address, for at most the record ids given, in one
+ * statement inside the seal. The close decides from them where each fact stands (work/site-rules.ts).
+ */
+export function closeSources(
+  tx: Tx,
+  brainId: string,
+  recordIds: readonly string[],
+): Promise<{ id: string; origin: string; url: string | null }[]> {
+  const ids = [...new Set(recordIds)];
+  if (ids.length === 0) return Promise.resolve([]);
+  return inBrain(tx, brainId, () =>
+    tx.query<{ id: string; origin: string; url: string | null }>(CLOSE_SOURCES_SQL, [brainId, ids]),
+  );
+}
+
 /** The packs a close may pick (core is not a pack), each with up to 6 of its type labels. */
 export const PACKS_SQL = `select pack, (array_agg(label order by key))[1:6] as labels
       from thing_type where pack <> 'core' group by pack order by pack limit 50`;
@@ -147,7 +167,7 @@ export type CloseCardWritten =
 export async function writeCloseCard(
   tx: Tx,
   brainId: string,
-  kept: { pack: string | null; dropped: number },
+  kept: { pack: string | null; dropped: number; droppedWhy?: Record<string, number> },
   merge: CloseMerge,
   step: NewStep,
 ): Promise<CloseCardWritten> {
@@ -203,6 +223,7 @@ export async function writeCloseCard(
       kept_ours: counts.keptOurs,
       kept_confirmed: counts.keptConfirmed,
       dropped: kept.dropped,
+      dropped_why: kept.droppedWhy ?? {},
       pack_set: packSet,
       pack_kept: packRefused,
       unreadable,
