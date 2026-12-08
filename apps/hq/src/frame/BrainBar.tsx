@@ -26,7 +26,7 @@ function CardDrawing() {
 /**
  * "Dış Beyin" and how long the view link still lives. The copy button waits until a read gives the
  * real view link: copying the HQ's own address would hand out an internal link. (review t3, 1)
- * It is a label, not a control: no frame, so only "Sıradaki" reads as a button beside it.
+ * It is a label, not a control: no frame, so only the phase name beside it reads as a button.
  */
 function PublicChip() {
   // No read gives the link's time left yet: it is shown only in development, from the sample. (call)
