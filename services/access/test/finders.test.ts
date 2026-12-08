@@ -417,10 +417,10 @@ describe("findIdentifiers: values that touch", () => {
   for (const [name, unit, most] of DENSE) {
     it(`reads ${name}, with no white space, in time that grows with its length`, () => {
       const { small, large, prose, ratio, factor } = grows(unit);
-      if (process.env.T9B)
-        console.log(
-          `T9B\t${name}\t${small.toFixed(2)}\t${large.toFixed(1)}\t${prose.toFixed(1)}\t${ratio.toFixed(0)}\t${factor.toFixed(2)}`,
-        );
+      // Always printed, one line a unit, so every run (here and on GitHub) leaves the factors that set the bounds.
+      console.log(
+        `T9B\t${name}\t${small.toFixed(2)}\t${large.toFixed(1)}\t${prose.toFixed(1)}\t${ratio.toFixed(0)}\t${factor.toFixed(2)}`,
+      );
       expect(small).toBeLessThan(10);
       expect(ratio).toBeLessThan(300);
       // The constant factor: the 100 KB line against 100 KB of plain prose, timed in turn on the same machine.
