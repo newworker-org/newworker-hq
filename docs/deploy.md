@@ -776,7 +776,7 @@ need its address (`https://hq-staging.newworker.site/p/...`).
    e-mail. The HQ itself does not show.
 4. In the same window, open `https://hq-staging.newworker.site/api/brains`. Access refuses it.
    You see no list of Brains.
-5. The rate limit. On your computer, in a terminal, send 31 unlock calls in a row. Use an
+5. The rate limit. On your computer, in a terminal, send 40 unlock calls in a row. Use an
    address with a made-up token, so no real link loses its tries:
 
    ```
@@ -790,8 +790,8 @@ need its address (`https://hq-staging.newworker.site/p/...`).
 
    The first answer `404` (no such link). Within a few seconds after 30 calls, the answers turn
    to `429`, from Cloudflare. A few more `404`s first are normal: Cloudflare counts with a delay
-   of a few seconds. On the Free plan's rule (step 7a) the 40 calls run inside 10 seconds, and
-   the answers turn to `429` within a few seconds after the fifth.
+   of a few seconds. On the Free plan's rule (step 7a), the answers turn to `429` within a few
+   seconds after the fifth call.
 6. Wait 10 minutes before you use a share link from that computer again.
 
 ## What staging costs
