@@ -330,7 +330,7 @@ describe("findIdentifiers: values that touch", () => {
   // 8 whole runs on a shared 4-core machine here (load 0.5 to 2; factors 2.0 for the phone units
   // to 12.6) and GitHub's runner (run 47960029379: 1.9 to 14.1; the unit "90 and three spaces"
   // gave 8.1 there against 3.1 here, so its bound rose from 6.3 to 16.3). Every run prints the
-  // factors, one line a unit (T9B), so the bounds can be checked against later runs. It replaces
+  // factors, one line a round of a unit (T9B), so the bounds can be checked against later runs. It replaces
   // an absolute 200 ms on the 100 KB line, which measured the runner as much as the walk (217 ms
   // once on GitHub). A walk run three times fails 13 of the 20 units here. The short line stays under 10 ms:
   // worst seen 1.65 ms (GitHub).
@@ -417,16 +417,41 @@ describe("findIdentifiers: values that touch", () => {
     return { small, large, prose, ratio: large / small, factor: large / prose };
   };
 
+  // Up to three rounds of `grows`, stopping at the first that keeps every bound; each number is
+  // judged by its best round (T9c, 8 Dec 2026). A busy moment of a shared runner can fall on all
+  // five timings of the 100 KB line and on none of the prose's: GitHub once gave the unit "a T.C.
+  // number with a digit glued on each side" 85.5 ms against 4.4 ms of prose, a factor of 19.4 (its
+  // other runs there 8.0 to 11.6). Such a moment passes; a slower walk does not: a walk that grows
+  // faster than the length, or that is run three times, is slow in every round, so it fails the
+  // bound it failed before. A quadratic T.C. finder (a copy of the text before each glued run) was
+  // tried against this test on 8 Dec 2026: its ratio stood over 300 in all three rounds.
+  const steady = (name: string, unit: string, most: number) => {
+    let small = Number.POSITIVE_INFINITY;
+    let ratio = Number.POSITIVE_INFINITY;
+    let factor = Number.POSITIVE_INFINITY;
+    let last = { large: 0, prose: 0 };
+    for (let round = 1; round <= 3; round++) {
+      const r = grows(unit);
+      // Always printed, one line a round, so every run (here and on GitHub) leaves the factors that set the bounds.
+      console.log(
+        `T9B\t${name}\t${r.small.toFixed(2)}\t${r.large.toFixed(1)}\t${r.prose.toFixed(1)}\t${r.ratio.toFixed(0)}\t${r.factor.toFixed(2)}\tround ${round}`,
+      );
+      small = Math.min(small, r.small);
+      ratio = Math.min(ratio, r.ratio);
+      factor = Math.min(factor, r.factor);
+      last = { large: r.large, prose: r.prose };
+      if (small < 10 && ratio < 300 && factor < most) break;
+    }
+    return { small, ratio, factor, ...last };
+  };
+
   for (const [name, unit, most] of DENSE) {
     it(`reads ${name}, with no white space, in time that grows with its length`, () => {
-      const { small, large, prose, ratio, factor } = grows(unit);
-      // Always printed, one line a unit, so every run (here and on GitHub) leaves the factors that set the bounds.
-      console.log(
-        `T9B\t${name}\t${small.toFixed(2)}\t${large.toFixed(1)}\t${prose.toFixed(1)}\t${ratio.toFixed(0)}\t${factor.toFixed(2)}`,
-      );
+      const { small, large, prose, ratio, factor } = steady(name, unit, most);
       expect(small).toBeLessThan(10);
       expect(ratio).toBeLessThan(300);
-      // The constant factor: the 100 KB line against 100 KB of plain prose, timed in turn on the same machine.
+      // The constant factor: the 100 KB line against 100 KB of plain prose, timed in turn on the same
+      // machine; the times in the message are those of the last round.
       expect(factor, `${large.toFixed(1)} ms against ${prose.toFixed(1)} ms of prose`).toBeLessThan(
         most,
       );
