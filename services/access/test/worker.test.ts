@@ -179,6 +179,8 @@ describe("the Worker, started", () => {
     expect((await w.ask(page)).status).toBe(500);
     expect((await w.ask(page)).status).toBe(500);
     expect(w.logs.filter((l) => /no HYPERDRIVE_GUEST binding/.test(l))).toHaveLength(1);
+    // On a Worker no line sends the reader to the Node setting.
+    expect(w.logs.join("\n")).not.toMatch(/GUEST_DATABASE_URL/);
     expect(w.seen.connects).toBe(before);
   });
 

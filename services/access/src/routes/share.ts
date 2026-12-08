@@ -27,7 +27,7 @@ export function shareRoutes(platform: Platform, guest?: GuestData) {
   const door = (): GuestData | null => {
     if (data) return data;
     if (!platform.guestDb) {
-      if (!warned) platform.log("guest door: no guest pool (GUEST_DATABASE_URL is not set)");
+      if (!warned) platform.log("guest door: no guest pool (see the guest setting named at start)");
       warned = true;
       return null;
     }
