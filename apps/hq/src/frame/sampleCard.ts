@@ -58,6 +58,3 @@ export function sampleCard(name: string): CompanyCard {
     ],
   };
 }
-
-/** How long the public Brain's view link still lives. No read gives it yet. (call) */
-export const SAMPLE_LINK_LEFT = "4g 12s";

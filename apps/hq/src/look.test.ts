@@ -399,7 +399,7 @@ describe("the source", () => {
       "ask/Working.tsx:232",
       // Change sets (B10D): the one square on a set that needs the person or is alive (changes/ChangeCard.tsx Mark).
       "changes/ChangeCard.tsx:38",
-      "frame/BrainBar.tsx:21",
+      "frame/BrainBar.tsx:23",
       "frame/Picker.tsx:212",
       "shell/FrameRail.tsx:154",
       "ui/bits.tsx:31",
@@ -416,6 +416,8 @@ describe("the source", () => {
       "places/NewBrain.tsx:106",
       // The same dialog backdrop, in the research start window.
       "research/StartWindow.tsx:477",
+      // And in "Paylaş", the share dialog (S4D).
+      "share-out/ShareDialog.tsx:200",
     ]);
   });
 

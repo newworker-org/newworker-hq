@@ -176,7 +176,7 @@ describe("the tabs follow the scope", () => {
     expect(bar().querySelector("[data-phase]")?.textContent).toBe("Aday");
   });
 
-  it("a public Brain: Bugün, Beyinler and Harita, the phase, the chip with its time left, no copy, no Biz / Onlar, no money", async () => {
+  it("a public Brain: Bugün, Beyinler and Harita, the phase, the chip (no link made in this visit: no time left), no copy, no Biz / Onlar, no money", async () => {
     open("/brains/ornek-kimya", replies);
     await headingIs("Örnek Kimya");
     expect(tabs()).toEqual(["Bugün", "Beyinler", "Harita", "Rapor"]);
@@ -185,7 +185,8 @@ describe("the tabs follow the scope", () => {
     expect(phase.querySelectorAll("i.border-data-1")).toHaveLength(2);
     expect(within(bar()).getByText("Dış Beyin")).toBeTruthy();
     expect(within(bar()).queryByRole("button", { name: /kopyala/ })).toBeNull();
-    expect(within(bar()).getByText("4g 12s")).toBeTruthy();
+    // No sample time any more: the chip shows a time only for a link made in this visit (share-out/).
+    expect(within(bar()).getByRole("button", { name: "Dış Beyin" }).textContent).toBe("Dış Beyin");
     expect(banner().queryByRole("button", { name: "Onlar" })).toBeNull();
     expect(document.body.textContent).not.toMatch(/durdur|\$/i);
   });
