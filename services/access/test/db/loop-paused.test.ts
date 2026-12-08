@@ -5,7 +5,11 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
-import { pausedNotes, WAIT_NOTE_MS } from "../../src/work/loop.js";
+import {
+  PAUSED_EVERY_MS,
+  pausedNotes,
+  WAIT_NOTE_MS,
+} from "../../src/work/loop.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
@@ -52,10 +56,11 @@ const notesOf = (task: string) =>
 
 const row = async (id: string) =>
   (
-    await asOwner<{ state: string; attempts: number; lease_until: Date | null }>(
-      "select state, attempts, lease_until from task where id = $1",
-      [id],
-    )
+    await asOwner<{
+      state: string;
+      attempts: number;
+      lease_until: Date | null;
+    }>("select state, attempts, lease_until from task where id = $1", [id])
   )[0];
 
 /** The data of this file: its own paused workers only, and a copy of its own for the throttle. */
@@ -95,7 +100,10 @@ describe("a paused worker with work due (T6)", () => {
     clock.move(WAIT_NOTE_MS - 1);
     expect(await pausedNotes(deps)).toBe(0);
     expect(await notesOf(oldest)).toHaveLength(1);
+    // The read ran just now (at five minutes less 1 ms), so the next one is a minute later.
     clock.move(1);
+    expect(await pausedNotes(deps)).toBe(0);
+    clock.move(PAUSED_EVERY_MS - 1);
     expect(await pausedNotes(deps)).toBe(1);
     expect(await notesOf(oldest)).toEqual([
       { worker: w, ...NOTE },
@@ -118,7 +126,13 @@ describe("a paused worker with work due (T6)", () => {
       await task(a, w, 60, "done"),
     ];
     await pause(w);
-    expect(await pausedNotes({ data: mine([w]), clock: new TestClock(), log: () => {} })).toBe(0);
+    expect(
+      await pausedNotes({
+        data: mine([w]),
+        clock: new TestClock(),
+        log: () => {},
+      }),
+    ).toBe(0);
     for (const id of ids) expect(await notesOf(id)).toEqual([]);
   });
 
@@ -131,7 +145,11 @@ describe("a paused worker with work due (T6)", () => {
     await pause(one);
     await pause(two);
     expect(
-      await pausedNotes({ data: mine([one, two]), clock: new TestClock(), log: () => {} }),
+      await pausedNotes({
+        data: mine([one, two]),
+        clock: new TestClock(),
+        log: () => {},
+      }),
     ).toBe(2);
     expect(await notesOf(t1)).toHaveLength(1);
     expect(await notesOf(t2)).toHaveLength(1);
@@ -143,17 +161,45 @@ describe("a paused worker with work due (T6)", () => {
       writeStep: data.writeStep,
     };
     expect(
-      await pausedNotes({ data: broken, clock: new TestClock(), log: (l) => lines.push(l) }),
+      await pausedNotes({
+        data: broken,
+        clock: new TestClock(),
+        log: (l) => lines.push(l),
+      }),
     ).toBe(0);
-    expect(lines).toEqual(["paused note failed, the next tick tries again: Örnek arıza"]);
+    expect(lines).toEqual([
+      "paused note failed, the next tick tries again: Örnek arıza",
+    ]);
+  });
+
+  it("the read runs at most once a minute: a second call within the minute does not read", async () => {
+    let reads = 0;
+    const fake = {
+      duePausedTasks: async () => {
+        reads += 1;
+        return [];
+      },
+      writeStep: data.writeStep,
+    };
+    const clock = new TestClock();
+    const deps = { data: fake, clock, log: () => {} };
+    expect(await pausedNotes(deps)).toBe(0);
+    expect(reads).toBe(1);
+    clock.move(PAUSED_EVERY_MS - 1);
+    expect(await pausedNotes(deps)).toBe(0);
+    expect(reads).toBe(1);
+    clock.move(1);
+    expect(await pausedNotes(deps)).toBe(0);
+    expect(reads).toBe(2);
   });
 
   it("at scale: 50 paused workers with 2,000 due tasks each, the read under 500 ms", async () => {
     const workers = Array.from({ length: 50 }, () => unique("ornek-olcek"));
     const a = await brain();
-    await asOwner(`insert into worker_switch (worker, paused) select unnest($1::text[]), true`, [
-      workers,
-    ]);
+    await asOwner(
+      `insert into worker_switch (worker, paused) select unnest($1::text[]), true`,
+      [workers],
+    );
     await asOwner(
       `insert into task (brain_id, worker, kind, trigger, budget_usd, state, wake_at)
        select $1, ($2::text[])[1 + i % 50], 'research', 'hand', 1, 'queued', now() - make_interval(secs => i)
@@ -165,7 +211,11 @@ describe("a paused worker with work due (T6)", () => {
     const due = await data.duePausedTasks();
     const read = performance.now() - t0;
     const t1 = performance.now();
-    const wrote = await pausedNotes({ data: mine(workers), clock: new TestClock(), log: () => {} });
+    const wrote = await pausedNotes({
+      data: mine(workers),
+      clock: new TestClock(),
+      log: () => {},
+    });
     const round = performance.now() - t1;
     console.log(
       `T6 scale: duePausedTasks over 100,000 due tasks of 50 paused workers ${read.toFixed(1)} ms; a round of ${wrote} notes ${round.toFixed(1)} ms`,
