@@ -172,9 +172,10 @@ describe("at scale: 100,000 room facts in 5 shown areas, 5,000 things, 20,000 fa
       smallMs = Math.min(smallMs, await timed(small, 0));
       bigMs = Math.min(bigMs, await timed(l, 1));
     }
-    // The same fixed number of statements for both links, every time.
+    // The same fixed number of statements for both links, every time: begin, the role, the link's names, the
+    // unlock, commit. One more statement in the unlock, on both links alike, fails here.
     const sent = new Set(unlockStatements.flat());
-    expect(sent.size, JSON.stringify(unlockStatements)).toBe(1);
+    expect([...sent], JSON.stringify(unlockStatements)).toEqual([5]);
     // The link is found through the index on its token's hash, not by a walk of the table.
     const plan = JSON.stringify(
       await asOwner(
@@ -185,9 +186,9 @@ describe("at scale: 100,000 room facts in 5 shown areas, 5,000 things, 20,000 fa
     );
     expect(plan).toMatch(/Index (Only )?Scan/);
     expect(plan).not.toMatch(/Seq Scan/);
-    // MARGIN: the big Brain's best unlock against the empty one's, in the same run. Measured (T9b, this 4-core
-    // machine, 20 runs with a heavy db run beside it): see the PR; a lookup that touches the Brain's 120,000 facts
-    // costs tens of ms more and fails.
+    // MARGIN: the big Brain's best unlock against the empty one's, in the same run. Measured by T9b (Dec 2026, this
+    // 4-core machine shared with other builders, 4 runs, not 20 under a heavy run): big 0.9 to 1.5 ms, small 1.0 to
+    // 1.3 ms. The pages counted below are what catches a scan; this keeps a guard on time as well.
     expect(
       bigMs,
       `unlock: big ${bigMs.toFixed(1)} ms, small ${smallMs.toFixed(1)} ms`,
