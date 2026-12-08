@@ -136,8 +136,8 @@ export function closeRequest(input: {
       : input.packs.map((p) => `${p.pack}: ${p.labels.join(", ")}`)),
     `At most ${config.tagsMax} tags. A value is at most ${config.valueChars} characters.`,
     'Give the pack as {"name": "...", "refs": ["F5"]}, with the refs of the facts its types fit, or null.',
-    "The card's title, its tags and every value marked [found] are checked again each time: give again, with its refs, " +
-      "each one the facts still hold. One you do not give again is removed.",
+    "The card's title, its tags and every value marked [found] are checked again each time: give each again with its " +
+      "refs. One whose facts no longer hold it is removed.",
     `Each fact carries a tag after its ref: ${STANDING_TAG.own} the company's own record, ` +
       `${STANDING_TAG.given} the site our team gave, ${STANDING_TAG.unconfirmed} a site found by the company's name.`,
     "A fact tagged as a site found by name may be about another company with the same name. " +
@@ -173,7 +173,15 @@ export type KeptClose = {
   dropped: number;
   /** The same parts counted by reason. */
   droppedWhy: DropCounts;
+  /**
+   * What the reply gave again and code refused (review of R4, finding 2): the title, the tags (folded) and the fields
+   * (`group/label`, label folded). mergeFound removes only these of what an earlier close wrote; a part the reply did
+   * not mention stays, so a close that saw another sample never wipes an earlier close's findings.
+   */
+  refused: Refused;
 };
+
+export type Refused = { title: boolean; tags: string[]; fields: string[] };
 
 const unfenced = (text: string): string => {
   const t = text.trim();
@@ -306,22 +314,34 @@ export function readClose(
   };
 
   // share_card() shows the title and the tags beside shape, what and run: the same drop holds for them.
+  const refused: Refused = { title: false, tags: [], fields: [] };
   let title: string | null = null;
   const t = part(reply.title, "text");
   if (t && !private_(t)) {
     const value = cut(t.text, config.valueChars);
     if (held(t, value)) title = value;
   }
+  if (title === null && reply.title !== null && reply.title !== undefined) refused.title = true;
 
   const tags: string[] = [];
   for (const raw of Array.isArray(reply.tags) ? reply.tags : []) {
+    const said = (raw as Record<string, unknown> | null)?.text;
+    const refuse = (): void => {
+      if (typeof said === "string" && collapse(said) !== "") refused.tags.push(fold(collapse(said)));
+    };
     const p = part(raw, "text");
-    if (!p || private_(p)) continue;
+    if (!p || private_(p)) {
+      refuse();
+      continue;
+    }
     if (Array.from(p.text).length > TAG_CHARS || tags.length >= config.tagsMax) {
       drop("other");
       continue;
     }
-    if (!held(p, p.text)) continue;
+    if (!held(p, p.text)) {
+      refuse();
+      continue;
+    }
     if (tags.some((x) => fold(x) === fold(p.text))) continue;
     tags.push(p.text);
   }
@@ -343,12 +363,24 @@ export function readClose(
       drop("other");
       continue;
     }
+    const refuse = (): void => {
+      refused.fields.push(`${key}/${fold(label)}`);
+    };
     const p = part(raw, "value");
-    if (!p) continue;
+    if (!p) {
+      refuse();
+      continue;
+    }
     // No person outside "who": a share link shows shape, what and run.
-    if (key !== "who" && private_(p)) continue;
+    if (key !== "who" && private_(p)) {
+      refuse();
+      continue;
+    }
     const value = cut(p.text, config.valueChars);
-    if (!held(p, value)) continue;
+    if (!held(p, value)) {
+      refuse();
+      continue;
+    }
     used.add(fold(label));
     fields.push({ group: key, label, value });
   }
@@ -373,34 +405,8 @@ export function readClose(
     }
   }
 
-  // What an earlier close wrote and this reply does not give again: removed by mergeFound, counted here as a part with
-  // no refs. A part the reply gave again and code dropped is already counted under its own reason.
-  const gaveTitle = reply.title !== null && reply.title !== undefined;
-  if (card?.title && !gaveTitle) drop("no_refs");
-  const gaveTags = new Set(
-    (Array.isArray(reply.tags) ? reply.tags : []).flatMap((x) => {
-      const t = (x as Record<string, unknown> | null)?.text;
-      return typeof t === "string" ? [fold(t)] : [];
-    }),
-  );
-  for (const tag of card?.tags ?? []) if (!gaveTags.has(fold(tag))) drop("no_refs");
-  const gaveFields = new Set(
-    (Array.isArray(reply.fields) ? reply.fields : []).flatMap((x) => {
-      const r = (x ?? {}) as Record<string, unknown>;
-      return typeof r.group === "string" && typeof r.label === "string"
-        ? [`${r.group.trim()}/${fold(r.label)}`]
-        : [];
-    }),
-  );
-  for (const g of card?.groups ?? []) {
-    for (const f of g.fields) {
-      if (f.state !== "found" || f.value === null || f.value.trim() === "") continue;
-      if (!gaveFields.has(`${g.key}/${fold(f.label)}`)) drop("no_refs");
-    }
-  }
-
   const dropped = DROP_REASONS.reduce((n, k) => n + droppedWhy[k], 0);
-  return { title, tags, fields, voice, pack, dropped, droppedWhy };
+  return { title, tags, fields, voice, pack, dropped, droppedWhy, refused };
 }
 
 export type Merged = {
@@ -422,12 +428,12 @@ const emptyCard = (): CompanyCard => ({
 /**
  * The stored card with the kept parts written in as found. A value our team typed (ours) and a confirmed one stay;
  * an older found value, or a field with no value, is replaced. Every close checks again what an earlier one wrote: a
- * found field this close did not keep is removed, and the title and the tags are this close's own (only a close writes
- * them). "unreadable": the stored card is not a company card, and is never replaced. `for_us` is never touched.
+ * found field, the title or a tag that this reply gave again and code refused is removed; one the reply did not
+ * mention stays (another close may have seen other facts). "unreadable": the stored card is not a company card, and is never replaced. `for_us` is never touched.
  */
 export function mergeFound(
   stored: unknown,
-  kept: Pick<KeptClose, "title" | "tags" | "fields" | "voice">,
+  kept: Pick<KeptClose, "title" | "tags" | "fields" | "voice"> & { refused?: Refused },
   tagsMax: number,
 ): Merged | "unreadable" {
   let card: CompanyCard;
@@ -440,14 +446,11 @@ export function mergeFound(
   let fields = 0;
   let keptOurs = 0;
   let keptConfirmed = 0;
-  const keep = new Set(kept.fields.map((k) => `${k.group}/${fold(k.label)}`));
+  const refused = kept.refused ?? { title: false, tags: [], fields: [] };
+  const gone = new Set(refused.fields);
   for (const g of card.groups) {
     g.fields = g.fields.filter(
-      (f) =>
-        f.state !== "found" ||
-        f.value === null ||
-        f.value.trim() === "" ||
-        keep.has(`${g.key}/${fold(f.label)}`),
+      (f) => f.state !== "found" || !gone.has(`${g.key}/${fold(f.label)}`),
     );
   }
   for (const k of kept.fields) {
@@ -468,8 +471,10 @@ export function mergeFound(
     own?.fields.push({ label: k.label, value: k.value, state: "found" });
     fields += 1;
   }
-  card.title = kept.title;
-  card.tags = [];
+  if (kept.title !== null) card.title = kept.title;
+  else if (refused.title) card.title = null;
+  const goneTags = new Set(refused.tags);
+  card.tags = card.tags.filter((x) => !goneTags.has(fold(x)));
   for (const tag of kept.tags) {
     if (card.tags.length >= tagsMax) break;
     if (!card.tags.some((x) => fold(x) === fold(tag))) card.tags.push(tag);

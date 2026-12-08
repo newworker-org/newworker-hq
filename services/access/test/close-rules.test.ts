@@ -184,8 +184,7 @@ describe("readClose", () => {
     expect(r?.title).toBeNull();
     expect(r?.tags).toEqual([]);
     expect(r?.fields.map((f) => f.label)).toEqual(["Ürün"]);
-    // Three drops, and the stored found Yönetim the reply did not give again (review of R4, finding 2).
-    expect(r?.dropped).toBe(4);
+    expect(r?.dropped).toBe(3);
     // Without the stored card the same words are not private: they are kept.
     expect(readClose(reply, facts, PACKS, config)?.title).toBe("Zeynepoğlu Mobilya");
   });
@@ -350,9 +349,9 @@ describe("mergeFound", () => {
     expect(m.card.groups.find((g) => g.key === "shape")?.fields).toEqual([
       { label: "Çalışan", value: "2.500", state: "found" },
     ]);
-    // The title and the tags are this close's own (review of R4, finding 2).
+    // A title this close kept replaces a found one; tags add to the stored ones (review of R4, finding 2).
     expect(m.card.title).toBe("Örnek Yeni");
-    expect(m.card.tags).toEqual(["Mobilya", "Bursa"]);
+    expect(m.card.tags).toEqual(["mobilya", "Bursa"]);
     expect(m.card.voice?.value).toBe("eski");
     expect(m.card.for_us).toEqual(stored.for_us);
     expect(m).toMatchObject({ fields: 2, keptOurs: 1, keptConfirmed: 1 });
@@ -386,7 +385,7 @@ describe("mergeFound", () => {
     ]);
   });
 
-  it("checks again what an earlier close wrote: a found field, the title and tags not kept now are removed; ours and confirmed stay (review, finding 2)", () => {
+  it("checks again what an earlier close wrote: what the reply gave again and code refused is removed, what it did not mention stays; ours and confirmed stay (review, finding 2)", () => {
     // The run-2 card: a namesake's title, tags and found fields, beside a person's own values.
     const older: CompanyCard = {
       title: "Örnek Yapı Malzemeleri",
@@ -413,33 +412,41 @@ describe("mergeFound", () => {
         tags: [],
         voice: null,
         fields: [{ group: "what", label: "Ürün", value: "mobilya" }],
+        refused: { title: true, tags: ["yapı"], fields: ["who/kuruluş", "who/adres", "who/sahip"] },
       },
       8,
     );
     if (m === "unreadable") throw new Error("unreadable");
     expect(m.card.title).toBeNull();
-    expect(m.card.tags).toEqual([]);
+    expect(m.card.tags).toEqual(["İstanbul"]);
     expect(m.card.groups.find((g) => g.key === "who")?.fields).toEqual([
       { label: "Adres", value: "Örnek Sokak", state: "ours" },
       { label: "Sahip", value: "Örnek Kişi", state: "confirmed" },
     ]);
-    expect(m.card.groups.find((g) => g.key === "shape")?.fields).toEqual([]);
+    // Çalışan was not mentioned by this close: it stays.
+    expect(m.card.groups.find((g) => g.key === "shape")?.fields).toEqual([
+      { label: "Çalışan", value: "250 uzman", state: "found" },
+    ]);
     expect(m.card.groups.find((g) => g.key === "what")?.fields).toEqual([
       { label: "Ürün", value: "mobilya", state: "found" },
     ]);
-    // readClose counts what it did not give again, with a reason, and the request shows the old title and tags.
+    // readClose names what it refused of what the reply gave; it counts nothing for what the reply left out.
     const r = readClose(
       JSON.stringify({
-        fields: [field("what", "Ürün", "ofis mobilyası", ["F6"])],
-        tags: [{ text: "yapı", refs: ["F99"] }],
+        title: { text: "Örnek Yapı Malzemeleri", refs: [] },
+        fields: [
+          field("what", "Ürün", "ofis mobilyası", ["F6"]),
+          field("shape", "Çalışan", "250 uzman", ["F99"]),
+        ],
+        tags: [{ text: "Yapı", refs: ["F99"] }],
       }),
       facts,
       PACKS,
       config,
       older,
     );
-    // The title, "İstanbul", Kuruluş and Çalışan not given again; "yapı" given with no ref the call gave.
-    expect(r?.droppedWhy.no_refs).toBe(5);
+    expect(r?.refused).toEqual({ title: true, tags: ["yapı"], fields: ["shape/çalışan"] });
+    expect(r?.droppedWhy.no_refs).toBe(3);
     const text = closeRequest({
       brainName: "Örnek",
       card: older,
@@ -450,7 +457,7 @@ describe("mergeFound", () => {
     });
     expect(text).toContain("title: Örnek Yapı Malzemeleri [found]");
     expect(text).toContain("tag: İstanbul [found]");
-    expect(text).toContain("One you do not give again is removed.");
+    expect(text).toContain("One whose facts no longer hold it is removed.");
   });
 
   it("writes the title and voice when there are none, and refuses a card of another shape", () => {
