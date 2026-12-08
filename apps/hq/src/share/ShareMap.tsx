@@ -10,7 +10,7 @@ import type { MapReply } from "../map/types.js";
 import { areaLine, claimsOf, W } from "./words.js";
 
 /** Who a dot is: a thing's name and its count, a hole's label, the centre's brain. */
-function nameOf(brain: string, placed: Placed, dot: number): { name: string; sub: string } {
+export function nameOf(brain: string, placed: Placed, dot: number): { name: string; sub: string } {
   if (dot === 0) return { name: brain, sub: "" };
   const hole = placed.dots.hole[dot] ?? -1;
   if (hole >= 0) return { name: placed.holes[hole]?.label ?? "", sub: "" };

@@ -6,7 +6,10 @@ import { type MapReply, mapReply, prospectPage } from "@hq/contracts";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { forView, place } from "../map/place.js";
+import { summarise } from "../map/summarise.js";
 import { Read, SharePage } from "./SharePage.js";
+import { nameOf } from "./ShareMap.js";
 
 const TOKEN = "A".repeat(43);
 const CODE = "042917";
@@ -269,11 +272,12 @@ describe("the page", () => {
     expect(screen.getByText("Şu an açık bir soru yok.")).toBeTruthy();
   });
 
-  it("T19: markup in a card value, a thing name and a report line is text", async () => {
+  it("T19: markup in a card value, an area name and a report line is drawn as text", async () => {
     const evil = "<img src=x onerror=alert(1)>";
     const map = makeMap();
-    const first = map.things[0];
+    const first = map.sections[0];
     if (!first) throw new Error("fixture");
+    // jsdom has no WebGL, so the Map shows its areas as a list: that list is drawn here.
     first.name = evil;
     const page = makePage({ map });
     const report = page.report;
@@ -288,6 +292,29 @@ describe("the page", () => {
     await screen.findByRole("list", { name: "Harita" });
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getAllByText(evil).length).toBeGreaterThanOrEqual(3);
+    const areaItem = screen
+      .getByRole("list", { name: "Harita" })
+      .querySelector("li") as HTMLElement;
+    expect(areaItem.textContent).toContain(evil);
+  });
+
+  it("T19: the Map's tip gets a thing's name and a hole's label as plain strings, which it writes with textContent", async () => {
+    const evil = "<img src=x onerror=alert(1)>";
+    const map = makeMap();
+    const things = map.things;
+    if (!things[0] || !map.holes[0]) throw new Error("fixture");
+    things[0].name = evil;
+    map.holes[0].label = evil;
+    const placed = place(summarise(forView(map, "their")));
+    const named = placed.dots.thing.findIndex((t) => placed.things[t]?.name === evil);
+    const holed = placed.dots.hole.findIndex((h) => h >= 0 && placed.holes[h]?.label === evil);
+    expect(named).toBeGreaterThan(0);
+    expect(holed).toBeGreaterThan(0);
+    expect(nameOf("B", placed, named).name).toBe(evil);
+    expect(nameOf("B", placed, holed).name).toBe(evil);
+    const source = readFileSync(resolve(import.meta.dirname, "../map/BrainMap.ts"), "utf8");
+    expect(source).toContain("tipText.textContent =");
+    expect(source).not.toMatch(/innerHTML|insertAdjacentHTML/);
   });
 });
 
