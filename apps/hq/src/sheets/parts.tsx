@@ -37,6 +37,9 @@ export function overflows(el: { scrollHeight: number; clientHeight: number }): b
   return el.scrollHeight - el.clientHeight > 1;
 }
 
+/** A quote or a passage as read: no space at its ends, and a run of blank lines kept as one break. */
+export const tidy = (text: string) => text.trim().replace(/[ \t]*\n\s*/g, "\n");
+
 /**
  * A text of at most three lines (design 1). The cut is the browser's own (line-clamp), and
  * "Tümünü oku" is drawn only when the text really is taller than three lines: it is measured after

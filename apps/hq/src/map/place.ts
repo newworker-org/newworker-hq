@@ -717,7 +717,8 @@ export function forView(map: MapReply, view: "our" | "their"): MapReply {
       claims: sections.reduce((s, x) => s + x.claims, 0),
       // As the service counts: every relation claim between two things they see, listed or not.
       ties: [...ties, ...(restTies ?? [])].reduce((n, t) => n + t.n, 0),
-      holes: holes.length,
+      // The kept sums of the areas they see, never the length of the listed array.
+      holes: sections.reduce((s, x) => s + x.holes, 0),
     },
   };
 }

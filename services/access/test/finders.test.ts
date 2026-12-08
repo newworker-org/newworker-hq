@@ -324,28 +324,38 @@ describe("findIdentifiers: values that touch", () => {
   // short address (best of 5 after a warm-up; 65 to 86 ms before). The limits allow about 4 times
   // that (10 ms for the short line, where a millisecond is noise). Before SW4, 2,000 such
   // characters took up to 1.1 s and 100 KB 58 s.
+  // The third number of each unit (T9b, 8 Dec 2026) bounds its constant factor: the 100 KB line's
+  // best time over the best time of a plain character walk over 100 KB of prose, ten times, taken
+  // in turn with it (both feel the same load). It is twice the worst factor seen on either machine:
+  // 8 whole runs on a shared 4-core machine here (load 0.5 to 2; factors 2.0 for the phone units
+  // to 12.6) and GitHub's runner (run 47960029379: 1.9 to 14.1; the unit "90 and three spaces"
+  // gave 8.1 there against 3.1 here, so its bound rose from 6.3 to 16.3). Every run prints the
+  // factors, one line a unit (T9B), so the bounds can be checked against later runs. It replaces
+  // an absolute 200 ms on the 100 KB line, which measured the runner as much as the walk (217 ms
+  // once on GitHub). A walk run three times fails 13 of the 20 units here. The short line stays under 10 ms:
+  // worst seen 1.65 ms (GitHub).
   const JSON_ROW = `{"mail":"${MAIL}","card":"4111111111111111","tel":"05281234567"},`;
-  const DENSE: [string, string][] = [
-    ["an e-mail glued to a card", "a@b.co4111111111111111"],
-    ["an @ before every short address", "@a.bc4"],
-    ["an address glued to a digit", "a@b.cd1"],
-    ["a card, a phone and a T.C. number glued", "41111111111111110528123456710000000146"],
-    ["minified JSON", JSON_ROW],
-    ["an IBAN's head again and again, compact", "AD12"],
-    ["an IBAN's head again and again, in groups", "TR12 "],
-    ["a T.C. number in a run of 12 digits", "x110000000146"],
-    ["a T.C. number with a digit glued on each side", "x7100000001460"],
-    ["runs of 14 digits", "x12345678901234"],
-    ["a phone written 90 with no plus", "x905281234567"],
-    ["a phone written 90 and spaced", "x90 528 123 45 67"],
-    ["90 and a space at every word", "x90 5"],
-    ["(90) and three spaces again and again", "x(90)   5"],
-    ["90 and three spaces again and again", "x90   5"],
-    ["(+90) and a space again and again", "x(+90) 5"],
-    ["(0090) and a space again and again", "x(0090) 5"],
-    ["90, a dash and spaces again and again", "x90 - 5"],
-    ["a lower-case IBAN's head again and again", "tr12"],
-    ["a lower-case IBAN glued to words", "iban tr140000000123456789012345tl"],
+  const DENSE: [string, string, number][] = [
+    ["an e-mail glued to a card", "a@b.co4111111111111111", 26.5],
+    ["an @ before every short address", "@a.bc4", 24.9],
+    ["an address glued to a digit", "a@b.cd1", 19.9],
+    ["a card, a phone and a T.C. number glued", "41111111111111110528123456710000000146", 19.1],
+    ["minified JSON", JSON_ROW, 8.3],
+    ["an IBAN's head again and again, compact", "AD12", 17.9],
+    ["an IBAN's head again and again, in groups", "TR12 ", 28.2],
+    ["a T.C. number in a run of 12 digits", "x110000000146", 18.1],
+    ["a T.C. number with a digit glued on each side", "x7100000001460", 17.4],
+    ["runs of 14 digits", "x12345678901234", 19.2],
+    ["a phone written 90 with no plus", "x905281234567", 28.2],
+    ["a phone written 90 and spaced", "x90 528 123 45 67", 26.5],
+    ["90 and a space at every word", "x90 5", 13.7],
+    ["(90) and three spaces again and again", "x(90)   5", 4.4],
+    ["90 and three spaces again and again", "x90   5", 16.3],
+    ["(+90) and a space again and again", "x(+90) 5", 4.9],
+    ["(0090) and a space again and again", "x(0090) 5", 8.3],
+    ["90, a dash and spaces again and again", "x90 - 5", 8.9],
+    ["a lower-case IBAN's head again and again", "tr12", 15.4],
+    ["a lower-case IBAN glued to words", "iban tr140000000123456789012345tl", 11.3],
   ];
   const lineOf = (unit: string, length: number) =>
     unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
@@ -358,6 +368,13 @@ describe("findIdentifiers: values that touch", () => {
   // short line fits the processor's caches). The bound of 300 keeps twice the worst seen and fails
   // anything growing as n^1.46 or faster. (A ratio of 25,000 to 100,000 was tried first: linear 4,
   // quadratic 16, and the noise of a loaded machine reached 11.)
+  // The same machine at the same moment, without the finders: 100 KB of plain Örnek prose, with no
+  // digit and no @, counted into words. It must not call the finders, or a slower walk would slow
+  // the reference too and the factor would not move.
+  const PROSE = lineOf(
+    "Örnek Mobilya'nın çalışanları her sabah siparişleri birlikte okur ve sıraya koyar. ",
+    100_000,
+  );
   const grows = (unit: string) => {
     const short = lineOf(unit, 2_000);
     const long = lineOf(unit, 100_000);
@@ -366,24 +383,53 @@ describe("findIdentifiers: values that touch", () => {
       findIdentifiers(text, Number.POSITIVE_INFINITY);
       return performance.now() - t;
     };
+    // A walk of the same kind as the finders' (one character at a time, in JavaScript, with a test on
+    // each), so a different processor moves both alike. A regular expression ran 2.3 times as fast
+    // against the walk on GitHub's runner as here, and made the bound depend on the machine.
+    const reference = () => {
+      const t = performance.now();
+      let words = 0;
+      // ten times over, so the reference takes milliseconds, not a fraction of one
+      for (let r = 0; r < 10; r++) {
+        let inWord = false;
+        for (let k = 0; k < PROSE.length; k++) {
+          const c = PROSE.charCodeAt(k);
+          const letter = c > 64 && c !== 32 && c !== 46 && c !== 39 && c !== 44;
+          if (letter && !inWord) words++;
+          inWord = letter;
+        }
+      }
+      if (words < 100_000) throw new Error("the prose is not prose");
+      return performance.now() - t;
+    };
     time(short);
     time(short);
     time(long);
+    reference();
     let small = Number.POSITIVE_INFINITY;
     let large = Number.POSITIVE_INFINITY;
+    let prose = Number.POSITIVE_INFINITY;
     for (let i = 0; i < 5; i++) {
       small = Math.min(small, time(short));
       large = Math.min(large, time(long));
+      prose = Math.min(prose, reference());
     }
-    return { small, large, ratio: large / small };
+    return { small, large, prose, ratio: large / small, factor: large / prose };
   };
 
-  for (const [name, unit] of DENSE) {
+  for (const [name, unit, most] of DENSE) {
     it(`reads ${name}, with no white space, in time that grows with its length`, () => {
-      const { small, large, ratio } = grows(unit);
+      const { small, large, prose, ratio, factor } = grows(unit);
+      // Always printed, one line a unit, so every run (here and on GitHub) leaves the factors that set the bounds.
+      console.log(
+        `T9B\t${name}\t${small.toFixed(2)}\t${large.toFixed(1)}\t${prose.toFixed(1)}\t${ratio.toFixed(0)}\t${factor.toFixed(2)}`,
+      );
       expect(small).toBeLessThan(10);
-      expect(large).toBeLessThan(200);
       expect(ratio).toBeLessThan(300);
+      // The constant factor: the 100 KB line against 100 KB of plain prose, timed in turn on the same machine.
+      expect(factor, `${large.toFixed(1)} ms against ${prose.toFixed(1)} ms of prose`).toBeLessThan(
+        most,
+      );
     });
   }
 

@@ -50,6 +50,7 @@ export const WORDS = {
   gone: "Bu sayfa bulunamadı. Silinmiş ya da görmeye izniniz olmayabilir.",
   count: (n: number) => `${n.toLocaleString("tr-TR")} bilgi`,
   firstOnly: (n: number) => `ilk ${n.toLocaleString("tr-TR")} gösteriliyor`,
+  loaded: "gösteriliyor",
   empty: "Bu konuda henüz bilgi yok.",
   all: (n: number) => `Tümü (${n.toLocaleString("tr-TR")})`,
   fewer: "Daha az",

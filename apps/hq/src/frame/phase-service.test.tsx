@@ -75,10 +75,10 @@ describe("the client", () => {
 });
 
 describe("the bar with the service behind it", () => {
-  it("with the phase read answering, the bar has the line and the panel shows the ticks", async () => {
+  it("with the phase read answering, the phase's name opens the panel, which shows the ticks", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    await user.click(await bar().findByRole("button", { name: /^Sıradaki/ }));
+    await user.click(await bar().findByRole("button", { name: "Aday" }));
     const win = await screen.findByRole("dialog");
     const item = (id: string) => win.querySelector(`[data-item="${id}"]`) as HTMLElement;
     expect(item("p0-gorusme").textContent).toContain("elle · Örnek Kişi · 5 Ara");
@@ -89,7 +89,7 @@ describe("the bar with the service behind it", () => {
   it("an elle box posts { item, on } and the phase is read again", async () => {
     const { user, calls, count } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    await user.click(await bar().findByRole("button", { name: /^Sıradaki/ }));
+    await user.click(await bar().findByRole("button", { name: "Aday" }));
     const win = await screen.findByRole("dialog");
     const reads = count("GET /api/brains/ornek-tekstil/phase");
     await user.click(within(win).getByRole("checkbox", { name: "Görüşme yapıldı" }));
@@ -107,7 +107,7 @@ describe("the bar with the service behind it", () => {
   it("Yine de geç posts { to } and the Brain list is read again", async () => {
     const { user, calls, count } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    await user.click(await bar().findByRole("button", { name: /^Sıradaki/ }));
+    await user.click(await bar().findByRole("button", { name: "Aday" }));
     const win = await screen.findByRole("dialog");
     const lists = count("GET /api/brains");
     const brainReads = count("GET /api/brains/ornek-tekstil");
@@ -131,17 +131,19 @@ describe("the bar with the service behind it", () => {
     });
     await headingIs("Örnek Tekstil");
     await waitFor(() => expect(document.querySelector("[data-phase]")?.textContent).toBe("Aday"));
-    expect(bar().queryByRole("button", { name: /^Sıradaki|hazır/ })).toBeNull();
+    expect(bar().queryByRole("button", { name: "Aday" })).toBeNull();
+    expect(document.querySelector('[aria-haspopup="dialog"]')).toBeNull();
   });
 });
 
 describe("the public Brain's bar has one control for the phase dialog (M17)", () => {
-  it("Sıradaki is the one button with a dialog; Dış Beyin is plain text and opens nothing", async () => {
+  it("the phase's name is the one button with a dialog, no Sıradaki line; Dış Beyin is plain text and opens nothing", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    const next = await screen.findByRole("button", { name: /^Sıradaki/ });
+    const phase = await screen.findByRole("button", { name: "Aday" });
     const openers = Array.from(document.querySelectorAll('[aria-haspopup="dialog"]'));
-    expect(openers).toEqual([next]);
+    expect(openers).toEqual([phase]);
+    expect(screen.getByRole("banner").textContent).not.toMatch(/Sıradaki/);
     const chip = screen.getByText("Dış Beyin");
     expect(chip.closest("button")).toBeNull();
     expect(chip.className).not.toMatch(/border|px-/);

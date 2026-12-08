@@ -169,7 +169,7 @@ describe("the screens", () => {
         source={{ ticks: {}, tick: () => {}, move: () => {} }}
       />,
     );
-    await user.click(screen.getByRole("button", { name: /^Sıradaki/ }));
+    await user.click(screen.getByRole("button", { name: "Aday" }));
     await screen.findByRole("dialog");
     noEnglish("phase panel");
   });
