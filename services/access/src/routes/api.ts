@@ -98,6 +98,7 @@ import { queueRoutes } from "./queue.js";
 import { reportRoutes } from "./reports.js";
 import { shareRoutes } from "./share.js";
 import { sheetRoutes } from "./sheets.js";
+import { taskRoutes } from "./tasks.js";
 
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
 
@@ -296,6 +297,7 @@ export function apiRoutes(platform: Platform, data: Data) {
 
   api.route("/", queueRoutes(platform, data));
   api.route("/", privacyRoutes(platform, data));
+  api.route("/", taskRoutes(platform, data));
 
   // ---------- Phase 2: Ask and the frame (api.md; migration 0013) ----------
   // A slug or an id that cannot name a row answers 404, like one that names nothing.

@@ -238,6 +238,7 @@ import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
 import { roomFor, storageUsed } from "./storage.js";
 import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
+import { taskTrace } from "./trace.js";
 import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work, workAgain } from "./tx.js";
 import { allowedTypes, proposeGroups } from "./types.js";
 import * as up from "./uploads.js";
@@ -799,6 +800,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** GET /api/teams/:team/tasks: one page of a team's tasks, newest first. */
     teamTasks: (workers: string[], page: Parameters<typeof teamTasks>[2]) =>
       work(pool, (tx) => teamTasks(tx, workers, page)),
+    /** GET /api/tasks/:id: the task and its trace (data/trace.ts). Null: no such task. */
+    trace: (id: string) => work(pool, (tx) => taskTrace(tx, id)),
+    /** The grade of a task in the trace: gradeOfTask, which names the Brain. */
+    traceGrade: (brainId: string, taskId: string) =>
+      work(pool, (tx) => gradeOfTask(tx, brainId, taskId)),
 
     // ---------- the level 3 switch (src/data/privacy.ts) ----------
     /** POST /api/brains/:slug/privacy. "not_found" for no Brain; "brain_archived" for an archived one. */
