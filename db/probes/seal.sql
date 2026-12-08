@@ -16,7 +16,7 @@
 -- Probes 213 to 285 came with migrations 0016 to 0018 (the v1 contract) and stand together in part 6g.
 -- Probes 286 and up came with migrations 0019 to 0023 (contract PR 2) and stand together in part 6h, one sub-heading for each part.
 -- Probes 458 and up came with migrations 0024 to 0027 (contract PR 3) and stand together in part 6i, one sub-heading for each change.
--- Probes 477 to 485 came with migrations 0028 to 0030 (contract PR 4, C13) and stand together in part 6j.
+-- Probes 477 and up came with migrations 0028 to 0030 (contract PR 4, C13) and stand together in part 6j.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -2867,15 +2867,17 @@ select set_config('hq.all_brains', 'off', true) as _;
 rollback to savepoint probe_g6b;
 
 -- ---------- 6j. contract PR 4 (C13, migrations 0028 to 0030) ----------
--- Probes 477 to 485. One sub-heading for each migration.
+-- Probes 477 and up. One sub-heading for each migration.
 
 -- 6j-0028. the triggers on claim cost less (T9b)
-select pg_temp.same('p477 tally_claim_keys is plain SQL, immutable, has no search path of its own (so it is inlined), and no role of ours may call it',
-  (select l.lanname || ' ' || p.provolatile::text || ' ' || coalesce(array_to_string(p.proconfig, ','), 'none') || ' ' ||
+select pg_temp.same('p477 tally_claim_keys is one function only: plain SQL, immutable, reading no table, with no search path of its own (so it is inlined), and no role of ours may call it',
+  (select string_agg(p.oid::regprocedure::text || ' ' || l.lanname || ' ' || p.provolatile::text || ' ' ||
+          coalesce(array_to_string(p.proconfig, ','), 'none') || ' ' ||
           (select count(*) from unnest(array['hq_app', 'hq_ingest', 'hq_share', 'hq_maint']) r where has_function_privilege(r, p.oid, 'execute'))::text
+          || ' ' || case when position('from ' in lower(p.prosrc)) = 0 then 'reads-nothing' else 'reads-a-table' end, '; ')
      from pg_proc p join pg_language l on l.oid = p.prolang
-    where p.proname = 'tally_claim_keys' and p.pronamespace = 'public'::regnamespace and position('from ' in lower(p.prosrc)) = 0),
-  'sql i none 0');
+    where p.proname = 'tally_claim_keys'),
+  'tally_claim_keys(text,text,text,text,text,boolean,text) sql i none 0 reads-nothing');
 select pg_temp.same('p478 claim_level runs only when a column it reads is written',
   (select string_agg(a.attname, ',' order by a.attname) from pg_trigger t
      join pg_attribute a on a.attrelid = t.tgrelid and a.attnum = any (t.tgattr::int2[])
@@ -2906,6 +2908,15 @@ update claim set state = 'live' where id = '00000000-0000-0000-0000-000000000772
 select pg_temp.same('p481 a change of state still moves the counts, and they equal a recount',
   ((select coalesce(sum(n), 0) from tally_sum where brain_id = '00000000-0000-0000-0000-00000000000a' and batch_id is null and key = 'facts:live')
      - current_setting('probe.c13_f')::bigint)::text || ' ' || pg_temp.tally_drift(), '1 0');
+select set_config('hq.all_brains', 'on', true) as _;
+insert into claim (id, brain_id, kind, section_code, short, body, origin, state) values
+  ('00000000-0000-0000-0000-000000000773', '00000000-0000-0000-0000-00000000000a', 'fact', 'B', 'Örnek C13 taşınan', 'x', 'hand', 'live');
+select set_config('probe.c13_m', (select coalesce(sum(n), 0)::text from tally_sum
+  where brain_id = '00000000-0000-0000-0000-00000000000b' and batch_id is null and key = 'facts:live'), true) as _;
+update claim set brain_id = '00000000-0000-0000-0000-00000000000b' where id = '00000000-0000-0000-0000-000000000773';
+select pg_temp.same('p486 a fact moved to another Brain takes its counts with it, and the counts equal a recount',
+  ((select coalesce(sum(n), 0) from tally_sum where brain_id = '00000000-0000-0000-0000-00000000000b' and batch_id is null and key = 'facts:live')
+     - current_setting('probe.c13_m')::bigint)::text || ' ' || pg_temp.tally_drift(), '1 0');
 select set_config('hq.all_brains', 'off', true) as _;
 rollback to savepoint probe_c13a;
 
@@ -2968,7 +2979,7 @@ select pg_temp.same('p75 every function of ours in public has the fixed search p
     where p.pronamespace = 'public'::regnamespace
       and not exists (select from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
       and not coalesce(p.proconfig, '{}') @> array['search_path=pg_catalog, public, pg_temp']
-      and p.proname <> 'tally_claim_keys'), null);  -- 0028: inlined on purpose, held by p477
+      and p.oid <> 'public.tally_claim_keys(text, text, text, text, text, boolean, text)'::regprocedure), null);  -- 0028: inlined on purpose, held by p477
 select pg_temp.same('p76 no function of ours in public is open to every role',
   (select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
     where p.pronamespace = 'public'::regnamespace and has_function_privilege('public', p.oid, 'execute')
