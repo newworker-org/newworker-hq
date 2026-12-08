@@ -92,6 +92,7 @@ import { startersOf } from "../starters.js";
 import { rawKey, upKey } from "../storage-keys.js";
 import { readLoopCard } from "../work/card.js";
 import { changeRoutes } from "./changes.js";
+import { linkRoutes } from "./links.js";
 import { privacyRoutes } from "./privacy.js";
 import { queueRoutes } from "./queue.js";
 import { reportRoutes } from "./reports.js";
@@ -358,6 +359,7 @@ export function apiRoutes(platform: Platform, data: Data) {
   api.route("/", sheetRoutes(platform, data));
   api.route("/", reportRoutes(platform, data));
   api.route("/", changeRoutes(platform, data));
+  api.route("/", linkRoutes(platform, data));
   // ---------- Phases (api.md, "Phases"; migration 0019) ----------
   api.get("/brains/:slug/phase", async (c) => {
     const slug = slugOf(c);
