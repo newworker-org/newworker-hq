@@ -173,6 +173,7 @@ import {
 } from "./people.js";
 import { movePhase, phaseView, systemTick, tickItem } from "./phases.js";
 import { setHoldLevel3 } from "./privacy.js";
+import { setPaused, workerKnown } from "./switches.js";
 import {
   clashGroup,
   clashItems,
@@ -238,6 +239,7 @@ import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
 import { roomFor, storageUsed } from "./storage.js";
 import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
+import { archiveBrain } from "./archive.js";
 import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work, workAgain } from "./tx.js";
 import { allowedTypes, proposeGroups } from "./types.js";
 import * as up from "./uploads.js";
@@ -813,6 +815,20 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         if (brain.state === "archived") return "brain_archived" as const;
         return setHoldLevel3(tx, brain.id, personId, on);
       }),
+
+    // ---------- the worker switch (src/data/switches.ts; api.md C6) ----------
+    switches: {
+      /** POST /api/workers/:worker/pause and /resume: one upsert and one audit line. */
+      set: (worker: string, paused: boolean, personId: string) =>
+        workAgain(pool, (tx) => setPaused(tx, worker, paused, personId)),
+      /** True when the worker has a card. */
+      known: (worker: string) => work(pool, (tx) => workerKnown(tx, worker)),
+    },
+
+    // ---------- archive a Brain (src/data/archive.ts; api.md C12) ----------
+    /** POST /api/brains/:slug/archive. "not_found", "own", or how many tasks it stopped. */
+    archive: (slug: string, personId: string) =>
+      workAgain(pool, (tx) => archiveBrain(tx, slug, personId)),
 
     // ---------- Bekleyen and the clash groups (src/data/queue.ts) ----------
     queue: {
