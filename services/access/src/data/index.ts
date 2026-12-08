@@ -60,6 +60,7 @@ import { currentCard, syncCards } from "./cards.js";
 import * as changeSets from "./changes.js";
 import { checkSummary, draftsOf, queueCheck, writeVerdicts } from "./checks.js";
 import {
+  askCloseReportAgain,
   type CloseCardWritten,
   closeEdition,
   closeSample,
@@ -1554,6 +1555,16 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         work(pool, async (tx) => {
           if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) return null;
           return queueCloseReport(tx, brainId, input, step);
+        }),
+      /** Asks once more for the edition while tries are left, held to the task's lease. Null: no longer this runner's. */
+      askReportAgain: (
+        brainId: string,
+        by: { taskId: string; attempts: number },
+        input: { rootId: string; edition: number; tries: number },
+      ) =>
+        work(pool, async (tx) => {
+          if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) return null;
+          return askCloseReportAgain(tx, brainId, input);
         }),
       edition: (brainId: string, edition: number, tries: number) =>
         work(pool, (tx) => closeEdition(tx, brainId, edition, tries)),

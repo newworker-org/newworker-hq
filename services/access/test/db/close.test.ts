@@ -970,26 +970,38 @@ describe("the close's edition and its grade (W6B)", () => {
     expect((await taskOf(id))?.handover).toMatch(/, edition 0 not asked, grade not queued\.$/);
   });
 
-  it("every try of the edition fails: the close stops waiting, skips, queues no grade and ends done", async () => {
+  it("every try of the edition fails: the close asks report_tries times, then skips, queues no grade and ends done", async () => {
     const brain = await newBrain();
     await plantFacts(brain, MANY);
     const id = await queueClose(brain, await newRoot(brain));
+    expect(config.reportTries).toBeGreaterThan(1);
     later.reduceBad = true;
     try {
       await waits(id);
-      for (let i = 0; i < 4; i += 1) {
-        const open = (await reporterTasks(brain)).filter((t) => t.state === "queued");
-        if (open.length === 0) break;
-        await runEach(open.map((t) => t.id));
+      // Each try fails; while tries are left, the close's next take asks for the next one and waits again.
+      for (let i = 1; i < config.reportTries; i += 1) {
+        await runEach(
+          (await reporterTasks(brain)).filter((t) => t.state === "queued").map((t) => t.id),
+        );
+        await again(id);
+        await waits(id);
+        expect(await reporterTasks(brain)).toHaveLength(i + 1);
       }
+      await runEach(
+        (await reporterTasks(brain)).filter((t) => t.state === "queued").map((t) => t.id),
+      );
     } finally {
       later.reduceBad = false;
     }
-    expect((await reporterTasks(brain)).every((t) => t.state !== "queued")).toBe(true);
+    const tries = await reporterTasks(brain);
+    expect(tries).toHaveLength(config.reportTries);
+    expect(tries.every((t) => t.state === "failed" && t.input.edition === 1)).toBe(true);
     await again(id);
     expect(await run(id)).toMatchObject({ state: "done" });
+    expect(await reporterTasks(brain)).toHaveLength(config.reportTries);
     expect(await editions(brain)).toEqual([]);
     expect(await graderTasks(brain)).toEqual([]);
+    expect(await grades(brain)).toEqual([]);
     const steps = (await stepsOf(id)).filter((s) => s.target === "close report");
     expect(steps.map((s) => s.verb)).toEqual(["queued", "skipped"]);
     expect(steps[1]?.message).toEqual({ edition: 1 });

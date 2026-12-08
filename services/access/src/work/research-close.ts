@@ -10,7 +10,8 @@
 //   groups the Brain's untyped things that share a hint become proposals for a person ("ran close groups").
 //   report (W6B) the next whole-Brain edition is asked of the reporter ("queued close report"), unless the Brain
 //          holds fewer than report_min_facts live facts.
-//   wait   while a try of that edition is open and fewer than report_wait_minutes have passed: later.
+//   wait   while a try of that edition is open and fewer than report_wait_minutes have passed: later. Every try ended
+//          and fewer than report_tries made: the next try is asked (no second step), later.
 //   grade  the edition is graded against this card's rubric ("queued close grade"). An ordinary edition is frozen when
 //          written (B6B), so it needs no approval.
 // Facts, the Brain's name and the card's values reach the model only between the fence lines. Steps, input and
@@ -272,11 +273,27 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
     if (edition.kind !== "written") {
       const askedAt = asked?.at.getTime() ?? tools.now().getTime();
       const waited = tools.now().getTime() - askedAt;
-      if (edition.kind === "open" && waited < config.reportWaitMinutes * 60_000) {
+      const waiting = waited < config.reportWaitMinutes * 60_000;
+      if (edition.kind === "open" && waiting) {
         return {
           handover: "waiting for the edition",
           later: { seconds: config.waitSeconds },
         };
+      }
+      if (waiting) {
+        // Every try ended and none wrote the edition: the next try while report_tries are left. No second step.
+        const again = await data.close.askReportAgain(
+          brainId,
+          { taskId: task.id, attempts: task.attempts },
+          { rootId, edition: report.edition, tries: config.reportTries },
+        );
+        if (again === null) throw lost("the next try");
+        if (again.created) {
+          return {
+            handover: "waiting for the edition",
+            later: { seconds: config.waitSeconds },
+          };
+        }
       }
       await tools.step({
         kind: "note",

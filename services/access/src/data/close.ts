@@ -274,6 +274,45 @@ export async function queueCloseReport(
   return { edition, taskId: made.taskId };
 }
 
+/**
+ * Asks once more for edition `edition` when it is not written, no try of it is open and fewer than `tries` tries of it
+ * were made (the tasks that hold its dedupes). Under the reporter's write lock, as queueCloseReport; no step is written
+ * (the close's one `close report` step stays). Created false: nothing was queued.
+ */
+export async function askCloseReportAgain(
+  tx: Tx,
+  brainId: string,
+  input: { rootId: string; edition: number; tries: number },
+): Promise<{ created: boolean }> {
+  await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+    reportLockKey(brainId, WHOLE),
+  ]);
+  const newest = await newestEdition(tx, brainId);
+  if (newest !== null && newest.edition >= input.edition) return { created: false };
+  const dedupes = Array.from({ length: input.tries + SPENT_SLACK }, (_, i) =>
+    reportDedupe(brainId, WHOLE, input.edition, i + 1),
+  );
+  const made = await tx.query<{ n: number; open: boolean }>(
+    `select count(*)::int as n, coalesce(bool_or(state = any($3::text[])), false) as open
+       from task where dedupe = any($2::text[]) and brain_id = $1`,
+    [brainId, dedupes, OPEN_TRY],
+  );
+  const m = made[0];
+  if (!m || m.open || m.n >= input.tries) return { created: false };
+  const root = await tx.query<{ asked_by: string | null }>(
+    "select asked_by::text from task where id = $1 and brain_id = $2",
+    [input.rootId, brainId],
+  );
+  const again = await queueReport(tx, brainId, {
+    ...WHOLE,
+    edition: input.edition,
+    trigger: "hand",
+    askedBy: root[0]?.asked_by ?? null,
+    tries: input.tries,
+  });
+  return { created: again.created };
+}
+
 export type CloseEdition =
   | { kind: "written"; reportId: string; edition: number }
   | { kind: "open" }
