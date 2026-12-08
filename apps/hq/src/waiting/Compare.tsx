@@ -31,10 +31,7 @@ function FileDate({ slug, id }: { slug: string; id: string }) {
 
 function Side({ name, children }: { name: string; children: ReactNode }) {
   return (
-    <section
-      aria-label={name}
-      className="grid min-w-0 content-start gap-2 border border-grey-3 p-3"
-    >
+    <section aria-label={name} className="grid min-w-0 content-start gap-2">
       <span className="lbl text-grey-5">{name}</span>
       {children}
     </section>
@@ -65,7 +62,7 @@ export function Compare({
   const extra = Math.max(0, olderClaimIds.length - 1);
 
   return (
-    <div className="grid min-w-0 gap-3 desk:grid-cols-2">
+    <div className="grid min-w-0 gap-6 desk:grid-cols-2">
       <Side name={W.newName}>
         <p className="line-clamp-3 leading-normal">{readDates(claim.body)}</p>
         <p className="num text-grey-5">
