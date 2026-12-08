@@ -183,6 +183,74 @@ export async function abortRound(deps: {
   return done;
 }
 
+const archiveLast = new WeakMap<object, number>();
+export const ARCHIVE_EVERY_MS = 60_000;
+export const ARCHIVE_BATCH = 500;
+
+/**
+ * Task T6: nothing runs in an archived Brain. The archive call stops its queued and waiting tasks; this round stops
+ * what lands there afterwards (a run that ends "later", a follow-up), at most 500 in a round, every minute.
+ * A running task is not touched. A failure is logged and never stops the tick.
+ */
+export async function archiveRound(deps: {
+  data: Pick<Data, "stopArchivedTasks">;
+  clock: Clock;
+  log: (line: string) => void;
+}): Promise<number> {
+  const now = deps.clock.now().getTime();
+  if (now - (archiveLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) < ARCHIVE_EVERY_MS) return 0;
+  archiveLast.set(deps.data, now);
+  try {
+    const stopped = (await deps.data.stopArchivedTasks(ARCHIVE_BATCH)).length;
+    if (stopped > 0) deps.log(`archived Brains: ${stopped} tasks stopped`);
+    return stopped;
+  } catch (cause) {
+    deps.log(
+      `archive round failed, the next one tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+    return 0;
+  }
+}
+
+const pausedLast = new WeakMap<object, Map<string, number>>();
+
+/**
+ * Task T6: while a paused worker has work due, one note (reason "paused") on its oldest due task, at most once for
+ * each worker in WAIT_NOTE_MS, so the screen can say who is paused after a reload. The task is not taken, leased
+ * or changed. No due task: no note. Never throws: a failure is logged.
+ */
+export async function pausedNotes(deps: {
+  data: Pick<Data, "duePausedTasks" | "writeStep">;
+  clock: Clock;
+  log: (line: string) => void;
+}): Promise<number> {
+  const last = pausedLast.get(deps.data) ?? new Map<string, number>();
+  pausedLast.set(deps.data, last);
+  let wrote = 0;
+  try {
+    const now = deps.clock.now();
+    for (const task of await deps.data.duePausedTasks()) {
+      const key = `paused:${task.worker}`;
+      if (now.getTime() - (last.get(key) ?? Number.NEGATIVE_INFINITY) < WAIT_NOTE_MS) continue;
+      try {
+        await writeNote(deps.data, task, "paused", now);
+        // Set after the write: a failed write is tried again on the next tick.
+        last.set(key, now.getTime());
+        wrote += 1;
+      } catch (cause) {
+        deps.log(
+          `paused note failed, the next tick tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+      }
+    }
+  } catch (cause) {
+    deps.log(
+      `paused note failed, the next tick tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+  }
+  return wrote;
+}
+
 const reviewLast = new WeakMap<object, number>();
 /** A last edition that failed or was stopped is queued again after this long. */
 export const REVIEW_RETRY_MS = 60 * 60_000;
@@ -369,6 +437,8 @@ const WAIT_WORDS = {
   no_room: "waiting: the month has no room",
   // The screen reads this exact text as the loop's wait note (apps/hq/src/shell/wait.ts, HELD_WAIT_NOTE).
   held_back: "waiting: this Brain holds level 3 text back",
+  // Task T6: a paused worker has work due (pausedNotes). The screen reads the reason, not these words.
+  paused: "waiting: this worker is paused",
 } as const;
 
 /**

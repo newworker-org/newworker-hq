@@ -1072,6 +1072,45 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     dueModelTask: (workers: string[]) => work(pool, (tx) => dueModelTask(tx, workers)),
     dueHeldTask: (workers: string[]) => work(pool, (tx) => dueHeldTask(tx, workers)),
     taskWorker: (id: string) => work(pool, (tx) => taskWorker(tx, id)),
+    /**
+     * Task T6: stops at most `limit` queued or waiting tasks of an archived Brain, the ones that landed there after
+     * the archive (a run that ended "later", a follow-up). Running, done, failed and stopped tasks are not touched.
+     */
+    stopArchivedTasks: (limit: number) =>
+      work(pool, async (tx) =>
+        (
+          await tx.query<{ id: string }>(
+            `update task set state = 'stopped', handover = 'brain archived', lease_until = null
+              where id in (select t.id from task t join brain b on b.id = t.brain_id
+                            where b.state = 'archived' and t.state in ('queued', 'waiting')
+                            limit $1 for update of t skip locked)
+              returning id::text`,
+            [limit],
+          )
+        ).map((r) => r.id),
+      ),
+    /**
+     * Task T6: for each paused worker (at most 50), its oldest due task, the one a "paused" note is written on
+     * (src/work/loop.ts, pausedNotes). Reads only: nothing is taken. One statement for the switches, one a worker.
+     */
+    duePausedTasks: () =>
+      work(pool, async (tx) => {
+        const paused = await tx.query<{ worker: string }>(
+          "select worker from worker_switch where paused order by worker limit 50",
+        );
+        const due: { id: string; worker: string; brainId: string }[] = [];
+        for (const { worker } of paused) {
+          const rows = await tx.query<{ id: string; brainId: string }>(
+            `select id::text, brain_id::text as "brainId" from task
+              where worker = $1 and state = 'queued' and wake_at <= now() and brain_id is not null
+              order by wake_at limit 1`,
+            [worker],
+          );
+          const r = rows[0];
+          if (r) due.push({ id: r.id, worker, brainId: r.brainId });
+        }
+        return due;
+      }),
     keepLease: (task: { id: string; attempts: number }, seconds: number) =>
       work(pool, (tx) => keepLease(tx, task, seconds)),
     stillOurs: (task: { id: string; attempts: number }) => work(pool, (tx) => stillOurs(tx, task)),
