@@ -966,6 +966,41 @@ export function roundTests() {
     // ---------- a whole round ----------
 
     describe("a whole round", () => {
+      // W6B: the close's, the reporter's and the grader's cards are current before the round starts, so done()
+      // queues the close as it does in production.
+      const closeCards: [string, number[]][] = [];
+      beforeAll(async () => {
+        for (const worker of ["research-close", "reporter", "grader"]) {
+          const was = await owner<{ n: number }>(
+            "update worker_card set status = 'retired' where worker = $1 and status = 'current' returning n",
+            [worker],
+          );
+          closeCards.push([worker, was.map((w) => w.n)]);
+          const card = load(readFileSync(join(WORKERS, `${worker}.yaml`), "utf8"), {
+            schema: CORE_SCHEMA,
+          }) as Record<string, unknown>;
+          await owner(
+            `insert into worker_card (worker, n, card, status)
+             values ($1, (select coalesce(max(n), 0) + 1 from worker_card where worker = $1), $2::jsonb, 'current')`,
+            [worker, JSON.stringify({ ...card, job: CARD_JOB })],
+          );
+        }
+      });
+      afterAll(async () => {
+        for (const [worker, was] of closeCards) {
+          await owner(
+            "update worker_card set status = 'retired' where worker = $1 and status = 'current'",
+            [worker],
+          );
+          for (const n of was) {
+            await owner("update worker_card set status = 'current' where worker = $1 and n = $2", [
+              worker,
+              n,
+            ]);
+          }
+        }
+      });
+
       it("plans, searches, picks, waits, checks, goes back for the open question only, and stops when all are answered", async () => {
         const { id: brain, slug } = await newBrain();
         const gap = await askGap(brain, "Örnek A.Ş.'nin ortakları kimdir?");
@@ -1135,89 +1170,63 @@ export function roundTests() {
         expect((await guest.call(`/api/brains/${slug}/research`)).status).toBe(403);
 
         // ---- W6B: after the round stops, the loop goes on until idle: one close, one brain edition, one grade
-        const closeCards: [string, Record<string, unknown>][] = [];
-        for (const worker of ["research-close", "reporter", "grader"]) {
-          const was = await owner<{ n: number }>(
-            "update worker_card set status = 'retired' where worker = $1 and status = 'current' returning n",
-            [worker],
-          );
-          closeCards.push([worker, { was: was.map((w) => w.n) }]);
-          const card = load(readFileSync(join(WORKERS, `${worker}.yaml`), "utf8"), {
-            schema: CORE_SCHEMA,
-          }) as Record<string, unknown>;
-          await owner(
-            `insert into worker_card (worker, n, card, status)
-             values ($1, (select coalesce(max(n), 0) + 1 from worker_card where worker = $1), $2::jsonb, 'current')`,
-            [worker, JSON.stringify({ ...card, job: CARD_JOB })],
-          );
-        }
-        try {
-          // The round's facts and a few more, so the Brain holds report_min_facts live facts.
-          await owner(
-            `insert into claim (brain_id, kind, section_code, short, body, origin, state, sensitivity, sensitivity_stated)
-             select $1, 'fact', 'B', 'Örnek', 'Örnek A.Ş. örnek bilgi ' || g || '.', 'hand', 'live', 1, 1
-               from generate_series(1, $2::int) g`,
-            [brain, readCloseConfig().reportMinFacts],
-          );
-          // The close was queued by done() before these cards were set: queue it again if it was not (no card).
-          await data.close.queue(brain, root);
-          const closing = {
-            "research-close": researchClose(data, readCloseConfig()),
-            reporter: reporterHandler(data, readReviewConfig()),
-            grader: graderHandler(data, readGraderConfig(), {}),
-          };
-          for (let i = 0; i < 12; i += 1) {
-            const open = await owner<{ id: string }>(
-              `select id::text from task where brain_id = $1 and state = 'queued'
-                  and worker in ('research-close', 'reporter', 'grader') order by created_at, id`,
-              [brain],
-            );
-            if (open.length === 0) break;
-            for (const o of open) {
-              await wake(o.id);
-              await take(closing, o.id);
-            }
-          }
-          const closes = await owner<{ id: string; state: string }>(
-            "select id::text, state from task where brain_id = $1 and worker = 'research-close'",
+        // done() queued the close when the round stopped: one close task for the root, queued by nobody else.
+        const queuedClose = await owner<{ id: string; state: string }>(
+          "select id::text, state from task where brain_id = $1 and worker = 'research-close' and dedupe = $2",
+          [brain, `close:${root}`],
+        );
+        expect(queuedClose.map((c) => c.state)).toEqual(["queued"]);
+        // A few more live facts, so the Brain holds report_min_facts: this round writes 8, under report_min_facts
+        // (10), and with 8 the close would rightly skip its edition and leave nothing to grade.
+        await owner(
+          `insert into claim (brain_id, kind, section_code, short, body, origin, state, sensitivity, sensitivity_stated)
+           select $1, 'fact', 'B', 'Örnek', 'Örnek A.Ş. örnek bilgi ' || g || '.', 'hand', 'live', 1, 1
+             from generate_series(1, $2::int) g`,
+          [brain, readCloseConfig().reportMinFacts],
+        );
+        const closing = {
+          "research-close": researchClose(data, readCloseConfig()),
+          reporter: reporterHandler(data, readReviewConfig()),
+          grader: graderHandler(data, readGraderConfig(), {}),
+        };
+        for (let i = 0; i < 12; i += 1) {
+          const open = await owner<{ id: string }>(
+            `select id::text from task where brain_id = $1 and state = 'queued'
+                and worker in ('research-close', 'reporter', 'grader') order by created_at, id`,
             [brain],
           );
-          expect(closes.map((c) => c.state)).toEqual(["done"]);
-          const editions = await owner<{ id: string; frozen: boolean }>(
-            "select id::text, frozen from report where brain_id = $1 and scope = 'brain' and not room",
-            [brain],
-          );
-          expect(editions).toHaveLength(1);
-          expect(editions[0]?.frozen).toBe(true);
-          const grades = await owner<{ report_id: string; task_id: string; worker: string }>(
-            "select report_id::text, task_id::text, worker from grade where brain_id = $1",
-            [brain],
-          );
-          expect(grades).toEqual([
-            { report_id: editions[0]?.id, task_id: closes[0]?.id, worker: "research-close" },
-          ]);
-          // Outside the round's cap: the round's money did not move.
-          const after = await owner<{ usd: string }>(
-            `select coalesce(sum(cost_usd), 0)::text as usd from run_step
-              where task_id in (select id from task where id = $1 or parent_id = $1
-                                or parent_id in (select id from task where parent_id = $1))`,
-            [root],
-          );
-          expect(after[0]?.usd).toBe(all[0]?.usd);
-        } finally {
-          for (const [worker, { was }] of closeCards as [string, { was: number[] }][]) {
-            await owner(
-              "update worker_card set status = 'retired' where worker = $1 and status = 'current'",
-              [worker],
-            );
-            for (const n of was) {
-              await owner(
-                "update worker_card set status = 'current' where worker = $1 and n = $2",
-                [worker, n],
-              );
-            }
+          if (open.length === 0) break;
+          for (const o of open) {
+            await wake(o.id);
+            await take(closing, o.id);
           }
         }
+        const closes = await owner<{ id: string; state: string }>(
+          "select id::text, state from task where brain_id = $1 and worker = 'research-close'",
+          [brain],
+        );
+        expect(closes.map((c) => c.state)).toEqual(["done"]);
+        const editions = await owner<{ id: string; frozen: boolean }>(
+          "select id::text, frozen from report where brain_id = $1 and scope = 'brain' and not room",
+          [brain],
+        );
+        expect(editions).toHaveLength(1);
+        expect(editions[0]?.frozen).toBe(true);
+        const grades = await owner<{ report_id: string; task_id: string; worker: string }>(
+          "select report_id::text, task_id::text, worker from grade where brain_id = $1",
+          [brain],
+        );
+        expect(grades).toEqual([
+          { report_id: editions[0]?.id, task_id: closes[0]?.id, worker: "research-close" },
+        ]);
+        // Outside the round's cap: the round's money did not move.
+        const after = await owner<{ usd: string }>(
+          `select coalesce(sum(cost_usd), 0)::text as usd from run_step
+            where task_id in (select id from task where id = $1 or parent_id = $1
+                              or parent_id in (select id from task where parent_id = $1))`,
+          [root],
+        );
+        expect(after[0]?.usd).toBe(all[0]?.usd);
       }, 20_000);
     });
 
