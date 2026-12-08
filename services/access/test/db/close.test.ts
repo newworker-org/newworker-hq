@@ -49,7 +49,12 @@ const dataOf = (request: ModelRequest) => {
   const m = /=== DATA (\w+) ===\n([\s\S]*?)\n=== END DATA \1 ===/.exec(text);
   return { text, body: m?.[2] ?? "", outside: m ? text.replace(m[0], "") : text };
 };
-const mode = { pack: null as string | null, bad: false, leak: null as string | null };
+const mode = {
+  pack: null as string | null,
+  bad: false,
+  leak: null as string | null,
+  site: false,
+};
 // W6B: the reporter (STEP group, STEP report) and the grader (a rubric's keys) answer too.
 const lastUser = (req: ModelRequest) => {
   const m = req.messages.at(-1);
@@ -93,6 +98,23 @@ fake.script = (request) => {
   if (!text.startsWith("STEP CLOSE")) return reporterOrGrader(request);
   if (mode.bad) return "Kart şöyle olmalı.";
   const refs = [...body.matchAll(/^(F\d+) /gm)].map((m) => m[1] as string);
+  if (mode.site) {
+    // Brief R4: the title and one field from the site found by name alone, one field from a file and the site.
+    const tagged = (tag: string) =>
+      [...body.matchAll(/^(F\d+) \[([^\]]+)\]/gm)].filter((m) => m[2] === tag).map((m) => m[1]);
+    const file = tagged("dosya");
+    const site = [...tagged("ad ile bulunan site, doğrulanmadı"), ...tagged("verilen site")];
+    return JSON.stringify({
+      title: { text: "Örnek Deneme", refs: site.slice(0, 2) },
+      tags: [],
+      fields: [
+        { group: "what", label: "Ürün", value: "Örnek ürün", refs: site.slice(0, 2) },
+        { group: "what", label: "Hizmet", value: "Örnek hizmet", refs: [file[0], site[2]] },
+      ],
+      voice: null,
+      pack: null,
+    });
+  }
   if (mode.leak !== null) {
     // A reply that cites clean facts but copies a word the request gave only in a stored "who" value.
     return JSON.stringify({
@@ -732,6 +754,101 @@ describe("the close's take", () => {
       await owner("select 1 from queue_item where brain_id = $1 and kind = 'proposal'", [brain]),
     ).toEqual([]);
     expect((await taskOf(id))?.handover).toMatch(/, 0 groups proposed, edition not asked, /);
+  });
+
+  // ---------- brief R4: a site found by the company's name ----------
+
+  const SITE = "https://ornek-deneme.example";
+  async function denemeBrain(card: unknown = null) {
+    const brain = await newBrain({ name: "Örnek Deneme A.Ş.", card: card ?? undefined });
+    const recs: Record<string, string> = {};
+    for (const [key, kind, origin, url, sorted] of [
+      ["up", "file", "upload", null, "rule"],
+      ["web", "web", "crawl", `${SITE}/hakkimizda`, null],
+    ] as const) {
+      const r = await owner<{ id: string }>(
+        `insert into record (brain_id, kind, origin, title, url, sensitivity, state, sorted_by)
+         values ($1, $2, $3, 'Örnek kayıt', $4, 2, 'read', $5) returning id::text`,
+        [brain, kind, origin, url, sorted],
+      );
+      recs[key] = r[0]?.id ?? "";
+    }
+    const facts = [
+      ...Array.from({ length: 6 }, (_, i) => [`Örnek Deneme dosyası der ki ${i + 1}.`, recs.up]),
+      ...Array.from({ length: 4 }, (_, i) => [`Örnek Deneme sitesi der ki ${i + 1}.`, recs.web]),
+    ];
+    for (const [i, [body, rec]] of facts.entries()) {
+      await owner(
+        `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, state, sensitivity, sensitivity_stated)
+         values ($1, 'fact', $2, $3, $4, 'hand', $5, 'live', 2, 2)`,
+        [brain, sections[i % 3], `Örnek kısa ${i}`, body, rec],
+      );
+    }
+    return { brain, recs };
+  }
+  const webCard = (value: string) => ({
+    title: null,
+    tags: [],
+    groups: [{ key: "who", fields: [{ label: "Web sitesi", value, state: "ours" }] }],
+    voice: null,
+    for_us: [],
+  });
+
+  it("no address given: a part resting only on the site found by name is dropped, one with a file beside it is kept", async () => {
+    const { brain } = await denemeBrain();
+    const id = await queueClose(brain, await newRoot(brain));
+    const before = closeCalls().length;
+    mode.site = true;
+    try {
+      expect(["done", "waiting"]).toContain((await run(id)).state);
+    } finally {
+      mode.site = false;
+    }
+    const sent = dataOf(closeCalls()[before] as ModelRequest);
+    expect(sent.body.match(/^F\d+ \[dosya\] /gm)).toHaveLength(6);
+    expect(sent.body.match(/^F\d+ \[ad ile bulunan site, doğrulanmadı\] /gm)).toHaveLength(4);
+    expect(sent.outside).toContain("Do not fill a field from such facts alone.");
+    const after = await cardOf(brain);
+    expect(after?.card.title).toBeNull();
+    expect(after?.card.groups.find((g) => g.key === "what")?.fields).toEqual([
+      { label: "Hizmet", value: "Örnek hizmet", state: "found" },
+    ]);
+    const wrote = (await stepsOf(id)).find((s) => s.verb === "wrote" && s.target === "close card");
+    expect(wrote?.message).toMatchObject({
+      dropped: 2,
+      dropped_why: { no_refs: 0, number_not_held: 0, private_word: 0, unconfirmed_site: 2, other: 0 },
+    });
+  });
+
+  it("the address given as ours: the same reply keeps all three", async () => {
+    const { brain } = await denemeBrain(webCard("www.ornek-deneme.example"));
+    const id = await queueClose(brain, await newRoot(brain));
+    const before = closeCalls().length;
+    mode.site = true;
+    try {
+      expect(["done", "waiting"]).toContain((await run(id)).state);
+    } finally {
+      mode.site = false;
+    }
+    const sent = dataOf(closeCalls()[before] as ModelRequest);
+    expect(sent.body.match(/^F\d+ \[verilen site\] /gm)).toHaveLength(4);
+    const after = await cardOf(brain);
+    expect(after?.card.title).toBe("Örnek Deneme");
+    expect(after?.card.groups.find((g) => g.key === "what")?.fields.map((f) => f.label)).toEqual([
+      "Ürün",
+      "Hizmet",
+    ]);
+    const wrote = (await stepsOf(id)).find((s) => s.verb === "wrote" && s.target === "close card");
+    expect(wrote?.message).toMatchObject({ dropped: 0 });
+  });
+
+  it("closeSources answers the records of its own Brain only, in one statement", async () => {
+    const a = await denemeBrain();
+    const b = await denemeBrain();
+    const got = await data.close.sources(a.brain, [a.recs.up, a.recs.web, b.recs.web] as string[]);
+    expect(got.map((r) => r.origin).sort()).toEqual(["crawl", "upload"]);
+    expect(got.find((r) => r.origin === "crawl")?.url).toBe(`${SITE}/hakkimizda`);
+    expect(await data.close.sources(a.brain, [])).toEqual([]);
   });
 
   it("the seal: a close of Brain A sends nothing of Brain B, and writes nothing to it", async () => {
