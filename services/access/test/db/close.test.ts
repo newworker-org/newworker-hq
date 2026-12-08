@@ -139,7 +139,8 @@ fake.script = (request) => {
       { group: "shape", label: "Çalışan", value: "Örnek ekip", refs: [refs[2]] },
     ],
     voice: null,
-    pack: mode.pack ?? firstPack,
+    pack:
+      (mode.pack ?? firstPack) === null ? null : { name: mode.pack ?? firstPack, refs: [refs[0]] },
   });
 };
 const closeCalls = () => fake.sent.filter((r) => dataOf(r).text.startsWith("STEP CLOSE"));

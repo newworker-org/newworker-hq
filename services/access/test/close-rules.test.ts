@@ -214,8 +214,11 @@ describe("readClose", () => {
   });
 
   it("keeps a pack only from the list", () => {
-    expect(read({ pack: "mobilya" })?.pack).toBe("mobilya");
-    expect(read({ pack: "uzay" })?.pack).toBeNull();
+    expect(read({ pack: { name: "mobilya", refs: ["F6"] } })?.pack).toBe("mobilya");
+    expect(read({ pack: { name: "uzay", refs: ["F6"] } })?.pack).toBeNull();
+    // A bare name names no fact (review, finding 7).
+    expect(read({ pack: "mobilya" })?.pack).toBeNull();
+    expect(read({ pack: "mobilya" })?.droppedWhy.no_refs).toBe(1);
   });
 
   it("caps the tags and drops a long one", () => {
@@ -230,9 +233,10 @@ describe("readClose", () => {
   it("refuses prose around the JSON, and takes a JSON code block", () => {
     expect(readClose('İşte kart: {"pack": null}', facts, PACKS, config)).toBeNull();
     expect(readClose("not json", facts, PACKS, config)).toBeNull();
-    expect(readClose('```json\n{"pack": "mobilya"}\n```', facts, PACKS, config)?.pack).toBe(
-      "mobilya",
-    );
+    expect(
+      readClose('```json\n{"pack": {"name": "mobilya", "refs": ["F1"]}}\n```', facts, PACKS, config)
+        ?.pack,
+    ).toBe("mobilya");
   });
 });
 
@@ -421,7 +425,7 @@ describe("workers/research-close.yaml", () => {
   it("holds the fixed step, the JSON form and the field names", () => {
     expect(card.instructions).toContain('STEP "CLOSE".');
     expect(card.instructions).toContain(
-      'Answer with JSON only:\n{"title": {"text": "...", "refs": ["F1"]}, "tags": [{"text": "...", "refs": ["F2"]}],\n "fields": [{"group": "shape", "label": "...", "value": "...", "refs": ["F3"]}],\n "voice": {"text": "...", "refs": ["F4"]}, "pack": "..."}',
+      'Answer with JSON only:\n{"title": {"text": "...", "refs": ["F1"]}, "tags": [{"text": "...", "refs": ["F2"]}],\n "fields": [{"group": "shape", "label": "...", "value": "...", "refs": ["F3"]}],\n "voice": {"text": "...", "refs": ["F4"]}, "pack": {"name": "...", "refs": ["F5"]}}',
     );
     expect(card.job).toBe("plan");
   });
@@ -484,7 +488,7 @@ describe("at scale (review 2, finding 3)", () => {
       tags: Array.from({ length: 20 }, (_, i) => ({ text: `mobilya ${i}`, refs })),
       fields: labels,
       voice: { text: "Örnek Mobilya ofis mobilyası yapar.", refs },
-      pack: "mobilya",
+      pack: { name: "mobilya", refs },
     });
     const t0 = performance.now();
     expect(closeLevel(big, card)).toBe(3);
@@ -732,6 +736,25 @@ describe("a site found by name (brief R4, item 1)", () => {
     expect(r?.voice).toBeNull();
     expect(r?.droppedWhy.unconfirmed_site).toBe(4);
     expect(r?.dropped).toBe(4);
+  });
+
+  it("(g) a pack resting only on a site found by name is dropped; one a file fact holds is kept (review, finding 7)", () => {
+    const f = closeFacts(rows, 400, sources, null);
+    const pick = (refs: string[]) =>
+      readClose(JSON.stringify({ pack: { name: "uretim", refs } }), f, ["uretim"], config);
+    expect(pick(["F7", "F8"])?.pack).toBeNull();
+    expect(pick(["F7", "F8"])?.droppedWhy.unconfirmed_site).toBe(1);
+    expect(pick(["F1"])?.pack).toBe("uretim");
+    expect(pick(["F7", "F8"].map(() => "F1"))?.pack).toBe("uretim");
+    const request = closeRequest({
+      brainName: "Örnek",
+      card: null,
+      facts: f,
+      packs: [],
+      config,
+      draw: () => "kxq",
+    });
+    expect(request).toContain('Give the pack as {"name": "...", "refs": ["F5"]}');
   });
 
   it("(d) the request's fact lines carry the three tags, and one line says what the site tag means", () => {

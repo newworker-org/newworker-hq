@@ -133,6 +133,7 @@ export function closeRequest(input: {
       ? ["(none)"]
       : input.packs.map((p) => `${p.pack}: ${p.labels.join(", ")}`)),
     `At most ${config.tagsMax} tags. A value is at most ${config.valueChars} characters.`,
+    'Give the pack as {"name": "...", "refs": ["F5"]}, with the refs of the facts its types fit, or null.',
     `Each fact carries a tag after its ref: ${STANDING_TAG.own} the company's own record, ` +
       `${STANDING_TAG.given} the site our team gave, ${STANDING_TAG.unconfirmed} a site found by the company's name.`,
     "A fact tagged as a site found by name may be about another company with the same name. " +
@@ -237,7 +238,7 @@ export function readClose(
    * A part's text and its refs, or null (dropped and counted) when it has no text or no ref the call gave, or when
    * every fact it cites comes from a site nobody gave.
    */
-  const part = (raw: unknown, textKey: "text" | "value"): Part | null => {
+  const part = (raw: unknown, textKey: "text" | "value" | "name"): Part | null => {
     if (raw === null || raw === undefined) return null;
     const r = raw as Record<string, unknown>;
     const said = typeof r[textKey] === "string" ? collapse(r[textKey] as string) : "";
@@ -357,10 +358,15 @@ export function readClose(
     else drop("other");
   }
 
+  // The pack names the facts it rests on, and passes the same guard: a pack resting only on a site found by name (a
+  // namesake's sector) is dropped. A bare name with no refs is dropped as no_refs.
   let pack: string | null = null;
-  if (typeof reply.pack === "string" && reply.pack.trim() !== "") {
-    if (packs.includes(reply.pack.trim())) pack = reply.pack.trim();
-    else drop("other");
+  if (reply.pack !== null && reply.pack !== undefined && reply.pack !== "") {
+    const p = part(reply.pack, "name");
+    if (p) {
+      if (packs.includes(p.text)) pack = p.text;
+      else drop("other");
+    }
   }
 
   const dropped = DROP_REASONS.reduce((n, k) => n + droppedWhy[k], 0);
