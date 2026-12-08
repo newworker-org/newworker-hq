@@ -279,6 +279,25 @@ describe("Aç and the thing sheet", () => {
     expect(within(panel).queryByText(/^5 bilgi/)).toBeNull();
   });
 
+  it("a Map older than the rows (it says 3, five are loaded) shows the five, never the 3", async () => {
+    const claims = Array.from({ length: 5 }, (_, i) => ref(i + 1));
+    const page = open(`/brains/${SLUG}`, {
+      ...signedIn,
+      [base]: [200, ownBrain],
+      [`${base}/things/${kimya.id}`]: [200, thing(claims)],
+    });
+    await screen.findByRole("list", { name: "Gruplar" });
+    page.queries.setQueryData(["brains", SLUG, "map"], {
+      ...sampleMap,
+      brain: { ...sampleMap.brain, slug: SLUG },
+      things: sampleMap.things.map((t) => (t.id === kimya.id ? { ...t, claims: 3 } : t)),
+    });
+    await openThing({}, page);
+    const panel = side();
+    expect(await within(panel).findByText("5 bilgi")).toBeTruthy();
+    expect(within(panel).queryByText(/\b3 bilgi/)).toBeNull();
+  });
+
   it("says plainly when the thing is not found", async () => {
     await openThing({ [`${base}/things/${kimya.id}`]: [404, { error: "not_found" }] });
     expect(await within(side()).findByText(/Bu sayfa bulunamadı/)).toBeTruthy();

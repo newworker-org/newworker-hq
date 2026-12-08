@@ -129,7 +129,9 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
       </header>
 
       <p className="text-name text-grey-6">
-        {known === undefined ? (
+        {/* A Map older than the rows (a drop just landed) would say fewer than are listed: then the
+            loaded count stands, never a figure that the rows under it contradict. */}
+        {known === undefined || known < shownRows.length ? (
           <>
             <b className="num font-medium text-paper">{WORDS.count(shownRows.length)}</b>
             {cursor !== null && <span> {WORDS.loaded}</span>}
