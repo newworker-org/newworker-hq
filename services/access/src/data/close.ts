@@ -7,7 +7,14 @@
 import type { CompanyCard } from "@hq/contracts";
 import { queueGrade } from "./grades.js";
 import { type NewStep, writeStep } from "./money.js";
-import { queueReport, reportDedupe, type SampleRow, scopeSample } from "./reports.js";
+import {
+  queueReport,
+  reportDedupe,
+  reportLockKey,
+  type SampleRow,
+  SPENT_SLACK,
+  scopeSample,
+} from "./reports.js";
 import { ROUND_KIND, ROUND_WORKER, roundOpenTasks } from "./rounds.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -208,11 +215,6 @@ export async function writeCloseCard(
 
 const WHOLE = { scope: "brain" as const, key: "" };
 const OPEN_TRY = ["queued", "running", "waiting"];
-/**
- * How many tries of one edition the close looks up: its own tries and the room queueReport leaves for tries that gave
- * their k back (releaseTry). Point look-ups on the task's unique dedupe, never a scan.
- */
-const TRY_LOOKUPS = 20;
 
 /** The Brain's live facts, from its counts (tally_sum `facts:live`), in one statement. */
 export function liveFacts(tx: Tx, brainId: string): Promise<number> {
@@ -253,7 +255,7 @@ export async function queueCloseReport(
   step: NewStep,
 ): Promise<{ edition: number; taskId: string }> {
   await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
-    `report:${brainId}:${WHOLE.scope}:${WHOLE.key}`,
+    reportLockKey(brainId, WHOLE),
   ]);
   const newest = await newestEdition(tx, brainId);
   const edition = (newest?.edition ?? 0) + 1;
@@ -287,7 +289,7 @@ export async function closeEdition(
   edition: number,
   tries: number,
 ): Promise<CloseEdition> {
-  const dedupes = Array.from({ length: tries + TRY_LOOKUPS }, (_, i) =>
+  const dedupes = Array.from({ length: tries + SPENT_SLACK }, (_, i) =>
     reportDedupe(brainId, WHOLE, edition, i + 1),
   );
   const rows = await inBrain(tx, brainId, () =>
