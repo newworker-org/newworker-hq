@@ -266,7 +266,11 @@ describe("the three scopes", () => {
     for (let i = 0; i < 6; i++)
       ids.push(await newFact(b, { section: i % 2 ? "D" : "B", body: `Örnek bilgi alan ${i}` }));
     const person = await newFact(b, { about: role, body: "Örnek kişi bilgisi GIZLI-KISI" });
-    const gap = await newFact(b, { kind: "gap", body: "Örnek açık soru" });
+    // A gap body of 140 characters: the report's line is the whole body, never the 48-character `short`.
+    const gapBody = `Örnek açık soru: şirketin resmi unvanı, sahibinin kim olduğu ve kuruluş yılı ${"belgelerde yok ".repeat(5)}`
+      .padEnd(139, "x")
+      .concat(".");
+    const gap = await newFact(b, { kind: "gap", body: gapBody });
     const closed = await newFact(b, { kind: "gap", body: "Örnek kapanmış soru" });
     const closer = await newFact(b);
     await owner("insert into claim_tie (from_id, to_id, tie) values ($1, $2, 'closes')", [
@@ -284,6 +288,8 @@ describe("the three scopes", () => {
     expect(r?.body.notable.length).toBeGreaterThanOrEqual(2);
     expect(r?.body.changed).toEqual([]);
     expect(r?.body.gaps.map((g) => g.claims[0])).toEqual([gap]);
+    expect(gapBody).toHaveLength(140);
+    expect((r?.body.gaps[0] as { text?: string } | undefined)?.text).toBe(gapBody);
     expect(r?.body.people.length).toBeGreaterThan(0);
     const links = await linksOf(r?.id as string);
     const linked = new Set(links.map((l) => l.claim_id));

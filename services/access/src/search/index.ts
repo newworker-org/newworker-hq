@@ -287,7 +287,7 @@ export function createSearcher(deps: SearcherDeps) {
         return { ...failure, reason: passed.length > 0 ? reason : failure.reason, stepN };
       }
       const note = passed.length > 0 ? `${passed.join("; ")}, answered by ${engine}` : null;
-      if (note !== null) await writeSkipped(input.task, query, note);
+      // An engine answered: no `skipped` step (it would read as a skip). The fallback stays in the record's meta.
       let recordId: string | null = null;
       if (keep && input.task.brainId !== null && deps.files) {
         recordId = await keepResults(

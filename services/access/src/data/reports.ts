@@ -632,6 +632,29 @@ export async function scopeSample(
 
 export type CodeLine = { id: string; text: string; sensitivity: number };
 
+/**
+ * A fact's body as a report line: the whole body when it fits in `n` characters; else cut at its last sentence end
+ * (`.`, `?`, `!`) within `n`; if the first sentence alone is longer, at the last whole word, with "…". Never inside a word.
+ */
+export function wholeLine(body: string, n: number): string {
+  const text = body.replace(/\s+/g, " ").trim();
+  const chars = Array.from(text);
+  if (chars.length <= n) return text;
+  const head = chars.slice(0, n).join("");
+  let end = -1;
+  for (const m of head.matchAll(/[.?!](?=\s|$)/g)) end = (m.index ?? 0) + 1;
+  if (end > 0) return head.slice(0, end).trimEnd();
+  return `${wordCut(chars, n - 1)}…`;
+}
+
+/** The first `n` characters, cut back to the last whole word (a single over-long word is cut where it must be). */
+export function wordCut(chars: string[], n: number): string {
+  const room = chars.slice(0, n).join("");
+  if (chars[n] === undefined || chars[n] === " ") return room.trimEnd();
+  const kept = room.replace(/\S*$/, "").trimEnd();
+  return kept === "" ? room.trimEnd() : kept;
+}
+
 const TRUST_RANK = "case c.trust when 'confirmed' then 0 when 'checked' then 1 else 2 end";
 
 /**
@@ -656,19 +679,13 @@ export async function scopeChanged(
         from claim c ${s.joins} ${s.fullJoins} ${at.scope === "thing" ? SECTION_JOIN : ""}
        where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS}
          and ${levelOk(s.level)} and ${s.where} and not ${s.person} and c.created_at > $${k + 1})
-    select id::text, case when short <> '' then short else left(body, $${k + 4}::int) end as text, sensitivity::int as sensitivity
+    select id::text, body as text, sensitivity::int as sensitivity
       from u where rn <= $${k + 3}::int
      order by tr, pos, created_at desc, id limit $${k + 2}::int`;
-  return inBrain(tx, brainId, () =>
-    tx.query<CodeLine>(sql, [
-      brainId,
-      ...s.args,
-      since,
-      limits.limit,
-      limits.perRecord,
-      limits.chars,
-    ]),
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<CodeLine>(sql, [brainId, ...s.args, since, limits.limit, limits.perRecord]),
   );
+  return rows.map((r) => ({ ...r, text: wholeLine(r.text, limits.chars) }));
 }
 
 /** The scope's open gaps: live `gap` facts that no live fact closes, newest first, at most `limit`. Code only. */
@@ -681,16 +698,16 @@ export async function scopeGaps(
   const s = scopeSql(at);
   const k = 1 + s.args.length;
   const sql = `
-    select c.id::text, case when c.short <> '' then c.short else left(c.body, $${k + 2}::int) end as text,
-           (${s.level})::int as sensitivity
+    select c.id::text, c.body as text, (${s.level})::int as sensitivity
       from claim c ${s.joins}
      where c.brain_id = $1 and c.kind = 'gap' and c.state = 'live' and ${levelOk(s.level)} and ${s.where}
        and not exists (select 1 from claim_tie t join claim x on x.id = t.from_id and x.brain_id = t.brain_id
                         where t.brain_id = c.brain_id and t.to_id = c.id and t.tie = 'closes' and x.state = 'live')
      order by c.created_at desc, c.id limit $${k + 1}::int`;
-  return inBrain(tx, brainId, () =>
-    tx.query<CodeLine>(sql, [brainId, ...s.args, limits.limit, limits.chars]),
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<CodeLine>(sql, [brainId, ...s.args, limits.limit]),
   );
+  return rows.map((r) => ({ ...r, text: wholeLine(r.text, limits.chars) }));
 }
 
 /**
