@@ -222,7 +222,10 @@ describe("a paused worker with work due (T6)", () => {
       const sql =
         "delete from run_step where task_id in (select id from task where worker = any($1::text[]))";
       await asOwner(sql, [workers], true);
-      await asOwner("delete from task where worker = any($1::text[])", [workers], true);
+      // In short batches: one long delete would hold back a concurrent index build in another file.
+      const batch =
+        "delete from task where id in (select id from task where worker = any($1::text[]) limit 2000) returning 1";
+      while ((await asOwner(batch, [workers], true)).length > 0);
       await asOwner("delete from worker_switch where worker = any($1::text[])", [workers], true);
       await asOwner("delete from brain where id = $1", [a], true);
     }

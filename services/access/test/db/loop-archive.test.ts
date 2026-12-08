@@ -235,7 +235,10 @@ describe("an archived Brain in the loop (T6)", () => {
     } finally {
       // Leave the shared database as other files expect it, also when an assertion failed.
       scaleBrains = [...gone, ...live];
-      await asOwner("delete from task where brain_id = any($1::uuid[])", [scaleBrains], true);
+      // In short batches: one long delete would hold back a concurrent index build in another file.
+      const batch =
+        "delete from task where id in (select id from task where brain_id = any($1::uuid[]) limit 2000) returning 1";
+      while ((await asOwner(batch, [scaleBrains], true)).length > 0);
       await asOwner("delete from brain where id = any($1::uuid[])", [scaleBrains], true);
     }
   }, 120_000);
