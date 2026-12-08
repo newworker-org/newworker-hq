@@ -371,9 +371,11 @@ describe("ensureGuestHyperdrive (the share link's own config)", () => {
     ]);
     expect(await ensureGuest(cf.fetcher)).toBe(ID);
     const put = cf.calls.find((c) => c.method === "PUT");
-    expect(put?.url.endsWith(`/configs/${ID}`)).toBe(true);
-    expect((put?.body as { caching: unknown }).caching).toEqual({ disabled: true });
-    expect((put?.body as { origin: { user: string } }).origin.user).toBe("hq_guest");
+    if (!put) throw new Error("no PUT was sent");
+    expect(put.url.endsWith(`/configs/${ID}`)).toBe(true);
+    const body = put.body as { caching: unknown; origin: { user: string } };
+    expect(body.caching).toEqual({ disabled: true });
+    expect(body.origin.user).toBe("hq_guest");
   });
 
   it("stops when Cloudflare kept caching on", async () => {
