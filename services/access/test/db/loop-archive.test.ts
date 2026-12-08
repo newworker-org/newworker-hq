@@ -5,7 +5,11 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import { work } from "../../src/data/tx.js";
 import { nodePool } from "../../src/platform/node.js";
-import { ARCHIVE_BATCH, ARCHIVE_EVERY_MS, archiveRound } from "../../src/work/loop.js";
+import {
+  ARCHIVE_BATCH,
+  ARCHIVE_EVERY_MS,
+  archiveRound,
+} from "../../src/work/loop.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
@@ -59,7 +63,10 @@ const row = async (id: string) =>
   )[0];
 
 /** Only this file's tasks are stopped: other files' archived Brains are left alone. */
-function stopsIn(brains: string[], calls: { n: number }): Pick<Data, "stopArchivedTasks"> {
+function stopsIn(
+  brains: string[],
+  calls: { n: number },
+): Pick<Data, "stopArchivedTasks"> {
   return {
     stopArchivedTasks: async (limit: number) => {
       calls.n += 1;
@@ -86,9 +93,13 @@ describe("an archived Brain in the loop (T6)", () => {
     const live = await brain();
     const a = await task(gone, w);
     const b = await task(live, w);
-    expect(await data.takeTask({ workers: [w], leaseSeconds: 60, only: a })).toBeNull();
+    expect(
+      await data.takeTask({ workers: [w], leaseSeconds: 60, only: a }),
+    ).toBeNull();
     expect(await row(a)).toMatchObject({ state: "queued", attempts: 0 });
-    expect((await data.takeTask({ workers: [w], leaseSeconds: 60, only: b }))?.id).toBe(b);
+    expect(
+      (await data.takeTask({ workers: [w], leaseSeconds: 60, only: b }))?.id,
+    ).toBe(b);
     expect(await data.takeTask({ workers: [w], leaseSeconds: 60 })).toBeNull();
   });
 
@@ -104,11 +115,24 @@ describe("an archived Brain in the loop (T6)", () => {
     const clock = new TestClock();
     const lines: string[] = [];
     const calls = { n: 0 };
-    const deps = { data: stopsIn([gone, live], calls), clock, log: (l: string) => lines.push(l) };
+    const deps = {
+      data: stopsIn([gone, live], calls),
+      clock,
+      log: (l: string) => lines.push(l),
+    };
     expect(await archiveRound(deps)).toBe(2);
-    expect(await row(queued)).toMatchObject({ state: "stopped", handover: "brain archived" });
-    expect(await row(waiting)).toMatchObject({ state: "stopped", handover: "brain archived" });
-    expect(await row(running)).toMatchObject({ state: "running", handover: null });
+    expect(await row(queued)).toMatchObject({
+      state: "stopped",
+      handover: "brain archived",
+    });
+    expect(await row(waiting)).toMatchObject({
+      state: "stopped",
+      handover: "brain archived",
+    });
+    expect(await row(running)).toMatchObject({
+      state: "running",
+      handover: null,
+    });
     expect(await row(done)).toMatchObject({ state: "done", handover: null });
     expect(await row(other)).toMatchObject({ state: "queued", handover: null });
     expect(lines).toEqual(["archived Brains: 2 tasks stopped"]);
@@ -120,7 +144,10 @@ describe("an archived Brain in the loop (T6)", () => {
     expect(await row(late)).toMatchObject({ state: "queued" });
     clock.move(1);
     expect(await archiveRound(deps)).toBe(1);
-    expect(await row(late)).toMatchObject({ state: "stopped", handover: "brain archived" });
+    expect(await row(late)).toMatchObject({
+      state: "stopped",
+      handover: "brain archived",
+    });
   });
 
   it("the data's own statement stops tasks of archived Brains only", async () => {
@@ -143,11 +170,18 @@ describe("an archived Brain in the loop (T6)", () => {
       },
     };
     expect(
-      await archiveRound({ data: broken, clock: new TestClock(), log: (l) => lines.push(l) }),
+      await archiveRound({
+        data: broken,
+        clock: new TestClock(),
+        log: (l) => lines.push(l),
+      }),
     ).toBe(0);
-    expect(lines).toEqual(["archive round failed, the next one tries again: Örnek arıza"]);
+    expect(lines).toEqual([
+      "archive round failed, the next one tries again: Örnek arıza",
+    ]);
   });
 
+  let scaleBrains: string[] = [];
   it("at scale: one round stops 500 of 10,000 under 200 ms; the take's statement stays under 20 ms", async () => {
     const w = await worker();
     const plant = (brains: string[], n: number) =>
@@ -167,70 +201,95 @@ describe("an archived Brain in the loop (T6)", () => {
           [unique("ornek-olcek"), state, n],
         )
       ).map((r) => r.id);
-    const gone = await newBrains(20, "archived");
-    // 100 Brains, not 1,000: every list of Brains in this shared database reads them all while this file runs.
-    const live = await newBrains(100, "target");
-    await plant(gone, 10_000);
-    for (let i = 0; i < 5; i++) await plant(live, 20_000);
-    await asOwner("analyze task");
-    await asOwner("analyze brain");
+    let gone: string[] = [];
+    let live: string[] = [];
+    try {
+      gone = await newBrains(20, "archived");
+      // 100 Brains, not 1,000: every list of Brains in this shared database reads them all while this file runs.
+      live = await newBrains(100, "target");
+      await plant(gone, 10_000);
+      for (let i = 0; i < 5; i++) await plant(live, 20_000);
+      await asOwner("analyze task");
+      await asOwner("analyze brain");
 
-    // The take, with the new condition, over 100,000 due tasks of 1,000 Brains (and 10,000 in archived ones).
-    await data.takeTask({ workers: [w], leaseSeconds: 60 });
-    const takes: number[] = [];
-    for (let i = 0; i < 5; i++) {
-      const t0 = performance.now();
-      const t = await data.takeTask({ workers: [w], leaseSeconds: 60 });
-      takes.push(performance.now() - t0);
-      expect(gone).not.toContain(t?.brainId);
-    }
-    takes.sort((x, y) => x - y);
-    const take = takes[2] ?? 0;
-    // The take's own choice, as the database runs it, with and without the new condition (main had none). The
-    // statement's time is the measure; the wall time of a take is mostly its transaction and is printed only.
-    const choose = async (withArchive: boolean) => {
-      const plan = await asOwner<{ "QUERY PLAN": string }>(
-        `explain analyze select t.id from task t
-          where t.worker = any($1::text[]) and t.state = 'queued' and t.wake_at <= now()
-            and exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current')
-            and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
-            ${withArchive ? "and not exists (select 1 from brain b where b.id = t.brain_id and b.state = 'archived')" : ""}
-          order by t.wake_at, t.created_at limit 1 for update of t skip locked`,
-        [[w]],
+      // The take, with the new condition, over 100,000 due tasks of 100 live Brains (and 10,000 in 20 archived ones).
+      await data.takeTask({ workers: [w], leaseSeconds: 60 });
+      const takes: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const t0 = performance.now();
+        const t = await data.takeTask({ workers: [w], leaseSeconds: 60 });
+        takes.push(performance.now() - t0);
+        expect(gone).not.toContain(t?.brainId);
+      }
+      takes.sort((x, y) => x - y);
+      const take = takes[2] ?? 0;
+      // The take's own choice, as the database runs it, with and without the new condition (main had none). The
+      // statement's time is the measure; the wall time of a take is mostly its transaction and is printed only.
+      const choose = async (withArchive: boolean) => {
+        const plan = await asOwner<{ "QUERY PLAN": string }>(
+          `explain analyze select t.id from task t
+            where t.worker = any($1::text[]) and t.state = 'queued' and t.wake_at <= now()
+              and exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current')
+              and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
+              ${withArchive ? "and not exists (select 1 from brain b where b.id = t.brain_id and b.state = 'archived')" : ""}
+            order by t.wake_at, t.created_at limit 1 for update of t skip locked`,
+          [[w]],
+        );
+        const line = plan
+          .map((p) => p["QUERY PLAN"])
+          .find((l) => l.startsWith("Execution Time"));
+        return Number(/([0-9.]+) ms/.exec(line ?? "")?.[1] ?? Number.NaN);
+      };
+      const before = await choose(false);
+      const after = await choose(true);
+      console.log(
+        `T6 scale: takeTask over 110,000 due tasks of 120 Brains, wall median ${take.toFixed(1)} ms; its statement ${before.toFixed(2)} ms without the archive condition (main), ${after.toFixed(2)} ms with it`,
       );
-      const line = plan.map((p) => p["QUERY PLAN"]).find((l) => l.startsWith("Execution Time"));
-      return Number(/([0-9.]+) ms/.exec(line ?? "")?.[1] ?? Number.NaN);
-    };
-    const before = await choose(false);
-    const after = await choose(true);
-    console.log(
-      `T6 scale: takeTask over 110,000 due tasks of 120 Brains, wall median ${take.toFixed(1)} ms; its statement ${before.toFixed(2)} ms without the archive condition (main), ${after.toFixed(2)} ms with it`,
-    );
-    expect(after).toBeLessThan(20);
-    expect(take).toBeLessThan(200);
+      expect(after).toBeLessThan(20);
+      expect(take).toBeLessThan(200);
 
-    const calls = { n: 0 };
-    const t0 = performance.now();
-    const stopped = await archiveRound({
-      data: stopsIn(gone, calls),
-      clock: new TestClock(),
-      log: () => {},
-    });
-    const round = performance.now() - t0;
-    // The data's own statement, over every archived Brain of the database.
-    const t1 = performance.now();
-    const own = (await data.stopArchivedTasks(ARCHIVE_BATCH)).length;
-    const ownMs = performance.now() - t1;
-    console.log(
-      `T6 scale: archiveRound stopped ${stopped} in ${round.toFixed(1)} ms; the data's statement ${own} in ${ownMs.toFixed(1)} ms`,
-    );
-    expect(stopped).toBe(500);
-    expect(own).toBe(500);
-    expect(round).toBeLessThan(200);
-    expect(ownMs).toBeLessThan(200);
-
-    // Leave the shared database as other files expect it.
-    await asOwner("delete from task where brain_id = any($1::uuid[])", [[...gone, ...live]], true);
-    await asOwner("delete from brain where id = any($1::uuid[])", [[...gone, ...live]], true);
+      const calls = { n: 0 };
+      const t0 = performance.now();
+      const stopped = await archiveRound({
+        data: stopsIn(gone, calls),
+        clock: new TestClock(),
+        log: () => {},
+      });
+      const round = performance.now() - t0;
+      // The data's own statement, over every archived Brain of the database.
+      const t1 = performance.now();
+      const own = (await data.stopArchivedTasks(ARCHIVE_BATCH)).length;
+      const ownMs = performance.now() - t1;
+      console.log(
+        `T6 scale: archiveRound stopped ${stopped} in ${round.toFixed(1)} ms; the data's statement ${own} in ${ownMs.toFixed(1)} ms`,
+      );
+      expect(stopped).toBe(500);
+      expect(own).toBe(500);
+      expect(round).toBeLessThan(200);
+      expect(ownMs).toBeLessThan(200);
+    } finally {
+      // Leave the shared database as other files expect it, also when an assertion failed.
+      scaleBrains = [...gone, ...live];
+      await asOwner(
+        "delete from task where brain_id = any($1::uuid[])",
+        [scaleBrains],
+        true,
+      );
+      await asOwner(
+        "delete from brain where id = any($1::uuid[])",
+        [scaleBrains],
+        true,
+      );
+    }
   }, 120_000);
+
+  it("the scale test leaves nothing behind: no task or Brain of its 120", async () => {
+    expect(scaleBrains).toHaveLength(120);
+    const left = await asOwner<{ n: number }>(
+      `select (select count(*) from task where brain_id = any($1::uuid[]))
+            + (select count(*) from brain where id = any($1::uuid[])) as n`,
+      [scaleBrains],
+    );
+    expect(Number(left[0]?.n)).toBe(0);
+  });
 });

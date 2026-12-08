@@ -193,36 +193,69 @@ describe("a paused worker with work due (T6)", () => {
     expect(reads).toBe(2);
   });
 
+  let planted: string[] = [];
   it("at scale: 50 paused workers with 2,000 due tasks each, the read under 500 ms", async () => {
     const workers = Array.from({ length: 50 }, () => unique("ornek-olcek"));
+    planted = workers;
     const a = await brain();
-    await asOwner(
-      `insert into worker_switch (worker, paused) select unnest($1::text[]), true`,
-      [workers],
-    );
-    await asOwner(
-      `insert into task (brain_id, worker, kind, trigger, budget_usd, state, wake_at)
-       select $1, ($2::text[])[1 + i % 50], 'research', 'hand', 1, 'queued', now() - make_interval(secs => i)
-         from generate_series(0, 99999) i`,
-      [a, workers],
-    );
-    await asOwner("analyze task");
-    const t0 = performance.now();
-    const due = await data.duePausedTasks();
-    const read = performance.now() - t0;
-    const t1 = performance.now();
-    const wrote = await pausedNotes({
-      data: mine(workers),
-      clock: new TestClock(),
-      log: () => {},
-    });
-    const round = performance.now() - t1;
-    console.log(
-      `T6 scale: duePausedTasks over 100,000 due tasks of 50 paused workers ${read.toFixed(1)} ms; a round of ${wrote} notes ${round.toFixed(1)} ms`,
-    );
-    expect(due.length).toBeLessThanOrEqual(50);
-    expect(wrote).toBeGreaterThan(0);
-    expect(read).toBeLessThan(500);
-    expect(round).toBeLessThan(3000);
+    try {
+      await asOwner(
+        `insert into worker_switch (worker, paused) select unnest($1::text[]), true`,
+        [workers],
+      );
+      await asOwner(
+        `insert into task (brain_id, worker, kind, trigger, budget_usd, state, wake_at)
+         select $1, ($2::text[])[1 + i % 50], 'research', 'hand', 1, 'queued', now() - make_interval(secs => i)
+           from generate_series(0, 99999) i`,
+        [a, workers],
+      );
+      await asOwner("analyze task");
+      const t0 = performance.now();
+      const due = await data.duePausedTasks();
+      const read = performance.now() - t0;
+      const t1 = performance.now();
+      const wrote = await pausedNotes({
+        data: mine(workers),
+        clock: new TestClock(),
+        log: () => {},
+      });
+      const round = performance.now() - t1;
+      console.log(
+        `T6 scale: duePausedTasks over 100,000 due tasks of 50 paused workers ${read.toFixed(1)} ms; a round of ${wrote} notes ${round.toFixed(1)} ms`,
+      );
+      expect(due.length).toBeLessThanOrEqual(50);
+      expect(wrote).toBeGreaterThan(0);
+      expect(read).toBeLessThan(500);
+      expect(round).toBeLessThan(3000);
+    } finally {
+      // Leave the shared database as it was found: its 100,000 tasks, their notes and the 50 paused workers.
+      await asOwner(
+        "delete from run_step where task_id in (select id from task where worker = any($1::text[]))",
+        [workers],
+        true,
+      );
+      await asOwner(
+        "delete from task where worker = any($1::text[])",
+        [workers],
+        true,
+      );
+      await asOwner(
+        "delete from worker_switch where worker = any($1::text[])",
+        [workers],
+        true,
+      );
+      await asOwner("delete from brain where id = $1", [a], true);
+    }
   }, 120_000);
+
+  it("the scale test leaves nothing behind: no task, note or switch of its 50 workers", async () => {
+    expect(planted).toHaveLength(50);
+    const left = await asOwner<{ n: number }>(
+      `select (select count(*) from task where worker = any($1::text[]))
+            + (select count(*) from run_step where worker = any($1::text[]))
+            + (select count(*) from worker_switch where worker = any($1::text[])) as n`,
+      [planted],
+    );
+    expect(Number(left[0]?.n)).toBe(0);
+  });
 });
