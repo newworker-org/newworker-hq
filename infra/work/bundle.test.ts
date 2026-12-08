@@ -41,7 +41,10 @@ describe("the loop's bundle", () => {
     // count out of range, so the loop stops before it asks the database.
     writeFileSync(join(app, ".env"), "HQ_WORK_SLOTS=99\n");
     try {
-      const out = run({ ACCESS_DATABASE_URL: "postgres://ornek:ornek@127.0.0.1:1/ornek" }, "--once");
+      const out = run(
+        { ACCESS_DATABASE_URL: "postgres://ornek:ornek@127.0.0.1:1/ornek" },
+        "--once",
+      );
       expect(out.stdout).toContain('HQ_WORK_SLOTS must be a whole number from 1 to 8; it is "99".');
       expect(out.status).toBe(2);
     } finally {
