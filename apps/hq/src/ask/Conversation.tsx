@@ -153,7 +153,7 @@ function Turns({
           key={answer.id}
           type="button"
           onClick={() => ask.toggleOld(answer.id)}
-          className="flex cursor-pointer items-baseline justify-between gap-3 border-t border-grey-2 py-2 text-left text-sm text-grey-6 hover:text-paper"
+          className="flex cursor-pointer items-baseline justify-between gap-3 border-t border-grey-2 py-2 text-left text-name text-grey-6 hover:text-paper"
         >
           <span className="truncate">{answer.question}</span>
           <span className="num flex-none text-grey-5">{answer.known.length} bilinen</span>
