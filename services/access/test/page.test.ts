@@ -164,7 +164,13 @@ describe("the prospect's page", () => {
   });
 
   it("every other address under /p/ is the guest's own 404, with every guest header and never index.html", async () => {
-    for (const path of [`/p/${token}/x`, "/p/", "/p/a/b", `/p/${token}/assets/x.js`, "/p/../p/x/y"]) {
+    for (const path of [
+      `/p/${token}/x`,
+      "/p/",
+      "/p/a/b",
+      `/p/${token}/assets/x.js`,
+      "/p/../p/x/y",
+    ]) {
       const response = await app.request(path);
       const text = await response.text();
       expect(response.status, path).toBe(404);
@@ -187,6 +193,8 @@ describe("the prospect's page", () => {
     expect(response.status).toBe(404);
     expect(await response.text()).toBe("Sayfa bulunamadı.");
     expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow, noarchive");
-    expect(response.headers.get("content-security-policy") ?? "").toContain("frame-ancestors 'none'");
+    expect(response.headers.get("content-security-policy") ?? "").toContain(
+      "frame-ancestors 'none'",
+    );
   });
 });

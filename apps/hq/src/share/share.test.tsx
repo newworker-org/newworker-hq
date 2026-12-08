@@ -8,8 +8,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { forView, place } from "../map/place.js";
 import { summarise } from "../map/summarise.js";
-import { Read, SharePage } from "./SharePage.js";
 import { nameOf } from "./ShareMap.js";
+import { Read, SharePage } from "./SharePage.js";
 
 const TOKEN = "A".repeat(43);
 const CODE = "042917";
