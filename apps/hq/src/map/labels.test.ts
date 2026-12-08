@@ -171,7 +171,8 @@ describe("no label on a dot (M5)", () => {
     const ring: Dot[] = [];
     for (let i = 0; i < 80; i++) {
       const a = (i / 80) * Math.PI * 2;
-      for (const rr of [6, 18, 30]) ring.push({ x: 400 + Math.cos(a) * rr * 3, y: 240 + Math.sin(a) * rr, r: 3 });
+      for (const rr of [6, 18, 30])
+        ring.push({ x: 400 + Math.cos(a) * rr * 3, y: 240 + Math.sin(a) * rr, r: 3 });
     }
     const [b] = fitLabels([{ kind: "area", x: 400, y: 240, w: 90, side: 0 }], room, ring);
     expect(b).not.toBeNull();
