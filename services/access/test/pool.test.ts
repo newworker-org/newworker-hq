@@ -234,3 +234,29 @@ describe("the idle wait (review L1, finding 6)", () => {
     expect(added).toBe(0);
   });
 });
+
+describe("the tasks running, told (task G7C)", () => {
+  it("tells busy each change in the count, up and down to 0", async () => {
+    let n = 0;
+    ticks.next = async (_d, background) => {
+      n += 1;
+      if (n > 2) return { kind: "idle" };
+      const id = `t${n}`;
+      background(
+        later(30 * n).then(() => end(id)),
+        id,
+      );
+      return { kind: "started", task: id };
+    };
+    const counts: number[] = [];
+    await runPool(deps, {
+      slots: 3,
+      mode: "until-idle",
+      stopped: () => false,
+      say: () => {},
+      idleMs: 5,
+      busy: (c) => counts.push(c),
+    });
+    expect(counts).toEqual([1, 2, 1, 0]);
+  });
+});
