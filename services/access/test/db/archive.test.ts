@@ -1,10 +1,13 @@
 // T6 lane A: POST /api/brains/:slug/archive (api.md C12), against the real database. Only the
 // Brains this file makes are touched. Örnek data only.
 
+import { randomInt } from "node:crypto";
 import { apiError, archiveReply } from "@hq/contracts";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { nodeCrypto } from "../../src/platform/node.js";
 import { devSettings } from "../support/platform.js";
-import { addPerson, asOwner, harness, unique } from "./support.js";
+import { addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
 const email = `${unique("founder")}@example.com`;
 let h: ReturnType<typeof harness>;
@@ -53,6 +56,71 @@ const auditOf = (brainId: string) =>
     [`brain:${brainId}`],
   );
 
+/** A share link of the Brain with one frozen room edition over one checked fact, as share.test.ts plants it. */
+async function shareLink(brainId: string) {
+  const c = new pg.Client({ connectionString: OWNER_URL });
+  await c.connect();
+  let reportId: string;
+  try {
+    await c.query("begin");
+    await c.query("set local hq.all_brains = 'on'");
+    const t = (
+      await c.query<{ id: string }>(
+        "insert into thing (brain_id, name, section_code, kind) values ($1, 'Örnek Birim', 'B', 'org') returning id",
+        [brainId],
+      )
+    ).rows[0]?.id as string;
+    const f = (
+      await c.query<{ id: string }>(
+        `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, seen_by, state, trust,
+                            check_verdict, checked_by_worker, checked_at)
+         values ($1, 'fact', $2, 'B', 'Örnek açık bilgi', 'Örnek cümle.', 'hand', 'room', 'live', 'checked',
+                 'holds', 'checker', now())
+         returning id`,
+        [brainId, t],
+      )
+    ).rows[0]?.id as string;
+    const line = { text: "Örnek özet.", claims: [f] };
+    const body = { lead: line, notable: [line], people: [], changed: [], gaps: [line], next: [] };
+    reportId = (
+      await c.query<{ id: string }>(
+        `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, written_by)
+         values ($1, 'brain', '', 1, true, $2::jsonb, 1, 'reporter') returning id`,
+        [brainId, JSON.stringify(body)],
+      )
+    ).rows[0]?.id as string;
+    await c.query(
+      "insert into report_claim (report_id, brain_id, claim_id, used) values ($1, $2, $3, true)",
+      [reportId, brainId, f],
+    );
+    await c.query("set constraints report_cites_linked immediate");
+    await c.query("update report set frozen = true where id = $1", [reportId]);
+    await c.query("commit");
+  } finally {
+    await c.end();
+  }
+  const token = nodeCrypto.randomToken();
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  await asOwner(
+    `insert into share_link (brain_id, token_sha256, code_sha256, sections, allow_flags, allow_answers,
+                             expires_at, report_id)
+     values ($1, $2, $3, $4, false, false, now() + interval '5 days', $5)`,
+    [
+      brainId,
+      await nodeCrypto.sha256Hex(token),
+      await nodeCrypto.sha256Hex(code),
+      ["I", "B", "D", "N", "P", "Y", "H", "F"],
+      reportId,
+    ],
+    true,
+  );
+  return { token, code };
+}
+const unlock = (l: { token: string; code: string }) =>
+  h.call(`/api/p/${l.token}/unlock`, { method: "POST", body: { code: l.code } });
+const page = (l: { token: string; code: string }) =>
+  h.call(`/api/p/${l.token}/page`, { headers: { "x-share-code": l.code } });
+
 describe("archive a Brain", () => {
   it("sets it archived, keeps its phase, stops its queued and waiting tasks and leaves the rest", async () => {
     const b = await brainWithTasks("Örnek Zeytin A.Ş.");
@@ -90,6 +158,19 @@ describe("archive a Brain", () => {
     });
     expect(r.status).toBe(409);
     expect(apiError.parse(r.json).error).toBe("brain_archived");
+  });
+
+  it("a share link of the Brain, unlocked before, answers 404 on its unlock and its page after", async () => {
+    const b = await brainWithTasks("Örnek Zeytin A.Ş.");
+    const l = await shareLink(b.id);
+    expect((await unlock(l)).status).toBe(200);
+    expect((await page(l)).status).toBe(200);
+
+    expect((await archive(b.slug)).status).toBe(200);
+    const u = await unlock(l);
+    expect(u.status).toBe(404);
+    expect(apiError.parse(u.json).error).toBe("not_found");
+    expect((await page(l)).status).toBe(404);
   });
 
   it("our own Brain is 403 not_allowed and nothing changes", async () => {
