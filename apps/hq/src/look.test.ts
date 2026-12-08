@@ -430,10 +430,6 @@ describe("the source", () => {
     const skip = [
       // The answer, design/README.md section 2.
       "ask/answer/Answer.tsx",
-      // Until t/SW5b-counts-map merges: lane 1 of SW5b puts these on the steps.
-      "frame/PhasePanel.tsx",
-      "sheets/FactSheet.tsx",
-      "sheets/SourceSheet.tsx",
       // Not in either lane of SW5b: the report's lead keeps the answer's 18 px until its own pass.
       "reports/ReportPage.tsx",
     ];
