@@ -28,7 +28,7 @@ export const TRIES_PER_EDITION = 3;
  * scope gone, an edition written meanwhile) still holds its dedupe, so the next try takes a later `k`: this many
  * more `k` are looked at beyond `tries`.
  */
-const SPENT_SLACK = 20;
+export const SPENT_SLACK = 20;
 /** The most editions one read lists: the newest ones (the contract does not page them). */
 export const EDITIONS_MAX = 1000;
 /** The longest a group key is. */
@@ -214,6 +214,10 @@ async function reporterBudget(tx: Tx): Promise<string> {
 /** The dedupe of try k of edition n of a scope. */
 export const reportDedupe = (brainId: string, at: ScopeKey, edition: number, k: number): string =>
   `report:${brainId}:${at.scope}:${at.key === "" ? "-" : at.key}:${edition}:${k}`;
+
+/** The key of the reporter's write lock on a scope (writeScopeEdition); the close takes the same lock. */
+export const reportLockKey = (brainId: string, at: ScopeKey): string =>
+  `report:${brainId}:${at.scope}:${at.key}`;
 
 /** The try with the highest `k` (the dedupe ends in it). */
 const newestOf = <T extends { dedupe: string }>(tasks: T[]): T | undefined =>
@@ -742,7 +746,7 @@ export async function writeScopeEdition(
 ): Promise<ScopeWritten> {
   return inBrain(tx, brainId, async (): Promise<ScopeWritten> => {
     await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
-      `report:${brainId}:${w.at.scope}:${w.at.key}`,
+      reportLockKey(brainId, w.at),
     ]);
     const exists = await scopeExists(tx, brainId, w.at);
     if (!exists) return { kind: "skipped", why: "gone" };

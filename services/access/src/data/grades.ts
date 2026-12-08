@@ -115,6 +115,8 @@ export function readGradeInput(input: Record<string, unknown>): GradeTarget | st
 }
 
 export type GradedReport = {
+  /** The report's level (report.sensitivity, the database's): what a call that carries it states. */
+  level: 1 | 2 | 3 | 4;
   /** Each list of the body: its name, and its lines with the facts each cites. */
   lists: { name: string; lines: { text: string; facts: GradedFact[] }[] }[];
   /** Cited facts left out because of the limit. */
@@ -132,8 +134,8 @@ export async function readReport(
   maxFacts: number,
 ): Promise<GradedReport | null> {
   return inBrain(tx, brainId, async () => {
-    const reports = await tx.query<{ body: Record<string, unknown> }>(
-      "select body from report where brain_id = $1 and id = $2",
+    const reports = await tx.query<{ body: Record<string, unknown>; level: 1 | 2 | 3 | 4 }>(
+      "select body, sensitivity::int as level from report where brain_id = $1 and id = $2",
       [brainId, reportId],
     );
     const report = reports[0];
@@ -170,7 +172,11 @@ export async function readReport(
         })),
       };
     });
-    return { lists, factsLeftOut: Math.max(0, Number(cited[0]?.n ?? 0) - facts.length) };
+    return {
+      level: report.level,
+      lists,
+      factsLeftOut: Math.max(0, Number(cited[0]?.n ?? 0) - facts.length),
+    };
   });
 }
 
