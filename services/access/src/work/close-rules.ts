@@ -334,6 +334,16 @@ export function mergeFound(
   return { card, fields, keptOurs, keptConfirmed };
 }
 
-/** The handover of the close (W6A): numbers and fixed words only. */
-export const closeHandover = (fields: number, packSet: boolean, proposed: number): string =>
-  `Closed: card ${fields} fields, pack ${packSet ? "set" : "kept"}, ${proposed} groups proposed.`;
+/** The handover of the close (W6A, W6B): numbers and fixed words only. Edition 0: none was asked for. */
+export const closeHandover = (
+  fields: number,
+  packSet: boolean,
+  proposed: number,
+  report: { edition: number; asked: boolean; graded: boolean } = {
+    edition: 0,
+    asked: false,
+    graded: false,
+  },
+): string =>
+  `Closed: card ${fields} fields, pack ${packSet ? "set" : "kept"}, ${proposed} groups proposed, ` +
+  `edition ${report.edition} ${report.asked ? "asked" : "not asked"}, grade ${report.graded ? "queued" : "not queued"}.`;
