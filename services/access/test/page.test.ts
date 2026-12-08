@@ -17,6 +17,7 @@ beforeAll(() => {
   dist = join(outer, "dist");
   mkdirSync(join(dist, "assets"), { recursive: true });
   writeFileSync(join(dist, "index.html"), "<!doctype html><title>Örnek HQ</title>");
+  writeFileSync(join(dist, "share.html"), "<!doctype html><title>Örnek ön çalışma</title>");
   writeFileSync(join(dist, "assets", "app-1a2b.js"), "console.log('örnek')");
   writeFileSync(join(dist, "assets", "app-1a2b.css"), "body{}");
   writeFileSync(join(dist, "assets", "secret.env"), "NOT=SERVED");
@@ -125,5 +126,75 @@ describe("the folder never gives a file outside itself", () => {
     const response = await bare.request("/");
     expect(response.status).toBe(404);
     expect(await response.text()).toContain("pnpm --filter @hq/app build");
+  });
+});
+
+describe("the prospect's page", () => {
+  const token = "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U_-";
+  it("/p/<token> gets share.html with every guest header and the CSP, never index.html", async () => {
+    expect(token).toHaveLength(43);
+    for (const path of [`/p/${token}`, `/p/${token}/`, `/p/${token}?x=1`]) {
+      const response = await app.request(path);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("Örnek ön çalışma");
+      expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow, noarchive");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(response.headers.get("x-frame-options")).toBe("DENY");
+      const csp = response.headers.get("content-security-policy") ?? "";
+      for (const part of [
+        "default-src 'self'",
+        "base-uri 'none'",
+        "object-src 'none'",
+        "frame-ancestors 'none'",
+        "form-action 'self'",
+      ]) {
+        expect(csp).toContain(part);
+      }
+    }
+  });
+
+  it("the HQ's own addresses still get index.html without them", async () => {
+    const response = await app.request("/brains/ornek-a-s");
+    expect(await response.text()).toContain("Örnek HQ");
+    expect(response.headers.get("content-security-policy")).toBeNull();
+    expect(response.headers.get("x-robots-tag")).toBeNull();
+    expect(response.headers.get("cache-control")).toBe("no-cache");
+  });
+
+  it("every other address under /p/ is the guest's own 404, with every guest header and never index.html", async () => {
+    for (const path of [
+      `/p/${token}/x`,
+      "/p/",
+      "/p/a/b",
+      `/p/${token}/assets/x.js`,
+      "/p/../p/x/y",
+    ]) {
+      const response = await app.request(path);
+      const text = await response.text();
+      expect(response.status, path).toBe(404);
+      expect(text, path).toBe("Sayfa bulunamadı.");
+      expect(text).not.toContain("Örnek HQ");
+      expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow, noarchive");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("x-frame-options")).toBe("DENY");
+      expect(response.headers.get("content-security-policy") ?? "").toContain("default-src 'self'");
+    }
+  });
+
+  it("a build without share.html answers the same 404 for /p/<token>", async () => {
+    const empty = join(outer, "no-share");
+    mkdirSync(empty);
+    writeFileSync(join(empty, "index.html"), "<!doctype html><title>Örnek HQ</title>");
+    const bare = buildApp(testPlatform({ assets: folderAssets(empty) }));
+    const response = await bare.request(`/p/${token}`);
+    expect(response.status).toBe(404);
+    expect(await response.text()).toBe("Sayfa bulunamadı.");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow, noarchive");
+    expect(response.headers.get("content-security-policy") ?? "").toContain(
+      "frame-ancestors 'none'",
+    );
   });
 });

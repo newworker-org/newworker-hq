@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
@@ -8,6 +9,15 @@ export default defineConfig({
     port: 5173,
     // In development the page asks the access service for everything under /api.
     proxy: { "/api": "http://localhost:8787" },
+  },
+  // Two pages: the HQ, and the prospect's page (share.html, served at /p/<token>).
+  build: {
+    rollupOptions: {
+      input: {
+        index: resolve(import.meta.dirname, "index.html"),
+        share: resolve(import.meta.dirname, "share.html"),
+      },
+    },
   },
   test: {
     environment: "jsdom",
