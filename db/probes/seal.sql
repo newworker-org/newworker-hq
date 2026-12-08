@@ -16,6 +16,7 @@
 -- Probes 213 to 285 came with migrations 0016 to 0018 (the v1 contract) and stand together in part 6g.
 -- Probes 286 and up came with migrations 0019 to 0023 (contract PR 2) and stand together in part 6h, one sub-heading for each part.
 -- Probes 458 and up came with migrations 0024 to 0027 (contract PR 3) and stand together in part 6i, one sub-heading for each change.
+-- Probes 477 to 485 came with migrations 0028 to 0030 (contract PR 4, C13) and stand together in part 6j.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -2865,6 +2866,84 @@ select pg_temp.same('p474 the erase right deleting them takes the bytes back',
 select set_config('hq.all_brains', 'off', true) as _;
 rollback to savepoint probe_g6b;
 
+-- ---------- 6j. contract PR 4 (C13, migrations 0028 to 0030) ----------
+-- Probes 477 to 485. One sub-heading for each migration.
+
+-- 6j-0028. the triggers on claim cost less (T9b)
+select pg_temp.same('p477 tally_claim_keys is plain SQL, immutable, has no search path of its own (so it is inlined), and no role of ours may call it',
+  (select l.lanname || ' ' || p.provolatile::text || ' ' || coalesce(array_to_string(p.proconfig, ','), 'none') || ' ' ||
+          (select count(*) from unnest(array['hq_app', 'hq_ingest', 'hq_share', 'hq_maint']) r where has_function_privilege(r, p.oid, 'execute'))::text
+     from pg_proc p join pg_language l on l.oid = p.prolang
+    where p.proname = 'tally_claim_keys' and p.pronamespace = 'public'::regnamespace and position('from ' in lower(p.prosrc)) = 0),
+  'sql i none 0');
+select pg_temp.same('p478 claim_level runs only when a column it reads is written',
+  (select string_agg(a.attname, ',' order by a.attname) from pg_trigger t
+     join pg_attribute a on a.attrelid = t.tgrelid and a.attnum = any (t.tgattr::int2[])
+    where t.tgrelid = 'claim'::regclass and t.tgname = 'claim_level'),
+  'about_id,brain_id,passage_id,record_id,section_code,sensitivity,sensitivity_stated,to_id');
+savepoint probe_c13a;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into record (id, brain_id, kind, origin, title, sensitivity) values
+  ('00000000-0000-0000-0000-000000000771', '00000000-0000-0000-0000-00000000000a', 'note', 'typed', 'Örnek C13 note', 2);
+insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id, state) values
+  ('00000000-0000-0000-0000-000000000772', '00000000-0000-0000-0000-00000000000a', 'fact', 'B', 'Örnek C13', 'x', 'hand', '00000000-0000-0000-0000-000000000771', 'live');
+select set_config('probe.c13_l1', (select sensitivity::text from claim where id = '00000000-0000-0000-0000-000000000772'), true) as _;
+update claim set state = 'proposed' where id = '00000000-0000-0000-0000-000000000772';
+select set_config('probe.c13_l2', (select sensitivity::text from claim where id = '00000000-0000-0000-0000-000000000772'), true) as _;
+update record set sensitivity = 3 where id = '00000000-0000-0000-0000-000000000771';
+select pg_temp.same('p479 a change of state leaves a fact''s level as it was, and its record''s level still moves it',
+  current_setting('probe.c13_l1') || ' ' || current_setting('probe.c13_l2') || ' ' ||
+  (select sensitivity::text from claim where id = '00000000-0000-0000-0000-000000000772'), '2 2 3');
+select set_config('probe.c13_d', (select count(*)::text from tally_delta where brain_id = '00000000-0000-0000-0000-00000000000a'), true) as _;
+update claim set short = 'Örnek C13 kısa' where id = '00000000-0000-0000-0000-000000000772';
+select pg_temp.same('p480 a write that changes no counted column adds no count row, and the counts still equal a recount',
+  ((select count(*) from tally_delta where brain_id = '00000000-0000-0000-0000-00000000000a') - current_setting('probe.c13_d')::bigint)::text
+    || ' ' || pg_temp.tally_drift(), '0 0');
+select set_config('hq.all_brains', 'on', true) as _;  -- tally_drift() turns it off
+select set_config('probe.c13_f', (select coalesce(sum(n), 0)::text from tally_sum
+  where brain_id = '00000000-0000-0000-0000-00000000000a' and batch_id is null and key = 'facts:live'), true) as _;
+update claim set state = 'live' where id = '00000000-0000-0000-0000-000000000772';
+select pg_temp.same('p481 a change of state still moves the counts, and they equal a recount',
+  ((select coalesce(sum(n), 0) from tally_sum where brain_id = '00000000-0000-0000-0000-00000000000a' and batch_id is null and key = 'facts:live')
+     - current_setting('probe.c13_f')::bigint)::text || ' ' || pg_temp.tally_drift(), '1 0');
+select set_config('hq.all_brains', 'off', true) as _;
+rollback to savepoint probe_c13a;
+
+-- 6j-0029. the end of a page read wakes its round
+savepoint probe_c13b;
+insert into task (id, brain_id, worker, kind, trigger, state, wake_at) values
+  ('00000000-0000-0000-0000-000000000781', '00000000-0000-0000-0000-00000000000a', 'research-plan', 'research', 'hand', 'queued', now() + interval '90 seconds'),
+  ('00000000-0000-0000-0000-000000000782', '00000000-0000-0000-0000-00000000000b', 'research-plan', 'research', 'hand', 'queued', now() + interval '90 seconds');
+insert into task (id, brain_id, worker, kind, trigger, state, parent_id) values
+  ('00000000-0000-0000-0000-000000000783', '00000000-0000-0000-0000-00000000000a', 'fetcher', 'research', 'ask', 'running', '00000000-0000-0000-0000-000000000781'),
+  ('00000000-0000-0000-0000-000000000784', '00000000-0000-0000-0000-00000000000a', 'parser', 'intake', 'ask', 'running', '00000000-0000-0000-0000-000000000781');
+set local role hq_ingest;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update task set state = 'done' where id = '00000000-0000-0000-0000-000000000784';
+reset role;
+select pg_temp.same('p482 a parser task that ends wakes no round',
+  (select (wake_at > now())::text from task where id = '00000000-0000-0000-0000-000000000781'), 'true');
+set local role hq_ingest;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update task set state = 'failed' where id = '00000000-0000-0000-0000-000000000783';
+reset role;
+select pg_temp.same('p483 a fetcher task of the record service that ends wakes its Brain''s queued round now, and no other Brain''s',
+  (select string_agg((wake_at <= now())::text, ' ' order by id) from task
+    where id in ('00000000-0000-0000-0000-000000000781', '00000000-0000-0000-0000-000000000782')), 'true false');
+select pg_temp.must_work('p484 the record service still changes no round''s task itself: its update reaches no row', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$update task set wake_at = now() where id = '00000000-0000-0000-0000-000000000781'$q$, 0);
+rollback to savepoint probe_c13b;
+
+-- 6j-0030. a lock leaves a trail
+savepoint probe_c13c;
+select set_config('probe.c13_u', pg_temp.unlock_n('good-token', 'wrong-code', 10), true) as _;
+select pg_temp.same('p485 the tenth wrong code locks the link and writes one audit line share_link.locked with the tries only',
+  current_setting('probe.c13_u') || ' | ' ||
+  (select string_agg(action || ' ' || detail::text, ';') from audit
+    where object = 'share_link:00000000-0000-0000-0000-000000000051' and action like 'share_link.lock%'),
+  'wrong,wrong,wrong,wrong,wrong,wrong,wrong,wrong,wrong,locked | share_link.locked {"tries": 10}');
+rollback to savepoint probe_c13c;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -2888,7 +2967,8 @@ select pg_temp.same('p75 every function of ours in public has the fixed search p
   (select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
     where p.pronamespace = 'public'::regnamespace
       and not exists (select from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
-      and not coalesce(p.proconfig, '{}') @> array['search_path=pg_catalog, public, pg_temp']), null);
+      and not coalesce(p.proconfig, '{}') @> array['search_path=pg_catalog, public, pg_temp']
+      and p.proname <> 'tally_claim_keys'), null);  -- 0028: inlined on purpose, held by p477
 select pg_temp.same('p76 no function of ours in public is open to every role',
   (select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
     where p.pronamespace = 'public'::regnamespace and has_function_privilege('public', p.oid, 'execute')
