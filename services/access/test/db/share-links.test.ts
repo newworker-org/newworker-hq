@@ -174,10 +174,17 @@ describe("POST /api/brains/:slug/links", () => {
       ["step", JSON.stringify(steps)],
     ];
     // The bare code, also grouped as the screen shows it ("123 456"), standing alone: a six-digit run
-    // inside a longer run of letters or digits (an id, a time) is not the code.
+    // inside a longer run of letters or digits (an id), or in a decimal number (after a "." as the
+    // microseconds of a stored time, "10:15:42.123456+00:00", or before ".5"), is not the code. A plain
+    // full stop after it ("kod 123 456.") still counts.
     const bare = new RegExp(
-      `(?<![0-9A-Za-z])(${out.code}|${out.code.slice(0, 3)} ${out.code.slice(3)})(?![0-9A-Za-z])`,
+      `(?<![0-9A-Za-z.])(${out.code}|${out.code.slice(0, 3)} ${out.code.slice(3)})(?![0-9A-Za-z]|\\.[0-9])`,
     );
+    // The match itself: a stored time whose microseconds are the code is not a leak; the code alone is.
+    expect(`"2026-12-08T10:15:42.${out.code}+00:00"`).not.toMatch(bare);
+    expect(`${out.code}.5`).not.toMatch(bare);
+    expect(`"code": "${out.code}"`).toMatch(bare);
+    expect(`kod ${out.code.slice(0, 3)} ${out.code.slice(3)}.`).toMatch(bare);
     for (const [where, text] of places) {
       expect(text, where).not.toMatch(bare);
       expect(text, where).not.toContain(token);
