@@ -31,7 +31,9 @@ const row = "grid gap-2 border-b border-grey-2 px-pad py-3";
 const main =
   "flex h-9 w-full cursor-pointer items-center bg-paper px-pad font-medium text-night aria-disabled:cursor-default aria-disabled:bg-grey-5";
 
-function Body({ slug, making }: { slug: string; making: { current: boolean } }) {
+type Busy = { current: boolean };
+
+function Body({ slug, making, extending }: { slug: string; making: Busy; extending: Busy }) {
   // Read once while the dialog is open; the query keeps it for the screen.
   const reports = useQuery(reportsQuery(slug, "brain", ""));
   const edition = reports.data ? shareable(reports.data.editions) : null;
@@ -39,9 +41,9 @@ function Body({ slug, making }: { slug: string; making: { current: boolean } }) 
   // The code lives only here, in this open dialog. Closing the dialog unmounts it: gone for good.
   const [code, setCode] = useState<{ id: string; code: string } | null>(null);
   const [copied, setCopied] = useState<"link" | "code" | null>(null);
-  // True from a press until the answer. Refs, because two presses can land before a draw. `making`
-  // belongs to the dialog: it stays open until the make has answered, or the code would be lost.
-  const extending = useRef(false);
+  // True from a press until the answer. Refs, because two presses can land before a draw. Both belong
+  // to the dialog, not to this body: the dialog stays open until either call has answered (a make's
+  // code would be lost; a second extend would add five more days), and a new body never forgets one.
 
   const make = useMutation({
     mutationFn: (reportId: string) => api.makeLink(slug, { report_id: reportId }),
@@ -203,12 +205,14 @@ export function ShareDialog({
 }) {
   const [open, setOpen] = useState(false);
   const making = useRef(false);
+  const extending = useRef(false);
   return (
     <Dialog.Root
       open={open}
       onOpenChange={(next) => {
-        // No way out while a link is being made: its code comes back only once.
-        if (next || !making.current) setOpen(next);
+        // No way out while a link is being made (its code comes back only once) or extended (a
+        // second press after a reopen would add five more days).
+        if (next || !(making.current || extending.current)) setOpen(next);
       }}
     >
       <Dialog.Trigger className={triggerClass}>{trigger}</Dialog.Trigger>
@@ -226,7 +230,7 @@ export function ShareDialog({
               </svg>
             </Dialog.Close>
           </div>
-          {open && <Body slug={slug} making={making} />}
+          {open && <Body slug={slug} making={making} extending={extending} />}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

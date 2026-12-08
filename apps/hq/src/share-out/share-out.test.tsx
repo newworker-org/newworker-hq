@@ -191,6 +191,35 @@ describe("the dialog", () => {
     expect(count(EXTEND)).toBe(1);
   });
 
+  it("5 gün uzat running: the dialog cannot be closed, and a press after a try to close sends no second POST", async () => {
+    const answer = later();
+    const { user, count } = dialog({
+      [REPORTS]: reports([edition(2, true, true, ROOM_ID)]),
+      [MAKE]: [201, made(new Date(2026, 11, 13, 14, 5).toISOString())],
+      [EXTEND]: answer.reply,
+    });
+    const box = await opened(user);
+    await user.click(await within(box).findByRole("button", { name: WORDS.make }));
+    await within(box).findByText("042 917");
+    await user.click(within(box).getByRole("button", { name: WORDS.extend }));
+    // Close by the button and by Escape: the dialog stays, the call still runs.
+    await user.click(within(box).getByRole("button", { name: WORDS.close }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBe(box);
+    // The opener is behind the open dialog: nothing to reopen. The button still waits for its answer.
+    const again = screen.getByRole("dialog");
+    await user.click(within(again).getByRole("button", { name: WORDS.extending }));
+    expect(count(EXTEND)).toBe(1);
+    answer.answer(200, { expires_at: new Date(2026, 11, 18, 14, 5).toISOString() });
+    await waitFor(() =>
+      expect(again.querySelector("[data-ends]")?.textContent).toBe("Bitiş: 18 Ara 14:05"),
+    );
+    // Answered: now it closes.
+    await user.click(within(again).getByRole("button", { name: WORDS.close }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(count(EXTEND)).toBe(1);
+  });
+
   it.each([
     [409, "brain_archived", "Bu Beyin arşivde."],
     [404, "not_found", "Baskı bulunamadı."],
