@@ -94,7 +94,7 @@ describe("fitLabels", () => {
 
   it("keeps an area label off a hub dot: it moves, or hides", () => {
     const w = { kind: "area" as const, x: 400, y: 200, w: 80, side: 0 };
-    const dot = { x: 400, y: 200, r: 6 };
+    const dot = { x: 400, y: 200, r: 6, hard: true };
     const [b] = fitLabels([w], room, [dot]);
     if (b) {
       const nx = Math.min(Math.max(dot.x, b.x), b.x + b.w);
@@ -149,14 +149,34 @@ describe("no label on a dot (M5)", () => {
       x: 180 + i * 90,
       y: 120 + (i % 3) * 120,
       r: 20 + i * 3,
+      hard: true,
     }));
     const wants = [
       ...balls.map((b) => ({ kind: "thing" as const, x: b.x, y: b.y, w: 70, side: b.r })),
       { kind: "area" as const, x: 300, y: 200, w: 90, side: 0 },
       { kind: "area" as const, x: 520, y: 360, w: 90, side: 0 },
     ];
-    const boxes = fitLabels(wants, room, [...small, ...balls]).filter((b): b is Box => b !== null);
-    expect(boxes.length).toBeGreaterThan(0);
-    for (const b of boxes) for (const d of [...small, ...balls]) expect(onDot(b, d)).toBe(false);
+    const out = fitLabels(wants, room, [...small, ...balls]);
+    const things = out.slice(0, 6).filter((b): b is Box => b !== null);
+    expect(things.length).toBeGreaterThan(0);
+    for (const b of things) for (const d of [...small, ...balls]) expect(onDot(b, d)).toBe(false);
+    // An area label stands off every ball; the small bilgi dots do not push it out.
+    const areas = out.slice(6);
+    expect(areas.every((b) => b !== null)).toBe(true);
+    for (const b of areas as Box[]) for (const d of balls) expect(onDot(b, d)).toBe(false);
+  });
+
+  it("keeps an area label standing in a dense ring of bilgi dots around its point", () => {
+    // The bilgi dots stand on the rim of the area's cluster, where its label is anchored.
+    const ring: Dot[] = [];
+    for (let i = 0; i < 80; i++) {
+      const a = (i / 80) * Math.PI * 2;
+      for (const rr of [6, 18, 30]) ring.push({ x: 400 + Math.cos(a) * rr * 3, y: 240 + Math.sin(a) * rr, r: 3 });
+    }
+    const [b] = fitLabels([{ kind: "area", x: 400, y: 240, w: 90, side: 0 }], room, ring);
+    expect(b).not.toBeNull();
+    // A thing label in the same field still keeps off the dots: it hides rather than lie on one.
+    const [t] = fitLabels([{ kind: "thing", x: 400, y: 240, w: 60, side: 10 }], room, ring);
+    if (t) for (const d of ring) expect(onDot(t, d)).toBe(false);
   });
 });

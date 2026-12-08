@@ -14,7 +14,11 @@ export type Want = {
   /** A thing: the ball's radius in px. */
   side: number;
 };
-export type Dot = { x: number; y: number; r: number };
+/**
+ * A dot or a ball on the screen. `hard`: a ball or a lit hub, which no label covers. A small bilgi
+ * dot is not hard: it blocks a thing's label, never an area's, so every area keeps its name.
+ */
+export type Dot = { x: number; y: number; r: number; hard?: boolean };
 
 /**
  * Whether a thing's label is wanted. At rest only the areas are named (they are Gruplar's rows); a
@@ -87,7 +91,7 @@ export function fitLabels(
         for (const dy of [0, -STEP, STEP]) {
           const y = Math.min(Math.max(want.y - LABEL_H / 2 + dy, room.top), room.bottom - LABEL_H);
           const b = { x, y, w: want.w, h: LABEL_H };
-          if (free(b) && !dots.some((d) => onDot(b, d))) {
+          if (free(b) && !dots.some((d) => d.hard && onDot(b, d))) {
             found = b;
             break;
           }

@@ -603,20 +603,21 @@ export function createBrainMap(
         }
       }
     }
-    // A label never lies on a lit dot, nor on a thing's ball.
+    // A label never lies on a ball or a lit hub; a thing's label not on a lit bilgi dot either.
     const st = stOf();
     const dots: Dot[] = [];
     if (wants.length > 0) {
+      const hubs = new Set(D.things.map((t) => t.dot));
       for (let i = 0; i < D.dots.n; i++) {
         if (st && (st[i] ?? 0) < 0.5) continue;
         const o = project(at(i));
-        if (o) dots.push({ x: o.x, y: o.y, r: sizeOf(i) / 2 });
+        if (o) dots.push({ x: o.x, y: o.y, r: sizeOf(i) / 2, hard: hubs.has(i) });
       }
       for (const L of labels) {
         if (L.dot === undefined || L.r === undefined) continue;
         if (st && (st[L.dot] ?? 0) < 0.5) continue;
         const o = project(at(L.dot));
-        if (o) dots.push({ x: o.x, y: o.y, r: L.r * (height() / (2 * o.w * TAN)) });
+        if (o) dots.push({ x: o.x, y: o.y, r: L.r * (height() / (2 * o.w * TAN)), hard: true });
       }
     }
     const boxes = fitLabels(wants, room(), dots, V.sel >= 0 ? 1 : 8);
