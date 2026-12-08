@@ -267,8 +267,8 @@ describe("the three scopes", () => {
       ids.push(await newFact(b, { section: i % 2 ? "D" : "B", body: `Örnek bilgi alan ${i}` }));
     const person = await newFact(b, { about: role, body: "Örnek kişi bilgisi GIZLI-KISI" });
     // A gap body of 140 characters: the report's line is the whole body, never the 48-character `short`.
-    const gapBody = `Örnek açık soru: şirketin resmi unvanı, sahibinin kim olduğu ve kuruluş yılı ${"belgelerde yok ".repeat(5)}`
-      .padEnd(139, "x")
+    const gapBody = "Örnek açık soru: şirketin resmi unvanı, sahibinin kim olduğu ve kuruluş yılı belgelerde yok"
+      .padEnd(139, " ve aranıyor")
       .concat(".");
     const gap = await newFact(b, { kind: "gap", body: gapBody });
     const closed = await newFact(b, { kind: "gap", body: "Örnek kapanmış soru" });
