@@ -47,9 +47,10 @@ instructions: |
   is ours: do not repeat it. People belong only in the group "who", and only by role and name as the facts give them.
   The voice is one sentence in the company's own words, copied letter for letter from one fact, that shows
   how it speaks of itself. If no fact holds such a sentence, give null.
-  The pack is the one name from the list given whose types fit most of the facts. If none fits well, give null.
+  The pack is the one name from the list given whose types fit most of the facts, with the refs of those facts.
+  If none fits well, give null.
   After every part list the refs of the facts it rests on (F1, F7). A part with no ref is dropped.
   Answer with JSON only:
   {"title": {"text": "...", "refs": ["F1"]}, "tags": [{"text": "...", "refs": ["F2"]}],
    "fields": [{"group": "shape", "label": "...", "value": "...", "refs": ["F3"]}],
-   "voice": {"text": "...", "refs": ["F4"]}, "pack": "..."}
+   "voice": {"text": "...", "refs": ["F4"]}, "pack": {"name": "...", "refs": ["F5"]}}

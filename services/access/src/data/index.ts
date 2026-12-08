@@ -62,8 +62,10 @@ import { checkSummary, draftsOf, queueCheck, writeVerdicts } from "./checks.js";
 import {
   askCloseReportAgain,
   type CloseCardWritten,
+  closeConfirmed,
   closeEdition,
   closeSample,
+  closeSources,
   closeState,
   liveFacts,
   packsOf,
@@ -1530,6 +1532,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         work(pool, (tx) => closeState(tx, brainId, rootId, closeId)),
       sample: (brainId: string, limits: { perArea: number; areas: number }) =>
         work(pool, (tx) => closeSample(tx, brainId, limits)),
+      /** The records the sample's facts stand on: id, origin, url (brief R4). */
+      sources: (brainId: string, recordIds: readonly string[]) =>
+        work(pool, (tx) => closeSources(tx, brainId, recordIds)),
+      /** The sample's facts a person confirmed: their ids (review of R4, finding 6). */
+      confirmed: (brainId: string, factIds: readonly string[]) =>
+        work(pool, (tx) => closeConfirmed(tx, brainId, factIds)),
       packs: () => work(pool, (tx) => packsOf(tx)),
       /** The card, the pack and the step, held to the task's lease. Null: the task is no longer this runner's. */
       writeCard: (

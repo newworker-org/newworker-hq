@@ -26,6 +26,16 @@ const shape = z
     report_min_facts: z.number().int().min(1).max(10000),
     report_tries: z.number().int().min(1).max(5),
     report_wait_minutes: z.number().int().min(1).max(240),
+    web_label: z.string().trim().min(1).max(40),
+    shared_hosts: z
+      .array(
+        z
+          .string()
+          .trim()
+          .toLowerCase()
+          .regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/),
+      )
+      .max(100),
     labels: z.object({ who: labels, shape: labels, what: labels, run: labels }).strict(),
   })
   .strict();
@@ -46,6 +56,10 @@ export type CloseConfig = {
   reportTries: number;
   reportWaitMinutes: number;
   labels: Record<CardGroupKey, string[]>;
+  /** The who label that holds the company's web address (site-rules.ts givenHost). */
+  webLabel: string;
+  /** Platforms where many companies have a page: a given address there is matched by host and path (site-rules.ts). */
+  sharedHosts: string[];
 };
 
 export function parseCloseConfig(text: string, name = "config/close.yaml"): CloseConfig {
@@ -56,6 +70,8 @@ export function parseCloseConfig(text: string, name = "config/close.yaml"): Clos
     .flat()
     .map((l) => l.toLocaleLowerCase("tr-TR"));
   if (new Set(all).size !== all.length) throw new Error(`${name}: a label stands in two groups`);
+  if (!c.labels.who.includes(c.web_label))
+    throw new Error(`${name}: web_label must be one of labels.who`);
   return {
     factsPerArea: c.facts_per_area,
     areas: c.areas,
@@ -70,6 +86,8 @@ export function parseCloseConfig(text: string, name = "config/close.yaml"): Clos
     reportTries: c.report_tries,
     reportWaitMinutes: c.report_wait_minutes,
     labels: c.labels,
+    webLabel: c.web_label,
+    sharedHosts: c.shared_hosts,
   };
 }
 
