@@ -11,6 +11,7 @@ type Out = {
   source?: string | Uint8Array;
   code?: string;
   imports?: string[];
+  dynamicImports?: string[];
 };
 let files: Out[] = [];
 
@@ -45,7 +46,8 @@ describe("share.html", () => {
       seen.add(name);
       const chunk = chunks.get(name);
       expect(chunk, name).toBeTruthy();
-      for (const dep of (chunk as Out).imports ?? []) todo.push(dep);
+      const one = chunk as Out;
+      for (const dep of [...(one.imports ?? []), ...(one.dynamicImports ?? [])]) todo.push(dep);
     }
     expect(seen.size).toBeGreaterThan(1);
     for (const name of seen) {
