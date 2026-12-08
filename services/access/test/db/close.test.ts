@@ -35,6 +35,12 @@ let h: ReturnType<typeof harness>;
 let pool: ReturnType<typeof nodePool>;
 let data: Data;
 const clock = new TestClock(Date.now());
+/** A number written in letters, one letter a digit ("a" for 0 to "j" for 9), for a word that must be
+ * new on each run. A word with the time in digits once held 79671062198, a valid T.C. number, and
+ * the scrub masked it (T9c, 8 Dec 2026): a run of digits in such a word may be read as a T.C.
+ * number, a phone, a card or the tail of an IBAN. */
+const lettersOnly = (n: number) =>
+  String(n).replace(/[0-9]/g, (d) => "abcdefghij"[Number(d)] ?? "");
 const fake = new FakeModel(clock);
 const config = readCloseConfig();
 const owner = <R extends Record<string, unknown> = Record<string, unknown>>(
@@ -589,7 +595,7 @@ describe("the close's take", () => {
   });
 
   it("data stays data: the name, the card and the facts only between the fences, and no words in steps or input", async () => {
-    const word = `Örnekkelime${Date.now()}`;
+    const word = `Örnekkelime${lettersOnly(Date.now())}`;
     const brain = await newBrain({
       name: `Örnek ${word}a`,
       card: {
@@ -660,7 +666,7 @@ describe("the close's take", () => {
   });
 
   it("a stored who value makes the call level 3: a Brain that holds level 3 back sends nothing", async () => {
-    const word = `Örnekkisi${Date.now()}`;
+    const word = `Örnekkisi${lettersOnly(Date.now())}`;
     const stored = {
       title: null,
       tags: [],
@@ -905,7 +911,7 @@ describe("the close's take", () => {
   });
 
   it("the seal: a close of Brain A sends nothing of Brain B, and writes nothing to it", async () => {
-    const word = `Örnekmuhur${Date.now()}`;
+    const word = `Örnekmuhur${lettersOnly(Date.now())}`;
     const b = await newBrain({ name: `Örnek ${word}` });
     await plantFacts(b, [`${word} Örnek B'nin gizli bilgisi.`]);
     const a = await newBrain();
@@ -1179,7 +1185,7 @@ describe("the close's edition and its grade (W6B)", () => {
   });
 
   it("a held Brain: its level 2 edition is graded, and nothing of level 3 is sent", async () => {
-    const word = `Örnekgizli${Date.now()}`;
+    const word = `Örnekgizli${lettersOnly(Date.now())}`;
     const brain = await newBrain();
     await plantFacts(brain, [...MANY, `Örnek Mobilya ${word} ile çalışır.`]);
     await owner(
