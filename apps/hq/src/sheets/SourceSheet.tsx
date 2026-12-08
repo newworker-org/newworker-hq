@@ -114,7 +114,7 @@ export function SourceSheet({ slug, id }: { slug: string; id: string }) {
             {p.page !== null && (
               <span className="num text-grey-5">{WORDS.page(p.page, p.page_last)}</span>
             )}
-            <p className="text-[15px] leading-[1.6] whitespace-pre-wrap break-words text-grey-6">
+            <p className="text-name leading-[1.6] whitespace-pre-wrap break-words text-grey-6">
               <Marked text={p.text} spans={p.pii} />
             </p>
           </div>
