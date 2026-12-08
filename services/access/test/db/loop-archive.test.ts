@@ -168,7 +168,8 @@ describe("an archived Brain in the loop (T6)", () => {
         )
       ).map((r) => r.id);
     const gone = await newBrains(20, "archived");
-    const live = await newBrains(1000, "target");
+    // 100 Brains, not 1,000: every list of Brains in this shared database reads them all while this file runs.
+    const live = await newBrains(100, "target");
     await plant(gone, 10_000);
     for (let i = 0; i < 5; i++) await plant(live, 20_000);
     await asOwner("analyze task");
@@ -203,7 +204,7 @@ describe("an archived Brain in the loop (T6)", () => {
     const before = await choose(false);
     const after = await choose(true);
     console.log(
-      `T6 scale: takeTask over 110,000 due tasks, wall median ${take.toFixed(1)} ms; its statement ${before.toFixed(2)} ms without the archive condition (main), ${after.toFixed(2)} ms with it`,
+      `T6 scale: takeTask over 110,000 due tasks of 120 Brains, wall median ${take.toFixed(1)} ms; its statement ${before.toFixed(2)} ms without the archive condition (main), ${after.toFixed(2)} ms with it`,
     );
     expect(after).toBeLessThan(20);
     expect(take).toBeLessThan(200);
@@ -227,5 +228,9 @@ describe("an archived Brain in the loop (T6)", () => {
     expect(own).toBe(500);
     expect(round).toBeLessThan(200);
     expect(ownMs).toBeLessThan(200);
+
+    // Leave the shared database as other files expect it.
+    await asOwner("delete from task where brain_id = any($1::uuid[])", [[...gone, ...live]], true);
+    await asOwner("delete from brain where id = any($1::uuid[])", [[...gone, ...live]], true);
   }, 120_000);
 });
