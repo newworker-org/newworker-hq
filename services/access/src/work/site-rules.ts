@@ -6,7 +6,6 @@
 
 import type { CompanyCard } from "@hq/contracts";
 import { keptKey } from "../search/address.js";
-import { readCloseConfig } from "./close-config.js";
 
 export type Standing = "own" | "given" | "unconfirmed";
 
@@ -14,24 +13,6 @@ export type Standing = "own" | "given" | "unconfirmed";
 const WEB_ORIGINS = new Set(["crawl", "lookup"]);
 
 const fold = (s: string): string => s.trim().toLocaleLowerCase("tr-TR");
-
-let webLabel: string | null = null;
-
-/**
- * The card's web field: the one "who" label of config/close.yaml that names the web. Read from the file once, so the
- * label is never typed twice.
- */
-export function webLabelOf(who: readonly string[]): string {
-  const found = who.filter((l) => fold(l).includes("web"));
-  if (found.length !== 1)
-    throw new Error("config/close.yaml: labels.who needs exactly one web label");
-  return found[0] as string;
-}
-
-function theWebLabel(): string {
-  webLabel ??= webLabelOf(readCloseConfig().labels.who);
-  return webLabel;
-}
 
 /** The host of an address or a bare host, in small letters, a leading "www." dropped. Null: not an address. */
 export function hostOf(raw: string): string | null {
@@ -43,8 +24,11 @@ export function hostOf(raw: string): string | null {
   return host.startsWith("www.") ? host.slice(4) : host;
 }
 
-/** The host of the site a person gave: the card's web field, state ours or confirmed. Null: none was given. */
-export function givenHost(card: CompanyCard | null, label: string = theWebLabel()): string | null {
+/**
+ * The host of the site a person gave: the card's web field (`label`, config/close.yaml web_label, as the service
+ * loaded it), state ours or confirmed. Null: none was given.
+ */
+export function givenHost(card: CompanyCard | null, label: string): string | null {
   for (const g of card?.groups ?? []) {
     if (g.key !== "who") continue;
     for (const f of g.fields) {

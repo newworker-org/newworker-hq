@@ -115,7 +115,12 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
           brainId,
           rows.flatMap((r) => (r.record_id === null ? [] : [r.record_id])),
         );
-        const facts = closeFacts(rows, config.factChars, sources, givenHost(storedCard));
+        const facts = closeFacts(
+          rows,
+          config.factChars,
+          sources,
+          givenHost(storedCard, config.webLabel),
+        );
         const request = closeRequest({
           brainName: brain?.name ?? "",
           card: storedCard,

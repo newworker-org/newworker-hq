@@ -15,7 +15,7 @@ import {
   mergeFound,
   readClose,
 } from "../src/work/close-rules.js";
-import { givenHost, hostOf, standing, webLabelOf } from "../src/work/site-rules.js";
+import { givenHost, hostOf, standing } from "../src/work/site-rules.js";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 const config = readCloseConfig();
@@ -538,7 +538,7 @@ describe("a site found by name (brief R4, item 1)", () => {
       sensitivity: 1,
     })),
   ];
-  const webLabel = webLabelOf(config.labels.who);
+  const webLabel = config.webLabel;
   const cardWith = (value: string, state: "ours" | "confirmed" | "found"): CompanyCard => ({
     title: null,
     tags: [],
@@ -558,12 +558,38 @@ describe("a site found by name (brief R4, item 1)", () => {
     pack: null,
   };
   const close = (card: CompanyCard | null) => {
-    const f = closeFacts(rows, 400, sources, givenHost(card));
+    const f = closeFacts(rows, 400, sources, givenHost(card, webLabel));
     return readClose(JSON.stringify(reply), f, [], config, card);
   };
 
-  it("the web label is read from config/close.yaml", () => {
+  it("the web label is read from config/close.yaml by its key, and must be a who label (review, finding 5)", () => {
+    expect(webLabel).toBe("Web sitesi");
     expect(config.labels.who).toContain(webLabel);
+    const text = readFileSync(CLOSE_FILE, "utf8");
+    expect(() =>
+      parseCloseConfig(text.replace("web_label: Web sitesi", "web_label: Site")),
+    ).toThrow(/web_label/);
+    // A second who label with "web" in it, or a renamed web label, breaks nothing.
+    const renamed = parseCloseConfig(
+      text
+        .replace("web_label: Web sitesi", "web_label: İnternet sitesi")
+        .replace("Web sitesi, Bağlantılar", "İnternet sitesi, Bağlantılar, Web'de görünürlük"),
+    );
+    expect(renamed.webLabel).toBe("İnternet sitesi");
+    const card: CompanyCard = {
+      title: null,
+      tags: [],
+      groups: [
+        {
+          key: "who",
+          fields: [{ label: "İnternet sitesi", value: "ornek-deneme.example", state: "ours" }],
+        },
+      ],
+      voice: null,
+      for_us: [],
+    };
+    expect(givenHost(card, renamed.webLabel)).toBe("ornek-deneme.example");
+    expect(givenHost(card, webLabel)).toBeNull();
   });
 
   it("(a) no web address: a part citing only the crawl facts is dropped as unconfirmed_site", () => {
@@ -586,7 +612,7 @@ describe("a site found by name (brief R4, item 1)", () => {
   });
 
   it("(c) www. and a subdomain of the given host count as given; a longer name does not", () => {
-    const given = givenHost(cardWith("https://www.ornek-deneme.example/", "ours"));
+    const given = givenHost(cardWith("https://www.ornek-deneme.example/", "ours"), webLabel);
     expect(given).toBe("ornek-deneme.example");
     expect(standing("crawl", "https://www.ornek-deneme.example/a", given)).toBe("given");
     expect(standing("lookup", "https://bilgi.ornek-deneme.example", given)).toBe("given");

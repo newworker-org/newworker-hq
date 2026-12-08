@@ -11,6 +11,7 @@ wait_max_minutes: 20      # after this long since the close was queued it goes o
 report_min_facts: 10      # W6B: fewer live facts in the Brain: no edition is asked for
 report_tries: 2           # W6B: tries of the edition the close asks for
 report_wait_minutes: 30   # W6B: the close stops waiting for its edition after this long
+web_label: Web sitesi      # the one who label that holds the company's web address (brief R4): a site a person gave there is the company's
 labels:                   # the card's labels, research standard section 7. The lead may change the words; tests read them from here
   who:   [Kuruluş, Adres, Grup, Sahip, Yönetim, Web sitesi, Bağlantılar]
   shape: [Çalışan, Ülke, Ciro, Büyüme, Tesis]
