@@ -716,6 +716,13 @@ describe("a site found by name (brief R4, item 1)", () => {
     expect(f.map((x) => x.standing)).toEqual(["unconfirmed", "own"]);
   });
 
+  it("a site's fact a person confirmed counts as given (review, finding 6)", () => {
+    const f = closeFacts(rows, 400, sources, null, new Set(["w1", "u1"]));
+    expect(f.filter((x) => x.standing === "given").map((x) => x.id)).toEqual(["w1"]);
+    expect(f.find((x) => x.id === "u1")?.standing).toBe("own");
+    expect(f.filter((x) => x.standing === "unconfirmed")).toHaveLength(3);
+  });
+
   it("at scale: 3,000 facts of 1,000 records sort and tag in one pass", () => {
     const many = Array.from({ length: 3000 }, (_, i) => ({
       id: `m${i}`,

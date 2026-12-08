@@ -133,6 +133,27 @@ export function closeSources(
   );
 }
 
+/** The statement of closeConfirmed: $1 the Brain, $2 the sample's fact ids. */
+export const CLOSE_CONFIRMED_SQL = `select id::text from claim
+      where brain_id = $1 and id = any($2::uuid[]) and trust = 'confirmed'`;
+
+/**
+ * The sample's facts a person confirmed (trust confirmed), in one statement inside the seal (review of R4, finding 6):
+ * a person's word on a fact counts as a given site's.
+ */
+export async function closeConfirmed(
+  tx: Tx,
+  brainId: string,
+  factIds: readonly string[],
+): Promise<string[]> {
+  const ids = [...new Set(factIds)];
+  if (ids.length === 0) return [];
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{ id: string }>(CLOSE_CONFIRMED_SQL, [brainId, ids]),
+  );
+  return rows.map((r) => r.id);
+}
+
 /** The packs a close may pick (core is not a pack), each with up to 6 of its type labels. */
 export const PACKS_SQL = `select pack, (array_agg(label order by key))[1:6] as labels
       from thing_type where pack <> 'core' group by pack order by pack limit 50`;

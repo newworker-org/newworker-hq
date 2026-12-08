@@ -848,6 +848,50 @@ describe("the close's take", () => {
     expect(wrote?.message).toMatchObject({ dropped: 0 });
   });
 
+  it("a site's fact a person confirmed counts as given: the same reply keeps all three (review, finding 6)", async () => {
+    const { brain, recs } = await denemeBrain();
+    const who = await owner<{ id: string }>("select id::text from person where email = $1", [
+      email,
+    ]);
+    await owner(
+      "update claim set trust = 'confirmed', confirmed_by = $2, confirmed_at = now() where brain_id = $1 and record_id = $3",
+      [brain, who[0]?.id, recs.web],
+    );
+    const id = await queueClose(brain, await newRoot(brain));
+    const before = closeCalls().length;
+    mode.site = true;
+    try {
+      expect(["done", "waiting"]).toContain((await run(id)).state);
+    } finally {
+      mode.site = false;
+    }
+    const sent = dataOf(closeCalls()[before] as ModelRequest);
+    expect(sent.body.match(/^F\d+ \[verilen site\] /gm)).toHaveLength(4);
+    expect((await cardOf(brain))?.card.title).toBe("Örnek Deneme");
+  });
+
+  it("closeConfirmed answers the confirmed facts of its own Brain only", async () => {
+    const a = await denemeBrain();
+    const b = await denemeBrain();
+    const who = await owner<{ id: string }>("select id::text from person where email = $1", [
+      email,
+    ]);
+    const ids = async (brain: string) =>
+      (
+        await owner<{ id: string }>("select id::text from claim where brain_id = $1 order by id", [
+          brain,
+        ])
+      ).map((r) => r.id);
+    const [a1, a2] = await ids(a.brain);
+    const [b1] = await ids(b.brain);
+    await owner(
+      "update claim set trust = 'confirmed', confirmed_by = $2, confirmed_at = now() where id = any($1::uuid[])",
+      [[a1, b1], who[0]?.id],
+    );
+    expect(await data.close.confirmed(a.brain, [a1, a2, b1] as string[])).toEqual([a1]);
+    expect(await data.close.confirmed(a.brain, [])).toEqual([]);
+  });
+
   it("closeSources answers the records of its own Brain only, in one statement", async () => {
     const a = await denemeBrain();
     const b = await denemeBrain();

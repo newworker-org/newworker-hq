@@ -55,10 +55,17 @@ export function closeFacts(
   factChars: number,
   sources: readonly CloseSource[] = [],
   given: GivenSite | null = null,
+  confirmed: ReadonlySet<string> = new Set(),
 ): CloseFact[] {
   const byId = new Map(sources.map((s) => [s.id, s]));
   return rows.map((r, i) => {
     const source = r.record_id === null ? undefined : byId.get(r.record_id);
+    const where: Standing =
+      r.record_id === null
+        ? "own"
+        : source
+          ? standing(source.origin, source.url, given)
+          : "unconfirmed";
     return {
       ref: `F${i + 1}`,
       id: r.id,
@@ -67,13 +74,9 @@ export function closeFacts(
       text: cut(collapse(r.body), factChars),
       sensitivity: r.sensitivity,
       // Only a fact with no record (a person's own) is own: a record missing from the sources stands unconfirmed, so a
-      // later filter on the sources can never turn a site's fact into a file's.
-      standing:
-        r.record_id === null
-          ? "own"
-          : source
-            ? standing(source.origin, source.url, given)
-            : "unconfirmed",
+      // later filter on the sources can never turn a site's fact into a file's. A site's fact a person confirmed counts
+      // as given.
+      standing: where === "unconfirmed" && confirmed.has(r.id) ? "given" : where,
     };
   });
 }
