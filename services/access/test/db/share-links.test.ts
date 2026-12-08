@@ -141,6 +141,54 @@ describe("POST /api/brains/:slug/links", () => {
     expect(everything).not.toContain(sha(out.code));
   });
 
+  it("T4 after use: once made, unlocked and read, the code, the token and their hashes are in no log line, no audit row and no step row", async () => {
+    const b = await madeBrain();
+    const report = await plantReport(b.id);
+    const out = made(await make(b.slug, { report_id: report }));
+    const token = out.path.slice(3);
+    // The guest uses the link: a wrong code, the right one, then the page.
+    expect(
+      (
+        await h.call(`/api/p/${token}/unlock`, {
+          method: "POST",
+          body: { code: "000000" === out.code ? "111111" : "000000" },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await h.call(`/api/p/${token}/unlock`, { method: "POST", body: { code: out.code } })).status,
+    ).toBe(200);
+    expect(
+      (await h.call(`/api/p/${token}/page`, { headers: { "x-share-code": out.code } })).status,
+    ).toBe(200);
+    // And the founder extends it, which writes the database's own audit line.
+    expect((await h.call(`/api/links/${out.link.id}/extend`, { method: "POST" })).status).toBe(200);
+
+    // Every audit row and every step row the database holds, whole, and every log line captured.
+    const audit = await asOwner<{ row: unknown }>("select row_to_json(a) as row from audit a");
+    const steps = await asOwner<{ row: unknown }>("select row_to_json(s) as row from run_step s");
+    expect(audit.length).toBeGreaterThan(0);
+    const places: [string, string][] = [
+      ["log", h.logs.join("\n")],
+      ["audit", JSON.stringify(audit)],
+      ["step", JSON.stringify(steps)],
+    ];
+    // The bare code, also grouped as the screen shows it ("123 456"), standing alone: a six-digit run
+    // inside a longer run of letters or digits (an id, a time) is not the code.
+    const bare = new RegExp(
+      `(?<![0-9A-Za-z])(${out.code}|${out.code.slice(0, 3)} ${out.code.slice(3)})(?![0-9A-Za-z])`,
+    );
+    for (const [where, text] of places) {
+      expect(text, where).not.toMatch(bare);
+      expect(text, where).not.toContain(token);
+      expect(text, where).not.toContain(sha(token));
+      expect(text, where).not.toContain(sha(out.code));
+      // Nor a shortened hash (its first 16 letters), in either case.
+      expect(text.toLowerCase(), where).not.toContain(sha(token).slice(0, 16));
+      expect(text.toLowerCase(), where).not.toContain(sha(out.code).slice(0, 16));
+    }
+  });
+
   it("days: 1 is one day; two links for one edition differ in token and code", async () => {
     const b = await madeBrain();
     const report = await plantReport(b.id);
