@@ -36,7 +36,7 @@ export type CloseFact = {
   label: string;
   text: string;
   sensitivity: number;
-  /** Where the fact's record stands (site-rules.ts). A fact with no record, or one not in the sources, is own. */
+  /** Where the fact's record stands (site-rules.ts). A fact with no record is own; one whose record is not in the sources is unconfirmed. */
   standing: Standing;
 };
 
@@ -66,7 +66,14 @@ export function closeFacts(
       label: r.grp === PEOPLE_GROUP ? PEOPLE_LABEL : (r.label ?? "Diğer"),
       text: cut(collapse(r.body), factChars),
       sensitivity: r.sensitivity,
-      standing: source ? standing(source.origin, source.url, given) : "own",
+      // Only a fact with no record (a person's own) is own: a record missing from the sources stands unconfirmed, so a
+      // later filter on the sources can never turn a site's fact into a file's.
+      standing:
+        r.record_id === null
+          ? "own"
+          : source
+            ? standing(source.origin, source.url, given)
+            : "unconfirmed",
     };
   });
 }

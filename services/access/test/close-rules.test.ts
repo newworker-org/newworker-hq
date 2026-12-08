@@ -627,6 +627,19 @@ describe("a site found by name (brief R4, item 1)", () => {
     expect(rule).toBeLessThan(start);
   });
 
+  it("a fact whose record is missing from the sources stands unconfirmed, never own (review, finding 4)", () => {
+    const f = closeFacts(
+      [
+        { ...(rows[0] as (typeof rows)[number]), record_id: "gone" },
+        { ...(rows[0] as (typeof rows)[number]), id: "h", record_id: null },
+      ],
+      400,
+      sources,
+      null,
+    );
+    expect(f.map((x) => x.standing)).toEqual(["unconfirmed", "own"]);
+  });
+
   it("at scale: 3,000 facts of 1,000 records sort and tag in one pass", () => {
     const many = Array.from({ length: 3000 }, (_, i) => ({
       id: `m${i}`,
