@@ -326,33 +326,36 @@ describe("findIdentifiers: values that touch", () => {
   // characters took up to 1.1 s and 100 KB 58 s.
   // The third number of each unit (T9b, 8 Dec 2026) bounds its constant factor: the 100 KB line's
   // best time over the best time of a plain character walk over 100 KB of prose, ten times, taken
-  // in turn with it (both feel the same load). It is twice the worst of 5 whole runs on a shared
-  // 4-core machine (load 0.5 to 1); the factors seen run 2.0 (the phone units) to 12.6. It
-  // replaces an absolute 200 ms on the 100 KB line, which measured the runner as much as the walk
-  // (217 ms once on GitHub, for a line that takes 10 to 15 ms here). A walk run three times fails
-  // 19 of the 20 units (not minified JSON). The short line stays under 10 ms: worst seen 0.92 ms.
+  // in turn with it (both feel the same load). It is twice the worst factor seen on either machine:
+  // 8 whole runs on a shared 4-core machine here (load 0.5 to 2; factors 2.0 for the phone units
+  // to 12.6) and GitHub's runner (run 47960029379: 1.9 to 14.1; the unit "90 and three spaces"
+  // gave 8.1 there against 3.1 here, so its bound rose from 6.3 to 16.3). Every run prints the
+  // factors, one line a unit (T9B), so the bounds can be checked against later runs. It replaces
+  // an absolute 200 ms on the 100 KB line, which measured the runner as much as the walk (217 ms
+  // once on GitHub). A walk run three times fails 13 of the 20 units here. The short line stays under 10 ms:
+  // worst seen 1.65 ms (GitHub).
   const JSON_ROW = `{"mail":"${MAIL}","card":"4111111111111111","tel":"05281234567"},`;
   const DENSE: [string, string, number][] = [
-    ["an e-mail glued to a card", "a@b.co4111111111111111", 16.8],
-    ["an @ before every short address", "@a.bc4", 19.9],
-    ["an address glued to a digit", "a@b.cd1", 19.1],
-    ["a card, a phone and a T.C. number glued", "41111111111111110528123456710000000146", 15.9],
+    ["an e-mail glued to a card", "a@b.co4111111111111111", 26.5],
+    ["an @ before every short address", "@a.bc4", 24.9],
+    ["an address glued to a digit", "a@b.cd1", 19.9],
+    ["a card, a phone and a T.C. number glued", "41111111111111110528123456710000000146", 19.1],
     ["minified JSON", JSON_ROW, 8.3],
-    ["an IBAN's head again and again, compact", "AD12", 13.4],
-    ["an IBAN's head again and again, in groups", "TR12 ", 25.3],
+    ["an IBAN's head again and again, compact", "AD12", 17.9],
+    ["an IBAN's head again and again, in groups", "TR12 ", 28.2],
     ["a T.C. number in a run of 12 digits", "x110000000146", 18.1],
     ["a T.C. number with a digit glued on each side", "x7100000001460", 17.4],
-    ["runs of 14 digits", "x12345678901234", 12.3],
-    ["a phone written 90 with no plus", "x905281234567", 22.4],
-    ["a phone written 90 and spaced", "x90 528 123 45 67", 22.2],
-    ["90 and a space at every word", "x90 5", 12.9],
+    ["runs of 14 digits", "x12345678901234", 19.2],
+    ["a phone written 90 with no plus", "x905281234567", 28.2],
+    ["a phone written 90 and spaced", "x90 528 123 45 67", 26.5],
+    ["90 and a space at every word", "x90 5", 13.7],
     ["(90) and three spaces again and again", "x(90)   5", 4.4],
-    ["90 and three spaces again and again", "x90   5", 6.3],
+    ["90 and three spaces again and again", "x90   5", 16.3],
     ["(+90) and a space again and again", "x(+90) 5", 4.9],
-    ["(0090) and a space again and again", "x(0090) 5", 4.5],
+    ["(0090) and a space again and again", "x(0090) 5", 8.3],
     ["90, a dash and spaces again and again", "x90 - 5", 8.9],
-    ["a lower-case IBAN's head again and again", "tr12", 12.8],
-    ["a lower-case IBAN glued to words", "iban tr140000000123456789012345tl", 9.2],
+    ["a lower-case IBAN's head again and again", "tr12", 15.4],
+    ["a lower-case IBAN glued to words", "iban tr140000000123456789012345tl", 11.3],
   ];
   const lineOf = (unit: string, length: number) =>
     unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
