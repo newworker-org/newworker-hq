@@ -41,9 +41,9 @@ export const BROKEN_WORDS = {
 export type BrokenReason = keyof typeof BROKEN_WORDS;
 
 export const NOT_SURE_WORDS = {
-  table_cell_without_header: "The Checker is not sure: a table cell with no header in view.",
-  speaks_to_an_ai: "The Checker is not sure: the text speaks to an AI.",
-  other: "The Checker is not sure about this fact.",
+  table_cell_without_header: "Denetçi emin değil: tablo hücresinin başlığı görünmüyor.",
+  speaks_to_an_ai: "Denetçi emin değil: metin bir yapay zekâya sesleniyor.",
+  other: "Denetçi emin değil.",
 } as const;
 type NotSureReason = keyof typeof NOT_SURE_WORDS;
 

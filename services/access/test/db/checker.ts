@@ -543,7 +543,9 @@ export function checkerTests() {
       expect(ran).toMatchObject({ state: "done" });
       expect(fake.sent).toHaveLength(0);
       expect(await claim(c as string)).toMatchObject({ trust: "draft", check_verdict: "not_sure" });
-      expect(await asOwner("select 1 from queue_item where claim_id = $1", [c])).toHaveLength(1);
+      expect(
+        await asOwner<{ title: string }>("select title from queue_item where claim_id = $1", [c]),
+      ).toEqual([{ title: "Denetçi emin değil: tablo hücresinin başlığı görünmüyor." }]);
     });
 
     it("an answer not in the fixed form writes nothing and leaves the batch unchecked", async () => {

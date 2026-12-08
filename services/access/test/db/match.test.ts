@@ -179,6 +179,7 @@ describe("the Matcher (E4)", () => {
     const q = await queue(b);
     expect(q).toHaveLength(1);
     expect(q[0]?.state).toBe("open");
+    expect(q[0]?.title).toBe("Bu iki kişi aynı kişi mi?");
     expect(Object.keys(q[0]?.payload ?? {}).sort()).toEqual(["a_id", "b_id", "match_id"]);
     expect(q[0]?.payload.match_id).toBe(m[0]?.id);
   }, 10_000);

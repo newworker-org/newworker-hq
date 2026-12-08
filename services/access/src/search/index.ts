@@ -263,7 +263,8 @@ export function createSearcher(deps: SearcherDeps) {
       };
     }
 
-    // The engines in order. Each fallback is said: in the note step and in the record's meta.
+    // The engines in order. A fallback is kept in the record's `meta.fallback`; a `skipped` note step is written only
+    // when no engine answered.
     const passed: string[] = [];
     for (const [i, engine] of engines.entries()) {
       const tried = await tryEngine(engine, input, query, where);
@@ -287,7 +288,7 @@ export function createSearcher(deps: SearcherDeps) {
         return { ...failure, reason: passed.length > 0 ? reason : failure.reason, stepN };
       }
       const note = passed.length > 0 ? `${passed.join("; ")}, answered by ${engine}` : null;
-      if (note !== null) await writeSkipped(input.task, query, note);
+      // An engine answered: no `skipped` step (it would read as a skip). The fallback stays in the record's meta.
       let recordId: string | null = null;
       if (keep && input.task.brainId !== null && deps.files) {
         recordId = await keepResults(
