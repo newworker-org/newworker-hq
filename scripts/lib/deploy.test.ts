@@ -438,7 +438,9 @@ describe("the Worker's settings file", () => {
   it("turns Cloudflare's invocation logs off in production and in staging, so a share token is never logged", () => {
     const at = template.indexOf('"env": {');
     for (const part of [template.slice(0, at), template.slice(at)]) {
-      expect(part).toContain('"observability": { "enabled": true, "logs": { "invocation_logs": false } }');
+      expect(part).toContain(
+        '"observability": { "enabled": true, "logs": { "invocation_logs": false } }',
+      );
       expect(part).not.toMatch(/"invocation_logs":\s*true/);
     }
   });
