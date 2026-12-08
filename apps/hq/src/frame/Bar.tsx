@@ -39,7 +39,7 @@ function Switch({ view, onView }: { view: View; onView: (v: View) => void }) {
           type="button"
           aria-pressed={view === v}
           onClick={() => onView(v)}
-          className="h-6 cursor-pointer px-2.5 text-[12px] font-medium text-grey-5 hover:text-paper aria-pressed:bg-paper aria-pressed:text-night"
+          className="h-6 cursor-pointer px-2.5 text-num font-medium text-grey-5 hover:text-paper aria-pressed:bg-paper aria-pressed:text-night"
         >
           {word}
         </button>
@@ -59,7 +59,7 @@ function PinButton({ brain }: { brain: BrainCard }) {
       onClick={() =>
         toggle({ kind: "brain", id: brain.slug, name: brain.name, to: `/brains/${brain.slug}` })
       }
-      className="h-6 cursor-pointer border border-grey-3 px-2 text-[12px] text-grey-5 hover:text-paper aria-pressed:border-paper aria-pressed:text-paper"
+      className="h-6 cursor-pointer border border-grey-3 px-2 text-num text-grey-5 hover:text-paper aria-pressed:border-paper aria-pressed:text-paper"
     >
       {on ? "Sabit" : "Sabitle"}
     </button>

@@ -129,7 +129,7 @@ export function Preflight({
   return (
     <div
       data-preflight=""
-      className="flex min-h-0 min-w-0 flex-1 flex-col border-t border-grey-2 text-[13px]"
+      className="flex min-h-0 min-w-0 flex-1 flex-col border-t border-grey-2 text-name"
     >
       <div data-part="head" className="grid min-w-0 flex-none gap-3 px-3 pt-3">
         {ready ? (

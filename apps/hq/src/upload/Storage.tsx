@@ -68,7 +68,7 @@ export function Storage({ slug }: { slug: string }) {
   }, [left, storageRoom]);
   if (!read || read.level === "ok") return null;
   return (
-    <div role="status" className="border-b border-grey-2 px-3 py-2 text-[12px] text-grey-6">
+    <div role="status" className="border-b border-grey-2 px-3 py-2 text-num text-grey-6">
       {read.level === "warn" ? (
         <p>{warnLine(read.used_bytes, read.allowance_bytes)}</p>
       ) : (

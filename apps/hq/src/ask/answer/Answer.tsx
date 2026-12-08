@@ -179,7 +179,7 @@ export function AnswerText({
                   data-note={note.record}
                   onMouseEnter={() => setLit(note.n)}
                   onClick={() => open(note.n)}
-                  className={`flex w-full cursor-pointer items-baseline gap-2.5 py-0.5 text-left text-[13px] leading-[1.45] ${dim ? "text-grey-5" : "text-grey-6"}`}
+                  className={`flex w-full cursor-pointer items-baseline gap-2.5 py-0.5 text-left text-name leading-[1.45] ${dim ? "text-grey-5" : "text-grey-6"}`}
                 >
                   <Dot fill={inkOf(answer, note.n).fill} className="translate-y-[-1px]" />
                   <span className="min-w-0">

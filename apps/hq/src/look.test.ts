@@ -419,6 +419,28 @@ describe("the source", () => {
     ]);
   });
 
+  it("sets type only on the steps of index.css: title, head, name, num, lbl (SW5b); the answer's 18 px is the one size of its own", () => {
+    // A px size, or one of Tailwind's own size names (text-sm is 14 px, off the steps).
+    const off = /(?<![\w-])text-(\[\d+(\.\d+)?px\]|xs|sm|base|lg|[2-9]?xl)(?![\w-])/;
+    const sized = (line: string) => off.test(line);
+    expect(sized('        <p className="text-[14px] text-grey-6">')).toBe(true);
+    expect(sized('        <p className="text-sm text-grey-6">')).toBe(true);
+    expect(sized('        <p className="text-name text-grey-6">')).toBe(false);
+    expect(sized('        <p className="max-w-[62ch] leading-[1.62]">')).toBe(false);
+    const skip = [
+      // The answer, design/README.md section 2.
+      "ask/answer/Answer.tsx",
+      // Not in either lane of SW5b: the report's lead keeps the answer's 18 px until its own pass.
+      "reports/ReportPage.tsx",
+    ];
+    const shipped = files.filter(
+      (file) =>
+        !/[/\\]test[/\\]|\.test\.tsx?$|\.css$/.test(file) &&
+        !skip.includes(relative(src, file).split("\\").join("/")),
+    );
+    expect(linesWith(off, shipped)).toEqual([]);
+  });
+
   it("asks for no weight the fonts do not have: the rule is Archivo 400 and 500 (brand book), and only those files are shipped", () => {
     expect(
       linesWith(/(?<![\w-])font-(thin|extralight|light|semibold|bold|extrabold|black)\b/),

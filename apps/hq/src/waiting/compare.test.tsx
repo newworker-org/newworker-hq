@@ -252,6 +252,16 @@ describe("Compare with the older facts' ids", () => {
     expect(screen.queryByText(/eski bilgi daha/)).toBeNull();
   });
 
+  it("draws Yeni and Eski without a frame: they stand inside the open line's own box", async () => {
+    run([guid(6001)]);
+    await screen.findByText("Örnek eski söz.");
+    for (const side of [
+      ...screen.getAllByRole("region", { name: "Yeni" }),
+      ...screen.getAllByRole("region", { name: "Eski" }),
+    ])
+      expect(side.className).not.toMatch(/\bborder\b/);
+  });
+
   it("three ids say +2 eski bilgi daha", async () => {
     run([guid(6001), guid(6002), guid(6003)]);
     expect(await screen.findByText("+2 eski bilgi daha")).toBeTruthy();

@@ -644,7 +644,7 @@ describe("Düzeltici'ye anlat", () => {
       [
         409,
         { error: "too_many_fixes" },
-        "Bu Beyin için çok fazla düzeltme hazırlanıyor ya da bugün çok düzeltme istendi. Biri bitince ya da yarın yeniden deneyin. Yazdığınız duruyor.",
+        "Şu an çok düzeltme var. Biri bitince ya da yarın yeniden deneyin; yazdığınız duruyor.",
       ],
     ];
     for (const [status, body, words] of refusals) {
@@ -1106,7 +1106,7 @@ describe("the file actions", () => {
     });
     await choose(user, new File(["Örnek"], "Örnek yeni.pdf"));
     await user.click(screen.getByRole("button", { name: "Gönder" }));
-    expect(await screen.findByText(/sıradan bir dosya olarak duruyor/)).toBeTruthy();
+    expect(await screen.findByText(/ayrı bir dosya olarak duruyor/)).toBeTruthy();
   });
 
   it("says so when the file is one the Brain already has, and when the old file cannot be replaced", async () => {

@@ -60,7 +60,7 @@ export function Picker({ scope, name, view }: { scope: Scope; name: string; view
     return (
       <span
         title={name}
-        className="flex h-8 min-w-0 max-w-[min(40vw,320px)] items-center truncate text-[17px] font-medium"
+        className="flex h-8 min-w-0 max-w-[min(40vw,320px)] items-center truncate text-head font-medium"
       >
         {name}
       </span>
@@ -148,7 +148,7 @@ function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
         {scope.type === "newworker" ? (
           <Wordmark />
         ) : (
-          <span className="truncate text-[17px] font-medium">{name}</span>
+          <span className="truncate text-head font-medium">{name}</span>
         )}
         <Icon name="down" size={12} />
       </button>
@@ -172,7 +172,7 @@ function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
             }}
             onKeyDown={key}
             autoComplete="off"
-            className="h-9 w-full border-b border-grey-3 bg-transparent px-3.5 text-[13px] outline-none"
+            className="h-9 w-full border-b border-grey-3 bg-transparent px-3.5 text-name outline-none"
           />
           <div
             id={`${id}-list`}
@@ -186,7 +186,7 @@ function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
                   <div
                     key={row.id}
                     role="presentation"
-                    className={`px-3.5 pt-2.5 pb-1 text-[12px] font-medium ${row.phase ? PHASE_TEXT[row.phase] : "text-grey-5"}`}
+                    className={`px-3.5 pt-2.5 pb-1 text-num font-medium ${row.phase ? PHASE_TEXT[row.phase] : "text-grey-5"}`}
                   >
                     {row.label}
                   </div>
@@ -202,7 +202,7 @@ function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
                   aria-selected={on}
                   onPointerMove={() => setAt(picks.indexOf(row))}
                   onClick={() => go(row)}
-                  className={`flex min-h-[30px] cursor-pointer items-center gap-2.5 px-3.5 py-1 text-[13px] ${on ? "bg-grey-2" : ""} ${row.type === "all" ? "mt-1 border-t border-grey-2" : ""}`}
+                  className={`flex min-h-[30px] cursor-pointer items-center gap-2.5 px-3.5 py-1 text-name ${on ? "bg-grey-2" : ""} ${row.type === "all" ? "mt-1 border-t border-grey-2" : ""}`}
                 >
                   {row.type === "brain" ? (
                     <>
@@ -227,7 +227,7 @@ function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
                       </span>
                       {/* boşluk is the open questions everywhere (holes), never the card's gap claims. */}
                       {row.brain.kind !== "own" && (row.brain.holes ?? 0) > 0 && (
-                        <span className="flex-none text-[12px] text-grey-5">
+                        <span className="flex-none text-num text-grey-5">
                           <b className="num font-medium">{row.brain.holes}</b> boşluk
                         </span>
                       )}
@@ -239,7 +239,7 @@ function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
               );
             })}
             {picks.length === 2 && text !== "" && (
-              <div role="presentation" className="px-3.5 py-2 text-[13px] text-grey-5">
+              <div role="presentation" className="px-3.5 py-2 text-name text-grey-5">
                 Bu adla Beyin yok.
               </div>
             )}

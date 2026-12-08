@@ -76,7 +76,7 @@ export function Understood({ slug, summary }: { slug: string; summary: ReportVie
       <h2 className="lbl text-grey-5">{W.understood}</h2>
       <p
         ref={box}
-        className={`relative max-w-[62ch] text-[15px] leading-[1.55] ${all ? "" : "line-clamp-3"}`}
+        className={`relative max-w-[62ch] text-name leading-[1.55] ${all ? "" : "line-clamp-3"}`}
       >
         {lines.map((line, i) => (
           <span

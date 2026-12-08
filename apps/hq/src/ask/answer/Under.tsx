@@ -28,7 +28,7 @@ export function Sources({ answer, open }: { answer: Answer; open: (n: number) =>
           event.stopPropagation();
           setShown(!shown);
         }}
-        className="flex min-h-7 cursor-pointer items-center gap-3 py-1 text-[13px] text-grey-6 hover:text-paper max-[640px]:min-h-11"
+        className="flex min-h-7 cursor-pointer items-center gap-3 py-1 text-name text-grey-6 hover:text-paper max-[640px]:min-h-11"
       >
         <span className="flex gap-1">
           {docs.map((d) => (
@@ -54,17 +54,17 @@ export function Sources({ answer, open }: { answer: Answer; open: (n: number) =>
                 event.stopPropagation();
                 open(s.n);
               }}
-              className="grid w-full cursor-pointer grid-cols-[14px_1fr_auto] items-baseline gap-3 px-4 py-2 text-left text-[14px] hover:bg-grey-2"
+              className="grid w-full cursor-pointer grid-cols-[14px_1fr_auto] items-baseline gap-3 px-4 py-2 text-left text-name hover:bg-grey-2"
             >
               <Dot fill={inkOf(answer, s.n).fill} className="self-center" />
               <span className="min-w-0">
                 <b className="font-medium">{s.title}</b>
                 <span className="text-grey-6"> · {KIND_WORDS[s.kind]}</span>
                 {s.quote !== null && (
-                  <small className="block truncate text-[12px] text-grey-5">{s.quote}</small>
+                  <small className="block truncate text-num text-grey-5">{s.quote}</small>
                 )}
               </span>
-              <small className="text-[12px] text-grey-5">
+              <small className="text-num text-grey-5">
                 {inAnswer.has(s.n) ? "cevapta" : "okundu"}
               </small>
             </button>
@@ -76,7 +76,7 @@ export function Sources({ answer, open }: { answer: Answer; open: (n: number) =>
 }
 
 const act =
-  "group relative flex min-h-7 cursor-pointer items-center gap-[7px] px-2.5 py-1.5 text-[13px] text-grey-6 hover:bg-grey-2 hover:text-paper max-[640px]:min-h-11 max-[640px]:min-w-11 max-[640px]:justify-center";
+  "group relative flex min-h-7 cursor-pointer items-center gap-[7px] px-2.5 py-1.5 text-name text-grey-6 hover:bg-grey-2 hover:text-paper max-[640px]:min-h-11 max-[640px]:min-w-11 max-[640px]:justify-center";
 
 /** Kopyala and "…" (İşaretle, Sakla, Ayrıntılar). The "…" menu is the flag menu `w` opens. */
 export function Actions({
@@ -128,19 +128,19 @@ export function Actions({
                 // A flag that stands is taken back from the same place.
                 <Menu.Item
                   onClick={() => ask.undo(answer.id, "flag")}
-                  className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-[14px] -outline-offset-2 data-[highlighted]:bg-grey-3"
+                  className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-name -outline-offset-2 data-[highlighted]:bg-grey-3"
                 >
                   <Icon name="flag" size={14} filled />
                   İşareti kaldır
                 </Menu.Item>
               ) : (
                 <>
-                  <p className="px-3.5 pt-1.5 pb-1 text-[12px] font-medium text-grey-5">İşaretle</p>
+                  <p className="px-3.5 pt-1.5 pb-1 text-num font-medium text-grey-5">İşaretle</p>
                   {(Object.keys(FLAG_WORDS) as FlagReason[]).map((reason) => (
                     <Menu.Item
                       key={reason}
                       onClick={() => ask.flag(answer.id, reason)}
-                      className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-[14px] -outline-offset-2 data-[highlighted]:bg-grey-3"
+                      className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-name -outline-offset-2 data-[highlighted]:bg-grey-3"
                     >
                       <Icon name="flag" size={14} />
                       {FLAG_WORDS[reason]}
@@ -154,7 +154,7 @@ export function Actions({
                 // it lives here, with its key `k` (SW5, M14).
                 <Menu.Item
                   onClick={() => ask.keep(answer.id)}
-                  className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-[14px] -outline-offset-2 data-[highlighted]:bg-grey-3"
+                  className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-name -outline-offset-2 data-[highlighted]:bg-grey-3"
                 >
                   <Icon name="keep" size={14} filled={kept} />
                   {kept ? "Saklamayı bırak" : "Sakla"}
@@ -162,7 +162,7 @@ export function Actions({
               )}
               <Menu.Item
                 onClick={() => panel.open("details", { about: answer.id })}
-                className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-[14px] -outline-offset-2 data-[highlighted]:bg-grey-3"
+                className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-name -outline-offset-2 data-[highlighted]:bg-grey-3"
               >
                 <Icon name="info" size={14} />
                 Ayrıntılar
@@ -189,7 +189,7 @@ export function Sheet({ answer, n, close }: { answer: Answer; n: number; close: 
       <header className="mb-3 flex items-center gap-2.5">
         <Dot fill={ink.fill} className="size-2" />
         <b className="font-medium">{source.title}</b>
-        <span className="text-[13px] text-grey-5">{KIND_WORDS[source.kind]}</span>
+        <span className="text-name text-grey-5">{KIND_WORDS[source.kind]}</span>
         <span className="flex-1" />
         <button
           type="button"
@@ -201,9 +201,7 @@ export function Sheet({ answer, n, close }: { answer: Answer; n: number; close: 
         </button>
       </header>
       {source.quote !== null && (
-        <p className={`border-l-2 pl-3.5 text-[17px] leading-[1.6] ${ink.border}`}>
-          {source.quote}
-        </p>
+        <p className={`border-l-2 pl-3.5 text-head leading-[1.6] ${ink.border}`}>{source.quote}</p>
       )}
     </div>
   );

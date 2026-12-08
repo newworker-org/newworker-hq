@@ -115,7 +115,7 @@ export function ChangeCard({
     <article ref={ref} aria-label={title} className="grid gap-3 text-name">
       <header className="grid gap-1">
         <h3 className="lbl text-grey-5">{title}</h3>
-        {file !== null && <p className="break-words text-[15px] font-medium">{file}</p>}
+        {file !== null && <p className="break-words text-name font-medium">{file}</p>}
         <p className="flex items-start gap-2 leading-normal">
           {state.live && (
             <span className="mt-1.5">

@@ -154,7 +154,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
             data-drop=""
             className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center border border-paper"
           >
-            <p className="bg-night px-4 py-2 text-[17px] font-medium">
+            <p className="bg-night px-4 py-2 text-head font-medium">
               Bırak, {brain.name} Beynine eklensin.
             </p>
           </div>

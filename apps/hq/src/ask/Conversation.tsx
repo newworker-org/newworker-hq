@@ -104,7 +104,7 @@ function Empty() {
   }
   if (ask.starters.length === 0 && !ask.brainEmpty) return null;
   if (ask.brainEmpty) {
-    return <p className="my-auto text-[14.5px] text-grey-6">Beyin henüz boş. Kaynak ekleyin.</p>;
+    return <p className="my-auto text-name text-grey-6">Beyin henüz boş. Kaynak ekleyin.</p>;
   }
   return (
     <div className="my-auto flex flex-col gap-0.5">
@@ -114,7 +114,7 @@ function Empty() {
           key={starter.text}
           type="button"
           onClick={() => ask.send(starter.text)}
-          className="group flex cursor-pointer items-center justify-between gap-3 border-t border-grey-2 px-0.5 py-2.5 text-left text-[14.5px] text-grey-6 hover:text-paper focus-visible:text-paper"
+          className="group flex cursor-pointer items-center justify-between gap-3 border-t border-grey-2 px-0.5 py-2.5 text-left text-name text-grey-6 hover:text-paper focus-visible:text-paper"
         >
           <span>{starter.text}</span>
           <Icon name="go" className="group-hover:text-paper" />
@@ -153,7 +153,7 @@ function Turns({
           key={answer.id}
           type="button"
           onClick={() => ask.toggleOld(answer.id)}
-          className="flex cursor-pointer items-baseline justify-between gap-3 border-t border-grey-2 py-2 text-left text-sm text-grey-6 hover:text-paper"
+          className="flex cursor-pointer items-baseline justify-between gap-3 border-t border-grey-2 py-2 text-left text-name text-grey-6 hover:text-paper"
         >
           <span className="truncate">{answer.question}</span>
           <span className="num flex-none text-grey-5">{answer.known.length} bilinen</span>
@@ -178,7 +178,7 @@ function Lines() {
     <>
       {ask.lines.map((line) => (
         <div key={line.answer_id} className="flex flex-col gap-3">
-          <div className="max-w-[88%] self-end bg-grey-2 px-3 py-2 text-[14.5px] leading-[1.45] break-words">
+          <div className="max-w-[88%] self-end bg-grey-2 px-3 py-2 text-name leading-[1.45] break-words">
             {line.question ?? `${line.turn}. soru`}
           </div>
           <p className="num text-grey-5">
@@ -341,7 +341,7 @@ export function Conversation({ size }: { size: "panel" | "page" }) {
         </div>
       </div>
       {ask.notice !== null && (
-        <p role="status" className="mx-auto w-full max-w-[760px] px-4 text-[14px] text-grey-6">
+        <p role="status" className="mx-auto w-full max-w-[760px] px-4 text-name text-grey-6">
           {ask.notice}
         </p>
       )}

@@ -155,7 +155,7 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
                   />
                 )}
                 {waits > 0 && !wide && (
-                  <b className="num absolute -right-px -bottom-px min-w-3 bg-paper px-[3px] text-[10px] leading-3 font-medium text-night">
+                  <b className="num absolute -right-px -bottom-px min-w-3 bg-paper px-[3px] text-lbl leading-3 font-medium text-night">
                     {waits}
                   </b>
                 )}
@@ -163,7 +163,7 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
               <span className={`min-w-0 flex-1 ${wide ? "" : "sr-only"}`}>
                 <span className="block truncate font-medium">{team.name}</span>
                 {now && (
-                  <span className="block truncate text-[12px] text-grey-5">
+                  <span className="block truncate text-num text-grey-5">
                     {teamParts(working, waits, now.running, now.queued).join(" · ") || "Boşta"}
                   </span>
                 )}

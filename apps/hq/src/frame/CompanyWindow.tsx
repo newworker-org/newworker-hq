@@ -43,7 +43,7 @@ function StateMark({ state }: { state: FieldState }) {
 
 function Field({ field }: { field: CardField }) {
   return (
-    <div className="grid grid-cols-[96px_1fr_12px] items-baseline gap-2.5 py-1 text-[13px] desk:grid-cols-[110px_1fr_12px]">
+    <div className="grid grid-cols-[96px_1fr_12px] items-baseline gap-2.5 py-1 text-name desk:grid-cols-[110px_1fr_12px]">
       <span className="text-grey-5">{field.label}</span>
       <span className={field.value === null ? "text-grey-5" : "text-paper"}>
         {field.value ?? "Bilinmiyor"}
@@ -53,7 +53,7 @@ function Field({ field }: { field: CardField }) {
   );
 }
 
-const head = "mb-2 text-[11px] font-medium text-grey-5";
+const head = "mb-2 text-lbl font-medium text-grey-5";
 /** The headings in capitals, typed so (no case is changed by code). */
 const GROUP_HEAD: Record<CompanyCard["groups"][number]["key"], string> = {
   who: "Kim",
@@ -89,17 +89,17 @@ function Body({
         <span
           aria-hidden="true"
           data-initials=""
-          className="grid size-12 flex-none place-items-center bg-grey-2 text-[15px] font-medium"
+          className="grid size-12 flex-none place-items-center bg-grey-2 text-name font-medium"
         >
           {initials(name)}
         </span>
         <div className="min-w-0 flex-1">
-          <Dialog.Title className="text-[20px] font-medium">{name}</Dialog.Title>
-          {card.title && <p className="mt-0.5 text-[13px] text-grey-5">{card.title}</p>}
+          <Dialog.Title className="text-title font-medium">{name}</Dialog.Title>
+          {card.title && <p className="mt-0.5 text-name text-grey-5">{card.title}</p>}
           {card.tags.length > 0 && (
             <ul aria-label="Etiketler" className="mt-2.5 flex flex-wrap gap-1.5">
               {card.tags.map((tag) => (
-                <li key={tag} className="border border-grey-3 px-2 py-0.5 text-[12px] text-grey-7">
+                <li key={tag} className="border border-grey-3 px-2 py-0.5 text-num text-grey-7">
                   {tag}
                 </li>
               ))}
@@ -128,9 +128,9 @@ function Body({
         ))}
       </div>
       {card.voice?.value && (
-        <blockquote className="border-b border-grey-2 px-6 py-4 text-[15px] leading-normal text-grey-7">
+        <blockquote className="border-b border-grey-2 px-6 py-4 text-name leading-normal text-grey-7">
           “{card.voice.value}”
-          <span className="mt-1.5 block text-[12px] text-grey-5">Kendi sözleriyle</span>
+          <span className="mt-1.5 block text-num text-grey-5">Kendi sözleriyle</span>
         </blockquote>
       )}
       {view === "our" && card.for_us.length > 0 && (
@@ -142,7 +142,7 @@ function Body({
         </section>
       )}
       {view === "our" && <HoldSwitch slug={slug} />}
-      <p className="flex gap-4 px-6 py-3 text-[12px] text-grey-5">
+      <p className="flex gap-4 px-6 py-3 text-num text-grey-5">
         {(["found", "ours", "confirmed"] as const).map((state) => (
           <span key={state} className="flex items-center gap-1.5">
             <i aria-hidden="true" className={`block size-2 ${STATE_MARK[state]}`} />
@@ -178,7 +178,7 @@ export function CompanyWindow({
             <Body slug={slug} name={name} card={card} view={view} />
           ) : (
             <div className="flex items-center justify-between gap-4 py-4 pr-3 pl-6">
-              <Dialog.Title className="text-[20px] font-medium">{name}</Dialog.Title>
+              <Dialog.Title className="text-title font-medium">{name}</Dialog.Title>
               <p role="status" className="text-grey-5">
                 {asked.isPending ? "Yükleniyor" : "Şirket kartı henüz yok."}
               </p>

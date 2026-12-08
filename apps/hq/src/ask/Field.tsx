@@ -50,7 +50,7 @@ function BrainPick() {
   );
   if (brains.length < 2) {
     return (
-      <span data-brain="" className="flex items-center gap-1.5 px-2 py-1.5 text-[13px] text-grey-6">
+      <span data-brain="" className="flex items-center gap-1.5 px-2 py-1.5 text-name text-grey-6">
         {label}
       </span>
     );
@@ -61,7 +61,7 @@ function BrainPick() {
         data-brain=""
         aria-label={`Beyin: ${name}`}
         disabled={ask.busy}
-        className="flex cursor-pointer items-center gap-1.5 px-2 py-1.5 text-[13px] text-grey-6 hover:bg-grey-2 hover:text-paper data-[popup-open]:bg-grey-2 data-[popup-open]:text-paper"
+        className="flex cursor-pointer items-center gap-1.5 px-2 py-1.5 text-name text-grey-6 hover:bg-grey-2 hover:text-paper data-[popup-open]:bg-grey-2 data-[popup-open]:text-paper"
       >
         {label}
         <Icon name="down" size={12} />
@@ -70,7 +70,7 @@ function BrainPick() {
         <Menu.Positioner side="top" align="start" sideOffset={6} className="z-30">
           <Menu.Popup className="max-h-[50vh] min-w-[300px] overflow-auto border border-grey-3 bg-grey-2 py-1.5 outline-none max-desk:max-w-[calc(100vw-24px)] max-desk:min-w-0">
             <Menu.Group>
-              <Menu.GroupLabel className="px-3.5 pt-2 pb-1 text-[12px] font-medium text-grey-5">
+              <Menu.GroupLabel className="px-3.5 pt-2 pb-1 text-num font-medium text-grey-5">
                 Beyin
               </Menu.GroupLabel>
               <Menu.RadioGroup value={ask.brain} onValueChange={(slug) => ask.chooseBrain(slug)}>
@@ -81,14 +81,14 @@ function BrainPick() {
                     closeOnClick
                     className="grid w-full cursor-pointer grid-cols-[1fr_auto_18px] items-baseline gap-x-3 gap-y-1 px-3.5 py-2.5 text-left outline-none data-[highlighted]:bg-grey-3"
                   >
-                    <b className="truncate text-[14px] font-medium text-paper">{b.name}</b>
-                    <em className="col-start-2 tabular-nums row-start-1 text-[12px] not-italic text-grey-6">
+                    <b className="truncate text-name font-medium text-paper">{b.name}</b>
+                    <em className="col-start-2 tabular-nums row-start-1 text-num not-italic text-grey-6">
                       {b.claims.toLocaleString("tr-TR")} bilgi
                     </em>
                     <Menu.RadioItemIndicator className="col-start-3 row-span-2 row-start-1 self-center text-paper">
                       <Icon name="check" size={14} />
                     </Menu.RadioItemIndicator>
-                    <small className="col-start-1 text-[13px] text-grey-6">
+                    <small className="col-start-1 text-name text-grey-6">
                       {b.sector ?? KIND[b.state] ?? ""}
                     </small>
                   </Menu.RadioItem>
@@ -150,7 +150,7 @@ export function Field({ size }: { size: "panel" | "page" }) {
             onChange={(event) => ask.setDraft(event.target.value)}
             onKeyDown={onKeyDown}
             placeholder="Beyin'e sor"
-            className="block max-h-[160px] min-h-[34px] min-w-0 flex-1 resize-none [field-sizing:content] border-0 bg-transparent px-2 py-[5px] text-[16px] leading-[1.5] text-paper outline-none placeholder:text-grey-5"
+            className="block max-h-[160px] min-h-[34px] min-w-0 flex-1 resize-none [field-sizing:content] border-0 bg-transparent px-2 py-[5px] text-head leading-[1.5] text-paper outline-none placeholder:text-grey-5"
           />
           <button
             type="submit"

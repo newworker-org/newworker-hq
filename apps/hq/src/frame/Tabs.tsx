@@ -27,7 +27,7 @@ export function Tabs({ tabs, active }: { tabs: readonly Tab[]; active: number })
           activeOptions={{ exact: true, includeSearch: false }}
           // Asking happens in a Brain, so on the Ask page the line stays under Beyinler.
           aria-current={i === active ? "page" : undefined}
-          className={`flex h-full flex-none items-center px-2.5 text-[14px] whitespace-nowrap -outline-offset-2 hover:text-paper max-rail:px-3 ${
+          className={`flex h-full flex-none items-center px-2.5 text-name whitespace-nowrap -outline-offset-2 hover:text-paper max-rail:px-3 ${
             i === active
               ? "text-paper [anchor-name:--tab] supports-[not(anchor-name:--a)]:border-b-2 supports-[not(anchor-name:--a)]:border-paper"
               : "text-grey-5"
