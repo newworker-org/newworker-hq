@@ -150,17 +150,26 @@ describe("at scale: 100,000 room facts in 5 shown areas, 5,000 things, 20,000 fa
     expect(sent.size, JSON.stringify(unlockStatements)).toBe(1);
     // The link is found through the index on its token's hash, not by a walk of the table.
     const plan = JSON.stringify(
-      await asOwner("explain (format json) select 1 from share_link where token_sha256 = $1", ["ornek"], true),
+      await asOwner(
+        "explain (format json) select 1 from share_link where token_sha256 = $1",
+        ["ornek"],
+        true,
+      ),
     );
     expect(plan).toMatch(/Index (Only )?Scan/);
     expect(plan).not.toMatch(/Seq Scan/);
     // MARGIN: the big Brain's best unlock against the empty one's, in the same run. Measured (T9b, this 4-core
     // machine, 20 runs with a heavy db run beside it): see the PR; a lookup that touches the Brain's 120,000 facts
     // costs tens of ms more and fails.
-    expect(bigMs, `unlock: big ${bigMs.toFixed(1)} ms, small ${smallMs.toFixed(1)} ms`).toBeLessThan(
-      smallMs * 1.5 + 2,
-    );
+    expect(
+      bigMs,
+      `unlock: big ${bigMs.toFixed(1)} ms, small ${smallMs.toFixed(1)} ms`,
+    ).toBeLessThan(smallMs * 1.5 + 2);
     const unlockMs = bigMs;
+    // The route answers a wrong code as before (untimed; an eighth try, still under the lock at ten).
+    expect((await unlock(l, "000000".replace(/0/g, l.code === "000000" ? "1" : "0"))).status).toBe(
+      403,
+    );
     // the http route too
     const t1 = performance.now();
     const viaRoute = await page(l, l.code);

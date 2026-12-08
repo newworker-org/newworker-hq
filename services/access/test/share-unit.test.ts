@@ -141,7 +141,8 @@ describe("scrub", () => {
   it("the checked list holds the six kinds, and their pairs make 6,241 texts", () => {
     expect([...byKind.keys()].sort()).toEqual(KINDS);
     let total = 0;
-    for (const [a, b] of PAIRS) total += (byKind.get(a)?.length ?? 0) * (byKind.get(b)?.length ?? 0);
+    for (const [a, b] of PAIRS)
+      total += (byKind.get(a)?.length ?? 0) * (byKind.get(b)?.length ?? 0);
     expect(total).toBe(6241);
   });
 
@@ -157,7 +158,8 @@ describe("scrub", () => {
         texts++;
         const text = `Örnek: ${x}${y} son.`;
         const out = scrub(text);
-        if (out !== `Örnek: ${MASK} son.`) misses.push(`${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
+        if (out !== `Örnek: ${MASK} son.`)
+          misses.push(`${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
       }
     }
     expect(texts).toBe(xs.length * ys.length);

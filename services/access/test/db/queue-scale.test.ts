@@ -167,7 +167,11 @@ describe("at scale", () => {
           const sql = typeof a[0] === "string" ? a[0] : "";
           if (/\bupdate (claim|queue_item)\b/.test(sql))
             void res.then(
-              (r) => writes.push({ sql, rows: (r as { rowCount?: number } | undefined)?.rowCount ?? -1 }),
+              (r) =>
+                writes.push({
+                  sql,
+                  rows: (r as { rowCount?: number } | undefined)?.rowCount ?? -1,
+                }),
               () => {},
             );
           if (process.env.QUEUE_TIMES) {
@@ -211,7 +215,8 @@ describe("at scale", () => {
       await noDrift(b.id);
       // The one claim statement changes the 6,000 facts once each (3,000 taken, 3,000 superseded), and the group's
       // 3,000 items are each closed once: a decide that loops, or writes a row twice, shows here.
-      const sum = (re: RegExp) => writes.filter((w) => re.test(w.sql)).reduce((n, w) => n + w.rows, 0);
+      const sum = (re: RegExp) =>
+        writes.filter((w) => re.test(w.sql)).reduce((n, w) => n + w.rows, 0);
       expect(sum(/\bupdate claim c set\b/), JSON.stringify(writes.map((w) => w.rows))).toBe(6000);
       expect(sum(/\bupdate queue_item\b/), JSON.stringify(writes.map((w) => w.rows))).toBe(3000);
       return { took, statements, floor };
