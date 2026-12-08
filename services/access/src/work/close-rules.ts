@@ -327,7 +327,8 @@ export function readClose(
   for (const raw of Array.isArray(reply.tags) ? reply.tags : []) {
     const said = (raw as Record<string, unknown> | null)?.text;
     const refuse = (): void => {
-      if (typeof said === "string" && collapse(said) !== "") refused.tags.push(fold(collapse(said)));
+      if (typeof said === "string" && collapse(said) !== "")
+        refused.tags.push(fold(collapse(said)));
     };
     const p = part(raw, "text");
     if (!p || private_(p)) {
