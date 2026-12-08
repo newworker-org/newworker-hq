@@ -780,7 +780,7 @@ need its address (`https://hq-staging.newworker.site/p/...`).
    address with a made-up token, so no real link loses its tries:
 
    ```
-   for n in $(seq 1 31); do
+   for n in $(seq 1 40); do
      curl -s -o /dev/null -w "%{http_code}\n" -X POST \
        -H "Origin: https://hq-staging.newworker.site" -H "content-type: application/json" \
        -d '{"code":"000000"}' \
@@ -788,8 +788,10 @@ need its address (`https://hq-staging.newworker.site/p/...`).
    done
    ```
 
-   The first 30 answer `404` (no such link). The last answers `429`, from Cloudflare. On the
-   Free plan's rule (step 7a) send 6 calls within 10 seconds instead: the sixth answers `429`.
+   The first answer `404` (no such link). Within a few seconds after 30 calls, the answers turn
+   to `429`, from Cloudflare. A few more `404`s first are normal: Cloudflare counts with a delay
+   of a few seconds. On the Free plan's rule (step 7a) the 40 calls run inside 10 seconds, and
+   the answers turn to `429` within a few seconds after the fifth.
 6. Wait 10 minutes before you use a share link from that computer again.
 
 ## What staging costs
