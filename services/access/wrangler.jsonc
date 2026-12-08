@@ -1,8 +1,8 @@
 // The access service as a Cloudflare Worker. docs/deploy.md says how it goes live.
 //
 // No account id, no secret and no real Hyperdrive id in this file. The deploy workflow
-// (.github/workflows/deploy.yml) writes wrangler.deploy.jsonc next to it with the Hyperdrive id
-// and the two Cloudflare Access values filled in ("scripts/deploy.ts cloudflare", the code is in
+// (.github/workflows/deploy.yml) writes wrangler.deploy.jsonc next to it with the two Hyperdrive
+// ids and the two Cloudflare Access values filled in ("scripts/deploy.ts cloudflare", the code is in
 // scripts/lib/deploy.ts), and deploys that.
 // The account id comes from CLOUDFLARE_ACCOUNT_ID.
 //
@@ -37,8 +37,12 @@
     "not_found_handling": "none"
   },
 
-  // The database, as the hq_access login. The id is filled in at deploy.
-  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }],
+  // The database, as the hq_access login, and as the hq_guest login for the share link's two
+  // calls (the Hyperdrive config hq-guest). Both with caching off. The ids are filled in at deploy.
+  "hyperdrive": [
+    { "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" },
+    { "binding": "HYPERDRIVE_GUEST", "id": "00000000000000000000000000000000" }
+  ],
 
   // Kept files: the R2 bucket hq-files in the EU jurisdiction (docs/deploy.md, step 8). Made
   // once by hand; the deploy stops when it is not there. The keys are the ones in
@@ -59,7 +63,8 @@
   // "Staging"; .github/workflows/deploy-staging.yml deploys it with --env staging). Bindings and
   // vars are not inherited by an environment, so every one is written again here, with its own
   // names: the Worker hq-access-staging, the address hq-staging.newworker.site, the bucket
-  // hq-files-staging, the Hyperdrive config hq-staging. Nothing here points at production.
+  // hq-files-staging, the Hyperdrive configs hq-staging and hq-guest-staging. Nothing here
+  // points at production.
   // This section must stay the last key of the file: scripts/lib/deploy.ts fills in the ids by
   // the place where it starts.
   "env": {
@@ -75,8 +80,11 @@
         "html_handling": "none",
         "not_found_handling": "none"
       },
-      // The id is filled in at deploy, as above.
-      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }],
+      // The ids are filled in at deploy, as above. The guest's config here is hq-guest-staging.
+      "hyperdrive": [
+        { "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" },
+        { "binding": "HYPERDRIVE_GUEST", "id": "00000000000000000000000000000000" }
+      ],
       "r2_buckets": [
         { "binding": "FILES", "bucket_name": "hq-files-staging", "jurisdiction": "eu" }
       ],

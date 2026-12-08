@@ -12,8 +12,10 @@ import {
   DeployError,
   deployConfig,
   directOrigin,
+  ensureGuestHyperdrive,
   ensureHyperdrive,
   type Fetch,
+  GUEST_HYPERDRIVE_NAME,
   HYPERDRIVE_NAME,
   PLACEHOLDER_ID,
   recordDatabaseUrl,
@@ -25,6 +27,8 @@ const NEON =
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const ID = "fedcba9876543210fedcba9876543210";
 const PASSWORD = "ornek-access-password";
+const GUEST_PASSWORD = "ornek-guest-password";
+const GUEST_ID = "abcdef0123456789abcdef0123456789";
 
 const IN_ENV =
   "This run reads from the environment production (the repository variable DEPLOY_ENVIRONMENT is production).";
@@ -325,6 +329,77 @@ describe("ensureHyperdrive", () => {
   });
 });
 
+const ensureGuest = (fetcher: Fetch, lines: string[] = []) =>
+  ensureGuestHyperdrive({
+    fetcher,
+    token: "ornek-token",
+    accountId: ACCOUNT,
+    origin: directOrigin(NEON),
+    guestPassword: GUEST_PASSWORD,
+    say: (line) => lines.push(line),
+  });
+
+describe("ensureGuestHyperdrive (the share link's own config)", () => {
+  it("makes hq-guest when there is none: hq_guest, the direct address, caching off", async () => {
+    // The access config is there already, under its own name: the guest's is a second one.
+    const cf = fakeCloudflare([{ id: "1".repeat(32), name: HYPERDRIVE_NAME }]);
+    const lines: string[] = [];
+    expect(await ensureGuest(cf.fetcher, lines)).toBe(ID);
+    expect(cf.calls.map((c) => c.method)).toEqual(["GET", "POST", "GET"]);
+    expect(cf.calls[1]?.body).toEqual({
+      name: GUEST_HYPERDRIVE_NAME,
+      origin: {
+        scheme: "postgres",
+        host: "ep-ornek-123456.eu-central-1.aws.neon.tech",
+        port: 5432,
+        database: "neondb",
+        user: "hq_guest",
+        password: GUEST_PASSWORD,
+      },
+      caching: { disabled: true },
+    });
+    // Nothing was sent to the hq_access config.
+    expect(cf.calls.filter((c) => c.url.includes("1".repeat(32)))).toEqual([]);
+    expect(lines.join("\n")).toContain("as hq_guest, caching off");
+    expect(lines.join("\n")).not.toContain(GUEST_PASSWORD);
+  });
+
+  it("puts an existing hq-guest right, with caching off in the request", async () => {
+    const cf = fakeCloudflare([
+      { id: "1".repeat(32), name: HYPERDRIVE_NAME },
+      { id: ID, name: GUEST_HYPERDRIVE_NAME },
+    ]);
+    expect(await ensureGuest(cf.fetcher)).toBe(ID);
+    const put = cf.calls.find((c) => c.method === "PUT");
+    expect(put?.url.endsWith(`/configs/${ID}`)).toBe(true);
+    expect((put?.body as { caching: unknown }).caching).toEqual({ disabled: true });
+    expect((put?.body as { origin: { user: string } }).origin.user).toBe("hq_guest");
+  });
+
+  it("stops when Cloudflare kept caching on", async () => {
+    const cf = fakeCloudflare([], (body: { caching: object }) => ({
+      ...(body as object),
+      caching: { disabled: false },
+    }));
+    await expect(ensureGuest(cf.fetcher)).rejects.toThrow(/caching is not off/);
+  });
+
+  it("the deploy workflow hands the cloudflare step the guest's password", () => {
+    const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
+    const step = workflow.slice(workflow.indexOf("- name: Hyperdrive and the Worker's settings"));
+    const env = step.slice(0, step.indexOf("- name:", 10));
+    expect(env).toContain("HQ_GUEST_DB_PASSWORD: ${{ secrets.HQ_GUEST_DB_PASSWORD }}");
+  });
+
+  it("stops when the config signs in as another login", async () => {
+    const cf = fakeCloudflare([], (body: { origin: object }) => ({
+      ...(body as object),
+      origin: { ...(body as { origin: object }).origin, user: "hq_access" },
+    }));
+    await expect(ensureGuest(cf.fetcher)).rejects.toThrow(/it signs in as hq_access/);
+  });
+});
+
 describe("the Worker's settings file", () => {
   const template = readFileSync(join(REPO_ROOT, "services", "access", "wrangler.jsonc"), "utf8");
 
@@ -339,19 +414,41 @@ describe("the Worker's settings file", () => {
   it("the deploy fills in the id and the two Access values, and changes nothing else", () => {
     const text = deployConfig(template, {
       hyperdriveId: ID,
+      guestHyperdriveId: GUEST_ID,
       teamDomain: "ornek.cloudflareaccess.com",
       audience: "ornek-aud",
     });
-    expect(text).toContain(`"id": "${ID}"`);
+    expect(text).toContain(`{ "binding": "HYPERDRIVE", "id": "${ID}" }`);
+    expect(text).toContain(`{ "binding": "HYPERDRIVE_GUEST", "id": "${GUEST_ID}" }`);
     expect(text).toContain(`"CF_ACCESS_TEAM_DOMAIN": "ornek.cloudflareaccess.com"`);
     expect(text).toContain(`"CF_ACCESS_AUD": "ornek-aud"`);
     expect(text.split("\n").length).toBe(template.split("\n").length);
+  });
+
+  it("holds the guest's binding, HYPERDRIVE_GUEST, in production and in staging", () => {
+    const at = template.indexOf('"env": {');
+    for (const part of [template.slice(0, at), template.slice(at)]) {
+      expect(part).toContain(`{ "binding": "HYPERDRIVE", "id": "${PLACEHOLDER_ID}" }`);
+      expect(part).toContain(`{ "binding": "HYPERDRIVE_GUEST", "id": "${PLACEHOLDER_ID}" }`);
+    }
+  });
+
+  it("stops when the guest's placeholder is missing", () => {
+    expect(() =>
+      deployConfig(template.replace('"binding": "HYPERDRIVE_GUEST"', '"binding": "OTHER"'), {
+        hyperdriveId: ID,
+        guestHyperdriveId: GUEST_ID,
+        teamDomain: "a.b",
+        audience: "c",
+      }),
+    ).toThrow(/HYPERDRIVE_GUEST.*once, not 0 times/);
   });
 
   it("stops when a placeholder is missing", () => {
     expect(() =>
       deployConfig(template.replace(PLACEHOLDER_ID, "x"), {
         hyperdriveId: ID,
+      guestHyperdriveId: GUEST_ID,
         teamDomain: "a.b",
         audience: "c",
       }),
@@ -361,6 +458,7 @@ describe("the Worker's settings file", () => {
   it("an Access value cannot break out of its string", () => {
     const text = deployConfig(template, {
       hyperdriveId: ID,
+      guestHyperdriveId: GUEST_ID,
       teamDomain: "ornek.cloudflareaccess.com",
       audience: 'x", "DEV_SIGN_IN_EMAIL": "ornek@example.com',
     });
