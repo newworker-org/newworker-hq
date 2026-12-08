@@ -873,6 +873,7 @@ export const queueLine = z.object({
   // Contract PR 3, change 6 (and A2): a `clash` or `approve` item's older facts, copied from `payload.other_claim_ids` of the Sorter. Left out on other kinds.
   other_claim_ids: z.array(id).max(5).optional(),
   // Contract PR 4 (C13): what was packed into `title` with U+001F, as fields. Optional; `title` stays.
+  // Each part is sent only when its level is at most the reader's (api.md, "Fields added"); else it is left out.
   headline: z.string().optional(),
   group: z.string().optional(),
   match: z
@@ -1054,7 +1055,7 @@ export const prospectPage = z.object({
     .nullable(),
   map: mapReply,
   card: sharedCard.nullable(),
-  // Contract PR 4 (C13, S4 needs 4 and 5). Optional.
+  // Contract PR 4 (C13, S4 needs 4 and 5). Optional. expires_at is read by the guest through share_expires_at() (0031).
   expires_at: moment.optional(),
   questions: z
     .array(z.object({ code: z.string(), body: z.string() }))
