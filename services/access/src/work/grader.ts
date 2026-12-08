@@ -10,6 +10,7 @@ import type { Grade } from "../data/grades.js";
 import type { Data } from "../data/index.js";
 import type { Tx } from "../data/tx.js";
 import { readLoopCard } from "./card.js";
+import { readCloseConfig } from "./close-config.js";
 import type { GraderConfig } from "./grader-config.js";
 import {
   gradeRequest,
@@ -70,7 +71,12 @@ export function graderHandler(data: Data, config: GraderConfig, release: Release
     let level: 1 | 2 | 3 | 4 | undefined;
     const notes: string[] = [];
     if (target.form === "report") {
-      const report = await data.grades.readReport(brainId, target.id, config.maxFacts);
+      const report = await data.grades.readReport(
+        brainId,
+        target.id,
+        config.maxFacts,
+        readCloseConfig(),
+      );
       if (!report) throw new Error("no such report in this Brain");
       level = report.level;
       if (report.factsLeftOut > 0) {

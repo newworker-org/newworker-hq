@@ -7,7 +7,6 @@
 
 import { companyCard, type gradeScores } from "@hq/contracts";
 import type { z } from "zod";
-import { readCloseConfig } from "../work/close-config.js";
 import { givenSite, hostOf, standing } from "../work/site-rules.js";
 import { type NewStep, writeStep } from "./money.js";
 import { inBrain, type Tx } from "./tx.js";
@@ -143,7 +142,7 @@ export async function readReport(
   brainId: string,
   reportId: string,
   maxFacts: number,
-  site: { webLabel: string; sharedHosts: readonly string[] } = readCloseConfig(),
+  site: { webLabel: string; sharedHosts: readonly string[] },
 ): Promise<GradedReport | null> {
   return inBrain(tx, brainId, async () => {
     const reports = await tx.query<{ body: Record<string, unknown>; level: 1 | 2 | 3 | 4 }>(

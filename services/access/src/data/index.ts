@@ -1492,8 +1492,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       queueIn: queueGrade,
       readInput: readGradeInput,
       cardVersion: (worker: string, n: number) => work(pool, (tx) => cardVersion(tx, worker, n)),
-      readReport: (brainId: string, reportId: string, maxFacts: number) =>
-        work(pool, (tx) => readReport(tx, brainId, reportId, maxFacts)),
+      readReport: (
+        brainId: string,
+        reportId: string,
+        maxFacts: number,
+        site: { webLabel: string; sharedHosts: readonly string[] },
+      ) => work(pool, (tx) => readReport(tx, brainId, reportId, maxFacts, site)),
       readMeeting: (
         brainId: string,
         recordId: string,
