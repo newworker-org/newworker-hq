@@ -5,7 +5,7 @@
 import { randomInt } from "node:crypto";
 import type { MapReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createGuestData } from "../../src/data/guest.js";
+import { createGuestData, guestWork } from "../../src/data/guest.js";
 import { nodeCrypto } from "../../src/platform/node.js";
 import type { DbClient, DbPool } from "../../src/platform/types.js";
 import { devSettings } from "../support/platform.js";
@@ -44,6 +44,33 @@ async function link(brainId: string) {
     true,
   );
   return { token, code };
+}
+
+/** The pages share_unlock() reads (shared hit + read), from explain (analyze, buffers) of the very call the unlock
+ * makes, in a transaction set up by guestWork as the unlock's own is, then rolled back: the try count is not kept. */
+async function unlockBlocks(pool: DbPool, l: { token: string; code: string }) {
+  const wrong = "000000".replace(/0/g, l.code === "000000" ? "1" : "0");
+  const back = Symbol("roll back");
+  let plan: unknown;
+  try {
+    await guestWork(
+      pool,
+      await nodeCrypto.sha256Hex(l.token),
+      await nodeCrypto.sha256Hex(wrong),
+      async (tx) => {
+        plan = await tx.query(
+          "explain (analyze, buffers, format json) select public.share_unlock()",
+        );
+        throw back;
+      },
+    );
+  } catch (e) {
+    if (e !== back) throw e;
+  }
+  const top = (plan as { "QUERY PLAN": { Plan: Record<string, number> }[] }[])[0]?.["QUERY PLAN"][0]
+    ?.Plan;
+  if (!top) throw new Error(`no plan: ${JSON.stringify(plan)}`);
+  return (top["Shared Hit Blocks"] ?? 0) + (top["Shared Read Blocks"] ?? 0);
 }
 
 const unlock = (l: { token: string }, code: string) =>
@@ -166,6 +193,26 @@ describe("at scale: 100,000 room facts in 5 shown areas, 5,000 things, 20,000 fa
       `unlock: big ${bigMs.toFixed(1)} ms, small ${smallMs.toFixed(1)} ms`,
     ).toBeLessThan(smallMs * 1.5 + 2);
     const unlockMs = bigMs;
+    // WORK, not time: the pages share_unlock() itself reads on each link.
+    // The fewest of three each: the first call on a connection may also read the catalog into its cache, which is
+    // the connection's warm-up, not the unlock's work.
+    const fewest = async (x: { token: string; code: string }) =>
+      Math.min(
+        await unlockBlocks(real, x),
+        await unlockBlocks(real, x),
+        await unlockBlocks(real, x),
+      );
+    const blocks = { big: await fewest(l), small: await fewest(small) };
+    console.log(`unlock pages read: big ${blocks.big}, small ${blocks.small}`);
+    // LIMIT: the lookup of the link by its token's hash (an index scan), its Brain by key, and the try count's update
+    // read 11 pages on each link (T9b, Dec 2026, this machine, quiet). With ten more Brains planted beside them, each
+    // with its own link and 12,000 facts, they read 16 and 16 (17 and 15 after an analyze of the whole database): the
+    // few more are dead versions of the link's row and catalog pages, not the Brains' facts. Pages are work, not time,
+    // so load does not move them. A scratch "perform count(*) from public.claim" in share_unlock() read 3,765 and
+    // 3,743: any scan beyond the link fails here, also one that costs the big and the small link alike. The limit
+    // is about twice the worst seen.
+    expect(blocks.big, JSON.stringify(blocks)).toBeLessThan(35);
+    expect(blocks.small, JSON.stringify(blocks)).toBeLessThan(35);
     // The route answers a wrong code as before (untimed; an eighth try, still under the lock at ten).
     expect((await unlock(l, "000000".replace(/0/g, l.code === "000000" ? "1" : "0"))).status).toBe(
       403,
