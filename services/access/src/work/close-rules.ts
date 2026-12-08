@@ -135,7 +135,8 @@ export function closeRequest(input: {
     `At most ${config.tagsMax} tags. A value is at most ${config.valueChars} characters.`,
     `Each fact carries a tag after its ref: ${STANDING_TAG.own} the company's own record, ` +
       `${STANDING_TAG.given} the site our team gave, ${STANDING_TAG.unconfirmed} a site found by the company's name.`,
-    "A fact tagged as a site found by name may be about another company with the same name. Do not fill a field from such facts alone.",
+    "A fact tagged as a site found by name may be about another company with the same name. " +
+      "Write a number or a name only when a fact of the company's own record or of the given site holds it.",
   ];
   return (
     `${ours.join("\n")}\n\n` +
@@ -176,6 +177,28 @@ const unfenced = (text: string): string => {
 };
 
 type Part = { text: string; refs: CloseFact[] };
+
+/** The names of a text: its words that start with a capital letter, folded tr-TR, 3 letters or more. */
+const names = (s: string): string[] =>
+  (s.match(/\p{Lu}[\p{L}\p{M}]*/gu) ?? []).flatMap((w) => words(w));
+
+/**
+ * A part that cites a fact of a site found by name: every number and every name of its value must be held by a cited
+ * fact that is the company's own or the given site's. A namesake's fact beside an unrelated file fact carries nothing.
+ */
+function sureHeld(p: Part, value: string): boolean {
+  const sure = p.refs.filter((f) => f.standing !== "unconfirmed");
+  if (sure.length === p.refs.length) return true;
+  if (
+    !numbersHeld(
+      value,
+      sure.map((f) => f.text),
+    )
+  )
+    return false;
+  const known = new Set(sure.flatMap((f) => words(f.text)));
+  return names(value).every((w) => known.has(w));
+}
 
 /**
  * What code keeps of a CLOSE reply. Null when the reply is not one JSON object (prose around it is refused).
@@ -237,14 +260,19 @@ export function readClose(
   };
   const held = (p: Part, value: string): boolean => {
     if (
-      numbersHeld(
+      !numbersHeld(
         value,
         p.refs.map((f) => f.text),
       )
-    )
-      return true;
-    drop("number_not_held");
-    return false;
+    ) {
+      drop("number_not_held");
+      return false;
+    }
+    if (!sureHeld(p, value)) {
+      drop("unconfirmed_site");
+      return false;
+    }
+    return true;
   };
 
   // The private words of the request: every word of a fact about a person, of a fact of level 3 or more and of a
@@ -323,7 +351,9 @@ export function readClose(
   let voice: string | null = null;
   const v = part(reply.voice, "text");
   if (v) {
-    if (v.refs.some((f) => f.text.includes(v.text))) voice = cut(v.text, config.valueChars);
+    if (v.refs.some((f) => f.standing !== "unconfirmed" && f.text.includes(v.text)))
+      voice = cut(v.text, config.valueChars);
+    else if (v.refs.some((f) => f.text.includes(v.text))) drop("unconfirmed_site");
     else drop("other");
   }
 

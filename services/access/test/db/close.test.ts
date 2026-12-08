@@ -807,7 +807,9 @@ describe("the close's take", () => {
     const sent = dataOf(closeCalls()[before] as ModelRequest);
     expect(sent.body.match(/^F\d+ \[dosya\] /gm)).toHaveLength(6);
     expect(sent.body.match(/^F\d+ \[ad ile bulunan site, doğrulanmadı\] /gm)).toHaveLength(4);
-    expect(sent.outside).toContain("Do not fill a field from such facts alone.");
+    expect(sent.outside).toContain(
+      "Write a number or a name only when a fact of the company's own record or of the given site holds it.",
+    );
     const after = await cardOf(brain);
     expect(after?.card.title).toBeNull();
     expect(after?.card.groups.find((g) => g.key === "what")?.fields).toEqual([

@@ -676,6 +676,64 @@ describe("a site found by name (brief R4, item 1)", () => {
     });
   });
 
+  it("(f) a namesake's numbers and names beside an unrelated file fact are dropped (review, finding 1)", () => {
+    // The run-2 shape: the namesake page says when and where it was founded and how many work there.
+    const f = closeFacts(
+      [
+        {
+          id: "u",
+          record_id: "up",
+          grp: "org",
+          label: "Kuruluş",
+          body: "Örnek Deneme A.Ş. bir yapı firmasıdır.",
+          sensitivity: 1,
+        },
+        {
+          id: "w",
+          record_id: "web",
+          grp: "org",
+          label: "Kuruluş",
+          body: "Örnek Deneme 2007'de İstanbul'da kuruldu, 250 uzman çalışır.",
+          sensitivity: 1,
+        },
+        {
+          id: "u2",
+          record_id: "up",
+          grp: "org",
+          label: "Kuruluş",
+          body: "Örnek Deneme 2007'de İstanbul'da kuruldu.",
+          sensitivity: 1,
+        },
+      ],
+      400,
+      sources,
+      null,
+    );
+    const r = readClose(
+      JSON.stringify({
+        title: null,
+        tags: [{ text: "İstanbul", refs: ["F2", "F1"] }],
+        fields: [
+          { group: "who", label: "Kuruluş", value: "2007, İstanbul", refs: ["F2", "F1"] },
+          { group: "shape", label: "Çalışan", value: "250 uzman", refs: ["F2", "F1"] },
+          { group: "what", label: "Ürün", value: "yapı işleri", refs: ["F2", "F1"] },
+          // A file fact that says the same carries the same value.
+          { group: "who", label: "Adres", value: "İstanbul, 2007", refs: ["F2", "F3"] },
+        ],
+        voice: { text: "250 uzman çalışır", refs: ["F2", "F1"] },
+        pack: null,
+      }),
+      f,
+      [],
+      config,
+    );
+    expect(r?.fields.map((x) => x.label)).toEqual(["Ürün", "Adres"]);
+    expect(r?.tags).toEqual([]);
+    expect(r?.voice).toBeNull();
+    expect(r?.droppedWhy.unconfirmed_site).toBe(4);
+    expect(r?.dropped).toBe(4);
+  });
+
   it("(d) the request's fact lines carry the three tags, and one line says what the site tag means", () => {
     // The uploaded facts, the crawl facts at the given host, and one fact of a page at another host.
     const f = closeFacts(
@@ -698,7 +756,10 @@ describe("a site found by name (brief R4, item 1)", () => {
     expect(text).toContain(
       "F11 [ad ile bulunan site, doğrulanmadı] Örnek Deneme A.Ş. dosya bilgisi 1.",
     );
-    const rule = text.indexOf("Do not fill a field from such facts alone.");
+    const rule = text.indexOf(
+      "Write a number or a name only when a fact of the company's own record or of the given site holds it.",
+    );
+    expect(text).not.toContain("alone");
     expect(rule).toBeGreaterThan(0);
     expect(rule).toBeLessThan(start);
   });
