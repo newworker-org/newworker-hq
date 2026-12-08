@@ -205,7 +205,7 @@ function Steps({ group, cut }: { group: Station; cut: boolean }) {
   const tab = (on: boolean) =>
     `h-7 border-b-2 px-2 ${on ? "border-paper text-paper" : "border-transparent text-grey-6 hover:text-paper"}`;
   return (
-    <section aria-labelledby="trace-steps" className="flex min-h-0 flex-1 flex-col gap-2">
+    <section aria-labelledby="trace-steps" className="flex min-h-[200px] flex-1 flex-col gap-2">
       <div className="flex flex-none items-end gap-4">
         <h2 id="trace-steps" className="text-head font-medium">
           {stationWord(group.station)}
