@@ -8,10 +8,11 @@
 // the seed's one are every Brain there is, so the list of every Brain pages over them, not over what other files left.
 
 import { clashDecideReply, queueReply } from "@hq/contracts";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { devSettings } from "../support/platform.js";
 import { brain, groupOf, noDrift, record, row } from "./queue-plant.js";
-import { addPerson, asOwner, harness, unique } from "./support.js";
+import { addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
 const email = `${unique("founder")}@example.com`;
 let h: ReturnType<typeof harness>;
@@ -21,6 +22,17 @@ beforeAll(async () => {
   await addPerson(h.data, { email, name: "Örnek Kurucu" });
 });
 afterAll(() => h.end());
+
+/** vacuum (analyze) on the two tables a decide writes, as the owner. It cannot run inside a transaction. */
+async function vacuum() {
+  const client = new pg.Client({ connectionString: OWNER_URL });
+  await client.connect();
+  try {
+    await client.query("vacuum (analyze) claim, queue_item");
+  } finally {
+    await client.end();
+  }
+}
 
 describe("at scale", () => {
   it("10,000 open items over 3 Brains page by key; a group of 3,000 is decided in one call", async () => {
@@ -122,34 +134,9 @@ describe("at scale", () => {
         [b.id, c.rec, c.passage, a.rec, a.passage, grp],
         true,
       );
-      // FLOOR: what the triggers on claim cost for these same 6,000 rows, now, under the same role. The update writes
-      // state = state, so every row trigger and statement trigger on claim fires as in the decide; it is rolled back.
-      // It writes no tally rows, so it sits a little below the true trigger cost: that only makes "own" stricter.
-      const floors: number[] = [];
-      for (let i = 0; i < 3; i++) {
-        const client = await h.pool.connect();
-        try {
-          await client.query("begin");
-          await client.query("set local role hq_app");
-          await client.query("select set_config('hq.brain', $1, true)", [b.id]);
-          const f0 = performance.now();
-          const touched = await client.query(
-            `update claim set state = state where brain_id = $1::uuid and id in (
-               select q.claim_id from queue_item q where q.brain_id = $1::uuid and q.group_id = $2::uuid
-               union
-               select (q.payload->'other_claim_ids'->>0)::uuid from queue_item q
-                where q.brain_id = $1::uuid and q.group_id = $2::uuid)
-             returning id`,
-            [b.id, grp],
-          );
-          floors.push(performance.now() - f0);
-          expect(touched.rowCount).toBe(6000);
-        } finally {
-          await client.query("rollback");
-          client.release();
-        }
-      }
-      const floor = Math.min(...floors);
+      // Setup, outside the timed region: clear the dead rows and refresh the statistics of claim and queue_item, so
+      // each Brain's decide starts on the same clean tables and no autovacuum or autoanalyze is due while it runs.
+      await vacuum();
       // Count the statements the decide sends, and the rows each write touches.
       let statements = 0;
       const writes: { sql: string; rows: number }[] = [];
@@ -201,9 +188,11 @@ describe("at scale", () => {
       });
       const took = performance.now() - at;
       (h.pool as { connect: unknown }).connect = real;
+      // The wrapper stays on the pooled clients, so take the count now, before the floor below reuses them.
+      const sent = statements;
       expect(r.status, JSON.stringify(r.json)).toBe(200);
       expect(clashDecideReply.parse(r.json).closed).toBe(3000);
-      expect(statements).toBeLessThan(25);
+      expect(sent).toBeLessThan(25);
       expect(
         (
           await row<{ n: number }>(
@@ -219,7 +208,37 @@ describe("at scale", () => {
         writes.filter((w) => re.test(w.sql)).reduce((n, w) => n + w.rows, 0);
       expect(sum(/\bupdate claim c set\b/), JSON.stringify(writes.map((w) => w.rows))).toBe(6000);
       expect(sum(/\bupdate queue_item\b/), JSON.stringify(writes.map((w) => w.rows))).toBe(3000);
-      return { took, statements, floor };
+      // FLOOR, taken AFTER the decide so its rolled-back writes never sit under a timed decide: what the triggers on
+      // claim cost for these same 6,000 rows, now, under the same role. The update writes state = state, so every row
+      // trigger and statement trigger on claim fires as in the decide (claim_level on each row, tally_claims_changed
+      // over both transition tables); it is rolled back. It writes no tally rows, so it sits a little below the true
+      // trigger cost: that only makes "own" stricter. The next Brain's decide runs after a vacuum.
+      const floors: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        const client = await h.pool.connect();
+        try {
+          await client.query("begin");
+          await client.query("set local role hq_app");
+          await client.query("select set_config('hq.brain', $1, true)", [b.id]);
+          const f0 = performance.now();
+          const touched = await client.query(
+            `update claim set state = state where brain_id = $1::uuid and id in (
+               select q.claim_id from queue_item q where q.brain_id = $1::uuid and q.group_id = $2::uuid
+               union
+               select (q.payload->'other_claim_ids'->>0)::uuid from queue_item q
+                where q.brain_id = $1::uuid and q.group_id = $2::uuid)
+             returning id`,
+            [b.id, grp],
+          );
+          floors.push(performance.now() - f0);
+          expect(touched.rowCount).toBe(6000);
+        } finally {
+          await client.query("rollback");
+          client.release();
+        }
+      }
+      const floor = Math.min(...floors);
+      return { took, statements: sent, floor };
     };
     const decided: { took: number; statements: number; floor: number }[] = [];
     // The third Brain carries the same 3,000 open items as the two planted ones, so all three
@@ -244,7 +263,7 @@ describe("at scale", () => {
     // and on its floor alike. MARGIN: measured by T9b (Dec 2026, this 4-core machine shared with other builders,
     // own = 875 to 1,380 ms best of three over several runs; GitHub: see the PR). A decide that sends one statement
     // for an item, or waits a second, fails it or the statement count above.
-    const own = Math.min(...decided.map((d) => d.took - d.floor));
+    const own = Math.max(...decided.map((d) => d.took - d.floor));
     expect(own).toBeLessThan(2500);
     // NAMED GAP (T9b): the whole decide of 3,000 in 3 s (brief B8) was an assertion here. About 2 s of it is the
     // triggers on claim (tally_claims_changed, claim_level), which a builder may not change, so it went red on a busy
