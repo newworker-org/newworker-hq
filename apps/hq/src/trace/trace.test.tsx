@@ -60,7 +60,8 @@ function round(more: Record<string, unknown> = {}, steps?: TraceStep[]) {
 const show = (body: unknown, status = 200) =>
   open(`/tasks/${ID}`, { ...signedIn, [`GET /api/tasks/${ID}`]: [status, body] });
 
-const blocks = () => screen.getAllByRole("button", { pressed: undefined }).filter((b) => b.closest("[role=group]"));
+const blocks = () =>
+  screen.getAllByRole("button", { pressed: undefined }).filter((b) => b.closest("fieldset"));
 const chosen = () => blocks().find((b) => b.getAttribute("aria-pressed") === "true");
 const rows = () => [...document.querySelectorAll("[data-trace-step]")].map((r) => r.textContent);
 
@@ -256,6 +257,8 @@ describe("the task trace page", () => {
       await user.click(next);
     }
     expect(rows().length).toBeGreaterThan(0);
-    expect((screen.getByRole("button", { name: "Sonraki" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Sonraki" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
   });
 });

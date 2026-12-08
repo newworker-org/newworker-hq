@@ -127,4 +127,3 @@ export const WORDS = {
   cut: "İlk 2.000 adım gösteriliyor.",
   notFound: "Bu iş bulunamadı.",
 } as const;
-

@@ -56,9 +56,7 @@ function Trace({ id }: { id: string }) {
     if (asked.code === "not_found") {
       return (
         <Frame>
-          <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">
-            {WORDS.title}
-          </H1>
+          <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">{WORDS.title}</H1>
           <p>{WORDS.notFound}</p>
         </Frame>
       );
@@ -117,7 +115,9 @@ function Head({ task }: { task: Task }) {
         {task.state === "running" && <Alive className="live-blink" />}
         <span>{line.join(" · ")}</span>
       </p>
-      {task.grade && <p className="text-grey-6">{WORDS.grade(task.grade.total, task.grade.passed)}</p>}
+      {task.grade && (
+        <p className="text-grey-6">{WORDS.grade(task.grade.total, task.grade.passed)}</p>
+      )}
     </header>
   );
 }
@@ -144,7 +144,7 @@ function Flow({
   chosen: string;
   choose: (station: string) => void;
 }) {
-  const row = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLFieldSetElement>(null);
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
@@ -160,10 +160,8 @@ function Flow({
       <h2 id="trace-flow" className="text-head font-medium">
         {WORDS.flow}
       </h2>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrows move between the blocks */}
-      <div
+      <fieldset
         ref={row}
-        role="group"
         aria-labelledby="trace-flow"
         onKeyDown={onKey}
         className="flex gap-px overflow-x-auto bg-grey-2 [scrollbar-width:thin]"
@@ -188,7 +186,7 @@ function Flow({
             </button>
           );
         })}
-      </div>
+      </fieldset>
     </section>
   );
 }
@@ -213,11 +211,21 @@ function Steps({ group, cut }: { group: Station; cut: boolean }) {
           {stationWord(group.station)}
         </h2>
         <div className="flex gap-1">
-          <button type="button" aria-pressed={!only} onClick={() => pick(false)} className={tab(!only)}>
+          <button
+            type="button"
+            aria-pressed={!only}
+            onClick={() => pick(false)}
+            className={tab(!only)}
+          >
             {WORDS.all}
           </button>
           {group.stops > 0 && (
-            <button type="button" aria-pressed={only} onClick={() => pick(true)} className={tab(only)}>
+            <button
+              type="button"
+              aria-pressed={only}
+              onClick={() => pick(true)}
+              className={tab(only)}
+            >
               {WORDS.stops(group.stops)}
             </button>
           )}
@@ -298,7 +306,11 @@ function Money({ groups }: { groups: Station[] }) {
         onClick={() => setOpen(!open)}
         className="flex h-7 items-center gap-2 text-grey-6 hover:text-paper"
       >
-        <svg viewBox="0 0 10 10" aria-hidden="true" className={`size-[10px] ${open ? "rotate-90" : ""}`}>
+        <svg
+          viewBox="0 0 10 10"
+          aria-hidden="true"
+          className={`size-[10px] ${open ? "rotate-90" : ""}`}
+        >
           <path d="M3 1.5 6.5 5 3 8.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
         </svg>
         {WORDS.money}
