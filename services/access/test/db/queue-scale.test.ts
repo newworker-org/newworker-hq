@@ -258,11 +258,14 @@ describe("at scale", () => {
     console.log(
       `groups of 3000 decided (whole, trigger floor, own): ${decided.map((d) => `${d.took.toFixed(0)} ms, ${d.floor.toFixed(0)} ms, ${(d.took - d.floor).toFixed(0)} ms with ${d.statements} statements`).join("; ")}`,
     );
-    // OWN WORK: the decide less what the triggers on claim cost for the same rows in the same moment (floor), the
-    // best of the three. This is what the code of src/data/queue.ts adds; load on the machine falls on the decide
-    // and on its floor alike. MARGIN: measured by T9b (Dec 2026, this 4-core machine shared with other builders,
-    // own = 875 to 1,380 ms best of three over several runs; GitHub: see the PR). A decide that sends one statement
-    // for an item, or waits a second, fails it or the statement count above.
+    // OWN WORK: each decide less what the triggers on claim cost for the same rows just after it (floor), and every
+    // one of the three is held, not the best: each starts on freshly vacuumed tables, so they should come out alike.
+    // It is what the code of src/data/queue.ts adds, plus the tally rows the floor does not write; load on the
+    // machine falls on the decide and on its floor alike. MEASURED (T9b, Dec 2026): this 4-core machine shared with
+    // other builders, 2 runs, own 669 to 1,654 ms (whole 2,214 to 3,046 ms); GitHub before this form, the clean
+    // decide 864 ms own. The budget of 2,500 ms catches a decide that gets much slower; it does not promise to catch
+    // one existing statement that gets a second slower. The guard against an added statement, one an item or a
+    // pg_sleep of its own, is the statement count above (24 now, fewer than 25).
     const own = Math.max(...decided.map((d) => d.took - d.floor));
     expect(own).toBeLessThan(2500);
     // NAMED GAP (T9b): the whole decide of 3,000 in 3 s (brief B8) was an assertion here. About 2 s of it is the
