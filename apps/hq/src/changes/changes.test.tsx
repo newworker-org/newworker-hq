@@ -644,7 +644,7 @@ describe("Düzeltici'ye anlat", () => {
       [
         409,
         { error: "too_many_fixes" },
-        "Şu an çok düzeltme var. Biraz sonra yeniden deneyin; yazdığınız duruyor.",
+        "Şu an çok düzeltme var. Biri bitince ya da yarın yeniden deneyin; yazdığınız duruyor.",
       ],
     ];
     for (const [status, body, words] of refusals) {

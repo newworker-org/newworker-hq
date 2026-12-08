@@ -158,7 +158,7 @@ export const TELL = {
   refused: {
     bad_request: "İstek kabul edilmedi. Metni kontrol edin; yazdığınız duruyor.",
     brain_archived: "Bu Beyin arşivde.",
-    too_many_fixes: "Şu an çok düzeltme var. Biraz sonra yeniden deneyin; yazdığınız duruyor.",
+    too_many_fixes: "Şu an çok düzeltme var. Biri bitince ya da yarın yeniden deneyin; yazdığınız duruyor.",
     not_found: "Bu Beyin bulunamadı.",
     offline: "Çevrimdışısınız. Yazdığınız duruyor.",
     cross_site: "Bu istek reddedildi; sayfayı yenileyip yeniden deneyin.",
