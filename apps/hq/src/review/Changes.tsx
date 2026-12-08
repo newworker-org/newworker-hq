@@ -99,7 +99,7 @@ function ChangeLine({
         onClick={() => onPin(key)}
         className={`flex min-h-9 w-full cursor-pointer items-center px-pad py-1.5 text-left -outline-offset-2 outline-paper focus-visible:outline-2 ${open ? "bg-grey-1" : ""} ${dim ? "text-grey-5" : ""}`}
       >
-        <span className="truncate">{line.text}</span>
+        <span className="line-clamp-2">{line.text}</span>
       </button>
       {open && (
         <div className="absolute inset-x-0 top-full z-10 max-h-[calc(100vh-16rem)] overflow-y-auto border border-grey-3 bg-grey-1 p-pad">
