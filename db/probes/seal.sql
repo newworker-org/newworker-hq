@@ -192,6 +192,29 @@ insert into section_summary (brain_id, section_code, body) values (current_brain
 update claim set trust = 'checked', check_verdict = 'holds', checked_by_worker = 'checker', checked_by_version = 1, checked_at = now()
  where short = 'b fact';
 
+-- 0031: a link reads only the facts its own frozen room edition cites. Brain A's links show one edition that cites
+-- every fact a link may read today (the owner writes it, as the room close does); the probes below still find each
+-- other rule at work, and p487 finds a fact marked for the room after the edition kept off the Map.
+reset role;
+create function pg_temp.new_edition(n int) returns text language plpgsql as $$
+declare
+  rid uuid;
+begin
+  perform set_config('hq.all_brains', 'on', true);
+  insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, written_by)
+    values ('00000000-0000-0000-0000-00000000000a', 'brain', '', n, true, '{"people":[]}', 1, 'reporter') returning id into rid;
+  insert into report_claim (report_id, brain_id, claim_id, used)
+    select rid, c.brain_id, c.id, true from claim c
+     where c.brain_id = '00000000-0000-0000-0000-00000000000a' and claim_room_ok(c.brain_id, c.id);
+  update report set frozen = true where id = rid;
+  update share_link set report_id = rid where brain_id = '00000000-0000-0000-0000-00000000000a';
+  perform set_config('hq.all_brains', 'off', true);
+  return rid::text;
+end $$;
+select set_config('probe.edition', pg_temp.new_edition(90), true) as _;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000b', true) as _;
+
 -- ---------- 1. the seal: one Brain at a time ----------
 select pg_temp.same('p01 the access service in Brain B sees only Brain B, in all six tables',
   (select count(*) from claim) || ' ' || (select count(*) from record) || ' ' || (select count(*) from passage) || ' ' ||
@@ -326,8 +349,11 @@ reset role;
 
 -- A link that runs out while a transaction is open. This whole file is one transaction, so its "now" stands still.
 -- The link below is good for one second by the clock. It reads, then a little more than a second passes.
-insert into share_link (brain_id, token_sha256, code_sha256, sections, expires_at) values
-  ('00000000-0000-0000-0000-00000000000a', 'short-token', 'good-code', array['B'], clock_timestamp() + interval '1 second');
+select set_config('hq.all_brains', 'on', true) as _;
+insert into share_link (brain_id, token_sha256, code_sha256, sections, expires_at, report_id) values
+  ('00000000-0000-0000-0000-00000000000a', 'short-token', 'good-code', array['B'], clock_timestamp() + interval '1 second',
+   current_setting('probe.edition')::uuid);
+select set_config('hq.all_brains', '', true) as _;
 set local role hq_share;
 select set_config('hq.share_token_sha256', 'short-token', true) as _;
 select set_config('hq.share_code_sha256', 'good-code', true) as _;
@@ -866,8 +892,9 @@ reset role;
 set local role hq_app;
 update claim set trust = 'checked', check_verdict = 'holds', checked_by_worker = 'checker', checked_at = now() where short = 'Örnek draft';
 reset role;
+select pg_temp.new_edition(91) as _;  -- 0031: a person approves a new edition that cites it
 set local role hq_share;
-select pg_temp.same('p139 a share link does not read a live draft, and reads the same claim once it is checked',
+select pg_temp.same('p139 a share link does not read a live draft, and reads the same claim once it is checked and a new edition cites it',
   current_setting('probe.draft') || ' then ' || (select count(*) from claim where short = 'Örnek draft'), '0 then 1');
 reset role;
 rollback to savepoint probe_draft;
@@ -999,6 +1026,8 @@ select pg_temp.same('p66 a sorted file''s passages and claims follow its level, 
   || ' | passages ' || (select string_agg(distinct sensitivity::text, ',') from passage where record_id = '00000000-0000-0000-0000-0000000000a2'),
   'file secret=4, from the file=2, shadow record=2 | passages 2');
 reset role;
+savepoint probe_e92;  -- the edition goes again after p67, so the erase probes below find no report on the file's facts
+select pg_temp.new_edition(92) as _;  -- 0031: a new edition, approved after the sorting, cites what may be shared now
 set local role hq_share;
 select set_config('hq.share_token_sha256', 'good-token', true) as _;
 select set_config('hq.share_code_sha256', 'good-code', true) as _;
@@ -1007,6 +1036,7 @@ select pg_temp.same('p67 after sorting to level 2 the file''s claim, record and 
   || ' | ' || (select string_agg(body, ' | ' order by body) from passage),
   'from the file, public fact, public, on a fit note | dropped file, public page | A private sentence. | A public sentence.');
 reset role;
+rollback to savepoint probe_e92;
 
 -- A person raises a thing by hand. The claims that name it follow.
 set local role hq_app;
@@ -1878,10 +1908,10 @@ select pg_temp.must_fail('p265 a link shows no report that is not a room edition
   $q$update share_link set report_id = '00000000-0000-0000-0000-000000000205' where id = '00000000-0000-0000-0000-000000000052'$q$);
 select pg_temp.must_fail('p266 a link of one Brain cannot show the edition of another', '23514', current_user, '',
   $q$update share_link set report_id = '00000000-0000-0000-0000-000000000206' where id = '00000000-0000-0000-0000-000000000052'$q$);
-select pg_temp.same('p267 the guest may run exactly the seven share functions: not the extension, which belongs to the access service',
+select pg_temp.same('p267 the guest may run exactly the nine share functions: not the extension, which belongs to the access service',
   (select string_agg(p.proname, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname like 'share\_%' and has_function_privilege('hq_share', p.oid, 'execute')),
-  'share_brain,share_brain_kind,share_card,share_link_id,share_room_report,share_sections,share_unlock');
+  'share_brain,share_brain_kind,share_card,share_claims,share_expires_at,share_link_id,share_room_report,share_sections,share_unlock');
 
 -- team talk
 insert into team_message (id, brain_id, team, person_id, body) values
@@ -2954,6 +2984,32 @@ select pg_temp.same('p485 the tenth wrong code locks the link and writes one aud
     where object = 'share_link:00000000-0000-0000-0000-000000000051' and action like 'share_link.lock%'),
   'wrong,wrong,wrong,wrong,wrong,wrong,wrong,wrong,wrong,locked | share_link.locked {"tries": 10}');
 rollback to savepoint probe_c13c;
+
+-- 6j-0031. a guest reads only what a person approved, and when its link runs out
+savepoint probe_c13d;
+create temp table link_ends as select id, expires_at from share_link;
+grant select on pg_temp.link_ends to hq_share;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, quote, worker, seen_by) values
+  (current_brain(), 'fact', 'B', 'Örnek later', 'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', 'x', 'reader', 'room');
+update claim set trust = 'checked', check_verdict = 'holds', checked_by_worker = 'checker', checked_at = now() where short = 'Örnek later';
+reset role;
+set local role hq_share;
+select set_config('hq.share_token_sha256', 'good-token', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
+select pg_temp.same('p487 a fact marked for the room after the link''s edition was frozen is not on the guest''s Map; the facts the edition cites are',
+  (select count(*) from claim where short = 'Örnek later') || ' ' || (select count(*) from claim where short = 'public fact'), '0 1');
+select pg_temp.same('p488 the guest reads the end of its own open link, and nothing with a wrong code or another token',
+  (share_expires_at() = (select expires_at from pg_temp.link_ends where id = '00000000-0000-0000-0000-000000000051'))::text, 'true');
+select set_config('hq.share_code_sha256', 'wrong-code', true) as _;
+select set_config('probe.c13_e1', coalesce(share_expires_at()::text, 'none'), true) as _;
+select set_config('hq.share_token_sha256', 'expired-token', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
+select pg_temp.same('p489 a wrong code or a link that ran out reads no end',
+  current_setting('probe.c13_e1') || ' ' || coalesce(share_expires_at()::text, 'none'), 'none none');
+reset role;
+rollback to savepoint probe_c13d;
 
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
