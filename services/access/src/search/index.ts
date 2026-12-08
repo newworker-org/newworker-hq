@@ -263,7 +263,8 @@ export function createSearcher(deps: SearcherDeps) {
       };
     }
 
-    // The engines in order. Each fallback is said: in the note step and in the record's meta.
+    // The engines in order. A fallback is kept in the record's `meta.fallback`; a `skipped` note step is written only
+    // when no engine answered.
     const passed: string[] = [];
     for (const [i, engine] of engines.entries()) {
       const tried = await tryEngine(engine, input, query, where);
