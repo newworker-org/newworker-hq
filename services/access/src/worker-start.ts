@@ -86,8 +86,7 @@ async function start(
     throw new NotStarted("The FILES binding (the R2 bucket) is missing. See wrangler.jsonc.", true);
   }
   const guest = env.HYPERDRIVE_GUEST;
-  const guestHyperdrive =
-    guest && typeof guest.connectionString === "string" ? guest : undefined;
+  const guestHyperdrive = guest && typeof guest.connectionString === "string" ? guest : undefined;
   const platform = workerPlatform({
     settings,
     hyperdrive,
@@ -103,7 +102,9 @@ async function start(
     const login = await createData(platform.db).checkLogin();
     log(`database login: ${login}`);
     if (!guestHyperdrive) {
-      log("no HYPERDRIVE_GUEST binding: the share link's two calls answer 500. See wrangler.jsonc.");
+      log(
+        "no HYPERDRIVE_GUEST binding: the share link's two calls answer 500. See wrangler.jsonc.",
+      );
     }
   } catch (cause) {
     throw new NotStarted(cause instanceof Error ? cause.message : String(cause), false);

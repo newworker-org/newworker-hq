@@ -162,10 +162,7 @@ describe("the Worker, started", () => {
     expect((await w.fetch(new Request("https://hq.example.com/api/health"), env)).status).toBe(200);
     const before = main.seen.connects;
     const page = `https://hq.example.com/api/p/${"a".repeat(43)}/page`;
-    const answer = await w.fetch(
-      new Request(page, { headers: { "x-share-code": "000000" } }),
-      env,
-    );
+    const answer = await w.fetch(new Request(page, { headers: { "x-share-code": "000000" } }), env);
     expect(answer.status).toBe(500);
     expect(guest.from).toBe("postgres://hq_guest:x@hyperdrive.local:5432/hq");
     expect(guest.connects).toBeGreaterThan(0);

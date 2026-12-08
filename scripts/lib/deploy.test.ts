@@ -448,7 +448,7 @@ describe("the Worker's settings file", () => {
     expect(() =>
       deployConfig(template.replace(PLACEHOLDER_ID, "x"), {
         hyperdriveId: ID,
-      guestHyperdriveId: GUEST_ID,
+        guestHyperdriveId: GUEST_ID,
         teamDomain: "a.b",
         audience: "c",
       }),
