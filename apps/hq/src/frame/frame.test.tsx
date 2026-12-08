@@ -484,10 +484,15 @@ describe("a customer's Brain: card and pin", () => {
     await headingIs("Örnek Tekstil");
     const rail = () => within(screen.getByRole("navigation", { name: "Sabitler" }));
     expect(rail().queryByRole("link", { name: "Örnek Tekstil" })).toBeNull();
-    // Screen words are Archivo: the mono face is for codes and numbers.
-    expect(banner().getByRole("button", { name: "Sabitle" }).className).not.toMatch(
-      /\b(num|lbl)\b/,
-    );
+    // Screen words are Archivo: the mono face is for codes and numbers. The mono classes are the
+    // bare words `num` and `lbl`; the size step `text-num` is not one of them.
+    const pin = banner().getByRole("button", { name: "Sabitle" }).className;
+    expect(pin).not.toMatch(/(?<![\w-])(num|lbl)(?![\w-])/);
+    // One size for the bar's small controls: Sabitle stands at the step of Biz/Onlar beside it.
+    const view = banner().getByRole("button", { name: "Biz" }).className;
+    const step = (c: string) => c.match(/\btext-(title|head|name|num)\b/)?.[1];
+    expect(step(pin)).toBe(step(view));
+    expect(step(pin)).toBeDefined();
     await user.click(banner().getByRole("button", { name: "Sabitle" }));
     expect(rail().getByRole("link", { name: "Örnek Tekstil" }).getAttribute("href")).toBe(
       "/brains/ornek-tekstil",

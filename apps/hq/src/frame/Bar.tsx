@@ -59,7 +59,7 @@ function PinButton({ brain }: { brain: BrainCard }) {
       onClick={() =>
         toggle({ kind: "brain", id: brain.slug, name: brain.name, to: `/brains/${brain.slug}` })
       }
-      className="h-6 cursor-pointer border border-grey-3 px-2 text-name text-grey-5 hover:text-paper aria-pressed:border-paper aria-pressed:text-paper"
+      className="h-6 cursor-pointer border border-grey-3 px-2 text-num text-grey-5 hover:text-paper aria-pressed:border-paper aria-pressed:text-paper"
     >
       {on ? "Sabit" : "Sabitle"}
     </button>
