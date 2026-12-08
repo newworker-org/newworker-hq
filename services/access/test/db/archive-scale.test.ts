@@ -85,8 +85,9 @@ it("archives a Brain of 25,000 waiting tasks in at most 6 statements and under 2
       };
     },
   };
-  const person = (await h.data.addPerson({ email: `${unique()}@example.com`, name: "Örnek Kişi", role: null }))
-    .person;
+  const person = (
+    await h.data.addPerson({ email: `${unique()}@example.com`, name: "Örnek Kişi", role: null })
+  ).person;
   try {
     const t0 = performance.now();
     const done = await createData(counting).archive(slug, person.id);

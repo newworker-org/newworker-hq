@@ -26,6 +26,7 @@ import {
   writeAnswer,
 } from "./answer.js";
 import { factsOfPassages, notesOfTask } from "./answer-facts.js";
+import { archiveBrain } from "./archive.js";
 import {
   type AnswerFilter,
   addMark,
@@ -173,7 +174,6 @@ import {
 } from "./people.js";
 import { movePhase, phaseView, systemTick, tickItem } from "./phases.js";
 import { setHoldLevel3 } from "./privacy.js";
-import { setPaused, workerKnown } from "./switches.js";
 import {
   clashGroup,
   clashItems,
@@ -237,9 +237,9 @@ import * as shareLinks from "./share-links.js";
 import * as sheets from "./sheets.js";
 import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
 import { roomFor, storageUsed } from "./storage.js";
+import { setPaused, workerKnown } from "./switches.js";
 import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
-import { archiveBrain } from "./archive.js";
 import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work, workAgain } from "./tx.js";
 import { allowedTypes, proposeGroups } from "./types.js";
 import * as up from "./uploads.js";

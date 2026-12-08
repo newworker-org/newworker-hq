@@ -5,9 +5,9 @@
 import { apiError, pausedReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { workersSync } from "../../src/cli/workers-sync.js";
-import type { Team } from "../../src/teams.js";
 import { nodePool } from "../../src/platform/node.js";
 import type { DbClient, DbPool } from "../../src/platform/types.js";
+import type { Team } from "../../src/teams.js";
 import { devSettings } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
 
@@ -48,8 +48,11 @@ function counted(pool: DbPool): DbPool {
 const post = (worker: string, move: "pause" | "resume", headers: Record<string, string> = {}) =>
   h.call(`/api/workers/${worker}/${move}`, { method: "POST", headers });
 const switchOf = async (worker: string) =>
-  (await asOwner<{ paused: boolean }>("select paused from worker_switch where worker = $1", [worker]))[0]
-    ?.paused;
+  (
+    await asOwner<{ paused: boolean }>("select paused from worker_switch where worker = $1", [
+      worker,
+    ])
+  )[0]?.paused;
 const auditOf = (worker: string) =>
   asOwner<{ action: string; detail: Record<string, unknown> }>(
     "select action, detail from audit where object = $1 order by id",
@@ -176,5 +179,5 @@ describe("pause and resume", () => {
     console.log(`pause: ${ms.toFixed(1)} ms`);
     expect(ms).toBeLessThan(20);
     await post("checker", "resume");
-});
+  });
 });
