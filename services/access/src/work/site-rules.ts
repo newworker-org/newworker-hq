@@ -23,7 +23,8 @@ let webLabel: string | null = null;
  */
 export function webLabelOf(who: readonly string[]): string {
   const found = who.filter((l) => fold(l).includes("web"));
-  if (found.length !== 1) throw new Error("config/close.yaml: labels.who needs exactly one web label");
+  if (found.length !== 1)
+    throw new Error("config/close.yaml: labels.who needs exactly one web label");
   return found[0] as string;
 }
 

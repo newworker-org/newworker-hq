@@ -619,7 +619,9 @@ describe("a site found by name (brief R4, item 1)", () => {
     const start = text.indexOf("=== DATA kxq ===");
     expect(text).toContain("F1 [dosya] Örnek Deneme A.Ş. dosya bilgisi 1.");
     expect(text).toContain("F7 [verilen site] Örnek Deneme sitesi bilgisi 1.");
-    expect(text).toContain("F11 [ad ile bulunan site, doğrulanmadı] Örnek Deneme A.Ş. dosya bilgisi 1.");
+    expect(text).toContain(
+      "F11 [ad ile bulunan site, doğrulanmadı] Örnek Deneme A.Ş. dosya bilgisi 1.",
+    );
     const rule = text.indexOf("Do not fill a field from such facts alone.");
     expect(rule).toBeGreaterThan(0);
     expect(rule).toBeLessThan(start);
@@ -643,7 +645,9 @@ describe("a site found by name (brief R4, item 1)", () => {
     const f = closeFacts(many, 400, src, null);
     expect(performance.now() - t0).toBeLessThan(500);
     expect(f.filter((x) => x.standing === "unconfirmed")).toHaveLength(1500);
-    expect(closeFacts(many, 400, src, "ornek-deneme.example").every((x) => x.standing !== "unconfirmed")).toBe(true);
+    expect(
+      closeFacts(many, 400, src, "ornek-deneme.example").every((x) => x.standing !== "unconfirmed"),
+    ).toBe(true);
   });
 });
 
@@ -659,7 +663,14 @@ describe("the drops by reason (brief R4, item 8)", () => {
           body: x.text,
           sensitivity: x.sensitivity,
         })),
-        { id: "w", record_id: "web", grp: "org", label: "Kuruluş", body: "Örnek sitesi.", sensitivity: 1 },
+        {
+          id: "w",
+          record_id: "web",
+          grp: "org",
+          label: "Kuruluş",
+          body: "Örnek sitesi.",
+          sensitivity: 1,
+        },
       ],
       400,
       [{ id: "web", origin: "crawl", url: "https://ornek.example" }],
@@ -700,7 +711,9 @@ describe("closeHandover (brief R4, item 3)", () => {
     expect(closeHandover(4, "none", 0, none)).toBe(
       "Closed: card 4 fields, pack none, 0 groups proposed, edition not asked, grade not queued.",
     );
-    expect(closeHandover(4, "kept", 1, none)).toContain("pack kept, 1 groups proposed, edition not asked,");
+    expect(closeHandover(4, "kept", 1, none)).toContain(
+      "pack kept, 1 groups proposed, edition not asked,",
+    );
     expect(closeHandover(4, "set", 0, { edition: 2, asked: true, graded: true })).toBe(
       "Closed: card 4 fields, pack set, 0 groups proposed, edition 2 asked, grade queued.",
     );

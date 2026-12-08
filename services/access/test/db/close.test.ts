@@ -816,7 +816,13 @@ describe("the close's take", () => {
     const wrote = (await stepsOf(id)).find((s) => s.verb === "wrote" && s.target === "close card");
     expect(wrote?.message).toMatchObject({
       dropped: 2,
-      dropped_why: { no_refs: 0, number_not_held: 0, private_word: 0, unconfirmed_site: 2, other: 0 },
+      dropped_why: {
+        no_refs: 0,
+        number_not_held: 0,
+        private_word: 0,
+        unconfirmed_site: 2,
+        other: 0,
+      },
     });
   });
 

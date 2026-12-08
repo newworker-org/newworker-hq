@@ -39,8 +39,8 @@ import {
   readClose,
 } from "./close-rules.js";
 import { newFence } from "./grader-rules.js";
-import { givenHost } from "./site-rules.js";
 import type { Handler, HandlerResult } from "./run.js";
+import { givenHost } from "./site-rules.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const OPEN = new Set(["queued", "running", "waiting"]);
