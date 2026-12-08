@@ -133,26 +133,36 @@ describe("scrub", () => {
     byKind.set(p.kind, [...(byKind.get(p.kind) ?? []), value]);
   }
 
-  it("every pair of kinds, glued in both orders: nothing of either is left", () => {
-    const kinds = [...byKind.keys()].sort();
-    expect(kinds).toEqual(["card", "email", "iban", "phone", "plate", "tc_kimlik"]);
+  // 36 ordered pairs of kinds, one test each, so a miss names its pair and no single test carries
+  // all 6,241 scrubs against the 5 s timeout (a correctness test must not be decided by time).
+  const KINDS = ["card", "email", "iban", "phone", "plate", "tc_kimlik"];
+  const PAIRS = KINDS.flatMap((a) => KINDS.map((b) => [a, b] as const));
+
+  it("the checked list holds the six kinds, and their pairs make 6,241 texts", () => {
+    expect([...byKind.keys()].sort()).toEqual(KINDS);
+    let total = 0;
+    for (const [a, b] of PAIRS)
+      total += (byKind.get(a)?.length ?? 0) * (byKind.get(b)?.length ?? 0);
+    expect(total).toBe(6241);
+  });
+
+  it.each(PAIRS)("every %s glued before every %s: nothing of either is left", (a, b) => {
+    const xs = byKind.get(a) ?? [];
+    const ys = byKind.get(b) ?? [];
+    expect(xs.length).toBeGreaterThan(0);
+    expect(ys.length).toBeGreaterThan(0);
     const misses: string[] = [];
-    let pairs = 0;
-    for (const a of kinds) {
-      for (const b of kinds) {
-        // both orders come from the two loops; every value of one kind beside every value of the other
-        for (const x of byKind.get(a) as string[]) {
-          for (const y of byKind.get(b) as string[]) {
-            pairs++;
-            const text = `Örnek: ${x}${y} son.`;
-            const out = scrub(text);
-            if (out !== `Örnek: ${MASK} son.`)
-              misses.push(`${a}+${b}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
-          }
-        }
+    let texts = 0;
+    for (const x of xs) {
+      for (const y of ys) {
+        texts++;
+        const text = `Örnek: ${x}${y} son.`;
+        const out = scrub(text);
+        if (out !== `Örnek: ${MASK} son.`)
+          misses.push(`${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
       }
     }
-    expect(pairs).toBeGreaterThan(400);
+    expect(texts).toBe(xs.length * ys.length);
     expect(misses).toEqual([]);
   });
 

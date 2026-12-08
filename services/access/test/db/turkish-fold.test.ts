@@ -124,10 +124,37 @@ describe("the Answerer's search folds Turkish case in the database (F1)", () => 
       forms.add(a);
       forms.add(b);
     }
-    for (const w of forms) {
-      stored.set(`C:${w}`, await fact(`Kayıt: ${upper(w)}`));
-      stored.set(`L:${w}`, await fact(`Kayıt: ${fold(w)}`));
-    }
+    // Every form's two facts in one statement on one connection (was two sign-ins a fact, about
+    // 200 in a row, which crossed the 10 s hook timeout under load). Same rows as fact() writes:
+    // passage n at n * 1000, the claim's short its first 40 letters, created now.
+    const keys = [...forms].flatMap((w) => [`C:${w}`, `L:${w}`]);
+    const bodies = [...forms].flatMap((w) => [`Kayıt: ${upper(w)}`, `Kayıt: ${fold(w)}`]);
+    const planted = await asOwner<{ key: string; id: string }>(
+      `with input as (
+         select key, body, (n - 1 + $5::int) * 1000 as at
+         from unnest($3::text[], $4::text[]) with ordinality as t(key, body, n)
+       ), p as (
+         insert into passage (record_id, brain_id, page, start_char, end_char, body, sensitivity)
+         select $1, $2, 1, at, at + char_length(body), body, 1 from input order by at
+         returning id, start_char
+       ), c as (
+         insert into claim (brain_id, kind, about_id, section_code, short, body, origin, record_id,
+                            passage_id, worker, worker_version, quote, trust, state, check_verdict,
+                            checked_by_worker, checked_by_version, checked_at, created_at)
+         select $2, 'fact', null, 'B', left(i.body, 40), i.body, 'worker', $1, p.id, 'ornek-reader',
+                1, i.body, 'checked', 'live', 'holds', 'ornek-checker', 1, now(), now()
+         from input i join p on p.start_char = i.at
+         order by i.at
+         returning id, passage_id
+       )
+       select i.key, c.id::text as id from input i
+       join p on p.start_char = i.at join c on c.passage_id = p.id`,
+      [record, brain, keys, bodies, seq],
+      true,
+    );
+    seq += keys.length;
+    for (const row of planted) stored.set(row.key, row.id);
+    expect(stored.size).toBe(keys.length);
   });
   afterAll(() => pool?.end());
 
