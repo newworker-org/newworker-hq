@@ -25,6 +25,12 @@ export const LOOP_SETTINGS = [
   "ANTHROPIC_API_KEY",
   "HQ_SERPER_KEY",
   "HQ_WORK_SLOTS",
+  // Thread J (10 Dec 2026): the key fallback. The file gate did not connect on production, so the loop keeps its
+  // files in R2 with its own key when these four are set (services/access/src/platform/r2-keys.ts).
+  "R2_ENDPOINT",
+  "R2_BUCKET",
+  "R2_ACCESS_KEY_ID",
+  "R2_SECRET_ACCESS_KEY",
 ] as const;
 
 /** Of these, the loop does not start without the first. Without a model key it starts, and says why. */

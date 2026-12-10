@@ -28,6 +28,7 @@ import { offProvider } from "../model/off.js";
 import { realProvider } from "../model/real.js";
 import { gateStore } from "../platform/gate.js";
 import { folderStore, nodeClock, nodePool, storageDir } from "../platform/node.js";
+import { keySettings, keyStore } from "../platform/r2-keys.js";
 import type { FileStore, ModelProvider } from "../platform/types.js";
 import { readSerperKey, readWebSearchConfig } from "../search/config.js";
 import { readModelSettings } from "../settings.js";
@@ -42,12 +43,21 @@ const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 /** How long the loop sleeps when nothing is due. */
 export const IDLE_MS = 5_000;
 
-/** The loop's file store: the file gate when HQ_FILES_URL is set, else the folder STORAGE_DIR. Says which, once. */
+/**
+ * The loop's file store, says which, once: R2 with the loop's own key when the four R2_* settings are set (thread J:
+ * the key fallback, after the file gate failed on production on 10 Dec), else the file gate when HQ_FILES_URL is set,
+ * else the folder STORAGE_DIR.
+ */
 export function loopFiles(
   env: NodeJS.ProcessEnv,
   say: (line: string) => void,
   fetchFn?: typeof fetch,
 ): FileStore {
+  const keys = keySettings(env);
+  if (keys) {
+    say("Files: kept in R2 with the loop's own key.");
+    return keyStore(keys, fetchFn);
+  }
   const gate = env.HQ_FILES_URL?.trim();
   if (gate) {
     say("Files: kept in R2 through the file gate of hq-work.");

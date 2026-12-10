@@ -504,5 +504,24 @@ export function workSecrets(env: NodeJS.ProcessEnv): Record<string, string> {
     }
     secrets.HQ_SERPER_KEY = serper;
   }
+  // Thread J (10 Dec 2026): the loop's own way into R2, the key fallback of the file gate. The same key as the file
+  // reader's (step 9). Only when GitHub gives both values; checked as recordSecrets checks them.
+  const keyId = env.R2_ACCESS_KEY_ID?.trim() ?? "";
+  const keySecret = env.R2_SECRET_ACCESS_KEY?.trim() ?? "";
+  if (keyId !== "" || keySecret !== "") {
+    const account = need("CLOUDFLARE_ACCOUNT_ID");
+    if (!/^[0-9a-f]{32}$/.test(account)) {
+      throw new DeployError("CLOUDFLARE_ACCOUNT_ID must be 32 small hex letters (step 2).");
+    }
+    if (!/^[0-9a-f]{32}$/.test(keyId)) {
+      throw new DeployError("R2_ACCESS_KEY_ID must be 32 small hex letters (step 9).");
+    }
+    if (!/^[0-9a-f]{64}$/.test(keySecret)) {
+      throw new DeployError("R2_SECRET_ACCESS_KEY must be 64 small hex letters (step 9).");
+    }
+    secrets.R2_ENDPOINT = `https://${account}.eu.r2.cloudflarestorage.com`;
+    secrets.R2_ACCESS_KEY_ID = keyId;
+    secrets.R2_SECRET_ACCESS_KEY = keySecret;
+  }
   return secrets;
 }
