@@ -73,6 +73,7 @@ export const WORDS = {
   marks: (n: number) => `${n.toLocaleString("tr-TR")} işaret`,
   fix: "Düzelt",
   edited: "Elle düzeltildi",
+  written: "Elle yazıldı",
   old: "Önceki hâli",
   replaced: "Bu bilgi düzeltildi.",
   newer: "Yeni hâli",
@@ -102,6 +103,8 @@ export const WORDS = {
   whoSees: "Kim görür",
   learned: "Öğrenildiği gün",
   whyHand: "Bir kişi elle düzeltti; yenisi eskisinin yerine geçti.",
+  /** A hand fact that replaces nothing: it was written, not corrected. */
+  whyWritten: "Bir kişi elle yazdı; henüz kimse onaylamadı.",
   whyConfirmed: "Bir kişi onayladı.",
   whyChecked: "Denetçi çürütmeye çalıştı, bilgi tuttu. Henüz bir kişi onaylamadı.",
   whyBroken: "Denetçi bilginin tutmadığını buldu. Bir kişinin bakması gerek.",

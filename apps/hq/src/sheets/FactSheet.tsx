@@ -629,7 +629,8 @@ export function FactSheet({
         <Trust
           trust={claim.trust}
           edited={edited}
-          why={confirmedBy !== null ? confirmedBy : trustWhy(claim, edited)}
+          replacing={older !== null}
+          why={confirmedBy !== null ? confirmedBy : trustWhy(claim, edited, older !== null)}
         />
       </Block>
 

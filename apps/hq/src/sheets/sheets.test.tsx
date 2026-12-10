@@ -792,9 +792,17 @@ describe("who wrote the bilgi, what it replaced, and personal data", () => {
   });
 
   it("says Elle düzeltildi from origin hand on a fresh read", async () => {
-    await via(claim({ origin: "hand", trust: "draft" }));
+    await via(claim({ origin: "hand", trust: "draft", replaces: uuid(9005) }));
     expect(within(side()).getByText("Elle düzeltildi")).toBeTruthy();
     expect(within(side()).queryByText("Onaysız")).toBeNull();
+  });
+
+  it("says Elle yazıldı, not düzeltildi, on a hand fact that replaced nothing", async () => {
+    await via(claim({ origin: "hand", trust: "draft", replaces: null }));
+    expect(within(side()).getByText("Elle yazıldı")).toBeTruthy();
+    expect(within(side()).getByText("Bir kişi elle yazdı; henüz kimse onaylamadı.")).toBeTruthy();
+    expect(within(side()).queryByText("Elle düzeltildi")).toBeNull();
+    expect(within(side()).queryByText(/yerine geçti/)).toBeNull();
   });
 
   it("opens the older bilgi, the newer one and the thing it is about", async () => {

@@ -20,8 +20,12 @@ export function Block({ name, children }: { name: string; children: ReactNode })
 const STEPS: ClaimTrust[] = ["draft", "checked", "confirmed"];
 
 /** Why the fact stands where it stands, in one sentence. */
-export function trustWhy(claim: Pick<ClaimSheetData, "trust" | "check_verdict">, edited: boolean) {
-  if (edited) return WORDS.whyHand;
+export function trustWhy(
+  claim: Pick<ClaimSheetData, "trust" | "check_verdict">,
+  edited: boolean,
+  replacing = true,
+) {
+  if (edited) return replacing ? WORDS.whyHand : WORDS.whyWritten;
   if (claim.trust === "confirmed") return WORDS.whyConfirmed;
   if (claim.trust === "checked") return WORDS.whyChecked;
   if (claim.check_verdict === "broken") return WORDS.whyBroken;
@@ -33,7 +37,18 @@ export function trustWhy(claim: Pick<ClaimSheetData, "trust" | "check_verdict">,
  * Güven: three steps on one line (Onaysız, Denetlendi, Onaylı), the fact's step lit, and why. A fact a
  * person wrote by hand was never a machine's draft: its first step says Elle düzeltildi.
  */
-export function Trust({ trust, edited, why }: { trust: ClaimTrust; edited: boolean; why: string }) {
+export function Trust({
+  trust,
+  edited,
+  why,
+  replacing = true,
+}: {
+  trust: ClaimTrust;
+  edited: boolean;
+  why: string;
+  /** False for a hand fact that took no older fact's place: its first step says Elle yazıldı. */
+  replacing?: boolean;
+}) {
   const now = STEPS.indexOf(trust);
   return (
     <div className="grid gap-3">
@@ -61,7 +76,11 @@ export function Trust({ trust, edited, why }: { trust: ClaimTrust; edited: boole
               <span
                 className={`text-num ${i === now ? "font-medium text-paper" : reached ? "text-grey-6" : "text-grey-5"}`}
               >
-                {edited && step === "draft" ? WORDS.edited : TRUST_WORD[step]}
+                {edited && step === "draft"
+                  ? replacing
+                    ? WORDS.edited
+                    : WORDS.written
+                  : TRUST_WORD[step]}
               </span>
             </li>
           );
