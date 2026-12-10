@@ -122,6 +122,17 @@ export function statusLines(s: LoopStatus): string[] {
         : `  the oldest open one is ${age(s.rounds.oldestOpenSeconds)} old`,
     );
   }
+  out.push("Files read in the last 6 hours, step by step (newest first)");
+  if (s.files6h.length === 0) out.push("  none");
+  s.files6h.forEach((f, i) => {
+    out.push(`  file ${i + 1}`);
+    for (const t of f.tasks) {
+      const sec = (n: number | null) => (n === null ? "-" : age(n));
+      out.push(
+        `    ${"  ".repeat(Math.min(t.depth, 4))}${workerName(t.worker)}: ${code(t.state)}, waited ${sec(t.waitSeconds)}, worked ${sec(t.workSeconds)}, ${sec(t.sinceFileSeconds)} after the file`,
+      );
+    }
+  });
   return out;
 }
 
