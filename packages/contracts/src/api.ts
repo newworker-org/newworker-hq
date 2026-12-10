@@ -476,6 +476,8 @@ export const mapReply = z.object({
       kind: z.string(),
       claims: count,
       latest_at: moment.nullable(),
+      // Contract line C2 (10 Dec 2026), optional: its live facts whose trust is checked or confirmed (the Güven view).
+      checked: count.optional(),
     }),
   ),
   ties: z.array(z.object({ a: id, b: id, n: count.min(1) }).refine((t) => t.a < t.b)),
@@ -1620,6 +1622,28 @@ export const thingClaimsQuery = z.object({
   after: cursor.optional(),
   limit: pageSize(THING_SHEET_CLAIMS),
 });
+/**
+ * Contract line C2 (10 Dec 2026): one fact of a topic, compact, for the Map's dots. No sentence and no words of a
+ * source: the quick card opens GET claims/:id for those.
+ */
+export const MAP_FACT_FLAGS = ["clash", "hand", "replaced", "old", "waiting"] as const;
+export const mapFact = z.object({
+  id,
+  kind: z.enum(CLAIM_KINDS),
+  trust: z.enum(CLAIM_TRUST),
+  /** The record it came from: its kind and origin. Null for a fact with no record. */
+  source: z.object({ kind: z.string(), origin: z.string() }).nullable(),
+  learned_at: moment,
+  flags: z.array(z.enum(MAP_FACT_FLAGS)),
+});
+export const MAP_FACTS_MAX = 500;
+export type MapFact = z.infer<typeof mapFact>;
+export const mapFactsQuery = z.object({ after: cursor.optional(), limit: pageSize(MAP_FACTS_MAX) });
+export const mapFactsReply = z.object({
+  facts: z.array(mapFact).max(MAP_FACTS_MAX),
+  next: cursor.nullable(),
+});
+
 export const thingClaimsReply = z.object({
   claims: z.array(claimRef).max(THING_SHEET_CLAIMS),
   next: cursor.nullable(),

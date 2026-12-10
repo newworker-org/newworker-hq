@@ -3,6 +3,8 @@
 
 import {
   claimSheet,
+  mapFactsQuery,
+  mapFactsReply,
   recordPagesQuery,
   recordPagesReply,
   recordSheet,
@@ -55,6 +57,18 @@ export function sheetRoutes(_platform: Platform, data: Data) {
     if (found === null) return notFound(c);
     if (found === "bad_cursor") return badRequest(c);
     return c.json(thingClaimsReply.parse(found));
+  });
+
+  // Contract line C2: a topic's facts, compact, for the Map's dots.
+  sheets.get("/brains/:slug/map/things/:id/facts", async (c) => {
+    const at = pathOf(c);
+    if (at === null) return notFound(c);
+    const asked = mapFactsQuery.safeParse(c.req.query());
+    if (!asked.success) return badRequest(c);
+    const found = await data.sheets.mapFacts(at.slug, at.id, asked.data.after, asked.data.limit);
+    if (found === null) return notFound(c);
+    if (found === "bad_cursor") return badRequest(c);
+    return c.json(mapFactsReply.parse(found));
   });
 
   sheets.get("/brains/:slug/records/:id/pages", async (c) => {

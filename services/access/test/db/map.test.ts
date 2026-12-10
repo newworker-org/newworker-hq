@@ -85,6 +85,7 @@ describe("GET /api/brains/:slug/map", () => {
         section_code: "B",
         kind: "other",
         claims: 2,
+        checked: 0,
         latest_at: "2026-11-05T10:00:00.000Z",
       },
     ]);

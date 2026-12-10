@@ -298,6 +298,7 @@ export async function brainMap(
   const ranked = `ranked as (
       select t.id, t.name, t.section_code, t.kind, count(c.id)::int as claims,
              max(c.created_at) as latest,
+             (count(c.id) filter (where c.trust in ('checked', 'confirmed')))::int as checked,
              row_number() over (partition by t.section_code
                                 order by count(c.id) desc, t.name, t.id) as rk
         from thing t
@@ -312,9 +313,10 @@ export async function brainMap(
     kind: string;
     claims: number;
     latest: Date | null;
+    checked: number;
   }>(
     `with ${ranked}
-     select id::text, name, section_code, kind, claims, latest
+     select id::text, name, section_code, kind, claims, latest, checked
        from ranked where rk <= $3
       order by claims desc, name, id`,
     [brainId, codes, perArea],

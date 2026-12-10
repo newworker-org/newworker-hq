@@ -516,6 +516,13 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         limit: number,
         view: AskerView | null = null,
       ) => work(pool, (tx) => sheets.thingClaims(tx, slug, id, view, after, limit)),
+      mapFacts: (
+        slug: string,
+        id: string,
+        after: string | undefined,
+        limit: number,
+        view: AskerView | null = null,
+      ) => work(pool, (tx) => sheets.mapFacts(tx, slug, id, view, after, limit)),
       recordPages: (
         slug: string,
         id: string,
