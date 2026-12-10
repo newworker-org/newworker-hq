@@ -16,11 +16,19 @@ import type { Tx } from "./tx.js";
 export const SILENT_MINUTES = 15;
 
 /**
- * When the loop and the file reader are kept awake: the Cron Triggers of infra/work/wrangler.jsonc and
- * infra/record/wrangler.jsonc, "*\/5 5-16 * * 1-5", weekdays 05:00 to 16:59 UTC (08:00 to 19:59 Istanbul).
- * test/house.test.ts holds the three in step. A part is expected to beat from SILENT_MINUTES after the first hour.
+ * The hours alarm 1 judges the loop and the file reader: weekdays 05:00 to 16:59 UTC (08:00 to 19:59 Istanbul),
+ * Monday to Friday (ISO days, 1 = Monday). Staging's Cron Triggers in infra/work/wrangler.jsonc and
+ * infra/record/wrangler.jsonc are exactly these hours. Production's run every day, all hours, as a testing window
+ * until the press wake (task G7E) exists: nights and weekends there are kept awake but not judged.
+ * test/house.test.ts holds the files in step. A part is expected to beat from SILENT_MINUTES after the first hour.
  */
 export const AWAKE = { days: [1, 2, 3, 4, 5], fromHour: 5, toHour: 16 } as const;
+
+/** The Cron Trigger of the judged hours. Cloudflare counts weekdays from 1 = Sunday, so the days go by name. */
+export const AWAKE_CRON = `*/5 ${AWAKE.fromHour}-${AWAKE.toHour} * * MON-FRI`;
+
+/** Production's Cron Trigger while the testing window lasts: every 5 minutes, day and night. */
+export const ALL_HOURS_CRON = "*/5 * * * *";
 
 /** Alarm 1's three codes. The codes of alarms 3 to 6 are not checked here yet. */
 export const HOUSE_CODES = ["loop_silent", "work_untaken", "reader_silent"] as const;
