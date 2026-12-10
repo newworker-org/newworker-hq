@@ -22,10 +22,14 @@
   // How the runner stays up. Every 5 minutes the Worker tells the container's Durable Object
   // to start the runner if it is not running, and to keep it up for RECORD_AWAKE_MINUTES
   // without another call. 15 is three times the gap, so one or two missed calls change
-  // nothing. The file reader runs on weekdays from 8 AM to 8 PM Istanbul time (UTC+3), which is
-  // 05:00 to 16:59 UTC, Monday to Friday. A file dropped outside those hours is read the next
-  // working morning.
-  "triggers": { "crons": ["*/5 5-16 * * 1-5"] },
+  // nothing.
+  // A TESTING WINDOW: every day, all hours, as the worker loop, so a file dropped at night or
+  // at the weekend is read at once. All three runners stay up. Narrow it again when the press
+  // wake (task G7E) exists. Cloudflare counts weekdays from 1 = Sunday to 7 = Saturday, so
+  // write days by name (MON-FRI): the old "1-5" ran Sunday to Thursday and never on a Friday.
+  // Alarm 1 still judges working hours only (AWAKE in services/access/src/data/house.ts), which
+  // are staging's timer: test/house.test.ts holds them in step.
+  "triggers": { "crons": ["*/5 * * * *"] },
 
   "containers": [
     {
@@ -75,7 +79,7 @@
       "name": "hq-record-staging",
       "workers_dev": false,
       "preview_urls": false,
-      "triggers": { "crons": ["*/5 5-16 * * 1-5"] },
+      "triggers": { "crons": ["*/5 5-16 * * MON-FRI"] },
       "containers": [
         {
           "class_name": "RecordRunner",
