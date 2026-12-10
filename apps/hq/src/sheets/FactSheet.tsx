@@ -55,12 +55,16 @@ export function FactSheet({
   const [telling, setTelling] = useState(false);
   const [middle, setMiddle] = useState<Middle>(null);
   const closeMiddle = useCallback(() => setMiddle(null), []);
+  const fixes = useRef(false);
+  const readyRef = useRef(false);
   const claim = asked.data?.claim;
   // The quick card asked for this very fact while its sheet was already on screen.
   useEffect(
     () =>
       onFixing(() => {
         if (!takeFixing(id)) return;
+        // A fact already read that cannot be fixed (a draft waiting, an archived Brain) keeps its sheet as it is.
+        if (fixes.current === false && readyRef.current) return;
         wished.current = true;
         setFixing(true);
       }),
@@ -124,14 +128,21 @@ export function FactSheet({
   walk.current = goTo;
   const steps = useRef(step);
   steps.current = step;
-  const fixes = useRef(false);
   fixes.current = ready && canFix;
+  readyRef.current = ready;
+  // The keys act only for the sheet: with the focus in the side panel or nowhere, and no window open.
+  const root = useRef<HTMLDivElement>(null);
   const quiet = editing || middle !== null;
   useEffect(() => {
     if (quiet) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       if (typingIn(event.target)) return;
+      const side = root.current?.closest("aside") ?? null;
+      const target = event.target as Node | null;
+      const here =
+        target === document.body || (side !== null && target !== null && side.contains(target));
+      if (!here || document.querySelector('[role="dialog"]') !== null) return;
       // Düzelt's key is the app's own, as the key map names it (shell/keys.ts, "fix").
       if (event.key === "e" && fixes.current) {
         event.preventDefault();
@@ -153,6 +164,12 @@ export function FactSheet({
   }, [quiet]);
 
   if (claim === undefined) return <Waiting asked={asked} />;
+
+  // The topic is named once at the top: the panel's back line names it when the topic's sheet opened
+  // this fact, and then this row holds only the place and its arrows.
+  const behind = panel.state.back.at(-1);
+  const topicLink =
+    claim.about != null && !(behind?.kind === "thing" && behind.payload.id === claim.about.id);
 
   // A bilgi a person wrote by a fix is theirs: the read says it (`origin`), so a reload shows the
   // same. `replaces` (the prop) covers the moment right after Kaydet.
@@ -216,11 +233,11 @@ export function FactSheet({
   );
 
   return (
-    <div className="grid gap-4">
+    <div ref={root} className="grid gap-4">
       <h3 className="sr-only">{claim.short}</h3>
-      {(claim.about != null || step !== null) && (
+      {(topicLink || (step !== null && step.of > 1)) && (
         <div className="flex min-h-8 items-center gap-2">
-          {claim.about != null && (
+          {topicLink && claim.about != null && (
             <button
               type="button"
               aria-label={`${WORDS.about}: ${claim.about.name}`}
@@ -239,7 +256,11 @@ export function FactSheet({
           )}
           {step !== null && step.of > 1 && (
             <nav
-              aria-label={WORDS.stepLabel(step.at, step.of)}
+              aria-label={
+                topic?.claims_next == null
+                  ? WORDS.stepLabel(step.at, step.of)
+                  : WORDS.stepLabelOpen(step.at)
+              }
               className="ml-auto flex flex-none items-center gap-1"
             >
               {step.prev !== null && (
@@ -252,7 +273,7 @@ export function FactSheet({
                 />
               )}
               <span className="num px-1 text-num text-grey-5">
-                {WORDS.stepWords(step.at, step.of)}
+                {topic?.claims_next == null ? WORDS.stepWords(step.at, step.of) : step.at}
               </span>
               {step.next !== null && (
                 <Button
@@ -323,30 +344,33 @@ export function FactSheet({
       )}
 
       {clash !== null && (
-        <section aria-label={WORDS.clashWith} className="grid gap-2 border border-grey-3 p-4">
-          <h4 className={label}>{WORDS.clashWith}</h4>
-          {other !== undefined && (
-            <>
-              <p className="line-clamp-3 text-name leading-normal text-paper">
-                {readDates(other.body)}
-              </p>
-              {other.source !== null && (
-                <p className="text-num text-grey-5">
-                  {[other.source.title, otherDoc?.doc_date ? dayWords(otherDoc.doc_date) : null]
-                    .filter((x) => x !== null)
-                    .join(" · ")}
-                </p>
-              )}
-            </>
-          )}
-          <div>
-            <Button
-              kind="quiet"
-              icon="go"
-              label={WORDS.solve}
-              onPress={() => setMiddle({ kind: "clash" })}
-            />
-          </div>
+        <section aria-label={WORDS.clashWith}>
+          {/* The whole block opens the clash window; the foot holds the one Çelişkiyi çöz. */}
+          <button
+            type="button"
+            disabled={archived}
+            onClick={() => setMiddle({ kind: "clash" })}
+            className="group grid w-full disabled:cursor-default cursor-pointer gap-2 border border-grey-3 p-4 text-left hover:bg-grey-1"
+          >
+            <span className="flex items-center justify-between gap-2">
+              <span className={label}>{WORDS.clashWith}</span>
+              <Icon name="go" className="text-grey-5 group-hover:text-paper" />
+            </span>
+            {other !== undefined && (
+              <>
+                <span className="line-clamp-3 text-name leading-normal text-paper">
+                  {readDates(other.body)}
+                </span>
+                {other.source !== null && (
+                  <span className="text-num text-grey-5">
+                    {[other.source.title, otherDoc?.doc_date ? dayWords(otherDoc.doc_date) : null]
+                      .filter((x) => x !== null)
+                      .join(" · ")}
+                  </span>
+                )}
+              </>
+            )}
+          </button>
         </section>
       )}
 

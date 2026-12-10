@@ -1143,7 +1143,7 @@ describe("the sheets", () => {
       [`GET ${base}/changes/${uuid(316)}`]: [200, read(mine, 0)],
     });
     await user.click(await screen.findByRole("button", { name: "Düzeltici'ye anlat" }));
-    expect(screen.queryByRole("button", { name: "Elle düzelt" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Düzelt" })).toBeNull();
     await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
     await user.click(screen.getByRole("button", { name: "Öneri iste" }));
     expect(
@@ -1163,7 +1163,7 @@ describe("the sheets", () => {
     const { user } = show(<FactSheet slug={SLUG} id={FACT} />, {
       [`GET ${base}/claims/${FACT}`]: [200, own],
     });
-    expect(await screen.findByRole("button", { name: "Elle düzelt" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Düzelt" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Düzeltici'ye anlat" }));
     expect(screen.getByRole("form", { name: "Düzeltici'ye anlat" })).toBeTruthy();
     await screen.findByRole("option", { name: "Fit" });

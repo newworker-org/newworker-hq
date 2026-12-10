@@ -9,7 +9,7 @@ import { MarkedText } from "../sheets/blocks.js";
 import { TrustMark, tidy } from "../sheets/parts.js";
 import { findQuote } from "../sheets/quote.js";
 import type { ClaimSheetData } from "../sheets/types.js";
-import { dayWords, period, TRUST_WORD } from "../sheets/words.js";
+import { dayWords, period, TRUST_WORD, WORDS } from "../sheets/words.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { readDates } from "../ui/read-dates.js";
@@ -116,7 +116,7 @@ export function Compare({
           {readDates(claim.body)}
         </p>
         <p className="num text-grey-5">
-          {W.validFor}: {period(claim.true_from, claim.true_to)}
+          {WORDS.trueDuring}: {period(claim.true_from, claim.true_to)}
         </p>
         {look.wide && <Proof claim={claim} />}
         {claim.source && (
@@ -148,7 +148,7 @@ export function Compare({
                 {readDates(olderClaim.body)}
               </p>
               <p className="num text-grey-5">
-                {W.validFor}: {period(olderClaim.true_from, olderClaim.true_to)}
+                {WORDS.trueDuring}: {period(olderClaim.true_from, olderClaim.true_to)}
               </p>
               {look.wide && <Proof claim={olderClaim} />}
               {extra > 0 && <p className="num text-grey-5">{W.moreOlder(extra)}</p>}

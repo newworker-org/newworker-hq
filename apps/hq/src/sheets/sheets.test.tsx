@@ -352,14 +352,14 @@ describe("the bilgi sheet and the fix by hand", () => {
       ],
     });
     const panel = side();
-    await page.user.click(within(panel).getByRole("button", { name: "Elle düzelt" }));
+    await page.user.click(within(panel).getByRole("button", { name: "Düzelt" }));
     const form = within(panel).getByRole("form", { name: "Bilgiyi düzelt" });
     const save = within(form).getByRole("button", { name: "Kaydet" });
     expect(save.getAttribute("aria-disabled")).toBe("true");
     const field = within(form).getByRole("textbox", { name: /^Bilgi/ });
     await page.user.clear(field);
     await page.user.type(field, "Örnek Kimya, sözleşmeyi uzattı.");
-    await page.user.type(within(form).getByLabelText("Bitiş günü"), "2027-03-31");
+    await page.user.type(within(form).getByLabelText("Bitiş günü"), "31.03.2027");
     await page.user.click(save);
     await waitFor(() =>
       expect(page.calls.find((c) => c.call.startsWith("POST"))?.body).toEqual({
@@ -390,7 +390,7 @@ describe("the bilgi sheet and the fix by hand", () => {
       [`POST /api/brains/${SLUG}/claims/${FACT}/replace`]: [status, error],
     });
     const panel = side();
-    await page.user.click(within(panel).getByRole("button", { name: "Elle düzelt" }));
+    await page.user.click(within(panel).getByRole("button", { name: "Düzelt" }));
     const field = within(panel).getByRole("textbox", { name: /^Bilgi/ });
     await page.user.type(field, " Ek.");
     await page.user.click(within(panel).getByRole("button", { name: "Kaydet" }));
@@ -420,7 +420,7 @@ describe("the bilgi sheet and the fix by hand", () => {
 
     it("a changed body with the short line untouched empties the short field, says so, and sends no short", async () => {
       const page = await viaThing(replied());
-      await page.user.click(within(side()).getByRole("button", { name: "Elle düzelt" }));
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
       const short = within(side()).getByLabelText(/^Kısa hali/) as HTMLInputElement;
       expect(short.value).toBe("Sözleşme yenilenecek");
       await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
@@ -435,7 +435,7 @@ describe("the bilgi sheet and the fix by hand", () => {
 
     it("a short line the person typed is sent", async () => {
       const page = await viaThing(replied());
-      await page.user.click(within(side()).getByRole("button", { name: "Elle düzelt" }));
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
       await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
       await page.user.type(within(side()).getByLabelText(/^Kısa hali/), "Örnek kısa");
       expect(within(side()).queryByText(/yeni metinden yazılacak/)).toBeNull();
@@ -446,7 +446,7 @@ describe("the bilgi sheet and the fix by hand", () => {
 
     it("an empty body says why, moves the focus to the line and sends nothing", async () => {
       const page = await viaThing(replied());
-      await page.user.click(within(side()).getByRole("button", { name: "Elle düzelt" }));
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
       await page.user.clear(within(side()).getByRole("textbox", { name: /^Bilgi/ }));
       const alert = await within(side()).findByRole("alert");
       expect(alert.textContent).toBe("Bilgi boş olamaz.");
@@ -460,7 +460,7 @@ describe("the bilgi sheet and the fix by hand", () => {
       const page = await viaThing(
         replied({ [`POST /api/brains/${SLUG}/claims/${FACT}/replace`]: slow.reply }),
       );
-      await page.user.click(within(side()).getByRole("button", { name: "Elle düzelt" }));
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
       await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
       const save = within(side()).getByRole("button", { name: "Kaydet" });
       fireEvent.click(save);
@@ -481,7 +481,7 @@ describe("the bilgi sheet and the fix by hand", () => {
 
     it("after Kaydet the new bilgi says Elle düzeltildi and not Onaysız", async () => {
       const page = await viaThing(replied());
-      await page.user.click(within(side()).getByRole("button", { name: "Elle düzelt" }));
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
       await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
       await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
       await within(side()).findByText("Elle düzeltildi");
@@ -494,7 +494,7 @@ describe("the bilgi sheet and the fix by hand", () => {
           [`${base}/claims/${FACT_NEW}`]: [200, claim({ id: FACT_NEW, trust: "checked" })],
         }),
       );
-      await page.user.click(within(side()).getByRole("button", { name: "Elle düzelt" }));
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
       await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
       await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
       await within(side()).findByText("Elle düzeltildi");
@@ -504,16 +504,16 @@ describe("the bilgi sheet and the fix by hand", () => {
   it("Esc cancels the form and leaves the panel open", async () => {
     const page = await viaThing(factOnly());
     const panel = side();
-    await page.user.click(within(panel).getByRole("button", { name: "Elle düzelt" }));
+    await page.user.click(within(panel).getByRole("button", { name: "Düzelt" }));
     await page.user.keyboard("{Escape}");
     expect(within(panel).queryByRole("form")).toBeNull();
-    expect(within(panel).getByRole("button", { name: "Elle düzelt" })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Düzelt" })).toBeTruthy();
     expect(panel.getAttribute("data-open")).toBe("true");
   });
 
   it("has no Düzelt on a superseded bilgi, and says it is Eskidi", async () => {
     await viaThing(factOnly({}, claim({ state: "superseded" })));
-    expect(within(side()).queryByRole("button", { name: "Elle düzelt" })).toBeNull();
+    expect(within(side()).queryByRole("button", { name: "Düzelt" })).toBeNull();
     expect(within(side()).getByText("Eskidi")).toBeTruthy();
   });
 
@@ -522,7 +522,7 @@ describe("the bilgi sheet and the fix by hand", () => {
       ...factOnly(),
       [base]: [200, { ...brain, brain: { ...brain.brain, life: "archived" } }],
     });
-    expect(within(side()).queryByRole("button", { name: "Elle düzelt" })).toBeNull();
+    expect(within(side()).queryByRole("button", { name: "Düzelt" })).toBeNull();
   });
 
   describe("the cut of a long text is measured", () => {
@@ -566,8 +566,8 @@ describe("the bilgi sheet and the fix by hand", () => {
       ],
       [`${base}/claims/${FACT_NEW}`]: [200, claim({ id: FACT_NEW, trust: "draft" })],
     });
-    await page.user.click(within(side()).getByRole("button", { name: "Elle düzelt" }));
-    await page.user.type(within(side()).getByLabelText("Bitiş günü"), "2027-03-31");
+    await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+    await page.user.type(within(side()).getByLabelText("Bitiş günü"), "31.03.2027");
     await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
     await waitFor(() =>
       expect(page.calls.find((c) => c.call.startsWith("POST"))?.body).toEqual({
@@ -580,7 +580,7 @@ describe("the bilgi sheet and the fix by hand", () => {
 
   it("a body over the contract's limit is not sent, says so in its own line and keeps the text", async () => {
     const page = await viaThing(factOnly());
-    await page.user.click(within(side()).getByRole("button", { name: "Elle düzelt" }));
+    await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
     const field = within(side()).getByRole("textbox", { name: /^Bilgi/ }) as HTMLTextAreaElement;
     const max = replaceBody.shape.body.maxLength as number;
     expect(field.getAttribute("maxlength")).toBe(String(max));
@@ -598,7 +598,7 @@ describe("the bilgi sheet and the fix by hand", () => {
 
   it("a short line over 48 or dates the wrong way round block Kaydet", async () => {
     const page = await viaThing(factOnly());
-    await page.user.click(within(side()).getByRole("button", { name: "Elle düzelt" }));
+    await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
     const save = within(side()).getByRole("button", { name: "Kaydet" });
     fireEvent.change(within(side()).getByLabelText(/^Kısa hali/), {
       target: { value: "k".repeat(49) },
@@ -609,7 +609,7 @@ describe("the bilgi sheet and the fix by hand", () => {
     expect(save.getAttribute("aria-disabled")).toBe("true");
     fireEvent.change(within(side()).getByLabelText(/^Kısa hali/), { target: { value: "Kısa" } });
     fireEvent.change(within(side()).getByLabelText("Bitiş günü"), {
-      target: { value: "2026-01-01" },
+      target: { value: "01.01.2026" },
     });
     expect((await within(side()).findByRole("alert")).textContent).toBe(
       "Bitiş günü başlangıçtan önce olamaz.",
@@ -627,7 +627,7 @@ describe("the bilgi sheet and the fix by hand", () => {
         }),
       [`POST /api/brains/${SLUG}/claims/${FACT}/replace`]: [400, { error: "bad_request" }],
     });
-    await page.user.click(within(side()).getByRole("button", { name: "Elle düzelt" }));
+    await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
     await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
     await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
     expect(await within(side()).findByText("Eskidi")).toBeTruthy();
@@ -642,7 +642,7 @@ describe("the bilgi sheet and the fix by hand", () => {
       ...factOnly(),
       [`POST /api/brains/${SLUG}/claims/${FACT}/replace`]: [403, { error: "cross_site" }],
     });
-    await page.user.click(within(side()).getByRole("button", { name: "Elle düzelt" }));
+    await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
     await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
     await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
     expect((await within(side()).findByRole("alert")).textContent).toMatch(/reddedildi/);
@@ -651,15 +651,13 @@ describe("the bilgi sheet and the fix by hand", () => {
   it("focus goes back to Düzelt after Esc and after Vazgeç, so the next Esc is not the panel's", async () => {
     const page = await viaThing(factOnly());
     for (const leave of ["{Escape}", "vazgec"]) {
-      await page.user.click(within(side()).getByRole("button", { name: "Elle düzelt" }));
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
       expect(document.activeElement?.tagName).toBe("TEXTAREA");
       if (leave === "vazgec")
         await page.user.click(within(side()).getByRole("button", { name: "Vazgeç" }));
       else await page.user.keyboard(leave);
       await waitFor(() =>
-        expect(document.activeElement).toBe(
-          within(side()).getByRole("button", { name: "Elle düzelt" }),
-        ),
+        expect(document.activeElement).toBe(within(side()).getByRole("button", { name: "Düzelt" })),
       );
     }
     expect(side().getAttribute("data-open")).toBe("true");
@@ -679,14 +677,12 @@ describe("the bilgi sheet and the fix by hand", () => {
         claim({ id: FACT_NEW, body: "Örnek yeni söz.", trust: "draft" }),
       ],
     });
-    await page.user.click(within(side()).getByRole("button", { name: "Elle düzelt" }));
+    await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
     await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
     await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
     await within(side()).findByText("Elle düzeltildi");
     await waitFor(() =>
-      expect(document.activeElement).toBe(
-        within(side()).getByRole("button", { name: "Elle düzelt" }),
-      ),
+      expect(document.activeElement).toBe(within(side()).getByRole("button", { name: "Düzelt" })),
     );
   });
 
@@ -821,7 +817,9 @@ describe("who wrote the bilgi, what it replaced, and personal data", () => {
         ],
       },
     );
-    expect(within(side()).getByRole("button", { name: "Konu: Örnek Kimya" })).toBeTruthy();
+    // Opened from the topic's sheet: the back line names the topic, so the sheet does not name it twice.
+    expect(within(side()).getByRole("button", { name: /^Geri.*Örnek Kimya/ })).toBeTruthy();
+    expect(within(side()).queryByRole("button", { name: "Konu: Örnek Kimya" })).toBeNull();
     await page.user.click(within(side()).getByRole("button", { name: "Önceki hâli" }));
     await within(side()).findByText("Eski metin.");
     await page.user.click(within(side()).getByRole("button", { name: /^Geri/ }));
@@ -1205,6 +1203,15 @@ describe("the sheet in its new order (W5.1)", () => {
     expect(within(side()).queryByRole("button", { name: "Önceki bilgi" })).toBeNull();
   });
 
+  it("the arrows and E act only for the sheet: not with the focus outside the side panel", async () => {
+    const page = await openFact(2);
+    await within(side()).findByRole("navigation", { name: "Konunun bilgileri: 2 / 3" });
+    screen.getByRole("button", { name: "Grupları aç veya kapat" }).focus();
+    await page.user.keyboard("{ArrowRight}e");
+    expect(within(side()).getByText("Örnek Kimya bilgisi 2.")).toBeTruthy();
+    expect(within(side()).queryByRole("textbox", { name: /^Bilgi/ })).toBeNull();
+  });
+
   it("opens Düzelt in place with the app's key for Düzelt, and the arrows rest while it is open", async () => {
     const page = await openFact(2);
     await within(side()).findByRole("navigation", { name: "Konunun bilgileri: 2 / 3" });
@@ -1250,9 +1257,15 @@ describe("the sheet in its new order (W5.1)", () => {
     const block = within(panel).getByRole("region", { name: "Bununla çelişiyor" });
     expect(await within(block).findByText("Örnek Kimya bilgisinin eski hâli.")).toBeTruthy();
     expect(await within(block).findByText("Örnek eski sözleşme.pdf · 12.01.2025")).toBeTruthy();
-    await page.user.click(within(block).getByRole("button", { name: "Çelişkiyi çöz" }));
+    // One Çelişkiyi çöz on the sheet, in its foot; the block itself opens the window too.
+    expect(within(panel).getAllByRole("button", { name: "Çelişkiyi çöz" })).toHaveLength(1);
+    await page.user.click(within(block).getByRole("button", { name: /Bununla çelişiyor/ }));
     const win = await screen.findByRole("dialog", { name: "Çelişki" });
     expect(await within(win).findByRole("button", { name: /İkisi de doğru/ })).toBeTruthy();
     expect(within(win).getByText("Örnek Kimya bilgisinin eski hâli.")).toBeTruthy();
+    // Esc closes the window and leaves the sheet beside the Map.
+    await page.user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(within(side()).getByText("Örnek Kimya bilgisi 2.")).toBeTruthy();
   });
 });

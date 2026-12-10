@@ -6,6 +6,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { brainQuery } from "../api/queries.js";
 import { CompareLook } from "../waiting/Compare.js";
+import { useHold } from "../waiting/hold.js";
 import { ItemBody, useDecisionOutcome } from "../waiting/Item.js";
 import type { QueueLine } from "../waiting/types.js";
 import { Middle } from "./Middle.js";
@@ -28,15 +29,20 @@ export function ClashWindow({
 }) {
   const brain = useQuery(brainQuery(slug)).data?.brain.name ?? null;
   useDecisionOutcome(`item:${line.id}`, { done: onClose });
+  // While a decision is held (10 s), its Geri al stands in this window: the window stays until it lands.
+  const hold = useHold(`item:${line.id}`);
+  const holding = hold !== null && hold.phase !== "failed";
+  const stay = () => {};
   return (
     <Middle
       title={WORDS.clashTitle}
       sub={[brain, topic].filter((x) => x !== null).join(" · ") || undefined}
-      onClose={onClose}
+      onClose={holding ? stay : onClose}
     >
-      <div className="grid gap-5">
-        <p className="text-grey-6">{WORDS.clashLead}</p>
-        <CompareLook.Provider value={{ wide: true, openSource: onSource }}>
+      {/* The line's decisions (its last part) stand in a row across the window under a line, apart
+          from the two sides, as the source window's foot does. */}
+      <div className="[&>div]:gap-6 [&>div>*:last-child]:-mx-5 [&>div>*:last-child]:border-t [&>div>*:last-child]:border-grey-2 [&>div>*:last-child]:px-5 [&>div>*:last-child]:pt-4">
+        <CompareLook.Provider value={{ wide: true, openSource: holding ? stay : onSource }}>
           <ItemBody line={line} inGroup />
         </CompareLook.Provider>
       </div>
