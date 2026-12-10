@@ -1,9 +1,10 @@
-// The sheet behind a dot: the thing's name, its group and area, its bilgi by kind, its ties and
-// its holes, and its latest report's lead. GET things/:id (C3). A press on a row opens the bilgi.
+// The sheet behind a dot: the thing's name, its group and area, then never less than its card on the
+// Map: the counts of bilgi, ties and open questions, the whole lead, the ties; then the queue, the bilgi
+// by kind and the holes. GET things/:id (C3). A press on a row opens the bilgi.
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api/client.js";
 import { brainQuery, mapQuery, thingQuery, useAsked } from "../api/queries.js";
 import { frameKind } from "../frame/kind.js";
@@ -12,8 +13,10 @@ import { AREA_BG, pick } from "../map/colours.js";
 import { forView } from "../map/place.js";
 import { WORDS as REPORT_WORDS } from "../reports/words.js";
 import { usePanel } from "../shell/panel.js";
+import { Button } from "../ui/parts/Button.js";
 import { Failed } from "../ui/states.js";
-import { Cut, Fold, label, ReadOn, type ReadState, TrustMark, Waiting } from "./parts.js";
+import { Fold, label, ReadOn, type ReadState, TrustMark, Waiting } from "./parts.js";
+import { runs, walkOrder } from "./run.js";
 import type { ClaimKind, ClaimRef } from "./types.js";
 import { KIND_GROUP, WORDS } from "./words.js";
 
@@ -40,6 +43,8 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
     state: "idle",
   });
   const reading: ReadState = readState.of === sheet ? readState.state : "idle";
+  // A topic's sheet on screen means no queue is being walked: one left open by the back line ends here.
+  useEffect(() => runs.reset(), []);
   const setReading = (state: ReadState) => setReadState({ of: sheet, state });
   if (sheet === undefined) return <Waiting asked={asked} />;
 
@@ -98,6 +103,9 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
   };
 
   const openFact = (c: ClaimRef) => panel.open("fact", { slug, id: c.id });
+  // Sırayla bak: the topic's drafts among the rows read so far, in the sheet's order. Old facts and
+  // unknowns have no queue: the rows carry no state, and an unknown has no sheet of its own.
+  const drafts = walkOrder(shownRows).filter((c) => c.trust === "draft");
 
   return (
     <div className="grid gap-5">
@@ -128,26 +136,40 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
         </div>
       </header>
 
-      <p className="text-name text-grey-6">
+      {/* The sheet never says less than the topic's card on the Map: the same three numbers, the
+          whole lead, the ties, then the queue and the facts. */}
+      <p className="flex flex-wrap gap-x-4 gap-y-1 text-name text-grey-6">
         {/* A Map older than the rows (a drop just landed) would say fewer than are listed: then the
             loaded count stands, never a figure that the rows under it contradict. */}
-        {known === undefined || known < shownRows.length ? (
-          <>
-            <b className="num font-medium text-paper">{WORDS.count(shownRows.length)}</b>
-            {cursor !== null && <span> {WORDS.loaded}</span>}
-          </>
-        ) : (
-          <>
-            <b className="num font-medium text-paper">{WORDS.count(known)}</b>
-            {known > shownRows.length && <span> · {WORDS.firstOnly(shownRows.length)}</span>}
-          </>
-        )}
+        <span>
+          {known === undefined || known < shownRows.length ? (
+            <>
+              <b className="num font-medium text-paper">{WORDS.count(shownRows.length)}</b>
+              {cursor !== null && <span> {WORDS.loaded}</span>}
+            </>
+          ) : (
+            <>
+              <b className="num font-medium text-paper">{WORDS.count(known)}</b>
+              {known > shownRows.length && <span> · {WORDS.firstOnly(shownRows.length)}</span>}
+            </>
+          )}
+        </span>
+        <span>
+          <b className="num font-medium text-paper">{ties.length.toLocaleString("tr-TR")}</b>{" "}
+          {WORDS.tieCount}
+        </span>
+        <span>
+          <b className="num font-medium text-paper">{holes.length.toLocaleString("tr-TR")}</b>{" "}
+          {WORDS.openCount}
+        </span>
       </p>
 
       {report !== null && (
         <section aria-label={WORDS.latestReport} className="grid gap-1 border-t border-grey-2 pt-3">
           <h4 className={label}>{WORDS.latestReport}</h4>
-          <Cut text={report.body.lead.text} className="text-name leading-normal text-grey-6" />
+          <p className="text-name leading-normal break-words whitespace-pre-line text-grey-6">
+            {report.body.lead.text}
+          </p>
           <Link
             to="/brains/$slug/reports/thing/$id"
             params={{ slug, id }}
@@ -165,6 +187,47 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
         >
           {REPORT_WORDS.thingPage}
         </Link>
+      )}
+
+      {ties.length > 0 && (
+        <section aria-label={WORDS.ties} className="grid gap-1 border-t border-grey-2 pt-3">
+          <h4 className={label}>
+            {WORDS.ties} · <span className="num">{ties.length}</span>
+          </h4>
+          <Fold
+            items={ties}
+            row={(t) => (
+              <li key={`${t.claim_id}`}>
+                <button
+                  type="button"
+                  onClick={() => panel.open("thing", { slug, id: t.other.id, name: t.other.name })}
+                  className="group flex w-full cursor-pointer items-baseline gap-2.5 py-1 text-left text-name"
+                >
+                  <span className="min-w-0 flex-1 break-words group-hover:underline">
+                    {t.other.name}
+                  </span>
+                  <span className="text-num text-grey-5">{t.relation}</span>
+                </button>
+              </li>
+            )}
+          />
+        </section>
+      )}
+
+      {drafts.length > 0 && (
+        <div>
+          <Button
+            kind="quiet"
+            label={WORDS.runStart(drafts.length)}
+            onPress={() =>
+              runs.start(panel, {
+                slug,
+                thing: { id: thing.id, name: thing.name },
+                ids: drafts.map((c) => c.id),
+              })
+            }
+          />
+        </div>
       )}
 
       {shownRows.length === 0 && (
@@ -203,31 +266,6 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
       ))}
 
       {cursor !== null && <ReadOn label={WORDS.moreClaims} state={reading} onPress={readOn} />}
-
-      {ties.length > 0 && (
-        <section aria-label={WORDS.ties} className="grid gap-1 border-t border-grey-2 pt-3">
-          <h4 className={label}>
-            {WORDS.ties} · <span className="num">{ties.length}</span>
-          </h4>
-          <Fold
-            items={ties}
-            row={(t) => (
-              <li key={`${t.claim_id}`}>
-                <button
-                  type="button"
-                  onClick={() => panel.open("thing", { slug, id: t.other.id, name: t.other.name })}
-                  className="group flex w-full cursor-pointer items-baseline gap-2.5 py-1 text-left text-name"
-                >
-                  <span className="min-w-0 flex-1 break-words group-hover:underline">
-                    {t.other.name}
-                  </span>
-                  <span className="text-num text-grey-5">{t.relation}</span>
-                </button>
-              </li>
-            )}
-          />
-        </section>
-      )}
 
       {holes.length > 0 && (
         <section aria-label={WORDS.gaps} className="grid gap-1 border-t border-grey-2 pt-3">

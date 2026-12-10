@@ -21,6 +21,10 @@ const KIND: Record<ButtonKind, string> = {
   danger: "border-risk text-paper hov:bg-grey-2 prs:bg-grey-3 data-[st^=loading]:text-grey-5",
 };
 
+// A pressed (switched on) quiet button: the paper edge and word, apart from hover's grey fill.
+const QUIET_ON =
+  "border-paper text-paper hov:bg-grey-2 prs:bg-grey-3 data-[st^=loading]:text-grey-5";
+
 const SIZE: Record<Size, { box: string; square: string }> = {
   S: { box: "h-6 px-3", square: "size-6" },
   M: { box: "h-8 px-3", square: "size-8" },
@@ -47,6 +51,10 @@ export type ButtonProps = {
   /** The result word it may show later: the button is as wide as it from the start. */
   reserve?: string;
   force?: State;
+  /** A switch button: on or off, read out as pressed. Drawn apart from hover. */
+  pressed?: boolean;
+  /** A button that folds something: open or closed, read out as expanded. */
+  expanded?: boolean;
   type?: "button" | "submit";
   /** An address: the button is a link (Tam sayfa), drawn the same. */
   href?: string;
@@ -67,6 +75,8 @@ export function Button({
   done,
   reserve,
   force,
+  pressed,
+  expanded,
   type = "button",
   href,
   className = "",
@@ -97,6 +107,8 @@ export function Button({
     ...stateAttrs(now, force),
     "aria-busy": busy || undefined,
     "aria-label": isIcon ? label : undefined,
+    "aria-pressed": pressed,
+    "aria-expanded": expanded,
     onPointerDown: press.onPointerDown,
     onClick: () => {
       // A second press while it works does nothing (Linear).
@@ -104,7 +116,7 @@ export function Button({
     },
     className: `lbl relative inline-grid flex-none cursor-pointer place-items-center border select-none ${
       isIcon ? SIZE[size].square : SIZE[size].box
-    } ${KIND[kind]} ${look.motion} ${look.focus} ${shownError ? "border-risk" : ""} ${className}`,
+    } ${pressed && kind === "quiet" ? QUIET_ON : KIND[kind]} ${look.motion} ${look.focus} ${shownError ? "border-risk" : ""} ${className}`,
   };
   const inner = (
     <>

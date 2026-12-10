@@ -78,6 +78,8 @@ export function withOurFields(
       if (field.state === "confirmed") continue;
       field.value = value;
       field.state = "ours";
+      // A value our team typed rests on nobody's fact (contract line C4): the found value's list goes with it.
+      delete field.claims;
       continue;
     }
     card.groups

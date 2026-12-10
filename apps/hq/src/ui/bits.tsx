@@ -162,15 +162,21 @@ export const middle = "mx-auto max-w-page wide:mr-auto wide:page-left";
 export function Page({
   title,
   action,
+  wide = false,
   children,
 }: {
   title: string;
   action?: ReactNode;
+  /** A page of a table: up to 1680 wide, 24 px at the sides, not the 1168 middle. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   useTitle(title);
   return (
-    <div data-middle="" className={`${middle} grid gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter`}>
+    <div
+      data-middle=""
+      className={`${wide ? "mx-auto max-w-[1680px]" : middle} grid gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter`}
+    >
       <div className="flex min-h-7 items-end justify-between gap-4">
         <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">{title}</H1>
         {action}

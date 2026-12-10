@@ -1,5 +1,5 @@
 import type { BrainCard } from "@hq/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import {
@@ -15,80 +15,325 @@ import {
 
 const h1 = () => screen.getByRole("heading", { level: 1, hidden: true }).textContent;
 
+const withPhase = (name: string, rest: Partial<BrainCard>): BrainCard => {
+  const found = sample.brains.find((b) => b.name === name) as BrainCard;
+  return { ...found, ...rest };
+};
+
+const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+
+const listing: Replies = {
+  ...signedIn,
+  "GET /api/brains": [
+    200,
+    {
+      brains: [
+        { ...sample.own, files: 5 },
+        withPhase("Örnek Danışmanlık", { phase: "P2", sector: "Consulting", files: 3, holes: 4 }),
+        withPhase("Örnek Enerji", {
+          phase: "P1",
+          sector: "Energy",
+          claims: 23000,
+          waiting: 2,
+          next_step: { item: "p1-siparis", owner: "them", since: day(6) },
+        }),
+        withPhase("Örnek Lojistik", { phase: "P4", sector: "Logistics", waiting: 1 }),
+        withPhase("Örnek Arşiv", { life: "archived", phase: "P3" }),
+      ],
+    },
+  ],
+};
+
+const rowOf = (name: string) =>
+  within(screen.getByRole("table"))
+    .getByRole("link", { name })
+    .closest("tr") as HTMLTableRowElement;
+const cellsOf = (name: string) => Array.from(rowOf(name).cells, (c) => c.textContent);
+
 describe("Brains", () => {
-  it("groups the other Brains by state, lists our own first, and does not count archived ones", async () => {
-    // The sample meetings are in 2026. In another year the rows would show the year.
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 26) });
-    open("/brains");
+  it("pins our own Brain as the first row of the table, then the groups in phase order", async () => {
+    open("/brains", listing);
+    const own = await screen.findByRole("link", { name: "newworker" });
+    expect(own.getAttribute("href")).toBe("/map");
+    const table = screen.getByRole("table");
+    expect(table.contains(own)).toBe(true);
+    const bodies = table.querySelectorAll("tbody");
+    expect(bodies[0]?.contains(own)).toBe(true);
+    // The track is above the table.
+    const track = screen.getByRole("button", { name: /^P0 / });
+    expect(track.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const heads = within(table)
+      .getAllByRole("rowgroup")
+      .slice(2)
+      .map((g) => g.querySelector("th")?.textContent);
+    expect(heads[0]).toMatch(/^P1 · Görüşüldü 1 Beyin2 karar bekliyor$/);
+    expect(heads[1]).toBe("P2 · Açıldı 1 Beyin");
+    expect(heads[2]).toMatch(/^P4 · Sınanıyor 1 Beyin1 karar bekliyor$/);
+    expect(screen.queryByText("Örnek Arşiv")).toBeNull();
+  });
+
+  it("says in one line how many companies are on their way and how many wait for me", async () => {
+    open("/brains", listing);
+    await screen.findByRole("table");
+    expect(screen.getByText("3 şirket yolda. 2 tanesi kararınızı bekliyor.")).toBeTruthy();
+  });
+
+  it("leaves out the second sentence when none waits", async () => {
+    open("/brains", {
+      ...signedIn,
+      "GET /api/brains": [
+        200,
+        { brains: [sample.own, withPhase("Örnek Enerji", { phase: "P1", waiting: 0 })] },
+      ],
+    });
+    expect(await screen.findByText("1 şirket yolda.")).toBeTruthy();
+  });
+
+  it("has the columns in the brief's order and no Sağlık column", async () => {
+    open("/brains", listing);
     const table = within(await screen.findByRole("table"));
-    const groups = table.getAllByRole("rowgroup").slice(1);
-    const names = groups.map((group) =>
-      within(group)
-        .getAllByRole("row")
-        .map((row) => (row.querySelector("a") ?? row)?.textContent),
-    );
-    expect(names).toEqual([
-      ["Bizim Beynimiz1", "newworker"],
-      ["Müşteriler1", "Örnek Lojistik"],
-      ["Adaylar1", "Örnek Enerji"],
-      ["Hedefler2", "Örnek Danışmanlık", "Örnek Yapı"],
-      ["Sektör Beyinleri1", "Örnek Sektör"],
+    expect(table.getAllByRole("columnheader").map((c) => c.textContent)).toEqual([
+      "Şirket",
+      "Sektör",
+      "Bilgi",
+      "Bilinmeyen",
+      "Dosya",
+      "Sıradaki adım",
+      "Son hareket",
+      "Sizi bekleyen",
     ]);
-    expect(table.queryByText(sample.own.name)).toBeNull();
-    expect(table.queryByText("Örnek Arşiv")).toBeNull();
-    // The old "gaps" count is gone: the only such column is BOŞLUK, the Map's number.
-    expect(screen.getByRole("table").textContent).not.toMatch(/gaps?/i);
-    const row = table.getByRole("link", { name: "Örnek Enerji" }).closest("tr");
-    expect(Array.from(row?.cells ?? [], (c) => c.textContent)).toEqual([
-      "",
-      "Örnek Enerji",
+    expect(screen.queryByText(/Sağlık|İzle|Zayıf/)).toBeNull();
+  });
+
+  it("writes a row from the card, with a dash for what the card does not say", async () => {
+    open("/brains", listing);
+    await screen.findByRole("table");
+    const enerji = cellsOf("Örnek Enerji");
+    expect(enerji[0]).toBe("Örnek Enerji");
+    expect(enerji[1]).toBe("Energy");
+    expect(enerji.slice(2, 5)).toEqual(["23.000", "—", "—"]);
+    expect(enerji[5]).toBe("Sipariş formu imzasıonlarda6 gün");
+    expect(enerji[7]).toBe("2 karar");
+    const dan = cellsOf("Örnek Danışmanlık");
+    expect(dan[5]).toBe("—");
+    expect(dan.slice(2, 5)).toEqual(["11", "4", "3"]);
+    expect(dan[7]).toBe("—");
+  });
+
+  it("writes our own row with the same columns, and leaves it out of the counts as the status line does", async () => {
+    open("/brains", {
+      ...signedIn,
+      "GET /api/brains": [
+        200,
+        {
+          brains: [
+            { ...sample.own, files: 5, waiting: 2 },
+            withPhase("Örnek Enerji", { phase: "P1", waiting: 1 }),
+          ],
+        },
+      ],
+    });
+    await screen.findByRole("table");
+    const own = cellsOf("newworker");
+    expect(own[1]).toBe("Kendi Beynimiz");
+    expect(own[4]).toBe("5");
+    expect(own[7]).toBe("2 karar");
+    // Ours waits too, but the button counts the companies, as the status line and "N / M" do.
+    expect(screen.getByRole("button", { name: "Beni bekleyen · 1" })).toBeTruthy();
+    expect(screen.getByText(/1 tanesi kararınızı bekliyor/)).toBeTruthy();
+  });
+
+  it("counts the Brains in each phase and says how many decisions wait", async () => {
+    open("/brains", listing);
+    await screen.findByRole("table");
+    expect(screen.getByRole("button", { name: "P0 Aday 0" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "P1 Görüşüldü 1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "P5 Çalışıyor 0" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Beni bekleyen · 2" })).toBeTruthy();
+    expect(screen.getByText("3 / 3 Beyin")).toBeTruthy();
+  });
+
+  it("a press on a phase filters the rows, and a second press clears it", async () => {
+    const { user } = open("/brains", listing);
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "P2 Açıldı 1" }));
+    expect(screen.getByText("1 / 3 Beyin")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Örnek Enerji" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Örnek Danışmanlık" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "P2 Açıldı 1" }));
+    expect(screen.getByText("3 / 3 Beyin")).toBeTruthy();
+  });
+
+  it("searches by name with Turkish case folding, and filters the ones that wait for me", async () => {
+    const { user } = open("/brains", listing);
+    await screen.findByRole("table");
+    await user.type(screen.getByRole("textbox", { name: "Şirket ara" }), "LOJİSTİK");
+    expect(screen.getByText("1 / 3 Beyin")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Örnek Lojistik" })).toBeTruthy();
+    await user.clear(screen.getByRole("textbox", { name: "Şirket ara" }));
+    await user.click(screen.getByRole("button", { name: "Beni bekleyen · 2" }));
+    expect(screen.getByText("2 / 3 Beyin")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Örnek Danışmanlık" })).toBeNull();
+  });
+
+  it("filters by a sector taken from the sectors present", async () => {
+    const { user } = open("/brains", listing);
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Sektör: hepsi" }));
+    expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual([
+      "Hepsi",
+      "Consulting",
       "Energy",
-      "17 bilgi",
-      "–",
-      "Pzt 30 Kas",
+      "Logistics",
     ]);
+    await user.click(screen.getByRole("menuitem", { name: "Energy" }));
+    expect(screen.getByText("1 / 3 Beyin")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sektör: Energy" })).toBeTruthy();
   });
 
-  it("shows the card's holes in the BOŞLUK column, and a dash without the field", async () => {
-    const [a, b] = sample.brains.filter((x) => x.state === "target" && x.life === "active") as [
-      BrainCard,
-      BrainCard,
-    ];
+  it("a group folds on a press and unfolds on the next", async () => {
+    const { user } = open("/brains", listing);
+    await screen.findByRole("table");
+    const head = screen.getByRole("button", { name: "P1 · Görüşüldü 1 Beyin" });
+    await user.click(head);
+    expect(screen.queryByRole("link", { name: "Örnek Enerji" })).toBeNull();
+    await user.click(head);
+    expect(screen.getByRole("link", { name: "Örnek Enerji" })).toBeTruthy();
+  });
+
+  it("the first day: six empty tiles, then one sentence and the one action", async () => {
+    const { user } = open("/brains", {
+      ...signedIn,
+      "GET /api/brains": [200, { brains: [sample.own] }],
+    });
+    expect(await screen.findByRole("link", { name: "newworker" })).toBeTruthy();
+    for (const name of ["P0 Aday 0", "P5 Çalışıyor 0"]) {
+      const tile = screen.getByRole("button", { name });
+      expect(tile).toHaveProperty("disabled", true);
+    }
+    expect(screen.queryByRole("textbox", { name: "Şirket ara" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Yeni Beyin" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "İlk şirketi araştır" }));
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+  });
+
+  it("says which tile and which button are pressed, and which group is open", async () => {
+    const { user } = open("/brains", listing);
+    await screen.findByRole("table");
+    const tile = screen.getByRole("button", { name: "P2 Açıldı 1" });
+    expect(tile.getAttribute("aria-pressed")).toBe("false");
+    await user.click(tile);
+    expect(tile.getAttribute("aria-pressed")).toBe("true");
+    const need = screen.getByRole("button", { name: "Beni bekleyen · 2" });
+    expect(need.getAttribute("aria-pressed")).toBe("false");
+    await user.click(need);
+    expect(need.getAttribute("aria-pressed")).toBe("true");
+    await user.click(tile);
+    await user.click(need);
+    const head = screen.getByRole("button", { name: "P1 · Görüşüldü 1 Beyin" });
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    await user.click(head);
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("finds a company by a search with i for ı, and the label is for screen readers only", async () => {
+    const { user } = open("/brains", {
+      ...signedIn,
+      "GET /api/brains": [
+        200,
+        { brains: [sample.own, withPhase("Örnek Enerji", { name: "Örnek IT", phase: "P1" })] },
+      ],
+    });
+    await screen.findByRole("table");
+    const box = screen.getByRole("textbox", { name: "Şirket ara" });
+    expect(box.getAttribute("placeholder")).toBe("Şirket ara");
+    expect(document.querySelector("label[for]")?.className).toContain("sr-only");
+    await user.type(box, "it");
+    expect(screen.getByRole("link", { name: "Örnek IT" })).toBeTruthy();
+  });
+
+  it("shows search matches even in a folded group", async () => {
+    const { user } = open("/brains", listing);
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "P1 · Görüşüldü 1 Beyin" }));
+    expect(screen.queryByRole("link", { name: "Örnek Enerji" })).toBeNull();
+    await user.type(screen.getByRole("textbox", { name: "Şirket ara" }), "enerji");
+    expect(screen.getByRole("link", { name: "Örnek Enerji" })).toBeTruthy();
+  });
+
+  it("when nothing matches, says so with one action that clears the search and filters", async () => {
+    const { user } = open("/brains", listing);
+    await screen.findByRole("table");
+    await user.type(screen.getByRole("textbox", { name: "Şirket ara" }), "zzz");
+    expect(screen.getByText("Bu süzgece uyan Beyin yok.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Süzgeci temizle" }));
+    expect(screen.getByText("3 / 3 Beyin")).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Şirket ara" })).toHaveProperty("value", "");
+  });
+
+  it("draws no Sektör menu when no Brain has a sector, and no Beni bekleyen when no card says waiting", async () => {
     open("/brains", {
       ...signedIn,
-      "GET /api/brains": [200, { brains: [{ ...a, holes: 1234 }, { ...b, holes: 0 }, sample.own] }],
+      "GET /api/brains": [
+        200,
+        { brains: [sample.own, withPhase("Örnek Enerji", { phase: "P1", sector: null })] },
+      ],
     });
-    const table = within(await screen.findByRole("table"));
-    expect(table.getByRole("columnheader", { name: "Boşluk" })).toBeTruthy();
-    const cellsOf = (name: string) =>
-      Array.from(
-        table.getByRole("link", { name }).closest("tr")?.cells ?? [],
-        (c) => c.textContent,
-      );
-    expect(cellsOf(a.name)[4]).toBe("1.234 boşluk");
-    expect(cellsOf(b.name)[4]).toBe("0 boşluk");
-    expect(cellsOf("newworker")[4]).toBe("–");
-    expect(screen.getByRole("table").textContent).not.toMatch(/gaps?/i);
+    await screen.findByRole("table");
+    expect(screen.queryByRole("button", { name: /^Sektör/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Beni bekleyen/ })).toBeNull();
   });
 
-  it("writes a big number with the Turkish dot", async () => {
-    const enerji = sample.brains.find(
-      (b) => b.name === "Örnek Enerji",
-    ) as (typeof sample.brains)[number];
+  it("counts the Brains with no phase in the track, so it adds up to the total", async () => {
     open("/brains", {
       ...signedIn,
-      "GET /api/brains": [200, { brains: [{ ...enerji, claims: 23000 }] }],
+      "GET /api/brains": [
+        200,
+        {
+          brains: [
+            sample.own,
+            withPhase("Örnek Enerji", { phase: "P1" }),
+            withPhase("Örnek Lojistik", { phase: null }),
+          ],
+        },
+      ],
     });
-    const table = within(await screen.findByRole("table"));
-    const row = table.getByRole("link", { name: "Örnek Enerji" }).closest("tr");
-    expect(Array.from(row?.cells ?? [], (c) => c.textContent)).toContain("23.000 bilgi");
+    await screen.findByRole("table");
+    expect(screen.getByRole("button", { name: "Aşaması yok 1" })).toBeTruthy();
+    expect(screen.getByText("2 / 2 Beyin")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Aşaması yok 1 Beyin" })).toBeTruthy();
   });
 
-  it("with only our own Brain the table shows that one row, and opens the Map", async () => {
-    open("/brains", { ...signedIn, "GET /api/brains": [200, { brains: [sample.own] }] });
-    const table = within(await screen.findByRole("table"));
-    expect(table.getByRole("link", { name: "newworker" }).getAttribute("href")).toBe("/map");
-    expect(screen.queryByText("Henüz Beyin yok. Eklediğiniz Beyinler burada görünür.")).toBeNull();
+  it("moves the clock on every minute, so 'bugün' becomes 'dün' after midnight", async () => {
+    vi.useFakeTimers({
+      toFake: ["setInterval", "clearInterval", "Date"],
+      now: new Date(2026, 11, 10, 23, 30),
+    });
+    try {
+      open("/brains", {
+        ...signedIn,
+        "GET /api/brains": [
+          200,
+          {
+            brains: [
+              sample.own,
+              withPhase("Örnek Enerji", {
+                phase: "P1",
+                updated_at: new Date(2026, 11, 10, 23, 0).toISOString(),
+              }),
+            ],
+          },
+        ],
+      });
+      await screen.findByRole("table");
+      expect(cellsOf("Örnek Enerji")[6]).toBe("bugün 23.00");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000 * 60);
+      });
+      expect(cellsOf("Örnek Enerji")[6]).toBe("dün 23.00");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says so when there is no Brain at all", async () => {
@@ -124,10 +369,12 @@ describe("Brains", () => {
   });
 
   it("without a network it says you are offline, not an empty page", async () => {
-    const { user, replies } = open("/live");
+    const { user, replies, queries } = open("/live");
     await heading();
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     delete replies["GET /api/brains"];
+    // The bottom strip read the Brains already (W2.1): the page must ask, offline.
+    queries.removeQueries({ queryKey: ["brains"], exact: true });
     await jump(user, "Beyinler");
     expect(await screen.findByText("Çevrimdışısınız.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Yeniden dene" })).toBeTruthy();
@@ -172,13 +419,15 @@ describe("one Brain", () => {
   it("an address that cannot be a slug is not found, and the HQ is not asked", async () => {
     const { calls } = open("/brains/a%2Fb");
     await headingIs("Sayfa bulunamadı");
-    // Only what the frame asks on every page: who is there, the strip's feed and the rail's jobs.
-    // Nothing about a Brain.
+    // Only what the frame asks on every page: who is there, the strip's feed, wait and numbers, and the
+    // rail's jobs. Nothing about a Brain.
     expect(calls.map((c) => c.call).sort()).toEqual([
+      "GET /api/brains",
       "GET /api/jobs",
       "GET /api/live",
       "GET /api/me",
       "GET /api/queue?state=open",
+      "GET /api/queues",
       "GET /api/teams",
     ]);
   });
@@ -274,10 +523,12 @@ describe("New Brain", () => {
     await new Promise((done) => setTimeout(done, 50));
     expect(router.state.location.pathname).toBe("/live");
     expect(h1()).toBe("Geçmiş");
-    // The list is marked old all the same: Brains asks again when they come back.
-    expect(count("GET /api/brains")).toBe(1);
-    await jump(user, "Beyinler");
+    // The list is marked old all the same: the bottom strip's numbers ask again at once (W2.1), so
+    // Beyinler has the new list when they come back.
     await waitFor(() => expect(count("GET /api/brains")).toBe(2));
+    await jump(user, "Beyinler");
+    await headingIs("Beyinler");
+    expect(count("GET /api/brains")).toBeGreaterThanOrEqual(2);
   });
 
   it("says the name is taken next to the name, until the name is changed", async () => {

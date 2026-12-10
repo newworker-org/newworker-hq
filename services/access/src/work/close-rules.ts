@@ -151,7 +151,8 @@ export function closeRequest(input: {
   );
 }
 
-export type KeptField = { group: CardGroupKey; label: string; value: string };
+/** A kept card field, and the ids of the facts it cites (refs): contract line C4 links the field to them. */
+export type KeptField = { group: CardGroupKey; label: string; value: string; refs?: string[] };
 
 /** Why code dropped a part of the reply: codes only, never words of a fact. */
 export const DROP_REASONS = [
@@ -383,7 +384,7 @@ export function readClose(
       continue;
     }
     used.add(fold(label));
-    fields.push({ group: key, label, value });
+    fields.push({ group: key, label, value, refs: [...new Set(p.refs.map((f) => f.id))] });
   }
 
   let voice: string | null = null;
@@ -432,6 +433,21 @@ const emptyCard = (): CompanyCard => ({
  * found field, the title or a tag that this reply gave again and code refused is removed; one the reply did not
  * mention stays (another close may have seen other facts). "unreadable": the stored card is not a company card, and is never replaced. `for_us` is never touched.
  */
+/** At most this many facts are named on a card field (api.md, CardField.claims). */
+export const CARD_FIELD_CLAIMS = 5;
+
+/**
+ * Contract line C4: a found value names the facts it cites (CardField.claims, W6 need 1), so a fact's sheet can say
+ * which card fields rest on it. A value written with no refs names none (an older value's list goes with it).
+ */
+function withClaims(field: CardField, refs: readonly string[] | undefined): CardField {
+  const ids = [...new Set(refs ?? [])].filter((x) => UUID.test(x)).slice(0, CARD_FIELD_CLAIMS);
+  if (ids.length > 0) field.claims = ids;
+  else delete field.claims;
+  return field;
+}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function mergeFound(
   stored: unknown,
   kept: Pick<KeptClose, "title" | "tags" | "fields" | "voice"> & { refused?: Refused },
@@ -465,11 +481,12 @@ export function mergeFound(
       else if (field.state === "found" || field.value === null || field.value.trim() === "") {
         field.value = k.value;
         field.state = "found";
+        withClaims(field, k.refs);
         fields += 1;
       }
       continue;
     }
-    own?.fields.push({ label: k.label, value: k.value, state: "found" });
+    own?.fields.push(withClaims({ label: k.label, value: k.value, state: "found" }, k.refs));
     fields += 1;
   }
   if (kept.title !== null) card.title = kept.title;

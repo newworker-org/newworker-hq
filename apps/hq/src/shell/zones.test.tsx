@@ -321,7 +321,7 @@ describe("the strip and the deck in a customer's Onlar view", () => {
     name: "Örnek Tekstil",
     phase: "P3" as const,
   };
-  it("show only that Brain's steps; in Biz they show all", async () => {
+  it("show only that Brain's steps, in Biz and in Onlar (W2.1: inside a Brain the strip is that Brain's)", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 14, 0, 5) });
     const mine = sample.step(1, {
       task_id: "00000000-0000-4000-8000-000000000401",
@@ -341,8 +341,9 @@ describe("the strip and the deck in a customer's Onlar view", () => {
       "GET /api/brains/ornek-tekstil": [200, { ...sample.brain, brain: cust }],
     });
     await headingIs("Örnek Tekstil");
-    // Biz: all steps; the newest line is the other Brain's.
-    expect(await within(strip()).findAllByText(/baska\.pdf/)).toBeTruthy();
+    // Biz: this Brain's steps only; the other Brain's newest line is not here.
+    expect(await within(strip()).findAllByText(/kendi\.pdf/)).toBeTruthy();
+    expect(strip().textContent).not.toMatch(/baska/);
     await user.click(within(screen.getByRole("banner")).getByRole("button", { name: "Onlar" }));
     await waitFor(() => expect(strip().textContent).not.toMatch(/baska|Örnek Danışmanlık/));
     expect(strip().textContent).toMatch(/kendi\.pdf/);

@@ -13,7 +13,7 @@ export type Where = {
   working: number | null;
   /** A line under the steps, or null. */
   note: string | null;
-  /** The file waits for a person: yellow, "seni bekliyor". */
+  /** The file waits for a person: yellow, "sizi bekliyor". */
   needsYou: boolean;
   /** The file will not go further: refused, failed, or left out. */
   stopped: boolean;
@@ -129,7 +129,7 @@ export function whereIs(item: Item, stalled = false, wait?: WaitIn): Where {
             ? { ...rest, done: 3, note: queued("sorted", wait) }
             : { ...rest, done: 3, working: 3, note: null };
         case "needs_you":
-          return { ...rest, done: 2, note: "seni bekliyor", needsYou: true };
+          return { ...rest, done: 2, note: "sizi bekliyor", needsYou: true };
         case "read":
           return {
             ...rest,
@@ -142,7 +142,7 @@ export function whereIs(item: Item, stalled = false, wait?: WaitIn): Where {
           return {
             ...rest,
             done: 1,
-            note: "Taranmış sayfa. Metne çevrilmeyi bekliyor.",
+            note: "Taranmış sayfa: metni okunamadı.",
             stopped: true,
           };
         case "skipped":

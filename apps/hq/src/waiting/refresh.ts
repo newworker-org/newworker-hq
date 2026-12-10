@@ -18,5 +18,7 @@ export function refreshAfterDecision(queries: QueryClient, slug: string | null):
     },
   });
   if (slug !== null) void queries.invalidateQueries({ queryKey: ["brains", slug] });
+  // The Brains list's waiting numbers (Beyinler).
+  void queries.invalidateQueries({ queryKey: ["brains"], exact: true });
   void queries.invalidateQueries({ queryKey: ["teams"] });
 }

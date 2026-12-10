@@ -402,7 +402,9 @@ describe("the close's take", () => {
     const who = after?.card.groups.find((g) => g.key === "who")?.fields;
     expect(who).toEqual(stored.groups[0]?.fields);
     const what = after?.card.groups.find((g) => g.key === "what")?.fields;
-    expect(what).toEqual([{ label: "Ürün", value: "ofis mobilyası", state: "found" }]);
+    // C4: a found value names the facts it cites.
+    expect(what).toMatchObject([{ label: "Ürün", value: "ofis mobilyası", state: "found" }]);
+    expect((what?.[0] as { claims?: string[] } | undefined)?.claims?.length).toBeGreaterThan(0);
     expect(after?.card.title).toBe("Örnek Mobilya");
     expect(after?.pack).not.toBeNull();
     const handover = (await taskOf(id))?.handover;
@@ -819,7 +821,7 @@ describe("the close's take", () => {
     );
     const after = await cardOf(brain);
     expect(after?.card.title).toBeNull();
-    expect(after?.card.groups.find((g) => g.key === "what")?.fields).toEqual([
+    expect(after?.card.groups.find((g) => g.key === "what")?.fields).toMatchObject([
       { label: "Hizmet", value: "Örnek hizmet", state: "found" },
     ]);
     const wrote = (await stepsOf(id)).find((s) => s.verb === "wrote" && s.target === "close card");
