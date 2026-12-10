@@ -3063,6 +3063,9 @@ rollback to savepoint probe_m1;
 -- 6k-0035. a Brain's package and its lifts (contract yes lines 16 and 21, task S3-10)
 savepoint probe_s310;
 select set_config('hq.all_brains', 'on', true) as _;
+-- Our own Brain's seeded package and any a test left are set aside, so the counts below are the sample's alone.
+delete from package_lift;
+delete from package;
 insert into package (id, brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on) values
   ('00000000-0000-0000-0000-000000000711', '00000000-0000-0000-0000-00000000000a', 10, 1, 1000000000, '2026-11-01'),
   ('00000000-0000-0000-0000-000000000712', '00000000-0000-0000-0000-00000000000b', 20, 2, 2000000000, '2026-11-01');
