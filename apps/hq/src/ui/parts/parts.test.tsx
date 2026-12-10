@@ -61,6 +61,15 @@ describe("Button", () => {
     expect(button.hasAttribute("data-pressed")).toBe(false);
   });
 
+  it("says pressed and expanded to a screen reader, and draws a pressed one apart from hover", () => {
+    render(<Button label="Aç" pressed expanded={false} />);
+    const button = screen.getByRole("button", { name: "Aç" });
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.className).toContain("border-paper");
+    expect(button.className).not.toContain("border-grey-3");
+  });
+
   it("does nothing on a second press while it works, and keeps its words", () => {
     const press = vi.fn();
     render(<Button label="Kaydet" loading onPress={press} />);

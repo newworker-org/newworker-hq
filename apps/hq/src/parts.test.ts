@@ -75,6 +75,7 @@ describe("the parts", () => {
       "Toast.tsx",
       "PageState.tsx",
       "Switch.tsx",
+      "Tile.tsx",
     ])
       expect(parts, name).toContain(name);
   });

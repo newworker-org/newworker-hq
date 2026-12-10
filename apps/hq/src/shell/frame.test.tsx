@@ -460,8 +460,8 @@ describe("the panel and the page", () => {
   });
 
   it("from 1600 px the middle is left-aligned, so nothing slides when the panel opens", async () => {
-    open("/brains");
-    await headingIs("Beyinler");
+    open("/live");
+    await headingIs("Geçmiş");
     expect(
       screen.getByRole("heading", { level: 1 }).closest("div.max-w-page")?.className,
     ).toContain("wide:page-left");
