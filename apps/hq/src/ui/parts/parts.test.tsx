@@ -14,6 +14,7 @@ import {
   stuckLine,
   waitLine,
 } from "./Flow.js";
+import { Menu } from "./Menu.js";
 import { STATES } from "./state.js";
 import { toasts } from "./Toast.js";
 import { MAX_WINDOWS, type Win, windows } from "./Window.js";
@@ -332,5 +333,23 @@ describe("the flow window", () => {
     expect(tile.textContent).toContain("14 dk");
     fireEvent.click(tile);
     expect(open).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Menu, a switch that cannot be pressed now", () => {
+  it("shows the switch shut with its word, and a press does nothing", async () => {
+    const pick = vi.fn();
+    render(
+      <Menu
+        label="Katmanlar"
+        items={[{ label: "Bağ çizgileri", on: false, closed: "bağ yok", onPick: pick }]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Katmanlar" }));
+    const row = await screen.findByRole("menuitemcheckbox", { name: /Bağ çizgileri/ });
+    expect(row.textContent).toContain("bağ yok");
+    expect(row.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(row);
+    expect(pick).not.toHaveBeenCalled();
   });
 });

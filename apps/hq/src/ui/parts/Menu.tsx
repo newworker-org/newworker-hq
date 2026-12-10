@@ -48,6 +48,8 @@ export type MenuItem = {
   on?: boolean;
   /** A thin line above this row, to part one set of rows from the next. */
   divider?: boolean;
+  /** A switch that cannot be pressed now, with the word why beside it ("bağ yok"). */
+  closed?: string;
 };
 
 /** The trigger's look: a quiet S or M button, or the "…" icon. */
@@ -143,15 +145,23 @@ export function Menu({
                     ) : (
                       <Base.CheckboxItem
                         checked={item.on}
+                        disabled={item.closed !== undefined}
                         onCheckedChange={() => item.onPick?.()}
                         render={
-                          <MenuRow>
+                          <MenuRow
+                            className={
+                              item.closed !== undefined ? "cursor-default text-grey-4" : ""
+                            }
+                          >
                             <i
                               aria-hidden="true"
                               data-on={item.on || undefined}
                               className="size-2 flex-none border border-current data-[on]:bg-current"
                             />
                             {item.label}
+                            {item.closed !== undefined && (
+                              <span className="ml-auto pl-3 text-grey-5">{item.closed}</span>
+                            )}
                           </MenuRow>
                         }
                       />
