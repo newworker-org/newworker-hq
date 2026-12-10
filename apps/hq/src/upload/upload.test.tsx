@@ -479,6 +479,8 @@ describe("the Ekle panel", () => {
     );
     expect(screen.getByText("Sırada.")).toBeTruthy();
     expect(blinkIn("Dosyalar")).toBeNull();
+    // Nothing in the whole window blinks while it waits.
+    expect(document.querySelector("[data-part=flow] .live-blink")).toBeNull();
     remount();
     // A wait note: the reason is said.
     feed.state = { steps: [{ ...note, at } as LiveStep], failed: null };
