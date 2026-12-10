@@ -1,20 +1,19 @@
-// The phase in the bar, for newworker only: six squares and the phase's name, which are one button
-// when the source can tick and move, and the panel it opens: the gate's list with the system's ticks and the hand
+// The phase, for newworker only: Yol, the band's tile (frame/Band.tsx), six squares and the phase's
+// name, which are one button when the source can tick and move, and the panel it opens: the gate's list with the system's ticks and the hand
 // ticks ("elle"), the move to the next phase, the picker (any phase, backwards too, nothing is
 // deleted) and the confirm window that lists what is missing. The rules are in phases.ts.
 //
 // What the screen can read and write is a PhaseSource. The app's source is usePhaseSource: the
 // service's GET phase, POST phase/ticks and POST phase/move (docs/contracts/api.md, "Phases"). A
 // control that does nothing is never drawn (design/README.md 9a): while the phase read has not
-// arrived or has failed, the bar shows the six squares and the phase's name as plain text, and
+// arrived or has failed, the tile shows the six squares and the phase's name as plain text, and
 // nothing else. The button, the panel, the boxes, the picker and the move appear only when the
-// source has both `tick` and `move`. What is next is read in the panel, which lists it; the bar
-// looks the same in every case.
+// source has both `tick` and `move`. What is next is read in the panel, which lists it.
 
 import { Dialog } from "@base-ui/react/dialog";
 import type { BrainCard, Phase } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useState } from "react";
+import { useState } from "react";
 import { api } from "../api/client.js";
 import { phaseQuery } from "../api/queries.js";
 import { Icon } from "../shell/icons.js";
@@ -41,7 +40,6 @@ export type PhaseSource = {
 };
 
 const NONE: PhaseSource = { ticks: {} };
-const SourceContext = createContext<PhaseSource>(NONE);
 
 /**
  * The app's source of ticks and moves, from the service. While the phase read has not arrived or has
@@ -318,34 +316,6 @@ function Panel({
 }
 
 /**
- * The phase in the bar: the squares and the name. With a source that can tick and move they are one
- * button, which opens the panel; without one they are plain text. Only newworker's own view draws
- * it: the caller does not call it in Onlar.
- */
-export function PhaseBits({ brain, source }: { brain: BrainCard; source?: PhaseSource }) {
-  const fromContext = useContext(SourceContext);
-  const use = source ?? fromContext;
-  const [open, setOpen] = useState(false);
-  if (brain.phase === null) return null;
-  if (use.tick === undefined || use.move === undefined) return <PhaseSquares phase={brain.phase} />;
-  const phased = { ...brain, phase: brain.phase };
-  return (
-    <div className="flex min-w-0 flex-none items-center">
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen(true)}
-        className="flex h-6 cursor-pointer items-center px-1 -outline-offset-2 hover:bg-grey-2"
-      >
-        <PhaseSquares phase={brain.phase} />
-      </button>
-      <Panel brain={phased} source={use} open={open} onOpenChange={setOpen} />
-    </div>
-  );
-}
-
-/**
  * Yol, the phase's tile in the band (frame/Band.tsx): the six squares and the phase's name, and under
  * them what the gate still asks ("1 istek kaldı · Kabul imzası"). With a source that can tick and move
  * the tile is a button that opens the panel in the middle of the screen; without one it is plain, as in
@@ -369,7 +339,7 @@ export function PhaseTile({
       <span className="flex min-w-0 flex-col items-start gap-0.5">
         <PhaseSquares phase={brain.phase} />
         {ready && (
-          <span className="max-w-[260px] truncate text-num text-grey-5">
+          <span id={`${brain.slug}-yol`} className="max-w-[260px] truncate text-num text-grey-5">
             {missing.length === 0
               ? brain.phase === "P5"
                 ? "Son aşama"
@@ -393,6 +363,7 @@ export function PhaseTile({
         type="button"
         data-tile="yol"
         aria-label={`Yol: ${PHASE_WORD[brain.phase]}`}
+        aria-describedby={`${brain.slug}-yol`}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}

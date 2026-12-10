@@ -8,7 +8,7 @@ import { type ReactNode, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, OWN, open, signedIn } from "../test/open.js";
-import { PhaseBits, type PhaseSource } from "./PhasePanel.js";
+import { type PhaseSource, PhaseTile } from "./PhasePanel.js";
 import { GATES, missingFor, type Ticks } from "./phases.js";
 
 const brain = (phase: Phase): BrainCard => ({
@@ -46,15 +46,15 @@ function Harness({
         move,
       }
     : { ticks };
-  return <PhaseBits brain={brain(phase)} source={source} />;
+  return <PhaseTile brain={{ ...brain(phase), phase }} source={source} tile="" />;
 }
 
 async function panel(ui: ReactNode) {
   const user = userEvent.setup();
   render(ui);
-  // The bar's one control: the squares and the phase's name, as one button.
+  // Yol, the band's tile: the squares and the phase's name, as one button.
   const name = document.querySelector("[data-phase]")?.textContent ?? "";
-  const bit = screen.getByRole("button", { name });
+  const bit = screen.getByRole("button", { name: `Yol: ${name}` });
   expect(bit.getAttribute("aria-haspopup")).toBe("dialog");
   await user.click(bit);
   return { user, win: await screen.findByRole("dialog") };
@@ -104,14 +104,14 @@ describe("the phase panel", () => {
     expect(item("p0-gorusme").textContent).toContain("elle · ÖK · 5 Ara");
     expect(item("p0-gorusme").getAttribute("data-done")).toBe("true");
     // The bar names the phase only: what is next is read in the panel.
-    expect(screen.getByRole("button", { name: "Aday", hidden: true })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Yol: Aday", hidden: true })).toBeTruthy();
   });
 
   it("a full list shows ready, and a person confirms the move", async () => {
     const move = vi.fn();
     const full: Ticks = Object.fromEntries(GATES.P1.map((i) => [i.id, system()]));
     const { user, win } = await panel(<Harness phase="P1" start={full} move={move} />);
-    expect(screen.getByRole("button", { name: "Görüşüldü", hidden: true })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Yol: Görüşüldü", hidden: true })).toBeTruthy();
     await user.click(within(win).getByRole("button", { name: "Sonraki aşamaya geç" }));
     const sure = await screen.findByRole("dialog", { name: /Görüşüldü → Açıldı/ });
     // Leaving P1 ends the share link: the confirm says it.
@@ -187,7 +187,13 @@ describe("the phase panel", () => {
   });
 
   it("a source that can tick but not move still draws only the squares", () => {
-    render(<PhaseBits brain={brain("P2")} source={{ ticks: {}, tick: vi.fn() }} />);
+    render(
+      <PhaseTile
+        brain={{ ...brain("P2"), phase: "P2" }}
+        source={{ ticks: {}, tick: vi.fn() }}
+        tile=""
+      />,
+    );
     expect(screen.queryByRole("button")).toBeNull();
     expect(document.querySelector("[data-phase=P2]")).toBeTruthy();
   });

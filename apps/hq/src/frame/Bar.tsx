@@ -5,7 +5,7 @@
 // a Brain and for our own people only, the band (frame/Band.tsx): the company card and Yol.
 // On a phone it is two rows: the first holds the mark, the name, the switch and the buttons, the
 // second holds the tabs, which scroll sideways. The rail's contents and the counts are in the menu.
-// From 760 to 1099 px the bar is one row and the counts (and the Brain's card and pin) are in the
+// From 760 to 1099 px the bar is one row and the counts (and Dış Beyin and Sabitle) are in the
 // menu too: the tabs scroll sideways where they do not fit, at every width.
 
 import type { BrainCard } from "@hq/contracts";

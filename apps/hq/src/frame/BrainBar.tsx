@@ -43,6 +43,7 @@ export function CardTile({ brain }: { brain: BrainCard }) {
         type="button"
         data-tile="kart"
         aria-label="Şirket kartı"
+        aria-describedby={card ? `${brain.slug}-kart` : undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}
@@ -52,7 +53,7 @@ export function CardTile({ brain }: { brain: BrainCard }) {
         <span className="flex min-w-0 flex-col">
           <span className="text-name font-medium text-paper">Şirket kartı</span>
           {card && (
-            <span className="text-num whitespace-nowrap text-grey-5">
+            <span id={`${brain.slug}-kart`} className="text-num whitespace-nowrap text-grey-5">
               <span className="num">{filled.length}</span> alan ·{" "}
               <span className="num">{count("confirmed")}</span> onaylı
             </span>

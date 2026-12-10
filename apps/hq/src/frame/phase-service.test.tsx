@@ -84,6 +84,9 @@ describe("the bar with the service behind it", () => {
     expect(item("p0-gorusme").textContent).toContain("elle · Örnek Kişi · 5 Ara");
     expect(item("p0-not").textContent).toContain("sistem · 4 Ara");
     expect(item("p0-dis-beyin").getAttribute("data-done")).toBe("false");
+    // Esc closes the panel.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("an elle box posts { item, on } and the phase is read again", async () => {
