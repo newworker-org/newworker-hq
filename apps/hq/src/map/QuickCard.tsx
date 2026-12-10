@@ -147,7 +147,7 @@ export function QuickCard({
     body = (
       <p className="text-name text-grey-6">
         <b className="num font-medium text-paper">{fmt(placed.areas.length)}</b> grup,{" "}
-        <b className="num font-medium text-paper">{fmt(map.things.length)}</b> alt grup.
+        <b className="num font-medium text-paper">{fmt(map.things.length)}</b> konu.
       </p>
     );
   } else if (rest) {
@@ -155,7 +155,7 @@ export function QuickCard({
     title = rest.name;
     body = (
       <p className="text-name text-grey-6">
-        Bu alanda <b className="num font-medium text-paper">{fmt(rest.rest)}</b> alt grup daha var,
+        Bu alanda <b className="num font-medium text-paper">{fmt(rest.rest)}</b> konu daha var,
         toplam <b className="num font-medium text-paper">{fmt(rest.claims)}</b> bilgi.
       </p>
     );

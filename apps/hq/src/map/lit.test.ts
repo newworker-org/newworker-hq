@@ -20,8 +20,8 @@ describe("litLines", () => {
     expect([...litLines(rel, 5, thingOf, level)]).toEqual([2, 2]);
   });
 
-  it("with the company in the middle selected, lights every link", () => {
-    expect([...litLines(rel, 0, thingOf, level)]).toEqual([2, 2]);
+  it("with the company in the middle selected, lights no link (the map keeps its rest look)", () => {
+    expect([...litLines(rel, 0, thingOf, level)]).toEqual([0, 0]);
   });
 
   it("with no links there is nothing to light", () => {

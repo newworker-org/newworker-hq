@@ -505,13 +505,20 @@ export function createBrainMap(
       const h = (D.dots.level[S] ?? 0) >= 1 ? (thingOf[S] ?? -1) : -1;
       st.fill(0);
       if (h >= 0) for (let i = 0; i < D.dots.n; i++) if (thingOf[i] === h) st[i] = 1;
-      for (let q = adj.off[S] ?? 0; q < (adj.off[S + 1] ?? 0); q++) st[adj.nb[q] ?? 0] = 1;
-      // The company in the middle selected: every topic is its own. Otherwise the middle stays dim.
-      if (S === 0) st.fill(1);
-      else st[0] = 0;
+      // The topics at the other end of its links keep their colour: walk the links of the topic's
+      // hub, since a fact has no line of its own.
+      const hub = h >= 0 ? (D.things[h]?.dot ?? S) : S;
+      for (let q = adj.off[hub] ?? 0; q < (adj.off[hub + 1] ?? 0); q++) st[adj.nb[q] ?? 0] = 1;
+      if (S === 0) {
+        // The company in the middle selected: everything stays as at rest (its card opens).
+        st.fill(1);
+        ls.fill(1);
+      } else {
+        st[0] = 0;
+        const lit = litLines(rel, S, thingOf, D.dots.level);
+        for (let e = 0; e < rel.length; e++) ls[e * 2] = ls[e * 2 + 1] = lit[e] ?? 0;
+      }
       st[S] = 2;
-      const lit = litLines(rel, S, thingOf, D.dots.level);
-      for (let e = 0; e < rel.length; e++) ls[e * 2] = ls[e * 2 + 1] = lit[e] ?? 0;
     } else if (V.filt >= 0) {
       for (let i = 0; i < D.dots.n; i++) st[i] = D.dots.area[i] === V.filt || i === 0 ? 1 : 0;
       rel.forEach((r, e) => {

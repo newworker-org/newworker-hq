@@ -1,7 +1,7 @@
 // Which lines of the Map are lit while a dot is selected. Pure, so it is tested without WebGL.
 // A line is [from, to, area, kind] and is always a real link between two things (links.ts):
 // kind 2 inside one area, 3 across areas. With a topic or one of its facts selected, the links of
-// that topic are lit (2). With the company in the middle selected, every link is lit.
+// that topic are lit (2). The company in the middle lights none (BrainMap keeps the rest look).
 
 export type Line = readonly [number, number, number, number];
 
@@ -13,7 +13,7 @@ export function litLines(
   level: ArrayLike<number>,
 ): Uint8Array {
   const out = new Uint8Array(rel.length);
-  if (level[sel] === 0) return out.fill(2);
+  if (level[sel] === 0) return out;
   // A hub or a small dot stands for its thing: the thing's links are its own.
   const h = thingOf[sel] ?? -1;
   rel.forEach((r, e) => {
