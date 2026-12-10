@@ -62,3 +62,15 @@ jobs:
       - run: psql postgres://postgres:postgres@localhost:54329/postgres -v ON_ERROR_STOP=1 -f infra/db-init.sql
 
       - run: pnpm check
+
+  # The file reader's image, built as the deploy builds it: wrangler hands the Dockerfile to
+  # docker on its standard input, so only the root .dockerignore decides what the build sees.
+  # A file the Dockerfile copies but .dockerignore leaves out (config/fetch.yaml on 8 Dec)
+  # used to fail only in the deploy. Nothing is pushed.
+  record-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the file reader's image
+        run: docker build --tag hq-record-check --file - . < infra/record/Dockerfile

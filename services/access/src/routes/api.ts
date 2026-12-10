@@ -91,6 +91,7 @@ import { slugFromName } from "../slug.js";
 import { startersOf } from "../starters.js";
 import { rawKey, upKey } from "../storage-keys.js";
 import { readLoopCard } from "../work/card.js";
+import { archiveRoutes } from "./archive.js";
 import { changeRoutes } from "./changes.js";
 import { linkRoutes } from "./links.js";
 import { privacyRoutes } from "./privacy.js";
@@ -98,6 +99,7 @@ import { queueRoutes } from "./queue.js";
 import { reportRoutes } from "./reports.js";
 import { shareRoutes } from "./share.js";
 import { sheetRoutes } from "./sheets.js";
+import { workerRoutes } from "./workers.js";
 
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
 
@@ -296,6 +298,8 @@ export function apiRoutes(platform: Platform, data: Data) {
 
   api.route("/", queueRoutes(platform, data));
   api.route("/", privacyRoutes(platform, data));
+  api.route("/", workerRoutes(platform, data));
+  api.route("/", archiveRoutes(platform, data));
 
   // ---------- Phase 2: Ask and the frame (api.md; migration 0013) ----------
   // A slug or an id that cannot name a row answers 404, like one that names nothing.
