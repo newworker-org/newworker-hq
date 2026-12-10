@@ -50,9 +50,9 @@ export type FlowNow = { tone: "live" | "wait" | "stuck" | "failed"; line: string
 
 /** "Okuyucu sırada · 2 dk": what a job waits for and for how long. */
 export const waitLine = (what: string, minutes: number) =>
-  `${what} · ${minutes < 1 ? "az önce" : `${minutes} dk`}`;
+  `${what} · ${minutes < 1 ? "az önce" : `${Math.round(minutes)} dk`}`;
 /** "Takıldı · 12 dk". */
-export const stuckLine = (minutes: number) => `Takıldı · ${minutes} dk`;
+export const stuckLine = (minutes: number) => `Takıldı · ${Math.round(minutes)} dk`;
 
 export type FlowProps = {
   /** The flow's name in the head ("Ekle", "Araştırma"). */
@@ -80,7 +80,7 @@ export type FlowProps = {
   /** Geri and the one main button, right of the foot. Given "Sola al" (with its motion) while it may fold. */
   actions: ReactNode | ((fold: (() => void) | undefined) => ReactNode);
   onClose?: () => void;
-  /** "Sola al": only while the job runs. */
+  /** "Sola al": only while the job runs. Then Kapat folds too, so the job never goes out of sight. */
   onFold?: () => void;
   /** The bench: drawn in its box, not over the page. */
   contained?: boolean;
@@ -102,7 +102,7 @@ function Steps({ steps, at, state }: { steps: FlowStep[]; at: number; state: Flo
         const current = i === at && !done;
         return (
           <li
-            key={step.name}
+            key={`${i}-${step.name}`}
             aria-current={current ? "step" : undefined}
             data-step={done ? "done" : current ? "now" : "later"}
             className={`flex gap-3 px-5 py-2.5 ${current ? "bg-grey-2 text-paper" : done ? "text-grey-6" : "text-grey-5"}`}
@@ -141,12 +141,16 @@ function Steps({ steps, at, state }: { steps: FlowStep[]; at: number; state: Flo
 }
 
 /** "Ne olacak": the boxes joined by a wire, top to bottom, the end box last. */
-export function Plan({ nodes }: { nodes: PlanNode[] }) {
+/** The right column's title: what will happen, what happens now, what happened. */
+export const planTitle = (state: FlowState) =>
+  state === "step" ? "Ne olacak" : state === "result" ? "Ne oldu" : "Şu an";
+
+export function Plan({ nodes, title = "Ne olacak" }: { nodes: PlanNode[]; title?: string }) {
   return (
     <div data-plan="" className="grid content-start">
-      <p className="lbl mb-4 text-grey-5">Ne olacak</p>
+      <p className="lbl mb-4 text-grey-5">{title}</p>
       {nodes.map((node, i) => (
-        <div key={node.name} className="grid">
+        <div key={`${i}-${node.name}`} className="grid">
           <div
             data-node={node.stuck ? "stuck" : node.on ? "on" : node.past ? "past" : "later"}
             className={`flex items-center gap-2 border bg-grey-1 px-3 py-2.5 transition-colors ${
@@ -183,8 +187,15 @@ export function Plan({ nodes }: { nodes: PlanNode[] }) {
   );
 }
 
-/** A row of figures in the middle: "38 okunacak", "1 okunamıyor". A risk one has a risk edge. */
-export function FlowFigures({ items }: { items: { n: string; label: string; tone?: "risk" }[] }) {
+/**
+ * A row of figures in the middle: "38 okunacak", "1 okunamıyor". A risk one has a risk edge; one that
+ * needs the person has the square.
+ */
+export function FlowFigures({
+  items,
+}: {
+  items: { n: string; label: string; tone?: "risk" | "needs" }[];
+}) {
   return (
     <dl className="grid w-full grid-cols-4 border-y border-grey-2">
       {items.map((item) => (
@@ -193,7 +204,10 @@ export function FlowFigures({ items }: { items: { n: string; label: string; tone
           className={`grid content-start gap-1 border-l-2 py-3 pl-3 ${item.tone === "risk" ? "border-risk" : "border-transparent"}`}
         >
           <dt className="order-last text-grey-5">{item.label}</dt>
-          <dd className="flex items-center gap-2 text-title font-medium">{item.n}</dd>
+          <dd className="flex items-center gap-2 text-title font-medium">
+            {item.n}
+            {item.tone === "needs" && <LiveSign still />}
+          </dd>
         </div>
       ))}
     </dl>
@@ -201,12 +215,17 @@ export function FlowFigures({ items }: { items: { n: string; label: string; tone
 }
 
 /**
- * The live sign: a square that blinks while the job moves (the one loop design/README.md allows). In
- * paper: the yellow square has a fixed list of users in look.test, and this part is not on it.
+ * The live sign: a square that blinks while the job moves (the live blink, the one loop design/README.md
+ * allows), and stands still on what needs the person. In paper for now: the yellow square has a fixed
+ * list of users in look.test, and this part joins it only by the build lead's word.
  */
-function LiveSign() {
+function LiveSign({ still = false }: { still?: boolean }) {
   return (
-    <i aria-hidden="true" data-live="" className="live-blink block size-[9px] flex-none bg-paper" />
+    <i
+      aria-hidden="true"
+      data-live=""
+      className={`block size-[9px] flex-none bg-paper ${still ? "" : "live-blink"}`}
+    />
   );
 }
 
@@ -258,10 +277,13 @@ export function FlowPanel({
           target
         )}
         <span className="flex-1" />
-        {folds(state) && onFold && (
-          <Button kind="icon" icon="shrink" label="Sola al" onPress={onFold} />
-        )}
-        <Button kind="icon" icon="close" label="Kapat" keys="Esc" onPress={onClose} />
+        <Button
+          kind="icon"
+          icon="close"
+          label={folds(state) && onFold ? "Sola al" : "Kapat"}
+          keys="Esc"
+          onPress={folds(state) && onFold ? onFold : onClose}
+        />
       </header>
       <div className="grid min-h-0 grid-cols-[216px_minmax(0,1fr)_328px]">
         <div className="min-h-0 overflow-y-auto border-r border-grey-2">
@@ -272,7 +294,7 @@ export function FlowPanel({
           {sub && <p className="text-grey-6">{sub}</p>}
           {now && (
             <p
-              role={bad ? "alert" : "status"}
+              role={bad ? "alert" : now.tone === "wait" ? "status" : undefined}
               data-now={now.tone}
               className={`flex items-center gap-2 border-l-2 py-1 pl-3 ${NOW_TONE[now.tone]}`}
             >
@@ -285,7 +307,7 @@ export function FlowPanel({
           )}
         </div>
         <aside className="min-h-0 overflow-y-auto border-l border-grey-2 p-6">
-          <Plan nodes={plan} />
+          <Plan nodes={plan} title={planTitle(state === "failed" ? "step" : state)} />
         </aside>
       </div>
       <footer className="flex items-center gap-3 border-t border-grey-2 px-5">
@@ -294,7 +316,10 @@ export function FlowPanel({
           className={`flex min-w-0 flex-1 items-center gap-4 truncate ${bad ? "text-risk" : "text-grey-6"}`}
         >
           {sum.map((part, i) => (
-            <span key={part} className={i === 0 ? `font-medium ${bad ? "" : "text-paper"}` : ""}>
+            <span
+              key={`${i}-${part}`}
+              className={i === 0 ? `font-medium ${bad ? "" : "text-paper"}` : ""}
+            >
               {part}
             </span>
           ))}
@@ -340,19 +365,30 @@ function shrinkInto(box: HTMLElement | null, job: string | undefined, done: () =
   const from = box.getBoundingClientRect();
   const dx = to.left + to.width / 2 - (from.left + from.width / 2);
   const dy = to.top + to.height / 2 - (from.top + from.height / 2);
-  const time = Number.parseFloat(getComputedStyle(box).getPropertyValue("--nw-panel")) || 320;
-  box
-    .animate(
-      [
-        { transform: "none", opacity: 1 },
-        {
-          transform: `translate(${dx}px, ${dy}px) scale(${to.width / from.width}, ${to.height / from.height})`,
-          opacity: 0,
-        },
-      ],
-      { duration: time, easing: "cubic-bezier(0.2, 0, 0, 1)", fill: "forwards" },
-    )
-    .finished.then(done, done);
+  const motion = box.animate(
+    [
+      { transform: "none", opacity: 1 },
+      {
+        transform: `translate(${dx}px, ${dy}px) scale(${to.width / from.width}, ${to.height / from.height})`,
+        opacity: 0,
+      },
+    ],
+    { duration: panelMs(box), easing: "cubic-bezier(0.2, 0, 0, 1)", fill: "forwards" },
+  );
+  // Once folded the window is gone; the held last frame is let go so nothing invisible stays.
+  const end = () => {
+    done();
+    motion.cancel();
+  };
+  motion.finished.then(end, end);
+}
+
+/** --nw-panel in ms, also as the bench's slow motion writes it ("calc(320ms * 5)"). */
+export function panelMs(el: Element): number {
+  const raw = getComputedStyle(el).getPropertyValue("--nw-panel");
+  const ms = Number.parseFloat(/([\d.]+)\s*ms/.exec(raw)?.[1] ?? "");
+  const times = Number.parseFloat(/\*\s*([\d.]+)/.exec(raw)?.[1] ?? "1");
+  return Number.isFinite(ms) ? ms * (Number.isFinite(times) ? times : 1) : 320;
 }
 
 /**
@@ -370,23 +406,30 @@ export function Flow({
   /** The job's id once it started: the fold finds its tile by it. */
   job?: string;
   onClose: () => void;
-  /** The window folded into the tile; the flow keeps its job and can open again. */
+  /**
+   * The window folded into the tile: the caller sets open to false here (the tile opens it again) and
+   * keeps the job. Focus goes to the tile.
+   */
   onFold?: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const folding = useRef(false);
+  const folded = useRef(false);
   const fold = () => {
     if (folding.current || !onFold) return;
     folding.current = true;
     shrinkInto(box.current, job, () => {
       folding.current = false;
+      folded.current = true;
       onFold();
     });
   };
+  if (open) folded.current = false;
   const leave = folds(panel.state) && onFold ? fold : onClose;
   const leaveRef = useRef(leave);
   leaveRef.current = leave;
-  // Esc: in a field that holds text it is the field's (it clears); otherwise the window leaves.
+  // Esc: in a field that holds text, or in a list, menu or picker inside the window, it is theirs;
+  // otherwise the window leaves (folds while the job goes on).
   useEffect(() => {
     if (!open) return;
     const keys = (event: KeyboardEvent) => {
@@ -395,6 +438,11 @@ export function Flow({
       if (
         (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) &&
         field.value !== ""
+      )
+        return;
+      if (
+        field instanceof Element &&
+        field.closest("[role=listbox], [role=menu], [role=combobox], [aria-expanded=true]")
       )
         return;
       event.preventDefault();
@@ -418,6 +466,9 @@ export function Flow({
           className={`fixed inset-0 bg-night opacity-75 transition-opacity data-[ending-style]:opacity-0 ${LAYER.dialog}`}
         />
         <Base.Popup
+          finalFocus={() =>
+            folded.current ? ((foldTarget(job) as HTMLElement | null) ?? true) : true
+          }
           className={`fixed top-1/2 left-1/2 -translate-1/2 outline-none ${LAYER.dialog} ${look.closing}`}
         >
           <div ref={box} className="rise-in">
@@ -442,8 +493,11 @@ export function FlowTile({
   state,
   minutes,
   label,
+  job,
   onOpen,
 }: {
+  /** The job's id: the window folds into the tile that carries it. */
+  job?: string;
   glyph: LucideIcon;
   colour: Colour;
   count: string;
@@ -459,6 +513,7 @@ export function FlowTile({
     <button
       type="button"
       data-part="flowtile"
+      data-job-id={job}
       data-tile={state}
       aria-label={label}
       title={label}

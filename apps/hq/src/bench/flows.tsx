@@ -131,20 +131,25 @@ function ekle(s: Sample, act: Act): Omit<FlowProps, "onClose" | "onFold" | "cont
       question: "Bu yükleme Beyne ne kattı",
       sub: `${TOTAL} dosya okundu. Örnek Lojistik Beyni artık bunları biliyor.`,
       children: (
-        <FlowFigures
-          items={[
-            { n: "212", label: "bilgi eklendi" },
-            { n: "9", label: "bilgi değişti" },
-            { n: "4", label: "sizi bekliyor" },
-            { n: "1", label: "okunamadı", tone: "risk" },
-          ]}
-        />
+        <>
+          <FlowFigures
+            items={[
+              { n: "212", label: "bilgi eklendi" },
+              { n: "9", label: "bilgi değişti" },
+              { n: "4", label: "sizi bekliyor", tone: "needs" },
+              { n: "1", label: "okunamadı", tone: "risk" },
+            ]}
+          />
+          <p className="border-l-2 border-risk pl-3 text-grey-6">
+            Örnek Tarama.tif okunamadı: taranmış resim, içinde yazı yok. Dosya saklandı.
+          </p>
+        </>
       ),
       sum: ["212 bilgi", `${TOTAL} dosya`, "0,61 $"],
       actions: (
         <>
-          <Button label="Bekleyenleri aç" onPress={() => undefined} />
-          <Button kind="main" label="Haritada gör" onPress={() => undefined} />
+          <Button label="Haritada gör" onPress={() => undefined} />
+          <Button kind="main" label="Bekleyenleri aç" onPress={() => undefined} />
         </>
       ),
     };
@@ -205,7 +210,7 @@ function arastir(s: Sample, act: Act): Omit<FlowProps, "onClose" | "onFold" | "c
     steps: [
       { name: "İstek", chose: "Örnek Lojistik'in depoları" },
       { name: "Kontrol", chose: "Standart · en çok 12 $" },
-      { name: "Çalışıyor", chose: s.state === "result" ? "bitti" : undefined },
+      { name: "Araştırma", chose: s.state === "result" ? "bitti" : undefined },
       { name: "Rapor" },
     ],
     plan,
@@ -380,6 +385,7 @@ export function FlowSample({ flow, state }: { flow: FlowId; state: string }) {
       }
       minutes={s.minutes}
       label={`${props.title} · ${LOJISTIK.name}: aç`}
+      job={`bench-${flow}`}
       onOpen={() => {
         setFolded(false);
         setOpen(true);
@@ -389,8 +395,8 @@ export function FlowSample({ flow, state }: { flow: FlowId; state: string }) {
   if (live)
     return (
       <div className="flex items-center gap-3">
-        {folded && tile}
-        {!folded && (
+        {s.state !== "step" && tile}
+        {!open && (s.state === "step" || s.state === "result" || s.state === "failed") && (
           <Button
             kind="main"
             label={`${props.title} aç`}
@@ -400,7 +406,13 @@ export function FlowSample({ flow, state }: { flow: FlowId; state: string }) {
             }}
           />
         )}
-        <Flow {...props} open={open} onClose={() => setOpen(false)} onFold={fold} />
+        <Flow
+          {...props}
+          job={`bench-${flow}`}
+          open={open}
+          onClose={() => setOpen(false)}
+          onFold={fold}
+        />
       </div>
     );
   if (folded || !open) return folded ? tile : <p className="text-grey-5">Kapandı.</p>;
