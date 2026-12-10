@@ -16,13 +16,12 @@ import { Picker, PickerList } from "../ui/parts/Picker.js";
 import { ProcessLine, type Step } from "../ui/parts/ProcessLine.js";
 import { ListEmpty, ListHead, Row, RowsLoading } from "../ui/parts/Row.js";
 import { Sheet } from "../ui/parts/Sheet.js";
-import { StepFlow, StepFlowPanel } from "../ui/parts/StepFlow.js";
 import { Switch } from "../ui/parts/Switch.js";
 import type { State } from "../ui/parts/state.js";
 import { Tabs } from "../ui/parts/Tabs.js";
 import { ToastLayer, ToastLine, toasts } from "../ui/parts/Toast.js";
 import { type Win, WindowFrame, WindowLayer, windows } from "../ui/parts/Window.js";
-import { FILLED, FLOWS, type FlowId } from "./flows.js";
+import { FLOW_STATES, type FlowId, FlowSample } from "./flows.js";
 import {
   BarSample,
   BrainLine,
@@ -811,22 +810,16 @@ export const PARTS: PartDef[] = [
     },
   },
   {
-    id: "stepflow",
-    name: "Adım akışı",
+    id: "flow",
+    name: "Akış penceresi",
     kinds: [
-      ["ekle-brain", "Ekle, Beyin içinde"],
-      ["ekle-house", "Ekle, evde (önce Beyin)"],
-      ["arastir", "Araştır"],
-      ["yeni", "Yeni Beyin"],
+      ["ekle", "Ekle"],
+      ["arastir", "Bir ekibin işi"],
     ],
-    states: ["live", "step-1", "step-2", "step-3", "back", "esc", "loading", "error", "done"],
-    press: (_kind, state) => state === "live" || state === "step-1",
-    pressAt: "button[data-kind=main]",
-    draw: (kind, state) =>
-      state.startsWith("step-") &&
-      Number(state.slice(5)) > FLOWS[kind as FlowId].steps.length ? null : (
-        <FlowSample flow={kind as FlowId} state={state} />
-      ),
+    states: [...FLOW_STATES],
+    press: (_kind, state) => state === "live" || state === "step-1" || state === "folded",
+    pressAt: "button[data-kind=main], button[data-part=flowtile]",
+    draw: (kind, state) => <FlowSample flow={kind as FlowId} state={state} />,
   },
   {
     id: "chip",
@@ -1037,18 +1030,11 @@ export const PARTS: PartDef[] = [
   {
     id: "frame.ekle",
     name: "Çerçeve · Ekle",
-    kinds: [
-      ["ekle-brain", "Beyin içinde"],
-      ["ekle-house", "Evde (önce Beyin)"],
-    ],
-    states: ["live", "step-1", "step-2", "step-3", "loading", "error", "done"],
-    press: (_kind, state) => state === "live" || state === "step-1",
-    pressAt: "button[data-kind=main]",
-    draw: (kind, state) =>
-      state.startsWith("step-") &&
-      Number(state.slice(5)) > FLOWS[kind as FlowId].steps.length ? null : (
-        <FlowSample flow={kind as FlowId} state={state} />
-      ),
+    kinds: [["ekle", "Beyin içinde"]],
+    states: ["live", "step-1", "step-2", "running", "stuck", "result", "folded"],
+    press: (_kind, state) => state === "live" || state === "step-1" || state === "folded",
+    pressAt: "button[data-kind=main], button[data-part=flowtile]",
+    draw: (_kind, state) => <FlowSample flow="ekle" state={state} />,
   },
 ];
 
@@ -1106,50 +1092,6 @@ function SampleWindow({ kind, state }: { kind: Win["kind"]; state: string }) {
           onClosed={close}
         />
       )}
-    </Closable>
-  );
-}
-
-/** One step flow, drawn in place at a state, or ("live") opened over the page for real. */
-function FlowSample({ flow, state }: { flow: FlowId; state: string }) {
-  const [open, setOpen] = useState(false);
-  const def = FLOWS[flow];
-  const n = def.steps.length;
-  if (state === "live")
-    return (
-      <>
-        <Button kind="main" label={`${def.title} aç`} onPress={() => setOpen(true)} />
-        <StepFlow {...def} open={open} onOpenChange={setOpen} />
-      </>
-    );
-  const step = state.startsWith("step-") ? Number(state.slice(5)) - 1 : -1;
-  if (step >= n) return null;
-  const filled = FILLED[flow];
-  const start =
-    step >= 0
-      ? { at: step, values: step > 0 ? filled : {} }
-      : state === "back"
-        ? { at: 0, values: filled }
-        : state === "esc"
-          ? { at: 0, values: filled, phase: "asking" as const }
-          : state === "loading"
-            ? { at: n - 1, values: filled, phase: "loading" as const }
-            : state === "error"
-              ? {
-                  at: n - 1,
-                  values: filled,
-                  phase: "error" as const,
-                  line: "Başlatılamadı: sunucu yanıt vermedi. Tekrar deneyin; yazdıklarınız duruyor.",
-                }
-              : {
-                  at: n - 1,
-                  values: filled,
-                  phase: "done" as const,
-                  line: "Başladı. Alttaki şeritte sürüyor.",
-                };
-  return (
-    <Closable>
-      {(close) => <StepFlowPanel {...def} contained start={start} onClose={close} />}
     </Closable>
   );
 }

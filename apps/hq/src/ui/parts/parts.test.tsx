@@ -1,10 +1,19 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { Plus } from "lucide-react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LAYER, LAYERS } from "../layers.js";
 import { Button } from "./Button.js";
 import { DialogBody } from "./Dialog.js";
 import { Field } from "./Field.js";
-import { StepFlowPanel } from "./StepFlow.js";
+import {
+  Flow,
+  FlowFigures,
+  FlowPanel,
+  type FlowProps,
+  FlowTile,
+  stuckLine,
+  waitLine,
+} from "./Flow.js";
 import { STATES } from "./state.js";
 import { toasts } from "./Toast.js";
 import { MAX_WINDOWS, type Win, windows } from "./Window.js";
@@ -178,42 +187,141 @@ describe("Field inside a window", () => {
   });
 });
 
-describe("StepFlowPanel", () => {
-  const flow = {
-    title: "Yeni Beyin",
-    brain: () => null,
-    last: "Beyni kur",
-    steps: [
-      { name: "Ad", body: () => <p>Ad adımı</p> },
-      { name: "Bu mu?", body: () => <p>Son adım</p> },
+describe("the flow window", () => {
+  const steps = [{ name: "Dosyalar", chose: "40 dosya" }, { name: "Kontrol" }, { name: "Okuma" }];
+  const base: Omit<FlowProps, "state" | "at"> = {
+    title: "Ekle",
+    target: { name: "Örnek Lojistik", colour: 2 },
+    steps,
+    question: "Hangi dosyalar eklenecek?",
+    plan: [
+      { name: "Geldi", line: "olduğu gibi saklanır" },
+      { name: "Örnek Lojistik Beyni", line: "kaynağı olmayan bilgi girmez", end: true },
     ],
+    sum: ["40 dosya", "yaklaşık 6 dk"],
+    actions: <Button kind="main" label="İleri" />,
   };
 
-  it("closes on Esc at once when nothing was entered, and asks first when something was", () => {
-    const close = vi.fn();
-    const { unmount } = render(<StepFlowPanel {...flow} onClose={close} />);
-    fireEvent.keyDown(screen.getByText("Ad adımı"), { key: "Escape" });
-    expect(close).toHaveBeenCalledTimes(1);
+  it("draws the steps, the one question, Ne olacak and the numbers of the foot", () => {
+    render(<FlowPanel {...base} at={1} state="step" contained />);
+    const items = screen.getAllByRole("listitem");
+    expect(items.map((li) => li.getAttribute("data-step"))).toEqual(["done", "now", "later"]);
+    expect(items[0]?.textContent).toContain("40 dosya");
+    expect(screen.getByRole("heading", { level: 3 }).textContent).toBe("Hangi dosyalar eklenecek?");
+    expect(screen.getByText("Ne olacak")).toBeTruthy();
+    expect(screen.getByText("yaklaşık 6 dk")).toBeTruthy();
+  });
+
+  it("offers Sola al only while the job goes on", () => {
+    const fold = vi.fn();
+    const { unmount } = render(<FlowPanel {...base} at={0} state="step" onFold={fold} contained />);
+    expect(screen.queryByRole("button", { name: "Sola al" })).toBeNull();
     unmount();
-    render(<StepFlowPanel {...flow} onClose={close} start={{ values: { ad: "Örnek" } }} />);
-    fireEvent.keyDown(screen.getByText("Ad adımı"), { key: "Escape" });
+    for (const state of ["running", "waiting", "stuck"] as const) {
+      const one = render(<FlowPanel {...base} at={2} state={state} onFold={fold} contained />);
+      fireEvent.click(screen.getByRole("button", { name: "Sola al" }));
+      one.unmount();
+    }
+    expect(fold).toHaveBeenCalledTimes(3);
+    for (const state of ["failed", "result"] as const) {
+      const one = render(<FlowPanel {...base} at={2} state={state} onFold={fold} contained />);
+      expect(screen.queryByRole("button", { name: "Sola al" })).toBeNull();
+      one.unmount();
+    }
+  });
+
+  it("is never silent: waiting says for what and how long, stuck says the minutes as an alert", () => {
+    expect(waitLine("Okuyucu sırada", 2)).toBe("Okuyucu sırada · 2 dk");
+    expect(waitLine("Okuyucu sırada", 0)).toBe("Okuyucu sırada · az önce");
+    expect(stuckLine(14)).toBe("Takıldı · 14 dk");
+    render(
+      <FlowPanel
+        {...base}
+        at={2}
+        state="stuck"
+        now={{ tone: "stuck", line: stuckLine(14) }}
+        contained
+      />,
+    );
+    expect(screen.getByRole("alert").textContent).toBe("Takıldı · 14 dk");
+  });
+
+  it("hands Sola al to the foot only while it may fold", () => {
+    const actions = vi.fn((fold?: () => void) =>
+      fold ? <Button label="Sola al" onPress={fold} /> : null,
+    );
+    const fold = vi.fn();
+    render(
+      <FlowPanel {...base} actions={actions} at={2} state="running" onFold={fold} contained />,
+    );
+    expect(actions).toHaveBeenLastCalledWith(expect.any(Function));
+    render(<FlowPanel {...base} actions={actions} at={2} state="result" onFold={fold} contained />);
+    expect(actions).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it("over the page, Esc closes a flow that has not started and folds one that runs", async () => {
+    const close = vi.fn();
+    const fold = vi.fn();
+    const { rerender } = render(
+      <Flow {...base} at={0} state="step" open onClose={close} onFold={fold} />,
+    );
+    fireEvent.keyDown(document.body, { key: "Escape" });
     expect(close).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    rerender(<Flow {...base} at={2} state="running" open onClose={close} onFold={fold} />);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await vi.waitFor(() => expect(fold).toHaveBeenCalledTimes(1));
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it("marks a done step with a tick and the current one as the step, never with yellow", () => {
-    const { container } = render(<StepFlowPanel {...flow} start={{ at: 1 }} />);
-    const [done, now] = screen.getAllByRole("listitem");
-    expect(done?.querySelector("svg")).not.toBeNull();
-    expect(now?.getAttribute("aria-current")).toBe("step");
-    expect(container.innerHTML).not.toMatch(/yellow/);
+  it("shows yellow only as the live sign while the job moves, or still on what needs the person", () => {
+    const yellow = (el: Element) => [...el.querySelectorAll(".bg-yellow")];
+    for (const state of ["step", "stuck", "failed", "result"] as const) {
+      const one = render(<FlowPanel {...base} at={1} state={state} contained />);
+      expect(yellow(one.container), state).toEqual([]);
+      one.unmount();
+    }
+    const run = render(
+      <FlowPanel
+        {...base}
+        plan={[{ name: "Okundu", line: "metin okunur", on: true }]}
+        now={{ tone: "live", line: "Okunuyor" }}
+        at={1}
+        state="running"
+        contained
+      />,
+    );
+    const signs = yellow(run.container);
+    expect(signs.length).toBe(3);
+    for (const sign of signs) expect(sign.classList.contains("live-blink")).toBe(true);
+    run.unmount();
+    const done = render(
+      <FlowPanel {...base} at={2} state="result" contained>
+        <FlowFigures items={[{ n: "4", label: "sizi bekliyor", tone: "needs" }]} />
+      </FlowPanel>,
+    );
+
+    const still = yellow(done.container);
+    expect(still.length).toBe(1);
+    expect(still[0]?.classList.contains("live-blink")).toBe(false);
   });
 
-  it("runs the last press with what was typed, and says it is done", async () => {
-    const run = vi.fn(async () => "Örnek kuruldu.");
-    render(<StepFlowPanel {...flow} run={run} start={{ at: 1, values: { ad: "Örnek" } }} />);
-    fireEvent.click(screen.getByRole("button", { name: "Beyni kur" }));
-    expect(await screen.findByText("Örnek kuruldu.")).toBeTruthy();
-    expect(run).toHaveBeenCalledWith({ ad: "Örnek" });
+  it("folds into a tile that opens it again, and shows a stuck job's minutes", () => {
+    const open = vi.fn();
+    render(
+      <FlowTile
+        glyph={Plus}
+        colour={2}
+        count="23/40"
+        part={0.5}
+        state="stuck"
+        minutes={14}
+        label="Ekle · Örnek Lojistik: aç"
+        onOpen={open}
+      />,
+    );
+    const tile = screen.getByRole("button", { name: "Ekle · Örnek Lojistik: aç" });
+    expect(tile.textContent).toContain("14 dk");
+    fireEvent.click(tile);
+    expect(open).toHaveBeenCalledTimes(1);
   });
 });

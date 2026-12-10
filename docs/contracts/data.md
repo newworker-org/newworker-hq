@@ -135,18 +135,20 @@ The meaning lives on the row, so the Brain's rules cover it and no meaning cross
 
 Since 0014, `passage.meaning_line` says which build of the line of context made the passage's meaning (such as `line-1`). Null means made without the line, or no meaning. The meaning writers set it with the meaning: `meaning:fill --line` and `meaning:shares import --line` write the build name (`line-1`, or `line-1-nocompany` with `--no-company`); plain `meaning:fill` and a plain import write null, and the database clears it whenever the meaning is cleared. Search does not read it yet.
 
-## Who may see a passage, stored once (migration 0012)
+## Who may see a passage, stored once (migrations 0012 and 0045)
 
-A passage is shown to an asker only when its own level is at most the asker's, its record has at least one fact, and every fact of that record (any state, any trust) and every thing those facts are about or point to is at the asker's level or below and in one of the asker's areas. The database keeps what that needs, once per record, in `record_seen`:
+A passage is shown to an asker only when its own level is at most the asker's, and one of two things holds. Its record has at least one fact, and every fact of that record (any state, any trust) and every thing those facts are about or point to is at the asker's level or below and in one of the asker's areas. Or, since 0045, its record has no fact at all, its text is read (state `parsed`, `sorted`, `read` or `needs_you`), the record's own level is at most the asker's, and the asker may see every area of the Brain. The database keeps what that needs, once per record, in `record_seen`:
 
 | Column | Holds |
 |---|---|
-| `brain_id`, `record_id` | The record. One row per record that has at least one fact |
+| `brain_id`, `record_id` | The record. One row per record that has at least one fact, or that has none and is read into text |
 | `level` | The highest level among the record's facts and the things they name |
 | `areas` | Every area of those facts and things. Never empty |
+| `early` | 0045. True for a record with no fact yet. Then `level` is the record's own level and `areas` is every area of the Brain's kind |
 
-- **No row means hidden.** A record with no fact has no row, so its passages are never shown.
-- **Only the database writes it.** Triggers on `claim` (a fact added, changed, erased, or all facts emptied by a truncate) and on `thing` (a level or area that changes) keep it in the same statement, so a fact raised in a piece of work hides its passages from the next statement of that same work. A record's level and a section's floor reach it through the facts. No account may insert or change a row: the access service reads the rows of the Brain it named, the erase rights read and delete, the record service and a share link get nothing.
+- **No row means hidden.** A record that has a fact or a thing with no level or area has no row. Neither has a record with no fact whose text is not read (`received`, `needs_ocr`, `skipped`, `failed`).
+- **Seen before the first fact (0045).** A new file is found by search as soon as its text is read, not minutes later when its first fact is written. A fact says which area a file belongs to. Before the first fact the area is not known, so the file counts as belonging to every area: only an asker who may see every area, at the file's own level or above (an upload starts at level 3), sees its passages. The first fact replaces the early row by the row worked out from the facts, in the same statement. A record whose last fact is erased gets its early row back. An area added to a Brain's kind later is not added to early rows already written. The drift check shows such a row, and the repair below mends it.
+- **Only the database writes it.** Triggers on `claim` (a fact added, changed, erased, or all facts emptied by a truncate), on `thing` (a level or area that changes) and, since 0045, on `record` (a new record, a state or a level that changes) keep it in the same statement, so a fact raised in a piece of work hides its passages from the next statement of that same work. A record's level and a section's floor reach it through the facts. No account may insert or change a row: the access service reads the rows of the Brain it named, the erase rights read and delete, the record service and a share link get nothing.
 - **Two writers at once.** A change that touches a record's facts takes a lock for that record (one of 256) until its piece of work ends. A second change to the same record's facts waits for it.
 - **The drift check.** `pnpm db:seen-drift` compares, in every Brain, each row with the rule worked out again from the facts and things, record by record and, for a grid of askers, passage by passage. It runs in `pnpm check` and in the deploy after the migrations. Any difference stops the deploy. Run it after every restore too: a restore without triggers, or a trigger switched off, leaves the rows behind. The owner repairs a drift in one transaction, with no new migration: `set local hq.all_brains = 'on'; select public.record_seen_rebuild(r.brain_id, array_agg(r.id)) from public.record r group by r.brain_id;` (about 2 s at 109,000 records). Then run the check again.
 
@@ -648,3 +650,10 @@ No other account gains anything from saying it. Three things to know about the o
 ## Changing this contract
 
 Open a task on `docs/board.md` named "contract change", say what and why in three lines, and wait for the coordinator. A new numbered migration is added, old ones are never edited.
+
+## A person's acts on a fact (contract line C3, 10 Dec 2026; migration 0043)
+
+- **`claim_act`**: one row per act on a fact, only ever added: `confirm` (Onayla), `wrong` with `reason` `misread`, `source_wrong` or `no_longer_true` (Yanlış), `close` with `true_to` (Eski), `move` with `from_thing` and `to_thing` (Başka konuya taşı). It keeps the values it changed as they were before it (`before_trust`, `before_state`, `before_true_to`, `before_date_basis`, `before_retired_reason`, and `from_thing`), so Geri al can put them back. The check `claim_act_shape` holds each act's shape.
+- **A fact's writer is never its approver.** The claim's own check (`claim_confirmer_not_writer`, 0006) refuses `confirmed_by = created_by`, and the trigger `claim_act_not_writer` refuses a `confirm` act by the person who wrote the fact.
+- **`claim_act_undo`**: one row per undone act, keyed by the act, so an act is undone at most once. Which act may be undone (the newest on its fact, while the fact still holds what it wrote) is decided by the access service under the fact's lock.
+- Both are sealed by their Brain as `mark` and `mark_undo` are (0013): the access service reads and adds in the Brain it named, never changes or deletes; the erase right reads and deletes; the record service and a share link get nothing. Probes p592 to p597.

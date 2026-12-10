@@ -100,6 +100,37 @@ describe("writing and reading links", () => {
       why: "seen_differs",
     });
   });
+  it("0045: two records with no fact yet (early rows, seen alike) are not scanned and get no link", async () => {
+    for (const key of ["bareOld", "bareNew"]) {
+      rec[key] = (
+        await asOwner<{ id: string }>(
+          `insert into record (brain_id, kind, origin, title, state, sha256, sensitivity, sorted_by) values ($1, 'file', 'upload', $2, 'sorted', $3, 1, 'rule') returning id::text`,
+          [brain, `Örnek Boş Liste ${key}`, unique("sha")],
+          true,
+        )
+      )[0]?.id as string;
+      pas[key] = (
+        await asOwner<{ id: string }>(
+          `insert into passage (brain_id, record_id, body, start_char, end_char, sensitivity) values ($1, $2, 'Örnek metin, Madde 1, fiyat kuralları burada yazılıdır.', 0, 40, 1) returning id::text`,
+          [brain, rec[key]],
+          true,
+        )
+      )[0]?.id as string;
+    }
+    const early = await asOwner<{ n: number }>(
+      "select count(*)::int as n from record_seen where record_id = any($1::uuid[]) and early",
+      [[rec.bareOld, rec.bareNew]],
+      true,
+    );
+    expect(early[0]?.n).toBe(2);
+    expect(await data.writeLink(brain, link("bareOld", "bareNew"))).toEqual({
+      written: false,
+      why: "no_seen_row",
+    });
+    const scanned = (await data.scanRecords(brain)).map((r) => r.id);
+    expect(scanned).not.toContain(rec.bareOld);
+    expect(scanned).not.toContain(rec.bareNew);
+  });
   it("writes one link between records seen alike, once, and keeps paper_thing", async () => {
     const r = await data.writeLink(brain, link("oldA", "newA"));
     expect(r.written).toBe(true);

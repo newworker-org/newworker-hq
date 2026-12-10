@@ -1,7 +1,12 @@
-// The four calls of C3 (api.md): the sheets behind a dot, and the fix by hand.
+// The four calls of C3 (api.md): the sheets behind a dot, and the fix by hand; since contract line C3 (10 Dec), the
+// acts on a fact and their undo.
 // Mounted by api.ts after sign-in. Every path starts /brains/:slug/.
 
 import {
+  claimActBody,
+  claimActReply,
+  claimActsReply,
+  claimRestsReply,
   claimSheet,
   mapFactsQuery,
   mapFactsReply,
@@ -107,6 +112,57 @@ export function sheetRoutes(_platform: Platform, data: Data) {
     if (made === "archived") return c.json({ error: "brain_archived" }, 409);
     if (made === "not_live" || made === "bad_dates") return badRequest(c);
     return c.json(replaceReply.parse(made), 201);
+  });
+
+  // Contract line C3: a person's acts on a fact (Onayla, Yanlış, Eski, Başka konuya taşı), each one undone by Geri al.
+  const actRefused: Record<string, [number, string]> = {
+    archived: [409, "brain_archived"],
+    own_fact: [409, "own_fact"],
+    not_live: [409, "not_live"],
+    in_queue: [409, "in_queue"],
+    no_change: [409, "no_change"],
+    bad_date: [400, "bad_request"],
+    not_undoable: [409, "not_undoable"],
+  };
+  const refused = (c: Context, why: string) => {
+    const [status, error] = actRefused[why] ?? [400, "bad_request"];
+    return c.json({ error }, status as 400 | 409);
+  };
+
+  sheets.get("/brains/:slug/claims/:id/acts", async (c) => {
+    const at = pathOf(c);
+    const found = at === null ? null : await data.sheets.acts(at.slug, at.id);
+    if (found === null) return notFound(c);
+    return c.json(claimActsReply.parse(found));
+  });
+
+  // Contract line C4: what rests on the fact, and what a fix would touch.
+  sheets.get("/brains/:slug/claims/:id/rests", async (c) => {
+    const at = pathOf(c);
+    const found = at === null ? null : await data.sheets.rests(at.slug, at.id, c.get("person").id);
+    if (found === null) return notFound(c);
+    return c.json(claimRestsReply.parse(found));
+  });
+
+  sheets.post("/brains/:slug/claims/:id/acts", small, async (c) => {
+    const at = pathOf(c);
+    if (at === null) return notFound(c);
+    const asked = claimActBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!asked.success) return badRequest(c);
+    const done = await data.sheets.act(at.slug, at.id, c.get("person").id, asked.data);
+    if (done === null) return notFound(c);
+    if (typeof done === "string") return refused(c, done);
+    return c.json(claimActReply.parse(done), 201);
+  });
+
+  sheets.post("/brains/:slug/claims/:id/acts/:act/undo", small, async (c) => {
+    const at = pathOf(c);
+    const actId = c.req.param("act") ?? "";
+    if (at === null || !ID.safeParse(actId).success) return notFound(c);
+    const done = await data.sheets.undoAct(at.slug, at.id, actId, c.get("person").id);
+    if (done === null) return notFound(c);
+    if (typeof done === "string") return refused(c, done);
+    return c.json(claimActReply.parse(done));
   });
 
   return sheets;

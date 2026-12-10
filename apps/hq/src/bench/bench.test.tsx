@@ -38,7 +38,7 @@ describe("/bench", () => {
         "panel",
         "window",
         "dialog",
-        "stepflow",
+        "flow",
         "chip",
         "process",
         "toast",

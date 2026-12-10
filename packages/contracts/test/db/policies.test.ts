@@ -121,9 +121,16 @@ describe("what the row rules say, against values.ts", () => {
     expect(forced.rows[0]).toEqual({ relrowsecurity: true, relforcerowsecurity: true });
   });
 
-  it("the four tables of 0013 have the four rules of the seal; the access service only reads and adds", async () => {
+  it("the four tables of 0013 and the two of 0043 have the four rules of the seal; the access service only reads and adds", async () => {
     const owner = String((await client.query("select current_user as u")).rows[0]?.u);
-    for (const table of ["ask_back_choice", "conversation", "mark", "mark_undo"]) {
+    for (const table of [
+      "ask_back_choice",
+      "conversation",
+      "mark",
+      "mark_undo",
+      "claim_act",
+      "claim_act_undo",
+    ]) {
       const names = rules
         .filter((r) => r.tablename === table)
         .map((r) => `${r.policyname} ${r.roles}`);
