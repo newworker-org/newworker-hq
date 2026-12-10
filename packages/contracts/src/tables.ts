@@ -14,6 +14,7 @@
 
 import { z } from "zod";
 import {
+  ALARM_CODES,
   ANSWER_FACT_USES,
   ASK_BACK_MAX_CHOICES,
   BRAIN_KINDS,
@@ -46,6 +47,7 @@ import {
   EXAMS,
   FLAG_REASONS,
   GOLD_CASE_STATES,
+  HOUSE_PARTS,
   MARK_KINDS,
   MEASURE_DECISIONS,
   MEASURE_KINDS,
@@ -907,6 +909,29 @@ export const measureResult = z.object({
   created_at: timestamp,
 });
 
+/**
+ * 0036. One row for each part of the house that must keep running (the worker loop, the file reader), rewritten on
+ * every round of its loop. `took_at` is the last time it took a task. Not sealed: it names no Brain.
+ */
+export const houseBeat = z.object({
+  part: z.enum(HOUSE_PARTS),
+  at: timestamp,
+  took_at: timestamp.nullable(),
+});
+
+/**
+ * 0036. One "Şimdi" alarm, from the check that first saw it until the check that saw it over. At most one open row a
+ * code. Seen again or closed only while open; never deleted. It holds no Brain and no text. Not sealed.
+ */
+export const alarm = z.object({
+  id: uuid,
+  code: z.enum(ALARM_CODES),
+  opened_at: timestamp,
+  last_seen_at: timestamp,
+  seen: int.min(1),
+  closed_at: timestamp.nullable(),
+});
+
 /** One question's mark in one run. Empty until a person gives it. */
 export const examMark = z.object({
   id: uuid,
@@ -1309,6 +1334,8 @@ export const tables = {
   exam_run: examRun,
   measure_result: measureResult,
   exam_mark: examMark,
+  house_beat: houseBeat,
+  alarm,
 } as const;
 
 export type TableName = keyof typeof tables;
