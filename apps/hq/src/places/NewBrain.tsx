@@ -30,6 +30,7 @@ function Window({ onClose }: { onClose: () => void }) {
   const [sector, setSector] = useState("");
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
+  const nameBox = useRef<HTMLInputElement>(null);
   // True from the press on Oluştur until the answer. A ref, because two presses can land
   // before the page has drawn the first one.
   const sending = useRef(false);
@@ -130,6 +131,7 @@ function Window({ onClose }: { onClose: () => void }) {
     <Flow
       {...common}
       at={0}
+      initialFocus={nameBox}
       state="step"
       question="Beyne bir ad verin"
       sum={[]}
@@ -160,6 +162,7 @@ function Window({ onClose }: { onClose: () => void }) {
             Ad
           </label>
           <input
+            ref={nameBox}
             id={`${id}name`}
             name="name"
             value={name}

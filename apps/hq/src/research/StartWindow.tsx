@@ -117,6 +117,8 @@ export async function startRound(
   void queries.invalidateQueries({ queryKey: roundsQuery(slug).queryKey });
   if (before.some((r) => r.task_id === task_id)) return "open";
   void queries.invalidateQueries({ queryKey: ["brains", slug, "card"] });
+  // A round is a job: the strip asks again at once, so its tile is there to fold into.
+  void queries.invalidateQueries({ queryKey: ["jobs"] });
   return { task: task_id };
 }
 
@@ -163,6 +165,8 @@ function Window({
   const [address, setAddress] = useState("");
   const touched = useRef(false);
   const [depth, setDepth] = useState<Depth>("standard");
+  // The depth the round was started with: once it runs, the window shows that one, not the radio's.
+  const [ranAt, setRanAt] = useState<Depth | null>(null);
   const [note, setNote] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
   const [deck, setDeck] = useState(false);
@@ -336,6 +340,7 @@ function Window({
         task: result.task,
       };
       made.current = null;
+      setRanAt(depth);
       setStarted(done);
       setPhase("run");
       onStarted(done);
@@ -375,7 +380,8 @@ function Window({
   const off = pickTeam && brain ? 1 : 0;
   const flow: FlowState = phase === "run" ? flowOf(round) : "step";
   const ended = flow === "result" || flow === "failed";
-  const capText = fixed(DEPTHS[depth].cap, 2);
+  const shown: Depth = phase === "run" && ranAt ? ranAt : depth;
+  const capText = fixed(DEPTHS[shown].cap, 2);
   const filled =
     rows.filter((r) => r.label.trim() && r.value.trim()).length +
     (touched.current && address.trim() && address !== known ? 1 : 0);
@@ -387,7 +393,7 @@ function Window({
       : []),
     {
       name: say.job,
-      line: say.planRoundLine(DEPTHS[depth].word, DEPTHS[depth].questions, DEPTHS[depth].cap),
+      line: say.planRoundLine(DEPTHS[shown].word, DEPTHS[shown].questions, DEPTHS[shown].cap),
       value: round ? `${n(round.questions_answered)}/${n(round.questions_asked)}` : undefined,
       on: phase === "run" && !ended,
       past: flow === "result",
@@ -403,7 +409,7 @@ function Window({
       : []),
     {
       name: say.stepAsk,
-      chose: phase === "run" ? `${DEPTHS[depth].word} · ${say.cap(capText)}` : undefined,
+      chose: phase === "run" ? `${DEPTHS[shown].word} · ${say.cap(capText)}` : undefined,
     },
     { name: say.stepWork, chose: round ? words.state[round.state] : undefined },
     { name: say.stepEnd },
@@ -494,7 +500,7 @@ function Window({
         noCap
           ? []
           : [
-              say.questions(DEPTHS[depth].questions),
+              say.questions(DEPTHS[shown].questions),
               say.cap(capText),
               ...(room === null ? [] : [say.room(fixed(room, 2))]),
             ]
@@ -773,7 +779,8 @@ export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
 export function BrainResearch({ brain }: { brain: { slug: string; name: string } }) {
   const [open, setOpen] = useState<"job" | "ask" | null>(null);
   const [said, setSaid] = useState("");
-  useVerb("send-agent", () => setOpen("job"));
+  // While the window is open, the key does nothing: it would wipe what is typed or sent.
+  useVerb("send-agent", () => setOpen((now) => now ?? "job"));
   // Asked again every 10 s only while the newest round is open; this component lives on the Brain's page.
   // A failed read stops it (a reconnect asks again), so an error never asks every 10 s.
   const rounds = useQuery({

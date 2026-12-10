@@ -10,7 +10,7 @@
 
 import { Dialog as Base } from "@base-ui/react/dialog";
 import type { LucideIcon } from "lucide-react";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { Icon } from "../../shell/icons.js";
 import { Alive } from "../../upload/Alive.js";
 import { LAYER } from "../layers.js";
@@ -397,9 +397,12 @@ export function Flow({
   job,
   onClose,
   onFold,
+  initialFocus,
   ...panel
 }: Omit<FlowProps, "contained" | "onClose" | "onFold"> & {
   open: boolean;
+  /** Where focus lands when the window opens (a name field); else the window's first control. */
+  initialFocus?: RefObject<HTMLElement | null>;
   /** The job's id once it started: the fold finds its tile by it. */
   job?: string;
   onClose: () => void;
@@ -463,6 +466,7 @@ export function Flow({
           className={`fixed inset-0 bg-night opacity-75 transition-opacity data-[ending-style]:opacity-0 ${LAYER.dialog}`}
         />
         <Base.Popup
+          initialFocus={initialFocus ?? true}
           finalFocus={() =>
             folded.current ? ((foldTarget(job) as HTMLElement | null) ?? true) : true
           }
