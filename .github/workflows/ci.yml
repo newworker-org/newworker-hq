@@ -142,7 +142,10 @@ jobs:
 
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        # Pinned: the bare tag pg16 moved to pgvector 1.0 on 8 Dec 2026 and changed a default under
+        # the tests. 0.8.7 is the last 0.8, the line Neon's PostgreSQL 16 offers. Move it on purpose,
+        # to the version production runs (select extversion from pg_extension where extname = 'vector').
+        image: pgvector/pgvector:0.8.7-pg16
         env:
           # The server's own account. The checks never log in with it.
           POSTGRES_USER: postgres

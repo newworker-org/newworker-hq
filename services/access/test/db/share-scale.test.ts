@@ -130,9 +130,11 @@ describe("at scale: 100,000 room facts in 5 shown areas, 5,000 things, 20,000 fa
     for (let from = 0; from < 20_000; from += 5000) {
       await asOwner(insert("us"), [brain.id, from, from + 4999, ids], true);
     }
+    // Fresh numbers before the edition is made: its insert of 100,000 links to facts is planned from
+    // them. With the numbers of an empty claim table the plan could take ten minutes (10 Dec).
     await asOwner("analyze thing", [], true);
-    const l = await link(brain.id, await edition(brain.id));
     await asOwner("analyze claim", [], true);
+    const l = await link(brain.id, await edition(brain.id));
     await asOwner("analyze report_claim", [], true);
 
     // the statements of the second piece of work
