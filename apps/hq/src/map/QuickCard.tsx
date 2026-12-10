@@ -209,8 +209,8 @@ export function QuickCard({
           )}
         </p>
         {topic?.lead && <p className="mt-2 line-clamp-2 text-name text-grey-6">{topic.lead}</p>}
-        {ties && <h3 className="lbl mt-3 text-grey-5">Bağlı olduğu</h3>}
-        {ties}
+        <h3 className="lbl mt-3 text-grey-5">Bağlı olduğu</h3>
+        {ties || <p className="mt-1 text-grey-5">Bağı yok</p>}
       </>
     );
     foot = <Button kind="quiet" size="S" label="Ayrıntı" onPress={openThing} />;
@@ -374,8 +374,8 @@ function FactCard({
           Çelişkide: başka bir bilgiyle uyuşmuyor.
         </p>
       )}
-      {ties && <h3 className="lbl mt-3 text-grey-5">Konunun bağları</h3>}
-      {ties}
+      <h3 className="lbl mt-3 text-grey-5">Konunun bağları</h3>
+      {ties || <p className="mt-1 text-grey-5">Bağı yok</p>}
     </Shell>
   );
 }

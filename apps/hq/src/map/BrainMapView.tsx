@@ -25,6 +25,7 @@ import { TRUST_WORD } from "../ui/wordlist.js";
 import type { MapHandle } from "./BrainMap.js";
 import { bind, factDots } from "./bind.js";
 import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
+import { MANY_TOPICS, REST_LINKS } from "./links.js";
 import {
   type Colouring,
   FRESH_BG,
@@ -99,7 +100,13 @@ export function BrainMapView({ map: whole, view, end }: Props) {
   // The thing sheet is open for the selected thing: the card gives way, the dot stays selected.
   const [sheet, setSheet] = useState(false);
   const [turning, setTurning] = useState(() => !reducedMotion() && turnSaved());
-  const [layers, setLayersState] = useState<Layers>(savedLayers);
+  // Above 300 topics the Map opens with topics only (part 13); the person can switch back. A rest
+  // ball counts for the topics it stands for.
+  const [layers, setLayersState] = useState<Layers>(() => {
+    const saved = savedLayers();
+    const topics = placed.things.reduce((n, t) => n + (t.rest > 0 ? t.rest : 1), 0);
+    return topics > MANY_TOPICS ? { ...saved, topicsOnly: true } : saved;
+  });
   const [colouring, setColouringState] = useState<Colouring>(savedColouring);
   const setLayers = (next: Layers) => {
     setLayersState(next);
@@ -488,12 +495,15 @@ export function BrainMapView({ map: whole, view, end }: Props) {
                   current: layers.names === value,
                   onPick: () => setLayers({ ...layers, names: value }),
                 })),
-                {
-                  label: "Bağ çizgileri",
-                  on: layers.ties,
-                  divider: true,
-                  onPick: () => setLayers({ ...layers, ties: !layers.ties }),
-                },
+                // A Brain with no link: the switch is off and cannot be pressed (part 13).
+                placed.ties.length === 0
+                  ? { label: "Bağ çizgileri", on: false, divider: true, closed: "bağ yok" }
+                  : {
+                      label: "Bağ çizgileri",
+                      on: layers.ties,
+                      divider: true,
+                      onPick: () => setLayers({ ...layers, ties: !layers.ties }),
+                    },
                 {
                   label: "Bilinmeyenler",
                   on: layers.holes,
@@ -560,6 +570,15 @@ export function BrainMapView({ map: whole, view, end }: Props) {
             </svg>
           );
         })()}
+
+      {/* Past 300 links, only the strongest are drawn at rest, and the key says so (part 13). */}
+      {layers.ties && placed.ties.length > REST_LINKS && (
+        <p
+          className={`absolute left-gutter z-10 text-num text-grey-5 ${colouring === "tazelik" ? "bottom-[72px]" : "bottom-12"}`}
+        >
+          {fmt(REST_LINKS)} / {fmt(placed.ties.length)} bağ gösteriliyor
+        </p>
+      )}
 
       {/* Tazelik's key, over the size chart: what each shade means. */}
       {colouring === "tazelik" && (
