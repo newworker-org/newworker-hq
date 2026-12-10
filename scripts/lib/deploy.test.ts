@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { REPO_ROOT } from "./config.js";
 import {
+  accessDatabaseUrl,
   checkAccessInFront,
   checkWorkerSettings,
   DeployError,
@@ -20,6 +21,7 @@ import {
   PLACEHOLDER_ID,
   recordDatabaseUrl,
   recordSecrets,
+  workSecrets,
 } from "./deploy.js";
 
 const NEON =
@@ -48,6 +50,7 @@ describe("the deploy's first step names each missing secret", () => {
     R2_SECRET_ACCESS_KEY: "x",
     CF_ACCESS_TEAM_DOMAIN: "x",
     CF_ACCESS_AUD: "x",
+    HQ_SERPER_KEY: "x",
   };
   const check = (env: Record<string, string>) =>
     spawnSync("bash", [join(REPO_ROOT, "scripts", "deploy-check.sh")], {
@@ -59,6 +62,17 @@ describe("the deploy's first step names each missing secret", () => {
     const run = check(ALL);
     expect(run.status).toBe(0);
     expect(run.stdout).toBe(`${NO_ENV_UNSET}\nAll 9 secrets and 2 variables are set.\n`);
+  });
+
+  it("a missing HQ_SERPER_KEY is a note, not a stop", () => {
+    const { HQ_SERPER_KEY: _drop, ...without } = ALL;
+    const run = check(without);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain(
+      "Note: HQ_SERPER_KEY is not in GitHub. The deploy keeps the one set in Cloudflare on hq-work, if any.\n",
+    );
+    expect(run.stdout).toContain("All 9 secrets and 2 variables are set.");
+    expect(check(ALL).stdout).not.toContain("Note:");
   });
 
   it("the first line says which place it reads from, and why", () => {
@@ -639,5 +653,122 @@ describe("the drift check of migration 0012 in the deploy", () => {
     const step = workflow.slice(drift, workflow.indexOf("\n      - ", drift));
     expect(step).toContain(`HQ_ACCESS_DB_PASSWORD: \${{ secrets.HQ_ACCESS_DB_PASSWORD }}`);
     expect(step).not.toContain("continue-on-error");
+  });
+});
+
+describe("the worker loop's secrets", () => {
+  const ENV = {
+    DATABASE_URL: `${NEON}&channel_binding=require`,
+    HQ_ACCESS_DB_PASSWORD: "ornek/access pass",
+    ANTHROPIC_API_KEY: "sk-ant-ornek-123",
+  };
+  const URL_OUT =
+    "postgresql://hq_access:ornek%2Faccess%20pass@ep-ornek-123456.eu-central-1.aws.neon.tech/neondb" +
+    "?sslmode=verify-full&sslrootcert=%2Fetc%2Fssl%2Fcerts%2Fca-certificates.crt";
+
+  it("are the address as hq_access and the Claude key, without a serper key when none is given", () => {
+    expect(workSecrets(ENV)).toEqual({
+      ACCESS_DATABASE_URL: URL_OUT,
+      ANTHROPIC_API_KEY: "sk-ant-ornek-123",
+    });
+  });
+
+  it("leave HQ_SERPER_KEY out of the file when it is empty, spaces or unset, never as an empty string", () => {
+    for (const value of [undefined, "", "   ", "\n"]) {
+      const secrets = workSecrets({ ...ENV, HQ_SERPER_KEY: value });
+      expect(Object.keys(secrets)).not.toContain("HQ_SERPER_KEY");
+      expect(JSON.stringify(secrets)).not.toContain("HQ_SERPER_KEY");
+    }
+  });
+
+  it("include a good HQ_SERPER_KEY, trimmed", () => {
+    expect(workSecrets({ ...ENV, HQ_SERPER_KEY: "  ornek0123abcd \n" }).HQ_SERPER_KEY).toBe(
+      "ornek0123abcd",
+    );
+  });
+
+  it("stop on a bad HQ_SERPER_KEY with its name and never its value", () => {
+    for (const bad of ["ornek key with space", "örnek-anahtar"]) {
+      let message = "";
+      try {
+        workSecrets({ ...ENV, HQ_SERPER_KEY: bad });
+      } catch (cause) {
+        message = cause instanceof DeployError ? cause.message : "not a DeployError";
+      }
+      expect(message).toContain("HQ_SERPER_KEY");
+      expect(message).not.toContain("ornek");
+      expect(message).not.toContain("nahtar");
+    }
+  });
+
+  it("stop on a missing or wrong Claude key or password, and never print one", () => {
+    for (const [name, value] of [
+      ["ANTHROPIC_API_KEY", ""],
+      ["ANTHROPIC_API_KEY", "sk-wrong-ornek"],
+      ["HQ_ACCESS_DB_PASSWORD", ""],
+      ["DATABASE_URL", ""],
+    ] as const) {
+      let message = "";
+      try {
+        workSecrets({ ...ENV, [name]: value });
+      } catch (cause) {
+        message = cause instanceof DeployError ? cause.message : "not a DeployError";
+      }
+      expect(message).toContain(name);
+      expect(message).not.toContain("sk-wrong-ornek");
+    }
+  });
+
+  it("the address keeps host, port and database, drops channel_binding, and refuses a pooled host", () => {
+    const url = new URL(
+      accessDatabaseUrl(
+        "postgresql://neondb_owner:owner-pass@ep-ornek.neon.tech:6543/neondb?options=x&channel_binding=require",
+        "p",
+      ),
+    );
+    expect(url.username).toBe("hq_access");
+    expect(url.host).toBe("ep-ornek.neon.tech:6543");
+    expect([...url.searchParams.keys()]).toEqual(["sslmode", "sslrootcert"]);
+    expect(url.toString()).not.toContain("owner-pass");
+    expect(() =>
+      workSecrets({
+        ...ENV,
+        DATABASE_URL: NEON.replace("ep-ornek-123456", "ep-ornek-123456-pooler"),
+      }),
+    ).toThrow(/pooled/);
+  });
+
+  it("reach the Worker hq-work only through a file of the workflow's own, which it removes", () => {
+    for (const [file, prefix, flag] of [
+      ["deploy.yml", "", ""],
+      ["deploy-staging.yml", "STAGING_", " --env staging"],
+    ] as const) {
+      const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", file), "utf8");
+      const step = workflow.slice(workflow.indexOf("- name: Deploy the worker loop"));
+      const body = step.slice(0, step.indexOf("\n      - ", 1));
+      expect(body).toContain("trap 'rm -rf \"$folder\"' EXIT");
+      expect(body).toContain("scripts/deploy.ts work-secrets");
+      expect(body).toContain(`--config ../../infra/work/wrangler.jsonc${flag} --secrets-file`);
+      for (const name of ["HQ_ACCESS_DB_PASSWORD", "ANTHROPIC_API_KEY", "HQ_SERPER_KEY"]) {
+        expect(body).toContain(`${name}: \${{ secrets.${prefix}${name} }}`);
+      }
+      const wranglerLine = body.slice(body.indexOf("env -u"), body.indexOf("--secrets-file"));
+      expect(body.indexOf("env -u")).toBeGreaterThan(body.indexOf("work-secrets"));
+      for (const name of [
+        "DATABASE_URL",
+        "HQ_ACCESS_DB_PASSWORD",
+        "ANTHROPIC_API_KEY",
+        "HQ_SERPER_KEY",
+      ]) {
+        expect(wranglerLine).toContain(`-u ${name}`);
+      }
+      // After the file reader, before the check that Access stands in front.
+      expect(workflow.indexOf("- name: Deploy the worker loop")).toBeGreaterThan(
+        workflow.indexOf("- name: Deploy the file reader"),
+      );
+      expect(workflow.indexOf("- name: Deploy the worker loop")).toBeLessThan(
+        workflow.indexOf("- name: Check that Cloudflare Access stands in front"),
+      );
+    }
   });
 });

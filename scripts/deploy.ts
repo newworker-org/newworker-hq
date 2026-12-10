@@ -13,6 +13,9 @@
 //   record-secrets <file>
 //               writes the four secrets of the Worker hq-record (the file reader's container)
 //               to <file>, readable by this user only, for "wrangler deploy --secrets-file"
+//   work-secrets <file>
+//               writes the secrets of the Worker hq-work (the worker loop's container) to <file>,
+//               readable by this user only. HQ_SERPER_KEY is in it only when GitHub gives one
 //   front       after the deploy: a request without a sign-in goes to Cloudflare Access
 //   model-try   one real model call (pnpm model:try), signed in as hq_access
 //
@@ -39,6 +42,7 @@ import {
   ensureHyperdrive,
   recordSecrets,
   targetOf,
+  workSecrets,
 } from "./lib/deploy.js";
 import { loginUrl } from "./lib/logins.js";
 
@@ -110,6 +114,19 @@ async function main(step: string | undefined, file: string | undefined): Promise
       say("record-secrets: the file reader's 4 secrets are ready for the deploy");
       return 0;
     }
+    case "work-secrets": {
+      if (!file || !isAbsolute(file)) throw new DeployError("work-secrets needs a full file path.");
+      const secrets = workSecrets(process.env);
+      writeFileSync(file, JSON.stringify(secrets), { mode: 0o600, flag: "wx" });
+      say(
+        `work-secrets: the worker loop's ${Object.keys(secrets).length} secrets are ready for the deploy`,
+      );
+      if (!("HQ_SERPER_KEY" in secrets))
+        say(
+          "work-secrets: no HQ_SERPER_KEY from GitHub; the one set in Cloudflare on hq-work stays",
+        );
+      return 0;
+    }
     case "front": {
       const { teamDomain } = checkWorkerSettings(process.env);
       await checkAccessInFront({ fetcher: fetch, teamDomain, say, target });
@@ -132,7 +149,7 @@ async function main(step: string | undefined, file: string | undefined): Promise
       return modelTry(asAccess(), say);
     default:
       console.error(
-        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|person|record-secrets <file>|front|model-try",
+        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|person|record-secrets <file>|work-secrets <file>|front|model-try",
       );
       return 2;
   }

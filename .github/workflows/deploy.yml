@@ -10,8 +10,10 @@
 #   4. builds the HQ page, makes or puts right the Hyperdrive config, deploys the Worker
 #   5. builds the file reader's container and deploys it in the EU, with the Worker hq-record
 #      that keeps it running (infra/record/)
-#   6. checks that a visitor without a sign-in is sent to Cloudflare Access
-#   7. only when asked: one real test model call (pnpm model:try)
+#   6. builds the worker loop's container and deploys it in the EU, with the Worker hq-work
+#      that keeps it running (infra/work/)
+#   7. checks that a visitor without a sign-in is sent to Cloudflare Access
+#   8. only when asked: one real test model call (pnpm model:try)
 #
 # It runs only from main: picked on any other branch, it stops with a plain message and gets no
 # secret. The secrets are in the environment "production" when the plan has environments, or
@@ -66,7 +68,7 @@ jobs:
     # Only these two outcomes: no other name can be chosen here.
     environment: ${{ vars.DEPLOY_ENVIRONMENT == 'production' && 'production' || '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       WRANGLER_SEND_METRICS: "false"
 
@@ -90,6 +92,7 @@ jobs:
           HQ_RECORD_DB_PASSWORD: ${{ secrets.HQ_RECORD_DB_PASSWORD }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          HQ_SERPER_KEY: ${{ secrets.HQ_SERPER_KEY }}
           CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN || secrets.CF_ACCESS_TEAM_DOMAIN }}
           CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD || secrets.CF_ACCESS_AUD }}
 
@@ -192,6 +195,30 @@ jobs:
           HQ_RECORD_DB_PASSWORD: ${{ secrets.HQ_RECORD_DB_PASSWORD }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      # The worker loop: `pnpm work:run` as a container in the EU, and the small Worker hq-work
+      # that keeps it running (infra/work/). Its secrets go in a file of this step's own, as
+      # above. HQ_SERPER_KEY is in the file only when GitHub has one: a key set by hand in
+      # Cloudflare stays (wrangler keeps secrets that are not in the file).
+      # Two image builds (this and the file reader) may take a while: timeout-minutes is 30.
+      # Today the Worker does not bind hq-work, so the order does not matter. When it does (task
+      # G7E), this step must move before "Deploy the Worker": the Worker then binds a class of
+      # hq-work, which must exist first.
+      - name: Deploy the worker loop (a container in the EU)
+        run: |
+          folder="$(mktemp -d)"
+          trap 'rm -rf "$folder"' EXIT
+          pnpm exec tsx scripts/deploy.ts work-secrets "$folder/secrets.json"
+          # wrangler and the docker build it starts must not see the owner's address or the raw values.
+          env -u DATABASE_URL -u HQ_ACCESS_DB_PASSWORD -u ANTHROPIC_API_KEY -u HQ_SERPER_KEY \
+            pnpm --filter @hq/access exec wrangler deploy --config ../../infra/work/wrangler.jsonc --secrets-file "$folder/secrets.json"
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          HQ_SERPER_KEY: ${{ secrets.HQ_SERPER_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 

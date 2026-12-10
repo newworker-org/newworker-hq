@@ -26,6 +26,12 @@ if [[ "${RESET_FROM_PRODUCTION:-}" == "true" ]]; then
   SECRETS+=(STAGING_NEON_API_KEY STAGING_NEON_PROJECT_ID STAGING_NEON_BRANCH_ID)
 fi
 
+# Not needed to deploy: a key set by hand in Cloudflare on hq-work-staging stays, because the
+# deploy leaves an empty one out of its secrets file.
+if [[ -z "${STAGING_HQ_SERPER_KEY:-}" ]]; then
+  echo "Note: STAGING_HQ_SERPER_KEY is not in GitHub. The deploy keeps the one set in Cloudflare on hq-work-staging, if any."
+fi
+
 missing_secrets=()
 for name in "${SECRETS[@]}"; do
   if [[ -z "${!name:-}" ]]; then missing_secrets+=("$name"); fi
