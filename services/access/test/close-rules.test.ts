@@ -106,7 +106,7 @@ describe("readClose", () => {
         field("who", "Uydurma", "x", ["F1"]),
       ],
     });
-    expect(r?.fields).toEqual([{ group: "who", label: "Kuruluş", value: "1998" }]);
+    expect(r?.fields).toEqual([{ group: "who", label: "Kuruluş", value: "1998", refs: ["a1"] }]);
     expect(r?.dropped).toBe(3);
   });
 
@@ -196,7 +196,7 @@ describe("readClose", () => {
         field("shape", "Ciro", "2.500 TL", ["F3"]),
       ],
     });
-    expect(r?.fields).toEqual([{ group: "shape", label: "Ciro", value: "2.500 TL" }]);
+    expect(r?.fields).toEqual([{ group: "shape", label: "Ciro", value: "2.500 TL", refs: ["a3"] }]);
     expect(r?.dropped).toBe(1);
   });
 
@@ -321,6 +321,44 @@ describe("mergeFound", () => {
     voice: { label: "Ses", value: "eski", state: "ours" },
     for_us: [{ label: "Not", value: "bizim" }],
   };
+
+  it("names the facts a found value cites (CardField.claims, at most 5), and drops an old list with the old value", () => {
+    const a = "00000000-0000-4000-8000-0000000000a1";
+    const b = "00000000-0000-4000-8000-0000000000b2";
+    const withOld: CompanyCard = {
+      ...stored,
+      groups: [
+        {
+          key: "who",
+          fields: [{ label: "Web sitesi", value: "eski", state: "found", claims: [b] }],
+        },
+      ],
+    };
+    const m = mergeFound(
+      withOld,
+      {
+        title: null,
+        tags: [],
+        voice: null,
+        fields: [
+          { group: "who", label: "Web sitesi", value: "yeni", refs: [] },
+          { group: "shape", label: "Ciro", value: "Örnek", refs: [a, a, "not-an-id", b, b] },
+          {
+            group: "what",
+            label: "Ürün",
+            value: "Örnek",
+            refs: Array.from({ length: 7 }, (_, i) => `00000000-0000-4000-8000-00000000000${i}`),
+          },
+        ],
+      },
+      12,
+    );
+    if (m === "unreadable") throw new Error("unreadable");
+    const of = (key: string) => m.card.groups.find((g) => g.key === key)?.fields[0];
+    expect(of("who")).toEqual({ label: "Web sitesi", value: "yeni", state: "found" });
+    expect(of("shape")?.claims).toEqual([a, b]);
+    expect(of("what")?.claims).toHaveLength(5);
+  });
 
   it("keeps confirmed and ours, replaces found, appends new, makes missing groups", () => {
     const m = mergeFound(
