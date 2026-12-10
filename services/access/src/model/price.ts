@@ -27,6 +27,11 @@ export type PriceRow = {
   usd_cache_read_long: string | null;
   usd_cache_write_long: string | null;
   usd_cache_write_1h_long: string | null;
+  /**
+   * The batch door's price as a share of every price above, "50" = half (0048, CA4). Null or left out: the model
+   * has no batch price, and its calls go the normal way.
+   */
+  batch_percent?: string | null;
 };
 
 /** The tokens of one reply, split the way they are priced. */
@@ -216,4 +221,41 @@ export function worstCase(
   const out = attoPerMillion(row, "out", tier);
   const sum = BigInt(call.inputTokens) * input + BigInt(call.maxTokens) * out;
   return { atto: (sum + PER_MILLION - 1n) / PER_MILLION, tier };
+}
+
+const PRICE_COLUMNS_SCALED = [
+  "usd_in",
+  "usd_out",
+  "usd_cache_read",
+  "usd_cache_write",
+  "usd_cache_write_1h",
+  "usd_in_long",
+  "usd_out_long",
+  "usd_cache_read_long",
+  "usd_cache_write_long",
+  "usd_cache_write_1h_long",
+] as const;
+const PERCENT_DECIMALS = 6;
+
+/**
+ * The prices of the batch door (events.md, Money rule 6; CA4): every price of the row times batch_percent / 100,
+ * exactly, rounded up past 18 decimals so a call is never priced below its row. The provider's cache multipliers
+ * stack with the batch discount, so the cache prices take the same share. Null when the row has no batch price.
+ * The result has no batch_percent of its own: it is the price, not a second discount.
+ */
+export function batchPriceOf(row: PriceRow): PriceRow | null {
+  const percent = row.batch_percent;
+  if (percent === null || percent === undefined || percent === "") return null;
+  const share = decimalUnits(percent, PERCENT_DECIMALS, "up");
+  const whole = 100n * 10n ** BigInt(PERCENT_DECIMALS);
+  if (share <= 0n || share > whole)
+    throw new Error(`batch_percent ${percent} is not above 0 and at most 100`);
+  const out: PriceRow = { ...row, batch_percent: null };
+  for (const name of PRICE_COLUMNS_SCALED) {
+    const value = row[name];
+    if (typeof value !== "string" || value === "") continue;
+    const atto = usdToAtto(value, "up");
+    out[name] = attoToUsd((atto * share + whole - 1n) / whole);
+  }
+  return out;
 }

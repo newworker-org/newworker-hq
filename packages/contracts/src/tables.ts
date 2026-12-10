@@ -61,6 +61,7 @@ import {
   MEASURE_KINDS,
   MEASURE_STARTS,
   MEASURE_VERDICTS,
+  MODEL_BATCH_STATES,
   OUTPUT_STATES,
   PERSON_ROLES,
   PHASE_EVENT_KINDS,
@@ -1348,6 +1349,30 @@ export const modelPrice = z.object({
   usd_cache_write_long: numeric.nullable(),
   usd_cache_write_1h_long: numeric.nullable(),
   source: text.nullable(),
+  // 0048: the batch door's price as a share of the row's prices (50 = half). Null: no batch price.
+  batch_percent: numeric.nullable(),
+});
+
+// 0048 (CA4): one request sent by the batch door. Its id is the call's id (run_step.call_id, the provider's
+// custom_id). Ids, a hash and money only: no Brain text. Only the access service reads and writes it.
+export const modelBatch = z.object({
+  id: uuid,
+  task_id: uuid,
+  target: text,
+  model: text,
+  worker_version: int.nullable(),
+  hold_usd: numeric,
+  swept_up_to: bigint,
+  request_sha256: text,
+  batch_key: uuid.nullable(),
+  provider_batch_id: text.nullable(),
+  state: z.enum(MODEL_BATCH_STATES),
+  told_at: timestamp.nullable(),
+  created_at: timestamp,
+  sending_at: timestamp.nullable(),
+  sent_at: timestamp.nullable(),
+  checked_at: timestamp.nullable(),
+  ended_at: timestamp.nullable(),
 });
 
 export const budget = z.object({
@@ -1599,6 +1624,7 @@ export const tables = {
   worker_switch: workerSwitch,
   model_route: modelRoute,
   model_price: modelPrice,
+  model_batch: modelBatch,
   budget,
   queue_item: queueItem,
   share_link: shareLink,
@@ -1674,6 +1700,7 @@ export type WorkerCard = z.infer<typeof workerCard>;
 export type WorkerSwitch = z.infer<typeof workerSwitch>;
 export type ModelRoute = z.infer<typeof modelRoute>;
 export type ModelPrice = z.infer<typeof modelPrice>;
+export type ModelBatch = z.infer<typeof modelBatch>;
 export type Budget = z.infer<typeof budget>;
 export type QueueItem = z.infer<typeof queueItem>;
 export type ShareLink = z.infer<typeof shareLink>;

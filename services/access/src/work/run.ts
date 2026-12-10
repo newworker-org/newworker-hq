@@ -50,12 +50,14 @@ import { ROUND_KIND, ROUND_WORKER, type RoundRoot } from "../data/rounds.js";
 import type { PaperLink } from "../links/sentence.js";
 import { passageLine } from "../load/line.js";
 import { timeArgOf } from "../load/time-window.js";
+import type { BatchLane } from "../model/batch.js";
 import {
   type Answer,
   type Ask,
   createModel,
   MONTH_LOCK_WAIT_MS,
   monthWindow,
+  type Queued,
 } from "../model/index.js";
 import { createMeaning, type MeaningProvider, vectorText } from "../model/meaning.js";
 import { attoToUsd, usdToAtto } from "../model/price.js";
@@ -207,6 +209,19 @@ export type Tools = {
    * one budget.
    */
   ask(input: Omit<Ask, "job" | "task"> & { job?: RoutingJob }): Promise<Answer>;
+  /**
+   * CA4: one call through the batch door, for a run that can wait: Queued while it is out (the run comes back later
+   * and asks again with the same request and target), then its answer as ask gives it. With no batch lane in this
+   * loop, or for a Brain the lane does not send for, it is ask once nothing is out. The card's job only.
+   */
+  askInBatch(input: Omit<Ask, "job" | "task">): Promise<Answer | Queued>;
+  /**
+   * CA4: what the batch door has for this target, sending nothing: Queued while its request is out, the answer of an
+   * ended request not yet told, or null. A run that may have requests out asks this before it sends the normal way.
+   */
+  fromBatch(input: Omit<Ask, "job" | "task">): Promise<Answer | Queued | null>;
+  /** CA4: whether this task has a request at the batch door, out or not yet told. False with no lane. */
+  batchWaiting(): Promise<boolean>;
   /** One step done by code. */
   step(input: StepInput): Promise<WrittenStep>;
   /** Only for a card that lists "search_web" (and a loop built with `web`). */
@@ -320,6 +335,11 @@ export type LoopDeps = {
   web?: { config: WebSearchConfig; serperKey: string | null; files: FileStore };
   /** Kept files, for the round that aborts uploads left sending. Left out: that round does nothing. */
   files?: FileStore;
+  /**
+   * CA4: the batch door, one lane for the whole loop process (src/model/batch.ts). Left out: tools.askInBatch is
+   * tools.ask.
+   */
+  batchLane?: BatchLane;
   /**
    * Review L1, finding 2: the loop process is stopping (src/work/pool.ts fires it after a grace). A run still going
    * stops at once, and its task is queued again with its lease and its take given back (STOPPING_HANDOVER).
@@ -785,6 +805,38 @@ async function runTakenInner(
     return roundOfRun;
   };
 
+  /** CA4: one ask at the batch door (send) or a look there (no send); its answer is checked as ask's is. */
+  async function atTheDoor(
+    input: Omit<Ask, "job" | "task">,
+    send: boolean,
+  ): Promise<Answer | Queued | null> {
+    await ready();
+    if (job === null) throw new Error(`the card of ${worker} names no job: it calls no model`);
+    const round = await track(roundOfTask());
+    const asked: Ask = {
+      ...input,
+      job,
+      task: { id: taskId, brainId: brainOfTask, worker, round, attempts: own.attempts },
+    };
+    const answer = await track(send ? model.askInBatch(asked) : model.fromBatch(asked));
+    if (answer === null || "queued" in answer) return answer;
+    // The answer may have waited at the door: the task must still be this runner's before it is used.
+    await ready();
+    lastFailure = answer.ok ? null : failureOf(answer);
+    if (!answer.ok) {
+      if (answer.why === "cap") throw stopWith(new StopRun("budget", answer.reason, answer.cap));
+      if (answer.why === "no_route" || answer.why === "no_price") {
+        throw stopWith(new StopRun("refused", answer.reason));
+      }
+      if (answer.why === "task_not_running") throw stopWith(new StopRun("ended", answer.reason));
+      if (answer.why === "held_back" && answer.level3 && waitWhenHeld) {
+        throw stopWith(new StopRun("held", answer.reason));
+      }
+    }
+    counted(!answer.ok);
+    return answer;
+  }
+
   const cards: Cards = {
     get: async (w) => (w === worker ? { worker, version, budgetUsd, keepMessages } : null),
   };
@@ -802,6 +854,7 @@ async function runTakenInner(
     ...(deps.stopping ? { signal: deps.stopping } : {}),
     // Where a Brain's month turns (config/packages.yaml, month_time_zone).
     ...(deps.monthZone ? { monthZone: deps.monthZone } : {}),
+    ...(deps.batchLane ? { lane: deps.batchLane } : {}),
   });
   // With no meaning server the rewrites would be paid for and never searched: they are off.
   const asked = deps.search ?? PLAIN_SEARCH;
@@ -940,6 +993,13 @@ async function runTakenInner(
       }
       counted(!answer.ok);
       return answer;
+    },
+    askInBatch: (input) => atTheDoor(input, true) as Promise<Answer | Queued>,
+    fromBatch: (input) => atTheDoor(input, false),
+    async batchWaiting() {
+      if (!deps.batchLane) return false;
+      await ready();
+      return track(data.modelBatch.anyFor(taskId));
     },
     async step(input) {
       await ready();

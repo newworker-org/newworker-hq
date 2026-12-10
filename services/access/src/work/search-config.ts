@@ -44,6 +44,13 @@ const shape = z
     question_split: z.boolean().default(false),
     reader_end_dates: z.boolean().default(false),
     group_proposals: z.boolean().default(false),
+    // CA4: the batch door's drop size (null: never) and the Brains that may use it (empty as shipped: off).
+    batch_lane_from_files: z.number().int().min(1).nullable().default(null),
+    batch_brains: z
+      .array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/))
+      .nullable()
+      .default([])
+      .transform((v) => v ?? []),
     made_up_answer: z.boolean().default(false),
     neighbours: z.number().int().min(0).max(20).default(0),
     // Fixed, never tuned: a different number is refused (work/join-split.ts SPLIT_WHOLE).
@@ -78,7 +85,42 @@ export function readMadeUpPrompt(file = join(REPO_ROOT, "config", "made-up-answe
   return t;
 }
 
-export function readSearchConfig(file = join(REPO_ROOT, "config", "search.yaml")): SearchConfig {
+/**
+ * CA4: HQ_BATCH_LANE_FROM_FILES, when set and not empty, wins over the file: a whole number from 1, or "off" (never).
+ */
+export function batchLaneFromEnv(env: NodeJS.ProcessEnv, fromFile: number | null): number | null {
+  const raw = env.HQ_BATCH_LANE_FROM_FILES?.trim();
+  if (raw === undefined || raw === "") return fromFile;
+  if (raw === "off") return null;
+  if (!/^[1-9][0-9]{0,8}$/.test(raw)) {
+    throw new Error(
+      `HQ_BATCH_LANE_FROM_FILES must be a whole number from 1, or "off": not "${raw}"`,
+    );
+  }
+  return Number(raw);
+}
+
+/**
+ * CA4: HQ_BATCH_BRAINS, when set and not empty, wins over the file: Brain slugs split by commas, or "off" (none). A
+ * paid run names its test Brain here; the file's list stays empty.
+ */
+export function batchBrainsFromEnv(env: NodeJS.ProcessEnv, fromFile: readonly string[]): string[] {
+  const raw = env.HQ_BATCH_BRAINS?.trim();
+  if (raw === undefined || raw === "") return [...fromFile];
+  if (raw === "off") return [];
+  const slugs = raw.split(",").map((x) => x.trim());
+  for (const slug of slugs) {
+    if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) {
+      throw new Error(`HQ_BATCH_BRAINS holds "${slug}", which is not a Brain's slug`);
+    }
+  }
+  return slugs;
+}
+
+export function readSearchConfig(
+  file = join(REPO_ROOT, "config", "search.yaml"),
+  env: NodeJS.ProcessEnv = process.env,
+): SearchConfig {
   const c = shape.parse(load(readFileSync(file, "utf8"), { schema: CORE_SCHEMA }));
   return {
     meaning: c.meaning,
@@ -98,6 +140,8 @@ export function readSearchConfig(file = join(REPO_ROOT, "config", "search.yaml")
     questionSplit: c.question_split,
     readerEndDates: c.reader_end_dates,
     groupProposals: c.group_proposals,
+    batchLaneFromFiles: batchLaneFromEnv(env, c.batch_lane_from_files),
+    batchBrains: batchBrainsFromEnv(env, c.batch_brains),
     madeUpAnswer: c.made_up_answer,
     ...(c.made_up_answer ? { madeUpPrompt: readMadeUpPrompt() } : {}),
     neighbours: c.neighbours,

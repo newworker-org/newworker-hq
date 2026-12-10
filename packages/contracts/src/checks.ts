@@ -205,6 +205,22 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((ended_at >= started_at))",
     "CHECK ((jsonb_typeof(counts) = 'object'::text))",
   ],
+  // 0048 (CA4). mirrored by modelBatch in tables.ts and written by src/data/batch.ts in the access service: a target
+  // and a model, money never below zero, a hash of 64 hex letters, a provider id of safe letters; across columns: a
+  // send key from "sending" on, a provider id and a send time once open, an end time once ended, told only once ended
+  model_batch: [
+    "CHECK (((length(target) >= 1) AND (length(target) <= 500)))",
+    "CHECK (((provider_batch_id IS NULL) OR (provider_batch_id ~ '^[A-Za-z0-9_-]{1,128}$'::text)))",
+    "CHECK ((COALESCE(((state = 'gathering'::text) <= (batch_key IS NULL)), false) AND COALESCE(((state = ANY (ARRAY['sending'::text, 'open'::text])) <= ((batch_key IS NOT NULL) AND (sending_at IS NOT NULL))), false) AND COALESCE(((state = ANY (ARRAY['open'::text, 'succeeded'::text, 'errored'::text, 'expired'::text, 'canceled'::text])) <= ((provider_batch_id IS NOT NULL) AND (sent_at IS NOT NULL))), false) AND COALESCE(((state = ANY (ARRAY['gathering'::text, 'sending'::text, 'open'::text])) = (ended_at IS NULL)), false) AND COALESCE(((told_at IS NULL) OR (state <> ALL (ARRAY['gathering'::text, 'sending'::text, 'open'::text]))), false)))",
+    "CHECK ((hold_usd >= (0)::numeric))",
+    "CHECK ((model <> ''::text))",
+    "CHECK ((request_sha256 ~ '^[0-9a-f]{64}$'::text))",
+    "CHECK ((swept_up_to >= 0))",
+  ],
+  // 0048. mirrored by modelPrice.batch_percent in tables.ts and batchPriceOf in the access service: above 0, at most 100
+  model_price: [
+    "CHECK (((batch_percent IS NULL) OR ((batch_percent > (0)::numeric) AND (batch_percent <= (100)::numeric))))",
+  ],
   // 0036. mirrored by alarm.seen (int.min(1)); the times in order are written by the health check and held here
   alarm: [
     "CHECK (((closed_at IS NULL) OR (closed_at >= last_seen_at)))",
