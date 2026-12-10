@@ -16,7 +16,8 @@ export type Part = (typeof PARTS)[number];
 // Folders each part cannot read, found by searching what its tests open (10 Dec 2026). Before
 // a folder joins a list, check that no test of that part reads a file in it.
 const OUT_OF_REACH: Record<Part, string[]> = {
-  // The TypeScript tests read services/record/ only through what the record service writes
+  // The TypeScript part also runs the bench's browser test (apps/hq/e2e/, scripts/check.sh step
+  // 5), so a change there runs it. The TypeScript tests read services/record/ only through what the record service writes
   // into the database, or not at all. infra/record/ is read by scripts/lib/*.test.ts: not here.
   "unit-ts": ["services/record/"],
   // The record service's Python tests read their own folder, config/, db/, eval/ and

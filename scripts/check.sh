@@ -54,8 +54,17 @@ if wants lint; then
 fi
 
 if wants unit-ts; then
-  step "5/8 tests: TypeScript (vitest)"
+  step "5/8 tests: TypeScript (vitest), and the bench's browser test (apps/hq/e2e)"
   pnpm test
+  # The browser test needs a Chromium: $HQ_E2E_CHROMIUM, or /opt/pw-browsers/chromium. Without one
+  # it is skipped, and says so here (exit 3 from the test means "no Chromium").
+  e2e_status=0
+  pnpm --filter @hq/app e2e || e2e_status=$?
+  if [ "$e2e_status" -eq 3 ]; then
+    echo "e2e: SKIPPED, no Chromium on this machine. Set HQ_E2E_CHROMIUM to run the bench's browser test."
+  elif [ "$e2e_status" -ne 0 ]; then
+    exit "$e2e_status"
+  fi
 fi
 
 if wants unit-py; then

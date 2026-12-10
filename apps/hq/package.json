@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "tsx e2e/bench.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -34,7 +35,9 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "jsdom": "^31.0.1",
+    "playwright-core": "1.63.0",
     "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
     "typescript": "catalog:",
     "vite": "^8.3.8",
     "vitest": "catalog:"

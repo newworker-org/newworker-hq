@@ -20,6 +20,14 @@ describe("partsToRun", () => {
     });
   });
 
+  it("runs the TypeScript part, where the bench's browser test lives, for a change to apps/hq/e2e only", () => {
+    expect(partsToRun(["apps/hq/e2e/bench.ts"])).toEqual({
+      "unit-ts": true,
+      "unit-py": false,
+      db: false,
+    });
+  });
+
   it("skips the TypeScript unit tests for a change to the record service only", () => {
     expect(partsToRun(["services/record/src/record/read.py"])).toEqual({
       "unit-ts": false,
