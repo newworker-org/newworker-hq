@@ -14,6 +14,7 @@ import {
   Matrix4,
   PerspectiveCamera,
   Points,
+  type Quaternion,
   Scene,
   ShaderMaterial,
   Vector3,
@@ -23,6 +24,7 @@ import { AREA_FILL, pick as colourClass } from "./colours.js";
 import { cut, type Dot, fitLabels, LABEL_H, thingLabelShown, type Want } from "./labels.js";
 import { litLines } from "./lit.js";
 import type { Placed, Vec } from "./place.js";
+import { glide, glideStart, level, spin, spinning, start, turnBy } from "./turn.js";
 
 export type MapEvents = {
   /** A dot was selected (or -1: nothing). */
@@ -37,7 +39,12 @@ export type MapHandle = {
   load(placed: Placed, names: (dot: number) => { name: string; sub: string }): void;
   select(dot: number, fly?: boolean): void;
   setFilter(area: number): void;
+  /** Show the whole Brain again (Sığdır). */
   fit(): void;
+  /** Come to the selected dot again (Odakla). */
+  focus(): void;
+  /** Come closer (a factor under 1) or step back (over 1). */
+  zoom(by: number): void;
   setTurn(on: boolean): void;
   readonly turning: boolean;
   /** Room kept free on the left for the groups panel, in CSS pixels. */
@@ -157,9 +164,14 @@ export function createBrainMap(
     dot?: number;
     r?: number;
   }[] = [];
+  // The Map's turn: one rotation (turn.ts), so a drag goes all the way round, every way.
+  let rot = start();
+  let goal: Quaternion | null = null;
   const V = {
-    rx: 0.2,
-    ry: -0.35,
+    // The speed of a glide after release, in drag pixels a second.
+    gx: 0,
+    gy: 0,
+    over: false,
     dist: 900,
     dT: 900,
     t: [0, 0, 0] as Vec,
@@ -457,15 +469,18 @@ export function createBrainMap(
     (lines.geometry.attributes.st as BufferAttribute).needsUpdate = true;
   }
 
+  function flyTo(i: number) {
+    if (!D) return;
+    V.tT = at(i);
+    const th = D.dots.level[i] === 1 ? D.things[D.dots.thing[i] ?? 0] : null;
+    V.dT = Math.min(V.dT, Math.max(240, (th ? th.r * (430 / D.radius) : 30) * 4.2));
+  }
+
   function select(i: number, fly = false) {
     V.sel = i;
     if (i >= 0) V.filt = -1;
     paint();
-    if (i >= 0 && fly && D) {
-      V.tT = at(i);
-      const th = D.dots.level[i] === 1 ? D.things[D.dots.thing[i] ?? 0] : null;
-      V.dT = Math.min(V.dT, Math.max(240, (th ? th.r * (430 / D.radius) : 30) * 4.2));
-    }
+    if (i >= 0 && fly) flyTo(i);
     on.select(i);
   }
 
@@ -502,14 +517,15 @@ export function createBrainMap(
   let moved = 0;
   let pinch = 0;
   const clampD = (d: number) => Math.min(Math.max(d, 90), r3 * 9);
+  let lastMove = 0;
   const down = (e: PointerEvent) => {
     canvas.setPointerCapture(e.pointerId);
     ptr.set(e.pointerId, [e.clientX, e.clientY]);
     moved = 0;
-    if (V.turn) {
-      V.turn = false;
-      on.turn(false);
-    }
+    // A press holds the Map: the glide stops, and so does a levelling under way.
+    V.gx = 0;
+    V.gy = 0;
+    goal = null;
     canvas.dataset.drag = "";
     if (ptr.size === 2) {
       const [a, b] = [...ptr.values()] as [[number, number], [number, number]];
@@ -536,17 +552,55 @@ export function createBrainMap(
       pinch = d;
       return;
     }
-    V.ry += dx * 0.006;
-    V.rx = Math.max(-1.4, Math.min(1.4, V.rx + dy * 0.006));
+    rot = turnBy(rot, dx, dy);
+    // The hand's speed, smoothed, for the glide after release (the event's own time, so a fast
+    // mouse's many events are not read as a slow hand).
+    const now = e.timeStamp;
+    const dt = Math.max((now - lastMove) / 1000, 1 / 240);
+    lastMove = now;
+    if (dt < 0.1) {
+      V.gx = V.gx * 0.6 + (dx / dt) * 0.4;
+      V.gy = V.gy * 0.6 + (dy / dt) * 0.4;
+    } else {
+      V.gx = 0;
+      V.gy = 0;
+    }
   };
   const up = (e: PointerEvent) => {
     ptr.delete(e.pointerId);
     pinch = 0;
     delete canvas.dataset.drag;
+    // A short glide after release; none with reduced motion, nor after a hand that had stopped.
+    if (reduced || ptr.size || e.timeStamp - lastMove > 80) {
+      V.gx = 0;
+      V.gy = 0;
+    } else {
+      V.gx = glideStart(V.gx);
+      V.gy = glideStart(V.gy);
+    }
     if (e.type === "pointerup" && moved < 6) {
       const r = canvas.getBoundingClientRect();
       select(pick(e.clientX - r.left, e.clientY - r.top));
     }
+  };
+  // A double press on empty space levels the Map.
+  const dbl = (e: MouseEvent) => {
+    const r = canvas.getBoundingClientRect();
+    if (pick(e.clientX - r.left, e.clientY - r.top) >= 0) return;
+    V.gx = 0;
+    V.gy = 0;
+    goal = level(rot);
+    if (reduced) {
+      rot = goal;
+      goal = null;
+    }
+  };
+  // The slow turn waits while the pointer is anywhere on the Map, its tools and cards too.
+  const enter = () => {
+    V.over = true;
+  };
+  const out = () => {
+    V.over = false;
   };
   const leave = () => {
     V.hov = -1;
@@ -563,6 +617,9 @@ export function createBrainMap(
   canvas.addEventListener("pointercancel", up);
   canvas.addEventListener("pointerleave", leave);
   canvas.addEventListener("wheel", wheel, { passive: false });
+  canvas.addEventListener("dblclick", dbl);
+  wrap.addEventListener("pointerenter", enter);
+  wrap.addEventListener("pointerleave", out);
 
   // The room a label may stand in: not under the groups panel, nor under a panel over the Map.
   const room = () => ({
@@ -639,12 +696,33 @@ export function createBrainMap(
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
     if (!D) return;
-    // The slow turn: about one turn in two minutes and a half. It stops on touch and while a dot is pointed at.
-    if (V.turn && !ptr.size && V.hov < 0) V.ry += dt * 0.045;
     const k = reduced ? 1 : 1 - Math.exp(-dt * 5);
+    // The slow turn: one round in 3 minutes (turn.ts). It waits while the pointer is on the Map,
+    // while a dot is selected, and while a hand turns it or a glide runs.
+    const gliding = V.gx !== 0 || V.gy !== 0;
+    if (gliding && !ptr.size) {
+      rot = turnBy(rot, V.gx * dt, V.gy * dt);
+      V.gx = glide(V.gx, dt);
+      V.gy = glide(V.gy, dt);
+    } else if (goal) {
+      rot = rot.clone().slerp(goal, k);
+      if (rot.angleTo(goal) < 1e-3) {
+        rot = goal;
+        goal = null;
+      }
+    } else if (
+      spinning({
+        on: V.turn,
+        reduced,
+        held: ptr.size > 0,
+        over: V.over,
+        selected: V.sel >= 0 || V.filt >= 0,
+      })
+    )
+      rot = spin(rot, dt);
     V.dist += (V.dT - V.dist) * k;
     for (let q = 0; q < 3; q++) V.t[q] = (V.t[q] ?? 0) + ((V.tT[q] ?? 0) - (V.t[q] ?? 0)) * k;
-    grp.rotation.set(V.rx, V.ry, 0);
+    grp.quaternion.copy(rot);
     pv.position.set(-V.t[0], -V.t[1], -V.t[2]);
     cam.position.set(0, 0, V.dist);
     cam.near = Math.max(1, V.dist - r3 * 4);
@@ -691,12 +769,24 @@ export function createBrainMap(
     select,
     setFilter,
     fit() {
-      V.rx = 0.2;
+      V.gx = 0;
+      V.gy = 0;
+      goal = level(rot);
+      if (reduced) {
+        rot = goal;
+        goal = null;
+      }
       fit();
     },
+    focus() {
+      if (V.sel >= 0) flyTo(V.sel);
+    },
+    zoom(by: number) {
+      V.dT = clampD(V.dT * by);
+    },
     setTurn(onNow: boolean) {
-      V.turn = onNow;
-      on.turn(onNow);
+      V.turn = onNow && !reduced;
+      on.turn(V.turn);
     },
     get turning() {
       return V.turn;
@@ -714,6 +804,9 @@ export function createBrainMap(
       canvas.removeEventListener("pointercancel", up);
       canvas.removeEventListener("pointerleave", leave);
       canvas.removeEventListener("wheel", wheel);
+      canvas.removeEventListener("dblclick", dbl);
+      wrap.removeEventListener("pointerenter", enter);
+      wrap.removeEventListener("pointerleave", out);
       pts?.geometry.dispose();
       lines?.geometry.dispose();
       mP.dispose();

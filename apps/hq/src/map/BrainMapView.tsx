@@ -6,6 +6,7 @@
 
 import {
   ChevronRight,
+  Crosshair,
   ListFilter,
   Maximize,
   MessageSquare,
@@ -13,10 +14,13 @@ import {
   Pause,
   Play,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAsk } from "../ask/store.js";
 import { usePanel } from "../shell/panel.js";
+import { Button } from "../ui/parts/Button.js";
 import type { MapHandle } from "./BrainMap.js";
 import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
 import { forView, type Placed, place } from "./place.js";
@@ -27,6 +31,23 @@ const fmt = (n: number) => n.toLocaleString("tr-TR");
 const reducedMotion = () =>
   typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const narrow = () => typeof innerWidth === "number" && innerWidth <= 700;
+
+// Durdur or Döndür is remembered in this browser.
+const TURN_KEY = "hq.map.turn";
+const turnSaved = () => {
+  try {
+    return localStorage.getItem(TURN_KEY) !== "off";
+  } catch {
+    return true;
+  }
+};
+const saveTurn = (on: boolean) => {
+  try {
+    localStorage.setItem(TURN_KEY, on ? "on" : "off");
+  } catch {
+    // A browser that keeps nothing: the choice lasts this visit.
+  }
+};
 
 /** Who a dot is, for the tip and the card. */
 export function dotName(map: MapReply, placed: Placed, dot: number): { name: string; sub: string } {
@@ -62,7 +83,7 @@ export function BrainMapView({ map: whole, view, end }: Props) {
   const [shut, setShut] = useState(narrow);
   // The thing sheet is open for the selected thing: the card gives way, the dot stays selected.
   const [sheet, setSheet] = useState(false);
-  const [turning, setTurning] = useState(() => !reducedMotion());
+  const [turning, setTurning] = useState(() => !reducedMotion() && turnSaved());
 
   // A bilgi dot stands for its thing: the card is the thing's. (call)
   const toCard = useCallback(
@@ -105,6 +126,7 @@ export function BrainMapView({ map: whole, view, end }: Props) {
             return Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
           },
         });
+        if (!turnSaved()) made.setTurn(false);
         setHandle(made);
       })
       .catch(() => {
@@ -295,36 +317,50 @@ export function BrainMapView({ map: whole, view, end }: Props) {
         )}
       </div>
 
-      {/* The tools: the slow turn, "show all", and the page's one action at the end. */}
-      {/* biome-ignore lint/a11y/useSemanticElements: a row of buttons, not a form group */}
-      <div
-        role="group"
-        aria-label="Harita araçları"
-        className="absolute top-4 right-gutter z-10 flex items-center gap-2"
-      >
-        <button
-          type="button"
-          aria-label={turning ? "Dönüşü durdur" : "Dönüşü sürdür"}
-          title="Dönüşü durdur veya sürdür"
-          onClick={() => handle?.setTurn(!turning)}
-          disabled={!handle}
-          className="grid size-7 cursor-pointer place-items-center border border-grey-3 bg-night text-grey-6 hover:bg-grey-2 hover:text-paper disabled:hidden"
-        >
-          {turning ? <Pause size={16} strokeWidth={1.4} /> : <Play size={16} strokeWidth={1.4} />}
-        </button>
-        <button
-          type="button"
-          aria-label="Tümünü göster"
-          title="Tümünü göster"
-          onClick={() => {
-            setOpen(-1);
-            setFilter(-1);
-            handle?.fit();
-          }}
-          className="grid size-7 cursor-pointer place-items-center border border-grey-3 bg-night text-grey-6 hover:bg-grey-2 hover:text-paper"
-        >
-          <Maximize size={16} strokeWidth={1.4} />
-        </button>
+      {/* The tools, top right: the slow turn, fit or focus, closer, further; then the page's own
+          actions. Icons, each with its word on hover (part 12, point 6). */}
+      <div className="absolute top-4 right-gutter z-10 flex items-center gap-2">
+        {handle && (
+          // biome-ignore lint/a11y/useSemanticElements: a row of buttons, not a form group
+          <div
+            role="group"
+            aria-label="Harita araçları"
+            className="flex items-center border border-grey-3 bg-night"
+          >
+            {!reducedMotion() && (
+              <Button
+                kind="icon"
+                label={turning ? "Durdur" : "Döndür"}
+                glyph={turning ? Pause : Play}
+                onPress={() => {
+                  handle.setTurn(!turning);
+                  saveTurn(!turning);
+                }}
+              />
+            )}
+            <Button
+              kind="icon"
+              label={selected >= 0 ? "Odakla" : "Sığdır"}
+              glyph={selected >= 0 ? Crosshair : Maximize}
+              onPress={() => {
+                if (selected >= 0) {
+                  handle?.focus();
+                  return;
+                }
+                setOpen(-1);
+                setFilter(-1);
+                handle?.fit();
+              }}
+            />
+            <Button kind="icon" label="Yakınlaş" glyph={ZoomIn} onPress={() => handle?.zoom(0.8)} />
+            <Button
+              kind="icon"
+              label="Uzaklaş"
+              glyph={ZoomOut}
+              onPress={() => handle?.zoom(1.25)}
+            />
+          </div>
+        )}
         {end}
       </div>
 

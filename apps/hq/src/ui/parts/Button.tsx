@@ -4,6 +4,7 @@
 // label share one grid cell, so the widest sets it. A dangerous act opens a dialog (the caller's).
 
 import { Tooltip } from "@base-ui/react/tooltip";
+import type { LucideIcon } from "lucide-react";
 import { Icon } from "../../shell/icons.js";
 import { LAYER } from "../layers.js";
 import { ErrorLine, LoadLine, WaitLine } from "./Busy.js";
@@ -31,6 +32,8 @@ export type ButtonProps = {
   /** The word on the button. An icon button reads it out and shows it in its tip. */
   label: string;
   icon?: Parameters<typeof Icon>[0]["name"];
+  /** A tool's own glyph, for an icon the frame's set does not hold (the Map's tools). Drawn as Icon draws. */
+  glyph?: LucideIcon;
   /** The key, in the icon button's tip ("Kapat  Esc"). */
   keys?: string;
   onPress?: () => void;
@@ -55,6 +58,7 @@ export function Button({
   size = "M",
   label,
   icon,
+  glyph: Glyph,
   keys,
   onPress,
   loading = false,
@@ -104,7 +108,16 @@ export function Button({
   };
   const inner = (
     <>
-      {isIcon && icon ? (
+      {isIcon && Glyph ? (
+        <Glyph
+          aria-hidden="true"
+          size={16}
+          strokeWidth={1.6}
+          strokeLinecap="square"
+          strokeLinejoin="miter"
+          className="flex-none"
+        />
+      ) : isIcon && icon ? (
         <Icon name={icon} />
       ) : (
         <>
