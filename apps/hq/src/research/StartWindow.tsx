@@ -19,7 +19,7 @@ import {
 } from "react";
 import type { z } from "zod";
 import { api, failureCode } from "../api/client.js";
-import { brainsQuery, cardQuery, monthQuery, roundsQuery } from "../api/queries.js";
+import { brainsQuery, cardQuery, jobsQuery, monthQuery, roundsQuery } from "../api/queries.js";
 import { useVerb } from "../shell/keyboard.js";
 import { button, Note } from "../ui/bits.js";
 import { fixed } from "../ui/money.js";
@@ -43,6 +43,10 @@ const field = "grid gap-2 border-b border-grey-2 px-pad py-3";
 const input = "w-full placeholder:text-grey-5";
 const fold = (text: string) => text.trim().toLocaleLowerCase("tr-TR");
 const n = (value: number) => value.toLocaleString("tr-TR");
+/** Dollars as Turkish writes them: "12,00". */
+const usd = (value: number) => fixed(value, 2).replace(".", ",");
+/** The jobs İş ver can start here. While there is one, the window opens straight on its ask. */
+const JOBS = ["research_round"] as const;
 
 /** The flow window's words, beside the start window's own (words.ts). */
 export const say = {
@@ -62,6 +66,19 @@ export const say = {
   failed: "Araştırma durdu",
   open: "Beyni aç",
   done: "Tamam",
+  report: "Raporu aç",
+  map: "Haritada gör",
+  learned: (brain: string, claims: number, gaps: number) =>
+    `${brain} Beyni ${n(claims)} yeni bilgi öğrendi. ${n(gaps)} soru açık kaldı.`,
+  road: [
+    ["Ara", "açık kaynaklar taranır"],
+    ["Oku", "sayfalar okunur"],
+    ["Yaz", "her bilgi alıntısıyla yazılır"],
+    ["Denetle", "alıntısı tutmayan silinir"],
+  ] as const,
+  gate: "siz onaylamadan dışarı çıkmaz",
+  draft: "Taslak rapor",
+  draftLine: "onayınızla yayına girer",
   fold: "Sola al",
   questions: (q: number) => `${n(q)} soru`,
   cap: (cap: string) => `en çok ${cap} $`,
@@ -73,8 +90,6 @@ export const say = {
   planRoundLine: (word: string, q: number, cap: number) => `${word} · ${q} soru · en çok ${cap} $`,
   planDeck: "Sunum",
   planDeckLine: "tur bitince hazırlanır",
-  newBrain: "Yeni Beyin",
-  planEndLine: "bulunanlar kaynağıyla Beyne girer",
   answered: "soru yanıtlandı",
   pages: "sayfa okundu",
   claims: "yeni bilgi",
@@ -160,7 +175,8 @@ function Window({
   const [madeName, setMadeName] = useState<Target>(null);
   const target = brain ?? madeName;
 
-  const [phase, setPhase] = useState<Phase>(pickTeam && brain ? "job" : "ask");
+  const pickJob = pickTeam && brain !== null && JOBS.length > 1;
+  const [phase, setPhase] = useState<Phase>(pickJob ? "job" : "ask");
   const [started, setStarted] = useState<Started | null>(null);
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
@@ -378,11 +394,11 @@ function Window({
   };
 
   const plain = !noCap && !nothingFits && !running;
-  const off = pickTeam && brain ? 1 : 0;
+  const off = pickJob ? 1 : 0;
   const flow: FlowState = phase === "run" ? flowOf(round) : "step";
   const ended = flow === "result" || flow === "failed";
   const shown: Depth = phase === "run" && ranAt ? ranAt : depth;
-  const capText = fixed(DEPTHS[shown].cap, 2);
+  const capText = usd(DEPTHS[shown].cap);
   const filled =
     rows.filter((r) => r.label.trim() && r.value.trim()).length +
     (touched.current && address.trim() && address !== known ? 1 : 0);
@@ -400,8 +416,16 @@ function Window({
       past: flow === "result",
       stuck: flow === "failed",
     },
+    // What the money buys: the round's four steps, the gate, and the draft it ends on.
+    ...say.road.map(([step, line], i) => ({
+      name: step,
+      line,
+      past: flow === "result",
+      gate: i === say.road.length - 1 ? say.gate : undefined,
+    })),
     ...(deckOn ? [{ name: say.planDeck, line: say.planDeckLine }] : []),
-    { name: target?.name || name.trim() || say.newBrain, line: say.planEndLine, end: true },
+    // The road ends on the draft: the Brain it lands in is named in the window's head.
+    { name: say.draft, line: say.draftLine, end: true, past: flow === "result" },
   ];
 
   const steps = [
@@ -427,6 +451,30 @@ function Window({
   const openIt = () => {
     if (started && onOpen) onOpen(started.slug);
     else onClose(null);
+  };
+  // The job's result, once the round's close has written the Brain's report (api.md, C6).
+  // The strip's list may be older than the end: it is asked again once, when the round ends.
+  useEffect(() => {
+    if (flow === "result") void queries.invalidateQueries({ queryKey: jobsQuery.queryKey });
+  }, [flow, queries]);
+  const report =
+    useQuery({ ...jobsQuery, enabled: flow === "result" }).data?.jobs.find(
+      (j) => j.id === started?.task,
+    )?.result?.kind === "report";
+  const navigate = useNavigate();
+  const leave = (where: "report" | "map") => {
+    if (!started) return;
+    const slug = started.slug;
+    // From Beyinler, onOpen already goes to the Brain, whose first page is its Map.
+    if (onOpen) {
+      onOpen(slug);
+      if (where === "map") return;
+    } else onClose(null);
+    void navigate(
+      where === "report"
+        ? { to: "/brains/$slug/reports", params: { slug } }
+        : { to: "/brains/$slug", params: { slug } },
+    );
   };
   const figures = round
     ? [
@@ -469,7 +517,11 @@ function Window({
         at={off + (ended && flow === "result" ? 2 : 1)}
         state={flow}
         question={flow === "result" ? say.ended : flow === "failed" ? say.failed : say.started}
-        sub={words.started(started.word, started.questions)}
+        sub={
+          flow === "result" && round
+            ? say.learned(target?.name ?? "", round.new_claims, round.gaps_left)
+            : words.started(started.word, started.questions)
+        }
         now={
           round && !ended
             ? { tone: flow === "waiting" ? "wait" : "live", line: words.state[round.state] }
@@ -478,13 +530,25 @@ function Window({
               : undefined
         }
         sum={[say.questions(started.questions), say.cap(capText)]}
-        actions={(foldIt) => (
-          <>
-            {foldIt && <Button label={say.fold} icon="shrink" onPress={foldIt} />}
-            {/* On the Brain's own page there is nothing to open: the rounds are under the window. */}
+        actions={(foldIt) =>
+          !ended ? (
+            // While it runs the one way out is to fold it: the job goes on in its tile.
+            foldIt ? (
+              <Button kind="main" label={say.fold} icon="shrink" onPress={foldIt} />
+            ) : null
+          ) : flow === "result" ? (
+            <>
+              {report && <Button kind="main" label={say.report} onPress={() => leave("report")} />}
+              <Button
+                kind={report ? undefined : "main"}
+                label={say.map}
+                onPress={() => leave("map")}
+              />
+            </>
+          ) : (
             <Button kind="main" label={onOpen ? say.open : say.done} onPress={openIt} />
-          </>
-        )}
+          )
+        }
       >
         {label}
         {figures && <FlowFigures items={figures} />}
@@ -504,7 +568,7 @@ function Window({
           : [
               say.questions(DEPTHS[shown].questions),
               say.cap(capText),
-              ...(room === null ? [] : [say.room(fixed(room, 2))]),
+              ...(room === null ? [] : [say.room(usd(room))]),
             ]
       }
       actions={
@@ -683,7 +747,7 @@ function Window({
               ) : (
                 <>
                   <p className="num text-grey-6">
-                    {words.cap(capText, room === null ? null : fixed(room, 2))}
+                    {words.cap(capText, room === null ? null : usd(room))}
                   </p>
                   {nothingFits ? (
                     <p>{words.refused.budget_reached}</p>
