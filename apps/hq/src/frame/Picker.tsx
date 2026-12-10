@@ -60,11 +60,25 @@ export function pickerRows(brains: readonly BrainCard[], text: string): Row[] {
 
 const choosable = (r: Row) => r.type !== "head";
 
-/** The Brain's square: our own is yellow, a Brain with a phase takes its phase colour, one without a grey edge. */
-export function BrainSquare({ brain, className = "" }: { brain: BrainCard; className?: string }) {
+/**
+ * The Brain's square: a Brain with a phase takes its phase colour, one without a grey edge. Our own is
+ * paper in the bar (a name is neither alive nor waiting), and the live yellow square only in the picker's
+ * list (`live`), as frame round 3 drew it.
+ */
+export function BrainSquare({
+  brain,
+  live = false,
+  className = "",
+}: {
+  brain: BrainCard;
+  live?: boolean;
+  className?: string;
+}) {
   const fill =
     brain.kind === "own"
-      ? "border-yellow bg-yellow"
+      ? live
+        ? "live-blink border-yellow bg-yellow"
+        : "border-paper bg-paper"
       : brain.phase
         ? PHASE_FILL[brain.phase]
         : "border-grey-3";
@@ -273,10 +287,7 @@ function PickerMenu({
                 >
                   {row.type === "brain" ? (
                     <>
-                      <BrainSquare
-                        brain={row.brain}
-                        className={row.brain.kind === "own" ? "live-blink" : ""}
-                      />
+                      <BrainSquare brain={row.brain} live />
                       <span className="min-w-0 flex-1 truncate">
                         {row.brain.kind === "own" ? "newworker" : row.brain.name}
                       </span>

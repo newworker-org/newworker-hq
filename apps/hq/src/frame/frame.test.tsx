@@ -101,6 +101,9 @@ describe("the tabs follow the scope", () => {
     expect(bar().querySelector("[data-phase]")).toBeNull();
     const name = screen.getByRole("button", { name: /Beyin seç/ });
     expect(name.textContent).toBe("newworker");
+    // A name is neither alive nor waiting: our square in the bar is paper, never yellow.
+    expect(name.querySelector("i")?.className).toContain("bg-paper");
+    expect(name.querySelector("i")?.className).not.toContain("yellow");
     await user.click(name);
     expect(screen.getAllByRole("option")[0]?.textContent).toBe("HQ");
     await user.click(screen.getByRole("option", { name: "HQ" }));
