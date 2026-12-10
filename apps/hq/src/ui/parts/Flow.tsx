@@ -265,7 +265,7 @@ export function FlowPanel({
       aria-label={title}
       className={`${contained ? "relative h-[704px]" : "h-[min(704px,calc(100vh-144px))]"} grid w-[min(1160px,calc(100vw-144px))] grid-rows-[56px_minmax(0,1fr)_72px] border border-grey-3 bg-night`}
     >
-      <header className="flex items-center gap-3 border-b border-grey-2 pr-3 pl-5">
+      <div className="flex items-center gap-3 border-b border-grey-2 pr-3 pl-5">
         {glyph && <Glyph glyph={glyph} />}
         <h2 className="text-head font-medium">{title}</h2>
         {team && <span className="text-grey-5">{team}</span>}
@@ -285,7 +285,7 @@ export function FlowPanel({
           keys="Esc"
           onPress={folds(state) && onFold ? onFold : onClose}
         />
-      </header>
+      </div>
       <div className="grid min-h-0 grid-cols-[216px_minmax(0,1fr)_328px]">
         <div className="min-h-0 overflow-y-auto border-r border-grey-2">
           <Steps steps={steps} at={at} state={state} />

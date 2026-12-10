@@ -23,7 +23,7 @@ const input = "w-full placeholder:text-grey-5";
 const TITLE = "Yeni Beyin";
 
 /** The window, drawn only while it is open, so it opens empty each time. */
-function Window({ onClose }: { onClose: () => void }) {
+function Window({ onClose, fromAddress }: { onClose: () => void; fromAddress: boolean }) {
   const [unfit, setUnfit] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [kind, setKind] = useState<Kind>("company");
@@ -119,7 +119,14 @@ function Window({ onClose }: { onClose: () => void }) {
           <Button
             kind="main"
             label="Beyni aç"
-            onPress={() => void navigate({ to: "/brains/$slug", params: { slug: brain.slug } })}
+            // Opened by the address: Back does not open the window again.
+            onPress={() =>
+              void navigate({
+                to: "/brains/$slug",
+                params: { slug: brain.slug },
+                replace: fromAddress,
+              })
+            }
           />
         }
       >
@@ -246,7 +253,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
   return (
     <>
       <Button kind="main" label={TITLE} onPress={() => setOpen(true)} />
-      {open && <Window onClose={close} />}
+      {open && <Window onClose={close} fromAddress={startOpen} />}
     </>
   );
 }

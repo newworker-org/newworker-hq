@@ -253,7 +253,7 @@ describe("a new company", () => {
     );
   });
 
-  it("says the start once on the new Brain's page", async () => {
+  it("says the start once, where it was pressed, and not again on the Brain's page", async () => {
     const slug = sample.created.slug;
     const { user, router } = open("/brains?arastir=1", {
       ...signedIn,
@@ -261,19 +261,21 @@ describe("a new company", () => {
       [`POST /api/brains/${slug}/research`]: [202, { task_id: TASK }],
       [`GET /api/brains/${slug}`]: [200, { ...sample.brain, brain: sample.created }],
     });
+    const said = () =>
+      screen
+        .queryAllByRole("status", { hidden: true })
+        .filter((n) => n.textContent === "Araştırma başladı: Standart, 14 soru.").length;
     await user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Sigorta");
     await press(user);
     // The window stays on the job it started; the Brain opens from it.
     expect(await screen.findByRole("heading", { name: "Araştırma başladı" })).toBeTruthy();
+    await waitFor(() => expect(said()).toBe(1));
     await user.click(screen.getByRole("button", { name: "Beyni aç" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/brains/${slug}`));
-    await waitFor(() =>
-      expect(
-        screen
-          .getAllByRole("status", { hidden: true })
-          .some((n) => n.textContent === "Araştırma başladı: Standart, 14 soru."),
-      ).toBe(true),
-    );
+    await screen.findByRole("button", { name: "Araştır" });
+    expect(said()).toBe(0);
+    // The address that opened the window is replaced: Back does not open it again.
+    expect(router.history.length).toBe(1);
   });
 
   it("asks for a name, and says when it is taken", async () => {
@@ -437,6 +439,9 @@ describe("one job, two ways in", () => {
     await fromTeam.user.click(await screen.findByRole("button", { name: "Araştırma turu" }));
     await press(fromTeam.user);
     await screen.findByRole("heading", { name: "Araştırma başladı" });
+    // On the Brain's own page the window has nothing to open: it ends on "Tamam".
+    expect(screen.queryByRole("button", { name: "Beyni aç" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Tamam" })).toBeTruthy();
     const first = job();
     const firstBody = sent(fromTeam.calls, RESEARCH);
     cleanup();

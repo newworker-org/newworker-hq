@@ -61,6 +61,7 @@ export const say = {
   ended: "Araştırma bitti",
   failed: "Araştırma durdu",
   open: "Beyni aç",
+  done: "Tamam",
   fold: "Sola al",
   questions: (q: number) => `${n(q)} soru`,
   cap: (cap: string) => `en çok ${cap} $`,
@@ -480,7 +481,8 @@ function Window({
         actions={(foldIt) => (
           <>
             {foldIt && <Button label={say.fold} icon="shrink" onPress={foldIt} />}
-            <Button kind="main" label={say.open} onPress={openIt} />
+            {/* On the Brain's own page there is nothing to open: the rounds are under the window. */}
+            <Button kind="main" label={onOpen ? say.open : say.done} onPress={openIt} />
           </>
         )}
       >
@@ -716,7 +718,7 @@ export function StartWindow({
   /** `made` is the slug of a Brain this window made whose round did not start, or null. */
   onClose: (made: string | null) => void;
   onStarted: (done: Started) => void;
-  /** "Beyni aç" once the round started; without it the window closes. */
+  /** "Beyni aç" once the round started; without it the button is "Tamam" and the window closes. */
   onOpen?: (slug: string) => void;
 }) {
   if (!open) return null;
@@ -731,12 +733,6 @@ export function StartWindow({
   );
 }
 
-/**
- * What a new company's Brain page says once when it opens: the start was pressed on Beyinler, which
- * is left for the Brain, so its own live note is never heard. Keyed by slug, taken on first read.
- */
-const toSay = new Map<string, string>();
-
 /** "Yeni araştırma" on Beyinler: a new company. `startOpen` is the address /brains?arastir=1. */
 export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
   const [open, setOpen] = useState(startOpen);
@@ -747,7 +743,9 @@ export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
   }, [startOpen]);
   const close = (made: string | null) => {
     setOpen(false);
-    if (made !== null) void navigate({ to: "/brains/$slug", params: { slug: made } });
+    // Opened by the address, the window's own address is replaced, so Back does not open it again.
+    if (made !== null)
+      void navigate({ to: "/brains/$slug", params: { slug: made }, replace: startOpen });
     else if (startOpen) void navigate({ to: "/brains", search: {}, replace: true });
   };
   return (
@@ -762,13 +760,12 @@ export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
         open={open}
         brain={null}
         onClose={close}
-        onStarted={(done) => {
-          setSaid(words.started(done.word, done.questions));
-          toSay.set(done.slug, words.started(done.word, done.questions));
-        }}
+        // Said here, where it was pressed: the window stays on the started job, so the note is heard
+        // before "Beyni aç". The Brain's page does not say it again.
+        onStarted={(done) => setSaid(words.started(done.word, done.questions))}
         onOpen={(slug) => {
           setOpen(false);
-          void navigate({ to: "/brains/$slug", params: { slug } });
+          void navigate({ to: "/brains/$slug", params: { slug }, replace: startOpen });
         }}
       />
     </>
@@ -789,13 +786,6 @@ export function BrainResearch({ brain }: { brain: { slug: string; name: string }
       q.state.status !== "error" && q.state.data?.rounds.some(isOpen) ? 10_000 : false,
   }).data?.rounds;
   const alive = rounds?.[0] !== undefined && isOpen(rounds[0]);
-  // Set after the note is drawn, so a reader of the live region hears it.
-  useEffect(() => {
-    const text = toSay.get(brain.slug);
-    if (text === undefined) return;
-    toSay.delete(brain.slug);
-    setSaid(text);
-  }, [brain.slug]);
   return (
     <>
       <button type="button" className={button()} onClick={() => setOpen("ask")}>
@@ -813,8 +803,6 @@ export function BrainResearch({ brain }: { brain: { slug: string; name: string }
         pickTeam={open === "job"}
         onClose={() => setOpen(null)}
         onStarted={(done) => setSaid(words.started(done.word, done.questions))}
-        // The Brain is this page: its rounds are under the window.
-        onOpen={() => setOpen(null)}
       />
     </>
   );
