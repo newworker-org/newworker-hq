@@ -1,6 +1,6 @@
-// What the bar shows of the Brain on screen, beside its name: the company card (small, always on
-// screen, with its field counts), the phase with its panel (frame/PhasePanel.tsx; only newworker's
-// own people see phases: in the Onlar view there is none), and on a public Brain the "Dış Beyin" chip.
+// What the bar shows of the Brain on screen, beside its name: on a public Brain the "Dış Beyin" chip,
+// and Sabitle. The company card and the phase left the bar for the band (frame/Band.tsx); the card's
+// tile is drawn here, with the Brain's other parts.
 // The bar itself, the tabs and the picker are frame/Bar.tsx. No money and no Durdur here.
 
 import type { BrainCard, FieldState } from "@hq/contracts";
@@ -10,18 +10,63 @@ import { cardQuery } from "../api/queries.js";
 import { timeLeft, useNewest } from "../share-out/made.js";
 import { ShareDialog } from "../share-out/ShareDialog.js";
 import { WORDS } from "../share-out/words.js";
-import { CompanyWindow, STATE_WORD } from "./CompanyWindow.js";
+import { CompanyWindow } from "./CompanyWindow.js";
 import { frameKind } from "./kind.js";
-import { PhaseBits, usePhaseSource } from "./PhasePanel.js";
+
+/** The band's tiles (frame/Band.tsx) share one frame: dashed edge, 40 high, the drawing on the left, two lines beside it. */
+export const TILE =
+  "flex h-sub min-w-0 flex-none items-center gap-3 border border-dashed border-grey-3 px-3 text-left -outline-offset-2 transition-colors duration-(--nw-fast) ease-(--nw-ease)";
 
 /** The card drawing: a small grey card with a yellow corner. */
 function CardDrawing() {
   return (
-    <svg viewBox="0 0 34 24" aria-hidden="true" className="absolute inset-0 size-full">
+    <svg viewBox="0 0 34 24" aria-hidden="true" className="block h-6 w-[34px] flex-none">
+      <rect x="0.5" y="0.5" width="33" height="23" className="fill-none stroke-grey-4" />
       <rect x="4" y="5" width="9" height="9" className="fill-grey-4" />
       <path d="M16.5 7h12M16.5 10.5h8M4.5 18.5h24" className="stroke-grey-5" strokeWidth="1.3" />
       <rect x="25" y="16" width="5" height="5" className="fill-yellow" />
     </svg>
+  );
+}
+
+export function CardTile({ brain }: { brain: BrainCard }) {
+  const [open, setOpen] = useState(false);
+  const card = useQuery(cardQuery(brain.slug, brain.name)).data?.card ?? null;
+  const fields = card
+    ? [...card.groups.flatMap((g) => g.fields), ...(card.voice ? [card.voice] : [])]
+    : [];
+  const filled = fields.filter((f) => f.value !== null);
+  const count = (state: FieldState) => filled.filter((f) => f.state === state).length;
+  return (
+    <>
+      <button
+        type="button"
+        data-tile="kart"
+        aria-label="Şirket kartı"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className={`${TILE} cursor-pointer hover:border-grey-5 hover:bg-grey-1`}
+      >
+        <CardDrawing />
+        <span className="flex min-w-0 flex-col">
+          <span className="text-name font-medium text-paper">Şirket kartı</span>
+          {card && (
+            <span className="text-num whitespace-nowrap text-grey-5">
+              <span className="num">{filled.length}</span> alan ·{" "}
+              <span className="num">{count("confirmed")}</span> onaylı
+            </span>
+          )}
+        </span>
+      </button>
+      <CompanyWindow
+        slug={brain.slug}
+        name={brain.name}
+        view="our"
+        open={open}
+        onOpenChange={setOpen}
+      />
+    </>
   );
 }
 
@@ -53,106 +98,28 @@ function PublicChip({ brain }: { brain: BrainCard }) {
 }
 
 /**
- * The company card, small and always on screen inside a company Brain: the card's drawing, and from
- * 760 px how many of its fields were found by research (Bulundu), are ours (Bizden) and are
- * confirmed (Onaylı). A press opens the company window. The counts come from the card the bar asks
- * for; until it has come, or when none is stored, the drawing stands alone.
- */
-export function CardChip({ brain, their }: { brain: BrainCard; their: boolean }) {
-  const [cardOpen, setCardOpen] = useState(false);
-  const card = useQuery(cardQuery(brain.slug, brain.name)).data?.card ?? null;
-  const fields = card
-    ? [...card.groups.flatMap((g) => g.fields), ...(card.voice ? [card.voice] : [])]
-    : [];
-  const count = (state: FieldState) =>
-    fields.filter((f) => f.value !== null && f.state === state).length;
-  return (
-    <div data-card-chip="" className="flex flex-none items-center gap-2">
-      <button
-        type="button"
-        aria-label="Şirket kartı"
-        title="Şirket kartı"
-        onClick={() => setCardOpen(true)}
-        className="relative block h-6 w-[34px] flex-none cursor-pointer border border-grey-4 transition-colors duration-(--nw-fast) ease-(--nw-ease) hover:border-paper hover:bg-grey-2"
-      >
-        <CardDrawing />
-      </button>
-      {card && !their && (
-        <ul
-          aria-label="Kart alanları"
-          className="num hidden items-center gap-2.5 text-grey-5 min-[1360px]:flex"
-        >
-          {(["found", "ours", "confirmed"] as const).map((state) => (
-            <li key={state} title={STATE_WORD[state]} className="flex items-center gap-1">
-              <i
-                aria-hidden="true"
-                className={`block size-[7px] flex-none ${
-                  state === "found"
-                    ? "border border-grey-5"
-                    : state === "ours"
-                      ? "bg-grey-5"
-                      : "bg-data-5"
-                }`}
-              />
-              <span className="sr-only">{STATE_WORD[state]} </span>
-              {count(state)}
-            </li>
-          ))}
-        </ul>
-      )}
-      <CompanyWindow
-        slug={brain.slug}
-        name={brain.name}
-        view={their ? "their" : "our"}
-        open={cardOpen}
-        onOpenChange={setCardOpen}
-      />
-    </div>
-  );
-}
-
-/** The phase with the service behind it. Drawn only for newworker's own view, so the phase is asked for only there. */
-function PhaseOfService({ brain }: { brain: BrainCard }) {
-  return <PhaseBits brain={brain} source={usePhaseSource(brain)} />;
-}
-
-/**
- * The Brain's own parts in the bar. The card is always there, but in our own Brain, which has none. The phase (newworker's view only: never
- * in Onlar) and, on a public Brain, the chip stand beside it from 1100 px; under that they are in the
- * menu, which asks for them with `menu`.
+ * The Brain's own parts in the bar: on a public Brain the "Dış Beyin" chip, and Sabitle, from 1100 px
+ * (under that they are in the menu, which asks for them with `menu`). The company card and the phase
+ * are tiles of the band under the bar (frame/Band.tsx) since the work area (part 12).
  */
 export function BrainBits({
   brain,
-  their,
   menu = false,
   pin,
 }: {
   brain: BrainCard;
-  their: boolean;
   menu?: boolean;
-  /** Sabitle: beside the phase, from 1100 px. */
+  /** Sabitle: beside the chip, from 1100 px. */
   pin?: ReactNode;
 }) {
   const kind = frameKind(brain);
-  const rest = (
-    <>
-      {brain.phase && !their && <PhaseOfService brain={brain} />}
-      {kind === "public" && <PublicChip brain={brain} />}
-    </>
-  );
+  const chip = kind === "public" ? <PublicChip brain={brain} /> : null;
+  if (menu) return chip;
+  if (!chip && !pin) return null;
   return (
-    <div data-brain-bar={kind} className="flex min-w-0 flex-none items-center gap-3">
-      {menu ? (
-        rest
-      ) : (
-        <>
-          {kind !== "own" && <CardChip brain={brain} their={their} />}
-          <div className="flex items-center gap-3 max-bar:hidden">
-            {rest}
-            {pin}
-          </div>
-        </>
-      )}
+    <div data-brain-bar={kind} className="flex min-w-0 flex-none items-center gap-3 max-bar:hidden">
+      {chip}
+      {pin}
     </div>
   );
 }

@@ -400,7 +400,7 @@ describe("the source", () => {
       "ask/Working.tsx:232",
       // Change sets (B10D): the one square on a set that needs the person or is alive (changes/ChangeCard.tsx Mark).
       "changes/ChangeCard.tsx:38",
-      "frame/BrainBar.tsx:23",
+      "frame/BrainBar.tsx:27",
       "frame/Picker.tsx:80",
       "shell/FrameRail.tsx:154",
       "ui/bits.tsx:31",

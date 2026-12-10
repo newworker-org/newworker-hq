@@ -78,7 +78,7 @@ describe("the bar with the service behind it", () => {
   it("with the phase read answering, the phase's name opens the panel, which shows the ticks", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    await user.click(await bar().findByRole("button", { name: "Aday" }));
+    await user.click(await bar().findByRole("button", { name: "Yol: Aday" }));
     const win = await screen.findByRole("dialog");
     const item = (id: string) => win.querySelector(`[data-item="${id}"]`) as HTMLElement;
     expect(item("p0-gorusme").textContent).toContain("elle · Örnek Kişi · 5 Ara");
@@ -89,7 +89,7 @@ describe("the bar with the service behind it", () => {
   it("an elle box posts { item, on } and the phase is read again", async () => {
     const { user, calls, count } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    await user.click(await bar().findByRole("button", { name: "Aday" }));
+    await user.click(await bar().findByRole("button", { name: "Yol: Aday" }));
     const win = await screen.findByRole("dialog");
     const reads = count("GET /api/brains/ornek-tekstil/phase");
     await user.click(within(win).getByRole("checkbox", { name: "Görüşme yapıldı" }));
@@ -107,7 +107,7 @@ describe("the bar with the service behind it", () => {
   it("Yine de geç posts { to } and the Brain list is read again", async () => {
     const { user, calls, count } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    await user.click(await bar().findByRole("button", { name: "Aday" }));
+    await user.click(await bar().findByRole("button", { name: "Yol: Aday" }));
     const win = await screen.findByRole("dialog");
     const lists = count("GET /api/brains");
     const brainReads = count("GET /api/brains/ornek-tekstil");
@@ -131,22 +131,25 @@ describe("the bar with the service behind it", () => {
     });
     await headingIs("Örnek Tekstil");
     await waitFor(() => expect(document.querySelector("[data-phase]")?.textContent).toBe("Aday"));
-    expect(bar().queryByRole("button", { name: "Aday" })).toBeNull();
-    // The phase opens no dialog: the only opener left is the Dış Beyin chip (Paylaş, S4D).
+    expect(bar().queryByRole("button", { name: /Aday/ })).toBeNull();
+    // The phase opens no dialog: the openers left are the Dış Beyin chip (Paylaş, S4D) and the card tile.
     expect(
-      Array.from(document.querySelectorAll('[aria-haspopup="dialog"]')).map((b) => b.textContent),
-    ).toEqual(["Dış Beyin"]);
+      Array.from(document.querySelectorAll('[aria-haspopup="dialog"]')).map(
+        (b) => b.getAttribute("aria-label") ?? b.textContent,
+      ),
+    ).toEqual(["Dış Beyin", "Şirket kartı"]);
   });
 });
 
-describe("the public Brain's bar has one control for the phase dialog (M17)", () => {
-  it("the phase's name and Dış Beyin are the two buttons with a dialog, no Sıradaki line; Dış Beyin opens Paylaş", async () => {
+describe("the public Brain has one control for the phase dialog (M17), in the band", () => {
+  it("Dış Beyin in the bar, the card and Yol in the band open dialogs, no Sıradaki line; Dış Beyin opens Paylaş", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    const phase = await screen.findByRole("button", { name: "Aday" });
+    const phase = await screen.findByRole("button", { name: "Yol: Aday" });
     const chip = screen.getByRole("button", { name: "Dış Beyin" });
+    const card = screen.getByRole("button", { name: "Şirket kartı" });
     const openers = Array.from(document.querySelectorAll('[aria-haspopup="dialog"]'));
-    expect(openers).toEqual([phase, chip]);
+    expect(openers).toEqual([chip, card, phase]);
     expect(screen.getByRole("banner").textContent).not.toMatch(/Sıradaki/);
     // A label, not a framed control: only the phase name beside it reads as a button.
     expect(chip.className).not.toMatch(/border|px-/);

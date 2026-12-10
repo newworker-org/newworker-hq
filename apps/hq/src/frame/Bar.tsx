@@ -1,7 +1,8 @@
 // The top bar (44 px): where am I. Two levels (designs/work-area.md parts 11a and 12): the mark and
 // the word HQ (both open Bugün at the HQ), and inside a Brain "/ ■ name ▾" (frame/Picker.tsx: the name
-// opens the company card, the arrow the picker), what the Brain brings (company card, phase, the public
-// chip, Sabitle), the tabs of the level, and on the right the counts, Biz and Onlar, search and the account.
+// opens the company card, the arrow the picker), what the Brain brings (the public chip, Sabitle), the
+// tabs of the level, and on the right the counts, Biz and Onlar, search and the account. Under it, inside
+// a Brain and for our own people only, the band (frame/Band.tsx): the company card and Yol.
 // On a phone it is two rows: the first holds the mark, the name, the switch and the buttons, the
 // second holds the tabs, which scroll sideways. The rail's contents and the counts are in the menu.
 // From 760 to 1099 px the bar is one row and the counts (and the Brain's card and pin) are in the
@@ -17,6 +18,7 @@ import { GitList } from "../shell/GitList.js";
 import { Icon } from "../shell/icons.js";
 import { usePins } from "../shell/pins.js";
 import { Mark } from "../ui/bits.js";
+import { Band, hasBand } from "./Band.js";
 import { BrainBits } from "./BrainBar.js";
 import { Counts, useCountParts } from "./Counts.js";
 import { frameKind } from "./kind.js";
@@ -145,7 +147,7 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
         <div className="contents max-rail:order-last max-rail:flex max-rail:h-9 max-rail:w-full max-rail:items-center max-rail:gap-3">
           {brain && scope.type === "brain" && (
             <div className="flex h-bar flex-none items-center max-rail:h-9">
-              <BrainBits brain={brain} their={view === "their"} pin={<PinButton brain={brain} />} />
+              <BrainBits brain={brain} pin={<PinButton brain={brain} />} />
             </div>
           )}
           <div className="flex h-bar min-w-0 flex-1 justify-start bar:justify-center max-rail:h-9">
@@ -172,6 +174,10 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
           {children}
         </div>
       </div>
+      {/* The band: only inside a Brain, only for our own people, never in Onlar (frame/Band.tsx). */}
+      {brain && scope.type === "brain" && hasBand(brain, view === "their") && (
+        <Band brain={brain} />
+      )}
       {menu && (
         <nav
           aria-label="Menü"
@@ -184,7 +190,7 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
           />
           {brain && scope.type === "brain" && (
             <div className="flex items-center gap-3 px-4 pb-3">
-              <BrainBits brain={brain} their={view === "their"} menu />
+              <BrainBits brain={brain} menu />
               <PinButton brain={brain} />
             </div>
           )}

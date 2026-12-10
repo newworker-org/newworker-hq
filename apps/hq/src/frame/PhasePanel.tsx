@@ -344,3 +344,63 @@ export function PhaseBits({ brain, source }: { brain: BrainCard; source?: PhaseS
     </div>
   );
 }
+
+/**
+ * Yol, the phase's tile in the band (frame/Band.tsx): the six squares and the phase's name, and under
+ * them what the gate still asks ("1 istek kaldı · Kabul imzası"). With a source that can tick and move
+ * the tile is a button that opens the panel in the middle of the screen; without one it is plain, as in
+ * the bar before (a control that does nothing is never drawn).
+ */
+export function PhaseTile({
+  brain,
+  source,
+  tile,
+}: {
+  brain: BrainCard & { phase: Phase };
+  source: PhaseSource;
+  /** The tile's frame, from the band, so both tiles look alike. */
+  tile: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const missing = missingOf(brain.phase, source.ticks);
+  const ready = source.tick !== undefined && source.move !== undefined;
+  const body = (
+    <>
+      <span className="flex min-w-0 flex-col items-start gap-0.5">
+        <PhaseSquares phase={brain.phase} />
+        {ready && (
+          <span className="max-w-[260px] truncate text-num text-grey-5">
+            {missing.length === 0
+              ? brain.phase === "P5"
+                ? "Son aşama"
+                : "İstekler tamam"
+              : `${missing.length} istek kaldı · ${missing[0]?.text}`}
+          </span>
+        )}
+      </span>
+    </>
+  );
+  if (!ready) {
+    return (
+      <div data-tile="yol" className={tile}>
+        {body}
+      </div>
+    );
+  }
+  return (
+    <>
+      <button
+        type="button"
+        data-tile="yol"
+        aria-label={`Yol: ${PHASE_WORD[brain.phase]}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className={`${tile} cursor-pointer hover:border-grey-5 hover:bg-grey-1`}
+      >
+        {body}
+      </button>
+      <Panel brain={brain} source={source} open={open} onOpenChange={setOpen} />
+    </>
+  );
+}

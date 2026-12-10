@@ -35,7 +35,8 @@ const replies = {
   "GET /api/queue?state=open&brain=ornek-sirket&limit=50": [200, { items: [], next: null }],
 } as const;
 
-const bar = () => document.querySelector("[data-brain-bar]") as HTMLElement;
+/** The bar with the band under it: the card and the phase are tiles of the band since W1.2. */
+const bar = () => screen.getByRole("banner");
 const banner = () => within(screen.getByRole("banner"));
 /** The names of the tabs in the bar, in order. */
 const tabs = () =>
@@ -78,7 +79,7 @@ describe("the tabs follow the scope", () => {
       "",
     ]);
     expect(screen.queryByRole("button", { name: /şirket kartı/ })).toBeNull();
-    expect(bar()).toBeNull();
+    expect(document.querySelector("[data-band]")).toBeNull();
     expect(banner().queryByRole("button", { name: "Onlar" })).toBeNull();
     expect(document.body.textContent).not.toMatch(/durdur|\$/i);
   });
@@ -516,7 +517,7 @@ describe("the phone menu and the counts in it", () => {
 });
 
 describe("a customer's Brain: card and pin", () => {
-  it("the card drawing opens the company window: groups, states, their words; Bizim için only in Biz", async () => {
+  it("the card tile in the band opens the company window: groups, states, their words; Bizim için only in Biz", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
     await user.click(within(bar()).getByRole("button", { name: "Şirket kartı" }));
@@ -535,7 +536,8 @@ describe("a customer's Brain: card and pin", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     await user.click(banner().getByRole("button", { name: "Onlar" }));
-    await user.click(within(bar()).getByRole("button", { name: "Şirket kartı" }));
+    // In Onlar there is no band: the Brain's name opens their card.
+    await user.click(banner().getByRole("button", { name: /Örnek Tekstil: şirket kartı/ }));
     const theirs = await screen.findByRole("dialog", { name: "Örnek Tekstil" });
     await within(theirs).findByRole("region", { name: "Kim" });
     expect(within(theirs).queryByRole("region", { name: "Bizim için" })).toBeNull();
