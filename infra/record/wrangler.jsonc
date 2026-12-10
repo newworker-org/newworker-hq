@@ -22,11 +22,13 @@
 
   // How the runner stays up. Every 5 minutes the Worker tells the container's Durable Object
   // to start the runner if it is not running, and to keep it up for RECORD_AWAKE_MINUTES
-  // without another call. 10 is twice the gap, so one missed call changes nothing. The timer
-  // runs on weekdays from 8 AM to 8 PM Istanbul time (UTC+3), which is 05:00 to 16:59 UTC. At any
-  // hour a person's upload or research wakes the runners, and so does the access Worker's
-  // 5-minute timer while a file task is due or running (task G7E).
-  "triggers": { "crons": ["*/5 5-16 * * 1-5"] },
+  // without another call. 10 is twice the gap, so one missed call changes nothing.
+  // A TESTING WINDOW: every day, all hours, as the worker loop. All three runners stay up. The
+  // press wake (task G7E) also wakes them at any hour: a person's upload or research, and the
+  // access Worker's 5-minute timer while a file task is due or running. Once a night press is
+  // seen working live, this timer goes (G7E task 2). Cloudflare counts weekdays from 1 = Sunday
+  // to 7 = Saturday, so write days by name (MON-FRI): the old "1-5" ran Sunday to Thursday.
+  "triggers": { "crons": ["*/5 * * * *"] },
 
   "containers": [
     {
@@ -76,7 +78,7 @@
       "name": "hq-record-staging",
       "workers_dev": false,
       "preview_urls": false,
-      "triggers": { "crons": ["*/5 5-16 * * 1-5"] },
+      "triggers": { "crons": ["*/5 5-16 * * MON-FRI"] },
       "containers": [
         {
           "class_name": "RecordRunner",

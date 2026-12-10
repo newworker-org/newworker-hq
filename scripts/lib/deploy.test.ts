@@ -636,8 +636,8 @@ describe("the file reader's secrets", () => {
     const config = readFileSync(join(REPO_ROOT, "infra", "record", "wrangler.jsonc"), "utf8");
     expect(config).not.toMatch(/[0-9a-f]{32}/);
     expect(config).toContain('"constraints": { "jurisdiction": "eu" }');
-    // Weekdays, 8 AM to 8 PM Istanbul (UTC+3) = 05:00 to 16:59 UTC.
-    expect(config).toContain('"crons": ["*/5 5-16 * * 1-5"]');
+    // A testing window: every day, all hours (services/access/test/house.test.ts holds the hours).
+    expect(config).toContain('"crons": ["*/5 * * * *"]');
   });
 });
 

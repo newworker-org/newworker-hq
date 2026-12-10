@@ -1,10 +1,14 @@
 // Alarm 1's judgement (src/data/house.ts), without a database: the facts in, the codes out. At any hour (task G7E):
 // the loop and the file reader sleep when they have nothing to do, so only work that waits is an alarm.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type HouseFacts, houseAlarms, LOOP_WORKERS, SILENT_MINUTES } from "../src/data/house.js";
 import type { Data } from "../src/data/index.js";
 import { createHandlers } from "../src/work/handlers.js";
+
+const ROOT = join(import.meta.dirname, "..", "..", "..");
 
 // Wednesday 10 Dec 2026, 09:00 UTC (12:00 Istanbul). Sunday 13 Dec, 09:00 UTC. Thursday 11 Dec, 00:10 Istanbul.
 const AWAKE_AT = new Date("2026-12-10T09:00:00Z");
@@ -105,5 +109,15 @@ describe("alarm 1", () => {
   it("the loop's workers are the workers it has a handler for", () => {
     const names = Object.keys(createHandlers({} as Data)).sort();
     expect([...LOOP_WORKERS]).toEqual(names);
+  });
+
+  it("the timers of hq-work and hq-record: production all hours while testing, staging weekdays by name", () => {
+    for (const file of ["infra/work/wrangler.jsonc", "infra/record/wrangler.jsonc"]) {
+      const text = readFileSync(join(ROOT, file), "utf8");
+      const crons = [...text.matchAll(/"crons":\s*\[([^\]]*)\]/g)].map((m) => m[1]?.trim());
+      expect(crons, file).toEqual(['"*/5 * * * *"', '"*/5 5-16 * * MON-FRI"']);
+      // Cloudflare counts 1 as Sunday: no days by number.
+      expect(text, file).not.toMatch(/"crons":[^\n]*\* \d-\d"/);
+    }
   });
 });
