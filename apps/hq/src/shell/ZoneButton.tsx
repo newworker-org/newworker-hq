@@ -1,6 +1,8 @@
 // "Sabitle" for a zone: pressed it is Sabit (the zone takes its room), not pressed it is Gizli (a
-// thin handle, and a rest of the pointer slides it over the page). The same word as the rail's.
+// thin handle, and a rest of the pointer slides it over the page). The pin icon, as on the left strip,
+// with its word on hover (the design thread, W2.1).
 
+import { Icon } from "./icons.js";
 import { useZone, type ZoneName } from "./zone.js";
 
 export function ZoneButton({ zone, className = "" }: { zone: ZoneName; className?: string }) {
@@ -11,10 +13,11 @@ export function ZoneButton({ zone, className = "" }: { zone: ZoneName; className
       type="button"
       aria-pressed={pinned}
       aria-label={zone === "side" ? "Yan paneli sabitle" : "Alt şeridi sabitle"}
+      title={pinned ? "Sabit" : "Sabitle"}
       onClick={() => setMode(pinned ? "tuck" : "pin")}
-      className={`h-7 cursor-pointer px-2 text-grey-5 -outline-offset-2 hover:bg-grey-2 hover:text-paper aria-pressed:text-paper ${className}`}
+      className={`grid size-7 cursor-pointer place-items-center text-grey-5 -outline-offset-2 hover:bg-grey-2 hover:text-paper aria-pressed:text-paper ${className}`}
     >
-      {pinned ? "Sabit" : "Sabitle"}
+      <Icon name="pin" filled={pinned} />
     </button>
   );
 }

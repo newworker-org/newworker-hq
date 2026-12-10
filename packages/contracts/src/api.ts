@@ -1810,3 +1810,59 @@ export const claimActReply = z.object({ act: claimActView });
 /** GET claims/:id/acts: the fact's Geçmişi, newest first. */
 export const CLAIM_ACTS_MAX = 50;
 export const claimActsReply = z.object({ acts: z.array(claimActView).max(CLAIM_ACTS_MAX) });
+
+// ---------- Contract line C4 (10 Dec 2026): what rests on a fact, and what a fix would touch ----------
+export const CLAIM_RESTS_MAX = 20;
+export const CLAIM_RESTS_MINE = 5;
+export const claimRests = z.object({
+  /** Answers that used it and that only saw it; the asker's own last five that used it (question words only for one's own). */
+  answers: z.object({
+    used: z.number().int().nonnegative(),
+    seen: z.number().int().nonnegative(),
+    mine: z.array(z.object({ id, question: z.string(), at: moment })).max(CLAIM_RESTS_MINE),
+  }),
+  /** The latest edition of each report that saw it; `lines` counts the lines of its body that name the fact. */
+  reports: z
+    .array(
+      z.object({
+        id,
+        scope: z.string(),
+        scope_key: z.string(),
+        edition: z.number().int().positive(),
+        room: z.boolean(),
+        written_at: moment,
+        used: z.boolean(),
+        frozen: z.boolean(),
+        lines: z.number().int().nonnegative(),
+      }),
+    )
+    .max(CLAIM_RESTS_MAX),
+  outputs: z
+    .array(
+      z.object({
+        id,
+        title: z.string(),
+        version: z.number().int().positive(),
+        state: z.enum(OUTPUT_STATES),
+        used: z.boolean(),
+      }),
+    )
+    .max(CLAIM_RESTS_MAX),
+  /** Company card fields that cite it (Bulundu or Onaylı on the stored card today). */
+  card_fields: z.array(z.object({ group: z.string(), label: z.string() })).max(CLAIM_RESTS_MAX),
+  /** Live facts tied to it with rests_on. */
+  facts: z.array(z.object({ id, short: z.string() })).max(CLAIM_RESTS_MAX),
+  /** How many reports, outputs and facts above the asker's level or areas rest on it: counted, never shown. */
+  hidden: z.number().int().nonnegative(),
+  /** What a fix (Düzelt, Yanlış, Eski) would touch, as counts. */
+  fix: z.object({
+    answers: z.number().int().nonnegative(),
+    reports: z.number().int().nonnegative(),
+    outputs: z.number().int().nonnegative(),
+    card_fields: z.number().int().nonnegative(),
+    facts: z.number().int().nonnegative(),
+    items: z.number().int().nonnegative(),
+  }),
+});
+export type ClaimRests = z.infer<typeof claimRests>;
+export const claimRestsReply = z.object({ rests: claimRests });

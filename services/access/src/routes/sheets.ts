@@ -6,6 +6,7 @@ import {
   claimActBody,
   claimActReply,
   claimActsReply,
+  claimRestsReply,
   claimSheet,
   mapFactsQuery,
   mapFactsReply,
@@ -133,6 +134,14 @@ export function sheetRoutes(_platform: Platform, data: Data) {
     const found = at === null ? null : await data.sheets.acts(at.slug, at.id);
     if (found === null) return notFound(c);
     return c.json(claimActsReply.parse(found));
+  });
+
+  // Contract line C4: what rests on the fact, and what a fix would touch.
+  sheets.get("/brains/:slug/claims/:id/rests", async (c) => {
+    const at = pathOf(c);
+    const found = at === null ? null : await data.sheets.rests(at.slug, at.id, c.get("person").id);
+    if (found === null) return notFound(c);
+    return c.json(claimRestsReply.parse(found));
   });
 
   sheets.post("/brains/:slug/claims/:id/acts", small, async (c) => {

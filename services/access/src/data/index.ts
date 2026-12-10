@@ -62,6 +62,7 @@ import { currentCard, syncCards } from "./cards.js";
 import * as changeSets from "./changes.js";
 import { checkSummary, draftsOf, queueCheck, writeVerdicts } from "./checks.js";
 import * as claimActs from "./claim-acts.js";
+import { claimRests } from "./claim-rests.js";
 import {
   askCloseReportAgain,
   type CloseCardWritten,
@@ -558,6 +559,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       ) => workAgain(pool, (tx) => claimActs.undoClaimAct(tx, slug, id, actId, personId, view)),
       acts: (slug: string, id: string, view: AskerView | null = null) =>
         work(pool, (tx) => claimActs.claimActs(tx, slug, id, view)),
+      // Contract line C4: what rests on a fact and what a fix would touch (data/claim-rests.ts).
+      rests: (slug: string, id: string, personId: string, view: AskerView | null = null) =>
+        work(pool, (tx) => claimRests(tx, slug, id, personId, view)),
     },
 
     // ---------- Share links: making and extending (S4B; data/share-links.ts). The guest side is data/guest.ts ----------

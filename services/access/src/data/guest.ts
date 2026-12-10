@@ -343,7 +343,13 @@ export function createGuestData(
         if (allowOpen(tokenHash)) {
           await tx.query("insert into share_open (link_id) select public.share_link_id()");
         }
-        return { link: head.link, kind: head.kind, report: head.report, card: head.card, map };
+        return {
+          link: head.link,
+          kind: head.kind,
+          report: head.report,
+          card: withoutClaims(head.card),
+          map,
+        };
       });
       if (read === null || read.map.brain === null) return { answer: "none" };
 
@@ -384,5 +390,35 @@ export function createGuestData(
       const masked = scrubPage(parsed.data);
       return { answer: "ok", page: parsed.data, masked };
     },
+  };
+}
+
+/**
+ * The card a guest sees names no fact (contract line C4): CardField.claims holds ids of the Brain's facts, which
+ * are ours to read, never the guest's. Anything that is not a card passes as it is, to be parsed and left out.
+ */
+export function withoutClaims(card: unknown): unknown {
+  if (
+    card === null ||
+    typeof card !== "object" ||
+    !Array.isArray((card as { groups?: unknown }).groups)
+  )
+    return card;
+  const c = card as { groups: unknown[] };
+  return {
+    ...c,
+    groups: c.groups.map((g) => {
+      if (g === null || typeof g !== "object" || !Array.isArray((g as { fields?: unknown }).fields))
+        return g;
+      const group = g as { fields: unknown[] };
+      return {
+        ...group,
+        fields: group.fields.map((f) => {
+          if (f === null || typeof f !== "object") return f;
+          const { claims: _, ...rest } = f as Record<string, unknown>;
+          return rest;
+        }),
+      };
+    }),
   };
 }

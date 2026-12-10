@@ -55,6 +55,8 @@ export const WORDS = {
   all: (n: number) => `Tümü (${n.toLocaleString("tr-TR")})`,
   fewer: "Daha az",
   ties: "Bağlı olduğu",
+  tieCount: "bağ",
+  openCount: "açık soru",
   gaps: "Boşluklar",
   latestReport: "Son rapor",
   readAll: "Tümünü oku",
@@ -119,6 +121,12 @@ export const WORDS = {
   readText: "Okunan metin",
   takenFrom: "Bu kaynaktan alınan bilgiler",
   openFact: "Bilgiyi aç",
+  runName: "Sırayla bak",
+  runStart: (n: number) => `Taslakları sırayla bak · ${n.toLocaleString("tr-TR")}`,
+  runWords: (at: number, of: number) => `Sıra ${at} / ${of}`,
+  runLabel: (at: number, of: number) => `Sırayla bak: ${at} / ${of}`,
+  runLeave: "Sıradan çık",
+  runDone: "Bitir",
   checkedCount: (n: number) => `${n.toLocaleString("tr-TR")} denetlendi`,
 };
 

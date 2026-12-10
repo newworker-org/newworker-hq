@@ -265,12 +265,13 @@ describe("Git", () => {
     expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("asks for the Brains' names only when Git is used", async () => {
+  it("asks for the Brains once: the strip's numbers and Git share the one answer", async () => {
     const { user, count } = open("/live");
     await headingIs("Geçmiş");
-    expect(count("GET /api/brains")).toBe(0);
-    await openGit(user);
+    // The bottom strip's numbers at the HQ are the Brains' (W2.1); Git reads the same answer.
     await waitFor(() => expect(count("GET /api/brains")).toBe(1));
+    await openGit(user);
+    expect(count("GET /api/brains")).toBe(1);
   });
 });
 
