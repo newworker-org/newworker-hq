@@ -184,6 +184,24 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   ],
   // 0006. mirrored by examRun.score: never below zero, and a real number
   exam_run: ["CHECK (((score >= (0)::numeric) AND (score < 'Infinity'::numeric)))"],
+  // 0032. mirrored by measureResult in tables.ts: a set name of 1 to 200 letters, versions not empty, counts an object,
+  // cost and time never below zero. The rules across columns (a hand run names its person, a verdict names what it
+  // weighed and never itself, a decision only on needs_yes and with who and when, the end not before the start) are
+  // written by the measuring command and held here by the database.
+  measure_result: [
+    "CHECK ((((decision IS NULL) = (decided_by IS NULL)) AND ((decision IS NULL) = (decided_at IS NULL))))",
+    "CHECK (((char_length(set_name) >= 1) AND (char_length(set_name) <= 200)))",
+    "CHECK (((compared_to IS NULL) OR (compared_to <> id)))",
+    "CHECK (((cost_usd >= (0)::numeric) AND (cost_usd < 'Infinity'::numeric)))",
+    "CHECK (((decision IS NULL) OR (COALESCE(verdict, ''::text) = 'needs_yes'::text)))",
+    "CHECK (((seconds >= (0)::numeric) AND (seconds < 'Infinity'::numeric)))",
+    "CHECK (((started_how <> 'hand'::text) OR (started_by IS NOT NULL)))",
+    "CHECK (((verdict IS NULL) OR (compared_to IS NOT NULL)))",
+    "CHECK ((char_length(code_version) >= 1))",
+    "CHECK ((char_length(config_version) >= 1))",
+    "CHECK ((ended_at >= started_at))",
+    "CHECK ((jsonb_typeof(counts) = 'object'::text))",
+  ],
   // 0006. mirrored by examMarkProblems(): a mark names who gave it and when
   exam_mark: [
     "CHECK ((((marked_by IS NULL) = (marked_at IS NULL)) AND ((mark IS NULL) OR (marked_by IS NOT NULL))))",
