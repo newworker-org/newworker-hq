@@ -18,6 +18,7 @@ import {
   Menu,
   MessageSquare,
   Minimize2,
+  Pin,
   Plus,
   Search,
   X,
@@ -44,6 +45,7 @@ const ICONS = {
   up: ArrowUp,
   down: ChevronDown,
   menu: Menu,
+  pin: Pin,
 } as const;
 
 export function Icon({

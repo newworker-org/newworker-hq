@@ -33,7 +33,7 @@ describe("the rail", () => {
     expect(list().getByRole("link", { name: "Beyin ekibi" })).toBeTruthy();
   });
 
-  it("opens when the pointer has rested on it, slides over the page without moving it, and leaves 300 ms after the pointer does", async () => {
+  it("opens when the pointer has rested on it, pushes the page, and leaves 300 ms after the pointer does", async () => {
     open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     vi.useFakeTimers({ shouldAdvanceTime: false });
@@ -42,8 +42,8 @@ describe("the rail", () => {
     expect(rail().dataset.rail).toBe("slim");
     await wait(40);
     expect(rail().dataset.rail).toBe("wide");
-    // The place it holds in the row stays 48 px: the page does not move.
-    expect(rail().className).toContain("w-12");
+    // Open, it takes its room in the row: nothing on the page sits half hidden under it.
+    expect(rail().className).toContain("w-[220px]");
     fireEvent.pointerLeave(rail());
     await wait(LEAVE_MS - 20);
     expect(rail().dataset.rail).toBe("wide");
@@ -262,8 +262,8 @@ describe("the rail", () => {
     expect(rail().dataset.rail).toBe("slim");
     await user.click(screen.getByRole("button", { name: "Genişlet" }));
     expect(rail().dataset.rail).toBe("wide");
-    // The page keeps its place: the rail's own column stays 48 px.
-    expect(rail().className).toContain("w-12");
+    // Open, it takes its room: the page moves over.
+    expect(rail().className).toContain("w-[220px]");
     fireEvent.pointerDown(document.body);
     expect(rail().dataset.rail).toBe("slim");
   });
@@ -357,11 +357,11 @@ describe("the rail", () => {
     expect(rail().querySelector("li[role=presentation]")).toBeNull();
   });
 
-  it("with nothing to list, the slim rail is only the chevron and the open one says so in one line", async () => {
+  it("with nothing to list, the slim rail is only Sor and the chevron, and the open one says so in one line", async () => {
     BUILT.teams = false;
     const { user } = open(OWN, signedIn);
     await headingIs("Örnek Şirket");
-    expect(rail().querySelectorAll("li")).toHaveLength(0);
+    expect(rail().querySelectorAll("nav li")).toHaveLength(0);
     expect(within(rail()).getByRole("navigation", { name: "Sabitler" })).toBeTruthy();
     await user.click(within(rail()).getByRole("button", { name: "Genişlet" }));
     expect(await within(rail()).findByText("Sabitlenmiş bir şey yok.")).toBeTruthy();
