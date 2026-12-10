@@ -271,6 +271,13 @@ export async function startFollowUps(
     if (lockTimedOut(cause)) throw new LockWaitEnded("month", { cause });
     throw cause;
   }
+  // A job a person ended ("İşi bitir", migration 0040) starts nothing more: its running step finishes the step it was
+  // on, and no follow-up reopens the job. The share lock waits for an end that is being written, or keeps it out.
+  const parent = await tx.query<{ ended: boolean }>(
+    "select stop_reason is not distinct from 'ended' as ended from task where id = $1 for share",
+    [input.parent.id],
+  );
+  if (parent[0]?.ended) return { started: [], notStarted: [] };
   // A worker already in the chain of tasks that led here is not started again: no loop A, B, A.
   const cards = await tx.query<{
     worker: string;

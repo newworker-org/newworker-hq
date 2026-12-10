@@ -784,6 +784,8 @@ export const JOB_STATES = ["queued", "running", "person", "done", "failed", "sto
 /** The most steps one job read returns, first made first. `more` says there were more. */
 export const JOB_STEPS_MAX = 500;
 export const JOB_NOTE_MAX = 2000;
+/** The most notes one job keeps; the next is refused (409 too_many_requests). */
+export const JOB_NOTES_MAX = 50;
 export const jobWait = z.object({
   step_id: id,
   reason: z.enum(TASK_WAIT_REASONS),

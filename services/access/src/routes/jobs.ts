@@ -147,6 +147,7 @@ export function jobRoutes(data: Data) {
     const note = await data.jobs.note(id, c.get("person").id, body.data.body);
     if (note === "not_found") return c.json({ error: "not_found" }, 404);
     if (note === "job_ended") return c.json({ error: "job_ended" }, 409);
+    if (note === "too_many") return c.json({ error: "too_many_requests" }, 409);
     return c.json(jobNoteReply.parse({ note }), 201);
   });
 

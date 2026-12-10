@@ -6,7 +6,7 @@
 // What a person can do to a job here: read it, add a note, end it ("İşi bitir"). What the loop does: put a step to
 // wait for a person, put it back after the answer, end a wait that ran out.
 
-import { JOB_STEPS_MAX, PERSON_WAIT_DAYS } from "@hq/contracts";
+import { JOB_NOTES_MAX, JOB_STEPS_MAX, PERSON_WAIT_DAYS } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -108,8 +108,9 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
                     to_json(n.created_at)#>>'{}' as at
                from job_note n join person p on p.id = n.person_id
               where n.brain_id = $1 and n.job_id = $2
-              order by n.created_at, n.id`,
-            [root.brain_id, id],
+              order by n.created_at, n.id
+              limit $3`,
+            [root.brain_id, id, JOB_NOTES_MAX],
           ),
         );
   return {
@@ -146,7 +147,7 @@ async function jobOpen(tx: Tx, id: string): Promise<boolean> {
 /** The first task of a job and its Brain, locked, so a note and an end of the same job go one after the other. */
 async function lockJob(tx: Tx, id: string): Promise<{ brain_id: string | null } | null> {
   const rows = await tx.query<{ brain_id: string | null }>(
-    "select brain_id::text from task where id = $1 and parent_id is null for update",
+    "select brain_id::text from task where id = $1 and parent_id is null for no key update",
     [id],
   );
   return rows[0] ?? null;
@@ -155,7 +156,8 @@ async function lockJob(tx: Tx, id: string): Promise<{ brain_id: string | null } 
 export type NoteResult =
   | { id: string; by: { id: string; name: string }; body: string; at: string }
   | "not_found"
-  | "job_ended";
+  | "job_ended"
+  | "too_many";
 
 /**
  * A person's note to a running job. The next step of the job starts with it on top. "job_ended" when no step of the job
@@ -170,6 +172,13 @@ export async function addJobNote(
   const job = await lockJob(tx, id);
   if (!job || job.brain_id === null) return "not_found";
   if (!(await jobOpen(tx, id))) return "job_ended";
+  const count = await inBrain(tx, job.brain_id, () =>
+    tx.query<{ n: number }>(
+      "select count(*)::int as n from job_note where brain_id = $1 and job_id = $2",
+      [job.brain_id, id],
+    ),
+  );
+  if ((count[0]?.n ?? 0) >= JOB_NOTES_MAX) return "too_many";
   const brainId = job.brain_id;
   const rows = await inBrain(tx, brainId, () =>
     tx.query<{ id: string; at: string }>(
@@ -197,8 +206,8 @@ export async function notesOfJob(
   if (brainId === null) return [];
   const rows = await inBrain(tx, brainId, () =>
     tx.query<{ body: string }>(
-      "select body from job_note where brain_id = $1 and job_id = $2 order by created_at, id",
-      [brainId, rootId],
+      "select body from job_note where brain_id = $1 and job_id = $2 order by created_at, id limit $3",
+      [brainId, rootId, JOB_NOTES_MAX],
     ),
   );
   return rows.map((r) => r.body);

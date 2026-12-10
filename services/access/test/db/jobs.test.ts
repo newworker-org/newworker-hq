@@ -2,7 +2,14 @@
 // "İşi bitir", a step that waits for a person and goes on after the answer, a wait that runs out. Against the real
 // database; only the Brains this file makes are touched. Örnek data only.
 
-import { apiError, jobEndReply, jobNoteReply, jobReply, jobsReply, queuesReply } from "@hq/contracts";
+import {
+  apiError,
+  jobEndReply,
+  jobNoteReply,
+  jobReply,
+  jobsReply,
+  queuesReply,
+} from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, unique } from "./support.js";
@@ -148,6 +155,24 @@ describe("a job", () => {
       body: { body: "Örnek" },
     });
     expect(note.status).toBe(409);
+    // The step that was running finishes, and starts no follow-up: the ended job stays ended. A card that starts on
+    // an event of this test only, with no job (no money), would be started for a job that is still open.
+    const event = unique("ornek.olay");
+    const watcher = unique("ornek-izleyen");
+    await asOwner(
+      "insert into worker_card (worker, n, card, status) values ($1, 1, $2::jsonb, 'current')",
+      [watcher, JSON.stringify({ starts_on: [event] })],
+    );
+    const round = await h.data.startFollowUps({
+      parent: { id: j.reader, brainId: j.brain, worker: "reader", kind: "research" },
+      event,
+      taskInput: {},
+      month: { from: new Date(Date.now() - 86_400_000), to: new Date(Date.now() + 86_400_000) },
+      lockWaitMs: 2000,
+    });
+    await asOwner("delete from worker_card where worker = $1", [watcher]);
+    expect(round).toEqual({ started: [], notStarted: [] });
+    expect((await read(j.root)).state).toBe("stopped");
   });
 
   it("a step waits for a person, costs nothing, is never taken, and goes on from where it stood after the answer", async () => {
@@ -223,10 +248,21 @@ describe("a job", () => {
 
   it("says where it stands: its newest open step, done of total for that worker, and since it last moved", async () => {
     const j = await jobOf();
-    await asOwner("update run_step set at = now() - interval '1 hour' where task_id in ($1, $2)", [j.fetcher, j.reader]);
-    await asOwner("update task set created_at = now() - interval '2 hours' where root_id = $1", [j.root]);
+    await asOwner("update run_step set at = now() - interval '1 hour' where task_id in ($1, $2)", [
+      j.fetcher,
+      j.reader,
+    ]);
+    await asOwner("update task set created_at = now() - interval '2 hours' where root_id = $1", [
+      j.root,
+    ]);
     const job = await read(j.root);
-    expect(job.at).toMatchObject({ step_id: j.reader, worker: "reader", state: "running", done: 0, total: 1 });
+    expect(job.at).toMatchObject({
+      step_id: j.reader,
+      worker: "reader",
+      state: "running",
+      done: 0,
+      total: 1,
+    });
     const age = Date.now() - Date.parse(job.at?.since ?? "");
     expect(age).toBeGreaterThan(59 * 60_000);
     expect(age).toBeLessThan(61 * 60_000);

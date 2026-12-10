@@ -1184,9 +1184,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, async (tx) =>
         (
           await tx.query<{ id: string }>(
-            `update task set state = 'stopped', handover = 'brain archived', lease_until = null
+            `update task set state = 'stopped', handover = 'brain archived', lease_until = null, stop_reason = 'brain',
+                             wait_reason = null, wait_since = null, wait_until = null, wait_item = null
               where id in (select t.id from task t join brain b on b.id = t.brain_id
-                            where b.life in ('archived', 'to_be_deleted') and t.state in ('queued', 'waiting')
+                            where b.life in ('archived', 'to_be_deleted') and t.state in ('queued', 'waiting', 'person')
                             limit $1 for update of t skip locked)
               returning id::text`,
             [limit],
