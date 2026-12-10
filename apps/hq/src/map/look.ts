@@ -61,16 +61,16 @@ export function savedColouring(): Colouring {
 export const saveColouring = (c: Colouring) => write(COLOURING_KEY, c);
 
 /** Tazelik's four steps, newest first, and a fifth for a topic with no dated fact. */
-export const FRESH_STEPS = ["Bu hafta", "Bu ay", "Son 6 ay", "Daha eski"] as const;
-/** The token of each step: paper for this week, then greys; no date is the darkest grey. */
+export const FRESH_STEPS = ["Bu hafta", "Bu ay", "Son 6 ay", "Daha eski", "Tarih yok"] as const;
+/** The token of each step: paper for this week, then lighter to darker greys; no date is the darkest, its own shade. */
 export const FRESH_TOKENS = [
   "--nw-paper",
   "--nw-grey-6",
+  "--nw-grey-5",
   "--nw-grey-4",
   "--nw-grey-3",
-  "--nw-grey-3",
 ] as const;
-export const FRESH_BG = ["bg-paper", "bg-grey-6", "bg-grey-4", "bg-grey-3"] as const;
+export const FRESH_BG = ["bg-paper", "bg-grey-6", "bg-grey-5", "bg-grey-4", "bg-grey-3"] as const;
 
 const DAY = 86_400_000;
 

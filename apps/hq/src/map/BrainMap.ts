@@ -332,10 +332,10 @@ export function createBrainMap(
     r3 = d3[Math.floor(N * 0.99)] ?? 400;
 
     makeLabels();
-    applyLook();
     V.sel = -1;
     V.hov = -1;
     V.filt = -1;
+    applyLook();
     fit();
     V.dist = V.dT * 1.25;
     V.t = [...V.tT];
@@ -369,6 +369,10 @@ export function createBrainMap(
       (pts.geometry.attributes[name] as BufferAttribute).needsUpdate = true;
       (lines.geometry.attributes[name] as BufferAttribute).needsUpdate = true;
     }
+    // Under Tazelik colour no longer means area: the area names go grey.
+    for (const L of labels)
+      if (L.area !== undefined)
+        L.el.setAttribute("class", `lbl ${fresh ? "fill-grey-6" : (L.el.dataset.fill ?? "")}`);
     // A selected dot that is now off lets go.
     if (V.sel >= 0 && hidden(V.sel)) select(-1);
     if (V.hov >= 0 && hidden(V.hov)) V.hov = -1;
@@ -410,7 +414,8 @@ export function createBrainMap(
         far = Math.max(far, Math.hypot(b.p[0] - c[0], b.p[1] - c[1], b.p[2] - c[2]) + b.r * k);
       const l = Math.hypot(...c) || 1;
       const el = document.createElementNS(SVGNS, "text");
-      el.setAttribute("class", `lbl ${colourClass(AREA_FILL, A.colour)}`);
+      el.dataset.fill = colourClass(AREA_FILL, A.colour);
+      el.setAttribute("class", `lbl ${el.dataset.fill}`);
       gLabels.append(el);
       labels.push({
         el,
@@ -705,8 +710,17 @@ export function createBrainMap(
             (layers.names === "hepsi" && V.sel < 0 && V.filt < 0));
         const o = shown ? project(at(L.dot)) : null;
         if (o) {
-          const px = L.r * (height() / (2 * o.w * TAN));
-          if (px > 34 && o.x > 0 && o.y > 40 && o.y < height() - 60) {
+          // With the small dots off, a name stands beside its hub, not past the ball's edge.
+          const ball = L.r * (height() / (2 * o.w * TAN));
+          const px = layers.topicsOnly ? sizeOf(L.dot) / 2 + 2 : ball;
+          // Adlar: hepsi names every topic that has room beside its own hub, the largest first;
+          // otherwise only a topic whose ball is big on screen is named.
+          if (
+            (ball > 34 || layers.names === "hepsi") &&
+            o.x > 0 &&
+            o.y > 40 &&
+            o.y < height() - 60
+          ) {
             wants.push({ kind: "thing", x: o.x, y: o.y, w: L.w, side: px });
             owners.push(L);
           }
@@ -727,10 +741,21 @@ export function createBrainMap(
         if (L.dot === undefined || L.r === undefined) continue;
         if (st && (st[L.dot] ?? 0) < 0.5) continue;
         const o = project(at(L.dot));
-        if (o) dots.push({ x: o.x, y: o.y, r: L.r * (height() / (2 * o.w * TAN)), hard: true });
+        if (o)
+          dots.push({
+            x: o.x,
+            y: o.y,
+            r: layers.topicsOnly ? sizeOf(L.dot) / 2 : L.r * (height() / (2 * o.w * TAN)),
+            hard: true,
+          });
       }
     }
-    const boxes = fitLabels(wants, room(), dots, V.sel >= 0 ? 1 : 8);
+    const boxes = fitLabels(
+      wants,
+      room(),
+      dots,
+      V.sel >= 0 ? 1 : layers.names === "hepsi" ? Number.POSITIVE_INFINITY : 8,
+    );
     const shownAt = new Map(owners.map((L, i) => [L, boxes[i] ?? null]));
     for (const L of labels) {
       const box = shownAt.get(L) ?? null;

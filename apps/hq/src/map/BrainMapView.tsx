@@ -429,17 +429,18 @@ export function BrainMapView({ map: whole, view, end }: Props) {
                 })),
                 {
                   label: "Bağ çizgileri",
-                  current: layers.ties,
+                  on: layers.ties,
+                  divider: true,
                   onPick: () => setLayers({ ...layers, ties: !layers.ties }),
                 },
                 {
                   label: "Bilinmeyenler",
-                  current: layers.holes,
+                  on: layers.holes,
                   onPick: () => setLayers({ ...layers, holes: !layers.holes }),
                 },
                 {
                   label: "Yalnız konular",
-                  current: layers.topicsOnly,
+                  on: layers.topicsOnly,
                   onPick: () => setLayers({ ...layers, topicsOnly: !layers.topicsOnly }),
                 },
               ]}

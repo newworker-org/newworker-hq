@@ -49,6 +49,16 @@ describe("Tazelik", () => {
     expect(freshness("2025-01-01T10:00:00+03:00", NOW)).toBe(3);
   });
 
+  it("holds its edges: 7, 30 and 182 days still fall in the newer step", () => {
+    const ago = (days: number) => new Date(NOW - days * 86_400_000).toISOString();
+    expect(freshness(ago(7), NOW)).toBe(0);
+    expect(freshness(ago(7.01), NOW)).toBe(1);
+    expect(freshness(ago(30), NOW)).toBe(1);
+    expect(freshness(ago(30.01), NOW)).toBe(2);
+    expect(freshness(ago(182), NOW)).toBe(2);
+    expect(freshness(ago(182.01), NOW)).toBe(3);
+  });
+
   it("gives a topic with no dated fact its own step", () => {
     expect(freshness(null, NOW)).toBe(4);
     expect(freshness("dün", NOW)).toBe(4);

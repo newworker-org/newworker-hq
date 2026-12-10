@@ -286,9 +286,13 @@ describe("Görünüm and Katmanlar", () => {
       "Adlar: yok",
       "Adlar: büyükler",
       "Adlar: hepsi",
-      "Bağ çizgileri",
-      "Bilinmeyenler",
-      "Yalnız konular",
+    ]);
+    // The three switches are checkbox rows: on, on, off at the start.
+    const switches = screen.getAllByRole("menuitemcheckbox");
+    expect(switches.map((m) => [m.textContent, m.getAttribute("aria-checked")])).toEqual([
+      ["Bağ çizgileri", "true"],
+      ["Bilinmeyenler", "true"],
+      ["Yalnız konular", "false"],
     ]);
   });
 
@@ -296,8 +300,13 @@ describe("Görünüm and Katmanlar", () => {
     const { user } = await openMap();
     await waitFor(() => expect(lastLook()).toContain("alan"));
     await user.click(screen.getByRole("button", { name: "Katmanlar" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Yalnız konular" }));
+    await user.click(await screen.findByRole("menuitemcheckbox", { name: "Yalnız konular" }));
     await waitFor(() => expect(lastLook()).toContain('"topicsOnly":true'));
+    // A switch keeps the menu open, and its row says it is on.
+    expect(
+      screen.getByRole("menuitemcheckbox", { name: "Yalnız konular" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Görünüm" }));
     await user.click(await screen.findByRole("menuitem", { name: "Tazelik" }));
     await waitFor(() => expect(lastLook()).toMatch(/"topicsOnly":true.*tazelik$/));

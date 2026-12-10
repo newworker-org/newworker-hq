@@ -40,7 +40,15 @@ export function MenuRow({
 export const popupBox =
   "min-w-[240px] max-w-[400px] border border-grey-2 bg-night py-1 outline-none rise-in";
 
-export type MenuItem = { label: string; onPick?: () => void; current?: boolean };
+export type MenuItem = {
+  label: string;
+  onPick?: () => void;
+  current?: boolean;
+  /** A switch row: a small square, filled when on, hollow when off. The menu stays open. */
+  on?: boolean;
+  /** A thin line above this row, to part one set of rows from the next. */
+  divider?: boolean;
+};
 
 /** The trigger's look: a quiet S or M button, or the "…" icon. */
 const trigger = `lbl inline-flex h-8 flex-none cursor-pointer items-center gap-1 border border-grey-3 px-3 text-grey-6 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 data-[popup-open]:bg-grey-2 data-[popup-open]:text-paper ${look.motion} ${look.focus}`;
@@ -123,11 +131,32 @@ export function Menu({
                 <p className="flex h-6 items-center px-3 text-grey-5">Bulunamadı</p>
               ) : (
                 shown.map((item) => (
-                  <Base.Item
+                  <div
                     key={item.label}
-                    onClick={item.onPick}
-                    render={<MenuRow current={item.current}>{item.label}</MenuRow>}
-                  />
+                    className={item.divider ? "mt-1 border-t border-grey-2 pt-1" : ""}
+                  >
+                    {item.on === undefined ? (
+                      <Base.Item
+                        onClick={item.onPick}
+                        render={<MenuRow current={item.current}>{item.label}</MenuRow>}
+                      />
+                    ) : (
+                      <Base.CheckboxItem
+                        checked={item.on}
+                        onCheckedChange={() => item.onPick?.()}
+                        render={
+                          <MenuRow>
+                            <i
+                              aria-hidden="true"
+                              data-on={item.on || undefined}
+                              className="size-2 flex-none border border-current data-[on]:bg-current"
+                            />
+                            {item.label}
+                          </MenuRow>
+                        }
+                      />
+                    )}
+                  </div>
                 ))
               )}
             </div>
