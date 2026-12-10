@@ -8,7 +8,7 @@ import * as sample from "../test/fixtures.js";
 import { headingIs, open, signedIn } from "../test/open.js";
 import { Deck, problemWord, STATE_WORD } from "./Deck.js";
 import type { LiveStep } from "./liveFeed.js";
-import { brainWorking, HELD_WAIT_NOTE, isWaitNote, WAIT_FRESH_MS, waitOf } from "./wait.js";
+import { HELD_WAIT_NOTE, isWaitNote, WAIT_FRESH_MS, waitOf } from "./wait.js";
 
 const NOW = new Date(2026, 10, 27, 14, 30, 0).getTime();
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
@@ -86,15 +86,6 @@ describe("waitOf", () => {
     expect(isWaitNote(note(1000, "held_back", { error: null, target: null }))).toBe(false);
   });
 
-  it("a wait note never makes the Brain work, and a step of another Brain does not either", () => {
-    const steps = [
-      note(1000, "model_down", { brain_slug: "ornek-a" }),
-      work(2000, { brain_slug: "ornek-b" }),
-    ];
-    expect(brainWorking(steps, "ornek-a", NOW)).toBe(false);
-    expect(brainWorking(steps, "ornek-b", NOW)).toBe(true);
-  });
-
   it("until is the first moment the answer can change: the working step's, or the note's", () => {
     const w = work(2000);
     const n = note(1000);
@@ -118,7 +109,6 @@ describe("waitOf", () => {
     const once = () => {
       const t0 = performance.now();
       waitOf(steps, NOW, null);
-      brainWorking(steps, "ornek-sirket", NOW);
       return performance.now() - t0;
     };
     const runs = [once(), once(), once()];

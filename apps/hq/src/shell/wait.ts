@@ -86,15 +86,6 @@ export function waitOf(steps: readonly LiveStep[], now: number, failed: unknown 
   return { running, reason, until: ends.length ? Math.min(...ends) : null };
 }
 
-/** Whether a Brain is working: a step of that Brain, younger than RUNNING_MS, that is not a wait note. */
-export function brainWorking(steps: readonly LiveStep[], slug: string, now: number): boolean {
-  for (const step of steps) {
-    if (!young(step, now, RUNNING_MS)) break;
-    if (step.brain_slug === slug && !isWaitNote(step)) return true;
-  }
-  return false;
-}
-
 /**
  * The feed's answer for the whole frame, or for one Brain. `slug` picks the steps that decide working;
  * `reasonSlug` (default the same) picks the Brain whose note names the reason. One timer, armed for the
