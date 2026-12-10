@@ -124,10 +124,12 @@ describe("Brains", () => {
   });
 
   it("without a network it says you are offline, not an empty page", async () => {
-    const { user, replies } = open("/live");
+    const { user, replies, queries } = open("/live");
     await heading();
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     delete replies["GET /api/brains"];
+    // The bottom strip read the Brains already (W2.1): the page must ask, offline.
+    queries.removeQueries({ queryKey: ["brains"], exact: true });
     await jump(user, "Beyinler");
     expect(await screen.findByText("Çevrimdışısınız.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Yeniden dene" })).toBeTruthy();
@@ -172,13 +174,15 @@ describe("one Brain", () => {
   it("an address that cannot be a slug is not found, and the HQ is not asked", async () => {
     const { calls } = open("/brains/a%2Fb");
     await headingIs("Sayfa bulunamadı");
-    // Only what the frame asks on every page: who is there, the strip's feed and the rail's jobs.
-    // Nothing about a Brain.
+    // Only what the frame asks on every page: who is there, the strip's feed, wait and numbers, and the
+    // rail's jobs. Nothing about a Brain.
     expect(calls.map((c) => c.call).sort()).toEqual([
+      "GET /api/brains",
       "GET /api/jobs",
       "GET /api/live",
       "GET /api/me",
       "GET /api/queue?state=open",
+      "GET /api/queues",
       "GET /api/teams",
     ]);
   });
@@ -270,10 +274,12 @@ describe("New Brain", () => {
     await new Promise((done) => setTimeout(done, 50));
     expect(router.state.location.pathname).toBe("/live");
     expect(h1()).toBe("Geçmiş");
-    // The list is marked old all the same: Brains asks again when they come back.
-    expect(count("GET /api/brains")).toBe(1);
-    await jump(user, "Beyinler");
+    // The list is marked old all the same: the bottom strip's numbers ask again at once (W2.1), so
+    // Beyinler has the new list when they come back.
     await waitFor(() => expect(count("GET /api/brains")).toBe(2));
+    await jump(user, "Beyinler");
+    await headingIs("Beyinler");
+    expect(count("GET /api/brains")).toBeGreaterThanOrEqual(2);
   });
 
   it("says the name is taken next to the name, until the name is changed", async () => {

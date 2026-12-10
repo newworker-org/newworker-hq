@@ -26,6 +26,12 @@ export const jobsQuery = queryOptions({
   queryFn: api.jobs,
   refetchInterval: 15_000,
 });
+/** The bottom strip's wait per worker (GET /api/queues), asked again every 15 s like the jobs. */
+export const queuesQuery = queryOptions({
+  queryKey: ["queues"],
+  queryFn: api.queues,
+  refetchInterval: 15_000,
+});
 export const brainQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug], queryFn: () => api.brain(slug) });
 
