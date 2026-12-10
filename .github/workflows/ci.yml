@@ -190,7 +190,7 @@ jobs:
   # One answer for the whole check: green when every part that ran passed, and a part the pull
   # request could not touch was skipped. Red when any part failed or was cancelled.
   check:
-    needs: [parts, lint, unit-ts, unit-py, db, record-image]
+    needs: [parts, lint, unit-ts, unit-py, db, record-image, work-image]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
