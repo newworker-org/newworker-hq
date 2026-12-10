@@ -47,7 +47,7 @@ ok("the database account is not a superuser and cannot skip row policies");
 
 // The leak probes that must answer, p01 to the last one. The list lives here and not in the probe
 // file, so that a probe taken out of the file fails the check. A new probe raises this number.
-const PROBES = 502;
+const PROBES = 512;
 const PROBE_IDS = Array.from(
   { length: PROBES },
   (_, i) => `p${String(i + 1).padStart(2, "0")}`,
@@ -219,7 +219,7 @@ try {
     await one("delete from brain");
     await seed(spare.url);
     await one(`insert into section (brain_kind, code, name, color, pos, sensitivity_floor)
-               values ('company', 'Z', 'Örnek', '#FFFFFF', 99, 1)`);
+               values ('company', 'Z', 'Örnek', 'data-4', 99, 1)`);
     await one(`insert into question (brain_kind, code, section_code, label, body, pos)
                values ('company', 'Z1', 'Z', 'Örnek', 'Örnek?', 99)`);
     await fails(() => seed(spare.url), /config\/ do not: section company Z, question company Z1\./);

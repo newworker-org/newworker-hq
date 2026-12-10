@@ -5,69 +5,71 @@
 # sensitivity_floor: the lowest level a claim in this section can have. 3 is personal data,
 #   and a share link stops at level 2, so a section with floor 3 can never be shared.
 # tip, found_in: optional one-line texts for the screen.
+# color: a token name of design/README.md, data-1 to data-6; a section that is ours only may be grey-4 or grey-5.
+# definition: optional, what belongs in the section, for the Reader. A Brain may write its own (brain_section).
 
 company:
   - code: I
     name: Kimlik
-    color: "#F2A54A" # data-2
+    color: data-2
     us_only: false
   - code: B
     name: Pazar
-    color: "#B98CF2" # data-3
+    color: data-3
     us_only: false
   - code: D
     name: Operasyon
-    color: "#5BA4F5" # data-1
+    color: data-1
     us_only: false
   - code: N
     name: Ağ
-    color: "#4CC38A" # data-5
+    color: data-5
     us_only: false
   - code: P
     name: İnsanlar
-    color: "#FFFFFF" # data-4
+    color: data-4
     us_only: false
     sensitivity_floor: 3
   - code: "Y" # in quotes: some YAML readers take a bare Y for "yes"
     name: Para ve kurallar
-    color: "#F07178" # data-6
+    color: data-6
     us_only: false
   - code: H
     name: Sorunlar
-    color: "#73736E" # grey-4: ours only, so no data colour
+    color: grey-4 # ours only, so no data colour
     us_only: true
   - code: F
     name: Uygunluk
-    color: "#9C9C96" # grey-5: ours only, so no data colour
+    color: grey-5 # ours only, so no data colour
     us_only: true
 
 own:
   - code: M
     name: Pazar
-    color: "#E8A562"
+    color: data-2
     us_only: false
   - code: R
     name: İlişkiler
-    color: "#FFFFFF"
+    color: data-4
     us_only: false
     sensitivity_floor: 3
   - code: O
     name: Teklifler
-    color: "#C097E6"
+    color: data-3
     us_only: false
   - code: D
     name: Teslim
-    color: "#6BA6F2"
+    color: data-1
     us_only: false
   - code: C
     name: Katalog
-    color: "#58C795"
+    color: data-5
     us_only: false
   - code: "Y" # in quotes: some YAML readers take a bare Y for "yes"
     name: Para
-    color: "#E57C84"
+    color: data-6
     us_only: false
   - code: L
     name: Dersler
-    color: "#46DCFA"
+    color: data-1 # six data colours for seven sections: Dersler shares Teslim's
     us_only: false

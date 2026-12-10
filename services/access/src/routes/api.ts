@@ -97,6 +97,7 @@ import { linkRoutes } from "./links.js";
 import { privacyRoutes } from "./privacy.js";
 import { queueRoutes } from "./queue.js";
 import { reportRoutes } from "./reports.js";
+import { sectionRoutes } from "./sections.js";
 import { shareRoutes } from "./share.js";
 import { sheetRoutes } from "./sheets.js";
 import { workerRoutes } from "./workers.js";
@@ -298,6 +299,7 @@ export function apiRoutes(platform: Platform, data: Data) {
 
   api.route("/", queueRoutes(platform, data));
   api.route("/", privacyRoutes(platform, data));
+  api.route("/", sectionRoutes(platform, data));
   api.route("/", workerRoutes(platform, data));
   api.route("/", archiveRoutes(platform, data));
 

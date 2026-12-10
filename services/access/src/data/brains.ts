@@ -114,8 +114,11 @@ export async function sectionCounts(
   kind: BrainKind,
 ): Promise<SectionCount[]> {
   const rows = await tx.query(
-    `select s.code, s.name, s.color, s.us_only, s.pos, ${kept("'area:' || s.code")} as claims
-       from section s where s.brain_kind = $2 order by s.pos, s.code`,
+    `select s.code, coalesce(bs.name, s.name) as name, coalesce(bs.color, s.color) as color,
+            s.us_only, s.pos, ${kept("'area:' || s.code")} as claims
+       from section s
+       left join brain_section bs on bs.brain_id = $1 and bs.code = s.code  -- the Brain's own (0034)
+      where s.brain_kind = $2 order by s.pos, s.code`,
     [brainId, kind],
   );
   return rows.map((r) => sectionCount.parse(r));

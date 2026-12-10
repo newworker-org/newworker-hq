@@ -93,15 +93,15 @@ insert into brain (id, kind, slug, name, summary) values
 insert into brain (id, kind, slug, name, state) values
   ('00000000-0000-0000-0000-00000000000c', 'company', 'ornek-c', 'Örnek C', 'archived');
 insert into section (brain_kind, code, name, color, us_only, pos, sensitivity_floor) values
-  ('company', 'B', 'Business', '#C097E6', false, 1, 1),
-  ('company', 'P', 'People',   '#FFFFFF', false, 2, 3),
-  ('company', 'D', 'Data',     '#6BA6F2', false, 3, 1),
-  ('company', 'F', 'Fit',      '#E8A562', true,  4, 1)
+  ('company', 'B', 'Business', 'data-3', false, 1, 1),
+  ('company', 'P', 'People',   'data-4', false, 2, 3),
+  ('company', 'D', 'Data',     'data-1', false, 3, 1),
+  ('company', 'F', 'Fit',      'grey-4', true,  4, 1)
   on conflict (brain_kind, code) do update
     set us_only = excluded.us_only, sensitivity_floor = excluded.sensitivity_floor;
 -- the same letter in another kind of Brain, and one question in each section
 insert into section (brain_kind, code, name, color, us_only, pos, sensitivity_floor) values
-  ('own', 'B', 'Örnek: a section of our own Brain', '#FFFFFF', false, 90, 1)
+  ('own', 'B', 'Örnek: a section of our own Brain', 'data-4', false, 90, 1)
   on conflict (brain_kind, code) do nothing;
 insert into question (brain_kind, code, section_code, label, body, pos) values
   ('company', 'B90', 'B', 'Örnek', 'Örnek: a question in Business?', 90),
@@ -3060,6 +3060,42 @@ select pg_temp.same('p502 the erase right reads and deletes them, a result that 
   pg_temp.maint_works('x', 'measure_result', 3), 'x: ok');
 rollback to savepoint probe_m1;
 
+-- 6k-0034. each Brain its own section names, colours and definitions (contract yes line 15)
+savepoint probe_s3;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into brain_section (brain_id, code, name, color) values
+  ('00000000-0000-0000-0000-00000000000a', 'B', 'Örnek Pazar', 'data-6'),
+  ('00000000-0000-0000-0000-00000000000a', 'F', 'Örnek Uygunluk', null),
+  ('00000000-0000-0000-0000-00000000000b', 'B', 'Örnek İş', 'data-2');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p503 a Brain reads its own sections, never another Brain''s, and with no Brain named none',
+  pg_temp.own_rows('brain_section'), '1 2 0');
+select pg_temp.must_fail('p504 a letter that the Brain''s kind does not have is refused, even one another kind has', 'HQ001', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into brain_section (brain_id, code, name) values (current_brain(), 'M', 'Örnek')$q$);
+select pg_temp.all_fail('p505 a colour is a data token, never hex and never a grey; a name or a definition is never empty', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into brain_section (brain_id, code, color) values (current_brain(), 'D', '#5BA4F5')$q$,
+        $q$insert into brain_section (brain_id, code, color) values (current_brain(), 'D', 'grey-4')$q$,
+        $q$insert into brain_section (brain_id, code, name) values (current_brain(), 'D', '')$q$,
+        $q$insert into brain_section (brain_id, code, definition) values (current_brain(), 'D', '')$q$]);
+select pg_temp.same('p506 a share link reads its own Brain''s sections that it shows, never one that is ours only, never another Brain''s',
+  pg_temp.peek('hq_share', '', 'select string_agg(code || '':'' || name, '','' order by code) from brain_section', 'good-token') || ' ' ||
+  pg_temp.peek('hq_share', '', 'select count(*)::text from brain_section', 'other-token') || ' ' ||
+  pg_temp.peek('hq_share', '', 'select count(*)::text from brain_section', 'revoked-token'), 'B:Örnek Pazar 1 0');
+select pg_temp.must_fail('p507 a share link reads no more than name, colour and definition', '42501', 'hq_share', '',
+  'select updated_by from brain_section', 'good-token');
+select pg_temp.must_fail('p508 the record service reads none of them', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  'select count(*) from brain_section');
+select pg_temp.all_fail('p509 the access service writes no section of another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into brain_section (brain_id, code, name) values ('00000000-0000-0000-0000-00000000000b', 'D', 'Örnek')$q$,
+        $q$update brain_section set brain_id = '00000000-0000-0000-0000-00000000000b' where code = 'F'$q$]);
+select pg_temp.must_work('p510 the access service takes its own Brain''s section back to the kind (deletes its row), and only that', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  'delete from brain_section', 2);
+select pg_temp.same('p511 the erase right reads and deletes them',
+  pg_temp.maint_works('x', 'brain_section', 3), 'x: ok');
+select pg_temp.same('p512 the owner without hq.all_brains sees none of them',
+  pg_temp.peek(current_user, '', 'select count(*)::text from brain_section'), '0');
+rollback to savepoint probe_s3;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -3076,7 +3112,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_type, change_set, change_set_line, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, mark, mark_undo, measure_result, output, output_claim, passage, passage_word, phase_event, record, record_part, record_seen, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_section, brain_type, change_set, change_set_line, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, mark, mark_undo, measure_result, output, output_claim, passage, passage_word, phase_event, record, record_part, record_seen, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',

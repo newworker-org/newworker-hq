@@ -145,6 +145,23 @@ export const MEASURE_STARTS = ["hand", "change", "schedule"] as const;
 export const MEASURE_VERDICTS = ["keep", "drop", "needs_yes"] as const;
 /** 0032. A person's answer to a needs_yes result. */
 export const MEASURE_DECISIONS = ["yes", "no"] as const;
+/** 0034. The colours a Brain may give a section: token names of design/README.md, never hex. */
+export const DATA_COLORS = ["data-1", "data-2", "data-3", "data-4", "data-5", "data-6"] as const;
+/** 0034. The colours of a kind's section: a data colour, or a grey for a section that is ours only. */
+export const SECTION_COLORS = [...DATA_COLORS, "grey-4", "grey-5"] as const;
+export type DataColor = (typeof DATA_COLORS)[number];
+export type SectionColor = (typeof SECTION_COLORS)[number];
+/** 0034. Each colour token's value, as design/README.md gives it. For pages that are not the screen (the deck). */
+export const COLOR_HEX: Readonly<Record<SectionColor, string>> = {
+  "data-1": "#5BA4F5",
+  "data-2": "#F2A54A",
+  "data-3": "#B98CF2",
+  "data-4": "#FFFFFF",
+  "data-5": "#4CC38A",
+  "data-6": "#F07178",
+  "grey-4": "#73736E",
+  "grey-5": "#9C9C96",
+};
 /** 0017. What a report is about: the whole Brain, a group (a type) or one thing. */
 export const REPORT_SCOPES = ["brain", "group", "thing", "batch"] as const;
 /** 0017. What a worker makes that is not a report. Only the deck in v1. */
@@ -559,6 +576,8 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "measure_result.started_how": MEASURE_STARTS,
   "measure_result.verdict": MEASURE_VERDICTS,
   "measure_result.decision": MEASURE_DECISIONS,
+  "section.color": SECTION_COLORS,
+  "brain_section.color": DATA_COLORS,
   "change_set.kind": CHANGE_SET_KINDS,
   "change_set.state": CHANGE_SET_STATES,
   "change_set_line.action": CHANGE_LINE_ACTIONS,

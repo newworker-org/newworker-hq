@@ -1,0 +1,157 @@
+// A Brain's own sections (0034; api.md, "A Brain's sections"). The letters belong to the kind of Brain and never
+// change. A Brain keeps only what differs from its kind, in brain_section: a name, a colour, a definition. A null
+// there is "as the kind says". Going back to the kind's default deletes the row.
+//
+// brain.sections_version counts changes to what the Reader reads, the definitions. A change of name or colour moves
+// nothing and leaves it as it is. Written here and by the later "apply" of a re-sort.
+
+import type { BrainSectionLine } from "@hq/contracts";
+import { writeAudit } from "./audit.js";
+import { inBrain, type Tx } from "./tx.js";
+
+type Row = {
+  code: string;
+  us_only: boolean;
+  pos: number;
+  k_name: string;
+  k_color: BrainSectionLine["color"];
+  k_definition: string | null;
+  b_name: string | null;
+  b_color: BrainSectionLine["color"] | null;
+  b_definition: string | null;
+};
+
+const LINES = `
+  select s.code, s.us_only, s.pos, s.name as k_name, s.color as k_color, s.definition as k_definition,
+         bs.name as b_name, bs.color as b_color, bs.definition as b_definition
+    from brain b
+    join section s on s.brain_kind = b.kind
+    left join brain_section bs on bs.brain_id = b.id and bs.code = s.code
+   where b.id = $1`;
+
+function line(r: Row): BrainSectionLine {
+  return {
+    code: r.code,
+    us_only: r.us_only,
+    pos: r.pos,
+    name: r.b_name ?? r.k_name,
+    color: r.b_color ?? r.k_color,
+    definition: r.b_definition ?? r.k_definition,
+    default: { name: r.k_name, color: r.k_color, definition: r.k_definition },
+    own: {
+      name: r.b_name !== null && r.b_name !== r.k_name,
+      color: r.b_color !== null && r.b_color !== r.k_color,
+      definition: r.b_definition !== null && r.b_definition !== r.k_definition,
+    },
+  };
+}
+
+export type SectionsView = { sections_version: number; sections: BrainSectionLine[] };
+export type SectionView = { sections_version: number; section: BrainSectionLine };
+export type SectionChange = {
+  name?: string | null;
+  color?: string | null;
+  definition?: string | null;
+};
+
+async function version(tx: Tx, brainId: string): Promise<number> {
+  const rows = await tx.query<{ v: number }>(
+    "select sections_version as v from brain where id = $1",
+    [brainId],
+  );
+  return rows[0]?.v ?? 1;
+}
+
+/** Every section of the Brain's kind, in screen order, with the Brain's own values laid over the kind's. */
+export async function brainSections(tx: Tx, brainId: string): Promise<SectionsView> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<Row>(`${LINES} order by s.pos, s.code`, [brainId]);
+    return { sections_version: await version(tx, brainId), sections: rows.map(line) };
+  });
+}
+
+async function oneLine(tx: Tx, brainId: string, code: string): Promise<Row | undefined> {
+  return (await tx.query<Row>(`${LINES} and s.code = $2`, [brainId, code]))[0];
+}
+
+/**
+ * Writes the Brain's own name, colour or definition of one section, and one audit line `brain.section` with the
+ * letter and which fields were sent. A null takes that field back to the kind's. A definition that changes raises
+ * sections_version. "not_found": the kind has no such section.
+ */
+export async function setBrainSection(
+  tx: Tx,
+  brainId: string,
+  code: string,
+  change: SectionChange,
+  personId: string,
+): Promise<SectionView | "not_found"> {
+  return inBrain(tx, brainId, async () => {
+    const before = await oneLine(tx, brainId, code);
+    if (!before) return "not_found" as const;
+    const has = (k: keyof SectionChange) => Object.hasOwn(change, k);
+    // The fields not sent keep what the row has. A value equal to the kind's is stored as null: nothing differs.
+    const keep = (k: "name" | "color" | "definition", kind: string | null, own: string | null) => {
+      const v = has(k) ? (change[k] ?? null) : own;
+      return v === kind ? null : v;
+    };
+    const name = keep("name", before.k_name, before.b_name);
+    const color = keep("color", before.k_color, before.b_color);
+    const definition = keep("definition", before.k_definition, before.b_definition);
+    if (name === null && color === null && definition === null) {
+      await tx.query("delete from brain_section where brain_id = $1 and code = $2", [
+        brainId,
+        code,
+      ]);
+    } else {
+      await tx.query(
+        `insert into brain_section (brain_id, code, name, color, definition, updated_by, updated_at)
+         values ($1, $2, $3, $4, $5, $6, now())
+         on conflict (brain_id, code) do update
+           set name = excluded.name, color = excluded.color, definition = excluded.definition,
+               updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+        [brainId, code, name, color, definition, personId],
+      );
+    }
+    const defChanged =
+      (before.b_definition ?? before.k_definition) !== (definition ?? before.k_definition);
+    if (defChanged) {
+      await tx.query("update brain set sections_version = sections_version + 1 where id = $1", [
+        brainId,
+      ]);
+    }
+    await writeAudit(tx, personId, "brain.section", `brain:${brainId}`, {
+      code,
+      name: has("name"),
+      color: has("color"),
+      definition: has("definition"),
+    });
+    const after = await oneLine(tx, brainId, code);
+    return { sections_version: await version(tx, brainId), section: line(after as Row) };
+  });
+}
+
+/**
+ * Takes one section back to the kind's name, colour and definition: deletes the Brain's row, and one audit line
+ * `brain.section_reset`. A definition that changes back raises sections_version. "not_found": no such section.
+ */
+export async function resetBrainSection(
+  tx: Tx,
+  brainId: string,
+  code: string,
+  personId: string,
+): Promise<SectionView | "not_found"> {
+  return inBrain(tx, brainId, async () => {
+    const before = await oneLine(tx, brainId, code);
+    if (!before) return "not_found" as const;
+    await tx.query("delete from brain_section where brain_id = $1 and code = $2", [brainId, code]);
+    if (before.b_definition !== null && before.b_definition !== before.k_definition) {
+      await tx.query("update brain set sections_version = sections_version + 1 where id = $1", [
+        brainId,
+      ]);
+    }
+    await writeAudit(tx, personId, "brain.section_reset", `brain:${brainId}`, { code });
+    const after = await oneLine(tx, brainId, code);
+    return { sections_version: await version(tx, brainId), section: line(after as Row) };
+  });
+}

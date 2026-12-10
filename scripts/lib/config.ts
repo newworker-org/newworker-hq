@@ -3,7 +3,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BUDGET_SCOPES, isTeamBudgetScope, ROUTING_JOBS, THING_KINDS } from "@hq/contracts";
+import {
+  BUDGET_SCOPES,
+  isTeamBudgetScope,
+  ROUTING_JOBS,
+  SECTION_COLORS,
+  THING_KINDS,
+} from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 import type { Team } from "../../services/access/src/teams.js";
@@ -16,16 +22,24 @@ export const CONFIG_DIR = join(REPO_ROOT, "config");
 const KINDS = ["company", "own"] as const;
 export type ConfigBrainKind = (typeof KINDS)[number];
 
-const sectionSchema = z.strictObject({
-  code: z.string().regex(/^[A-Z]$/, "one capital letter"),
-  name: z.string().min(1),
-  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "a colour like #E8A562"),
-  us_only: z.boolean(),
-  // The lowest sensitivity a claim in this section can have. People is 3: personal data.
-  sensitivity_floor: z.number().int().min(1).max(4).default(1),
-  tip: z.string().min(1).optional(),
-  found_in: z.string().min(1).optional(),
-});
+const sectionSchema = z
+  .strictObject({
+    code: z.string().regex(/^[A-Z]$/, "one capital letter"),
+    name: z.string().min(1),
+    // A token name (0034): data-1 to data-6, or grey-4 / grey-5 for a section that is ours only.
+    color: z.enum(SECTION_COLORS, "a colour token like data-2"),
+    us_only: z.boolean(),
+    // The lowest sensitivity a claim in this section can have. People is 3: personal data.
+    sensitivity_floor: z.number().int().min(1).max(4).default(1),
+    tip: z.string().min(1).optional(),
+    found_in: z.string().min(1).optional(),
+    // What belongs in the section, for the Reader (0034). A Brain may write its own.
+    definition: z.string().min(1).max(2000).optional(),
+  })
+  .refine((s) => s.us_only || !s.color.startsWith("grey-"), {
+    message: "a grey is only for a section that is ours only (us_only: true)",
+    path: ["color"],
+  });
 
 const questionSchema = z.strictObject({
   code: z.string().regex(/^[A-Z][1-9][0-9]?$/, "a section letter and a number, like B3"),

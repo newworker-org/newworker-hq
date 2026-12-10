@@ -32,13 +32,13 @@ export async function seed(
     try {
       for (const s of config.sections) {
         await client.query(
-          `insert into section (brain_kind, code, name, color, us_only, pos, sensitivity_floor, tip, found_in)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          `insert into section (brain_kind, code, name, color, us_only, pos, sensitivity_floor, tip, found_in, definition)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            on conflict (brain_kind, code) do update
              set name = excluded.name, color = excluded.color,
                  us_only = excluded.us_only, pos = excluded.pos,
                  sensitivity_floor = excluded.sensitivity_floor,
-                 tip = excluded.tip, found_in = excluded.found_in`,
+                 tip = excluded.tip, found_in = excluded.found_in, definition = excluded.definition`,
           [
             s.brain_kind,
             s.code,
@@ -49,6 +49,7 @@ export async function seed(
             s.sensitivity_floor,
             s.tip ?? null,
             s.found_in ?? null,
+            s.definition ?? null,
           ],
         );
       }
