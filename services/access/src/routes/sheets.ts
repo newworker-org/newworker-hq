@@ -89,7 +89,8 @@ export function sheetRoutes(_platform: Platform, data: Data) {
 
   sheets.get("/brains/:slug/claims/:id", async (c) => {
     const at = pathOf(c);
-    const found = at === null ? null : await data.sheets.claim(at.slug, at.id);
+    const found =
+      at === null ? null : await data.sheets.claim(at.slug, at.id, null, c.get("person").id);
     if (found === null) return notFound(c);
     return c.json(claimSheet.parse(found));
   });
@@ -149,7 +150,13 @@ export function sheetRoutes(_platform: Platform, data: Data) {
     if (at === null) return notFound(c);
     const asked = claimActBody.safeParse(await c.req.json().catch(() => undefined));
     if (!asked.success) return badRequest(c);
-    const done = await data.sheets.act(at.slug, at.id, c.get("person").id, asked.data);
+    const done = await data.sheets.act(
+      at.slug,
+      at.id,
+      c.get("person").id,
+      c.get("session") ?? null,
+      asked.data,
+    );
     if (done === null) return notFound(c);
     if (typeof done === "string") return refused(c, done);
     return c.json(claimActReply.parse(done), 201);

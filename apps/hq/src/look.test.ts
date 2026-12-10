@@ -419,10 +419,7 @@ describe("the source", () => {
   it("shades no token by opacity, except the dialog scrim", () => {
     const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
     expect(linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped)).toEqual([
-      "places/NewBrain.tsx:106",
-      // The same dialog backdrop, in the research start window.
-      "research/StartWindow.tsx:477",
-      // And in "Paylaş", the share dialog (S4D).
+      // "Paylaş", the share dialog (S4D).
       "share-out/ShareDialog.tsx:220",
     ]);
   });

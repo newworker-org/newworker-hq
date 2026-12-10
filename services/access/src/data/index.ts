@@ -512,8 +512,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     sheets: {
       thing: (slug: string, id: string, view: AskerView | null = null) =>
         work(pool, (tx) => sheets.thingSheet(tx, slug, id, view)),
-      claim: (slug: string, id: string, view: AskerView | null = null) =>
-        work(pool, (tx) => sheets.claimSheet(tx, slug, id, view)),
+      claim: (
+        slug: string,
+        id: string,
+        view: AskerView | null = null,
+        personId: string | null = null,
+      ) => work(pool, (tx) => sheets.claimSheet(tx, slug, id, view, personId)),
       record: (slug: string, id: string, view: AskerView | null = null) =>
         work(pool, (tx) => sheets.recordSheet(tx, slug, id, view)),
       thingClaims: (
@@ -550,9 +554,13 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         slug: string,
         id: string,
         personId: string,
+        sessionId: string | null,
         input: ClaimActBody,
         view: AskerView | null = null,
-      ) => workAgain(pool, (tx) => claimActs.actOnClaim(tx, slug, id, personId, input, view)),
+      ) =>
+        workAgain(pool, (tx) =>
+          claimActs.actOnClaim(tx, slug, id, personId, sessionId, input, view),
+        ),
       undoAct: (
         slug: string,
         id: string,

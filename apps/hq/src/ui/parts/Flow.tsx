@@ -10,7 +10,7 @@
 
 import { Dialog as Base } from "@base-ui/react/dialog";
 import type { LucideIcon } from "lucide-react";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { Icon } from "../../shell/icons.js";
 import { Alive } from "../../upload/Alive.js";
 import { LAYER } from "../layers.js";
@@ -265,7 +265,7 @@ export function FlowPanel({
       aria-label={title}
       className={`${contained ? "relative h-[704px]" : "h-[min(704px,calc(100vh-144px))]"} grid w-[min(1160px,calc(100vw-144px))] grid-rows-[56px_minmax(0,1fr)_72px] border border-grey-3 bg-night`}
     >
-      <header className="flex items-center gap-3 border-b border-grey-2 pr-3 pl-5">
+      <div className="flex items-center gap-3 border-b border-grey-2 pr-3 pl-5">
         {glyph && <Glyph glyph={glyph} />}
         <h2 className="text-head font-medium">{title}</h2>
         {team && <span className="text-grey-5">{team}</span>}
@@ -285,7 +285,7 @@ export function FlowPanel({
           keys="Esc"
           onPress={folds(state) && onFold ? onFold : onClose}
         />
-      </header>
+      </div>
       <div className="grid min-h-0 grid-cols-[216px_minmax(0,1fr)_328px]">
         <div className="min-h-0 overflow-y-auto border-r border-grey-2">
           <Steps steps={steps} at={at} state={state} />
@@ -404,9 +404,12 @@ export function Flow({
   job,
   onClose,
   onFold,
+  initialFocus,
   ...panel
 }: Omit<FlowProps, "contained" | "onClose" | "onFold"> & {
   open: boolean;
+  /** Where focus lands when the window opens (a name field); else the window's first control. */
+  initialFocus?: RefObject<HTMLElement | null>;
   /** The job's id once it started: the fold finds its tile by it. */
   job?: string;
   onClose: () => void;
@@ -470,6 +473,7 @@ export function Flow({
           className={`fixed inset-0 bg-night opacity-75 transition-opacity data-[ending-style]:opacity-0 ${LAYER.dialog}`}
         />
         <Base.Popup
+          initialFocus={initialFocus ?? true}
           finalFocus={() =>
             folded.current ? ((foldTarget(job) as HTMLElement | null) ?? true) : true
           }

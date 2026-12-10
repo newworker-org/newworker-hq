@@ -295,6 +295,7 @@ type ClaimRow = {
   check_verdict: ClaimSheetReply["claim"]["check_verdict"];
   record_id: string | null;
   passage_id: string | null;
+  mine: boolean;
 };
 
 /** The passage rule of data.md ("Who may see a passage"), for one passage, as record_seen keeps it. */
@@ -305,6 +306,7 @@ export async function claimSheet(
   slug: string,
   id: string,
   view: AskerView | null,
+  personId: string | null = null,
 ): Promise<ClaimSheetReply | null> {
   const brain = await brainOf(tx, slug);
   if (brain === null) return null;
@@ -315,10 +317,11 @@ export async function claimSheet(
               c.replaces::text as replaces_id, c.about_id::text as about_id, c.section_code,
               to_char(c.true_from, 'YYYY-MM-DD') as true_from,
               to_char(c.true_to, 'YYYY-MM-DD') as true_to,
-              c.quote, c.check_verdict, c.record_id::text, c.passage_id::text
+              c.quote, c.check_verdict, c.record_id::text, c.passage_id::text,
+              coalesce(c.created_by = $5::uuid, false) as mine
          from claim c
         where c.brain_id = $1 and c.id = $2 and ${CLAIM_SEEN("$3", "$4")}`,
-      [brain.id, id, v.level, v.sections],
+      [brain.id, id, v.level, v.sections, personId],
     );
     const c = rows[0];
     if (!c) return null;
