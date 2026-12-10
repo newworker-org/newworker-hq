@@ -73,6 +73,15 @@ describe("when to send", () => {
     const over = plan(20 * 60_000, [], sent);
     expect(over).toEqual({ send: [], over: true, next: {} });
     expect(plan(25 * 60_000, [], {}).over).toBe(false);
+    // An alarm nobody was told of ends without an "over" line.
+    expect(plan(25 * 60_000, [], { loop_silent: { since: 0, sentAt: null } }).over).toBe(false);
+  });
+
+  it("the HQ down is sent only when an earlier check saw it too: one slow answer or a redeploy sends nothing", () => {
+    const first = plan(0, ["hq_down"], {});
+    expect(first.send).toEqual([]);
+    expect(plan(5 * 60_000, ["hq_down"], first.next).send).toEqual(["hq_down"]);
+    expect(plan(5 * 60_000, [], first.next).over).toBe(false);
   });
 });
 
@@ -97,7 +106,7 @@ describe("one check", () => {
     expect(mails.map((m) => m.to)).toEqual(["ornek1@example.com", "ornek2@example.com"]);
     expect(mails[0]?.text).toBe(`- ${LINES.work_untaken}\n\nhttps://hq.example.com`);
     expect(kept.work_untaken).toEqual({ since: 1000, sentAt: 1000 });
-    expect(logs).toContain("watch: sent work_untaken to 2 address(es)");
+    expect(logs).toContain("watch: sent work_untaken to 2 of 2 address(es)");
   });
 
   it("no sender set: it says so in the log on every check, and keeps the alarm unsent", async () => {
@@ -115,6 +124,37 @@ describe("one check", () => {
     const notSent = logs.filter((l) => l.startsWith("watch: NOT SENT, no sender is set"));
     expect(notSent).toHaveLength(2);
     expect(notSent[0]).toContain("the EMAIL binding, WATCH_ALARM_TO, WATCH_ALARM_FROM");
+  });
+
+  it("one founder's address failing does not repeat the mail to the other every 5 minutes", async () => {
+    const mails: string[] = [];
+    const deps = {
+      hq: hqSaying(503, { ok: false, alarms: ["loop_silent"] }),
+      settings,
+      email: {
+        send: async (m: { to: string }) => {
+          if (m.to === "ornek2@example.com") throw new Error("E_RECIPIENT_NOT_ALLOWED");
+          mails.push(m.to);
+        },
+      },
+      log: () => {},
+    };
+    const kept = await check({ ...deps, now: 1000, kept: {} });
+    await check({ ...deps, now: 1000 + 5 * 60_000, kept });
+    expect(mails).toEqual(["ornek1@example.com"]);
+  });
+
+  it("an over line that could not be sent is tried again", async () => {
+    const kept: Kept = { loop_silent: { since: 0, sentAt: 0 } };
+    const after = await check({
+      now: 1000,
+      hq: hqSaying(200, { ok: true, alarms: [] }),
+      kept,
+      settings,
+      email: { send: async () => Promise.reject(new Error("x")) },
+      log: () => {},
+    });
+    expect(after).toEqual(kept);
   });
 
   it("a send that fails is tried again on the next check", async () => {

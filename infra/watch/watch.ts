@@ -15,8 +15,15 @@
 // No sender set (WATCH_ALARM_TO, WATCH_ALARM_FROM or the EMAIL binding): the watcher still checks, and says in its log,
 // plainly and on every check that has something to send, that the message was NOT sent.
 
-/** How long the health address may take before the HQ counts as not answering. */
-export const ASK_TIMEOUT_MS = 20_000;
+/** How long the health address may take before the HQ counts as not answering. Short, so that a check with its
+ * sends ends well inside the 30 seconds a Durable Object request may take. */
+export const ASK_TIMEOUT_MS = 8_000;
+/**
+ * "The HQ does not answer" (hq_down, database) is sent only once it was seen on an earlier check too: one slow answer,
+ * or the few seconds of a redeploy, sends nothing. The HQ's own codes already waited 15 minutes and go at once.
+ */
+export const DOWN_CODES = ["hq_down", "database"];
+export const DOWN_WAIT_MS = 4 * 60_000;
 /** An alarm that still holds is sent again after this long. */
 export const REPEAT_HOURS = 6;
 
@@ -78,12 +85,15 @@ export function plan(now: number, holding: readonly string[], kept: Kept): Plan 
   const send: string[] = [];
   for (const code of holding) {
     const before = kept[code];
-    const due =
+    const since = before?.since ?? now;
+    const waited = !DOWN_CODES.includes(code) || now - since >= DOWN_WAIT_MS;
+    const repeat =
       !before || before.sentAt === null || now - before.sentAt >= REPEAT_HOURS * 3_600_000;
-    if (due) send.push(code);
-    next[code] = { since: before?.since ?? now, sentAt: due ? null : before.sentAt };
+    if (waited && repeat) send.push(code);
+    next[code] = { since, sentAt: before?.sentAt ?? null };
   }
-  const over = holding.length === 0 && Object.keys(kept).length > 0;
+  // "Over" only for alarms the founders were told of.
+  const over = holding.length === 0 && Object.values(kept).some((k) => k.sentAt !== null);
   return { send, over, next };
 }
 
@@ -142,20 +152,24 @@ export async function check(deps: {
     deps.log(
       `watch: NOT SENT, no sender is set (missing: ${missing}). It would say: ${p.over ? "over" : p.send.join(", ")}`,
     );
-    return p.next; // nothing is marked sent: the next check says so again
+    return p.over ? {} : p.next; // nothing is marked sent: the next check says so again
   }
   const m = message(p.send, p.over, hqUrl);
-  let sentAll = true;
+  let sent = 0;
   for (const address of to) {
     try {
       await deps.email.send({ to: address, from, subject: m.subject, text: m.text });
+      sent += 1;
     } catch (cause) {
-      sentAll = false;
-      deps.log(`watch: NOT SENT to one address: ${String(cause)}`);
+      deps.log(`watch: NOT SENT to one of the addresses: ${String(cause)}`);
     }
   }
-  if (!sentAll) return p.next;
-  deps.log(`watch: sent ${p.over ? "over" : p.send.join(", ")} to ${to.length} address(es)`);
+  // Nobody got it: nothing is marked, the next check tries again ("over" too: the old state is kept).
+  if (sent === 0) return p.over ? deps.kept : p.next;
+  // At least one founder got it: marked sent, so the others' failure does not repeat it every 5 minutes.
+  deps.log(
+    `watch: sent ${p.over ? "over" : p.send.join(", ")} to ${sent} of ${to.length} address(es)`,
+  );
   for (const code of p.send) {
     const k = p.next[code];
     if (k) k.sentAt = deps.now;
