@@ -3060,7 +3060,50 @@ select pg_temp.same('p502 the erase right reads and deletes them, a result that 
   pg_temp.maint_works('x', 'measure_result', 3), 'x: ok');
 rollback to savepoint probe_m1;
 
--- 6k-0034. each Brain its own section names, colours and definitions (contract yes line 15)
+-- 6j-0036. the house beat and the alarm log (contract yes lines 39 and 46; page 7, step 4d)
+savepoint probe_g1;
+select pg_temp.must_work('p503 the access service writes the loop''s beat and the time it last took a task', 'hq_app', '',
+  $q$insert into house_beat (part, at, took_at) values ('loop', now(), now())$q$);
+select pg_temp.must_work('p504 the record service writes the file reader''s beat', 'hq_ingest', '',
+  $q$insert into house_beat (part) values ('reader')$q$);
+insert into house_beat (part) values ('loop'), ('reader');
+select pg_temp.same('p505 each service writes only its own part''s beat', pg_temp.all_fail('x', '42501', 'hq_app', '',
+  array[$q$insert into house_beat (part) values ('reader') on conflict (part) do update set at = now()$q$, 'delete from house_beat']) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '',
+  array[$q$insert into house_beat (part) values ('loop') on conflict (part) do update set at = now()$q$, $q$insert into house_beat (part) values ('loop')$q$]), 'x: ok x: ok');
+select pg_temp.same('p506 the access service reads both beats and changes only the loop''s; the record service changes only the reader''s; a share link reads none',
+  pg_temp.peek('hq_app', '', $q$with c as (update house_beat set at = now() returning part) select (select count(*) from house_beat)::text || ' ' || string_agg(part, ',') from c$q$) || ' ' ||
+  pg_temp.peek('hq_ingest', '', $q$with c as (update house_beat set at = now() returning part) select string_agg(part, ',') from c$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_share', '', 'select count(*) from house_beat', 'good-token'),
+  '2 loop reader x: ok');
+insert into alarm (id, code) values ('00000000-0000-0000-0000-000000000801', 'work_untaken');
+select pg_temp.must_work('p507 the access service opens an alarm', 'hq_app', '',
+  $q$insert into alarm (code) values ('loop_silent')$q$);
+select pg_temp.must_work('p508 the access service sees an open alarm again and closes it', 'hq_app', '',
+  $q$update alarm set seen = seen + 1, last_seen_at = now(), closed_at = now() where id = '00000000-0000-0000-0000-000000000801'$q$);
+select pg_temp.must_fail('p509 at most one open alarm a code', '23505', 'hq_app', '',
+  $q$insert into alarm (code) values ('work_untaken')$q$);
+insert into alarm (code) values ('loop_silent');
+update alarm set closed_at = now() where id = '00000000-0000-0000-0000-000000000801';
+select pg_temp.all_fail('p510 a closed alarm stays closed; an alarm keeps its code and opening; times in order; a known code only', '23514', 'hq_app', '',
+  array[$q$update alarm set seen = seen + 1 where id = '00000000-0000-0000-0000-000000000801'$q$,
+        $q$update alarm set closed_at = null where id = '00000000-0000-0000-0000-000000000801'$q$,
+        $q$update alarm set code = 'money_cap' where code = 'loop_silent'$q$,
+        $q$update alarm set opened_at = now() - interval '1 day' where code = 'loop_silent'$q$,
+        $q$insert into alarm (code, opened_at, last_seen_at) values ('money_cap', now(), now() - interval '1 minute')$q$,
+        $q$insert into alarm (code, seen) values ('money_cap', 0)$q$,
+        $q$insert into alarm (code, last_seen_at, closed_at) values ('money_cap', now(), now() - interval '1 minute')$q$,
+        $q$insert into alarm (code) values ('loop_stopped')$q$,
+        $q$update alarm set seen = 0 where code = 'loop_silent'$q$,
+        $q$update alarm set last_seen_at = opened_at - interval '1 second' where code = 'loop_silent'$q$]);
+select pg_temp.must_fail('p511 the access service never deletes an alarm', '42501', 'hq_app', '',
+  'delete from alarm');
+select pg_temp.same('p512 the record service, a share link and the erase right read no alarm; the erase right no beat either',
+  pg_temp.no_access('x', 'alarm') || ' ' || pg_temp.must_fail('x', '42501', 'hq_maint', '', 'select count(*) from alarm') || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_maint', '', 'select count(*) from house_beat'), 'x: ok x: ok x: ok');
+rollback to savepoint probe_g1;
+
+-- 6l-0039. each Brain its own section names, colours and definitions (contract yes line 15)
 savepoint probe_s3;
 select set_config('hq.all_brains', 'on', true) as _;
 insert into brain_section (brain_id, code, name, color) values
@@ -3068,31 +3111,31 @@ insert into brain_section (brain_id, code, name, color) values
   ('00000000-0000-0000-0000-00000000000a', 'F', 'Örnek Uygunluk', null),
   ('00000000-0000-0000-0000-00000000000b', 'B', 'Örnek İş', 'data-2');
 select set_config('hq.all_brains', 'off', true) as _;
-select pg_temp.same('p503 a Brain reads its own sections, never another Brain''s, and with no Brain named none',
+select pg_temp.same('p533 a Brain reads its own sections, never another Brain''s, and with no Brain named none',
   pg_temp.own_rows('brain_section'), '1 2 0');
-select pg_temp.must_fail('p504 a letter that the Brain''s kind does not have is refused, even one another kind has', 'HQ001', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.must_fail('p534 a letter that the Brain''s kind does not have is refused, even one another kind has', 'HQ001', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$insert into brain_section (brain_id, code, name) values (current_brain(), 'M', 'Örnek')$q$);
-select pg_temp.all_fail('p505 a colour is a data token, never hex and never a grey; a name or a definition is never empty', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.all_fail('p535 a colour is a data token, never hex and never a grey; a name or a definition is never empty', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   array[$q$insert into brain_section (brain_id, code, color) values (current_brain(), 'D', '#5BA4F5')$q$,
         $q$insert into brain_section (brain_id, code, color) values (current_brain(), 'D', 'grey-4')$q$,
         $q$insert into brain_section (brain_id, code, name) values (current_brain(), 'D', '')$q$,
         $q$insert into brain_section (brain_id, code, definition) values (current_brain(), 'D', '')$q$]);
-select pg_temp.same('p506 a share link reads its own Brain''s sections that it shows, never one that is ours only, never another Brain''s',
+select pg_temp.same('p536 a share link reads its own Brain''s sections that it shows, never one that is ours only, never another Brain''s',
   pg_temp.peek('hq_share', '', 'select string_agg(code || '':'' || name, '','' order by code) from brain_section', 'good-token') || ' ' ||
   pg_temp.peek('hq_share', '', 'select count(*)::text from brain_section', 'other-token') || ' ' ||
   pg_temp.peek('hq_share', '', 'select count(*)::text from brain_section', 'revoked-token'), 'B:Örnek Pazar 1 0');
-select pg_temp.must_fail('p507 a share link reads no more than name, colour and definition', '42501', 'hq_share', '',
+select pg_temp.must_fail('p537 a share link reads no more than name, colour and definition', '42501', 'hq_share', '',
   'select updated_by from brain_section', 'good-token');
-select pg_temp.must_fail('p508 the record service reads none of them', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.must_fail('p538 the record service reads none of them', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
   'select count(*) from brain_section');
-select pg_temp.all_fail('p509 the access service writes no section of another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.all_fail('p539 the access service writes no section of another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   array[$q$insert into brain_section (brain_id, code, name) values ('00000000-0000-0000-0000-00000000000b', 'D', 'Örnek')$q$,
         $q$update brain_section set brain_id = '00000000-0000-0000-0000-00000000000b' where code = 'F'$q$]);
-select pg_temp.must_work('p510 the access service takes its own Brain''s section back to the kind (deletes its row), and only that', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.must_work('p540 the access service takes its own Brain''s section back to the kind (deletes its row), and only that', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   'delete from brain_section', 2);
-select pg_temp.same('p511 the erase right reads and deletes them',
+select pg_temp.same('p541 the erase right reads and deletes them',
   pg_temp.maint_works('x', 'brain_section', 3), 'x: ok');
-select pg_temp.same('p512 the owner without hq.all_brains sees none of them',
+select pg_temp.same('p542 the owner without hq.all_brains sees none of them',
   pg_temp.peek(current_user, '', 'select count(*)::text from brain_section'), '0');
 rollback to savepoint probe_s3;
 

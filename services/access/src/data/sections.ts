@@ -1,4 +1,4 @@
-// A Brain's own sections (0034; api.md, "A Brain's sections"). The letters belong to the kind of Brain and never
+// A Brain's own sections (0039; api.md, "A Brain's sections"). The letters belong to the kind of Brain and never
 // change. A Brain keeps only what differs from its kind, in brain_section: a name, a colour, a definition. A null
 // there is "as the kind says". Going back to the kind's default deletes the row.
 //
@@ -70,6 +70,14 @@ export async function brainSections(tx: Tx, brainId: string): Promise<SectionsVi
   });
 }
 
+/**
+ * Two edits of one Brain's sections at once: the second waits here until the first commits, then reads what the
+ * first wrote. Without it, both read the same "before", and one edit or one raise of sections_version is lost.
+ */
+async function lockBrain(tx: Tx, brainId: string): Promise<void> {
+  await tx.query("select 1 from brain where id = $1 for update", [brainId]);
+}
+
 async function oneLine(tx: Tx, brainId: string, code: string): Promise<Row | undefined> {
   return (await tx.query<Row>(`${LINES} and s.code = $2`, [brainId, code]))[0];
 }
@@ -87,6 +95,7 @@ export async function setBrainSection(
   personId: string,
 ): Promise<SectionView | "not_found"> {
   return inBrain(tx, brainId, async () => {
+    await lockBrain(tx, brainId);
     const before = await oneLine(tx, brainId, code);
     if (!before) return "not_found" as const;
     const has = (k: keyof SectionChange) => Object.hasOwn(change, k);
@@ -142,6 +151,7 @@ export async function resetBrainSection(
   personId: string,
 ): Promise<SectionView | "not_found"> {
   return inBrain(tx, brainId, async () => {
+    await lockBrain(tx, brainId);
     const before = await oneLine(tx, brainId, code);
     if (!before) return "not_found" as const;
     await tx.query("delete from brain_section where brain_id = $1 and code = $2", [brainId, code]);

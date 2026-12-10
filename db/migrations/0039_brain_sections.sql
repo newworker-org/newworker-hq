@@ -1,5 +1,5 @@
 set local hq.all_brains = 'on';
--- 0034 (contract yes of 10 Dec, line 15; sitting 3, "Brain settings", Alanlar): each Brain its own section names,
+-- 0039 (contract yes of 10 Dec, line 15; sitting 3, "Brain settings", Alanlar): each Brain its own section names,
 -- colours and definitions.
 --
 -- The letters stay as they are: they are stored in facts, things, questions and share links, so a letter never

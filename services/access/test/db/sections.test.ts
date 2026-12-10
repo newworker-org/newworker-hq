@@ -1,4 +1,4 @@
-// A Brain's own sections (api.md, "A Brain's sections"; 0034): read, write, reset, one audit line each. Örnek data only.
+// A Brain's own sections (api.md, "A Brain's sections"; 0039): read, write, reset, one audit line each. Örnek data only.
 
 import {
   apiError,
@@ -8,6 +8,7 @@ import {
   mapReply,
 } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createExamData } from "../../src/data/exam.js";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, unique } from "./support.js";
 
@@ -94,7 +95,10 @@ describe("a Brain's own sections", () => {
       color: "data-6",
     });
     const map = mapReply.parse((await h.call(`/api/brains/${b.slug}/map`)).json);
-    expect(map.sections.find((s) => s.code === "B")).toMatchObject({ name: "Örnek Pazar" });
+    expect(map.sections.find((s) => s.code === "B")).toMatchObject({
+      name: "Örnek Pazar",
+      color: "data-6",
+    });
 
     // Another Brain is unaffected.
     const theirs = (await sections(other.slug)).sections.find((s) => s.code === "B");
@@ -122,6 +126,13 @@ describe("a Brain's own sections", () => {
     );
     expect(r.sections_version).toBe(2);
     expect(r.section.own.definition).toBe(true);
+    // An exam run keeps the sections_version it ran on.
+    const runId = await createExamData(h.pool).startRun(b.id, null, {});
+    const run = await owner<{ v: number }>(
+      "select sections_version as v from exam_run where id = $1",
+      [runId],
+    );
+    expect(run[0]?.v).toBe(2);
     const back = brainSectionReply.parse((await reset(b.slug, "D")).json);
     expect(back.sections_version).toBe(3);
   });

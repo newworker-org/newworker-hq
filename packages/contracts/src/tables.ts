@@ -14,6 +14,7 @@
 
 import { z } from "zod";
 import {
+  ALARM_CODES,
   ANSWER_FACT_USES,
   ASK_BACK_MAX_CHOICES,
   BRAIN_KINDS,
@@ -47,6 +48,7 @@ import {
   EXAMS,
   FLAG_REASONS,
   GOLD_CASE_STATES,
+  HOUSE_PARTS,
   MARK_KINDS,
   MEASURE_DECISIONS,
   MEASURE_KINDS,
@@ -150,7 +152,7 @@ export const brain = z.object({
   pack: text.nullable(),
   // 0026 (contract PR 3, change 17): while true, no text of level 3 or more of this Brain goes to a model provider.
   hold_level3: z.boolean(),
-  // 0034: counts changes to the Brain's section definitions (what the Reader reads). Names and colours do not raise it.
+  // 0039: counts changes to the Brain's section definitions (what the Reader reads). Names and colours do not raise it.
   sections_version: int.min(1),
 });
 
@@ -168,19 +170,19 @@ export const section = z.object({
   brain_kind: z.enum(BRAIN_KINDS),
   code: text,
   name: text,
-  // 0034: a token name, never hex. A grey only for a section that is ours only.
+  // 0039: a token name, never hex. A grey only for a section that is ours only.
   color: z.enum(SECTION_COLORS),
   us_only: bool,
   pos: int,
   sensitivity_floor: level,
   tip: text.nullable(),
   found_in: text.nullable(),
-  // 0034: the kind's default definition, for the Reader. Empty until written.
+  // 0039: the kind's default definition, for the Reader. Empty until written.
   definition: text.min(1).max(2000).nullable(),
 });
 
 /**
- * 0034. A Brain's own name, colour and definition of a section of its kind. Null is "as the kind says" (section).
+ * 0039. A Brain's own name, colour and definition of a section of its kind. Null is "as the kind says" (section).
  * The code must be a section of the Brain's kind (HQ001). Sealed; a share link reads its own Brain's shown sections
  * that are not ours only.
  */
@@ -897,7 +899,7 @@ export const examRun = z.object({
   ended_at: timestamp.nullable(),
   snapshot: jsonObject,
   score: numeric.pipe(z.number().nonnegative()).nullable(),
-  // 0034: the Brain's sections_version the run ran on. Empty for runs before it.
+  // 0039: the Brain's sections_version the run ran on. Empty for runs before it.
   sections_version: int.nullable(),
 });
 
@@ -929,6 +931,29 @@ export const measureResult = z.object({
   decided_by: uuid.nullable(),
   decided_at: timestamp.nullable(),
   created_at: timestamp,
+});
+
+/**
+ * 0036. One row for each part of the house that must keep running (the worker loop, the file reader), rewritten on
+ * every round of its loop. `took_at` is the last time it took a task. Not sealed: it names no Brain.
+ */
+export const houseBeat = z.object({
+  part: z.enum(HOUSE_PARTS),
+  at: timestamp,
+  took_at: timestamp.nullable(),
+});
+
+/**
+ * 0036. One "Şimdi" alarm, from the check that first saw it until the check that saw it over. At most one open row a
+ * code. Seen again or closed only while open; never deleted. It holds no Brain and no text. Not sealed.
+ */
+export const alarm = z.object({
+  id: uuid,
+  code: z.enum(ALARM_CODES),
+  opened_at: timestamp,
+  last_seen_at: timestamp,
+  seen: int.min(1),
+  closed_at: timestamp.nullable(),
 });
 
 /** One question's mark in one run. Empty until a person gives it. */
@@ -1334,6 +1359,8 @@ export const tables = {
   measure_result: measureResult,
   exam_mark: examMark,
   brain_section: brainSection,
+  house_beat: houseBeat,
+  alarm,
 } as const;
 
 export type TableName = keyof typeof tables;

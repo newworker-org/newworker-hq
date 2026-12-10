@@ -202,6 +202,12 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((ended_at >= started_at))",
     "CHECK ((jsonb_typeof(counts) = 'object'::text))",
   ],
+  // 0036. mirrored by alarm.seen (int.min(1)); the times in order are written by the health check and held here
+  alarm: [
+    "CHECK (((closed_at IS NULL) OR (closed_at >= last_seen_at)))",
+    "CHECK ((last_seen_at >= opened_at))",
+    "CHECK ((seen >= 1))",
+  ],
   // 0006. mirrored by examMarkProblems(): a mark names who gave it and when
   exam_mark: [
     "CHECK ((((marked_by IS NULL) = (marked_at IS NULL)) AND ((mark IS NULL) OR (marked_by IS NOT NULL))))",
@@ -234,7 +240,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((card IS NULL) OR (jsonb_typeof(card) = 'object'::text)))",
     "CHECK (((kind <> 'own'::text) OR (phase IS NULL)))",
     "CHECK (((kind <> 'own'::text) OR (pack IS NULL)))",
-    // 0034. mirrored by brain.sections_version: from 1 up
+    // 0039. mirrored by brain.sections_version: from 1 up
     "CHECK ((sections_version >= 1))",
   ],
   // 0016. mirrored by thingType in tables.ts: every word is filled in
@@ -250,13 +256,13 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
     "CHECK (((sensitivity_stated >= 1) AND (sensitivity_stated <= 4)))",
   ],
-  // 0034. mirrored by section in tables.ts and scripts/lib/config.ts: a grey only for a section that is ours only
+  // 0039. mirrored by section in tables.ts and scripts/lib/config.ts: a grey only for a section that is ours only
   section: [
     "CHECK (((sensitivity_floor >= 1) AND (sensitivity_floor <= 4)))",
     "CHECK (((char_length(definition) >= 1) AND (char_length(definition) <= 2000)))",
     "CHECK ((us_only OR (color <> ALL (ARRAY['grey-4'::text, 'grey-5'::text]))))",
   ],
-  // 0034. mirrored by brainSection in tables.ts: a name of 1 to 60 letters, a definition of 1 to 2000
+  // 0039. mirrored by brainSection in tables.ts: a name of 1 to 60 letters, a definition of 1 to 2000
   brain_section: [
     "CHECK (((char_length(definition) >= 1) AND (char_length(definition) <= 2000)))",
     "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 60)))",

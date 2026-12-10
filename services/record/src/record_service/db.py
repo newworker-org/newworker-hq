@@ -293,6 +293,19 @@ class Data:
             )
         return None
 
+    async def house_beat(self, took: bool) -> None:
+        """The file reader's house beat (0036): its row says it is alive, and when it last took
+        a task. GET /api/health of the access service reads it. Every runner writes the same row."""
+        async with self._work() as conn:
+            await conn.execute(
+                """insert into public.house_beat (part, at, took_at)
+                   values ('reader', now(), case when $1 then now() end)
+                   on conflict (part) do update
+                      set at = excluded.at,
+                          took_at = coalesce(excluded.took_at, public.house_beat.took_at)""",
+                took,
+            )
+
     async def end_beat(self, task: Task) -> None:
         """Removes the task's beat, on every way a run ends. It is left only when another
         runner holds the task now: the beat row (worker, task) is then that runner's."""

@@ -117,7 +117,7 @@ export async function sectionCounts(
     `select s.code, coalesce(bs.name, s.name) as name, coalesce(bs.color, s.color) as color,
             s.us_only, s.pos, ${kept("'area:' || s.code")} as claims
        from section s
-       left join brain_section bs on bs.brain_id = $1 and bs.code = s.code  -- the Brain's own (0034)
+       left join brain_section bs on bs.brain_id = $1 and bs.code = s.code  -- the Brain's own (0039)
       where s.brain_kind = $2 order by s.pos, s.code`,
     [brainId, kind],
   );

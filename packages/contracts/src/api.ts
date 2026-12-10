@@ -137,8 +137,8 @@ export type BrainCard = z.infer<typeof brainCard>;
 
 export const brainsReply = z.object({ brains: z.array(brainCard) });
 
-// `color` is the Brain's own colour or its kind's (0034): a token name such as data-2. Read as text, so a screen
-// built before 0034 and its samples still read.
+// `color` is the Brain's own colour or its kind's (0039): a token name such as data-2. Read as text, so a screen
+// built before 0039 and its samples still read.
 export const sectionCount = section
   .pick({ code: true, name: true, us_only: true, pos: true })
   .extend({ color: z.string(), claims: z.number().int().nonnegative() });
@@ -431,7 +431,7 @@ export const mapReply = z.object({
   }),
   sections: z.array(
     section.pick({ code: true, name: true, pos: true, us_only: true }).extend({
-      color: z.string(), // a token name since 0034, as in sectionCount
+      color: z.string(), // a token name since 0039, as in sectionCount
 
       claims: count,
       holes: count,
@@ -1500,7 +1500,7 @@ export const recordPagesReply = z.object({
 export const privacyBody = z.object({ hold_level3: z.boolean() });
 export const privacyReply = z.object({ hold_level3: z.boolean() });
 
-// A Brain's own sections (0034; sitting 3, Alanlar). GET sections: each section of the Brain's kind, in screen order,
+// A Brain's own sections (0039; sitting 3, Alanlar). GET sections: each section of the Brain's kind, in screen order,
 // with the Brain's own name, colour and definition laid over the kind's, the kind's own values in `default`, and in
 // `own` which of the three the Brain changed. The letter never changes.
 const sectionFields = z.object({

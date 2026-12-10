@@ -1,4 +1,4 @@
-// A Brain's own sections (api.md, "A Brain's sections"; 0034). GET reads them; PATCH and reset are for newworker's own
+// A Brain's own sections (api.md, "A Brain's sections"; 0039). GET reads them; PATCH and reset are for newworker's own
 // people, the roles founder and engineer. The shapes are in packages/contracts (api.ts).
 
 import {

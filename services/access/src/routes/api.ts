@@ -171,7 +171,19 @@ function liveStepOf(row: LiveRow) {
 export function apiRoutes(platform: Platform, data: Data) {
   const api = new Hono<SignedIn>();
 
-  api.get("/health", (c) => c.json({ ok: true }));
+  // The health address (page 7, step 4d). It reads the database: the house beats and the queue (alarm 1), and keeps the
+  // alarm log in step. 200 when all is well, 503 with the alarm codes when not, and 503 "database" when the database
+  // does not answer. Codes only: no Brain, no name, no text. The outside watcher calls it every 5 minutes. Alarms are
+  // judged only in production (HQ_ENV): on a laptop and in tests nothing keeps the loop beating.
+  api.get("/health", async (c) => {
+    try {
+      const house = await data.houseCheck(platform.settings.env === "production");
+      return c.json(house, house.ok ? 200 : 503);
+    } catch (cause) {
+      platform.log(`health: the database did not answer: ${String(cause)}`);
+      return c.json({ ok: false, alarms: ["database"] }, 503);
+    }
+  });
 
   // No sign-in needed: a browser without a session can always sign out.
   api.post("/sign-out", async (c) => {

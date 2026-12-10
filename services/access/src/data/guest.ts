@@ -128,7 +128,7 @@ with sec as (
   select s.code, coalesce(bs.name, s.name) as name, coalesce(bs.color, s.color) as color, s.pos, s.us_only,
          coalesce(cc.n, 0) as claims
     from section s
-    left join brain_section bs on bs.brain_id = $1 and bs.code = s.code  -- the Brain's own name and colour (0034)
+    left join brain_section bs on bs.brain_id = $1 and bs.code = s.code  -- the Brain's own name and colour (0039)
     left join (select c.section_code, count(*)::int as n from claim c
                 where c.brain_id = $1 and c.state = 'live' group by c.section_code) cc
       on cc.section_code = s.code

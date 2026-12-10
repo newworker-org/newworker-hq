@@ -26,14 +26,14 @@ const sectionSchema = z
   .strictObject({
     code: z.string().regex(/^[A-Z]$/, "one capital letter"),
     name: z.string().min(1),
-    // A token name (0034): data-1 to data-6, or grey-4 / grey-5 for a section that is ours only.
+    // A token name (0039): data-1 to data-6, or grey-4 / grey-5 for a section that is ours only.
     color: z.enum(SECTION_COLORS, "a colour token like data-2"),
     us_only: z.boolean(),
     // The lowest sensitivity a claim in this section can have. People is 3: personal data.
     sensitivity_floor: z.number().int().min(1).max(4).default(1),
     tip: z.string().min(1).optional(),
     found_in: z.string().min(1).optional(),
-    // What belongs in the section, for the Reader (0034). A Brain may write its own.
+    // What belongs in the section, for the Reader (0039). A Brain may write its own.
     definition: z.string().min(1).max(2000).optional(),
   })
   .refine((s) => s.us_only || !s.color.startsWith("grey-"), {
