@@ -2,13 +2,13 @@
 // for ticks or a move yet (api.md, Phase 3), so these tests give the panel a source of their own.
 
 import type { BrainCard, Phase } from "@hq/contracts";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, OWN, open, signedIn } from "../test/open.js";
-import { PhaseBits, type PhaseSource } from "./PhasePanel.js";
+import { type PhaseSource, PhaseTile } from "./PhasePanel.js";
 import { GATES, missingFor, type Ticks } from "./phases.js";
 
 const brain = (phase: Phase): BrainCard => ({
@@ -46,15 +46,15 @@ function Harness({
         move,
       }
     : { ticks };
-  return <PhaseBits brain={brain(phase)} source={source} />;
+  return <PhaseTile brain={{ ...brain(phase), phase }} source={source} tile="" />;
 }
 
 async function panel(ui: ReactNode) {
   const user = userEvent.setup();
   render(ui);
-  // The bar's one control: the squares and the phase's name, as one button.
+  // Yol, the band's tile: the squares and the phase's name, as one button.
   const name = document.querySelector("[data-phase]")?.textContent ?? "";
-  const bit = screen.getByRole("button", { name });
+  const bit = screen.getByRole("button", { name: `Yol: ${name}` });
   expect(bit.getAttribute("aria-haspopup")).toBe("dialog");
   await user.click(bit);
   return { user, win: await screen.findByRole("dialog") };
@@ -104,14 +104,14 @@ describe("the phase panel", () => {
     expect(item("p0-gorusme").textContent).toContain("elle · ÖK · 5 Ara");
     expect(item("p0-gorusme").getAttribute("data-done")).toBe("true");
     // The bar names the phase only: what is next is read in the panel.
-    expect(screen.getByRole("button", { name: "Aday", hidden: true })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Yol: Aday", hidden: true })).toBeTruthy();
   });
 
   it("a full list shows ready, and a person confirms the move", async () => {
     const move = vi.fn();
     const full: Ticks = Object.fromEntries(GATES.P1.map((i) => [i.id, system()]));
     const { user, win } = await panel(<Harness phase="P1" start={full} move={move} />);
-    expect(screen.getByRole("button", { name: "Görüşüldü", hidden: true })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Yol: Görüşüldü", hidden: true })).toBeTruthy();
     await user.click(within(win).getByRole("button", { name: "Sonraki aşamaya geç" }));
     const sure = await screen.findByRole("dialog", { name: /Görüşüldü → Açıldı/ });
     // Leaving P1 ends the share link: the confirm says it.
@@ -187,7 +187,13 @@ describe("the phase panel", () => {
   });
 
   it("a source that can tick but not move still draws only the squares", () => {
-    render(<PhaseBits brain={brain("P2")} source={{ ticks: {}, tick: vi.fn() }} />);
+    render(
+      <PhaseTile
+        brain={{ ...brain("P2"), phase: "P2" }}
+        source={{ ticks: {}, tick: vi.fn() }}
+        tile=""
+      />,
+    );
     expect(screen.queryByRole("button")).toBeNull();
     expect(document.querySelector("[data-phase=P2]")).toBeTruthy();
   });
@@ -204,37 +210,50 @@ describe("in the app: phases and the card by scope", () => {
   } as const;
   const bar = () => within(screen.getByRole("banner"));
 
-  it("in Biz a customer's Brain has the card with its field counts and the phase with its line", async () => {
+  const band = () => document.querySelector("[data-band]") as HTMLElement | null;
+
+  it("in Biz a customer's Brain has the band: the card tile with its counts and Yol with the phase", async () => {
     open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    expect(await bar().findByRole("button", { name: "Şirket kartı" })).toBeTruthy();
-    const counts = await bar().findByRole("list", { name: "Kart alanları" });
-    expect(counts.textContent).toMatch(/Bulundu \d+Bizden \d+Onaylı \d+/);
-    expect(document.querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
-    // The service has no call for ticks or a move: the name is plain text, no button opens a dialog.
-    expect(bar().queryByRole("button", { name: "Veri yükleniyor" })).toBeNull();
-    expect(screen.getByRole("banner").querySelector('[aria-haspopup="dialog"]')).toBeNull();
+    const strip = band() as HTMLElement;
+    expect(strip.className).toContain("h-14");
+    expect(strip.className).toContain("border-dashed");
+    // No label and no icon: the dashed edge says it is ours.
+    expect(strip.textContent).not.toMatch(/Bizim için/);
+    const card = await within(strip).findByRole("button", { name: "Şirket kartı" });
+    await waitFor(() => expect(card.textContent).toMatch(/^Şirket kartı\d+ alan · \d+ onaylı$/));
+    expect(strip.querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
+    // The service has no call for ticks or a move: Yol is plain, no button opens the panel.
+    expect(within(strip).queryByRole("button", { name: /Yol/ })).toBeNull();
+    // The card drawing, the field counts and the phase have left the bar.
+    expect(
+      within(screen.getByRole("banner")).queryByRole("list", { name: "Kart alanları" }),
+    ).toBeNull();
+    expect(screen.getByRole("banner").querySelectorAll("[data-phase]")).toHaveLength(1);
     expect(screen.getByRole("banner").textContent).not.toMatch(/Sıradaki/);
   });
 
-  it("the card is on screen at every width: it is not in the part that goes into the menu", async () => {
+  it("the band stands at every width: nothing of it goes into the menu", async () => {
     open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    const card = await bar().findByRole("button", { name: "Şirket kartı" });
-    expect(card.closest("[data-card-chip]")?.closest(".max-bar\\:hidden")).toBeNull();
-    // The phase goes to the menu under 1100 px.
-    expect(document.querySelector("[data-phase]")?.closest(".max-bar\\:hidden")).toBeTruthy();
+    expect(band()?.closest(".max-bar\\:hidden")).toBeNull();
   });
 
-  it("in Onlar there is no phase, no line, no panel and no field state counts; the card stays", async () => {
+  it("in Onlar there is no band: no phase, no counts; the name still opens their card", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
     await user.click(bar().getByRole("button", { name: "Onlar" }));
+    expect(band()).toBeNull();
     expect(document.querySelector("[data-phase]")).toBeNull();
-    expect(bar().queryByRole("button", { name: /Sıradaki|hazır/ })).toBeNull();
-    expect(bar().queryByRole("list", { name: "Kart alanları" })).toBeNull();
-    expect(bar().getByRole("button", { name: "Şirket kartı" })).toBeTruthy();
+    expect(bar().queryByRole("button", { name: "Şirket kartı" })).toBeNull();
+    expect(bar().getByRole("button", { name: /Örnek Tekstil: şirket kartı/ })).toBeTruthy();
     expect(screen.getByRole("banner").textContent).not.toMatch(/P[0-5]|Sıradaki/);
+  });
+
+  it("at the HQ there is no band", async () => {
+    open("/brains", replies);
+    await headingIs("Beyinler");
+    expect(band()).toBeNull();
   });
 
   it("a Brain at the start (P1) shows its phase to newworker too, as plain text", async () => {
@@ -245,9 +264,10 @@ describe("in the app: phases and the card by scope", () => {
     expect(screen.getByRole("banner").textContent).not.toMatch(/Sıradaki/);
   });
 
-  it("our own Brain has no phase and no card", async () => {
+  it("our own Brain has no phase and no card, so no band yet", async () => {
     open(OWN, replies);
     await headingIs("Örnek Şirket");
+    expect(band()).toBeNull();
     expect(document.querySelector("[data-phase]")).toBeNull();
     expect(bar().queryByRole("button", { name: "Şirket kartı" })).toBeNull();
   });

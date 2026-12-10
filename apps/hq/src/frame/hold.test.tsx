@@ -48,7 +48,8 @@ const replies = (more: ReturnType<typeof server>) =>
     "GET /api/queue?state=open&brain=ornek-tekstil&limit=50": [200, { items: [], next: null }],
   }) as const;
 
-const bar = () => document.querySelector("[data-brain-bar]") as HTMLElement;
+// The company card is a tile of the band (frame/Band.tsx).
+const bar = () => document.querySelector("[data-band]") as HTMLElement;
 async function openWindow(more: ReturnType<typeof server>) {
   const app = open("/brains/ornek-tekstil", replies(more));
   await headingIs("Örnek Tekstil");
@@ -75,7 +76,13 @@ describe("the level 3 switch in the company window", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.click(within(screen.getByRole("banner")).getByRole("button", { name: "Onlar" }));
-    await user.click(within(bar()).getByRole("button", { name: "Şirket kartı" }));
+    // In Onlar there is no band: the Brain's name opens the card.
+    expect(bar()).toBeNull();
+    await user.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: /Örnek Tekstil: şirket kartı/,
+      }),
+    );
     const win = await screen.findByRole("dialog", { name: "Örnek Tekstil" });
     await within(win).findByRole("region", { name: "Kim" });
     expect(within(win).queryByRole("region", { name: "Kişisel veri ve model" })).toBeNull();
