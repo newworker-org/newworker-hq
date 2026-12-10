@@ -37,7 +37,8 @@ export function stuckJobs(
   );
 }
 
-function StuckRow({ job, minutes }: { job: JobLine; minutes: number }) {
+/** "Tekrar dene" for one stuck job: puts its stuck steps back (CA3); a refusal says why in words. */
+export function RetryButton({ job }: { job: Pick<JobLine, "id"> }) {
   const client = useQueryClient();
   const retry = useMutation({
     mutationFn: () => api.retryJob(job.id),
@@ -51,18 +52,24 @@ function StuckRow({ job, minutes }: { job: JobLine; minutes: number }) {
     ? (RETRY_REFUSED[failureCode(retry.error)] ?? "Olmadı; biraz sonra yeniden deneyin.")
     : undefined;
   return (
+    <Button
+      size="S"
+      label="Tekrar dene"
+      loading={retry.isPending}
+      {...(retry.isSuccess ? { done: "Sıraya kondu" } : {})}
+      {...(refused ? { error: refused } : {})}
+      onPress={() => retry.mutate()}
+    />
+  );
+}
+
+function StuckRow({ job, minutes }: { job: JobLine; minutes: number }) {
+  return (
     <li className="flex min-h-row items-center gap-3 border-b border-grey-2 px-gutter py-1 last:border-b-0">
       <span className="min-w-0 truncate font-medium">{jobName(job)}</span>
       <span className="num flex-none text-risk">Takıldı · {minutes} dk</span>
       <span className="ml-auto flex-none">
-        <Button
-          size="S"
-          label="Tekrar dene"
-          loading={retry.isPending}
-          {...(retry.isSuccess ? { done: "Sıraya kondu" } : {})}
-          {...(refused ? { error: refused } : {})}
-          onPress={() => retry.mutate()}
-        />
+        <RetryButton job={job} />
       </span>
     </li>
   );

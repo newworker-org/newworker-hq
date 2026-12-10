@@ -92,7 +92,7 @@ describe("Son turlar", () => {
     expect(scroller.tabIndex).toBe(0);
   });
 
-  it("has a word for each state, and the live mark only while one is open", async () => {
+  it("has a word for each state, and the live mark only while one works", async () => {
     const states: [State, string][] = [
       ["queued", "Sırada"],
       ["running", "Çalışıyor"],
@@ -105,10 +105,62 @@ describe("Son turlar", () => {
       window_(list([round(1, state)]));
       const rounds = await screen.findByRole("region", { name: "Son turlar" });
       expect(within(rounds).getByText(word)).toBeTruthy();
-      const open = state === "queued" || state === "running" || state === "waiting";
-      expect(rounds.querySelectorAll(".live-blink").length).toBe(open ? 1 : 0);
+      // A round waiting its turn or for a person never blinks: nothing pretends to work.
+      expect(rounds.querySelectorAll(".live-blink").length).toBe(state === "running" ? 1 : 0);
       cleanup();
     }
+  });
+
+  it("a queued round says since when it waits, never a row of zeros", async () => {
+    const since = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    window_(
+      list([round(1, "queued", { started_at: since, questions_answered: 0, pages_read: 0 })]),
+    );
+    const rounds = await screen.findByRole("region", { name: "Son turlar" });
+    expect(await within(rounds).findByText("Sırada · 3 sa bekliyor")).toBeTruthy();
+    expect(rounds.textContent).not.toContain("sayfa");
+  });
+
+  it("a round that stopped moving says Takıldı with Tekrar dene and its cost, and does not blink", async () => {
+    const stillSince = new Date(Date.now() - 40 * 60_000).toISOString();
+    const job = {
+      id: id(1),
+      worker: "research-plan",
+      kind: "research",
+      brain: here,
+      started_by: { id: sample.me.person.id, name: "Örnek Kişi" },
+      state: "running",
+      wait: null,
+      at: {
+        step_id: id(9),
+        worker: "fetcher",
+        state: "running",
+        since: stillSince,
+        done: 1,
+        total: 3,
+      },
+      stop_reason: null,
+      ended_by: null,
+      started_at: stillSince,
+      ended_at: null,
+      cost_usd: 0,
+    };
+    const { user, count } = window_({
+      ...list([round(1, "running")]),
+      "GET /api/jobs": [200, { jobs: [job] }],
+      [`POST /api/jobs/${id(1)}/retry`]: [200, { job: { id: id(1), put_back: 1 } }],
+    });
+    const rounds = await screen.findByRole("region", { name: "Son turlar" });
+    expect(await within(rounds).findByText("Takıldı · 40 dk")).toBeTruthy();
+    expect(
+      within(rounds).getByText(
+        "Tekrar denerseniz adım baştan çalışır. Yarıda kalan kısmın ücreti geri gelmez.",
+      ),
+    ).toBeTruthy();
+    expect(rounds.querySelectorAll(".live-blink").length).toBe(0);
+    await user.click(within(rounds).getByRole("button", { name: "Tekrar dene" }));
+    expect(await within(rounds).findByText("Sıraya kondu")).toBeTruthy();
+    expect(count(`POST /api/jobs/${id(1)}/retry`)).toBe(1);
   });
 });
 
