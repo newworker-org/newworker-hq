@@ -383,9 +383,69 @@ describe("where it opens", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByText("Araştırma · Örnek Danışmanlık")).toBeNull());
     await user.keyboard("b");
-    // While the Brain's team has one job, İş ver opens straight on its ask: a list of one is a press for nothing.
+    // İş ver opens on the job to start: with no team of the Brain's own, our part is the whole list.
+    expect(await screen.findByText("İş ver · Örnek Danışmanlık")).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: "Araştırma turu" }));
     expect(await screen.findByText("Araştırma · Örnek Danışmanlık")).toBeTruthy();
-    expect(screen.queryByText("İş ver · Örnek Danışmanlık")).toBeNull();
+  });
+
+  it("in a customer's Onlar view İş ver offers nothing of ours: the key does nothing", async () => {
+    const cust = { ...sample.brains[4], slug: "ornek-tekstil", name: "Örnek Tekstil", phase: "P3" };
+    const { user } = open("/brains/ornek-tekstil", {
+      ...signedIn,
+      "GET /api/brains/ornek-tekstil": [200, { ...sample.brain, brain: cust }],
+    } as never);
+    await user.click(await screen.findByRole("button", { name: "Onlar" }));
+    await user.keyboard("b");
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.queryByText("İş ver · Örnek Tekstil")).toBeNull();
+    expect(screen.queryByText("newworker ekibi")).toBeNull();
+  });
+
+  it("İş ver lists the Brain's own teams first, then our Araştırma apart, inside the dashed edge", async () => {
+    const { user } = open(`/brains/${BRAIN}`, {
+      ...company,
+      [`GET /api/brains/${BRAIN}/teams`]: [
+        200,
+        {
+          teams: [
+            { key: "beyin", mark: "BE", name: "Beyin ekibi", starts: ["upload"], open_jobs: 2 },
+            {
+              key: "toplanti",
+              mark: "TO",
+              name: "Toplantı",
+              starts: ["transcript_pasted"],
+              open_jobs: 0,
+            },
+          ],
+        },
+      ],
+    });
+    await screen.findByRole("button", { name: "Araştır" });
+    await user.keyboard("b");
+    const list = await screen.findByRole("list", { name: "Ekipler" });
+    const rows = within(list).getAllByRole("listitem");
+    // A team with nothing a screen can start is left out: the question is which job starts.
+    expect(rows.map((r) => r.querySelector("p")?.textContent)).toEqual([
+      "Beyin ekibi",
+      "Araştırma",
+    ]);
+    expect(rows[0]?.textContent).toContain("2 açık iş");
+    expect(within(rows[0] as HTMLElement).getByRole("button", { name: "Dosya ekle" })).toBeTruthy();
+    // Ours stands apart: the dashed edge, and the row says whose team it is.
+    const ours = rows[1] as HTMLElement;
+    expect(ours.hasAttribute("data-ours")).toBe(true);
+    expect(ours.className).toContain("border-dashed");
+    expect(ours.textContent).toContain("newworker ekibi");
+    // While choosing, the left column holds only step 1, and "Ne olacak" draws the first starter's road.
+    const plan = document.querySelector("[data-plan]") as HTMLElement;
+    expect(plan.textContent).toContain("Geldi");
+    expect(plan.textContent).toContain("Anlaşıldı");
+    expect(screen.queryByText("Sonuç")).toBeNull();
+    // The pointer on "Araştırma turu" draws the research road instead.
+    await user.hover(within(ours).getByRole("button", { name: "Araştırma turu" }));
+    expect(plan.textContent).not.toContain("Geldi");
+    expect(plan.textContent).toContain("Taslak");
   });
 
   it("is not on our own Brain, a sector Brain or an archived Brain", async () => {
@@ -533,6 +593,7 @@ describe("one job, two ways in", () => {
     });
     await screen.findByRole("button", { name: "Araştır" });
     await fromTeam.user.keyboard("b");
+    await fromTeam.user.click(await screen.findByRole("button", { name: "Araştırma turu" }));
     await screen.findByText("Araştırma · Örnek Danışmanlık");
     await press(fromTeam.user);
     await screen.findByRole("heading", { name: "Araştırma başladı" });

@@ -12,6 +12,7 @@ import {
   batchReply,
   brainReply,
   brainsReply,
+  brainTeamsReply,
   cardReply,
   changeDismissReply,
   changeLinesReply,
@@ -31,6 +32,7 @@ import {
   extendReply,
   filesReply,
   groupsReply,
+  jobRetryReply,
   jobsReply,
   LIVE_CURSOR,
   type linkBody,
@@ -469,7 +471,16 @@ export const api = {
   // The left strip's jobs: my open jobs and every open job that waits for a person (api.md, "Jobs").
   jobs: () => ask(jobsReply, "/jobs"),
   // The bottom strip's wait: per worker, what is queued or waits for its money, and since when (api.md, "Jobs").
-  queues: () => ask(queuesReply, "/queues"),
+  // With a Brain (CA2): only that Brain's tasks, and how many of its jobs are stuck.
+  queues: (brain?: string) =>
+    ask(queuesReply, brain === undefined ? "/queues" : `/queues?brain=${brainSlugOf(brain)}`),
+  // A Brain's own teams and their open jobs (CA1, GET /api/brains/:slug/teams).
+  brainTeams: async (slug: string) => {
+    brainSlug(slug);
+    return ask(brainTeamsReply, `/brains/${slug}/teams`);
+  },
+  // "Tekrar dene" on a stuck job (CA3): its held steps go back in line.
+  retryJob: (id: string) => ask(jobRetryReply, `/jobs/${anId(id)}/retry`, { method: "POST" }),
   // Bekleyen (C7) and the clash groups. `which` keys are the contract's query names.
   queue: (which: QueueFilter = {}) => {
     const q = new URLSearchParams({ state: "open" });

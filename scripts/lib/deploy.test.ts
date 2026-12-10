@@ -863,3 +863,36 @@ describe("the status of the worker loop in the deploy workflow", () => {
     expect(workflow).toContain(`if: \${{ inputs.model_try && !inputs.status_only }}`);
   });
 });
+
+describe("the press wake's order (task G7E)", () => {
+  it("deploys hq-record, hq-work and the cards before the Worker, which binds the two, in both workflows", () => {
+    for (const file of ["deploy.yml", "deploy-staging.yml"]) {
+      const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", file), "utf8");
+      const at = (name: string) => {
+        const i = workflow.indexOf(`- name: ${name}`);
+        expect(i, `${file}: ${name}`).toBeGreaterThan(0);
+        return i;
+      };
+      const worker = at(
+        file === "deploy.yml" ? "Deploy the Worker" : "Deploy the Worker hq-access-staging",
+      );
+      expect(at("Deploy the file reader (a container in the EU)"), file).toBeLessThan(worker);
+      expect(at("Deploy the worker loop (a container in the EU)"), file).toBeLessThan(worker);
+      expect(at("The worker cards (pnpm workers:sync)"), file).toBeLessThan(worker);
+    }
+  });
+
+  it("the Worker binds hq-work and hq-record in production, and their staging twins in staging", () => {
+    const config = readFileSync(join(REPO_ROOT, "services", "access", "wrangler.jsonc"), "utf8");
+    const envAt = config.indexOf('\n  "env": {');
+    const production = config.slice(0, envAt);
+    const staging = config.slice(envAt);
+    expect(production).toContain('{ "binding": "WORK_WAKE", "service": "hq-work" }');
+    expect(production).toContain('{ "binding": "RECORD_WAKE", "service": "hq-record" }');
+    expect(staging).toContain('{ "binding": "WORK_WAKE", "service": "hq-work-staging" }');
+    expect(staging).toContain('{ "binding": "RECORD_WAKE", "service": "hq-record-staging" }');
+    for (const part of [production, staging]) {
+      expect(part).toContain('"triggers": { "crons": ["*/5 * * * *"] }');
+    }
+  });
+});

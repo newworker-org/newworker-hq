@@ -22,12 +22,12 @@
 #   2. refuses the real database; when asked, resets the Neon branch staging from its parent
 #   3. checks that the database address is Neon's direct one, then the migrations, the seed
 #      and the three service logins, on that address. Then, when given, a person who may sign in
-#   4. builds the HQ page, makes or puts right the Hyperdrive config "hq-staging", deploys the
-#      Worker hq-access-staging
-#   5. builds the file reader's container and deploys it in the EU, with the Worker
+#   4. builds the file reader's container and deploys it in the EU, with the Worker
 #      hq-record-staging (infra/record/, section env.staging)
-#   6. builds the worker loop's container and deploys it in the EU, with the Worker
+#   5. builds the worker loop's container and deploys it in the EU, with the Worker
 #      hq-work-staging (infra/work/, section env.staging)
+#   6. builds the HQ page, makes or puts right the Hyperdrive config "hq-staging", deploys the
+#      Worker hq-access-staging. Last: it binds the two above for the press wake (task G7E)
 #   7. checks that a visitor without a sign-in is sent to Cloudflare Access
 #   8. only when asked: one real test model call (pnpm model:try)
 #
@@ -196,27 +196,8 @@ jobs:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.STAGING_HQ_ACCESS_DB_PASSWORD }}
 
-      - name: Build the HQ page
-        run: pnpm --filter @hq/app build
-
-      - name: Hyperdrive and the Worker's settings
-        run: pnpm exec tsx scripts/deploy.ts cloudflare
-        env:
-          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
-          HQ_ACCESS_DB_PASSWORD: ${{ secrets.STAGING_HQ_ACCESS_DB_PASSWORD }}
-          HQ_GUEST_DB_PASSWORD: ${{ secrets.STAGING_HQ_GUEST_DB_PASSWORD }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
-          CF_ACCESS_TEAM_DOMAIN: ${{ vars.STAGING_CF_ACCESS_TEAM_DOMAIN || secrets.STAGING_CF_ACCESS_TEAM_DOMAIN }}
-          CF_ACCESS_AUD: ${{ vars.STAGING_CF_ACCESS_AUD || secrets.STAGING_CF_ACCESS_AUD }}
-
-      - name: Deploy the Worker hq-access-staging
-        working-directory: services/access
-        run: pnpm exec wrangler deploy --config wrangler.deploy.jsonc --env staging
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
-
+      # The press wake (task G7E): the Worker hq-access binds hq-work and hq-record (wrangler.jsonc, "services"), so
+      # those two are deployed first, with the worker cards, and the Worker after them.
       # The file reader's own container, in the EU, with the Worker hq-record-staging. The four
       # secrets go to the Worker in a file of this step's own, readable by this user only and
       # removed when the step ends. They are never in the image.
@@ -267,6 +248,27 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.STAGING_HQ_ACCESS_DB_PASSWORD }}
+
+      - name: Build the HQ page
+        run: pnpm --filter @hq/app build
+
+      - name: Hyperdrive and the Worker's settings
+        run: pnpm exec tsx scripts/deploy.ts cloudflare
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.STAGING_HQ_ACCESS_DB_PASSWORD }}
+          HQ_GUEST_DB_PASSWORD: ${{ secrets.STAGING_HQ_GUEST_DB_PASSWORD }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+          CF_ACCESS_TEAM_DOMAIN: ${{ vars.STAGING_CF_ACCESS_TEAM_DOMAIN || secrets.STAGING_CF_ACCESS_TEAM_DOMAIN }}
+          CF_ACCESS_AUD: ${{ vars.STAGING_CF_ACCESS_AUD || secrets.STAGING_CF_ACCESS_AUD }}
+
+      - name: Deploy the Worker hq-access-staging
+        working-directory: services/access
+        run: pnpm exec wrangler deploy --config wrangler.deploy.jsonc --env staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Check that Cloudflare Access stands in front
         run: pnpm exec tsx scripts/deploy.ts front

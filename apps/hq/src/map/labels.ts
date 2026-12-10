@@ -86,16 +86,23 @@ export function fitLabels(
     const free = (b: Box) => inside(b, room) && !done.some((d) => meets(b, d));
     let found: Box | null = null;
     if (want.kind === "area") {
+      // An area's name always shows (part 13): first a place clear of every hub, near its own
+      // spot along the slice's edge; else one clear only of the other names.
       if (want.w <= room.right - room.left) {
-        const x = Math.min(Math.max(want.x - want.w / 2, room.left), room.right - want.w);
-        for (const dy of [0, -STEP, STEP]) {
-          const y = Math.min(Math.max(want.y - LABEL_H / 2 + dy, room.top), room.bottom - LABEL_H);
-          const b = { x, y, w: want.w, h: LABEL_H };
-          if (free(b) && !dots.some((d) => d.hard && onDot(b, d))) {
-            found = b;
-            break;
+        const tries: Box[] = [];
+        for (const dy of [0, -STEP, STEP, -2 * STEP, 2 * STEP, -3 * STEP, 3 * STEP])
+          for (const dx of [0, -want.w / 2, want.w / 2, -want.w, want.w]) {
+            const x = Math.min(Math.max(want.x - want.w / 2 + dx, room.left), room.right - want.w);
+            const y = Math.min(
+              Math.max(want.y - LABEL_H / 2 + dy, room.top),
+              room.bottom - LABEL_H,
+            );
+            tries.push({ x, y, w: want.w, h: LABEL_H });
           }
-        }
+        found =
+          tries.find((b) => free(b) && !dots.some((d) => d.hard && onDot(b, d))) ??
+          tries.find(free) ??
+          null;
       }
     } else {
       const y = want.y - LABEL_H / 2;

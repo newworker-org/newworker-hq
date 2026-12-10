@@ -36,7 +36,7 @@ function fromServer(map: MapReply): SummedMap {
     balls.add(restId(code));
     things.push({
       id: restId(code),
-      name: `${rest.things.toLocaleString("tr-TR")} alt grup daha`,
+      name: `+${rest.things.toLocaleString("tr-TR")} konu`,
       section_code: code,
       kind: "rest",
       claims: rest.claims,
@@ -111,7 +111,7 @@ export function summarise(input: MapReply): SummedMap {
     }
     things.push({
       id: rid,
-      name: `${left.length.toLocaleString("tr-TR")} alt grup daha`,
+      name: `+${left.length.toLocaleString("tr-TR")} konu`,
       section_code: code,
       kind: "rest",
       claims,
