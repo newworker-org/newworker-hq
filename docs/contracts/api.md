@@ -395,6 +395,39 @@ Storage: 50 GB a Brain (`STORAGE_ALLOWANCE_BYTES`), a warning from 80%, new file
 
 `POST files` and `POST uploads` refuse a file when `used_bytes + bytes > STORAGE_ALLOWANCE_BYTES`: `409 storage_full`, checked on the file's `bytes` against `used_bytes` before anything is stored. A file that exactly fills the allowance is taken, and `level` then reads `full`. **Removing a file frees no space:** a removed file keeps its stored copy and keeps counting until the Brain is erased, so a full Brain takes no new file short of erasure, and the screen never promises "remove files to make room". Files already on the way are not counted until they are kept, so a drop may pass the allowance by what is in flight. Pages a worker fetches are counted and never refused. The handlers and the screen line are the storage job's.
 
+## Phase 7: contract PR 4 (C13)
+
+Contract PR 4, written by task C13. The owner's yes: esad, 8 Dec 2026, "yes on the contracts". The shapes are in `packages/contracts/src/api.ts`. The rules of Phase 5 hold. Every field added to a reply that exists is optional; the job named sends it. The database part (migrations 0028 to 0030) is its own pull request and is in `data.md`.
+
+**New error codes.** `409 room_report_stale` (W6 need 6) and `429 too_many_requests` (S4 need 2, on `/api/p/*` only).
+
+| Call | Success | Refusals |
+|---|---|---|
+| `POST files/:id/level` with `{ level }` (1 to 4) (SL1b) | `200 { level, level_by: "hand" }`. In one statement it writes `record.sensitivity`, `sorted_by = 'hand'` and `sort_conf = null`, on an `upload`, `import` or `share_link` record that is not removed, and writes one `audit` line `file.level` with `{ from, to }` only. The database moves the file's passages and facts at once. A level a person set is never changed by the model. Shapes `fileLevelBody`, `fileLevelReply` | `400 bad_request`. `403 not_allowed` (lowering needs a person of level 4; raising is open to any signed-in person; until wave 5 every signed-in person is 4). `404`. `409 brain_archived` |
+| `GET links` (S4 need 1) | `200 { links: LinkView[] }`: the Brain's links, newest first, at most 20, without hashes (`linksReply`) | `404` |
+| `POST /api/links/:id/revoke` (S4 need 1) | `200 { link }` (`revokeReply`): `revoked_at` is set once, and one `audit` line `share_link.revoke`. The link stops reading from the next statement | `404`. `409 already_decided` (already revoked) |
+| `GET /api/p/:token/claims/:id` with the code in `X-Share-Code` (S4 need 6) | `200 { short, body, record: { title, url, doc_date } \| null }` (`sharedClaimReply`): one fact named in a line of the body that `share_room_report()` returns (the guest has no right on `report_claim`), read by the guest account under the row rules of "What a share link reads". It runs `share_unlock()` first, as every guest request does | `404` (not a fact of the link's report, or not one the link may read). `423 locked`. `403 wrong_code`. `429 too_many_requests` |
+| `GET find?q=&limit=<1..8>` (Git search) | `200 { things: { id, name, section_code }[], records: { id, title }[] }` (`findReply`), at most `limit` of each, read at the asker's level: case-insensitive in Turkish (`lower` under `tr-TR`), anywhere in a thing's `name` and `aliases` and a record's `title`; merged things and removed records left out; things before records, most bilgi first. `q` is 2 to 200 characters, wildcards escaped | `400 bad_request`. `404` |
+
+**Fields added to replies that exist.**
+- `FileLine` (SL1b): `level` (1 to 4, the record's `sensitivity`) and `level_by` (`rule`, `model`, `hand`, or null while unsorted: `record.sorted_by`). The upload review shows the level with a control to change it.
+- `QueueLine`: `headline`, `group` and `match: { noun, a: { name, source }, b: { name, source } }`, the parts that are packed into `title` today, split by U+001F. `title` stays for old screens. No part above the reader's level is sent: each of `headline`, `group`, `match.a` and `match.b` (name and source) is sent only when its level is at most the reader's, else it is left out (a source is null). A part's level is the level of what it names: a name, a headline or a group takes the highest level of the item's facts and things it is drawn from (`claim.sensitivity`, `thing.sensitivity`), and a source takes its record's `sensitivity`; a part whose level cannot be found counts as 4.
+- `claimSheet.claim.created_at`: when the Brain learned the fact (the date a clash with no file falls back on).
+- `changesBody.claim_id`: the fact a person started a fix from (today a `[bilgi:<id>]` first line). `changeSetView.title`: a short title for the set.
+- `LiveStep.cost_usd` and its token fields are `null` for a role that may not see money (money rule C10); the service sends null, not only the screen hiding them. `LiveStep.file`: `{ id, name }` of the record the step worked on, only when its level is at most the reader's, else null. The live read names no Brain beyond `brain_slug` and `brain_name`.
+- `batchView.made_by`: `{ id, name }` of the person who made the drop, or null. So "my drop" means the person's drop, not this browser's.
+- `POST research` answers `202 { task_id, already_open? }` (`researchStarted`, W5C): `already_open` is true when the Brain already had an open round, and `task_id` is that round's root. No second round is started: the call locks the Brain's row (`select … for update`) before it looks for an open round.
+- `ResearchRound.close`: `{ state, report_id }` of the round's `research-close` task and the edition it asked for, or null (W6 need 4).
+- `CardField.claims`: the facts a card value rests on, at most 5, written by `research-close` (W6 need 1). A value with none is not written.
+- `prospectPage.expires_at` (S4 need 4): the end of the link's own open link, read by the guest account through `share_expires_at()` (C13b, migration 0031), never through the access service's pool. `prospectPage.questions: { code, body }[]` (S4 need 5): the questions of the shown sections that no fact this link may read answers, read by the guest account, in section and question order, at most 50. The guest account already reads `question` of the shown sections.
+
+**New Bekleyen items (C7).**
+
+| Item | Decisions | What it does |
+|---|---|---|
+| `approve` with `points_at.type = 'report'` and `payload { report_id }` (`roomReportPayload`; W6 need 6) | `approve`, `dismiss` | approve: the room report is frozen (`frozen = true`), then `p0-dis-beyin` is ticked by the system. A linked fact that is no longer room-safe makes the database refuse the freeze: `409 room_report_stale`, and the item stays open. dismiss: the report stays unfrozen and is never given to a link; no reason is asked |
+| `approve` with `points_at.type = 'record'` (`points_at.id` is the round's most cited record of that host) and `payload { site: <host> }` (`siteItemPayload`; R4), title "Bu site bu şirketin mi?" | `approve`, `dismiss` | approve: the card's `Web sitesi` field is written with the host and state `confirmed`, so the site's facts count as given. dismiss: nothing changes; the site stays unconfirmed and no second item is made for that host. Made by `research-close` once a round at most, for the one unconfirmed host most cited by its sample, when the card has no `Web sitesi` |
+
 ## Later phases
 
 Anything not listed above gets its calls when its task starts. They are added to this page first.
