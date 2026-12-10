@@ -15,18 +15,25 @@
 // provider. Without it the loop starts anyway, with the off provider (src/model/off.ts): only the workers that call no
 // model run (change-apply, matcher), and the tasks of the others wait, with a note that says why. It signs in as the access service's own login (ACCESS_DATABASE_URL), never as the
 // owner. Only workers with a handler in src/work/handlers.ts are run; every other task waits.
+//
+// In the container of the Worker hq-work (task G7), two addresses are set. HQ_FILES_URL: the loop's files (the
+// searcher's kept result lists, the abort of old uploads) go to R2 through that Worker's file gate
+// (src/platform/gate.ts); without it they go to the folder STORAGE_DIR, as on a laptop. HQ_WORK_KEEP_URL: while a task
+// runs, the loop says "still busy" there every 5 minutes, so the container is not stopped under it (src/work/keep.ts).
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createData } from "../data/index.js";
 import { offProvider } from "../model/off.js";
 import { realProvider } from "../model/real.js";
+import { gateStore } from "../platform/gate.js";
 import { folderStore, nodeClock, nodePool, storageDir } from "../platform/node.js";
-import type { ModelProvider } from "../platform/types.js";
+import type { FileStore, ModelProvider } from "../platform/types.js";
 import { readSerperKey, readWebSearchConfig } from "../search/config.js";
 import { readModelSettings } from "../settings.js";
 import { readAskConfig } from "../work/ask-config.js";
 import { createHandlers } from "../work/handlers.js";
+import { type KeepCall, keepWhileBusy } from "../work/keep.js";
 import { poolSizeFor, readSlots, runPool, slotsDoNotFit, slotsTight } from "../work/pool.js";
 import type { Handler } from "../work/run.js";
 import { meaningFromEnv, readSearchConfig } from "../work/search-config.js";
@@ -34,6 +41,34 @@ import { meaningFromEnv, readSearchConfig } from "../work/search-config.js";
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 /** How long the loop sleeps when nothing is due. */
 export const IDLE_MS = 5_000;
+
+/** The loop's file store: the file gate when HQ_FILES_URL is set, else the folder STORAGE_DIR. Says which, once. */
+export function loopFiles(
+  env: NodeJS.ProcessEnv,
+  say: (line: string) => void,
+  fetchFn?: typeof fetch,
+): FileStore {
+  const gate = env.HQ_FILES_URL?.trim();
+  if (gate) {
+    say("Files: kept in R2 through the file gate of hq-work.");
+    return gateStore(gate, fetchFn);
+  }
+  say("Files: kept in the folder STORAGE_DIR on this machine.");
+  return folderStore(storageDir(env));
+}
+
+/** The "still busy" call when HQ_WORK_KEEP_URL is set, else null. */
+export function loopKeep(
+  env: NodeJS.ProcessEnv,
+  say: (line: string) => void,
+  fetchFn?: typeof fetch,
+): KeepCall | null {
+  const url = env.HQ_WORK_KEEP_URL?.trim();
+  if (url && !/^http:\/\/[a-z0-9.-]+\.internal\/?$/.test(url)) {
+    throw new Error("HQ_WORK_KEEP_URL must be http://<name>.internal (set by the Worker hq-work).");
+  }
+  return url ? keepWhileBusy(url, say, fetchFn ? { fetch: fetchFn } : {}) : null;
+}
 
 export async function workRun(
   env: NodeJS.ProcessEnv,
@@ -82,6 +117,7 @@ export async function workRun(
   };
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
+  let keep: KeepCall | null = null;
   try {
     const data = createData(pool);
     await data.checkLogin();
@@ -93,6 +129,8 @@ export async function workRun(
     }
     const tight = slotsTight(slots.slots, room.free);
     if (tight !== null) say(tight);
+    const files = loopFiles(env, say);
+    keep = loopKeep(env, say);
     const deps = {
       data,
       provider,
@@ -107,10 +145,10 @@ export async function workRun(
       web: {
         config: readWebSearchConfig(),
         serperKey: readSerperKey(env),
-        files: folderStore(storageDir(env)),
+        files,
       },
       // Uploads left sending for 7 days are aborted by the loop.
-      files: folderStore(storageDir(env)),
+      files,
     };
     const ticks = await runPool(deps, {
       slots: slots.slots,
@@ -119,10 +157,12 @@ export async function workRun(
       stop: stop.signal,
       say,
       idleMs: IDLE_MS,
+      ...(keep ? { busy: keep.busy } : {}),
     });
     say(`${ticks} tick(s).`);
     return 0;
   } finally {
+    keep?.stop();
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
     await pool.end();

@@ -80,6 +80,8 @@ export type PoolOptions = {
   graceMs?: number;
   /** Real time, for the cool-down. Tests pass their own. */
   now?: () => number;
+  /** Told the number of tasks running each time it changes (task G7C: the loop's "still busy" call). */
+  busy?: (n: number) => void;
 };
 
 /**
@@ -144,8 +146,10 @@ export async function runPool(deps: LoopDeps, o: PoolOptions): Promise<number> {
       failure ??= { cause };
     });
     running.add(p);
+    o.busy?.(running.size);
     void p.finally(() => {
       running.delete(p);
+      o.busy?.(running.size);
       wakeUp();
     });
   };
