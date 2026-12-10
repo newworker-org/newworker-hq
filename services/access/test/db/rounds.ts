@@ -193,8 +193,9 @@ export function roundTests() {
         message: Record<string, unknown> | null;
         model: string | null;
         error: string | null;
+        reason: string | null;
       }>(
-        `select n, kind, verb, state, target, cost_usd::text, message, model, error
+        `select n, kind, verb, state, target, cost_usd::text, message, model, error, reason
            from run_step where task_id = $1 order by n`,
         [taskId],
       );
@@ -1406,6 +1407,16 @@ export function roundTests() {
         expect(await runRound(root)).toBe("done");
         expect((await taskRow(root))?.handover).toContain("gave no new query");
         expect(planSteps(await stepsOf(root))).toHaveLength(1);
+      });
+
+      it("PLAN keeps no question: the round ends failed with bad_reply, and does not throw (thread J)", async () => {
+        const { id: brain } = await newBrain();
+        const root = await newRound(brain, { depth: "standard" });
+        behave.queries = () => [];
+        expect(await runRound(root)).toBe("failed");
+        const end = (await stepsOf(root)).filter((s) => s.state === "failed").at(-1);
+        expect(end).toMatchObject({ kind: "note", verb: "failed", reason: "bad_reply" });
+        expect(end?.error).not.toContain("The worker's code failed");
       });
 
       it("a Brain with no open question has nothing to plan", async () => {
