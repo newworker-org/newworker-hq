@@ -150,11 +150,12 @@ describe("the dot card", () => {
         .getAllByRole("button")
         .some((b) => b.textContent?.includes("Örnek Kimya")),
     ).toBe(true);
-    expect(within(card).getByRole("button", { name: "Aç" })).toBeTruthy();
-    expect(within(card).getByRole("button", { name: "Sor" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Ayrıntı" })).toBeTruthy();
+    // The quick card holds one way on (part 12): no Sor here.
+    expect(within(card).queryByRole("button", { name: "Sor" })).toBeNull();
   });
 
-  it("opens for the thing behind a bilgi dot tapped on the Map, and Esc lets go", async () => {
+  it("shows the topic's card for a small dot while its facts are not read, and Esc lets go", async () => {
     const { user } = await openMap();
     const kimya = thing("Örnek Kimya");
     const bilgi = Array.from(placed.dots.thing).findIndex(
@@ -166,29 +167,15 @@ describe("the dot card", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Örnek Kimya" })).toBeNull());
   });
 
-  it("shows a hole as an empty place, with no actions", async () => {
+  it("shows a hole as an open question, with no button that leads nowhere new", async () => {
     await openMap();
     const hole = placed.holes[0] as (typeof placed.holes)[number];
     drawn.events?.select(hole.dot);
     const card = await screen.findByRole("region", { name: hole.label });
-    expect(card.textContent).toContain("Bu yer henüz boş.");
-    expect(within(card).queryByRole("button", { name: "Aç" })).toBeNull();
+    expect(card.textContent).toContain("Bu soru henüz cevapsız.");
+    expect(card.textContent).toContain("Bilinmiyor");
+    expect(within(card).queryByRole("button", { name: "Ayrıntı" })).toBeNull();
     expect(within(card).queryByRole("button", { name: "Sor" })).toBeNull();
-  });
-
-  it("Sor opens the one Ask with the thing's name in the field, and sends nothing", async () => {
-    const { user, calls } = await openMap();
-    drawn.events?.select(thing("Örnek Gıda").dot);
-    const card = await screen.findByRole("region", { name: "Örnek Gıda" });
-    await user.click(within(card).getByRole("button", { name: "Sor" }));
-    await waitFor(() =>
-      expect(
-        screen
-          .getAllByRole("textbox")
-          .some((f) => (f as HTMLTextAreaElement).value === "Örnek Gıda hakkında ne biliyoruz?"),
-      ).toBe(true),
-    );
-    expect(calls.some((c) => c.call.includes("/ask"))).toBe(false);
   });
 });
 
@@ -243,13 +230,13 @@ describe("the Map's tools, top right", () => {
   });
 });
 
-describe("Aç and the card", () => {
+describe("Ayrıntı and the card", () => {
   it("shuts the card, keeps the dot selected and sends no select -1", async () => {
     const { user } = await openMap();
     drawn.events?.select(thing("Örnek Kimya").dot);
     const card = await screen.findByRole("region", { name: "Örnek Kimya" });
     drawn.calls.length = 0;
-    await user.click(within(card).getByRole("button", { name: "Aç" }));
+    await user.click(within(card).getByRole("button", { name: "Ayrıntı" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Örnek Kimya" })).toBeNull());
     const side = screen.getByRole("complementary", { name: "Yan panel" });
     expect(within(side).getByRole("heading", { level: 2 }).textContent).toBe("Örnek Kimya");

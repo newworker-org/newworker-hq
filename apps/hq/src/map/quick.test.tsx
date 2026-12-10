@@ -1,0 +1,201 @@
+// The quick card (W4.3): a topic's facts take its small dots, so ten presses on ten dots of one
+// topic open ten different facts; a fact's card has one action that exists today (Düzelt, or
+// Çelişkiyi çöz while an open clash points at it), never Onayla; Ayrıntı opens the sheet.
+
+import { claimSheet, thingSheet } from "@hq/contracts";
+import { screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { brain } from "../test/fixtures.js";
+import { open, type Replies, signedIn } from "../test/open.js";
+import type { MapEvents } from "./BrainMap.js";
+import { factDots } from "./bind.js";
+import { place } from "./place.js";
+import { sampleMap } from "./sample.js";
+
+const drawn = vi.hoisted(() => ({ events: null as MapEvents | null }));
+vi.mock("./BrainMap.js", () => ({
+  createBrainMap: (_c: unknown, _w: unknown, _o: unknown, on: MapEvents) => {
+    drawn.events = on;
+    return {
+      load: () => {},
+      select: (dot: number) => on.select(dot),
+      setFilter: () => {},
+      fit: () => {},
+      focus: () => {},
+      zoom: () => {},
+      setTurn: () => {},
+      setLook: () => {},
+      get turning() {
+        return true;
+      },
+      setPadLeft: () => {},
+      destroy: () => {},
+    };
+  },
+}));
+
+const SLUG = "ornek-danismanlik";
+const base = `GET /api/brains/${SLUG}`;
+const placed = place(sampleMap);
+const ki = placed.things.findIndex((t) => t.name === "Örnek Kimya");
+const kimya = placed.things[ki] as (typeof placed.things)[number];
+const dots = factDots(placed, ki);
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ref = (n: number) => ({
+  id: uuid(5000 + n),
+  kind: "fact",
+  short: `Örnek bilgi ${n}`,
+  trust: "draft",
+});
+// The sheet's first page holds at most 200; the rest is read a page at a time.
+const FIRST = Math.min(dots.length, 200);
+const CUT = "AAAA1";
+const facts = Array.from({ length: FIRST }, (_, n) => ref(n));
+const sheet = thingSheet.parse({
+  thing: {
+    id: kimya.id,
+    name: "Örnek Kimya",
+    type_key: "company",
+    type_label: "Şirket",
+    section_code: "M",
+    kind: "company",
+  },
+  claims: facts,
+  ties: [],
+  open_questions: [{ question_code: "Q1", label: "Örnek soru" }],
+  report: null,
+  claims_next: dots.length > FIRST ? CUT : null,
+});
+const claimOf = (n: number) =>
+  claimSheet.parse({
+    claim: {
+      id: uuid(5000 + n),
+      kind: "fact",
+      short: `Örnek bilgi ${n}`,
+      body: `Örnek Kimya hakkında bilgi ${n}.`,
+      state: "live",
+      trust: "draft",
+      section_code: "M",
+      true_from: null,
+      true_to: null,
+      quote: null,
+      passage: null,
+      source: { id: uuid(9101), title: "Örnek sözleşme.pdf", kind: "file" },
+      check_verdict: null,
+      marks: 0,
+    },
+  });
+const ownBrain = {
+  ...brain,
+  sections: sampleMap.sections.map((s, i) => ({
+    code: s.code,
+    name: s.name,
+    color: s.color,
+    pos: i + 1,
+    us_only: s.us_only,
+    claims: s.claims,
+  })),
+};
+const queue = (items: object[] = []) => [200, { items, next: null }] as const;
+const QUEUE = `GET /api/queue?state=open&brain=${SLUG}&kind=clash&limit=50`;
+
+function openMap(more: Replies = {}) {
+  const replies: Replies = {
+    ...signedIn,
+    [base]: [200, ownBrain],
+    [`${base}/things/${kimya.id}`]: [200, sheet],
+    [QUEUE]: queue(),
+    ...more,
+  };
+  for (const n of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, FIRST])
+    replies[`${base}/claims/${uuid(5000 + n)}`] = [200, claimOf(n)];
+  return open(`/brains/${SLUG}`, replies);
+}
+
+beforeEach(() => {
+  drawn.events = null;
+});
+
+describe("the quick card", () => {
+  it("opens a topic's card with three numbers and Ayrıntı", async () => {
+    openMap();
+    await waitFor(() => expect(drawn.events).not.toBeNull());
+    drawn.events?.select(kimya.dot);
+    const card = await screen.findByRole("region", { name: "Örnek Kimya" });
+    await waitFor(() => expect(card.textContent).toContain("1 açık soru"));
+    expect(card.textContent).toContain(`${kimya.claims} bilgi`);
+    expect(within(card).getByRole("button", { name: "Ayrıntı" })).toBeTruthy();
+  });
+
+  it("gives ten different small dots of one topic ten different facts", async () => {
+    openMap();
+    await waitFor(() => expect(drawn.events).not.toBeNull());
+    expect(dots.length).toBeGreaterThanOrEqual(10);
+    const seen: string[] = [];
+    for (let n = 0; n < 10; n++) {
+      drawn.events?.select(dots[n] as number);
+      const card = await screen.findByRole("region", { name: `Örnek Kimya hakkında bilgi ${n}.` });
+      expect(card.textContent).toContain("Bilgi · Örnek Kimya · Onaysız");
+      expect(card.textContent).toContain("Kaynak: Örnek sözleşme.pdf");
+      seen.push(card.getAttribute("aria-label") ?? "");
+    }
+    expect(new Set(seen).size).toBe(10);
+  });
+
+  it("gives a fact one action, Düzelt, and never Onayla; Ayrıntı opens its sheet", async () => {
+    const page = openMap();
+    await waitFor(() => expect(drawn.events).not.toBeNull());
+    drawn.events?.select(dots[0] as number);
+    const card = await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 0." });
+    const words = within(card)
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+    expect(words).toContain("Düzelt");
+    expect(words).not.toContain("Onayla");
+    expect(words).not.toContain("Çelişkiyi çöz");
+    await page.user.click(within(card).getByRole("button", { name: "Ayrıntı" }));
+    const side = await screen.findByRole("complementary", { name: "Yan panel" });
+    await waitFor(() => expect(side.textContent).toContain("Örnek Kimya hakkında bilgi 0."));
+  });
+
+  it("says Çelişkiyi çöz while an open clash points at the fact", async () => {
+    openMap({
+      [QUEUE]: queue([
+        {
+          id: uuid(8001),
+          kind: "clash",
+          title: "Örnek çelişki",
+          state: "open",
+          created_at: "2026-12-09T10:00:00+03:00",
+          brain: { slug: SLUG, name: "Örnek Danışmanlık" },
+          points_at: { type: "claim", id: uuid(5001) },
+          group_id: uuid(8101),
+        },
+      ]),
+    });
+    await waitFor(() => expect(drawn.events).not.toBeNull());
+    drawn.events?.select(dots[1] as number);
+    const card = await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 1." });
+    expect(await within(card).findByRole("button", { name: "Çelişkiyi çöz" })).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: "Düzelt" })).toBeNull();
+    expect(card.textContent).toContain("Çelişkide");
+  });
+
+  it("reads the next page only when a pressed dot lies past the first", async () => {
+    if (dots.length <= FIRST) return;
+    const page = openMap({
+      [`${base}/things/${kimya.id}/claims?after=${CUT}`]: [
+        200,
+        { claims: [ref(FIRST)], next: null },
+      ],
+    });
+    await waitFor(() => expect(drawn.events).not.toBeNull());
+    drawn.events?.select(dots[0] as number);
+    await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 0." });
+    expect(page.calls.some((c) => c.call.includes("/claims?after="))).toBe(false);
+    drawn.events?.select(dots[FIRST] as number);
+    expect(
+      await screen.findByRole("region", { name: `Örnek Kimya hakkında bilgi ${FIRST}.` }),
+    ).toBeTruthy();
+  });
+});

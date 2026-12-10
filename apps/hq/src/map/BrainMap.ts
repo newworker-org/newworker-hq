@@ -53,6 +53,12 @@ export type MapHandle = {
    * Tazelik step (look.ts freshness), or null for today's colours by area.
    */
   setLook(layers: Layers, fresh: number[] | null): void;
+  /**
+   * Where a card w by h may stand beside a dot, in the Map's own pixels: on the side with fewer
+   * lit dots, clear of the tools at the top and the Ask bar at the foot, inside the Map's box. Null
+   * only when the dot is behind the eye; a dot off screen gets a card held at the box's edge.
+   */
+  cardAt(dot: number, w: number, h: number): { x: number; y: number } | null;
   /** Room kept free on the left for the groups panel, in CSS pixels. */
   setPadLeft(px: number): void;
   destroy(): void;
@@ -177,6 +183,8 @@ export function createBrainMap(
   // The Map's turn: one rotation (turn.ts), so a drag goes all the way round, every way.
   let rot = start();
   let goal: Quaternion | null = null;
+  // The topic whose card already glided the view sideways once.
+  let panned = -1;
   const V = {
     // The speed of a glide after release, in drag pixels a second.
     gx: 0,
@@ -502,7 +510,8 @@ export function createBrainMap(
     const thingOf = D.dots.thing;
     if (V.sel >= 0) {
       const S = V.sel;
-      const h = D.dots.level[S] === 1 ? (thingOf[S] ?? -1) : -1;
+      // A hub or a small dot lights its whole topic (a small dot is one of the topic's facts).
+      const h = (D.dots.level[S] ?? 0) >= 1 ? (thingOf[S] ?? -1) : -1;
       st.fill(0);
       if (h >= 0) for (let i = 0; i < D.dots.n; i++) if (thingOf[i] === h) st[i] = 1;
       for (let q = adj.off[S] ?? 0; q < (adj.off[S + 1] ?? 0); q++) st[adj.nb[q] ?? 0] = 1;
@@ -532,6 +541,7 @@ export function createBrainMap(
   }
 
   function select(i: number, fly = false) {
+    if (i !== V.sel) panned = -1;
     V.sel = i;
     if (i >= 0) V.filt = -1;
     paint();
@@ -868,6 +878,66 @@ export function createBrainMap(
     },
     get turning() {
       return V.turn;
+    },
+    cardAt(dot: number, w: number, h: number) {
+      if (!D) return null;
+      const o = project(at(dot));
+      if (!o) return null;
+      const r = room();
+      // The tools group stands in the top 56 px; a card starts below it.
+      const top = 60;
+      // And it ends above the Ask bar at the foot (about 64 px over the size chart).
+      const foot = r.bottom - 64;
+      const y = Math.min(Math.max(o.y - h / 2, top), Math.max(top, foot - h));
+      const fit = (x: number) => Math.min(Math.max(x, r.left), Math.max(r.left, r.right - w));
+      const sides = [fit(o.x + 18), fit(o.x - 18 - w)];
+      const st = stOf();
+      const lit: { x: number; y: number }[] = [];
+      for (let i = 0; i < D.dots.n; i++) {
+        if ((st[i] ?? 0) < 0.5 || hidden(i)) continue;
+        const p = project(at(i));
+        if (p) lit.push(p);
+      }
+      const score = (x: number) => {
+        let n = 0;
+        for (const p of lit) if (p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h) n++;
+        // Never over the pressed dot itself.
+        if (o.x >= x - 6 && o.x <= x + w + 6 && o.y >= y - 6 && o.y <= y + h + 6) n += 10_000;
+        return n;
+      };
+      if ((D.dots.level[dot] ?? 2) === 1 && lit.length) {
+        // A topic's card stands outside the box of its lit dots, on the side with more room.
+        let lo = o.x;
+        let hi = o.x;
+        for (const p of lit) {
+          lo = Math.min(lo, p.x);
+          hi = Math.max(hi, p.x);
+        }
+        const freeR = r.right - (hi + 18);
+        const freeL = lo - 18 - r.left;
+        const onRight = freeR >= w || (freeL < w && freeR >= freeL);
+        // Neither side has room: once the view has settled, glide it sideways until one does.
+        const settled =
+          Math.abs(V.dist - V.dT) < 1 && Math.hypot(...V.t.map((q, i) => q - (V.tT[i] ?? 0))) < 0.5;
+        if (freeR < w && freeL < w && settled && panned !== dot) {
+          panned = dot;
+          const need = onRight ? w - freeR : -(w - freeL);
+          const side = new Vector3(1, 0, 0).applyQuaternion(rot.clone().invert());
+          const by = need / pxPer();
+          V.tT = [
+            (V.tT[0] ?? 0) + side.x * by,
+            (V.tT[1] ?? 0) + side.y * by,
+            (V.tT[2] ?? 0) + side.z * by,
+          ];
+        }
+        return { x: fit(onRight ? hi + 18 : lo - 18 - w), y };
+      }
+      const [right, left] = sides as [number, number];
+      const sr = score(right);
+      const sl = score(left);
+      // Fewer lit dots wins; a tie goes to the side with more room.
+      const x = sr < sl ? right : sl < sr ? left : r.right - o.x >= o.x - r.left ? right : left;
+      return { x, y };
     },
     setLook(next: Layers, nextFresh: number[] | null) {
       layers = { ...next };

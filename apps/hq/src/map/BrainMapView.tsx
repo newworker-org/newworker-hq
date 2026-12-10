@@ -4,6 +4,7 @@
 // area, bilgi count, ties, Sor). The drawing part (BrainMap.ts, three.js) is loaded with import()
 // after the page shows, so the first screen stays light.
 
+import { useQuery } from "@tanstack/react-query";
 import {
   ChevronRight,
   Crosshair,
@@ -11,20 +12,18 @@ import {
   Layers as LayersIcon,
   ListFilter,
   Maximize,
-  MessageSquare,
-  PanelRightOpen,
   Pause,
   Play,
-  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAsk } from "../ask/store.js";
-import { usePanel } from "../shell/panel.js";
+import { thingQuery } from "../api/queries.js";
 import { Button } from "../ui/parts/Button.js";
 import { Menu } from "../ui/parts/Menu.js";
+import { TRUST_WORD } from "../ui/wordlist.js";
 import type { MapHandle } from "./BrainMap.js";
+import { bind, factDots } from "./bind.js";
 import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
 import {
   type Colouring,
@@ -39,6 +38,7 @@ import {
   saveLayers,
 } from "./look.js";
 import { forView, type Placed, place } from "./place.js";
+import { type FactRef, topicFacts as factsOf, moreFactsQuery, QuickCard } from "./QuickCard.js";
 import { summarise } from "./summarise.js";
 import type { MapReply, MapView } from "./types.js";
 
@@ -110,18 +110,50 @@ export function BrainMapView({ map: whole, view, end }: Props) {
     saveColouring(next);
   };
 
-  // A bilgi dot stands for its thing: the card is the thing's. (call)
+  // A small dot is one fact of its topic and keeps its own card; only a dot of a ball that stands
+  // for many topics (a rest ball) gives the card to the ball.
   const toCard = useCallback(
     (dot: number) => {
       if (dot < 0) return -1;
-      if ((placed.dots.hole[dot] ?? -1) >= 0) return dot;
-      if (placed.dots.level[dot] === 2 && (placed.dots.thing[dot] ?? -1) >= 0) {
-        return placed.things[placed.dots.thing[dot] ?? 0]?.dot ?? dot;
-      }
+      const th = placed.things[placed.dots.thing[dot] ?? -1];
+      if (placed.dots.level[dot] === 2 && th && th.rest > 0) return th.dot;
       return dot;
     },
     [placed],
   );
+
+  // The selected topic's facts, read on selection, take its small dots in order (bind.ts).
+  const topicIndex = selected > 0 ? (placed.dots.thing[selected] ?? -1) : -1;
+  const topicThing = topicIndex >= 0 ? placed.things[topicIndex] : undefined;
+  const realTopic = topicThing && topicThing.rest === 0 ? topicThing : undefined;
+  const need = useMemo(
+    () => (realTopic ? factDots(placed, topicIndex).length : 0),
+    [placed, topicIndex, realTopic],
+  );
+  const slug = whole.brain.slug;
+  const first = useQuery({
+    ...thingQuery(slug, realTopic?.id ?? ""),
+    enabled: realTopic !== undefined,
+  }).data;
+  // The pages after the first are read only when the pressed small dot lies past them.
+  const pressedAt = realTopic ? factDots(placed, topicIndex).indexOf(selected) : -1;
+  const after = first?.claims_next ?? null;
+  const wantMore = after !== null && first !== undefined && pressedAt >= first.claims.length;
+  const more = useQuery({
+    ...moreFactsQuery(slug, realTopic?.id ?? "", after ?? "", need - (first?.claims.length ?? 0)),
+    enabled: wantMore,
+  }).data;
+  const topicFacts = useMemo(() => (first ? factsOf(first, more) : undefined), [first, more]);
+  const bound = useMemo(
+    () =>
+      realTopic && topicFacts
+        ? bind(placed, topicIndex, topicFacts.claims)
+        : new Map<number, FactRef>(),
+    [placed, topicIndex, realTopic, topicFacts],
+  );
+  // The hover tip reads it as it is now: a small dot of the selected topic names its fact.
+  const boundNow = useRef(bound);
+  boundNow.current = bound;
 
   // Load the drawing part once, where WebGL works.
   useEffect(() => {
@@ -164,7 +196,10 @@ export function BrainMapView({ map: whole, view, end }: Props) {
   }, []);
 
   useEffect(() => {
-    handle?.load(placed, (dot) => dotName(map, placed, dot));
+    handle?.load(placed, (dot) => {
+      const fact = boundNow.current.get(dot);
+      return fact ? { name: fact.short, sub: TRUST_WORD[fact.trust] } : dotName(map, placed, dot);
+    });
     setSelected(-1);
     setSheet(false);
     setFilterState(-1);
@@ -201,6 +236,32 @@ export function BrainMapView({ map: whole, view, end }: Props) {
     }
     handle?.select(d, fly);
   };
+  // The quick card stands beside its dot, on the emptier side, inside the Map's box (BrainMap's
+  // cardAt). Its place is written as SVG attributes of a foreignObject: no inline style.
+  const card = useRef<HTMLDivElement>(null);
+  const [cardPos, setCardPos] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (selected < 0 || sheet || !handle?.cardAt) {
+      setCardPos(null);
+      return;
+    }
+    let frame = 0;
+    const step = () => {
+      // The card's whole height, the part a short room hides by scrolling included, so the
+      // card moves up before it starts to scroll.
+      const shown = card.current?.querySelector("section");
+      const body = shown?.querySelector(":scope > div");
+      const h = (shown?.offsetHeight || 240) + (body ? body.scrollHeight - body.clientHeight : 0);
+      const p = handle.cardAt(selected, 320, h);
+      setCardPos((was) =>
+        p && was && Math.abs(was.x - p.x) < 0.5 && Math.abs(was.y - p.y) < 0.5 ? was : p,
+      );
+      frame = requestAnimationFrame(step);
+    };
+    step();
+    return () => cancelAnimationFrame(frame);
+  }, [selected, sheet, handle]);
+
   // The drawing part reports a tap: show the card of the thing behind the dot.
   useEffect(() => {
     if (selected < 0) return;
@@ -450,21 +511,55 @@ export function BrainMapView({ map: whole, view, end }: Props) {
         {end}
       </div>
 
-      {selected >= 0 && !sheet && (
-        <DotCard
-          map={map}
-          placed={placed}
-          dot={selected}
-          onSelect={(d) => select(d, true)}
-          onClose={() => select(-1)}
-          onSheet={() => setSheet(true)}
-          onArea={(i) => {
-            setShut(false);
-            setOpen(i);
-            setFilter(i);
-          }}
-        />
-      )}
+      {selected >= 0 &&
+        !sheet &&
+        (() => {
+          const quick = (
+            <div ref={card} className="flex max-h-full">
+              <QuickCard
+                map={map}
+                placed={placed}
+                dot={selected}
+                fact={bound.get(selected)}
+                topic={realTopic ? topicFacts : undefined}
+                onSelect={(d) => select(d, true)}
+                onClose={() => select(-1)}
+                onSheet={() => setSheet(true)}
+                onArea={(i) => {
+                  setShut(false);
+                  setOpen(i);
+                  setFilter(i);
+                }}
+              />
+            </div>
+          );
+          // Without a place (no drawing, or the dot out of sight) it stands top right.
+          if (!cardPos)
+            return (
+              <div className="absolute top-14 right-gutter z-20 max-[700px]:top-auto max-[700px]:bottom-[100px] max-[700px]:left-gutter">
+                {quick}
+              </div>
+            );
+          return (
+            <svg
+              aria-hidden="false"
+              className="pointer-events-none absolute inset-0 z-20 size-full"
+            >
+              <title>Seçilenin kartı</title>
+              <foreignObject
+                x={Math.round(cardPos.x)}
+                y={Math.round(cardPos.y)}
+                width={320}
+                height={Math.max(
+                  0,
+                  (wrap.current?.clientHeight ?? 0) - Math.round(cardPos.y) - 140,
+                )}
+              >
+                {quick}
+              </foreignObject>
+            </svg>
+          );
+        })()}
 
       {/* Tazelik's key, over the size chart: what each shade means. */}
       {colouring === "tazelik" && (
@@ -532,163 +627,5 @@ export function BrainMapView({ map: whole, view, end }: Props) {
         )}
       </ul>
     </div>
-  );
-}
-
-/** The card of one dot: name, area, bilgi count, ties, and Sor. */
-function DotCard({
-  map,
-  placed,
-  dot,
-  onSelect,
-  onClose,
-  onSheet,
-  onArea,
-}: {
-  map: MapReply;
-  placed: Placed;
-  dot: number;
-  onSelect(dot: number): void;
-  onClose(): void;
-  onSheet(): void;
-  onArea(area: number): void;
-}) {
-  const ask = useAsk();
-  const panel = usePanel();
-  const { name, sub } = dotName(map, placed, dot);
-  const areaIndex = placed.dots.area[dot] ?? -1;
-  const area = placed.areas[areaIndex];
-  const hole = (placed.dots.hole[dot] ?? -1) >= 0;
-  const ti = placed.dots.thing[dot] ?? -1;
-  const thing = ti >= 0 && !hole ? placed.things[ti] : undefined;
-
-  const rest = thing && thing.rest > 0 ? thing : undefined;
-
-  const tied =
-    thing && !rest
-      ? placed.ties
-          .filter((t) => t.a === ti || t.b === ti)
-          .map((t) => ({ other: placed.things[t.a === ti ? t.b : t.a], n: t.n }))
-          .filter((x): x is { other: Placed["things"][number]; n: number } => x.other !== undefined)
-          .sort((x, y) => y.n - x.n || y.other.claims - x.other.claims)
-          .slice(0, 8)
-      : [];
-
-  const sor = () => {
-    // The existing Ask, with the thing's name in the field. Nothing is sent until the person sends it.
-    ask.chooseBrain(map.brain.slug);
-    ask.setDraft(`${name} hakkında ne biliyoruz?`);
-    panel.open("conversation", { text: "" });
-  };
-
-  return (
-    <section
-      aria-label={name}
-      className="absolute top-14 right-gutter z-20 flex max-h-[calc(100%-150px)] w-[270px] flex-col border border-grey-3 bg-grey-1 opacity-[.999] max-[700px]:top-auto max-[700px]:bottom-[100px] max-[700px]:left-gutter max-[700px]:max-h-[46%] max-[700px]:w-auto"
-    >
-      <header className="flex items-start gap-2.5 border-b border-grey-2 py-3 pr-2 pl-3.5">
-        <i
-          aria-hidden="true"
-          className={`mt-1.5 size-2.5 flex-none ${area ? pick(AREA_BG, area.colour) : "bg-paper"}`}
-        />
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-head font-medium">{name}</h2>
-          {sub && <p className="text-num text-grey-5">{sub}</p>}
-        </div>
-        <button
-          type="button"
-          aria-label="Kapat"
-          title="Kapat"
-          onClick={onClose}
-          className="grid size-7 cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper"
-        >
-          <X size={16} strokeWidth={1.4} />
-        </button>
-      </header>
-      <div className="overflow-auto px-3.5 py-3">
-        <p className="mb-3 text-name text-grey-6">
-          {dot === 0 ? (
-            <>
-              <b className="num font-medium text-paper">{fmt(placed.areas.length)}</b> grup,{" "}
-              <b className="num font-medium text-paper">{fmt(map.things.length)}</b> alt grup.
-            </>
-          ) : rest ? (
-            <>
-              Bu alanda <b className="num font-medium text-paper">{fmt(rest.rest)}</b> alt grup daha
-              var, toplam <b className="num font-medium text-paper">{fmt(rest.claims)}</b> bilgi.
-            </>
-          ) : hole ? (
-            "Bu yer henüz boş."
-          ) : thing && thing.claims > 0 ? (
-            <>
-              <b className="num font-medium text-paper">{fmt(thing.claims)}</b> bilgi
-            </>
-          ) : (
-            "Henüz bilgi yok."
-          )}
-        </p>
-        {tied.length > 0 && (
-          <>
-            <h3 className="lbl text-grey-5">Bağlı olduğu</h3>
-            <ul className="mt-1">
-              {tied.map(({ other, n }) => (
-                <li key={other.id}>
-                  <button
-                    type="button"
-                    onClick={() => onSelect(other.dot)}
-                    className="group flex w-full cursor-pointer items-center gap-2.5 py-1 text-name"
-                  >
-                    <i
-                      aria-hidden="true"
-                      className={`size-2 flex-none ${pick(AREA_BG, placed.areas[other.area]?.colour ?? 1)}`}
-                    />
-                    <span className="flex-1 truncate text-left group-hover:underline">
-                      {other.name}
-                    </span>
-                    <span className="num text-grey-5">{fmt(n)} bağ</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </div>
-      {rest && (
-        <footer className="flex gap-1 border-t border-grey-2 px-2 py-1.5">
-          <button
-            type="button"
-            onClick={() => onArea(areaIndex)}
-            className="flex h-[30px] cursor-pointer items-center gap-1.5 border border-grey-3 px-2.5 text-num text-grey-6 hover:bg-grey-2 hover:text-paper"
-          >
-            Alanı göster
-          </button>
-        </footer>
-      )}
-      {!hole && !rest && (
-        <footer className="flex gap-1 border-t border-grey-2 px-2 py-1.5">
-          {thing && (
-            <button
-              type="button"
-              onClick={() => {
-                panel.open("thing", { slug: map.brain.slug, id: thing.id, name: thing.name });
-                onSheet();
-              }}
-              className="flex h-[30px] cursor-pointer items-center gap-1.5 border border-grey-3 px-2.5 text-num text-grey-6 hover:bg-grey-2 hover:text-paper"
-            >
-              <PanelRightOpen size={16} strokeWidth={1.4} />
-              Aç
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={sor}
-            className="flex h-[30px] cursor-pointer items-center gap-1.5 border border-grey-3 px-2.5 text-num text-grey-6 hover:bg-grey-2 hover:text-paper"
-          >
-            <MessageSquare size={16} strokeWidth={1.4} />
-            Sor
-          </button>
-        </footer>
-      )}
-    </section>
   );
 }
