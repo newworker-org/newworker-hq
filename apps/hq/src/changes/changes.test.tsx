@@ -504,7 +504,7 @@ describe("Bekleyen", () => {
   it("shows the set's card in place of the old line and sends Onayla once, then the sentence of a 409", async () => {
     let sends = 0;
     const { user } = open(
-      "/today",
+      "/today?hepsi=1",
       withBrain({
         [FIRST]: [200, queueReply.parse({ items: [item], next: null, next_id: null })],
         [`GET ${base}/changes/${SET}`]: [
