@@ -277,6 +277,9 @@ describe("New Brain", () => {
     // The list is marked old all the same: the bottom strip's numbers ask again at once (W2.1), so
     // Beyinler has the new list when they come back.
     await waitFor(() => expect(count("GET /api/brains")).toBe(2));
+    await jump(user, "Beyinler");
+    await headingIs("Beyinler");
+    expect(count("GET /api/brains")).toBeGreaterThanOrEqual(2);
   });
 
   it("says the name is taken next to the name, until the name is changed", async () => {

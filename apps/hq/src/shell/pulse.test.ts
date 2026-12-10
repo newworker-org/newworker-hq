@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { queuedSum, stuckJobs, waitingNow } from "./Deck.js";
-import type { JobLine } from "./jobs.js";
+import { queuedSum, waitingNow } from "./Deck.js";
 
 const NOW = Date.parse("2026-12-10T20:00:00Z");
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -41,36 +40,5 @@ describe("the strip's wait (GET /api/queues)", () => {
   });
   it("nothing queued: zero and no oldest", () => {
     expect(queuedSum([])).toEqual({ n: 0, oldest: null });
-  });
-});
-
-const job = (id: string, mins: number, by: string | null, state: JobLine["state"] = "running") =>
-  ({
-    id,
-    worker: "reader",
-    kind: "intake",
-    brain: { slug: "ornek-gida", name: "Örnek Gıda" },
-    started_by: by === null ? null : { id: by, name: "Örnek Kişi" },
-    state,
-    wait: null,
-    stop_reason: null,
-    ended_by: null,
-    started_at: ago(60),
-    ended_at: null,
-    cost_usd: null,
-    at: { step_id: id, worker: "reader", state: "running", since: ago(mins), done: 1, total: 3 },
-  }) as unknown as JobLine;
-
-describe("the strip's stuck jobs", () => {
-  it("are the stuck ones that are not the person's own (those are on the left), longest first", () => {
-    const list = stuckJobs(
-      [job("a", 20, "me"), job("b", 12, null), job("c", 3, null), job("d", 40, "other")],
-      NOW,
-      "me",
-    );
-    expect(list.map((j) => j.id)).toEqual(["d", "b"]);
-  });
-  it("a job waiting for a person is not stuck", () => {
-    expect(stuckJobs([job("a", 90, null, "person")], NOW, "me")).toEqual([]);
   });
 });

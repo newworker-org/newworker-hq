@@ -6,8 +6,6 @@
 //             It reads only the latest lines the feed keeps, so it carries no count. A step carries
 //             its verb and its state, not a reason in words: the line says what it knows.
 //   Sırada    (W2.1) per worker, what waits for its turn or its money and the oldest wait (GET /api/queues).
-//   Takıldı   (W2.1) the open jobs that have not moved for STUCK_MINUTES (GET /api/jobs), without the
-//             person's own: those are tiles on the left strip, and the bottom never repeats a tile.
 //   Ekipler   (W2.1) every team of the view, when the strip shows only six of them.
 // A tab whose read has not answered is left out. Left and right arrows, Home and End move between the tabs.
 
@@ -17,7 +15,6 @@ import type { z } from "zod";
 import { workerWord } from "../ui/words.js";
 import { NeedsMark } from "../waiting/Item.js";
 import { age } from "../waiting/words.js";
-import { type JobLine, jobName, minutesStill, tileState } from "./jobs.js";
 import type { LiveStep } from "./liveFeed.js";
 import { hhmm, stepLine } from "./stepLine.js";
 import { type StripTeam, teamLabel } from "./teams.js";
@@ -61,15 +58,23 @@ export const problemWord = (step: LiveStep): string =>
 
 const line = "flex h-row items-center gap-3 border-b border-grey-2 px-gutter last:border-b-0";
 
-/** A team's square: yellow when it waits for a person, grey when it works, hollow when quiet. */
+/** What a team's square means, said on hover. */
+export const TEAM_STATE_WORD: Record<StripTeam["state"], string> = {
+  person: "Sizi bekliyor",
+  working: "Çalışıyor",
+  idle: "Boşta",
+};
+
+/** A team's square, one meaning each: yellow while it works or waits for you (alive), hollow when idle. */
 export function TeamMark({ team }: { team: Pick<StripTeam, "state"> }) {
-  return team.state === "person" ? (
-    <NeedsMark />
-  ) : (
-    <i
-      aria-hidden="true"
-      className={`block size-square flex-none border border-grey-5 ${team.state === "working" ? "bg-grey-5" : ""}`}
-    />
+  return (
+    <span title={TEAM_STATE_WORD[team.state]} className="flex flex-none">
+      {team.state === "idle" ? (
+        <i aria-hidden="true" className="block size-square flex-none border border-grey-5" />
+      ) : (
+        <NeedsMark />
+      )}
+    </span>
   );
 }
 
@@ -90,7 +95,6 @@ function Line({ step, reason = false }: { step: LiveStep; reason?: boolean }) {
 const ALL_TABS = [
   ["now", "Şimdi"],
   ["queued", "Sırada"],
-  ["stuck", "Takıldı"],
   ["stops", "Sorunlar"],
   ["teams", "Ekipler"],
 ] as const;
@@ -119,18 +123,6 @@ export function waitingNow(queues: readonly QueueWait[]): Waiting[] {
 export function queuedSum(queues: readonly QueueWait[]): { n: number; oldest: string | null } {
   const list = waitingNow(queues);
   return { n: list.reduce((sum, w) => sum + w.n, 0), oldest: list[0]?.since ?? null };
-}
-
-/**
- * The stuck jobs the bottom shows: open, not moved for STUCK_MINUTES, and not the person's own (those stand
- * on the left strip). The longest still first.
- */
-export function stuckJobs(jobs: readonly JobLine[], now: number, me?: string): JobLine[] {
-  return jobs
-    .filter(
-      (job) => tileState(job, now) === "stuck" && (me === undefined || job.started_by?.id !== me),
-    )
-    .sort((a, b) => (minutesStill(b, now) ?? 0) - (minutesStill(a, now) ?? 0));
 }
 
 /** The newest step of each task that took a step within RUNNING_MS. `steps` is newest first. */
@@ -171,7 +163,6 @@ export function Deck({
   failed = null,
   wait,
   queues,
-  stuck,
   teams,
   tab: shownTab,
   onTab,
@@ -184,8 +175,6 @@ export function Deck({
   wait?: Pick<Wait, "reason">;
   /** GET /api/queues; no Sırada tab until it answers. */
   queues?: readonly QueueWait[] | undefined;
-  /** The stuck jobs (stuckJobs); no Takıldı tab until GET /api/jobs answers. */
-  stuck?: readonly JobLine[] | undefined;
   /** Every team of the view; the Ekipler tab only when the strip could not show them all. */
   teams?: readonly StripTeam[] | undefined;
   /** The tab, when the strip chooses it (a press on a count opens its list). */
@@ -195,9 +184,7 @@ export function Deck({
   const [ownTab, setOwnTab] = useState<DeckTab>("now");
   const TABS = ALL_TABS.filter(
     ([key]) =>
-      (key !== "queued" || queues !== undefined) &&
-      (key !== "stuck" || stuck !== undefined) &&
-      (key !== "teams" || teams !== undefined),
+      (key !== "queued" || queues !== undefined) && (key !== "teams" || teams !== undefined),
   );
   const wanted = shownTab ?? ownTab;
   const tab: DeckTab = TABS.some(([key]) => key === wanted) ? wanted : "now";
@@ -214,7 +201,6 @@ export function Deck({
   const count: Record<DeckTab, number | null> = {
     now: working.length,
     queued: waiting.reduce((sum, w) => sum + w.n, 0),
-    stuck: stuck?.length ?? null,
     stops: null,
     teams: teams?.length ?? null,
   };
@@ -258,7 +244,7 @@ export function Deck({
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-0 flex-col">
       <div className="flex h-row flex-none items-center border-b border-grey-2 pr-2 pl-gutter">
         <div
           ref={list}
@@ -319,28 +305,8 @@ export function Deck({
               ))}
             </ol>
           ))}
-        {tab === "stuck" &&
-          (stuck === undefined || stuck.length === 0 ? (
-            empty("Takılmış bir iş yok.")
-          ) : (
-            <ol aria-label="Takıldı" className="grid">
-              {stuck.slice(0, DECK_LINES).map((job) => (
-                <li key={job.id} className={line}>
-                  <span className="min-w-0 truncate font-medium">{jobName(job)}</span>
-                  {job.at && (
-                    <span className="min-w-0 truncate text-grey-6">
-                      {workerWord(job.at.worker)}
-                    </span>
-                  )}
-                  <span className="num ml-auto flex-none text-risk">
-                    {minutesStill(job, now) ?? 0} dk
-                  </span>
-                </li>
-              ))}
-            </ol>
-          ))}
         {tab === "teams" && teams !== undefined && (
-          <ol aria-label="Ekipler" className="grid">
+          <ol aria-label="Bütün ekipler" className="grid">
             {teams.map((team) => (
               <li key={team.key} className={line}>
                 <TeamMark team={team} />
