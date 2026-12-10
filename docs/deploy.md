@@ -568,6 +568,39 @@ wake the second and third runner only when page-range tasks wait.)
 
 The prices above are for a runner that never sleeps. With the working-hours timer (12 hours a day, 5 days a week, about 260 hours a month) both cost about a third of that.
 
+## See what the worker loop is doing
+
+Use this when research or file reading does not move. It only reads. It changes nothing and
+prints no name, no text and no address: only counts and times.
+
+1. On GitHub, open Actions, then "deploy", then Run workflow.
+2. Pick the branch `main`. Tick "status only". Run it.
+3. Open the run and read the last step, "Status of the worker loop and the queues".
+
+A normal deploy prints the same lines in that last step, after everything else passed.
+You can also run `pnpm loop:status` on a machine that has `ACCESS_DATABASE_URL`.
+
+What each part means:
+
+- **Worker beats.** A working task rewrites a beat every 5 seconds, and removes it when it
+  ends. "no worker has written a beat in the last 5 minutes" means nothing is working right now,
+  or the loop is stopped. A beat that is old and still there means a task that stopped moving.
+- **Tasks.** How many tasks each worker has in each state. "queued" are waiting, "running" are
+  taken by a runner. "due now" means their time has come. The oldest queued age tells you how
+  long the longest wait is. If the oldest running task says its lease "has run out", the
+  runner that held it is gone, and the next runner takes it again.
+- **Made and ended in the last hour.** How many tasks began, and how many finished (done,
+  failed or stopped) with a step written in that hour. Both at 0 means nothing moved.
+- **Last failed tasks.** The five newest, with the worker, how long ago, and the short reason
+  code from its last step ("no code" when it left none). The words of the failure are never
+  printed.
+- **Files waiting for the file reader.** The tasks of the worker `parser`, by state, and how
+  long the oldest has waited. A growing wait means the file reader is not taking work.
+- **Research rounds.** How many rounds are in each state, and how old the oldest open one is.
+
+If the step cannot read the database, it says so and stops with a red mark. That is the only
+case in which it fails: it reports, it does not judge.
+
 ## What is not proven yet
 
 - The worker loop on Cloudflare. Its image and its Worker were tested on a Linux machine, not

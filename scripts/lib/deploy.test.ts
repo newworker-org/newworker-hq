@@ -772,3 +772,77 @@ describe("the worker loop's secrets", () => {
     }
   });
 });
+
+describe("the status of the worker loop in the deploy workflow", () => {
+  const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
+  const job = workflow.slice(workflow.indexOf("\n  deploy:\n"));
+  const steps = job
+    .slice(job.indexOf("\n    steps:\n") + "\n    steps:\n".length)
+    .split(/\n(?= {6}- )/)
+    .map((text) => ({
+      name: /^ {6}- (?:name: )?(?:uses: |run: )?(.+)$/m.exec(text)?.[1] ?? "",
+      text,
+    }));
+  const KEPT = [
+    "Stop if a secret is missing",
+    "Check the database address",
+    "Status of the worker loop and the queues",
+  ];
+
+  it("has a boolean input status_only, off unless ticked", () => {
+    expect(workflow).toMatch(
+      /\n {6}status_only:\n {8}description: "Only print the status of the worker loop and the queues\. Changes nothing\."\n {8}type: boolean\n {8}default: false\n/,
+    );
+  });
+
+  it("skips every step that changes or deploys anything when status_only is ticked", () => {
+    const skipped = steps.filter((s) => /^ {8}if: \$\{\{ .*!inputs\.status_only/m.test(s.text));
+    const names = skipped.map((s) => s.name);
+    for (const name of [
+      "Check that the R2 bucket is there",
+      "Migrations, on the direct address",
+      "Seed (safe to repeat; keeps routes and budgets as they are)",
+      "The three service logins",
+      "Add a person who may sign in, when one was given",
+      "Build the HQ page",
+      "Hyperdrive and the Worker's settings",
+      "Deploy the Worker",
+      "Deploy the file reader (a container in the EU)",
+      "Deploy the worker loop (a container in the EU)",
+      "Check that Cloudflare Access stands in front",
+      "One real test model call",
+    ]) {
+      expect(names).toContain(name);
+    }
+    // Every other step is checkout, the secret check, setup, the install, the address check or the status.
+    const runs = steps.filter((s) => !skipped.includes(s)).map((s) => s.name);
+    expect(
+      runs.filter((n) => !/^(actions|pnpm)\/(checkout|action-setup|setup-node)@/.test(n)),
+    ).toEqual([
+      "Stop if a secret is missing",
+      "pnpm install --frozen-lockfile",
+      "Check the database address",
+      "Status of the worker loop and the queues",
+    ]);
+    for (const name of KEPT) expect(names).not.toContain(name);
+  });
+
+  it("is the last step, runs only when the steps before it passed, and gets only the two database values", () => {
+    const last = steps[steps.length - 1];
+    expect(last?.name).toBe("Status of the worker loop and the queues");
+    expect(last?.text).not.toMatch(/^ {8}if:/m);
+    expect(last?.text).not.toContain("continue-on-error");
+    expect(last?.text).not.toContain("always()");
+    expect(last?.text).toContain("run: pnpm exec tsx scripts/deploy.ts status");
+    const env = last?.text.slice(last.text.indexOf("env:")) ?? "";
+    expect(env.match(/^ {10}(\w+):/gm)?.map((l) => l.trim())).toEqual([
+      "DATABASE_URL:",
+      "HQ_ACCESS_DB_PASSWORD:",
+    ]);
+  });
+
+  it("keeps the main-only guard and the model try off in a status-only run", () => {
+    expect(workflow).toContain("    if: github.ref == 'refs/heads/main'\n");
+    expect(workflow).toContain(`if: \${{ inputs.model_try && !inputs.status_only }}`);
+  });
+});

@@ -14,6 +14,10 @@
 #      that keeps it running (infra/work/)
 #   7. checks that a visitor without a sign-in is sent to Cloudflare Access
 #   8. only when asked: one real test model call (pnpm model:try)
+#   9. last: the status of the worker loop and the queues, counts and times only (pnpm loop:status)
+#
+# With "status_only" ticked, only the checkout, the secret check, the install, the database
+# address check and step 9 run. Nothing is changed: no migration, seed, login, build or deploy.
 #
 # It runs only from main: picked on any other branch, it stops with a plain message and gets no
 # secret. The secrets are in the environment "production" when the plan has environments, or
@@ -36,6 +40,10 @@ on:
         default: ""
       model_try:
         description: "After the deploy, make one real test model call (pnpm model:try, cap $0.01)"
+        type: boolean
+        default: false
+      status_only:
+        description: "Only print the status of the worker loop and the queues. Changes nothing."
         type: boolean
         default: false
 
@@ -107,6 +115,7 @@ jobs:
 
       # Before anything changes: the Worker's FILES binding needs this bucket (docs/deploy.md).
       - name: Check that the R2 bucket is there
+        if: ${{ !inputs.status_only }}
         working-directory: services/access
         run: |
           pnpm exec wrangler r2 bucket info hq-files --jurisdiction eu > /dev/null || {
@@ -124,16 +133,19 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: Migrations, on the direct address
+        if: ${{ !inputs.status_only }}
         run: pnpm db:migrate
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: Seed (safe to repeat; keeps routes and budgets as they are)
+        if: ${{ !inputs.status_only }}
         run: pnpm db:seed
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: The three service logins
+        if: ${{ !inputs.status_only }}
         run: pnpm db:logins
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -142,12 +154,14 @@ jobs:
           HQ_RECORD_DB_PASSWORD: ${{ secrets.HQ_RECORD_DB_PASSWORD }}
 
       - name: Who may see a passage, stored rows against the rule (0012). Any drift stops the deploy
+        if: ${{ !inputs.status_only }}
         run: pnpm exec tsx scripts/deploy.ts seen-drift
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
 
       - name: Add a person who may sign in, when one was given
+        if: ${{ !inputs.status_only }}
         run: pnpm exec tsx scripts/deploy.ts person
         env:
           # Through the environment, never pasted into the command: a name is text, not code.
@@ -157,9 +171,11 @@ jobs:
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
 
       - name: Build the HQ page
+        if: ${{ !inputs.status_only }}
         run: pnpm --filter @hq/app build
 
       - name: Hyperdrive and the Worker's settings
+        if: ${{ !inputs.status_only }}
         run: pnpm exec tsx scripts/deploy.ts cloudflare
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -171,6 +187,7 @@ jobs:
           CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD || secrets.CF_ACCESS_AUD }}
 
       - name: Deploy the Worker
+        if: ${{ !inputs.status_only }}
         working-directory: services/access
         run: pnpm exec wrangler deploy --config wrangler.deploy.jsonc
         env:
@@ -183,6 +200,7 @@ jobs:
       # a file of this step's own, readable by this user only and removed when the step ends.
       # The Worker hands them to the container when it starts it. They are never in the image.
       - name: Deploy the file reader (a container in the EU)
+        if: ${{ !inputs.status_only }}
         run: |
           folder="$(mktemp -d)"
           trap 'rm -rf "$folder"' EXIT
@@ -207,6 +225,7 @@ jobs:
       # G7E), this step must move before "Deploy the Worker": the Worker then binds a class of
       # hq-work, which must exist first.
       - name: Deploy the worker loop (a container in the EU)
+        if: ${{ !inputs.status_only }}
         run: |
           folder="$(mktemp -d)"
           trap 'rm -rf "$folder"' EXIT
@@ -223,15 +242,24 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Check that Cloudflare Access stands in front
+        if: ${{ !inputs.status_only }}
         run: pnpm exec tsx scripts/deploy.ts front
         env:
           CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN || secrets.CF_ACCESS_TEAM_DOMAIN }}
           CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD || secrets.CF_ACCESS_AUD }}
 
       - name: One real test model call
-        if: ${{ inputs.model_try }}
+        if: ${{ inputs.model_try && !inputs.status_only }}
         run: pnpm exec tsx scripts/deploy.ts model-try
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+      # Last, and only when every step before it passed (or was skipped by status_only). It reads
+      # counts and times and nothing else: no name, no text, no address (pnpm loop:status).
+      - name: Status of the worker loop and the queues
+        run: pnpm exec tsx scripts/deploy.ts status
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}

@@ -1,0 +1,86 @@
+// The text of pnpm loop:status: counts and times in, plain lines out. No database here.
+
+import { describe, expect, it } from "vitest";
+import { age, code, statusLines } from "../src/cli/loop-status.js";
+import type { LoopStatus } from "../src/data/status.js";
+
+const empty: LoopStatus = {
+  beatWindowSeconds: 300,
+  beats: [],
+  tasks: [],
+  queued: { count: 0, due: 0, oldestSeconds: null },
+  oldestRunning: null,
+  createdLastHour: 0,
+  endedLastHour: 0,
+  failed: [],
+  files: { states: [], oldestQueuedSeconds: null },
+  rounds: { states: [], oldestOpenSeconds: null },
+};
+
+describe("loop status lines", () => {
+  it("says plainly that no worker has beaten, also for an empty database", () => {
+    const text = statusLines(empty).join("\n");
+    expect(text).toContain("no worker has written a beat in the last 5 minutes");
+    expect(text).toContain("no task exists");
+    expect(text).toContain("queued: none");
+    expect(text).toContain("running: none");
+    expect(text).toContain("no file task exists");
+    expect(text).toContain("no round exists");
+  });
+
+  it("says it too when every beat is older than the window", () => {
+    const lines = statusLines({
+      ...empty,
+      beats: [{ worker: "reader", rows: 2, secondsSince: 4000 }],
+    });
+    const text = lines.join("\n");
+    expect(text).toContain("no worker has written a beat in the last 5 minutes");
+    expect(text).toContain("reader: last beat 1 h 6 min ago, 2 beat rows");
+  });
+
+  it("prints counts, ages and the lease", () => {
+    const text = statusLines({
+      ...empty,
+      beats: [{ worker: "reader", rows: 1, secondsSince: 7 }],
+      tasks: [
+        { worker: "parser", state: "queued", count: 3 },
+        { worker: "parser", state: "done", count: 9 },
+      ],
+      queued: { count: 3, due: 2, oldestSeconds: 125 },
+      oldestRunning: { ageSeconds: 30, leaseRanOut: true },
+      createdLastHour: 4,
+      endedLastHour: 2,
+      failed: [{ worker: "reader", ageSeconds: 90, reason: "timeout" }],
+      files: { states: [{ state: "queued", count: 3 }], oldestQueuedSeconds: 125 },
+      rounds: { states: [{ state: "running", count: 1 }], oldestOpenSeconds: 61 },
+    }).join("\n");
+    expect(text).not.toContain("no worker has written");
+    expect(text).toContain("reader: last beat 7 s ago, 1 beat row");
+    expect(text).toContain("parser: queued 3, done 9");
+    expect(text).toContain("queued: 3, 2 due now, the oldest 2 min 5 s old");
+    expect(text).toContain("its lease has run out");
+    expect(text).toContain("made in the last hour: 4");
+    expect(text).toContain("reader: 1 min 30 s ago, reason timeout");
+    expect(text).toContain("the oldest waiting is 2 min 5 s old");
+    expect(text).toContain("the oldest open one is 1 min 1 s old");
+  });
+
+  it("prints no free text: a reason or a worker name that is not a plain code is hidden", () => {
+    const text = statusLines({
+      ...empty,
+      beats: [{ worker: "Örnek Şirket A.Ş.", rows: 1, secondsSince: 1 }],
+      failed: [{ worker: "Örnek dosya.pdf", ageSeconds: 1, reason: "Örnek: dosya açılamadı" }],
+    }).join("\n");
+    expect(text).not.toContain("Örnek");
+    expect(text).toContain("reason other");
+    expect(code(null)).toBe("no code");
+    expect(code("hash_mismatch")).toBe("hash_mismatch");
+  });
+
+  it("writes ages in plain words", () => {
+    expect(age(0)).toBe("0 s");
+    expect(age(59)).toBe("59 s");
+    expect(age(3600)).toBe("1 h 0 min");
+    expect(age(90000)).toBe("1 d 1 h");
+  });
+});

@@ -236,6 +236,7 @@ import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import * as shareLinks from "./share-links.js";
 import * as sheets from "./sheets.js";
 import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
+import { loopStatus } from "./status.js";
 import { roomFor, storageUsed } from "./storage.js";
 import { setPaused, workerKnown } from "./switches.js";
 import { teamCounts, teamTasks } from "./teams.js";
@@ -1260,6 +1261,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The drift check of record_seen in one Brain (migration 0012): 0 and 0 when the stored rows hold the rule. */
     seenDrift: (brainId: string) => work(pool, (tx) => seenDrift(tx, brainId)),
     brainsForDrift: () => work(pool, (tx) => brainsForDrift(tx)),
+    /** Counts and times of the worker loop and the queues (pnpm loop:status). No name, no text. */
+    loopStatus: () => work(pool, (tx) => loopStatus(tx)),
     /** The answer, its facts and the gap, and the step that says so: all or none, once per task. */
     writeAnswer: (
       brainId: string,
