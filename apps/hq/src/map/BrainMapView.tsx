@@ -75,19 +75,25 @@ const saveTurn = (on: boolean) => {
 
 /**
  * A topic's facts with trust and source (contract line C2), for Güven and Kaynak: page by page,
- * newest first, until `need` are read or none are left.
+ * newest first, until every fact a dot stands for (`wanted`, in the sheet's order) is found, or
+ * none are left. An empty page ends it even if it names a next one.
  */
-function mapFactsQuery(slug: string, id: string, need: number) {
+function mapFactsQuery(slug: string, id: string, wanted: readonly string[]) {
   return {
-    queryKey: ["brains", slug, "thing", id, "map-facts", need] as const,
-    queryFn: async (): Promise<MapFact[]> => {
+    queryKey: ["brains", slug, "thing", id, "map-facts", wanted.length] as const,
+    queryFn: async ({ signal }: { signal?: AbortSignal }): Promise<MapFact[]> => {
+      const missing = new Set(wanted);
       const out: MapFact[] = [];
       let next: string | null | undefined;
       do {
-        const page = await api.mapFacts(slug, id, next ?? undefined);
-        out.push(...page.facts);
+        const page = await api.mapFacts(slug, id, next ?? undefined, signal);
+        if (page.facts.length === 0) break;
+        for (const f of page.facts) {
+          out.push(f);
+          missing.delete(f.id);
+        }
         next = page.next;
-      } while (next && out.length < need);
+      } while (next && missing.size > 0);
       return out;
     },
     staleTime: 60_000,
@@ -166,20 +172,22 @@ export function BrainMapView({ map: whole, view, end }: Props) {
     [placed, topicIndex, realTopic],
   );
   const slug = whole.brain.slug;
-  const first = useQuery({
+  const firstRead = useQuery({
     ...thingQuery(slug, realTopic?.id ?? ""),
     enabled: realTopic !== undefined,
-  }).data;
+  });
+  const first = firstRead.data;
   // The pages after the first are read only when the pressed small dot lies past them.
   const pressedAt = realTopic ? factDots(placed, topicIndex).indexOf(selected) : -1;
   const after = first?.claims_next ?? null;
   // Güven and Kaynak colour every small dot of the topic, so they read all its pages.
   const wantMore =
     after !== null && first !== undefined && (byFact || pressedAt >= first.claims.length);
-  const more = useQuery({
+  const moreRead = useQuery({
     ...moreFactsQuery(slug, realTopic?.id ?? "", after ?? "", need - (first?.claims.length ?? 0)),
     enabled: wantMore,
-  }).data;
+  });
+  const more = moreRead.data;
   const topicFacts = useMemo(() => (first ? factsOf(first, more) : undefined), [first, more]);
   const bound = useMemo(
     () =>
@@ -190,10 +198,21 @@ export function BrainMapView({ map: whole, view, end }: Props) {
   );
   // Güven and Kaynak: the topic's facts with trust and source. A dot keeps the fact the sheet's
   // order gave it (the card's fact); its colour is that same fact's, found by id.
-  const trustRead = useQuery({
-    ...mapFactsQuery(slug, realTopic?.id ?? "", need),
-    enabled: realTopic !== undefined && byFact,
-  }).data;
+  const wanted = useMemo(() => [...bound.values()].map((f) => f.id), [bound]);
+  const factsRead = useQuery({
+    ...mapFactsQuery(slug, realTopic?.id ?? "", wanted),
+    enabled: realTopic !== undefined && byFact && wanted.length > 0,
+  });
+  const trustRead = factsRead.data;
+  // While a selected topic's facts are read, or when the read failed, the key says so in one line.
+  const failedRead = firstRead.isError || moreRead.isError || factsRead.isError;
+  const noFacts = first !== undefined && first.claims.length === 0;
+  const keyNote =
+    realTopic && byFact && !noFacts && (failedRead || !trustRead)
+      ? failedRead
+        ? "Okunamadı"
+        : "Okunuyor"
+      : null;
   const coloured = useMemo(() => {
     const out = new Map<number, MapFact>();
     if (!byFact || !trustRead) return out;
@@ -613,15 +632,21 @@ export function BrainMapView({ map: whole, view, end }: Props) {
           aria-label="Güven"
           className="absolute bottom-12 left-gutter z-10 flex gap-4 text-num text-grey-5"
         >
-          {(coloured.size > 0
-            ? FACT_TRUST_STEPS
-            : TRUST_STEPS.filter((_, i) => i < 3 || painted?.thing.includes(3))
-          ).map((step, i) => (
-            <li key={step} className="flex items-center gap-1.5">
-              <i aria-hidden="true" className={`size-2 ${TRUST_BG[i]}`} />
-              {step}
-            </li>
-          ))}
+          {keyNote ? (
+            <li>{keyNote}</li>
+          ) : (
+            (coloured.size > 0
+              ? FACT_TRUST_STEPS
+              : TRUST_STEPS.map((word, i) => [i, word] as const).filter(
+                  ([i]) => i < 3 || painted?.thing.includes(3),
+                )
+            ).map(([i, step]) => (
+              <li key={step} className="flex items-center gap-1.5">
+                <i aria-hidden="true" className={`size-2 ${TRUST_BG[i]}`} />
+                {step}
+              </li>
+            ))
+          )}
         </ul>
       )}
       {look === "kaynak" && (
@@ -629,8 +654,8 @@ export function BrainMapView({ map: whole, view, end }: Props) {
           aria-label="Kaynak"
           className="absolute bottom-12 left-gutter z-10 flex gap-4 text-num text-grey-5"
         >
-          {!realTopic ? (
-            <li>{PICK_TOPIC}</li>
+          {!realTopic || keyNote ? (
+            <li>{keyNote ?? PICK_TOPIC}</li>
           ) : (
             <>
               {SOURCE_STEPS.map((step, i) => (

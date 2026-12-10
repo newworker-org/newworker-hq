@@ -5,7 +5,7 @@ import { type MapFact, thingSheet } from "@hq/contracts";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { brain } from "../test/fixtures.js";
-import { open, type Replies, signedIn } from "../test/open.js";
+import { later, open, type Replies, signedIn } from "../test/open.js";
 import type { MapEvents } from "./BrainMap.js";
 import { factDots } from "./bind.js";
 import type { Paint } from "./look.js";
@@ -176,7 +176,7 @@ describe("Güven and Kaynak", () => {
     expect(p.tokens).not.toContain("--nw-risk");
   });
 
-  it("Güven with a topic selected: each dot takes its own fact's trust", async () => {
+  it("Güven with a topic selected: each dot takes its own fact's trust; checked and confirmed share the top", async () => {
     const { user } = openMap();
     await waitFor(() => expect(drawn.events).not.toBeNull());
     await pickView(user, "Güven");
@@ -185,7 +185,7 @@ describe("Güven and Kaynak", () => {
     const p = drawn.paint as Paint;
     expect([0, 1, 2].map((n) => tokenOfDot(p, dots[n] as number))).toEqual([
       "--nw-paper",
-      "--nw-grey-5",
+      "--nw-paper",
       "--nw-grey-3",
     ]);
     const key = screen.getByRole("list", { name: "Güven" });
@@ -193,7 +193,56 @@ describe("Güven and Kaynak", () => {
       within(key)
         .getAllByRole("listitem")
         .map((l) => l.textContent),
-    ).toEqual(["Onaylı", "Denetlendi", "Onaysız"]);
+    ).toEqual(["Denetlendi", "Onaysız"]);
+  });
+
+  it("reads the facts page by page until every bound fact is found", async () => {
+    const CUT = "BBBB1";
+    const half = Math.floor(facts.length / 2);
+    const { user, count } = openMap({
+      [`${base}/map/things/${kimya.id}/facts`]: [200, { facts: facts.slice(0, half), next: CUT }],
+      [`${base}/map/things/${kimya.id}/facts?after=${CUT}`]: [
+        200,
+        { facts: facts.slice(half), next: "BBBB2" },
+      ],
+    });
+    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await pickView(user, "Güven");
+    drawn.events?.select(kimya.dot);
+    // The oldest facts (the sheet's first dots) are on the second page; once all are found it stops.
+    await waitFor(() => expect(drawn.paint?.dot.size).toBe(N));
+    expect(count(`${base}/map/things/${kimya.id}/facts?after=${CUT}`)).toBe(1);
+    expect(count(`${base}/map/things/${kimya.id}/facts?after=BBBB2`)).toBe(0);
+  });
+
+  it("stops on an empty page even if it names a next one", async () => {
+    const { user, count } = openMap({
+      [`${base}/map/things/${kimya.id}/facts`]: [200, { facts: [], next: "BBBB3" }],
+    });
+    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await pickView(user, "Güven");
+    drawn.events?.select(kimya.dot);
+    await waitFor(() => expect(count(`${base}/map/things/${kimya.id}/facts`)).toBe(1));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(count(`${base}/map/things/${kimya.id}/facts?after=BBBB3`)).toBe(0);
+  });
+
+  it("says Okunuyor while a selected topic's facts are read, and Okunamadı when the read fails", async () => {
+    const slow = later();
+    const { user } = openMap({ [`${base}/map/things/${kimya.id}/facts`]: slow.reply });
+    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await pickView(user, "Kaynak");
+    drawn.events?.select(kimya.dot);
+    await waitFor(() =>
+      expect(screen.getByRole("list", { name: "Kaynak" }).textContent).toBe("Okunuyor"),
+    );
+    slow.answer(500, { error: "internal" });
+    await waitFor(() =>
+      expect(screen.getByRole("list", { name: "Kaynak" }).textContent).toBe("Okunamadı"),
+    );
+    await pickView(user, "Güven");
+    expect(screen.getByRole("list", { name: "Güven" }).textContent).toBe("Okunamadı");
+    expect(drawn.paint?.dot.size).toBe(0);
   });
 
   it("Kaynak: grey at rest; a selected topic's dots by source, a fact with no source hollow", async () => {

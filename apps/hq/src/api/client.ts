@@ -130,10 +130,14 @@ export async function ask<T>(
     /** A call that must outlive the page (a decision held while the person leaves). */
     keepalive?: boolean;
   },
+  /** The caller's own stop (a query's abort signal): it stops the call as the time limit does. */
+  stop?: AbortSignal,
 ): Promise<T> {
   let reply: Response;
   let data: unknown;
   const limit = new AbortController();
+  if (stop?.aborted) limit.abort();
+  stop?.addEventListener("abort", () => limit.abort(), { once: true });
   const timer = setTimeout(() => limit.abort(), send?.limitMs ?? TIME_LIMIT_MS);
   try {
     reply = await fetch(`/api${path}`, {
@@ -260,10 +264,15 @@ export const api = {
   },
   // One topic's facts, compact, for the Map's dots (contract line C2): trust and source, newest
   // first, up to 500 a page. The cursor is only ever one the service sent.
-  mapFacts: async (slug: string, id: string, after?: string) => {
+  mapFacts: async (slug: string, id: string, after?: string, stop?: AbortSignal) => {
     brainSlug(slug);
     const tail = after === undefined ? "" : `?after=${cursorOf(after)}`;
-    return ask(mapFactsReply, `/brains/${slug}/map/things/${anId(id)}/facts${tail}`);
+    return ask(
+      mapFactsReply,
+      `/brains/${slug}/map/things/${anId(id)}/facts${tail}`,
+      undefined,
+      stop,
+    );
   },
   // The company card and the phase, for the Brain bar (page 5a, task 1).
   card: async (slug: string) => {

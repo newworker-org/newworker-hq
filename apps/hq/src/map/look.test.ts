@@ -126,10 +126,14 @@ describe("the paint of a view", () => {
     const facts = new Map([
       [dots[0] as number, fact("confirmed", null)],
       [dots[1] as number, fact("draft", null)],
+      [dots[2] as number, fact("checked", null)],
     ]);
     const p = paint("güven", placed, byId, facts, NOW);
     expect(p?.tokens[p.dot.get(dots[0] as number) as number]).toBe("--nw-paper");
     expect(p?.tokens[p.dot.get(dots[1] as number) as number]).toBe("--nw-grey-3");
+    expect(p?.tokens[p.dot.get(dots[2] as number) as number]).toBe("--nw-paper");
+    // The no-count step stays visible on night.
+    expect(p?.tokens[3]).toBe("--nw-grey-4");
     expect(p?.hollow.size).toBe(0);
   });
 

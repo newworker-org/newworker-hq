@@ -122,8 +122,8 @@ export type Paint = {
 };
 
 /** Güven's three steps, most checked first, and a fourth for a topic with no count. One grey scale to paper. */
-export const TRUST_TOKENS = ["--nw-paper", "--nw-grey-5", "--nw-grey-3", "--nw-grey-2"] as const;
-export const TRUST_BG = ["bg-paper", "bg-grey-5", "bg-grey-3", "bg-grey-2"] as const;
+export const TRUST_TOKENS = ["--nw-paper", "--nw-grey-5", "--nw-grey-3", "--nw-grey-4"] as const;
+export const TRUST_BG = ["bg-paper", "bg-grey-5", "bg-grey-3", "bg-grey-4"] as const;
 /** At rest: the share of a topic's facts that are checked or confirmed. */
 export const TRUST_STEPS = [
   "Çoğu denetlendi",
@@ -131,8 +131,12 @@ export const TRUST_STEPS = [
   "Azı denetlendi",
   "Sayı yok",
 ] as const;
-/** A selected topic's dots: each fact's own trust, in the same three steps (keys.ts names them). */
-export const FACT_TRUST: Record<MapFact["trust"], number> = { confirmed: 0, checked: 1, draft: 2 };
+/**
+ * A selected topic's dots: each fact's own trust, in the same steps (keys.ts names them). Checked
+ * and confirmed both take the top step, as `checked` counts both at rest, so a fully checked topic
+ * keeps its paper when it is selected; a draft takes the lowest.
+ */
+export const FACT_TRUST: Record<MapFact["trust"], number> = { confirmed: 0, checked: 0, draft: 2 };
 
 /** Which Güven step a topic falls in: 0 most (two thirds or more), 1 some (a third or more), 2 few; 3 no count. */
 export function trustStep(checked: number | undefined, claims: number): number {
