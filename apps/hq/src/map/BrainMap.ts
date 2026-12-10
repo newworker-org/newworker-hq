@@ -174,6 +174,8 @@ export function createBrainMap(
   let adj: { off: Uint32Array; nb: Uint32Array } | null = null;
   let r3 = 400;
   let labels: {
+    /** A plate of the page's ground behind the name, so it reads over dots (part 13). */
+    plate: SVGRectElement;
     el: SVGTextElement;
     w: number;
     p?: Vec;
@@ -387,6 +389,13 @@ export function createBrainMap(
     return one(el.textContent);
   }
 
+  function makePlate(): SVGRectElement {
+    const plate = document.createElementNS(SVGNS, "rect");
+    plate.setAttribute("class", "fill-night");
+    plate.setAttribute("visibility", "hidden");
+    return plate;
+  }
+
   function makeLabels() {
     gLabels.replaceChildren();
     labels = [];
@@ -415,9 +424,11 @@ export function createBrainMap(
       const el = document.createElementNS(SVGNS, "text");
       el.dataset.fill = colourClass(AREA_FILL, A.colour);
       el.setAttribute("class", `lbl ${el.dataset.fill}`);
-      gLabels.append(el);
+      const plate = makePlate();
+      gLabels.append(plate, el);
       labels.push({
         el,
+        plate,
         w: setText(el, A.name, 200),
         p: c.map((x) => x + (x / l) * far * 0.9) as Vec,
         area: ai,
@@ -431,8 +442,15 @@ export function createBrainMap(
       .forEach((t) => {
         const el = document.createElementNS(SVGNS, "text");
         el.setAttribute("class", "fill-grey-6 text-num");
-        gLabels.append(el);
-        labels.push({ el, w: setText(el, t.name, 180), dot: t.dot, r: t.r * (430 / P.radius) });
+        const plate = makePlate();
+        gLabels.append(plate, el);
+        labels.push({
+          el,
+          plate,
+          w: setText(el, t.name, 180),
+          dot: t.dot,
+          r: t.r * (430 / P.radius),
+        });
       });
   }
 
@@ -771,8 +789,13 @@ export function createBrainMap(
       if (box) {
         L.el.setAttribute("x", String(Math.round(box.x)));
         L.el.setAttribute("y", String(Math.round(box.y + LABEL_H - 3)));
+        L.plate.setAttribute("x", String(Math.round(box.x) - 3));
+        L.plate.setAttribute("y", String(Math.round(box.y) - 2));
+        L.plate.setAttribute("width", String(Math.round(L.w) + 6));
+        L.plate.setAttribute("height", String(LABEL_H + 4));
       }
       L.el.setAttribute("visibility", box ? "visible" : "hidden");
+      L.plate.setAttribute("visibility", box ? "visible" : "hidden");
     }
   }
 

@@ -98,16 +98,18 @@ export function QuickCard({
   const thing = ti >= 0 ? placed.things[ti] : undefined;
   const rest = thing && thing.rest > 0 ? thing : undefined;
 
-  // Up to three ties of the topic, from the Map's own lines (the same as Gruplar shows).
-  const tied =
+  // Up to three linked topics, from the Map's own lines (the same as Gruplar shows). The head's
+  // count, the list and the lit lines are one number: each linked topic once (part 13).
+  const allTied =
     thing && !rest
       ? placed.ties
           .filter((t) => t.a === ti || t.b === ti)
           .map((t) => ({ other: placed.things[t.a === ti ? t.b : t.a], n: t.n }))
           .filter((x): x is { other: Placed["things"][number]; n: number } => x.other !== undefined)
           .sort((x, y) => y.n - x.n || y.other.claims - x.other.claims)
-          .slice(0, 3)
       : [];
+  const tied = allTied.slice(0, 3);
+  const moreTied = allTied.length - tied.length;
 
   const openThing = () => {
     if (!thing) return;
@@ -117,7 +119,7 @@ export function QuickCard({
 
   const ties = tied.length > 0 && (
     <ul aria-label="Bağlı olduğu" className="mt-1">
-      {tied.map(({ other, n }) => (
+      {tied.map(({ other }) => (
         <li key={other.id} className="flex items-center gap-2">
           <i
             aria-hidden="true"
@@ -130,9 +132,9 @@ export function QuickCard({
             onPress={() => onSelect(other.dot)}
             className="min-w-0 flex-1 justify-start border-transparent px-1"
           />
-          <span className="num text-grey-5">{fmt(n)} bağ</span>
         </li>
       ))}
+      {moreTied > 0 && <li className="mt-1 text-grey-5">ve {fmt(moreTied)} konu daha</li>}
     </ul>
   );
 
