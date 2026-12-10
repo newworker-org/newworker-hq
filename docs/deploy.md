@@ -609,6 +609,44 @@ What each part means:
 If the step cannot read the database, it says so and stops with a red mark. That is the only
 case in which it fails: it reports, it does not judge.
 
+## The watcher: an e-mail when the house stops
+
+The Worker `hq-watch` (infra/watch/) asks the HQ every 5 minutes, day and night, "are you well?"
+(the address `/api/health`). The HQ answers by reading its database: has the worker loop beaten in
+the last 15 minutes, has the file reader, is there work waiting that nothing takes (for example
+work whose worker has no current card, as on 10 Dec). The loop and the file reader are only
+judged on weekdays from 08:15 to 20:00 Istanbul, when they are kept awake. When something is
+wrong, or the HQ or its database does not answer at all, the watcher sends the founders one
+e-mail with a fixed line and the HQ's address. Never a Brain, a name or a text. It sends again
+after 6 hours if it still holds, and one line when all is well again.
+
+What you set up once, by hand (about 10 minutes):
+
+1. Cloudflare, your account, then **Email**, then **Email Routing** for `newworker.site`:
+   turn it on if it is off. Under **Destination addresses**, add each founder's address. Each
+   founder gets a mail from Cloudflare and clicks its link. Cloudflare sends only to verified
+   addresses.
+2. In the same place, **Email Sending** (Cloudflare may call it "Send emails"): onboard
+   `newworker.site` as a sender domain, so the watcher may send from an address on it, such as
+   `alarm@newworker.site`. Cloudflare adds the DNS lines it needs; follow its screen.
+3. GitHub, the repository, **Settings**, **Secrets and variables**, **Actions**, tab
+   **Variables** (not Secrets: these are not secret):
+   - `HQ_ALARM_TO`: the founders' addresses, comma-separated, as verified in step 1.
+   - `HQ_ALARM_FROM`: the sender address of step 2, for example `alarm@newworker.site`.
+4. Run "deploy" as usual. The step "Deploy the outside watcher (hq-watch)" puts it live.
+
+Without step 3 the watcher still checks, and the deploy run shows a yellow warning. In the
+Worker's log (Cloudflare, Workers, `hq-watch`, Logs) every check says what it found, and when
+it should have sent and could not: `watch: NOT SENT, no sender is set (missing: ...)`.
+
+To try it once: on a weekday in the awake hours, with no other work, the loop's beat stops when
+the loop does. Within 15 to 20 minutes the founders get "HQ: İşçi döngüsü 15 dakikadır sinyal
+vermiyor."
+
+Cost: a Cron Trigger and one small Durable Object, a few cents a month at most on Workers Paid.
+It is on the same Cloudflare account as the HQ: if Cloudflare itself is down, the watcher is
+down too.
+
 ## What is not proven yet
 
 - The worker loop on Cloudflare. Its image and its Worker were tested on a Linux machine, not

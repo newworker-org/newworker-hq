@@ -1,0 +1,45 @@
+// The outside watcher: the Worker hq-watch (host.ts, watch.ts). docs/deploy.md says how it goes live.
+//
+// Every 5 minutes, day and night, it asks the HQ's health address through a service binding (no public address, no
+// Cloudflare Access in between) and e-mails the founders when an alarm holds or the HQ does not answer. It is a Worker
+// of its own so that it does not die with the HQ. It runs on the same Cloudflare account: an outage of Cloudflare
+// itself silences both (page 7 asks only that it sit outside the HQ).
+//
+// No address and no secret in this file. The deploy workflow passes the two addresses as variables from GitHub
+// (WATCH_ALARM_TO, WATCH_ALARM_FROM; docs/deploy.md). Cloudflare sends only to addresses verified in Email Routing,
+// from a domain onboarded to Email Sending. Unset: the watcher checks, and its log says plainly that nothing was sent.
+//
+// Read on 2026-12-10: developers.cloudflare.com/email-routing/email-workers/send-email-workers/ (the send_email
+// binding and env.EMAIL.send({ to, from, subject, text })).
+{
+  "$schema": "../../services/access/node_modules/wrangler/config-schema.json",
+  "name": "hq-watch",
+  "main": "host.ts",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["*/5 * * * *"] },
+  // The HQ itself: the access Worker, called on its health address only.
+  "services": [{ "binding": "HQ", "service": "hq-access" }],
+  "send_email": [{ "name": "EMAIL" }],
+  "durable_objects": { "bindings": [{ "name": "WATCH_LOG", "class_name": "WatchLog" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WatchLog"] }],
+  // Not secret. WATCH_ALARM_TO and WATCH_ALARM_FROM come from the deploy (--var), never from this file.
+  "vars": { "WATCH_HQ_URL": "https://hq.newworker.site" },
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  // Staging (docs/deploy.md, "Staging"): its own watcher of the staging HQ. Every key is written again.
+  "env": {
+    "staging": {
+      "name": "hq-watch-staging",
+      "workers_dev": false,
+      "preview_urls": false,
+      "triggers": { "crons": ["*/5 * * * *"] },
+      "services": [{ "binding": "HQ", "service": "hq-access-staging" }],
+      "send_email": [{ "name": "EMAIL" }],
+      "durable_objects": { "bindings": [{ "name": "WATCH_LOG", "class_name": "WatchLog" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WatchLog"] }],
+      "vars": { "WATCH_HQ_URL": "https://hq-staging.newworker.site" },
+      "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+    }
+  }
+}
