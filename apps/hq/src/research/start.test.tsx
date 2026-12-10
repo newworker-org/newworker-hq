@@ -162,19 +162,22 @@ describe("the body", () => {
     expect(await screen.findByText("Onaylı alan: değişmez.")).toBeTruthy();
     await press(user);
     await waitFor(() => expect(sent(calls, RESEARCH)).toEqual([{ depth: "standard" }]));
+  });
 
+  it("stops on a label written twice", async () => {
+    const { user, calls } = window_(ok, here, holding(card([])));
+    await screen.findByLabelText(/Web adresi/);
     await user.click(screen.getByRole("button", { name: "Alan ekle" }));
     await user.click(screen.getByRole("button", { name: "Alan ekle" }));
     const labels = screen.getAllByLabelText("Alan");
     const values = screen.getAllByLabelText("Değer");
-    await user.clear(labels[0] as HTMLElement);
     await user.type(labels[0] as HTMLElement, "Ürün");
     await user.type(values[0] as HTMLElement, "a");
     await user.type(labels[1] as HTMLElement, " ürün ");
     await user.type(values[1] as HTMLElement, "b");
     await press(user);
     expect(await screen.findByText("Bu alan iki kez yazıldı.")).toBeTruthy();
-    expect(sent(calls, RESEARCH)).toHaveLength(1);
+    expect(sent(calls, RESEARCH)).toHaveLength(0);
   });
 
   it("neither checks nor sends the card's own address when it is left as it is", async () => {
@@ -248,9 +251,11 @@ describe("a new company", () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(`/brains/${sample.created.slug}`),
     );
+    // The address that opened the window is replaced: Back does not open it again.
+    expect(router.history.length).toBe(1);
   });
 
-  it("says the start once on the new Brain's page", async () => {
+  it("says the start once, where it was pressed, and not again on the Brain's page", async () => {
     const slug = sample.created.slug;
     const { user, router } = open("/brains?arastir=1", {
       ...signedIn,
@@ -258,16 +263,20 @@ describe("a new company", () => {
       [`POST /api/brains/${slug}/research`]: [202, { task_id: TASK }],
       [`GET /api/brains/${slug}`]: [200, { ...sample.brain, brain: sample.created }],
     });
+    const said = () =>
+      screen
+        .queryAllByRole("status", { hidden: true })
+        .filter((n) => n.textContent === "Araştırma başladı: Standart, 14 soru.").length;
     await user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Sigorta");
     await press(user);
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/brains/${slug}`));
-    await waitFor(() =>
-      expect(
-        screen
-          .getAllByRole("status", { hidden: true })
-          .some((n) => n.textContent === "Araştırma başladı: Standart, 14 soru."),
-      ).toBe(true),
-    );
+    // The window stays on the job it started.
+    expect(await screen.findByRole("heading", { name: "Araştırma başladı" })).toBeTruthy();
+    // The line under the title does not say the title again.
+    expect(within(screen.getByRole("dialog")).getByText("Standart, 14 soru.")).toBeTruthy();
+    await waitFor(() => expect(said()).toBe(1));
+    await act(() => router.navigate({ to: "/brains/$slug", params: { slug } }));
+    await screen.findByRole("button", { name: "Araştır" });
+    expect(said()).toBe(0);
   });
 
   it("asks for a name, and says when it is taken", async () => {
@@ -317,7 +326,7 @@ describe("the cap line", () => {
     expect(screen.getAllByText("Bu ay yer yok")).toHaveLength(2);
     // The chosen Standart gave way to the one that fits.
     expect(screen.getByRole("radio", { name: /Hafif/ })).toHaveProperty("checked", true);
-    expect(screen.getByText("Bu tur en çok 3.00 $ harcar. Bu ay kalan: 10.00 $.")).toBeTruthy();
+    expect(screen.getByText("Bu tur en çok 3,00 $ harcar. Bu ay kalan: 10,00 $.")).toBeTruthy();
   });
 
   it("says the month is full and draws no Başlat when no depth fits", async () => {
@@ -374,7 +383,9 @@ describe("where it opens", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByText("Araştırma · Örnek Danışmanlık")).toBeNull());
     await user.keyboard("b");
+    // While the Brain's team has one job, İş ver opens straight on its ask: a list of one is a press for nothing.
     expect(await screen.findByText("Araştırma · Örnek Danışmanlık")).toBeTruthy();
+    expect(screen.queryByText("İş ver · Örnek Danışmanlık")).toBeNull();
   });
 
   it("is not on our own Brain, a sector Brain or an archived Brain", async () => {
@@ -400,6 +411,154 @@ describe("where it opens", () => {
     const button = screen.getByRole("button", { name: "Yeni araştırma", hidden: true });
     expect(within(document.body).getByRole("dialog")).toBeTruthy();
     expect(button).toBeTruthy();
+  });
+});
+
+describe("the end", () => {
+  const done = {
+    task_id: TASK,
+    depth: "standard",
+    state: "done",
+    started_at: "2026-12-10T10:00:00Z",
+    questions_asked: 14,
+    questions_answered: 14,
+    pages_read: 212,
+    new_claims: 38,
+    gaps_left: 4,
+    make_deck: false,
+    cost_usd: 3.1,
+  };
+  /** A Brain page where the round started by Başlat is done at once, its job with or without a report. */
+  function ended(report: boolean) {
+    let started = false;
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    return open(`/brains/${BRAIN}`, {
+      ...signedIn,
+      [ROUNDS]: () => json({ rounds: started ? [done] : [] }),
+      [RESEARCH]: () => {
+        started = true;
+        return new Response(JSON.stringify({ task_id: TASK }), { status: 202 });
+      },
+      "GET /api/jobs": () =>
+        json({
+          jobs: started
+            ? [
+                {
+                  id: TASK,
+                  worker: "research-plan",
+                  kind: "research",
+                  brain: { slug: BRAIN, name: "Örnek Danışmanlık" },
+                  started_by: { id: sample.me.person.id, name: "Örnek Kişi" },
+                  state: "done",
+                  wait: null,
+                  at: null,
+                  stop_reason: null,
+                  ended_by: null,
+                  started_at: "2026-12-10T10:00:00Z",
+                  ended_at: "2026-12-10T10:20:00Z",
+                  cost_usd: 3.1,
+                  result: report
+                    ? { kind: "report", id: "00000000-0000-4000-8000-0000000000cc" }
+                    : null,
+                },
+              ]
+            : [],
+        }),
+    });
+  }
+
+  it("ends on what was made: the line, Raporu aç first, Haritada gör second", async () => {
+    const { user, router } = ended(true);
+    await user.click(await screen.findByRole("button", { name: "Araştır" }));
+    await press(user);
+    expect(await screen.findByRole("heading", { name: "Araştırma bitti" })).toBeTruthy();
+    expect(
+      screen.getByText("Örnek Danışmanlık Beyni 38 yeni bilgi öğrendi. 4 soru açık kaldı."),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole("dialog")).queryByText("Araştırma başladı: Standart, 14 soru."),
+    ).toBeNull();
+    const open = await screen.findByRole("button", { name: "Raporu aç" });
+    const map = screen.getByRole("button", { name: "Haritada gör" });
+    expect(open.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Tamam" })).toBeNull();
+    await user.click(open);
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/brains/${BRAIN}/reports`));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("without a report yet, Haritada gör is the one way on", async () => {
+    const { user } = ended(false);
+    await user.click(await screen.findByRole("button", { name: "Araştır" }));
+    await press(user);
+    expect(await screen.findByRole("heading", { name: "Araştırma bitti" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Haritada gör" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Raporu aç" })).toBeNull();
+  });
+
+  it("shows what the money buys before Başlat: the four steps, the gate and the draft", async () => {
+    window_({}, here);
+    await screen.findByRole("button", { name: "Başlat" });
+    for (const text of [
+      "Ara",
+      "Oku",
+      "Yaz",
+      "Denetle",
+      "siz onaylamadan dışarı çıkmaz",
+      "Taslak rapor",
+    ])
+      expect(screen.getByText(text)).toBeTruthy();
+  });
+});
+
+describe("one job, two ways in", () => {
+  /** What the window shows of the job it started: its state, question and steps from İstek on. */
+  const job = () => {
+    const flow = document.querySelector('[data-part="flow"]') as HTMLElement;
+    const steps = [...flow.querySelectorAll("li")].map((li) =>
+      (li.textContent ?? "").replace(/^\d+/, ""),
+    );
+    return {
+      state: flow.dataset.flow,
+      question: within(flow).getByRole("heading", { level: 3 }).textContent,
+      steps: steps.slice(steps.findIndex((s) => s.startsWith("İstek"))),
+    };
+  };
+
+  it("starts the same round from İş ver and from Beyinler", async () => {
+    const fromTeam = open(`/brains/${BRAIN}`, {
+      ...signedIn,
+      [ROUNDS]: [200, { rounds: [] }],
+      [RESEARCH]: [202, { task_id: TASK }],
+    });
+    await screen.findByRole("button", { name: "Araştır" });
+    await fromTeam.user.keyboard("b");
+    await screen.findByText("Araştırma · Örnek Danışmanlık");
+    await press(fromTeam.user);
+    await screen.findByRole("heading", { name: "Araştırma başladı" });
+    // While it runs, the one way out is to fold it.
+    expect(screen.queryByRole("button", { name: "Beyni aç" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tamam" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Sola al" }).length).toBeGreaterThan(0);
+    const first = job();
+    const firstBody = sent(fromTeam.calls, RESEARCH);
+    cleanup();
+
+    const slug = sample.created.slug;
+    const fromBrains = open("/brains?arastir=1", {
+      ...signedIn,
+      "POST /api/brains": [201, { brain: sample.created }],
+      [`POST /api/brains/${slug}/research`]: [202, { task_id: TASK }],
+    });
+    await fromBrains.user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Sigorta");
+    await press(fromBrains.user);
+    await screen.findByRole("heading", { name: "Araştırma başladı" });
+    const second = job();
+
+    expect(firstBody).toEqual([{ depth: "standard" }]);
+    expect(sent(fromBrains.calls, `POST /api/brains/${slug}/research`)).toEqual(firstBody);
+    expect(second).toEqual(first);
+    expect(first.state).toBe("running");
   });
 });
 

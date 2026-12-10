@@ -104,6 +104,12 @@ export const API_ERROR_CODES = [
   "too_many_requests",
   // Contract yes of 10 Dec, line 23 (migration 0040): a note to, or an end of, a job that has already ended.
   "job_ended",
+  // Contract line C3 (migration 0043): refusals of an act on a fact, and of its Geri al.
+  "own_fact",
+  "in_queue",
+  "not_live",
+  "no_change",
+  "not_undoable",
   // Contract line CA3 (10 Dec): "Tekrar dene" on a job that is not stuck, or whose open steps a runner holds.
   "not_stuck",
   "held",
@@ -692,6 +698,8 @@ export const claimSheet = z.object({
     source: sourceRef.nullable(),
     check_verdict: z.enum(["holds", "broken", "not_sure"]).nullable(),
     marks: count,
+    /** C3: true when the asker wrote this fact, so Onayla is not offered (it would answer 409 own_fact; Yanlış stays open to the writer). Optional. */
+    mine: z.boolean().optional(),
   }),
 });
 export const recordSheet = z.object({

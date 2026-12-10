@@ -328,14 +328,28 @@ describe("the writer is never the approver (0006)", () => {
     expect(claimProblems({ ...fact, trust: "checked" })).toHaveLength(1);
   });
 
-  it("confirmed needs a person who did not write it", () => {
-    const told = { ...fact, origin: "hand", created_by: id(9), trust: "confirmed" } as const;
+  it("confirmed needs a person; a person may confirm their own fact, never one an agent wrote (0047)", () => {
+    const told = {
+      ...fact,
+      origin: "hand",
+      worker: null,
+      created_by: id(9),
+      trust: "confirmed",
+    } as const;
     expect(
       claimProblems({ ...told, confirmed_by: id(10), confirmed_at: new Date(2026, 10, 27) }),
     ).toEqual([]);
     expect(
       claimProblems({ ...told, confirmed_by: id(9), confirmed_at: new Date(2026, 10, 27) }),
-    ).toEqual(["The person who wrote a claim cannot confirm it."]);
+    ).toEqual([]);
+    expect(
+      claimProblems({
+        ...told,
+        worker: "reader",
+        confirmed_by: id(9),
+        confirmed_at: new Date(2026, 10, 27),
+      }),
+    ).toEqual(["A claim an agent wrote is never confirmed by its writer."]);
     expect(claimProblems({ ...told, confirmed_by: null, confirmed_at: null })).toHaveLength(1);
     expect(claimProblems({ ...told, confirmed_by: id(10), confirmed_at: null })).toHaveLength(1);
   });
