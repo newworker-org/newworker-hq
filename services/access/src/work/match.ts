@@ -126,8 +126,9 @@ function grams(name: string): string[] {
 export type NameIndex = {
   /** Candidate pairs of ids of one class: the names are equal, or one name lies inside the other. */
   pairs: { a: string; b: string; equal: boolean }[];
-  /** The work done: one for each lookup of a name part, and one for each thing a lookup gave. It grows with
-   * the names and their parts, never with all pairs, and the tests hold it to that instead of a time. */
+  /** The work done: one for each thing sorted into its class, one for each lookup of a name part, and one for
+   * each thing a lookup gave. It grows with the names and their parts, never with all pairs, and the tests hold
+   * it to that instead of a time. */
   lookups: number;
 };
 
@@ -137,7 +138,9 @@ export type NameIndex = {
  */
 export function nameIndex(things: MatchThing[]): NameIndex {
   const byClass = new Map<MatchClass, MatchThing[]>();
+  let lookups = 0;
   for (const t of things) {
+    lookups++;
     const c = CLASS_OF[t.kind];
     if (!c || t.mergedInto) continue;
     const group = byClass.get(c);
@@ -145,7 +148,6 @@ export function nameIndex(things: MatchThing[]): NameIndex {
     else byClass.set(c, [t]);
   }
   const found = new Map<string, { a: string; b: string; equal: boolean }>();
-  let lookups = 0;
   for (const group of byClass.values()) {
     const names = (t: MatchThing) => [
       ...new Set([t.name, ...t.aliases].map(fold).filter((n) => n.length >= 2)),

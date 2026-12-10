@@ -74,8 +74,9 @@ describe("the name index", () => {
     const half = nameIndex(names(1500));
     const all = nameIndex(names(3000));
     expect(all.pairs).toEqual([]);
-    // Each name has three words, so six parts to look up, and each whole name gives back its own thing: 7.
-    expect(all.lookups).toBe(3000 * 7);
+    // Each thing is sorted into its class once; its name has three words, so six parts to look up; and its whole
+    // name gives back its own thing: 8.
+    expect(all.lookups).toBe(3000 * 8);
     expect(all.lookups).toBe(2 * half.lookups);
   });
 });
