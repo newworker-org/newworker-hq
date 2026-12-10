@@ -52,7 +52,8 @@ create table alarm (
 create unique index alarm_one_open on alarm (code) where closed_at is null;
 create index alarm_opened on alarm (opened_at desc);
 
--- An alarm that is closed stays closed, and what it says never changes: only an open row is seen again or closed.
+-- An alarm that is closed stays closed, and what it says never changes: only an open row is seen again (its count and
+-- its last time only go forward) or closed.
 create function alarm_closed_stays() returns trigger language plpgsql
   set search_path = pg_catalog, public, pg_temp as $$
 begin
@@ -61,6 +62,9 @@ begin
   end if;
   if new.code <> old.code or new.opened_at <> old.opened_at or new.id <> old.id then
     raise exception 'alarm % keeps its code and its opening', old.id using errcode = '23514';
+  end if;
+  if new.seen < old.seen or new.last_seen_at < old.last_seen_at then
+    raise exception 'alarm % is seen forward only', old.id using errcode = '23514';
   end if;
   return new;
 end $$;

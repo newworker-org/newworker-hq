@@ -3067,8 +3067,10 @@ select pg_temp.must_work('p503 the access service writes the loop''s beat and th
 select pg_temp.must_work('p504 the record service writes the file reader''s beat', 'hq_ingest', '',
   $q$insert into house_beat (part) values ('reader')$q$);
 insert into house_beat (part) values ('loop'), ('reader');
-select pg_temp.all_fail('p505 each service writes only its own part''s beat', '42501', 'hq_app', '',
-  array[$q$insert into house_beat (part) values ('reader') on conflict (part) do update set at = now()$q$, 'delete from house_beat']);
+select pg_temp.same('p505 each service writes only its own part''s beat', pg_temp.all_fail('x', '42501', 'hq_app', '',
+  array[$q$insert into house_beat (part) values ('reader') on conflict (part) do update set at = now()$q$, 'delete from house_beat']) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '',
+  array[$q$insert into house_beat (part) values ('loop') on conflict (part) do update set at = now()$q$, $q$insert into house_beat (part) values ('loop')$q$]), 'x: ok x: ok');
 select pg_temp.same('p506 the access service reads both beats and changes only the loop''s; the record service changes only the reader''s; a share link reads none',
   pg_temp.peek('hq_app', '', $q$with c as (update house_beat set at = now() returning part) select (select count(*) from house_beat)::text || ' ' || string_agg(part, ',') from c$q$) || ' ' ||
   pg_temp.peek('hq_ingest', '', $q$with c as (update house_beat set at = now() returning part) select string_agg(part, ',') from c$q$) || ' ' ||
@@ -3091,11 +3093,14 @@ select pg_temp.all_fail('p510 a closed alarm stays closed; an alarm keeps its co
         $q$insert into alarm (code, opened_at, last_seen_at) values ('money_cap', now(), now() - interval '1 minute')$q$,
         $q$insert into alarm (code, seen) values ('money_cap', 0)$q$,
         $q$insert into alarm (code, last_seen_at, closed_at) values ('money_cap', now(), now() - interval '1 minute')$q$,
-        $q$insert into alarm (code) values ('loop_stopped')$q$]);
+        $q$insert into alarm (code) values ('loop_stopped')$q$,
+        $q$update alarm set seen = 0 where code = 'loop_silent'$q$,
+        $q$update alarm set last_seen_at = opened_at - interval '1 second' where code = 'loop_silent'$q$]);
 select pg_temp.must_fail('p511 the access service never deletes an alarm', '42501', 'hq_app', '',
   'delete from alarm');
-select pg_temp.same('p512 the record service, a share link and the erase right read no alarm',
-  pg_temp.no_access('x', 'alarm') || ' ' || pg_temp.must_fail('x', '42501', 'hq_maint', '', 'select count(*) from alarm'), 'x: ok x: ok');
+select pg_temp.same('p512 the record service, a share link and the erase right read no alarm; the erase right no beat either',
+  pg_temp.no_access('x', 'alarm') || ' ' || pg_temp.must_fail('x', '42501', 'hq_maint', '', 'select count(*) from alarm') || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_maint', '', 'select count(*) from house_beat'), 'x: ok x: ok x: ok');
 rollback to savepoint probe_g1;
 
 -- ---------- 7. the shape of the database ----------
