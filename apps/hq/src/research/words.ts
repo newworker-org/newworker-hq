@@ -73,6 +73,7 @@ export const words = {
     done: "Bitti",
     failed: "Sorun çıktı",
     stopped: "Durduruldu",
+    person: "Sizi bekliyor",
   },
   started: (word: string, questions: number) => `Araştırma başladı: ${word}, ${questions} soru.`,
   refused: {

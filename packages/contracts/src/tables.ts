@@ -77,7 +77,9 @@ import {
   TALLY_KEY,
   TASK_KINDS,
   TASK_STATES,
+  TASK_STOP_REASONS,
   TASK_TRIGGERS,
+  TASK_WAIT_REASONS,
   THING_KINDS,
   THING_MATCH_BASES,
   THING_MATCH_STATES,
@@ -1064,7 +1066,53 @@ export const task = z.object({
   // 0006. The rights the task was written with: hq_ingest (record service), hq_app (access
   // service), "unknown" before 0006. The database writes it; a value a login sends is ignored.
   made_by: text,
+  // 0040. The job: the id of the job's first task (its own id on a first task). The database writes it from the
+  // parent; a value a login sends is ignored. It changes only when a step with no steps below it is moved.
+  root_id: uuid,
+  // 0040. Waiting for a person (state "person"): why, since when, until when, and the Bekleyen item that asks.
+  wait_reason: z.enum(TASK_WAIT_REASONS).nullable(),
+  wait_since: timestamp.nullable(),
+  wait_until: timestamp.nullable(),
+  wait_item: uuid.nullable(),
+  // 0040. Why a stopped task stopped, and the person who ended it ("İşi bitir").
+  stop_reason: z.enum(TASK_STOP_REASONS).nullable(),
+  ended_by: uuid.nullable(),
 });
+
+/** 0040. What the database refuses in a task row's wait and stop (the two checks of 0040). Empty when it is fine. */
+export function taskProblems(
+  t: Pick<
+    Task,
+    | "state"
+    | "wait_reason"
+    | "wait_since"
+    | "wait_until"
+    | "wait_item"
+    | "lease_until"
+    | "stop_reason"
+    | "ended_by"
+  >,
+): string[] {
+  const problems: string[] = [];
+  const person = t.state === "person";
+  if (
+    person !== (t.wait_reason !== null) ||
+    person !== (t.wait_since !== null) ||
+    person !== (t.wait_until !== null)
+  ) {
+    problems.push("a step waits for a person exactly when it has a reason, a since and an until");
+  }
+  if (!person && t.wait_item !== null) problems.push("only a waiting step names its Bekleyen item");
+  if (person && t.wait_since !== null && t.wait_until !== null && !(t.wait_until > t.wait_since)) {
+    problems.push("a wait ends after it starts");
+  }
+  if (person && t.lease_until !== null) problems.push("a waiting step holds no lease");
+  if (t.stop_reason !== null && t.state !== "stopped")
+    problems.push("a stop reason only on a stopped task");
+  if ((t.ended_by !== null) !== (t.stop_reason === "ended"))
+    problems.push('"ended" exactly when a person is named');
+  return problems;
+}
 
 export const runStep = z.object({
   task_id: uuid,
@@ -1238,6 +1286,20 @@ export const teamMessage = z.object({
   created_at: timestamp,
 });
 
+// ---------- jobs (migration 0040) ----------
+/**
+ * 0040. A person's note to a running job ("only 2025 figures"). `job_id` is the job's first task. Sealed, only ever
+ * added. The next step of the job starts with its notes on top.
+ */
+export const jobNote = z.object({
+  id: uuid,
+  brain_id: uuid,
+  job_id: uuid,
+  person_id: uuid,
+  body: text.min(1).max(2000),
+  created_at: timestamp,
+});
+
 // ---------- groups and clashes (migration 0020) ----------
 /**
  * 0020. The group a worker guessed for a thing it could not type. Sealed. One hint per thing (the key is the Brain and the
@@ -1373,6 +1435,7 @@ export const tables = {
   output,
   output_claim: outputClaim,
   team_message: teamMessage,
+  job_note: jobNote,
   phase_event: phaseEvent,
   group_hint: groupHint,
   clash_group: clashGroup,
@@ -1439,6 +1502,7 @@ export type ReportClaim = z.infer<typeof reportClaim>;
 export type Output = z.infer<typeof output>;
 export type OutputClaim = z.infer<typeof outputClaim>;
 export type TeamMessage = z.infer<typeof teamMessage>;
+export type JobNote = z.infer<typeof jobNote>;
 export type PhaseEvent = z.infer<typeof phaseEvent>;
 export type GroupHint = z.infer<typeof groupHint>;
 export type ClashGroup = z.infer<typeof clashGroup>;

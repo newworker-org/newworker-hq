@@ -297,7 +297,15 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   // mirrored by runStep.cost_usd: never below zero, and a real number (not NaN, not infinite)
   run_step: ["CHECK (((cost_usd >= (0)::numeric) AND (cost_usd < 'Infinity'::numeric)))"],
   // mirrored by task.held_usd: never below zero, and a real number (not NaN, not infinite)
-  task: ["CHECK (((held_usd >= (0)::numeric) AND (held_usd < 'Infinity'::numeric)))"],
+  task: [
+    "CHECK (((held_usd >= (0)::numeric) AND (held_usd < 'Infinity'::numeric)))",
+    // 0040. mirrored by taskProblems(): a step waits for a person with a reason, since and until in order, no lease
+    "CHECK ((((state = 'person'::text) = (wait_reason IS NOT NULL)) AND ((state = 'person'::text) = (wait_since IS NOT NULL)) AND ((state = 'person'::text) = (wait_until IS NOT NULL)) AND ((state = 'person'::text) OR (wait_item IS NULL)) AND ((state <> 'person'::text) OR ((wait_until > wait_since) AND (lease_until IS NULL)))))",
+    // 0040. mirrored by taskProblems(): a stop reason only when stopped; "ended" exactly when a person is named
+    "CHECK ((((stop_reason IS NULL) OR (state = 'stopped'::text)) AND ((ended_by IS NOT NULL) = (COALESCE(stop_reason, ''::text) = 'ended'::text))))",
+  ],
+  // 0040. mirrored by jobNote.body: never empty, at most 2,000 characters
+  job_note: ["CHECK (((body <> ''::text) AND (char_length(body) <= 2000)))"],
   // mirrored by shareOpen.seconds: between no time and one day
   share_open: ["CHECK (((seconds IS NULL) OR ((seconds >= 0) AND (seconds <= 86400))))"],
   section_summary: ["CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))"],
