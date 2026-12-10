@@ -3,7 +3,7 @@
 // (useUpload) and the queue lives outside React, so the drop goes on while the window is closed or folded.
 
 import type { batchView } from "@hq/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { FilePlus2 } from "lucide-react";
 import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "react";
@@ -260,6 +260,11 @@ export function EklePanel({
   // Before the feed has answered once nothing is known: a file shows as working, as before.
   const live = useLiveState();
   const jobs = useJobs();
+  // A new drop is a new job: the strip asks again at once, so the tile is there to fold into.
+  const queries = useQueryClient();
+  useEffect(() => {
+    if (upload.lastBatch) void queries.invalidateQueries({ queryKey: ["jobs"] });
+  }, [upload.lastBatch, queries]);
   const unknown = live.steps === undefined && live.failed === null;
   const wait: WaitIn = { working: here.running || unknown, reason: here.reason };
   const failed = items.filter((i) => i.phase === "failed").length;
