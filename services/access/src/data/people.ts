@@ -75,26 +75,30 @@ export async function startSession(
     ip: string | null;
     agent: string | null;
   },
-): Promise<void> {
-  await tx.query(
+): Promise<string> {
+  const rows = await tx.query<{ id: string }>(
     `insert into session (token_sha256, person_id, created_at, last_seen_at, expires_at, ip, agent)
-     values ($1, $2, $3, $3, $4, $5, $6)`,
+     values ($1, $2, $3, $3, $4, $5, $6) returning id::text`,
     [input.tokenSha256, input.personId, input.now, input.expiresAt, input.ip, input.agent],
   );
+  const id = rows[0]?.id;
+  if (!id) throw new Error("the session was not written");
+  return id;
 }
 
 /** How often "last_seen_at" is written, at most. */
 export const LAST_SEEN_EVERY_MS = 60_000;
 
 /**
- * The person of a session that is open, not past its end and whose person is not switched off.
- * Writes "last_seen_at" when the last write is a minute old or more. Null for anything else.
+ * The person of a session that is open, not past its end and whose person is not switched off, with the session's id
+ * (a confirm of one's own fact names it, 0047). Writes "last_seen_at" when the last write is a minute old or more.
+ * Null for anything else.
  */
 export async function sessionPerson(
   tx: Tx,
   tokenSha256: string,
   now: Date,
-): Promise<Person | null> {
+): Promise<{ person: Person; sessionId: string } | null> {
   const rows = await tx.query<Record<string, unknown> & { session_id: string; last_seen_at: Date }>(
     `select p.id, p.email, p.name, p.role, p.created_at, p.disabled_at,
             s.id as session_id, s.last_seen_at
@@ -111,7 +115,7 @@ export async function sessionPerson(
       now,
     ]);
   }
-  return person.parse(row);
+  return { person: person.parse(row), sessionId: row.session_id };
 }
 
 /** Ends the session with this token, if it is open. */
