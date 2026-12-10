@@ -3015,32 +3015,49 @@ rollback to savepoint probe_c13d;
 savepoint probe_m1;
 select set_config('hq.all_brains', 'on', true) as _;
 insert into measure_result (id, brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at) values
-  ('00000000-0000-0000-0000-000000000701', '00000000-0000-0000-0000-00000000000a', 'full', 'sunday', 'abc1234', 'cfg1', '{"right": 58}', 'schedule', now()),
+  ('00000000-0000-0000-0000-000000000701', '00000000-0000-0000-0000-00000000000a', 'answers', 'sunday', 'abc1234', 'cfg1', '{"right": 58}', 'schedule', now()),
   ('00000000-0000-0000-0000-000000000702', '00000000-0000-0000-0000-00000000000b', 'exam', 'brain', 'abc1234', 'cfg1', '{}', 'change', now());
+insert into measure_result (id, brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at, compared_to, verdict) values
+  ('00000000-0000-0000-0000-000000000703', '00000000-0000-0000-0000-00000000000a', 'answers', 'quick-20', 'def5678', 'cfg2', '{"right": 17}', 'change', now(), '00000000-0000-0000-0000-000000000701', 'needs_yes');
 select set_config('hq.all_brains', 'off', true) as _;
 select pg_temp.same('p490 a Brain reads its own measure results, never another Brain''s, and with no Brain named none',
-  pg_temp.own_rows('measure_result'), '1 1 0');
+  pg_temp.own_rows('measure_result'), '1 2 0');
 select pg_temp.same('p491 the record service and a share link read none of them',
   pg_temp.no_access('x', 'measure_result'), 'x: ok');
 select pg_temp.must_work('p492 the access service adds a result, weighed against an earlier one of its Brain', 'hq_app', '00000000-0000-0000-0000-00000000000a',
-  $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_by, started_at, compared_to, verdict) values (current_brain(), 'quick', 'quick-20', 'abc1234', 'cfg1', '{"right": 19}', 'hand', '00000000-0000-0000-0000-000000000091', now(), '00000000-0000-0000-0000-000000000701', 'keep')$q$);
-select pg_temp.all_fail('p493 a result is never changed or deleted by the access service', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_by, started_at, compared_to, verdict) values (current_brain(), 'answers', 'quick-20', 'abc1234', 'cfg1', '{"right": 19}', 'hand', '00000000-0000-0000-0000-000000000091', now(), '00000000-0000-0000-0000-000000000701', 'keep')$q$);
+select pg_temp.all_fail('p493 the access service never changes what a result counted, nor deletes it', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   array[$q$update measure_result set verdict = 'drop'$q$, 'delete from measure_result']);
 select pg_temp.must_fail('p494 a result is not written into another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
-  $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at) values ('00000000-0000-0000-0000-00000000000b', 'quick', 'q', 'a', 'c', '{}', 'change', now())$q$);
+  $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at) values ('00000000-0000-0000-0000-00000000000b', 'answers', 'q', 'a', 'c', '{}', 'change', now())$q$);
 select pg_temp.must_fail('p495 a result is weighed against a result of its own Brain only', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
-  $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_by, started_at, compared_to, verdict) values (current_brain(), 'quick', 'quick-20', 'abc1234', 'cfg1', '{"right": 19}', 'hand', '00000000-0000-0000-0000-000000000091', now(), '00000000-0000-0000-0000-000000000702', 'keep')$q$);
+  $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_by, started_at, compared_to, verdict) values (current_brain(), 'answers', 'quick-20', 'abc1234', 'cfg1', '{"right": 19}', 'hand', '00000000-0000-0000-0000-000000000091', now(), '00000000-0000-0000-0000-000000000702', 'keep')$q$);
 select pg_temp.all_fail('p496 the counts are an object, cost and time never below zero, a hand run names its person, a verdict names what it weighed, the end is not before the start', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
-  array[$q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at) values (current_brain(), 'quick', 'q', 'a', 'c', '[]', 'change', now())$q$,
-        $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, cost_usd, started_how, started_at) values (current_brain(), 'quick', 'q', 'a', 'c', '{}', -1, 'change', now())$q$,
-        $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, seconds, started_how, started_at) values (current_brain(), 'quick', 'q', 'a', 'c', '{}', -1, 'change', now())$q$,
-        $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at) values (current_brain(), 'quick', 'q', 'a', 'c', '{}', 'hand', now())$q$,
-        $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at, verdict) values (current_brain(), 'quick', 'q', 'a', 'c', '{}', 'change', now(), 'keep')$q$,
-        $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at) values (current_brain(), 'quick', 'q', 'a', 'c', '{}', 'change', now() + interval '1 hour')$q$,
+  array[$q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at) values (current_brain(), 'answers', 'q', 'a', 'c', '[]', 'change', now())$q$,
+        $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, cost_usd, started_how, started_at) values (current_brain(), 'answers', 'q', 'a', 'c', '{}', -1, 'change', now())$q$,
+        $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, seconds, started_how, started_at) values (current_brain(), 'answers', 'q', 'a', 'c', '{}', -1, 'change', now())$q$,
+        $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at) values (current_brain(), 'answers', 'q', 'a', 'c', '{}', 'hand', now())$q$,
+        $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at, verdict) values (current_brain(), 'answers', 'q', 'a', 'c', '{}', 'change', now(), 'keep')$q$,
+        $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at) values (current_brain(), 'answers', 'q', 'a', 'c', '{}', 'change', now() + interval '1 hour')$q$,
         $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at) values (current_brain(), 'guess', 'q', 'a', 'c', '{}', 'change', now())$q$,
-        $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at) values (current_brain(), 'quick', '', 'a', 'c', '{}', 'change', now())$q$]);
-select pg_temp.same('p497 the erase right reads and deletes them',
-  pg_temp.maint_works('x', 'measure_result', 2), 'x: ok');
+        $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at) values (current_brain(), 'answers', '', 'a', 'c', '{}', 'change', now())$q$,
+        $q$insert into measure_result (brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at) values (current_brain(), 'answers', 'q', '', 'c', '{}', 'change', now())$q$]);
+select pg_temp.must_work('p497 a person gives a needs_yes result its decision', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update measure_result set decision = 'yes', decided_by = '00000000-0000-0000-0000-000000000091', decided_at = now() where id = '00000000-0000-0000-0000-000000000703'$q$);
+select pg_temp.all_fail('p498 a decision only on needs_yes, always with who and when', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update measure_result set decision = 'yes', decided_by = '00000000-0000-0000-0000-000000000091', decided_at = now() where id = '00000000-0000-0000-0000-000000000701'$q$,
+        $q$update measure_result set decision = 'no' where id = '00000000-0000-0000-0000-000000000703'$q$]);
+select pg_temp.must_fail('p499 the access service changes nothing else of a result', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update measure_result set counts = '{}' where id = '00000000-0000-0000-0000-000000000703'$q$);
+select set_config('hq.all_brains', 'on', true) as _;
+update measure_result set decision = 'no', decided_by = '00000000-0000-0000-0000-000000000091', decided_at = now() where id = '00000000-0000-0000-0000-000000000703';
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.must_fail('p500 a decision is given once', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update measure_result set decision = 'yes', decided_by = '00000000-0000-0000-0000-000000000091', decided_at = now() where id = '00000000-0000-0000-0000-000000000703'$q$);
+select pg_temp.must_fail('p501 a result is not weighed against itself', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into measure_result (id, brain_id, kind, set_name, code_version, config_version, counts, started_how, started_at, compared_to, verdict) values ('00000000-0000-0000-0000-000000000704', current_brain(), 'answers', 'q', 'a', 'c', '{}', 'change', now(), '00000000-0000-0000-0000-000000000704', 'keep')$q$);
+select pg_temp.same('p502 the erase right reads and deletes them, a result that points at another one included, in one statement',
+  pg_temp.maint_works('x', 'measure_result', 3), 'x: ok');
 rollback to savepoint probe_m1;
 
 -- ---------- 7. the shape of the database ----------
@@ -3089,7 +3106,7 @@ select pg_temp.same('p79 nothing announces steps on a channel',
 select pg_temp.same('p80 every key that holds two rows in one Brain is in place',
   (select string_agg(conname, ', ' order by conname) from pg_constraint
     where connamespace = 'public'::regnamespace and contype = 'f' and (conname like '%same_brain' or conname = 'claim_passage_of_record')),
-  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, change_set_instruction_same_brain, change_set_line_claim_same_brain, change_set_line_new_claim_same_brain, change_set_line_set_same_brain, change_set_new_record_same_brain, change_set_record_same_brain, change_set_task_same_brain, claim_about_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, gold_case_claim_same_brain, gold_case_passage_same_brain, gold_case_record_same_brain, grade_grader_task_same_brain, grade_output_same_brain, grade_report_same_brain, grade_task_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, measure_result_compared_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, record_removed_by_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain, upload_replaces_same_brain');
+  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, change_set_instruction_same_brain, change_set_line_claim_same_brain, change_set_line_new_claim_same_brain, change_set_line_set_same_brain, change_set_new_record_same_brain, change_set_record_same_brain, change_set_task_same_brain, claim_about_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, gold_case_claim_same_brain, gold_case_passage_same_brain, gold_case_record_same_brain, grade_grader_task_same_brain, grade_output_same_brain, grade_report_same_brain, grade_task_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, measure_result_compared_same_brain, measure_result_exam_run_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, record_removed_by_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain, upload_replaces_same_brain');
 select pg_temp.same('p81 every rule that lets a share link read knowledge asks for its Brain and for level 2 or lower',
   (select string_agg(tablename, ', ' order by tablename) from pg_policies
     where schemaname = 'public' and roles = array['hq_share'::name] and cmd = 'SELECT'

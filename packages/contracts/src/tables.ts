@@ -47,6 +47,7 @@ import {
   FLAG_REASONS,
   GOLD_CASE_STATES,
   MARK_KINDS,
+  MEASURE_DECISIONS,
   MEASURE_KINDS,
   MEASURE_STARTS,
   MEASURE_VERDICTS,
@@ -879,15 +880,18 @@ export const examRun = z.object({
 /**
  * 0032. One result of one measure (page 2: measuring). `counts` holds what the measure counted, under keys of its own.
  * `compared_to` is the earlier result it was weighed against, and `verdict` what the keep rule said. A hand run names
- * its person. Added only. Sealed.
+ * its person. A needs_yes row takes a person's decision once; nothing else changes. Sealed.
  */
 export const measureResult = z.object({
   id: uuid,
   brain_id: uuid,
   kind: z.enum(MEASURE_KINDS),
   set_name: text.min(1).max(200),
-  code_version: text,
-  config_version: text,
+  code_version: text.min(1),
+  config_version: text.min(1),
+  brain_state: text.nullable(),
+  change_ref: text.nullable(),
+  exam_run_id: uuid.nullable(),
   counts: jsonObject,
   cost_usd: numeric.pipe(z.number().nonnegative()),
   seconds: numeric.pipe(z.number().nonnegative()),
@@ -897,6 +901,9 @@ export const measureResult = z.object({
   ended_at: timestamp,
   compared_to: uuid.nullable(),
   verdict: z.enum(MEASURE_VERDICTS).nullable(),
+  decision: z.enum(MEASURE_DECISIONS).nullable(),
+  decided_by: uuid.nullable(),
+  decided_at: timestamp.nullable(),
   created_at: timestamp,
 });
 
