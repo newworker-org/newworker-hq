@@ -9,6 +9,7 @@
 
 import { JOB_NOTES_MAX, JOB_STEPS_MAX, PERSON_WAIT_DAYS, UPLOAD_JOB_DAYS } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
+import { MAX_TAKES } from "./loop.js";
 import { inBrain, type Tx } from "./tx.js";
 
 /** The states a step is still open in: it may run again or is running. */
@@ -229,16 +230,17 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
 }
 
 /**
- * The one rule of a stuck job, as SQL: the first tasks of the open jobs (a step is open) that are not upload jobs, have
- * no step waiting for a person, and have not moved for $2 minutes (config/teams.yaml, stuck_minutes). Moved is the
- * job's newest log line or newest task, as the job's read says in at.since. $1 narrows to one Brain, $3 to one job;
+ * The one rule of a stuck job, as SQL, the same as the app's (apps/hq/src/shell/jobs.ts): a queued job is waiting its
+ * turn, not stuck. Stuck: the job is open, no step waits for a person, a step is `running` with a live lease (a runner
+ * holds it), and nothing in the job moved for $2 minutes (config/teams.yaml, stuck_minutes). Moved is the job's newest
+ * log line or newest task, as the job's read says in at.since. A queued job, one waiting for its money and one whose
+ * lease ran out are not stuck: the loop takes a lapsed lease again by itself. $1 narrows to one Brain, $3 to one job;
  * null for neither. "Tekrar dene" and the count of GET /api/queues both use it.
  */
 const STUCK_JOBS = `select r.id
-       from (select distinct root_id from task where state in ${OPEN}) o
+       from (select distinct root_id from task where state = 'running' and lease_until > now()) o
        join task r on r.id = o.root_id
-      where r.kind <> 'upload'
-        and ($1::uuid is null or r.brain_id = $1)
+      where ($1::uuid is null or r.brain_id = $1)
         and ($3::uuid is null or r.id = $3)
         and not exists (select 1 from task p where p.root_id = r.id and p.state = 'person')
         and (select greatest(max(t.created_at), max(s.last_at))
@@ -366,13 +368,18 @@ export async function endJob(
 export type RetryResult = { put_back: number } | "not_found" | "job_ended" | "not_stuck" | "held";
 
 /**
- * "Tekrar dene": a stuck job goes back in line. Stuck is the one rule of STUCK_JOBS: an open job (not an upload job,
- * no step waiting for a person) that has not moved for `stuckMinutes`. Its open steps are locked first. A queued step
- * is due now; a running step whose lease ran out is queued again, due now, its lease gone and its attempts kept. A
- * running step whose lease is live is left alone (a runner holds it), and so is a step that waits for its money. One log line on the job's
- * newest open step (kind action, verb retried) moves the job, so a second press is "not_stuck"; one audit line
- * job.retry with the person and how many steps were put back. "held" when the job is stuck and nothing could be put
- * back.
+ * "Tekrar dene": a stuck job (STUCK_JOBS) goes back in line. Only its `running` steps with a live lease and fewer than
+ * MAX_TAKES takes are put back: state queued, no lease, due now, attempts kept. This is safe because every write of a
+ * runner names the attempt it took the step with (id, attempts, state 'running'; data/loop.ts): the old runner's
+ * keepLease, holdTask and endRun find nothing and write nothing, and the next takeTask raises attempts. Never touched:
+ * a running step with no lease (startTask and the CLI hold it themselves), a step at MAX_TAKES (the loop fails it),
+ * queued steps (a sleeper is not woken), and steps waiting for money, for a person, or ended.
+ *
+ * Only the steps put back are locked, in one statement, `skip locked`: a step a runner is writing right now is passed
+ * over, and the root is not locked unless it is such a step (endRun locks a child, then the round's root). One log
+ * line on the newest step put back (kind action, verb retried) moves the job, so a second press is not stuck; one
+ * audit line job.retry with the person and how many steps went back. "held" when nothing could be put back: a runner
+ * is writing, or every stuck step is at its take limit.
  */
 export async function retryJob(
   tx: Tx,
@@ -380,32 +387,31 @@ export async function retryJob(
   personId: string,
   stuckMinutes: number,
 ): Promise<RetryResult> {
-  const job = await lockJob(tx, id);
-  if (!job) return "not_found";
-  const open = await tx.query<{ id: string; state: string; lapsed: boolean }>(
-    `select id::text, state, (state = 'running' and (lease_until is null or lease_until < now())) as lapsed
-       from task where root_id = $1 and state in ${OPEN}
-      order by created_at, id
-      for update`,
+  const roots = await tx.query<{ kind: string; open: boolean }>(
+    `select r.kind, exists (select 1 from task t where t.root_id = r.id and t.state in ${OPEN}) as open
+       from task r where r.id = $1 and r.parent_id is null`,
     [id],
   );
-  const kind = await tx.query<{ kind: string }>("select kind from task where id = $1", [id]);
-  if (kind[0]?.kind === "upload" || open.length === 0) return "job_ended";
-  if (open.some((s) => s.state === "person")) return "not_stuck";
+  const root = roots[0];
+  if (!root) return "not_found";
+  if (root.kind === "upload" || !root.open) return "job_ended";
   const stuck = await tx.query<{ id: string }>(STUCK_JOBS, [null, stuckMinutes, id]);
   if (stuck.length === 0) return "not_stuck";
-  const back = open.filter((s) => s.state === "queued" || s.lapsed).map((s) => s.id);
-  if (back.length === 0) return "held";
-  await tx.query(
-    `update task set wake_at = clock_timestamp(),
-                     state = 'queued',
-                     lease_until = case when state = 'running' then null else lease_until end
-      where id = any($1::uuid[]) and state in ('queued', 'running')`,
-    [back],
+  const back = await tx.query<{ id: string; made: string }>(
+    `with pick as (
+       select id from task
+        where root_id = $1 and state = 'running' and lease_until > now() and attempts < $2
+        for update skip locked)
+     update task t set state = 'queued', lease_until = null, wake_at = now()
+       from pick where t.id = pick.id
+     returning t.id::text, to_char(t.created_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') as made`,
+    [id, MAX_TAKES],
   );
-  // The log line goes on the job's newest open step, as the job's read names it (at.step_id).
-  const newest = open.at(-1);
-  if (!newest) throw new Error("no open step");
+  if (back.length === 0) return "held";
+  // The newest step put back: the row is ours (locked), so its next log number is safe to take.
+  const newest = back.reduce((a, r) =>
+    r.made > a.made || (r.made === a.made && r.id > a.id) ? r : a,
+  );
   await tx.query(
     `insert into run_step (task_id, n, brain_id, worker, kind, verb, at)
      select t.id, (select coalesce(max(n), 0) + 1 from run_step where task_id = t.id), t.brain_id, t.worker,
