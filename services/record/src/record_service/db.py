@@ -230,8 +230,29 @@ class Data:
         task whose runner died while the switch was off, too: it stays `running`, with its
         lease run out and no beat, so Live shows it as stuck until the switch goes on and
         the next runner takes it again.
+
+        A Brain that is not active (paused, archived or to be deleted: `brain.life`, 0037)
+        has its files left alone: none of its tasks is taken, the same rule as the access
+        service's loop. A paused Brain's tasks wait, untouched, until it is active again. An
+        archived one's are stopped here: those a follow-up queued after the archive, and a
+        running one whose runner died (its lease ran out), which would otherwise stay stuck.
         """
         async with self._work() as conn:
+            # An archived Brain (or one to be deleted) keeps no work of ours: what is still
+            # queued, and what a stopped runner left running, stops with the handover the
+            # access service's archive writes (ARCHIVED_HANDOVER in data/archive.ts).
+            await conn.execute(
+                """update public.task t
+                      set state = 'stopped', handover = 'brain archived', lease_until = null
+                    where t.worker = any($1::text[])
+                      and (t.state = 'queued'
+                        or (t.state = 'running'
+                            and (t.lease_until is null or t.lease_until < now())))
+                      and exists (select 1 from public.brain b
+                                   where b.id = t.brain_id
+                                     and b.life in ('archived', 'to_be_deleted'))""",
+                list(workers),
+            )
             row = await conn.fetchrow(
                 """with next as (
                      select q.id from public.task q
@@ -241,6 +262,8 @@ class Data:
                               and (q.lease_until is null or q.lease_until < now())))
                         and not exists (select 1 from public.worker_switch s
                                          where s.worker = q.worker and s.paused)
+                        and not exists (select 1 from public.brain b
+                                         where b.id = q.brain_id and b.life <> 'active')
                       order by q.wake_at, q.created_at
                       limit 1
                       for update skip locked
