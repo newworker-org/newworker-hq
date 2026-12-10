@@ -34,7 +34,8 @@
   // then a person's change in the HQ wakes the loop and the timer can go back to working hours.
   // Cloudflare counts weekdays from 1 = Sunday to 7 = Saturday, so write days by name
   // (MON-FRI): the old "1-5" ran Sunday to Thursday and never on a Friday.
-  // services/access/src/data/house.ts (AWAKE) must say the same hours: test/house.test.ts.
+  // Alarm 1 still judges working hours only (AWAKE in services/access/src/data/house.ts), which
+  // are staging's timer: test/house.test.ts holds them in step.
   "triggers": { "crons": ["*/5 * * * *"] },
 
   "containers": [

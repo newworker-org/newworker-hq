@@ -5,8 +5,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  ALL_HOURS_CRON,
   AWAKE,
-  awakeCron,
+  AWAKE_CRON,
   type HouseFacts,
   houseAlarms,
   LOOP_WORKERS,
@@ -18,7 +19,7 @@ import { createHandlers } from "../src/work/handlers.js";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 
-// Thursday 10 Dec 2026, 09:00 UTC (12:00 Istanbul), and Sunday 13 Dec, 09:00 UTC: both awake in the testing window.
+// Thursday 10 Dec 2026, 09:00 UTC (12:00 Istanbul): awake. Sunday 13 Dec, 09:00 UTC: asleep.
 const AWAKE_AT = new Date("2026-12-10T09:00:00Z");
 const SUNDAY = new Date("2026-12-13T09:00:00Z");
 const NO_DUE = { loop: 0, loopNoCard: 0, reader: 0 };
@@ -80,7 +81,7 @@ describe("alarm 1", () => {
     expect(houseAlarms(facts({ due, readerTookSeconds: QUIET, readerBusy: true }))).toEqual([]);
   });
 
-  it("the testing window: weekend and night are judged as any other hour", () => {
+  it("asleep (weekend or night): nothing is judged, the work waits for the morning", () => {
     const dead = {
       loopBeatSeconds: null,
       readerBeatSeconds: null,
@@ -89,31 +90,28 @@ describe("alarm 1", () => {
     };
     expect(
       houseAlarms(facts({ ...dead, now: SUNDAY, due: { loop: 5, loopNoCard: 5, reader: 2 } })),
-    ).not.toEqual([]);
-    expect(houseAlarms(facts({ ...dead, now: new Date("2026-12-10T20:00:00Z") }))).not.toEqual([]);
+    ).toEqual([]);
+    expect(houseAlarms(facts({ ...dead, now: new Date("2026-12-10T20:00:00Z") }))).toEqual([]);
   });
 
-  it("awake every day and every hour while the testing window lasts, by UTC", () => {
-    expect(AWAKE).toEqual({ days: [1, 2, 3, 4, 5, 6, 7], fromHour: 0, toHour: 23 });
-    expect(shouldBeAwake(new Date("2026-12-10T00:00:00Z"))).toBe(true);
-    expect(shouldBeAwake(new Date("2026-12-11T21:10:00Z"))).toBe(true); // Friday night
-    expect(shouldBeAwake(new Date("2026-12-12T09:00:00Z"))).toBe(true); // Saturday
-    expect(shouldBeAwake(SUNDAY)).toBe(true);
+  it("awake from 15 minutes after the first hour to the end of the last, weekdays, by UTC", () => {
+    expect(shouldBeAwake(new Date("2026-12-10T05:14:00Z"))).toBe(false);
+    expect(shouldBeAwake(new Date("2026-12-10T05:15:00Z"))).toBe(true);
+    expect(shouldBeAwake(new Date("2026-12-10T16:59:00Z"))).toBe(true);
+    expect(shouldBeAwake(new Date("2026-12-10T17:00:00Z"))).toBe(false);
+    expect(shouldBeAwake(new Date("2026-12-12T09:00:00Z"))).toBe(false); // Saturday
+    expect(shouldBeAwake(SUNDAY)).toBe(false);
   });
 
-  it("writes the Cron Trigger with days by name: Cloudflare counts 1 as Sunday", () => {
-    expect(awakeCron()).toBe("*/5 * * * *");
-    expect(awakeCron({ days: [1, 2, 3, 4, 5], fromHour: 5, toHour: 16 })).toBe(
-      "*/5 5-16 * * MON-FRI",
-    );
-  });
-
-  it("the awake hours are the production Cron Triggers of hq-work and hq-record", () => {
+  it("the judged hours are staging's Cron Triggers, and production's run all hours while testing", () => {
+    expect(AWAKE.days).toEqual([1, 2, 3, 4, 5]);
+    expect(AWAKE_CRON).toBe("*/5 5-16 * * MON-FRI");
     for (const file of ["infra/work/wrangler.jsonc", "infra/record/wrangler.jsonc"]) {
       const text = readFileSync(join(ROOT, file), "utf8");
       const crons = [...text.matchAll(/"crons":\s*\[([^\]]*)\]/g)].map((m) => m[1]?.trim());
-      // Production first, then staging, which keeps working hours and costs nothing at night.
-      expect(crons, file).toEqual([`"${awakeCron()}"`, '"*/5 5-16 * * MON-FRI"']);
+      // Production first, then staging. The judged hours must lie inside both.
+      expect(crons, file).toEqual([`"${ALL_HOURS_CRON}"`, `"${AWAKE_CRON}"`]);
+      // Cloudflare counts 1 as Sunday: no days by number.
       expect(text, file).not.toMatch(/"crons":[^\n]*\* \d-\d"/);
     }
   });

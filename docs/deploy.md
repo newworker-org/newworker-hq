@@ -521,8 +521,9 @@ Two things to know:
 - Cloudflare counts weekdays from 1 = Sunday to 7 = Saturday (its Cron Triggers page, read
   2026-12-10). The old timer `*/5 5-16 * * 1-5` was written as Monday to Friday, but by that
   page it ran Sunday to Thursday and never on a Friday. Write days by name: `MON-FRI`.
-- The alarm hours follow the timers (`AWAKE` in `services/access/src/data/house.ts`), so alarm 1
-  now judges nights and weekends too.
+- Alarm 1 still judges working hours only (`AWAKE` in `services/access/src/data/house.ts`):
+  weekdays from 08:15 to 20:00 Istanbul. At night and at the weekend the loop and the reader
+  are up, but nobody is told when they stop.
 
 What it costs, worked out from Cloudflare's Containers pricing page read on 2026-12-10 (memory
 0.0000025 dollars per GiB-second, disk 0.00000007 per GB-second; processor only while it
@@ -643,7 +644,7 @@ The Worker `hq-watch` (infra/watch/) asks the HQ every 5 minutes, day and night,
 (the address `/api/health`). The HQ answers by reading its database: has the worker loop beaten in
 the last 15 minutes, has the file reader, is there work waiting that nothing takes (for example
 work whose worker has no current card, as on 10 Dec). The loop and the file reader are only
-judged in the hours they are kept awake (every hour while the testing window lasts; on weekdays from 08:15 to 20:00 Istanbul after it). When something is
+judged on weekdays from 08:15 to 20:00 Istanbul, when they are kept awake. When something is
 wrong, or the HQ or its database does not answer at all, the watcher sends the founders one
 e-mail with a fixed line and the HQ's address. Never a Brain, a name or a text. It sends again
 after 6 hours if it still holds, and one line when all is well again.
