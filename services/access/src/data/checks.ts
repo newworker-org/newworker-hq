@@ -3,6 +3,7 @@
 // row. The database itself refuses a verdict by the claim's own writer (migration 0006,
 // claim_checker_not_writer): this module reports that refusal and never hides it.
 
+import { lockSorterWrites } from "./sorting.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export type DraftRow = {
@@ -87,6 +88,9 @@ export async function writeVerdicts(
   by: { taskId: string; worker: string; version: number; at: Date },
   verdicts: Verdict[],
 ): Promise<VerdictResult[]> {
+  // A broken fact leaves its reports (claim_moves_reports, 0017), as a sorted fact does: the same lock as the Sorter's
+  // writes, taken before any row, so the two never wait for each other in a ring (thread M).
+  if (verdicts.some((v) => v.verdict === "broken")) await lockSorterWrites(tx, brainId);
   return inBrain(tx, brainId, async () => {
     const results: VerdictResult[] = [];
     for (const v of verdicts) {

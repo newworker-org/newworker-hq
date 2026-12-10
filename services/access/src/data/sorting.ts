@@ -375,6 +375,19 @@ export type Written = {
 };
 
 /**
+ * Thread M: the Sorter's writes of one Brain go one after another. Each moves facts, and every fact that moves
+ * touches the reports that saw it (claim_moves_reports, 0017): with one Brain report, many Sorter tasks at once
+ * waited for that one row and for each other's facts in a ring. First paid run at 32 tasks, 10 Dec 2026: 68 of 290
+ * Sorter tasks ended on "deadlock detected" after their three tries. The writes are short; the model calls before
+ * them still run side by side. A lock for this transaction only, taken before any row.
+ */
+export async function lockSorterWrites(tx: Tx, brainId: string): Promise<void> {
+  await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+    `sorter:brain:${brainId}`,
+  ]);
+}
+
+/**
  * One page, all or none, under the record's lock: the waiting facts go to proposed, the ties of the
  * clashes, one Queue item for each fact that moved and has none open, then the spot checks under the
  * batch's lock. Every guard makes a second run of the same page write nothing. A runner that lost
@@ -388,6 +401,7 @@ export async function writeSort(
   pick: PickSpots,
   limits: { perBatch: number },
 ): Promise<Written> {
+  await lockSorterWrites(tx, brainId);
   if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
     throw new Error("the task is no longer this runner's: no sorting was written");
   }

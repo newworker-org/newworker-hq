@@ -95,6 +95,8 @@ describe("the loop's own waits (review L1, finding 5)", () => {
     // Thread L: five a task (two, and three more calls of a Reader on their way), and four.
     expect(poolSizeFor(3)).toBe(19);
     expect(poolSizeFor(8)).toBe(44);
+    // Thread M: up to 32 tasks at once.
+    expect(poolSizeFor(32)).toBe(164);
     expect(slotsDoNotFit(8, 44)).toBeNull();
     expect(slotsDoNotFit(8, 43)).toMatch(
       /HQ_WORK_SLOTS=8 needs 44 database connections.*allows this login 43/,

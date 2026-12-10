@@ -14,6 +14,7 @@
 // the first page reads at most FIRST_PASSAGES passages in passage_record_order, each cut in the database. Whether
 // that was the whole file is told by the count and the lengths (whole).
 
+import { lockSorterWrites } from "./sorting.js";
 import { inBrain, type Tx } from "./tx.js";
 
 /** At most this many passages make the first page; the text is then cut to first_chars in code. */
@@ -120,6 +121,8 @@ export async function writeLevel(
   by: "rule" | "model",
   conf: number | null,
 ): Promise<boolean> {
+  // Thread M: one Sorter write of a Brain at a time (lockSorterWrites): this one moves every fact of the file too.
+  await lockSorterWrites(tx, brainId);
   return inBrain(tx, brainId, async () => {
     // The record's lock, and more working memory for this transaction only (set_config(..., true) ends with it).
     // The update below moves every passage and fact of the file, and the counting trigger on claim

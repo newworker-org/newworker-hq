@@ -148,6 +148,8 @@ export async function asLogin<T>(pool: DbPool, run: (tx: Tx) => Promise<T>): Pro
  * it: the rules ask for the Brain again in every statement.
  */
 export async function nameBrain(tx: Tx, brainId: string): Promise<void> {
+  // Another Brain named inside an inBrain: the inner inBrain calls must name their own again.
+  if (named.has(tx) && named.get(tx) !== brainId) named.delete(tx);
   await tx.query("select set_config('hq.brain', $1, true)", [brainId]);
 }
 
@@ -157,8 +159,19 @@ export async function nameBrain(tx: Tx, brainId: string): Promise<void> {
  * Every knowledge read in this module goes through here.
  */
 export async function inBrain<T>(tx: Tx, brainId: string, read: () => Promise<T>): Promise<T> {
+  // Ingest speed (thread M): inside an inBrain of the same Brain in the same transaction, the Brain is named already
+  // and the outer one names none again when it ends. Two statements a call saved; nothing else changes.
+  if (named.get(tx) === brainId) return read();
   await nameBrain(tx, brainId);
-  const result = await read();
-  await tx.query("select set_config('hq.brain', '', true)");
-  return result;
+  named.set(tx, brainId);
+  try {
+    const result = await read();
+    await tx.query("select set_config('hq.brain', '', true)");
+    return result;
+  } finally {
+    named.delete(tx);
+  }
 }
+
+/** The Brain an inBrain of this transaction has named and not yet let go, if any (ingest speed, thread M). */
+const named = new WeakMap<Tx, string>();
