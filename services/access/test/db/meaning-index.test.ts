@@ -239,12 +239,23 @@ describe("meaning pass: exact and with a Brain's own index (B2)", () => {
         pool,
         async (tx) =>
           (
-            await tx.query<{ v: string | null }>(
-              "select current_setting('hnsw.iterative_scan', true) as v",
+            await tx.query<{
+              v: string | null;
+              pid: number;
+              source: string | null;
+              reset: string | null;
+            }>(
+              `select current_setting('hnsw.iterative_scan', true) as v, pg_backend_pid() as pid,
+                      (select source from pg_settings where name = 'hnsw.iterative_scan') as source,
+                      (select reset_val from pg_settings where name = 'hnsw.iterative_scan') as reset`,
             )
-          )[0]?.v ?? null,
+          )[0] ?? null,
       );
-      expect(s === null || s === "" || s === "off").toBe(true);
+      // When this fails, the message says what was left, on which connection, and where it came from.
+      expect(
+        s?.v === null || s?.v === "" || s?.v === "off",
+        `piece ${i}: hnsw.iterative_scan = ${JSON.stringify(s?.v)} on backend ${s?.pid} (source ${s?.source}, reset value ${s?.reset})`,
+      ).toBe(true);
     }
   });
 });
