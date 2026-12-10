@@ -213,6 +213,18 @@ The caps are the `run:light`, `run:standard` and `run:deep` rows of `budget`. Se
 
 A team is a file, `config/teams.yaml`: `key`, `mark` (two letters), `name`, its cards in flow order, edges (`next`, `loop` with its limit, `branch`, `gate`) and `starts_on`. **Per-team caps:** a `budget` row `team:<key>` (dollars a month) is checked as a fourth cap (`events.md`, Money rule 3). A call that would pass it answers `429 budget_reached`.
 
+### Jobs (contract yes of 10 Dec, lines 22 and 23; migration 0040)
+
+A job is a first task and every task below it (`data.md`, "Jobs and the wait for a person"). The id of a job is the id of its first task. "İşi bitir" is the only stop a person has on a job (page 4, ruling P30): no other route here stops anything.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET /api/jobs/:id` | `200 { job: JobView }`. `JobView` is `{ id, worker, kind, brain: { slug, name } \| null, started_by: { id, name } \| null, state, wait, stop_reason, ended_by, started_at, ended_at, cost_usd, steps: JobStep[], more, notes }`. `state` is one of `JOB_STATES`, worked out from the steps: `person` when a step waits for a person, else `running` when a runner holds a step, else `queued` while a step is queued or waits for its money; once nothing is open, the first task's own state. `wait` is the oldest waiting step `{ step_id, reason, since, until, item_id }`, or null. `started_by` is null when the job started by itself. `steps` are first made first, at most `JOB_STEPS_MAX` (500), `more` says there were more; a `JobStep` is `{ id, parent_id, worker, kind, state, wait_reason, stop_reason, started_at, ended_at, last: { verb, at } \| null, cost_usd }`. `notes` oldest first, `{ id, by: { id, name }, body, at }`. Money fields follow the money rule (null for a role that may not see money) | `404` (not the first task of a job, or not an id) |
+| `POST /api/jobs/:id/notes` with `{ body }` | `201 { note }`. The next step of the job starts with its notes on top. One audit line `job.note` (no words) | `400 bad_request` (empty, or over 2,000 characters). `404` (no such job, or a job with no Brain). `409 job_ended` (no step open) |
+| `POST /api/jobs/:id/end` | `200 { job: { id, state: "stopped", stopped } }`: every open step (queued, running, waiting, person) stops with `stop_reason = 'ended'` and `ended_by` the person. A running step keeps its lease and finishes the step it is on; its end keeps `stopped`. What was made is kept. One audit line `job.end` with `{ stopped }` | `404`. `409 job_ended` |
+
+**The wait, in the loop.** A step the loop holds may wait for a person (`waitForPerson`: state `person`, no lease, 7 days by default, the take given back when it was the only one). When a person decides the Bekleyen item the step waits on (`POST /api/queue/:id/decide`, the single-item path), the step goes back to `queued`, due now, and the loop takes it again; it reads the Brain again and repeats nothing it already wrote. Once a minute the loop stops the steps whose wait ran out (`stop_reason = 'wait_expired'`, at most 500 a sweep). A waiting step counts as `waiting_for_person` in `GET /api/teams`, and keeps a research round open. Not built yet: a cap card that lifts the cap and restarts (the money wrapper still stops a task at a cap), and a handler that asks a question; both come with the team runner (AG9, AG11).
+
 ### Bekleyen, the Queue (C7)
 
 | Call | Success | Refusals |

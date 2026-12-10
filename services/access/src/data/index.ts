@@ -103,6 +103,7 @@ import {
   writeGrade,
 } from "./grades.js";
 import { houseCheck, writeLoopBeat } from "./house.js";
+import { addJobNote, endExpiredWaits, endJob, notesOfJob, readJob, waitForPerson } from "./jobs.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
 import { extraPassages, linksSeenBy } from "./links.js";
 import { replaceWordPassages, scanRecords } from "./links-scan.js";
@@ -866,6 +867,25 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           if (isClosedLife(brain.life)) return "brain_archived" as const;
           return resetBrainSection(tx, brain.id, code, personId);
         }),
+    },
+
+    // ---------- jobs (src/data/jobs.ts; api.md "Jobs", migration 0040) ----------
+    jobs: {
+      /** GET /api/jobs/:id: a job, its steps and its notes. Null: not the first task of a job. */
+      read: (id: string) => work(pool, (tx) => readJob(tx, id)),
+      /** POST /api/jobs/:id/notes. */
+      note: (id: string, personId: string, body: string) =>
+        workAgain(pool, (tx) => addJobNote(tx, id, personId, body)),
+      /** POST /api/jobs/:id/end ("İşi bitir"). */
+      end: (id: string, personId: string) => workAgain(pool, (tx) => endJob(tx, id, personId)),
+      /** The loop puts a step it holds to wait for a person. */
+      waitForPerson: (input: Parameters<typeof waitForPerson>[1]) =>
+        work(pool, (tx) => waitForPerson(tx, input)),
+      /** The notes of a job, oldest first, for its next step. */
+      notes: (rootId: string, brainId: string | null) =>
+        work(pool, (tx) => notesOfJob(tx, rootId, brainId)),
+      /** The loop's sweep of waits that ran out. */
+      endExpiredWaits: () => work(pool, (tx) => endExpiredWaits(tx)),
     },
 
     // ---------- the worker switch (src/data/switches.ts; api.md C6) ----------

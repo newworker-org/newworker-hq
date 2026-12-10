@@ -52,6 +52,8 @@ import {
   TALLY_ROWS_MAX,
   TASK_KINDS,
   TASK_STATES,
+  TASK_STOP_REASONS,
+  TASK_WAIT_REASONS,
   THING_KINDS,
   THING_SHEET_CLAIMS,
   UPLOAD_PART_BYTES,
@@ -95,6 +97,8 @@ export const API_ERROR_CODES = [
   // Contract PR 4 (C13): a room report whose facts are no longer room-safe (W6 need 6); a guest who asks too often (S4 need 2).
   "room_report_stale",
   "too_many_requests",
+  // Contract yes of 10 Dec, line 23 (migration 0040): a note to, or an end of, a job that has already ended.
+  "job_ended",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -769,6 +773,70 @@ export const taskLine = z.object({
   cost_usd: money,
 });
 export const teamTasksReply = z.object({ tasks: z.array(taskLine), next: moment.nullable() });
+
+// Jobs (contract yes of 10 Dec, lines 22 and 23; migration 0040). A job is a first task and every task below it.
+/**
+ * Where a job stands, worked out from its steps: `person` when a step waits for a person, else `running` when a step
+ * is held by a runner, else `queued` while a step is queued or waiting for its money; once nothing is open, the first
+ * task's own state (`done`, `failed` or `stopped`).
+ */
+export const JOB_STATES = ["queued", "running", "person", "done", "failed", "stopped"] as const;
+/** The most steps one job read returns, first made first. `more` says there were more. */
+export const JOB_STEPS_MAX = 500;
+export const JOB_NOTE_MAX = 2000;
+export const jobWait = z.object({
+  step_id: id,
+  reason: z.enum(TASK_WAIT_REASONS),
+  since: moment,
+  until: moment,
+  item_id: id.nullable(),
+});
+export const jobStep = z.object({
+  id,
+  parent_id: id.nullable(),
+  worker: z.string(),
+  kind: z.enum(TASK_KINDS),
+  state: z.enum(TASK_STATES),
+  wait_reason: z.enum(TASK_WAIT_REASONS).nullable(),
+  stop_reason: z.enum(TASK_STOP_REASONS).nullable(),
+  started_at: moment,
+  ended_at: moment.nullable(),
+  /** Its last log line: what it did last and when (run_step). Null before its first. */
+  last: z.object({ verb: z.string(), at: moment }).nullable(),
+  cost_usd: money,
+});
+export const jobNoteView = z.object({
+  id,
+  by: z.object({ id, name: z.string() }),
+  body: z.string(),
+  at: moment,
+});
+export const jobView = z.object({
+  id,
+  worker: z.string(),
+  kind: z.enum(TASK_KINDS),
+  brain: z.object({ slug, name: z.string() }).nullable(),
+  /** Who started it; null when it started by itself (a schedule or an event). */
+  started_by: z.object({ id, name: z.string() }).nullable(),
+  state: z.enum(JOB_STATES),
+  /** The oldest step that waits for a person, when one does. */
+  wait: jobWait.nullable(),
+  stop_reason: z.enum(TASK_STOP_REASONS).nullable(),
+  ended_by: z.object({ id, name: z.string() }).nullable(),
+  started_at: moment,
+  ended_at: moment.nullable(),
+  cost_usd: money,
+  steps: z.array(jobStep),
+  more: z.boolean(),
+  notes: z.array(jobNoteView),
+});
+export const jobReply = z.object({ job: jobView });
+export const jobNoteBody = z.object({ body: z.string().trim().min(1).max(JOB_NOTE_MAX) });
+export const jobNoteReply = z.object({ note: jobNoteView });
+/** POST /api/jobs/:id/end: how many of its steps it stopped. */
+export const jobEndReply = z.object({
+  job: z.object({ id, state: z.literal("stopped"), stopped: count }),
+});
 export const traceStep = z.object({
   n: z.number().int().min(1),
   station: z.string(),

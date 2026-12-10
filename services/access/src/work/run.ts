@@ -77,6 +77,7 @@ import {
   abortRound,
   archiveRound,
   compactAfterTask,
+  expiredWaitsRound,
   ownerRound,
   pausedNotes,
   queueFollowUps,
@@ -521,6 +522,7 @@ async function tickWith(
     await tallyRound(deps);
     await abortRound(deps);
     await archiveRound(deps);
+    await expiredWaitsRound(deps);
     await pausedNotes(deps);
     await reviewRound(deps);
     await reportRound(deps);
