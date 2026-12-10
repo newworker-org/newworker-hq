@@ -8,10 +8,27 @@ import { useId, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
 import { button } from "../ui/bits.js";
 import type { ClaimSheetData } from "./types.js";
-import { FORM, SHORT_MAX } from "./words.js";
+import { dayWords, FORM, SHORT_MAX } from "./words.js";
 
 /** The longest body the service takes, read from the contract's own shape. */
 export const BODY_MAX = replaceBody.shape.body.maxLength ?? Number.MAX_SAFE_INTEGER;
+
+/**
+ * A day as a Turkish reader writes it, "31.03.2027", to the contract's "2027-03-31". Empty stays empty;
+ * anything else that is not a real day is null. The field is plain text, so every browser shows the
+ * same gün.ay.yıl (a date field shows the browser's own order).
+ */
+export function readDay(text: string): string | null {
+  const t = text.trim();
+  if (t === "") return "";
+  const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(t);
+  if (m === null) return null;
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const day = new Date(Date.UTC(y, mo - 1, d));
+  if (day.getUTCFullYear() !== y || day.getUTCMonth() !== mo - 1 || day.getUTCDate() !== d)
+    return null;
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
 
 const field =
   "w-full border border-grey-3 bg-night px-2.5 py-2 text-name text-paper outline-none focus:border-grey-6";
@@ -35,8 +52,13 @@ export function FixForm({
   // The person has typed in "Kısa hali": only then is it theirs. Otherwise a changed body gets a new short
   // line from the service (it cuts one from the body), and the field says so.
   const [shortTouched, setShortTouched] = useState(false);
-  const [from, setFrom] = useState(claim.true_from ?? "");
-  const [to, setTo] = useState(claim.true_to ?? "");
+  const [fromText, setFrom] = useState(claim.true_from ? dayWords(claim.true_from) : "");
+  const [toText, setTo] = useState(claim.true_to ? dayWords(claim.true_to) : "");
+  const fromDay = readDay(fromText);
+  const toDay = readDay(toText);
+  const badDay = fromDay === null || toDay === null;
+  const from = fromDay ?? "";
+  const to = toDay ?? "";
 
   // The dates go only when they changed: a date left empty means "as it was", and a date cannot be taken
   // away by this call. The short line goes as the form shows it, unless the body changed and the person
@@ -61,7 +83,7 @@ export function FixForm({
   const shortEmpty = !shortGiven && !bodyChanged;
   // The same check the service makes, with the contract's own number.
   const bodyTooLong = body.trim().length > BODY_MAX;
-  const ready = any && !badDates && !tooLong && !empty && !bodyTooLong && !shortEmpty;
+  const ready = any && !badDay && !badDates && !tooLong && !empty && !bodyTooLong && !shortEmpty;
   // One call a save: a ref is set on the first submit (isPending is state, and two submits in one tick
   // both see it false), and let go of when the call fails.
   const sent = useRef(false);
@@ -96,15 +118,17 @@ export function FixForm({
     ? (FORM.refused[failureCode(save.error)] ?? FORM.other)
     : empty
       ? FORM.bodyEmpty
-      : badDates
-        ? FORM.badDates
-        : tooLong
-          ? FORM.tooLong
-          : bodyTooLong
-            ? FORM.bodyTooLong(BODY_MAX)
-            : shortEmpty
-              ? FORM.shortEmpty
-              : null;
+      : badDay
+        ? FORM.badDay
+        : badDates
+          ? FORM.badDates
+          : tooLong
+            ? FORM.tooLong
+            : bodyTooLong
+              ? FORM.bodyTooLong(BODY_MAX)
+              : shortEmpty
+                ? FORM.shortEmpty
+                : null;
 
   return (
     <form
@@ -168,8 +192,10 @@ export function FixForm({
           {FORM.from}
           <input
             id={`${ids}-from`}
-            type="date"
-            value={from}
+            type="text"
+            inputMode="numeric"
+            placeholder={FORM.dayHint}
+            value={fromText}
             onChange={(e) => setFrom(e.target.value)}
             className={field}
           />
@@ -178,8 +204,10 @@ export function FixForm({
           {FORM.to}
           <input
             id={`${ids}-to`}
-            type="date"
-            value={to}
+            type="text"
+            inputMode="numeric"
+            placeholder={FORM.dayHint}
+            value={toText}
             onChange={(e) => setTo(e.target.value)}
             className={field}
           />

@@ -3,9 +3,13 @@
 // The older fact is the first of the line's `other_claim_ids`.
 
 import { useQueries, useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { claimQuery, clashGroupQuery, recordQuery } from "../api/queries.js";
-import { dayWords, period } from "../sheets/words.js";
+import { MarkedText } from "../sheets/blocks.js";
+import { TrustMark, tidy } from "../sheets/parts.js";
+import { findQuote } from "../sheets/quote.js";
+import type { ClaimSheetData } from "../sheets/types.js";
+import { dayWords, period, TRUST_WORD, WORDS } from "../sheets/words.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { readDates } from "../ui/read-dates.js";
@@ -13,6 +17,47 @@ import type { ClashGroupData, QueueLine } from "./types.js";
 import { W } from "./words.js";
 
 export type FileRef = { id: string; title: string };
+
+/**
+ * How the two sides are drawn. Bekleyen's rows keep them short. The clash window in the middle of the
+ * screen (sheets/ClashWindow.tsx) asks for the wide look: each side also shows its source's exact words
+ * marked in their lines and its trust, and a source opens as the window's own next view.
+ */
+export const CompareLook = createContext<{
+  wide: boolean;
+  openSource?: (recordId: string) => void;
+}>({ wide: false });
+
+/** A side's proof in the wide look: the passage with the quote marked, or the quote alone, and the trust. */
+function Proof({ claim }: { claim: ClaimSheetData }) {
+  const passage = claim.passage;
+  const spans = passage?.pii !== undefined && passage.pii.length > 0 ? passage.pii : undefined;
+  const lines = passage === null ? "" : spans === undefined ? tidy(passage.body) : passage.body;
+  const quote = tidy(claim.quote ?? "");
+  const at = findQuote(lines, quote);
+  return (
+    <>
+      {at !== null ? (
+        <MarkedText
+          text={lines}
+          quote={at}
+          pii={spans}
+          className="border border-grey-2 px-3 py-2 text-name leading-[1.6] text-grey-6"
+        />
+      ) : (
+        quote !== "" && (
+          <blockquote className="border-l-2 border-grey-4 pl-3.5 text-name leading-[1.6] whitespace-pre-line text-paper">
+            {quote}
+          </blockquote>
+        )
+      )}
+      <p className="flex items-center gap-1.5 text-num text-grey-5">
+        <TrustMark trust={claim.trust} word="" />
+        {TRUST_WORD[claim.trust]}
+      </p>
+    </>
+  );
+}
 
 /** The older facts a clash line stands against, as ids. */
 export const olderIdsOf = (line: QueueLine): string[] => line.other_claim_ids ?? [];
@@ -50,6 +95,9 @@ export function Compare({
   oldFile: FileRef | null;
 }) {
   const panel = usePanel();
+  const look = useContext(CompareLook);
+  const openSource = (id: string) =>
+    look.openSource ? look.openSource(id) : panel.open("source", { slug, id });
   const read = useQuery(claimQuery(slug, newClaimId));
   const olderId = olderClaimIds[0] ?? "";
   const older = useQuery({ ...claimQuery(slug, olderId), enabled: olderId !== "" });
@@ -64,10 +112,13 @@ export function Compare({
   return (
     <div className="grid min-w-0 gap-6 desk:grid-cols-2">
       <Side name={W.newName}>
-        <p className="line-clamp-3 leading-normal">{readDates(claim.body)}</p>
-        <p className="num text-grey-5">
-          {W.validFor}: {period(claim.true_from, claim.true_to)}
+        <p className={look.wide ? "text-head leading-normal" : "line-clamp-3 leading-normal"}>
+          {readDates(claim.body)}
         </p>
+        <p className="num text-grey-5">
+          {WORDS.trueDuring}: {period(claim.true_from, claim.true_to)}
+        </p>
+        {look.wide && <Proof claim={claim} />}
         {claim.source && (
           <>
             <p className="num text-grey-5">
@@ -78,7 +129,7 @@ export function Compare({
                 type="button"
                 className={button()}
                 onClick={() => {
-                  if (claim.source) panel.open("source", { slug, id: claim.source.id });
+                  if (claim.source) openSource(claim.source.id);
                 }}
               >
                 {W.openSource}
@@ -93,10 +144,13 @@ export function Compare({
             <p className="text-grey-6">{W.readFailed}</p>
           ) : olderClaim ? (
             <>
-              <p className="line-clamp-3 leading-normal">{readDates(olderClaim.body)}</p>
-              <p className="num text-grey-5">
-                {W.validFor}: {period(olderClaim.true_from, olderClaim.true_to)}
+              <p className={look.wide ? "text-head leading-normal" : "line-clamp-3 leading-normal"}>
+                {readDates(olderClaim.body)}
               </p>
+              <p className="num text-grey-5">
+                {WORDS.trueDuring}: {period(olderClaim.true_from, olderClaim.true_to)}
+              </p>
+              {look.wide && <Proof claim={olderClaim} />}
               {extra > 0 && <p className="num text-grey-5">{W.moreOlder(extra)}</p>}
             </>
           ) : (
@@ -111,11 +165,7 @@ export function Compare({
               {oldRef.title} · <FileDate slug={slug} id={oldRef.id} />
             </p>
             <div>
-              <button
-                type="button"
-                className={button()}
-                onClick={() => panel.open("source", { slug, id: oldRef.id })}
-              >
+              <button type="button" className={button()} onClick={() => openSource(oldRef.id)}>
                 {olderId !== "" ? W.openSource : W.openOlder}
               </button>
             </div>

@@ -158,6 +158,20 @@ describe("the quick card", () => {
     await waitFor(() => expect(side.textContent).toContain("Örnek Kimya hakkında bilgi 0."));
   });
 
+  it("Düzelt opens the fact's sheet with its fix form already open (W5.1)", async () => {
+    const page = openMap();
+    await waitFor(() => expect(drawn.events).not.toBeNull());
+    drawn.events?.select(dots[0] as number);
+    const card = await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 0." });
+    await page.user.click(within(card).getByRole("button", { name: "Düzelt" }));
+    const side = await screen.findByRole("complementary", { name: "Yan panel" });
+    const box = (await within(side).findByRole("textbox", {
+      name: /^Bilgi/,
+    })) as HTMLTextAreaElement;
+    expect(box.value).toBe("Örnek Kimya hakkında bilgi 0.");
+    expect(within(side).getByRole("button", { name: "Kaydet" })).toBeTruthy();
+  });
+
   it("says Çelişkiyi çöz while an open clash points at the fact", async () => {
     openMap({
       [QUEUE]: queue([

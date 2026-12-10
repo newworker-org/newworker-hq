@@ -586,6 +586,10 @@ export const EXAM_MARK_WHY = ["fact_missing", "fact_wrong", "wording"] as const;
 export const MARK_KINDS = ["keep", "flag"] as const;
 /** 0013. Why a flag: "Bilgi yanlış", "Bilgi eksik", "Kötü anlatım". */
 export const FLAG_REASONS = ["wrong", "missing", "badly_told"] as const;
+/** 0043 (C3). A person's act on one fact: Onayla, Yanlış, Eski, Başka konuya taşı. */
+export const CLAIM_ACTS = ["confirm", "wrong", "close", "move"] as const;
+/** 0043 (C3). Why Yanlış: misread, the source is wrong, or no longer true (which closes the fact's period). */
+export const CLAIM_WRONG_REASONS = ["misread", "source_wrong", "no_longer_true"] as const;
 /** 0013. A question back offers choices 1 to 5; choice 0 is "hepsi" (all). */
 export const ASK_BACK_MAX_CHOICES = 5;
 
@@ -617,6 +621,8 @@ export type BudgetScope = (typeof BUDGET_SCOPES)[number] | `team:${string}`;
 export type QueueItemKind = (typeof QUEUE_ITEM_KINDS)[number];
 export type QueueItemState = (typeof QUEUE_ITEM_STATES)[number];
 export type ClaimTrust = (typeof CLAIM_TRUST)[number];
+export type ClaimActKind = (typeof CLAIM_ACTS)[number];
+export type ClaimWrongReason = (typeof CLAIM_WRONG_REASONS)[number];
 export type CheckVerdict = (typeof CHECK_VERDICTS)[number];
 export type ClaimKeyKind = (typeof CLAIM_KEY_KINDS)[number];
 export type ThingMatchBasis = (typeof THING_MATCH_BASES)[number];
@@ -738,6 +744,11 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "exam_mark.why": EXAM_MARK_WHY,
   "mark.kind": MARK_KINDS,
   "mark.reason": FLAG_REASONS,
+  "claim_act.act": CLAIM_ACTS,
+  "claim_act.reason": CLAIM_WRONG_REASONS,
+  "claim_act.before_trust": CLAIM_TRUST,
+  "claim_act.before_state": CLAIM_STATES,
+  "claim_act.before_date_basis": CLAIM_DATE_BASES,
 };
 
 /**
