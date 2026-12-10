@@ -39,9 +39,14 @@ class FakeDoor implements BatchDoor {
   usage = { input_tokens: 1000, output_tokens: 100 };
   text = (request: ModelRequest) => `Okundu: ${JSON.stringify(request.messages)}`;
   downloads = 0;
+  /** A download that fails, as the network may. */
+  failResults: Error | null = null;
+  /** Holds a send until the test lets it go: a slow send. */
+  slow: Promise<void> | null = null;
 
   async create(requests: { custom_id: string; params: ModelRequest }[]) {
     if (this.fail) throw this.fail;
+    if (this.slow) await this.slow;
     const id = `msgbatch_ornek${this.made.length + 1}`;
     this.made.push({ id, requests });
     return { id };
@@ -51,6 +56,7 @@ class FakeDoor implements BatchDoor {
   }
   async results(id: string): Promise<BatchResultLine[]> {
     this.downloads += 1;
+    if (this.failResults) throw this.failResults;
     const sent = this.made.find((m) => m.id === id);
     return (sent?.requests ?? []).flatMap((r) => {
       const given = this.results_.get(r.custom_id);
@@ -166,10 +172,35 @@ beforeEach(async () => {
     door,
     clock,
     log: (l) => logs.push(l),
+    brains: [brain],
     windowMs: 3_600_000,
     checkSeconds: 0,
   });
 });
+
+/** Another loop process: its own lane (sending for no Brain unless told) and its own wrapper. */
+const other = (brains: string[] = [], staleSeconds?: number) => {
+  const otherLane = createBatchLane({
+    data,
+    door,
+    clock,
+    log: (l) => logs.push(l),
+    brains,
+    windowMs: 3_600_000,
+    checkSeconds: 0,
+    ...(staleSeconds === undefined ? {} : { staleSeconds }),
+  });
+  const otherModel = (d: Data = data) =>
+    createModel({
+      data: d,
+      provider: fake,
+      cards: fakeCards({ [WORKER]: {} }),
+      clock,
+      log: (l) => logs.push(l),
+      lane: otherLane,
+    });
+  return { lane: otherLane, model: otherModel };
+};
 
 describe("the batch door (CA4)", () => {
   it("holds a request at the batch price, writes its row before it leaves, and sends nothing the normal way", async () => {
@@ -196,6 +227,7 @@ describe("the batch door (CA4)", () => {
     // Asked again: still out.
     expect(queued(await model().askInBatch(askOf(taskId, "Örnek sayfa.")))).toBe(true);
     // A restart: a new lane and a new wrapper find the row.
+    // The restarted lane sends for no Brain: what is out is still found.
     const again = createBatchLane({ data, door, clock, log: () => {}, checkSeconds: 0 });
     const asked = await createModel({
       data,
@@ -318,8 +350,10 @@ describe("the batch door (CA4)", () => {
     const sending = await newTask();
     for (const t of [gone, sending]) {
       await owner(
-        `insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256, state, batch_key, created_at)
-         values ($1, $2, 't', $3, 0.5, 0, repeat('a', 64), $4, $5, now() - interval '1 hour')`,
+        `insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256, state, batch_key,
+                                  created_at, sending_at)
+         values ($1, $2, 't', $3, 0.5, 0, repeat('a', 64), $4, $5, now() - interval '1 hour',
+                 case when $4 = 'sending' then now() - interval '1 hour' end)`,
         [
           randomUUID(),
           t,
@@ -391,6 +425,144 @@ describe("the batch door (CA4)", () => {
     } finally {
       await owner("update model_route set model = $1 where job = $2", [MODEL, JOB]);
     }
+  });
+
+  it("a lane that sends for no Brain still settles what is out, and never sends it again the normal way", async () => {
+    const taskId = await newTask();
+    expect(queued(await model().askInBatch(askOf(taskId, "Örnek sayfa.")))).toBe(true);
+    await lane.flush();
+    // The Brain leaves the list; the loop starts again with a lane that only looks.
+    const off = other();
+    expect(off.lane.sends).toBe(false);
+    expect(queued(await off.model().askInBatch(askOf(taskId, "Örnek sayfa.")))).toBe(true);
+    expect(
+      queued((await off.model().fromBatch(askOf(taskId, "Örnek sayfa."))) as Answer | Queued),
+    ).toBe(true);
+    expect(fake.sent).toHaveLength(0);
+    // The batch ends: the lane that only looks settles it, and the task gets its reply.
+    door.ended = true;
+    await off.lane.poll();
+    expect(await stepsOf(taskId)).toMatchObject([{ state: "ok", cost_usd: "0.001" }]);
+    const answer = await off.model().askInBatch(askOf(taskId, "Örnek sayfa."));
+    expect(!queued(answer) && answer.ok).toBe(true);
+    expect(fake.sent).toHaveLength(0);
+    // A new target of that Brain goes the normal way.
+    const plain = await off.model().askInBatch(askOf(taskId, "Örnek iki.", "record:x batch 2/2"));
+    expect(!queued(plain) && plain.ok).toBe(true);
+    expect(fake.sent).toHaveLength(1);
+    expect(door.made).toHaveLength(1);
+    await off.lane.stop();
+  });
+
+  it("a slow send is not counted lost; a send whose rows were settled meanwhile says so", async () => {
+    const taskId = await newTask();
+    expect(queued(await model().askInBatch(askOf(taskId, "Örnek.")))).toBe(true);
+    let go = () => {};
+    door.slow = new Promise<void>((r) => {
+      go = r;
+    });
+    const sending = lane.flush();
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await rowsOf(taskId))[0]?.state).toBe("sending");
+    // This process's own look, with any stale limit, leaves its send alone.
+    const quick = createBatchLane({ data, door, clock, log: () => {}, staleSeconds: 0 });
+    await lane.poll();
+    expect((await rowsOf(taskId))[0]?.state).toBe("sending");
+    // The stale limit is well above the longest send.
+    const { BATCH_STALE_SECONDS } = await import("../../src/model/batch.js");
+    expect(BATCH_STALE_SECONDS).toBe(1800);
+    // Another process, told to count it lost at once, settles it; the send's answer then finds no row to open.
+    await quick.poll();
+    expect((await rowsOf(taskId))[0]?.state).toBe("maybe_billed");
+    go();
+    await sending;
+    expect(
+      logs.some((l) => l.startsWith("ALARM: batch msgbatch_ornek1 was sent with 1 requests but 0")),
+    ).toBe(true);
+  });
+
+  it("two runners of one task send its request once: the database refuses the second row", async () => {
+    const taskId = await newTask();
+    const row = {
+      taskId,
+      target: "t",
+      model: MODEL,
+      workerVersion: null,
+      hold: { usd: "0.1", sweptUpTo: "0" },
+      requestSha256: "a".repeat(64),
+    };
+    expect(await data.modelBatch.addRequest({ ...row, id: randomUUID() })).toBe(true);
+    expect(await data.modelBatch.addRequest({ ...row, id: randomUUID() })).toBe(false);
+
+    // A second runner that did not see the first one's row (its look came first) is refused by the index: it waits,
+    // and its hold goes at 0.
+    const both = await newTask();
+    const first = await model().askInBatch(askOf(both, "Örnek."));
+    expect(queued(first)).toBe(true);
+    const blind: Data = {
+      ...data,
+      modelBatch: { ...data.modelBatch, latestOf: async () => null },
+    };
+    const second = other([brain]);
+    const late = await second.model(blind).askInBatch(askOf(both, "Örnek."));
+    expect(queued(late)).toBe(true);
+    expect(await rowsOf(both)).toHaveLength(1);
+    expect(await stepsOf(both)).toMatchObject([{ state: "skipped", cost_usd: "0" }]);
+    expect((await taskMoney(both))?.held_usd).toBe((await rowsOf(both))[0]?.hold_usd);
+    await lane.flush();
+    await second.lane.flush();
+    expect(door.made.flatMap((m) => m.requests)).toHaveLength(1);
+    await second.lane.stop();
+  });
+
+  it("a reply that cannot be downloaded now leaves the task waiting, not failed; a batch is downloaded once", async () => {
+    const tasks = [await newTask(), await newTask()];
+    for (const t of tasks) expect(queued(await model().askInBatch(askOf(t, "Örnek.")))).toBe(true);
+    await lane.flush();
+    door.ended = true;
+    await lane.poll();
+    // A restart: the replies are not in memory, and the provider does not answer.
+    const again = other([brain]);
+    door.failResults = new Error("socket hang up");
+    const waiting = await again.model().askInBatch(askOf(tasks[0] as string, "Örnek."));
+    expect(queued(waiting)).toBe(true);
+    expect((await rowsOf(tasks[0] as string))[0]).toMatchObject({
+      state: "succeeded",
+      told_at: null,
+    });
+    expect(logs.some((l) => l.includes("could not be read"))).toBe(true);
+    // The provider answers again: one download serves both tasks, and nothing is kept once both read.
+    door.failResults = null;
+    const before = door.downloads;
+    for (const t of tasks) {
+      const got = await again.model().askInBatch(askOf(t, "Örnek."));
+      expect(!queued(got) && got.ok).toBe(true);
+    }
+    expect(door.downloads - before).toBe(1);
+    expect(again.lane.kept()).toBe(0);
+    expect(fake.sent).toHaveLength(0);
+    await again.lane.stop();
+  });
+
+  it("an ended request is not told to a task that stopped, nor to another take of it", async () => {
+    const taskId = await newTask();
+    expect(queued(await model().askInBatch(askOf(taskId, "Örnek.")))).toBe(true);
+    await lane.flush();
+    door.ended = true;
+    await lane.poll();
+    const attempts = (
+      await owner<{ attempts: number }>("select attempts from task where id = $1", [taskId])
+    )[0]?.attempts as number;
+    const asked = askOf(taskId, "Örnek.");
+    const stale = await model().askInBatch({
+      ...asked,
+      task: { ...asked.task, attempts: attempts + 1 },
+    });
+    expect(!queued(stale) && !stale.ok && stale.why).toBe("task_not_running");
+    await owner("update task set state = 'queued', lease_until = null where id = $1", [taskId]);
+    const stopped = await model().askInBatch(asked);
+    expect(!queued(stopped) && !stopped.ok && stopped.why).toBe("task_not_running");
+    expect((await rowsOf(taskId))[0]?.told_at).toBeNull();
   });
 
   it("a request over a cap is not held or sent", async () => {

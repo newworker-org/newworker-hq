@@ -7,7 +7,12 @@
 //     hold, before it can leave, so a runner that starts again finds it and never sends it twice.
 //   - The request: only in this process's memory, masked, until it leaves. Never stored.
 //   - The reply: only in this process's memory, masked, until its task reads it. After a restart it is downloaded
-//     again from the provider (free, kept there 29 days). Never stored.
+//     again from the provider (free, kept there 29 days), once for each batch, and kept for the batch's other
+//     requests. Never stored. What is kept is bounded (BATCH_KEPT_REPLIES): the oldest batch's replies go first, and
+//     are downloaded again if asked.
+//   - Which Brains may send by batch: the Brains named in config/search.yaml (batch_brains), as ids, found once when
+//     the lane is made (mayBatch). A lane with none sends nothing; it only looks at the batches still out and settles
+//     them, so a list emptied while requests are out never leaves them unpaid or unread.
 //
 // A request ends once (data/batch.ts, settle): its row moves to its end and its step is written, with its call id,
 // in one piece of work. succeeded: its tokens at the batch price. errored, expired, canceled: refused, cost 0 (the
@@ -28,8 +33,13 @@ export const BATCH_WINDOW_MS = 30_000;
 export const BATCH_MAX_REQUESTS = 10_000;
 /** A provider batch is looked at no more often than this. */
 export const BATCH_CHECK_SECONDS = 30;
-/** A request gathering in no live process, or sending with no answer, for this long is no longer out. */
-export const BATCH_STALE_SECONDS = 600;
+/**
+ * A request gathering in no live process, or sending with no answer, for this long is no longer out. Three times the
+ * longest a send may take (CALL_TIMEOUT_MS, 10 minutes, in ./anthropic.ts), so a slow send is never counted lost.
+ */
+export const BATCH_STALE_SECONDS = 3 * 600;
+/** The most replies kept in memory for tasks that have not read them yet. */
+export const BATCH_KEPT_REPLIES = 20_000;
 /** How often the lane looks at the batches that are out, whoever asked. */
 export const BATCH_POLL_MS = 60_000;
 
@@ -38,10 +48,13 @@ export type BatchLaneDeps = {
   door: BatchDoor;
   clock: { now(): Date };
   log: (line: string) => void;
+  /** The ids of the Brains whose requests may go by batch. Left out or empty: none; the lane only settles. */
+  brains?: readonly string[];
   windowMs?: number;
   maxRequests?: number;
   checkSeconds?: number;
   staleSeconds?: number;
+  keptReplies?: number;
 };
 
 const failedStep = (at: Date, costUsd: string | "hold", error: string, model: string) => ({
@@ -64,10 +77,17 @@ export function createBatchLane(deps: BatchLaneDeps) {
   const most = deps.maxRequests ?? BATCH_MAX_REQUESTS;
   const checkSeconds = deps.checkSeconds ?? BATCH_CHECK_SECONDS;
   const staleSeconds = deps.staleSeconds ?? BATCH_STALE_SECONDS;
+  const keptMost = deps.keptReplies ?? BATCH_KEPT_REPLIES;
+  const brains = new Set(deps.brains ?? []);
   /** Requests held and waiting to leave: call id to the masked request. */
   const pending = new Map<string, { request: ModelRequest; model: string }>();
-  /** Replies of ended batches not yet read: call id to the masked reply. */
-  const replies = new Map<string, ModelReply>();
+  /** Requests on their way to the provider in this process: still this process's until the send is answered. */
+  const inFlight = new Set<string>();
+  /** Replies of ended batches not yet read, by provider batch: call id to the masked reply. Oldest batch first. */
+  const replies = new Map<string, Map<string, ModelReply>>();
+  /** The download of a batch's results going on, so tasks asking at once download it once. */
+  const loading = new Map<string, Promise<void>>();
+  let kept = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let poller: ReturnType<typeof setInterval> | null = null;
   const going = new Set<Promise<unknown>>();
@@ -106,6 +126,16 @@ export function createBatchLane(deps: BatchLaneDeps) {
     schedule();
     if (taken.length === 0) return;
     const key = crypto.randomUUID();
+    for (const [id] of taken) inFlight.add(id);
+    try {
+      await send(taken, key);
+    } finally {
+      for (const [id] of taken) inFlight.delete(id);
+    }
+  }
+
+  /** One send: the rows move to sending, the batch is made, the rows move to open. */
+  async function send(taken: [string, { request: ModelRequest; model: string }][], key: string) {
     const ids = await data.modelBatch.markSending(
       taken.map(([id]) => id),
       key,
@@ -142,17 +172,56 @@ export function createBatchLane(deps: BatchLaneDeps) {
       return;
     }
     log(`a batch of ${ids.length} requests was sent: ${made.id}`);
-    // If this write is lost, the rows stay "sending" and the sweep of stale requests costs them at their holds.
-    await data.modelBatch.markOpen(key, made.id);
+    // If this write is lost, the rows stay "sending" and the sweep of stale requests costs them at their holds. The
+    // batch id is in this log line, so its replies can still be found at the provider.
+    let opened = -1;
+    try {
+      opened = await data.modelBatch.markOpen(key, made.id);
+    } catch (cause) {
+      log(
+        `ALARM: batch ${made.id} was sent but its rows could not be marked open: ${errorText(cause)}`,
+      );
+      return;
+    }
+    if (opened !== ids.length) {
+      log(
+        `ALARM: batch ${made.id} was sent with ${ids.length} requests but ${opened} rows were marked open; ` +
+          "the others were settled meanwhile and their replies will not be read",
+      );
+    }
   }
 
-  /** Keeps the succeeded replies of these lines for their tasks. */
-  function keep(lines: BatchResultLine[], only?: Set<string>) {
+  /** Keeps the succeeded replies of a batch's lines for their tasks, within the bound: the oldest batches go first. */
+  function keep(batchId: string, lines: BatchResultLine[], only?: Set<string>) {
+    const mine = replies.get(batchId) ?? new Map<string, ModelReply>();
+    kept -= mine.size;
+    replies.delete(batchId);
     for (const line of lines) {
       if (line.result.type !== "succeeded") continue;
       if (only && !only.has(line.custom_id)) continue;
-      replies.set(line.custom_id, line.result.message);
+      mine.set(line.custom_id, line.result.message);
     }
+    if (mine.size === 0) return;
+    for (const [id, old] of replies) {
+      if (kept + mine.size <= keptMost) break;
+      replies.delete(id);
+      kept -= old.size;
+    }
+    replies.set(batchId, mine);
+    kept += mine.size;
+  }
+
+  /** A batch's results, downloaded once however many tasks ask at once. */
+  function download(batchId: string): Promise<void> {
+    let got = loading.get(batchId);
+    if (got === undefined) {
+      got = door
+        .results(batchId)
+        .then((lines) => keep(batchId, lines))
+        .finally(() => loading.delete(batchId));
+      loading.set(batchId, got);
+    }
+    return got;
   }
 
   /** The step of a request that succeeded: its tokens at the batch price of the day it was made. */
@@ -196,7 +265,7 @@ export function createBatchLane(deps: BatchLaneDeps) {
   async function settleBatch(providerBatchId: string, lines: BatchResultLine[]) {
     const byId = new Map(lines.map((l) => [l.custom_id, l]));
     const rows = await data.modelBatch.openOf(providerBatchId);
-    keep(lines, new Set(rows.map((r) => r.id)));
+    keep(providerBatchId, lines, new Set(rows.map((r) => r.id)));
     for (const row of rows) {
       const line = byId.get(row.id);
       const now = clock.now();
@@ -235,7 +304,10 @@ export function createBatchLane(deps: BatchLaneDeps) {
    * sending with no answer (may have been billed, cost the hold).
    */
   async function poll(): Promise<void> {
-    const stale = await data.modelBatch.staleRequests(staleSeconds, [...pending.keys()]);
+    const stale = await data.modelBatch.staleRequests(staleSeconds, [
+      ...pending.keys(),
+      ...inFlight,
+    ]);
     for (const row of stale) {
       const lost = row.state === "sending";
       await end(
@@ -262,18 +334,34 @@ export function createBatchLane(deps: BatchLaneDeps) {
     }
   }
 
-  /** The masked reply of a request that succeeded, read once: from memory, or downloaded again. */
+  /**
+   * The masked reply of a request that succeeded, read once: from memory, or downloaded again. Null when it cannot be
+   * read now (the download failed, or the reply was not in it): the task waits and asks again later. Never throws.
+   */
   async function replyOf(
     row: Pick<BatchRow, "id" | "provider_batch_id">,
   ): Promise<ModelReply | null> {
-    let reply = replies.get(row.id);
-    if (reply === undefined && row.provider_batch_id !== null) {
-      keep(await door.results(row.provider_batch_id), new Set([row.id]));
-      reply = replies.get(row.id);
+    const batchId = row.provider_batch_id;
+    if (batchId === null) return null;
+    if (replies.get(batchId)?.has(row.id) !== true) {
+      try {
+        await download(batchId);
+      } catch (cause) {
+        log(`the results of batch ${batchId} could not be read: ${errorText(cause)}`);
+        return null;
+      }
     }
-    replies.delete(row.id);
-    return reply ?? null;
+    const mine = replies.get(batchId);
+    const reply = mine?.get(row.id);
+    if (mine === undefined || reply === undefined) return null;
+    mine.delete(row.id);
+    kept -= 1;
+    if (mine.size === 0) replies.delete(batchId);
+    return reply;
   }
+
+  /** Whether this Brain's requests may go by batch. */
+  const mayBatch = (brainId: string) => brains.has(brainId);
 
   /** Looks at the batches every `everyMs`, whoever asked, so a stopped task's requests are settled too. */
   function start(everyMs = BATCH_POLL_MS) {
@@ -302,10 +390,15 @@ export function createBatchLane(deps: BatchLaneDeps) {
     flush,
     poll,
     replyOf,
+    mayBatch,
+    /** Whether any Brain may send by batch: false, the lane only settles what is out. */
+    sends: brains.size > 0,
     start,
     stop,
     /** The requests this process still has waiting to leave (tests). */
     waiting: () => pending.size,
+    /** The replies kept in memory, not yet read (tests). */
+    kept: () => kept,
   };
 }
 

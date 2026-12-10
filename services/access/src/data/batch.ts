@@ -23,6 +23,7 @@ export type BatchRow = {
   state: ModelBatchState;
   told_at: Date | null;
   created_at: Date;
+  sending_at: Date | null;
   sent_at: Date | null;
   ended_at: Date | null;
 };
@@ -33,7 +34,7 @@ export const BATCH_OUT: readonly ModelBatchState[] = ["gathering", "sending", "o
 export type BatchEnd = Exclude<ModelBatchState, "gathering" | "sending" | "open">;
 
 const COLUMNS = `id::text, task_id::text, target, model, worker_version, hold_usd::text, swept_up_to::text,
-  request_sha256, batch_key::text, provider_batch_id, state, told_at, created_at, sent_at, ended_at`;
+  request_sha256, batch_key::text, provider_batch_id, state, told_at, created_at, sending_at, sent_at, ended_at`;
 
 /** The latest request of a task's target, if any: the guard against a second send. */
 export async function latestOf(tx: Tx, taskId: string, target: string): Promise<BatchRow | null> {
@@ -45,7 +46,11 @@ export async function latestOf(tx: Tx, taskId: string, target: string): Promise<
   return rows[0] ?? null;
 }
 
-/** A request held and waiting to be sent. Written right after its hold, before it can leave. */
+/**
+ * A request held and waiting to be sent. Written right after its hold, before it can leave. False when the task's
+ * target has a request out already (the unique index model_batch_one_out): another runner sent it, and this one must
+ * not.
+ */
 export async function addRequest(
   tx: Tx,
   row: {
@@ -57,10 +62,12 @@ export async function addRequest(
     hold: Hold;
     requestSha256: string;
   },
-): Promise<void> {
-  await tx.query(
+): Promise<boolean> {
+  const rows = await tx.query(
     `insert into model_batch (id, task_id, target, model, worker_version, hold_usd, swept_up_to, request_sha256)
-     values ($1, $2, $3, $4, $5, $6::numeric, $7::bigint, $8)`,
+     values ($1, $2, $3, $4, $5, $6::numeric, $7::bigint, $8)
+     on conflict (task_id, target) where state in ('gathering', 'sending', 'open') do nothing
+     returning id`,
     [
       row.id,
       row.taskId,
@@ -72,6 +79,7 @@ export async function addRequest(
       row.requestSha256,
     ],
   );
+  return rows.length > 0;
 }
 
 /**
@@ -80,7 +88,7 @@ export async function addRequest(
  */
 export async function markSending(tx: Tx, ids: string[], batchKey: string): Promise<string[]> {
   const rows = await tx.query<{ id: string }>(
-    `update model_batch set state = 'sending', batch_key = $2
+    `update model_batch set state = 'sending', batch_key = $2, sending_at = now()
       where id = any($1::uuid[]) and state = 'gathering'
      returning id::text`,
     [ids, batchKey],
@@ -127,9 +135,10 @@ export async function openOf(tx: Tx, providerBatchId: string): Promise<BatchRow[
 }
 
 /**
- * Requests that cannot be out any more: gathering for longer than `staleSeconds` and not in `mine` (the requests
- * this process still has in memory: one gathering in a process that stopped never left), and sending for longer
- * than that (the send's answer was lost: they may have reached the provider).
+ * Requests that cannot be out any more. Gathering for longer than `staleSeconds` and not in `mine` (the requests this
+ * process still has in memory or on their way): one gathering in a process that stopped never left. Sending for
+ * longer than `staleSeconds` since its send began, and not in `mine`: the send's answer was lost, and the request may
+ * have reached the provider.
  */
 export async function staleRequests(
   tx: Tx,
@@ -138,11 +147,45 @@ export async function staleRequests(
 ): Promise<BatchRow[]> {
   return tx.query<BatchRow>(
     `select ${COLUMNS} from model_batch
-      where created_at < now() - make_interval(secs => $1::double precision)
-        and ((state = 'gathering' and not (id = any($2::uuid[]))) or state = 'sending')
+      where not (id = any($2::uuid[]))
+        and ((state = 'gathering' and created_at < now() - make_interval(secs => $1::double precision))
+          or (state = 'sending' and sending_at < now() - make_interval(secs => $1::double precision)))
       order by created_at, id`,
     [staleSeconds, mine],
   );
+}
+
+/** Whether the task has a request out at the batch door, or one that ended and was not told yet. */
+export async function anyFor(tx: Tx, taskId: string): Promise<boolean> {
+  const rows = await tx.query(
+    `select 1 from model_batch
+      where task_id = $1 and (state in ('gathering', 'sending', 'open') or told_at is null) limit 1`,
+    [taskId],
+  );
+  return rows.length > 0;
+}
+
+/** What may change while a request is out: whether its task still runs, for which take, and its Brain's level-3 switch. */
+export async function gateOf(
+  tx: Tx,
+  taskId: string,
+): Promise<{ state: string; attempts: number; hold_level3: boolean } | null> {
+  const rows = await tx.query<{ state: string; attempts: number; hold_level3: boolean }>(
+    `select t.state, t.attempts, coalesce(b.hold_level3, false) as hold_level3
+       from task t left join brain b on b.id = t.brain_id where t.id = $1`,
+    [taskId],
+  );
+  return rows[0] ?? null;
+}
+
+/** The ids of the Brains with these slugs (the batch door's list, config/search.yaml batch_brains). */
+export async function brainIdsOf(tx: Tx, slugs: readonly string[]): Promise<string[]> {
+  if (slugs.length === 0) return [];
+  const rows = await tx.query<{ id: string }>(
+    "select id::text from brain where slug = any($1::text[]) order by slug",
+    [slugs],
+  );
+  return rows.map((r) => r.id);
 }
 
 /** What a request's step says when it ends. The Brain, the worker and the call id come from the row and its task. */

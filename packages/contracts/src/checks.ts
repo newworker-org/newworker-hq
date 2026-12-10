@@ -212,7 +212,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   model_batch: [
     "CHECK (((length(target) >= 1) AND (length(target) <= 500)))",
     "CHECK (((provider_batch_id IS NULL) OR (provider_batch_id ~ '^[A-Za-z0-9_-]{1,128}$'::text)))",
-    "CHECK ((COALESCE(((state = 'gathering'::text) <= (batch_key IS NULL)), false) AND COALESCE(((state = ANY (ARRAY['sending'::text, 'open'::text])) <= (batch_key IS NOT NULL)), false) AND COALESCE(((state = ANY (ARRAY['open'::text, 'succeeded'::text, 'errored'::text, 'expired'::text, 'canceled'::text])) <= ((provider_batch_id IS NOT NULL) AND (sent_at IS NOT NULL))), false) AND COALESCE(((state = ANY (ARRAY['gathering'::text, 'sending'::text, 'open'::text])) = (ended_at IS NULL)), false) AND COALESCE(((told_at IS NULL) OR (state <> ALL (ARRAY['gathering'::text, 'sending'::text, 'open'::text]))), false)))",
+    "CHECK ((COALESCE(((state = 'gathering'::text) <= (batch_key IS NULL)), false) AND COALESCE(((state = ANY (ARRAY['sending'::text, 'open'::text])) <= ((batch_key IS NOT NULL) AND (sending_at IS NOT NULL))), false) AND COALESCE(((state = ANY (ARRAY['open'::text, 'succeeded'::text, 'errored'::text, 'expired'::text, 'canceled'::text])) <= ((provider_batch_id IS NOT NULL) AND (sent_at IS NOT NULL))), false) AND COALESCE(((state = ANY (ARRAY['gathering'::text, 'sending'::text, 'open'::text])) = (ended_at IS NULL)), false) AND COALESCE(((told_at IS NULL) OR (state <> ALL (ARRAY['gathering'::text, 'sending'::text, 'open'::text]))), false)))",
     "CHECK ((hold_usd >= (0)::numeric))",
     "CHECK ((model <> ''::text))",
     "CHECK ((request_sha256 ~ '^[0-9a-f]{64}$'::text))",

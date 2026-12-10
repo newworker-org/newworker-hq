@@ -120,6 +120,8 @@ export const withMargin = (counted: number) =>
   counted + Math.ceil((counted * COUNT_MARGIN_PERCENT) / 100);
 /** The error of a call held back because it holds too many values of one kind to mask. */
 const HELD_BACK_MODEL = "held back: too many personal values in one call";
+/** How long the provider keeps a batch's results (its batch page, read 2026-12-10): 29 days. */
+const RESULTS_KEPT_MS = 29 * 24 * 60 * 60 * 1000;
 /** The error of a call held back because its Brain holds level 3 text back. */
 const HELD_BACK_LEVEL3 = "held back: this Brain holds level 3 text back";
 /**
@@ -145,7 +147,14 @@ export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export type Ask = {
   job: RoutingJob;
-  task: { id: string; brainId: string | null; worker: string; round?: RoundRoot | null };
+  task: {
+    id: string;
+    brainId: string | null;
+    worker: string;
+    round?: RoundRoot | null;
+    /** The take of the runner that asks (task.attempts). The batch door's answer goes only to that take. */
+    attempts?: number;
+  };
   /** What the call works on: an address, a file name, a thing. Never content. */
   target?: string | null;
   system?: ModelRequest["system"];
@@ -613,13 +622,29 @@ export function createModel(deps: ModelDeps) {
    * the batch price. The first ask of a target sends it and answers Queued. Each later ask of the same target finds
    * its row (model_batch): still out, Queued again (and the lane looks at the provider); ended, its answer, as ask
    * would give it. So a task taken again never sends a request a second time while one is out. A failed end is told
-   * once; the next ask of the target sends it again, as a new call. With no lane, no target, or a model with no
-   * batch price, it is ask.
+   * once; the next ask of the target sends it again, as a new call. With no lane, no target, a Brain the lane does not
+   * send for (config/search.yaml, batch_brains), or a model with no batch price, it is ask, once nothing is out.
    */
   async function askInBatch(input: Ask): Promise<Answer | Queued> {
     const lane = deps.lane;
     const target = cut(input.target ?? null);
     if (lane === undefined || target === null || target === "") return ask(input);
+    const waiting = await fromBatch(input);
+    if (waiting !== null) return waiting;
+    if (input.task.brainId === null || !lane.mayBatch(input.task.brainId)) return ask(input);
+    return (await guarded(input.task.id, () => askOnce(input, undefined, lane))) as Answer | Queued;
+  }
+
+  /**
+   * What the batch door has for this target, sending nothing: Queued while its request is out (the lane looks at the
+   * provider first), the answer of an ended request not yet told, or null when there is none. A caller that would send
+   * the normal way asks this first, so a request is never sent again while it is out, even when the lane no longer
+   * sends for this Brain.
+   */
+  async function fromBatch(input: Ask): Promise<Answer | Queued | null> {
+    const lane = deps.lane;
+    const target = cut(input.target ?? null);
+    if (lane === undefined || target === null || target === "") return null;
     const latest = () => data.modelBatch.latestOf(input.task.id, target);
     let row = await latest();
     if (row !== null && OUT.has(row.state)) {
@@ -628,18 +653,45 @@ export function createModel(deps: ModelDeps) {
         .catch((cause: unknown) => log(`the batch lane's look failed: ${errorText(cause)}`));
       row = await latest();
     }
-    if (row !== null && OUT.has(row.state)) return { queued: true, callId: row.id };
-    if (row !== null && row.told_at === null) {
-      const answer = await endedAnswer(input, row);
-      if (answer !== null) return answer;
-    }
-    return (await guarded(input.task.id, () => askOnce(input, undefined, lane))) as Answer | Queued;
+    if (row === null) return null;
+    if (OUT.has(row.state)) return { queued: true, callId: row.id };
+    if (row.told_at !== null) return null;
+    return endedAnswer(input, row);
   }
 
-  /** The answer of an ended request, or null when it was told already (another runner told it first). */
-  async function endedAnswer(input: Ask, row: BatchRow): Promise<Answer | null> {
+  /**
+   * The answer of an ended request, or null when it was told already (another runner told it first). Queued when its
+   * reply cannot be read now: the task asks again later. Nothing is told to a task that no longer runs for this take,
+   * and a Brain that holds level 3 back now gets its held-back answer, not the reply.
+   */
+  async function endedAnswer(input: Ask, row: BatchRow): Promise<Answer | Queued | null> {
+    const gate = await data.modelBatch.gateOf(row.task_id);
+    if (gate === null) throw new Error(`there is no task ${row.task_id}`);
+    if (gate.state !== "running") {
+      return {
+        ok: false,
+        why: "task_not_running",
+        reason: `the task is ${gate.state}`,
+        step: null,
+      };
+    }
+    if (input.task.attempts !== undefined && gate.attempts !== input.task.attempts) {
+      return {
+        ok: false,
+        why: "task_not_running",
+        reason: "the task is no longer this runner's",
+        step: null,
+      };
+    }
     const written = await data.modelBatch.stepOfRequest(row);
     if (written === null) throw new Error(`request ${row.id} ended with no step`);
+    if (gate.hold_level3 && levelOf(input.level) >= 3) {
+      if (!(await data.modelBatch.markTold(row.id))) return null;
+      const reason = HELD_BACK_LEVEL3;
+      log(`batch request for task ${row.task_id} held back: ${reason}`);
+      const step = await writeHeldBack(input.task, input.target ?? null, reason);
+      return { ok: false, why: "held_back", reason, step, level3: true };
+    }
     const failed = async (words: string, billed: boolean): Promise<Answer | null> => {
       if (!(await data.modelBatch.markTold(row.id))) return null;
       log(`batch request for task ${row.task_id} ended ${row.state}: ${words}`);
@@ -685,8 +737,18 @@ export function createModel(deps: ModelDeps) {
       return failed(HELD_BACK_MODEL, true);
     }
     const reply = deps.lane ? await deps.lane.replyOf(row) : null;
-    if (reply === null)
-      return failed("the batch's result for this request could not be read", true);
+    if (reply === null) {
+      // The provider keeps results 29 days: past that, the reply is gone for good and the task is told so.
+      const ended = row.ended_at ?? row.created_at;
+      if (clock.now().getTime() - ended.getTime() > RESULTS_KEPT_MS) {
+        return failed(
+          "the batch's result for this request is no longer kept by the provider",
+          true,
+        );
+      }
+      return { queued: true, callId: row.id };
+    }
+    // A reply read is not marked told: a run taken again before it wrote what it read gets it again, free.
     return {
       ok: true,
       message: unmaskReply(reply, back),
@@ -1221,8 +1283,9 @@ export function createModel(deps: ModelDeps) {
      * row cannot be written, nothing is sent and its hold goes at 0.
      */
     async function toBatch(door: BatchLane): Promise<Answer | Queued> {
+      let added: boolean;
       try {
-        await data.modelBatch.addRequest({
+        added = await data.modelBatch.addRequest({
           id: callId,
           taskId,
           target: cut(input.target ?? null) ?? "",
@@ -1251,6 +1314,31 @@ export function createModel(deps: ModelDeps) {
           `nothing: ${reason}`,
         );
         return { ok: false, why: "failed", reason, step, unbilled: true, status: null };
+      }
+      if (!added) {
+        // Another runner has this target's request out (model_batch_one_out): this one is not sent, its hold goes at 0,
+        // and the task waits for the one that is out.
+        const target = cut(input.target ?? null) ?? "";
+        const reason = "not sent: another runner has this request out at the batch door";
+        log(`model call for task ${taskId} ${reason}`);
+        await record(
+          {
+            ...base,
+            callId,
+            kind: "model",
+            verb: input.verb ?? "asked",
+            state: "skipped",
+            costUsd: "0",
+            ms: 0,
+            error: cut(reason),
+            message: null,
+            at: clock.now(),
+          },
+          hold,
+          `nothing: ${reason}`,
+        );
+        const out = await data.modelBatch.latestOf(taskId, target);
+        return { queued: true, callId: out?.id ?? callId };
       }
       door.add(callId, request, plan.model ?? "");
       log(`model call for task ${taskId} held for the batch door: $${held}`);
@@ -1500,7 +1588,7 @@ export function createModel(deps: ModelDeps) {
     );
   }
 
-  return { ask, askInBatch, callPriced, heldBack, ended };
+  return { ask, askInBatch, fromBatch, callPriced, heldBack, ended };
 }
 
 /**

@@ -155,19 +155,26 @@ export async function workRun(
     const files = loopFiles(env, say);
     keep = loopKeep(env, say);
     // CA4: the batch door, one lane for every task of this process. Only the Reader of a drop larger than
-    // batch_lane_from_files, in a Brain on batch_brains, uses it (config/search.yaml; HQ_BATCH_LANE_FROM_FILES and
-    // HQ_BATCH_BRAINS win). Off as shipped: the list is empty, and no lane is made.
+    // batch_lane_from_files, in a Brain on batch_brains, sends by it (config/search.yaml; HQ_BATCH_LANE_FROM_FILES and
+    // HQ_BATCH_BRAINS win). Off as shipped: the list is empty. The lane is made whenever the provider has batches, so
+    // requests still out from before (the list since emptied) are looked at and settled, never left unpaid or unread.
     const search = readSearchConfig();
     const door = modelOff ? undefined : provider.batches;
-    lane =
-      door === undefined || search.batchLaneFromFiles === null || search.batchBrains.length === 0
-        ? null
-        : createBatchLane({ data, door, clock: nodeClock, log: say });
-    if (lane !== null) {
+    if (door !== undefined) {
+      const slugs = search.batchLaneFromFiles === null ? [] : search.batchBrains;
+      const brains = await data.modelBatch.brainIdsOf(slugs);
+      if (brains.length < slugs.length) {
+        say(
+          `batch_brains names ${slugs.length} Brain(s); ${brains.length} were found. The others do not batch.`,
+        );
+      }
+      lane = createBatchLane({ data, door, clock: nodeClock, log: say, brains });
       lane.start();
-      say(
-        `The batch door is on for drops of more than ${search.batchLaneFromFiles} files in ${search.batchBrains.length} Brain(s).`,
-      );
+      if (lane.sends) {
+        say(
+          `The batch door is on for drops of more than ${search.batchLaneFromFiles} files in ${brains.length} Brain(s).`,
+        );
+      }
     }
     const deps = {
       data,

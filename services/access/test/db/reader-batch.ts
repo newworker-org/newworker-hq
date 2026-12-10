@@ -180,18 +180,23 @@ export function readerBatchTests() {
       fake.answer = reply(MODEL, { input_tokens: 20, output_tokens: 10 }, JSON.stringify(model));
       door = new FakeDoor();
       door.answer = JSON.stringify(model);
-      lane = createBatchLane({
+      lane = laneOf([]);
+    });
+    /** The loop's lane, sending for these Brains (ids) only. */
+    const laneOf = (brains: string[]) =>
+      createBatchLane({
         data,
         door,
         clock,
         log: () => {},
+        brains,
         windowMs: 3_600_000,
         checkSeconds: 0,
       });
-    });
 
     it("a big drop in a Brain on the list: sent by batch, the run waits, then writes its facts at the batch price", async () => {
       const d = await dropOf(300);
+      lane = laneOf([d.brain]);
       const first = await run(d.task, [d.slug]);
       expect(first).toMatchObject({ state: "done" });
       expect(fake.sent).toHaveLength(0);
@@ -233,6 +238,7 @@ export function readerBatchTests() {
 
     it("a drop kept from the command line, with no batch row, is sized by its kept files", async () => {
       const d = await dropOf(201, false);
+      lane = laneOf([d.brain]);
       expect(await run(d.task, [d.slug])).toMatchObject({ state: "done" });
       expect(fake.sent).toHaveLength(0);
       expect(await owner("select 1 from model_batch where task_id = $1", [d.task])).toHaveLength(1);
@@ -248,6 +254,34 @@ export function readerBatchTests() {
       await lane.flush();
       expect(door.made).toHaveLength(0);
       expect(await owner("select 1 from model_batch where task_id = $1", [d.task])).toHaveLength(0);
+    });
+
+    it("a Brain the lane does not send for goes the normal way, even when the Reader's list names it", async () => {
+      const d = await dropOf(300);
+      expect(await run(d.task, [d.slug])).toMatchObject({ state: "done" });
+      expect(fake.sent).toHaveLength(1);
+      expect(await owner("select 1 from model_batch where task_id = $1", [d.task])).toHaveLength(0);
+    });
+
+    it("a Brain taken off the list while its request is out: nothing is sent again, and the reply is still read", async () => {
+      const d = await dropOf(300);
+      lane = laneOf([d.brain]);
+      expect(await run(d.task, [d.slug])).toMatchObject({ state: "done" });
+      await lane.flush();
+      expect(door.made).toHaveLength(1);
+      // The list is emptied and the loop starts again: its lane only looks.
+      await lane.stop();
+      lane = laneOf([]);
+      await owner("update task set wake_at = now() where id = $1", [d.task]);
+      expect(await run(d.task, [])).toMatchObject({ state: "done" });
+      expect(fake.sent).toHaveLength(0);
+      expect(await facts(d.rec)).toEqual([]);
+      door.ended = true;
+      await owner("update task set wake_at = now() where id = $1", [d.task]);
+      expect(await run(d.task, [])).toMatchObject({ state: "done" });
+      expect((await facts(d.rec)).map((f) => f.quote)).toEqual(["yeni bir ofis açmayı planlıyor"]);
+      expect(fake.sent).toHaveLength(0);
+      expect(door.made).toHaveLength(1);
     });
 
     it("a small drop in a Brain on the list goes the normal way", async () => {

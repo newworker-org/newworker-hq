@@ -1186,6 +1186,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       settle: (id: string, end: modelBatch.BatchEnd, step: modelBatch.BatchStep) =>
         work(pool, (tx) => modelBatch.settle(tx, id, end, step)),
       markTold: (id: string) => work(pool, (tx) => modelBatch.markTold(tx, id)),
+      anyFor: (taskId: string) => work(pool, (tx) => modelBatch.anyFor(tx, taskId)),
+      gateOf: (taskId: string) => work(pool, (tx) => modelBatch.gateOf(tx, taskId)),
+      brainIdsOf: (slugs: readonly string[]) =>
+        work(pool, (tx) => modelBatch.brainIdsOf(tx, slugs)),
       stepOfRequest: (row: Pick<modelBatch.BatchRow, "id" | "task_id">) =>
         work(pool, (tx) => modelBatch.stepOfRequest(tx, row)),
     },

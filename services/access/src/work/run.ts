@@ -212,9 +212,16 @@ export type Tools = {
   /**
    * CA4: one call through the batch door, for a run that can wait: Queued while it is out (the run comes back later
    * and asks again with the same request and target), then its answer as ask gives it. With no batch lane in this
-   * loop, it is ask. The card's job only.
+   * loop, or for a Brain the lane does not send for, it is ask once nothing is out. The card's job only.
    */
   askInBatch(input: Omit<Ask, "job" | "task">): Promise<Answer | Queued>;
+  /**
+   * CA4: what the batch door has for this target, sending nothing: Queued while its request is out, the answer of an
+   * ended request not yet told, or null. A run that may have requests out asks this before it sends the normal way.
+   */
+  fromBatch(input: Omit<Ask, "job" | "task">): Promise<Answer | Queued | null>;
+  /** CA4: whether this task has a request at the batch door, out or not yet told. False with no lane. */
+  batchWaiting(): Promise<boolean>;
   /** One step done by code. */
   step(input: StepInput): Promise<WrittenStep>;
   /** Only for a card that lists "search_web" (and a loop built with `web`). */
@@ -798,6 +805,38 @@ async function runTakenInner(
     return roundOfRun;
   };
 
+  /** CA4: one ask at the batch door (send) or a look there (no send); its answer is checked as ask's is. */
+  async function atTheDoor(
+    input: Omit<Ask, "job" | "task">,
+    send: boolean,
+  ): Promise<Answer | Queued | null> {
+    await ready();
+    if (job === null) throw new Error(`the card of ${worker} names no job: it calls no model`);
+    const round = await track(roundOfTask());
+    const asked: Ask = {
+      ...input,
+      job,
+      task: { id: taskId, brainId: brainOfTask, worker, round, attempts: own.attempts },
+    };
+    const answer = await track(send ? model.askInBatch(asked) : model.fromBatch(asked));
+    if (answer === null || "queued" in answer) return answer;
+    // The answer may have waited at the door: the task must still be this runner's before it is used.
+    await ready();
+    lastFailure = answer.ok ? null : failureOf(answer);
+    if (!answer.ok) {
+      if (answer.why === "cap") throw stopWith(new StopRun("budget", answer.reason, answer.cap));
+      if (answer.why === "no_route" || answer.why === "no_price") {
+        throw stopWith(new StopRun("refused", answer.reason));
+      }
+      if (answer.why === "task_not_running") throw stopWith(new StopRun("ended", answer.reason));
+      if (answer.why === "held_back" && answer.level3 && waitWhenHeld) {
+        throw stopWith(new StopRun("held", answer.reason));
+      }
+    }
+    counted(!answer.ok);
+    return answer;
+  }
+
   const cards: Cards = {
     get: async (w) => (w === worker ? { worker, version, budgetUsd, keepMessages } : null),
   };
@@ -955,31 +994,12 @@ async function runTakenInner(
       counted(!answer.ok);
       return answer;
     },
-    async askInBatch(input) {
+    askInBatch: (input) => atTheDoor(input, true) as Promise<Answer | Queued>,
+    fromBatch: (input) => atTheDoor(input, false),
+    async batchWaiting() {
+      if (!deps.batchLane) return false;
       await ready();
-      if (job === null) throw new Error(`the card of ${worker} names no job: it calls no model`);
-      const round = await track(roundOfTask());
-      const answer = await track(
-        model.askInBatch({
-          ...input,
-          job,
-          task: { id: taskId, brainId: brainOfTask, worker, round },
-        }),
-      );
-      if ("queued" in answer) return answer;
-      lastFailure = answer.ok ? null : failureOf(answer);
-      if (!answer.ok) {
-        if (answer.why === "cap") throw stopWith(new StopRun("budget", answer.reason, answer.cap));
-        if (answer.why === "no_route" || answer.why === "no_price") {
-          throw stopWith(new StopRun("refused", answer.reason));
-        }
-        if (answer.why === "task_not_running") throw stopWith(new StopRun("ended", answer.reason));
-        if (answer.why === "held_back" && answer.level3 && waitWhenHeld) {
-          throw stopWith(new StopRun("held", answer.reason));
-        }
-      }
-      counted(!answer.ok);
-      return answer;
+      return track(data.modelBatch.anyFor(taskId));
     },
     async step(input) {
       await ready();

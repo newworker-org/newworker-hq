@@ -39,21 +39,25 @@ create table model_batch (
                         'maybe_billed', 'not_sent')),
   told_at            timestamptz,
   created_at         timestamptz not null default now(),
+  sending_at         timestamptz,
   sent_at            timestamptz,
   checked_at         timestamptz,
   ended_at           timestamptz,
-  -- A request gathering has no send's key yet; one in a send has it; one the provider has, its batch id and the
-  -- time it was sent; an ended one its end time. coalesce: a null in a check passes it, so a missing field fails it.
+  -- A request gathering has no send's key yet; one in a send has it and the time the send began; one the provider
+  -- has, its batch id and the time it was sent; an ended one its end time. coalesce: a null in a check passes it, so a missing field fails it.
   constraint model_batch_shape check (
     coalesce((state = 'gathering') <= (batch_key is null), false)
-    and coalesce((state in ('sending', 'open')) <= (batch_key is not null), false)
+    and coalesce((state in ('sending', 'open')) <= (batch_key is not null and sending_at is not null), false)
     and coalesce((state in ('open', 'succeeded', 'errored', 'expired', 'canceled')) <= (provider_batch_id is not null and sent_at is not null), false)
     and coalesce((state in ('gathering', 'sending', 'open')) = (ended_at is null), false)
     and coalesce(told_at is null or state not in ('gathering', 'sending', 'open'), false))
 );
 
--- The latest request of a task's target: the guard against a second send.
+-- The latest request of a task's target.
 create index model_batch_task on model_batch (task_id, target, created_at desc);
+-- The guard against a second send, in the database: a task's target has at most one request out. A second runner's
+-- request for it is refused here (23505), before it can leave.
+create unique index model_batch_one_out on model_batch (task_id, target) where state in ('gathering', 'sending', 'open');
 -- The requests still out: the sweep and the lane's look at the provider.
 create index model_batch_out on model_batch (provider_batch_id, created_at) where state in ('gathering', 'sending', 'open');
 

@@ -21,6 +21,3 @@ runs:
   # The search bake-off (task W3, pnpm search:compare): every query of the gold set on both engines. The command opens
   # a run named compare-<date> with this cap. Search is priced: Claude 0.01 a search, Serper 0.001.
   compare: 5
-  # CA4: the paid test of the batch door, the maker's 300 files as one big drop in a test Brain (about 1 dollar at the
-  # batch price). Nothing is spent until the thread lead opens it.
-  ca4-batch: 3

@@ -536,13 +536,20 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
   // CA4: a big drop's first calls go through the batch door. Every unread batch is asked there in one take; while any
   // is out, the run comes back later and asks again (the money wrapper finds each request's row and never sends it a
   // second time). When all are back, they are read below in order, as on the normal lane. A second try (the one form,
-  // a cut reply) goes the normal way.
+  // a cut reply) goes the normal way. A task that has requests at the door when its drop no longer goes there (the
+  // Brain left the list) only looks: nothing is sent the normal way while its request is out.
   const fromDoor = new Map<number, Answer>();
-  if (byBatchDoor(tools.search, { brainSlug: rec.brain_slug, dropFiles: rec.drop_files })) {
+  const byDoor = byBatchDoor(tools.search, {
+    brainSlug: rec.brain_slug,
+    dropFiles: rec.drop_files,
+  });
+  if (byDoor || (await tools.batchWaiting())) {
     let out = 0;
     for (const [i, batch] of parts.entries()) {
       if (done.has(targetOf(i))) continue;
-      const got = await tools.askInBatch(inputOf(i, doorUserOf(i, batch), ""));
+      const input = inputOf(i, doorUserOf(i, batch), "");
+      const got = byDoor ? await tools.askInBatch(input) : await tools.fromBatch(input);
+      if (got === null) continue;
       if ("queued" in got) out += 1;
       else fromDoor.set(i, got);
     }

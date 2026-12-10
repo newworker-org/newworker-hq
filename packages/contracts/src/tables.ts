@@ -1360,6 +1360,7 @@ export const modelBatch = z.object({
   state: z.enum(MODEL_BATCH_STATES),
   told_at: timestamp.nullable(),
   created_at: timestamp,
+  sending_at: timestamp.nullable(),
   sent_at: timestamp.nullable(),
   checked_at: timestamp.nullable(),
   ended_at: timestamp.nullable(),
