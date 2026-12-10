@@ -1,5 +1,5 @@
 import type { BrainCard } from "@hq/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import {
@@ -51,35 +51,54 @@ const rowOf = (name: string) =>
 const cellsOf = (name: string) => Array.from(rowOf(name).cells, (c) => c.textContent);
 
 describe("Brains", () => {
-  it("lists our own Brain first on its own row, then the track, then the phase groups", async () => {
+  it("pins our own Brain as the first row of the table, then the groups in phase order", async () => {
     open("/brains", listing);
     const own = await screen.findByRole("link", { name: "newworker" });
     expect(own.getAttribute("href")).toBe("/map");
     const table = screen.getByRole("table");
-    expect(table.contains(own)).toBe(false);
-    // Our own row comes before the track in the page.
+    expect(table.contains(own)).toBe(true);
+    const bodies = table.querySelectorAll("tbody");
+    expect(bodies[0]?.contains(own)).toBe(true);
+    // The track is above the table.
     const track = screen.getByRole("button", { name: /^P0 / });
-    expect(own.compareDocumentPosition(track) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The groups that hold a waiting Brain come first: P1 and P4, then P2.
+    expect(track.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const heads = within(table)
       .getAllByRole("rowgroup")
-      .slice(1)
+      .slice(2)
       .map((g) => g.querySelector("th")?.textContent);
     expect(heads[0]).toMatch(/^P1 · Görüşüldü 1 Beyin2 karar bekliyor$/);
-    expect(heads[1]).toMatch(/^P4 · Sınanıyor 1 Beyin1 karar bekliyor$/);
-    expect(heads[2]).toBe("P2 · Açıldı 1 Beyin");
+    expect(heads[1]).toBe("P2 · Açıldı 1 Beyin");
+    expect(heads[2]).toMatch(/^P4 · Sınanıyor 1 Beyin1 karar bekliyor$/);
     expect(screen.queryByText("Örnek Arşiv")).toBeNull();
   });
 
-  it("has the columns of the contract and no Sağlık column", async () => {
+  it("says in one line how many companies are on their way and how many wait for me", async () => {
+    open("/brains", listing);
+    await screen.findByRole("table");
+    expect(screen.getByText("3 şirket yolda. 2 tanesi kararınızı bekliyor.")).toBeTruthy();
+  });
+
+  it("leaves out the second sentence when none waits", async () => {
+    open("/brains", {
+      ...signedIn,
+      "GET /api/brains": [
+        200,
+        { brains: [sample.own, withPhase("Örnek Enerji", { phase: "P1", waiting: 0 })] },
+      ],
+    });
+    expect(await screen.findByText("1 şirket yolda.")).toBeTruthy();
+  });
+
+  it("has the columns in the brief's order and no Sağlık column", async () => {
     open("/brains", listing);
     const table = within(await screen.findByRole("table"));
     expect(table.getAllByRole("columnheader").map((c) => c.textContent)).toEqual([
       "Şirket",
-      "Sıradaki adım",
+      "Sektör",
       "Bilgi",
       "Bilinmeyen",
       "Dosya",
+      "Sıradaki adım",
       "Son hareket",
       "Sizi bekleyen",
     ]);
@@ -90,14 +109,37 @@ describe("Brains", () => {
     open("/brains", listing);
     await screen.findByRole("table");
     const enerji = cellsOf("Örnek Enerji");
-    expect(enerji[0]).toBe("Örnek EnerjiEnergy");
-    expect(enerji[1]).toBe("Sipariş formu imzalandıonlarda6 gün");
+    expect(enerji[0]).toBe("Örnek Enerji");
+    expect(enerji[1]).toBe("Energy");
     expect(enerji.slice(2, 5)).toEqual(["23.000", "—", "—"]);
-    expect(enerji[6]).toBe("2 karar");
+    expect(enerji[5]).toBe("Sipariş formu imzalandıonlarda6 gün");
+    expect(enerji[7]).toBe("2 karar");
     const dan = cellsOf("Örnek Danışmanlık");
-    expect(dan[1]).toBe("—");
+    expect(dan[5]).toBe("—");
     expect(dan.slice(2, 5)).toEqual(["11", "4", "3"]);
-    expect(dan[6]).toBe("—");
+    expect(dan[7]).toBe("—");
+  });
+
+  it("writes our own row with the same columns and counts its waiting in the totals", async () => {
+    open("/brains", {
+      ...signedIn,
+      "GET /api/brains": [
+        200,
+        {
+          brains: [
+            { ...sample.own, files: 5, waiting: 2 },
+            withPhase("Örnek Enerji", { phase: "P1", waiting: 1 }),
+          ],
+        },
+      ],
+    });
+    await screen.findByRole("table");
+    const own = cellsOf("newworker");
+    expect(own[1]).toBe("Kendi Beynimiz");
+    expect(own[4]).toBe("5");
+    expect(own[7]).toBe("2 karar");
+    // Two Brains wait for me: ours and Enerji.
+    expect(screen.getByRole("button", { name: "Beni bekleyen · 2" })).toBeTruthy();
   });
 
   it("counts the Brains in each phase and says how many decisions wait", async () => {
@@ -106,7 +148,7 @@ describe("Brains", () => {
     expect(screen.getByRole("button", { name: "P0 Aday 0" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "P1 Görüşüldü 1" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "P5 Çalışıyor 0" })).toBeTruthy();
-    expect(screen.getByText("Beni bekleyen · 2")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Beni bekleyen · 2" })).toBeTruthy();
     expect(screen.getByText("3 / 3 Beyin")).toBeTruthy();
   });
 
@@ -158,17 +200,139 @@ describe("Brains", () => {
     expect(screen.getByRole("link", { name: "Örnek Enerji" })).toBeTruthy();
   });
 
-  it("the first day: only our own Brain, one empty block with the one action", async () => {
+  it("the first day: six empty tiles, then one sentence and the one action", async () => {
     const { user } = open("/brains", {
       ...signedIn,
       "GET /api/brains": [200, { brains: [sample.own] }],
     });
     expect(await screen.findByRole("link", { name: "newworker" })).toBeTruthy();
-    expect(screen.queryByRole("table")).toBeNull();
-    expect(screen.queryByRole("button", { name: /^P0 / })).toBeNull();
+    for (const name of ["P0 Aday 0", "P5 Çalışıyor 0"]) {
+      const tile = screen.getByRole("button", { name });
+      expect(tile).toHaveProperty("disabled", true);
+    }
+    expect(screen.queryByRole("textbox", { name: "Şirket ara" })).toBeNull();
     expect(screen.getByRole("button", { name: "Yeni Beyin" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "İlk şirketi araştır" }));
     await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+  });
+
+  it("says which tile and which button are pressed, and which group is open", async () => {
+    const { user } = open("/brains", listing);
+    await screen.findByRole("table");
+    const tile = screen.getByRole("button", { name: "P2 Açıldı 1" });
+    expect(tile.getAttribute("aria-pressed")).toBe("false");
+    await user.click(tile);
+    expect(tile.getAttribute("aria-pressed")).toBe("true");
+    const need = screen.getByRole("button", { name: "Beni bekleyen · 2" });
+    expect(need.getAttribute("aria-pressed")).toBe("false");
+    await user.click(need);
+    expect(need.getAttribute("aria-pressed")).toBe("true");
+    await user.click(tile);
+    await user.click(need);
+    const head = screen.getByRole("button", { name: "P1 · Görüşüldü 1 Beyin" });
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    await user.click(head);
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("finds a company by a search with i for ı, and the label is for screen readers only", async () => {
+    const { user } = open("/brains", {
+      ...signedIn,
+      "GET /api/brains": [
+        200,
+        { brains: [sample.own, withPhase("Örnek Enerji", { name: "Örnek IT", phase: "P1" })] },
+      ],
+    });
+    await screen.findByRole("table");
+    const box = screen.getByRole("textbox", { name: "Şirket ara" });
+    expect(box.getAttribute("placeholder")).toBe("Şirket ara");
+    expect(document.querySelector("label[for]")?.className).toContain("sr-only");
+    await user.type(box, "it");
+    expect(screen.getByRole("link", { name: "Örnek IT" })).toBeTruthy();
+  });
+
+  it("shows search matches even in a folded group", async () => {
+    const { user } = open("/brains", listing);
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "P1 · Görüşüldü 1 Beyin" }));
+    expect(screen.queryByRole("link", { name: "Örnek Enerji" })).toBeNull();
+    await user.type(screen.getByRole("textbox", { name: "Şirket ara" }), "enerji");
+    expect(screen.getByRole("link", { name: "Örnek Enerji" })).toBeTruthy();
+  });
+
+  it("when nothing matches, says so with one action that clears the search and filters", async () => {
+    const { user } = open("/brains", listing);
+    await screen.findByRole("table");
+    await user.type(screen.getByRole("textbox", { name: "Şirket ara" }), "zzz");
+    expect(screen.getByText("Bu süzgece uyan Beyin yok.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Süzgeci temizle" }));
+    expect(screen.getByText("3 / 3 Beyin")).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Şirket ara" })).toHaveProperty("value", "");
+  });
+
+  it("draws no Sektör menu when no Brain has a sector, and no Beni bekleyen when no card says waiting", async () => {
+    open("/brains", {
+      ...signedIn,
+      "GET /api/brains": [
+        200,
+        { brains: [sample.own, withPhase("Örnek Enerji", { phase: "P1", sector: null })] },
+      ],
+    });
+    await screen.findByRole("table");
+    expect(screen.queryByRole("button", { name: /^Sektör/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Beni bekleyen/ })).toBeNull();
+  });
+
+  it("counts the Brains with no phase in the track, so it adds up to the total", async () => {
+    open("/brains", {
+      ...signedIn,
+      "GET /api/brains": [
+        200,
+        {
+          brains: [
+            sample.own,
+            withPhase("Örnek Enerji", { phase: "P1" }),
+            withPhase("Örnek Lojistik", { phase: null }),
+          ],
+        },
+      ],
+    });
+    await screen.findByRole("table");
+    expect(screen.getByRole("button", { name: "Aşaması yok 1" })).toBeTruthy();
+    expect(screen.getByText("2 / 2 Beyin")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Aşaması yok 1 Beyin" })).toBeTruthy();
+  });
+
+  it("moves the clock on every minute, so 'bugün' becomes 'dün' after midnight", async () => {
+    vi.useFakeTimers({
+      toFake: ["setInterval", "clearInterval", "Date"],
+      now: new Date(2026, 11, 10, 23, 30),
+    });
+    try {
+      open("/brains", {
+        ...signedIn,
+        "GET /api/brains": [
+          200,
+          {
+            brains: [
+              sample.own,
+              withPhase("Örnek Enerji", {
+                phase: "P1",
+                updated_at: new Date(2026, 11, 10, 23, 0).toISOString(),
+              }),
+            ],
+          },
+        ],
+      });
+      await screen.findByRole("table");
+      expect(cellsOf("Örnek Enerji")[6]).toBe("bugün 23.00");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000 * 60);
+      });
+      expect(cellsOf("Örnek Enerji")[6]).toBe("dün 23.00");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says so when there is no Brain at all", async () => {

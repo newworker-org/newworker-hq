@@ -20,19 +20,26 @@ export function track(brains: readonly BrainCard[]): Stop[] {
   });
 }
 
+/** The Brains with no phase: the track's last stop, so its counts add up to all the Brains. */
+export function noPhase(brains: readonly BrainCard[]): { count: number; waiting: number } {
+  const here = brains.filter((b) => !b.phase);
+  return { count: here.length, waiting: here.reduce((sum, b) => sum + waitingOf(b), 0) };
+}
+
 /** `phase` is null for the Brains that have none (a sector Brain, a company not yet placed). */
 export type Group = { phase: Phase | null; brains: BrainCard[]; waiting: number };
 
-/** Groups by phase. A group that holds a Brain waiting for me comes first; then P0 to P5; then no phase. */
+/** Groups in phase order, P0 to P5, then no phase. Inside a group the Brains that wait for me come first. */
 export function groups(brains: readonly BrainCard[]): Group[] {
   const keys: (Phase | null)[] = [...PHASE_LIST, null];
   return keys
     .map((phase) => {
-      const here = brains.filter((b) => (b.phase ?? null) === phase);
+      const here = brains
+        .filter((b) => (b.phase ?? null) === phase)
+        .sort((a, b) => Number(waitingOf(b) > 0) - Number(waitingOf(a) > 0));
       return { phase, brains: here, waiting: here.reduce((sum, b) => sum + waitingOf(b), 0) };
     })
-    .filter((g) => g.brains.length > 0)
-    .sort((a, b) => Number(b.waiting > 0) - Number(a.waiting > 0));
+    .filter((g) => g.brains.length > 0);
 }
 
 /** "P1 · Görüşüldü". */

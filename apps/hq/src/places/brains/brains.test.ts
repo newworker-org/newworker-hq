@@ -2,7 +2,7 @@
 import type { BrainCard, Phase } from "@hq/contracts";
 import { describe, expect, it } from "vitest";
 import { daysSince, lastMove, listed, NO_NARROW, narrow, sectorsOf } from "./filters.js";
-import { gateWord, groupName, groups, track } from "./track.js";
+import { gateWord, groupName, groups, noPhase, track } from "./track.js";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -59,9 +59,19 @@ describe("track", () => {
 });
 
 describe("groups", () => {
-  it("puts the groups that hold a waiting Brain first, then phase order", () => {
-    expect(groups(three).map((g) => g.phase)).toEqual(["P1", "P4", "P2"]);
-    expect(groups(three).map((g) => g.waiting)).toEqual([1, 2, 0]);
+  it("stands in phase order, and puts the Brains that wait for me first inside a group", () => {
+    expect(groups(three).map((g) => g.phase)).toEqual(["P1", "P2", "P4"]);
+    expect(groups(three).map((g) => g.waiting)).toEqual([1, 0, 2]);
+    const same = [
+      brain(7, "Örnek A", { phase: "P1" }),
+      brain(8, "Örnek B", { phase: "P1", waiting: 1 }),
+    ];
+    expect(groups(same)[0]?.brains.map((b) => b.name)).toEqual(["Örnek B", "Örnek A"]);
+  });
+  it("counts the Brains with no phase, so the track and that group add up to all", () => {
+    const more = [...three, brain(9, "Örnek Sektör", { kind: "sector", waiting: 3 })];
+    expect(noPhase(more)).toEqual({ count: 1, waiting: 3 });
+    expect(track(more).reduce((n, s) => n + s.count, 0) + noPhase(more).count).toBe(more.length);
   });
   it("keeps the Brains with no phase in the last group", () => {
     const more = [...three, brain(9, "Örnek Sektör", { kind: "sector", state: "sector" })];
@@ -69,11 +79,8 @@ describe("groups", () => {
     expect(groupName(null)).toBe("Aşaması yok");
     expect(groupName("P1")).toBe("P1 · Görüşüldü");
   });
-  it("holds all 100 Brains, none twice, waiting groups first", () => {
-    const all = groups(hundred);
-    expect(all.flatMap((g) => g.brains)).toHaveLength(100);
-    const flags = all.map((g) => g.waiting > 0);
-    expect(flags).toEqual([...flags].sort((a, b) => Number(b) - Number(a)));
+  it("holds all 100 Brains, none twice", () => {
+    expect(groups(hundred).flatMap((g) => g.brains)).toHaveLength(100);
   });
 });
 
@@ -92,7 +99,17 @@ describe("narrow", () => {
     expect(narrow(three, { ...NO_NARROW, query: "örnek gı" })).toHaveLength(1);
     expect(narrow(three, { ...NO_NARROW, query: "ÖRNEK GI" })).toHaveLength(1);
     expect(narrow(three, { ...NO_NARROW, query: "örnek" })).toHaveLength(3);
+    // ı and i meet: "it" finds "Örnek IT".
+    const it = [brain(5, "Örnek IT"), brain(6, "Örnek Işık")];
+    expect(narrow(it, { ...NO_NARROW, query: "it" }).map((b) => b.name)).toEqual(["Örnek IT"]);
+    expect(narrow(it, { ...NO_NARROW, query: "IŞIK" }).map((b) => b.name)).toEqual(["Örnek Işık"]);
     expect(narrow(hundred, { ...NO_NARROW, query: "örnek 99" })).toHaveLength(1);
+  });
+  it("filters the Brains with no phase on their own", () => {
+    const mixed = [...three, brain(9, "Örnek Sektör")];
+    expect(narrow(mixed, { ...NO_NARROW, phase: "none" }).map((b) => b.name)).toEqual([
+      "Örnek Sektör",
+    ]);
   });
   it("keeps only the Brains that wait for me", () => {
     expect(narrow(three, { ...NO_NARROW, needMe: true }).map((b) => b.name)).toEqual([

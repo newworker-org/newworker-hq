@@ -42,6 +42,10 @@ export type FieldProps = {
   /** "Kaydedildi" in the label line, for 2 s. */
   saved?: boolean;
   error?: string;
+  /** The label stays for screen readers and is not drawn (a search box whose example says it). */
+  hideLabel?: boolean;
+  /** A glyph at the start, inside the box (a search box's magnifier). */
+  icon?: Parameters<typeof Icon>[0]["name"];
   force?: State | "typing";
   className?: string;
 };
@@ -61,6 +65,8 @@ export function Field({
   waitLine = "Sunucu bekleniyor",
   saved = false,
   error: givenError,
+  hideLabel = false,
+  icon,
   force,
   className = "",
 }: FieldProps) {
@@ -120,14 +126,18 @@ export function Field({
     // Checked on leaving, never while typing.
     onBlur: () => setChecked(check ? check(value) : null),
     onKeyDown: keys,
-    className: `w-full min-w-0 bg-transparent px-3 outline-none ${busy ? "text-grey-5" : "text-paper"} ${BOX[kind]}`,
+    className: `w-full min-w-0 bg-transparent ${icon ? "pr-3 pl-2" : "px-3"} outline-none ${busy ? "text-grey-5" : "text-paper"} ${BOX[kind]}`,
   };
 
   return (
     <div data-part="field" className={`grid gap-1.5 ${className}`}>
       <label
         htmlFor={id}
-        className="flex h-4 items-baseline justify-between gap-3 text-name text-grey-5"
+        className={
+          hideLabel
+            ? "sr-only"
+            : "flex h-4 items-baseline justify-between gap-3 text-name text-grey-5"
+        }
       >
         {label}
         {showSaved && <span aria-live="polite">Kaydedildi</span>}
@@ -138,6 +148,11 @@ export function Field({
           error ? "border-risk" : "border-grey-2 hov:border-grey-3"
         } focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-paper data-[force=focus]:outline-2 data-[force=focus]:outline-offset-2 data-[force=focus]:outline-solid data-[force=focus]:outline-paper`}
       >
+        {icon && (
+          <span aria-hidden="true" className="flex flex-none items-center pl-3 text-grey-5">
+            <Icon name={icon} />
+          </span>
+        )}
         {kind === "many" ? (
           <textarea {...common} onChange={(e) => set(e.target.value)} />
         ) : (

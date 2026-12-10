@@ -8,7 +8,8 @@ export const listed = (brains: readonly BrainCard[]): BrainCard[] =>
   brains.filter((b) => b.kind !== "own" && !isClosedLife(b.life));
 
 export type Narrow = {
-  phase: Phase | null;
+  /** "none" is the Brains that have no phase. */
+  phase: Phase | "none" | null;
   query: string;
   needMe: boolean;
   sector: string | null;
@@ -16,8 +17,9 @@ export type Narrow = {
 
 export const NO_NARROW: Narrow = { phase: null, query: "", needMe: false, sector: null };
 
-/** Turkish case folding: "I" becomes "ı" and "İ" becomes "i". */
-export const fold = (text: string): string => text.trim().toLocaleLowerCase("tr");
+/** Turkish case folding ("I" becomes "ı", "İ" becomes "i"), then ı becomes i: "it" finds "IT". */
+export const fold = (text: string): string =>
+  text.trim().toLocaleLowerCase("tr").replaceAll("ı", "i");
 
 export const waitingOf = (b: BrainCard): number => b.waiting ?? 0;
 
@@ -32,7 +34,7 @@ export function narrow(brains: readonly BrainCard[], by: Narrow): BrainCard[] {
   const q = fold(by.query);
   return brains.filter(
     (b) =>
-      (by.phase === null || b.phase === by.phase) &&
+      (by.phase === null || (b.phase ?? "none") === by.phase) &&
       (q === "" || fold(b.name).includes(q)) &&
       (!by.needMe || waitingOf(b) > 0) &&
       (by.sector === null || b.sector === by.sector),
