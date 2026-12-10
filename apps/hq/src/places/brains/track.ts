@@ -48,11 +48,30 @@ export const groupName = (phase: Phase | null): string =>
 
 export const OWNER_WORD = { us: "bizde", them: "onlarda", team: "ekipte" } as const;
 
-const GATE_TEXT = new Map<string, string>(
+/** The next step reads as work still to do, so this screen has its own words for each gate item.
+ *  The phase panel's list keeps its done-form words ("Hesaplar açıldı"). */
+const STEP_WORD: Record<string, string> = {
+  "p0-dis-beyin": "Dış Beyin onayı",
+  "p0-gorusme": "Görüşme",
+  "p0-not": "Görüşme notu",
+  "p1-siparis": "Sipariş formu imzası",
+  "p1-veri": "Veri belgesi imzası",
+  "p1-hesap": "Hesapların açılması",
+  "p2-paket": "İlk dosya paketi",
+  "p3-yukleme": "Yüklemenin bitmesi",
+  "p3-anladik": "“Anladığımız şu” sayfasının onayı",
+  "p3-sorular": "10 sorunun cevabı",
+  "p4-sinav": "Sınav",
+  "p4-kabul": "Kabul imzası",
+};
+
+const KNOWN = new Set(
   Object.values(GATES)
     .flat()
-    .map((item) => [item.id, item.text]),
+    .map((item) => item.id),
 );
 
-/** The Turkish words of a gate item, from its id, or null for an id the screen does not know. */
-export const gateWord = (id: string): string | null => GATE_TEXT.get(id) ?? null;
+/** The Turkish words of a gate item as a task to do, from its id, or null for an id the screen does
+ *  not know. */
+export const gateWord = (id: string): string | null =>
+  KNOWN.has(id) ? (STEP_WORD[id] ?? null) : null;

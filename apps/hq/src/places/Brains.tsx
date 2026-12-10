@@ -244,7 +244,7 @@ function Table({
   };
   return (
     <div className="overflow-x-auto border border-grey-2 bg-night">
-      <table className="w-full min-w-[1120px] table-fixed">
+      <table className="w-full min-w-[960px] table-fixed">
         <colgroup>
           <col className="w-[18%]" />
           <col className="w-[10%]" />

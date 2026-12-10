@@ -112,7 +112,7 @@ describe("Brains", () => {
     expect(enerji[0]).toBe("Örnek Enerji");
     expect(enerji[1]).toBe("Energy");
     expect(enerji.slice(2, 5)).toEqual(["23.000", "—", "—"]);
-    expect(enerji[5]).toBe("Sipariş formu imzalandıonlarda6 gün");
+    expect(enerji[5]).toBe("Sipariş formu imzasıonlarda6 gün");
     expect(enerji[7]).toBe("2 karar");
     const dan = cellsOf("Örnek Danışmanlık");
     expect(dan[5]).toBe("—");

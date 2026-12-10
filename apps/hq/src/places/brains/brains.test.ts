@@ -1,6 +1,7 @@
 // @vitest-environment node
 import type { BrainCard, Phase } from "@hq/contracts";
 import { describe, expect, it } from "vitest";
+import { GATES } from "../../frame/phases.js";
 import { daysSince, lastMove, listed, NO_NARROW, narrow, sectorsOf } from "./filters.js";
 import { gateWord, groupName, groups, noPhase, track } from "./track.js";
 
@@ -142,9 +143,14 @@ describe("listed", () => {
 });
 
 describe("words", () => {
-  it("gives the gate words from the gate id, and null for an unknown id", () => {
-    expect(gateWord("p4-kabul")).toBe("Kabul imzalandı");
+  it("gives the gate as a task still to do, and null for an unknown id", () => {
+    expect(gateWord("p4-kabul")).toBe("Kabul imzası");
+    expect(gateWord("p1-hesap")).toBe("Hesapların açılması");
+    expect(gateWord("p2-paket")).toBe("İlk dosya paketi");
     expect(gateWord("nope")).toBeNull();
+  });
+  it("has a task word for every gate item", () => {
+    for (const item of Object.values(GATES).flat()) expect(gateWord(item.id)).toBeTruthy();
   });
   it("counts days and says the last move", () => {
     const now = new Date(2026, 11, 10, 15, 0);
