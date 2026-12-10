@@ -26,15 +26,14 @@ export function hasBand(brain: BrainCard, their: boolean): boolean {
 
 export function Band({ brain }: { brain: BrainCard }) {
   return (
-    <div
+    <section
       data-band=""
       // Read aloud: what the band is, since it shows no word on screen.
-      role="region"
       aria-label="Yalnız bizim gördüklerimiz"
       className="flex h-14 flex-none items-center gap-2 overflow-x-auto border-t border-dashed border-grey-3 px-3 [scrollbar-width:none] desk:px-4"
     >
       <CardTile brain={brain} />
       <YolTile brain={brain} />
-    </div>
+    </section>
   );
 }
