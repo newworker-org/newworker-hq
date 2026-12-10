@@ -1,0 +1,19 @@
+# Measuring (page 2 of the plan, ruled 10 Dec 2026, ledger P49 to P54). Read by "pnpm measure".
+# Every figure in dollars is an estimate from the runs of 3 Dec (6 cents and 7 seconds an answer at
+# 5,000 files). Reset them after two weeks of real runs.
+version: 1
+# What one answer is estimated to cost, shown before a paid run starts.
+answer_usd: 0.06
+# The quick check on a change that can alter answers: this many fixed questions.
+quick_questions: 20
+# What all paid measuring of the whole house may spend in one calendar month (ruled 10 Dec, 11:46 AM).
+# Not enforced by "pnpm measure" yet: the access service sees one Brain at a time, so a sum over every
+# Brain needs a read the seal does not give it. Until then the run cap (pnpm engine:run) and the
+# month's model budget (budgets.yaml) hold the money of every run.
+month_cap_usd: 150
+# What paid measuring of one Brain may spend in one calendar month. "pnpm measure run --paid" refuses
+# a run that would pass it. Page 2 also names 5 USD a week per Brain as a default; that does not fit
+# the Sunday run (about 20 USD), so it waits for a ruling.
+brain_month_cap_usd: 150
+# The keep rule: wins must beat losses with a one-sided sign test below this chance level.
+keep_alpha: 0.05
