@@ -25,21 +25,21 @@ alter table task drop constraint task_kind_check;
 alter table task add constraint task_kind_check check (kind in
   ('research', 'move', 'manual', 'intake', 'ask', 'test', 'summary', 'check', 'match', 'exam', 'upload'));
 
--- An upload task is the first task of a drop's job and nothing else: no parent, no money, never open, its drop named.
+-- An upload task is the first task (coalesce: a null in a check passes it, so a missing field must fail it) of a drop's job and nothing else: no parent, no money, never open, its drop named.
 alter table task add constraint task_upload check (
   (kind = 'upload') = (worker = 'upload')
-  and (kind <> 'upload' or (
+  and (kind <> 'upload' or coalesce(
     parent_id is null and budget_usd = 0 and state in ('done', 'stopped')
     and jsonb_typeof(input) = 'object' and (input - 'batch_id') = '{}'::jsonb
     and coalesce(input ->> 'batch_id', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-    and dedupe = 'upload:' || (input ->> 'batch_id'))));
+    and dedupe = 'upload:' || (input ->> 'batch_id'), false)));
 
 alter table task add column result_kind text check (result_kind in ('batch', 'report', 'output'));
 alter table task add column result_id uuid;
 alter table task add constraint task_result check (
   (result_kind is null) = (result_id is null)
   and (result_kind is null or parent_id is null)
-  and (kind <> 'upload' or (result_kind = 'batch' and result_id::text = input ->> 'batch_id')));
+  and (kind <> 'upload' or coalesce(result_kind = 'batch' and result_id::text = input ->> 'batch_id', false)));
 
 -- The left strip's upload jobs: a person's newest drops.
 create index task_upload on task (asked_by, created_at desc) where kind = 'upload';
