@@ -255,15 +255,25 @@ async function ensureConfig(
 export function checkWorkerSettings(env: NodeJS.ProcessEnv): {
   teamDomain: string;
   audience: string;
+  robotClientId: string;
+  robotPersonEmail: string;
 } {
   try {
     const settings = readSettings({
       HQ_ENV: "production",
       CF_ACCESS_TEAM_DOMAIN: env.CF_ACCESS_TEAM_DOMAIN,
       CF_ACCESS_AUD: env.CF_ACCESS_AUD,
+      HQ_ROBOT_ACCESS_CLIENT_ID: env.HQ_ROBOT_ACCESS_CLIENT_ID,
+      HQ_ROBOT_PERSON_EMAIL: env.HQ_ROBOT_PERSON_EMAIL,
     });
     if (!settings.access) throw new DeployError("Cloudflare Access is not configured.");
-    return { teamDomain: settings.access.teamDomain, audience: settings.access.audience };
+    return {
+      teamDomain: settings.access.teamDomain,
+      audience: settings.access.audience,
+      // Empty when the robot's way in is off (one of the two is not set).
+      robotClientId: settings.robot?.clientId ?? "",
+      robotPersonEmail: settings.robot?.personEmail ?? "",
+    };
   } catch (cause) {
     if (cause instanceof SettingsError)
       throw new DeployError(`The Worker would not start: ${cause.message}`);
@@ -305,6 +315,8 @@ export function deployConfig(
     guestHyperdriveId: string;
     teamDomain: string;
     audience: string;
+    robotClientId?: string;
+    robotPersonEmail?: string;
   },
   target: Target = PRODUCTION,
 ): string {
@@ -333,7 +345,22 @@ export function deployConfig(
       `"CF_ACCESS_TEAM_DOMAIN": ""`,
       `"CF_ACCESS_TEAM_DOMAIN": ${JSON.stringify(values.teamDomain)}`,
     );
-    return once(text, `"CF_ACCESS_AUD": ""`, `"CF_ACCESS_AUD": ${JSON.stringify(values.audience)}`);
+    text = once(text, `"CF_ACCESS_AUD": ""`, `"CF_ACCESS_AUD": ${JSON.stringify(values.audience)}`);
+    if (values.robotClientId !== undefined) {
+      text = once(
+        text,
+        `"HQ_ROBOT_ACCESS_CLIENT_ID": ""`,
+        `"HQ_ROBOT_ACCESS_CLIENT_ID": ${JSON.stringify(values.robotClientId)}`,
+      );
+    }
+    if (values.robotPersonEmail !== undefined) {
+      text = once(
+        text,
+        `"HQ_ROBOT_PERSON_EMAIL": ""`,
+        `"HQ_ROBOT_PERSON_EMAIL": ${JSON.stringify(values.robotPersonEmail)}`,
+      );
+    }
+    return text;
   };
   const text = target.wranglerEnv === null ? fill(head) + tail : head + fill(tail);
   if (text.includes('DEV_SIGN_IN_EMAIL":')) {

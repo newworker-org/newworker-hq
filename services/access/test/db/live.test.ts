@@ -80,7 +80,7 @@ describe("GET /api/live", () => {
     } finally {
       await out.end();
     }
-    const none = harness({ env: "development", access: null, devSignInEmail: null });
+    const none = harness({ env: "development", access: null, devSignInEmail: null, robot: null });
     try {
       const reply = await none.call("/api/live?after=0");
       expect(reply.status).toBe(401);

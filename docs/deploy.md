@@ -483,15 +483,15 @@ After every deploy a robot looks at the live HQ. It opens every page at two widt
 
 It only reads. It stops every request that is not a GET, and it clicks nothing. The pictures go to `robot-out/` and are named from the page's address and width only.
 
-**Two GitHub secrets:** `HQ_ROBOT_ACCESS_CLIENT_ID` and `HQ_ROBOT_ACCESS_CLIENT_SECRET`.
+**Set up, in this order (Muhammed):**
 
-**Make the service token (Muhammed):**
+1. **The service token.** Cloudflare, Zero Trust, Access, Service credentials, Service tokens, Create. Name it `hq-robot`. Copy the Client ID and the Client Secret now: the secret is shown once.
+2. **The policy.** Zero Trust, Access, Applications, the HQ's application, Policies: add a policy with the action **Service Auth** and include this token.
+3. **One person row for the robot.** The HQ turns a token into a person, and a service token has no e-mail, so the robot acts as one real row. Use the role `engineer`: it opens every page and sees the same numbers, but it is not a `founder`, who is the HQ's admin. Run `pnpm people:add robot@<the HQ's own domain> Robot engineer` (it signs in as `hq_access`, so it needs `ACCESS_DATABASE_URL`). Without a laptop that can reach the database, run the deploy once with the inputs `person_email` and `person_name` ("Robot"): that makes a `founder`, which is allowed too, because the robot can never write (below).
+4. **Two GitHub secrets:** `HQ_ROBOT_ACCESS_CLIENT_ID` (the Client ID) and `HQ_ROBOT_ACCESS_CLIENT_SECRET`.
+5. **Two GitHub variables** (the repository's Variables, not secrets): `HQ_ROBOT_ACCESS_CLIENT_ID` (the same Client ID again: it is the token's public half, and the Worker needs it as a plain setting) and `HQ_ROBOT_PERSON_EMAIL` (the robot's e-mail from step 3). The deploy puts both into the Worker. With either one empty, the robot's way in stays off.
 
-1. Cloudflare, Zero Trust, Access, Service credentials, Service tokens, Create. Name it `hq-robot`. Copy the Client ID and the Client Secret now: the secret is shown once.
-2. Put them in GitHub as the two secrets above.
-3. Zero Trust, Access, Applications, the HQ's application, Policies: add a policy with the action **Service Auth** and include this token.
-
-**Not enough yet:** the access service takes a person from the e-mail in Cloudflare's token (`services/access/src/auth/access-token.ts`, `verifiedEmail`). A service token carries no e-mail, so the HQ answers `401 not_signed_in` and the robot sees the sign-in screen. The robot will not see pages until the access service can map the token to a read-only robot person. That change is written up in the pull request, not built.
+**What the access service does with it** (`services/access/src/auth/sign-in.ts`): a good Access token with no e-mail, whose `common_name` is exactly `HQ_ROBOT_ACCESS_CLIENT_ID`, acts as the person `HQ_ROBOT_PERSON_EMAIL`. The signature, audience and time are checked as for anyone. The robot gets no session cookie, and anything but GET and HEAD from it is answered `403 not_allowed` before a route runs. A person who is switched off, or a guest, is refused as always. A service token with any other name is `401`.
 
 **Run it by hand:**
 

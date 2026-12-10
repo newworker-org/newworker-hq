@@ -13,6 +13,8 @@
 //   - only one of CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD is set
 //   - HQ_ENV is "production" and Cloudflare Access is not configured
 //   - DEV_SIGN_IN_EMAIL is not an address in its one form (see src/email.ts)
+//   - HQ_ROBOT_PERSON_EMAIL is set with HQ_ROBOT_ACCESS_CLIENT_ID and is not an address
+// The robot's two settings are both optional: with one missing, the robot's way in is off.
 // So Cloudflare Access is configured exactly when HQ_ENV is "production".
 
 import { normalEmail } from "./email.js";
@@ -30,12 +32,22 @@ export type AccessSettings = {
   audience: string;
 };
 
+/** The robot (scripts/robot.ts): a Cloudflare Access service token that may read as one person. */
+export type RobotSettings = {
+  /** The service token's client id: the "common_name" its Access token carries. Not a secret. */
+  clientId: string;
+  /** The person the robot acts as, in its one form (src/email.ts). */
+  personEmail: string;
+};
+
 export type Settings = {
   env: "development" | "production";
   /** Null when Cloudflare Access is not configured (on a laptop). */
   access: AccessSettings | null;
   /** Signs every request in as this person. Only on a laptop. In its one form (src/email.ts). */
   devSignInEmail: string | null;
+  /** Null (the robot's way in is off) unless both HQ_ROBOT_ACCESS_CLIENT_ID and HQ_ROBOT_PERSON_EMAIL are set. */
+  robot: RobotSettings | null;
 };
 
 /** The service must not start with these settings. The message says why, in plain words. */
@@ -125,7 +137,22 @@ export function readSettings(env: Env): Settings {
     }
   }
 
-  return { env: hqEnv, access, devSignInEmail };
+  // The robot's way in: both values, or it is off. It needs Cloudflare Access, which is where
+  // the service token comes from, so on a laptop it is off whatever is set.
+  let robot: RobotSettings | null = null;
+  const robotId = value(env, "HQ_ROBOT_ACCESS_CLIENT_ID");
+  const robotEmail = value(env, "HQ_ROBOT_PERSON_EMAIL");
+  if (robotId && robotEmail && access) {
+    const personEmail = normalEmail(robotEmail);
+    if (personEmail === null || !EMAIL.test(personEmail)) {
+      throw new SettingsError(
+        "HQ_ROBOT_PERSON_EMAIL does not look like an e-mail address, or holds a space, a tab or a line break.",
+      );
+    }
+    robot = { clientId: robotId, personEmail };
+  }
+
+  return { env: hqEnv, access, devSignInEmail, robot };
 }
 
 /** The fake key that .env.example holds. It is taken as no key, so a copied file calls nothing. */

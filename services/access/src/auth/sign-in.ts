@@ -8,6 +8,12 @@
 //      in the HQ who may come in, or the answer is 403 not_on_the_list. A new session starts and
 //      its cookie is set.
 //
+// The robot (scripts/robot.ts) comes with a Cloudflare service token, which has no e-mail. When
+// the token is good, has no e-mail, and its common_name is exactly HQ_ROBOT_ACCESS_CLIENT_ID, the
+// request acts as the person HQ_ROBOT_PERSON_EMAIL (who must be allowed in, as above). The robot
+// gets no session: every request carries its token. It may only GET and HEAD: any other method is
+// 403 not_allowed before a route runs. A token with no e-mail and any other name is 401.
+//
 // On a laptop (DEV_SIGN_IN_EMAIL): a session cookie with an open session is that person.
 // Otherwise the dev address, which must be a person in the HQ, gets a new session.
 // With neither: 401 not_signed_in.
@@ -23,7 +29,7 @@ import type { Data } from "../data/index.js";
 import { normalEmail } from "../email.js";
 import type { Platform } from "../platform/types.js";
 import type { Settings } from "../settings.js";
-import { ACCESS_HEADER, verifiedEmail } from "./access-token.js";
+import { ACCESS_HEADER, verifiedAccess } from "./access-token.js";
 
 export const SESSION_HOURS = 12;
 const SESSION_MS = SESSION_HOURS * 60 * 60 * 1000;
@@ -91,9 +97,21 @@ export function signIn(platform: Platform, data: Data): MiddlewareHandler<Signed
     const hash = sessionToken ? await crypto.sha256Hex(sessionToken) : null;
 
     if (access && keys) {
-      const given = await verifiedEmail(c.req.header(ACCESS_HEADER), keys, access, now);
-      if (given === null) return refuse(c, 401, "not_signed_in");
-      const email = normalEmail(given);
+      const who = await verifiedAccess(c.req.header(ACCESS_HEADER), keys, access, now);
+      if (who === null) return refuse(c, 401, "not_signed_in");
+      if (who.email === null) {
+        const robot = settings.robot;
+        if (!robot || who.commonName !== robot.clientId) return refuse(c, 401, "not_signed_in");
+        const person = await data.personByEmail(robot.personEmail);
+        if (!mayEnter(person)) return refuse(c, 403, "not_on_the_list");
+        if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+          // "not_allowed" is the contract's code for a refused act; no new code is made here.
+          return c.json({ error: "not_allowed", message: "The robot only reads." }, 403);
+        }
+        c.set("person", person);
+        return next();
+      }
+      const email = normalEmail(who.email);
       if (hash) {
         const held = await data.sessionPerson(hash, now);
         if (mayEnter(held) && held.email === email) {

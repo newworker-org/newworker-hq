@@ -62,7 +62,7 @@ beforeAll(async () => {
 
 describe("GET /api/month", () => {
   it("signed out: 401 not_signed_in", async () => {
-    const none = harness({ env: "development", access: null, devSignInEmail: null });
+    const none = harness({ env: "development", access: null, devSignInEmail: null, robot: null });
     try {
       const reply = await none.call("/api/month");
       expect(reply.status).toBe(401);

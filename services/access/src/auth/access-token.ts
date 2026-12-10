@@ -51,18 +51,21 @@ export function plainHeader(token: string): boolean {
   return header.alg === "RS256" && !("crit" in header);
 }
 
+/** What a good Access token says about who is there: an e-mail (a person) or a common name (a service token). */
+export type AccessIdentity = { email: string | null; commonName: string | null };
+
 /**
- * The e-mail address in a good token, as the token gives it (src/email.ts puts it in its one
- * form for the lookup). Null for a token that is missing, badly signed, for another application
- * or team, out of its time, or without an e-mail. Why a token was refused is not told to the
- * caller. A fault in fetching the keys is thrown.
+ * A good token's identity. The checks are the same for a person and for a service token: the
+ * signature, the issuer, the audience and the time. A service token has no e-mail; its
+ * "common_name" is its client id. Null for a token that is missing, badly signed, for another
+ * application or team, or out of its time. A fault in fetching the keys is thrown.
  */
-export async function verifiedEmail(
+export async function verifiedAccess(
   token: string | undefined,
   keys: AccessKeys,
   access: AccessSettings,
   now: Date,
-): Promise<string | null> {
+): Promise<AccessIdentity | null> {
   if (!token || !plainHeader(token)) return null;
   try {
     const { payload } = await jwtVerify(token, keys, {
@@ -76,9 +79,28 @@ export async function verifiedEmail(
     // jose checks "exp" and "nbf". A token issued later than now is refused here.
     if ((payload.iat ?? 0) > now.getTime() / 1000 + CLOCK_TOLERANCE_S) return null;
     const email = payload.email;
-    return typeof email === "string" && email.includes("@") ? email : null;
+    const name = payload.common_name;
+    return {
+      email: typeof email === "string" && email.includes("@") ? email : null,
+      commonName: typeof name === "string" && name !== "" ? name : null,
+    };
   } catch (cause) {
     if (isTokenError(cause)) return null;
     throw cause;
   }
+}
+
+/**
+ * The e-mail address in a good token, as the token gives it (src/email.ts puts it in its one
+ * form for the lookup). Null for a token that is missing, badly signed, for another application
+ * or team, out of its time, or without an e-mail. Why a token was refused is not told to the
+ * caller. A fault in fetching the keys is thrown.
+ */
+export async function verifiedEmail(
+  token: string | undefined,
+  keys: AccessKeys,
+  access: AccessSettings,
+  now: Date,
+): Promise<string | null> {
+  return (await verifiedAccess(token, keys, access, now))?.email ?? null;
 }

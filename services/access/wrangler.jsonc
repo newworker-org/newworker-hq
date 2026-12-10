@@ -54,7 +54,11 @@
   "vars": {
     "HQ_ENV": "production",
     "CF_ACCESS_TEAM_DOMAIN": "",
-    "CF_ACCESS_AUD": ""
+    "CF_ACCESS_AUD": "",
+    // The robot's service token (its client id, not a secret) and the person it acts as. Empty
+    // means the robot's way in is off. The deploy fills them (docs/deploy.md, "The robot").
+    "HQ_ROBOT_ACCESS_CLIENT_ID": "",
+    "HQ_ROBOT_PERSON_EMAIL": ""
   },
 
   // Invocation logs off: Cloudflare writes "<Method> <URL>" for every request, and a share
@@ -95,7 +99,9 @@
       "vars": {
         "HQ_ENV": "production",
         "CF_ACCESS_TEAM_DOMAIN": "",
-        "CF_ACCESS_AUD": ""
+        "CF_ACCESS_AUD": "",
+        "HQ_ROBOT_ACCESS_CLIENT_ID": "",
+        "HQ_ROBOT_PERSON_EMAIL": ""
       },
       "observability": { "enabled": true, "logs": { "invocation_logs": false } }
     }
