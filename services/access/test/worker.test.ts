@@ -34,11 +34,13 @@ function fakeDb(login: Login | Error) {
             now: new Date("2026-12-13T09:00:00Z"),
             loop_beat: null,
             loop_took: null,
+            loop_busy: false,
             reader_beat: null,
-            due_all: 0,
-            due_no_card: 0,
-            due_person: 0,
-            due_person_no_card: 0,
+            reader_took: null,
+            reader_busy: false,
+            due_loop: 0,
+            due_loop_no_card: 0,
+            due_reader: 0,
           };
           const rows = sql.includes("session_user")
             ? [login]

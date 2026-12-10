@@ -58,8 +58,7 @@ describe("the house beat", () => {
     const f = await asApp((tx) => houseFacts(tx));
     expect(f.loopBeatSeconds).not.toBeNull();
     expect(f.loopBeatSeconds).toBeLessThan(5);
-    expect(f.due.all).toBeGreaterThanOrEqual(f.due.noCard);
-    expect(f.due.all).toBeGreaterThanOrEqual(f.due.byPerson);
+    expect(f.due.loop).toBeGreaterThanOrEqual(f.due.loopNoCard);
   });
 });
 
@@ -74,9 +73,6 @@ describe("the alarm log", () => {
             [code],
           )
         ).map((r) => r.seen);
-      const before = await tx.query<{ n: number }>(
-        "select count(*)::int as n from alarm where code = 'work_untaken'",
-      );
       await keepAlarmLog(tx, []);
       await keepAlarmLog(tx, ["work_untaken"]);
       expect(await open("work_untaken")).toEqual([1]);
@@ -87,16 +83,20 @@ describe("the alarm log", () => {
       expect(await open("work_untaken")).toEqual([]);
       expect(await open("loop_silent")).toEqual([]);
       await keepAlarmLog(tx, ["work_untaken"]);
-      const after = await tx.query<{ n: number }>(
-        "select count(*)::int as n from alarm where code = 'work_untaken'",
+      // Rows this transaction opened carry its own now(): another writer's rows never do.
+      const mine = await tx.query<{ n: number }>(
+        "select count(*)::int as n from alarm where code = 'work_untaken' and opened_at = now()",
       );
-      expect((after[0]?.n ?? 0) - (before[0]?.n ?? 0)).toBe(2);
+      expect(mine[0]?.n).toBe(2);
     }, false);
   });
 
   it("two checks at once open one row", async () => {
     await Promise.all([1, 2, 3].map(() => asApp((tx) => keepAlarmLog(tx, ["reader_silent"]))));
     expect((await openRows("reader_silent")).length).toBe(1);
+    await asOwner(
+      "update alarm set closed_at = greatest(now(), last_seen_at) where code = 'reader_silent' and closed_at is null",
+    );
   });
 
   it("the health check outside production reads the database and judges nothing", async () => {

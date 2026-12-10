@@ -28,21 +28,49 @@ export type HouseCode = (typeof HOUSE_CODES)[number];
 
 export type HouseCheck = { ok: boolean; alarms: HouseCode[] };
 
+/**
+ * The workers the loop has a handler for (src/work/handlers.ts, createHandlers). The loop takes no other worker's task:
+ * a task of measurer, replacer or model-try waits for a person's command, not for the loop. test/house.test.ts holds
+ * this list equal to the handlers.
+ */
+export const LOOP_WORKERS = [
+  "answerer",
+  "change-apply",
+  "checker",
+  "duzeltici",
+  "grader",
+  "matcher",
+  "reader",
+  "reporter",
+  "research-close",
+  "research-plan",
+  "sorter",
+] as const;
+
 /** What the database says about the house now, as ages in seconds (null: no such row). */
 export type HouseFacts = {
   /** The database's clock. */
   now: Date;
+  /** The newest of the loop's house beat and the beats of its running tasks (worker_beat, every 5 seconds). */
   loopBeatSeconds: number | null;
   loopTookSeconds: number | null;
+  /** A task of the loop wrote its worker beat in the last minute: the loop is busy, due work may wait for a slot. */
+  loopBusy: boolean;
   readerBeatSeconds: number | null;
+  readerTookSeconds: number | null;
+  readerBusy: boolean;
   /**
-   * Queued tasks of the loop, due for SILENT_MINUTES or more, of a Brain that does not hold level 3 back. `noCard`: of
-   * these, whose worker has no current card (the loop never takes them). `byPerson`: started by a person (ask, hand).
+   * Queued tasks, due for SILENT_MINUTES or more, whose worker is not paused, of a Brain (if any) that does not hold
+   * level 3 back. `loop`: of the loop's workers; `loopNoCard`: of these, whose worker has no current card (the loop
+   * never takes them). `reader`: of the record service's workers.
    */
-  due: { all: number; noCard: number; byPerson: number; byPersonNoCard: number };
+  due: { loop: number; loopNoCard: number; reader: number };
 };
 
-/** The loop's beat, written on every tick. `took` says whether this tick took a task. */
+/**
+ * The loop's beat, written on every tick. `took`: this tick took a task, or left the work on purpose because the open
+ * run's cap is reached (a cap has its own card; it is not a stuck loop).
+ */
 export async function writeLoopBeat(tx: Tx, took: boolean): Promise<void> {
   await tx.query(
     `insert into house_beat (part, at, took_at) values ('loop', now(), case when $1 then now() end)
@@ -57,28 +85,40 @@ export async function houseFacts(tx: Tx): Promise<HouseFacts> {
     now: Date;
     loop_beat: number | null;
     loop_took: number | null;
+    loop_busy: boolean;
     reader_beat: number | null;
-    due_all: number;
-    due_no_card: number;
-    due_person: number;
-    due_person_no_card: number;
+    reader_took: number | null;
+    reader_busy: boolean;
+    due_loop: number;
+    due_loop_no_card: number;
+    due_reader: number;
   }>(
     `with due as (
-       select t.trigger in ('ask', 'hand') as by_person,
+       select t.worker = any ($2::text[]) as loop_task,
               not exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current') as no_card
-         from task t join brain b on b.id = t.brain_id
+         from task t left join brain b on b.id = t.brain_id
         where t.state = 'queued' and t.wake_at <= now() - make_interval(mins => $1)
-          and t.worker <> all ($2::text[]) and not b.hold_level3
-     )
+          and (t.worker = any ($2::text[]) or t.worker = any ($3::text[]))
+          and not coalesce(b.hold_level3, false)
+          and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
+     ),
+     beats as (
+       select worker = any ($2::text[]) as loop_beat, max(at) as at from worker_beat
+        where worker = any ($2::text[]) or worker = any ($3::text[]) group by 1
+     ),
+     house as (select part, at, took_at from house_beat)
      select now() as now,
-            (select floor(extract(epoch from now() - at))::int from house_beat where part = 'loop') as loop_beat,
-            (select floor(extract(epoch from now() - took_at))::int from house_beat where part = 'loop') as loop_took,
-            (select floor(extract(epoch from now() - at))::int from house_beat where part = 'reader') as reader_beat,
-            (select count(*)::int from due) as due_all,
-            (select count(*)::int from due where no_card) as due_no_card,
-            (select count(*)::int from due where by_person) as due_person,
-            (select count(*)::int from due where by_person and no_card) as due_person_no_card`,
-    [SILENT_MINUTES, [...RECORD_SERVICE_WORKERS]],
+            floor(extract(epoch from now() - greatest((select at from house where part = 'loop'),
+                                                      (select at from beats where loop_beat))))::int as loop_beat,
+            (select floor(extract(epoch from now() - took_at))::int from house where part = 'loop') as loop_took,
+            coalesce((select at > now() - interval '1 minute' from beats where loop_beat), false) as loop_busy,
+            (select floor(extract(epoch from now() - at))::int from house where part = 'reader') as reader_beat,
+            (select floor(extract(epoch from now() - took_at))::int from house where part = 'reader') as reader_took,
+            coalesce((select at > now() - interval '1 minute' from beats where not loop_beat), false) as reader_busy,
+            (select count(*)::int from due where loop_task) as due_loop,
+            (select count(*)::int from due where loop_task and no_card) as due_loop_no_card,
+            (select count(*)::int from due where not loop_task) as due_reader`,
+    [SILENT_MINUTES, [...LOOP_WORKERS], [...RECORD_SERVICE_WORKERS]],
   );
   const r = rows[0];
   if (!r) throw new Error("the house check read no row");
@@ -87,13 +127,11 @@ export async function houseFacts(tx: Tx): Promise<HouseFacts> {
     now: r.now,
     loopBeatSeconds: n(r.loop_beat),
     loopTookSeconds: n(r.loop_took),
+    loopBusy: r.loop_busy,
     readerBeatSeconds: n(r.reader_beat),
-    due: {
-      all: r.due_all,
-      noCard: r.due_no_card,
-      byPerson: r.due_person,
-      byPersonNoCard: r.due_person_no_card,
-    },
+    readerTookSeconds: n(r.reader_took),
+    readerBusy: r.reader_busy,
+    due: { loop: r.due_loop, loopNoCard: r.due_loop_no_card, reader: r.due_reader },
   };
 }
 
@@ -109,21 +147,26 @@ export function shouldBeAwake(at: Date): boolean {
 }
 
 /**
- * Which of alarm 1's cases hold. Pure: the facts in, the codes out.
- * - loop_silent, reader_silent: the part should be awake, and wrote no beat for SILENT_MINUTES, or never did.
- * - work_untaken: a task of the loop has been due for SILENT_MINUTES, and either no current card names its worker (the
- *   loop never takes such a task: the lesson of 10 Dec), or the loop took no task for SILENT_MINUTES. Out of the awake
- *   hours only a task a person started counts: the loop is woken for those, and other work waits for the morning.
+ * Which of alarm 1's cases hold. Pure: the facts in, the codes out. Only in the awake hours: at night and at the weekend
+ * the loop and the reader sleep, and work waits for the morning (docs/deploy.md).
+ * - loop_silent: no beat for SILENT_MINUTES (neither the loop's own nor one of its running tasks'), or never.
+ * - work_untaken: a task of the loop has been due for SILENT_MINUTES, and no current card names its worker (the loop
+ *   never takes such a task: the lesson of 10 Dec); or the loop, not busy, took no task for SILENT_MINUTES.
+ * - reader_silent: the reader wrote no beat for SILENT_MINUTES; or a file task has been due that long and the reader,
+ *   not busy, took none (its beat goes on in a task of its own, so a stuck reading loop shows here).
  */
 export function houseAlarms(f: HouseFacts): HouseCode[] {
+  if (!shouldBeAwake(f.now)) return [];
   const silent = (seconds: number | null) => seconds === null || seconds >= SILENT_MINUTES * 60;
-  const awake = shouldBeAwake(f.now);
   const out: HouseCode[] = [];
-  if (awake && silent(f.loopBeatSeconds)) out.push("loop_silent");
-  const due = awake ? f.due.all : f.due.byPerson;
-  const noCard = awake ? f.due.noCard : f.due.byPersonNoCard;
-  if (noCard > 0 || (due > 0 && silent(f.loopTookSeconds))) out.push("work_untaken");
-  if (awake && silent(f.readerBeatSeconds)) out.push("reader_silent");
+  if (silent(f.loopBeatSeconds)) out.push("loop_silent");
+  if (f.due.loopNoCard > 0 || (f.due.loop > 0 && !f.loopBusy && silent(f.loopTookSeconds)))
+    out.push("work_untaken");
+  if (
+    silent(f.readerBeatSeconds) ||
+    (f.due.reader > 0 && !f.readerBusy && silent(f.readerTookSeconds))
+  )
+    out.push("reader_silent");
   return out;
 }
 
