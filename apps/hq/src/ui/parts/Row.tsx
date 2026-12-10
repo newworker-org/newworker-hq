@@ -112,11 +112,21 @@ export function ListHead({
   onPage?: (step: -1 | 1) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [gone, setGone] = useState<string[]>([]);
   return (
     <div data-part="listhead" className="flex h-12 items-center gap-3">
-      {chips.map((chip) => (
-        <Chip key={chip} label={chip} onRemove={() => onRemove?.(chip)} />
-      ))}
+      {chips
+        .filter((chip) => !gone.includes(chip))
+        .map((chip) => (
+          <Chip
+            key={chip}
+            label={chip}
+            onRemove={() => {
+              setGone([...gone, chip]);
+              onRemove?.(chip);
+            }}
+          />
+        ))}
       <input
         type="search"
         value={query}

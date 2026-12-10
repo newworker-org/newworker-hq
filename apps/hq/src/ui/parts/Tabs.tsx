@@ -36,6 +36,7 @@ export function Tabs({
             <Base.Tab
               key={item.href}
               value={item.href}
+              nativeButton={false}
               {...stateAttrs("rest", force?.index === i ? force.state : undefined)}
               onPointerDown={press.onPointerDown}
               render={

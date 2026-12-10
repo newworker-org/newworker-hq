@@ -116,7 +116,7 @@ export function Bench() {
                     <div
                       key={id}
                       data-bench={id}
-                      data-pressable={part.press?.includes(state) || undefined}
+                      data-pressable={part.press?.(kind, state) || undefined}
                       className="grid min-w-0 content-start gap-2"
                     >
                       <p className="num text-grey-5">{id}</p>

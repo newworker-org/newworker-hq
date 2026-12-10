@@ -49,8 +49,8 @@ export type PartDef = {
   name: string;
   kinds: [string, string][];
   states: string[];
-  /** The states a person can press on the bench (the browser test presses these). */
-  press?: string[];
+  /** The cells a person can press on the bench (the browser test presses these). */
+  press?: (kind: string, state: string) => boolean;
   draw: (kind: string, state: string, ctx: Ctx) => ReactNode;
 };
 
@@ -410,7 +410,7 @@ export const PARTS: PartDef[] = [
       ["danger.M", "Tehlikeli · M"],
     ],
     states: ["rest", "hover", "pressed", "focus", "loading", "loading-long", "error", "done"],
-    press: ["rest"],
+    press: (_kind, state) => state === "rest",
     draw: (kind, state) => {
       const [k, s] = kind.split(".") as [ButtonKind, Size];
       return <SampleButton kind={k} size={s} force={asState(state)} dangerous={k === "danger"} />;
@@ -463,7 +463,7 @@ export const PARTS: PartDef[] = [
       ["daha", "Daha ⌄"],
     ],
     states: ["closed", "open", "hovered", "keys", "current", "empty"],
-    press: ["closed"],
+    press: (_kind, state) => state === "closed",
     draw: (kind, state) => {
       const items = MENU[kind] ?? [];
       if (state === "closed")
@@ -496,7 +496,7 @@ export const PARTS: PartDef[] = [
       ["depth", "Derinlik seçici"],
     ],
     states: ["closed", "open", "hovered", "typing", "current", "empty", "customer"],
-    press: ["closed"],
+    press: (_kind, state) => state === "closed",
     draw: (kind, state, ctx) => {
       if (kind === "depth") {
         if (state === "closed")
@@ -541,7 +541,7 @@ export const PARTS: PartDef[] = [
     name: "Komut çubuğu",
     kinds: [["bar", "Komut çubuğu"]],
     states: ["closed", "empty", "typing", "none", "recent"],
-    press: ["closed"],
+    press: (_kind, state) => state === "closed",
     draw: (_kind, state) => {
       if (state === "closed") return <CommandOpener />;
       return (
@@ -563,7 +563,7 @@ export const PARTS: PartDef[] = [
       ["page", "Sayfa içi"],
     ],
     states: ["rest", "hover", "focus", "selected", "overflow", "counts"],
-    press: ["rest"],
+    press: (_kind, state) => state === "rest",
     draw: (kind, state) => (
       <TabsSample
         items={
@@ -589,7 +589,7 @@ export const PARTS: PartDef[] = [
       ["draft", "Taslak"],
     ],
     states: ["rest", "hover", "point", "pressed", "focus", "loading", "error", "selected"],
-    press: ["rest"],
+    press: (_kind, state) => state === "rest",
     draw: (kind, state) => <BrainCardSample kind={kind} state={state} />,
   },
   {
@@ -602,7 +602,7 @@ export const PARTS: PartDef[] = [
       ["ozet", "Özet"],
     ],
     states: ["rest", "hover", "pressed", "focus", "loading", "new"],
-    press: ["rest"],
+    press: (_kind, state) => state === "rest",
     draw: (kind, state) => <ReportSample kind={kind} state={state} />,
   },
   {
@@ -638,7 +638,7 @@ export const PARTS: PartDef[] = [
       ["head", "Liste başı"],
     ],
     states: ["rest", "hover", "pressed", "focus", "open", "selected", "loading", "empty", "error"],
-    press: ["rest"],
+    press: (_kind, state) => state === "rest",
     draw: (kind, state, ctx) => {
       if (kind === "head") {
         if (state !== "rest") return null;
@@ -820,7 +820,7 @@ export const PARTS: PartDef[] = [
       ["remove", "Süzgeç"],
     ],
     states: ["rest", "hover", "pressed", "focus", "removed"],
-    press: ["rest"],
+    press: (kind, state) => kind === "remove" && state === "rest",
     draw: (kind, state, ctx) => {
       if (kind === "count")
         return state === "rest" ? <Count n={ctx.size === 10 ? 12 : ctx.size} word="bilgi" /> : null;
@@ -897,7 +897,7 @@ export const PARTS: PartDef[] = [
       ["upkeep", "Bakım açık"],
     ],
     states: ["off", "on", "asking", "hover", "focus", "loading", "error"],
-    press: ["off"],
+    press: (_kind, state) => state === "off",
     draw: (kind, state) => (
       <div className="w-[320px]">
         <Switch
