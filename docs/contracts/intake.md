@@ -76,9 +76,9 @@ Rules run first and cost nothing:
 - the folder path ("Offers/2026/…" is an offer)
 - names of Brains and things we already know, found in the title or first page
 
-Then the Sorter gets the first page, the path and the list of Brains, and answers with a kind, a Brain, a section and a sensitivity. One call on the cheap model. That call on a file is not built yet (contract PR 3): until it is, a file is labelled by the rules, or waits for a person with a `sort` item. Since B3 the `sorter` card sorts facts after the Checker (`worker.md`).
+Then the Sorter gets the first page, the path and the list of Brains, and answers with a kind, a Brain, a section and a sensitivity. One call on the cheap model. That call on a file is not built yet (contract PR 3): until it is, a file is labelled by the rules, or waits for a person with a `sort` item. Since B3 the `sorter` card sorts facts after the Checker (`worker.md`). Until the file job runs before the Reader, the Sorter decides a dropped file's level at the start of its run after the Checker (SL1a, contract PR 4). Rules first: a CV, a people word in the name or path, or many passages with personal data keep it at 3. Then one call: the model may set 2, 3 or 4 when it is at least 0.7 sure, never 1. Unsure, it stays 3 and unsorted. A level a person set (`POST files/:id/level`, `sorted_by = 'hand'`) is never changed by the model: the model's write is `where sorted_by is distinct from 'hand'`, so a person's level set meanwhile stays. The level step makes no `sort` item.
 
-Below `sort_conf` 0.7, or when the file could belong to two Brains, the file waits: state `needs_you` and a `sort` item in the Queue ("Which Brain is this for?"). A person's answer is kept as a rule for next time.
+For the Brain (not the level): below `sort_conf` 0.7, or when the file could belong to two Brains, the file waits: state `needs_you` and a `sort` item in the Queue ("Which Brain is this for?"). A person's answer is kept as a rule for next time.
 
 Dropped on a Brain: the Brain is given, the Sorter only labels.
 

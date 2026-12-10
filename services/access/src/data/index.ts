@@ -26,6 +26,7 @@ import {
   writeAnswer,
 } from "./answer.js";
 import { factsOfPassages, notesOfTask } from "./answer-facts.js";
+import { archiveBrain } from "./archive.js";
 import {
   type AnswerFilter,
   addMark,
@@ -236,6 +237,7 @@ import * as shareLinks from "./share-links.js";
 import * as sheets from "./sheets.js";
 import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
 import { roomFor, storageUsed } from "./storage.js";
+import { setPaused, workerKnown } from "./switches.js";
 import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
 import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work, workAgain } from "./tx.js";
@@ -814,6 +816,20 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         return setHoldLevel3(tx, brain.id, personId, on);
       }),
 
+    // ---------- the worker switch (src/data/switches.ts; api.md C6) ----------
+    switches: {
+      /** POST /api/workers/:worker/pause and /resume: one upsert and one audit line. */
+      set: (worker: string, paused: boolean, personId: string) =>
+        workAgain(pool, (tx) => setPaused(tx, worker, paused, personId)),
+      /** True when the worker has a card. */
+      known: (worker: string) => work(pool, (tx) => workerKnown(tx, worker)),
+    },
+
+    // ---------- archive a Brain (src/data/archive.ts; api.md C12) ----------
+    /** POST /api/brains/:slug/archive. "not_found", "own", or how many tasks it stopped. */
+    archive: (slug: string, personId: string) =>
+      workAgain(pool, (tx) => archiveBrain(tx, slug, personId)),
+
     // ---------- Bekleyen and the clash groups (src/data/queue.ts) ----------
     queue: {
       /** GET /api/queue. Null: no Brain with this slug. */
@@ -1072,6 +1088,46 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     dueModelTask: (workers: string[]) => work(pool, (tx) => dueModelTask(tx, workers)),
     dueHeldTask: (workers: string[]) => work(pool, (tx) => dueHeldTask(tx, workers)),
     taskWorker: (id: string) => work(pool, (tx) => taskWorker(tx, id)),
+    /**
+     * Task T6: stops at most `limit` queued or waiting tasks of an archived Brain, the ones that landed there after
+     * the archive (a run that ended "later", a follow-up). Running, done, failed and stopped tasks are not touched.
+     */
+    stopArchivedTasks: (limit: number) =>
+      work(pool, async (tx) =>
+        (
+          await tx.query<{ id: string }>(
+            `update task set state = 'stopped', handover = 'brain archived', lease_until = null
+              where id in (select t.id from task t join brain b on b.id = t.brain_id
+                            where b.state = 'archived' and t.state in ('queued', 'waiting')
+                            limit $1 for update of t skip locked)
+              returning id::text`,
+            [limit],
+          )
+        ).map((r) => r.id),
+      ),
+    /**
+     * Task T6: for each paused worker (at most 50), its oldest due task, the one a "paused" note is written on
+     * (src/work/loop.ts, pausedNotes). Reads only: nothing is taken. One statement for the switches, one a worker.
+     */
+    duePausedTasks: () =>
+      work(pool, async (tx) => {
+        const paused = await tx.query<{ worker: string }>(
+          "select worker from worker_switch where paused order by worker limit 50",
+        );
+        const due: { id: string; worker: string; brainId: string }[] = [];
+        for (const { worker } of paused) {
+          const rows = await tx.query<{ id: string; brainId: string }>(
+            `select id::text, brain_id::text as "brainId" from task
+              where worker = $1 and state = 'queued' and wake_at <= now() and brain_id is not null
+                and not exists (select 1 from brain b where b.id = task.brain_id and b.state = 'archived')
+              order by wake_at limit 1`,
+            [worker],
+          );
+          const r = rows[0];
+          if (r) due.push({ id: r.id, worker, brainId: r.brainId });
+        }
+        return due;
+      }),
     keepLease: (task: { id: string; attempts: number }, seconds: number) =>
       work(pool, (tx) => keepLease(tx, task, seconds)),
     stillOurs: (task: { id: string; attempts: number }) => work(pool, (tx) => stillOurs(tx, task)),

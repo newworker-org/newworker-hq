@@ -75,8 +75,10 @@ import {
 } from "./fail.js";
 import {
   abortRound,
+  archiveRound,
   compactAfterTask,
   ownerRound,
+  pausedNotes,
   queueFollowUps,
   reportRound,
   reviewRound,
@@ -518,6 +520,8 @@ async function tickWith(
     await ownerRound(deps);
     await tallyRound(deps);
     await abortRound(deps);
+    await archiveRound(deps);
+    await pausedNotes(deps);
     await reviewRound(deps);
     await reportRound(deps);
     // A tapped question back gets its next turn (config/ask.yaml, off). Never on a tick that takes one named task:

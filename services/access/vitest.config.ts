@@ -30,6 +30,7 @@ export const OWN_DATABASE = [
   "test/db/review.test.ts",
   "test/db/scope-report.test.ts",
   "test/db/types.test.ts",
+  "test/db/workers-switch.test.ts",
 ];
 
 // A file whose assertions are wall-clock budgets on heavy work runs alone instead: after every other file of the
@@ -46,6 +47,12 @@ export const ALONE = [
   "test/db/share-scale.test.ts",
   "test/db/scope-report-scale.test.ts",
   "test/db/close-scale.test.ts",
+  // T6: 100,000 and 110,000 planted due tasks; beside each other the take walked the other's plants past its 20 ms,
+  // and the long delete of their clean-up held back the concurrent index build of meaning-index-script.test.ts.
+  "test/db/loop-paused.test.ts",
+  "test/db/loop-archive.test.ts",
+  "test/db/archive-scale.test.ts",
+  "test/db/workers-switch-time.test.ts",
 ];
 
 export default defineConfig({

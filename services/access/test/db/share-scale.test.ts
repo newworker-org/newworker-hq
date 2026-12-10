@@ -29,17 +29,38 @@ async function madeBrain() {
   return (reply.json as { brain: { id: string; slug: string; name: string } }).brain;
 }
 
-async function link(brainId: string) {
+/** A frozen room edition of the Brain that cites every fact marked for the room (0031: a link reads only those). */
+async function edition(brainId: string) {
+  const made = await asOwner<{ id: string }>(
+    `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, written_by)
+     values ($1, 'brain', '', 1, true, '{"people":[]}', 1, 'reporter') returning id::text`,
+    [brainId],
+    true,
+  );
+  const id = made[0]?.id as string;
+  await asOwner(
+    `insert into report_claim (report_id, brain_id, claim_id, used)
+     select $1, $2, c.id, true from claim c where c.brain_id = $2 and c.seen_by = 'room'`,
+    [id, brainId],
+    true,
+  );
+  await asOwner("update report set frozen = true where id = $1", [id], true);
+  return id;
+}
+
+async function link(brainId: string, reportId: string | null = null) {
   const token = nodeCrypto.randomToken();
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   await asOwner(
-    `insert into share_link (brain_id, token_sha256, code_sha256, sections, allow_flags, allow_answers, expires_at)
-     values ($1, $2, $3, $4, false, false, now() + interval '5 days')`,
+    `insert into share_link (brain_id, token_sha256, code_sha256, sections, allow_flags, allow_answers, expires_at,
+                             report_id)
+     values ($1, $2, $3, $4, false, false, now() + interval '5 days', $5)`,
     [
       brainId,
       await nodeCrypto.sha256Hex(token),
       await nodeCrypto.sha256Hex(code),
       ["I", "B", "D", "N", "P", "Y", "H", "F"],
+      reportId,
     ],
     true,
   );
@@ -110,8 +131,9 @@ describe("at scale: 100,000 room facts in 5 shown areas, 5,000 things, 20,000 fa
       await asOwner(insert("us"), [brain.id, from, from + 4999, ids], true);
     }
     await asOwner("analyze thing", [], true);
+    const l = await link(brain.id, await edition(brain.id));
     await asOwner("analyze claim", [], true);
-    const l = await link(brain.id);
+    await asOwner("analyze report_claim", [], true);
 
     // the statements of the second piece of work
     const pieces: string[][] = [];
