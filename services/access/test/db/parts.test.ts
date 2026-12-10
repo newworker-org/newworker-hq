@@ -604,7 +604,7 @@ describe("a file in parts", () => {
       true,
     );
     const tasks = await asOwner<{ n: string }>(
-      "select count(*)::text as n from task where brain_id = $1",
+      "select count(*)::text as n from task where brain_id = $1 and kind <> 'upload'",
       [x.id],
       true,
     );

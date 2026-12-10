@@ -143,7 +143,7 @@ const uploadRows = (brainId: string) =>
   ).then((r) => r[0]?.n ?? 0);
 const taskRows = (brainId: string) =>
   asOwner<{ n: number }>(
-    "select count(*)::int as n from task where brain_id = $1",
+    "select count(*)::int as n from task where brain_id = $1 and kind <> 'upload'",
     [brainId],
     true,
   ).then((r) => r[0]?.n ?? 0);

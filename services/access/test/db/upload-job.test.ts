@@ -100,6 +100,12 @@ describe("an upload job", () => {
       steps: [{ worker: "upload", state: "done" }],
     });
     expect((await listed()).map((j) => j.id)).toContain(job.id);
+    // A drop no file reached within an hour has ended, and leaves the strip.
+    await asOwner("update task set created_at = now() - interval '2 hours' where id = $1", [
+      job.id,
+    ]);
+    expect((await read(job.id)).state).toBe("done");
+    expect((await listed()).map((j) => j.id)).not.toContain(job.id);
   });
 
   it("runs while a file is read, waits for the person when one file waits, ends done when all rest, and leaves the strip", async () => {

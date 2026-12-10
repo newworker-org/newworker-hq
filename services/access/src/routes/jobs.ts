@@ -27,10 +27,11 @@ const sum = (values: string[]) => values.reduce((a, v) => a + Number(v), 0);
  * open, the first task's own state.
  */
 export function jobState(
-  job: Pick<JobRow, "state" | "steps"> & Partial<Pick<JobRow, "upload_counts">>,
+  job: Pick<JobRow, "state" | "steps"> & Partial<Pick<JobRow, "upload_counts" | "started_at">>,
 ) {
   // 0042 (C6): a drop's job has no steps of its own; its drop says where it stands.
-  if (job.upload_counts) return uploadState(job.upload_counts);
+  if (job.upload_counts)
+    return uploadState(job.upload_counts, job.started_at ?? new Date().toISOString());
   const steps = job.steps;
   if (steps.some((s) => s.state === "person")) return "person" as const;
   if (steps.some((s) => s.lease_held)) return "running" as const;

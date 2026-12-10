@@ -74,6 +74,9 @@ export async function writeUploadJob(
   );
 }
 
+/** 0042 (C6). How long a drop with no file sent yet counts as open. */
+export const UPLOAD_EMPTY_MINUTES = 60;
+
 /** 0042 (C6). The keys of a drop's tally that are not at rest yet (as settled reads them in GET batches/:id). */
 const NOT_AT_REST = ["upload:sending", "file:received", "file:parsed", "file:sorted"] as const;
 
@@ -83,8 +86,12 @@ const NOT_AT_REST = ["upload:sending", "file:received", "file:parsed", "file:sor
  */
 export function uploadState(
   counts: Record<string, number>,
+  startedAt: string,
+  now = Date.now(),
 ): "queued" | "running" | "person" | "done" {
-  if ((counts["upload:sent"] ?? 0) === 0) return "queued";
+  // A drop no file reached within UPLOAD_EMPTY_MINUTES (every file refused, or the page closed) has ended.
+  if ((counts["upload:sent"] ?? 0) === 0)
+    return now - Date.parse(startedAt) < UPLOAD_EMPTY_MINUTES * 60_000 ? "queued" : "done";
   if (NOT_AT_REST.some((key) => (counts[key] ?? 0) > 0)) return "running";
   if ((counts["file:needs_you"] ?? 0) > 0) return "person";
   return "done";
@@ -406,8 +413,8 @@ export async function openJobs(tx: Tx, personId: string): Promise<JobRow[]> {
   // 0042 (C6): an upload job has no open step; its drop says whether it is open. The person's drops of the last
   // UPLOAD_JOB_DAYS, newest first, through task_upload. Each drop's counts are read first (one keyed read in its
   // Brain), and only an open one is read whole, until OPEN_JOBS_MAX are found or UPLOAD_JOBS_SCAN drops are seen.
-  const drops = await tx.query<{ id: string; brain_id: string; batch_id: string }>(
-    `select id::text, brain_id::text, result_id::text as batch_id from task
+  const drops = await tx.query<{ id: string; brain_id: string; batch_id: string; at: string }>(
+    `select id::text, brain_id::text, result_id::text as batch_id, to_json(created_at)#>>'{}' as at from task
       where kind = 'upload' and asked_by = $1 and created_at > now() - make_interval(days => $3)
       order by created_at desc, id desc
       limit $2`,
@@ -421,7 +428,7 @@ export async function openJobs(tx: Tx, personId: string): Promise<JobRow[]> {
   let openDrops = 0;
   for (const d of drops) {
     if (openDrops >= OPEN_JOBS_MAX) break;
-    if (uploadState(await dropCounts(tx, d.brain_id, d.batch_id)) === "done") continue;
+    if (uploadState(await dropCounts(tx, d.brain_id, d.batch_id), d.at) === "done") continue;
     const job = await readJob(tx, d.id);
     if (job) {
       jobs.push(job);
