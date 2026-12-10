@@ -15,6 +15,8 @@ export const SPIN = (2 * Math.PI) / ROUND_S;
 export const DRAG = 0.006;
 /** How fast a glide dies away after release, per second. */
 export const GLIDE_DECAY = 4;
+/** The fastest a glide may start, in drag pixels a second: at most about 150 px of travel. */
+export const GLIDE_MAX = 600;
 /** The tilt the Map rests at: a little from above. */
 export const REST_TILT = 0.2;
 
@@ -71,5 +73,21 @@ export function apart(a: Quaternion, b: Quaternion): number {
 /** One step of a glide: the speed left after dt seconds. */
 export function glide(speed: number, dt: number): number {
   const left = speed * Math.exp(-dt * GLIDE_DECAY);
-  return Math.abs(left) < 1e-3 ? 0 : left;
+  return Math.abs(left) < 1 ? 0 : left;
+}
+
+/** A glide's starting speed, capped so a hard flick still glides only a short way. */
+export function glideStart(speed: number): number {
+  return Math.max(-GLIDE_MAX, Math.min(GLIDE_MAX, speed));
+}
+
+/** Whether the slow turn runs now: on, no reduced motion, nothing held, pointed at or chosen. */
+export function spinning(at: {
+  on: boolean;
+  reduced: boolean;
+  held: boolean;
+  over: boolean;
+  selected: boolean;
+}): boolean {
+  return at.on && !at.reduced && !at.held && !at.over && !at.selected;
 }

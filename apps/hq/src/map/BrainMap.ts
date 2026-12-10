@@ -24,7 +24,7 @@ import { AREA_FILL, pick as colourClass } from "./colours.js";
 import { cut, type Dot, fitLabels, LABEL_H, thingLabelShown, type Want } from "./labels.js";
 import { litLines } from "./lit.js";
 import type { Placed, Vec } from "./place.js";
-import { glide, level, spin, start, turnBy } from "./turn.js";
+import { glide, glideStart, level, spin, spinning, start, turnBy } from "./turn.js";
 
 export type MapEvents = {
   /** A dot was selected (or -1: nothing). */
@@ -553,8 +553,9 @@ export function createBrainMap(
       return;
     }
     rot = turnBy(rot, dx, dy);
-    // The hand's speed, smoothed, for the glide after release.
-    const now = performance.now();
+    // The hand's speed, smoothed, for the glide after release (the event's own time, so a fast
+    // mouse's many events are not read as a slow hand).
+    const now = e.timeStamp;
     const dt = Math.max((now - lastMove) / 1000, 1 / 240);
     lastMove = now;
     if (dt < 0.1) {
@@ -570,9 +571,12 @@ export function createBrainMap(
     pinch = 0;
     delete canvas.dataset.drag;
     // A short glide after release; none with reduced motion, nor after a hand that had stopped.
-    if (reduced || ptr.size || performance.now() - lastMove > 80) {
+    if (reduced || ptr.size || e.timeStamp - lastMove > 80) {
       V.gx = 0;
       V.gy = 0;
+    } else {
+      V.gx = glideStart(V.gx);
+      V.gy = glideStart(V.gy);
     }
     if (e.type === "pointerup" && moved < 6) {
       const r = canvas.getBoundingClientRect();
@@ -706,7 +710,16 @@ export function createBrainMap(
         rot = goal;
         goal = null;
       }
-    } else if (V.turn && !reduced && !ptr.size && !V.over && V.sel < 0) rot = spin(rot, dt);
+    } else if (
+      spinning({
+        on: V.turn,
+        reduced,
+        held: ptr.size > 0,
+        over: V.over,
+        selected: V.sel >= 0 || V.filt >= 0,
+      })
+    )
+      rot = spin(rot, dt);
     V.dist += (V.dT - V.dist) * k;
     for (let q = 0; q < 3; q++) V.t[q] = (V.t[q] ?? 0) + ((V.tT[q] ?? 0) - (V.t[q] ?? 0)) * k;
     grp.quaternion.copy(rot);
@@ -756,6 +769,8 @@ export function createBrainMap(
     select,
     setFilter,
     fit() {
+      V.gx = 0;
+      V.gy = 0;
       goal = level(rot);
       if (reduced) {
         rot = goal;
@@ -771,7 +786,7 @@ export function createBrainMap(
     },
     setTurn(onNow: boolean) {
       V.turn = onNow && !reduced;
-      on.turn(onNow);
+      on.turn(V.turn);
     },
     get turning() {
       return V.turn;

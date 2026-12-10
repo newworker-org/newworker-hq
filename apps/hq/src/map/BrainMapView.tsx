@@ -320,40 +320,47 @@ export function BrainMapView({ map: whole, view, end }: Props) {
       {/* The tools, top right: the slow turn, fit or focus, closer, further; then the page's own
           actions. Icons, each with its word on hover (part 12, point 6). */}
       <div className="absolute top-4 right-gutter z-10 flex items-center gap-2">
-        {/* biome-ignore lint/a11y/useSemanticElements: a row of buttons, not a form group */}
-        <div
-          role="group"
-          aria-label="Harita araçları"
-          className="flex items-center border border-grey-3 bg-night"
-        >
-          {handle && !reducedMotion() && (
+        {handle && (
+          // biome-ignore lint/a11y/useSemanticElements: a row of buttons, not a form group
+          <div
+            role="group"
+            aria-label="Harita araçları"
+            className="flex items-center border border-grey-3 bg-night"
+          >
+            {!reducedMotion() && (
+              <Button
+                kind="icon"
+                label={turning ? "Durdur" : "Döndür"}
+                glyph={turning ? Pause : Play}
+                onPress={() => {
+                  handle.setTurn(!turning);
+                  saveTurn(!turning);
+                }}
+              />
+            )}
             <Button
               kind="icon"
-              label={turning ? "Durdur" : "Döndür"}
-              glyph={turning ? Pause : Play}
+              label={selected >= 0 ? "Odakla" : "Sığdır"}
+              glyph={selected >= 0 ? Crosshair : Maximize}
               onPress={() => {
-                handle.setTurn(!turning);
-                saveTurn(!turning);
+                if (selected >= 0) {
+                  handle?.focus();
+                  return;
+                }
+                setOpen(-1);
+                setFilter(-1);
+                handle?.fit();
               }}
             />
-          )}
-          <Button
-            kind="icon"
-            label={selected >= 0 ? "Odakla" : "Sığdır"}
-            glyph={selected >= 0 ? Crosshair : Maximize}
-            onPress={() => {
-              if (selected >= 0) {
-                handle?.focus();
-                return;
-              }
-              setOpen(-1);
-              setFilter(-1);
-              handle?.fit();
-            }}
-          />
-          <Button kind="icon" label="Yakınlaş" glyph={ZoomIn} onPress={() => handle?.zoom(0.8)} />
-          <Button kind="icon" label="Uzaklaş" glyph={ZoomOut} onPress={() => handle?.zoom(1.25)} />
-        </div>
+            <Button kind="icon" label="Yakınlaş" glyph={ZoomIn} onPress={() => handle?.zoom(0.8)} />
+            <Button
+              kind="icon"
+              label="Uzaklaş"
+              glyph={ZoomOut}
+              onPress={() => handle?.zoom(1.25)}
+            />
+          </div>
+        )}
         {end}
       </div>
 

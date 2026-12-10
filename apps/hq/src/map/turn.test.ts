@@ -3,7 +3,20 @@
 
 import { Quaternion, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { apart, DRAG, glide, level, REST_TILT, ROUND_S, spin, start, turnBy } from "./turn.js";
+import {
+  apart,
+  DRAG,
+  GLIDE_MAX,
+  glide,
+  glideStart,
+  level,
+  REST_TILT,
+  ROUND_S,
+  spin,
+  spinning,
+  start,
+  turnBy,
+} from "./turn.js";
 
 const ROUND_PX = (2 * Math.PI) / DRAG;
 const close = (a: Quaternion, b: Quaternion) => expect(apart(a, b)).toBeLessThan(1e-6);
@@ -78,5 +91,37 @@ describe("the free turn", () => {
     }
     expect(s).toBe(0);
     expect(t).toBeLessThan(3);
+  });
+
+  it("keeps a hard flick's glide short", () => {
+    let s = glideStart(5000);
+    expect(s).toBe(GLIDE_MAX);
+    let travel = 0;
+    while (s !== 0) {
+      travel += s / 60;
+      s = glide(s, 1 / 60);
+    }
+    expect(travel).toBeLessThan(160);
+  });
+
+  it("drags the right way: a drag down tips the Map's top toward the reader", () => {
+    const q = turnBy(new Quaternion(), 0, 100);
+    expect(new Vector3(0, 1, 0).applyQuaternion(q).z).toBeGreaterThan(0);
+  });
+});
+
+describe("when the slow turn runs", () => {
+  const free = { on: true, reduced: false, held: false, over: false, selected: false };
+  it("runs only when nothing holds it", () => {
+    expect(spinning(free)).toBe(true);
+  });
+  it("waits while the pointer is on the Map, a dot or area is chosen, or a hand holds it", () => {
+    expect(spinning({ ...free, over: true })).toBe(false);
+    expect(spinning({ ...free, selected: true })).toBe(false);
+    expect(spinning({ ...free, held: true })).toBe(false);
+  });
+  it("never runs with reduced motion, nor after Durdur", () => {
+    expect(spinning({ ...free, reduced: true })).toBe(false);
+    expect(spinning({ ...free, on: false })).toBe(false);
   });
 });
