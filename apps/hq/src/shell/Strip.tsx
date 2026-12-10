@@ -151,6 +151,7 @@ export function Strip() {
 
   return (
     <footer
+      data-robot-zone="strip"
       className="relative flex flex-none flex-col border-t border-grey-2 bg-night"
       onPointerEnter={() => {
         clearTimeout(rest.current);

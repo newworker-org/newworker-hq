@@ -113,7 +113,10 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
   return (
     <header ref={header} className="relative z-30 flex-none border-b border-grey-2 bg-night">
       <div className="flex h-bar items-center gap-3 pr-3 pl-3 max-rail:h-auto desk:gap-4 desk:pr-4 max-rail:flex-wrap max-rail:gap-y-0">
-        <div className="flex h-bar min-w-0 shrink items-center gap-3 max-rail:flex-1">
+        <div
+          data-robot-zone="left"
+          className="flex h-bar min-w-0 shrink items-center gap-3 max-rail:flex-1"
+        >
           {lead}
           <Link
             to="/today"
@@ -133,11 +136,14 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
               <BrainBits brain={brain} their={view === "their"} pin={<PinButton brain={brain} />} />
             </div>
           )}
-          <div className="h-bar min-w-0 flex-1 bar:flex-none bar:max-w-full max-rail:h-9">
+          <div
+            data-robot-zone="middle"
+            className="h-bar min-w-0 flex-1 bar:flex-none bar:max-w-full max-rail:h-9"
+          >
             <Tabs tabs={tabs} active={active} />
           </div>
         </div>
-        <div className="flex flex-none items-center gap-2 max-rail:ml-auto">
+        <div data-robot-zone="right" className="flex flex-none items-center gap-2 max-rail:ml-auto">
           <Counts
             parts={parts}
             to={slug ? `/brains/${slug}/today` : "/today"}

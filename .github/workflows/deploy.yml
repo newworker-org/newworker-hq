@@ -208,3 +208,28 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+      # The robot (task 3.2, docs/deploy.md "The robot"): opens every page of the live HQ at two
+      # widths, saves a picture of each, and fails with a list. It only reads. It signs in with a
+      # Cloudflare Access service token, sent only to the HQ's own address.
+      - name: Install the robot's browser
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: The robot looks at every page
+        run: pnpm robot
+        env:
+          HQ_ROBOT_BASE_URL: https://hq.newworker.site
+          HQ_ROBOT_ACCESS_CLIENT_ID: ${{ secrets.HQ_ROBOT_ACCESS_CLIENT_ID }}
+          HQ_ROBOT_ACCESS_CLIENT_SECRET: ${{ secrets.HQ_ROBOT_ACCESS_CLIENT_SECRET }}
+
+      # NOT SWITCHED ON YET: this session could not look up the commit of actions/upload-artifact
+      # (no GitHub access). Find it with
+      #   gh api repos/actions/upload-artifact/git/ref/tags/<tag>
+      # then remove the "#" signs and put the commit and the tag in, as the other actions above.
+      # - name: Keep the robot's pictures
+      #   if: always()
+      #   (uses line: actions/upload-artifact at the commit, with the tag in a comment)
+      #   with:
+      #     name: robot-out
+      #     path: robot-out/
+      #     if-no-files-found: ignore

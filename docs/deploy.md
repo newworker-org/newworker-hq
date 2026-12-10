@@ -472,6 +472,36 @@ wake the second and third runner only when page-range tasks wait.)
 
 The prices above are for a runner that never sleeps. With the working-hours timer (12 hours a day, 5 days a week, about 260 hours a month) both cost about a third of that.
 
+## The robot
+
+After every deploy a robot looks at the live HQ. It opens every page at two widths (2570 and 1536 px wide), saves a picture of each, and fails with a plain list when:
+
+- a page shows an error, throws an error, or the API answers with a 5xx;
+- the top bar's content does not span the bar (its left, middle and right parts must each hold something, and no big hole);
+- anything is drawn under the strip at the bottom;
+- the worker loop wrote no beat in the last ten minutes, between 09:00 and 19:00 Istanbul time, Monday to Friday. Outside those hours this check is skipped. The API does not send the beat rows themselves, so the robot reads the newest step the loop wrote (`GET /api/live`).
+
+It only reads. It stops every request that is not a GET, and it clicks nothing. The pictures go to `robot-out/` and are named from the page's address and width only.
+
+**Two GitHub secrets:** `HQ_ROBOT_ACCESS_CLIENT_ID` and `HQ_ROBOT_ACCESS_CLIENT_SECRET`.
+
+**Make the service token (Muhammed):**
+
+1. Cloudflare, Zero Trust, Access, Service credentials, Service tokens, Create. Name it `hq-robot`. Copy the Client ID and the Client Secret now: the secret is shown once.
+2. Put them in GitHub as the two secrets above.
+3. Zero Trust, Access, Applications, the HQ's application, Policies: add a policy with the action **Service Auth** and include this token.
+
+**Not enough yet:** the access service takes a person from the e-mail in Cloudflare's token (`services/access/src/auth/access-token.ts`, `verifiedEmail`). A service token carries no e-mail, so the HQ answers `401 not_signed_in` and the robot sees the sign-in screen. The robot will not see pages until the access service can map the token to a read-only robot person. That change is written up in the pull request, not built.
+
+**Run it by hand:**
+
+```sh
+pnpm exec playwright install chromium     # once
+HQ_ROBOT_ACCESS_CLIENT_ID=... HQ_ROBOT_ACCESS_CLIENT_SECRET=... pnpm robot
+# on a laptop, with the access service running and DEV_SIGN_IN_EMAIL set:
+HQ_ROBOT_BASE_URL=http://localhost:8787 pnpm robot
+```
+
 ## What is not proven yet
 
 - The file reader on Cloudflare. Its image was built and run on a Linux machine against a
