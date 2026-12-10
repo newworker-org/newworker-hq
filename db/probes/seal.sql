@@ -19,7 +19,7 @@
 -- Probes 477 and up came with migrations 0028 to 0030 (contract PR 4, C13) and stand together in part 6j.
 -- Probes 513 to 522 came with migration 0037 (a Brain's life) and stand at the end of part 6j.
 -- Probes 543 and up came with migration 0040 (the job and the wait for a person) and stand together in part 6k.
--- Probes 558 to 582 came with migration 0041 (the danger zone and the erase) and stand together in part 6m.
+-- Probes 558 to 587 came with migration 0041 (the danger zone and the erase) and stand together in part 6m.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -3460,6 +3460,10 @@ update brain set life = 'archived' where id = '00000000-0000-0000-0000-0000000d4
 update brain set life = 'to_be_deleted', delete_after = current_date + 14 where id = '00000000-0000-0000-0000-0000000d4000';
 select set_config('hq.all_brains', 'off', true) as _;
 select set_config('probe.danger_others', pg_temp.rows_but('00000000-0000-0000-0000-0000000d4000'), true) as _;
+-- The step cost money: the month's money before the erase, as the caps count it (run_step and spend_kept).
+update run_step set cost_usd = 0.5 where task_id = '00000000-0000-0000-0000-0000000d4020';
+select set_config('probe.danger_spend',
+  ((select coalesce(sum(cost_usd), 0) from run_step) + (select coalesce(sum(cost_usd), 0) from spend_kept))::text, true) as _;
 
 select pg_temp.same('p558 the sample Brain to erase has rows in the tables the erase must reach, and a dot in Brain A opens it',
   pg_temp.rows_of('00000000-0000-0000-0000-0000000d4000'),
@@ -3471,6 +3475,11 @@ select pg_temp.same('p560 after the erase no table holds a row of the Brain, exc
   pg_temp.rows_of('00000000-0000-0000-0000-0000000d4000'), 'danger_act:2 ');
 select pg_temp.same('p561 every other Brain keeps every row it had',
   pg_temp.rows_but('00000000-0000-0000-0000-0000000d4000'), current_setting('probe.danger_others'));
+select pg_temp.same('p584 the erase leaves the month''s money as it was: the cost of the steps it took is kept, with no Brain and no task',
+  ((select coalesce(sum(cost_usd), 0) from run_step) + (select coalesce(sum(cost_usd), 0) from spend_kept))::text || ' ' ||
+  (select count(*)::text from information_schema.columns where table_schema = 'public' and table_name = 'spend_kept'
+      and column_name not in ('id', 'at', 'cost_usd')),
+  current_setting('probe.danger_spend') || ' 0');
 select set_config('hq.all_brains', 'on', true) as _;
 select pg_temp.same('p562 the erase right signed its line in the log, the act''s line is still there, the dot in Brain A stays without its link, no beat or open is left',
   (select string_agg(action || ' ' || done_by::text || ' ' || (keep_until = (current_date + interval '3 years')::date)::text, ', ' order by action)
@@ -3561,7 +3570,7 @@ select pg_temp.same('p575 the access service reads every Brain''s lines and adds
 select pg_temp.must_fail('p576 the erase day is tomorrow or later: today is refused', '23514', 'hq_app', '',
   $q$update brain set life = 'to_be_deleted', delete_after = current_date where id = '00000000-0000-0000-0000-00000000000c'$q$);
 select pg_temp.must_work('p577 the erase day of tomorrow is taken', 'hq_app', '',
-  $q$update brain set life = 'to_be_deleted', delete_after = current_date + 1 where id = '00000000-0000-0000-0000-00000000000c'$q$);
+  $q$update brain set life = 'to_be_deleted', delete_after = greatest(current_date, (now() at time zone 'Europe/Istanbul')::date) + 1 where id = '00000000-0000-0000-0000-00000000000c'$q$);
 update brain set life = 'to_be_deleted', delete_after = current_date + 14 where id = '00000000-0000-0000-0000-00000000000c';
 select pg_temp.must_fail('p578 the erase day cannot be moved closer than tomorrow later either', '23514', 'hq_app', '',
   $q$update brain set delete_after = current_date where id = '00000000-0000-0000-0000-00000000000c'$q$);
@@ -3578,6 +3587,35 @@ select pg_temp.same('p581 the erase right reads and deletes every Brain''s dange
   pg_temp.maint_works('x', 'danger_request', 3), 'x: ok');
 select pg_temp.same('p582 the owner without hq.all_brains sees neither table',
   pg_temp.peek(current_user, '', 'select count(*)::text from danger_request') || ' ' || pg_temp.peek(current_user, '', 'select count(*)::text from danger_act'), '0 0');
+select pg_temp.same('p583 the erase right may delete from every table that has a brain_id (a table added later without that right fails here)',
+  (select string_agg(c.relname, ', ' order by c.relname) from pg_class c
+     join pg_attribute a on a.attrelid = c.oid and a.attname = 'brain_id' and not a.attisdropped
+    where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not has_table_privilege('hq_maint', c.oid, 'delete')
+      and c.relname <> 'run_step'),  -- a step goes with its task, by the key: the erase right never reads one (p109, p114)
+  null);
+select set_config('hq.all_brains', 'on', true) as _;
+insert into danger_request (id, brain_id, action, asked_by) values
+  ('00000000-0000-0000-0000-0000000d4019', '00000000-0000-0000-0000-00000000000a', 'rebuild', '00000000-0000-0000-0000-000000000091');
+select set_config('hq.all_brains', 'off', true) as _;
+update person set disabled_at = now() where id = '00000000-0000-0000-0000-000000000091';
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update danger_request set cancelled_by = '00000000-0000-0000-0000-000000000092', cancelled_at = '2020-01-01'
+ where id = '00000000-0000-0000-0000-0000000d4019';
+reset role;
+select pg_temp.same('p585 a request whose asker was switched off later can still be cancelled (or confirmed) by another founder',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$select cancelled_by::text from danger_request where id = '00000000-0000-0000-0000-0000000d4019'$q$), '00000000-0000-0000-0000-000000000092');
+select pg_temp.same('p586 the time of a confirm or a cancel is the database''s: a time sent with it is not kept',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$select (cancelled_at > now() - interval '1 hour')::text from danger_request where id = '00000000-0000-0000-0000-0000000d4019'$q$), 'true');
+select pg_temp.same('p587 an engineer signs only the Durdur level in the log; a confirmer is a founder; a switched-off person signs nothing',
+  pg_temp.must_work('x', 'hq_app', '', $q$insert into danger_act (brain_id, action, done_by) values ('00000000-0000-0000-0000-00000000000b', 'pause', '00000000-0000-0000-0000-0000000d4093')$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '', $q$insert into danger_act (brain_id, action, done_by) values ('00000000-0000-0000-0000-00000000000b', 'erase', '00000000-0000-0000-0000-0000000d4093')$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '', $q$insert into danger_act (brain_id, action, done_by, confirmed_by) values ('00000000-0000-0000-0000-00000000000b', 'flush', '00000000-0000-0000-0000-000000000091', '00000000-0000-0000-0000-0000000d4093')$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '', $q$insert into danger_act (brain_id, action, done_by) values ('00000000-0000-0000-0000-00000000000b', 'archive', '00000000-0000-0000-0000-000000000091')$q$),
+  'x: ok x: ok x: ok x: ok');
+update person set disabled_at = null where id = '00000000-0000-0000-0000-000000000091';
 rollback to savepoint probe_danger2;
 
 -- ---------- 7. the shape of the database ----------

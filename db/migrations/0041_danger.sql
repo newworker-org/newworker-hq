@@ -77,10 +77,22 @@ begin
       raise exception 'our own Brain is never emptied or deleted' using errcode = '23514';
     end if;
   end if;
-  if exists (select from unnest(array[new.asked_by, new.confirmed_by, new.cancelled_by]) as w(p)
+  -- Only the person who acts now is checked: an asker switched off later does not lock the request, so another
+  -- founder can still confirm or cancel it. The time of a confirm or a cancel is the database's.
+  if exists (select from unnest(array[
+                case when tg_op = 'INSERT' then new.asked_by end,
+                case when new.confirmed_by is distinct from (case when tg_op = 'UPDATE' then old.confirmed_by end) then new.confirmed_by end,
+                case when new.cancelled_by is distinct from (case when tg_op = 'UPDATE' then old.cancelled_by end) then new.cancelled_by end
+              ]) as w(p)
               where w.p is not null
                 and not exists (select from public.person x where x.id = w.p and x.role = 'founder' and x.disabled_at is null)) then
     raise exception 'only a founder asks, confirms or cancels a danger request' using errcode = '23514';
+  end if;
+  if new.confirmed_by is not null and (tg_op = 'INSERT' or old.confirmed_by is null) then
+    new.confirmed_at := clock_timestamp();
+  end if;
+  if new.cancelled_by is not null and (tg_op = 'INSERT' or old.cancelled_by is null) then
+    new.cancelled_at := clock_timestamp();
   end if;
   return new;
 end $$;
@@ -116,6 +128,26 @@ create table danger_act (
   constraint danger_act_not_self check (confirmed_by <> done_by)
 );
 create index danger_act_brain on danger_act (brain_id, at desc);
+
+-- Who may sign a line: a founder for every act, an engineer too for the Durdur level (pause, resume, archive,
+-- unarchive). A confirmer is a founder. Both signed in (not switched off).
+create function danger_act_signed() returns trigger language plpgsql security definer
+  set search_path = pg_catalog, public, pg_temp as $$
+begin
+  if not exists (select from public.person x where x.id = new.done_by and x.disabled_at is null
+                   and (x.role = 'founder'
+                        or (x.role = 'engineer' and new.action in ('pause', 'resume', 'archive', 'unarchive')))) then
+    raise exception 'this person may not sign the danger act %', new.action using errcode = '23514';
+  end if;
+  if new.confirmed_by is not null and not exists (
+       select from public.person x where x.id = new.confirmed_by and x.role = 'founder' and x.disabled_at is null) then
+    raise exception 'only a founder confirms a danger act' using errcode = '23514';
+  end if;
+  return new;
+end $$;
+revoke execute on function danger_act_signed() from public;
+create trigger danger_act_signed before insert on danger_act
+  for each row execute function danger_act_signed();
 create index danger_act_keep on danger_act (keep_until);
 
 -- Not held to one Brain: founders read the whole log. Row rules still say who may do what.
@@ -155,13 +187,36 @@ grant delete on brain to hq_maint;
 
 -- A task's steps and its worker beats go with the task. The erase right never reads a step (0005, probes 109 and
 -- 114: a step holds the call id), so it cannot name them; the key deletes them when it deletes the task.
+-- The keys are added "not valid": every row there already holds them (they were the same keys without the cascade),
+-- and so the migration does not read the big tables while it holds their locks. New rows are checked as always.
 alter table run_step drop constraint run_step_task_id_fkey;
-alter table run_step add constraint run_step_task_id_fkey foreign key (task_id) references task (id) on delete cascade;
+alter table run_step add constraint run_step_task_id_fkey foreign key (task_id) references task (id) on delete cascade not valid;
 alter table worker_beat drop constraint worker_beat_task_id_fkey;
-alter table worker_beat add constraint worker_beat_task_id_fkey foreign key (task_id) references task (id) on delete cascade;
+alter table worker_beat add constraint worker_beat_task_id_fkey foreign key (task_id) references task (id) on delete cascade not valid;
 -- Our own Brain's dot that opens an erased Brain loses its link.
 alter table thing drop constraint thing_opens_brain_fkey;
-alter table thing add constraint thing_opens_brain_fkey foreign key (opens_brain) references brain (id) on delete set null;
+alter table thing add constraint thing_opens_brain_fkey foreign key (opens_brain) references brain (id) on delete set null not valid;
+
+-- The money an erased Brain spent stays in its month. A step that goes leaves its cost and its time in
+-- `spend_kept`: no Brain, no task, no content. The month's money (the caps and the top bar) adds it.
+create table spend_kept (
+  id        bigint generated always as identity primary key,
+  at        timestamptz not null,
+  cost_usd  numeric not null constraint spend_kept_cost check (cost_usd > 0 and cost_usd < 'Infinity')
+);
+create index spend_kept_at on spend_kept (at);
+create function run_step_keep_spend() returns trigger language plpgsql security definer
+  set search_path = pg_catalog, public, pg_temp as $$
+begin
+  if old.cost_usd > 0 then
+    insert into public.spend_kept (at, cost_usd) values (old.at, old.cost_usd);
+  end if;
+  return old;
+end $$;
+revoke execute on function run_step_keep_spend() from public;
+create trigger run_step_keep_spend before delete on run_step
+  for each row execute function run_step_keep_spend();
+grant select on spend_kept to hq_app;
 
 -- 4. The erase day is tomorrow or later.
 create function brain_erase_day() returns trigger language plpgsql
@@ -169,7 +224,9 @@ create function brain_erase_day() returns trigger language plpgsql
 begin
   if new.life = 'to_be_deleted'
      and (old.life is distinct from 'to_be_deleted' or new.delete_after is distinct from old.delete_after)
-     and new.delete_after < current_date + 1 then
+     -- Tomorrow on both clocks: the server's (UTC) and Istanbul's, where our founders and customers are (the zone
+     -- of config/packages.yaml). Between 00:00 and 03:00 in Istanbul the UTC date is still yesterday's.
+     and new.delete_after < greatest(current_date, (now() at time zone 'Europe/Istanbul')::date) + 1 then
     raise exception 'the erase day is tomorrow or later, not %', new.delete_after using errcode = '23514';
   end if;
   return new;

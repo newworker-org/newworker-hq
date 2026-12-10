@@ -1074,6 +1074,13 @@ export const dangerAct = z.object({
   keep_until: dateOnly,
 });
 
+/** 0041: the cost and time of a step an erase took away. No Brain, no task, no content: its month keeps the money. */
+export const spendKept = z.object({
+  id: bigint,
+  at: timestamp,
+  cost_usd: numeric.pipe(z.number().positive()),
+});
+
 /** One question's mark in one run. Empty until a person gives it. */
 export const examMark = z.object({
   id: uuid,
@@ -1540,6 +1547,7 @@ export const tables = {
   package_lift: packageLift,
   danger_request: dangerRequest,
   danger_act: dangerAct,
+  spend_kept: spendKept,
   exam_mark: examMark,
   brain_section: brainSection,
   house_beat: houseBeat,
