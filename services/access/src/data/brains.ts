@@ -9,12 +9,23 @@ import {
   type BrainState,
   brainCard,
   type MapReply,
+  PHASE_GATE_OWNER,
+  PHASE_GATES,
   PHASE_OF_STATE,
   type Phase,
   sectionCount,
 } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
+
 import { inBrain, type Tx } from "./tx.js";
+
+/** Contract line C1: the next step of a Brain's gate, who owes it and since when. */
+export type NextStep = { item: string; owner: "us" | "them" | "team"; since: string };
+/** The ids of a phase's gate, in order; none for no phase or P5. */
+const gateItems = (phase: Phase | null): string[] =>
+  phase === null
+    ? []
+    : ((PHASE_GATES as Record<string, readonly { id: string }[]>)[phase] ?? []).map((i) => i.id);
 
 type SectionCount = ReturnType<typeof sectionCount.parse>;
 
@@ -154,13 +165,67 @@ export function brainOrder(a: Pick<BrainCard, "kind" | "name" | "id">, b: typeof
   return byName.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
+/** Contract line C1: what Beyinler shows beside the counts. */
+export type ListExtras = {
+  files: number;
+  waiting: number;
+  next_step: NextStep | null;
+  health: null;
+};
+
+/**
+ * Contract line C1, for one Brain of the list. The caller names the Brain (inBrain). `files` sums the `files` row of
+ * each of its drops (one row per drop, by key); `waiting` is its kept `queue:open`; `next_step` comes from its gate.
+ * `health` stays null until page 7's health rules are written (the field is fixed so the screen builds to it).
+ */
+export async function listExtras(tx: Tx, row: BrainRow): Promise<ListExtras> {
+  // One statement per Brain, whatever its phase (brain-card.test.ts counts them).
+  const gate = row.kind === "own" ? [] : gateItems(row.phase);
+  const rows = await tx.query<{
+    files: number;
+    waiting: number;
+    since: string | null;
+    ticked: string[] | null;
+  }>(
+    `select coalesce((select sum(t.n) from tally_sum t
+                       where t.brain_id = $1 and t.batch_id is not null and t.key = 'files'), 0)::int as files,
+            ${kept("'queue:open'")} as waiting,
+            (select to_char(max(e.at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+               from phase_event e where e.brain_id = $1) as since,
+            (select array_agg(w.item) from unnest($2::text[]) as w(item)
+              where (select e.kind from phase_event e
+                      where e.brain_id = $1 and e.kind <> 'move' and e.item = w.item
+                      order by e.at desc, e.id desc limit 1) = 'tick') as ticked`,
+    [row.id, gate],
+  );
+  const r = rows[0];
+  const ticked = new Set(r?.ticked ?? []);
+  const open = gate.find((item) => !ticked.has(item));
+  return {
+    files: r?.files ?? 0,
+    waiting: r?.waiting ?? 0,
+    next_step:
+      open === undefined
+        ? null
+        : {
+            item: open,
+            owner: (PHASE_GATE_OWNER as Record<string, NextStep["owner"]>)[open] ?? "us",
+            since: r?.since ?? row.created_at.toISOString(),
+          },
+    health: null,
+  };
+}
+
 /** Every Brain's card. One transaction: each Brain is named in turn for its counts. */
 export async function brainCards(tx: Tx): Promise<BrainCard[]> {
   const brains = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain`);
   const cards: BrainCard[] = [];
   for (const row of brains) {
-    const counts = await inBrain(tx, row.id, () => claimCounts(tx, row.id, row.kind));
-    cards.push(card(row, counts));
+    const [counts, extras] = await inBrain(tx, row.id, async () => [
+      await claimCounts(tx, row.id, row.kind),
+      await listExtras(tx, row),
+    ]);
+    cards.push(brainCard.parse({ ...card(row, counts), ...extras }));
   }
   return cards.sort(brainOrder);
 }

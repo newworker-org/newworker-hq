@@ -21,9 +21,11 @@ import {
   DECISIONS_OF,
   FILE_FILTERS,
   FLAG_REASONS,
+  GATE_OWNERS,
   GOLD_CASE_STATES,
   GRADE_SCORES,
   GRADE_WHY_MAX,
+  HEALTH_WORDS,
   JOB_RESULT_KINDS,
   MARK_KINDS,
   MAX_FILE_BYTES,
@@ -139,6 +141,24 @@ export const brainCard = brain
     hold_level3: z.boolean().optional(),
     // Contract PR 3 (A3): the number the Map's `total.holes` gives, worked out the same way. Sent by the job that builds the read.
     holes: z.number().int().min(0).optional(),
+    // Contract line C1 (10 Dec 2026), for Beyinler. All optional; sent by GET /api/brains.
+    /** Files in the Brain's drops, in any state: the sum of its drops' `files` counts. */
+    files: z.number().int().min(0).optional(),
+    /** Open Bekleyen items of the Brain (`queue:open`), the count GET /api/queue gives for it. */
+    waiting: z.number().int().min(0).optional(),
+    /**
+     * The first gate item of the Brain's phase not ticked yet, who owes it and since when (the Brain's newest tick, untick
+     * or move, or when it was made). Null for our own Brain, a Brain with no phase, P5, and a gate all ticked.
+     */
+    next_step: z
+      .object({ item: z.string(), owner: z.enum(GATE_OWNERS), since: moment })
+      .nullable()
+      .optional(),
+    /** The health word and the rule that gave it (page 7). Null until the health rules are written. */
+    health: z
+      .object({ word: z.enum(HEALTH_WORDS), rule: z.string() })
+      .nullable()
+      .optional(),
   });
 export type BrainCard = z.infer<typeof brainCard>;
 

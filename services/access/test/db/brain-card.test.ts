@@ -146,6 +146,9 @@ describe("the Brains list: statements", () => {
 
     // Other test files may add Brains at the same time: the cost is read per Brain listed.
     expect(second.brains - first.brains).toBeGreaterThanOrEqual(27);
-    expect((second.statements - first.statements) / (second.brains - first.brains)).toBe(before);
+    // Contract line C1 adds one statement per Brain (files, waiting and the next step together), whatever its phase.
+    expect((second.statements - first.statements) / (second.brains - first.brains)).toBe(
+      before + 1,
+    );
   });
 });

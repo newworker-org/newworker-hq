@@ -451,6 +451,31 @@ export const PHASE_GATES = {
   ],
 } as const satisfies Record<string, readonly PhaseGateItem[]>;
 export const PHASE_GATE_ITEMS: readonly PhaseGateItem[] = Object.values(PHASE_GATES).flat();
+/**
+ * Contract line C1 (10 Dec 2026). Who owes each gate item, for Beyinler's "Sıradaki adım": `us` (bizde: a person of
+ * ours), `them` (onlarda: the company), `team` (ekipte: an agent team or the system). Claude's reading of each item,
+ * his to change; kept apart from PHASE_GATES so the screen's copy of the gate stays as it is.
+ */
+export const GATE_OWNERS = ["us", "them", "team"] as const;
+export const PHASE_GATE_OWNER: Record<
+  (typeof PHASE_GATE_ITEMS)[number]["id"],
+  (typeof GATE_OWNERS)[number]
+> = {
+  "p0-dis-beyin": "team",
+  "p0-gorusme": "us",
+  "p0-not": "team",
+  "p1-siparis": "them",
+  "p1-veri": "them",
+  "p1-hesap": "team",
+  "p2-paket": "team",
+  "p3-yukleme": "them",
+  "p3-anladik": "us",
+  "p3-sorular": "them",
+  "p4-sinav": "team",
+  "p4-kabul": "them",
+};
+/** Contract line C1. The health word of a Brain (page 7): fixed rules, never a score. */
+export const HEALTH_WORDS = ["iyi", "izle", "zayif"] as const;
 
 export const QUEUE_ITEM_KINDS = [
   "clash",
