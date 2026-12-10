@@ -133,7 +133,7 @@ describe("the screens", () => {
         points_at: { type: "claim", id: guid(5000 + n) },
       }),
     );
-    open("/today", {
+    open("/today?hepsi=1", {
       ...signedIn,
       "GET /api/queue?state=open&limit=50": [
         200,
