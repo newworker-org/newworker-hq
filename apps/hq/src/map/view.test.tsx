@@ -29,6 +29,8 @@ vi.mock("./BrainMap.js", () => ({
       fit: () => drawn.calls.push("fit"),
       focus: () => drawn.calls.push("focus"),
       zoom: (by: number) => drawn.calls.push(`zoom ${by}`),
+      setLook: (layers: unknown, fresh: number[] | null) =>
+        drawn.calls.push(`look ${JSON.stringify(layers)} ${fresh ? "tazelik" : "alan"}`),
       setTurn: (now: boolean) => {
         turning = now;
         on.turn(now);
@@ -201,7 +203,16 @@ describe("the Map's tools, top right", () => {
   it("are one group of icons: Durdur, Sığdır, Yakınlaş, Uzaklaş; the page's actions stand after it", async () => {
     await openMap();
     const row = await screen.findByRole("group", { name: "Harita araçları" });
-    await waitFor(() => expect(names(row)).toEqual(["Durdur", "Sığdır", "Yakınlaş", "Uzaklaş"]));
+    await waitFor(() =>
+      expect(names(row)).toEqual([
+        "Durdur",
+        "Sığdır",
+        "Yakınlaş",
+        "Uzaklaş",
+        "Görünüm",
+        "Katmanlar",
+      ]),
+    );
     expect(screen.getByRole("button", { name: "Ekle" })).toBeTruthy();
   });
 
@@ -255,5 +266,46 @@ describe("without WebGL", () => {
     expect(await screen.findByText("Harita bu tarayıcıda çizilemiyor.")).toBeTruthy();
     expect(screen.getByRole("list", { name: "Gruplar" })).toBeTruthy();
     expect(screen.getByRole("list", { name: "Büyüklük" })).toBeTruthy();
+  });
+});
+
+describe("Görünüm and Katmanlar", () => {
+  beforeEach(() => localStorage.clear());
+  const lastLook = () => [...drawn.calls].reverse().find((c) => c.startsWith("look ")) ?? "";
+
+  it("offer only what has data today: Alan and Tazelik; adlar, bağ çizgileri, bilinmeyenler, yalnız konular", async () => {
+    const { user } = await openMap();
+    await user.click(screen.getByRole("button", { name: "Görünüm" }));
+    expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent)).toEqual([
+      "Alan",
+      "Tazelik",
+    ]);
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Katmanlar" }));
+    expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent)).toEqual([
+      "Adlar: yok",
+      "Adlar: büyükler",
+      "Adlar: hepsi",
+      "Bağ çizgileri",
+      "Bilinmeyenler",
+      "Yalnız konular",
+    ]);
+  });
+
+  it("change the drawing at once and survive a reload", async () => {
+    const { user } = await openMap();
+    await waitFor(() => expect(lastLook()).toContain("alan"));
+    await user.click(screen.getByRole("button", { name: "Katmanlar" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Yalnız konular" }));
+    await waitFor(() => expect(lastLook()).toContain('"topicsOnly":true'));
+    await user.click(screen.getByRole("button", { name: "Görünüm" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Tazelik" }));
+    await waitFor(() => expect(lastLook()).toMatch(/"topicsOnly":true.*tazelik$/));
+    expect(screen.getByRole("list", { name: "Tazelik" })).toBeTruthy();
+
+    cleanup();
+    drawn.calls = [];
+    await openMap();
+    await waitFor(() => expect(lastLook()).toMatch(/"topicsOnly":true.*tazelik$/));
   });
 });

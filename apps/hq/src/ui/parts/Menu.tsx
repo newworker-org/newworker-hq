@@ -4,6 +4,8 @@
 // Built on Base UI's Menu. `MenuRows` is the same popup drawn in place, for the bench.
 
 import { Menu as Base } from "@base-ui/react/menu";
+import { Tooltip } from "@base-ui/react/tooltip";
+import type { LucideIcon } from "lucide-react";
 import { type ComponentProps, useState } from "react";
 import { Icon } from "../../shell/icons.js";
 import { LAYER } from "../layers.js";
@@ -47,9 +49,12 @@ export function Menu({
   label,
   items,
   dots = false,
+  glyph: Glyph,
   small = false,
   force,
 }: {
+  /** An icon trigger, as an icon Button draws it: the label is read out and shown on hover. */
+  glyph?: LucideIcon;
   /** S 24: in bars, rows and tab rows. */
   small?: boolean;
   /** The trigger's word ("Daha"), or the name read out for "…". */
@@ -68,16 +73,47 @@ export function Menu({
     : items;
   return (
     <Base.Root onOpenChange={(open) => open || setQuery("")}>
-      <Base.Trigger
-        data-part="menu"
-        {...stateAttrs("rest", force)}
-        aria-label={dots ? label : undefined}
-        onPointerDown={press.onPointerDown}
-        className={`${trigger} ${small ? "h-6" : ""} ${dots ? `${small ? "w-6" : "w-8"} justify-center border-transparent px-0` : ""}`}
-      >
-        {dots ? "…" : label}
-        {!dots && <Icon name="down" size={14} />}
-      </Base.Trigger>
+      {Glyph ? (
+        <Tooltip.Root>
+          <Tooltip.Trigger
+            delay={500}
+            render={
+              <Base.Trigger
+                data-part="menu"
+                {...stateAttrs("rest", force)}
+                aria-label={label}
+                onPointerDown={press.onPointerDown}
+                className={`${trigger} w-8 justify-center border-transparent px-0`}
+              >
+                <Glyph
+                  aria-hidden="true"
+                  size={16}
+                  strokeWidth={1.6}
+                  strokeLinecap="square"
+                  strokeLinejoin="miter"
+                  className="flex-none"
+                />
+              </Base.Trigger>
+            }
+          />
+          <Tooltip.Portal>
+            <Tooltip.Positioner sideOffset={6} className={LAYER.menu}>
+              <Tooltip.Popup className="lbl bg-paper px-2 py-1 text-night">{label}</Tooltip.Popup>
+            </Tooltip.Positioner>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+      ) : (
+        <Base.Trigger
+          data-part="menu"
+          {...stateAttrs("rest", force)}
+          aria-label={dots ? label : undefined}
+          onPointerDown={press.onPointerDown}
+          className={`${trigger} ${small ? "h-6" : ""} ${dots ? `${small ? "w-6" : "w-8"} justify-center border-transparent px-0` : ""}`}
+        >
+          {dots ? "…" : label}
+          {!dots && <Icon name="down" size={14} />}
+        </Base.Trigger>
+      )}
       <Base.Portal>
         <Base.Positioner sideOffset={4} align="start" className={LAYER.menu}>
           <Base.Popup className={`${popupBox} ${look.closing}`}>
