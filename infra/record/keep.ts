@@ -5,12 +5,15 @@
 // that Durable Object last heard from anyone (developers.cloudflare.com/containers/api/
 // durable-object-container/, read 2026-11-27). The runner inside takes its work from the
 // database, so nobody ever calls it. Instead a Cron Trigger calls each of three Durable Objects every
-// few minutes (the schedule is in wrangler.jsonc). The Durable Object starts the container when
+// few minutes (the schedule is in wrangler.jsonc), and so does the access Worker (task G7E): after
+// a person's change that makes a file task, and on its own 5-minute timer while the database holds
+// a due or running file task. The Durable Object starts the container when
 // it is not running, and sets how long it may stay up without a call (RECORD_AWAKE_MINUTES).
 // As long as that is longer than the time between two calls, the runner never stops.
 //
-// This Worker has no address: no route, no workers.dev name, and no fetch handler of its own.
-// It never talks to the access service, and the runner never talks to it (CLAUDE.md, rule 1).
+// This Worker has no address: no route and no workers.dev name. Its fetch handler is reached only
+// through the access Worker's service binding, and carries nothing but "wake". The runner never
+// talks to the access service, and is never told what to do: it reads the database (CLAUDE.md, rule 1).
 // The runner's settings reach the container as its environment when it starts: the secrets
 // from this Worker's own secrets, set by the deploy, the rest from wrangler.jsonc. Nothing
 // is baked into the image.
@@ -118,3 +121,17 @@ export const RUNNERS = [
 
 /** The first runner's name. */
 export const RUNNER_NAME = RUNNERS[0].name;
+
+/** Asks each of the three Durable Objects, whatever the others answer; then raises the first failure. */
+export async function keepAll(env: HostEnv): Promise<void> {
+  const answers = await Promise.allSettled(
+    RUNNERS.map(async ({ name, workers }) => {
+      const runner = env.RECORD_RUNNER.get(env.RECORD_RUNNER.idFromName(name));
+      const answer = await runner.fetch(`https://record-runner/keep?workers=${workers}`);
+      if (!answer.ok)
+        throw new Error(`The file reader ${name} could not be kept running (${answer.status}).`);
+    }),
+  );
+  const failed = answers.find((a): a is PromiseRejectedResult => a.status === "rejected");
+  if (failed) throw failed.reason;
+}

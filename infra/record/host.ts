@@ -1,8 +1,9 @@
-// The Worker hq-record (infra/record/wrangler.jsonc): a Cron Trigger and the one Durable Object
-// that owns the record service's container. Why and how: keep.ts. A Worker's entry may export
-// only its handlers and its Durable Object classes, so nothing else is exported here.
+// The Worker hq-record (infra/record/wrangler.jsonc): a Cron Trigger, the press wake (fetch, reached
+// only through the access Worker's service binding, task G7E) and the Durable Objects that own
+// the record service's containers. Why and how: keep.ts. A Worker's entry may export only its
+// handlers and its Durable Object classes, so nothing else is exported here.
 
-import { type HostEnv, keepRunning, RUNNERS, type StateLike } from "./keep.js";
+import { type HostEnv, keepAll, keepRunning, type StateLike } from "./keep.js";
 
 /** A Durable Object, which owns one container. There are three (keep.ts RUNNERS). */
 export class RecordRunner {
@@ -13,6 +14,8 @@ export class RecordRunner {
 
   async fetch(request: Request): Promise<Response> {
     const workers = new URL(request.url).searchParams.get("workers") ?? undefined;
+    // Two calls at once start one runner: nothing is awaited between the check of `running` and start(), which sets
+    // `running` at once (Cloudflare's container API page).
     const did = await keepRunning(this.state, this.env, workers);
     console.log(`record runner: ${did}`);
     return new Response(did);
@@ -20,17 +23,25 @@ export class RecordRunner {
 }
 
 export default {
+  /**
+   * The press wake (task G7E): a POST to / keeps the three runners up, as the timer does. This Worker has no address,
+   * so only a Worker that binds it reaches this: the access Worker, after a person's change that makes a file task.
+   * It carries nothing: the runners read their work from the database. 204, or 502 when a runner could not be kept.
+   */
+  async fetch(request: Request, env: HostEnv): Promise<Response> {
+    if (new URL(request.url).pathname !== "/") return new Response(null, { status: 404 });
+    if (request.method !== "POST") {
+      return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    }
+    try {
+      await keepAll(env);
+    } catch {
+      return new Response(null, { status: 502 });
+    }
+    return new Response(null, { status: 204 });
+  },
+
   async scheduled(_controller: unknown, env: HostEnv): Promise<void> {
-    // Each one is asked, whatever the others answer; then the first failure is raised.
-    const answers = await Promise.allSettled(
-      RUNNERS.map(async ({ name, workers }) => {
-        const runner = env.RECORD_RUNNER.get(env.RECORD_RUNNER.idFromName(name));
-        const answer = await runner.fetch(`https://record-runner/keep?workers=${workers}`);
-        if (!answer.ok)
-          throw new Error(`The file reader ${name} could not be kept running (${answer.status}).`);
-      }),
-    );
-    const failed = answers.find((a): a is PromiseRejectedResult => a.status === "rejected");
-    if (failed) throw failed.reason;
+    await keepAll(env);
   },
 };

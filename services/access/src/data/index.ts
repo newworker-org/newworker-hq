@@ -104,7 +104,7 @@ import {
   readReport,
   writeGrade,
 } from "./grades.js";
-import { houseCheck, writeLoopBeat } from "./house.js";
+import { dueWork, houseCheck, writeLoopBeat } from "./house.js";
 import {
   addJobNote,
   endExpiredWaits,
@@ -1441,6 +1441,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     writeLoopBeat: (took: boolean) => work(pool, (tx) => writeLoopBeat(tx, took)),
     /** Alarm 1 by the database's clock, with the alarm log kept in step (GET /api/health). Codes only. */
     houseCheck: (judge: boolean) => work(pool, (tx) => houseCheck(tx, judge)),
+    /** Whether the loop and the file reader have work due or running now (the wake timer, task G7E). */
+    dueWork: () => work(pool, (tx) => dueWork(tx)),
     /** The answer, its facts and the gap, and the step that says so: all or none, once per task. */
     writeAnswer: (
       brainId: string,
