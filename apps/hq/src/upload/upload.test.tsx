@@ -354,13 +354,13 @@ function mount() {
   );
 }
 
-/** Picks files, waits for the preflight to be ready and presses "Yüklemeyi başlat" (nothing is sent before). */
+/** Picks files, waits for the preflight to be ready and presses "Başlat" (nothing is sent before). */
 async function pick(user: ReturnType<typeof userEvent.setup>, label: string, files: File | File[]) {
   await user.upload(screen.getByLabelText(label), files);
   const go = (await screen.findByRole("button", {
-    name: "Yüklemeyi başlat",
+    name: "Başlat",
   })) as HTMLButtonElement;
-  await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
+  await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 20_000 });
   await user.click(go);
 }
 
@@ -373,7 +373,18 @@ const hex = (bytes: ArrayBuffer) =>
 const shaOf = async (name: string) =>
   hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(name)));
 
+/** The Durdur of one file's line. */
+const stopOf = async (name: string) => {
+  const row = (await screen.findByText(name, { selector: "span" })).closest("li") as HTMLElement;
+  return within(row).findByRole("button", { name: "Durdur" });
+};
+
+/** A blinking square in a list of the window, or null. */
+const blinkIn = (list: string) =>
+  screen.getByRole("list", { name: list }).querySelector(".live-blink");
+
 /** The state of each step of a file's line, in order: done, now or next. */
+
 const stepsOf = (name: string) => {
   const row = screen.getByText(name, { selector: "span" }).closest("li") as HTMLElement;
   return within(row)
@@ -411,7 +422,7 @@ describe("the Ekle panel", () => {
       expect(stepsOf("Örnek rapor.pdf")).toEqual(["done", "done", "done", "done"]),
     );
     expect(screen.getByText("7 bilgi yazıldı.")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toContain("1 anlaşıldı");
+    expect(document.querySelector("[data-counts]")?.textContent).toContain("1 anlaşıldı");
 
     // All at rest: the asking stops.
     await new Promise((r) => setTimeout(r, 80));
@@ -467,13 +478,15 @@ describe("the Ekle panel", () => {
       expect(stepsOf("Örnek bekleyen.pdf")).toEqual(["done", "done", "next", "next"]),
     );
     expect(screen.getByText("Sırada.")).toBeTruthy();
-    expect(document.querySelector(".live-blink")).toBeNull();
+    expect(blinkIn("Dosyalar")).toBeNull();
     remount();
     // A wait note: the reason is said.
     feed.state = { steps: [{ ...note, at } as LiveStep], failed: null };
     remount();
     await waitFor(() => expect(screen.getByText("Sırada: model bekleniyor.")).toBeTruthy());
-    expect(document.querySelector(".live-blink")).toBeNull();
+    expect(blinkIn("Dosyalar")).toBeNull();
+    // The window says what the drop waits for, and since when.
+    expect(screen.getByText("Sırada: model bekleniyor · az önce")).toBeTruthy();
     remount();
     // A step from now: the same file is working.
     feed.state = { steps: [{ ...base, at } as LiveStep], failed: null };
@@ -481,7 +494,7 @@ describe("the Ekle panel", () => {
     await waitFor(() =>
       expect(stepsOf("Örnek bekleyen.pdf")).toEqual(["done", "done", "now", "next"]),
     );
-    expect(document.querySelector(".live-blink")).not.toBeNull();
+    expect(blinkIn("Dosyalar")).not.toBeNull();
     feed.state = { steps: undefined, failed: null };
     // This queue stops asking, so it does not count polls in the tests that follow.
     cleanup();
@@ -583,7 +596,7 @@ describe("the Ekle panel", () => {
     mount();
     await pick(user, "Dosya seç", [file(".gizli"), file("Örnek açık.txt")]);
     await waitFor(() => expect(server.uploads.map((u) => u.name)).toEqual(["Örnek açık.txt"]));
-    expect(screen.getByRole("status").textContent).toContain("1 gizli dosya atlandı");
+    expect(document.querySelector("[data-counts]")?.textContent).toContain("1 gizli dosya atlandı");
   });
 });
 
@@ -672,9 +685,9 @@ describe("a drop on the Map", () => {
     expect(await screen.findByRole("region", { name: "Ekle" })).toBeTruthy();
     // Nothing is sent before the person starts.
     const go = (await screen.findByRole("button", {
-      name: "Yüklemeyi başlat",
+      name: "Başlat",
     })) as HTMLButtonElement;
-    await waitFor(() => expect(go.disabled).toBe(false));
+    await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull());
     expect(calls.some((c) => c.call === "POST /api/brains/ornek-danismanlik/files")).toBe(false);
     expect(calls.some((c) => c.call === "POST /api/brains/ornek-danismanlik/batches")).toBe(false);
     fireEvent.click(go);
@@ -716,9 +729,9 @@ describe("a drop on the Map", () => {
       dataTransfer: { types: ["Files"], files: [file("Örnek ekle.txt")], items: [] },
     });
     const go = (await screen.findByRole("button", {
-      name: "Yüklemeyi başlat",
+      name: "Başlat",
     })) as HTMLButtonElement;
-    await waitFor(() => expect(go.disabled).toBe(false));
+    await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull());
     fireEvent.click(go);
     await screen.findByText("Örnek ekle.txt");
     fireEvent.click(screen.getByRole("button", { name: "Kapat" }));
@@ -738,6 +751,85 @@ describe("a drop on the Map", () => {
     await waitFor(() => expect(again.querySelector(".live-blink")).not.toBeNull());
     feed.state = { steps: undefined, failed: null };
   });
+
+  it("one drop is started, the window folded, and its result reached from another page", async () => {
+    const { open, signedIn } = await import("../test/open.js");
+    const slug = "ornek-danismanlik";
+    const { router } = open(`/brains/${slug}`, {
+      ...signedIn,
+      [`POST /api/brains/${slug}/batches`]: [
+        201,
+        {
+          batch: {
+            id: uuid(1),
+            hint: null,
+            files: 1,
+            bytes: 1,
+            pages: null,
+            made_at: "2026-12-06T09:00:00.000Z",
+          },
+        },
+      ],
+      [`POST /api/brains/${slug}/files/seen`]: [200, { seen: [] }],
+      [`POST /api/brains/${slug}/files`]: [
+        201,
+        { id: "00000000-0000-4000-8000-000000000009", state: "received" },
+      ],
+      [`GET /api/brains/${slug}/map`]: [200, (await import("../map/sample.js")).sampleMap],
+    });
+    // The Brain's side of the drop: received until `read`, then read with four bilgi.
+    let read = false;
+    const made = new Set<string>();
+    const MADE = "2026-12-06T09:00:00.000Z";
+    const before = globalThis.fetch as (p: string, i?: RequestInit) => Promise<Response>;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string, init?: RequestInit) => {
+        const asked = /\/files\?batch=([0-9a-f-]+)&/.exec(path);
+        if (asked) {
+          made.add(asked[1] as string);
+          const state = read ? "read" : "received";
+          const one = { id: uuid(9), name: "Örnek katlanan.txt", state, doc_kind: null };
+          return json(200, { files: [{ ...one, claims: read ? 4 : 0, needs_you: false }] });
+        }
+        const batch = /\/batches\/([0-9a-f-]+)$/.exec(path);
+        if (batch) {
+          return json(200, {
+            batch: { id: batch[1], hint: null, files: 1, bytes: 1, pages: null, made_at: MADE },
+            settled: read,
+            counts: read ? { "file:read": 1 } : {},
+            summary: null,
+          });
+        }
+        return before(path, init);
+      }),
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /Ekle/ }));
+    const window = await screen.findByRole("region", { name: "Ekle" });
+    await user.upload(within(window).getByLabelText("Dosya seç"), file("Örnek katlanan.txt"));
+    const go = (await screen.findByRole("button", { name: "Başlat" })) as HTMLButtonElement;
+    await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 20_000 });
+    await user.click(go);
+    await screen.findByText("Okunuyor");
+    // Folded while it runs: the window goes, the drop does not.
+    await user.click(screen.getAllByRole("button", { name: "Sola al" }).at(-1) as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Ekle" })).toBeNull());
+    await router.navigate({ to: "/today" });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/today"));
+    // Elsewhere, the Brain reads the file; the queue keeps asking.
+    read = true;
+    await waitFor(() => expect(made.size).toBeGreaterThan(0), { timeout: 10_000 });
+    await router.navigate({ to: "/brains/$slug", params: { slug } });
+    await user.click(await screen.findByRole("button", { name: /Ekle/ }));
+    expect(await screen.findByText("Okuma bitti", {}, { timeout: 10_000 })).toBeTruthy();
+    expect(screen.getByText("bilgi bulundu").closest("div")?.textContent).toContain("4");
+    const review = screen.getByRole("link", { name: "Bu yükleme Beyne ne kattı" });
+    const id = /\/brains\/ornek-danismanlik\/uploads\/([0-9a-f-]+)$/.exec(
+      review.getAttribute("href") ?? "",
+    )?.[1];
+    expect(made.has(id ?? "")).toBe(true);
+  }, 30_000);
 
   it("the Ekle button opens the panel; an archived Brain has none", async () => {
     const { open } = await import("../test/open.js");
@@ -814,6 +906,9 @@ describe("a drop of many files, and a big file in parts", () => {
     expect(server.peak).toBeLessThanOrEqual(4);
     expect(store.peak()).toBeLessThanOrEqual(4);
     const list = screen.getByRole("list", { name: "Dosyalar" });
+    // Eight lines first, then the rest up to 50 on a press.
+    expect(list.querySelectorAll(":scope > li[data-file]")).toHaveLength(8);
+    await user.click(screen.getByRole("button", { name: "992 dosya daha" }));
     expect(list.querySelectorAll(":scope > li[data-file]")).toHaveLength(50);
     expect(screen.getByText("…ve 950 dosya daha")).toBeTruthy();
   }, 60_000);
@@ -882,9 +977,9 @@ describe("a drop of many files, and a big file in parts", () => {
     const six = [1, 2, 3, 4, 5, 6].map((k) => file(`Örnek ${k}.pdf`));
     await user.upload(screen.getByLabelText("Dosya seç"), six);
     const go = (await screen.findByRole("button", {
-      name: "Yüklemeyi başlat",
+      name: "Başlat",
     })) as HTMLButtonElement;
-    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
+    await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 20_000 });
     act(() => {
       go.click();
       store.stop(SLUG);
@@ -907,7 +1002,7 @@ describe("a drop of many files, and a big file in parts", () => {
     await pick(user, "Dosya seç", big("Örnek uzun.dat", 20 * MIB));
     await waitFor(() => expect(server.started).toHaveLength(1), { timeout: 20_000 });
     const id = uuid(501);
-    const stop = await screen.findByRole("button", { name: "Durdur: Örnek uzun.dat" });
+    const stop = await stopOf("Örnek uzun.dat");
     expect(localStorage.getItem("hq.uploads.v1")).toContain(id);
     await user.click(stop);
     act(() => {
@@ -929,7 +1024,7 @@ describe("a drop of many files, and a big file in parts", () => {
     mount();
     await pick(user, "Dosya seç", [big("Örnek a.dat", 20 * MIB), big("Örnek b.dat", 20 * MIB)]);
     await waitFor(() => expect(server.started).toHaveLength(2), { timeout: 20_000 });
-    await user.click(await screen.findByRole("button", { name: "Durdur: Örnek a.dat" }));
+    await user.click(await stopOf("Örnek a.dat"));
     await waitFor(() => expect(server.finished).toHaveLength(1), { timeout: 20_000 });
     expect(server.aborted).toHaveLength(1);
     const stoppedId = server.aborted[0] as string;
@@ -944,7 +1039,7 @@ describe("a drop of many files, and a big file in parts", () => {
     await pick(user, "Dosya seç", big("Örnek açılıyor.dat", 20 * MIB));
     await waitFor(() => expect(server.startWaiting).toHaveLength(1), { timeout: 20_000 });
     // The drop's Durdur reaches it although it has no part yet.
-    await user.click(screen.getByRole("button", { name: "Durdur" }));
+    await user.click(screen.getByRole("button", { name: "Tümünü durdur" }));
     expect(screen.getByText("Durduruldu.")).toBeTruthy();
     server.holdStart = false;
     for (const go of server.startWaiting.splice(0)) go();
@@ -963,7 +1058,7 @@ describe("a drop of many files, and a big file in parts", () => {
     mount();
     await pick(user, "Dosya seç", big("Örnek kopuk.dat", 20 * MIB));
     await waitFor(() => expect(server.started).toHaveLength(1), { timeout: 20_000 });
-    await user.click(await screen.findByRole("button", { name: "Durdur: Örnek kopuk.dat" }));
+    await user.click(await stopOf("Örnek kopuk.dat"));
     await new Promise((r) => setTimeout(r, 100));
     expect(server.aborted).toHaveLength(0);
     // Not forgotten: the entry waits, marked, and is never offered for a resume.
@@ -1267,7 +1362,7 @@ describe("a ZIP dropped on the panel", () => {
     expect(await screen.findByText("Parolalı, açılmadı.")).toBeTruthy();
     expect(screen.getByText("ZIP içinde ZIP açılmaz.")).toBeTruthy();
     expect(screen.getByText("Güvenli olmayan yol, açılmadı.")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toContain("1 gizli dosya atlandı");
+    expect(document.querySelector("[data-counts]")?.textContent).toContain("1 gizli dosya atlandı");
     expect(screen.getByText("bir.txt")).toBeTruthy();
   }, 20_000);
 });
@@ -1295,9 +1390,9 @@ describe("the preflight", () => {
     mount();
     await user.upload(screen.getByLabelText("Klasör seç"), files);
     const go = (await screen.findByRole("button", {
-      name: "Yüklemeyi başlat",
+      name: "Başlat",
     })) as HTMLButtonElement;
-    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 40_000 });
+    await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 40_000 });
     expect(screen.getByRole("status").textContent).toMatch(
       /^1\.240 dosya, 2 GB: 1\.179 okunacak \(yaklaşık 1\.179 sayfa\), 52 zaten Beyinde, 6 desteklenmeyen olabilir, 2 yasak klasörde, 1 çok büyük\.$/,
     );
@@ -1314,7 +1409,7 @@ describe("the preflight", () => {
     expect(screen.getByText("6 dosya çıkarıldı.")).toBeTruthy();
 
     await user.type(screen.getByLabelText("Bu yükleme ne?"), "Örnek fiyat listeleri");
-    await user.click(screen.getByRole("button", { name: "Yüklemeyi başlat" }));
+    await user.click(screen.getByRole("button", { name: "Başlat" }));
     await waitFor(() => expect(server.batches).toHaveLength(1));
     expect(server.batches[0]).toMatchObject({
       files: 1179 + 52,
@@ -1330,9 +1425,9 @@ describe("the preflight", () => {
     const user = userEvent.setup();
     mount();
     await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek vazgeç.txt"));
-    await screen.findByRole("button", { name: "Yüklemeyi başlat" });
-    await user.click(screen.getByRole("button", { name: "Vazgeç" }));
-    expect(screen.queryByRole("button", { name: "Yüklemeyi başlat" })).toBeNull();
+    await screen.findByRole("button", { name: "Başlat" });
+    await user.click(screen.getByRole("button", { name: "Geri" }));
+    expect(screen.queryByRole("button", { name: "Başlat" })).toBeNull();
     expect(server.batches).toHaveLength(0);
     expect(server.uploads).toHaveLength(0);
   });
@@ -1374,9 +1469,9 @@ describe("the preflight", () => {
       inFolder(file("Örnek soru.txt"), "Örnek A/exam"),
     ]);
     const go = (await screen.findByRole("button", {
-      name: "Yüklemeyi başlat",
+      name: "Başlat",
     })) as HTMLButtonElement;
-    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
+    await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 20_000 });
     expect(
       screen.getByText(
         /1 dosya gönderilmeyecek ve incelemede görünmeyecek\. Desteklenmeyen olabilir/,
@@ -1419,9 +1514,9 @@ describe("the preflight", () => {
     mount();
     await user.upload(screen.getByLabelText("Dosya seç"), [...files, file("Örnek yeni.txt")]);
     const go = (await screen.findByRole("button", {
-      name: "Yüklemeyi başlat",
+      name: "Başlat",
     })) as HTMLButtonElement;
-    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 60_000 });
+    await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 60_000 });
     await user.click(go);
     await waitFor(() => expect(server.told).toHaveLength(1000), { timeout: 30_000 });
     // Only the new file was posted.
@@ -1482,7 +1577,7 @@ describe("the preflight", () => {
     expect(leave.defaultPrevented).toBe(true);
     expect(screen.getByText(/dosya Beyne bildiriliyor, Temizle bunu bekler/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Temizle" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Durdur" }));
+    await user.click(screen.getByRole("button", { name: "Tümünü durdur" }));
     await new Promise((r) => setTimeout(r, 200));
     // The calls not yet sent were never sent; the lines stay seen; nothing keeps the page.
     expect(server.tellCalls).toBeLessThan(12);
@@ -1503,9 +1598,9 @@ describe("the preflight", () => {
     mount();
     await user.upload(screen.getByLabelText("Dosya seç"), [file(name), file("Örnek yeni.txt")]);
     const go = (await screen.findByRole("button", {
-      name: "Yüklemeyi başlat",
+      name: "Başlat",
     })) as HTMLButtonElement;
-    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
+    await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 20_000 });
     // The file left the Brain between the check and the tell.
     const before = globalThis.fetch as (p: string, i?: RequestInit) => Promise<Response>;
     vi.stubGlobal(
@@ -1531,8 +1626,8 @@ describe("the preflight", () => {
     const user = userEvent.setup();
     mount();
     await user.upload(screen.getByLabelText("Dosya seç"), [empty, file("Örnek yeni.txt")]);
-    await screen.findByRole("button", { name: "Yüklemeyi başlat" });
-    await user.click(await screen.findByRole("button", { name: "Yüklemeyi başlat" }));
+    await screen.findByRole("button", { name: "Başlat" });
+    await user.click(await screen.findByRole("button", { name: "Başlat" }));
     await new Promise((r) => setTimeout(r, 100));
     expect(server.told).toHaveLength(0);
   });

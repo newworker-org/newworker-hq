@@ -110,6 +110,9 @@ export function Preflight({
   onTakeOut,
   onTakeOutFolder,
   rates = RATES,
+  bare = false,
+  hint: given,
+  onHint,
 }: {
   plan: PlanState;
   onStart: (hint: string) => void;
@@ -117,8 +120,15 @@ export function Preflight({
   onTakeOut: (keys: string[], out: boolean) => void;
   onTakeOutFolder: (folder: string, out: boolean) => void;
   rates?: Rates;
+  /** In the flow window: its foot holds Geri and Başlat, so only the field is drawn here. */
+  bare?: boolean;
+  /** The field's text, when the caller keeps it (the flow window starts with it). */
+  hint?: string;
+  onHint?: (hint: string) => void;
 }) {
-  const [hint, setHint] = useState("");
+  const [own, setOwn] = useState("");
+  const hint = given ?? own;
+  const setHint = onHint ?? setOwn;
   const [all, setAll] = useState(false);
   // `rev` says the shared list changed: the counts are worked out again when it does.
   const t = tally(plan.files, rates);
@@ -126,12 +136,13 @@ export function Preflight({
   const ready = plan.step === "ready";
   // Every file the Brain has already: nothing to send, so the only thing to press is Kapat.
   const nothingNew = ready && t.total > 0 && t.seen === t.total;
+  const pad = bare ? "" : "px-3";
   return (
     <div
       data-preflight=""
-      className="flex min-h-0 min-w-0 flex-1 flex-col border-t border-grey-2 text-name"
+      className={`flex min-h-0 min-w-0 flex-1 flex-col text-name ${bare ? "w-full" : "border-t border-grey-2"}`}
     >
-      <div data-part="head" className="grid min-w-0 flex-none gap-3 px-3 pt-3">
+      <div data-part="head" className={`grid min-w-0 flex-none gap-3 pt-3 ${pad}`}>
         {ready ? (
           <p role="status" className="leading-normal">
             {nothingNew ? ALL_SEEN : sentence(t)}
@@ -144,7 +155,7 @@ export function Preflight({
       </div>
       <div
         data-part="list"
-        className="grid min-h-0 min-w-0 flex-1 content-start gap-3 overflow-y-auto px-3 py-3"
+        className={`grid min-h-0 min-w-0 flex-1 content-start gap-3 overflow-y-auto py-3 ${pad}`}
       >
         {ready && heldBack(t) !== null && <p className="leading-normal">{heldBack(t)}</p>}
         {ready && <Estimates pages={t.pages} rates={rates} />}
@@ -188,44 +199,48 @@ export function Preflight({
         </div>
         {all && <FileList files={plan.files} onTakeOut={onTakeOut} />}
       </div>
-      <div
-        data-part="foot"
-        className="grid min-w-0 flex-none gap-3 border-t border-grey-2 px-3 py-3"
-      >
-        {!nothingNew && (
-          <label className="grid gap-1">
-            <span className="text-grey-6">Bu yükleme ne?</span>
-            <input
-              type="text"
-              value={hint}
-              maxLength={200}
-              onChange={(e) => setHint(e.target.value)}
-              className="h-7 border border-grey-3 bg-night px-2 text-paper"
-            />
-          </label>
-        )}
-        <div className="flex gap-2">
-          {nothingNew ? (
-            <button type="button" className={button(true)} onClick={onCancel}>
-              Kapat
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className={`${button(true)} disabled:cursor-default disabled:border-grey-3 disabled:bg-grey-2 disabled:text-grey-5`}
-                disabled={!ready || t.total === 0}
-                onClick={() => onStart(hint)}
-              >
-                Yüklemeyi başlat
-              </button>
-              <button type="button" className={button()} onClick={onCancel}>
-                Vazgeç
-              </button>
-            </>
+      {!(bare && nothingNew) && (
+        <div
+          data-part="foot"
+          className={`grid min-w-0 flex-none gap-3 border-t border-grey-2 py-3 ${pad}`}
+        >
+          {!nothingNew && (
+            <label className="grid gap-1">
+              <span className="text-grey-6">Bu yükleme ne?</span>
+              <input
+                type="text"
+                value={hint}
+                maxLength={200}
+                onChange={(e) => setHint(e.target.value)}
+                className="h-7 border border-grey-3 bg-night px-2 text-paper"
+              />
+            </label>
+          )}
+          {!bare && (
+            <div className="flex gap-2">
+              {nothingNew ? (
+                <button type="button" className={button(true)} onClick={onCancel}>
+                  Kapat
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className={`${button(true)} disabled:cursor-default disabled:border-grey-3 disabled:bg-grey-2 disabled:text-grey-5`}
+                    disabled={!ready || t.total === 0}
+                    onClick={() => onStart(hint)}
+                  >
+                    Yüklemeyi başlat
+                  </button>
+                  <button type="button" className={button()} onClick={onCancel}>
+                    Vazgeç
+                  </button>
+                </>
+              )}
+            </div>
           )}
         </div>
-      </div>
+      )}
     </div>
   );
 }
