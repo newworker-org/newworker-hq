@@ -18,6 +18,7 @@ import {
   ANSWER_FACT_USES,
   ASK_BACK_MAX_CHOICES,
   BRAIN_KINDS,
+  BRAIN_LIVES,
   BRAIN_STATES,
   BRAIN_TYPE_STATES,
   CHANGE_LINE_ACTIONS,
@@ -150,15 +151,32 @@ export const brain = z.object({
   pack: text.nullable(),
   // 0026 (contract PR 3, change 17): while true, no text of level 3 or more of this Brain goes to a model provider.
   hold_level3: z.boolean(),
+  // 0037: whether it works (BRAIN_LIVES); the erase day while it is to_be_deleted; the Brain a copy came from.
+  life: z.enum(BRAIN_LIVES),
+  delete_after: dateOnly.nullable(),
+  copy_of: uuid.nullable(),
+  copy_ends_on: dateOnly.nullable(),
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */
 export function brainProblems(
-  b: Pick<z.infer<typeof brain>, "kind" | "phase"> & { pack?: string | null },
+  b: Pick<z.infer<typeof brain>, "kind" | "phase"> & {
+    pack?: string | null;
+    life?: z.infer<typeof brain>["life"];
+    delete_after?: string | null;
+  },
 ): string[] {
   const problems: string[] = [];
   if (b.kind === "own" && b.phase !== null) problems.push("Our own Brain has no phase.");
   if (b.kind === "own" && b.pack != null) problems.push("Our own Brain has no pack.");
+  if (b.kind === "own" && b.life !== undefined && b.life !== "active" && b.life !== "paused")
+    problems.push("Our own Brain is only ever active or paused.");
+  if (
+    b.life !== undefined &&
+    b.delete_after !== undefined &&
+    (b.life === "to_be_deleted") !== (b.delete_after !== null)
+  )
+    problems.push("A Brain has an erase day exactly while it is to be deleted.");
   return problems;
 }
 

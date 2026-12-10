@@ -5,8 +5,10 @@
 // these constants are the limit. SQL takes parameters only.
 
 import {
+  type BrainLife,
   CLAIM_KINDS,
   type claimSheet as claimShape,
+  isClosedLife,
   OPAQUE_CURSOR,
   RECORD_SHEET_FIRST,
   type recordSheet as recordShape,
@@ -37,10 +39,10 @@ type ClaimSheetReply = z.infer<typeof claimShape>;
 
 type ClaimPii = NonNullable<NonNullable<ClaimSheetReply["claim"]["passage"]>["pii"]>;
 
-type Brain = { id: string; state: string };
+type Brain = { id: string; life: BrainLife };
 
 async function brainOf(tx: Tx, slug: string): Promise<Brain | null> {
-  const rows = await tx.query<Brain>("select id::text, state from brain where slug = $1", [slug]);
+  const rows = await tx.query<Brain>("select id::text, life from brain where slug = $1", [slug]);
   return rows[0] ?? null;
 }
 
@@ -645,7 +647,7 @@ export async function replaceClaim(
 ): Promise<Replaced | null | "archived" | "not_live" | "bad_dates"> {
   const brain = await brainOf(tx, slug);
   if (brain === null) return null;
-  if (brain.state === "archived") return "archived";
+  if (isClosedLife(brain.life)) return "archived";
   return inBrain(tx, brain.id, async () => {
     const v = await viewOf(tx, brain.id, view);
     const old = await tx.query<{ true_from: string | null; true_to: string | null }>(

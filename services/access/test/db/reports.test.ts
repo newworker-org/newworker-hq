@@ -420,7 +420,7 @@ describe("the ask", () => {
     }
 
     const gone = await made();
-    await asOwner("update brain set state = 'archived' where id = $1", [gone.id], true);
+    await asOwner("update brain set life = 'archived' where id = $1", [gone.id], true);
     const r = await ask(gone.slug, { scope: "brain" });
     expect(r.status).toBe(409);
     expect(code(r.json)).toBe("brain_archived");

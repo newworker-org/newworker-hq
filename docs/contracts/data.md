@@ -186,6 +186,13 @@ New values with 0006: `thing.kind` adds `product` and `brand`. `task.kind` adds 
 - One question back per conversation is the engine's rule. The database does not hold it.
 - Erasing an answer erases its choices.
 
+## A Brain's life (migration 0037)
+
+- **`brain.life`** says whether a Brain works: `active`, `paused` (its work waits: the loop takes none of its tasks), `archived` (read only, its queued work stopped, its links read nothing) or `to_be_deleted` (archived, waiting for the hand erase from `delete_after` on). `brain.state` keeps only what the Brain is: ours, target, prospect, customer, sector. 0037 moved every archived Brain to `life = archived` and gave it the state its phase gives (P1 prospect, P2 to P5 customer, a sector Brain sector, otherwise target).
+- A trigger (`brain_life_move`) allows only these moves: active and paused both ways, active or paused to archived, archived to active, archived and to_be_deleted both ways. A new Brain starts active or paused. Our own Brain is only ever active or paused. `delete_after` is set exactly while the Brain is to_be_deleted.
+- `copy_of` and `copy_ends_on` are for a copy (Çoğalt, a later task): the Brain it came from and the day it ends.
+- The access service may change `life` and `delete_after`; the record service may read `life`. A share link reads an active or a paused Brain only.
+
 ## A company's phase and card (migration 0015)
 
 - **`brain.phase`**: where a company stands with us, `P0` to `P5` (screen: Bulundu, Görüşüldü, Açıldı, Yükleniyor, Sınanıyor, Çalışıyor). A public Brain is P0 or P1, a customer's Brain P2 to P5. Our own Brain has none: a check refuses one. 0015 filled it once from `state`: target P0, prospect P1, customer P3, sector P0, ours and archived none (an archived Brain's earlier state is not kept). A new Brain starts with the phase its state gives (`PHASE_OF_STATE` in `packages/contracts`). `state` stays; nothing reads phase in its place yet.

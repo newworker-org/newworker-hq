@@ -2,6 +2,7 @@
 // Archived Brains are not listed.
 
 import type { BrainCard } from "@hq/contracts";
+import { isClosedLife } from "@hq/contracts";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { brainsQuery, useAsked } from "../api/queries.js";
 import { NewResearch } from "../research/StartWindow.js";
@@ -135,8 +136,10 @@ const route = getRouteApi("/brains");
 export function Brains() {
   const asked = useAsked(brainsQuery);
   const search = route.useSearch();
-  // Our own Brain is the first group. A state without a group (archived) is not listed.
-  const others = asked.data?.brains.filter((b) => GROUPS.some((g) => g.state === b.state));
+  // Our own Brain is the first group. A closed Brain (archived, or to be deleted) is not listed.
+  const others = asked.data?.brains.filter(
+    (b) => !isClosedLife(b.life) && GROUPS.some((g) => g.state === b.state),
+  );
   return (
     <Page
       title="Beyinler"

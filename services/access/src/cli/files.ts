@@ -27,6 +27,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { isClosedLife } from "@hq/contracts";
 import { createData } from "../data/index.js";
 import { trustedDate } from "../data/records.js";
 import { readNeverLoad, underNeverLoad } from "../exam/folders.js";
@@ -171,7 +172,7 @@ export async function fileKeep(
       say(`no Brain with the slug ${slug.trim()}`);
       return 1;
     }
-    if (brain.state === "archived") {
+    if (isClosedLife(brain.life)) {
       say(`Brain ${brain.slug} is archived. Nothing was kept.`);
       return 1;
     }

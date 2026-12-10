@@ -240,6 +240,12 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((card IS NULL) OR (jsonb_typeof(card) = 'object'::text)))",
     "CHECK (((kind <> 'own'::text) OR (phase IS NULL)))",
     "CHECK (((kind <> 'own'::text) OR (pack IS NULL)))",
+    // 0037. mirrored by brainProblems in tables.ts: the erase day exactly while to_be_deleted, a copy's
+    // end only on a copy, a copy never of itself, our own Brain only active or paused
+    "CHECK (((life = 'to_be_deleted'::text) = (delete_after IS NOT NULL)))",
+    "CHECK (((copy_ends_on IS NULL) OR (copy_of IS NOT NULL)))",
+    "CHECK ((copy_of IS DISTINCT FROM id))",
+    "CHECK (((kind <> 'own'::text) OR (life = ANY (ARRAY['active'::text, 'paused'::text]))))",
   ],
   // 0016. mirrored by thingType in tables.ts: every word is filled in
   thing_type: [

@@ -478,7 +478,7 @@ describe("POST claims/:id/replace", () => {
     const other = await made();
     expect((await replace(other.slug, old, { body: "Örnek." })).status).toBe(404);
     // A Brain that is archived (the state is set by the owner; the claim is written while it was open).
-    await asOwner("update brain set state = 'archived' where id = $1", [brain.id]);
+    await asOwner("update brain set life = 'archived' where id = $1", [brain.id]);
     const reply = await replace(brain.slug, old, { body: "Örnek." });
     expect(reply.status).toBe(409);
     expect(errorOf(reply.json)).toBe("brain_archived");

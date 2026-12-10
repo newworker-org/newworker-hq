@@ -121,7 +121,7 @@ export const meReply = z.object({
 });
 
 export const brainCard = brain
-  .pick({ id: true, kind: true, name: true, state: true, sector: true, phase: true })
+  .pick({ id: true, kind: true, name: true, state: true, sector: true, phase: true, life: true })
   .extend({
     slug,
     next_meeting: day.nullable(),
@@ -149,8 +149,8 @@ export const brainReply = z.object({
 
 /** The states a new Brain may start in, by kind. "ours" is never one: the seed makes our own Brain. */
 export const NEW_BRAIN_STATES = {
-  company: ["target", "prospect", "customer", "archived"],
-  sector: ["sector", "archived"],
+  company: ["target", "prospect", "customer"],
+  sector: ["sector"],
 } as const;
 
 export const newBrain = z

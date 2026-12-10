@@ -12,7 +12,12 @@
 // `for no key update` on sets and facts: a tie or an item written at the same moment only needs their key.
 // The order makes a deadlock rare, not impossible, so the callers run every piece of work through `workAgain`.
 
-import { CHANGE_SET_PAGE_LINES, CHANGE_SET_UNDO_DAYS } from "@hq/contracts";
+import {
+  type BrainLife,
+  CHANGE_SET_PAGE_LINES,
+  CHANGE_SET_UNDO_DAYS,
+  isClosedLife,
+} from "@hq/contracts";
 import {
   CAPITALS,
   fold,
@@ -77,10 +82,10 @@ export type ChangeLineRow = {
   state: "waiting" | "applied" | "undone";
 };
 
-type Brain = { id: string; state: string };
+type Brain = { id: string; life: BrainLife };
 
 async function brainOf(tx: Tx, slug: string): Promise<Brain | null> {
-  const rows = await tx.query<Brain>("select id::text, state from brain where slug = $1", [slug]);
+  const rows = await tx.query<Brain>("select id::text, life from brain where slug = $1", [slug]);
   return rows[0] ?? null;
 }
 
@@ -336,7 +341,7 @@ async function onItem(
   if (!UUID.test(id)) throw new ChangeRefusal("not_found");
   const brain = await brainOf(tx, slug);
   if (brain === null) throw new ChangeRefusal("not_found");
-  if (brain.state === "archived") throw new ChangeRefusal("brain_archived");
+  if (isClosedLife(brain.life)) throw new ChangeRefusal("brain_archived");
   return inBrain(tx, brain.id, async () => {
     const v = await viewOf(tx, brain.id, view);
     const set = (
@@ -414,7 +419,7 @@ export async function undoChange(
   if (!UUID.test(id)) throw new ChangeRefusal("not_found");
   const brain = await brainOf(tx, slug);
   if (brain === null) throw new ChangeRefusal("not_found");
-  if (brain.state === "archived") throw new ChangeRefusal("brain_archived");
+  if (isClosedLife(brain.life)) throw new ChangeRefusal("brain_archived");
   return inBrain(tx, brain.id, async () => {
     const found = await tx.query<{ state: string; late: boolean }>(
       `select state, coalesce(undo_until < now(), false) as late from change_set
@@ -507,7 +512,7 @@ export async function removeFile(
   if (!UUID.test(recordId)) throw new ChangeRefusal("not_found");
   const brain = await brainOf(tx, slug);
   if (brain === null) throw new ChangeRefusal("not_found");
-  if (brain.state === "archived") throw new ChangeRefusal("brain_archived");
+  if (isClosedLife(brain.life)) throw new ChangeRefusal("brain_archived");
   return inBrain(tx, brain.id, async () => {
     const v = await viewOf(tx, brain.id, view);
     const rec = (
@@ -1089,7 +1094,7 @@ export async function startFix(
 ): Promise<{ task_id: string } | { bad_request: true }> {
   const brain = await brainOf(tx, slug);
   if (brain === null) throw new ChangeRefusal("not_found");
-  if (brain.state === "archived") throw new ChangeRefusal("brain_archived");
+  if (isClosedLife(brain.life)) throw new ChangeRefusal("brain_archived");
   return inBrain(tx, brain.id, async () => {
     const { target, words } = splitTarget(body.instruction);
     if (words === "") return { bad_request: true as const };

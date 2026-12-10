@@ -2,6 +2,7 @@
 // and colours, and its tabs (frame round 3, preview/hq-frame-1/src.html).
 
 import type { BrainCard, Phase } from "@hq/contracts";
+import { isClosedLife } from "@hq/contracts";
 
 export type { Phase };
 
@@ -57,7 +58,7 @@ export function menuOrder(brains: readonly BrainCard[]): BrainCard[] {
   const rank = (b: BrainCard) => (b.phase === null ? -1 : PHASE_LIST.indexOf(b.phase));
   const group = (b: BrainCard) => ({ own: 0, customer: 1, public: 2 })[frameKind(b)];
   return brains
-    .filter((b) => b.state !== "archived")
+    .filter((b) => !isClosedLife(b.life))
     .slice()
     .sort((a, b) => group(a) - group(b) || rank(b) - rank(a) || a.name.localeCompare(b.name, "tr"));
 }

@@ -5,10 +5,12 @@
 // record, the card fields in brain.card, the root task with the depth's cap as its budget.
 
 import {
+  type BrainLife,
   CARD_GROUPS,
   type CardField,
   type CompanyCard,
   companyCard,
+  isClosedLife,
   type RESEARCH_DEPTHS,
   type researchBody,
 } from "@hq/contracts";
@@ -106,13 +108,13 @@ export async function startRound(
     lockWaitMs: number;
   },
 ): Promise<StartedRound> {
-  const brains = await tx.query<{ id: string; state: string }>(
-    "select id::text, state from brain where slug = $1",
+  const brains = await tx.query<{ id: string; life: BrainLife }>(
+    "select id::text, life from brain where slug = $1",
     [slug],
   );
   const brain = brains[0];
   if (!brain) return { kind: "not_found" };
-  if (brain.state === "archived") return { kind: "archived" };
+  if (isClosedLife(brain.life)) return { kind: "archived" };
   const { depth } = input.body;
 
   await tx.query("select set_config('lock_timeout', $1, true)", [`${input.lockWaitMs}ms`]);
