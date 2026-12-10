@@ -1082,6 +1082,16 @@ describe("the close's edition and its grade (W6B)", () => {
     expect((await taskOf(id))?.handover).toMatch(
       /^Closed: card \d+ fields, pack set, \d+ groups proposed, edition 1 asked, grade queued\.$/,
     );
+    // 0042 (C6): the edition is the result of the round's job and of the close's own job.
+    expect(
+      await owner<{ id: string; result_kind: string; result_id: string }>(
+        `select id::text, result_kind, result_id::text from task where id = any($1::uuid[]) order by created_at`,
+        [[root, id]],
+      ),
+    ).toEqual([
+      { id: root, result_kind: "report", result_id: eds[0]?.id },
+      { id, result_kind: "report", result_id: eds[0]?.id },
+    ]);
     // Outside the round's cap: the reporter and the grader have no parent, and the root's spend did not move.
     expect((await reporterTasks(brain)).map((t) => t.parent_id)).toEqual([null]);
     expect((await graderTasks(brain)).map((t) => t.parent_id)).toEqual([null]);

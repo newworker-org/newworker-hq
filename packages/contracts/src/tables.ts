@@ -53,6 +53,7 @@ import {
   FLAG_REASONS,
   GOLD_CASE_STATES,
   HOUSE_PARTS,
+  JOB_RESULT_KINDS,
   MARK_KINDS,
   MEASURE_DECISIONS,
   MEASURE_KINDS,
@@ -1148,6 +1149,10 @@ export const task = z.object({
   // 0040. Why a stopped task stopped, and the person who ended it ("İşi bitir").
   stop_reason: z.enum(TASK_STOP_REASONS).nullable(),
   ended_by: uuid.nullable(),
+  // 0042 (C6). A job's result, on a first task only, both or neither; written by the access service. An upload task
+  // names its drop from its first write.
+  result_kind: z.enum(JOB_RESULT_KINDS).nullable(),
+  result_id: uuid.nullable(),
 });
 
 /** 0040. What the database refuses in a task row's wait and stop (the two checks of 0040). Empty when it is fine. */
@@ -1162,6 +1167,14 @@ export function taskProblems(
     | "lease_until"
     | "stop_reason"
     | "ended_by"
+    | "kind"
+    | "worker"
+    | "parent_id"
+    | "budget_usd"
+    | "input"
+    | "dedupe"
+    | "result_kind"
+    | "result_id"
   >,
 ): string[] {
   const problems: string[] = [];
@@ -1182,6 +1195,32 @@ export function taskProblems(
     problems.push("a stop reason only on a stopped task");
   if ((t.ended_by !== null) !== (t.stop_reason === "ended"))
     problems.push('"ended" exactly when a person is named');
+  // 0042: an upload task and a job's result.
+  const upload = t.kind === "upload";
+  if (upload !== (t.worker === "upload"))
+    problems.push('kind "upload" exactly with worker "upload"');
+  const batchId =
+    t.input && typeof t.input === "object"
+      ? (t.input as Record<string, unknown>).batch_id
+      : undefined;
+  if (upload) {
+    if (t.parent_id !== null) problems.push("an upload task is a first task");
+    if (Number(t.budget_usd) !== 0) problems.push("an upload task holds no money");
+    if (t.state !== "done" && t.state !== "stopped") problems.push("an upload task is never open");
+    if (
+      typeof batchId !== "string" ||
+      Object.keys(t.input as object).length !== 1 ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(batchId) ||
+      t.dedupe !== `upload:${batchId}`
+    )
+      problems.push("an upload task names its drop, once");
+    if (t.result_kind !== "batch" || t.result_id !== batchId)
+      problems.push("an upload task's result is its drop");
+  }
+  if ((t.result_kind === null) !== (t.result_id === null))
+    problems.push("a result has a kind and an id, or neither");
+  if (t.result_kind !== null && t.parent_id !== null)
+    problems.push("a result is on a first task only");
   return problems;
 }
 

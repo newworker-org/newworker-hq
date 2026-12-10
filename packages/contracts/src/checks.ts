@@ -320,6 +320,10 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((((state = 'person'::text) = (wait_reason IS NOT NULL)) AND ((state = 'person'::text) = (wait_since IS NOT NULL)) AND ((state = 'person'::text) = (wait_until IS NOT NULL)) AND ((state = 'person'::text) OR (wait_item IS NULL)) AND ((state <> 'person'::text) OR ((wait_until > wait_since) AND (lease_until IS NULL)))))",
     // 0040. mirrored by taskProblems(): a stop reason only when stopped; "ended" exactly when a person is named
     "CHECK ((((stop_reason IS NULL) OR (state = 'stopped'::text)) AND ((ended_by IS NOT NULL) = (COALESCE(stop_reason, ''::text) = 'ended'::text))))",
+    // 0042. mirrored by taskProblems(): an upload task is a first task, never open, no money, its drop named once
+    "CHECK ((((kind = 'upload'::text) = (worker = 'upload'::text)) AND ((kind <> 'upload'::text) OR COALESCE(((parent_id IS NULL) AND (budget_usd = (0)::numeric) AND (state = ANY (ARRAY['done'::text, 'stopped'::text])) AND (jsonb_typeof(input) = 'object'::text) AND ((input - 'batch_id'::text) = '{}'::jsonb) AND (COALESCE((input ->> 'batch_id'::text), ''::text) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) AND (dedupe = ('upload:'::text || (input ->> 'batch_id'::text)))), false))))",
+    // 0042. mirrored by taskProblems(): a result on a first task only, both or neither; an upload's is its drop
+    "CHECK ((((result_kind IS NULL) = (result_id IS NULL)) AND ((result_kind IS NULL) OR (parent_id IS NULL)) AND ((kind <> 'upload'::text) OR COALESCE(((result_kind = 'batch'::text) AND ((result_id)::text = (input ->> 'batch_id'::text))), false))))",
   ],
   // 0040. mirrored by jobNote.body: never empty, at most 2,000 characters
   job_note: ["CHECK (((body <> ''::text) AND (char_length(body) <= 2000)))"],
