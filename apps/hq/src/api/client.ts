@@ -36,6 +36,7 @@ import {
   type linkBody,
   linkReply,
   liveReply,
+  mapFactsReply,
   mapReply,
   type markBody,
   markReply,
@@ -256,6 +257,13 @@ export const api = {
   map: async (slug: string) => {
     brainSlug(slug);
     return ask(mapReply, `/brains/${slug}/map?per_area=${HUBS_PER_AREA}`);
+  },
+  // One topic's facts, compact, for the Map's dots (contract line C2): trust and source, newest
+  // first, up to 500 a page. The cursor is only ever one the service sent.
+  mapFacts: async (slug: string, id: string, after?: string) => {
+    brainSlug(slug);
+    const tail = after === undefined ? "" : `?after=${cursorOf(after)}`;
+    return ask(mapFactsReply, `/brains/${slug}/map/things/${anId(id)}/facts${tail}`);
   },
   // The company card and the phase, for the Brain bar (page 5a, task 1).
   card: async (slug: string) => {

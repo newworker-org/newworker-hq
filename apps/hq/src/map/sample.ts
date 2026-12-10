@@ -104,6 +104,8 @@ function build(): MapReply {
         kind: area.kind,
         claims: w,
         latest_at: n % 5 === 0 ? null : `2026-12-0${(n % 3) + 1}T10:00:00+03:00`,
+        // Güven (C2): a share of each topic checked, set after the counts are scaled below.
+        checked: n % 4,
       });
       n++;
     }
@@ -113,6 +115,11 @@ function build(): MapReply {
   for (const t of things) t.claims = Math.max(4, Math.round((t.claims * 3400) / raw));
   const sum = things.reduce((s, t) => s + t.claims, 0);
   (things[0] as MapReply["things"][number]).claims += 3400 - sum;
+  // Güven: none, all, about half, and a tenth checked, in turn.
+  for (const t of things) {
+    const share = [0, 1, 0.5, 0.1][t.checked ?? 0] as number;
+    t.checked = Math.round(t.claims * share);
+  }
 
   // Ties: each thing to the next in its area, and every third to a thing of the next area.
   const ties = new Map<string, MapReply["ties"][number]>();

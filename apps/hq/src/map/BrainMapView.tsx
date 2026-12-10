@@ -4,6 +4,7 @@
 // area, bilgi count, ties, Sor). The drawing part (BrainMap.ts, three.js) is loaded with import()
 // after the page shows, so the first screen stays light.
 
+import type { MapFact } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import {
   ChevronRight,
@@ -18,6 +19,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api/client.js";
 import { thingQuery } from "../api/queries.js";
 import { Button } from "../ui/parts/Button.js";
 import { Menu } from "../ui/parts/Menu.js";
@@ -25,17 +27,24 @@ import { TRUST_WORD } from "../ui/wordlist.js";
 import type { MapHandle } from "./BrainMap.js";
 import { bind, factDots } from "./bind.js";
 import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
+import { FACT_TRUST_STEPS, NO_SOURCE, PICK_TOPIC, SOURCE_STEPS } from "./keys.js";
 import {
+  COLOURING_WORD,
+  COLOURINGS,
   type Colouring,
   FRESH_BG,
   FRESH_STEPS,
-  freshness,
   type Layers,
   type Names,
+  NEEDS_C2,
+  paint,
+  SOURCE_BG,
   saveColouring,
   savedColouring,
   savedLayers,
   saveLayers,
+  TRUST_BG,
+  TRUST_STEPS,
 } from "./look.js";
 import { forView, type Placed, place } from "./place.js";
 import { type FactRef, topicFacts as factsOf, moreFactsQuery, QuickCard } from "./QuickCard.js";
@@ -63,6 +72,27 @@ const saveTurn = (on: boolean) => {
     // A browser that keeps nothing: the choice lasts this visit.
   }
 };
+
+/**
+ * A topic's facts with trust and source (contract line C2), for Güven and Kaynak: page by page,
+ * newest first, until `need` are read or none are left.
+ */
+function mapFactsQuery(slug: string, id: string, need: number) {
+  return {
+    queryKey: ["brains", slug, "thing", id, "map-facts", need] as const,
+    queryFn: async (): Promise<MapFact[]> => {
+      const out: MapFact[] = [];
+      let next: string | null | undefined;
+      do {
+        const page = await api.mapFacts(slug, id, next ?? undefined);
+        out.push(...page.facts);
+        next = page.next;
+      } while (next && out.length < need);
+      return out;
+    },
+    staleTime: 60_000,
+  };
+}
 
 /** Who a dot is, for the tip and the card. */
 export function dotName(map: MapReply, placed: Placed, dot: number): { name: string; sub: string } {
@@ -109,6 +139,11 @@ export function BrainMapView({ map: whole, view, end }: Props) {
     setColouringState(next);
     saveColouring(next);
   };
+  // Güven and Kaynak are offered only when the Map read carries contract line C2 (`checked`).
+  const hasC2 = whole.things.some((t) => t.checked !== undefined);
+  const offered = COLOURINGS.filter((c) => hasC2 || !NEEDS_C2.includes(c));
+  const look: Colouring = offered.includes(colouring) ? colouring : "alan";
+  const byFact = look === "güven" || look === "kaynak";
 
   // A small dot is one fact of its topic and keeps its own card; only a dot of a ball that stands
   // for many topics (a rest ball) gives the card to the ball.
@@ -138,7 +173,9 @@ export function BrainMapView({ map: whole, view, end }: Props) {
   // The pages after the first are read only when the pressed small dot lies past them.
   const pressedAt = realTopic ? factDots(placed, topicIndex).indexOf(selected) : -1;
   const after = first?.claims_next ?? null;
-  const wantMore = after !== null && first !== undefined && pressedAt >= first.claims.length;
+  // Güven and Kaynak colour every small dot of the topic, so they read all its pages.
+  const wantMore =
+    after !== null && first !== undefined && (byFact || pressedAt >= first.claims.length);
   const more = useQuery({
     ...moreFactsQuery(slug, realTopic?.id ?? "", after ?? "", need - (first?.claims.length ?? 0)),
     enabled: wantMore,
@@ -151,6 +188,22 @@ export function BrainMapView({ map: whole, view, end }: Props) {
         : new Map<number, FactRef>(),
     [placed, topicIndex, realTopic, topicFacts],
   );
+  // Güven and Kaynak: the topic's facts with trust and source. A dot keeps the fact the sheet's
+  // order gave it (the card's fact); its colour is that same fact's, found by id.
+  const trustRead = useQuery({
+    ...mapFactsQuery(slug, realTopic?.id ?? "", need),
+    enabled: realTopic !== undefined && byFact,
+  }).data;
+  const coloured = useMemo(() => {
+    const out = new Map<number, MapFact>();
+    if (!byFact || !trustRead) return out;
+    const byId = new Map(trustRead.map((f) => [f.id, f]));
+    for (const [d, ref] of bound) {
+      const f = byId.get(ref.id);
+      if (f) out.set(d, f);
+    }
+    return out;
+  }, [byFact, trustRead, bound]);
   // The hover tip reads it as it is now: a small dot of the selected topic names its fact.
   const boundNow = useRef(bound);
   boundNow.current = bound;
@@ -205,18 +258,16 @@ export function BrainMapView({ map: whole, view, end }: Props) {
     setFilterState(-1);
   }, [handle, placed, map]);
 
-  // Katmanlar and Görünüm reach the drawing within the frame. Tazelik: each placed thing's step,
-  // from its topic's newest fact (the Map read's latest_at; a rest ball takes the newest of its own).
+  // Katmanlar and Görünüm reach the drawing within the frame (look.ts paint). Tazelik: from each
+  // topic's newest fact; Güven: from its share checked; a selected topic's dots from their facts.
+  const byId = useMemo(() => new Map(summed.things.map((t) => [t.id, t])), [summed]);
+  const painted = useMemo(
+    () => paint(look, placed, byId, coloured, Date.now()),
+    [look, placed, byId, coloured],
+  );
   useEffect(() => {
-    if (!handle) return;
-    let fresh: number[] | null = null;
-    if (colouring === "tazelik") {
-      const latest = new Map(summed.things.map((t) => [t.id, t.latest_at]));
-      const now = Date.now();
-      fresh = placed.things.map((t) => freshness(latest.get(t.id), now));
-    }
-    handle.setLook(layers, fresh);
-  }, [handle, placed, summed, layers, colouring]);
+    handle?.setLook(layers, painted);
+  }, [handle, layers, painted]);
 
   // The groups panel keeps its room on the left at desk width.
   useEffect(() => {
@@ -462,14 +513,9 @@ export function BrainMapView({ map: whole, view, end }: Props) {
             <Menu
               label="Görünüm"
               glyph={Eye}
-              items={(
-                [
-                  ["alan", "Alan"],
-                  ["tazelik", "Tazelik"],
-                ] as const
-              ).map(([value, label]) => ({
-                label,
-                current: colouring === value,
+              items={offered.map((value) => ({
+                label: COLOURING_WORD[value],
+                current: look === value,
                 onPick: () => setColouring(value),
               }))}
             />
@@ -561,8 +607,47 @@ export function BrainMapView({ map: whole, view, end }: Props) {
           );
         })()}
 
-      {/* Tazelik's key, over the size chart: what each shade means. */}
-      {colouring === "tazelik" && (
+      {/* The key of Güven, Tazelik and Kaynak, over the size chart: what each shade means. */}
+      {look === "güven" && (
+        <ul
+          aria-label="Güven"
+          className="absolute bottom-12 left-gutter z-10 flex gap-4 text-num text-grey-5"
+        >
+          {(coloured.size > 0
+            ? FACT_TRUST_STEPS
+            : TRUST_STEPS.filter((_, i) => i < 3 || painted?.thing.includes(3))
+          ).map((step, i) => (
+            <li key={step} className="flex items-center gap-1.5">
+              <i aria-hidden="true" className={`size-2 ${TRUST_BG[i]}`} />
+              {step}
+            </li>
+          ))}
+        </ul>
+      )}
+      {look === "kaynak" && (
+        <ul
+          aria-label="Kaynak"
+          className="absolute bottom-12 left-gutter z-10 flex gap-4 text-num text-grey-5"
+        >
+          {!realTopic ? (
+            <li>{PICK_TOPIC}</li>
+          ) : (
+            <>
+              {SOURCE_STEPS.map((step, i) => (
+                <li key={step} className="flex items-center gap-1.5">
+                  <i aria-hidden="true" className={`size-2 ${SOURCE_BG[i]}`} />
+                  {step}
+                </li>
+              ))}
+              <li className="flex items-center gap-1.5">
+                <i aria-hidden="true" className="size-2 border border-grey-6" />
+                {NO_SOURCE}
+              </li>
+            </>
+          )}
+        </ul>
+      )}
+      {look === "tazelik" && (
         <ul
           aria-label="Tazelik"
           className="absolute bottom-12 left-gutter z-10 flex gap-4 text-num text-grey-5"
