@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { createData } from "../data/index.js";
 import type { LoopStatus } from "../data/status.js";
 import { nodePool } from "../platform/node.js";
+import { readSlots, slotsDoNotFit } from "../work/pool.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 
@@ -115,7 +116,16 @@ export async function loopStatusCommand(
   const pool = nodePool(url, say);
   try {
     const data = createData(pool);
+    // The loop's own two checks at its start (work-run.ts): a loop that fails one of them ends at
+    // once, and the container's log is the only other place that says so.
     await data.checkLogin();
+    say("Could the loop start");
+    say("  the login passes the loop's check");
+    const room = await data.connectionRoom();
+    const slots = readSlots(env);
+    const n = "why" in slots ? 3 : slots.slots;
+    say(`  database connections this login may hold: ${room.total}, free now: ${room.free}`);
+    say(`  ${slotsDoNotFit(n, room.total) ?? `${n} tasks at once fit`}`);
     const status = await data.loopStatus();
     for (const line of statusLines(status)) say(line);
     return 0;
