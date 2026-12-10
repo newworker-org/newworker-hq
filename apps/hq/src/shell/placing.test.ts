@@ -156,8 +156,9 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
   };
 
   // A Brain (Home is our own) fills the whole width since frame round 3: its bar and Map have no
-  // page middle, so only the pages with one are measured here.
-  const pages = ["/brains", "/live"];
+  // page middle, so only the pages with one are measured here. Beyinler is a page of a table and takes up to
+  // 1680 (Page wide), so it is not one of them.
+  const pages = ["/live"];
   const widths: [number, number][] = [
     [1648, 48],
     [1920, 320],
@@ -203,17 +204,17 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
     [2560, 806, 1168],
   ];
   for (const [width, left, opened] of pinned) {
-    it(`pinned rail, /brains at ${width} px: left edge ${left}, 1168 closed, ${opened} with the panel open`, async () => {
+    it(`pinned rail, /live at ${width} px: left edge ${left}, 1168 closed, ${opened} with the panel open`, async () => {
       await send("Emulation.setDeviceMetricsOverride", {
         width,
         height: 900,
         deviceScaleFactor: 1,
         mobile: false,
       });
-      await send("Page.navigate", { url: `${base}/brains` });
+      await send("Page.navigate", { url: `${base}/live` });
       await sleep(800);
       await run(`localStorage.setItem("hq.rail", "pin")`);
-      await send("Page.navigate", { url: `${base}/brains` });
+      await send("Page.navigate", { url: `${base}/live` });
       await sleep(1500);
       try {
         expect(

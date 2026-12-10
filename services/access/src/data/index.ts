@@ -111,8 +111,11 @@ import {
   endJob,
   notesOfJob,
   openJobs,
+  openJobsOfBrain,
   queueWaits,
   readJob,
+  retryJob,
+  stuckJobs,
   waitForPerson,
 } from "./jobs.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
@@ -943,8 +946,39 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         work(pool, (tx) => notesOfJob(tx, rootId, brainId)),
       /** GET /api/jobs: the person's open jobs and every job that waits for a person. */
       open: (personId: string) => work(pool, (tx) => openJobs(tx, personId)),
-      /** GET /api/queues: per worker, what waits and since when. */
-      queues: () => work(pool, (tx) => queueWaits(tx)),
+      /**
+       * GET /api/queues: per worker, what waits and since when, in one Brain or all; and, when stuckMinutes is given,
+       * how many open jobs are stuck (the rule "Tekrar dene" uses). Null: no Brain of that slug.
+       */
+      queues: (slug: string | null, stuckMinutes: number | null) =>
+        work(pool, async (tx) => {
+          let brainId: string | null = null;
+          if (slug !== null) {
+            const brain = await brainBySlug(tx, slug);
+            if (!brain) return null;
+            brainId = brain.id;
+          }
+          return {
+            queues: await queueWaits(tx, brainId),
+            stuck: stuckMinutes === null ? null : await stuckJobs(tx, brainId, stuckMinutes),
+          };
+        }),
+      /** POST /api/jobs/:id/retry ("Tekrar dene"): a stuck job back in line. */
+      retry: (id: string, personId: string, stuckMinutes: number) =>
+        workAgain(pool, (tx) => retryJob(tx, id, personId, stuckMinutes)),
+      /**
+       * GET /api/brains/:slug/teams: the Brain (kind and slug, to pick its teams) and its open jobs by the worker of
+       * their first task. Null: no Brain of that slug.
+       */
+      ofBrain: (slug: string) =>
+        work(pool, async (tx) => {
+          const brain = await brainBySlug(tx, slug);
+          if (!brain) return null;
+          return {
+            brain: { slug: brain.slug, kind: brain.kind },
+            open: await openJobsOfBrain(tx, brain.id),
+          };
+        }),
       /** The loop's sweep of waits that ran out. */
       endExpiredWaits: () => work(pool, (tx) => endExpiredWaits(tx)),
     },

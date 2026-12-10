@@ -2,7 +2,7 @@
 // steps in flow order and the edges between them. This file checks it. It reads no file, so it
 // runs on the Worker as well as on Node; the file is read in ./teams-file.ts (Node) or bundled (the Worker).
 
-import { QUEUE_ITEM_KINDS } from "@hq/contracts";
+import { QUEUE_ITEM_KINDS, slug } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 
@@ -54,9 +54,21 @@ const teamSchema = z.strictObject({
   name: z.string().min(1),
   steps: z.array(stepSchema).min(1),
   starts_on: z.array(z.string().min(1)).min(1),
+  /**
+   * The Brains that have this team (ruling P34: each Brain owns its teams): `all`, or a list of Brain slugs. Left
+   * out: our own Brain only (the Brain of kind `own`).
+   */
+  brains: z.union([z.literal("all"), z.array(slug).min(1)]).optional(),
 });
 
-export const teamsFileSchema = z.strictObject({ teams: z.array(teamSchema).min(1) });
+export const teamsFileSchema = z.strictObject({
+  teams: z.array(teamSchema).min(1),
+  /**
+   * After how many minutes with no move an open job is stuck, and "Tekrar dene" may put it back in line. A stand-in
+   * until the loop is timed, the same as the app's STUCK_MINUTES. Read by stuckMinutesFromText.
+   */
+  stuck_minutes: z.number().int().positive().optional(),
+});
 
 export type TeamStep = z.infer<typeof stepSchema> & { id: string };
 export type Team = Omit<z.infer<typeof teamSchema>, "steps"> & { steps: TeamStep[] };
@@ -167,4 +179,22 @@ export function parseTeams(raw: unknown, known?: KnownWorkers): Team[] {
 /** The file's text, parsed and checked. With `known`, against the cards of workers/ as well. */
 export function teamsFromText(text: string, known?: KnownWorkers): Team[] {
   return parseTeams(load(text, { schema: CORE_SCHEMA }), known);
+}
+
+/** True when the Brain has the team: `brains: all`, its slug in the list, or (left out) it is our own Brain. */
+export function teamOfBrain(team: Pick<Team, "brains">, brain: { slug: string; kind: string }) {
+  if (team.brains === "all") return true;
+  if (team.brains === undefined) return brain.kind === "own";
+  return team.brains.includes(brain.slug);
+}
+
+/** config/teams.yaml's stuck_minutes from the file's text. The file must name it. */
+export function stuckMinutesFromText(text: string): number {
+  const parsed = teamsFileSchema.shape.stuck_minutes.safeParse(
+    (load(text, { schema: CORE_SCHEMA }) as { stuck_minutes?: unknown } | null)?.stuck_minutes,
+  );
+  if (!parsed.success || parsed.data === undefined) {
+    throw new Error("config/teams.yaml has no stuck_minutes (a whole number of minutes above 0)");
+  }
+  return parsed.data;
 }

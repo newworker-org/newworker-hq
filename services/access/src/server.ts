@@ -11,7 +11,7 @@ import { readMonthZone } from "./model/month-zone.js";
 import { realProvider } from "./model/real.js";
 import { nodePlatform, storageDir } from "./platform/node.js";
 import { readModelSettings, readSettings, SettingsError } from "./settings.js";
-import { readTeams } from "./teams-file.js";
+import { readStuckMinutes, readTeams } from "./teams-file.js";
 import { askRunnerFromEnv } from "./work/ask-runner.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
@@ -52,6 +52,7 @@ const platform = nodePlatform({
   storageFolder: storageDir(process.env),
   teams: readTeams(),
   monthZone: readMonthZone(),
+  stuckMinutes: readStuckMinutes(),
 });
 
 // Who runs an Ask's Answerer: here, in this process, only when the model key is set. Without it POST ask answers

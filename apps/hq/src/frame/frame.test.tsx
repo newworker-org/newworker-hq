@@ -70,7 +70,7 @@ describe("the kind of frame", () => {
 describe("the tabs follow the scope", () => {
   it("the HQ: the mark, the word HQ and the picker's arrow, then Bugün, Beyinler, Geçmiş; no Brain name, no card, no phase", async () => {
     open("/today", replies);
-    await headingIs("Sizi bekleyen iş yok.");
+    await headingIs("Bugün");
     expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş"]);
     expect(banner().getByRole("link", { name: "Bugün" }).getAttribute("aria-current")).toBe("page");
     expect(banner().getByRole("link", { name: "HQ" }).getAttribute("href")).toBe("/today");
@@ -108,7 +108,7 @@ describe("the tabs follow the scope", () => {
     await user.click(name);
     expect(screen.getAllByRole("option")[0]?.textContent).toBe("HQ");
     await user.click(screen.getByRole("option", { name: "HQ" }));
-    await headingIs("Sizi bekleyen iş yok.");
+    await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
   });
 
@@ -122,13 +122,13 @@ describe("the tabs follow the scope", () => {
     await user.click(banner().getByRole("link", { name: "Harita" }));
     await headingIs("Örnek Şirket");
     await user.click(banner().getByRole("link", { name: "HQ" }));
-    await headingIs("Sizi bekleyen iş yok.");
+    await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
     expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş"]);
     await user.click(banner().getByRole("link", { name: "Geçmiş" }));
     await headingIs("Geçmiş");
     await user.click(banner().getByRole("link", { name: "HQ, ana sayfa" }));
-    await headingIs("Sizi bekleyen iş yok.");
+    await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
   });
 
@@ -140,7 +140,7 @@ describe("the tabs follow the scope", () => {
       ),
     );
     await user.click(banner().getByRole("link", { name: "HQ" }));
-    await headingIs("Sizi bekleyen iş yok.");
+    await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
   });
 
@@ -244,7 +244,7 @@ describe("the tabs follow the scope", () => {
     const { user, router } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
     await user.click(banner().getByRole("link", { name: "HQ, ana sayfa" }));
-    await headingIs("Sizi bekleyen iş yok.");
+    await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
     await user.click(banner().getByRole("link", { name: "Beyinler" }));
     await headingIs("Beyinler");
@@ -402,14 +402,14 @@ describe("the picker", () => {
     await headingIs("Beyinler");
   });
 
-  it("asks for the Brains only when it is opened", async () => {
-    // Geçmiş asks for no list of Brains itself, so any ask for it is the picker's.
+  it("asks for the Brains once: the picker reads the answer the bottom strip already asked for", async () => {
+    // Geçmiş asks for no list of Brains itself; the bottom strip's numbers at the HQ do (W2.1).
     const { user, count } = open("/live", replies);
     await headingIs("Geçmiş");
-    expect(count("GET /api/brains")).toBe(0);
+    await waitFor(() => expect(count("GET /api/brains")).toBe(1));
     await user.click(trigger());
     await screen.findByRole("listbox");
-    await waitFor(() => expect(count("GET /api/brains")).toBe(1));
+    expect(count("GET /api/brains")).toBe(1);
   });
 
   it("a press on the name inside the button closes it, once; Tab leaves it; the typed text is gone when it opens again", async () => {

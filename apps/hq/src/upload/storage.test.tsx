@@ -175,9 +175,9 @@ describe("a file the Brain refuses for storage", () => {
       new File(["Örnek iki"], "Örnek iki.txt", { lastModified: Date.UTC(2026, 10, 3) }),
     ]);
     const go = (await screen.findByRole("button", {
-      name: "Yüklemeyi başlat",
+      name: "Başlat",
     })) as HTMLButtonElement;
-    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
+    await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 20_000 });
     server.used = STORAGE_ALLOWANCE_BYTES;
     await user.click(go);
     expect(await screen.findAllByText("Depolama dolu: bu dosya eklenmedi.")).toHaveLength(2);
@@ -202,9 +202,9 @@ describe("a Brain that is full", () => {
       new File(["Örnek iki"], "Örnek iki.txt", { lastModified: Date.UTC(2026, 10, 3) }),
     ]);
     const go = (await screen.findByRole("button", {
-      name: "Yüklemeyi başlat",
+      name: "Başlat",
     })) as HTMLButtonElement;
-    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
+    await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 20_000 });
     await user.click(go);
     expect(await screen.findAllByText("Depolama dolu: bu dosya eklenmedi.")).toHaveLength(2);
     await waitFor(() => expect(queries.isFetching()).toBe(0));
@@ -223,9 +223,9 @@ describe("a Brain that is full", () => {
       new File(["Örnek iki"], "Örnek iki.txt", { lastModified: Date.UTC(2026, 10, 3) }),
     ]);
     const go = (await screen.findByRole("button", {
-      name: "Yüklemeyi başlat",
+      name: "Başlat",
     })) as HTMLButtonElement;
-    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
+    await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 20_000 });
     await user.click(go);
     await waitFor(() => expect(server.filePosts).toBe(2), { timeout: 20_000 });
   });

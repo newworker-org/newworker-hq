@@ -504,7 +504,7 @@ describe("Bekleyen", () => {
   it("shows the set's card in place of the old line and sends Onayla once, then the sentence of a 409", async () => {
     let sends = 0;
     const { user } = open(
-      "/today",
+      "/today?hepsi=1",
       withBrain({
         [FIRST]: [200, queueReply.parse({ items: [item], next: null, next_id: null })],
         [`GET ${base}/changes/${SET}`]: [
@@ -1164,7 +1164,9 @@ describe("the sheets", () => {
       [`GET ${base}/claims/${FACT}`]: [200, own],
     });
     expect(await screen.findByRole("button", { name: "Düzelt" })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Düzeltici'ye anlat" }));
+    // It lives in Daha: the foot holds four at most.
+    await user.click(screen.getByRole("button", { name: "Daha" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Düzeltici'ye anlat" }));
     expect(screen.getByRole("form", { name: "Düzeltici'ye anlat" })).toBeTruthy();
     await screen.findByRole("option", { name: "Fit" });
     expect((screen.getByLabelText("Alan") as HTMLSelectElement).value).toBe("F");
@@ -1174,8 +1176,8 @@ describe("the sheets", () => {
     screen.getByRole("button", { name: "Vazgeç" }).focus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("form", { name: "Düzeltici'ye anlat" })).toBeNull();
-    // The focus goes back to the button that opened it.
-    const opener = screen.getByRole("button", { name: "Düzeltici'ye anlat" });
+    // The focus goes back to the foot (Düzelt), never to the page, so the next Esc does not close the panel.
+    const opener = screen.getByRole("button", { name: "Düzelt" });
     await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 

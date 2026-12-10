@@ -14,7 +14,7 @@ import {
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 import type { Team } from "../../services/access/src/teams.js";
-import { readTeams } from "../../services/access/src/teams-file.js";
+import { readStuckMinutes, readTeams } from "../../services/access/src/teams-file.js";
 
 export const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const CONFIG_DIR = join(REPO_ROOT, "config");
@@ -192,6 +192,8 @@ export type Config = {
   types: TypeRow[];
   budgets: { scope: string; usd: number }[];
   teams: Team[];
+  /** config/teams.yaml's stuck_minutes: the file must name it (the service reads it at start). */
+  stuckMinutes: number;
   packages: PackageFile;
   danger: DangerFile;
 };
@@ -307,6 +309,7 @@ export function loadConfig(
     budgets: Object.entries(budgets.budgets).map(([scope, usd]) => ({ scope, usd })),
     // The workers config/teams.yaml names must have a card in workers/ or be marked planned.
     teams: readTeams(join(dir, "teams.yaml"), workersDir),
+    stuckMinutes: readStuckMinutes(join(dir, "teams.yaml")),
     packages,
     danger,
   };

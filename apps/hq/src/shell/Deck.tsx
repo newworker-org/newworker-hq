@@ -5,14 +5,19 @@
 //             same task has since done again (a step that failed and was tried again is not a problem).
 //             It reads only the latest lines the feed keeps, so it carries no count. A step carries
 //             its verb and its state, not a reason in words: the line says what it knows.
-//   Sırada    (waiting for its turn) is left out until the screen has a read for the queue (GET
-//             /api/queue is in the contract, not in the service). No tab, no number, nothing invented.
-// Left and right arrows, Home and End move between the tabs.
+//   Sırada    (W2.1) per worker, what waits for its turn or its money and the oldest wait (GET /api/queues).
+//   Ekipler   (W2.1) every team of the view, when the strip shows only six of them.
+// A tab whose read has not answered is left out. Left and right arrows, Home and End move between the tabs.
 
+import type { queueWait } from "@hq/contracts";
 import { type KeyboardEvent, useId, useRef, useState } from "react";
+import type { z } from "zod";
 import { workerWord } from "../ui/words.js";
+import { NeedsMark } from "../waiting/Item.js";
+import { age } from "../waiting/words.js";
 import type { LiveStep } from "./liveFeed.js";
 import { hhmm, stepLine } from "./stepLine.js";
+import { type StripTeam, teamLabel } from "./teams.js";
 import { isWaitNote, RUNNING_MS, type Wait, waitOf } from "./wait.js";
 import { waitingWords } from "./waitWords.js";
 import { ZoneButton } from "./ZoneButton.js";
@@ -51,6 +56,28 @@ export const PROBLEM_WORDS: Readonly<Record<string, string>> = {
 export const problemWord = (step: LiveStep): string =>
   (step.reason ? PROBLEM_WORDS[step.reason] : undefined) ?? STATE_WORD[step.state];
 
+const line = "flex h-row items-center gap-3 border-b border-grey-2 px-gutter last:border-b-0";
+
+/** What a team's square means, said on hover. */
+export const TEAM_STATE_WORD: Record<StripTeam["state"], string> = {
+  person: "Sizi bekliyor",
+  working: "Çalışıyor",
+  idle: "Boşta",
+};
+
+/** A team's square, one meaning each: yellow while it works or waits for you (alive), hollow when idle. */
+export function TeamMark({ team }: { team: Pick<StripTeam, "state"> }) {
+  return (
+    <span title={TEAM_STATE_WORD[team.state]} className="flex flex-none">
+      {team.state === "idle" ? (
+        <i aria-hidden="true" className="block size-square flex-none border border-grey-5" />
+      ) : (
+        <NeedsMark />
+      )}
+    </span>
+  );
+}
+
 function Line({ step, reason = false }: { step: LiveStep; reason?: boolean }) {
   return (
     <>
@@ -65,11 +92,38 @@ function Line({ step, reason = false }: { step: LiveStep; reason?: boolean }) {
   );
 }
 
-const TABS = [
+const ALL_TABS = [
   ["now", "Şimdi"],
+  ["queued", "Sırada"],
   ["stops", "Sorunlar"],
+  ["teams", "Ekipler"],
 ] as const;
-type Tab = (typeof TABS)[number][0];
+export type DeckTab = (typeof ALL_TABS)[number][0];
+
+export type QueueWait = z.infer<typeof queueWait>;
+
+/** One worker's wait: what is queued or waits for its money, and since when (the older of the two). */
+export type Waiting = { worker: string; n: number; since: string | null };
+
+/** The queues that hold something for their turn or their money, the longest wait first. */
+export function waitingNow(queues: readonly QueueWait[]): Waiting[] {
+  const older = (a: string | null, b: string | null) =>
+    a === null ? b : b === null ? a : a < b ? a : b;
+  return queues
+    .map((q) => ({
+      worker: q.worker,
+      n: q.queued + q.money,
+      since: older(q.queued_since, q.money_since),
+    }))
+    .filter((w) => w.n > 0)
+    .sort((a, b) => (a.since ?? "~").localeCompare(b.since ?? "~"));
+}
+
+/** The system's wait in one line: how many wait and the oldest of them ("14 · en eski 2 dk"). */
+export function queuedSum(queues: readonly QueueWait[]): { n: number; oldest: string | null } {
+  const list = waitingNow(queues);
+  return { n: list.reduce((sum, w) => sum + w.n, 0), oldest: list[0]?.since ?? null };
+}
 
 /** The newest step of each task that took a step within RUNNING_MS. `steps` is newest first. */
 export function workingNow(steps: readonly LiveStep[], now: number): LiveStep[] {
@@ -108,6 +162,10 @@ export function Deck({
   now = Date.now(),
   failed = null,
   wait,
+  queues,
+  teams,
+  tab: shownTab,
+  onTab,
 }: {
   steps: readonly LiveStep[];
   now?: number;
@@ -115,14 +173,37 @@ export function Deck({
   failed?: unknown;
   /** The strip's own answer, so both name one reason; worked out here when the deck stands alone. */
   wait?: Pick<Wait, "reason">;
+  /** GET /api/queues; no Sırada tab until it answers. */
+  queues?: readonly QueueWait[] | undefined;
+  /** Every team of the view; the Ekipler tab only when the strip could not show them all. */
+  teams?: readonly StripTeam[] | undefined;
+  /** The tab, when the strip chooses it (a press on a count opens its list). */
+  tab?: DeckTab;
+  onTab?: (tab: DeckTab) => void;
 }) {
-  const [tab, setTab] = useState<Tab>("now");
+  const [ownTab, setOwnTab] = useState<DeckTab>("now");
+  const TABS = ALL_TABS.filter(
+    ([key]) =>
+      (key !== "queued" || queues !== undefined) && (key !== "teams" || teams !== undefined),
+  );
+  const wanted = shownTab ?? ownTab;
+  const tab: DeckTab = TABS.some(([key]) => key === wanted) ? wanted : "now";
+  const setTab = (next: DeckTab) => {
+    setOwnTab(next);
+    onTab?.(next);
+  };
+  const waiting = queues === undefined ? [] : waitingNow(queues);
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   const working = workingNow(steps, now);
   const stops = stopped(steps);
   const reason = (wait ?? waitOf(steps, now, failed)).reason;
-  const count: Record<Tab, number | null> = { now: working.length, stops: null };
+  const count: Record<DeckTab, number | null> = {
+    now: working.length,
+    queued: waiting.reduce((sum, w) => sum + w.n, 0),
+    stops: null,
+    teams: teams?.length ?? null,
+  };
   const move = (event: KeyboardEvent) => {
     const at = TABS.findIndex(([key]) => key === tab);
     const to =
@@ -163,7 +244,7 @@ export function Deck({
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-0 flex-col">
       <div className="flex h-row flex-none items-center border-b border-grey-2 pr-2 pl-gutter">
         <div
           ref={list}
@@ -206,6 +287,34 @@ export function Deck({
               ? empty(waitingWords("offline"))
               : empty("Şu an çalışan bir iş yok.", reason ? waitingWords(reason) : undefined)))}
         {tab === "stops" && (rows(stops, true) ?? empty("Durmuş ya da olmamış bir iş yok."))}
+        {tab === "queued" &&
+          (waiting.length === 0 ? (
+            empty("Sırada bekleyen bir iş yok.")
+          ) : (
+            <ol aria-label="Sırada" className="grid">
+              {waiting.slice(0, DECK_LINES).map((w) => (
+                <li key={w.worker} className={line}>
+                  <span className="flex-none font-medium">{workerWord(w.worker)}</span>
+                  <span className="num text-grey-6">{w.n} sırada</span>
+                  {w.since && (
+                    <span className="num ml-auto flex-none text-grey-5">
+                      en eski {age(w.since, new Date(now))}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          ))}
+        {tab === "teams" && teams !== undefined && (
+          <ol aria-label="Bütün ekipler" className="grid">
+            {teams.map((team) => (
+              <li key={team.key} className={line}>
+                <TeamMark team={team} />
+                <span className="min-w-0 truncate">{teamLabel(team)}</span>
+              </li>
+            ))}
+          </ol>
+        )}
       </div>
     </div>
   );

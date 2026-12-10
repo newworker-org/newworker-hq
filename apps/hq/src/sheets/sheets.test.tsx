@@ -10,6 +10,7 @@ import { place } from "../map/place.js";
 import { sampleMap } from "../map/sample.js";
 import { brain } from "../test/fixtures.js";
 import { later, open, type Replies, signedIn } from "../test/open.js";
+import { runs } from "./run.js";
 
 const drawn = vi.hoisted(() => ({ events: null as MapEvents | null }));
 vi.mock("../map/BrainMap.js", () => ({
@@ -191,7 +192,7 @@ describe("Aç and the thing sheet", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(within(side()).getByText(BODY)).toBeTruthy();
     // Geri: the bilgi, then the thing
-    await page.user.click(within(side()).getByRole("button", { name: /Örnek Kimya/ }));
+    await page.user.click(within(side()).getByRole("button", { name: /^Geri: / }));
     expect(await within(panel).findByText("Örnek bilgi 1")).toBeTruthy();
   });
 
@@ -1138,6 +1139,45 @@ describe("the report links of the thing sheet", () => {
     expect(within(side()).getByText(/Şirket ·/)).toBeTruthy();
   });
 
+  it("never says less than the topic's card: three numbers, the whole lead and the ties before the facts", async () => {
+    const long = `${"Örnek Kimya'nın dört deposu var ve hepsi Marmara'da. ".repeat(6)}Son cümle burada.`;
+    await openThing({
+      [`${base}/things/${kimya.id}`]: [
+        200,
+        thing([ref(1), ref(2)], {
+          report: { ...view, body: { ...view.body, lead: { text: long, claims: [] } } },
+          ties: [
+            {
+              claim_id: TIE,
+              relation: "tedarikçisi",
+              other: { id: uuid(4243), name: "Örnek Gıda" },
+            },
+          ],
+          open_questions: [
+            { question_code: "M1", label: "Örnek soru bir?" },
+            { question_code: "M2", label: "Örnek soru iki?" },
+          ],
+        }),
+      ],
+    });
+    const panel = side();
+    const numbers = (await within(panel).findByText(/\d bilgi$/)).closest("p") as HTMLElement;
+    expect(numbers.textContent).toContain("1 bağ");
+    expect(numbers.textContent).toContain("2 açık soru");
+    // The whole lead, its last words too: nothing is cut behind a "more".
+    expect(within(panel).getByText(/Son cümle burada\.$/)).toBeTruthy();
+    // The ties come before the facts and the queue.
+    const tie = within(panel).getByRole("button", { name: /Örnek Gıda/ });
+    const queue = within(panel).getByRole("button", { name: "Taslakları sırayla bak · 2" });
+    const firstFact = within(panel).getByRole("button", { name: /Örnek bilgi 1/ });
+    expect(tie.compareDocumentPosition(queue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      queue.compareDocumentPosition(firstFact) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Each fact's square says its trust on hover.
+    expect(firstFact.querySelector("[title]")?.getAttribute("title")).toBe("Onaysız");
+  });
+
   it("without a report: Rapor sayfası goes to the same page", async () => {
     await openThing({ [`${base}/things/${kimya.id}`]: [200, thing([])] });
     const link = await within(side()).findByRole("link", { name: "Rapor sayfası" });
@@ -1267,5 +1307,420 @@ describe("the sheet in its new order (W5.1)", () => {
     await page.user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(within(side()).getByText("Örnek Kimya bilgisi 2.")).toBeTruthy();
+  });
+});
+
+describe("Sırayla bak (W5.2)", () => {
+  // Ten drafts and two checked facts of one topic: the queue walks the drafts only, in the sheet's order.
+  const rows = [
+    ...Array.from({ length: 10 }, (_, i) => ({ ...ref(i + 1), id: uuid(9100 + i + 1) })),
+    { ...ref(11, "fact", "Örnek denetlenmiş 11", "checked"), id: uuid(9111) },
+    { ...ref(12, "fact", "Örnek denetlenmiş 12", "checked"), id: uuid(9112) },
+  ];
+  const fact = (n: number) =>
+    claim({
+      id: uuid(9100 + n),
+      trust: n > 10 ? "checked" : "draft",
+      body: `Örnek Kimya taslağı ${n}.`,
+      about: { id: kimya.id, name: "Örnek Kimya" },
+    });
+  async function openQueue() {
+    const replies: Replies = {
+      [`${base}/things/${kimya.id}`]: [200, thing(rows)],
+      [`${base}/records/${RECORD}`]: [200, record],
+    };
+    for (let n = 1; n <= 12; n++) replies[`${base}/claims/${uuid(9100 + n)}`] = [200, fact(n)];
+    const page = await openThing(replies);
+    const start = await within(side()).findByRole("button", {
+      name: "Taslakları sırayla bak · 10",
+    });
+    start.focus();
+    await page.user.keyboard("{Enter}");
+    await within(side()).findByText("Örnek Kimya taslağı 1.");
+    return page;
+  }
+  afterEach(() => runs.reset());
+
+  it("walks ten drafts with the keyboard alone, shows the place, and returns to the topic past the last", async () => {
+    const page = await openQueue();
+    expect(within(side()).getByRole("navigation", { name: "Sırayla bak: 1 / 10" })).toBeTruthy();
+    expect(within(side()).getByText("Sıra 1 / 10")).toBeTruthy();
+    for (let n = 2; n <= 10; n++) {
+      await page.user.keyboard("{ArrowRight}");
+      expect(await within(side()).findByText(`Örnek Kimya taslağı ${n}.`)).toBeTruthy();
+      expect(within(side()).getByText(`Sıra ${n} / 10`)).toBeTruthy();
+    }
+    await page.user.keyboard("{ArrowLeft}");
+    expect(await within(side()).findByText("Sıra 9 / 10")).toBeTruthy();
+    await page.user.keyboard("{ArrowRight}{ArrowRight}");
+    // Past the last draft: back on the topic's sheet, and the checked facts were never in the queue.
+    expect(
+      await within(side()).findByRole("button", { name: "Taslakları sırayla bak · 10" }),
+    ).toBeTruthy();
+    expect(runs.get()).toBeNull();
+  });
+
+  it("Esc leaves the queue for the topic's sheet and keeps the side panel open", async () => {
+    const page = await openQueue();
+    await page.user.keyboard("{ArrowRight}");
+    await within(side()).findByText("Sıra 2 / 10");
+    await page.user.keyboard("{Escape}");
+    expect(
+      await within(side()).findByRole("button", { name: "Taslakları sırayla bak · 10" }),
+    ).toBeTruthy();
+    expect(runs.get()).toBeNull();
+  });
+
+  it("Sıradan çık does the same", async () => {
+    const page = await openQueue();
+    await page.user.click(within(side()).getByRole("button", { name: "Sıradan çık" }));
+    expect(
+      await within(side()).findByRole("button", { name: "Taslakları sırayla bak · 10" }),
+    ).toBeTruthy();
+  });
+
+  it("Kapat ends the queue: Esc and the arrows then leave the closed panel closed", async () => {
+    const page = await openQueue();
+    await page.user.click(within(side()).getByRole("button", { name: "Paneli kapat" }));
+    expect(runs.get()).toBeNull();
+    (document.activeElement as HTMLElement | null)?.blur();
+    await page.user.keyboard("{Escape}{ArrowRight}");
+    const aside = document.querySelector('aside[aria-label="Yan panel"]');
+    expect(aside?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("back to the topic by the back line ends the queue: a draft opened from the list is a plain visit", async () => {
+    const page = await openQueue();
+    await page.user.keyboard("{ArrowRight}");
+    await within(side()).findByText("Sıra 2 / 10");
+    // The back line first holds the first draft (a plain visit now: no place shown), then the topic.
+    await page.user.click(within(side()).getByRole("button", { name: /^Geri: / }));
+    await within(side()).findByText("Örnek Kimya taslağı 1.");
+    expect(within(side()).queryByText(/^Sıra \d/)).toBeNull();
+    await page.user.click(within(side()).getByRole("button", { name: /^Geri: / }));
+    await page.user.click(await within(side()).findByRole("button", { name: /Örnek bilgi 4/ }));
+    await within(side()).findByText("Örnek Kimya taslağı 4.");
+    expect(runs.get()).toBeNull();
+    expect(within(side()).queryByText(/^Sıra \d/)).toBeNull();
+  });
+
+  it("a topic with no draft offers no queue", async () => {
+    await openThing({ [`${base}/things/${kimya.id}`]: [200, thing(rows.slice(10))] });
+    await within(side()).findByText("Örnek denetlenmiş 11");
+    expect(within(side()).queryByRole("button", { name: /sırayla bak/ })).toBeNull();
+  });
+});
+
+const respondJson = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status });
+
+describe("a fact's acts (W5.3)", () => {
+  const ACTS = `${base}/claims/${FACT}/acts`;
+  const POST_ACT = `POST /api/brains/${SLUG}/claims/${FACT}/acts`;
+  const ALL_OPEN = `GET /api/queue?state=open&brain=${SLUG}&limit=50`;
+  const ACT_ID = uuid(9401);
+  const UNDO = `POST /api/brains/${SLUG}/claims/${FACT}/acts/${ACT_ID}/undo`;
+  const me = { id: uuid(9402), name: "Örnek Kişi" };
+  const rests = (more: object = {}) => ({
+    rests: {
+      answers: { used: 3, seen: 5, mine: [] },
+      reports: [
+        {
+          id: uuid(9403),
+          scope: "thing",
+          scope_key: kimya.id,
+          edition: 2,
+          room: false,
+          written_at: "2026-12-09T10:00:00+03:00",
+          used: true,
+          frozen: false,
+          lines: 2,
+        },
+      ],
+      outputs: [],
+      card_fields: [{ group: "who", label: "Kuruluş yılı" }],
+      facts: [{ id: uuid(9404), short: "Örnek Kimya'nın yenileme tarihi" }],
+      hidden: 0,
+      fix: { answers: 3, reports: 1, outputs: 0, card_fields: 1, facts: 1, items: 0 },
+      ...more,
+    },
+  });
+  const act = (body: Record<string, unknown>, more: object = {}) => ({
+    id: ACT_ID,
+    act: body.act,
+    reason: body.reason ?? null,
+    true_to: body.true_to ?? null,
+    from_thing: null,
+    to_thing: null,
+    by: me,
+    at: "2026-12-10T20:00:00+03:00",
+    undone: null,
+    undoable: true,
+    ...more,
+  });
+
+  // A small server: the acts list grows with each act, Geri al marks it undone, the fact changes with them.
+  function server(first = claim({ trust: "draft" }), more: Replies = {}) {
+    let acts: ReturnType<typeof act>[] = [];
+    let fact = first;
+    const replies: Replies = {
+      [`${base}/things/${kimya.id}`]: [200, thing([{ ...ref(1), id: FACT }])],
+      [`${base}/claims/${FACT}`]: () => respondJson(200, fact),
+      [`${base}/records/${RECORD}`]: [200, record],
+      [ACTS]: () => respondJson(200, { acts }),
+      [`${base}/claims/${FACT}/rests`]: [200, rests()],
+      [ALL_OPEN]: [200, { items: [], next: null }],
+      [POST_ACT]: (init) => {
+        const body = JSON.parse(String(init?.body));
+        const made = act(
+          body,
+          body.act === "move"
+            ? {
+                from_thing: { id: kimya.id, name: "Örnek Kimya" },
+                to_thing: {
+                  id: body.thing_id,
+                  name: sampleMap.things.find((t) => t.id === body.thing_id)?.name ?? "",
+                },
+              }
+            : {},
+        );
+        acts = [made, ...acts.map((a) => ({ ...a, undoable: false }))];
+        if (body.act === "confirm") fact = claim({ trust: "confirmed" });
+        if (body.act === "wrong" && body.reason !== "no_longer_true")
+          fact = claim({ trust: "draft", state: "rejected" });
+        if (body.true_to) fact = claim({ trust: "draft", true_to: body.true_to });
+        return respondJson(201, { act: made });
+      },
+      [UNDO]: () => {
+        const [head, ...rest] = acts;
+        const back = {
+          ...head,
+          undone: { by: me, at: "2026-12-10T20:01:00+03:00" },
+          undoable: false,
+        };
+        acts = [back as unknown as ReturnType<typeof act>, ...rest];
+        fact = first;
+        return respondJson(200, { act: back });
+      },
+      ...more,
+    };
+    return replies;
+  }
+  async function openFact(replies: Replies) {
+    const page = await openThing(replies);
+    await page.user.click(await within(side()).findByRole("button", { name: /Örnek bilgi 1/ }));
+    await within(side()).findByText(BODY);
+    return page;
+  }
+  it("Onayla lands, shows in Geçmişi, and Geri al takes it back", async () => {
+    const page = await openFact(server());
+    const panel = side();
+    await page.user.click(within(panel).getByRole("button", { name: "Onayla" }));
+    expect((await within(panel).findByRole("status")).textContent).toContain("Onaylandı.");
+    expect(page.calls.find((c) => c.call === POST_ACT)?.body).toEqual({ act: "confirm" });
+    const history = within(panel).getByRole("region", { name: "Geçmişi" });
+    await within(history).findByText("Onaylandı");
+    // Confirmed: Onayla is no longer offered, and Güven says who and when.
+    await waitFor(() => expect(within(panel).queryByRole("button", { name: "Onayla" })).toBeNull());
+    expect(
+      await within(within(panel).getByRole("region", { name: "Güven" })).findByText(
+        "Onaylayan: Örnek Kişi · 10.12.2026",
+      ),
+    ).toBeTruthy();
+    await page.user.click(within(history).getByRole("button", { name: "Geri al" }));
+    await within(history).findByText("Geri alındı");
+    expect(page.calls.some((c) => c.call === UNDO)).toBe(true);
+    expect(await within(panel).findByRole("button", { name: "Onayla" })).toBeTruthy();
+  });
+
+  it("Y confirms and Z takes it back, by the keys of the app's key map, with the focus in the panel", async () => {
+    const page = await openFact(server());
+    // With the focus on the page, the page's own keys stay its own.
+    (document.activeElement as HTMLElement | null)?.blur();
+    await page.user.keyboard("y");
+    expect(page.calls.some((c) => c.call === POST_ACT)).toBe(false);
+    side().focus();
+    await page.user.keyboard("y");
+    await within(side()).findByRole("status");
+    await waitFor(() => expect(page.calls.some((c) => c.call === POST_ACT)).toBe(true));
+    await within(within(side()).getByRole("region", { name: "Geçmişi" })).findByText("Onaylandı");
+    side().focus();
+    await page.user.keyboard("z");
+    await waitFor(() => expect(page.calls.some((c) => c.call === UNDO)).toBe(true));
+  });
+
+  it("Yanlış offers three reasons; misread removes the fact, and Geri al is the foot's one act", async () => {
+    const page = await openFact(server());
+    const panel = side();
+    await page.user.click(within(panel).getByRole("button", { name: "Yanlış" }));
+    const form = within(panel).getByRole("region", { name: "Yanlış" });
+    for (const reason of ["Kaynak yanlış okunmuş", "Kaynağın kendisi yanlış", "Artık doğru değil"])
+      expect(within(form).getByRole("button", { name: reason })).toBeTruthy();
+    // What the fix would touch, before it lands.
+    expect(within(form).getByText(/3 cevap yeniden yazılır/)).toBeTruthy();
+    // No Kaldır before a reason is chosen.
+    expect(within(form).queryByRole("button", { name: "Kaldır" })).toBeNull();
+    await page.user.click(within(form).getByRole("button", { name: "Kaynak yanlış okunmuş" }));
+    await page.user.click(within(form).getByRole("button", { name: "Kaldır" }));
+    expect(page.calls.find((c) => c.call === POST_ACT)?.body).toEqual({
+      act: "wrong",
+      reason: "misread",
+    });
+    await within(panel).findByText("Reddedildi");
+    const foot = within(panel).getByText("Kaldırılan bilgi geçmişte durur.")
+      .parentElement as HTMLElement;
+    expect(within(panel).queryByRole("button", { name: "Düzelt" })).toBeNull();
+    await within(within(panel).getByRole("region", { name: "Geçmişi" })).findByText(
+      "Yanlış: kaynak yanlış okunmuş",
+    );
+    await page.user.click(within(foot).getByRole("button", { name: "Geri al" }));
+    await waitFor(() => expect(page.calls.some((c) => c.call === UNDO)).toBe(true));
+    expect(await within(panel).findByRole("button", { name: "Düzelt" })).toBeTruthy();
+  });
+
+  it("Yanlış, no longer true, asks the last day it was true and makes it old", async () => {
+    const page = await openFact(server());
+    const panel = side();
+    await page.user.click(within(panel).getByRole("button", { name: "Yanlış" }));
+    const form = within(panel).getByRole("region", { name: "Yanlış" });
+    await page.user.click(within(form).getByRole("button", { name: "Artık doğru değil" }));
+    await page.user.type(
+      within(form).getByRole("textbox", { name: /Hangi güne kadar/ }),
+      "31.10.2026",
+    );
+    await page.user.click(within(form).getByRole("button", { name: "Eski yap" }));
+    expect(page.calls.find((c) => c.call === POST_ACT)?.body).toEqual({
+      act: "wrong",
+      reason: "no_longer_true",
+      true_to: "2026-10-31",
+    });
+    await within(within(panel).getByRole("region", { name: "Geçmişi" })).findByText(
+      "Artık doğru değil: 31.10.2026 tarihine kadar doğruydu",
+    );
+  });
+
+  it("Esc lets go of the Yanlış form first and keeps the panel open, the focus back on Düzelt", async () => {
+    const page = await openFact(server());
+    const panel = side();
+    await page.user.click(within(panel).getByRole("button", { name: "Yanlış" }));
+    expect(within(panel).getByRole("region", { name: "Yanlış" })).toBeTruthy();
+    await page.user.keyboard("{Escape}");
+    expect(within(panel).queryByRole("region", { name: "Yanlış" })).toBeNull();
+    expect(panel.getAttribute("aria-hidden")).toBe("false");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Düzelt" })),
+    );
+  });
+
+  it("Eski from the menu takes a day, and a bad day is said, not sent", async () => {
+    const page = await openFact(server());
+    const panel = side();
+    await page.user.click(within(panel).getByRole("button", { name: "Daha" }));
+    await page.user.click(await screen.findByRole("menuitem", { name: /^Eski/ }));
+    const form = within(panel).getByRole("region", { name: /^Eski/ });
+    const box = within(form).getByRole("textbox", { name: /Hangi güne kadar/ });
+    await page.user.type(box, "2026-10-31");
+    await page.user.click(within(form).getByRole("button", { name: "Eski yap" }));
+    expect(page.calls.some((c) => c.call === POST_ACT)).toBe(false);
+    await page.user.clear(box);
+    await page.user.type(box, "31.10.2026");
+    await page.user.click(within(form).getByRole("button", { name: "Eski yap" }));
+    expect(page.calls.find((c) => c.call === POST_ACT)?.body).toEqual({
+      act: "close",
+      true_to: "2026-10-31",
+    });
+    const history = within(panel).getByRole("region", { name: "Geçmişi" });
+    await within(history).findByText("Eski: 31.10.2026 tarihine kadar doğruydu");
+    await page.user.click(within(history).getByRole("button", { name: "Geri al" }));
+    await within(history).findByText("Geri alındı");
+  });
+
+  it("Başka konuya taşı lists the Brain's topics and sends the one pressed", async () => {
+    const page = await openFact(server());
+    const panel = side();
+    await page.user.click(within(panel).getByRole("button", { name: "Daha" }));
+    await page.user.click(await screen.findByRole("menuitem", { name: "Başka konuya taşı" }));
+    const form = within(panel).getByRole("region", { name: "Başka konuya taşı" });
+    const other = sampleMap.things.find((t) => t.id !== kimya.id) as { id: string; name: string };
+    await page.user.type(within(form).getByRole("textbox", { name: /Hangi konuya/ }), other.name);
+    await page.user.click(
+      within(form).getAllByRole("button", { name: other.name })[0] as HTMLElement,
+    );
+    expect(page.calls.find((c) => c.call === POST_ACT)?.body).toEqual({
+      act: "move",
+      thing_id: other.id,
+    });
+    const history = within(panel).getByRole("region", { name: "Geçmişi" });
+    await within(history).findByText(`Örnek Kimya konusundan ${other.name} konusuna taşındı`);
+    await page.user.click(within(history).getByRole("button", { name: "Geri al" }));
+    await within(history).findByText("Geri alındı");
+  });
+
+  it("Buna dayananlar shows the answers, report lines, card fields and facts resting on it", async () => {
+    await openFact(server());
+    const block = await within(side()).findByRole("region", { name: "Buna dayananlar" });
+    // Counts are words, not buttons: the read gives no list behind them.
+    expect(
+      within(block).getByText("3 cevap · 2 rapor satırı · şirket kartında 1 alan"),
+    ).toBeTruthy();
+    expect(within(block).queryByRole("button", { name: /cevap/ })).toBeNull();
+    expect(
+      within(block).getByRole("button", { name: "Örnek Kimya'nın yenileme tarihi" }),
+    ).toBeTruthy();
+  });
+
+  it("draws no Buna dayananlar block when nothing rests on the fact", async () => {
+    const none = {
+      rests: {
+        answers: { used: 0, seen: 0, mine: [] },
+        reports: [],
+        outputs: [],
+        card_fields: [],
+        facts: [],
+        hidden: 0,
+        fix: { answers: 0, reports: 0, outputs: 0, card_fields: 0, facts: 0, items: 0 },
+      },
+    };
+    await openFact(server(undefined, { [`${base}/claims/${FACT}/rests`]: [200, none] }));
+    await within(side()).findByRole("region", { name: "Güven" });
+    expect(within(side()).queryByRole("region", { name: "Buna dayananlar" })).toBeNull();
+  });
+
+  it("a refused Onayla says why and reads the fact again", async () => {
+    const page = await openFact(server(undefined, { [POST_ACT]: [409, { error: "own_fact" }] }));
+    const panel = side();
+    const reads = page.count(`${base}/claims/${FACT}`);
+    await page.user.click(within(panel).getByRole("button", { name: "Onayla" }));
+    expect((await within(panel).findByRole("alert")).textContent).toContain("Onaylanamadı.");
+    await waitFor(() => expect(page.count(`${base}/claims/${FACT}`)).toBeGreaterThan(reads));
+  });
+
+  it("with an open Bekleyen item, the foot's one move opens it; Onayla and Yanlış are not drawn", async () => {
+    const item = {
+      id: uuid(9405),
+      kind: "approve",
+      title: "Örnek onay",
+      state: "open",
+      created_at: "2026-12-09T10:00:00+03:00",
+      brain: { slug: SLUG, name: "Örnek Danışmanlık" },
+      points_at: { type: "claim", id: FACT },
+    };
+    const page = await openFact(
+      server(undefined, { [ALL_OPEN]: [200, { items: [item], next: null }] }),
+    );
+    const panel = side();
+    await within(panel).findByText(/Bekleyen'de bir karar bekliyor/);
+    const to = `/today?beyin=${SLUG}&is=${item.id}`;
+    expect(within(panel).getAllByRole("link", { name: "Bekleyen'de aç" })).toHaveLength(1);
+    expect(within(panel).getByRole("link", { name: "Bekleyen'de aç" }).getAttribute("href")).toBe(
+      to,
+    );
+    expect(within(panel).queryByRole("button", { name: "Onayla" })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: "Yanlış" })).toBeNull();
+    // Their keys do nothing either.
+    side().focus();
+    await page.user.keyboard("yw");
+    expect(within(panel).queryByRole("region", { name: "Yanlış" })).toBeNull();
+    expect(page.calls.some((c) => c.call === POST_ACT)).toBe(false);
   });
 });

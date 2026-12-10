@@ -1,7 +1,7 @@
 // GET /api/teams and GET /api/teams/:team/tasks, signed in to the database as hq_access.
 // The tests use a team of their own, whose workers no other test uses, so counts are exact.
 
-import { teamsReply, teamTasksReply } from "@hq/contracts";
+import { apiError, brainTeamsReply, teamsReply, teamTasksReply } from "@hq/contracts";
 import pg from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
 import { TEAM_COUNTS_SQL, teamCounts } from "../../src/data/teams.js";
@@ -403,6 +403,110 @@ describe("running and queued", () => {
         running: 1,
         queued: 1,
       });
+    } finally {
+      await h.end();
+    }
+  });
+});
+
+describe("GET /api/brains/:slug/teams (CA1)", () => {
+  const OURS = unique("ornek-wo");
+  const CREW = unique("ornek-wy");
+  const SALES = unique("ornek-wz");
+  const BRAIN_TEAMS = (customer: string): Team[] => [
+    { key: `${KEY}-o`, mark: "OO", name: "Örnek bizim", starts_on: ["hand"], steps: [step(OURS)] },
+    {
+      key: `${KEY}-y`,
+      mark: "OY",
+      name: "Örnek ekip her yerde",
+      starts_on: ["upload"],
+      steps: [step(CREW)],
+      brains: "all",
+    },
+    {
+      key: `${KEY}-z`,
+      mark: "OZ",
+      name: "Satış ekibi",
+      starts_on: ["hand", "meeting"],
+      steps: [step(CREW), step(SALES)],
+      brains: [customer],
+    },
+  ];
+  const brainOf = async (kind: "company" | "own") =>
+    kind === "own"
+      ? ((
+          await asOwner<{ id: string; slug: string }>(
+            "select id::text, slug from brain where kind = 'own'",
+          )
+        )[0] ?? null)
+      : (
+          await asOwner<{ id: string; slug: string }>(
+            "insert into brain (slug, name, kind, state) values ($1, 'Örnek Tekstil', 'company', 'customer') returning id::text, slug",
+            [unique("ornek-tekstil")],
+          )
+        )[0];
+  const root = (worker: string, state: string, brainId: string) =>
+    task(worker, state, new Date().toISOString(), brainId);
+
+  it("lists the Brain's teams, the jobs each can start and its open jobs in this Brain only", async () => {
+    const customer = await brainOf("company");
+    const other = await brainOf("company");
+    const own = await brainOf("own");
+    if (!customer || !other || !own) throw new Error("the seed makes our own Brain");
+    // Two open jobs of the sales team in the customer's Brain, one by its crew worker (CREW is in both teams).
+    await root(SALES, "queued", customer.id);
+    const crewJob = await root(CREW, "done", customer.id);
+    await asOwner(
+      "insert into task (worker, trigger, state, brain_id, parent_id) values ($1, 'hand', 'running', $2, $3)",
+      [OURS, customer.id, crewJob],
+    );
+    // Not counted: an ended job, a job in another Brain, a job of a step that is not a first task.
+    await root(SALES, "done", customer.id);
+    await root(SALES, "queued", other.id);
+    await root(CREW, "queued", other.id);
+    const h = harness(devSettings(founder), { teams: BRAIN_TEAMS(customer.slug) });
+    try {
+      const of = async (slug: string) => {
+        const r = await h.call(`/api/brains/${slug}/teams`);
+        expect(r.status, JSON.stringify(r.json)).toBe(200);
+        return brainTeamsReply.parse(r.json).teams;
+      };
+      expect(await of(customer.slug)).toEqual([
+        {
+          key: `${KEY}-y`,
+          mark: "OY",
+          name: "Örnek ekip her yerde",
+          starts: ["upload"],
+          open_jobs: 1,
+        },
+        {
+          key: `${KEY}-z`,
+          mark: "OZ",
+          name: "Satış ekibi",
+          starts: ["hand", "meeting"],
+          open_jobs: 2,
+        },
+      ]);
+      // Another Brain: only the crew every Brain has.
+      expect(await of(other.slug)).toEqual([
+        {
+          key: `${KEY}-y`,
+          mark: "OY",
+          name: "Örnek ekip her yerde",
+          starts: ["upload"],
+          open_jobs: 1,
+        },
+      ]);
+      // Our own Brain: our team (left without `brains`) and the crew, not the customer's team.
+      expect((await of(own.slug)).map((t) => [t.key, t.open_jobs])).toEqual([
+        [`${KEY}-o`, 0],
+        [`${KEY}-y`, 0],
+      ]);
+      for (const slug of ["ornek-yok-boyle-beyin", "Örnek"]) {
+        const r = await h.call(`/api/brains/${encodeURIComponent(slug)}/teams`);
+        expect(r.status).toBe(404);
+        expect(apiError.parse(r.json).error).toBe("not_found");
+      }
     } finally {
       await h.end();
     }

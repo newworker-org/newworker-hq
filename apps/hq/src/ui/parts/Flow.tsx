@@ -95,7 +95,8 @@ export const folds = (state: FlowState) =>
   state === "running" || state === "waiting" || state === "stuck";
 
 function Steps({ steps, at, state }: { steps: FlowStep[]; at: number; state: FlowState }) {
-  const moving = state === "running" || state === "waiting";
+  // Only a job that moves blinks; one that waits says what for, in the middle.
+  const moving = state === "running";
   return (
     <ol aria-label="Adımlar" className="grid content-start py-6">
       {steps.map((step, i) => {
@@ -289,7 +290,7 @@ export function FlowPanel({
         <div className="min-h-0 overflow-y-auto border-r border-grey-2">
           <Steps steps={steps} at={at} state={state} />
         </div>
-        <div className="grid min-h-0 content-start gap-4 overflow-y-auto px-10 py-8">
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-10 py-8">
           <h3 className="text-title font-medium">{question}</h3>
           {sub && <p className="text-grey-6">{sub}</p>}
           {now && (
@@ -303,7 +304,8 @@ export function FlowPanel({
             </p>
           )}
           {children && (
-            <div className="mt-2 grid content-start justify-items-start gap-4">{children}</div>
+            // A column, so one child may take the rest of the height (Ekle's drop target, with flex-1).
+            <div className="mt-2 flex flex-1 flex-col items-start gap-4">{children}</div>
           )}
         </div>
         <aside className="min-h-0 overflow-y-auto border-l border-grey-2 p-6">
@@ -357,7 +359,12 @@ function foldTarget(job?: string): Element | null {
 /** Shrinks the box into the tile in 320 (--nw-panel), then calls done. No motion when asked for none. */
 function shrinkInto(box: HTMLElement | null, job: string | undefined, done: () => void) {
   const to = foldTarget(job)?.getBoundingClientRect();
-  if (!box || !to || matchMedia("(prefers-reduced-motion: reduce)").matches || !box.animate)
+  if (
+    !box ||
+    !to ||
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
+    !box.animate
+  )
     return done();
   const from = box.getBoundingClientRect();
   const dx = to.left + to.width / 2 - (from.left + from.width / 2);

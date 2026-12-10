@@ -237,6 +237,12 @@ describe("config/teams.yaml", () => {
   const refused = (change: (text: string) => string, message: RegExp) =>
     expect(() => loadConfig(dirWith(change))).toThrow(message);
 
+  it("must name stuck_minutes, a whole number above 0 (CA3)", () => {
+    expect(loadConfig().stuckMinutes).toBe(10);
+    refused((t) => t.replace("stuck_minutes: 10", ""), /stuck_minutes/);
+    refused((t) => t.replace("stuck_minutes: 10", "stuck_minutes: 0"), /not valid/);
+  });
+
   it("has the four teams, with their marks, in order", () => {
     const { teams } = loadConfig();
     expect(teams.map((t) => `${t.mark} ${t.name}`)).toEqual([
