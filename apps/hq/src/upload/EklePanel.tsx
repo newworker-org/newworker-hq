@@ -10,6 +10,7 @@ import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "rea
 import type { z } from "zod";
 import { api } from "../api/client.js";
 import { batchesQuery, useAsked } from "../api/queries.js";
+import { useJobs } from "../shell/jobs.js";
 import { useLiveState } from "../shell/liveFeed.js";
 import { useBrainWait } from "../shell/wait.js";
 import { waitingWords } from "../shell/waitWords.js";
@@ -258,6 +259,7 @@ export function EklePanel({
   const here = useBrainWait(slug);
   // Before the feed has answered once nothing is known: a file shows as working, as before.
   const live = useLiveState();
+  const jobs = useJobs();
   const unknown = live.steps === undefined && live.failed === null;
   const wait: WaitIn = { working: here.running || unknown, reason: here.reason };
   const failed = items.filter((i) => i.phase === "failed").length;
@@ -265,7 +267,13 @@ export function EklePanel({
   const telling = items.filter((i) => i.telling === true).length;
   // What needs a person comes first, so it is never lost below the first lines.
   const urgent = (i: Item) =>
-    i.phase === "failed" || i.phase === "refused" || i.line?.state === "needs_you" ? 0 : 1;
+    i.phase === "failed" ||
+    i.phase === "refused" ||
+    i.line?.state === "needs_you" ||
+    i.line?.state === "failed" ||
+    i.line?.state === "needs_ocr"
+      ? 0
+      : 1;
   const shown = [...items].sort((x, y) => urgent(x) - urgent(y)).slice(0, many ? SHOWN : FIRST);
   const finished = Math.max(items.filter((i) => i.line?.state === "read").length, upload.read);
   const needs = items.filter((i) => i.line?.state === "needs_you").length;
@@ -303,7 +311,9 @@ export function EklePanel({
   const carries = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
   const dropped = (e: DragEvent) => {
     if (!carries(e)) return;
+    // The window sits in a portal: unstopped, the drop also reaches the page under it and plans every file twice.
     e.preventDefault();
+    e.stopPropagation();
     setOver(false);
     void fromDrop(e.dataTransfer).then((found) => upload.plan(found.picked, found.hidden));
   };
@@ -380,7 +390,7 @@ export function EklePanel({
 
   const counts = (
     <div className="flex w-full flex-wrap items-center gap-2 text-num text-grey-6">
-      <span data-counts="" className="mr-auto">
+      <span data-counts="" role="status" className="mr-auto">
         {`${num(items.length)} dosya · ${num(finished)} anlaşıldı`}
         {upload.hidden > 0 && ` · ${upload.hidden} gizli dosya atlandı`}
         {telling > 0 && ` · ${telling} dosya Beyne bildiriliyor, Temizle bunu bekler`}
@@ -580,6 +590,7 @@ export function EklePanel({
           onDragOver={(e) => {
             if (!carries(e)) return;
             e.preventDefault();
+            e.stopPropagation();
             setOver(true);
           }}
           onDragLeave={(e) => {
@@ -610,10 +621,12 @@ export function EklePanel({
     actions = null;
   }
 
+  // The drop's job on the left strip (one job a drop, its result the drop): the window folds into its tile.
+  const job = jobs?.find((j) => j.kind === "upload" && j.result?.id === upload.lastBatch)?.id;
   return (
     <Flow
       open={open}
-      job={upload.lastBatch ?? undefined}
+      job={job}
       title="Ekle"
       glyph={FilePlus2}
       target={{ name, colour: colourOf(slug) }}

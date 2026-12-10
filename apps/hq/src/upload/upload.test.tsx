@@ -736,7 +736,7 @@ describe("a drop on the Map", () => {
     await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull());
     fireEvent.click(go);
     await screen.findByText("Örnek ekle.txt");
-    fireEvent.click(screen.getByRole("button", { name: "Kapat" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Sola al" }).at(-1) as HTMLElement);
     const ekle = await screen.findByRole("button", { name: /Ekle/ });
     // The file is on its way and nobody works: no blink on the button.
     expect(ekle.querySelector(".live-blink")).toBeNull();
@@ -748,7 +748,9 @@ describe("a drop on the Map", () => {
       ],
       failed: null,
     };
-    fireEvent.click(await screen.findByRole("button", { name: "Kapat" }));
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Sola al" })).at(-1) as HTMLElement,
+    );
     const again = await screen.findByRole("button", { name: /Ekle/ });
     await waitFor(() => expect(again.querySelector(".live-blink")).not.toBeNull());
     feed.state = { steps: undefined, failed: null };
@@ -813,9 +815,10 @@ describe("a drop on the Map", () => {
     const go = (await screen.findByRole("button", { name: "Başlat" })) as HTMLButtonElement;
     await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 20_000 });
     await user.click(go);
-    await screen.findByText("Okunuyor");
     // Folded while it runs: the window goes, the drop does not.
-    await user.click(screen.getAllByRole("button", { name: "Sola al" }).at(-1) as HTMLElement);
+    await user.click(
+      (await screen.findAllByRole("button", { name: "Sola al" })).at(-1) as HTMLElement,
+    );
     await waitFor(() => expect(screen.queryByRole("region", { name: "Ekle" })).toBeNull());
     await router.navigate({ to: "/today" });
     await waitFor(() => expect(router.state.location.pathname).toBe("/today"));

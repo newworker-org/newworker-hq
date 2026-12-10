@@ -358,7 +358,12 @@ function foldTarget(job?: string): Element | null {
 /** Shrinks the box into the tile in 320 (--nw-panel), then calls done. No motion when asked for none. */
 function shrinkInto(box: HTMLElement | null, job: string | undefined, done: () => void) {
   const to = foldTarget(job)?.getBoundingClientRect();
-  if (!box || !to || matchMedia("(prefers-reduced-motion: reduce)").matches || !box.animate)
+  if (
+    !box ||
+    !to ||
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
+    !box.animate
+  )
     return done();
   const from = box.getBoundingClientRect();
   const dx = to.left + to.width / 2 - (from.left + from.width / 2);
