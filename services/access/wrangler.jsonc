@@ -49,6 +49,20 @@
   // src/storage-keys.ts. On a laptop "wrangler dev" gives a local bucket under .wrangler/.
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "hq-files", "jurisdiction": "eu" }],
 
+  // The press wake (src/platform/wake.ts, task G7E): a change that makes work wakes the worker loop
+  // (hq-work) and the file reader (hq-record) through these two bindings. A wake carries nothing;
+  // the two read their work from the database. hq-work and hq-record are deployed before this
+  // Worker (deploy.yml); a missing one is logged and never fails a person's request.
+  "services": [
+    { "binding": "WORK_WAKE", "service": "hq-work" },
+    { "binding": "RECORD_WAKE", "service": "hq-record" }
+  ],
+
+  // The wake timer: every 5 minutes, every day, it asks the database whether the loop or the file
+  // reader has work due or running, and wakes the one that has (src/worker-start.ts). It catches
+  // a missed press, a task one side made for the other, and a task whose time has come.
+  "triggers": { "crons": ["*/5 * * * *"] },
+
   // Production, always. The deploy fills in CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD.
   // DEV_SIGN_IN_EMAIL is never set here: the Worker refuses to start with it in production.
   "vars": {
@@ -90,6 +104,11 @@
       "r2_buckets": [
         { "binding": "FILES", "bucket_name": "hq-files-staging", "jurisdiction": "eu" }
       ],
+      "services": [
+        { "binding": "WORK_WAKE", "service": "hq-work-staging" },
+        { "binding": "RECORD_WAKE", "service": "hq-record-staging" }
+      ],
+      "triggers": { "crons": ["*/5 * * * *"] },
       // "production" here means the production way of running (Cloudflare Access in front, the
       // Worker refuses a dev sign-in), not the production copy. Real data is on staging.
       "vars": {

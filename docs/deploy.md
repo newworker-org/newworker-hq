@@ -429,17 +429,16 @@ in the EU, in the step "Deploy the file reader". From then on:
 - Cloudflare starts a container only when someone asks it to, and stops it a while after the
   last call. Nobody calls the file reader: it looks in the database for work on its own. So
   the Worker `hq-record` calls it every 5 minutes with a timer (a Cron Trigger), and starts it
-  again if it has stopped. Each call keeps it up for 15 more minutes. The timer runs only on
+  again if it has stopped. Each call keeps it up for 10 more minutes. The timer runs only on
   weekdays from 8 AM to 8 PM Istanbul time, so in those hours it never sleeps.
 - To see it: **Workers & Pages**, then `hq-record`, then **Logs**, and on the dashboard under
   **Containers**. Each start writes "record runner: signed in as hq_record". A runner that does
   not start writes why, and the next call 5 minutes later tries again.
 - Both numbers are in `infra/record/wrangler.jsonc`, not in the code: the timer
-  (`triggers.crons`) and the 15 minutes (`RECORD_AWAKE_MINUTES`). The timer is
+  (`triggers.crons`) and the 10 minutes (`RECORD_AWAKE_MINUTES`). The timer is
   `*/5 5-16 * * 1-5`: every 5 minutes from 05:00 to 16:59 UTC, which is 8 AM to 8 PM in
-  Istanbul, Monday to Friday. Muhammed chose these hours. A file dropped at night or at the
-  weekend is read the next working morning, within about 5 minutes of 8 AM (the runner may
-  stay up for up to 15 minutes after the last call, so it can also finish late work).
+  Istanbul, on weekdays. At any other hour a person's upload or research wakes it, and the
+  access Worker's 5-minute timer keeps it up while a file task waits or runs ("The press wake").
   Run the workflow again after a change.
 - There are three containers (`max_instances` 3), each with its own Durable Object (`runner`,
   `runner-2`, `runner-3`; `infra/record/keep.ts`), each one runner, each on `standard-1` (half a
@@ -504,9 +503,8 @@ character that is not plain ASCII, stops the deploy and names `HQ_SERPER_KEY`, n
    next starts).
 2. To see it: **Workers & Pages**, then `hq-work`, then **Logs**. Each start writes "work loop:
    started". It runs on weekdays from 08:00 to about 20:10 Istanbul time, and for as long as
-   a task is running. At night and at weekends it sleeps: a task started then waits for 08:00,
-   until the press wake (task G7E) is built. The timer
-   (`*/5 5-16 * * 1-5`) and the 15 minutes (`WORK_AWAKE_MINUTES`) are in
+   a task is running. At any other hour a press in the HQ wakes it ("The press wake" below).
+   The timer (`*/5 5-16 * * 1-5`) and the 10 minutes (`WORK_AWAKE_MINUTES`) are in
    `infra/work/wrangler.jsonc`.
 
 Not needed: no new R2 key, no new password, no change in Cloudflare Access (`hq-work` has no
@@ -568,6 +566,33 @@ wake the second and third runner only when page-range tasks wait.)
 
 The prices above are for a runner that never sleeps. With the working-hours timer (12 hours a day, 5 days a week, about 260 hours a month) both cost about a third of that.
 
+## The press wake
+
+The loop and the file reader wake when there is work, at any hour, and sleep when there is none
+(task G7E). Nothing to set up: the deploy does it.
+
+- **A press.** When a person's change in the HQ is taken (a 2xx answer to a change under `/api/`),
+  the Worker `hq-access` wakes the loop through its service binding `WORK_WAKE`. A research
+  round, an upload's finish, a dropped file, a new drop and "Tekrar dene" also wake the file
+  reader (`RECORD_WAKE`). A wake is an empty POST: it carries no task, no Brain, no text. The loop
+  and the reader still read their work from the database (`services/access/src/platform/wake.ts`).
+  It goes on after the person's answer is sent, so it never slows a click, and a wake that fails
+  is written to the log only.
+- **Sleep.** Each wake keeps the container up for 10 more minutes (`WORK_AWAKE_MINUTES`,
+  `RECORD_AWAKE_MINUTES`). While a task runs, the loop keeps itself up (the keep door). With
+  nothing to do for 10 minutes, Cloudflare stops the container.
+- **The timer.** Every 5 minutes, every day, `hq-access` asks the database one small question:
+  has the loop or the reader a task due now, or one running? It wakes the one that has
+  (`src/worker-start.ts`, `dueWork` in `src/data/house.ts`). This catches a missed press, a task
+  one side made for the other (a read file makes the loop's next task), a task whose time came,
+  and keeps a long reading up. It costs no extra Neon time while the watcher runs: the watcher's
+  health check reads the database every 5 minutes already, day and night.
+- **Order.** `hq-access` binds `hq-work` and `hq-record`, so the deploy puts those two up first,
+  then the worker cards, then `hq-access`. If one is missing anyway, the HQ still answers and
+  its log says "wake: no binding" or "was not reached"; the work waits for the next timer.
+- **To see it.** Cloudflare, Workers, `hq-access`, Logs: "wake timer: the worker loop has work"
+  when the timer wakes something. `hq-work` Logs: "work loop: started" a few seconds after a press.
+
 ## The worker cards
 
 The worker loop takes a task only when its worker has a current card in the database. The cards
@@ -614,8 +639,9 @@ case in which it fails: it reports, it does not judge.
 The Worker `hq-watch` (infra/watch/) asks the HQ every 5 minutes, day and night, "are you well?"
 (the address `/api/health`). The HQ answers by reading its database: has the worker loop beaten in
 the last 15 minutes, has the file reader, is there work waiting that nothing takes (for example
-work whose worker has no current card, as on 10 Dec). The loop and the file reader are only
-judged on weekdays from 08:15 to 20:00 Istanbul, when they are kept awake. When something is
+work whose worker has no current card, as on 10 Dec). Since the press wake (task G7E) this is
+judged at any hour, and only work that waits counts: a loop or a reader asleep with nothing to do
+is well. Work due for 15 minutes that nothing took is an alarm, day or night. When something is
 wrong, or the HQ or its database does not answer at all, the watcher sends the founders one
 e-mail with a fixed line and the HQ's address. Never a Brain, a name or a text. It sends again
 after 6 hours if it still holds, and one line when all is well again.
@@ -639,9 +665,8 @@ Without step 3 the watcher still checks, and the deploy run shows a yellow warni
 Worker's log (Cloudflare, Workers, `hq-watch`, Logs) every check says what it found, and when
 it should have sent and could not: `watch: NOT SENT, no sender is set (missing: ...)`.
 
-To try it once: on a weekday in the awake hours, with no other work, the loop's beat stops when
-the loop does. Within 15 to 20 minutes the founders get "HQ: İşçi döngüsü 15 dakikadır sinyal
-vermiyor."
+To try it once: leave a task due that nothing takes, for example one whose worker has no current
+card. Within 15 to 20 minutes the founders get the work-untaken mail.
 
 Cost: a Cron Trigger and one small Durable Object, a few cents a month at most on Workers Paid.
 It is on the same Cloudflare account as the HQ: if Cloudflare itself is down, the watcher is
@@ -654,12 +679,10 @@ down too.
   the EU setting holds, and that the timer keeps it up.
 - The file gate. The loop reaches R2 through the Worker's own door (`infra/work/files-gate.ts`).
   It was tested on a stand-in, not on the real bucket.
-- The press wake. A change in the HQ is meant to wake the loop at night. That part (task G7E) is
-  not built yet. When it is, `hq-work` must deploy before the Worker `hq-access`, because the
-  Worker binds a class of `hq-work`.
-- Nothing restarts the loop if its container stops in working hours, except the next 5-minute
-  timer tick. And `/api/health` does not read the database, so it cannot tell you that the loop
-  has no database. Neither is fixed.
+- The press wake (task G7E) on Cloudflare. Tested with stand-ins for the bindings and the
+  container, not yet on Cloudflare: that a service binding reaches a Worker that has no address,
+  that a press at night starts the loop within seconds, and that the container stops after 10
+  idle minutes.
 - The file reader on Cloudflare. Its image was built and run on a Linux machine against a
   local database: as its first process, as root, with only its four rights left, reading a
   kept file into passages. It has not run on Cloudflare yet. Not proven there: that a container

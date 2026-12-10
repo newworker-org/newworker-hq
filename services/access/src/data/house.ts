@@ -15,13 +15,6 @@ import type { Tx } from "./tx.js";
 /** A part that wrote no beat for this long, while it should be awake, is silent (page 7: 15 minutes). */
 export const SILENT_MINUTES = 15;
 
-/**
- * When the loop and the file reader are kept awake: the Cron Triggers of infra/work/wrangler.jsonc and
- * infra/record/wrangler.jsonc, "*\/5 5-16 * * 1-5", weekdays 05:00 to 16:59 UTC (08:00 to 19:59 Istanbul).
- * test/house.test.ts holds the three in step. A part is expected to beat from SILENT_MINUTES after the first hour.
- */
-export const AWAKE = { days: [1, 2, 3, 4, 5], fromHour: 5, toHour: 16 } as const;
-
 /** Alarm 1's three codes. The codes of alarms 3 to 6 are not checked here yet. */
 export const HOUSE_CODES = ["loop_silent", "work_untaken", "reader_silent"] as const;
 export type HouseCode = (typeof HOUSE_CODES)[number];
@@ -143,39 +136,56 @@ export async function houseFacts(tx: Tx): Promise<HouseFacts> {
   };
 }
 
-/** Whether the loop and the reader should be beating at this moment: in AWAKE, from SILENT_MINUTES after it starts. */
-export function shouldBeAwake(at: Date): boolean {
-  const day = at.getUTCDay() === 0 ? 7 : at.getUTCDay();
-  const minute = at.getUTCHours() * 60 + at.getUTCMinutes();
-  return (
-    (AWAKE.days as readonly number[]).includes(day) &&
-    minute >= AWAKE.fromHour * 60 + SILENT_MINUTES &&
-    minute < (AWAKE.toHour + 1) * 60
-  );
-}
-
 /**
- * Which of alarm 1's cases hold. Pure: the facts in, the codes out. Only in the awake hours: at night and at the weekend
- * the loop and the reader sleep, and work waits for the morning (docs/deploy.md).
- * - loop_silent: no beat for SILENT_MINUTES (neither the loop's own nor one of its running tasks'), or never.
+ * Which of alarm 1's cases hold. Pure: the facts in, the codes out. At any hour (task G7E): the loop and the reader
+ * sleep when they have nothing to do, so silence alone is no alarm. Work that waits is.
+ * - loop_silent: a task of the loop has been due for SILENT_MINUTES, and the loop wrote no beat for that long (neither
+ *   its own nor one of its running tasks'), or never: neither a press nor the timer woke it.
  * - work_untaken: a task of the loop has been due for SILENT_MINUTES, and no current card names its worker (the loop
  *   never takes such a task: the lesson of 10 Dec); or the loop, not busy, took no task for SILENT_MINUTES.
- * - reader_silent: the reader wrote no beat for SILENT_MINUTES; or a file task has been due that long and the reader,
- *   not busy, took none (its beat goes on in a task of its own, so a stuck reading loop shows here).
+ * - reader_silent: a file task has been due for SILENT_MINUTES, and the reader wrote no beat for that long, or, not
+ *   busy, took none (its beat goes on in a task of its own, so a stuck reading loop shows here).
  */
 export function houseAlarms(f: HouseFacts): HouseCode[] {
-  if (!shouldBeAwake(f.now)) return [];
   const silent = (seconds: number | null) => seconds === null || seconds >= SILENT_MINUTES * 60;
   const out: HouseCode[] = [];
-  if (silent(f.loopBeatSeconds)) out.push("loop_silent");
+  if (f.due.loop > 0 && silent(f.loopBeatSeconds)) out.push("loop_silent");
   if (f.due.loopNoCard > 0 || (f.due.loop > 0 && !f.loopBusy && silent(f.loopTookSeconds)))
     out.push("work_untaken");
   if (
-    silent(f.readerBeatSeconds) ||
-    (f.due.reader > 0 && !f.readerBusy && silent(f.readerTookSeconds))
+    f.due.reader > 0 &&
+    (silent(f.readerBeatSeconds) || (!f.readerBusy && silent(f.readerTookSeconds)))
   )
     out.push("reader_silent");
   return out;
+}
+
+/** Whether the loop and the file reader have work now: a task due to be taken, or one running. */
+export type DueWork = { loop: boolean; reader: boolean };
+
+/**
+ * The wake timer's question (task G7E): has the loop, or the file reader, a task it would take now, or one running?
+ * The same tests as each side's take (src/data/loop.ts; services/record db.py): the worker is not paused, the Brain
+ * (if any) is active, and a loop worker has a current card (the file reader's two workers have no card). A running task counts, so a long reading keeps its container up. A task that waits for a
+ * person, its money or its time does not. One small read of the task table (task_due), no Brain named.
+ */
+export async function dueWork(tx: Tx): Promise<DueWork> {
+  const rows = await tx.query<{ loop: boolean; reader: boolean }>(
+    `with due as (
+       select t.worker = any ($1::text[]) as loop_task from task t
+        where (t.worker = any ($1::text[]) or t.worker = any ($2::text[]))
+          and ((t.state = 'queued' and t.wake_at <= now()) or t.state = 'running')
+          and (not t.worker = any ($1::text[])
+               or exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current'))
+          and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
+          and not exists (select 1 from brain b where b.id = t.brain_id and b.life <> 'active')
+     )
+     select exists (select 1 from due where loop_task) as loop,
+            exists (select 1 from due where not loop_task) as reader`,
+    [[...LOOP_WORKERS], [...RECORD_SERVICE_WORKERS]],
+  );
+  const r = rows[0];
+  return { loop: r?.loop === true, reader: r?.reader === true };
 }
 
 /**

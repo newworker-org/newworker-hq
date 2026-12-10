@@ -7,6 +7,7 @@
 import type { JWTVerifyGetKey } from "jose";
 import type { Settings } from "../settings.js";
 import type { Team } from "../teams.js";
+import type { Wake } from "./wake.js";
 
 /** One connection taken from the pool. "pg" gives exactly this shape. */
 export interface DbClient {
@@ -176,4 +177,9 @@ export interface Platform {
    * answers 503 teams_not_loaded.
    */
   stuckMinutes?: number;
+  /**
+   * The press wake (src/platform/wake.ts, task G7E): after a change that makes work, the Worker wakes the worker loop
+   * and the file reader through its service bindings. Missing on Node and in tests: there the loop runs on its own.
+   */
+  wake?: Wake;
 }

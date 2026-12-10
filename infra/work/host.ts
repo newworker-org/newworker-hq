@@ -1,5 +1,6 @@
-// The Worker hq-work (infra/work/wrangler.jsonc): a Cron Trigger, the one Durable Object that
-// owns the worker loop's container, and the container's two doors. Why and how: keep.ts. A
+// The Worker hq-work (infra/work/wrangler.jsonc): a Cron Trigger, the press wake (fetch, reached only
+// through the access Worker's service binding, task G7E), the one Durable Object that owns the
+// worker loop's container, and the container's two doors. Why and how: keep.ts. A
 // Worker's entry may export only its handlers, its Durable Object classes and its entrypoints,
 // so nothing else is exported here.
 
@@ -10,6 +11,7 @@ import {
   keepLoop,
   keepRunning,
   type LoopNamespace,
+  oneAtATime,
   type StateLike,
 } from "./keep.js";
 import { keepDoor } from "./keep-door.js";
@@ -24,17 +26,23 @@ type Exports = {
 
 /** The one Durable Object ("main"), which owns the container. */
 export class WorkLoop {
+  /** Two calls at once (a press and the timer) start one loop: the second waits for the first. */
+  private readonly serial = oneAtATime();
+
   constructor(
     private readonly state: StateLike & { readonly exports?: Exports },
     private readonly env: HostEnv,
   ) {}
 
   async fetch(_request: Request): Promise<Response> {
-    const did = await keepRunning(this.state, this.env, () => {
-      const exports = this.state.exports;
-      if (!exports) throw new Error("This Durable Object has no ctx.exports (compatibility date).");
-      return { files: exports.FilesGate({ props: {} }), keep: exports.KeepDoor({ props: {} }) };
-    });
+    const did = await this.serial(() =>
+      keepRunning(this.state, this.env, () => {
+        const exports = this.state.exports;
+        if (!exports)
+          throw new Error("This Durable Object has no ctx.exports (compatibility date).");
+        return { files: exports.FilesGate({ props: {} }), keep: exports.KeepDoor({ props: {} }) };
+      }),
+    );
     console.log(`work loop: ${did}`);
     return new Response(did);
   }
@@ -55,6 +63,15 @@ export class KeepDoor extends WorkerEntrypoint<HostEnv> {
 }
 
 export default {
+  /**
+   * The press wake (task G7E): a POST to / keeps the loop up, as the keep door does. This Worker has no address, so
+   * only a Worker that binds it reaches this: the access Worker, after a person's change that makes work. It carries
+   * nothing: the loop reads its work from the database.
+   */
+  fetch(request: Request, env: HostEnv): Promise<Response> {
+    return keepDoor(request, env.WORK_LOOP);
+  },
+
   async scheduled(_controller: unknown, env: HostEnv): Promise<void> {
     await keepLoop(env.WORK_LOOP);
   },

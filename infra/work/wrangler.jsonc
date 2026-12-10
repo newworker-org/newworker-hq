@@ -21,16 +21,18 @@
   "compatibility_date": "2026-11-20",
 
   // No address at all: nothing calls this Worker from outside. The Cron Trigger below, the
-  // access Worker's wake (a Durable Object binding, task G7E) and the container's own two
-  // doors are its only ways in.
+  // access Worker's wake (its service binding WORK_WAKE reaches this Worker's fetch, task G7E)
+  // and the container's own two doors are its only ways in.
   "workers_dev": false,
   "preview_urls": false,
 
   // How the loop stays up. Every 5 minutes in working hours the Worker tells the container's
   // Durable Object to start the loop if it is not running, and to keep it up for
   // WORK_AWAKE_MINUTES without another call. Weekdays from 8 AM to 8 PM Istanbul time (UTC+3),
-  // which is 05:00 to 16:59 UTC, Monday to Friday, as the file reader. Outside those hours a
-  // person's change in the HQ wakes it, and the loop keeps itself up while a task runs.
+  // which is 05:00 to 16:59 UTC, as the file reader. At any hour a person's change in the HQ
+  // wakes it, and so does the access Worker's 5-minute timer when work is due or running (task
+  // G7E); the loop keeps itself up while a task runs, and sleeps after WORK_AWAKE_MINUTES (10)
+  // with no call.
   "triggers": { "crons": ["*/5 5-16 * * 1-5"] },
 
   "containers": [
@@ -61,7 +63,7 @@
 
   // The loop's settings that are not secret. The Worker passes only the names in
   // keep.ts LOOP_SETTINGS.
-  "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "15", "R2_BUCKET": "hq-files" },
+  "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "10", "R2_BUCKET": "hq-files" },
 
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
 
@@ -92,7 +94,7 @@
       "r2_buckets": [
         { "binding": "FILES", "bucket_name": "hq-files-staging", "jurisdiction": "eu" }
       ],
-      "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "15", "R2_BUCKET": "hq-files-staging" },
+      "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "10", "R2_BUCKET": "hq-files-staging" },
       "observability": { "enabled": true, "logs": { "invocation_logs": false } }
     }
   }

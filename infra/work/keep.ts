@@ -6,9 +6,11 @@
 // Durable Object last heard from anyone (developers.cloudflare.com/containers/api/
 // durable-object-container/, read 2026-12-08). The loop inside takes its work from the
 // database, so nobody calls it. Instead three things call the one Durable Object "main": the
-// Cron Trigger in working hours (wrangler.jsonc), the access Worker after a person changes
-// something (task G7E), and the loop itself while a task runs (the keep door). Each call starts
-// the container when it is not running, and keeps it up for WORK_AWAKE_MINUTES more.
+// Cron Trigger (wrangler.jsonc), the access Worker (task G7E: after a person's change that makes
+// work, and its own 5-minute timer when the database holds due or running work), and the loop
+// itself while a task runs (the keep door). Each call starts the container when it is not
+// running, and keeps it up for WORK_AWAKE_MINUTES more. With no call for that long, the
+// container stops: the loop sleeps until the next call.
 //
 // The container reaches this Worker through two addresses that never leave Cloudflare: HTTP to
 // files.hq-work.internal goes to the file gate (R2 through this Worker's own binding), and HTTP
@@ -138,6 +140,20 @@ export async function keepRunning(
   // Set on every call: a new copy of this Durable Object (after a deploy) starts without it.
   await container.setInactivityTimeout(awake);
   return did;
+}
+
+/**
+ * Runs the calls given to it one after the other, never two at once. A Durable Object takes a second request while
+ * the first waits (for the container's doors), so a press and the timer at the same moment could both see the
+ * container stopped and start it twice. Through this the second waits, and then sees it running.
+ */
+export function oneAtATime(): <T>(run: () => Promise<T>) => Promise<T> {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(run: () => Promise<T>): Promise<T> => {
+    const next = last.then(run);
+    last = next.catch(() => undefined);
+    return next;
+  };
 }
 
 /** Asks the one Durable Object to keep the loop up. Throws on an answer that is not 2xx. */
