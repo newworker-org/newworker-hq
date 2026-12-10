@@ -21,6 +21,7 @@ import {
   type Platform,
   WrongLength,
 } from "./types.js";
+import type { Wake } from "./wake.js";
 
 /** The parts of the Hyperdrive binding we use. */
 export type HyperdriveBinding = { connectionString: string };
@@ -278,6 +279,8 @@ export function workerPlatform(options: {
   teams?: Team[];
   monthZone?: string;
   stuckMinutes?: number;
+  /** The press wake through the Worker's service bindings (src/platform/wake.ts). */
+  wake?: Wake;
 }): Platform {
   const log = options.log ?? ((line: string) => console.log(line));
   const guestDb =
@@ -299,5 +302,6 @@ export function workerPlatform(options: {
     ...(options.teams ? { teams: options.teams } : {}),
     ...(options.monthZone ? { monthZone: options.monthZone } : {}),
     ...(options.stuckMinutes ? { stuckMinutes: options.stuckMinutes } : {}),
+    ...(options.wake ? { wake: options.wake } : {}),
   };
 }

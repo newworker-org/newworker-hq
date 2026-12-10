@@ -1,7 +1,7 @@
 // The deck: the strip pulled up. Tabs, each a list read from what the service already gives.
 //   Şimdi     one row for each task that took a step in the last RUNNING_MS (a task that is working
 //             now), showing that task's newest step; the count is the number of rows
-//   Sorunlar  the steps of /api/live that failed or were blocked, newest first, without the ones the
+//   Sorunlar  my stuck jobs with Tekrar dene (Stuck.tsx), then the steps of /api/live that failed or were blocked, newest first, without the ones the
 //             same task has since done again (a step that failed and was tried again is not a problem).
 //             It reads only the latest lines the feed keeps, so it carries no count. A step carries
 //             its verb and its state, not a reason in words: the line says what it knows.
@@ -15,7 +15,9 @@ import type { z } from "zod";
 import { workerWord } from "../ui/words.js";
 import { NeedsMark } from "../waiting/Item.js";
 import { age } from "../waiting/words.js";
+import type { JobLine } from "./jobs.js";
 import type { LiveStep } from "./liveFeed.js";
+import { StuckList } from "./Stuck.js";
 import { hhmm, stepLine } from "./stepLine.js";
 import { type StripTeam, teamLabel } from "./teams.js";
 import { isWaitNote, RUNNING_MS, type Wait, waitOf } from "./wait.js";
@@ -164,6 +166,8 @@ export function Deck({
   wait,
   queues,
   teams,
+  stuck = [],
+  stuckTotal,
   tab: shownTab,
   onTab,
 }: {
@@ -177,6 +181,10 @@ export function Deck({
   queues?: readonly QueueWait[] | undefined;
   /** Every team of the view; the Ekipler tab only when the strip could not show them all. */
   teams?: readonly StripTeam[] | undefined;
+  /** My stuck jobs (Stuck.tsx), at the top of Sorunlar with "Tekrar dene". */
+  stuck?: readonly { job: JobLine; minutes: number }[];
+  /** How many jobs the service counts stuck here (GET /api/queues `stuck`), mine and others'. */
+  stuckTotal?: number | undefined;
   /** The tab, when the strip chooses it (a press on a count opens its list). */
   tab?: DeckTab;
   onTab?: (tab: DeckTab) => void;
@@ -201,7 +209,7 @@ export function Deck({
   const count: Record<DeckTab, number | null> = {
     now: working.length,
     queued: waiting.reduce((sum, w) => sum + w.n, 0),
-    stops: null,
+    stops: Math.max(stuck.length, stuckTotal ?? 0) || null,
     teams: teams?.length ?? null,
   };
   const move = (event: KeyboardEvent) => {
@@ -286,7 +294,15 @@ export function Deck({
             (reason === "offline"
               ? empty(waitingWords("offline"))
               : empty("Şu an çalışan bir iş yok.", reason ? waitingWords(reason) : undefined)))}
-        {tab === "stops" && (rows(stops, true) ?? empty("Durmuş ya da olmamış bir iş yok."))}
+        {tab === "stops" &&
+          (stuck.length > 0 || (stuckTotal ?? 0) > 0 || stops.length > 0 ? (
+            <>
+              <StuckList stuck={stuck} total={stuckTotal} />
+              {rows(stops, true)}
+            </>
+          ) : (
+            empty("Durmuş ya da olmamış bir iş yok.")
+          ))}
         {tab === "queued" &&
           (waiting.length === 0 ? (
             empty("Sırada bekleyen bir iş yok.")

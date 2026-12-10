@@ -10,6 +10,14 @@ export type RecordInfo = {
   doc_date_basis: string | null;
   /** The record service's guess: "tr", "en", or null when it had none. */
   lang: string | null;
+  /**
+   * CA4: how many files the record's drop has: batch.files, the screen's count when the drop was made, or else the
+   * drop's kept count of files so far (tally "files": a drop kept from the command line has no batch row). Null when
+   * the record came in no drop. The Reader's lane is chosen by it.
+   */
+  drop_files?: number | null;
+  /** CA4: the slug of the record's Brain. The batch door is on only for a Brain on the list (batch_brains). */
+  brain_slug?: string | null;
 };
 
 /** A record of this Brain: its title and its own date. Null when the Brain has no such record. */
@@ -20,7 +28,12 @@ export async function recordInfo(
 ): Promise<RecordInfo | null> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<RecordInfo>(
-      `select title, doc_date::text, doc_date_basis, lang from record where brain_id = $1 and id = $2`,
+      `select r.title, r.doc_date::text, r.doc_date_basis, r.lang,
+              coalesce((select b.files from batch b where b.brain_id = r.brain_id and b.id = r.batch_id),
+                       (select t.n::int from tally_sum t
+                         where t.brain_id = r.brain_id and t.batch_id = r.batch_id and t.key = 'files')) as drop_files,
+              (select x.slug from brain x where x.id = r.brain_id) as brain_slug
+         from record r where r.brain_id = $1 and r.id = $2`,
       [brainId, recordId],
     );
     return rows[0] ?? null;

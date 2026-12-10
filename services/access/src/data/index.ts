@@ -50,6 +50,7 @@ import {
   type Viewer,
 } from "./ask.js";
 import { writeAudit } from "./audit.js";
+import * as modelBatch from "./batch.js";
 import {
   type BrainPage,
   brainCardOf,
@@ -104,7 +105,7 @@ import {
   readReport,
   writeGrade,
 } from "./grades.js";
-import { houseCheck, writeLoopBeat } from "./house.js";
+import { dueWork, houseCheck, writeLoopBeat } from "./house.js";
 import {
   addJobNote,
   endExpiredWaits,
@@ -287,6 +288,7 @@ export type {
 } from "./answer.js";
 export type { PassageFact } from "./answer-facts.js";
 export type { AnswerFilter, MarkInput, PickResult, Viewer } from "./ask.js";
+export type { BatchEnd, BatchRow, BatchStep } from "./batch.js";
 export type { BrainPage } from "./brains.js";
 export type { CardSync } from "./cards.js";
 export type { CheckSummary, DraftRow, DraftView, Verdict, VerdictResult } from "./checks.js";
@@ -1204,6 +1206,35 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => markUnrecorded(tx, taskId, handover, hold, callId)),
     /** The sweep of holds whose runner is gone. moneyPlan runs it too, at the start of each call. */
     releaseDeadHolds: () => work(pool, (tx) => releaseDeadHolds(tx)),
+    /**
+     * The batch door's rows (model_batch, 0048; src/data/batch.ts). Only the money wrapper calls these. Work after a
+     * request was held or sent waits for its connection as long as it takes, as for a step.
+     */
+    modelBatch: {
+      latestOf: (taskId: string, target: string) =>
+        work(pool, (tx) => modelBatch.latestOf(tx, taskId, target)),
+      addRequest: (row: Parameters<typeof modelBatch.addRequest>[1]) =>
+        work(pool, (tx) => modelBatch.addRequest(tx, row)),
+      markSending: (ids: string[], batchKey: string) =>
+        work(pool, (tx) => modelBatch.markSending(tx, ids, batchKey)),
+      markOpen: (batchKey: string, providerBatchId: string) =>
+        work(pool, (tx) => modelBatch.markOpen(tx, batchKey, providerBatchId)),
+      dueBatches: (everySeconds: number) =>
+        work(pool, (tx) => modelBatch.dueBatches(tx, everySeconds)),
+      openOf: (providerBatchId: string) =>
+        work(pool, (tx) => modelBatch.openOf(tx, providerBatchId)),
+      staleRequests: (staleSeconds: number, mine: string[]) =>
+        work(pool, (tx) => modelBatch.staleRequests(tx, staleSeconds, mine)),
+      settle: (id: string, end: modelBatch.BatchEnd, step: modelBatch.BatchStep) =>
+        work(pool, (tx) => modelBatch.settle(tx, id, end, step)),
+      markTold: (id: string) => work(pool, (tx) => modelBatch.markTold(tx, id)),
+      anyFor: (taskId: string) => work(pool, (tx) => modelBatch.anyFor(tx, taskId)),
+      gateOf: (taskId: string) => work(pool, (tx) => modelBatch.gateOf(tx, taskId)),
+      brainIdsOf: (slugs: readonly string[]) =>
+        work(pool, (tx) => modelBatch.brainIdsOf(tx, slugs)),
+      stepOfRequest: (row: Pick<modelBatch.BatchRow, "id" | "task_id">) =>
+        work(pool, (tx) => modelBatch.stepOfRequest(tx, row)),
+    },
     spentBetween: (from: Date, to: Date) => work(pool, (tx) => spentBetween(tx, from, to)),
 
     // ---------- a named run with a cap of its own (src/data/runs.ts) ----------
@@ -1441,6 +1472,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     writeLoopBeat: (took: boolean) => work(pool, (tx) => writeLoopBeat(tx, took)),
     /** Alarm 1 by the database's clock, with the alarm log kept in step (GET /api/health). Codes only. */
     houseCheck: (judge: boolean) => work(pool, (tx) => houseCheck(tx, judge)),
+    /** Whether the loop and the file reader have work due or running now (the wake timer, task G7E). */
+    dueWork: () => work(pool, (tx) => dueWork(tx)),
     /** The answer, its facts and the gap, and the step that says so: all or none, once per task. */
     writeAnswer: (
       brainId: string,

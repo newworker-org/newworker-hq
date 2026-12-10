@@ -12,6 +12,7 @@ import {
   batchReply,
   brainReply,
   brainsReply,
+  brainTeamsReply,
   cardReply,
   changeDismissReply,
   changeLinesReply,
@@ -31,11 +32,13 @@ import {
   extendReply,
   filesReply,
   groupsReply,
+  jobRetryReply,
   jobsReply,
   LIVE_CURSOR,
   type linkBody,
   linkReply,
   liveReply,
+  mapFactsReply,
   mapReply,
   type markBody,
   markReply,
@@ -129,10 +132,14 @@ export async function ask<T>(
     /** A call that must outlive the page (a decision held while the person leaves). */
     keepalive?: boolean;
   },
+  /** The caller's own stop (a query's abort signal): it stops the call as the time limit does. */
+  stop?: AbortSignal,
 ): Promise<T> {
   let reply: Response;
   let data: unknown;
   const limit = new AbortController();
+  if (stop?.aborted) limit.abort();
+  stop?.addEventListener("abort", () => limit.abort(), { once: true });
   const timer = setTimeout(() => limit.abort(), send?.limitMs ?? TIME_LIMIT_MS);
   try {
     reply = await fetch(`/api${path}`, {
@@ -256,6 +263,18 @@ export const api = {
   map: async (slug: string) => {
     brainSlug(slug);
     return ask(mapReply, `/brains/${slug}/map?per_area=${HUBS_PER_AREA}`);
+  },
+  // One topic's facts, compact, for the Map's dots (contract line C2): trust and source, newest
+  // first, up to 500 a page. The cursor is only ever one the service sent.
+  mapFacts: async (slug: string, id: string, after?: string, stop?: AbortSignal) => {
+    brainSlug(slug);
+    const tail = after === undefined ? "" : `?after=${cursorOf(after)}`;
+    return ask(
+      mapFactsReply,
+      `/brains/${slug}/map/things/${anId(id)}/facts${tail}`,
+      undefined,
+      stop,
+    );
   },
   // The company card and the phase, for the Brain bar (page 5a, task 1).
   card: async (slug: string) => {
@@ -452,7 +471,16 @@ export const api = {
   // The left strip's jobs: my open jobs and every open job that waits for a person (api.md, "Jobs").
   jobs: () => ask(jobsReply, "/jobs"),
   // The bottom strip's wait: per worker, what is queued or waits for its money, and since when (api.md, "Jobs").
-  queues: () => ask(queuesReply, "/queues"),
+  // With a Brain (CA2): only that Brain's tasks, and how many of its jobs are stuck.
+  queues: (brain?: string) =>
+    ask(queuesReply, brain === undefined ? "/queues" : `/queues?brain=${brainSlugOf(brain)}`),
+  // A Brain's own teams and their open jobs (CA1, GET /api/brains/:slug/teams).
+  brainTeams: async (slug: string) => {
+    brainSlug(slug);
+    return ask(brainTeamsReply, `/brains/${slug}/teams`);
+  },
+  // "Tekrar dene" on a stuck job (CA3): its held steps go back in line.
+  retryJob: (id: string) => ask(jobRetryReply, `/jobs/${anId(id)}/retry`, { method: "POST" }),
   // Bekleyen (C7) and the clash groups. `which` keys are the contract's query names.
   queue: (which: QueueFilter = {}) => {
     const q = new URLSearchParams({ state: "open" });

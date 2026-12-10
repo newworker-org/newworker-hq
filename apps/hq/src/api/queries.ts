@@ -29,9 +29,19 @@ export const jobsQuery = queryOptions({
 /** The bottom strip's wait per worker (GET /api/queues), asked again every 15 s like the jobs. */
 export const queuesQuery = queryOptions({
   queryKey: ["queues"],
-  queryFn: api.queues,
+  queryFn: () => api.queues(),
   refetchInterval: 15_000,
 });
+/** One Brain's wait and stuck count (GET /api/queues?brain=, CA2), asked again every 15 s. */
+export const brainQueuesQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["queues", slug],
+    queryFn: () => api.queues(slug),
+    refetchInterval: 15_000,
+  });
+/** A Brain's own teams and their open jobs (GET /api/brains/:slug/teams, CA1). */
+export const brainTeamsQuery = (slug: string) =>
+  queryOptions({ queryKey: ["brains", slug, "teams"], queryFn: () => api.brainTeams(slug) });
 export const brainQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug], queryFn: () => api.brain(slug) });
 

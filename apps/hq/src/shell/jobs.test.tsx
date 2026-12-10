@@ -92,7 +92,7 @@ describe("the tiles (jobs.ts)", () => {
 describe("the strip", () => {
   const rail = () => within(document.querySelector("[data-rail]") as HTMLElement);
 
-  it("draws at most five job tiles from 30 jobs, then +25, and a stuck job's minutes in the risk colour", async () => {
+  it("draws at most five job tiles from 30 jobs, then +25, and a stuck job's sign with the risk mark", async () => {
     const stuck = new Date(Date.now() - 14 * 60_000).toISOString();
     const fresh = new Date().toISOString();
     const jobs = Array.from({ length: 30 }, (_, i) =>
@@ -105,7 +105,10 @@ describe("the strip", () => {
     expect(list.getAllByRole("link")).toHaveLength(6);
     expect(list.getByRole("link", { name: "25 iş daha" })).toBeTruthy();
     const first = list.getByRole("link", { name: "Araştırma · Örnek İş 0: Takıldı · 14 dk" });
-    expect(first.querySelector(".text-risk")?.textContent).toBe("14");
+    // The tile keeps the job's sign and gets the risk mark; the minutes are in its words.
+    expect(first.querySelector("svg")).toBeTruthy();
+    expect(first.querySelector("[data-risk]")?.className).toContain("bg-risk");
+    expect(first.querySelector(".text-risk")?.textContent).toBe("Takıldı · 14 dk");
     // A flow window folds into the tile that names its job.
     expect(first.closest("li")?.getAttribute("data-job-id")).toBe(jobs[0]?.id);
   });

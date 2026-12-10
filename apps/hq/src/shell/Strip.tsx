@@ -3,18 +3,20 @@
 //   left    a square: grey and hard-blinking while something runs, hollow and still when quiet.
 //           It is never yellow. It is also the strip's own handle: a click pins the strip open.
 //           Then the work: tasks working now, and at the HQ what waits for its turn with the oldest wait
-//           (GET /api/queues; it is per worker over every Brain, so it is not drawn inside a Brain). A press
+//           (GET /api/queues, per worker; inside a Brain ?brain= gives that Brain's own). A press
 //           on one opens its list upward. Then the newest line. Inside a Brain all of it is that Brain's.
-//           Stuck jobs are not drawn: GET /api/jobs holds only the person's own jobs (tiles on the left
-//           strip) and the ones waiting for a person, so it cannot say what is stuck in the system.
+//           Then what is stuck (GET /api/queues `stuck`, CA2) in the risk colour; a press opens Sorunlar,
+//           which lists my own stuck jobs with "Tekrar dene" (Stuck.tsx). Inside a Brain the wait and the
+//           stuck count are that Brain's (?brain=).
 //   middle  the teams of the view one is in (teams.ts): at the HQ ours, each with the company it
-//           works for; inside our own Brain the same teams by name. A customer's Brain has no read of
-//           its own teams yet, so none are drawn there. Six at most, then "+N ekip", which opens them all.
+//           works for; inside our own Brain the same teams by name; in a customer's Brain that Brain's own
+//           teams (GET /api/brains/:slug/teams, CA1). Six at most, then "+N ekip", which opens them all.
 //   right   this place's numbers: at the HQ the Brains, their bilgi and dosya; inside a Brain its dosya
 //           (its bilgi, bağ and boşluk and what waits are in the bar). Open clashes are left out: the only
 //           count of them is a page of GET /api/queue, a second queue read on every page.
 // New lines pop in (--nw-fast). Pointing grows the strip upward over the page into the deck
-// (Deck.tsx: Şimdi, Sırada, Sorunlar; --nw-panel), and never moves the page. Click pins it
+// (Deck.tsx: Şimdi, Sırada, Sorunlar; --nw-panel), and never moves the page. A press on a count opens
+// the deck and the page moves up with it (the design thread's word on PR 294). Click pins it
 // (Sabit: it takes its room, 240 px, and the page shrinks); the choice is kept in this browser. Esc
 // lets go. Under 760 px the deck is a sheet from the bar to the strip. The feed asks only while the
 // tab is in view (liveFeed.tsx).
@@ -23,7 +25,14 @@ import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { brainsQuery, jobsQuery, meQuery, queuesQuery, teamsQuery } from "../api/queries.js";
+import {
+  brainQueuesQuery,
+  brainsQuery,
+  brainTeamsQuery,
+  meQuery,
+  queuesQuery,
+  teamsQuery,
+} from "../api/queries.js";
 import { scopeSlug } from "../frame/scope.js";
 import { useView } from "../frame/View.js";
 import { workerWord } from "../ui/words.js";
@@ -38,11 +47,13 @@ import {
   TeamMark,
   workingNow,
 } from "./Deck.js";
+import { useJobs } from "./jobs.js";
 import { useKeyboard } from "./keyboard.js";
 import { type LiveStep, useLiveState } from "./liveFeed.js";
 import { glide } from "./room.js";
+import { stuckJobs, stuckNews } from "./Stuck.js";
 import { stepLine } from "./stepLine.js";
-import { type StripTeam, stripTeams, teamLabel } from "./teams.js";
+import { type StripTeam, stripTeams, TEAM_WORKERS, teamLabel } from "./teams.js";
 import { isWaitNote, useWait } from "./wait.js";
 import { waitingWords } from "./waitWords.js";
 import { useZone } from "./zone.js";
@@ -246,42 +257,74 @@ function Numbers({ scope }: { scope: string | undefined }) {
 
 /** The left of the strip: the work now, and at the HQ the wait. The clock moves once a minute. */
 function usePulse(steps: readonly LiveStep[] | undefined, scope: string | undefined) {
-  const queues = useQuery(queuesQuery).data?.queues;
+  // At the HQ every Brain's wait; inside a Brain only that Brain's (GET /api/queues?brain=, CA2).
+  const all = useQuery({ ...queuesQuery, enabled: scope === undefined }).data;
+  const own = useQuery({ ...brainQueuesQuery(scope ?? ""), enabled: scope !== undefined }).data;
+  const reply = scope === undefined ? all : own;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(tick);
   }, []);
-  // GET /api/queues is per worker over the whole system: inside a Brain there is no count of its own
-  // queue, so none is drawn there (asked of the lead as a contract line).
-  const ownQueues = scope === undefined ? queues : undefined;
+  const queues = reply?.queues;
   return {
-    queues: ownQueues,
+    queues,
     working: steps === undefined ? undefined : workingNow(steps, now).length,
-    queued: ownQueues === undefined ? undefined : queuedSum(ownQueues),
+    queued: queues === undefined ? undefined : queuedSum(queues),
+    /** How many open jobs are stuck, by the rule of "Tekrar dene"; undefined when the read does not say. */
+    stuck: reply?.stuck,
     now,
   };
 }
 
-/** The teams of the view: ours at the HQ (with their companies), ours by name in our own Brain, none elsewhere. */
+/**
+ * The teams of the view: ours at the HQ (with their companies), ours by name in our own Brain, and in a
+ * customer's Brain that Brain's own teams (GET /api/brains/:slug/teams, CA1), never another Brain's.
+ */
 function useStripTeams(
   steps: readonly LiveStep[] | undefined,
   scope: string | undefined,
   ownSlug: string | undefined,
   only: string | undefined,
 ) {
-  const teams = useQuery(teamsQuery).data?.teams;
   const atHq = scope === undefined;
   const ours = atHq || (ownSlug !== undefined && scope === ownSlug);
-  if (!teams || !ours || only !== undefined) return { shown: [], rest: [] };
+  const teams = useQuery({ ...teamsQuery, enabled: ours && only === undefined }).data?.teams;
+  const theirs = useQuery({ ...brainTeamsQuery(scope ?? ""), enabled: !ours }).data?.teams;
   const now = Date.now();
-  return stripTeams(teams, steps === undefined ? [] : workingNow(steps, now), ownSlug, atHq);
+  const working = steps === undefined ? [] : workingNow(steps, now);
+  if (!ours) {
+    if (!theirs) return { shown: [], rest: [] };
+    return stripTeams(
+      // Yellow means alive: a team is working only while a step of its workers runs here now. An open
+      // job that waits its turn or is stuck leaves the sign grey, so it never says more than "N iş sürüyor".
+      theirs.map((t) => ({
+        key: t.key,
+        name: t.name,
+        working:
+          t.open_jobs > 0
+            ? working.filter((s) => TEAM_WORKERS[t.key]?.includes(s.worker) ?? false).length
+            : 0,
+        waiting_for_person: 0,
+      })),
+      working,
+      ownSlug,
+      false,
+    );
+  }
+  if (!teams || only !== undefined) return { shown: [], rest: [] };
+  return stripTeams(teams, working, ownSlug, atHq);
 }
 
 export function Strip() {
   const { steps, only, scope, ownSlug } = useShown();
   const pulse = usePulse(steps, scope);
   const teams = useStripTeams(steps, scope, ownSlug, only);
+  const jobs = useJobs();
+  const stuck = useMemo(
+    () => (jobs === undefined ? [] : stuckJobs(jobs, pulse.now, scope)),
+    [jobs, pulse.now, scope],
+  );
   const [tab, setTab] = useState<DeckTab>("now");
   // A press on a count opens its list upward; a second press on the same count closes it.
   const [opened, setOpened] = useState(false);
@@ -307,6 +350,17 @@ export function Strip() {
   const wait = useWait(only, scope);
   const { running, reason } = wait;
   const grown = pinned || pointed || opened;
+  // Opened by a press, or kept Sabit, the deck takes its room and the page above moves up with it
+  // (the Map's foot: Ask field, area bar, key): nothing is left half hidden. Only a pointer resting on
+  // the strip lies over the page for a moment, and leaves it as it was.
+  const takes = pinned || opened;
+  // My job that stopped moving is news: it takes the line unless a step came after it stopped.
+  const firstStuck = stuck[0];
+  const stuckLine =
+    firstStuck !== undefined &&
+    (newest === undefined || Date.parse(newest.at) < pulse.now - firstStuck.minutes * 60_000)
+      ? stuckNews(firstStuck.job, firstStuck.minutes)
+      : undefined;
   const openTab = (next: DeckTab) => {
     const closing = grown && tab === next;
     setTab(next);
@@ -335,13 +389,13 @@ export function Strip() {
   // --nw-panel, not in one frame (room.ts).
   const deck = useRef<HTMLDivElement>(null);
   const spacer = useRef<HTMLDivElement>(null);
-  const was = useRef(pinned);
+  const was = useRef(takes);
   useLayoutEffect(() => {
     const before = was.current;
-    was.current = pinned;
-    if (before === pinned || matchMedia?.("(max-width: 759px)").matches) return;
-    glide(spacer.current, pinned ? "take" : "give", deck.current?.offsetHeight ?? 0, "y");
-  }, [pinned]);
+    was.current = takes;
+    if (before === takes || matchMedia?.("(max-width: 759px)").matches) return;
+    glide(spacer.current, takes ? "take" : "give", deck.current?.offsetHeight ?? 0, "y");
+  }, [takes]);
   useEffect(() => () => clearTimeout(rest.current), []);
 
   return (
@@ -366,7 +420,7 @@ export function Strip() {
         id={DECK_ID}
         data-grown={grown}
         className={`flex flex-col overflow-hidden border-grey-2 bg-night transition-[max-height] duration-(--nw-panel) ease-(--nw-ease) motion-reduce:transition-none max-rail:fixed max-rail:inset-x-0 max-rail:top-(--bar-h) max-rail:bottom-row max-rail:z-20 ${
-          pinned
+          takes
             ? "relative"
             : "absolute right-0 bottom-full left-0 z-20 group-data-[panel=open]/frame:right-panel"
         } ${grown ? "max-h-[calc(8*var(--spacing-row)+1px)] border-t max-rail:max-h-none" : "max-h-0"}`}
@@ -378,13 +432,15 @@ export function Strip() {
             wait={wait}
             queues={pulse.queues}
             teams={teams.rest.length > 0 ? [...teams.shown, ...teams.rest] : undefined}
+            stuck={stuck}
+            stuckTotal={pulse.stuck}
             tab={tab}
             onTab={setTab}
           />
         </div>
       </div>
       <div
-        className={`flex h-row flex-none items-center gap-3 px-gutter ${pinned ? "border-t border-grey-2" : ""}`}
+        className={`flex h-row flex-none items-center gap-3 px-gutter ${takes ? "border-t border-grey-2" : ""}`}
       >
         <button
           type="button"
@@ -419,12 +475,26 @@ export function Strip() {
               onOpen={() => openTab("queued")}
             />
           )}
+          {/* What is stuck, by the service's rule (CA2), in the risk colour; it opens Sorunlar. */}
+          {pulse.stuck !== undefined && pulse.stuck > 0 && (
+            <Pulse
+              n={pulse.stuck}
+              words="takıldı"
+              risk
+              open={grown && tab === "stops"}
+              onOpen={() => openTab("stops")}
+            />
+          )}
         </div>
         <p className="flex min-w-0 flex-1 items-center gap-3" aria-live="off">
           {reason === "offline" ? (
             <span className="text-grey-6">{waitingWords("offline")}</span>
           ) : !running && reason ? (
             <span className="text-grey-6">{waitingWords(reason)}</span>
+          ) : stuckLine ? (
+            <span key={stuckLine} data-newest="" className="min-w-0 truncate text-risk">
+              {stuckLine}
+            </span>
           ) : newest ? (
             // A new line pops in: the key is its number, so each one is a new box.
             <span

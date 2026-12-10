@@ -211,12 +211,51 @@ describe("the Worker", () => {
     ).rejects.toThrow("(500)");
   });
 
-  it("has no fetch of its own: no address", () => {
-    expect(Object.keys(host)).toEqual(["scheduled"]);
+  it("has the press wake and the timer, and no address (wrangler.jsonc): only a binding reaches fetch", () => {
+    expect(Object.keys(host).sort()).toEqual(["fetch", "scheduled"]);
   });
 
-  it("the Durable Object starts the loop with the two doors of ctx.exports", async () => {
-    const { container, calls } = fakeContainer(false);
+  it("the press wake: a POST to / keeps the loop up; anything else does nothing (task G7E)", async () => {
+    const { loop, asked } = fakeLoop();
+    const env = { WORK_LOOP: loop, FILES: {} as never };
+    expect(
+      (await host.fetch(new Request("https://hq-work/", { method: "POST" }), env)).status,
+    ).toBe(204);
+    expect(asked).toEqual([{ name: "main", url: "https://work-loop/keep" }]);
+    expect((await host.fetch(new Request("https://hq-work/"), env)).status).toBe(405);
+    expect(
+      (await host.fetch(new Request("https://hq-work/x", { method: "POST" }), env)).status,
+    ).toBe(404);
+    expect(asked).toHaveLength(1);
+  });
+
+  it("the press wake answers 502 when the Durable Object fails", async () => {
+    const { loop } = fakeLoop(500);
+    const answer = await host.fetch(new Request("https://hq-work/", { method: "POST" }), {
+      WORK_LOOP: loop,
+      FILES: {} as never,
+    });
+    expect(answer.status).toBe(502);
+  });
+
+  it("two calls at once (a press and the timer) start one loop", async () => {
+    // As Cloudflare's container API page says: start() sets running at once.
+    let running = false;
+    const starts: number[] = [];
+    const container: ContainerLike = {
+      get running() {
+        return running;
+      },
+      start() {
+        starts.push(1);
+        running = true;
+      },
+      async setInactivityTimeout() {},
+      async interceptOutboundHttp() {
+        await new Promise((r) => setTimeout(r, 5));
+      },
+      signal() {},
+    };
     const exports = { FilesGate: vi.fn(() => FILES), KeepDoor: vi.fn(() => KEEP) };
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const object = new WorkLoop({ container, exports }, {
@@ -224,13 +263,38 @@ describe("the Worker", () => {
       ...fakeLoop(),
       FILES: {},
     } as never);
-    const answer = await object.fetch(new Request("https://work-loop/keep"));
-    expect(await answer.text()).toBe("started");
-    expect(log).toHaveBeenCalledWith("work loop: started");
-    expect(calls.intercepts.map(([addr]) => addr)).toEqual([
-      "files.hq-work.internal",
-      "keep.hq-work.internal",
+    const answers = await Promise.all([
+      object.fetch(new Request("https://work-loop/keep")),
+      object.fetch(new Request("https://work-loop/keep")),
     ]);
+    expect((await Promise.all(answers.map((a) => a.text()))).sort()).toEqual([
+      "running",
+      "started",
+    ]);
+    expect(starts).toHaveLength(1);
+    log.mockRestore();
+  });
+
+  it("a call that fails does not stop the next one", async () => {
+    let failOnce = true;
+    const container: ContainerLike = {
+      running: true,
+      start() {},
+      async setInactivityTimeout() {
+        if (failOnce) {
+          failOnce = false;
+          throw new Error("not now");
+        }
+      },
+      async interceptOutboundHttp() {},
+      signal() {},
+    };
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const object = new WorkLoop({ container }, { ...ENV, ...fakeLoop(), FILES: {} } as never);
+    await expect(object.fetch(new Request("https://work-loop/keep"))).rejects.toThrow("not now");
+    expect(await (await object.fetch(new Request("https://work-loop/keep"))).text()).toBe(
+      "running",
+    );
     log.mockRestore();
   });
 });

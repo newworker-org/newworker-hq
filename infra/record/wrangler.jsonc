@@ -14,21 +14,22 @@
   "main": "host.ts",
   "compatibility_date": "2026-11-20",
 
-  // No address at all: nothing calls this Worker or the runner. The Cron Trigger below is
-  // its only way in.
+  // No address at all: nothing calls this Worker from outside, and nothing calls the runner. The
+  // Cron Trigger below and the access Worker's wake (its service binding RECORD_WAKE reaches
+  // this Worker's fetch, task G7E) are its only ways in.
   "workers_dev": false,
   "preview_urls": false,
 
   // How the runner stays up. Every 5 minutes the Worker tells the container's Durable Object
   // to start the runner if it is not running, and to keep it up for RECORD_AWAKE_MINUTES
-  // without another call. 15 is three times the gap, so one or two missed calls change
-  // nothing.
-  // A TESTING WINDOW: every day, all hours, as the worker loop, so a file dropped at night or
-  // at the weekend is read at once. All three runners stay up. Narrow it again when the press
-  // wake (task G7E) exists. Cloudflare counts weekdays from 1 = Sunday to 7 = Saturday, so
-  // write days by name (MON-FRI): the old "1-5" ran Sunday to Thursday and never on a Friday.
-  // Alarm 1 still judges working hours only (AWAKE in services/access/src/data/house.ts), which
-  // are staging's timer: test/house.test.ts holds them in step.
+  // without another call. 15 is three times the gap, so two missed calls change nothing: the
+  // runner has no keep door of its own, and a long reading at night is kept up only by the
+  // access Worker's 5-minute timer (task G7E).
+  // A TESTING WINDOW: every day, all hours, as the worker loop. All three runners stay up. The
+  // press wake (task G7E) also wakes them at any hour: a person's upload or research, and the
+  // access Worker's 5-minute timer while a file task is due or running. Once a night press is
+  // seen working live, this timer goes (G7E task 2). Cloudflare counts weekdays from 1 = Sunday
+  // to 7 = Saturday, so write days by name (MON-FRI): the old "1-5" ran Sunday to Thursday.
   "triggers": { "crons": ["*/5 * * * *"] },
 
   "containers": [

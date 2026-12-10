@@ -291,7 +291,8 @@ export function tileLine(tile: Tile): string {
 
 /**
  * My jobs, under the starters: at most five tiles, then "+N" to Geçmiş. A finished tile leaves once
- * opened (kept in this tab) or after a day. A stuck job's minutes are in the risk colour.
+ * opened (kept in this tab) or after a day. A stuck job keeps its sign with the risk mark; its minutes
+ * are in its words (and the slim rail's hover word), in the risk colour.
  */
 export function MyJobs({ wide }: { wide: boolean }) {
   const jobs = useJobs();
@@ -333,20 +334,23 @@ export function MyJobs({ wide }: { wide: boolean }) {
             <Link
               {...(to as { to: "/live" })}
               aria-label={`${name}: ${line}`}
+              title={wide ? undefined : `${name} · ${line}`}
               onClick={() =>
                 tile.state === "done" && setOpened((was) => new Set(was).add(tile.job.id))
               }
               className={row}
             >
               <span aria-hidden="true" className={box}>
-                {tile.state === "stuck" ? (
-                  <b className="num text-lbl font-medium text-risk">{tile.minutes}</b>
-                ) : tile.state === "person" ? (
+                {tile.state === "person" ? (
                   <i className="block size-2.5 bg-yellow" />
                 ) : (
                   <span className={tile.state === "done" ? "text-grey-4" : "text-grey-6"}>
                     <Icon name={KIND_ICON[tile.job.kind]} />
                   </span>
+                )}
+                {/* A stuck job keeps its sign and gets the risk mark; its minutes are in the words. */}
+                {tile.state === "stuck" && (
+                  <i data-risk="" className="absolute top-0.5 right-0.5 block size-1.5 bg-risk" />
                 )}
               </span>
               <span className={`min-w-0 flex-1 ${wide ? "" : "sr-only"}`}>

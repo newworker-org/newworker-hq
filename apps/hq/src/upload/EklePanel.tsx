@@ -33,7 +33,7 @@ import { dropWords, HALF_DONE, halfDone } from "./drops.js";
 import { Preflight } from "./Preflight.js";
 import { num, tally } from "./preflight.js";
 import { Storage } from "./Storage.js";
-import { STEPS, type WaitIn, whereIs } from "./steps.js";
+import { STEP_GATE, STEP_LINE, STEPS, type WaitIn, whereIs } from "./steps.js";
 import { IDLE_MS, type Item, stoppable, type Upload } from "./useUpload.js";
 
 type BatchView = z.infer<typeof batchView>;
@@ -113,13 +113,6 @@ function LastDrops({ slug }: { slug: string }) {
 export const SHOWN = 50;
 /** How many files the window shows before "N dosya daha". */
 export const FIRST = 8;
-
-const STEP_LINE = [
-  "olduğu gibi saklanır",
-  "metin ve tablolar okunur",
-  "bilgilere ayrılır, her biri kaynağıyla",
-  "Beyindekiyle karşılaştırılır",
-] as const;
 
 function Steps({ item, stalled, wait }: { item: Item; stalled: boolean; wait: WaitIn }) {
   const at = whereIs(item, stalled, wait);
@@ -358,7 +351,7 @@ export function EklePanel({
     on: state === "running" && n === active,
     stuck: state === "stuck" && n === active,
     past: counting && (past[n] ?? 0) >= items.length,
-    gate: n === 3 ? "emin olunmayan size sorulur" : undefined,
+    gate: n === 3 ? STEP_GATE : undefined,
   }));
   plan.push({ name: `${name} Beyni`, line: "kaynağı olmayan bilgi girmez", end: true });
 

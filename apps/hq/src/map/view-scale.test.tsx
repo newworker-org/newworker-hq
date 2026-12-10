@@ -72,7 +72,7 @@ describe("a Brain of 3,000 things", { timeout: 30_000 }, () => {
     await openMap();
     drawn.events?.select(0);
     const card = await screen.findByRole("region", { name: "Örnek" });
-    expect(card.textContent).toContain("3.000 alt grup");
+    expect(card.textContent).toContain("3.000 konu");
   });
 
   it("lists at most 50 buttons in an open area, then one plain line for the rest", async () => {
@@ -84,8 +84,8 @@ describe("a Brain of 3,000 things", { timeout: 30_000 }, () => {
     const subs = lists[0] as HTMLElement;
     expect(within(subs).getAllByRole("button").length).toBeLessThanOrEqual(HUBS_PER_AREA);
     expect(within(subs).getAllByRole("button").length).toBe(HUBS_PER_AREA);
-    expect(within(subs).getByText(`ve ${300 - HUBS_PER_AREA} alt grup daha`)).toBeTruthy();
-    expect(within(subs).queryByRole("button", { name: /alt grup daha/ })).toBeNull();
+    expect(within(subs).getByText(`ve ${300 - HUBS_PER_AREA} konu daha`)).toBeTruthy();
+    expect(within(subs).queryByRole("button", { name: /konu daha/ })).toBeNull();
   });
 
   it("gives a rest ball a card with Alanı göster, and no Aç", async () => {
@@ -93,19 +93,15 @@ describe("a Brain of 3,000 things", { timeout: 30_000 }, () => {
     const rest = placed.things.find((t) => t.rest > 0) as (typeof placed.things)[number];
     drawn.events?.select(rest.dot);
     const card = await screen.findByRole("region", {
-      name: `${300 - HUBS_PER_AREA} alt grup daha`,
+      name: `+${300 - HUBS_PER_AREA} konu`,
     });
-    expect(card.textContent).toContain(
-      `Bu alanda ${300 - HUBS_PER_AREA} alt grup daha var, toplam`,
-    );
+    expect(card.textContent).toContain(`Bu alanda ${300 - HUBS_PER_AREA} konu daha var, toplam`);
     expect(within(card).queryByRole("button", { name: "Aç" })).toBeNull();
     expect(within(card).queryByRole("button", { name: "Sor" })).toBeNull();
     await user.click(within(card).getByRole("button", { name: "Alanı göster" }));
     expect(drawn.calls.some((c) => c.startsWith("filter "))).toBe(true);
     await waitFor(() =>
-      expect(
-        screen.queryByRole("region", { name: `${300 - HUBS_PER_AREA} alt grup daha` }),
-      ).toBeNull(),
+      expect(screen.queryByRole("region", { name: `+${300 - HUBS_PER_AREA} konu` })).toBeNull(),
     );
   });
 
@@ -121,7 +117,7 @@ describe("a Brain of 3,000 things", { timeout: 30_000 }, () => {
       const rest = placed.things.find((t) => t.rest > 0) as (typeof placed.things)[number];
       drawn.events?.select(rest.dot);
       const card = await screen.findByRole("region", {
-        name: `${300 - HUBS_PER_AREA} alt grup daha`,
+        name: `+${300 - HUBS_PER_AREA} konu`,
       });
       await page.user.click(within(card).getByRole("button", { name: "Alanı göster" }));
       expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();

@@ -21,21 +21,20 @@
   "compatibility_date": "2026-11-20",
 
   // No address at all: nothing calls this Worker from outside. The Cron Trigger below, the
-  // access Worker's wake (a Durable Object binding, task G7E) and the container's own two
-  // doors are its only ways in.
+  // access Worker's wake (its service binding WORK_WAKE reaches this Worker's fetch, task G7E)
+  // and the container's own two doors are its only ways in.
   "workers_dev": false,
   "preview_urls": false,
 
   // How the loop stays up. Every 5 minutes the Worker tells the container's Durable Object to
   // start the loop if it is not running, and to keep it up for WORK_AWAKE_MINUTES without
   // another call.
-  // A TESTING WINDOW: every day, all hours, as the file reader, so a round started at night or
-  // at the weekend is taken at once. Narrow it again when the press wake (task G7E) exists:
-  // then a person's change in the HQ wakes the loop and the timer can go back to working hours.
+  // A TESTING WINDOW: every day, all hours, as the file reader. The press wake (task G7E) also
+  // wakes it at any hour: a person's change in the HQ, and the access Worker's 5-minute timer
+  // when work is due or running. Once a night press is seen working live, this timer goes
+  // (G7E task 2); then the loop sleeps after WORK_AWAKE_MINUTES (10) with no call.
   // Cloudflare counts weekdays from 1 = Sunday to 7 = Saturday, so write days by name
   // (MON-FRI): the old "1-5" ran Sunday to Thursday and never on a Friday.
-  // Alarm 1 still judges working hours only (AWAKE in services/access/src/data/house.ts), which
-  // are staging's timer: test/house.test.ts holds them in step.
   "triggers": { "crons": ["*/5 * * * *"] },
 
   "containers": [
@@ -66,7 +65,7 @@
 
   // The loop's settings that are not secret. The Worker passes only the names in
   // keep.ts LOOP_SETTINGS.
-  "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "15", "R2_BUCKET": "hq-files" },
+  "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "10", "R2_BUCKET": "hq-files" },
 
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
 
@@ -97,7 +96,7 @@
       "r2_buckets": [
         { "binding": "FILES", "bucket_name": "hq-files-staging", "jurisdiction": "eu" }
       ],
-      "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "15", "R2_BUCKET": "hq-files-staging" },
+      "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "10", "R2_BUCKET": "hq-files-staging" },
       "observability": { "enabled": true, "logs": { "invocation_logs": false } }
     }
   }
