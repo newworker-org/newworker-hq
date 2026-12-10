@@ -39,6 +39,8 @@ type Fact = {
   state: string;
   trust: "draft" | "checked" | "confirmed";
   created_by: string | null;
+  /** The agent that wrote it; set means an agent's fact, never confirmed by its writer (0047). */
+  worker: string | null;
   confirmed_by: string | null;
   confirmed_at: string | null;
   true_from: string | null;
@@ -71,7 +73,7 @@ async function brainOf(tx: Tx, slug: string): Promise<Brain | null> {
   return rows[0] ?? null;
 }
 
-const FACT_COLUMNS = `c.id::text, c.state, c.trust, c.created_by::text, c.confirmed_by::text,
+const FACT_COLUMNS = `c.id::text, c.state, c.trust, c.created_by::text, c.worker, c.confirmed_by::text,
   to_char(c.confirmed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as confirmed_at,
   to_char(c.true_from, 'YYYY-MM-DD') as true_from, to_char(c.true_to, 'YYYY-MM-DD') as true_to,
   c.date_basis, c.retired_reason, c.about_id::text`;
@@ -291,6 +293,8 @@ export async function actOnClaim(
   slug: string,
   id: string,
   personId: string,
+  /** The sign-in session the press came through; null for any path that is not a person's press on the screen. */
+  sessionId: string | null,
   input: ClaimActBody,
   view: AskerView | null = null,
 ): Promise<{ act: ClaimActView } | null | ActRefusal> {
@@ -315,9 +319,12 @@ export async function actOnClaim(
 
     let actId: string;
     if (input.act === "confirm") {
-      if (fact.created_by === personId) return "own_fact";
+      // 0047: a person may confirm a fact they wrote, by their own press (a session); never a fact an agent wrote.
+      // The database holds the same rule (claim_act_not_writer, claim_confirmer_not_writer).
+      if (fact.created_by === personId && (fact.worker !== null || sessionId === null))
+        return "own_fact";
       if (fact.trust === "confirmed") return "no_change";
-      actId = await addAct(tx, brain.id, id, personId, {
+      actId = await addAct(tx, brain.id, id, personId, sessionId, {
         act: "confirm",
         before_trust: fact.trust,
       });
@@ -342,7 +349,7 @@ export async function actOnClaim(
       const to = found[0];
       if (!to || !thingSeen(to, v)) return null;
       if (fact.about_id === to.id) return "no_change";
-      actId = await addAct(tx, brain.id, id, personId, {
+      actId = await addAct(tx, brain.id, id, personId, sessionId, {
         act: "move",
         before_state: "live",
         from_thing: fact.about_id,
@@ -361,7 +368,7 @@ export async function actOnClaim(
       if ((fact.true_from !== null && day < fact.true_from) || day > (await today(tx)))
         return "bad_date";
       if (fact.true_to === day && fact.date_basis === "stated") return "no_change";
-      actId = await addAct(tx, brain.id, id, personId, {
+      actId = await addAct(tx, brain.id, id, personId, sessionId, {
         act: input.act,
         reason: input.act === "wrong" ? "no_longer_true" : null,
         true_to: day,
@@ -374,7 +381,7 @@ export async function actOnClaim(
         [brain.id, id, day],
       );
     } else {
-      actId = await addAct(tx, brain.id, id, personId, {
+      actId = await addAct(tx, brain.id, id, personId, sessionId, {
         act: "wrong",
         reason: input.reason,
         before_state: "live",
@@ -413,12 +420,14 @@ async function addAct(
   brainId: string,
   claimId: string,
   personId: string,
+  sessionId: string | null,
   a: NewAct,
 ): Promise<string> {
   const rows = await tx.query<{ id: string }>(
     `insert into claim_act (brain_id, claim_id, act, reason, true_to, from_thing, to_thing, before_trust,
-                            before_state, before_true_to, before_date_basis, before_retired_reason, by_person, at)
-     values ($1, $2, $3, $4, $5::date, $6, $7, $8, $9, $10::date, $11, $12, $13, clock_timestamp())
+                            before_state, before_true_to, before_date_basis, before_retired_reason, by_person, at,
+                            session_id)
+     values ($1, $2, $3, $4, $5::date, $6, $7, $8, $9, $10::date, $11, $12, $13, clock_timestamp(), $14::uuid)
      returning id::text`,
     [
       brainId,
@@ -434,6 +443,7 @@ async function addAct(
       a.before_date_basis ?? null,
       a.before_retired_reason ?? null,
       personId,
+      sessionId,
     ],
   );
   const row = rows[0];

@@ -149,7 +149,13 @@ export function sheetRoutes(_platform: Platform, data: Data) {
     if (at === null) return notFound(c);
     const asked = claimActBody.safeParse(await c.req.json().catch(() => undefined));
     if (!asked.success) return badRequest(c);
-    const done = await data.sheets.act(at.slug, at.id, c.get("person").id, asked.data);
+    const done = await data.sheets.act(
+      at.slug,
+      at.id,
+      c.get("person").id,
+      c.get("session") ?? null,
+      asked.data,
+    );
     if (done === null) return notFound(c);
     if (typeof done === "string") return refused(c, done);
     return c.json(claimActReply.parse(done), 201);

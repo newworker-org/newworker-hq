@@ -3746,7 +3746,7 @@ select pg_temp.same('p594 each act has its shape: a confirm names no date, a wro
     $q$insert into claim_act (brain_id, claim_id, act, before_state, from_thing, to_thing, by_person) values (current_brain(), '00000000-0000-0000-0000-0000000000c1', 'move', 'live', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-000000000092')$q$,
     $q$insert into claim_act (brain_id, claim_id, act, reason, before_state, to_thing, by_person) values (current_brain(), '00000000-0000-0000-0000-0000000000c1', 'move', 'misread', 'live', '00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-000000000092')$q$]),
   'x: ok');
-select pg_temp.same('p595 a fact''s writer is never its approver: the database refuses the act and the fact both',
+select pg_temp.same('p595 a fact''s writer confirms it only by their own press (0047): with no session the database refuses the act and the fact both',
   pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
     $q$insert into claim_act (brain_id, claim_id, act, before_trust, by_person) values (current_brain(), '00000000-0000-0000-0000-0000000c3001', 'confirm', 'draft', '00000000-0000-0000-0000-000000000091')$q$,
     $q$update claim set trust = 'confirmed', confirmed_by = '00000000-0000-0000-0000-000000000091', confirmed_at = now() where id = '00000000-0000-0000-0000-0000000c3001'$q$]) || ' ' ||
@@ -3771,6 +3771,77 @@ select pg_temp.same('p597 a second undo of one act is refused; the record servic
     'select count(*) from claim_act', 'select count(*) from claim_act_undo']) || ' ' ||
   pg_temp.all_fail('x', '42501', 'hq_share', '', array[
     'select count(*) from claim_act', 'select count(*) from claim_act_undo'], 'good-token'),
+  'x: ok x: ok x: ok');
+-- 0047: a person may confirm a fact they wrote, by their own press in an open session of their own (his ruling of
+-- 10 Dec 2026, 11:36 PM). An agent's fact never; no session (the agents' door, a service path) never.
+select set_config('hq.all_brains', 'on', true) as _;
+insert into session (id, token_sha256, person_id, expires_at, ended_at) values
+  ('00000000-0000-0000-0000-0000000c3501', 'probe-c3-open',    '00000000-0000-0000-0000-000000000091', now() + interval '1 hour', null),
+  ('00000000-0000-0000-0000-0000000c3502', 'probe-c3-ended',   '00000000-0000-0000-0000-000000000091', now() + interval '1 hour', now()),
+  ('00000000-0000-0000-0000-0000000c3503', 'probe-c3-other',   '00000000-0000-0000-0000-000000000092', now() + interval '1 hour', null),
+  ('00000000-0000-0000-0000-0000000c3504', 'probe-c3-expired', '00000000-0000-0000-0000-000000000091', now() - interval '1 minute', null);
+insert into claim (id, brain_id, kind, section_code, short, body, origin, seen_by, created_by, worker) values
+  ('00000000-0000-0000-0000-0000000c3002', '00000000-0000-0000-0000-00000000000a', 'fact', 'B', 'Örnek agent wrote', 'x', 'hand', 'room', '00000000-0000-0000-0000-000000000091', 'reader'),
+  ('00000000-0000-0000-0000-0000000c3003', '00000000-0000-0000-0000-00000000000a', 'fact', 'B', 'Örnek told too', 'x', 'hand', 'room', '00000000-0000-0000-0000-000000000091', null);
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+do $d$
+declare a timestamptz;
+begin
+  insert into claim_act (id, brain_id, claim_id, act, before_trust, by_person, session_id, at) values
+    ('00000000-0000-0000-0000-0000000c3a04', current_brain(), '00000000-0000-0000-0000-0000000c3003', 'confirm', 'draft',
+     '00000000-0000-0000-0000-000000000091', '00000000-0000-0000-0000-0000000c3501', clock_timestamp()) returning at into a;
+  update claim set trust = 'confirmed', confirmed_by = '00000000-0000-0000-0000-000000000091', confirmed_at = a
+   where id = '00000000-0000-0000-0000-0000000c3003';
+  perform set_config('probe.c3_own', (select trust || ' by ' || (confirmed_by = created_by)::text from claim
+                                        where id = '00000000-0000-0000-0000-0000000c3003'), true);
+exception when others then
+  perform set_config('probe.c3_own', 'refused: ' || sqlstate || ' ' || sqlerrm, true);
+end $d$;
+select set_config('hq.brain', '', true) as _;
+reset role;
+select pg_temp.same('p604 a person confirms a fact they wrote, by their own press in an open session of their own',
+  current_setting('probe.c3_own'), 'confirmed by true');
+select pg_temp.same('p605 that confirmation holds only with its act: moved off the act, or after the act is undone, it is refused; a copy that replaces the fact carries it',
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update claim set confirmed_at = now() where id = '00000000-0000-0000-0000-0000000c3003'$q$,
+    $q$do $u$ begin
+         insert into claim_act_undo (brain_id, act_id, by_person) values (current_brain(), '00000000-0000-0000-0000-0000000c3a04', '00000000-0000-0000-0000-000000000091');
+         update claim set trust = 'draft', confirmed_by = null, confirmed_at = null where id = '00000000-0000-0000-0000-0000000c3003';
+         update claim set trust = 'confirmed', confirmed_by = '00000000-0000-0000-0000-000000000091',
+                          confirmed_at = (select at from claim_act where id = '00000000-0000-0000-0000-0000000c3a04')
+          where id = '00000000-0000-0000-0000-0000000c3003';
+       end $u$$q$,
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, seen_by, created_by, trust, confirmed_by, confirmed_at, state)
+       select brain_id, kind, section_code, short, body, origin, seen_by, created_by, trust, confirmed_by, confirmed_at, 'proposed'
+         from claim where id = '00000000-0000-0000-0000-0000000c3003'$q$]) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, seen_by, created_by, trust, confirmed_by, confirmed_at, replaces, state)
+       select brain_id, kind, section_code, short, body, origin, seen_by, created_by, trust, confirmed_by, confirmed_at, id, 'proposed'
+         from claim where id = '00000000-0000-0000-0000-0000000c3003'$q$),
+  'x: ok x: ok');
+select pg_temp.same('p606 an agent never confirms a fact it wrote, not even one written in a person''s name: the act and the fact are refused, with a live session too',
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into claim_act (brain_id, claim_id, act, before_trust, by_person, session_id) values (current_brain(), '00000000-0000-0000-0000-0000000c3002', 'confirm', 'draft', '00000000-0000-0000-0000-000000000091', '00000000-0000-0000-0000-0000000c3501')$q$,
+    $q$update claim set trust = 'confirmed', confirmed_by = '00000000-0000-0000-0000-000000000091', confirmed_at = now() where id = '00000000-0000-0000-0000-0000000c3002'$q$]),
+  'x: ok');
+select pg_temp.same('p607 an agent or a service acting for the writer is refused: no session, an ended or expired one, or another person''s; an act never names another person''s session',
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into claim_act (brain_id, claim_id, act, before_trust, by_person) values (current_brain(), '00000000-0000-0000-0000-0000000c3001', 'confirm', 'draft', '00000000-0000-0000-0000-000000000091')$q$,
+    $q$insert into claim_act (brain_id, claim_id, act, before_trust, by_person, session_id) values (current_brain(), '00000000-0000-0000-0000-0000000c3001', 'confirm', 'draft', '00000000-0000-0000-0000-000000000091', '00000000-0000-0000-0000-0000000c3502')$q$,
+    $q$insert into claim_act (brain_id, claim_id, act, before_trust, by_person, session_id) values (current_brain(), '00000000-0000-0000-0000-0000000c3001', 'confirm', 'draft', '00000000-0000-0000-0000-000000000091', '00000000-0000-0000-0000-0000000c3504')$q$,
+    $q$insert into claim_act (brain_id, claim_id, act, before_trust, by_person, session_id) values (current_brain(), '00000000-0000-0000-0000-0000000c3001', 'confirm', 'draft', '00000000-0000-0000-0000-000000000091', '00000000-0000-0000-0000-0000000c3503')$q$,
+    $q$insert into claim_act (brain_id, claim_id, act, before_state, true_to, by_person, session_id) values (current_brain(), '00000000-0000-0000-0000-0000000c3001', 'close', 'live', '2026-01-01', '00000000-0000-0000-0000-000000000092', '00000000-0000-0000-0000-0000000c3501')$q$,
+    $q$update claim set trust = 'confirmed', confirmed_by = '00000000-0000-0000-0000-000000000091', confirmed_at = now() where id = '00000000-0000-0000-0000-0000000c3001'$q$]),
+  'x: ok');
+select pg_temp.same('p608 only the access service starts a session: the record service, a share link and the eraser cannot write one',
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into session (token_sha256, person_id, expires_at) values ('probe-c3-ingest', '00000000-0000-0000-0000-000000000091', now() + interval '1 hour')$q$]) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array[
+    $q$insert into session (token_sha256, person_id, expires_at) values ('probe-c3-share', '00000000-0000-0000-0000-000000000091', now() + interval '1 hour')$q$], 'good-token') || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_maint', '', array[
+    $q$insert into session (token_sha256, person_id, expires_at) values ('probe-c3-maint', '00000000-0000-0000-0000-000000000091', now() + interval '1 hour')$q$]),
   'x: ok x: ok x: ok');
 rollback to savepoint probe_c3;
 

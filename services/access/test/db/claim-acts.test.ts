@@ -3,14 +3,15 @@
 
 import { claimActReply, claimActsReply, newBrainReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { devSettings } from "../support/platform.js";
+import { devSettings, TestClock } from "../support/platform.js";
 import { addPerson, asOwner, harness, unique } from "./support.js";
 
 const email = `${unique("founder")}@example.com`;
 let h: ReturnType<typeof harness>;
 
 beforeAll(async () => {
-  h = harness(devSettings(email));
+  // Today's clock: the database holds a confirm of one's own fact to a session that has not ended by its own clock (0047).
+  h = harness(devSettings(email), { clock: new TestClock(Date.now()) });
   await addPerson(h.data, { email, name: "Örnek Kurucu" });
 });
 afterAll(() => h.end());
@@ -36,15 +37,28 @@ async function thing(brainId: string, name: string) {
   ).id;
 }
 
-/** A live fact; `mine` makes the founder its writer. */
-async function fact(brainId: string, about: string, o: { mine?: boolean; from?: string } = {}) {
+/** A live fact; `mine` makes the founder its writer, `agent` an agent that wrote it in the founder's name. */
+async function fact(
+  brainId: string,
+  about: string,
+  o: { mine?: boolean; agent?: boolean; from?: string } = {},
+) {
   return (
     await one<{ id: string }>(
-      `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, state, trust, created_by, true_from)
+      `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, state, trust, created_by, true_from,
+                          worker)
        values ($1, 'fact', $2, 'B', 'Örnek kısa', 'Örnek cümle.', 'hand', 'live', 'draft',
-               case when $3 then (select id from person where email = $4) end, $5::date)
+               case when $3 then (select id from person where email = $4) end, $5::date,
+               case when $6 then 'reader' end)
        returning id::text`,
-      [brainId, about, o.mine ?? false, email, o.from ?? null],
+      [
+        brainId,
+        about,
+        (o.mine ?? false) || (o.agent ?? false),
+        email,
+        o.from ?? null,
+        o.agent ?? false,
+      ],
     )
   ).id;
 }
@@ -105,16 +119,55 @@ describe("acts on a fact", () => {
     expect(twice.json).toEqual({ error: "not_undoable" });
   });
 
-  it("never lets a fact's writer confirm it", async () => {
+  it("lets a person confirm a fact they wrote, by their own press; their name stays and Geri al works", async () => {
     const b = await made();
     const f = await fact(b.id, await thing(b.id, "Örnek Konu"), { mine: true });
     const r = await h.call(`/api/brains/${b.slug}/claims/${f}/acts`, {
       method: "POST",
       body: { act: "confirm" },
     });
+    expect(r.status, JSON.stringify(r.json)).toBe(201);
+    const { act } = claimActReply.parse(r.json);
+    expect(act.by?.name).toBe("Örnek Kurucu");
+    const me = await one<{ id: string }>("select id::text from person where email = $1", [email]);
+    expect(await row(f)).toMatchObject({ trust: "confirmed", confirmed_by: me.id });
+    const session = await one<{ session_id: string | null }>(
+      "select session_id::text from claim_act where id = $1",
+      [act.id],
+    );
+    expect(session.session_id).not.toBeNull();
+
+    const u = await h.call(`/api/brains/${b.slug}/claims/${f}/acts/${act.id}/undo`, {
+      method: "POST",
+    });
+    expect(u.status, JSON.stringify(u.json)).toBeLessThan(300);
+    expect(await row(f)).toMatchObject({ trust: "draft", confirmed_by: null });
+  });
+
+  it("never lets an agent's fact be confirmed by its writer, nor a confirm of one's own fact outside a session", async () => {
+    const b = await made();
+    const t = await thing(b.id, "Örnek Konu");
+    const agents = await fact(b.id, t, { agent: true });
+    const r = await h.call(`/api/brains/${b.slug}/claims/${agents}/acts`, {
+      method: "POST",
+      body: { act: "confirm" },
+    });
     expect(r.status).toBe(409);
     expect(r.json).toEqual({ error: "own_fact" });
-    expect(await row(f)).toMatchObject({ trust: "draft" });
+    expect(await row(agents)).toMatchObject({ trust: "draft" });
+
+    // A path that is not a person's press (no session): refused before the database, and by it.
+    const mine = await fact(b.id, t, { mine: true });
+    const me = await one<{ id: string }>("select id::text from person where email = $1", [email]);
+    expect(await h.data.sheets.act(b.slug, mine, me.id, null, { act: "confirm" })).toBe("own_fact");
+    await expect(
+      asOwner(
+        `insert into claim_act (brain_id, claim_id, act, before_trust, by_person) values ($1, $2, 'confirm', 'draft', $3)`,
+        [b.id, mine, me.id],
+        true,
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+    expect(await row(mine)).toMatchObject({ trust: "draft" });
   });
 
   it("Yanlış rejects with its reason, or closes the period when no longer true; each undone", async () => {
