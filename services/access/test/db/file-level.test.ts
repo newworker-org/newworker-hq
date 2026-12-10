@@ -12,7 +12,7 @@ import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
-import type { ModelRequest } from "../../src/platform/types.js";
+import type { DbClient, DbPool, ModelRequest } from "../../src/platform/types.js";
 import { FILE_LEVEL_INSTRUCTIONS } from "../../src/work/file-level.js";
 import { type LoopDeps, tick } from "../../src/work/run.js";
 import { sorterHandler } from "../../src/work/sorter.js";
@@ -588,33 +588,41 @@ describe("a dropped file's level (SL1a)", () => {
   it("a file of 20,000 passages and 5,000 facts goes to level 2 in one piece of work", {
     timeout: 60_000,
   }, async () => {
-    const brain = await newBrain();
-    const rec = (
-      await owner<{ id: string }>(
-        `insert into record (brain_id, kind, origin, title, path, state, sensitivity)
-           values ($1, 'file', 'upload', 'Örnek katalog.pdf', 'Satış', 'read', 3) returning id::text`,
-        [brain],
-      )
-    )[0]?.id as string;
     // Passages 1..20,000 on pages of 100; the first 200 carry a span; facts on passages 1..5,000.
-    await owner(
-      `insert into passage (record_id, brain_id, page, start_char, end_char, body, sensitivity, pii)
-         select $1, $2, 1 + (g - 1) / 100, ((g - 1) % 100) * 100, ((g - 1) % 100) * 100 + 40,
-                'Örnek satır ' || g, 3,
-                case when g <= 200 then '[{"kind": "phone", "start": 0, "end": 5}]'::jsonb end
-           from generate_series(1, 20000) g`,
-      [rec, brain],
-    );
-    await owner(
-      `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, worker,
-                            worker_version, quote, trust, state, check_verdict, checked_by_worker,
-                            checked_by_version, checked_at, date_basis)
-         select $1, 'fact', 'B', 'Örnek', p.body, 'worker', $2, p.id, 'ornek-reader', 1, p.body, 'checked',
-                'live', 'holds', 'ornek-checker', 1, now(), 'stated'
-           from passage p where p.record_id = $2 and p.page <= 50`,
-      [brain, rec],
-    );
+    const bigFile = async (brain: string) => {
+      const rec = (
+        await owner<{ id: string }>(
+          `insert into record (brain_id, kind, origin, title, path, state, sensitivity)
+             values ($1, 'file', 'upload', 'Örnek katalog.pdf', 'Satış', 'read', 3) returning id::text`,
+          [brain],
+        )
+      )[0]?.id as string;
+      await owner(
+        `insert into passage (record_id, brain_id, page, start_char, end_char, body, sensitivity, pii)
+           select $1, $2, 1 + (g - 1) / 100, ((g - 1) % 100) * 100, ((g - 1) % 100) * 100 + 40,
+                  'Örnek satır ' || g, 3,
+                  case when g <= 200 then '[{"kind": "phone", "start": 0, "end": 5}]'::jsonb end
+             from generate_series(1, 20000) g`,
+        [rec, brain],
+      );
+      await owner(
+        `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, worker,
+                              worker_version, quote, trust, state, check_verdict, checked_by_worker,
+                              checked_by_version, checked_at, date_basis)
+           select $1, 'fact', 'B', 'Örnek', p.body, 'worker', $2, p.id, 'ornek-reader', 1, p.body, 'checked',
+                  'live', 'holds', 'ornek-checker', 1, now(), 'stated'
+             from passage p where p.record_id = $2 and p.page <= 50`,
+        [brain, rec],
+      );
+      return rec;
+    };
+    const brain = await newBrain();
+    const rec = await bigFile(brain);
+    // A neighbour of the same size in another Brain, so a walk of a whole table costs rows that are not the file's.
+    const neighbour = await newBrain();
+    const nearRec = await bigFile(neighbour);
     await owner("analyze passage");
+    await owner("analyze claim");
 
     const file = await data.fileLevel.read(
       brain,
@@ -634,9 +642,64 @@ describe("a dropped file's level (SL1a)", () => {
       expect(plan).not.toContain('"Seq Scan"');
     }
 
+    // WORK, not time (as share-scale.test.ts): the statements the write sends, and the rows its one transaction
+    // reads and writes in each table, triggers included. They are taken from pg_stat_xact_user_tables on the
+    // write's own connection just before its commit. Rows are work, so the speed or load of the machine does not
+    // move them. The old line "under 10 s" went red at 10.3 s in CI with no change to the code.
+    const sent: string[] = [];
+    let work: { relname: string; read: number; written: number }[] = [];
+    const counting: DbPool = {
+      connect: async () => {
+        const client = await pool.connect();
+        return {
+          query: async (sql: string, v?: unknown[]) => {
+            if (sql === "commit")
+              work = (
+                await client.query<{ relname: string; read: number; written: number }>(
+                  `select relname::text, (coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0))::int as read,
+                          (n_tup_ins + n_tup_upd + n_tup_del)::int as written
+                     from pg_stat_xact_user_tables order by relname`,
+                )
+              ).rows;
+            sent.push(sql);
+            return client.query(sql, v);
+          },
+          release: (d?: boolean) => client.release(d),
+        } as DbClient;
+      },
+    };
     const started = Date.now();
-    expect(await data.fileLevel.write(brain, rec, 2, "model", 0.9)).toBe(true);
-    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(await createData(counting).fileLevel.write(brain, rec, 2, "model", 0.9)).toBe(true);
+    const ms = Date.now() - started;
+    const of = (t: string) => work.find((w) => w.relname === t) ?? { read: 0, written: 0 };
+    const total = work.reduce((n, w) => n + w.read, 0);
+    const seen = JSON.stringify(work.filter((w) => w.read + w.written > 0));
+    console.log(`file level 2: ${ms} ms, ${sent.length} statements, ${total} rows read; ${seen}`);
+    // The same statements whatever the size of the file: begin, the role, the Brain, the record's lock, the one
+    // update, the Brain cleared, commit. A loop over passages or pages in code fails here.
+    expect(sent, JSON.stringify(sent)).toHaveLength(7);
+    // Each passage of the file is written once, and none of the neighbour's. A fact is written at most twice: once
+    // when its passage moves (passage_level_changed), once when its record moves (record_level_changed). That is
+    // 4,800 + 5,000 = 9,800 today (Dec 2026).
+    expect(of("passage").written, seen).toBe(20_000);
+    expect(of("claim").written, seen).toBeLessThanOrEqual(10_000);
+    expect(of("record").written, seen).toBe(1);
+    // LIMIT on rows read, from the run that set it (Dec 2026, this machine): passage 64,240 (the file's rows by
+    // the record's index, then each fact's passage), claim 25,002, all tables 153,061 (most of it the triggers'
+    // lookups of each row's record, Brain and area). One more walk of the passage table reads its 40,000 rows and
+    // fails the first limit; one more walk of claim reads 10,000 and fails the second; a walk of anything for each
+    // passage or fact reads millions and fails all three.
+    expect(of("passage").read, seen).toBeLessThan(80_000);
+    expect(of("claim").read, seen).toBeLessThan(30_000);
+    expect(total, seen).toBeLessThan(200_000);
+    // The neighbour is untouched.
+    expect(
+      await owner<{ s: number; n: string }>(
+        "select sensitivity as s, count(*)::text as n from passage where record_id = $1 group by 1",
+        [nearRec],
+      ),
+    ).toEqual([{ s: 3, n: "20000" }]);
+    expect(neighbour).not.toBe(brain);
 
     const counts = await owner<{ s: number; n: string }>(
       "select sensitivity as s, count(*)::text as n from claim where record_id = $1 group by 1 order by 1",
