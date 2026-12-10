@@ -1,7 +1,7 @@
 // Contract line C3 (10 Dec 2026): a person's acts on a fact (Onayla, Yanlış, Eski, Başka konuya taşı), each kept,
 // each one Geri al can take back. Against a real database, as hq_access. Örnek data only.
 
-import { claimActReply, claimActsReply, newBrainReply } from "@hq/contracts";
+import { apiError, claimActReply, claimActsReply, claimSheet, newBrainReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, unique } from "./support.js";
@@ -115,6 +115,23 @@ describe("acts on a fact", () => {
     expect(r.status).toBe(409);
     expect(r.json).toEqual({ error: "own_fact" });
     expect(await row(f)).toMatchObject({ trust: "draft" });
+  });
+
+  it("the fact sheet says mine, so Onayla is not offered on one's own fact", async () => {
+    const b = await made();
+    const t = await thing(b.id, "Örnek Konu");
+    const own = await fact(b.id, t, { mine: true });
+    const other = await fact(b.id, t);
+    const sheet = async (id: string) =>
+      claimSheet.parse((await h.call(`/api/brains/${b.slug}/claims/${id}`)).json).claim.mine;
+    expect(await sheet(own)).toBe(true);
+    expect(await sheet(other)).toBe(false);
+  });
+
+  it("every refusal of an act is a code the screen knows", () => {
+    for (const code of ["own_fact", "in_queue", "not_live", "no_change", "not_undoable"]) {
+      expect(apiError.parse({ error: code }).error).toBe(code);
+    }
   });
 
   it("Yanlış rejects with its reason, or closes the period when no longer true; each undone", async () => {

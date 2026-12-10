@@ -89,7 +89,8 @@ export function sheetRoutes(_platform: Platform, data: Data) {
 
   sheets.get("/brains/:slug/claims/:id", async (c) => {
     const at = pathOf(c);
-    const found = at === null ? null : await data.sheets.claim(at.slug, at.id);
+    const found =
+      at === null ? null : await data.sheets.claim(at.slug, at.id, null, c.get("person").id);
     if (found === null) return notFound(c);
     return c.json(claimSheet.parse(found));
   });
