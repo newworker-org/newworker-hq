@@ -25,6 +25,9 @@ vi.mock("./map/BrainMap.js", () => ({
       setFilter: () => {},
       fit: () => {},
       setTurn: () => {},
+      setLook: () => {},
+      focus: () => {},
+      zoom: () => {},
       get turning() {
         return true;
       },

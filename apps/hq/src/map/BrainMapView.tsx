@@ -7,6 +7,8 @@
 import {
   ChevronRight,
   Crosshair,
+  Eye,
+  Layers as LayersIcon,
   ListFilter,
   Maximize,
   MessageSquare,
@@ -21,8 +23,21 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useAsk } from "../ask/store.js";
 import { usePanel } from "../shell/panel.js";
 import { Button } from "../ui/parts/Button.js";
+import { Menu } from "../ui/parts/Menu.js";
 import type { MapHandle } from "./BrainMap.js";
 import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
+import {
+  type Colouring,
+  FRESH_BG,
+  FRESH_STEPS,
+  freshness,
+  type Layers,
+  type Names,
+  saveColouring,
+  savedColouring,
+  savedLayers,
+  saveLayers,
+} from "./look.js";
 import { forView, type Placed, place } from "./place.js";
 import { summarise } from "./summarise.js";
 import type { MapReply, MapView } from "./types.js";
@@ -84,6 +99,16 @@ export function BrainMapView({ map: whole, view, end }: Props) {
   // The thing sheet is open for the selected thing: the card gives way, the dot stays selected.
   const [sheet, setSheet] = useState(false);
   const [turning, setTurning] = useState(() => !reducedMotion() && turnSaved());
+  const [layers, setLayersState] = useState<Layers>(savedLayers);
+  const [colouring, setColouringState] = useState<Colouring>(savedColouring);
+  const setLayers = (next: Layers) => {
+    setLayersState(next);
+    saveLayers(next);
+  };
+  const setColouring = (next: Colouring) => {
+    setColouringState(next);
+    saveColouring(next);
+  };
 
   // A bilgi dot stands for its thing: the card is the thing's. (call)
   const toCard = useCallback(
@@ -144,6 +169,19 @@ export function BrainMapView({ map: whole, view, end }: Props) {
     setSheet(false);
     setFilterState(-1);
   }, [handle, placed, map]);
+
+  // Katmanlar and Görünüm reach the drawing within the frame. Tazelik: each placed thing's step,
+  // from its topic's newest fact (the Map read's latest_at; a rest ball takes the newest of its own).
+  useEffect(() => {
+    if (!handle) return;
+    let fresh: number[] | null = null;
+    if (colouring === "tazelik") {
+      const latest = new Map(summed.things.map((t) => [t.id, t.latest_at]));
+      const now = Date.now();
+      fresh = placed.things.map((t) => freshness(latest.get(t.id), now));
+    }
+    handle.setLook(layers, fresh);
+  }, [handle, placed, summed, layers, colouring]);
 
   // The groups panel keeps its room on the left at desk width.
   useEffect(() => {
@@ -359,6 +397,54 @@ export function BrainMapView({ map: whole, view, end }: Props) {
               glyph={ZoomOut}
               onPress={() => handle?.zoom(1.25)}
             />
+            <i aria-hidden="true" className="mx-0.5 h-5 w-px bg-grey-3" />
+            <Menu
+              label="Görünüm"
+              glyph={Eye}
+              items={(
+                [
+                  ["alan", "Alan"],
+                  ["tazelik", "Tazelik"],
+                ] as const
+              ).map(([value, label]) => ({
+                label,
+                current: colouring === value,
+                onPick: () => setColouring(value),
+              }))}
+            />
+            <Menu
+              label="Katmanlar"
+              glyph={LayersIcon}
+              items={[
+                ...(
+                  [
+                    ["yok", "Adlar: yok"],
+                    ["büyükler", "Adlar: büyükler"],
+                    ["hepsi", "Adlar: hepsi"],
+                  ] as [Names, string][]
+                ).map(([value, label]) => ({
+                  label,
+                  current: layers.names === value,
+                  onPick: () => setLayers({ ...layers, names: value }),
+                })),
+                {
+                  label: "Bağ çizgileri",
+                  on: layers.ties,
+                  divider: true,
+                  onPick: () => setLayers({ ...layers, ties: !layers.ties }),
+                },
+                {
+                  label: "Bilinmeyenler",
+                  on: layers.holes,
+                  onPick: () => setLayers({ ...layers, holes: !layers.holes }),
+                },
+                {
+                  label: "Yalnız konular",
+                  on: layers.topicsOnly,
+                  onPick: () => setLayers({ ...layers, topicsOnly: !layers.topicsOnly }),
+                },
+              ]}
+            />
           </div>
         )}
         {end}
@@ -378,6 +464,21 @@ export function BrainMapView({ map: whole, view, end }: Props) {
             setFilter(i);
           }}
         />
+      )}
+
+      {/* Tazelik's key, over the size chart: what each shade means. */}
+      {colouring === "tazelik" && (
+        <ul
+          aria-label="Tazelik"
+          className="absolute bottom-12 left-gutter z-10 flex gap-4 text-num text-grey-5"
+        >
+          {FRESH_STEPS.map((step, i) => (
+            <li key={step} className="flex items-center gap-1.5">
+              <i aria-hidden="true" className={`size-2 ${FRESH_BG[i]}`} />
+              {step}
+            </li>
+          ))}
+        </ul>
       )}
 
       {/* The size chart under the Map: each area with its count, and Boşluk. */}

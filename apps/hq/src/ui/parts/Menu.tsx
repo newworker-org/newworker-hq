@@ -4,6 +4,8 @@
 // Built on Base UI's Menu. `MenuRows` is the same popup drawn in place, for the bench.
 
 import { Menu as Base } from "@base-ui/react/menu";
+import { Tooltip } from "@base-ui/react/tooltip";
+import type { LucideIcon } from "lucide-react";
 import { type ComponentProps, useState } from "react";
 import { Icon } from "../../shell/icons.js";
 import { LAYER } from "../layers.js";
@@ -38,7 +40,15 @@ export function MenuRow({
 export const popupBox =
   "min-w-[240px] max-w-[400px] border border-grey-2 bg-night py-1 outline-none rise-in";
 
-export type MenuItem = { label: string; onPick?: () => void; current?: boolean };
+export type MenuItem = {
+  label: string;
+  onPick?: () => void;
+  current?: boolean;
+  /** A switch row: a small square, filled when on, hollow when off. The menu stays open. */
+  on?: boolean;
+  /** A thin line above this row, to part one set of rows from the next. */
+  divider?: boolean;
+};
 
 /** The trigger's look: a quiet S or M button, or the "…" icon. */
 const trigger = `lbl inline-flex h-8 flex-none cursor-pointer items-center gap-1 border border-grey-3 px-3 text-grey-6 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 data-[popup-open]:bg-grey-2 data-[popup-open]:text-paper ${look.motion} ${look.focus}`;
@@ -47,9 +57,12 @@ export function Menu({
   label,
   items,
   dots = false,
+  glyph: Glyph,
   small = false,
   force,
 }: {
+  /** An icon trigger, as an icon Button draws it: the label is read out and shown on hover. */
+  glyph?: LucideIcon;
   /** S 24: in bars, rows and tab rows. */
   small?: boolean;
   /** The trigger's word ("Daha"), or the name read out for "…". */
@@ -68,16 +81,47 @@ export function Menu({
     : items;
   return (
     <Base.Root onOpenChange={(open) => open || setQuery("")}>
-      <Base.Trigger
-        data-part="menu"
-        {...stateAttrs("rest", force)}
-        aria-label={dots ? label : undefined}
-        onPointerDown={press.onPointerDown}
-        className={`${trigger} ${small ? "h-6" : ""} ${dots ? `${small ? "w-6" : "w-8"} justify-center border-transparent px-0` : ""}`}
-      >
-        {dots ? "…" : label}
-        {!dots && <Icon name="down" size={14} />}
-      </Base.Trigger>
+      {Glyph ? (
+        <Tooltip.Root>
+          <Tooltip.Trigger
+            delay={500}
+            render={
+              <Base.Trigger
+                data-part="menu"
+                {...stateAttrs("rest", force)}
+                aria-label={label}
+                onPointerDown={press.onPointerDown}
+                className={`${trigger} w-8 justify-center border-transparent px-0`}
+              >
+                <Glyph
+                  aria-hidden="true"
+                  size={16}
+                  strokeWidth={1.6}
+                  strokeLinecap="square"
+                  strokeLinejoin="miter"
+                  className="flex-none"
+                />
+              </Base.Trigger>
+            }
+          />
+          <Tooltip.Portal>
+            <Tooltip.Positioner sideOffset={6} className={LAYER.menu}>
+              <Tooltip.Popup className="lbl bg-paper px-2 py-1 text-night">{label}</Tooltip.Popup>
+            </Tooltip.Positioner>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+      ) : (
+        <Base.Trigger
+          data-part="menu"
+          {...stateAttrs("rest", force)}
+          aria-label={dots ? label : undefined}
+          onPointerDown={press.onPointerDown}
+          className={`${trigger} ${small ? "h-6" : ""} ${dots ? `${small ? "w-6" : "w-8"} justify-center border-transparent px-0` : ""}`}
+        >
+          {dots ? "…" : label}
+          {!dots && <Icon name="down" size={14} />}
+        </Base.Trigger>
+      )}
       <Base.Portal>
         <Base.Positioner sideOffset={4} align="start" className={LAYER.menu}>
           <Base.Popup className={`${popupBox} ${look.closing}`}>
@@ -87,11 +131,32 @@ export function Menu({
                 <p className="flex h-6 items-center px-3 text-grey-5">Bulunamadı</p>
               ) : (
                 shown.map((item) => (
-                  <Base.Item
+                  <div
                     key={item.label}
-                    onClick={item.onPick}
-                    render={<MenuRow current={item.current}>{item.label}</MenuRow>}
-                  />
+                    className={item.divider ? "mt-1 border-t border-grey-2 pt-1" : ""}
+                  >
+                    {item.on === undefined ? (
+                      <Base.Item
+                        onClick={item.onPick}
+                        render={<MenuRow current={item.current}>{item.label}</MenuRow>}
+                      />
+                    ) : (
+                      <Base.CheckboxItem
+                        checked={item.on}
+                        onCheckedChange={() => item.onPick?.()}
+                        render={
+                          <MenuRow>
+                            <i
+                              aria-hidden="true"
+                              data-on={item.on || undefined}
+                              className="size-2 flex-none border border-current data-[on]:bg-current"
+                            />
+                            {item.label}
+                          </MenuRow>
+                        }
+                      />
+                    )}
+                  </div>
                 ))
               )}
             </div>
