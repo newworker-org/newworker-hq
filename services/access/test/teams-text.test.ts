@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { teamsFromText } from "../src/teams.js";
+import { stuckMinutesFromText, teamOfBrain, teamsFromText } from "../src/teams.js";
 
 // The Worker has no workers/ folder: it parses the bundled text without the cards check.
 describe("config/teams.yaml as text, as the Worker reads it", () => {
@@ -17,6 +17,39 @@ describe("config/teams.yaml as text, as the Worker reads it", () => {
   it("still refuses a wrong edge", () => {
     expect(() => teamsFromText(text.replace("next: {to: report,", "next: {to: plan,"))).toThrow(
       /itself or an earlier step/,
+    );
+  });
+
+  it("gives the Brain crew to every Brain and the other teams to our own Brain only (CA1)", () => {
+    const own = { slug: "newworker", kind: "own" };
+    const customer = { slug: "ornek-tekstil", kind: "company" };
+    const teams = teamsFromText(text);
+    expect(teams.filter((t) => teamOfBrain(t, own)).map((t) => t.key)).toEqual([
+      "arastirma",
+      "toplanti",
+      "sunum",
+      "beyin",
+    ]);
+    expect(teams.filter((t) => teamOfBrain(t, customer)).map((t) => t.key)).toEqual(["beyin"]);
+    expect(teamOfBrain({ brains: ["ornek-tekstil"] }, customer)).toBe(true);
+    expect(teamOfBrain({ brains: ["ornek-tekstil"] }, own)).toBe(false);
+  });
+
+  it("refuses a Brain list that is not slugs, or empty", () => {
+    const bad = (brains: string) => teamsFromText(text.replace("brains: all", `brains: ${brains}`));
+    expect(() => bad("[Örnek Tekstil]")).toThrow(/not valid/);
+    expect(() => bad("[]")).toThrow(/not valid/);
+    expect(() => bad("some")).toThrow(/not valid/);
+    expect(bad("[ornek-tekstil]").at(-1)?.brains).toEqual(["ornek-tekstil"]);
+  });
+
+  it("names stuck_minutes, the limit Tekrar dene uses (CA3)", () => {
+    expect(stuckMinutesFromText(text)).toBe(10);
+    expect(() => stuckMinutesFromText(text.replace("stuck_minutes: 10", ""))).toThrow(
+      /stuck_minutes/,
+    );
+    expect(() => teamsFromText(text.replace("stuck_minutes: 10", "stuck_minutes: 0"))).toThrow(
+      /not valid/,
     );
   });
 });

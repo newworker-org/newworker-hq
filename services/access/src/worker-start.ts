@@ -66,6 +66,7 @@ async function start(
   teams?: Team[],
   guestPool?: (hyperdrive: HyperdriveBinding) => DbPool,
   monthZone?: string,
+  stuckMinutes?: number,
 ): Promise<Handler> {
   let settings: ReturnType<typeof readSettings>;
   try {
@@ -99,6 +100,7 @@ async function start(
     ...(guestHyperdrive && guestPool ? { guestPool: guestPool(guestHyperdrive) } : {}),
     ...(teams ? { teams } : {}),
     ...(monthZone ? { monthZone } : {}),
+    ...(stuckMinutes ? { stuckMinutes } : {}),
   });
   try {
     const login = await createData(platform.db).checkLogin();
@@ -133,6 +135,8 @@ export function accessWorker(
     teams?: Team[];
     /** config/packages.yaml's month_time_zone, read by src/worker.ts as text. */
     monthZone?: string;
+    /** config/teams.yaml's stuck_minutes, read by src/worker.ts as text. */
+    stuckMinutes?: number;
   } = {},
 ) {
   const log = options.log ?? ((line: string) => console.log(line));
@@ -149,6 +153,7 @@ export function accessWorker(
         options.teams,
         options.guestPool,
         options.monthZone,
+        options.stuckMinutes,
       );
       let handler: Handler;
       try {

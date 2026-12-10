@@ -16,10 +16,10 @@ import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
 import { Live } from "./places/Live.js";
 import { BrainSoon, Rules, Teams } from "./places/Soon.js";
+import { Today } from "./places/Today.js";
 import { BrainReport, GroupReport, OwnReport, ThingReport } from "./reports/Places.js";
 import { Review } from "./review/Review.js";
 import { Gate } from "./shell/Gate.js";
-import { Bekleyen } from "./waiting/Bekleyen.js";
 import { KIND_FILTERS, type KindFilter } from "./waiting/words.js";
 
 const root = createRootRoute({ component: Gate, notFoundComponent: NotFound });
@@ -52,17 +52,22 @@ const brainTab = createRoute({
 const today = createRoute({
   getParentRoute: () => root,
   path: "today",
-  component: () => <Bekleyen />,
+  component: Today,
   validateSearch: (
     search: Record<string, unknown>,
-  ): { tur?: KindFilter; beyin?: string; is?: string } => {
+  ): { hepsi?: 1; tur?: KindFilter; beyin?: string; is?: string } => {
     const tur = kindOf(search);
     const beyin =
       typeof search.beyin === "string" && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(search.beyin)
         ? search.beyin
         : undefined;
     const is = isOf(search);
-    return { ...(tur ? { tur } : {}), ...(beyin ? { beyin } : {}), ...(is ? { is } : {}) };
+    return {
+      ...(search.hepsi === 1 || search.hepsi === "1" ? { hepsi: 1 as const } : {}),
+      ...(tur ? { tur } : {}),
+      ...(beyin ? { beyin } : {}),
+      ...(is ? { is } : {}),
+    };
   },
 });
 
