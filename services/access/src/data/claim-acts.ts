@@ -40,6 +40,7 @@ type Fact = {
   trust: "draft" | "checked" | "confirmed";
   created_by: string | null;
   confirmed_by: string | null;
+  confirmed_at: string | null;
   true_from: string | null;
   true_to: string | null;
   date_basis: string | null;
@@ -58,6 +59,8 @@ type ActRow = {
   by_person: string;
   by_name: string | null;
   at: string;
+  /** `at` to the microsecond: Onayla writes the same moment as the fact's confirmed_at. */
+  at_us: string;
   undone_by: string | null;
   undone_name: string | null;
   undone_at: string | null;
@@ -69,6 +72,7 @@ async function brainOf(tx: Tx, slug: string): Promise<Brain | null> {
 }
 
 const FACT_COLUMNS = `c.id::text, c.state, c.trust, c.created_by::text, c.confirmed_by::text,
+  to_char(c.confirmed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as confirmed_at,
   to_char(c.true_from, 'YYYY-MM-DD') as true_from, to_char(c.true_to, 'YYYY-MM-DD') as true_to,
   c.date_basis, c.retired_reason, c.about_id::text`;
 
@@ -97,15 +101,28 @@ async function today(tx: Tx): Promise<string> {
 
 /** Whether the fact still holds what the act wrote (nothing changed it since), so Geri al may put it back. */
 export function stillHolds(
-  act: Pick<ActRow, "act" | "reason" | "true_to" | "to_thing" | "by_person">,
+  act: Pick<ActRow, "act" | "reason" | "true_to" | "to_thing" | "by_person" | "at_us">,
   fact: Pick<
     Fact,
-    "state" | "trust" | "confirmed_by" | "true_to" | "date_basis" | "retired_reason" | "about_id"
+    | "state"
+    | "trust"
+    | "confirmed_by"
+    | "confirmed_at"
+    | "true_to"
+    | "date_basis"
+    | "retired_reason"
+    | "about_id"
   >,
 ): boolean {
   switch (act.act) {
     case "confirm":
-      return fact.trust === "confirmed" && fact.confirmed_by === act.by_person;
+      // The confirmation is still this act's own: same person, same moment, the fact still live.
+      return (
+        fact.state === "live" &&
+        fact.trust === "confirmed" &&
+        fact.confirmed_by === act.by_person &&
+        fact.confirmed_at === act.at_us
+      );
     case "wrong":
       if (act.reason === "no_longer_true") {
         return (
@@ -127,6 +144,7 @@ export function stillHolds(
 const ACT_SELECT = `select a.id::text, a.act, a.reason, to_char(a.true_to, 'YYYY-MM-DD') as true_to,
     a.from_thing::text, a.to_thing::text, a.by_person::text, p.name as by_name,
     to_char(a.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at,
+    to_char(a.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at_us,
     u.by_person::text as undone_by, up.name as undone_name,
     to_char(u.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as undone_at
   from claim_act a
@@ -189,8 +207,11 @@ function viewOfRows(
   names: Map<string, string>,
   undoableId: string | null,
 ): ClaimActView[] {
-  const thing = (tid: string | null) =>
-    tid === null ? null : { id: tid, name: names.get(tid) ?? null };
+  // A thing the asker may not see is not named at all: null, as a thing that is not there.
+  const thing = (tid: string | null) => {
+    const name = tid === null ? undefined : names.get(tid);
+    return tid === null || name === undefined ? null : { id: tid, name };
+  };
   return rows.map((r) => ({
     id: r.id,
     act: r.act,
@@ -217,7 +238,24 @@ function viewOfRows(
 /** The one act Geri al may take back now, given the fact as it is. */
 async function undoableOf(tx: Tx, brainId: string, fact: Fact): Promise<string | null> {
   const open = await newestOpenAct(tx, brainId, fact.id);
-  return open !== null && stillHolds(open, fact) ? open.id : null;
+  if (open === null || !stillHolds(open, fact)) return null;
+  if (
+    (open.act === "confirm" || open.act === "wrong") &&
+    (await openItems(tx, brainId, fact.id)) > 0
+  )
+    return null;
+  return open.id;
+}
+
+/** Open Bekleyen items that name the fact, read after the fact's lock (a writer that added one has committed). */
+async function openItems(tx: Tx, brainId: string, id: string): Promise<number> {
+  const rows = await tx.query<{ n: number }>(
+    `select count(*)::int as n from queue_item q
+      where q.brain_id = $1 and q.state = 'open'
+        and (q.claim_id = $2 or (q.kind = 'clash' and q.payload->'other_claim_ids' ? $2::text))`,
+    [brainId, id],
+  );
+  return rows[0]?.n ?? 0;
 }
 
 async function oneView(
@@ -267,7 +305,13 @@ export async function actOnClaim(
     if (fact === null) return null;
     if (fact.state !== "live") return "not_live";
     // Onayla and Yanlış on a fact an open item names belong to Bekleyen, where that decision already lives.
-    if ((input.act === "confirm" || input.act === "wrong") && items.length > 0) return "in_queue";
+    // Read again under the fact's lock: a writer that added an item while this one waited has committed by now.
+    if (
+      (input.act === "confirm" || input.act === "wrong") &&
+      (items.length > 0 || (await openItems(tx, brain.id, id)) > 0)
+    ) {
+      return "in_queue";
+    }
 
     let actId: string;
     if (input.act === "confirm") {
@@ -278,9 +322,10 @@ export async function actOnClaim(
         before_trust: fact.trust,
       });
       await tx.query(
-        `update claim set trust = 'confirmed', confirmed_by = $3::uuid, confirmed_at = now()
+        `update claim set trust = 'confirmed', confirmed_by = $3::uuid,
+                          confirmed_at = (select a.at from claim_act a where a.brain_id = $1 and a.id = $4)
           where brain_id = $1 and id = $2`,
-        [brain.id, id, personId],
+        [brain.id, id, personId, actId],
       );
     } else if (input.act === "move") {
       const found = await tx.query<{
@@ -372,8 +417,8 @@ async function addAct(
 ): Promise<string> {
   const rows = await tx.query<{ id: string }>(
     `insert into claim_act (brain_id, claim_id, act, reason, true_to, from_thing, to_thing, before_trust,
-                            before_state, before_true_to, before_date_basis, before_retired_reason, by_person)
-     values ($1, $2, $3, $4, $5::date, $6, $7, $8, $9, $10::date, $11, $12, $13)
+                            before_state, before_true_to, before_date_basis, before_retired_reason, by_person, at)
+     values ($1, $2, $3, $4, $5::date, $6, $7, $8, $9, $10::date, $11, $12, $13, clock_timestamp())
      returning id::text`,
     [
       brainId,
@@ -422,7 +467,10 @@ export async function undoClaimAct(
     );
     if (known.length === 0) return null;
     const open = await newestOpenAct(tx, brain.id, id);
-    if (open === null || open.id !== actId || !stillHolds(open, fact)) return "not_undoable";
+    // The act's `at` is written after the fact's lock (clock_timestamp), so the newest act is the last one written.
+    if (open === null || open.id !== actId || (await undoableOf(tx, brain.id, fact)) !== actId) {
+      return "not_undoable";
+    }
     const before = await tx.query<{
       before_trust: string | null;
       before_true_to: string | null;

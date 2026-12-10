@@ -538,21 +538,22 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         input: sheets.Replace,
         view: AskerView | null = null,
       ) => work(pool, (tx) => sheets.replaceClaim(tx, slug, id, personId, input, view)),
-      // Contract line C3: acts on a fact and their undo (data/claim-acts.ts).
+      // Contract line C3: acts on a fact and their undo (data/claim-acts.ts). Again on a deadlock: a clash decision
+      // locks the facts before its item, the act locks the items first (ties.ts).
       act: (
         slug: string,
         id: string,
         personId: string,
         input: ClaimActBody,
         view: AskerView | null = null,
-      ) => work(pool, (tx) => claimActs.actOnClaim(tx, slug, id, personId, input, view)),
+      ) => workAgain(pool, (tx) => claimActs.actOnClaim(tx, slug, id, personId, input, view)),
       undoAct: (
         slug: string,
         id: string,
         actId: string,
         personId: string,
         view: AskerView | null = null,
-      ) => work(pool, (tx) => claimActs.undoClaimAct(tx, slug, id, actId, personId, view)),
+      ) => workAgain(pool, (tx) => claimActs.undoClaimAct(tx, slug, id, actId, personId, view)),
       acts: (slug: string, id: string, view: AskerView | null = null) =>
         work(pool, (tx) => claimActs.claimActs(tx, slug, id, view)),
     },

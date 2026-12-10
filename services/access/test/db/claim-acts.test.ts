@@ -252,6 +252,25 @@ describe("acts on a fact", () => {
       body: { act: "confirm" },
     });
     expect(r.json).toEqual({ error: "in_queue" });
+    // A confirmation made before the item came is not taken back while the item is open.
+    const g = await fact(b.id, t);
+    const c = claimActReply.parse(
+      (
+        await h.call(`/api/brains/${b.slug}/claims/${g}/acts`, {
+          method: "POST",
+          body: { act: "confirm" },
+        })
+      ).json,
+    ).act;
+    await asOwner(
+      "insert into queue_item (brain_id, kind, title, claim_id) values ($1, 'approve', 'Örnek onay', $2)",
+      [b.id, g],
+      true,
+    );
+    const back = await h.call(`/api/brains/${b.slug}/claims/${g}/acts/${c.id}/undo`, {
+      method: "POST",
+    });
+    expect(back.json).toEqual({ error: "not_undoable" });
     const close = await h.call(`/api/brains/${b.slug}/claims/${f}/acts`, {
       method: "POST",
       body: { act: "close", true_to: "2025-01-01" },

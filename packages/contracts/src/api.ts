@@ -1790,8 +1790,8 @@ export const claimActBody = z.union([
 ]);
 export type ClaimActBody = z.infer<typeof claimActBody>;
 const actPerson = z.object({ id, name: z.string() });
-/** A thing an act names; `name` is null when the asker may not see the thing. */
-const actThing = z.object({ id, name: z.string().nullable() });
+/** A thing an act names. A thing the asker may not see is sent as null. */
+const actThing = z.object({ id, name: z.string() });
 export const claimActView = z.object({
   id,
   act: z.enum(CLAIM_ACTS),
