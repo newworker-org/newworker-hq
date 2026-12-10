@@ -70,6 +70,7 @@
 
 import { ROUTING_JOBS, type RoutingJob } from "@hq/contracts";
 import {
+  type BrainMonth,
   type Data,
   type Hold,
   type MonthWindow,
@@ -239,6 +240,11 @@ export type ModelDeps = {
    * yet sent when it fires is not sent: its step costs 0. Left out: nothing cuts a call.
    */
   signal?: AbortSignal;
+  /**
+   * The time zone a Brain's month turns in (config/packages.yaml, month_time_zone, read by the
+   * Node code that builds the wrapper: readMonthZone in ./month-zone.ts). Left out: UTC.
+   */
+  monthZone?: string;
 };
 
 /** The error of a call the loop's stop cut after it was sent. No status: the wrapper costs it at its hold. */
@@ -285,6 +291,60 @@ export function monthOf(at: Date): [Date, Date] {
 export function monthWindow(at: Date): MonthWindow {
   const [from, to] = monthOf(at);
   return { from, to };
+}
+
+/** The worker that answers Ask (src/work/ask-runner.ts). Its calls may use the Brain's Ask reserve. */
+export const ASK_WORKER = "answerer";
+
+/** What Ask says when the Brain's month and its reserve are both used up (ruling P41). */
+export const ASK_RESERVE_WORDS = "Bu ay soru hakkı doldu";
+
+/**
+ * A Brain's calendar month (ruling P42) in a named time zone (config/packages.yaml,
+ * month_time_zone): from midnight on the 1st to midnight on the 1st of the next month, there.
+ * The house month (monthOf) stays the UTC month.
+ */
+export function brainMonthOf(at: Date, zone: string): BrainMonth {
+  const parts = (d: Date) => {
+    const p = new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(d);
+    const n = (t: string) => Number(p.find((x) => x.type === t)?.value);
+    return {
+      y: n("year"),
+      m: n("month"),
+      d: n("day"),
+      h: n("hour"),
+      mi: n("minute"),
+      s: n("second"),
+    };
+  };
+  // The moment the zone's clock reads y-m-01 00:00: start from that clock time read as UTC, then
+  // take away the zone's offset at that moment (twice, for a turn of the clock near midnight).
+  const midnight = (y: number, m: number): Date => {
+    const wall = Date.UTC(y, m - 1, 1);
+    let guess = wall;
+    for (let i = 0; i < 2; i++) {
+      const q = parts(new Date(guess));
+      const offset = Date.UTC(q.y, q.m - 1, q.d, q.h, q.mi, q.s) - guess;
+      guess = wall - offset;
+    }
+    return new Date(guess);
+  };
+  const { y, m } = parts(at);
+  const next = m === 12 ? { y: y + 1, m: 1 } : { y, m: m + 1 };
+  return {
+    from: midnight(y, m),
+    to: midnight(next.y, next.m),
+    firstDay: `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-01`,
+  };
 }
 
 /** The day of a moment, in UTC, as YYYY-MM-DD. */
@@ -620,7 +680,11 @@ export function createModel(deps: ModelDeps) {
     const now = clock.now();
     const day = dayOf(now);
     const month = monthWindow(now);
-    const known = input.task.round === undefined ? {} : { round: input.task.round };
+    const brainMonth = brainMonthOf(now, deps.monthZone ?? "UTC");
+    const known = {
+      ...(input.task.round === undefined ? {} : { round: input.task.round }),
+      brainMonth,
+    };
     const plan = await data.moneyPlan({
       taskId: input.task.id,
       job: input.job,
@@ -795,6 +859,30 @@ export function createModel(deps: ModelDeps) {
           spent: usdToAtto(spend.round.spentUsd, "up"),
           round: name,
         });
+      }
+      // The Brain's month (S3-12): its package's allowance and this month's lifts. Ask may spend all
+      // of it; every other worker stops short of Ask's reserve, so Ask still answers when the rest
+      // waits (ruling P21). When Ask too reaches the end, it stops and says so (ruling P41).
+      if (spend.brain !== null) {
+        const isAsk = task.worker === ASK_WORKER;
+        const whole =
+          usdToAtto(spend.brain.monthUsd, "down") + usdToAtto(spend.brain.liftUsd, "down");
+        const reserve = usdToAtto(spend.brain.askReserveUsd, "up");
+        caps.push(
+          isAsk
+            ? {
+                cap: "ask_reserve",
+                name: `${ASK_RESERVE_WORDS}: the Brain's month with Ask's reserve`,
+                limit: whole,
+                spent: usdToAtto(spend.brain.spentUsd, "up"),
+              }
+            : {
+                cap: "brain_month",
+                name: "the Brain's month, less Ask's reserve,",
+                limit: whole > reserve ? whole - reserve : 0n,
+                spent: usdToAtto(spend.brain.spentUsd, "up"),
+              },
+        );
       }
       caps.push({
         cap: "month",

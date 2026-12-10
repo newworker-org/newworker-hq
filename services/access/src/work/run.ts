@@ -293,6 +293,8 @@ export type LoopDeps = {
   provider: ModelProvider;
   clock: Clock;
   log: (line: string) => void;
+  /** Where a Brain's month turns (config/packages.yaml, month_time_zone: readMonthZone). Left out: UTC. */
+  monthZone?: string;
   handlers: Record<string, Handler>;
   /**
    * There is no model key (pnpm work:run, src/model/off.ts): only the workers whose card calls no model are taken, and
@@ -351,6 +353,8 @@ const CAP_WORDS: Record<string, string> = {
   named_run: "the named run's cap",
   round: "the round's cap",
   month: "the month's cap",
+  brain_month: "the Brain's month",
+  ask_reserve: "Ask's reserve for the month",
 };
 
 /** A stop: the run ends, and says why. */
@@ -789,6 +793,8 @@ async function runTakenInner(
     // Second look at L1, finding 1: when the loop stops after its grace, a call on its way is cut and costed at its
     // hold (it may have been billed), never left for the sweep to set to 0.
     ...(deps.stopping ? { signal: deps.stopping } : {}),
+    // Where a Brain's month turns (config/packages.yaml, month_time_zone).
+    ...(deps.monthZone ? { monthZone: deps.monthZone } : {}),
   });
   // With no meaning server the rewrites would be paid for and never searched: they are off.
   const asked = deps.search ?? PLAIN_SEARCH;

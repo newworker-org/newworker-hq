@@ -24,6 +24,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createData } from "../data/index.js";
+import { readMonthZone } from "../model/month-zone.js";
 import { offProvider } from "../model/off.js";
 import { realProvider } from "../model/real.js";
 import { gateStore } from "../platform/gate.js";
@@ -141,6 +142,7 @@ export async function workRun(
       meaning: meaningFromEnv(env),
       search: readSearchConfig(),
       tapNextTurn: readAskConfig().tapNextTurn,
+      monthZone: readMonthZone(),
       // A card that lists search_web gets the searcher: config/web-search.yaml, HQ_SERPER_KEY, STORAGE_DIR.
       web: {
         config: readWebSearchConfig(),

@@ -138,6 +138,7 @@ import {
   writeMeanings,
 } from "./meaning.js";
 import {
+  type BrainMonth,
   busyLock,
   type Hold,
   lockTimedOut,
@@ -277,6 +278,7 @@ export type { LiveRow } from "./live.js";
 export type { FollowUpRound, StartedFollowUp, TakenTask } from "./loop.js";
 export type { AppliedMatch } from "./match.js";
 export type {
+  BrainMonth,
   BusyLock,
   Hold,
   MoneyPlan,

@@ -24,6 +24,7 @@ import { MONTH_LOCK } from "../../src/data/money.js";
 import { anthropicProvider } from "../../src/model/anthropic.js";
 import {
   type Answer,
+  ASK_WORKER,
   type Ask,
   createModel,
   dayOf,
@@ -991,6 +992,133 @@ describe("a call that is refused before it is made", () => {
     expect(await stepsOf(taskId)).toHaveLength(1);
     expect(await queueOf(taskId)).toHaveLength(1);
     expect(fake.sent).toEqual([]);
+  });
+});
+
+describe("the Brain's month: its package, Ask's reserve and the lifts (S3-12)", () => {
+  // Calls of 150 input tokens, 0 out: $0.0003 each; fake.count = 10 holds a worst case of $0.000122.
+  async function packaged(monthUsd: string, reserveUsd: string) {
+    const brain = await newBrain();
+    await asOwner(
+      `insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on)
+       values ($1, $2, $3, 1000000000, '2026-01-01')`,
+      [brain, monthUsd, reserveUsd],
+      true,
+    );
+    return brain;
+  }
+  function inBrain(brain: string, worker: string, taskId: string): Ask {
+    return ask(taskId, { task: { id: taskId, brainId: brain, worker } });
+  }
+  function zoned() {
+    return createModel({
+      data: h.data,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+      monthZone: "Europe/Istanbul",
+    });
+  }
+
+  it("other work stops short of Ask's reserve; Ask goes on, then stops and says so", async () => {
+    const brain = await packaged("0.0005", "0.0002"); // other work: $0.0003; Ask: $0.0005
+    fake.count = 10;
+    fake.usage = { input_tokens: 150, output_tokens: 0 };
+    const work = await newTask({ brainId: brain });
+    expect((await zoned().ask(inBrain(brain, "ornek-reader", work))).ok).toBe(true); // spent 0.0003
+    const more = await newTask({ brainId: brain });
+    const waits = await zoned().ask(inBrain(brain, "ornek-reader", more));
+    expect(waits).toMatchObject({ ok: false, why: "cap", cap: "brain_month" });
+    expect((await queueOf(more))[0]?.payload).toMatchObject({
+      cap: "brain_month",
+      cap_usd: "0.0003",
+      spent_usd: "0.0003",
+    });
+
+    const askTask = await newTask({ brainId: brain, worker: ASK_WORKER });
+    const asked = await zoned().ask(inBrain(brain, ASK_WORKER, askTask)); // 0.0003 + 0.000122 fits 0.0005
+    expect(asked.ok ? "ok" : asked.reason).toBe("ok"); // spent 0.0006
+    const full = await newTask({ brainId: brain, worker: ASK_WORKER });
+    const said = await zoned().ask(inBrain(brain, ASK_WORKER, full));
+    expect(said).toMatchObject({ ok: false, why: "cap", cap: "ask_reserve" });
+    expect(said.ok ? "" : said.reason).toMatch(/^Bu ay soru hakkı doldu/);
+    expect(fake.sent).toHaveLength(2);
+  });
+
+  it("two calls at once at the edge of the Brain's month: one passes, one is refused", async () => {
+    const brain = await packaged("0.000244", "0"); // room for two worst cases, not three
+    fake.count = 10;
+    fake.usage = { input_tokens: 61, output_tokens: 0 }; // $0.000122, the worst case exactly
+    const first = await newTask({ brainId: brain });
+    expect((await zoned().ask(inBrain(brain, "ornek-reader", first))).ok).toBe(true);
+    fake.waitsMs = 300;
+    const [a, b] = await Promise.all(
+      [1, 2].map(async () => {
+        const t = await newTask({ brainId: brain });
+        return zoned().ask(inBrain(brain, "ornek-reader", t));
+      }),
+    );
+    expect([a, b].filter((x) => x?.ok)).toHaveLength(1);
+    expect([a, b].filter((x) => x && !x.ok && x.why === "cap")).toHaveLength(1);
+  });
+
+  it("a founder's lift for this month gives the room back; a lift for another month does not", async () => {
+    const brain = await packaged("0.0003", "0");
+    const founder = await addPerson(h.data, { role: "founder" });
+    fake.count = 10;
+    fake.usage = { input_tokens: 150, output_tokens: 0 };
+    expect(
+      (await zoned().ask(inBrain(brain, "ornek-reader", await newTask({ brainId: brain })))).ok,
+    ).toBe(true);
+    const lift = (month: string) =>
+      asOwner(
+        `insert into package_lift (brain_id, month, amount_usd, reason, created_by)
+         values ($1, $2, 0.001, 'Örnek: büyük bir dosya geldi', $3)`,
+        [brain, month, founder.id],
+        true,
+      );
+    await lift("2026-10-01");
+    const refused = await zoned().ask(
+      inBrain(brain, "ornek-reader", await newTask({ brainId: brain })),
+    );
+    expect(refused).toMatchObject({ ok: false, cap: "brain_month" });
+    await lift("2026-11-01"); // the clock is 27 November
+    const lifted = await zoned().ask(
+      inBrain(brain, "ornek-reader", await newTask({ brainId: brain })),
+    );
+    expect(lifted.ok ? "ok" : lifted.reason).toBe("ok");
+  });
+
+  it("the month turns at midnight in Istanbul: a step at 22:00 UTC on 31 October is November's", async () => {
+    const brain = await packaged("0.0005", "0");
+    const old = await newTask({ brainId: brain });
+    // 21:30 UTC on 31 October is 00:30 on 1 November in Istanbul: this month for the Brain.
+    await asOwner(
+      `insert into run_step (task_id, n, brain_id, worker, kind, verb, cost_usd, at)
+       values ($1, 1, $2, 'ornek-reader', 'model', 'asked', 0.0004, '2026-10-31T21:30:00Z')`,
+      [old, brain],
+    );
+    // 20:30 UTC the same evening is still October in Istanbul: not counted.
+    await asOwner(
+      `insert into run_step (task_id, n, brain_id, worker, kind, verb, cost_usd, at)
+       values ($1, 2, $2, 'ornek-reader', 'model', 'asked', 5, '2026-10-31T20:30:00Z')`,
+      [old, brain],
+    );
+    fake.count = 10;
+    const over = await newTask({ brainId: brain });
+    const refused = await zoned().ask(inBrain(brain, "ornek-reader", over));
+    expect(refused).toMatchObject({ ok: false, cap: "brain_month" }); // 0.0004 + 0.000122 > 0.0005
+    expect((await queueOf(over))[0]?.payload).toMatchObject({ spent_usd: "0.0004" });
+  });
+
+  it("a Brain with no package has no month of its own: only the house month", async () => {
+    const brain = await newBrain();
+    fake.count = 10;
+    const answer = await zoned().ask(
+      inBrain(brain, "ornek-reader", await newTask({ brainId: brain })),
+    );
+    expect(answer.ok ? "ok" : answer.reason).toBe("ok");
   });
 });
 
