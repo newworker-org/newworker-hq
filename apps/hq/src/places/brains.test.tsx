@@ -15,80 +15,160 @@ import {
 
 const h1 = () => screen.getByRole("heading", { level: 1, hidden: true }).textContent;
 
+const withPhase = (name: string, rest: Partial<BrainCard>): BrainCard => {
+  const found = sample.brains.find((b) => b.name === name) as BrainCard;
+  return { ...found, ...rest };
+};
+
+const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+
+const listing: Replies = {
+  ...signedIn,
+  "GET /api/brains": [
+    200,
+    {
+      brains: [
+        { ...sample.own, files: 5 },
+        withPhase("Örnek Danışmanlık", { phase: "P2", sector: "Consulting", files: 3, holes: 4 }),
+        withPhase("Örnek Enerji", {
+          phase: "P1",
+          sector: "Energy",
+          claims: 23000,
+          waiting: 2,
+          next_step: { item: "p1-siparis", owner: "them", since: day(6) },
+        }),
+        withPhase("Örnek Lojistik", { phase: "P4", sector: "Logistics", waiting: 1 }),
+        withPhase("Örnek Arşiv", { life: "archived", phase: "P3" }),
+      ],
+    },
+  ],
+};
+
+const rowOf = (name: string) =>
+  within(screen.getByRole("table"))
+    .getByRole("link", { name })
+    .closest("tr") as HTMLTableRowElement;
+const cellsOf = (name: string) => Array.from(rowOf(name).cells, (c) => c.textContent);
+
 describe("Brains", () => {
-  it("groups the other Brains by state, lists our own first, and does not count archived ones", async () => {
-    // The sample meetings are in 2026. In another year the rows would show the year.
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 26) });
-    open("/brains");
+  it("lists our own Brain first on its own row, then the track, then the phase groups", async () => {
+    open("/brains", listing);
+    const own = await screen.findByRole("link", { name: "newworker" });
+    expect(own.getAttribute("href")).toBe("/map");
+    const table = screen.getByRole("table");
+    expect(table.contains(own)).toBe(false);
+    // Our own row comes before the track in the page.
+    const track = screen.getByRole("button", { name: /^P0 / });
+    expect(own.compareDocumentPosition(track) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The groups that hold a waiting Brain come first: P1 and P4, then P2.
+    const heads = within(table)
+      .getAllByRole("rowgroup")
+      .slice(1)
+      .map((g) => g.querySelector("th")?.textContent);
+    expect(heads[0]).toMatch(/^P1 · Görüşüldü 1 Beyin2 karar bekliyor$/);
+    expect(heads[1]).toMatch(/^P4 · Sınanıyor 1 Beyin1 karar bekliyor$/);
+    expect(heads[2]).toBe("P2 · Açıldı 1 Beyin");
+    expect(screen.queryByText("Örnek Arşiv")).toBeNull();
+  });
+
+  it("has the columns of the contract and no Sağlık column", async () => {
+    open("/brains", listing);
     const table = within(await screen.findByRole("table"));
-    const groups = table.getAllByRole("rowgroup").slice(1);
-    const names = groups.map((group) =>
-      within(group)
-        .getAllByRole("row")
-        .map((row) => (row.querySelector("a") ?? row)?.textContent),
-    );
-    expect(names).toEqual([
-      ["Bizim Beynimiz1", "newworker"],
-      ["Müşteriler1", "Örnek Lojistik"],
-      ["Adaylar1", "Örnek Enerji"],
-      ["Hedefler2", "Örnek Danışmanlık", "Örnek Yapı"],
-      ["Sektör Beyinleri1", "Örnek Sektör"],
+    expect(table.getAllByRole("columnheader").map((c) => c.textContent)).toEqual([
+      "Şirket",
+      "Sıradaki adım",
+      "Bilgi",
+      "Bilinmeyen",
+      "Dosya",
+      "Son hareket",
+      "Sizi bekleyen",
     ]);
-    expect(table.queryByText(sample.own.name)).toBeNull();
-    expect(table.queryByText("Örnek Arşiv")).toBeNull();
-    // The old "gaps" count is gone: the only such column is BOŞLUK, the Map's number.
-    expect(screen.getByRole("table").textContent).not.toMatch(/gaps?/i);
-    const row = table.getByRole("link", { name: "Örnek Enerji" }).closest("tr");
-    expect(Array.from(row?.cells ?? [], (c) => c.textContent)).toEqual([
-      "",
-      "Örnek Enerji",
+    expect(screen.queryByText(/Sağlık|İzle|Zayıf/)).toBeNull();
+  });
+
+  it("writes a row from the card, with a dash for what the card does not say", async () => {
+    open("/brains", listing);
+    await screen.findByRole("table");
+    const enerji = cellsOf("Örnek Enerji");
+    expect(enerji[0]).toBe("Örnek EnerjiEnergy");
+    expect(enerji[1]).toBe("Sipariş formu imzalandıonlarda6 gün");
+    expect(enerji.slice(2, 5)).toEqual(["23.000", "—", "—"]);
+    expect(enerji[6]).toBe("2 karar");
+    const dan = cellsOf("Örnek Danışmanlık");
+    expect(dan[1]).toBe("—");
+    expect(dan.slice(2, 5)).toEqual(["11", "4", "3"]);
+    expect(dan[6]).toBe("—");
+  });
+
+  it("counts the Brains in each phase and says how many decisions wait", async () => {
+    open("/brains", listing);
+    await screen.findByRole("table");
+    expect(screen.getByRole("button", { name: "P0 Aday 0" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "P1 Görüşüldü 1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "P5 Çalışıyor 0" })).toBeTruthy();
+    expect(screen.getByText("Beni bekleyen · 2")).toBeTruthy();
+    expect(screen.getByText("3 / 3 Beyin")).toBeTruthy();
+  });
+
+  it("a press on a phase filters the rows, and a second press clears it", async () => {
+    const { user } = open("/brains", listing);
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "P2 Açıldı 1" }));
+    expect(screen.getByText("1 / 3 Beyin")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Örnek Enerji" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Örnek Danışmanlık" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "P2 Açıldı 1" }));
+    expect(screen.getByText("3 / 3 Beyin")).toBeTruthy();
+  });
+
+  it("searches by name with Turkish case folding, and filters the ones that wait for me", async () => {
+    const { user } = open("/brains", listing);
+    await screen.findByRole("table");
+    await user.type(screen.getByRole("textbox", { name: "Şirket ara" }), "LOJİSTİK");
+    expect(screen.getByText("1 / 3 Beyin")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Örnek Lojistik" })).toBeTruthy();
+    await user.clear(screen.getByRole("textbox", { name: "Şirket ara" }));
+    await user.click(screen.getByRole("button", { name: "Beni bekleyen · 2" }));
+    expect(screen.getByText("2 / 3 Beyin")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Örnek Danışmanlık" })).toBeNull();
+  });
+
+  it("filters by a sector taken from the sectors present", async () => {
+    const { user } = open("/brains", listing);
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Sektör: hepsi" }));
+    expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual([
+      "Hepsi",
+      "Consulting",
       "Energy",
-      "17 bilgi",
-      "–",
-      "Pzt 30 Kas",
+      "Logistics",
     ]);
+    await user.click(screen.getByRole("menuitem", { name: "Energy" }));
+    expect(screen.getByText("1 / 3 Beyin")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sektör: Energy" })).toBeTruthy();
   });
 
-  it("shows the card's holes in the BOŞLUK column, and a dash without the field", async () => {
-    const [a, b] = sample.brains.filter((x) => x.state === "target" && x.life === "active") as [
-      BrainCard,
-      BrainCard,
-    ];
-    open("/brains", {
+  it("a group folds on a press and unfolds on the next", async () => {
+    const { user } = open("/brains", listing);
+    await screen.findByRole("table");
+    const head = screen.getByRole("button", { name: "P1 · Görüşüldü 1 Beyin" });
+    await user.click(head);
+    expect(screen.queryByRole("link", { name: "Örnek Enerji" })).toBeNull();
+    await user.click(head);
+    expect(screen.getByRole("link", { name: "Örnek Enerji" })).toBeTruthy();
+  });
+
+  it("the first day: only our own Brain, one empty block with the one action", async () => {
+    const { user } = open("/brains", {
       ...signedIn,
-      "GET /api/brains": [200, { brains: [{ ...a, holes: 1234 }, { ...b, holes: 0 }, sample.own] }],
+      "GET /api/brains": [200, { brains: [sample.own] }],
     });
-    const table = within(await screen.findByRole("table"));
-    expect(table.getByRole("columnheader", { name: "Boşluk" })).toBeTruthy();
-    const cellsOf = (name: string) =>
-      Array.from(
-        table.getByRole("link", { name }).closest("tr")?.cells ?? [],
-        (c) => c.textContent,
-      );
-    expect(cellsOf(a.name)[4]).toBe("1.234 boşluk");
-    expect(cellsOf(b.name)[4]).toBe("0 boşluk");
-    expect(cellsOf("newworker")[4]).toBe("–");
-    expect(screen.getByRole("table").textContent).not.toMatch(/gaps?/i);
-  });
-
-  it("writes a big number with the Turkish dot", async () => {
-    const enerji = sample.brains.find(
-      (b) => b.name === "Örnek Enerji",
-    ) as (typeof sample.brains)[number];
-    open("/brains", {
-      ...signedIn,
-      "GET /api/brains": [200, { brains: [{ ...enerji, claims: 23000 }] }],
-    });
-    const table = within(await screen.findByRole("table"));
-    const row = table.getByRole("link", { name: "Örnek Enerji" }).closest("tr");
-    expect(Array.from(row?.cells ?? [], (c) => c.textContent)).toContain("23.000 bilgi");
-  });
-
-  it("with only our own Brain the table shows that one row, and opens the Map", async () => {
-    open("/brains", { ...signedIn, "GET /api/brains": [200, { brains: [sample.own] }] });
-    const table = within(await screen.findByRole("table"));
-    expect(table.getByRole("link", { name: "newworker" }).getAttribute("href")).toBe("/map");
-    expect(screen.queryByText("Henüz Beyin yok. Eklediğiniz Beyinler burada görünür.")).toBeNull();
+    expect(await screen.findByRole("link", { name: "newworker" })).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^P0 / })).toBeNull();
+    expect(screen.getByRole("button", { name: "Yeni Beyin" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "İlk şirketi araştır" }));
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
   });
 
   it("says so when there is no Brain at all", async () => {
