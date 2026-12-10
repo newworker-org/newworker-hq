@@ -568,6 +568,14 @@ wake the second and third runner only when page-range tasks wait.)
 
 The prices above are for a runner that never sleeps. With the working-hours timer (12 hours a day, 5 days a week, about 260 hours a month) both cost about a third of that.
 
+## The worker cards
+
+The worker loop takes a task only when its worker has a current card in the database. The cards
+are the files in `workers/`. The deploy writes them in the step "The worker cards" (`pnpm
+workers:sync`), right after the logins. Before 10 Dec 2026 no step did this, so on the live site
+the loop was up and took nothing: files stopped after "Okundu" and a research round stayed on
+"Sırada". The status below shows it as "queued task(s) have no current card".
+
 ## See what the worker loop is doing
 
 Use this when research or file reading does not move. It only reads. It changes nothing and

@@ -51,6 +51,13 @@ export function statusLines(s: LoopStatus): string[] {
     );
   }
 
+  out.push("Worker cards");
+  out.push(`  current cards: ${s.cards.current}`);
+  out.push(
+    s.cards.queuedWithout === 0
+      ? "  every queued task has a current card"
+      : `  ${s.cards.queuedWithout} queued task(s) have no current card: the loop never takes them (pnpm workers:sync)`,
+  );
   out.push("Tasks");
   if (s.tasks.length === 0) out.push("  no task exists");
   const byWorker = new Map<string, string[]>();

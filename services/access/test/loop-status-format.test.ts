@@ -7,6 +7,7 @@ import type { LoopStatus } from "../src/data/status.js";
 const empty: LoopStatus = {
   beatWindowSeconds: 300,
   beats: [],
+  cards: { current: 0, queuedWithout: 0 },
   tasks: [],
   queued: { count: 0, due: 0, oldestSeconds: null },
   oldestRunning: null,

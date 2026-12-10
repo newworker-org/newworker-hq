@@ -18,6 +18,8 @@ export type LoopStatus = {
   beatWindowSeconds: number;
   /** Per worker name: how many beat rows exist, and seconds since the newest one. */
   beats: { worker: string; rows: number; secondsSince: number }[];
+  /** Worker cards that are current, and queued tasks whose worker has none (the loop never takes those). */
+  cards: { current: number; queuedWithout: number };
   /** Per worker name and state. */
   tasks: { worker: string; state: string; count: number }[];
   /** Queued tasks, the oldest one's age, and how many of them are due now. */
@@ -42,6 +44,12 @@ export async function loopStatus(tx: Tx): Promise<LoopStatus> {
   const beats = await tx.query<{ worker: string; rows: number; seconds: number }>(
     `select worker, count(*)::int as rows, floor(extract(epoch from now() - max(at)))::int as seconds
        from worker_beat group by worker order by worker`,
+  );
+  const cards = await tx.query<{ current: number; without: number }>(
+    `select (select count(*)::int from worker_card where status = 'current') as current,
+            (select count(*)::int from task t where t.state = 'queued'
+                and not exists (select 1 from worker_card w
+                                 where w.worker = t.worker and w.status = 'current')) as without`,
   );
   const tasks = await tx.query<{ worker: string; state: string; count: number }>(
     `select worker, state, count(*)::int as count from task group by worker, state order by worker, state`,
@@ -96,6 +104,7 @@ export async function loopStatus(tx: Tx): Promise<LoopStatus> {
   const q = queued[0];
   const run = running[0];
   return {
+    cards: { current: cards[0]?.current ?? 0, queuedWithout: cards[0]?.without ?? 0 },
     beatWindowSeconds: BEAT_WINDOW_SECONDS,
     beats: beats.map((b) => ({ worker: b.worker, rows: b.rows, secondsSince: Number(b.seconds) })),
     tasks,
