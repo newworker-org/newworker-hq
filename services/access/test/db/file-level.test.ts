@@ -624,8 +624,18 @@ describe("a dropped file's level (SL1a)", () => {
     // A quarter of the file (5,000 passages, 1,300 facts) in a third Brain: the full write is timed against it below.
     const quarterBrain = await newBrain();
     const quarterRec = await bigFile(quarterBrain, 5_000, 13);
+    // Other files in the neighbour, so the table of files has the size of a Brain in use. With only the few files of
+    // a fresh database, the planner walks the whole table of files for each passage's lookup (it is one page), and
+    // whether it did depended on when the database last counted that table: 118,000 rows of it read on a laptop,
+    // 1.3 million in CI, against 47,414 with the index (task 3.3). Counted now, so every run makes the same plan.
+    await owner(
+      `insert into record (brain_id, kind, origin, title, path, state, sensitivity)
+         select $1, 'file', 'upload', 'Örnek dosya ' || g || '.pdf', 'Satış', 'read', 3 from generate_series(1, 2000) g`,
+      [neighbour],
+    );
     await owner("analyze passage");
     await owner("analyze claim");
+    await owner("analyze record");
 
     const file = await data.fileLevel.read(
       brain,
