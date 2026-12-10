@@ -38,9 +38,12 @@ let b: { id: string; slug: string };
 async function brain(state = "target") {
   const slug = unique("ornek-parca");
   const rows = await asOwner<{ id: string }>(
-    "insert into brain (kind, slug, name, state) values ('company', $1, $2, $3) returning id",
+    "insert into brain (kind, slug, name, state) values ('company', $1, $2, (case when $3::text = 'archived' then 'target' else $3::text end)) returning id",
     [slug, `Örnek ${slug}`, state],
   );
+  // 0037: archived is a life, not a state: such a Brain is made as a target, then archived.
+  if (state === "archived")
+    await asOwner("update brain set life = 'archived' where id = $1", [rows[0]?.id]);
   return { id: rows[0]?.id ?? "", slug };
 }
 
@@ -590,7 +593,7 @@ describe("a file in parts", () => {
     const id = upload.upload.id;
     expect((await sendPart(x.slug, id, 1, file)).status).toBe(200);
     expect((await sendPart(x.slug, id, 2, file)).status).toBe(200);
-    await asOwner("update brain set state = 'archived' where id = $1", [x.id]);
+    await asOwner("update brain set life = 'archived' where id = $1", [x.id]);
     const late = await sendPart(x.slug, id, 2, file);
     expect([late.status, apiError.parse(late.json).error]).toEqual([409, "brain_archived"]);
     const done = await req(me, "POST", `${x.slug}/uploads/${id}/finish`);

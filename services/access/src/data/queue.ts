@@ -9,10 +9,12 @@
 // not kept (the table has no column for it); a note on a group is kept in clash_group.note, which is sealed.
 
 import {
+  type BrainLife,
   type CLASH_DECISIONS,
   CLASH_GROUP_ITEMS_SHOWN,
   type decideBody,
   decideBodyFor,
+  isClosedLife,
   type QueueItemKind,
   type queueLine,
   sortItemPayload,
@@ -332,7 +334,7 @@ type ItemRow = {
   payload: Record<string, unknown>;
   state: string;
   group_id: string | null;
-  brain_state: string | null;
+  brain_life: BrainLife | null;
 };
 
 type ClaimRow = {
@@ -633,7 +635,7 @@ export async function decideItem(
   body: DecideBody,
 ): Promise<QueueLine> {
   const ITEM = `select q.id::text, q.brain_id::text, q.kind, q.claim_id::text, q.payload, q.state, q.group_id::text,
-                       b.state as brain_state
+                       b.life as brain_life
                   from queue_item q left join brain b on b.id = q.brain_id where q.id = $1::uuid`;
   const first = (await tx.query<ItemRow>(ITEM, [id]))[0];
   if (!first) throw new QueueRefusal("not_found");
@@ -653,7 +655,8 @@ export async function decideItem(
   const item = (await tx.query<ItemRow>(`${ITEM} for update of q`, [id]))[0];
   if (!item) throw new QueueRefusal("not_found");
   if (item.state !== "open") throw new QueueRefusal("already_decided");
-  if (item.brain_state === "archived") throw new QueueRefusal("brain_archived");
+  if (item.brain_life !== null && isClosedLife(item.brain_life))
+    throw new QueueRefusal("brain_archived");
   const changeSet = typeof item.payload.change_set_id === "string";
   const fact = item.kind === "approve" && item.claim_id !== null && !changeSet;
   const checked = decideBodyFor(item.kind, fact).safeParse(body);
@@ -748,9 +751,9 @@ async function groupView(tx: Tx, brainId: string, id: string): Promise<ClashGrou
   };
 }
 
-async function brainOf(tx: Tx, slug: string): Promise<{ id: string; state: string } | null> {
-  const rows = await tx.query<{ id: string; state: string }>(
-    "select id::text, state from brain where slug = $1",
+async function brainOf(tx: Tx, slug: string): Promise<{ id: string; life: BrainLife } | null> {
+  const rows = await tx.query<{ id: string; life: BrainLife }>(
+    "select id::text, life from brain where slug = $1",
     [slug],
   );
   return rows[0] ?? null;
@@ -923,7 +926,7 @@ export async function decideGroup(
       [brainId, id],
     );
     if (!locked[0]) throw new QueueRefusal("not_found");
-    if (brain.state === "archived") throw new QueueRefusal("brain_archived");
+    if (isClosedLife(brain.life)) throw new QueueRefusal("brain_archived");
     if (locked[0].state !== "open") throw new QueueRefusal("already_decided");
     if (except.length > 0) {
       const own = await tx.query<{ n: number }>(

@@ -2,6 +2,7 @@
 // data/guest.ts. The token and the code are made by the route and arrive here only as hashes: nothing in this file
 // can write them down, log them or audit them.
 
+import { type BrainLife, isClosedLife } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import { writeAudit } from "./audit.js";
 import { inBrain, type Tx, work } from "./tx.js";
@@ -42,13 +43,13 @@ const iso = (d: Date | null) => (d === null ? null : d.toISOString());
 export async function makeLink(pool: DbPool, slug: string, input: MakeLink): Promise<Made> {
   try {
     return await work(pool, async (tx) => {
-      const brains = await tx.query<{ id: string; kind: string; state: string }>(
-        "select id::text, kind, state from brain where slug = $1",
+      const brains = await tx.query<{ id: string; kind: string; life: BrainLife }>(
+        "select id::text, kind, life from brain where slug = $1",
         [slug],
       );
       const brain = brains[0];
       if (!brain) return { refused: "not_found" as const };
-      if (brain.state === "archived") return { refused: "brain_archived" as const };
+      if (isClosedLife(brain.life)) return { refused: "brain_archived" as const };
       if (!UUID.test(input.reportId)) return { refused: "not_found" as const };
       return inBrain(tx, brain.id, async () => {
         // The report and the sections of the Brain's kind in one read (scalar subquery: still one statement).

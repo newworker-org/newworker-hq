@@ -106,7 +106,7 @@ it("archives a Brain of 25,000 waiting tasks in at most 6 statements and under 2
   const call = performance.now() - t1;
   console.log(`archive call again: ${call.toFixed(0)} ms`);
   expect(r.status).toBe(200);
-  expect(archiveReply.parse(r.json).brain.state).toBe("archived");
+  expect(archiveReply.parse(r.json).brain.life).toBe("archived");
   expect(call).toBeLessThan(2_000);
 
   // The other Brains' tasks are all still queued.

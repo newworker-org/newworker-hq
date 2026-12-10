@@ -15,9 +15,12 @@ afterAll(() => pool.end());
 
 async function brain(state = "target") {
   const r = await asOwner<{ id: string }>(
-    "insert into brain (kind, slug, name, state) values ('company', $1, 'Örnek Zeytin A.Ş.', $2) returning id::text",
+    "insert into brain (kind, slug, name, state) values ('company', $1, 'Örnek Zeytin A.Ş.', (case when $2::text = 'archived' then 'target' else $2::text end)) returning id::text",
     [unique("ornek-zeytin"), state],
   );
+  // 0037: archived is a life, not a state: such a Brain is made as a target, then archived.
+  if (state === "archived")
+    await asOwner("update brain set life = 'archived' where id = $1", [r[0]?.id]);
   return r[0]?.id as string;
 }
 

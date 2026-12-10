@@ -1,7 +1,7 @@
 // Keeping a dropped file: step 1 of docs/contracts/intake.md. The record and the parser's task
 // are written in one transaction, in the Brain the file was dropped on.
 
-import type { BrainKind, BrainState } from "@hq/contracts";
+import type { BrainKind, BrainLife, BrainState } from "@hq/contracts";
 import { startReplace } from "./file-actions.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -11,12 +11,14 @@ export type DropBrain = {
   slug: string;
   name: string;
   state: BrainState;
+  /** 0037: whether it works. A closed one (archived, to be deleted) takes no writes. */
+  life: BrainLife;
 };
 
 /** A Brain by its slug, from the "brain" table, which is not sealed. Null when there is none. */
 export async function brainBySlug(tx: Tx, slug: string): Promise<DropBrain | null> {
   const rows = await tx.query<DropBrain>(
-    "select id, kind, slug, name, state from brain where slug = $1",
+    "select id, kind, slug, name, state, life from brain where slug = $1",
     [slug],
   );
   return rows[0] ?? null;

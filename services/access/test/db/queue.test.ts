@@ -1129,7 +1129,7 @@ describe("clash groups at the same moment", () => {
     expect(err(none.json)).toBe("already_decided");
 
     const arch = await plant(1);
-    await asOwner("update brain set state = 'archived' where id = $1", [arch.b.id], true);
+    await asOwner("update brain set life = 'archived' where id = $1", [arch.b.id], true);
     const archived = await gcall(arch.b.slug, arch.g, { decision: "keep_old" });
     expect(archived.status).toBe(409);
     expect(err(archived.json)).toBe("brain_archived");

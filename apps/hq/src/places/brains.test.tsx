@@ -50,7 +50,10 @@ describe("Brains", () => {
   });
 
   it("shows the card's holes in the BOŞLUK column, and a dash without the field", async () => {
-    const [a, b] = sample.brains.filter((x) => x.state === "target") as [BrainCard, BrainCard];
+    const [a, b] = sample.brains.filter((x) => x.state === "target" && x.life === "active") as [
+      BrainCard,
+      BrainCard,
+    ];
     open("/brains", {
       ...signedIn,
       "GET /api/brains": [200, { brains: [{ ...a, holes: 1234 }, { ...b, holes: 0 }, sample.own] }],

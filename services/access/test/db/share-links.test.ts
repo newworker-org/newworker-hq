@@ -254,7 +254,7 @@ describe("POST /api/brains/:slug/links", () => {
     ).toBe(404);
     const b = await madeBrain();
     const report = await plantReport(b.id);
-    await asOwner("update brain set state = 'archived' where id = $1", [b.id], true);
+    await asOwner("update brain set life = 'archived' where id = $1", [b.id], true);
     const r = await make(b.slug, { report_id: report });
     expect(r.status).toBe(409);
     expect(r.json).toEqual({ error: "brain_archived" });

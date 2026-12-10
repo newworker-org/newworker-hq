@@ -2,7 +2,7 @@
 // Yeniden ayır, Yeni sürüm, Kaldır, and the Brain's Değişiklikler. A verb opens its own small form under the line.
 // Esc lets go of the form first, then of the list. Props `{ slug, recordId, title }`; B2b mounts it too.
 
-import { MAX_FILE_BYTES, MAX_UPLOAD_BYTES } from "@hq/contracts";
+import { isClosedLife, MAX_FILE_BYTES, MAX_UPLOAD_BYTES } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { api, failureCode } from "../api/client.js";
@@ -30,7 +30,7 @@ export function FileActions({
   const panel = usePanel();
   const ids = useId();
   const brain = useQuery(brainQuery(slug)).data;
-  const archived = brain?.brain.state === "archived";
+  const archived = brain !== undefined && isClosedLife(brain.brain.life);
   const [listed, setListed] = useState(false);
   const [mode, setMode] = useState<Mode>(null);
   const [area, setArea] = useState("");

@@ -5,7 +5,7 @@
 // groups from the kept counts. Every statement on a knowledge table names the Brain (inBrain) and takes its
 // values as parameters. Nothing is counted on load.
 
-import { type ReportBody, reportBody } from "@hq/contracts";
+import { type BrainLife, isClosedLife, type ReportBody, reportBody } from "@hq/contracts";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
 import { LockWaitEnded, lockTimedOut, MONTH_LOCK, type MonthWindow, monthSpend } from "./money.js";
@@ -46,9 +46,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function brainOfSlug(
   tx: Tx,
   slug: string,
-): Promise<{ id: string; state: string } | null> {
-  const rows = await tx.query<{ id: string; state: string }>(
-    "select id::text, state from brain where slug = $1",
+): Promise<{ id: string; life: BrainLife } | null> {
+  const rows = await tx.query<{ id: string; life: BrainLife }>(
+    "select id::text, life from brain where slug = $1",
     [slug],
   );
   return rows[0] ?? null;
@@ -317,7 +317,7 @@ export async function askReport(
 ): Promise<AskedReport> {
   const brain = await brainOfSlug(tx, slug);
   if (!brain) return { kind: "not_found" };
-  if (brain.state === "archived") return { kind: "archived" };
+  if (isClosedLife(brain.life)) return { kind: "archived" };
   const view = await askedAsOf(tx, brain.id);
   const at = await scopeOf(tx, brain.id, input.scope, input.key, view);
   if (at === "bad") return { kind: "bad" };
@@ -552,7 +552,7 @@ export async function scopeState(
               (select r.written_at from report r
                 where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and not r.room
                 order by r.edition desc limit 1) as previous_at,
-              b.hold_level3 as hold, (b.state = 'archived') as archived,
+              b.hold_level3 as hold, (b.life in ('archived', 'to_be_deleted')) as archived,
               (select t.handover from task t
                 where t.id = $4::uuid and t.brain_id = $1 and t.handover like 'edition % written%') as mine
          from brain b where b.id = $1`,
@@ -898,7 +898,7 @@ export async function roundScopes(
              where t.dedupe = 'report:' || $1::uuid::text || ':' || l.scope || ':'
                               || case when l.scope_key = '' then '-' else l.scope_key end || ':' || (l.edition + 1) || ':1')),
        oldest as (select * from waiting order by written_at, scope, scope_key limit $2)
-       select (select b.state = 'archived' from brain b where b.id = $1) as archived,
+       select (select b.life in ('archived', 'to_be_deleted') from brain b where b.id = $1) as archived,
               (select coalesce(sum(n), 0)::int from tally_sum
                 where brain_id = $1 and batch_id is null and key = 'facts:live') as live,
               (select count(*)::int from (select 1 from task

@@ -42,9 +42,12 @@ async function keep(
 async function newBrain(state = "target") {
   const slug = unique();
   const rows = await asOwner<{ id: string }>(
-    "insert into brain (kind, slug, name, state) values ('company', $1, $2, $3) returning id",
+    "insert into brain (kind, slug, name, state) values ('company', $1, $2, (case when $3::text = 'archived' then 'target' else $3::text end)) returning id",
     [slug, `Örnek ${slug}`, state],
   );
+  // 0037: archived is a life, not a state: such a Brain is made as a target, then archived.
+  if (state === "archived")
+    await asOwner("update brain set life = 'archived' where id = $1", [rows[0]?.id]);
   const id = rows[0]?.id;
   if (!id) throw new Error("no Brain");
   return { id, slug };

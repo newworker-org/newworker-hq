@@ -23,6 +23,7 @@ import {
   filesReply,
   gradesQuery,
   gradesReply,
+  isClosedLife,
   LIVE_CURSOR,
   liveReply,
   MAX_FILE_BYTES,
@@ -429,7 +430,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     const slug = slugOf(c);
     const brain = slug === null ? null : await data.brainBySlug(slug);
     if (brain === null) return notFound(c);
-    if (brain.state === "archived") return c.json({ error: "brain_archived" }, 409);
+    if (isClosedLife(brain.life)) return c.json({ error: "brain_archived" }, 409);
     let form: FormData;
     try {
       form = await c.req.formData();
@@ -561,7 +562,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     if (brain === null) return notFound(c);
     const asked = batchBody.safeParse(await c.req.json().catch(() => undefined));
     if (!asked.success) return badRequest(c);
-    if (brain.state === "archived") return c.json({ error: "brain_archived" }, 409);
+    if (isClosedLife(brain.life)) return c.json({ error: "brain_archived" }, 409);
     const made = await data.makeBatch(
       brain.id,
       {
@@ -633,7 +634,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     if (control(body.name) || /[\\/]/.test(body.name)) return badRequest(c);
     const path = cleanPath(body.path);
     if (path === null) return badRequest(c);
-    if (brain.state === "archived") return c.json({ error: "brain_archived" }, 409);
+    if (isClosedLife(brain.life)) return c.json({ error: "brain_archived" }, 409);
     // A new version (B10C): the upload row keeps `replaces` to its finish, where the set is written.
     if (body.replaces !== undefined && !(await data.changes.replacesOk(brain.id, body.replaces)))
       return badRequest(c);
@@ -718,7 +719,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     if (header === undefined) return c.json({ error: "length_required" }, 411);
     const found = await data.readUpload(brain.id, id);
     if (found === null) return notFound(c);
-    if (brain.state === "archived") return c.json({ error: "brain_archived" }, 409);
+    if (isClosedLife(brain.life)) return c.json({ error: "brain_archived" }, 409);
     const { upload } = found;
     if (upload.state !== "sending") return c.json({ error: "upload_closed" }, 409);
     if (!params.success || !/^\d+$/.test(header)) return badRequest(c);
@@ -756,7 +757,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     const found = await uploadOf(c);
     if (found === null) return notFound(c);
     const { brain, upload } = found;
-    if (brain.state === "archived") return c.json({ error: "brain_archived" }, 409);
+    if (isClosedLife(brain.life)) return c.json({ error: "brain_archived" }, 409);
     const again = async (recordId: string | null) => {
       const state = recordId === null ? null : await data.recordState(brain.id, recordId);
       if (recordId === null || state === null) return c.json({ error: "upload_closed" }, 409);

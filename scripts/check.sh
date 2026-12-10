@@ -85,6 +85,11 @@ if wants lint; then
   # warns "Multiple environments are defined" when no environment is named.
   (cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run --env= \
     --containers-rollout none --config ../../infra/record/wrangler.jsonc --outdir "$worker_out/record")
+  # The outside watcher (infra/watch/), production and staging.
+  (cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run --env= \
+    --config ../../infra/watch/wrangler.jsonc --outdir "$worker_out/watch")
+  (cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run --env staging \
+    --config ../../infra/watch/wrangler.jsonc --outdir "$worker_out/watch-staging")
   # The same two for the staging copy (the section env.staging of each settings file).
   (cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run \
     --env staging --outdir "$worker_out/staging")
