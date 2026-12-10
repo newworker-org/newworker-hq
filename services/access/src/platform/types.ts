@@ -170,4 +170,10 @@ export interface Platform {
    * bundled into the Worker as text (src/worker.ts). Left out (a test): UTC.
    */
   monthZone?: string;
+  /**
+   * After how many minutes with no move an open job is stuck (config/teams.yaml, stuck_minutes). Read from disk on
+   * Node; bundled into the Worker as text. Missing only in a test that gives none, and then POST /api/jobs/:id/retry
+   * answers 503 teams_not_loaded.
+   */
+  stuckMinutes?: number;
 }

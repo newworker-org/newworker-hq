@@ -277,6 +277,7 @@ export function workerPlatform(options: {
   guestPool?: DbPool;
   teams?: Team[];
   monthZone?: string;
+  stuckMinutes?: number;
 }): Platform {
   const log = options.log ?? ((line: string) => console.log(line));
   const guestDb =
@@ -297,5 +298,6 @@ export function workerPlatform(options: {
     log,
     ...(options.teams ? { teams: options.teams } : {}),
     ...(options.monthZone ? { monthZone: options.monthZone } : {}),
+    ...(options.stuckMinutes ? { stuckMinutes: options.stuckMinutes } : {}),
   };
 }

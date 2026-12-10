@@ -19,6 +19,7 @@ import { Sheet } from "../ui/parts/Sheet.js";
 import { Switch } from "../ui/parts/Switch.js";
 import type { State } from "../ui/parts/state.js";
 import { Tabs } from "../ui/parts/Tabs.js";
+import { Tile } from "../ui/parts/Tile.js";
 import { ToastLayer, ToastLine, toasts } from "../ui/parts/Toast.js";
 import { type Win, WindowFrame, WindowLayer, windows } from "../ui/parts/Window.js";
 import { FLOW_STATES, type FlowId, FlowSample } from "./flows.js";
@@ -901,6 +902,26 @@ export const PARTS: PartDef[] = [
             todo="Bağlantınızı denetleyin, sonra yeniden deneyin."
           />
         )}
+      </div>
+    ),
+  },
+  {
+    id: "tile",
+    name: "Kutu",
+    kinds: [
+      ["waiting", "Bekleyenli"],
+      ["empty", "Boş"],
+    ],
+    states: ["rest", "pressed"],
+    draw: (kind, state) => (
+      <div className="w-[160px]">
+        <Tile
+          code="P1"
+          word="Görüşüldü"
+          count={kind === "empty" ? 0 : 12}
+          note={kind === "empty" ? undefined : "2 karar bekliyor"}
+          pressed={state === "pressed"}
+        />
       </div>
     ),
   },

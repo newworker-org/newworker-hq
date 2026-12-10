@@ -15,7 +15,9 @@ describe("refreshAfterDecision", () => {
       ["queue", { kind: "clash", limit: 5 }],
     ];
     for (const key of keys) queries.setQueryData(key, { items: [], next: null });
+    queries.setQueryData(["brains"], { brains: [] });
     refreshAfterDecision(queries, "ornek-lojistik");
+    expect(stale(queries, ["brains"])).toBe(true);
     expect(stale(queries, keys[0] as unknown[])).toBe(true);
     expect(stale(queries, keys[1] as unknown[])).toBe(true);
     expect(stale(queries, keys[2] as unknown[])).toBeFalsy();
