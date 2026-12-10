@@ -164,7 +164,7 @@ export function QuickCard({
     title = hole.label;
     body = (
       <>
-        <p className="text-name text-grey-6">Bu yer henüz boş.</p>
+        <p className="text-name text-grey-6">Bu soru henüz cevapsız.</p>
         {thing && (
           <div className="mt-2">
             <TopicLine placed={placed} thing={ti} onSelect={onSelect} />
@@ -172,8 +172,8 @@ export function QuickCard({
         )}
       </>
     );
-    // "Ben söyleyeyim" needs a write that does not exist yet: only Ayrıntı.
-    foot = thing && <Button kind="quiet" size="S" label="Ayrıntı" onPress={openThing} />;
+    // "Ben söyleyeyim" needs a write that does not exist yet, and the topic's sheet says no more
+    // about one question than this card does: no footer. The topic line still leads to the topic.
   } else if (fact && thing) {
     return (
       <FactCard

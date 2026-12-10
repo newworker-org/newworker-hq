@@ -167,14 +167,14 @@ describe("the dot card", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Örnek Kimya" })).toBeNull());
   });
 
-  it("shows a hole as an empty place, with only Ayrıntı", async () => {
+  it("shows a hole as an open question, with no button that leads nowhere new", async () => {
     await openMap();
     const hole = placed.holes[0] as (typeof placed.holes)[number];
     drawn.events?.select(hole.dot);
     const card = await screen.findByRole("region", { name: hole.label });
-    expect(card.textContent).toContain("Bu yer henüz boş.");
+    expect(card.textContent).toContain("Bu soru henüz cevapsız.");
     expect(card.textContent).toContain("Bilinmiyor");
-    expect(within(card).getByRole("button", { name: "Ayrıntı" })).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: "Ayrıntı" })).toBeNull();
     expect(within(card).queryByRole("button", { name: "Sor" })).toBeNull();
   });
 });

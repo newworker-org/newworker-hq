@@ -183,6 +183,8 @@ export function createBrainMap(
   // The Map's turn: one rotation (turn.ts), so a drag goes all the way round, every way.
   let rot = start();
   let goal: Quaternion | null = null;
+  // The topic whose card already glided the view sideways once.
+  let panned = -1;
   const V = {
     // The speed of a glide after release, in drag pixels a second.
     gx: 0,
@@ -539,6 +541,7 @@ export function createBrainMap(
   }
 
   function select(i: number, fly = false) {
+    if (i !== V.sel) panned = -1;
     V.sel = i;
     if (i >= 0) V.filt = -1;
     paint();
@@ -902,6 +905,33 @@ export function createBrainMap(
         if (o.x >= x - 6 && o.x <= x + w + 6 && o.y >= y - 6 && o.y <= y + h + 6) n += 10_000;
         return n;
       };
+      if ((D.dots.level[dot] ?? 2) === 1 && lit.length) {
+        // A topic's card stands outside the box of its lit dots, on the side with more room.
+        let lo = o.x;
+        let hi = o.x;
+        for (const p of lit) {
+          lo = Math.min(lo, p.x);
+          hi = Math.max(hi, p.x);
+        }
+        const freeR = r.right - (hi + 18);
+        const freeL = lo - 18 - r.left;
+        const onRight = freeR >= w || (freeL < w && freeR >= freeL);
+        // Neither side has room: once the view has settled, glide it sideways until one does.
+        const settled =
+          Math.abs(V.dist - V.dT) < 1 && Math.hypot(...V.t.map((q, i) => q - (V.tT[i] ?? 0))) < 0.5;
+        if (freeR < w && freeL < w && settled && panned !== dot) {
+          panned = dot;
+          const need = onRight ? w - freeR : -(w - freeL);
+          const side = new Vector3(1, 0, 0).applyQuaternion(rot.clone().invert());
+          const by = need / pxPer();
+          V.tT = [
+            (V.tT[0] ?? 0) + side.x * by,
+            (V.tT[1] ?? 0) + side.y * by,
+            (V.tT[2] ?? 0) + side.z * by,
+          ];
+        }
+        return { x: fit(onRight ? hi + 18 : lo - 18 - w), y };
+      }
       const [right, left] = sides as [number, number];
       const sr = score(right);
       const sl = score(left);
