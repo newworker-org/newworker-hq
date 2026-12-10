@@ -40,9 +40,11 @@ export async function writeLink(tx: Tx, brainId: string, l: NewLink): Promise<Li
   return inBrain(tx, brainId, async () => {
     // The two record rows are locked (in id order, so two writers cannot wait on each other). A second writer for
     // the same record then reads `meta.paper_thing` after the first has committed it, and makes no second thing.
+    // An early row (0045: no fact yet, every area as a stand-in) does not count: a link would be the record's first
+    // fact and would pick its area from the stand-in.
     const rows = await tx.query<SeenRow>(
       `select r.id::text as id, r.title, s.level::int as level, s.areas, r.meta
-         from record r join record_seen s on s.brain_id = r.brain_id and s.record_id = r.id
+         from record r join record_seen s on s.brain_id = r.brain_id and s.record_id = r.id and not s.early
         where r.brain_id = $1 and r.id = any($2::uuid[])
         order by r.id
         for update of r`,

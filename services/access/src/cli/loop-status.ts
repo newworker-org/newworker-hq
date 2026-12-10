@@ -126,7 +126,7 @@ export function statusLines(s: LoopStatus): string[] {
   if (s.files6h.length === 0) out.push("  none");
   s.files6h.forEach((f, i) => {
     out.push(
-      `  file ${i + 1}: ${f.firstFactsSeconds === null ? "no facts written yet in the steps shown, so likely not found by search yet" : `first facts written ${age(f.firstFactsSeconds)} after the file, found by search from then`}`,
+      `  file ${i + 1}: ${f.firstFactsSeconds === null ? "no facts written yet in the steps shown (its text is found by search once it is read)" : `first facts written ${age(f.firstFactsSeconds)} after the file`}`,
     );
     for (const t of f.tasks) {
       const sec = (n: number | null) => (n === null ? "-" : age(n));
