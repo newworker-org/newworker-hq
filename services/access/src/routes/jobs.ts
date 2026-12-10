@@ -7,8 +7,10 @@ import {
   jobNoteBody,
   jobNoteReply,
   jobReply,
+  jobRetryReply,
   jobsReply,
   queuesReply,
+  slug as slugShape,
 } from "@hq/contracts";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -16,6 +18,7 @@ import { seesMoney } from "../auth/money-role.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import { type JobRow, uploadState, uploadView } from "../data/jobs.js";
+import type { Platform } from "../platform/types.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -114,7 +117,7 @@ export function jobView(job: JobRow, money: boolean) {
   };
 }
 
-export function jobRoutes(data: Data) {
+export function jobRoutes(platform: Pick<Platform, "stuckMinutes">, data: Data) {
   const api = new Hono<SignedIn>();
   const small = bodyLimit({
     maxSize: 8 * 1024,
@@ -136,7 +139,21 @@ export function jobRoutes(data: Data) {
   });
 
   // Per worker, what waits and since when, so a stuck queue is seen (a round sat queued an hour unseen, 10 Dec).
-  api.get("/queues", async (c) => c.json(queuesReply.parse({ queues: await data.jobs.queues() })));
+  // CA2: ?brain=<slug> narrows it to one Brain. `stuck` counts the stuck jobs, by the rule "Tekrar dene" uses.
+  api.get("/queues", async (c) => {
+    const brain = c.req.queries("brain");
+    if (brain !== undefined && (brain.length !== 1 || !slugShape.safeParse(brain[0]).success)) {
+      return c.json({ error: "bad_request" }, 400);
+    }
+    const read = await data.jobs.queues(brain?.[0] ?? null, platform.stuckMinutes ?? null);
+    if (!read) return c.json({ error: "not_found" }, 404);
+    return c.json(
+      queuesReply.parse({
+        queues: read.queues,
+        ...(read.stuck === null ? {} : { stuck: read.stuck }),
+      }),
+    );
+  });
 
   api.get("/jobs/:id", async (c) => {
     const id = c.req.param("id");
@@ -165,6 +182,17 @@ export function jobRoutes(data: Data) {
     if (ended === "not_found") return c.json({ error: "not_found" }, 404);
     if (ended === "job_ended") return c.json({ error: "job_ended" }, 409);
     return c.json(jobEndReply.parse({ job: { id, state: "stopped", stopped: ended.stopped } }));
+  });
+
+  // CA3, "Tekrar dene": a stuck job back in line. Only a stuck one; a second press while it waits is not stuck.
+  api.post("/jobs/:id/retry", small, async (c) => {
+    if (!platform.stuckMinutes) return c.json({ error: "teams_not_loaded" }, 503);
+    const id = c.req.param("id");
+    if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+    const done = await data.jobs.retry(id, c.get("person").id, platform.stuckMinutes);
+    if (done === "not_found") return c.json({ error: "not_found" }, 404);
+    if (typeof done === "string") return c.json({ error: done }, 409);
+    return c.json(jobRetryReply.parse({ job: { id, put_back: done.put_back } }));
   });
 
   return api;

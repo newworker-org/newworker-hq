@@ -7,6 +7,7 @@ import {
   jobEndReply,
   jobNoteReply,
   jobReply,
+  jobRetryReply,
   jobsReply,
   queuesReply,
 } from "@hq/contracts";
@@ -18,21 +19,31 @@ const email = `${unique("founder")}@example.com`;
 let h: ReturnType<typeof harness>;
 
 beforeAll(async () => {
-  h = harness(devSettings(email));
+  h = harness(devSettings(email), { stuckMinutes: 10 });
   await addPerson(h.data, { email, name: "Örnek Kurucu" });
 });
 afterAll(() => h.end());
 
 /** A Brain with a research round: the first task, a fetcher below it and a reader below that (one running). */
-async function jobOf(state: { root?: string; fetcher?: string; reader?: string } = {}) {
-  const slug = unique("ornek-zeytin");
-  const brain = (
-    await asOwner<{ id: string }>(
-      "insert into brain (kind, slug, name, state, phase) values ('company', $1, 'Örnek Zeytin A.Ş.', 'prospect', 'P1') returning id::text",
-      [slug],
-      true,
-    )
-  )[0]?.id as string;
+async function jobOf(
+  state: {
+    root?: string;
+    fetcher?: string;
+    reader?: string;
+    /** A Brain an earlier jobOf made, for a second job in it. */
+    in?: { brain: string; slug: string };
+  } = {},
+) {
+  const slug = state.in?.slug ?? unique("ornek-zeytin");
+  const brain =
+    state.in?.brain ??
+    ((
+      await asOwner<{ id: string }>(
+        "insert into brain (kind, slug, name, state, phase) values ('company', $1, 'Örnek Zeytin A.Ş.', 'prospect', 'P1') returning id::text",
+        [slug],
+        true,
+      )
+    )[0]?.id as string);
   const person = (
     await asOwner<{ id: string }>("select id::text from person where email = $1", [email])
   )[0]?.id as string;
@@ -308,5 +319,178 @@ describe("the open jobs and the queues", () => {
     expect(q).toMatchObject({ queued: 2, money: 0, person: 0, money_since: null });
     const age = Date.now() - Date.parse(q?.queued_since ?? "");
     expect(age).toBeGreaterThan(49 * 60_000);
+  });
+});
+
+/** The job last moved an hour ago and more: its tasks were made 3, 2.5 and 2 hours ago, its log lines an hour ago. */
+async function age(root: string) {
+  await asOwner(
+    `update task set created_at = now() - case when id = $1 then interval '3 hours'
+                                               when parent_id = $1 then interval '150 minutes'
+                                               else interval '2 hours' end
+      where root_id = $1`,
+    [root],
+  );
+  await asOwner(
+    "update run_step set at = now() - interval '1 hour' where task_id in (select id from task where root_id = $1)",
+    [root],
+  );
+}
+const retry = (id: string) => h.call(`/api/jobs/${id}/retry`, { method: "POST" });
+const refusal = async (id: string) => {
+  const r = await retry(id);
+  return { status: r.status, error: apiError.parse(r.json).error };
+};
+
+describe("the queues of one Brain and the stuck count (CA2)", () => {
+  it("narrows to the Brain's tasks; an unknown Brain is 404, a bad value 400", async () => {
+    const worker = unique("ornek-kuyruk");
+    const a = await jobOf();
+    const b = await jobOf();
+    await asOwner(
+      `insert into task (brain_id, worker, kind, trigger, state, wake_at, parent_id) values
+         ($1, $3, 'research', 'ask', 'queued', now() - interval '5 minutes', $2),
+         ($4, $3, 'research', 'ask', 'queued', now() - interval '5 minutes', $5),
+         ($4, $3, 'research', 'ask', 'queued', now() - interval '5 minutes', $5)`,
+      [a.brain, a.root, worker, b.brain, b.root],
+    );
+    const of = async (path: string) => {
+      const r = await h.call(path);
+      expect(r.status, JSON.stringify(r.json)).toBe(200);
+      return queuesReply.parse(r.json);
+    };
+    expect((await of("/api/queues")).queues.find((x) => x.worker === worker)?.queued).toBe(3);
+    const narrowed = await of(`/api/queues?brain=${a.slug}`);
+    expect(narrowed.queues.find((x) => x.worker === worker)?.queued).toBe(1);
+    // Only Brain A's tasks: its root (research-plan, queued and due) and the one above.
+    expect(narrowed.queues.map((x) => x.worker).sort()).toEqual(["research-plan", worker].sort());
+    expect((await h.call("/api/queues?brain=ornek-yok-boyle-beyin")).status).toBe(404);
+    for (const q of ["brain=Örnek", "brain=", `brain=${a.slug}&brain=${b.slug}`]) {
+      const r = await h.call(`/api/queues?${q}`);
+      expect(r.status).toBe(400);
+      expect(apiError.parse(r.json).error).toBe("bad_request");
+    }
+  });
+
+  it("counts the stuck jobs by the rule Tekrar dene uses: a stuck one, not a fresh one, not another Brain's", async () => {
+    const stuck = await jobOf();
+    await age(stuck.root);
+    const fresh = await jobOf({ in: { brain: stuck.brain, slug: stuck.slug } });
+    const other = await jobOf();
+    await age(other.root);
+    const count = async (path: string) => queuesReply.parse((await h.call(path)).json).stuck;
+    expect(await count(`/api/queues?brain=${stuck.slug}`)).toBe(1);
+    expect(await count(`/api/queues?brain=${other.slug}`)).toBe(1);
+    expect(await count("/api/queues")).toBeGreaterThanOrEqual(2);
+    // Tekrar dene moves it: it is no longer stuck.
+    expect((await retry(stuck.root)).status).toBe(200);
+    expect(await count(`/api/queues?brain=${stuck.slug}`)).toBe(0);
+    expect(fresh.root).not.toBe(stuck.root);
+  });
+});
+
+describe("Tekrar dene (CA3)", () => {
+  it("puts a stuck job back in line: queued steps due now, a step whose lease ran out queued again; one log line and one audit line", async () => {
+    const j = await jobOf();
+    const other = await jobOf();
+    await age(j.root);
+    await age(other.root);
+    await asOwner(
+      "update task set lease_until = now() - interval '1 minute', attempts = 2 where id = any($1::uuid[])",
+      [[j.reader, other.reader]],
+    );
+    await asOwner(
+      "update task set wake_at = now() + interval '1 hour' where id = any($1::uuid[])",
+      [[j.root, other.root]],
+    );
+    const before = await asOwner<{ id: string; state: string; wake: string }>(
+      "select id::text, state, wake_at::text as wake from task where root_id = $1",
+      [other.root],
+    );
+    const r = await retry(j.root);
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect(jobRetryReply.parse(r.json).job).toEqual({ id: j.root, put_back: 2 });
+    const rows = await asOwner<{
+      id: string;
+      state: string;
+      due: boolean;
+      lease: boolean;
+      attempts: number;
+    }>(
+      `select id::text, state, wake_at <= now() as due, lease_until is not null as lease, attempts
+         from task where root_id = $1`,
+      [j.root],
+    );
+    const by = Object.fromEntries(rows.map((x) => [x.id, x]));
+    expect(by[j.root]).toMatchObject({ state: "queued", due: true });
+    expect(by[j.reader]).toMatchObject({ state: "queued", due: true, lease: false, attempts: 2 });
+    expect(by[j.fetcher]).toMatchObject({ state: "done" });
+    // The log line is on the newest open step, and the job has moved.
+    const lines = await asOwner<{ task_id: string; kind: string; verb: string }>(
+      "select task_id::text, kind, verb from run_step where verb = 'retried' and task_id in (select id from task where root_id = $1)",
+      [j.root],
+    );
+    expect(lines).toEqual([{ task_id: j.reader, kind: "action", verb: "retried" }]);
+    const job = await read(j.root);
+    expect(job.at?.step_id).toBe(j.reader);
+    expect(Date.now() - Date.parse(job.at?.since ?? "")).toBeLessThan(60_000);
+    const audit = await asOwner<{ person: string; detail: { put_back: number } }>(
+      "select person_id::text as person, detail from audit where action = 'job.retry' and object = $1",
+      [`task:${j.root}`],
+    );
+    expect(audit).toEqual([{ person: j.person, detail: { put_back: 2 } }]);
+    // A second press while it waits: it moved, so it is not stuck.
+    expect(await refusal(j.root)).toEqual({ status: 409, error: "not_stuck" });
+    // Another Brain's job is never touched.
+    const after = await asOwner<{ id: string; state: string; wake: string }>(
+      "select id::text, state, wake_at::text as wake from task where root_id = $1",
+      [other.root],
+    );
+    expect(after).toEqual(before);
+  });
+
+  it("refuses a job that moved recently, one that waits for a person, an ended one and one a runner holds", async () => {
+    const fresh = await jobOf();
+    expect(await refusal(fresh.root)).toEqual({ status: 409, error: "not_stuck" });
+
+    const person = await jobOf();
+    await age(person.root);
+    await asOwner(
+      `update task set state = 'person', wait_reason = 'question', wait_since = now() - interval '1 hour',
+                       wait_until = now() + interval '7 days' where id = $1`,
+      [person.root],
+    );
+    expect(await refusal(person.root)).toEqual({ status: 409, error: "not_stuck" });
+
+    const ended = await jobOf();
+    await age(ended.root);
+    expect((await h.call(`/api/jobs/${ended.root}/end`, { method: "POST" })).status).toBe(200);
+    await age(ended.root);
+    expect(await refusal(ended.root)).toEqual({ status: 409, error: "job_ended" });
+
+    // The reader runs with a live lease and nothing else is open: a runner holds it.
+    const held = await jobOf({ root: "done" });
+    await age(held.root);
+    expect(await refusal(held.root)).toEqual({ status: 409, error: "held" });
+    const still = await asOwner<{ state: string; lease: boolean }>(
+      "select state, lease_until > now() as lease from task where id = $1",
+      [held.reader],
+    );
+    expect(still[0]).toEqual({ state: "running", lease: true });
+    expect(
+      (
+        await asOwner<{ n: number }>(
+          "select count(*)::int as n from audit where action = 'job.retry' and object = any($1::text[])",
+          [[fresh, person, ended, held].map((x) => `task:${x.root}`)],
+        )
+      )[0]?.n,
+    ).toBe(0);
+  });
+
+  it("is 404 for a step's id, a word and an unknown id", async () => {
+    const j = await jobOf();
+    for (const id of [j.reader, "ornek", "00000000-0000-0000-0000-00000000dead"]) {
+      expect(await refusal(id)).toEqual({ status: 404, error: "not_found" });
+    }
   });
 });

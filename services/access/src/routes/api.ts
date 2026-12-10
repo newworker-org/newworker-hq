@@ -15,6 +15,7 @@ import {
   batchReply,
   brainReply,
   brainsReply,
+  brainTeamsReply,
   cardReply,
   companyCard,
   conversationsReply,
@@ -90,6 +91,7 @@ import { type Platform, WrongLength } from "../platform/types.js";
 import { slugFromName } from "../slug.js";
 import { startersOf } from "../starters.js";
 import { rawKey, upKey } from "../storage-keys.js";
+import { teamOfBrain } from "../teams.js";
 import { readLoopCard } from "../work/card.js";
 import { archiveRoutes } from "./archive.js";
 import { changeRoutes } from "./changes.js";
@@ -295,6 +297,32 @@ export function apiRoutes(platform: Platform, data: Data) {
     );
   });
 
+  // CA1: the teams of one Brain (config/teams.yaml, `brains`), with the jobs each can start and its open jobs there.
+  api.get("/brains/:slug/teams", async (c) => {
+    if (!platform.teams) return c.json({ error: "teams_not_loaded" }, 503);
+    const slug = c.req.param("slug");
+    if (!slugShape.safeParse(slug).success) return c.json({ error: "not_found" }, 404);
+    const found = await data.jobs.ofBrain(slug);
+    if (!found) return c.json({ error: "not_found" }, 404);
+    const byWorker = new Map(found.open.map((r) => [r.worker, r.n]));
+    return c.json(
+      brainTeamsReply.parse({
+        teams: platform.teams
+          .filter((t) => teamOfBrain(t, found.brain))
+          .map((t) => ({
+            key: t.key,
+            mark: t.mark,
+            name: t.name,
+            starts: t.starts_on,
+            open_jobs: [...new Set(t.steps.map((s) => s.worker))].reduce(
+              (n, w) => n + (byWorker.get(w) ?? 0),
+              0,
+            ),
+          })),
+      }),
+    );
+  });
+
   api.get("/teams/:team/tasks", async (c) => {
     if (!platform.teams) return c.json({ error: "teams_not_loaded" }, 503);
     const team = platform.teams.find((t) => t.key === c.req.param("team"));
@@ -315,7 +343,7 @@ export function apiRoutes(platform: Platform, data: Data) {
   api.route("/", privacyRoutes(platform, data));
   api.route("/", sectionRoutes(platform, data));
   api.route("/", workerRoutes(platform, data));
-  api.route("/", jobRoutes(data));
+  api.route("/", jobRoutes(platform, data));
   api.route("/", archiveRoutes(platform, data));
   api.route("/", packageRoutes(platform, data));
 

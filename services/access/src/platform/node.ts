@@ -328,6 +328,8 @@ export function nodePlatform(options: {
   teams?: Team[];
   /** config/packages.yaml's month_time_zone, read by the caller (readMonthZone in ../model/month-zone.ts). */
   monthZone?: string;
+  /** config/teams.yaml's stuck_minutes, read by the caller (readStuckMinutes in ../teams-file.ts). */
+  stuckMinutes?: number;
   log?: (line: string) => void;
 }): Platform & { db: pg.Pool; guestDb?: pg.Pool } {
   const log = options.log ?? ((line: string) => console.log(line));
@@ -344,5 +346,6 @@ export function nodePlatform(options: {
     log,
     ...(options.teams ? { teams: options.teams } : {}),
     ...(options.monthZone ? { monthZone: options.monthZone } : {}),
+    ...(options.stuckMinutes ? { stuckMinutes: options.stuckMinutes } : {}),
   };
 }
