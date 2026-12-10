@@ -102,7 +102,7 @@ function Steps({ steps, at, state }: { steps: FlowStep[]; at: number; state: Flo
         const current = i === at && !done;
         return (
           <li
-            key={`${i}-${step.name}`}
+            key={step.name}
             aria-current={current ? "step" : undefined}
             data-step={done ? "done" : current ? "now" : "later"}
             className={`flex gap-3 px-5 py-2.5 ${current ? "bg-grey-2 text-paper" : done ? "text-grey-6" : "text-grey-5"}`}
@@ -150,7 +150,7 @@ export function Plan({ nodes, title = "Ne olacak" }: { nodes: PlanNode[]; title?
     <div data-plan="" className="grid content-start">
       <p className="lbl mb-4 text-grey-5">{title}</p>
       {nodes.map((node, i) => (
-        <div key={`${i}-${node.name}`} className="grid">
+        <div key={node.name} className="grid">
           <div
             data-node={node.stuck ? "stuck" : node.on ? "on" : node.past ? "past" : "later"}
             className={`flex items-center gap-2 border bg-grey-1 px-3 py-2.5 transition-colors ${
@@ -317,7 +317,7 @@ export function FlowPanel({
         >
           {sum.map((part, i) => (
             <span
-              key={`${i}-${part}`}
+              key={part}
               className={i === 0 ? `font-medium ${bad ? "" : "text-paper"}` : ""}
             >
               {part}
