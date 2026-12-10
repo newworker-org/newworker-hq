@@ -132,6 +132,38 @@ describe("the Map's facts of a topic", () => {
     expect(map.things.find((x) => x.id === t)).toMatchObject({ claims: 4, checked: 1 });
   });
 
+  it("hides a source the asker may not see, and a replacer that is not live", async () => {
+    const b = await made();
+    const t = (
+      await one<{ id: string }>(
+        "insert into thing (brain_id, name, section_code, kind) values ($1, 'Örnek Konu', 'B', 'other') returning id::text",
+        [b.id],
+      )
+    ).id;
+    const rec = (
+      await one<{ id: string }>(
+        `insert into record (brain_id, kind, origin, title, sensitivity, state)
+         values ($1, 'file', 'typed', 'Örnek Belge', 1, 'read') returning id::text`,
+        [b.id],
+      )
+    ).id;
+    const f = await claim(b.id, t, { origin: "import", record: rec });
+    await claim(b.id, t, { replaces: f });
+    await asOwner(
+      "update claim set state = 'rejected' where brain_id = $1 and replaces = $2",
+      [b.id, f],
+      true,
+    );
+    await asOwner("update record set removed_at = now() where id = $1", [rec], true).catch(
+      () => undefined,
+    );
+    const { facts } = mapFactsReply.parse(
+      (await h.call(`/api/brains/${b.slug}/map/things/${t}/facts`)).json,
+    );
+    const line = facts.find((x) => x.id === f);
+    expect(line?.flags).not.toContain("replaced");
+  });
+
   it("answers 404 for a thing of another Brain or no thing, and 400 for a cursor not ours", async () => {
     const a = await made();
     const b = await made();

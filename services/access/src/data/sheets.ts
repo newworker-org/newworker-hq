@@ -616,10 +616,11 @@ type MapFactRow = {
 };
 
 /**
- * Contract line C2: a thing's live facts, compact, for the Map's dots (newest first, index claim_about_live), read at
+ * Contract line C2: a thing's live facts, compact, for the Map's dots (newest first; claim_about_live finds them, then
+ * they are sorted), read at
  * the asker's level and areas as the sheet reads them. No sentence and no words of a source. The flags are keyed
- * reads: an open clash item naming it (queue_open_claim), a person's fix (origin hand), a newer fact that replaces it
- * (claim_replaced_by), a period that ended before today, any other open Bekleyen item naming it.
+ * reads: an open clash item naming it, a source shown only when the asker may see it (as the claim sheet),  (queue_open_claim), a person's fix (origin hand), a newer fact that replaces it
+ * (claim_replaced_by; a live one the asker may see, as the claim sheet's replaced_by), a period that ended before today, any other open Bekleyen item naming it.
  * Null: not found; "bad_cursor": the cursor is not ours.
  */
 export async function mapFacts(
@@ -646,14 +647,17 @@ export async function mapFacts(
       `select c.id::text, c.kind, c.trust, r.kind as source_kind, r.origin as source_origin,
               to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as learned_at,
               exists (select 1 from queue_item q
-                       where q.claim_id = c.id and q.state = 'open' and q.kind = 'clash') as clash,
+                       where q.brain_id = $1 and q.claim_id = c.id and q.state = 'open' and q.kind = 'clash') as clash,
               c.origin = 'hand' as hand,
-              exists (select 1 from claim n where n.brain_id = $1 and n.replaces = c.id) as replaced,
+              exists (select 1 from claim n
+                       where n.brain_id = $1 and n.replaces = c.id and n.state = 'live'
+                         and n.sensitivity <= $3 and n.section_code = any($4::text[])) as replaced,
               coalesce(c.true_to < current_date, false) as old,
               exists (select 1 from queue_item q
-                       where q.claim_id = c.id and q.state = 'open' and q.kind <> 'clash') as waiting
+                       where q.brain_id = $1 and q.claim_id = c.id and q.state = 'open' and q.kind <> 'clash') as waiting
          from claim c
          left join record r on r.brain_id = c.brain_id and r.id = c.record_id
+                           and r.removed_at is null and r.sensitivity <= $3
         where c.brain_id = $1 and c.about_id = $2 and c.state = 'live' and ${CLAIM_SEEN("$3", "$4")}
           and ($5::timestamptz is null or (c.created_at, c.id) < ($5::timestamptz, $6::uuid))
         order by c.created_at desc, c.id desc
