@@ -19,8 +19,16 @@ import {
 } from "react";
 import type { z } from "zod";
 import { api, failureCode } from "../api/client.js";
-import { brainsQuery, cardQuery, jobsQuery, monthQuery, roundsQuery } from "../api/queries.js";
-import { useVerb } from "../shell/keyboard.js";
+import {
+  brainsQuery,
+  brainTeamsQuery,
+  cardQuery,
+  jobsQuery,
+  monthQuery,
+  roundsQuery,
+} from "../api/queries.js";
+import { useView } from "../frame/View.js";
+import { useKeyboard, useVerb } from "../shell/keyboard.js";
 import { button, Note } from "../ui/bits.js";
 import { fixed } from "../ui/money.js";
 import { Button } from "../ui/parts/Button.js";
@@ -45,13 +53,21 @@ const fold = (text: string) => text.trim().toLocaleLowerCase("tr-TR");
 const n = (value: number) => value.toLocaleString("tr-TR");
 /** Dollars as Turkish writes them: "12,00". */
 const usd = (value: number) => fixed(value, 2).replace(".", ",");
-/** The jobs İş ver can start here. While there is one, the window opens straight on its ask. */
-const JOBS = ["research_round"] as const;
+/**
+ * What a Brain's own team can start from İş ver, by its starts_on (config/teams.yaml): only what a
+ * screen can start today. A starter with no screen is not drawn (a control that does nothing).
+ */
+export const OWN_STARTS: Readonly<Record<string, { label: string; verb: string }>> = {
+  upload: { label: "Dosya ekle", verb: "add" },
+};
 
 /** The flow window's words, beside the start window's own (words.ts). */
 export const say = {
   give: (name: string) => `İş ver · ${name}`,
   team: "Araştırma ekibi",
+  ourTeam: "Araştırma",
+  ourLine: "newworker ekibi",
+  openJobs: (k: number) => `${n(k)} açık iş`,
   job: "Araştırma turu",
   jobLine: "Şirketi açık kaynaklardan araştırır.",
   which: "Hangi iş başlasın?",
@@ -175,7 +191,11 @@ function Window({
   const [madeName, setMadeName] = useState<Target>(null);
   const target = brain ?? madeName;
 
-  const pickJob = pickTeam && brain !== null && JOBS.length > 1;
+  // İş ver opens on the job to start: the Brain's own teams (CA1), then ours (the lead's ruling, 11 Dec).
+  const pickJob = pickTeam && brain !== null;
+  const [view] = useView(brain?.slug ?? null);
+  const ownTeams = useQuery({ ...brainTeamsQuery(brain?.slug ?? ""), enabled: pickJob }).data
+    ?.teams;
   const [phase, setPhase] = useState<Phase>(pickJob ? "job" : "ask");
   const [started, setStarted] = useState<Started | null>(null);
   const [name, setName] = useState("");
@@ -498,17 +518,40 @@ function Window({
     onFold: close,
   };
 
-  if (phase === "job")
+  if (phase === "job") {
+    // The Brain's own teams first; a research on a company is our Araştırma team's job and never one
+    // of the company's teams (his ruling of 10 Dec), so it stands apart, inside the dashed edge that
+    // marks what only newworker's people see (design page part 12). Never in the Onlar view.
+    const own = (ownTeams ?? []).filter((t) => t.key !== "arastirma");
     return (
-      <Flow {...common} at={0} state="step" question={say.which} sum={[]} actions={null}>
+      <Flow
+        {...common}
+        // No team is chosen yet, and nothing will happen until one is: no team name, no road.
+        team={undefined}
+        plan={[]}
+        at={0}
+        state="step"
+        question={say.which}
+        sum={[]}
+        actions={null}
+      >
         {label}
-        <div className="grid w-full gap-3 border border-grey-3 p-4">
-          <p className="font-medium">{say.team}</p>
-          <p className="text-grey-6">{say.jobLine}</p>
-          <Button label={say.job} icon="go" onPress={() => setPhase("ask")} />
-        </div>
+        <ul aria-label="Ekipler" className="grid w-full gap-3">
+          {own.map((team) => (
+            <OwnTeam key={team.key} team={team} onLeave={close} />
+          ))}
+          {view === "our" && (
+            <li data-ours="" className="grid gap-2 border border-dashed border-grey-3 p-4">
+              <p className="font-medium">{say.ourTeam}</p>
+              <p className="text-grey-5">{say.ourLine}</p>
+              <p className="text-grey-6">{say.jobLine}</p>
+              <Button label={say.job} icon="go" onPress={() => setPhase("ask")} />
+            </li>
+          )}
+        </ul>
       </Flow>
     );
+  }
 
   if (phase === "run" && started)
     return (
@@ -761,6 +804,35 @@ function Window({
         )}
       </form>
     </Flow>
+  );
+}
+
+/** One of the Brain's own teams on İş ver: its open jobs, and what a screen can start for it. */
+function OwnTeam({
+  team,
+  onLeave,
+}: {
+  team: { key: string; name: string; starts: string[]; open_jobs: number };
+  onLeave: () => void;
+}) {
+  const keyboard = useKeyboard();
+  const starts = team.starts.flatMap((k) => (OWN_STARTS[k] ? [OWN_STARTS[k]] : []));
+  return (
+    <li className="grid gap-2 border border-grey-3 p-4">
+      <p className="font-medium">{team.name}</p>
+      {team.open_jobs > 0 && <p className="text-grey-6">{say.openJobs(team.open_jobs)}</p>}
+      {starts.map((start) => (
+        <Button
+          key={start.verb}
+          label={start.label}
+          icon="go"
+          onPress={() => {
+            onLeave();
+            keyboard.run(start.verb);
+          }}
+        />
+      ))}
+    </li>
   );
 }
 
