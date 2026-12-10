@@ -26,6 +26,7 @@ import {
   CHANGE_SET_KINDS,
   CHANGE_SET_STATES,
   CHECK_VERDICTS,
+  CLAIM_ACTS,
   CLAIM_CHANGE_KINDS,
   CLAIM_DATE_BASES,
   CLAIM_KEY_KINDS,
@@ -38,6 +39,7 @@ import {
   CLAIM_STATES,
   CLAIM_TIES,
   CLAIM_TRUST,
+  CLAIM_WRONG_REASONS,
   CLASH_DECISIONS,
   CLASH_GROUP_STATES,
   DANGER_ACT_ACTIONS,
@@ -874,6 +876,36 @@ export const markUndo = z.object({
   at: timestamp,
 });
 
+/**
+ * 0043 (C3). A person's act on one fact, with the values it changed as they were before it, so Geri al can put them
+ * back. Only added; an undo is a claim_act_undo row. The shape per act is the database's (claim_act_shape).
+ */
+export const claimAct = z.object({
+  id: uuid,
+  brain_id: uuid,
+  claim_id: uuid,
+  act: z.enum(CLAIM_ACTS),
+  reason: z.enum(CLAIM_WRONG_REASONS).nullable(),
+  true_to: dateOnly.nullable(),
+  from_thing: uuid.nullable(),
+  to_thing: uuid.nullable(),
+  before_trust: z.enum(CLAIM_TRUST).nullable(),
+  before_state: z.enum(CLAIM_STATES).nullable(),
+  before_true_to: dateOnly.nullable(),
+  before_date_basis: z.enum(CLAIM_DATE_BASES).nullable(),
+  before_retired_reason: z.string().nullable(),
+  by_person: uuid,
+  at: timestamp,
+});
+
+/** 0043 (C3). A person took an act back. At most one per act. Only added. */
+export const claimActUndo = z.object({
+  brain_id: uuid,
+  act_id: uuid,
+  by_person: uuid,
+  at: timestamp,
+});
+
 /** 0013. One choice of a question back. 1 to 5 name a thing of the same Brain; 0 is "hepsi" and names none. */
 export const askBackChoice = z.object({
   brain_id: uuid,
@@ -1578,6 +1610,8 @@ export const tables = {
   conversation,
   mark,
   mark_undo: markUndo,
+  claim_act: claimAct,
+  claim_act_undo: claimActUndo,
   ask_back_choice: askBackChoice,
   exam_question: examQuestion,
   exam_run: examRun,

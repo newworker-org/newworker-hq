@@ -12,10 +12,12 @@ import {
   CHANGE_SET_MAX_LINES,
   CHANGE_SET_PAGE_LINES,
   CHANGE_SET_STATES,
+  CLAIM_ACTS,
   CLAIM_KINDS,
   CLAIM_ORIGINS,
   CLAIM_STATES,
   CLAIM_TRUST,
+  CLAIM_WRONG_REASONS,
   CLASH_DECISIONS,
   CLASH_GROUP_STATES,
   DECISIONS_OF,
@@ -1773,3 +1775,38 @@ export const liftBody = z
   })
   .strict();
 export const liftReply = z.object({ lift: liftView });
+
+// ---------- Contract line C3 (10 Dec 2026): a person's acts on a fact, each kept, each one that can be taken back ----------
+/**
+ * POST claims/:id/acts. Onayla (`confirm`), Yanlış (`wrong` with its reason; `no_longer_true` names the day the fact
+ * stopped being true), Eski (`close` with that day), Başka konuya taşı (`move` with the other thing).
+ */
+export const claimActBody = z.union([
+  z.object({ act: z.literal("confirm") }).strict(),
+  z.object({ act: z.literal("wrong"), reason: z.enum(["misread", "source_wrong"]) }).strict(),
+  z.object({ act: z.literal("wrong"), reason: z.literal("no_longer_true"), true_to: day }).strict(),
+  z.object({ act: z.literal("close"), true_to: day }).strict(),
+  z.object({ act: z.literal("move"), thing_id: id }).strict(),
+]);
+export type ClaimActBody = z.infer<typeof claimActBody>;
+const actPerson = z.object({ id, name: z.string() });
+/** A thing an act names. A thing the asker may not see is sent as null. */
+const actThing = z.object({ id, name: z.string() });
+export const claimActView = z.object({
+  id,
+  act: z.enum(CLAIM_ACTS),
+  reason: z.enum(CLAIM_WRONG_REASONS).nullable(),
+  true_to: day.nullable(),
+  from_thing: actThing.nullable(),
+  to_thing: actThing.nullable(),
+  by: actPerson.nullable(),
+  at: moment,
+  undone: z.object({ by: actPerson.nullable(), at: moment }).nullable(),
+  /** True for the one act Geri al may take back now: the newest not undone, while the fact still holds what it wrote. */
+  undoable: z.boolean(),
+});
+export type ClaimActView = z.infer<typeof claimActView>;
+export const claimActReply = z.object({ act: claimActView });
+/** GET claims/:id/acts: the fact's Geçmişi, newest first. */
+export const CLAIM_ACTS_MAX = 50;
+export const claimActsReply = z.object({ acts: z.array(claimActView).max(CLAIM_ACTS_MAX) });
