@@ -202,13 +202,14 @@ export async function brainSpend(
   taskId: string,
   month: BrainMonth,
 ): Promise<BrainSpend | null> {
-  const of = await tx.query<{ brain_id: string | null }>(
-    "select brain_id::text from task where id = $1",
+  // One statement: the task's Brain, named for this transaction only. A task with no Brain names none.
+  const of = await tx.query<{ brain_id: string }>(
+    `select t.brain_id::text as brain_id, set_config('hq.brain', t.brain_id::text, true)
+       from task t where t.id = $1 and t.brain_id is not null`,
     [taskId],
   );
   const brainId = of[0]?.brain_id ?? null;
   if (brainId === null) return null;
-  await tx.query("select set_config('hq.brain', $1, true)", [brainId]);
   const rows = await tx.query<{
     month: string;
     lift: string;
