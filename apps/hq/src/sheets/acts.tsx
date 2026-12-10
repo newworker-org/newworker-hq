@@ -12,9 +12,10 @@ import {
   claimRestsReply,
 } from "@hq/contracts";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiFailure, ask } from "../api/client.js";
 import { mapQuery, queueQuery } from "../api/queries.js";
+import { useKeyboard } from "../shell/keyboard.js";
 import { Button } from "../ui/parts/Button.js";
 import { Field } from "../ui/parts/Field.js";
 import type { QueueLine } from "../waiting/types.js";
@@ -96,7 +97,15 @@ export function useActs(slug: string, id: string) {
       setBusy(false);
     }
   };
-  return { send, undo, busy, error, done, clearDone: () => setDone(null) };
+  return {
+    send,
+    undo,
+    busy,
+    error,
+    done,
+    clearDone: () => setDone(null),
+    clearError: () => setError(null),
+  };
 }
 
 function refusal(failed: unknown, act: ClaimActBody["act"]): string {
@@ -119,7 +128,9 @@ export function actLine(act: ClaimActView): string {
     case "close":
       return act.true_to !== null ? W.closedLine(dayWords(act.true_to)) : W.closed;
     case "move":
-      return W.movedLine(act.from_thing?.name ?? W.someTopic, act.to_thing?.name ?? W.someTopic);
+      return act.from_thing !== null && act.to_thing !== null
+        ? W.movedLine(act.from_thing.name, act.to_thing.name)
+        : W.moved;
   }
 }
 
@@ -161,22 +172,14 @@ export function Rests({
     rests.card_fields.length > 0 ? W.restCard(rests.card_fields.length) : null,
     rests.outputs.length > 0 ? W.restOutputs(rests.outputs.length) : null,
   ].filter((x): x is string => x !== null);
-  const empty = counts.length === 0 && rests.facts.length === 0 && rests.hidden === 0;
+  // A block is drawn only when its data exists: nothing resting on the fact, no block.
+  if (counts.length === 0 && rests.facts.length === 0 && rests.hidden === 0) return null;
   return (
     <Block name={W.rests}>
-      {empty ? (
-        <p className="text-name text-grey-6">{W.restsNone}</p>
-      ) : (
+      {
         <>
-          {counts.length > 0 && (
-            <ul className="flex flex-wrap gap-2">
-              {counts.map((c) => (
-                <li key={c} className="num border border-grey-3 px-2 py-0.5 text-num text-grey-6">
-                  {c}
-                </li>
-              ))}
-            </ul>
-          )}
+          {/* Counts only: the read gives no list behind them, so they are words, not buttons. */}
+          {counts.length > 0 && <p className="num text-name text-grey-6">{counts.join(" · ")}</p>}
           {rests.card_fields.length > 0 && (
             <p className="text-num text-grey-5">
               {rests.card_fields.map((f) => f.label).join(" · ")}
@@ -193,7 +196,7 @@ export function Rests({
           )}
           {rests.hidden > 0 && <p className="text-num text-grey-5">{W.restHidden(rests.hidden)}</p>}
         </>
-      )}
+      }
     </Block>
   );
 }
@@ -202,10 +205,13 @@ export function Rests({
 export function ActList({
   acts,
   busy,
+  archived,
   onUndo,
 }: {
   acts: readonly ClaimActView[];
   busy: boolean;
+  /** An archived Brain takes no act and no Geri al. */
+  archived: boolean;
   onUndo: (act: string) => void;
 }) {
   return (
@@ -217,7 +223,7 @@ export function ActList({
             {[a.by?.name, dayWords(a.at.slice(0, 10))].filter(Boolean).join(" · ")}
           </span>
           {a.undone !== null && <span className="text-num text-grey-5">{W.undone}</span>}
-          {a.undoable && (
+          {a.undoable && !archived && (
             <Button
               kind="quiet"
               size="S"
@@ -260,6 +266,17 @@ export function ActForm({
   const [dayText, setDayText] = useState("");
   const [badDay, setBadDay] = useState<string | null>(null);
   const [find, setFind] = useState("");
+  const [picked, setPicked] = useState<string | null>(null);
+  // Esc lets go of the form first (as Düzelt's does), and the focus starts inside it, so Esc never
+  // falls through to close the whole panel.
+  const { pin } = useKeyboard();
+  const cancel = useRef(onCancel);
+  cancel.current = onCancel;
+  useEffect(() => pin(() => cancel.current()), [pin]);
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    box.current?.querySelector<HTMLElement>("button, input")?.focus();
+  }, []);
   const map = useQuery({ ...mapQuery(slug), enabled: mode === "move" }).data;
   const needsDay = mode === "close" || reason === "no_longer_true";
 
@@ -285,13 +302,14 @@ export function ActForm({
   const topics =
     mode === "move"
       ? (map?.things ?? [])
-          .filter((t) => t.id !== claim.about?.id && !t.id.startsWith("rest:"))
+          .filter((t) => t.id !== claim.about?.id)
           .filter((t) => q === "" || t.name.toLocaleLowerCase("tr").includes(q))
           .slice(0, 12)
       : [];
 
   return (
     <section
+      ref={box}
       aria-label={mode === "wrong" ? W.wrong : mode === "close" ? W.old : W.move}
       className="grid gap-3 border border-grey-3 p-4"
     >
@@ -329,8 +347,11 @@ export function ActForm({
                 <Button
                   kind="quiet"
                   label={t.name}
-                  loading={busy}
-                  onPress={() => onSend({ act: "move", thing_id: t.id })}
+                  loading={busy && picked === t.id}
+                  onPress={() => {
+                    setPicked(t.id);
+                    onSend({ act: "move", thing_id: t.id });
+                  }}
                 />
               </li>
             ))}

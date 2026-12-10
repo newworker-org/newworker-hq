@@ -8,7 +8,14 @@
 import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { brainQuery, claimQuery, recordQuery, thingQuery, useAsked } from "../api/queries.js";
+import {
+  brainQuery,
+  claimQuery,
+  meQuery,
+  recordQuery,
+  thingQuery,
+  useAsked,
+} from "../api/queries.js";
 import { KIND_WORDS } from "../ask/format.js";
 import { TellForm } from "../changes/TellForm.js";
 import { TELL } from "../changes/words.js";
@@ -96,15 +103,15 @@ export function FactSheet({
   const refocusTell = useRef(false);
   const ready = claim !== undefined;
   useEffect(() => {
-    if (ready && !fixing && refocus.current) {
+    if (ready && !fixing && acting === null && refocus.current) {
       refocus.current = false;
       fixButton.current?.focus();
     }
-  }, [ready, fixing]);
+  }, [ready, fixing, acting]);
   useEffect(() => {
     if (ready && !telling && refocusTell.current) {
       refocusTell.current = false;
-      tellButton.current?.focus();
+      (tellButton.current ?? fixButton.current)?.focus();
     }
   }, [ready, telling]);
 
@@ -130,6 +137,7 @@ export function FactSheet({
   const acts = useQuery({ ...actsQuery(slug, id), enabled: ready }).data;
   const rests = useQuery({ ...restsQuery(slug, id), enabled: ready }).data;
   const lastUndoable = acts?.find((a) => a.undoable) ?? null;
+  const me = useQuery({ ...meQuery, enabled: ready }).data;
   useEffect(() => {
     if (!ready || !wished.current) return;
     wished.current = false;
@@ -191,12 +199,6 @@ export function FactSheet({
         setFixing(true);
         return;
       }
-      const verb = verbs.current[event.key];
-      if (verb !== undefined) {
-        event.preventDefault();
-        verb();
-        return;
-      }
       const at = steps.current;
       if (at === null) return;
       if (event.key === "ArrowLeft" && at.prev !== null) {
@@ -212,6 +214,26 @@ export function FactSheet({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
+  }, [quiet]);
+  // Onayla (Y), Yanlış (W) and Geri al (Z) act only with the focus inside the side panel, and before
+  // the page's own keys: on a page that gives the same verbs (Sor), the panel the person is in wins.
+  useEffect(() => {
+    if (quiet) return;
+    const onVerb = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || typingIn(event.target)) return;
+      if (!panelRef.current.state.open) return;
+      const side = root.current?.closest("aside") ?? null;
+      const target = event.target as Node | null;
+      if (side === null || target === null || !side.contains(target)) return;
+      if (document.querySelector('[role="dialog"]') !== null) return;
+      const verb = verbs.current[event.key];
+      if (verb === undefined) return;
+      event.preventDefault();
+      event.stopPropagation();
+      verb();
+    };
+    window.addEventListener("keydown", onVerb, true);
+    return () => window.removeEventListener("keydown", onVerb, true);
   }, [quiet]);
 
   if (claim === undefined) return <Waiting asked={asked} />;
@@ -285,33 +307,52 @@ export function FactSheet({
   verbs.current = editing
     ? {}
     : {
-        ...(canConfirm ? { y: confirm } : {}),
-        ...(canFix ? { w: wrong } : {}),
+        ...(canConfirm && clash === null && toItem === null ? { y: confirm } : {}),
+        ...(canFix && clash === null && toItem === null ? { w: wrong } : {}),
         ...(lastUndoable !== null && !archived ? { z: undoLast } : {}),
       };
   const removed = claim.state === "rejected";
+  // Who confirmed it and when, from Geçmişi's newest standing Onayla ("siz" for the reader).
+  const standing =
+    claim.trust === "confirmed"
+      ? acts?.find((a) => a.act === "confirm" && a.undone === null)
+      : undefined;
+  const confirmedBy =
+    standing === undefined
+      ? null
+      : ACT_WORDS.confirmedBy(
+          standing.by === null
+            ? null
+            : standing.by.id === me?.person.id
+              ? ACT_WORDS.you
+              : standing.by.name,
+          dayWords(standing.at.slice(0, 10)),
+        );
 
+  // The foot holds four at most: the one main move, Düzelt, Yanlış and Daha (Eski, taşı and
+  // Düzeltici'ye anlat). It stands on solid ground to the panel's edge (its padding is undone).
+  const footBox =
+    "sticky -bottom-pad z-10 -mb-pad flex flex-wrap items-center gap-2 border-t border-grey-2 bg-night pt-3 pb-pad";
+  const tall = (main: boolean) => button(main).replace("h-7", "h-8").replace("px-2.5", "px-3");
   const foot =
     removed && lastUndoable !== null && !archived && !editing ? (
-      <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-grey-2 bg-night py-3">
+      <div className={footBox}>
         <Button kind="main" label={ACT_WORDS.undo} loading={actor.busy} onPress={undoLast} />
         <span className="text-num text-grey-5">{ACT_WORDS.removedNote}</span>
       </div>
     ) : (
       canTell &&
       !editing && (
-        <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-grey-2 bg-night py-3">
+        <div className={footBox}>
           {clash !== null && (
             <Button kind="main" label={WORDS.solve} onPress={() => setMiddle({ kind: "clash" })} />
           )}
-          {canConfirm && clash === null && (
-            <Button
-              kind="main"
-              label={ACT_WORDS.confirm}
-              loading={actor.busy}
-              onPress={itemHref === null ? confirm : undefined}
-              href={itemHref ?? undefined}
-            />
+          {/* An open Bekleyen item decides Onayla and Yanlış: the one move is to open it. */}
+          {itemHref !== null && canFix && (
+            <Button kind="main" label={ACT_WORDS.openItem} href={itemHref} />
+          )}
+          {canConfirm && clash === null && itemHref === null && (
+            <Button kind="main" label={ACT_WORDS.confirm} loading={actor.busy} onPress={confirm} />
           )}
           {canFix && (
             <button
@@ -319,36 +360,33 @@ export function FactSheet({
               type="button"
               aria-keyshortcuts="E"
               onClick={() => setFixing(true)}
-              className={button(clash === null && !canConfirm)}
+              className={tall(clash === null && itemHref === null && !canConfirm)}
             >
               {WORDS.fix}
             </button>
           )}
-          {canFix && (
-            <Button
-              kind="quiet"
-              label={ACT_WORDS.wrong}
-              onPress={itemHref === null ? wrong : undefined}
-              href={itemHref ?? undefined}
-            />
+          {canFix && clash === null && itemHref === null && (
+            <Button kind="quiet" label={ACT_WORDS.wrong} onPress={wrong} />
           )}
-          {canFix && (
+          {canFix ? (
             <Menu
               label={ACT_WORDS.more}
               items={[
                 { label: ACT_WORDS.old, onPick: () => setActing("close") },
                 { label: ACT_WORDS.move, onPick: () => setActing("move") },
+                { label: TELL.open, onPick: () => setTelling(true), divider: true },
               ]}
             />
+          ) : (
+            <button
+              ref={tellButton}
+              type="button"
+              onClick={() => setTelling(true)}
+              className={tall(clash === null)}
+            >
+              {TELL.open}
+            </button>
           )}
-          <button
-            ref={tellButton}
-            type="button"
-            onClick={() => setTelling(true)}
-            className={canFix || clash !== null ? button() : button(true)}
-          >
-            {TELL.open}
-          </button>
         </div>
       )
     );
@@ -451,7 +489,11 @@ export function FactSheet({
           rests={rests}
           busy={actor.busy}
           error={actor.error}
-          onCancel={() => setActing(null)}
+          onCancel={() => {
+            actor.clearError();
+            refocus.current = true;
+            setActing(null);
+          }}
           onSend={async (body) => {
             if (await actor.send(body)) setActing(null);
           }}
@@ -462,7 +504,7 @@ export function FactSheet({
       {actor.done !== null && acting === null && (
         <p role="status" className="flex flex-wrap items-center gap-3 text-name text-paper">
           {ACT_WORDS.doneSay(actLine(actor.done))}
-          {lastUndoable?.id === actor.done.id && (
+          {lastUndoable?.id === actor.done.id && !removed && !archived && (
             <Button
               kind="quiet"
               size="S"
@@ -479,9 +521,11 @@ export function FactSheet({
         </p>
       )}
       {toItem !== null && itemHref !== null && canFix && (
-        <p className="flex flex-wrap items-center gap-3 text-name text-grey-6">
+        <p className="flex items-start gap-2.5 text-name text-paper">
+          <span className="mt-1.5">
+            <NeedsMark />
+          </span>
           {ACT_WORDS.inQueue}
-          <Button kind="quiet" size="S" label={ACT_WORDS.openItem} href={itemHref} />
         </p>
       )}
 
@@ -541,7 +585,11 @@ export function FactSheet({
       )}
 
       <Block name={WORDS.trust}>
-        <Trust trust={claim.trust} edited={edited} why={trustWhy(claim, edited)} />
+        <Trust
+          trust={claim.trust}
+          edited={edited}
+          why={confirmedBy !== null ? confirmedBy : trustWhy(claim, edited)}
+        />
       </Block>
 
       {hasProof && (
@@ -620,7 +668,12 @@ export function FactSheet({
       {hasHistory && (
         <Block name={WORDS.history}>
           <ul className="grid gap-1 text-name text-grey-6">
-            <ActList acts={acts ?? []} busy={actor.busy} onUndo={(act) => void actor.undo(act)} />
+            <ActList
+              acts={acts ?? []}
+              busy={actor.busy}
+              archived={archived}
+              onUndo={(act) => void actor.undo(act)}
+            />
             {edited && <li>{WORDS.handMade}</li>}
             {older !== null && (
               <li>
