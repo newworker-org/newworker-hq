@@ -12,6 +12,7 @@ import type { jobLine } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import type { z } from "zod";
 import { jobsQuery } from "../api/queries.js";
+import { age } from "../waiting/words.js";
 
 export type JobLine = z.infer<typeof jobLine>;
 export type TileState = "stuck" | "person" | "running" | "done";
@@ -39,6 +40,20 @@ export function tileState(job: JobLine, now: number): TileState {
   const still = minutesStill(job, now);
   return still !== null && still >= STUCK_MINUTES ? "stuck" : "running";
 }
+
+/**
+ * What a queued job not yet taken says: what it waits for, and since when ("Sırada · 3 sa bekliyor").
+ * Why it waits is not in any read: the loop's working hours and its next start are in no field of
+ * GET /api/jobs or /api/queues, so the screen cannot say "08:00'de başlar" (reported to the lead).
+ * Nothing pretends to move: no count, no bar.
+ */
+export function queuedLine(since: string, now: number): string {
+  const waited = age(since, new Date(now));
+  return waited === "şimdi" ? "Sırada · yeni girdi" : `Sırada · ${waited} bekliyor`;
+}
+
+/** When a job joined the line: its last move, else its start. */
+export const queuedSince = (job: JobLine): string => job.at?.since ?? job.started_at;
 
 /** What a job is, in a word, by its kind. */
 export const KIND_WORD: Record<JobLine["kind"], string> = {

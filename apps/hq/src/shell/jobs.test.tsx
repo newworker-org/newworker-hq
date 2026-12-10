@@ -5,7 +5,8 @@ import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, OWN, open, signedIn } from "../test/open.js";
-import { type JobLine, jobTiles, MAX_TILES, STUCK_MINUTES } from "./jobs.js";
+import { tileLine } from "./FrameRail.js";
+import { type JobLine, jobTiles, MAX_TILES, queuedLine, STUCK_MINUTES } from "./jobs.js";
 
 const ME = sample.me.person.id;
 const NOW = Date.parse("2026-12-10T12:00:00Z");
@@ -139,5 +140,20 @@ describe("the strip", () => {
     const widen = rail().getByRole("button", { name: "Genişlet" });
     expect(widen.getAttribute("title")).toBe("Genişlet");
     expect(widen.textContent).toBe("");
+  });
+});
+
+describe("a waiting job is never silent (his ruling, 11 Dec 12:22 AM)", () => {
+  it("a queued job says it waits and since when, never a bare count", () => {
+    expect(queuedLine(ago(3 * 60), NOW)).toBe("Sırada · 3 sa bekliyor");
+    expect(queuedLine(ago(7), NOW)).toBe("Sırada · 7 dk bekliyor");
+    expect(queuedLine(new Date(NOW).toISOString(), NOW)).toBe("Sırada · yeni girdi");
+  });
+
+  it("the left strip's tile of a queued job says the same", () => {
+    const queued = job(1, { state: "queued", at: at(1, ago(90)) });
+    expect(tileLine({ job: queued, state: "running", minutes: 90 }, NOW)).toBe(
+      "Sırada · 1 sa bekliyor",
+    );
   });
 });

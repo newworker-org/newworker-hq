@@ -4,6 +4,7 @@
 import type { researchRound } from "@hq/contracts";
 import { useState } from "react";
 import type { z } from "zod";
+import { queuedLine } from "../shell/jobs.js";
 import { trDay } from "../ui/dates.js";
 import { Alive } from "../upload/Alive.js";
 import { DEPTHS, words } from "./words.js";
@@ -23,15 +24,20 @@ function Line({ round }: { round: Round }) {
         <span>{words.state[round.state]}</span>
         {round.make_deck && <span className="ml-auto text-grey-6">{words.deckShort}</span>}
       </p>
-      <p className="num text-grey-6">
-        {words.roundCounts(
-          round.questions_answered,
-          round.questions_asked,
-          round.pages_read,
-          round.new_claims,
-          round.gaps_left,
-        )}
-      </p>
+      {round.state === "queued" ? (
+        // Not taken yet: it says what it waits for and since when, never a row of zeros.
+        <p className="num text-grey-6">{queuedLine(round.started_at, Date.now())}</p>
+      ) : (
+        <p className="num text-grey-6">
+          {words.roundCounts(
+            round.questions_answered,
+            round.questions_asked,
+            round.pages_read,
+            round.new_claims,
+            round.gaps_left,
+          )}
+        </p>
+      )}
     </li>
   );
 }
