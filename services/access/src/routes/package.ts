@@ -41,7 +41,7 @@ export function packageRoutes(platform: Platform, data: Data) {
   api.get("/brains/:slug/package", async (c) => {
     const brain = await brainOf(c);
     if (brain === null) return notFound(c);
-    const now = await data.packageNow(brain.id, platform.clock.now());
+    const now = await data.packageNow(brain.id, platform.clock.now(), platform.monthZone);
     return c.json(packageReply.parse(packageForRole(now, c.get("person").role)));
   });
 
@@ -67,7 +67,7 @@ export function packageRoutes(platform: Platform, data: Data) {
         400,
       );
     }
-    const reply = await data.packageNow(brain.id, now);
+    const reply = await data.packageNow(brain.id, now, platform.monthZone);
     return c.json(packageReply.parse(packageForRole(reply, c.get("person").role)));
   });
 
@@ -77,7 +77,13 @@ export function packageRoutes(platform: Platform, data: Data) {
     if (!founder(c)) return c.json({ error: "not_allowed" }, 403);
     const body = liftBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json({ error: "bad_request" }, 400);
-    const lift = await data.addLift(brain.id, c.get("person").id, body.data, platform.clock.now());
+    const lift = await data.addLift(
+      brain.id,
+      c.get("person").id,
+      body.data,
+      platform.clock.now(),
+      platform.monthZone,
+    );
     return c.json(liftReply.parse({ lift }), 201);
   });
 

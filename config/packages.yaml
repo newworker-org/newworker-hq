@@ -5,15 +5,20 @@
 # a number a customer has signed. "placeholder: true" says so; the owner sets it to false once a package's
 # numbers are real.
 #
-# Money in dollars a UTC calendar month. storage_bytes in decimal bytes (50 GB = 50000000000).
+# Money in dollars a calendar month in month_time_zone. storage_bytes in decimal bytes (50 GB = 50000000000).
 # seats, teams and rounds: empty (~) means no limit is written.
 #
 # default_storage_bytes: the storage of a Brain with no package (a prospect's). It must equal
 # STORAGE_ALLOWANCE_BYTES in packages/contracts (a test holds them equal).
 # own: the package "pnpm db:seed" gives our own Brain when it has none.
 
+# month_time_zone: where a Brain's month turns (ruling P42: the calendar month a customer in Türkiye sees).
+# Package limits and lifts count from midnight on the 1st in this zone. The house month cap (budgets.yaml) still
+# counts the UTC month.
+
 default_storage_bytes: 50000000000
 own: house
+month_time_zone: Europe/Istanbul
 
 packages:
   house:

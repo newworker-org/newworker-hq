@@ -326,6 +326,8 @@ export function nodePlatform(options: {
   storageFolder: string;
   /** config/teams.yaml, read by the caller (readTeams in ../teams-file.ts). */
   teams?: Team[];
+  /** config/packages.yaml's month_time_zone, read by the caller (readMonthZone in ../model/month-zone.ts). */
+  monthZone?: string;
   log?: (line: string) => void;
 }): Platform & { db: pg.Pool; guestDb?: pg.Pool } {
   const log = options.log ?? ((line: string) => console.log(line));
@@ -341,5 +343,6 @@ export function nodePlatform(options: {
     neverLoad: readNeverLoad(),
     log,
     ...(options.teams ? { teams: options.teams } : {}),
+    ...(options.monthZone ? { monthZone: options.monthZone } : {}),
   };
 }

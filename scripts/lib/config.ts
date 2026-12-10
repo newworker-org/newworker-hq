@@ -111,6 +111,16 @@ const budgetsSchema = z
     }
   });
 
+/** Whether a name is an IANA time zone, as Intl knows it ("Europe/Istanbul"). */
+function knownZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // config/packages.yaml (migration 0038): the starting numbers of a package. Every package says whether its
 // numbers are still placeholders. `own` names the package the seed gives our own Brain.
 const packageSchema = z
@@ -132,6 +142,9 @@ const packagesSchema = z
   .strictObject({
     default_storage_bytes: z.number().int().positive(),
     own: z.string().regex(/^[a-z][a-z0-9_-]*$/),
+    month_time_zone: z
+      .string()
+      .refine(knownZone, { message: "not a time zone this machine knows" }),
     packages: z.record(z.string().regex(/^[a-z][a-z0-9_-]*$/), packageSchema),
   })
   .refine((f) => f.own in f.packages, { message: "own names no package", path: ["own"] });
