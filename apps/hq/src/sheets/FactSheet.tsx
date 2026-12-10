@@ -1,8 +1,9 @@
 // The sheet of one bilgi, docked on the right beside the Map (designs/work-area.md 11b and 12). Its
 // top answers "what is this and can I trust it" without scrolling: the topic, the sentence, its marks,
 // the clash when there is one, and Güven. Then Kanıt (the source's exact words, marked in their
-// lines), Ne zaman, Geçmişi and Kim görür. A block is drawn only when its data exists.
-// Düzelt works in place. A clash and the source open as windows in the middle. GET claims/:id (C3).
+// lines), Ne zaman, Buna dayananlar, Geçmişi and Kim görür. A block is drawn only when its data exists.
+// Düzelt, Yanlış, Eski and taşı work in place; Onayla at once; each act has Geri al (acts.tsx, C3, C4).
+// A clash and the source open as windows in the middle. GET claims/:id.
 
 import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
@@ -16,8 +17,21 @@ import { typingIn } from "../shell/keys.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
+import { Menu } from "../ui/parts/Menu.js";
 import { readDates } from "../ui/read-dates.js";
 import { NeedsMark } from "../waiting/Item.js";
+import {
+  ActForm,
+  ActList,
+  type ActMode,
+  actLine,
+  actsQuery,
+  Rests,
+  restsQuery,
+  Touch,
+  useActs,
+  useOpenItem,
+} from "./acts.js";
 import { Block, MarkedText, Trust, trustWhy } from "./blocks.js";
 import { ClashWindow } from "./ClashWindow.js";
 import { useClash } from "./clash.js";
@@ -28,7 +42,7 @@ import { findQuote } from "./quote.js";
 import { RunBar } from "./RunBar.js";
 import { runOf, runs, stepOf, walkOrder } from "./run.js";
 import { SourceWindow } from "./SourceSheet.js";
-import { dayWords, period, STATE_WORD, WORDS } from "./words.js";
+import { ACT_WORDS, dayWords, period, STATE_WORD, WORDS } from "./words.js";
 
 type Middle = { kind: "source"; id: string } | { kind: "clash" } | null;
 
@@ -54,6 +68,7 @@ export function FactSheet({
   // drops it. A form the person opened stays, whatever the next read says, so what they typed stays.
   const wished = useRef(fixing);
   const [telling, setTelling] = useState(false);
+  const [acting, setActing] = useState<ActMode | null>(null);
   const [middle, setMiddle] = useState<Middle>(null);
   const closeMiddle = useCallback(() => setMiddle(null), []);
   const fixes = useRef(false);
@@ -98,6 +113,8 @@ export function FactSheet({
   const aboutId = claim?.about?.id ?? "";
   const topic = useQuery({ ...thingQuery(slug, aboutId), enabled: aboutId !== "" }).data;
   const clash = useClash(slug, id, ready);
+  // Any open Bekleyen item that names the fact: Onayla and Yanlış are decided there, not here.
+  const item = useOpenItem(slug, id, ready && !archived);
   const otherId = clash?.otherId ?? "";
   const other = useQuery({ ...claimQuery(slug, otherId), enabled: otherId !== "" }).data?.claim;
   const otherSource = other?.source?.id ?? "";
@@ -107,7 +124,12 @@ export function FactSheet({
   const canFix = claim?.state === "live" && !archived;
   // A fact still waiting in Bekleyen can be told to the Düzeltici too (not fixed by hand: that needs a live one).
   const canTell = (claim?.state === "live" || claim?.state === "proposed") && !archived;
-  const editing = fixing || telling;
+  const editing = fixing || telling || acting !== null;
+  // The person's acts (C3) and what rests on the fact (C4), read once the fact is.
+  const actor = useActs(slug, id);
+  const acts = useQuery({ ...actsQuery(slug, id), enabled: ready }).data;
+  const rests = useQuery({ ...restsQuery(slug, id), enabled: ready }).data;
+  const lastUndoable = acts?.find((a) => a.undoable) ?? null;
   useEffect(() => {
     if (!ready || !wished.current) return;
     wished.current = false;
@@ -143,6 +165,7 @@ export function FactSheet({
   panelRef.current = panel;
   const walk = useRef(goTo);
   walk.current = goTo;
+  const verbs = useRef<Record<string, () => void>>({});
   const steps = useRef(step);
   steps.current = step;
   fixes.current = ready && canFix;
@@ -161,10 +184,17 @@ export function FactSheet({
       const here =
         target === document.body || (side !== null && target !== null && side.contains(target));
       if (!here || document.querySelector('[role="dialog"]') !== null) return;
-      // Düzelt's key is the app's own, as the key map names it (shell/keys.ts, "fix").
+      // Düzelt's key is the app's own, as the key map names it (shell/keys.ts, "fix"); so are
+      // Onayla ("approve", Y), Yanlış ("flag", W) and Geri al ("undo", Z).
       if (event.key === "e" && fixes.current) {
         event.preventDefault();
         setFixing(true);
+        return;
+      }
+      const verb = verbs.current[event.key];
+      if (verb !== undefined) {
+        event.preventDefault();
+        verb();
         return;
       }
       const at = steps.current;
@@ -221,37 +251,107 @@ export function FactSheet({
   const docDay = doc?.doc_date ? dayWords(doc.doc_date) : null;
   const learned = claim.created_at ? dayWords(claim.created_at.slice(0, 10)) : null;
   const hasWhen = claim.true_from !== null || claim.true_to !== null || learned !== null;
-  const hasHistory = edited || older !== null || claim.replaced_by != null;
+  const hasHistory =
+    edited ||
+    older !== null ||
+    claim.replaced_by != null ||
+    (acts !== undefined && acts.length > 0);
   const marks = [clash !== null, state !== undefined, spans !== undefined, claim.marks > 0].some(
     Boolean,
   );
 
-  const foot = canTell && !editing && (
-    <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-grey-2 bg-night py-3">
-      {clash !== null && (
-        <Button kind="main" label={WORDS.solve} onPress={() => setMiddle({ kind: "clash" })} />
-      )}
-      {canFix && (
-        <button
-          ref={fixButton}
-          type="button"
-          aria-keyshortcuts="E"
-          onClick={() => setFixing(true)}
-          className={button(clash === null)}
-        >
-          {WORDS.fix}
-        </button>
-      )}
-      <button
-        ref={tellButton}
-        type="button"
-        onClick={() => setTelling(true)}
-        className={canFix || clash !== null ? button() : button(true)}
-      >
-        {TELL.open}
-      </button>
-    </div>
-  );
+  // Onayla is offered on a live fact not yet confirmed. On one's own fact the service refuses it for
+  // now; his ruling of 10 Dec (11:36 PM) lets a person confirm their own after a "what it changes"
+  // step, which waits for migration 0047 and a task of its own.
+  const canConfirm = canFix && claim.trust !== "confirmed";
+  const toItem = item !== null && clash === null ? item : null;
+  const itemHref =
+    toItem !== null ? `/today?beyin=${encodeURIComponent(slug)}&is=${toItem.id}` : null;
+  const decideThere = () => {
+    if (clash !== null) setMiddle({ kind: "clash" });
+    else if (itemHref !== null) window.location.assign(itemHref);
+  };
+  const confirm = () => {
+    if (clash !== null || toItem !== null) decideThere();
+    else void actor.send({ act: "confirm" });
+  };
+  const wrong = () => {
+    if (clash !== null || toItem !== null) decideThere();
+    else setActing("wrong");
+  };
+  const undoLast = () => {
+    if (lastUndoable !== null) void actor.undo(lastUndoable.id);
+  };
+  verbs.current = editing
+    ? {}
+    : {
+        ...(canConfirm ? { y: confirm } : {}),
+        ...(canFix ? { w: wrong } : {}),
+        ...(lastUndoable !== null && !archived ? { z: undoLast } : {}),
+      };
+  const removed = claim.state === "rejected";
+
+  const foot =
+    removed && lastUndoable !== null && !archived && !editing ? (
+      <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-grey-2 bg-night py-3">
+        <Button kind="main" label={ACT_WORDS.undo} loading={actor.busy} onPress={undoLast} />
+        <span className="text-num text-grey-5">{ACT_WORDS.removedNote}</span>
+      </div>
+    ) : (
+      canTell &&
+      !editing && (
+        <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-grey-2 bg-night py-3">
+          {clash !== null && (
+            <Button kind="main" label={WORDS.solve} onPress={() => setMiddle({ kind: "clash" })} />
+          )}
+          {canConfirm && clash === null && (
+            <Button
+              kind="main"
+              label={ACT_WORDS.confirm}
+              loading={actor.busy}
+              onPress={itemHref === null ? confirm : undefined}
+              href={itemHref ?? undefined}
+            />
+          )}
+          {canFix && (
+            <button
+              ref={fixButton}
+              type="button"
+              aria-keyshortcuts="E"
+              onClick={() => setFixing(true)}
+              className={button(clash === null && !canConfirm)}
+            >
+              {WORDS.fix}
+            </button>
+          )}
+          {canFix && (
+            <Button
+              kind="quiet"
+              label={ACT_WORDS.wrong}
+              onPress={itemHref === null ? wrong : undefined}
+              href={itemHref ?? undefined}
+            />
+          )}
+          {canFix && (
+            <Menu
+              label={ACT_WORDS.more}
+              items={[
+                { label: ACT_WORDS.old, onPick: () => setActing("close") },
+                { label: ACT_WORDS.move, onPick: () => setActing("move") },
+              ]}
+            />
+          )}
+          <button
+            ref={tellButton}
+            type="button"
+            onClick={() => setTelling(true)}
+            className={canFix || clash !== null ? button() : button(true)}
+          >
+            {TELL.open}
+          </button>
+        </div>
+      )
+    );
 
   return (
     <div ref={root} className="grid gap-4">
@@ -341,6 +441,48 @@ export function FactSheet({
             setTelling(false);
           }}
         />
+      )}
+
+      {acting !== null && (
+        <ActForm
+          mode={acting}
+          slug={slug}
+          claim={claim}
+          rests={rests}
+          busy={actor.busy}
+          error={actor.error}
+          onCancel={() => setActing(null)}
+          onSend={async (body) => {
+            if (await actor.send(body)) setActing(null);
+          }}
+        />
+      )}
+      {fixing && <Touch rests={rests} />}
+
+      {actor.done !== null && acting === null && (
+        <p role="status" className="flex flex-wrap items-center gap-3 text-name text-paper">
+          {ACT_WORDS.doneSay(actLine(actor.done))}
+          {lastUndoable?.id === actor.done.id && (
+            <Button
+              kind="quiet"
+              size="S"
+              label={ACT_WORDS.undo}
+              loading={actor.busy}
+              onPress={undoLast}
+            />
+          )}
+        </p>
+      )}
+      {actor.error !== null && acting === null && (
+        <p role="alert" className="text-name text-paper">
+          {actor.error}
+        </p>
+      )}
+      {toItem !== null && itemHref !== null && canFix && (
+        <p className="flex flex-wrap items-center gap-3 text-name text-grey-6">
+          {ACT_WORDS.inQueue}
+          <Button kind="quiet" size="S" label={ACT_WORDS.openItem} href={itemHref} />
+        </p>
       )}
 
       {marks && (
@@ -473,9 +615,12 @@ export function FactSheet({
         </Block>
       )}
 
+      <Rests rests={rests} onFact={(to) => panel.open("fact", { slug, id: to })} />
+
       {hasHistory && (
         <Block name={WORDS.history}>
           <ul className="grid gap-1 text-name text-grey-6">
+            <ActList acts={acts ?? []} busy={actor.busy} onUndo={(act) => void actor.undo(act)} />
             {edited && <li>{WORDS.handMade}</li>}
             {older !== null && (
               <li>

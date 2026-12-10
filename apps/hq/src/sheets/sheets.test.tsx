@@ -1410,3 +1410,242 @@ describe("Sırayla bak (W5.2)", () => {
     expect(within(side()).queryByRole("button", { name: /sırayla bak/ })).toBeNull();
   });
 });
+
+const respondJson = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status });
+
+describe("a fact's acts (W5.3)", () => {
+  const ACTS = `${base}/claims/${FACT}/acts`;
+  const POST_ACT = `POST /api/brains/${SLUG}/claims/${FACT}/acts`;
+  const ALL_OPEN = `GET /api/queue?state=open&brain=${SLUG}&limit=50`;
+  const ACT_ID = uuid(9401);
+  const UNDO = `POST /api/brains/${SLUG}/claims/${FACT}/acts/${ACT_ID}/undo`;
+  const me = { id: uuid(9402), name: "Örnek Kişi" };
+  const rests = (more: object = {}) => ({
+    rests: {
+      answers: { used: 3, seen: 5, mine: [] },
+      reports: [
+        {
+          id: uuid(9403),
+          scope: "thing",
+          scope_key: kimya.id,
+          edition: 2,
+          room: false,
+          written_at: "2026-12-09T10:00:00+03:00",
+          used: true,
+          frozen: false,
+          lines: 2,
+        },
+      ],
+      outputs: [],
+      card_fields: [{ group: "who", label: "Kuruluş yılı" }],
+      facts: [{ id: uuid(9404), short: "Örnek Kimya'nın yenileme tarihi" }],
+      hidden: 0,
+      fix: { answers: 3, reports: 1, outputs: 0, card_fields: 1, facts: 1, items: 0 },
+      ...more,
+    },
+  });
+  const act = (body: Record<string, unknown>, more: object = {}) => ({
+    id: ACT_ID,
+    act: body.act,
+    reason: body.reason ?? null,
+    true_to: body.true_to ?? null,
+    from_thing: null,
+    to_thing: null,
+    by: me,
+    at: "2026-12-10T20:00:00+03:00",
+    undone: null,
+    undoable: true,
+    ...more,
+  });
+
+  // A small server: the acts list grows with each act, Geri al marks it undone, the fact changes with them.
+  function server(first = claim({ trust: "draft" }), more: Replies = {}) {
+    let acts: ReturnType<typeof act>[] = [];
+    let fact = first;
+    const replies: Replies = {
+      [`${base}/things/${kimya.id}`]: [200, thing([{ ...ref(1), id: FACT }])],
+      [`${base}/claims/${FACT}`]: () => respondJson(200, fact),
+      [`${base}/records/${RECORD}`]: [200, record],
+      [ACTS]: () => respondJson(200, { acts }),
+      [`${base}/claims/${FACT}/rests`]: [200, rests()],
+      [ALL_OPEN]: [200, { items: [], next: null }],
+      [POST_ACT]: (init) => {
+        const body = JSON.parse(String(init?.body));
+        const made = act(body);
+        acts = [made, ...acts.map((a) => ({ ...a, undoable: false }))];
+        if (body.act === "confirm") fact = claim({ trust: "confirmed" });
+        if (body.act === "wrong" && body.reason !== "no_longer_true")
+          fact = claim({ trust: "draft", state: "rejected" });
+        if (body.true_to) fact = claim({ trust: "draft", true_to: body.true_to });
+        return respondJson(201, { act: made });
+      },
+      [UNDO]: () => {
+        const [head, ...rest] = acts;
+        const back = {
+          ...head,
+          undone: { by: me, at: "2026-12-10T20:01:00+03:00" },
+          undoable: false,
+        };
+        acts = [back as unknown as ReturnType<typeof act>, ...rest];
+        fact = first;
+        return respondJson(200, { act: back });
+      },
+      ...more,
+    };
+    return replies;
+  }
+  async function openFact(replies: Replies) {
+    const page = await openThing(replies);
+    await page.user.click(await within(side()).findByRole("button", { name: /Örnek bilgi 1/ }));
+    await within(side()).findByText(BODY);
+    return page;
+  }
+  it("Onayla lands, shows in Geçmişi, and Geri al takes it back", async () => {
+    const page = await openFact(server());
+    const panel = side();
+    await page.user.click(within(panel).getByRole("button", { name: "Onayla" }));
+    expect((await within(panel).findByRole("status")).textContent).toContain("Onaylandı.");
+    expect(page.calls.find((c) => c.call === POST_ACT)?.body).toEqual({ act: "confirm" });
+    const history = within(panel).getByRole("region", { name: "Geçmişi" });
+    await within(history).findByText("Onaylandı");
+    // Confirmed: Onayla is no longer offered.
+    await waitFor(() => expect(within(panel).queryByRole("button", { name: "Onayla" })).toBeNull());
+    await page.user.click(within(history).getByRole("button", { name: "Geri al" }));
+    await within(history).findByText("Geri alındı");
+    expect(page.calls.some((c) => c.call === UNDO)).toBe(true);
+    expect(await within(panel).findByRole("button", { name: "Onayla" })).toBeTruthy();
+  });
+
+  it("Y confirms and Z takes it back, by the keys of the app's key map", async () => {
+    const page = await openFact(server());
+    (document.activeElement as HTMLElement | null)?.blur();
+    await page.user.keyboard("y");
+    await within(side()).findByRole("status");
+    await waitFor(() => expect(page.calls.some((c) => c.call === POST_ACT)).toBe(true));
+    await within(within(side()).getByRole("region", { name: "Geçmişi" })).findByText("Onaylandı");
+    (document.activeElement as HTMLElement | null)?.blur();
+    await page.user.keyboard("z");
+    await waitFor(() => expect(page.calls.some((c) => c.call === UNDO)).toBe(true));
+  });
+
+  it("Yanlış offers three reasons; misread removes the fact, and Geri al is the foot's one act", async () => {
+    const page = await openFact(server());
+    const panel = side();
+    await page.user.click(within(panel).getByRole("button", { name: "Yanlış" }));
+    const form = within(panel).getByRole("region", { name: "Yanlış" });
+    for (const reason of ["Kaynak yanlış okunmuş", "Kaynağın kendisi yanlış", "Artık doğru değil"])
+      expect(within(form).getByRole("button", { name: reason })).toBeTruthy();
+    // What the fix would touch, before it lands.
+    expect(within(form).getByText(/3 cevap yeniden yazılır/)).toBeTruthy();
+    // No Kaldır before a reason is chosen.
+    expect(within(form).queryByRole("button", { name: "Kaldır" })).toBeNull();
+    await page.user.click(within(form).getByRole("button", { name: "Kaynak yanlış okunmuş" }));
+    await page.user.click(within(form).getByRole("button", { name: "Kaldır" }));
+    expect(page.calls.find((c) => c.call === POST_ACT)?.body).toEqual({
+      act: "wrong",
+      reason: "misread",
+    });
+    await within(panel).findByText("Reddedildi");
+    expect(within(panel).getByText("Kaldırılan bilgi geçmişte durur.")).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Düzelt" })).toBeNull();
+  });
+
+  it("Yanlış, no longer true, asks the last day it was true and makes it old", async () => {
+    const page = await openFact(server());
+    const panel = side();
+    await page.user.click(within(panel).getByRole("button", { name: "Yanlış" }));
+    const form = within(panel).getByRole("region", { name: "Yanlış" });
+    await page.user.click(within(form).getByRole("button", { name: "Artık doğru değil" }));
+    await page.user.type(
+      within(form).getByRole("textbox", { name: /Hangi güne kadar/ }),
+      "31.10.2026",
+    );
+    await page.user.click(within(form).getByRole("button", { name: "Eski yap" }));
+    expect(page.calls.find((c) => c.call === POST_ACT)?.body).toEqual({
+      act: "wrong",
+      reason: "no_longer_true",
+      true_to: "2026-10-31",
+    });
+    await within(within(panel).getByRole("region", { name: "Geçmişi" })).findByText(
+      "Artık doğru değil: 31.10.2026 tarihine kadar doğruydu",
+    );
+  });
+
+  it("Eski from the menu takes a day, and a bad day is said, not sent", async () => {
+    const page = await openFact(server());
+    const panel = side();
+    await page.user.click(within(panel).getByRole("button", { name: "Daha" }));
+    await page.user.click(await screen.findByRole("menuitem", { name: /^Eski/ }));
+    const form = within(panel).getByRole("region", { name: /^Eski/ });
+    const box = within(form).getByRole("textbox", { name: /Hangi güne kadar/ });
+    await page.user.type(box, "2026-10-31");
+    await page.user.click(within(form).getByRole("button", { name: "Eski yap" }));
+    expect(page.calls.some((c) => c.call === POST_ACT)).toBe(false);
+    await page.user.clear(box);
+    await page.user.type(box, "31.10.2026");
+    await page.user.click(within(form).getByRole("button", { name: "Eski yap" }));
+    expect(page.calls.find((c) => c.call === POST_ACT)?.body).toEqual({
+      act: "close",
+      true_to: "2026-10-31",
+    });
+  });
+
+  it("Başka konuya taşı lists the Brain's topics and sends the one pressed", async () => {
+    const page = await openFact(server());
+    const panel = side();
+    await page.user.click(within(panel).getByRole("button", { name: "Daha" }));
+    await page.user.click(await screen.findByRole("menuitem", { name: "Başka konuya taşı" }));
+    const form = within(panel).getByRole("region", { name: "Başka konuya taşı" });
+    const other = sampleMap.things.find((t) => t.id !== kimya.id) as { id: string; name: string };
+    await page.user.type(within(form).getByRole("textbox", { name: /Hangi konuya/ }), other.name);
+    await page.user.click(
+      within(form).getAllByRole("button", { name: other.name })[0] as HTMLElement,
+    );
+    expect(page.calls.find((c) => c.call === POST_ACT)?.body).toEqual({
+      act: "move",
+      thing_id: other.id,
+    });
+  });
+
+  it("Buna dayananlar shows the answers, report lines, card fields and facts resting on it", async () => {
+    await openFact(server());
+    const block = await within(side()).findByRole("region", { name: "Buna dayananlar" });
+    expect(within(block).getByText("3 cevap")).toBeTruthy();
+    expect(within(block).getByText("2 rapor satırı")).toBeTruthy();
+    expect(within(block).getByText("şirket kartında 1 alan")).toBeTruthy();
+    expect(
+      within(block).getByRole("button", { name: "Örnek Kimya'nın yenileme tarihi" }),
+    ).toBeTruthy();
+  });
+
+  it("a refused Onayla says why and reads the fact again", async () => {
+    const page = await openFact(server(undefined, { [POST_ACT]: [409, { error: "own_fact" }] }));
+    const panel = side();
+    const reads = page.count(`${base}/claims/${FACT}`);
+    await page.user.click(within(panel).getByRole("button", { name: "Onayla" }));
+    expect((await within(panel).findByRole("alert")).textContent).toContain("Onaylanamadı.");
+    await waitFor(() => expect(page.count(`${base}/claims/${FACT}`)).toBeGreaterThan(reads));
+  });
+
+  it("with an open Bekleyen item, Onayla and Yanlış lead to that item and send nothing", async () => {
+    const item = {
+      id: uuid(9405),
+      kind: "approve",
+      title: "Örnek onay",
+      state: "open",
+      created_at: "2026-12-09T10:00:00+03:00",
+      brain: { slug: SLUG, name: "Örnek Danışmanlık" },
+      points_at: { type: "claim", id: FACT },
+    };
+    const page = await openFact(
+      server(undefined, { [ALL_OPEN]: [200, { items: [item], next: null }] }),
+    );
+    const panel = side();
+    await within(panel).findByText(/Bekleyen'de bir karar bekliyor/);
+    const to = `/today?beyin=${SLUG}&is=${item.id}`;
+    for (const name of ["Bekleyen'de aç", "Onayla", "Yanlış"])
+      expect(within(panel).getByRole("link", { name }).getAttribute("href")).toBe(to);
+    expect(page.calls.some((c) => c.call === POST_ACT)).toBe(false);
+  });
+});
