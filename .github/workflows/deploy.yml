@@ -153,15 +153,6 @@ jobs:
           HQ_GUEST_DB_PASSWORD: ${{ secrets.HQ_GUEST_DB_PASSWORD }}
           HQ_RECORD_DB_PASSWORD: ${{ secrets.HQ_RECORD_DB_PASSWORD }}
 
-      # The worker loop takes a task only when its worker has a current card in the database.
-      # workers/ on main is the yes for each card. Safe to repeat: an unchanged card writes nothing.
-      - name: The worker cards (pnpm workers:sync)
-        if: ${{ !inputs.status_only }}
-        run: pnpm exec tsx scripts/deploy.ts cards
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
-
       - name: Who may see a passage, stored rows against the rule (0012). Any drift stops the deploy
         if: ${{ !inputs.status_only }}
         run: pnpm exec tsx scripts/deploy.ts seen-drift
@@ -249,6 +240,15 @@ jobs:
           HQ_SERPER_KEY: ${{ secrets.HQ_SERPER_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      # The worker loop takes a task only when its worker has a current card in the database.
+      # workers/ on main is the yes for each card. Written after the loop's own deploy, so the new loop is the one that takes the work. Safe to repeat: an unchanged card writes nothing.
+      - name: The worker cards (pnpm workers:sync)
+        if: ${{ !inputs.status_only }}
+        run: pnpm exec tsx scripts/deploy.ts cards
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
 
       - name: Check that Cloudflare Access stands in front
         if: ${{ !inputs.status_only }}

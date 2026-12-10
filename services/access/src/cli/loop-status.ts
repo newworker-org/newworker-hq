@@ -55,8 +55,8 @@ export function statusLines(s: LoopStatus): string[] {
   out.push(`  current cards: ${s.cards.current}`);
   out.push(
     s.cards.queuedWithout === 0
-      ? "  every queued task has a current card"
-      : `  ${s.cards.queuedWithout} queued task(s) have no current card: the loop never takes them (pnpm workers:sync)`,
+      ? "  every queued or waiting task has a current card"
+      : `  ${s.cards.queuedWithout} queued or waiting task(s) have no current card: the loop never takes them (pnpm workers:sync)`,
   );
   out.push("Tasks");
   if (s.tasks.length === 0) out.push("  no task exists");
@@ -135,6 +135,12 @@ export async function loopStatusCommand(
     say(`  ${slotsDoNotFit(n, room.total) ?? `${n} tasks at once fit`}`);
     const status = await data.loopStatus();
     for (const line of statusLines(status)) say(line);
+    // Loud in a deploy's summary: with no current card the loop is up and takes nothing (10 Dec 2026).
+    if (status.cards.queuedWithout > 0 && env.GITHUB_ACTIONS === "true") {
+      say(
+        `::warning title=Queued tasks with no worker card::${status.cards.queuedWithout} queued or waiting task(s) have no current card. The worker loop never takes them. Run the deploy's step "The worker cards" (pnpm workers:sync).`,
+      );
+    }
     return 0;
   } catch (cause) {
     // A driver's error may carry a host name or an address: for those only its short code is printed.

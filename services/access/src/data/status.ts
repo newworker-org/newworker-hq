@@ -18,7 +18,7 @@ export type LoopStatus = {
   beatWindowSeconds: number;
   /** Per worker name: how many beat rows exist, and seconds since the newest one. */
   beats: { worker: string; rows: number; secondsSince: number }[];
-  /** Worker cards that are current, and queued tasks whose worker has none (the loop never takes those). */
+  /** Worker cards that are current, and queued or waiting tasks whose worker has none (the loop never takes those). */
   cards: { current: number; queuedWithout: number };
   /** Per worker name and state. */
   tasks: { worker: string; state: string; count: number }[];
@@ -47,7 +47,7 @@ export async function loopStatus(tx: Tx): Promise<LoopStatus> {
   );
   const cards = await tx.query<{ current: number; without: number }>(
     `select (select count(*)::int from worker_card where status = 'current') as current,
-            (select count(*)::int from task t where t.state = 'queued'
+            (select count(*)::int from task t where t.state in ('queued', 'waiting')
                 and not exists (select 1 from worker_card w
                                  where w.worker = t.worker and w.status = 'current')) as without`,
   );

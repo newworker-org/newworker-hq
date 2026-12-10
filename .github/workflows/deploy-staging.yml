@@ -181,13 +181,6 @@ jobs:
           HQ_GUEST_DB_PASSWORD: ${{ secrets.STAGING_HQ_GUEST_DB_PASSWORD }}
           HQ_RECORD_DB_PASSWORD: ${{ secrets.STAGING_HQ_RECORD_DB_PASSWORD }}
 
-      # The worker loop takes a task only when its worker has a current card in the database.
-      - name: The worker cards (pnpm workers:sync)
-        run: pnpm exec tsx scripts/deploy.ts cards
-        env:
-          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
-          HQ_ACCESS_DB_PASSWORD: ${{ secrets.STAGING_HQ_ACCESS_DB_PASSWORD }}
-
       - name: Who may see a passage, stored rows against the rule (0012). Any drift stops the deploy
         run: pnpm exec tsx scripts/deploy.ts seen-drift
         env:
@@ -264,6 +257,13 @@ jobs:
           HQ_SERPER_KEY: ${{ secrets.STAGING_HQ_SERPER_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+
+      # The worker loop takes a task only when its worker has a current card in the database.
+      - name: The worker cards (pnpm workers:sync)
+        run: pnpm exec tsx scripts/deploy.ts cards
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.STAGING_HQ_ACCESS_DB_PASSWORD }}
 
       - name: Check that Cloudflare Access stands in front
         run: pnpm exec tsx scripts/deploy.ts front
