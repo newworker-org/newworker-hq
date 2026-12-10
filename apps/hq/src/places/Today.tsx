@@ -1,143 +1,298 @@
-// Bugün at the HQ (/today): what waits for the person, across every Brain, as cards. At most four,
-// then "N daha", which opens the whole list (Bekleyen) on the same address with ?hepsi=1. A card is
-// decided in place with the one fixed form; its decision is held with "Geri al" first (waiting/hold.ts).
-// A clash card opens its two sides (Compare) in the middle of the screen.
+// Bugün at the HQ (/today): what waits for the person, across every Brain, as cards, oldest first. At
+// most four, then "N daha", which opens the whole list (Bekleyen) on the same address with ?hepsi=1.
+// A card is decided in place with the one fixed form, held with "Geri al" first (waiting/hold.ts). A
+// clash opens in the middle (sheets/ClashWindow.tsx), where it is decided; a clash group opens in the
+// whole list, where it is decided once. A press on a card's sentence opens what the item points at.
 
-import { Dialog } from "@base-ui/react/dialog";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { queueQuery } from "../api/queries.js";
-import { button, H1, middle, useTitle } from "../ui/bits.js";
-import { LAYER } from "../ui/layers.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "../api/client.js";
+import { clashGroupQuery } from "../api/queries.js";
+import { ClashWindow } from "../sheets/ClashWindow.js";
+import { SourceWindow } from "../sheets/SourceSheet.js";
+import { type PanelKind, usePanel } from "../shell/panel.js";
+import { button, H1, useTitle } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
-import { look } from "../ui/parts/state.js";
 import { Failed, Loading } from "../ui/states.js";
 import { Bekleyen } from "../waiting/Bekleyen.js";
-import { Compare, useClashFiles, useOrientedLine } from "../waiting/Compare.js";
 import { HoldStrip } from "../waiting/HoldStrip.js";
-import { ItemBody, NeedsMark, useDecisionOutcome } from "../waiting/Item.js";
-import type { QueueLine } from "../waiting/types.js";
-import { heading, KIND_WORD, parts, W } from "../waiting/words.js";
+import { useHeldKeys } from "../waiting/hold.js";
+import { ItemBody, LEAVE_MS, NeedsMark, useDecisionOutcome } from "../waiting/Item.js";
+import type { ClashGroupData, QueueLine } from "../waiting/types.js";
+import { age, heading, KIND_WORD, parts, W } from "../waiting/words.js";
 
 /** How many cards Bugün shows before "N daha". */
 export const CARDS = 4;
-const READ = { limit: 50 };
+/** How long a notice stays before it is cleared. */
+const NOTICE_MS = 6000;
 
 const kindWord = (line: QueueLine) => (line.kind === "match" ? "Eşleşme" : KIND_WORD(line.kind));
 
-/** A clash's two sides, in a window in the middle of the screen. Esc and Kapat close it. */
-function CompareWindow({ line, onClose }: { line: QueueLine; onClose: () => void }) {
-  const slug = line.brain?.slug ?? null;
-  const turned = useOrientedLine(slug, line);
-  const sides = useClashFiles(slug, line, !turned.pending, turned.newId);
+/** What a press on a line's sentence opens: the panel the waiting list uses for its target. */
+function targetOf(line: QueueLine): { kind: PanelKind; slug: string; id: string } | null {
+  const slug = line.brain?.slug;
+  const at = line.points_at;
+  if (!slug || !at) return null;
+  if (at.type === "claim") return { kind: "fact", slug, id: at.id };
+  if (at.type === "record") return { kind: "source", slug, id: at.id };
+  if (at.type === "change_set") return { kind: "change", slug, id: at.id };
+  return null;
+}
+
+/** The card's top line: the mark, its kind, its Brain and how long it has waited. */
+function Head({ line, quiet }: { line: QueueLine; quiet: boolean }) {
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Popup
-          aria-label={parts(line).headline}
-          className={`fixed top-1/2 left-1/2 grid max-h-[calc(100vh-96px)] w-[720px] max-w-[calc(100vw-48px)] -translate-1/2 gap-4 overflow-y-auto border border-grey-3 bg-night p-6 outline-none ${LAYER.dialog} ${look.closing}`}
-        >
-          <div className="flex items-start justify-between gap-4">
-            <Dialog.Title className="text-head font-medium">{parts(line).headline}</Dialog.Title>
-            <Button kind="icon" icon="close" label="Kapat" keys="Esc" onPress={onClose} />
-          </div>
-          {slug !== null && (
-            <Compare
-              slug={slug}
-              newClaimId={turned.newId}
-              olderClaimIds={turned.olderIds}
-              oldFile={sides.oldFile}
-            />
-          )}
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <p className="flex min-w-0 items-center gap-2">
+      {quiet ? <i aria-hidden="true" className="block size-square flex-none" /> : <NeedsMark />}
+      <span className="lbl flex-none">{kindWord(line)}</span>
+      <span className="num min-w-0 truncate text-grey-5">{line.brain?.name}</span>
+      <span className="num flex-none text-grey-5">· {age(line.created_at)}</span>
+    </p>
   );
 }
 
-/** One waiting thing: its kind, its Brain, its sentence and what it takes today. */
-function WaitCard({
+const sentence = "line-clamp-3 leading-normal";
+const linkLook = `${sentence} cursor-pointer text-left hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper`;
+
+/** The item's sentence: a link to what it points at, plain text where it points at nothing. */
+function Sentence({ line }: { line: QueueLine }) {
+  const panel = usePanel();
+  const target = targetOf(line);
+  const words = parts(line).headline;
+  if (target === null) return <p className={sentence}>{words}</p>;
+  return (
+    <a
+      href={`/brains/${target.slug}`}
+      className={linkLook}
+      onClick={(e) => {
+        e.preventDefault();
+        panel.open(target.kind, { slug: target.slug, id: target.id });
+      }}
+    >
+      {words}
+    </a>
+  );
+}
+
+const cardLook = (leaving: boolean) =>
+  `flex min-w-0 flex-col gap-3 border border-grey-2 bg-night p-3 transition-transform ${leaving ? "-translate-x-6 text-grey-5" : ""}`;
+
+type Middle = { kind: "clash" } | { kind: "source"; id: string } | null;
+
+/** One waiting line: its sentence and what it takes today. A clash takes only Karşılaştır. */
+function LineCard({
   line,
+  leaving,
   onGone,
 }: {
   line: QueueLine;
+  leaving: boolean;
   onGone: (id: string, notice?: string) => void;
 }) {
+  const panel = usePanel();
   const key = `item:${line.id}`;
   const hold = useDecisionOutcome(key, { done: (notice) => onGone(line.id, notice) });
   const holding = hold !== null && hold.phase !== "failed";
-  const [comparing, setComparing] = useState(false);
-  const clash = line.kind === "clash" && line.points_at?.type === "claim" && line.brain !== null;
+  const [middle, setMiddle] = useState<Middle>(null);
+  const close = useCallback(() => setMiddle(null), []);
+  const slug = line.brain?.slug ?? null;
+  const clash = line.kind === "clash" && line.points_at?.type === "claim" && slug !== null;
   return (
-    <li
-      data-card={line.id}
-      className="flex w-[320px] flex-none flex-col gap-3 border border-grey-2 bg-night p-3"
-    >
-      <p className="flex min-w-0 items-center gap-2">
-        {holding ? <i aria-hidden="true" className="block size-square flex-none" /> : <NeedsMark />}
-        <span className="lbl flex-none">{kindWord(line)}</span>
-        <span className="num truncate text-grey-5">{line.brain?.name}</span>
-      </p>
-      <p className="line-clamp-3 leading-normal">{parts(line).headline}</p>
-      {holding ? (
+    <li data-card={line.id} className={cardLook(leaving)}>
+      <Head line={line} quiet={holding} />
+      <Sentence line={line} />
+      {holding && middle === null ? (
         <HoldStrip holdKey={key} hold={hold} />
-      ) : (
-        clash && (
-          <div>
-            <Button size="S" label="Karşılaştır" onPress={() => setComparing(true)} />
-          </div>
-        )
+      ) : clash ? (
+        <div>
+          <Button
+            kind="main"
+            size="S"
+            label="Karşılaştır"
+            onPress={() => setMiddle({ kind: "clash" })}
+          />
+        </div>
+      ) : null}
+      {!clash && (
+        // A held card's form is shut by its class, not taken away: what was typed stays.
+        <div className={holding ? "hidden" : ""}>
+          <ItemBody line={line} withFact={false} />
+        </div>
       )}
-      {/* A held card's form is shut by its class, not taken away: what was typed stays. */}
-      <div className={holding ? "hidden" : ""}>
-        <ItemBody line={line} withFact={false} />
-      </div>
-      {comparing && <CompareWindow line={line} onClose={() => setComparing(false)} />}
+      {clash && middle?.kind === "clash" && (
+        <ClashWindow
+          slug={slug}
+          line={line}
+          topic={null}
+          onClose={close}
+          onSource={(id) => setMiddle({ kind: "source", id })}
+        />
+      )}
+      {slug !== null && middle?.kind === "source" && (
+        <SourceWindow
+          slug={slug}
+          id={middle.id}
+          onClose={close}
+          onFact={(to) => {
+            setMiddle(null);
+            panel.open("fact", { slug, id: to });
+          }}
+        />
+      )}
     </li>
   );
 }
 
+/** A clash group: how many clashes it holds. It is decided once, in the whole list. */
+function GroupCard({
+  line,
+  n,
+  data,
+  leaving,
+}: {
+  line: QueueLine;
+  n: number;
+  data: ClashGroupData | undefined;
+  leaving: boolean;
+}) {
+  const gid = line.group_id as string;
+  const files = data?.group.records.map((r) => r.title).join(" · ");
+  return (
+    <li data-card={gid} data-group-card="" className={cardLook(leaving)}>
+      <Head line={line} quiet={false} />
+      <Link to="/today" search={{ hepsi: 1, is: gid }} className={linkLook}>
+        {`${n.toLocaleString("tr-TR")} çelişki`}
+      </Link>
+      {files && <p className="num truncate text-grey-5">{files}</p>}
+      <div>
+        <Link to="/today" search={{ hepsi: 1, is: gid }} className={button(true)}>
+          Karşılaştır
+        </Link>
+      </div>
+    </li>
+  );
+}
+
+type Entry =
+  | { type: "line"; line: QueueLine }
+  | { type: "group"; line: QueueLine; n: number; data: ClashGroupData | undefined };
+
 function Cards() {
   useTitle("Bugün");
-  const read = useQuery(queueQuery(READ));
-  // Cards decided on this visit: they leave at once and stay out until the queue is read again.
+  // Keyed with the loaded lists: a decision marks it old but does not read it again under the hand.
+  const read = useQuery({
+    queryKey: ["queue", "list", { today: true }],
+    queryFn: () => api.queue({ limit: 50 }),
+  });
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(
+    () => () => {
+      for (const t of timers.current) clearTimeout(t);
+      clearTimeout(noticeTimer.current);
+    },
+    [],
+  );
+  const say = (words: string | null) => {
+    clearTimeout(noticeTimer.current);
+    setNotice(words);
+    if (words !== null) noticeTimer.current = setTimeout(() => setNotice(null), NOTICE_MS);
+  };
+
   const items = read.data?.items ?? [];
-  const open = items.filter((l) => !gone.has(l.id));
-  // One card for a clash group: its other lines wait in the full list.
-  const seenGroups = new Set<string>();
-  const cards: QueueLine[] = [];
+  // Oldest first among those read.
+  const open = items
+    .filter((l) => !gone.has(l.id))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+
+  const groupKeys: [string, string][] = [];
   for (const l of open) {
-    if (cards.length === CARDS) break;
-    if (l.group_id) {
-      if (seenGroups.has(l.group_id)) continue;
-      seenGroups.add(l.group_id);
-    }
-    cards.push(l);
+    if (l.kind === "clash" && l.group_id && l.brain && !groupKeys.some(([g]) => g === l.group_id))
+      groupKeys.push([l.group_id, l.brain.slug]);
   }
-  const goneHere = items.length - open.length;
+  const groupReads = useQueries({
+    queries: groupKeys.map(([gid, slug]) => ({ ...clashGroupQuery(slug, gid), retry: false })),
+  });
+  const groups = new Map(groupKeys.map(([gid], i) => [gid, groupReads[i]?.data]));
+
+  // A clash group is one card; a group of one is a line of its own, as in the list.
+  const entries: Entry[] = [];
+  const made = new Set<string>();
+  for (const l of open) {
+    const gid = l.kind === "clash" ? l.group_id : null;
+    if (!gid) {
+      entries.push({ type: "line", line: l });
+      continue;
+    }
+    if (made.has(gid)) continue;
+    made.add(gid);
+    const data = groups.get(gid);
+    if (data?.group.open === 0) continue;
+    const loaded = open.filter((x) => x.group_id === gid).length;
+    const n = data?.group.open ?? loaded;
+    entries.push(n <= 1 ? { type: "line", line: l } : { type: "group", line: l, n, data });
+  }
+  const cards = entries.slice(0, CARDS);
+
+  // The service's number, less what left on this visit; a held line is taken off once, as in the list.
+  const heldKeys = useHeldKeys();
+  const goneHere = items.length - items.filter((l) => !gone.has(l.id)).length;
   const total =
     read.data?.total !== undefined ? Math.max(0, read.data.total - goneHere) : undefined;
   const count = total ?? open.length;
-  const rest = Math.max(0, count - cards.length);
+  const held = open.filter((l) => heldKeys.has(`item:${l.id}`)).length;
+  const covered = cards.reduce((n, c) => n + (c.type === "group" ? c.n : 1), 0);
+  const rest = Math.max(0, count - covered);
   const more = total === undefined && read.data?.next != null;
 
+  /** A card leaves (180 ms), and the focus goes to the next card's first control, else the heading. */
+  const leave = (id: string, said?: string) => {
+    say(said ?? null);
+    const els = Array.from(document.querySelectorAll("[data-card]"));
+    const at = els.findIndex((e) => e.getAttribute("data-card") === id);
+    const active = document.activeElement;
+    const inside = at >= 0 && active instanceof Element && els[at]?.contains(active);
+    setLeaving((s) => new Set([...s, id]));
+    timers.current.push(
+      setTimeout(() => {
+        setGone((g) => new Set([...g, id]));
+        setLeaving((s) => new Set([...s].filter((x) => x !== id)));
+        timers.current.push(
+          setTimeout(() => {
+            const now = document.activeElement;
+            const lost = !now || now === document.body || !document.contains(now);
+            if (!inside && !lost) return;
+            const left = Array.from(document.querySelectorAll("[data-card]"));
+            const next = left[at] ?? left[at - 1];
+            const control = next?.querySelector<HTMLElement>("a[href],button:not([disabled])");
+            (control ?? document.querySelector<HTMLElement>("h1"))?.focus();
+          }, 0),
+        );
+      }, LEAVE_MS),
+    );
+  };
+
   return (
-    <div data-middle="" className={`${middle} grid gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter`}>
+    <div
+      data-middle=""
+      className="mx-auto grid w-full max-w-[1680px] gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter"
+    >
       <div className="grid gap-2">
         <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">Bugün</H1>
         {read.data && (
           <p className="leading-normal text-grey-6">
-            {count === 0 ? W.empty : heading(open.length, more, total)}
+            {count - held <= 0 && !more
+              ? W.empty
+              : heading(open.length - held, more, total === undefined ? undefined : count - held)}
           </p>
         )}
-        {notice !== null && (
-          <p role="status" className="leading-normal text-grey-6">
-            {notice}
-          </p>
-        )}
+        <p role="status" className="leading-normal text-grey-6">
+          {notice}
+        </p>
       </div>
       {read.isError && !read.data ? (
         <Failed
@@ -148,25 +303,29 @@ function Cards() {
       ) : !read.data ? (
         <Loading />
       ) : cards.length === 0 ? null : (
-        <section aria-labelledby="today-waiting" className="grid gap-3">
-          <h2
-            id="today-waiting"
-            className="flex items-baseline gap-2 border-b border-grey-2 pb-2 text-grey-5"
+        <div className="grid gap-gutter">
+          <ul
+            aria-label={W.list}
+            className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-gutter"
           >
-            <span className="lbl">{W.list}</span>
-            <span className="num">{count.toLocaleString("tr-TR")}</span>
-          </h2>
-          <ul aria-label={W.list} className="flex flex-wrap gap-gutter">
-            {cards.map((line) => (
-              <WaitCard
-                key={line.id}
-                line={line}
-                onGone={(id, said) => {
-                  setNotice(said ?? null);
-                  setGone((g) => new Set([...g, id]));
-                }}
-              />
-            ))}
+            {cards.map((c) =>
+              c.type === "line" ? (
+                <LineCard
+                  key={c.line.id}
+                  line={c.line}
+                  leaving={leaving.has(c.line.id)}
+                  onGone={leave}
+                />
+              ) : (
+                <GroupCard
+                  key={c.line.group_id}
+                  line={c.line}
+                  n={c.n}
+                  data={c.data}
+                  leaving={false}
+                />
+              ),
+            )}
           </ul>
           {(rest > 0 || more) && (
             <div>
@@ -177,7 +336,7 @@ function Cards() {
               </Link>
             </div>
           )}
-        </section>
+        </div>
       )}
     </div>
   );

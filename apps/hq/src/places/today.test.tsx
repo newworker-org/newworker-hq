@@ -1,7 +1,14 @@
 // Bugün at the HQ: at most four cards of what waits, then "N daha" to the whole list. fetch answers
 // with invented replies (Örnek names), each parsed through the contract's own shapes.
 
-import { claimSheet, decideReply, queueLine, queueReply } from "@hq/contracts";
+import {
+  claimSheet,
+  clashGroupReply,
+  decideReply,
+  queueLine,
+  queueReply,
+  recordSheet,
+} from "@hq/contracts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { headingIs, open, type Replies, signedIn } from "../test/open.js";
@@ -37,6 +44,40 @@ const queue = (items: unknown[], total?: number, more: Replies = {}): Replies =>
   ],
   ...more,
 });
+const base = "GET /api/brains/ornek-lojistik";
+const FILE = { id: guid(802), title: "Örnek Duyuru 6" };
+const claim = (n: number) =>
+  claimSheet.parse({
+    claim: {
+      id: guid(5000 + n),
+      kind: "fact",
+      short: `Örnek bilgi ${n}`,
+      body: `Örnek yeni söz ${n}.`,
+      state: "proposed",
+      trust: "draft",
+      section_code: "B",
+      true_from: "2026-03-05",
+      true_to: null,
+      quote: null,
+      passage: null,
+      source: { ...FILE, kind: "file" },
+      check_verdict: null,
+      marks: 0,
+    },
+  });
+const record = (r: { id: string; title: string }) =>
+  recordSheet.parse({
+    record: {
+      ...r,
+      kind: "file",
+      state: "read",
+      url: null,
+      path: null,
+      doc_date: null,
+      claims: [],
+      pages: [],
+    },
+  });
 const cards = () => Array.from(document.querySelectorAll("[data-card]"));
 const card = (n: number) =>
   document.querySelector(`[data-card="${guid(1000 + n)}"]`) as HTMLElement | null;
@@ -95,7 +136,7 @@ describe("Bugün at the HQ", () => {
     expect(screen.getByRole("link", { name: "2 daha" })).toBeTruthy();
   });
 
-  it("a clash card's Karşılaştır opens the two sides in the middle of the screen", async () => {
+  it("a clash card has only Karşılaştır; the window shows both sides, opens a source, and Esc closes it", async () => {
     const clash = line(1, {
       kind: "clash",
       title: "Örnek çelişki 1",
@@ -104,39 +145,81 @@ describe("Bugün at the HQ", () => {
     const { user } = open(
       "/today",
       queue([clash], undefined, {
-        [`GET /api/brains/ornek-lojistik/claims/${guid(5001)}`]: [
-          200,
-          claimSheet.parse({
-            claim: {
-              id: guid(5001),
-              kind: "fact",
-              short: "Örnek bilgi 1",
-              body: "Örnek yeni söz 1.",
-              state: "proposed",
-              trust: "draft",
-              section_code: "B",
-              true_from: "2026-03-05",
-              true_to: null,
-              quote: null,
-              passage: null,
-              source: null,
-              check_verdict: null,
-              marks: 0,
-            },
-          }),
-        ],
+        [`${base}/claims/${guid(5001)}`]: [200, claim(1)],
+        [`${base}/records/${FILE.id}`]: [200, record(FILE)],
       }),
     );
     await waitFor(() => expect(card(1)).not.toBeNull());
     const one = within(card(1) as HTMLElement);
     expect(one.getByText("Çelişki")).toBeTruthy();
+    expect(one.getAllByRole("button").map((b) => b.textContent)).toEqual(["Karşılaştır"]);
     expect(screen.queryByRole("dialog")).toBeNull();
     await user.click(one.getByRole("button", { name: "Karşılaştır" }));
-    const dialog = await screen.findByRole("dialog", { name: "Örnek çelişki 1" });
-    expect(within(dialog).getByRole("region", { name: "Yeni" })).toBeTruthy();
+    const dialog = await screen.findByRole("dialog", { name: "Çelişki" });
     expect(await within(dialog).findByText("Örnek yeni söz 1.")).toBeTruthy();
-    await user.click(within(dialog).getByRole("button", { name: "Kapat" }));
+    // The decisions live in the window.
+    expect(within(dialog).getByRole("button", { name: /Yenisi geçsin/ })).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Kaynağı aç" }));
+    expect(await screen.findByRole("dialog", { name: FILE.title })).toBeTruthy();
+    await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(one.getByRole("button", { name: "Karşılaştır" }));
+    await screen.findByRole("dialog", { name: "Çelişki" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("a clash group is one card that says how many, and leads to the group in the whole list", async () => {
+    const G = guid(900);
+    const three = [1, 2, 3].map((n) =>
+      line(n, {
+        kind: "clash",
+        title: `Örnek çelişki ${n}`,
+        group_id: G,
+        points_at: { type: "claim", id: guid(5000 + n) },
+      }),
+    );
+    open(
+      "/today",
+      queue([...three, line(4)], 4, {
+        [`${base}/clash-groups/${G}`]: [
+          200,
+          clashGroupReply.parse({
+            group: {
+              id: G,
+              records: [FILE, { id: guid(803), title: "Örnek Açıklama 2" }],
+              state: "open",
+              decision: null,
+              open: 3,
+              created_at: at(0),
+            },
+            items: [],
+          }),
+        ],
+      }),
+    );
+    await waitFor(() => expect(cards().length).toBe(2));
+    const group = within(document.querySelector("[data-group-card]") as HTMLElement);
+    expect(await group.findByText("3 çelişki")).toBeTruthy();
+    expect(group.queryByRole("button", { name: "Yenisi geçsin" })).toBeNull();
+    expect(group.getByRole("link", { name: "Karşılaştır" }).getAttribute("href")).toBe(
+      `/today?hepsi=1&is=${G}`,
+    );
+    // The group and the line are all there is: nothing more to open.
+    expect(screen.queryByText(/daha$/)).toBeNull();
+  });
+
+  it("a card's sentence opens what it points at; with no target it is plain text", async () => {
+    const fact = line(1, { points_at: { type: "claim", id: guid(5001) } });
+    const none = line(2, { kind: "score", points_at: null });
+    const { user } = open(
+      "/today",
+      queue([fact, none], undefined, { [`${base}/claims/${guid(5001)}`]: [200, claim(1)] }),
+    );
+    await waitFor(() => expect(cards().length).toBe(2));
+    expect(within(card(2) as HTMLElement).queryByRole("link", { name: "Örnek iş 2" })).toBeNull();
+    await user.click(within(card(1) as HTMLElement).getByRole("link", { name: "Örnek iş 1" }));
+    expect(await screen.findByText("Örnek yeni söz 1.")).toBeTruthy();
   });
 
   it("deciding a card holds it with Geri al; Geri al gives the buttons back and sends nothing", async () => {
@@ -172,6 +255,9 @@ describe("Bugün at the HQ", () => {
     await user.click(within(card(1) as HTMLElement).getByRole("button", { name: "Onayla" }));
     await waitFor(() => expect(card(1)).toBeNull());
     expect(card(2)).not.toBeNull();
+    // The focus goes to the next card's first control.
+    await waitFor(() => expect(card(2)?.contains(document.activeElement)).toBe(true));
+    expect(document.activeElement?.textContent).toBe("Örnek iş 2");
     expect(calls.filter((c) => c.call === decide).length).toBe(1);
   });
 });
