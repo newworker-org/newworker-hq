@@ -822,7 +822,11 @@ export const PARTS: PartDef[] = [
     states: ["live", "step-1", "step-2", "step-3", "back", "esc", "loading", "error", "done"],
     press: (_kind, state) => state === "live" || state === "step-1",
     pressAt: "button[data-kind=main]",
-    draw: (kind, state) => <FlowSample flow={kind as FlowId} state={state} />,
+    draw: (kind, state) =>
+      state.startsWith("step-") &&
+      Number(state.slice(5)) > FLOWS[kind as FlowId].steps.length ? null : (
+        <FlowSample flow={kind as FlowId} state={state} />
+      ),
   },
   {
     id: "chip",
@@ -1040,7 +1044,11 @@ export const PARTS: PartDef[] = [
     states: ["live", "step-1", "step-2", "step-3", "loading", "error", "done"],
     press: (_kind, state) => state === "live" || state === "step-1",
     pressAt: "button[data-kind=main]",
-    draw: (kind, state) => <FlowSample flow={kind as FlowId} state={state} />,
+    draw: (kind, state) =>
+      state.startsWith("step-") &&
+      Number(state.slice(5)) > FLOWS[kind as FlowId].steps.length ? null : (
+        <FlowSample flow={kind as FlowId} state={state} />
+      ),
   },
 ];
 
