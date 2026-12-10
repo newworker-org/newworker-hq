@@ -1124,7 +1124,8 @@ describe("every row says what it is about", () => {
     );
     await headingIs("10.000 iş sizi bekliyor.");
     expect(document.querySelectorAll('[aria-label="Sizi bekleyen"] > li').length).toBe(3);
-    expect(calls.filter((c) => c.call.includes("/api/queue")).length).toBe(1);
+    // GET /api/queues is the bottom strip's wait (W2.1), not this list.
+    expect(calls.filter((c) => c.call.includes("/api/queue?")).length).toBe(1);
   });
 
   it("a pinned open row has its own height: the panel is in the flow, not over the next row", async () => {

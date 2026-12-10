@@ -402,14 +402,14 @@ describe("the picker", () => {
     await headingIs("Beyinler");
   });
 
-  it("asks for the Brains only when it is opened", async () => {
-    // Geçmiş asks for no list of Brains itself, so any ask for it is the picker's.
+  it("asks for the Brains once: the picker reads the answer the bottom strip already asked for", async () => {
+    // Geçmiş asks for no list of Brains itself; the bottom strip's numbers at the HQ do (W2.1).
     const { user, count } = open("/live", replies);
     await headingIs("Geçmiş");
-    expect(count("GET /api/brains")).toBe(0);
+    await waitFor(() => expect(count("GET /api/brains")).toBe(1));
     await user.click(trigger());
     await screen.findByRole("listbox");
-    await waitFor(() => expect(count("GET /api/brains")).toBe(1));
+    expect(count("GET /api/brains")).toBe(1);
   });
 
   it("a press on the name inside the button closes it, once; Tab leaves it; the typed text is gone when it opens again", async () => {

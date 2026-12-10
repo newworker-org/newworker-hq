@@ -100,6 +100,8 @@
   --text-name: 13px;
   --text-head: 17px;
   --text-title: 22px;
+  /* The figure of a track tile: a count, large. */
+  --text-figure: 32px;
 
   --spacing-bar: 44px;
   --spacing-sub: 40px;
