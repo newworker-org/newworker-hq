@@ -520,7 +520,7 @@ function Window({
         sub={
           flow === "result" && round
             ? say.learned(target?.name ?? "", round.new_claims, round.gaps_left)
-            : words.started(started.word, started.questions)
+            : `${started.word}, ${say.questions(started.questions)}.`
         }
         now={
           round && !ended

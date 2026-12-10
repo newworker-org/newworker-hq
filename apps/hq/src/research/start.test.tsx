@@ -271,6 +271,8 @@ describe("a new company", () => {
     await press(user);
     // The window stays on the job it started.
     expect(await screen.findByRole("heading", { name: "Araştırma başladı" })).toBeTruthy();
+    // The line under the title does not say the title again.
+    expect(within(screen.getByRole("dialog")).getByText("Standart, 14 soru.")).toBeTruthy();
     await waitFor(() => expect(said()).toBe(1));
     await act(() => router.navigate({ to: "/brains/$slug", params: { slug } }));
     await screen.findByRole("button", { name: "Araştır" });

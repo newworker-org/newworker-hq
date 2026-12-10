@@ -474,6 +474,7 @@ describe("New Brain", () => {
     await user.click(dialog.getByRole("button", { name: "Oluştur" }));
     // The window ends on the Brain it made, and opens it.
     expect(await dialog.findByText("Örnek Sigorta Beyni hazır")).toBeTruthy();
+    expect(dialog.getByText("Boş açıldı. Henüz bilgi yok.")).toBeTruthy();
     expect(h1()).toBe("Beyinler");
     await user.click(dialog.getByRole("button", { name: "Beyni aç" }));
     await waitFor(() => expect(h1()).toBe("Örnek Sigorta"));

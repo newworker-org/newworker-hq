@@ -114,6 +114,7 @@ function Window({ onClose, fromAddress }: { onClose: () => void; fromAddress: bo
         at={1}
         state="result"
         question={`${brain.name} Beyni hazır`}
+        sub="Boş açıldı. Henüz bilgi yok."
         sum={[]}
         actions={
           <Button
