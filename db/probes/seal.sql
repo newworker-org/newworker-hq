@@ -1330,7 +1330,7 @@ select set_config('hq.all_brains', '', true) as _;
 rollback to savepoint probe_words;
 -- ---------- 6e. who may see a record's passages, stored once (record_seen), since 0012 ----------
 -- One row per record that has a fact: the highest level among its facts and the things they name, and every area
--- of those. Since 0043 a record with no fact that is read into text has an early row too (p592 to p597). Brain A's three records and Brain B's one have rows (the sample above). Everything here is undone.
+-- of those. Since 0045 a record with no fact that is read into text has an early row too (p592 to p597). Brain A's three records and Brain B's one have rows (the sample above). Everything here is undone.
 savepoint probe_seen;
 select set_config('hq.all_brains', 'off', true) as _;
 set local role hq_app;
@@ -1372,7 +1372,7 @@ reset role;
 select pg_temp.all_fail('p193 no service role may run the functions that write record_seen', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   array[$q$select record_seen_rebuild('00000000-0000-0000-0000-00000000000a', array['00000000-0000-0000-0000-0000000000a1'::uuid])$q$,
         $q$select record_seen_lock(array['00000000-0000-0000-0000-0000000000a1'::uuid])$q$]);
--- 0043: a record with no fact at all is seen once its text is read: an "early" row at the record's own level, with
+-- 0045: a record with no fact at all is seen once its text is read: an "early" row at the record's own level, with
 -- every area of the Brain's kind, so only an asker of every area sees it. The record service writes the state and
 -- reads no row of record_seen: the database writes the row. Record a5 (level 2) has no fact left after p192.
 set local role hq_ingest;

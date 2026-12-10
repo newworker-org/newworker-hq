@@ -180,7 +180,7 @@ describe("loop status lines", () => {
       ],
     }).join("\n");
     expect(text).toContain("  file 1");
-    // Thread M: when the file's first facts were written (its text is found by search before, since 0043).
+    // Thread M: when the file's first facts were written (its text is found by search before, since 0045).
     expect(text).toContain("  file 1: first facts written 1 min 35 s after the file");
     expect(text).toContain("  file 2: no facts written yet in the steps shown");
     expect(text).toContain("    parser: done, waited 4 s, worked 12 s, 16 s after the file");

@@ -1,5 +1,5 @@
 // Task P9, Step A reads. Records that already have a record_seen row made from facts (a record with no fact is never
-// linked: its early row of 0043 does not count), their
+// linked: its early row of 0045 does not count), their
 // first text, and the passages that hold replace words (found with one query on passage_word, then confirmed in
 // code). Read only. For one changed record, `recordIds` limits it to that record's family.
 

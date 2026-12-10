@@ -2,7 +2,7 @@
 // needs to see its passages. This checks, for one Brain, that what is kept equals the rule worked out again
 // from the facts and things, in two ways:
 //   1. each record: the stored row (or none) against the row worked out from all its facts and the things they
-//      name (the highest level, every area); for a record with no fact, 0043's early row (its own level, every
+//      name (the highest level, every area); for a record with no fact, 0045's early row (its own level, every
 //      area of the Brain's kind) when its text is read, else none;
 //   2. each passage: for a grid of askers (each level 1 to 4, with every area of the Brain's kind, each area
 //      alone, all but each one, and none), the passages the rule as it stood before 0012 shows (kept below word
@@ -12,7 +12,7 @@
 import { inBrain, type Tx } from "./tx.js";
 
 /**
- * Migration 0043, written out without the stored rows: a record with no fact at all whose text is read is seen by an
+ * Migration 0045, written out without the stored rows: a record with no fact at all whose text is read is seen by an
  * asker at the record's level or above who may see every area of the Brain's kind. $1 brain, $2 level, $3 areas.
  */
 const EARLY_RULE = `select p.id from passage p join record r on r.brain_id = p.brain_id and r.id = p.record_id
@@ -23,7 +23,7 @@ const EARLY_RULE = `select p.id from passage p join record r on r.brain_id = p.b
        and not exists (select 1 from section s join brain b on b.kind = s.brain_kind
                         where b.id = $1 and s.code <> all($3::text[]))`;
 
-/** The rule as it stood before migration 0012, with 0043's rule for a record with no fact beside it (data/passages.ts on main 1e02658), the reference. $1 brain, $2 level, $3 areas. */
+/** The rule as it stood before migration 0012, with 0045's rule for a record with no fact beside it (data/passages.ts on main 1e02658), the reference. $1 brain, $2 level, $3 areas. */
 const RULE_BEFORE = `select p.id from passage p join (
       select c.record_id from claim c where c.brain_id = $1
        group by c.record_id
@@ -82,7 +82,7 @@ export async function seenDrift(tx: Tx, brainId: string): Promise<SeenDrift> {
           group by c.record_id
          having bool_and(f.level is not null and f.area is not null)
          union all
-         -- 0043: a record with no fact at all, whose text is read, at its own level, with every area of the Brain's kind.
+         -- 0045: a record with no fact at all, whose text is read, at its own level, with every area of the Brain's kind.
          select r.id, r.sensitivity, a.areas
            from record r
            cross join (select array_agg(s.code order by s.code) as areas

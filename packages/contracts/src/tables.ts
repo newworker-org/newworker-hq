@@ -627,7 +627,7 @@ export const recordSeen = z.object({
   record_id: uuid,
   level,
   areas: z.array(text).min(1),
-  /** 0043: true for a record with no fact yet. Then `level` is the record's own and `areas` every area of the Brain's kind. */
+  /** 0045: true for a record with no fact yet. Then `level` is the record's own and `areas` every area of the Brain's kind. */
   early: z.boolean(),
 });
 

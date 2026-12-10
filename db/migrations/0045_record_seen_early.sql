@@ -1,5 +1,5 @@
 set local hq.all_brains = 'on';
--- 0043: a record that is read into text is seen before its first fact (thread M, ruled 10 Dec 2026).
+-- 0045: a record that is read into text is seen before its first fact (thread M, ruled 10 Dec 2026).
 --
 -- Why: record_seen (0012) keeps a row only for a record that has a fact, so a new file could not be found by search
 -- until the Reader had written its first fact: minutes after the upload, and never for a file with no fact in it.

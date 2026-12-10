@@ -100,7 +100,7 @@ describe("writing and reading links", () => {
       why: "seen_differs",
     });
   });
-  it("0043: two records with no fact yet (early rows, seen alike) are not scanned and get no link", async () => {
+  it("0045: two records with no fact yet (early rows, seen alike) are not scanned and get no link", async () => {
     for (const key of ["bareOld", "bareNew"]) {
       rec[key] = (
         await asOwner<{ id: string }>(

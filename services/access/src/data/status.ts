@@ -69,7 +69,7 @@ export type LoopStatus = {
     }[];
     /**
      * Thread M: seconds from the file's own task being made to the first step of its chain that wrote facts. Until
-     * then only an asker of every area finds the file's passages by search (record_seen's early row, migration 0043).
+     * then only an asker of every area finds the file's passages by search (record_seen's early row, migration 0045).
      * Null when none was written yet.
      */
     firstFactsSeconds: number | null;
