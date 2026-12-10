@@ -115,7 +115,11 @@ export const WORDS = {
   clashWith: "Bununla çelişiyor",
   solve: "Çelişkiyi çöz",
   clashTitle: "Çelişki",
-  handMade: "Bir kişi elle yazdı.",
+  handMade: "Bir kişi elle yazdı",
+  /** The same row when the reader wrote it: the sheet names one person one way. */
+  handMadeYou: "Siz elle yazdınız",
+  /** Geçmişi names the reader so, as Güven's "Onaylayan: siz" does. */
+  youInHistory: "Siz",
   stepWords: (at: number, of: number) => `${at} / ${of}`,
   stepLabel: (at: number, of: number) => `Konunun bilgileri: ${at} / ${of}`,
   stepLabelOpen: (at: number) => `Konunun bilgileri: ${at}`,

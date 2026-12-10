@@ -23,7 +23,7 @@ import type { QueueLine } from "../waiting/types.js";
 import { Block } from "./blocks.js";
 import { clashOf } from "./clash.js";
 import { readDay } from "./FixForm.js";
-import { dayWords, period, ACT_WORDS as W } from "./words.js";
+import { dayWords, period, ACT_WORDS as W, WORDS } from "./words.js";
 
 const at = (slug: string, id: string) =>
   `/brains/${encodeURIComponent(slug)}/claims/${encodeURIComponent(id)}`;
@@ -224,12 +224,18 @@ export function ActList({
   busy,
   archived,
   onUndo,
+  me = null,
+  undoShownFor = null,
 }: {
   acts: readonly ClaimActView[];
   busy: boolean;
   /** An archived Brain takes no act and no Geri al. */
   archived: boolean;
   onUndo: (act: string) => void;
+  /** The reader's person id: their own rows say "Siz". */
+  me?: string | null;
+  /** The act whose Geri al already stands at the top of the sheet: its row is a record only. */
+  undoShownFor?: string | null;
 }) {
   return (
     <>
@@ -237,10 +243,15 @@ export function ActList({
         <li key={a.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className={a.undone !== null ? "line-through" : "text-paper"}>{actLine(a)}</span>
           <span className="num text-num text-grey-5">
-            {[a.by?.name, dayWords(a.at.slice(0, 10))].filter(Boolean).join(" · ")}
+            {[
+              a.by === null ? null : a.by.id === me ? WORDS.youInHistory : a.by.name,
+              dayWords(a.at.slice(0, 10)),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
           {a.undone !== null && <span className="text-num text-grey-5">{W.undone}</span>}
-          {a.undoable && !archived && (
+          {a.undoable && !archived && a.id !== undoShownFor && (
             <Button
               kind="quiet"
               size="S"

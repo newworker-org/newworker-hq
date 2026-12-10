@@ -1536,7 +1536,11 @@ describe("a fact's acts (W5.3)", () => {
         "Onaylayan: Örnek Kişi · 10.12.2026",
       ),
     ).toBeTruthy();
-    await page.user.click(within(history).getByRole("button", { name: "Geri al" }));
+    // One Geri al for one move: beside the line at the top; the Geçmişi row is a record.
+    expect(within(history).queryByRole("button", { name: "Geri al" })).toBeNull();
+    await page.user.click(
+      within(within(panel).getByRole("status")).getByRole("button", { name: "Geri al" }),
+    );
     await within(history).findByText("Geri alındı");
     expect(page.calls.some((c) => c.call === UNDO)).toBe(true);
     expect(await within(panel).findByRole("button", { name: "Onayla" })).toBeTruthy();
@@ -1640,7 +1644,11 @@ describe("a fact's acts (W5.3)", () => {
     });
     const history = within(panel).getByRole("region", { name: "Geçmişi" });
     await within(history).findByText("Eski: 31.10.2026 tarihine kadar doğruydu");
-    await page.user.click(within(history).getByRole("button", { name: "Geri al" }));
+    // One Geri al for one move: beside the line at the top; the Geçmişi row is a record.
+    expect(within(history).queryByRole("button", { name: "Geri al" })).toBeNull();
+    await page.user.click(
+      within(within(panel).getByRole("status")).getByRole("button", { name: "Geri al" }),
+    );
     await within(history).findByText("Geri alındı");
   });
 
@@ -1661,7 +1669,11 @@ describe("a fact's acts (W5.3)", () => {
     });
     const history = within(panel).getByRole("region", { name: "Geçmişi" });
     await within(history).findByText(`Örnek Kimya konusundan ${other.name} konusuna taşındı`);
-    await page.user.click(within(history).getByRole("button", { name: "Geri al" }));
+    // One Geri al for one move: beside the line at the top; the Geçmişi row is a record.
+    expect(within(history).queryByRole("button", { name: "Geri al" })).toBeNull();
+    await page.user.click(
+      within(within(panel).getByRole("status")).getByRole("button", { name: "Geri al" }),
+    );
     await within(history).findByText("Geri alındı");
   });
 
@@ -1792,10 +1804,28 @@ describe("a fact's acts (W5.3)", () => {
         ),
       ).toBeTruthy();
       expect(within(panel).queryByRole("region", { name: "Bu onay ne değiştirir" })).toBeNull();
+      // Geçmişi names the reader as Güven does, and its row is a record with no second Geri al.
+      const history = within(panel).getByRole("region", { name: "Geçmişi" });
+      expect(await within(history).findByText("Siz · 10.12.2026")).toBeTruthy();
+      expect(within(history).queryByRole("button", { name: "Geri al" })).toBeNull();
+      // Nothing waits on the reader now: no foot button is filled.
+      for (const name of ["Düzelt", "Yanlış", "Daha"]) {
+        expect(within(panel).getByRole("button", { name }).className).not.toContain("bg-paper");
+      }
       await page.user.click(
         within(within(panel).getByRole("status")).getByRole("button", { name: "Geri al" }),
       );
       await waitFor(() => expect(page.calls.some((c) => c.call === UNDO)).toBe(true));
+    });
+
+    it("Geçmişi says Siz elle yazdınız with its day on the reader's own hand fact", async () => {
+      await openFact(
+        server(own({ origin: "hand", created_at: "2026-03-05T10:00:00+03:00" }), {}, self),
+      );
+      const history = within(side()).getByRole("region", { name: "Geçmişi" });
+      expect(within(history).getByText("Siz elle yazdınız")).toBeTruthy();
+      expect(within(history).getByText("05.03.2026")).toBeTruthy();
+      expect(within(history).queryByText(/Bir kişi/)).toBeNull();
     });
 
     it("when it replaces a fact: the old sentence struck above the new one, their dates, and what rests on the old", async () => {

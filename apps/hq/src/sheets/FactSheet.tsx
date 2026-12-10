@@ -353,6 +353,9 @@ export function FactSheet({
         ...(lastUndoable !== null && !archived ? { z: undoLast } : {}),
       };
   const removed = claim.state === "rejected";
+  // The Geri al beside "Onaylandı." at the top; Geçmişi then shows that row as a record only.
+  const topUndo =
+    actor.done !== null && lastUndoable?.id === actor.done.id && !removed && !archived;
   // Who confirmed it and when, from Geçmişi's newest standing Onayla ("siz" for the reader).
   const standing =
     claim.trust === "confirmed"
@@ -401,7 +404,8 @@ export function FactSheet({
               type="button"
               aria-keyshortcuts="E"
               onClick={() => setFixing(true)}
-              className={tall(clash === null && itemHref === null && !canConfirm)}
+              // Plain always: once Onayla is gone nothing waits on the reader, so nothing is filled.
+              className={tall(false)}
             >
               {WORDS.fix}
             </button>
@@ -545,7 +549,7 @@ export function FactSheet({
       {actor.done !== null && acting === null && (
         <p role="status" className="flex flex-wrap items-center gap-3 text-name text-paper">
           {ACT_WORDS.doneSay(actLine(actor.done))}
-          {lastUndoable?.id === actor.done.id && !removed && !archived && (
+          {topUndo && (
             <Button
               kind="quiet"
               size="S"
@@ -715,8 +719,17 @@ export function FactSheet({
               busy={actor.busy}
               archived={archived}
               onUndo={(act) => void actor.undo(act)}
+              me={me?.person.id ?? null}
+              undoShownFor={topUndo ? (actor.done?.id ?? null) : null}
             />
-            {edited && <li>{WORDS.handMade}</li>}
+            {edited && (
+              <li className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="text-paper">
+                  {claim.mine === true ? WORDS.handMadeYou : WORDS.handMade}
+                </span>
+                {learned !== null && <span className="num text-num text-grey-5">{learned}</span>}
+              </li>
+            )}
             {older !== null && (
               <li>
                 <button
