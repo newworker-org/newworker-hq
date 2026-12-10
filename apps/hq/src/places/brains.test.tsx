@@ -472,6 +472,11 @@ describe("New Brain", () => {
     const dialog = await fill(user);
     expect(dialog.getByRole("radio", { name: "Şirket" })).toHaveProperty("checked", true);
     await user.click(dialog.getByRole("button", { name: "Oluştur" }));
+    // The window ends on the Brain it made, and opens it.
+    expect(await dialog.findByText("Örnek Sigorta Beyni hazır")).toBeTruthy();
+    expect(dialog.getByText("Boş açıldı. Henüz bilgi yok.")).toBeTruthy();
+    expect(h1()).toBe("Beyinler");
+    await user.click(dialog.getByRole("button", { name: "Beyni aç" }));
     await waitFor(() => expect(h1()).toBe("Örnek Sigorta"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(posts(calls).map((c) => c.body)).toEqual([
@@ -498,14 +503,14 @@ describe("New Brain", () => {
     await user.dblClick(create);
     await user.keyboard("{Enter}");
     expect(create.textContent).toBe("Oluşturuluyor");
-    expect(create.getAttribute("aria-disabled")).toBe("true");
+    expect(create.getAttribute("aria-busy")).toBe("true");
     expect(document.activeElement).toBe(create);
     await user.keyboard("{Escape}");
     await user.click(dialog.getByRole("button", { name: "Kapat" }));
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(posts(calls)).toHaveLength(1);
     slow.answer(201, { brain: sample.created });
-    await waitFor(() => expect(h1()).toBe("Örnek Sigorta"));
+    expect(await dialog.findByText("Örnek Sigorta Beyni hazır")).toBeTruthy();
   });
 
   it("a person who has walked away is not pulled to the new Brain", async () => {
@@ -539,9 +544,7 @@ describe("New Brain", () => {
     const name = dialog.getByRole("textbox", { name: "Ad" });
     expect(name.getAttribute("aria-describedby")).toBe(line.id);
     expect(name.getAttribute("aria-invalid")).toBe("true");
-    expect(dialog.getByRole("button", { name: "Oluştur" }).getAttribute("aria-disabled")).toBe(
-      "false",
-    );
+    expect(dialog.getByRole("button", { name: "Oluştur" }).getAttribute("aria-busy")).toBeNull();
     // The dialog stays open over Brains.
     expect(h1()).toBe("Beyinler");
     await user.type(name, " 2");
@@ -583,7 +586,7 @@ describe("New Brain", () => {
     );
     expect(dialog.queryByRole("button", { name: "Oluştur" })).toBeNull();
     await waitFor(() => expect(count("GET /api/brains")).toBe(2));
-    await user.click(dialog.getByRole("link", { name: "Beyinler" }));
+    await user.click(dialog.getByRole("button", { name: "Beyinler" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(h1()).toBe("Beyinler");
   });
