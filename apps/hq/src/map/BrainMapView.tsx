@@ -511,7 +511,7 @@ export function BrainMapView({ map: whole, view, end }: Props) {
         !sheet &&
         (() => {
           const quick = (
-            <div ref={card}>
+            <div ref={card} className="flex max-h-full">
               <QuickCard
                 map={map}
                 placed={placed}
@@ -546,7 +546,10 @@ export function BrainMapView({ map: whole, view, end }: Props) {
                 x={Math.round(cardPos.x)}
                 y={Math.round(cardPos.y)}
                 width={320}
-                height={Math.max(0, (wrap.current?.clientHeight ?? 0) - Math.round(cardPos.y))}
+                height={Math.max(
+                  0,
+                  (wrap.current?.clientHeight ?? 0) - Math.round(cardPos.y) - 140,
+                )}
               >
                 {quick}
               </foreignObject>

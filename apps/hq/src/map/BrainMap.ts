@@ -55,7 +55,8 @@ export type MapHandle = {
   setLook(layers: Layers, fresh: number[] | null): void;
   /**
    * Where a card w by h may stand beside a dot, in the Map's own pixels: on the side with fewer
-   * lit dots, clear of the tools at the top, inside the Map's box. Null when the dot is not in sight.
+   * lit dots, clear of the tools at the top and the Ask bar at the foot, inside the Map's box. Null
+   * only when the dot is behind the eye; a dot off screen gets a card held at the box's edge.
    */
   cardAt(dot: number, w: number, h: number): { x: number; y: number } | null;
   /** Room kept free on the left for the groups panel, in CSS pixels. */
@@ -882,7 +883,9 @@ export function createBrainMap(
       const r = room();
       // The tools group stands in the top 56 px; a card starts below it.
       const top = 60;
-      const y = Math.min(Math.max(o.y - h / 2, top), Math.max(top, r.bottom - h));
+      // And it ends above the Ask bar at the foot (about 64 px over the size chart).
+      const foot = r.bottom - 64;
+      const y = Math.min(Math.max(o.y - h / 2, top), Math.max(top, foot - h));
       const fit = (x: number) => Math.min(Math.max(x, r.left), Math.max(r.left, r.right - w));
       const sides = [fit(o.x + 18), fit(o.x - 18 - w)];
       const st = stOf();

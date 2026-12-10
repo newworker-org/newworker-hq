@@ -241,7 +241,7 @@ function Shell({
   return (
     <section
       aria-label={title}
-      className="pointer-events-auto flex w-[320px] flex-col border border-grey-3 bg-grey-1 opacity-[.999]"
+      className="pointer-events-auto flex max-h-full w-[320px] flex-col border border-grey-3 bg-grey-1 opacity-[.999]"
     >
       <header className="flex items-start gap-2.5 border-b border-grey-2 py-3 pr-2 pl-3.5">
         <i
@@ -254,7 +254,7 @@ function Shell({
         </div>
         <Button kind="icon" size="S" icon="close" label="Kapat" keys="Esc" onPress={onClose} />
       </header>
-      {children && <div className="px-3.5 py-3">{children}</div>}
+      {children && <div className="min-h-0 overflow-auto px-3.5 py-3">{children}</div>}
       {foot && <footer className="flex gap-1 border-t border-grey-2 px-2 py-1.5">{foot}</footer>}
     </section>
   );
