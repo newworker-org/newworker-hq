@@ -57,7 +57,7 @@ describe("loop status lines", () => {
     expect(text).not.toContain("no worker has written");
     expect(text).toContain("reader: last beat 7 s ago, 1 beat row");
     expect(text).toContain("parser: queued 3, done 9");
-    expect(text).toContain("queued: 3, 2 due now, the oldest 2 min 5 s old");
+    expect(text).toContain("queued: 3, 2 due now, the oldest due one is 2 min 5 s old");
     expect(text).toContain("its lease has run out");
     expect(text).toContain("made in the last hour: 4");
     expect(text).toContain("reader: 1 min 30 s ago, reason timeout");

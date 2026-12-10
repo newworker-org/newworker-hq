@@ -48,12 +48,12 @@ export async function loopStatus(tx: Tx): Promise<LoopStatus> {
   );
   const queued = await tx.query<{ count: number; due: number; oldest: number | null }>(
     `select count(*)::int as count, (count(*) filter (where wake_at <= now()))::int as due,
-            floor(extract(epoch from now() - min(created_at)))::int as oldest
+            floor(extract(epoch from now() - min(created_at) filter (where wake_at <= now())))::int as oldest
        from task where state = 'queued'`,
   );
   const running = await tx.query<{ age: number; ran_out: boolean }>(
     `select floor(extract(epoch from now() - created_at))::int as age,
-            (lease_until is null or lease_until < now()) as ran_out
+            coalesce(lease_until < now(), false) as ran_out
        from task where state = 'running' order by created_at limit 1`,
   );
   const made = await tx.query<{ created: number }>(

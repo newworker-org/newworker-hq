@@ -64,7 +64,7 @@ export function statusLines(s: LoopStatus): string[] {
   out.push(
     s.queued.count === 0
       ? "  queued: none"
-      : `  queued: ${s.queued.count}, ${s.queued.due} due now, the oldest ${age(s.queued.oldestSeconds ?? 0)} old`,
+      : `  queued: ${s.queued.count}, ${s.queued.due} due now, the oldest due one is ${age(s.queued.oldestSeconds ?? 0)} old`,
   );
   out.push(
     s.oldestRunning === null
@@ -113,7 +113,7 @@ export async function loopStatusCommand(
     say("ACCESS_DATABASE_URL is not set (see .env.example). Nothing was read.");
     return 2;
   }
-  const pool = nodePool(url, say);
+  const pool = nodePool(url, say, { connectionTimeoutMillis: 15_000 });
   try {
     const data = createData(pool);
     // The loop's own two checks at its start (work-run.ts): a loop that fails one of them ends at

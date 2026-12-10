@@ -831,7 +831,9 @@ describe("the status of the worker loop in the deploy workflow", () => {
     const last = steps[steps.length - 1];
     expect(last?.name).toBe("Status of the worker loop and the queues");
     expect(last?.text).not.toMatch(/^ {8}if:/m);
-    expect(last?.text).not.toContain("continue-on-error");
+    // A report, not a gate: red only when the run was asked for the status alone.
+    expect(last?.text).toContain("continue-on-error: ${{ !inputs.status_only }}");
+    expect(last?.text).toContain("timeout-minutes: 3");
     expect(last?.text).not.toContain("always()");
     expect(last?.text).toContain("run: pnpm exec tsx scripts/deploy.ts status");
     const env = last?.text.slice(last.text.indexOf("env:")) ?? "";

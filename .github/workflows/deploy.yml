@@ -259,6 +259,9 @@ jobs:
       # Last, and only when every step before it passed (or was skipped by status_only). It reads
       # counts and times and nothing else: no name, no text, no address (pnpm loop:status).
       - name: Status of the worker loop and the queues
+        # A report, not a gate: after a real deploy a failed read must not turn the run red.
+        continue-on-error: ${{ !inputs.status_only }}
+        timeout-minutes: 3
         run: pnpm exec tsx scripts/deploy.ts status
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
