@@ -197,7 +197,9 @@ function Line({
       )}
       {at.note !== null && (
         <p
-          className={`mt-1.5 flex items-center gap-2 text-num ${at.needsYou ? "text-paper" : "text-grey-6"}`}
+          className={`mt-1.5 flex items-center gap-2 text-num ${
+            at.needsYou ? "text-paper" : unreadable(item) ? "text-risk" : "text-grey-6"
+          }`}
         >
           {at.needsYou && <Alive />}
           {at.note}
@@ -268,7 +270,7 @@ export function EklePanel({
   const unknown = live.steps === undefined && live.failed === null;
   const wait: WaitIn = { working: here.running || unknown, reason: here.reason };
   const failed = items.filter((i) => i.phase === "failed").length;
-  // Files the Brain already had, still being told to it: Durdur stops them, Temizle waits for them.
+  // Files the Brain already had, still being told to it: Durdur stops them; the list is kept for them.
   const telling = items.filter((i) => i.telling === true).length;
   // What needs a person comes first, so it is never lost below the first lines.
   const urgent = (i: Item) =>
@@ -326,6 +328,13 @@ export function EklePanel({
     upload.start(hint);
     setHint("");
     setMany(false);
+  };
+  // Closed on a finished drop, the list on screen is emptied: the next Ekle starts fresh, and the result
+  // stays on its own page. A drop with a file to try again, or still being told, is kept.
+  const shut = () => {
+    if (!going && telling === 0 && failed === 0 && upload.planned === null && items.length > 0)
+      upload.clear();
+    onClose();
   };
   const review = () => {
     const batch = upload.lastBatch;
@@ -398,7 +407,7 @@ export function EklePanel({
       <span data-counts="" role="status" className="mr-auto">
         {`${num(items.length)} dosya · ${num(finished)} anlaşıldı`}
         {upload.hidden > 0 && ` · ${upload.hidden} gizli dosya atlandı`}
-        {telling > 0 && ` · ${telling} dosya Beyne bildiriliyor, Temizle bunu bekler`}
+        {telling > 0 && ` · ${telling} dosya Beyne bildiriliyor`}
       </span>
       {items.some(stoppable) && (
         <Button size="S" label="Tümünü durdur" onPress={() => upload.stop()} />
@@ -407,7 +416,6 @@ export function EklePanel({
         <Button size="S" label={`Tümünü tekrar dene (${failed})`} onPress={upload.retryAll} />
       )}
       {upload.stalled && <Button size="S" label="Yenile" onPress={upload.refresh} />}
-      {!upload.moving && <Button size="S" label="Temizle" onPress={upload.clear} />}
     </div>
   );
 
@@ -562,7 +570,7 @@ export function EklePanel({
           items={[
             { n: num(finished), label: "dosya okundu" },
             { n: num(upload.claims), label: "bilgi bulundu" },
-            { n: num(needs), label: "sizi bekliyor" },
+            { n: num(needs), label: "sizi bekliyor", tone: needs > 0 ? "needs" : undefined },
             { n: num(bad), label: "okunamadı", tone: bad > 0 ? "risk" : undefined },
           ]}
         />
@@ -577,9 +585,15 @@ export function EklePanel({
     actions = (
       <>
         <Button label="Başka dosya ekle" icon="plus" onPress={() => files.current?.click()} />
-        {upload.lastBatch !== null && (
-          <Button kind="main" label="Sonucu aç" icon="go" onPress={review} />
-        )}
+        {upload.lastBatch !== null &&
+          (needs > 0 ? (
+            <>
+              <Button label="Sonucu aç" onPress={review} />
+              <Button kind="main" label="Bekleyenleri aç" icon="go" onPress={review} />
+            </>
+          ) : (
+            <Button kind="main" label="Sonucu aç" icon="go" onPress={review} />
+          ))}
       </>
     );
   } else {
@@ -602,7 +616,7 @@ export function EklePanel({
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
           }}
           onDrop={dropped}
-          className={`grid w-full justify-items-center gap-4 border border-dashed px-6 py-14 transition-colors ${
+          className={`grid min-h-60 w-full flex-1 content-center justify-items-center gap-4 border border-dashed px-6 py-14 transition-colors ${
             over ? "border-paper bg-grey-2" : "border-grey-4"
           }`}
         >
@@ -644,7 +658,7 @@ export function EklePanel({
       plan={plan}
       sum={sum}
       actions={actions}
-      onClose={going && onFold ? onFold : onClose}
+      onClose={going && onFold ? onFold : shut}
       onFold={onFold}
     >
       {children}

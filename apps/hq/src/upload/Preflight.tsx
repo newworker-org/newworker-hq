@@ -209,6 +209,7 @@ export function Preflight({
               <span className="text-grey-6">Bu yükleme ne?</span>
               <input
                 type="text"
+                placeholder="İsteğe bağlı, ör. 2025 sözleşmeleri"
                 value={hint}
                 maxLength={200}
                 onChange={(e) => setHint(e.target.value)}

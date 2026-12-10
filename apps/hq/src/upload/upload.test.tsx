@@ -503,7 +503,7 @@ describe("the Ekle panel", () => {
     store.reset();
   });
 
-  it("says 'seni bekliyor' for a file the Sorter is unsure of, and stops asking", async () => {
+  it("says 'sizi bekliyor' for a file the Sorter is unsure of, and stops asking", async () => {
     const user = userEvent.setup();
     mount();
     await pick(user, "Dosya seç", file("Örnek belirsiz.docx"));
@@ -519,7 +519,9 @@ describe("the Ekle panel", () => {
         needs_you: true,
       },
     ]);
-    expect(await screen.findByText("seni bekliyor")).toBeTruthy();
+    // The row says it, and the result's figure says it too (the same words, on purpose).
+    const said = await screen.findAllByText("sizi bekliyor");
+    expect(said.some((e) => e.closest("[data-file]") !== null)).toBe(true);
     // Ayrıldı is the step that waits for the person: two done, none moving.
     expect(stepsOf("Örnek belirsiz.docx")).toEqual(["done", "done", "next", "next"]);
     await new Promise((r) => setTimeout(r, 80));
@@ -1575,7 +1577,7 @@ describe("the preflight", () => {
     });
   });
 
-  it("tells still to go are stopped by Durdur, the page asks before leaving, Temizle waits", async () => {
+  it("tells still to go are stopped by Durdur, and the page asks before leaving", async () => {
     const files = Array.from({ length: 12 }, (_, i) => file(`Örnek bekleyen kopya ${i}.txt`));
     for (const f of files) server.has.add(await shaOf(f.name));
     server.tellDelay = 40;
@@ -1583,13 +1585,12 @@ describe("the preflight", () => {
     mount();
     await pick(user, "Dosya seç", [...files, file("Örnek yeni.txt")]);
     await waitFor(() => expect(server.tellCalls).toBeGreaterThan(0));
-    // Calls are still to go: the page asks, the panel says so and offers Durdur, Temizle is not there.
+    // Calls are still to go: the page asks, the panel says so and offers Durdur.
     expect(store.snapshot().items.some((i) => i.telling === true)).toBe(true);
     const leave = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(leave);
     expect(leave.defaultPrevented).toBe(true);
-    expect(screen.getByText(/dosya Beyne bildiriliyor, Temizle bunu bekler/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Temizle" })).toBeNull();
+    expect(screen.getByText(/dosya Beyne bildiriliyor/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Tümünü durdur" }));
     await new Promise((r) => setTimeout(r, 200));
     // The calls not yet sent were never sent; the lines stay seen; nothing keeps the page.
@@ -1600,7 +1601,6 @@ describe("the preflight", () => {
     const after = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(after);
     expect(after.defaultPrevented).toBe(false);
-    expect(await screen.findByRole("button", { name: "Temizle" })).toBeTruthy();
   });
 
   it("a tell the Brain answers with an upload (the file is gone from it) goes on in parts", async () => {
