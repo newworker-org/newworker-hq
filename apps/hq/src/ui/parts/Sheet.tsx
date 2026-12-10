@@ -44,9 +44,7 @@ export function Sheet({
       className={`${contained ? "absolute top-0 bottom-0" : "fixed top-(--bar-h) bottom-8"} right-0 flex w-[400px] flex-col border-l border-grey-2 bg-night ${LAYER.float} slide-in-right`}
     >
       <header className="relative flex h-12 flex-none items-center gap-2 border-b border-grey-2 px-3">
-        {onBack && (
-          <Button kind="icon" size="S" icon="back" label="Geri" onPress={onBack} />
-        )}
+        {onBack && <Button kind="icon" size="S" icon="back" label="Geri" onPress={onBack} />}
         <div className="min-w-0 flex-1">
           <p className="lbl text-grey-5">{kind}</p>
           <p className="truncate font-medium">{title}</p>
