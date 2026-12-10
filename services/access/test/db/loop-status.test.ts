@@ -58,7 +58,9 @@ describe("loop status", () => {
     await asOwner(
       `insert into run_step (task_id, n, brain_id, worker, kind, verb, target, state, error, reason)
        values ($1, 1, $2, $3, 'tool', 'read', $4, 'ok', null, null),
-              ($5, 1, $2, $3, 'tool', 'read', $4, 'failed', $6, 'timeout')`,
+              ($5, 1, $2, $3, 'tool', 'read', $4, 'failed', $6, 'timeout'),
+              ($5, 2, $2, $3, 'note', 'failed', 'round pass 1 PLAN', 'failed',
+               'The worker''s code failed: Error: The file gate answered 502. ' || $6, null)`,
       [done, brain, w, secrets[1], failed, secrets[3]],
     );
   });
@@ -88,6 +90,11 @@ describe("loop status", () => {
     expect(beat?.secondsSince).toBeLessThan(60);
     const failed = s.failed.find((f) => f.worker === w);
     expect(failed?.reason).toBe("timeout");
+    expect(failed?.errorClass).toBe("Error file_gate_502");
+    expect(failed?.steps).toEqual([
+      { verb: "failed", kind: "note", state: "failed", target: "round pass 1 PLAN" },
+      { verb: "read", kind: "tool", state: "failed", target: null },
+    ]);
     expect(s.failed.length).toBeLessThanOrEqual(5);
   });
 

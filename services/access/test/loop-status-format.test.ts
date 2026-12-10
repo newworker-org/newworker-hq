@@ -1,8 +1,8 @@
 // The text of pnpm loop:status: counts and times in, plain lines out. No database here.
 
 import { describe, expect, it } from "vitest";
-import { age, code, statusLines } from "../src/cli/loop-status.js";
-import type { LoopStatus } from "../src/data/status.js";
+import { age, code, errorWords, statusLines } from "../src/cli/loop-status.js";
+import { errorClass, type LoopStatus, safeTarget } from "../src/data/status.js";
 
 const empty: LoopStatus = {
   beatWindowSeconds: 300,
@@ -51,7 +51,19 @@ describe("loop status lines", () => {
       oldestRunning: { ageSeconds: 30, leaseRanOut: true },
       createdLastHour: 4,
       endedLastHour: 2,
-      failed: [{ worker: "reader", ageSeconds: 90, reason: "timeout" }],
+      failed: [
+        {
+          worker: "reader",
+          kind: "work",
+          ageSeconds: 90,
+          reason: "timeout",
+          errorClass: "Error file_gate_411",
+          steps: [
+            { verb: "failed", kind: "note", state: "failed", target: null },
+            { verb: "queued", kind: "note", state: "ok", target: "round pass 1" },
+          ],
+        },
+      ],
       files: { states: [{ state: "queued", count: 3 }], oldestQueuedSeconds: 125 },
       rounds: { states: [{ state: "running", count: 1 }], oldestOpenSeconds: 61 },
     }).join("\n");
@@ -61,7 +73,11 @@ describe("loop status lines", () => {
     expect(text).toContain("queued: 3, 2 due now, the oldest due one is 2 min 5 s old");
     expect(text).toContain("its lease has run out");
     expect(text).toContain("made in the last hour: 4");
-    expect(text).toContain("reader: 1 min 30 s ago, reason timeout");
+    expect(text).toContain(
+      "reader (work): 1 min 30 s ago, reason timeout, error Error file_gate_411",
+    );
+    expect(text).toContain("    step: failed, note, failed");
+    expect(text).toContain("    step: queued, note, ok, round pass 1");
     expect(text).toContain("the oldest waiting is 2 min 5 s old");
     expect(text).toContain("the oldest open one is 1 min 1 s old");
   });
@@ -70,12 +86,51 @@ describe("loop status lines", () => {
     const text = statusLines({
       ...empty,
       beats: [{ worker: "Örnek Şirket A.Ş.", rows: 1, secondsSince: 1 }],
-      failed: [{ worker: "Örnek dosya.pdf", ageSeconds: 1, reason: "Örnek: dosya açılamadı" }],
+      failed: [
+        {
+          worker: "Örnek dosya.pdf",
+          kind: "Örnek tür",
+          ageSeconds: 1,
+          reason: "Örnek: dosya açılamadı",
+          errorClass: "Örnek hata",
+          steps: [{ verb: "Örnek", kind: "Örnek", state: "Örnek", target: null }],
+        },
+      ],
     }).join("\n");
     expect(text).not.toContain("Örnek");
     expect(text).toContain("reason other");
+    expect(text).toContain("error other");
     expect(code(null)).toBe("no code");
     expect(code("hash_mismatch")).toBe("hash_mismatch");
+  });
+
+  it("sorts an error into a fixed code and never passes its text", () => {
+    expect(errorClass("The worker's code failed: Error: The file gate answered 411.", null)).toBe(
+      "Error file_gate_411",
+    );
+    expect(
+      errorClass(
+        "The worker's code failed: Error: the plan named no question with a query the code could keep",
+        null,
+      ),
+    ).toBe("Error plan_kept_no_question");
+    expect(errorClass("The worker's code failed: TypeError: fetch failed", null)).toBe(
+      "TypeError fetch_failed",
+    );
+    expect(errorClass("The worker's code failed: error: permission denied for table x", null)).toBe(
+      "DatabaseError database",
+    );
+    expect(
+      errorClass("The worker's code failed: Error: Örnek Şirket ornek.example.com", null),
+    ).toBe("Error other");
+    expect(
+      errorClass(null, "Taken 3 times and its runner stopped each time; not taken again."),
+    ).toBe("taken_too_often");
+    expect(errorClass(null, null)).toBe("no error written");
+    expect(errorClass("Örnek gizli metin", "Örnek not")).toBe("other");
+    expect(safeTarget("round pass 2 PICK")).toBe("round pass 2 PICK");
+    expect(safeTarget("Örnek arama sorgusu")).toBeNull();
+    expect(errorWords("Örnek hata")).toBe("other");
   });
 
   it("writes ages in plain words", () => {

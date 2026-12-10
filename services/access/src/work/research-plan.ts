@@ -640,7 +640,15 @@ export function researchPlan(
         maxQuestions,
       );
       if (planned.length === 0) {
-        throw new Error("the plan named no question with a query the code could keep");
+        // Thread J: a plan with no question the code could keep is the model's reply, not a fault of the code: the
+        // round ends failed with "bad_reply", so Geçmiş says "modelin yanıtı okunamadı" (it threw before).
+        return {
+          handover: "Stopped: the plan named no question with a query the code could keep.",
+          failed: {
+            reason: "bad_reply",
+            why: "the plan named no question with a query the code could keep",
+          },
+        };
       }
     } else {
       const closed = await round.closed([...asked.values()]);
