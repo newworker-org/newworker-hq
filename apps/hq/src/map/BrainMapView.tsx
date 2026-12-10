@@ -25,6 +25,7 @@ import { TRUST_WORD } from "../ui/wordlist.js";
 import type { MapHandle } from "./BrainMap.js";
 import { bind, factDots } from "./bind.js";
 import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
+import { MANY_TOPICS, REST_LINKS } from "./links.js";
 import {
   type Colouring,
   FRESH_BG,
@@ -99,11 +100,31 @@ export function BrainMapView({ map: whole, view, end }: Props) {
   // The thing sheet is open for the selected thing: the card gives way, the dot stays selected.
   const [sheet, setSheet] = useState(false);
   const [turning, setTurning] = useState(() => !reducedMotion() && turnSaved());
-  const [layers, setLayersState] = useState<Layers>(savedLayers);
+  const [saved, setLayersState] = useState<Layers>(savedLayers);
+  // Above 300 listed topics the Map opens with topics only (part 13). That is this Brain's opening
+  // look, not the person's choice: it is never saved, and a press on the switch overrides it here.
+  // Listed: the topics the read names one by one (not the ones it only counts as a rest).
+  const big = map.things.length > MANY_TOPICS;
+  const [topicsHere, setTopicsHere] = useState<boolean | null>(null);
+  const brainSlug = whole.brain.slug;
+  useEffect(() => {
+    void brainSlug;
+    setTopicsHere(null);
+  }, [brainSlug]);
+  const layers: Layers = useMemo(
+    () => ({ ...saved, topicsOnly: topicsHere ?? (saved.topicsOnly || big) }),
+    [saved, topicsHere, big],
+  );
   const [colouring, setColouringState] = useState<Colouring>(savedColouring);
   const setLayers = (next: Layers) => {
-    setLayersState(next);
-    saveLayers(next);
+    if (next.topicsOnly !== layers.topicsOnly) setTopicsHere(next.topicsOnly);
+    // Only a press on the switch itself is saved as the person's choice.
+    const keep = {
+      ...next,
+      topicsOnly: next.topicsOnly !== layers.topicsOnly ? next.topicsOnly : saved.topicsOnly,
+    };
+    setLayersState(keep);
+    saveLayers(keep);
   };
   const setColouring = (next: Colouring) => {
     setColouringState(next);
@@ -404,7 +425,7 @@ export function BrainMapView({ map: whole, view, end }: Props) {
                       ))}
                       {rest > 0 && (
                         <li className="num py-1 pr-2.5 pl-3 text-grey-5">
-                          ve {fmt(rest)} alt grup daha
+                          ve {fmt(rest)} konu daha
                         </li>
                       )}
                     </ul>
@@ -488,12 +509,15 @@ export function BrainMapView({ map: whole, view, end }: Props) {
                   current: layers.names === value,
                   onPick: () => setLayers({ ...layers, names: value }),
                 })),
-                {
-                  label: "Bağ çizgileri",
-                  on: layers.ties,
-                  divider: true,
-                  onPick: () => setLayers({ ...layers, ties: !layers.ties }),
-                },
+                // A Brain with no link: the switch is off and cannot be pressed (part 13).
+                placed.ties.length === 0
+                  ? { label: "Bağ çizgileri", on: false, divider: true, closed: "bağ yok" }
+                  : {
+                      label: "Bağ çizgileri",
+                      on: layers.ties,
+                      divider: true,
+                      onPick: () => setLayers({ ...layers, ties: !layers.ties }),
+                    },
                 {
                   label: "Bilinmeyenler",
                   on: layers.holes,
@@ -560,6 +584,15 @@ export function BrainMapView({ map: whole, view, end }: Props) {
             </svg>
           );
         })()}
+
+      {/* Past 300 links, only the strongest are drawn at rest, and the key says so (part 13). */}
+      {layers.ties && placed.ties.length > REST_LINKS && (
+        <p
+          className={`absolute left-gutter z-10 text-num text-grey-5 ${colouring === "tazelik" ? "bottom-[72px]" : "bottom-12"}`}
+        >
+          {fmt(REST_LINKS)} / {fmt(Math.max(map.total.ties, placed.ties.length))} bağ gösteriliyor
+        </p>
+      )}
 
       {/* Tazelik's key, over the size chart: what each shade means. */}
       {colouring === "tazelik" && (

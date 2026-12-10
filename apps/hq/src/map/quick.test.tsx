@@ -127,6 +127,18 @@ describe("the quick card", () => {
     expect(within(card).getByRole("button", { name: "Ayrıntı" })).toBeTruthy();
   });
 
+  it("counts each linked topic once: the head, the list and its rest agree (part 13)", async () => {
+    openMap();
+    await waitFor(() => expect(drawn.events).not.toBeNull());
+    drawn.events?.select(kimya.dot);
+    const card = await screen.findByRole("region", { name: "Örnek Kimya" });
+    const list = within(card).getByRole("list", { name: "Bağlı olduğu" });
+    const rows = within(list).getAllByRole("button").length;
+    const more = Number(/ve (\d+) konu daha/.exec(list.textContent ?? "")?.[1] ?? 0);
+    expect(card.textContent).toContain(`${kimya.ties} bağ`);
+    expect(rows + more).toBe(kimya.ties);
+  });
+
   it("gives ten different small dots of one topic ten different facts", async () => {
     openMap();
     await waitFor(() => expect(drawn.events).not.toBeNull());
