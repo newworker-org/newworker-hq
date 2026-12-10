@@ -1,7 +1,5 @@
 // What a search gives back, whichever engine made it.
 
-import type { Engine } from "./config.js";
-
 export type SearchResult = {
   rank: number;
   title: string;
@@ -19,8 +17,6 @@ export type SearchOptions = {
   /** Two letters. "en" for a foreign source. */
   lang?: string;
 };
-
-export type SearchWhere = { country: string; lang: string; engine: Engine };
 
 /** One line a result takes in the text of a lookup record: rank, title, address, date, snippet. */
 export function resultLine(r: SearchResult): string {

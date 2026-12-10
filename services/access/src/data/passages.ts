@@ -51,8 +51,6 @@ export const meaningIndexName = (brainId: string) =>
 
 /** The most passages one fetch hands to the trim. Trimming to PASSAGES_ANSWERED (work/passages.ts) is the worker's. */
 export const PASSAGE_FETCH_CAP = 100;
-/** The longest text of each passage sent (call: coordinator, S1). How many go is PASSAGES_ANSWERED, work/passages.ts. */
-export const PASSAGE_WINDOW = 1000;
 
 export type PacketPassage = {
   id: string;

@@ -6,8 +6,6 @@
 // 200,000-fact Brain, and most words in a few dozen. A fact has about 14 such words, split between
 // its statement and its quote.
 
-import { fold } from "../work/fold.js";
-
 export const VOCABULARY = 60_000;
 export const SPREAD_EXPONENT = 0.8;
 
@@ -71,14 +69,6 @@ export function drawRank(next: () => number): number {
   }
   return lo + 1;
 }
-
-/** How many facts of `facts` should hold the word of this rank, on average (14 words a fact). */
-export function expectedDf(rank: number, facts: number): number {
-  const c = table();
-  const p = rank ** -SPREAD_EXPONENT / (c[VOCABULARY - 1] ?? 1);
-  return facts * (1 - (1 - p) ** WORDS_PER_FACT);
-}
-const WORDS_PER_FACT = 14;
 
 // ---------- the Brain ----------
 
@@ -372,9 +362,6 @@ export function makeNoMatch(count: number): { names: string[]; words: string[] }
   ];
   return Array.from({ length: count }, (_, i) => list[i % list.length] as (typeof list)[number]);
 }
-
-/** The words of a question, folded the way the search folds them (for counting). */
-export const foldWords = (words: string[]) => words.map(fold);
 
 // ---------- the numbers of a run ----------
 
