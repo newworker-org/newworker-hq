@@ -231,20 +231,22 @@ describe("meaning pass: exact and with a Brain's own index (B2)", () => {
 
   it("6. the settings last for the transaction only", async () => {
     if (!supported) return;
-    const r = await search(big.brain, FULL, { exactUnder: 0 });
+    const r = await search(big.brain, FULL, { exactUnder: 0, maxScanTuples: 12_345, efSearch: 77 });
     expect(r.setting).toBe("strict_order");
-    // The next piece of work, on any connection of the pool, starts without it.
+    // The next piece of work, on any connection of the pool, starts without them: each of the three is back at the
+    // server's own value (source "default"; a setting left over from the search would say "session"). Not "off":
+    // pgvector 1.0 (Dec 2026) made strict_order the default of hnsw.iterative_scan, so the value alone proves nothing.
     for (let i = 0; i < 12; i++) {
-      const s = await work(
-        pool,
-        async (tx) =>
-          (
-            await tx.query<{ v: string | null }>(
-              "select current_setting('hnsw.iterative_scan', true) as v",
-            )
-          )[0]?.v ?? null,
+      const rows = await work(pool, (tx) =>
+        tx.query<{ name: string; setting: string; source: string; pid: number }>(
+          `select name, setting, source, pg_backend_pid() as pid from pg_settings
+            where name in ('hnsw.iterative_scan', 'hnsw.ef_search', 'hnsw.max_scan_tuples') order by name`,
+        ),
       );
-      expect(s === null || s === "" || s === "off").toBe(true);
+      const left = rows.filter((x) => x.source !== "default");
+      expect(left, `piece ${i}: ${JSON.stringify(rows)}`).toEqual([]);
+      expect(rows.map((x) => x.setting)).not.toContain("12345");
+      expect(rows.map((x) => x.setting)).not.toContain("77");
     }
   });
 });
