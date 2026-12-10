@@ -6,11 +6,10 @@ import { Mark } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { Count } from "../ui/parts/Chip.js";
 import { Picker } from "../ui/parts/Picker.js";
-import { StepFlowPanel } from "../ui/parts/StepFlow.js";
 import { type Colour, LINE_BG, Swatch } from "../ui/parts/Swatch.js";
 import { Tabs } from "../ui/parts/Tabs.js";
 import { NeedsMark } from "../waiting/Item.js";
-import { FLOWS } from "./flows.js";
+import { FlowSample } from "./flows.js";
 import { RECENT, type Seat, sampleBrains, TABS_BRAIN, TABS_HOUSE } from "./samples.js";
 
 export type Place = "house" | "ours" | "public" | "biz" | "onlar" | "person" | "guest";
@@ -223,7 +222,7 @@ export function DropSample({
 }) {
   return (
     <div
-      className={`relative w-[720px] border border-grey-2 bg-night ${state === "dropped" ? "h-[520px]" : "h-[220px]"}`}
+      className={`relative border border-grey-2 bg-night ${state === "dropped" ? "h-[784px] w-[1240px]" : "h-[220px] w-[720px]"}`}
     >
       <p className="p-3 text-grey-5">Sayfa</p>
       {state === "over" && (
@@ -242,11 +241,7 @@ export function DropSample({
       )}
       {state === "dropped" && (
         <div className="absolute top-1/2 left-1/2 -translate-1/2">
-          <StepFlowPanel
-            {...FLOWS[house ? "ekle-house" : "ekle-brain"]}
-            contained
-            start={{ at: house ? 0 : 0, values: {} }}
-          />
+          <FlowSample flow="ekle" state="step-1" />
         </div>
       )}
     </div>
