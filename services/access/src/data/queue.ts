@@ -21,6 +21,7 @@ import {
 } from "@hq/contracts";
 import { z } from "zod";
 import { ChangeRefusal, decideSet } from "./changes.js";
+import { answeredItem } from "./jobs.js";
 import { decideMatch } from "./match.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -698,6 +699,8 @@ export async function decideItem(
     ],
   );
   if (closed.length !== 1) throw new QueueRefusal("already_decided");
+  // A step that waited for a person on this item goes on (migration 0040; data/jobs.ts).
+  await answeredItem(tx, item.id);
   return lineById(tx, item.id);
 }
 

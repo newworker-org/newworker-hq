@@ -33,8 +33,9 @@ export async function archiveBrain(tx: Tx, slug: string, personId: string): Prom
   await tx.query("update brain set life = 'archived' where id = $1", [brain.id]);
   const stopped = await tx.query<{ n: number }>(
     `with s as (
-       update task set state = 'stopped', handover = $2, lease_until = null
-       where brain_id = $1 and state in ('queued', 'waiting')
+       update task set state = 'stopped', handover = $2, lease_until = null, stop_reason = 'brain',
+                       wait_reason = null, wait_since = null, wait_until = null, wait_item = null
+       where brain_id = $1 and state in ('queued', 'waiting', 'person')
        returning 1
      )
      select count(*)::int as n from s`,

@@ -212,6 +212,34 @@ export async function archiveRound(deps: {
   }
 }
 
+const waitsLast = new WeakMap<object, number>();
+/** The sweep of waits that ran out (migration 0040) runs at most this often, at most this many steps a sweep. */
+export const WAITS_EVERY_MS = 60_000;
+
+/**
+ * A step that waited for a person past its wait_until stops ("Durdu", reason wait_expired; data/jobs.ts). Like the
+ * archive round: at most once in WAITS_EVERY_MS, and a failure is logged and tried again on the next one.
+ */
+export async function expiredWaitsRound(deps: {
+  data: Pick<Data, "jobs">;
+  clock: Clock;
+  log: (line: string) => void;
+}): Promise<number> {
+  const now = deps.clock.now().getTime();
+  if (now - (waitsLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) < WAITS_EVERY_MS) return 0;
+  waitsLast.set(deps.data, now);
+  try {
+    const ended = await deps.data.jobs.endExpiredWaits();
+    if (ended > 0) deps.log(`waits that ran out: ${ended} steps stopped`);
+    return ended;
+  } catch (cause) {
+    deps.log(
+      `the round of waits that ran out failed, the next one tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+    return 0;
+  }
+}
+
 const pausedLast = new WeakMap<object, Map<string, number>>();
 const pausedRoundLast = new WeakMap<object, number>();
 /** The read of paused workers runs at most this often; each worker's note stays at most once in WAIT_NOTE_MS. */

@@ -322,7 +322,7 @@ export async function roundLookups(
   });
 }
 
-/** Tasks of the round, other than its root, that are queued, running or waiting. */
+/** Tasks of the round, other than its root, that are queued, running, waiting, or waiting for a person (0040). */
 export async function roundOpenTasks(tx: Tx, rootId: string): Promise<number> {
   const rows = await tx.query<{ n: number }>(
     `with recursive root as (select id, brain_id, created_at from task where id = $1),
@@ -332,7 +332,7 @@ export async function roundOpenTasks(tx: Tx, rootId: string): Promise<number> {
             select t.id from task t, root, r
              where t.parent_id = r.id and t.brain_id = root.brain_id and t.created_at >= root.created_at)
      select count(*)::int as n from r join task t on t.id = r.id
-      where t.id <> $1 and t.state in ('queued', 'running', 'waiting')`,
+      where t.id <> $1 and t.state in ('queued', 'running', 'waiting', 'person')`,
     [rootId],
   );
   return rows[0]?.n ?? 0;

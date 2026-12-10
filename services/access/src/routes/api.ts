@@ -93,6 +93,7 @@ import { rawKey, upKey } from "../storage-keys.js";
 import { readLoopCard } from "../work/card.js";
 import { archiveRoutes } from "./archive.js";
 import { changeRoutes } from "./changes.js";
+import { jobRoutes } from "./jobs.js";
 import { linkRoutes } from "./links.js";
 import { packageRoutes } from "./package.js";
 import { privacyRoutes } from "./privacy.js";
@@ -314,6 +315,7 @@ export function apiRoutes(platform: Platform, data: Data) {
   api.route("/", privacyRoutes(platform, data));
   api.route("/", sectionRoutes(platform, data));
   api.route("/", workerRoutes(platform, data));
+  api.route("/", jobRoutes(data));
   api.route("/", archiveRoutes(platform, data));
   api.route("/", packageRoutes(platform, data));
 
