@@ -1,0 +1,191 @@
+// Menu: the account menu, "…", "Daha ⌄" (design/README.md 11.4). Rows S 24, 240 to 400 wide, at
+// most 12 rows in sight, then a search box first. Opens on press, under its button, in 180.
+// Copies Linear: the mouse and the keys light the same row; Esc closes and gives the focus back.
+// Built on Base UI's Menu. `MenuRows` is the same popup drawn in place, for the bench.
+
+import { Menu as Base } from "@base-ui/react/menu";
+import { type ComponentProps, useState } from "react";
+import { Icon } from "../../shell/icons.js";
+import { LAYER } from "../layers.js";
+import { look, press, type State, stateAttrs } from "./state.js";
+
+/** One row of a menu or picker: S 24. Lit the same for the mouse and the keys (data-highlighted). */
+export function MenuRow({
+  current = false,
+  lit = false,
+  children,
+  className = "",
+  ...rest
+}: ComponentProps<"div"> & { current?: boolean; lit?: boolean }) {
+  return (
+    <div
+      {...rest}
+      data-lit={lit || undefined}
+      aria-current={current || undefined}
+      className={`relative flex h-6 cursor-pointer items-center gap-2 px-3 whitespace-nowrap text-grey-6 outline-none data-[highlighted]:bg-grey-2 data-[highlighted]:text-paper data-[lit]:bg-grey-2 data-[lit]:text-paper aria-[current]:text-paper ${className}`}
+    >
+      {current && (
+        <i aria-hidden="true" className="absolute top-0 bottom-0 left-0 w-0.5 bg-paper" />
+      )}
+      {children}
+    </div>
+  );
+}
+
+/** The popup's box: 240 to 400 wide, 12 rows of 24 in sight, then it scrolls. */
+export const popupBox =
+  "min-w-[240px] max-w-[400px] border border-grey-2 bg-night py-1 outline-none rise-in";
+
+export type MenuItem = { label: string; onPick?: () => void; current?: boolean };
+
+/** The trigger's look: a quiet S or M button, or the "…" icon. */
+const trigger = `lbl inline-flex h-8 flex-none cursor-pointer items-center gap-1 border border-grey-3 px-3 text-grey-6 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 data-[popup-open]:bg-grey-2 data-[popup-open]:text-paper ${look.motion} ${look.focus}`;
+
+export function Menu({
+  label,
+  items,
+  dots = false,
+  force,
+}: {
+  /** The trigger's word ("Daha"), or the name read out for "…". */
+  label: string;
+  items: MenuItem[];
+  /** The "…" trigger. */
+  dots?: boolean;
+  force?: State;
+}) {
+  const [query, setQuery] = useState("");
+  const many = items.length > 12;
+  const shown = many
+    ? items.filter((item) =>
+        item.label.toLocaleLowerCase("tr").includes(query.toLocaleLowerCase("tr")),
+      )
+    : items;
+  return (
+    <Base.Root onOpenChange={(open) => open || setQuery("")}>
+      <Base.Trigger
+        data-part="menu"
+        {...stateAttrs("rest", force)}
+        aria-label={dots ? label : undefined}
+        onPointerDown={press.onPointerDown}
+        className={`${trigger} ${dots ? "w-8 justify-center border-transparent px-0" : ""}`}
+      >
+        {dots ? "…" : label}
+        {!dots && <Icon name="down" size={14} />}
+      </Base.Trigger>
+      <Base.Portal>
+        <Base.Positioner sideOffset={4} align="start" className={LAYER.menu}>
+          <Base.Popup className={popupBox}>
+            {many && <MenuSearch focus value={query} onChange={setQuery} />}
+            <div className="max-h-[288px] overflow-y-auto">
+              {shown.length === 0 ? (
+                <p className="flex h-6 items-center px-3 text-grey-5">Bulunamadı</p>
+              ) : (
+                shown.map((item) => (
+                  <Base.Item
+                    key={item.label}
+                    onClick={item.onPick}
+                    render={<MenuRow current={item.current}>{item.label}</MenuRow>}
+                  />
+                ))
+              )}
+            </div>
+          </Base.Popup>
+        </Base.Positioner>
+      </Base.Portal>
+    </Base.Root>
+  );
+}
+
+/** The search box at the top of a long menu or picker: typing filters. */
+export function MenuSearch({
+  value,
+  onChange,
+  onKeyDown,
+  focus = false,
+}: {
+  /** Take the focus when it appears (a real popup), not on the bench. */
+  focus?: boolean;
+  value: string;
+  onChange: (value: string) => void;
+  onKeyDown?: ComponentProps<"input">["onKeyDown"];
+}) {
+  return (
+    <div className="flex h-8 items-center gap-2 border-b border-grey-2 px-3 text-grey-5">
+      <Icon name="search" size={14} />
+      <input
+        // biome-ignore lint/a11y/noAutofocus: the search box is where a long menu starts.
+        autoFocus={focus}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          // The menu's own keys (↑ ↓ Enter Esc) still reach it; letters stay in the box.
+          if (event.key.length === 1) event.stopPropagation();
+          onKeyDown?.(event);
+        }}
+        placeholder="Ara"
+        aria-label="Ara"
+        className="h-full min-w-0 flex-1 bg-transparent text-paper outline-none"
+      />
+    </div>
+  );
+}
+
+/** The open popup drawn in place, for the bench: a row lit by the mouse or the keys, the current one marked. */
+export function MenuRows({
+  items,
+  lit,
+  search,
+  empty = false,
+}: {
+  items: MenuItem[];
+  lit?: number;
+  search?: string;
+  empty?: boolean;
+}) {
+  return (
+    <div data-part="menu-open" className={`${popupBox} w-[240px]`}>
+      {search !== undefined && (
+        <div className="flex h-8 items-center gap-2 border-b border-grey-2 px-3 text-grey-5">
+          <Icon name="search" size={14} />
+          <span className={search ? "text-paper" : ""}>{search || "Ara"}</span>
+        </div>
+      )}
+      {empty ? (
+        <p className="flex h-6 items-center px-3 text-grey-5">Bulunamadı</p>
+      ) : (
+        items.map((item, i) => (
+          <MenuRow key={item.label} lit={i === lit} current={item.current}>
+            {item.label}
+          </MenuRow>
+        ))
+      )}
+    </div>
+  );
+}
+
+/** A row that picks one of a short list (the bench's parts list): a MenuRow that is a button. */
+export function PickRow({
+  current,
+  onPick,
+  children,
+}: {
+  current: boolean;
+  onPick: () => void;
+  children: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-current={current || undefined}
+      onPointerDown={press.onPointerDown}
+      onClick={onPick}
+      className={`relative flex h-6 w-full cursor-pointer items-center px-3 text-left whitespace-nowrap text-grey-6 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 aria-[current]:bg-grey-2 aria-[current]:text-paper ${look.motion} ${look.focus} -outline-offset-2`}
+    >
+      {current && (
+        <i aria-hidden="true" className="absolute top-0 bottom-0 left-0 w-0.5 bg-paper" />
+      )}
+      {children}
+    </button>
+  );
+}

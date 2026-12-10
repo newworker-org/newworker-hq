@@ -258,3 +258,69 @@
     animation: none;
   }
 }
+
+/* ---------- the parts (ui/parts/, design/README.md section 11.3) ----------
+   A part shows a state for one of two reasons: it happens (the pointer is over it, it is pressed,
+   the keyboard put the focus on it), or the bench forces it (data-force, only /bench sets it).
+   These three variants read both, so a forced cell looks exactly like the real thing. */
+@custom-variant hov {
+  &:not([data-force]):hover,
+  &[data-force="hover"] {
+    @slot;
+  }
+}
+/* Pressed: :active, and data-pressed set on pointerdown (ui/parts/press.ts), in the same frame. */
+@custom-variant prs {
+  &:not([data-force]):active,
+  &:not([data-force])[data-pressed],
+  &[data-force="pressed"] {
+    @slot;
+  }
+}
+/* Focus from the keyboard only: 2 px paper, 2 px outside. Never yellow. */
+@custom-variant kfoc {
+  &:not([data-force]):focus-visible,
+  &[data-force="focus"] {
+    @slot;
+  }
+}
+
+/* Loading: a 1 px line drawn once along the bottom edge, left to right, in 320. It stays until the
+   answer. Once, never a loop. */
+@keyframes nw-draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+@utility draw-line {
+  transform-origin: left;
+  animation: nw-draw var(--nw-panel) var(--nw-ease) 1 both;
+}
+
+/* A panel, sheet, window or dialog comes in once, in 320 (closing is 180). */
+@keyframes nw-in-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+@utility slide-in-right {
+  animation: nw-in-right var(--nw-panel) var(--nw-ease) 1 both;
+}
+@keyframes nw-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@utility rise-in {
+  animation: nw-in var(--nw-panel) var(--nw-ease) 1 both;
+}
+
+/* The bench's "Yavaş": every motion five times slower, to judge it by eye (section 11.6). The
+   numbers are the three token speeds above, times five. Only /bench puts this class on. */
+@utility slow-motion {
+  --nw-fast: calc(180ms * 5);
+  --nw-panel: calc(320ms * 5);
+  --nw-sign: calc(420ms * 5);
+  --default-transition-duration: var(--nw-fast);
+}
