@@ -1,10 +1,12 @@
 // Task T6, lane B: the loop takes no task of an archived Brain, and its round stops what lands there after the
 // archive. Its own Brains and workers, made-up Örnek data; this database is shared with other test files.
 
+import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import { work } from "../../src/data/tx.js";
 import { nodePool } from "../../src/platform/node.js";
+import type { DbClient, DbPool } from "../../src/platform/types.js";
 import { ARCHIVE_BATCH, ARCHIVE_EVERY_MS, archiveRound } from "../../src/work/loop.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
@@ -59,11 +61,15 @@ const row = async (id: string) =>
   )[0];
 
 /** Only this file's tasks are stopped: other files' archived Brains are left alone. */
-function stopsIn(brains: string[], calls: { n: number }): Pick<Data, "stopArchivedTasks"> {
+function stopsIn(
+  brains: string[],
+  calls: { n: number },
+  on: DbPool = pool,
+): Pick<Data, "stopArchivedTasks"> {
   return {
     stopArchivedTasks: async (limit: number) => {
       calls.n += 1;
-      const ids = await work(pool, (tx) =>
+      const ids = await work(on, (tx) =>
         tx.query<{ id: string }>(
           `update task set state = 'stopped', handover = 'brain archived', lease_until = null
             where id in (select t.id from task t join brain b on b.id = t.brain_id
@@ -77,6 +83,42 @@ function stopsIn(brains: string[], calls: { n: number }): Pick<Data, "stopArchiv
       return ids.map((r) => r.id);
     },
   };
+}
+
+type Work = { statements: number; tables: { relname: string; read: number; written: number }[] };
+
+/**
+ * WORK, not time (task 3.3, as file-level.test.ts): a pool whose every transaction runs on a connection of its
+ * own and records, just before its commit, the rows it read and wrote in each table (pg_stat_xact_user_tables,
+ * triggers included), and the statements sent. A fresh connection, because a pooled backend's "xact" counts can
+ * still hold the pending counts of its earlier transactions. Rows are work: the machine's speed does not move them.
+ */
+function countingPool(into: Work[]): DbPool {
+  return {
+    connect: async () => {
+      const own = new pg.Client({ connectionString: ACCESS_URL });
+      await own.connect();
+      const seen: Work = { statements: 0, tables: [] };
+      return {
+        query: async (sql: string, v?: unknown[]) => {
+          if (sql === "commit") {
+            seen.tables = (
+              await own.query<{ relname: string; read: number; written: number }>(
+                `select relname::text, (coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0))::int as read,
+                        (n_tup_ins + n_tup_upd + n_tup_del)::int as written
+                   from pg_stat_xact_user_tables where seq_tup_read + coalesce(idx_tup_fetch, 0) + n_tup_ins
+                        + n_tup_upd + n_tup_del > 0 order by relname`,
+              )
+            ).rows;
+            into.push(seen);
+          }
+          seen.statements += 1;
+          return own.query(sql, v);
+        },
+        release: () => void own.end(),
+      } as DbClient;
+    },
+  } as DbPool;
 }
 
 describe("an archived Brain in the loop (T6)", () => {
@@ -149,7 +191,7 @@ describe("an archived Brain in the loop (T6)", () => {
   });
 
   let scaleBrains: string[] = [];
-  it("at scale: one round stops 500 of 10,000 under 200 ms; the take's statement stays under 20 ms", async () => {
+  it("at scale: one round stops 500 of 10,000 in one statement that reads only those rows; the take's statement stays under 20 ms", async () => {
     const w = await worker();
     const plant = (brains: string[], n: number) =>
       asOwner(
@@ -214,24 +256,42 @@ describe("an archived Brain in the loop (T6)", () => {
       expect(take).toBeLessThan(200);
 
       const calls = { n: 0 };
+      const counted: Work[] = [];
       const t0 = performance.now();
       const stopped = await archiveRound({
-        data: stopsIn(gone, calls),
+        data: stopsIn(gone, calls, countingPool(counted)),
         clock: new TestClock(),
         log: () => {},
       });
       const round = performance.now() - t0;
       // The data's own statement, over every archived Brain of the database.
       const t1 = performance.now();
-      const own = (await data.stopArchivedTasks(ARCHIVE_BATCH)).length;
+      const own = (await createData(countingPool(counted)).stopArchivedTasks(ARCHIVE_BATCH)).length;
       const ownMs = performance.now() - t1;
       console.log(
-        `T6 scale: archiveRound stopped ${stopped} in ${round.toFixed(1)} ms; the data's statement ${own} in ${ownMs.toFixed(1)} ms`,
+        `T6 scale: archiveRound stopped ${stopped} in ${round.toFixed(1)} ms; the data's statement ${own} in ${ownMs.toFixed(1)} ms; work ${JSON.stringify(counted)}`,
       );
       expect(stopped).toBe(500);
       expect(own).toBe(500);
-      expect(round).toBeLessThan(200);
-      expect(ownMs).toBeLessThan(200);
+      // The round makes one call; each stop is one transaction that writes the 500 tasks it stops and nothing else.
+      // The time is printed only: in CI the round once took 273 ms against 200 while its statement, run again right
+      // after on the next 500, took 11 ms (the first visit to fresh rows). The rows read are the measure instead.
+      expect(calls.n).toBe(1);
+      expect(counted, JSON.stringify(counted)).toHaveLength(2);
+      for (const c of counted) {
+        const task = c.tables.find((t) => t.relname === "task") ?? { read: 0, written: 0 };
+        expect(task.written, JSON.stringify(c)).toBe(500);
+        // Begin, the role, the one update, commit.
+        expect(c.statements, JSON.stringify(c)).toBe(4);
+        // LIMIT on rows read, from the run that set it (Dec 2026): task 1,014 to 1,019 (the 500 found by the index,
+        // each fetched again to be updated), brain 129 (every Brain of this file's database, once). A walk of the
+        // 10,000 archived tasks, or of the 100,000 live ones, fails it; so does a lookup of every Brain per task.
+        expect(task.read, JSON.stringify(c)).toBeLessThan(2_000);
+        expect(
+          c.tables.find((t) => t.relname === "brain")?.read ?? 0,
+          JSON.stringify(c),
+        ).toBeLessThan(1_000);
+      }
     } finally {
       // Leave the shared database as other files expect it, also when an assertion failed.
       scaleBrains = [...gone, ...live];

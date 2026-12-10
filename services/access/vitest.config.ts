@@ -5,7 +5,7 @@ import { defineConfig } from "vitest/config";
 // (test/db/own-database.ts), still beside the others, when what it does or checks spans every
 // Brain, so that its result would depend on what other files wrote at the same moment:
 //   - it changes rows every other file reads: the month's cap in budget, model_route, model_price
-//     (model.test.ts, meaning.test.ts);
+//     (model.test.ts and the model-*.test.ts files split out of it, meaning.test.ts);
 //   - it asserts sums or sweeps over every task: the month's money, the holds (model.test.ts);
 //   - it runs the loop's rounds, through tick() without { rounds: false } or a round itself: they
 //     read every Brain, and the owner round once took 30 s over the records other files left.
@@ -16,6 +16,11 @@ import { defineConfig } from "vitest/config";
 // slowest run there (rounded up to 10 s or 15 s), so a loaded machine does not fail it.
 export const OWN_DATABASE = [
   "test/db/model.test.ts",
+  // Split out of model.test.ts (task 3.3), for the same reasons.
+  "test/db/model-loop.test.ts",
+  "test/db/model-reader.test.ts",
+  "test/db/model-sorter.test.ts",
+  "test/db/model-duzeltici.test.ts",
   "test/db/close.test.ts",
   "test/db/hold-level3.test.ts",
   "test/db/file-level.test.ts",

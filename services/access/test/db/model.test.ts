@@ -40,22 +40,13 @@ import { FakeModel, fakeCards, providerError, reply } from "../support/model.js"
 import { devSettings } from "../support/platform.js";
 import { answerTests } from "./answerer.js";
 import { askEngineTests } from "./ask-engine.js";
-import { chainTests } from "./chain.js";
 import { checkerTests } from "./checker.js";
-import { duzelticiTests } from "./duzeltici.js";
 import { examTests } from "./exam.js";
 import { sampleTests } from "./exam-samples.js";
-import { followUpTests } from "./follow-ups.js";
-import { graderTests } from "./grader.js";
-import { loopTests } from "./loop.js";
 import { measureTests } from "./measure.js";
 import { maskTests } from "./model-mask.js";
 import { namedRunTests } from "./named-run.js";
-import { readerTests } from "./reader.js";
-import { readerFailTests } from "./reader-fails.js";
-import { roundTests } from "./rounds.js";
 import { searchTests } from "./search.js";
-import { sorterTests } from "./sorter.js";
 import { ACCESS_URL, addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 import { tapTurnTests } from "./tap-turn.js";
 
@@ -2021,25 +2012,17 @@ describe("a billed reply whose step cannot be written", () => {
   });
 });
 
-// Task A2. It changes the month's cap too, so it runs here, after the tests above.
-followUpTests();
-loopTests();
+// The other groups that write priced steps run here, after the tests above, because they share this
+// file's month's cap. More such groups run in files of their own beside this one (task 3.3):
+// model-loop.test.ts, model-reader.test.ts, model-sorter.test.ts, model-duzeltici.test.ts.
 checkerTests();
-readerTests();
-// Task R2: a Reader whose calls fail. Right after the Reader's own tests, which set up the same card and route.
-readerFailTests();
 answerTests();
 askEngineTests();
 tapTurnTests();
 examTests();
 sampleTests();
 measureTests();
-sorterTests();
-chainTests();
 namedRunTests();
 searchTests();
-roundTests();
-graderTests();
-duzelticiTests();
 // Task H1b. It routes its own model for the "coordinate" job, so it runs after the others.
 maskTests();

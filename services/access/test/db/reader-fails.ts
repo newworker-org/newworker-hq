@@ -7,7 +7,7 @@
 //   - at scale: a drop of 500 files where 50 fail for good settles and counts them.
 //
 // The loop takes the tasks as it does in work:run (no named task). Like reader.ts this is not a test file of its
-// own: model.test.ts owns the month's cap and calls readerFailTests().
+// own: model-reader.test.ts calls readerFailTests() right after readerTests().
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

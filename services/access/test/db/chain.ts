@@ -3,7 +3,7 @@
 // worker_card by the code of "pnpm workers:sync". The model is the fake one, the data "Örnek".
 //
 // Like loop.ts, this is not a test file of its own: its model calls write steps with a cost, and
-// the month's cap is owned by model.test.ts. It must run last there: it makes the real cards of
+// the month's cap is shared. model-sorter.test.ts calls it, last: it makes the real cards of
 // "reader", "checker", "matcher" and "sorter" current, and the tests before it use cards of their own.
 
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";

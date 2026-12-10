@@ -1,5 +1,5 @@
 // Job B3: the Sorter (src/work/sorter.ts, src/data/sorting.ts), with the fake model and made-up "Örnek" facts.
-// Like checker.ts, it is called at the end of model.test.ts: the month's cap is shared.
+// Like checker.ts, it is not a test file of its own (model-sorter.test.ts calls it): the month's cap is shared.
 //
 // The fake model answers each pair by a mark in the older fact's statement: "[same]", "[clash]",
 // "[newer]"; anything else is "different". So a test decides what the model said by how it plants the older fact.

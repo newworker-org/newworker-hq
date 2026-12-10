@@ -2,8 +2,8 @@
 // with the fake model, a fake search through the claude engine, and a fake fetcher. Nothing here
 // reaches the network. Made-up names only.
 //
-// A round's tasks write steps with a cost, and the month's cap is owned by model.test.ts, so like
-// named-run.ts and search.ts this is not a test file of its own: model.test.ts calls roundTests().
+// A round's tasks write steps with a cost, and the month's cap is shared, so like
+// named-run.ts and search.ts this is not a test file of its own: model-loop.test.ts calls roundTests().
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
