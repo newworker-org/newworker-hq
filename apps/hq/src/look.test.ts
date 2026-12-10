@@ -402,7 +402,7 @@ describe("the source", () => {
       "changes/ChangeCard.tsx:38",
       "frame/BrainBar.tsx:27",
       "frame/Picker.tsx:80",
-      "shell/FrameRail.tsx:154",
+      "shell/FrameRail.tsx:157",
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",

@@ -357,11 +357,11 @@ describe("the rail", () => {
     expect(rail().querySelector("li[role=presentation]")).toBeNull();
   });
 
-  it("with nothing to list, the slim rail is only the chevron and the open one says so in one line", async () => {
+  it("with nothing to list, the slim rail is only Sor and the chevron, and the open one says so in one line", async () => {
     BUILT.teams = false;
     const { user } = open(OWN, signedIn);
     await headingIs("Örnek Şirket");
-    expect(rail().querySelectorAll("li")).toHaveLength(0);
+    expect(rail().querySelectorAll("nav li")).toHaveLength(0);
     expect(within(rail()).getByRole("navigation", { name: "Sabitler" })).toBeTruthy();
     await user.click(within(rail()).getByRole("button", { name: "Genişlet" }));
     expect(await within(rail()).findByText("Sabitlenmiş bir şey yok.")).toBeTruthy();

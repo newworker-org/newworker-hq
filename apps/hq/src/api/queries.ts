@@ -20,6 +20,12 @@ export const brainsQuery = queryOptions({ queryKey: ["brains"], queryFn: api.bra
 export const monthQuery = queryOptions({ queryKey: ["month"], queryFn: api.month });
 /** The teams and what each holds now (C6). Absent until the route is built: readers leave the numbers out. */
 export const teamsQuery = queryOptions({ queryKey: ["teams"], queryFn: api.teams });
+/** The left strip's jobs (GET /api/jobs), asked again every 15 s while the page is open. */
+export const jobsQuery = queryOptions({
+  queryKey: ["jobs"],
+  queryFn: api.jobs,
+  refetchInterval: 15_000,
+});
 export const brainQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug], queryFn: () => api.brain(slug) });
 

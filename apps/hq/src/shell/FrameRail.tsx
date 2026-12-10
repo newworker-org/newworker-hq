@@ -9,9 +9,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { teamsQuery } from "../api/queries.js";
+import { meQuery, teamsQuery } from "../api/queries.js";
 import { BUILT } from "../frame/built.js";
 import { Icon } from "./icons.js";
+import { jobTiles, type Tile, useJobs } from "./jobs.js";
+import { useHandled, useKeyboard } from "./keyboard.js";
+import { usePanel } from "./panel.js";
 import { type Pin, type PinKind, usePins } from "./pins.js";
 import { TEAMS } from "./teams.js";
 import { useWait } from "./wait.js";
@@ -192,6 +195,152 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
   );
 }
 
+const row =
+  "flex h-10 w-full cursor-pointer items-center gap-3 px-2 text-left -outline-offset-2 hover:bg-grey-2";
+
+/**
+ * The three starters at the top: Sor, Ekle, İş ver. Sor is everywhere, as its key (",") is. Ekle and İş ver
+ * are drawn only where the screen on show can do them (it gave their verb a handler), so a press never lands
+ * on nothing.
+ */
+export function Starters({ wide }: { wide: boolean }) {
+  const panel = usePanel();
+  const keyboard = useKeyboard();
+  const canAdd = useHandled("add");
+  const canSend = useHandled("send-agent");
+  const ask = () => {
+    if (panel.state.open && panel.state.current?.kind === "conversation") {
+      document.querySelector<HTMLElement>("[data-ask-field]")?.focus();
+    } else panel.open("conversation", { text: "" });
+  };
+  const starters = [
+    { id: "ask", word: "Sor", label: "Sor", mark: ",", run: ask, shown: true },
+    {
+      id: "add",
+      word: "Ekle",
+      // The page keeps its own "Ekle" button; this one says where it adds, so the two never share a name.
+      label: "Beyne ekle",
+      mark: "+",
+      run: () => keyboard.run("add"),
+      shown: canAdd,
+    },
+    {
+      id: "send-agent",
+      word: "İş ver",
+      label: "İş ver",
+      mark: "→",
+      run: () => keyboard.run("send-agent"),
+      shown: canSend,
+    },
+  ].filter((s) => s.shown);
+  return (
+    <ul data-starters="" className="flex flex-none flex-col border-b border-grey-2 py-1">
+      {starters.map((s) => (
+        <li key={s.id}>
+          <button
+            type="button"
+            data-starter={s.id}
+            aria-label={s.label}
+            onClick={s.run}
+            className={row}
+          >
+            <span aria-hidden="true" className={`${box} num font-medium`}>
+              {s.mark}
+            </span>
+            <span className={`min-w-0 flex-1 truncate font-medium ${wide ? "" : "sr-only"}`}>
+              {s.word}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What a job tile says under its name: stuck minutes first, then who it waits for, then progress. */
+export function tileLine(tile: Tile): string {
+  if (tile.state === "stuck") return `Takıldı · ${tile.minutes ?? 0} dk`;
+  if (tile.state === "person") return "Seni bekliyor";
+  if (tile.state === "done") return tile.job.state === "done" ? "Bitti" : "Durdu";
+  const at = tile.job.at;
+  return at && at.total > 0 ? `Çalışıyor · ${at.done}/${at.total}` : "Çalışıyor";
+}
+
+/**
+ * My jobs, under the starters: at most five tiles, then "+N" to Geçmiş. A finished tile leaves once
+ * opened (kept in this tab) or after a day. A stuck job's minutes are in the risk colour.
+ */
+export function MyJobs({ wide }: { wide: boolean }) {
+  const jobs = useJobs();
+  const me = useQuery(meQuery).data?.person.id;
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(tick);
+  }, []);
+  if (!jobs) return null;
+  const { tiles, more } = jobTiles(jobs, now, opened, me);
+  if (tiles.length === 0) return null;
+  return (
+    <ul
+      aria-label="İşlerim"
+      data-jobs=""
+      className="flex flex-none flex-col border-b border-grey-2 py-1"
+    >
+      {tiles.map((tile) => {
+        const line = tileLine(tile);
+        const name = tile.job.brain?.name ?? tile.job.worker;
+        return (
+          <li key={tile.job.id} data-job={tile.state}>
+            <Link
+              to={tile.job.brain ? "/brains/$slug" : "/live"}
+              params={tile.job.brain ? { slug: tile.job.brain.slug } : undefined}
+              aria-label={`${name}: ${line}`}
+              onClick={() =>
+                tile.state === "done" && setOpened((was) => new Set(was).add(tile.job.id))
+              }
+              className={row}
+            >
+              <span aria-hidden="true" className={box}>
+                {tile.state === "stuck" ? (
+                  <b className="num text-lbl font-medium text-risk">{tile.minutes}</b>
+                ) : tile.state === "person" ? (
+                  <i className="block size-2.5 bg-paper" />
+                ) : tile.state === "running" ? (
+                  <i className="block size-2.5 border border-grey-6" />
+                ) : (
+                  <i className="block h-0.5 w-3.5 bg-grey-4" />
+                )}
+              </span>
+              <span className={`min-w-0 flex-1 ${wide ? "" : "sr-only"}`}>
+                <span className="block truncate font-medium">{name}</span>
+                <span
+                  className={`block truncate text-num ${tile.state === "stuck" ? "text-risk" : "text-grey-5"}`}
+                >
+                  {line}
+                </span>
+              </span>
+            </Link>
+          </li>
+        );
+      })}
+      {more > 0 && (
+        <li>
+          <Link to="/live" aria-label={`${more} iş daha`} className={row}>
+            <span aria-hidden="true" className={`${box} num text-lbl`}>
+              +{more}
+            </span>
+            <span className={`min-w-0 flex-1 truncate text-grey-5 ${wide ? "" : "sr-only"}`}>
+              {more} iş daha
+            </span>
+          </Link>
+        </li>
+      )}
+    </ul>
+  );
+}
+
 /**
  * Whether the last thing the person did was press a key (not a pointer). :focus-visible says it in a
  * browser, but a press that left its focus on a link is the case to tell apart, so the last input is
@@ -282,6 +431,8 @@ export function FrameRail({ children }: { children?: ReactNode }) {
       <div
         className={`absolute inset-y-0 left-0 flex flex-col overflow-hidden border-r border-grey-2 bg-night transition-[width] duration-(--nw-panel) ease-(--nw-ease) motion-reduce:transition-none ${wide ? "w-[220px]" : "w-12"}`}
       >
+        <Starters wide={wide} />
+        <MyJobs wide={wide} />
         <nav
           aria-label={BUILT.teams ? "Ekipler ve sabitler" : "Sabitler"}
           className="min-h-0 flex-1 overflow-y-auto"
@@ -293,6 +444,7 @@ export function FrameRail({ children }: { children?: ReactNode }) {
           <button
             type="button"
             aria-label={wide ? "Daralt" : "Genişlet"}
+            title={wide ? "Daralt" : "Genişlet"}
             aria-expanded={wide}
             onClick={() => {
               clearTimeout(timer.current);

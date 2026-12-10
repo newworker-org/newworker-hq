@@ -1,0 +1,138 @@
+// My jobs and the starters on the left strip (work area W1.3): never more than five tiles, then "+N";
+// a stuck job's minutes in the risk colour; Ekle and İş ver only where the screen can do them.
+
+import { screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import * as sample from "../test/fixtures.js";
+import { headingIs, OWN, open, signedIn } from "../test/open.js";
+import { type JobLine, jobTiles, MAX_TILES, STUCK_MINUTES } from "./jobs.js";
+
+const ME = sample.me.person.id;
+const NOW = Date.parse("2026-12-10T12:00:00Z");
+const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
+const hex = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+
+const at = (n: number, since: string) => ({
+  step_id: hex(500 + n),
+  worker: "okuyucu",
+  state: "running" as const,
+  since,
+  done: 1,
+  total: 3,
+});
+
+function job(n: number, over: Partial<JobLine> = {}): JobLine {
+  return {
+    id: hex(100 + n),
+    worker: "okuyucu",
+    kind: "research",
+    brain: { slug: "ornek-tekstil", name: `Örnek İş ${n}` },
+    started_by: { id: ME, name: "Örnek Kişi" },
+    state: "running",
+    wait: null,
+    at: {
+      step_id: hex(500 + n),
+      worker: "okuyucu",
+      state: "running",
+      since: ago(1),
+      done: 1,
+      total: 3,
+    },
+    stop_reason: null,
+    ended_by: null,
+    started_at: ago(n),
+    ended_at: null,
+    cost_usd: 0,
+    ...over,
+  } as JobLine;
+}
+
+describe("the tiles (jobs.ts)", () => {
+  it("0, 5 and 30 jobs never give more than five tiles; the rest are +N", () => {
+    expect(jobTiles([], NOW, new Set(), ME)).toEqual({ tiles: [], more: 0 });
+    const five = jobTiles(
+      Array.from({ length: 5 }, (_, i) => job(i)),
+      NOW,
+      new Set(),
+      ME,
+    );
+    expect([five.tiles.length, five.more]).toEqual([5, 0]);
+    const thirty = jobTiles(
+      Array.from({ length: 30 }, (_, i) => job(i)),
+      NOW,
+      new Set(),
+      ME,
+    );
+    expect([thirty.tiles.length, thirty.more]).toEqual([MAX_TILES, 25]);
+  });
+
+  it("orders stuck, waiting for me, running, finished; leaves others' work and old finished jobs out", () => {
+    const jobs = [
+      job(1, { state: "done", at: null, ended_at: ago(5) }),
+      job(2),
+      job(3, { state: "person" }),
+      job(4, { at: at(4, ago(STUCK_MINUTES + 2)) }),
+      job(5, { started_by: { id: hex(9), name: "Örnek Başka" } }),
+      job(6, { started_by: null }),
+      job(7, { state: "done", at: null, ended_at: ago(25 * 60) }),
+    ];
+    const { tiles } = jobTiles(jobs, NOW, new Set(), ME);
+    expect(tiles.map((t) => [t.job.brain?.name, t.state])).toEqual([
+      ["Örnek İş 4", "stuck"],
+      ["Örnek İş 3", "person"],
+      ["Örnek İş 2", "running"],
+      ["Örnek İş 1", "done"],
+    ]);
+    expect(tiles[0]?.minutes).toBe(STUCK_MINUTES + 2);
+    // Opened, a finished tile leaves.
+    expect(jobTiles(jobs, NOW, new Set([hex(101)]), ME).tiles).toHaveLength(3);
+  });
+});
+
+describe("the strip", () => {
+  const rail = () => within(document.querySelector("[data-rail]") as HTMLElement);
+
+  it("draws at most five job tiles from 30 jobs, then +25, and a stuck job's minutes in the risk colour", async () => {
+    const stuck = new Date(Date.now() - 14 * 60_000).toISOString();
+    const fresh = new Date().toISOString();
+    const jobs = Array.from({ length: 30 }, (_, i) =>
+      job(i, { started_at: fresh, at: at(i, fresh) }),
+    );
+    jobs[0] = job(0, { at: at(0, stuck) });
+    open(OWN, { ...signedIn, "GET /api/jobs": [200, { jobs }] });
+    await headingIs("Örnek Şirket");
+    const list = within(await screen.findByRole("list", { name: "İşlerim" }));
+    expect(list.getAllByRole("link")).toHaveLength(6);
+    expect(list.getByRole("link", { name: "25 iş daha" })).toBeTruthy();
+    const first = list.getByRole("link", { name: "Örnek İş 0: Takıldı · 14 dk" });
+    expect(first.querySelector(".text-risk")?.textContent).toBe("14");
+  });
+
+  it("with no jobs draws no job list", async () => {
+    open(OWN, { ...signedIn, "GET /api/jobs": [200, { jobs: [] }] });
+    await headingIs("Örnek Şirket");
+    expect(screen.queryByRole("list", { name: "İşlerim" })).toBeNull();
+  });
+
+  it("Sor is everywhere; Ekle is not drawn where the screen cannot add", async () => {
+    open("/live");
+    await headingIs("Geçmiş");
+    expect(rail().getByRole("button", { name: "Sor" })).toBeTruthy();
+    expect(rail().queryByRole("button", { name: "Beyne ekle" })).toBeNull();
+  });
+
+  it("inside a Brain, Ekle on the strip opens the page's own Ekle panel", async () => {
+    const { user } = open(OWN);
+    await headingIs("Örnek Şirket");
+    await user.click(rail().getByRole("button", { name: "Beyne ekle" }));
+    expect(await screen.findByRole("region", { name: "Ekle" })).toBeTruthy();
+  });
+
+  it("the widen control is an icon; its word shows on hover", async () => {
+    open("/live");
+    await headingIs("Geçmiş");
+    const widen = rail().getByRole("button", { name: "Genişlet" });
+    expect(widen.getAttribute("title")).toBe("Genişlet");
+    expect(widen.textContent).toBe("");
+  });
+});
