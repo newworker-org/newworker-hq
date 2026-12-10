@@ -1,42 +1,77 @@
-// The sheet of one bilgi: the words, when it was true, how far it is trusted, and the exact
-// source lines it stands on. The one main action is Düzelt (the fix by hand). GET claims/:id (C3).
+// The sheet of one bilgi, docked on the right beside the Map (designs/work-area.md 11b and 12). Its
+// top answers "what is this and can I trust it" without scrolling: the topic, the sentence, its marks,
+// the clash when there is one, and Güven. Then Kanıt (the source's exact words, marked in their
+// lines), Ne zaman, Geçmişi and Kim görür. A block is drawn only when its data exists.
+// Düzelt works in place. A clash and the source open as windows in the middle. GET claims/:id (C3).
 
 import { isClosedLife } from "@hq/contracts";
-import { useEffect, useRef, useState } from "react";
-import { brainQuery, claimQuery, useAsked } from "../api/queries.js";
+import { useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { brainQuery, claimQuery, recordQuery, thingQuery, useAsked } from "../api/queries.js";
 import { KIND_WORDS } from "../ask/format.js";
 import { TellForm } from "../changes/TellForm.js";
 import { TELL } from "../changes/words.js";
+import { Icon } from "../shell/icons.js";
+import { typingIn } from "../shell/keys.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
+import { Button } from "../ui/parts/Button.js";
 import { readDates } from "../ui/read-dates.js";
+import { NeedsMark } from "../waiting/Item.js";
+import { Block, MarkedText, Trust, trustWhy } from "./blocks.js";
+import { ClashWindow } from "./ClashWindow.js";
+import { useClash } from "./clash.js";
 import { FixForm } from "./FixForm.js";
-import { Cut, label, TrustMark, tidy, Waiting } from "./parts.js";
-import { period, STATE_WORD, TRUST_WORD, VERDICT_WORD, WORDS } from "./words.js";
+import { onFixing, takeFixing } from "./intent.js";
+import { Cut, label, tidy, Waiting } from "./parts.js";
+import { findQuote } from "./quote.js";
+import { stepOf, walkOrder } from "./run.js";
+import { SourceWindow } from "./SourceSheet.js";
+import { dayWords, period, STATE_WORD, WORDS } from "./words.js";
+
+type Middle = { kind: "source"; id: string } | { kind: "clash" } | null;
 
 export function FactSheet({
   slug,
   id,
   replaces,
+  fixFirst,
 }: {
   slug: string;
   id: string;
   /** Set when this bilgi was just written by a fix: the one it replaced. */
   replaces?: string;
+  /** Opens with the fix form already open (the quick card's Düzelt). Else a wish left by openFixing. */
+  fixFirst?: boolean;
 }) {
   const panel = usePanel();
   const asked = useAsked(claimQuery(slug, id));
   const shown = useAsked(brainQuery(slug)).data;
   const archived = shown !== undefined && isClosedLife(shown.brain.life);
-  const [fixing, setFixing] = useState(false);
+  const [fixing, setFixing] = useState(() => takeFixing(id) || fixFirst === true);
+  // A form opened by a wish (not by a press here) waits for the read: a fact that cannot be fixed
+  // drops it. A form the person opened stays, whatever the next read says, so what they typed stays.
+  const wished = useRef(fixing);
   const [telling, setTelling] = useState(false);
+  const [middle, setMiddle] = useState<Middle>(null);
+  const closeMiddle = useCallback(() => setMiddle(null), []);
   const claim = asked.data?.claim;
+  // The quick card asked for this very fact while its sheet was already on screen.
+  useEffect(
+    () =>
+      onFixing(() => {
+        if (!takeFixing(id)) return;
+        wished.current = true;
+        setFixing(true);
+      }),
+    [id],
+  );
   // Focus goes back to Düzelt, the button that opened the form, when the form is let go of by
   // Vazgeç, Esc or Kaydet (a fix opens the new bilgi, whose own Düzelt takes it). Without this
   // the focus would fall to the page and the next Esc would close the whole panel.
   const fixButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(replaces !== undefined);
-  // The same for Düzelt: söyle: when its form is let go of, the focus goes back to its button.
+  // The same for Düzeltici'ye anlat: when its form is let go of, the focus goes back to its button.
   const tellButton = useRef<HTMLButtonElement>(null);
   const refocusTell = useRef(false);
   const ready = claim !== undefined;
@@ -52,21 +87,89 @@ export function FactSheet({
       tellButton.current?.focus();
     }
   }, [ready, telling]);
+
+  const sourceId = claim?.source?.id ?? "";
+  const doc = useQuery({ ...recordQuery(slug, sourceId), enabled: sourceId !== "" }).data?.record;
+  const aboutId = claim?.about?.id ?? "";
+  const topic = useQuery({ ...thingQuery(slug, aboutId), enabled: aboutId !== "" }).data;
+  const clash = useClash(slug, id, ready);
+  const otherId = clash?.otherId ?? "";
+  const other = useQuery({ ...claimQuery(slug, otherId), enabled: otherId !== "" }).data?.claim;
+  const otherSource = other?.source?.id ?? "";
+  const otherDoc = useQuery({ ...recordQuery(slug, otherSource), enabled: otherSource !== "" }).data
+    ?.record;
+
+  const canFix = claim?.state === "live" && !archived;
+  // A fact still waiting in Bekleyen can be told to the Düzeltici too (not fixed by hand: that needs a live one).
+  const canTell = (claim?.state === "live" || claim?.state === "proposed") && !archived;
+  const editing = fixing || telling;
+  useEffect(() => {
+    if (!ready || !wished.current) return;
+    wished.current = false;
+    if (!canFix) setFixing(false);
+  }, [ready, canFix]);
+
+  // The arrows step through the topic's facts, in the topic sheet's order.
+  const step =
+    topic === undefined
+      ? null
+      : stepOf(
+          walkOrder(topic.claims).map((c) => c.id),
+          id,
+        );
+  const goTo = (to: string | null) => {
+    if (to !== null) panel.open("fact", { slug, id: to });
+  };
+  const walk = useRef(goTo);
+  walk.current = goTo;
+  const steps = useRef(step);
+  steps.current = step;
+  const fixes = useRef(false);
+  fixes.current = ready && canFix;
+  const quiet = editing || middle !== null;
+  useEffect(() => {
+    if (quiet) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (typingIn(event.target)) return;
+      // Düzelt's key is the app's own, as the key map names it (shell/keys.ts, "fix").
+      if (event.key === "e" && fixes.current) {
+        event.preventDefault();
+        setFixing(true);
+        return;
+      }
+      const at = steps.current;
+      if (at === null) return;
+      if (event.key === "ArrowLeft" && at.prev !== null) {
+        event.preventDefault();
+        walk.current(at.prev);
+      } else if (event.key === "ArrowRight" && at.next !== null) {
+        event.preventDefault();
+        walk.current(at.next);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [quiet]);
+
   if (claim === undefined) return <Waiting asked={asked} />;
 
-  // A bilgi a person wrote by a fix is theirs, not "Onaysız": the read says it (`origin`), so a reload
-  // shows the same. `replaces` (the prop) covers the moment right after Kaydet.
+  // A bilgi a person wrote by a fix is theirs: the read says it (`origin`), so a reload shows the
+  // same. `replaces` (the prop) covers the moment right after Kaydet.
   const edited = claim.origin === "hand" || replaces !== undefined;
-  const trustWord = edited ? WORDS.edited : TRUST_WORD[claim.trust];
   const older = claim.replaces ?? replaces ?? null;
   const state = STATE_WORD[claim.state];
   const { passage, source } = claim;
   const spans = passage?.pii !== undefined && passage.pii.length > 0 ? passage.pii : undefined;
   const quote = tidy(claim.quote ?? "");
-  // The text around the quote. The spans count into the body, so a passage with a span is shown by
-  // its body, as read. Text that only repeats the quote or the record's name is not drawn.
+  // The source's lines as read. With personal data the spans count into the body as it is, so it is
+  // shown untouched; else tidied. The quote is marked where the lines hold it word for word.
+  const lines = passage === null ? "" : spans === undefined ? tidy(passage.body) : passage.body;
+  const at = findQuote(lines, quote);
+  // When the lines do not hold the quote, the quote stands alone and the text around it follows,
+  // unless that text only repeats the quote or the record's name.
   const context =
-    passage === null
+    passage === null || at !== null
       ? ""
       : spans === undefined
         ? tidy(passage.context ?? passage.body)
@@ -76,71 +179,94 @@ export function FactSheet({
     (spans === undefined && (context === quote || context === tidy(source?.title ?? "")))
       ? null
       : context;
-  const canFix = claim.state === "live" && !archived;
-  // A fact still waiting in Bekleyen can be told to the Düzeltici too (not fixed by hand: that needs a live one).
-  const canTell = (claim.state === "live" || claim.state === "proposed") && !archived;
+  const hasProof = source !== null || quote !== "" || (passage !== null && lines !== "");
+  const docDay = doc?.doc_date ? dayWords(doc.doc_date) : null;
+  const learned = claim.created_at ? dayWords(claim.created_at.slice(0, 10)) : null;
+  const hasWhen = claim.true_from !== null || claim.true_to !== null || learned !== null;
+  const hasHistory = edited || older !== null || claim.replaced_by != null;
+  const marks = [clash !== null, state !== undefined, spans !== undefined, claim.marks > 0].some(
+    Boolean,
+  );
+
+  const foot = canTell && !editing && (
+    <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-grey-2 bg-night py-3">
+      {clash !== null && (
+        <Button kind="main" label={WORDS.solve} onPress={() => setMiddle({ kind: "clash" })} />
+      )}
+      {canFix && (
+        <button
+          ref={fixButton}
+          type="button"
+          aria-keyshortcuts="E"
+          onClick={() => setFixing(true)}
+          className={button(clash === null)}
+        >
+          {WORDS.fix}
+        </button>
+      )}
+      <button
+        ref={tellButton}
+        type="button"
+        onClick={() => setTelling(true)}
+        className={canFix || clash !== null ? button() : button(true)}
+      >
+        {TELL.open}
+      </button>
+    </div>
+  );
 
   return (
     <div className="grid gap-4">
       <h3 className="sr-only">{claim.short}</h3>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-num text-grey-5">
-        <span className="inline-flex items-center gap-1.5 text-grey-6">
-          <TrustMark trust={claim.trust} word={trustWord === WORDS.edited ? "" : undefined} />
-          {trustWord}
-        </span>
-        {state !== undefined && <b className="font-medium text-paper">{state}</b>}
-        {older !== null && (
-          <button
-            type="button"
-            onClick={() => panel.open("fact", { slug, id: older })}
-            className="cursor-pointer underline hover:text-paper"
-          >
-            {WORDS.old}
-          </button>
-        )}
-        {claim.replaced_by != null && (
-          <span>
-            {WORDS.replaced}{" "}
+      {(claim.about != null || step !== null) && (
+        <div className="flex min-h-8 items-center gap-2">
+          {claim.about != null && (
             <button
               type="button"
-              onClick={() => panel.open("fact", { slug, id: claim.replaced_by as string })}
-              className="cursor-pointer underline hover:text-paper"
+              aria-label={`${WORDS.about}: ${claim.about.name}`}
+              onClick={() =>
+                panel.open("thing", {
+                  slug,
+                  id: (claim.about as { id: string }).id,
+                  name: (claim.about as { name: string }).name,
+                })
+              }
+              className="group inline-flex min-w-0 cursor-pointer items-center gap-1.5 text-name text-grey-6 hover:text-paper"
             >
-              {WORDS.newer}
+              <span className="truncate">{claim.about.name}</span>
+              <Icon name="go" size={14} />
             </button>
-          </span>
-        )}
-        {claim.about != null && (
-          <button
-            type="button"
-            aria-label={`${WORDS.about}: ${claim.about.name}`}
-            onClick={() =>
-              panel.open("thing", {
-                slug,
-                id: (claim.about as { id: string }).id,
-                name: (claim.about as { name: string }).name,
-              })
-            }
-            className="cursor-pointer underline hover:text-paper"
-          >
-            {claim.about.name}
-          </button>
-        )}
-      </div>
-
-      <Cut text={readDates(claim.body)} className="text-head leading-[1.6] text-paper" />
-
-      <dl className="grid gap-2 border-t border-grey-2 pt-3 text-name">
-        <div className="grid gap-0.5">
-          <dt className={label}>{WORDS.trueDuring}</dt>
-          <dd className="num text-grey-6">{period(claim.true_from, claim.true_to)}</dd>
-        </div>
-        {claim.check_verdict !== null &&
-          !(claim.check_verdict === "holds" && claim.trust === "checked") && (
-            <div className="text-grey-6">{VERDICT_WORD[claim.check_verdict]}</div>
           )}
-        {claim.marks > 0 && <div className="num text-grey-5">{WORDS.marks(claim.marks)}</div>}
-      </dl>
+          {step !== null && step.of > 1 && (
+            <nav
+              aria-label={WORDS.stepLabel(step.at, step.of)}
+              className="ml-auto flex flex-none items-center gap-1"
+            >
+              {step.prev !== null && (
+                <Button
+                  kind="icon"
+                  size="S"
+                  icon="back"
+                  label={WORDS.prev}
+                  onPress={() => goTo(step.prev)}
+                />
+              )}
+              <span className="num px-1 text-num text-grey-5">
+                {WORDS.stepWords(step.at, step.of)}
+              </span>
+              {step.next !== null && (
+                <Button
+                  kind="icon"
+                  size="S"
+                  icon="go"
+                  label={WORDS.next}
+                  onPress={() => goTo(step.next)}
+                />
+              )}
+            </nav>
+          )}
+        </div>
+      )}
 
       {fixing ? (
         <FixForm
@@ -155,7 +281,11 @@ export function FactSheet({
             panel.open("fact", { slug, id: next, replaces: claim.id });
           }}
         />
-      ) : telling ? (
+      ) : (
+        <Cut text={readDates(claim.body)} className="text-head leading-[1.6] text-paper" />
+      )}
+
+      {telling && (
         <TellForm
           slug={slug}
           area={claim.section_code}
@@ -166,70 +296,196 @@ export function FactSheet({
             setTelling(false);
           }}
         />
-      ) : (
-        canTell && (
-          <div className="flex flex-wrap gap-2">
-            {canFix && (
-              <button
-                ref={fixButton}
-                type="button"
-                onClick={() => setFixing(true)}
-                className={button(true)}
-              >
-                {WORDS.fix}
-              </button>
-            )}
-            <button
-              ref={tellButton}
-              type="button"
-              onClick={() => setTelling(true)}
-              className={canFix ? button() : button(true)}
-            >
-              {TELL.open}
-            </button>
-          </div>
-        )
       )}
 
-      <section aria-label={WORDS.source} className="grid gap-2 border-t border-grey-2 pt-3">
-        <h4 className={label}>{WORDS.source}</h4>
-        {(source !== null || quote !== "") && (
-          <div className="grid gap-1">
-            {source !== null && (
-              <button
-                type="button"
-                onClick={() => panel.open("source", { slug, id: source.id })}
-                className="flex w-full cursor-pointer items-baseline gap-2.5 text-left text-name hover:underline"
-              >
-                <span className="min-w-0 flex-1 break-words">{source.title}</span>
-                <span className="text-num text-grey-5">{KIND_WORDS[source.kind]}</span>
-              </button>
-            )}
-            {quote !== "" && (
-              <blockquote className="border-l-2 border-grey-4 pl-3.5">
-                <Cut text={quote} className="text-name leading-[1.6] text-paper" />
-              </blockquote>
-            )}
+      {marks && (
+        <ul aria-label="İşaretler" className="flex flex-wrap items-center gap-2">
+          {clash !== null && (
+            <li className="lbl inline-flex h-6 items-center gap-1.5 border border-grey-3 px-2 text-paper">
+              <NeedsMark />
+              {WORDS.clashing}
+            </li>
+          )}
+          {state !== undefined && (
+            <li className="lbl inline-flex h-6 items-center border border-grey-3 px-2 text-paper">
+              {state}
+            </li>
+          )}
+          {spans !== undefined && (
+            <li className="lbl inline-flex h-6 items-center border border-grey-2 px-2 text-grey-6">
+              {WORDS.personalMark}
+            </li>
+          )}
+          {claim.marks > 0 && (
+            <li className="num text-num text-grey-5">{WORDS.marks(claim.marks)}</li>
+          )}
+        </ul>
+      )}
+
+      {clash !== null && (
+        <section aria-label={WORDS.clashWith} className="grid gap-2 border border-grey-3 p-4">
+          <h4 className={label}>{WORDS.clashWith}</h4>
+          {other !== undefined && (
+            <>
+              <p className="line-clamp-3 text-name leading-normal text-paper">
+                {readDates(other.body)}
+              </p>
+              {other.source !== null && (
+                <p className="text-num text-grey-5">
+                  {[other.source.title, otherDoc?.doc_date ? dayWords(otherDoc.doc_date) : null]
+                    .filter((x) => x !== null)
+                    .join(" · ")}
+                </p>
+              )}
+            </>
+          )}
+          <div>
+            <Button
+              kind="quiet"
+              icon="go"
+              label={WORDS.solve}
+              onPress={() => setMiddle({ kind: "clash" })}
+            />
           </div>
-        )}
-        {passage !== null && (around !== null || passage.page !== null) && (
-          <div className="grid gap-1">
-            {passage.page !== null && (
-              <span className="num text-grey-5">{WORDS.page(passage.page, passage.page_last)}</span>
+        </section>
+      )}
+
+      <Block name={WORDS.trust}>
+        <Trust trust={claim.trust} edited={edited} why={trustWhy(claim, edited)} />
+      </Block>
+
+      {hasProof && (
+        <Block name={WORDS.proof}>
+          {source !== null && (
+            <button
+              type="button"
+              onClick={() => setMiddle({ kind: "source", id: source.id })}
+              className="group flex w-full cursor-pointer items-center gap-3 border border-grey-2 px-3 py-2 text-left hover:bg-grey-1"
+            >
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="break-words text-name">{source.title}</span>
+                <span className="num text-num text-grey-5">
+                  {[
+                    passage?.page != null ? WORDS.page(passage.page, passage.page_last) : null,
+                    docDay,
+                    KIND_WORDS[source.kind],
+                  ]
+                    .filter((x) => x !== null)
+                    .join(" · ")}
+                </span>
+              </span>
+              <Icon name="go" className="text-grey-5 group-hover:text-paper" />
+            </button>
+          )}
+          {at !== null ? (
+            <MarkedText
+              text={lines}
+              quote={at}
+              pii={spans}
+              className="text-name leading-[1.6] text-grey-6"
+            />
+          ) : (
+            <>
+              {quote !== "" && (
+                <blockquote className="border-l-2 border-grey-4 pl-3.5">
+                  <Cut text={quote} className="text-name leading-[1.6] text-paper" />
+                </blockquote>
+              )}
+              {around !== null && (
+                <div className="grid gap-1">
+                  <span className={label}>{WORDS.around}</span>
+                  <Cut
+                    text={around}
+                    spans={spans}
+                    className="text-name leading-normal text-grey-6"
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </Block>
+      )}
+
+      {hasWhen && (
+        <Block name={WORDS.when}>
+          <dl className="grid gap-2 text-name">
+            {(claim.true_from !== null || claim.true_to !== null) && (
+              <div className="grid gap-0.5">
+                <dt className={label}>{WORDS.trueDuring}</dt>
+                <dd className="num text-grey-6">{period(claim.true_from, claim.true_to)}</dd>
+              </div>
             )}
-            {around !== null && (
-              <>
-                <span className={label}>{WORDS.around}</span>
-                <Cut text={around} spans={spans} className="text-name leading-normal text-grey-6" />
-                {spans !== undefined && <p className="text-num text-grey-5">{WORDS.personal}</p>}
-              </>
+            {learned !== null && (
+              <div className="grid gap-0.5">
+                <dt className={label}>{WORDS.learned}</dt>
+                <dd className="num text-grey-6">{learned}</dd>
+              </div>
             )}
-          </div>
-        )}
-        {passage === null && quote === "" && (
-          <p className="text-name text-grey-6">{WORDS.noPassage}</p>
-        )}
-      </section>
+          </dl>
+        </Block>
+      )}
+
+      {hasHistory && (
+        <Block name={WORDS.history}>
+          <ul className="grid gap-1 text-name text-grey-6">
+            {edited && <li>{WORDS.handMade}</li>}
+            {older !== null && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => panel.open("fact", { slug, id: older })}
+                  className="cursor-pointer underline hover:text-paper"
+                >
+                  {WORDS.old}
+                </button>
+              </li>
+            )}
+            {claim.replaced_by != null && (
+              <li>
+                {WORDS.replaced}{" "}
+                <button
+                  type="button"
+                  onClick={() => panel.open("fact", { slug, id: claim.replaced_by as string })}
+                  className="cursor-pointer underline hover:text-paper"
+                >
+                  {WORDS.newer}
+                </button>
+              </li>
+            )}
+          </ul>
+        </Block>
+      )}
+
+      {spans !== undefined && (
+        <Block name={WORDS.whoSees}>
+          <p className="text-name text-grey-6">{WORDS.personal}</p>
+        </Block>
+      )}
+
+      {foot}
+
+      {middle?.kind === "source" && (
+        <SourceWindow
+          slug={slug}
+          id={middle.id}
+          quote={quote}
+          factId={claim.id}
+          onClose={closeMiddle}
+          onFact={(to) => {
+            setMiddle(null);
+            if (to !== claim.id) panel.open("fact", { slug, id: to });
+          }}
+        />
+      )}
+      {middle?.kind === "clash" && clash !== null && (
+        <ClashWindow
+          slug={slug}
+          line={clash.line}
+          topic={claim.about?.name ?? null}
+          onClose={closeMiddle}
+          onSource={(record) => setMiddle({ kind: "source", id: record })}
+        />
+      )}
     </div>
   );
 }

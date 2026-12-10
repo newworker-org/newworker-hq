@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { api } from "../api/client.js";
 import { claimQuery, queueQuery } from "../api/queries.js";
+import { openFixing } from "../sheets/intent.js";
 import { usePanel } from "../shell/panel.js";
 import { Button } from "../ui/parts/Button.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
@@ -346,7 +347,15 @@ function FactCard({
             />
           ) : (
             // The fix itself is done in place in the sheet (Düzelt there).
-            <Button kind="quiet" size="S" label="Düzelt" onPress={openSheet} />
+            <Button
+              kind="quiet"
+              size="S"
+              label="Düzelt"
+              onPress={() => {
+                openFixing(panel, slug, fact.id);
+                onSheet();
+              }}
+            />
           )}
           <Button kind="quiet" size="S" label="Ayrıntı" onPress={openSheet} />
         </>

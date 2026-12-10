@@ -164,21 +164,34 @@ describe("Aç and the thing sheet", () => {
     const panel = side();
     await page.user.click(await within(panel).findByRole("button", { name: /Örnek bilgi 1/ }));
     expect(await within(panel).findByText(BODY)).toBeTruthy();
-    // the exact source lines: the quote, the page "s. 4 – 6" and the text around it
-    expect(within(panel).getByText("Sözleşme 31 Mart 2027'de yenilenecektir.")).toBeTruthy();
-    expect(within(panel).getByText("s. 4 – 6")).toBeTruthy();
-    expect(within(panel).getByText("Madde 9. Taraflar anlaştı.")).toBeTruthy();
+    // Kanıt: the source's exact words marked inside their lines, the page "s. 4 – 6" and the file's day
+    const proof = within(panel).getByRole("region", { name: "Kanıt" });
+    const quote = within(proof).getByText("Sözleşme 31 Mart 2027'de yenilenecektir.");
+    expect(quote.tagName).toBe("MARK");
+    expect(quote.parentElement?.textContent).toBe(
+      "Madde 9. Sözleşme 31 Mart 2027'de yenilenecektir. Taraflar anlaştı.",
+    );
+    expect(await within(proof).findByText(/s\. 4 – 6 · 01\.03\.2026/)).toBeTruthy();
     expect(within(panel).getByText("05.03.2026 – bugüne kadar")).toBeTruthy();
-    // Denetlendi already says the checker holds it, so the verdict line is not said twice.
-    expect(within(panel).getAllByText("Denetlendi").length).toBeGreaterThan(0);
-    expect(within(panel).queryByText("Denetçi: tutuyor")).toBeNull();
-    await page.user.click(within(panel).getByRole("button", { name: /Örnek sözleşme\.pdf/ }));
-    expect(await within(panel).findByText("Örnek dördüncü sayfa.")).toBeTruthy();
-    expect(within(panel).getByText("Örnek/sözleşme.pdf")).toBeTruthy();
-    // Geri: source, then bilgi, then the thing
-    await page.user.click(within(panel).getByRole("button", { name: /Bilgi/ }));
-    expect(await within(panel).findByText(BODY)).toBeTruthy();
-    await page.user.click(within(panel).getByRole("button", { name: /Örnek Kimya/ }));
+    // Güven: Denetlendi is the lit step, and one sentence says why.
+    const steps = within(panel).getByRole("list", { name: "Güven adımları" });
+    expect(steps.querySelector("[aria-current=step]")?.textContent).toBe("Denetlendi");
+    expect(within(panel).getByText(/Denetçi çürütmeye çalıştı, bilgi tuttu/)).toBeTruthy();
+    // The source opens as a window in the middle: the read text and the facts taken from it.
+    await page.user.click(within(proof).getByRole("button", { name: /Örnek sözleşme\.pdf/ }));
+    const win = await screen.findByRole("dialog", { name: "Örnek sözleşme.pdf" });
+    expect(await within(win).findByText("Örnek dördüncü sayfa.")).toBeTruthy();
+    expect(
+      within(within(win).getByRole("region", { name: "Bu kaynaktan alınan bilgiler" })).getByText(
+        "Örnek bilgi 1",
+      ),
+    ).toBeTruthy();
+    // Esc closes the window, not the side panel.
+    await page.user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(within(side()).getByText(BODY)).toBeTruthy();
+    // Geri: the bilgi, then the thing
+    await page.user.click(within(side()).getByRole("button", { name: /Örnek Kimya/ }));
     expect(await within(panel).findByText("Örnek bilgi 1")).toBeTruthy();
   });
 
@@ -224,7 +237,7 @@ describe("Aç and the thing sheet", () => {
     });
     const panel = side();
     await page.user.click(await within(panel).findByRole("button", { name: /Örnek bilgi 1/ }));
-    expect(await within(panel).findByText("Denetçi: tutmuyor")).toBeTruthy();
+    expect(await within(panel).findByText(/Denetçi bilginin tutmadığını buldu/)).toBeTruthy();
     expect(within(panel).queryByText(/işaret/)).toBeNull();
   });
 
@@ -235,7 +248,7 @@ describe("Aç and the thing sheet", () => {
     });
     const panel = side();
     await page.user.click(await within(panel).findByRole("button", { name: /Örnek bilgi 1/ }));
-    expect(await within(panel).findByText("Denetçi: emin değil")).toBeTruthy();
+    expect(await within(panel).findByText(/Denetçi emin olamadı/)).toBeTruthy();
     expect(within(panel).getByText("2 işaret")).toBeTruthy();
   });
 
@@ -677,9 +690,10 @@ describe("the bilgi sheet and the fix by hand", () => {
     );
   });
 
-  it("a bilgi with no quote and no passage says it has no place in the source", async () => {
+  it("a bilgi with no source, no quote and no passage draws no Kanıt block, never an empty one", async () => {
     await viaThing(factOnly({}, claim({ quote: null, passage: null, source: null })));
-    expect(within(side()).getByText(/kaynakta tuttuğu bir yer yok/)).toBeTruthy();
+    expect(within(side()).queryByRole("region", { name: "Kanıt" })).toBeNull();
+    expect(within(side()).getByRole("region", { name: "Güven" })).toBeTruthy();
   });
 
   it("a quote stands with no blank line, under its source row (P3)", async () => {
@@ -688,7 +702,7 @@ describe("the bilgi sheet and the fix by hand", () => {
     );
     const quote = within(side()).getByText(/Sipariş numarası: 1\./);
     expect(quote.textContent).toBe("Fatura 1\nSipariş numarası: 1.");
-    const source = within(side()).getByRole("region", { name: "Kaynak" });
+    const source = within(side()).getByRole("region", { name: "Kanıt" });
     const row = within(source).getByRole("button", { name: /Örnek sözleşme\.pdf/ });
     // the source row comes before the quote
     expect(row.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -727,7 +741,8 @@ describe("the source sheet", () => {
 
   it("says plainly when the source is not found", async () => {
     await toSource([404, { error: "not_found" }]);
-    expect(await within(side()).findByText(/Bu sayfa bulunamadı/)).toBeTruthy();
+    const win = await screen.findByRole("dialog");
+    expect(await within(win).findByText(/Bu sayfa bulunamadı/)).toBeTruthy();
   });
 
   it("never says the text was cut: a reply cannot prove it", async () => {
@@ -736,8 +751,9 @@ describe("the source sheet", () => {
       200,
       recordSheet.parse({ record: { ...record.record, pages: [{ page: 1, text: big }] } }),
     ]);
-    await within(side()).findByText(big);
-    expect(within(side()).queryByText(/kayıt daha uzun/)).toBeNull();
+    const win = await screen.findByRole("dialog");
+    await within(win).findByText(big);
+    expect(within(win).queryByText(/kayıt daha uzun/)).toBeNull();
   });
 });
 
@@ -840,9 +856,10 @@ describe("who wrote the bilgi, what it replaced, and personal data", () => {
     await page.user.click(
       await within(side()).findByRole("button", { name: /Örnek sözleşme\.pdf/ }),
     );
-    const mark = await within(side()).findByText("ornek@ornek.test");
+    const win = await screen.findByRole("dialog");
+    const mark = await within(win).findByText("ornek@ornek.test");
     expect(mark.tagName).toBe("MARK");
-    expect(within(side()).getAllByText(/Kişisel veri içerir/)).toHaveLength(1);
+    expect(within(win).getAllByText(/Kişisel veri içerir/)).toHaveLength(1);
   });
 
   it("never says personal data is hidden or masked", async () => {
@@ -1055,7 +1072,7 @@ describe("the sheets read on, a page a press", () => {
           },
         ],
       });
-      const panel = side();
+      const panel = await screen.findByRole("dialog");
       await within(panel).findByText(/Örnek ikinci başı/);
       await page.user.click(within(panel).getByRole("button", { name: "Metnin devamını göster" }));
       await within(panel).findByText("Örnek üçüncü.");
@@ -1074,7 +1091,7 @@ describe("the sheets read on, a page a press", () => {
         [`${base}/records/${RECORD}`]: [200, longer([{ page: 1, text: "Örnek birinci." }], CUT_1)],
         [`${base}/records/${RECORD}/pages?after=${CUT_1}`]: [503, { error: "unavailable" }],
       });
-      const panel = side();
+      const panel = await screen.findByRole("dialog");
       await page.user.click(
         await within(panel).findByRole("button", { name: "Metnin devamını göster" }),
       );
@@ -1127,5 +1144,115 @@ describe("the report links of the thing sheet", () => {
     await openThing({ [`${base}/things/${kimya.id}`]: [200, thing([])] });
     const link = await within(side()).findByRole("link", { name: "Rapor sayfası" });
     expect(link.getAttribute("href")).toBe(`/brains/${SLUG}/reports/thing/${kimya.id}`);
+  });
+});
+
+describe("the sheet in its new order (W5.1)", () => {
+  const QUEUE = `GET /api/queue?state=open&brain=${SLUG}&kind=clash&limit=50`;
+  const OTHER = uuid(9005);
+  const OTHER_RECORD = uuid(9102);
+  const facts = [1, 2, 3].map((n) => ({ ...ref(n), id: uuid(9010 + n) }));
+  const factN = (n: number) =>
+    claim({
+      id: uuid(9010 + n),
+      body: `Örnek Kimya bilgisi ${n}.`,
+      about: { id: kimya.id, name: "Örnek Kimya" },
+    });
+  async function openFact(n: number, replies: Replies = {}) {
+    const all: Replies = {
+      [`${base}/things/${kimya.id}`]: [200, thing(facts)],
+      [`${base}/records/${RECORD}`]: [200, record],
+      ...replies,
+    };
+    for (const k of [1, 2, 3]) all[`${base}/claims/${uuid(9010 + k)}`] ??= [200, factN(k)];
+    const page = await openThing(all);
+    await page.user.click(
+      await within(side()).findByRole("button", { name: new RegExp(`Örnek bilgi ${n}`) }),
+    );
+    await within(side()).findByText(`Örnek Kimya bilgisi ${n}.`);
+    return page;
+  }
+
+  it("puts the topic, the sentence and Güven before Kanıt, and the place among the topic's facts", async () => {
+    await openFact(2);
+    const panel = side();
+    expect(
+      await within(panel).findByRole("navigation", { name: "Konunun bilgileri: 2 / 3" }),
+    ).toBeTruthy();
+    const order = ["Güven", "Kanıt", "Ne zaman"].map((name) =>
+      within(panel).getByRole("region", { name }),
+    );
+    expect(order[0]?.compareDocumentPosition(order[1] as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(order[1]?.compareDocumentPosition(order[2] as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    // No personal data, no fix, no clash: no Kim görür, no Geçmişi, no clash block.
+    expect(within(panel).queryByRole("region", { name: "Kim görür" })).toBeNull();
+    expect(within(panel).queryByRole("region", { name: "Geçmişi" })).toBeNull();
+    expect(within(panel).queryByRole("region", { name: "Bununla çelişiyor" })).toBeNull();
+  });
+
+  it("walks the topic's facts with the arrows, by keyboard alone", async () => {
+    const page = await openFact(2);
+    await within(side()).findByRole("navigation", { name: "Konunun bilgileri: 2 / 3" });
+    await page.user.keyboard("{ArrowRight}");
+    expect(await within(side()).findByText("Örnek Kimya bilgisi 3.")).toBeTruthy();
+    expect(within(side()).queryByRole("button", { name: "Sonraki bilgi" })).toBeNull();
+    await page.user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(await within(side()).findByText("Örnek Kimya bilgisi 1.")).toBeTruthy();
+    expect(within(side()).queryByRole("button", { name: "Önceki bilgi" })).toBeNull();
+  });
+
+  it("opens Düzelt in place with the app's key for Düzelt, and the arrows rest while it is open", async () => {
+    const page = await openFact(2);
+    await within(side()).findByRole("navigation", { name: "Konunun bilgileri: 2 / 3" });
+    await page.user.keyboard("e");
+    const box = await within(side()).findByRole("textbox", { name: /^Bilgi/ });
+    expect(within(side()).queryByText("Örnek Kimya bilgisi 2.", { selector: "p" })).toBeNull();
+    box.blur();
+    await page.user.keyboard("{ArrowRight}");
+    expect(within(side()).getByRole("textbox", { name: /^Bilgi/ })).toBeTruthy();
+  });
+
+  it("shows a clash as a mark and a block, and opens it in the middle with the clash's decisions", async () => {
+    const line = {
+      id: uuid(8001),
+      kind: "clash",
+      title: "Örnek çelişki",
+      state: "open",
+      created_at: "2026-12-09T10:00:00+03:00",
+      brain: { slug: SLUG, name: "Örnek Danışmanlık" },
+      points_at: { type: "claim", id: uuid(9012) },
+      other_claim_ids: [OTHER],
+    };
+    const page = await openFact(2, {
+      [QUEUE]: [200, { items: [line], next: null }],
+      [`${base}/claims/${OTHER}`]: [
+        200,
+        claim({
+          id: OTHER,
+          body: "Örnek Kimya bilgisinin eski hâli.",
+          source: { id: OTHER_RECORD, title: "Örnek eski sözleşme.pdf", kind: "file" },
+        }),
+      ],
+      [`${base}/records/${OTHER_RECORD}`]: [
+        200,
+        recordSheet.parse({
+          record: { ...record.record, id: OTHER_RECORD, doc_date: "2025-01-12" },
+        }),
+      ],
+    });
+    const panel = side();
+    const marks = await within(panel).findByRole("list", { name: "İşaretler" });
+    expect(await within(marks).findByText("Çelişkili")).toBeTruthy();
+    const block = within(panel).getByRole("region", { name: "Bununla çelişiyor" });
+    expect(await within(block).findByText("Örnek Kimya bilgisinin eski hâli.")).toBeTruthy();
+    expect(await within(block).findByText("Örnek eski sözleşme.pdf · 12.01.2025")).toBeTruthy();
+    await page.user.click(within(block).getByRole("button", { name: "Çelişkiyi çöz" }));
+    const win = await screen.findByRole("dialog", { name: "Çelişki" });
+    expect(await within(win).findByRole("button", { name: /İkisi de doğru/ })).toBeTruthy();
+    expect(within(win).getByText("Örnek Kimya bilgisinin eski hâli.")).toBeTruthy();
   });
 });
