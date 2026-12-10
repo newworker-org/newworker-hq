@@ -2,7 +2,14 @@
 // steps, add a note, end it. "İşi bitir" is the only stop a person has on a job (page 4, ruling P30). The shapes are
 // in packages/contracts (api.ts, jobReply, jobNoteReply, jobEndReply).
 
-import { jobEndReply, jobNoteBody, jobNoteReply, jobReply } from "@hq/contracts";
+import {
+  jobEndReply,
+  jobNoteBody,
+  jobNoteReply,
+  jobReply,
+  jobsReply,
+  queuesReply,
+} from "@hq/contracts";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { seesMoney } from "../auth/money-role.js";
@@ -37,6 +44,19 @@ export function jobView(job: JobRow, money: boolean) {
     .sort((a, b) => (a.wait_since ?? "").localeCompare(b.wait_since ?? ""))[0];
   const open = state === "queued" || state === "running" || state === "person";
   const ends = job.steps.map((s) => s.ended_at).filter((e): e is string => e !== null);
+  const openSteps = job.steps.filter((s) =>
+    ["queued", "running", "waiting", "person"].includes(s.state),
+  );
+  const newest = openSteps.reduce<(typeof openSteps)[number] | undefined>(
+    (a, s) => (a === undefined || s.started_at >= a.started_at ? s : a),
+    undefined,
+  );
+  const moved = job.steps
+    .flatMap((s) => [s.started_at, s.last_at])
+    .filter((t): t is string => t !== null)
+    .map((t) => Date.parse(t))
+    .reduce((a, t) => Math.max(a, t), Date.parse(job.started_at));
+  const sameWorker = newest ? job.steps.filter((s) => s.worker === newest.worker) : [];
   return {
     id: job.id,
     worker: job.worker,
@@ -53,6 +73,17 @@ export function jobView(job: JobRow, money: boolean) {
           item_id: waiting.wait_item,
         }
       : null,
+    at:
+      open && newest
+        ? {
+            step_id: newest.id,
+            worker: newest.worker,
+            state: newest.state,
+            since: new Date(moved).toISOString(),
+            done: sameWorker.filter((s) => s.state === "done").length,
+            total: sameWorker.length,
+          }
+        : null,
     stop_reason: job.stop_reason,
     ended_by: job.ended_by,
     started_at: job.started_at,
@@ -82,6 +113,23 @@ export function jobRoutes(data: Data) {
     maxSize: 8 * 1024,
     onError: (c) => c.json({ error: "too_large" }, 413),
   });
+
+  // The left strip: the person's open jobs and every job that waits for a person, newest first, at most 20.
+  api.get("/jobs", async (c) => {
+    const money = seesMoney(c.get("person").role);
+    const jobs = await data.jobs.open(c.get("person").id);
+    return c.json(
+      jobsReply.parse({
+        jobs: jobs.map((j) => {
+          const { steps: _s, more: _m, notes: _n, ...line } = jobView(j, money);
+          return line;
+        }),
+      }),
+    );
+  });
+
+  // Per worker, what waits and since when, so a stuck queue is seen (a round sat queued an hour unseen, 10 Dec).
+  api.get("/queues", async (c) => c.json(queuesReply.parse({ queues: await data.jobs.queues() })));
 
   api.get("/jobs/:id", async (c) => {
     const id = c.req.param("id");

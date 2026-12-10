@@ -103,7 +103,16 @@ import {
   writeGrade,
 } from "./grades.js";
 import { houseCheck, writeLoopBeat } from "./house.js";
-import { addJobNote, endExpiredWaits, endJob, notesOfJob, readJob, waitForPerson } from "./jobs.js";
+import {
+  addJobNote,
+  endExpiredWaits,
+  endJob,
+  notesOfJob,
+  openJobs,
+  queueWaits,
+  readJob,
+  waitForPerson,
+} from "./jobs.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
 import { extraPassages, linksSeenBy } from "./links.js";
 import { replaceWordPassages, scanRecords } from "./links-scan.js";
@@ -884,6 +893,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** The notes of a job, oldest first, for its next step. */
       notes: (rootId: string, brainId: string | null) =>
         work(pool, (tx) => notesOfJob(tx, rootId, brainId)),
+      /** GET /api/jobs: the person's open jobs and every job that waits for a person. */
+      open: (personId: string) => work(pool, (tx) => openJobs(tx, personId)),
+      /** GET /api/queues: per worker, what waits and since when. */
+      queues: () => work(pool, (tx) => queueWaits(tx)),
       /** The loop's sweep of waits that ran out. */
       endExpiredWaits: () => work(pool, (tx) => endExpiredWaits(tx)),
     },

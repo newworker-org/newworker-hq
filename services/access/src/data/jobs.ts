@@ -286,3 +286,61 @@ export async function endExpiredWaits(tx: Tx): Promise<number> {
   );
   return rows.length;
 }
+
+/** The most jobs the list of open jobs returns. */
+export const OPEN_JOBS_MAX = 20;
+
+/**
+ * The open jobs the left strip shows (work-area page): those the person started, and every job with a step that
+ * waits for a person. Newest first, at most OPEN_JOBS_MAX. Only open steps are read (task_due, task_waiting,
+ * task_person cover them), then each job as readJob reads it.
+ */
+export async function openJobs(tx: Tx, personId: string): Promise<JobRow[]> {
+  const roots = await tx.query<{ id: string }>(
+    `select r.id::text
+       from (select distinct root_id from task where state in ${OPEN}) o
+       join task r on r.id = o.root_id
+      where r.asked_by = $1
+         or exists (select 1 from task w where w.root_id = r.id and w.state = 'person')
+      order by r.created_at desc, r.id desc
+      limit $2`,
+    [personId, OPEN_JOBS_MAX],
+  );
+  const jobs: JobRow[] = [];
+  for (const r of roots) {
+    const job = await readJob(tx, r.id);
+    if (job) jobs.push(job);
+  }
+  return jobs;
+}
+
+export type QueueWait = {
+  worker: string;
+  queued: number;
+  queued_since: string | null;
+  money: number;
+  money_since: string | null;
+  person: number;
+  person_since: string | null;
+};
+
+/**
+ * Per worker, what waits and how long the oldest has waited, so a job can say it is stuck instead of going silent:
+ * queued and due (since its wake_at), waiting for its money (since it was made), waiting for a person (since
+ * wait_since). Only open rows are read. Workers with nothing waiting are left out.
+ */
+export async function queueWaits(tx: Tx): Promise<QueueWait[]> {
+  return tx.query<QueueWait>(
+    `select worker,
+            (count(*) filter (where state = 'queued'))::int as queued,
+            to_json(min(wake_at) filter (where state = 'queued'))#>>'{}' as queued_since,
+            (count(*) filter (where state = 'waiting'))::int as money,
+            to_json(min(created_at) filter (where state = 'waiting'))#>>'{}' as money_since,
+            (count(*) filter (where state = 'person'))::int as person,
+            to_json(min(wait_since) filter (where state = 'person'))#>>'{}' as person_since
+       from task
+      where (state = 'queued' and wake_at <= now()) or state in ('waiting', 'person')
+      group by worker
+      order by worker`,
+  );
+}

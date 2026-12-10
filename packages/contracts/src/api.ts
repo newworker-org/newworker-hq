@@ -811,6 +811,19 @@ export const jobNoteView = z.object({
   body: z.string(),
   at: moment,
 });
+/**
+ * Where an open job stands: its newest open step (`worker`, `state`), how many tasks of that worker in the job are
+ * done of how many, and `since`: the last time the job moved (its newest log line or newest task). A job whose
+ * `since` is old is stuck; the limit per step lives in config, the read only tells the truth. Null once it ended.
+ */
+export const jobAt = z.object({
+  step_id: id,
+  worker: z.string(),
+  state: z.enum(TASK_STATES),
+  since: moment,
+  done: count,
+  total: count,
+});
 export const jobView = z.object({
   id,
   worker: z.string(),
@@ -821,6 +834,8 @@ export const jobView = z.object({
   state: z.enum(JOB_STATES),
   /** The oldest step that waits for a person, when one does. */
   wait: jobWait.nullable(),
+  /** Where it stands now; null once it ended. */
+  at: jobAt.nullable(),
   stop_reason: z.enum(TASK_STOP_REASONS).nullable(),
   ended_by: z.object({ id, name: z.string() }).nullable(),
   started_at: moment,
@@ -831,6 +846,20 @@ export const jobView = z.object({
   notes: z.array(jobNoteView),
 });
 export const jobReply = z.object({ job: jobView });
+/** GET /api/jobs: a job without its steps and notes. */
+export const jobLine = jobView.omit({ steps: true, more: true, notes: true });
+export const jobsReply = z.object({ jobs: z.array(jobLine) });
+/** GET /api/queues: per worker, what waits and since when (only workers with something waiting). */
+export const queueWait = z.object({
+  worker: z.string(),
+  queued: count,
+  queued_since: moment.nullable(),
+  money: count,
+  money_since: moment.nullable(),
+  person: count,
+  person_since: moment.nullable(),
+});
+export const queuesReply = z.object({ queues: z.array(queueWait) });
 export const jobNoteBody = z.object({ body: z.string().trim().min(1).max(JOB_NOTE_MAX) });
 export const jobNoteReply = z.object({ note: jobNoteView });
 /** POST /api/jobs/:id/end: how many of its steps it stopped. */

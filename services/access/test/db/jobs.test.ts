@@ -2,7 +2,7 @@
 // "İşi bitir", a step that waits for a person and goes on after the answer, a wait that runs out. Against the real
 // database; only the Brains this file makes are touched. Örnek data only.
 
-import { apiError, jobEndReply, jobNoteReply, jobReply } from "@hq/contracts";
+import { apiError, jobEndReply, jobNoteReply, jobReply, jobsReply, queuesReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, unique } from "./support.js";
@@ -219,5 +219,57 @@ describe("a job", () => {
       state: "person",
       stop_reason: null,
     });
+  });
+
+  it("says where it stands: its newest open step, done of total for that worker, and since it last moved", async () => {
+    const j = await jobOf();
+    await asOwner("update run_step set at = now() - interval '1 hour' where task_id in ($1, $2)", [j.fetcher, j.reader]);
+    await asOwner("update task set created_at = now() - interval '2 hours' where root_id = $1", [j.root]);
+    const job = await read(j.root);
+    expect(job.at).toMatchObject({ step_id: j.reader, worker: "reader", state: "running", done: 0, total: 1 });
+    const age = Date.now() - Date.parse(job.at?.since ?? "");
+    expect(age).toBeGreaterThan(59 * 60_000);
+    expect(age).toBeLessThan(61 * 60_000);
+  });
+});
+
+describe("the open jobs and the queues", () => {
+  it("lists the person's open jobs and every job that waits for a person, newest first; not an ended one", async () => {
+    const mine = await jobOf();
+    const ended = await jobOf();
+    await h.call(`/api/jobs/${ended.root}/end`, { method: "POST" });
+    const theirs = await jobOf({ root: "running" });
+    await asOwner("update task set asked_by = null where id = $1", [theirs.root]);
+    const r = await h.call("/api/jobs");
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    let ids = jobsReply.parse(r.json).jobs.map((x) => x.id);
+    expect(ids).toContain(mine.root);
+    expect(ids).not.toContain(ended.root);
+    expect(ids).not.toContain(theirs.root);
+    await asOwner(
+      `update task set state = 'person', lease_until = null, wait_reason = 'approve', wait_since = now(),
+                       wait_until = now() + interval '7 days' where id = $1`,
+      [theirs.root],
+    );
+    ids = jobsReply.parse((await h.call("/api/jobs")).json).jobs.map((x) => x.id);
+    expect(ids.indexOf(theirs.root)).toBeLessThan(ids.indexOf(mine.root));
+  });
+
+  it("counts per worker what waits and since when: due, waiting for money, waiting for a person", async () => {
+    const worker = unique("ornek-kuyruk");
+    const j = await jobOf();
+    await asOwner(
+      `insert into task (brain_id, worker, kind, trigger, state, wake_at, parent_id) values
+         ($1, $2, 'research', 'ask', 'queued', now() - interval '50 minutes', $3),
+         ($1, $2, 'research', 'ask', 'queued', now() - interval '5 minutes', $3),
+         ($1, $2, 'research', 'ask', 'queued', now() + interval '5 minutes', $3)`,
+      [j.brain, worker, j.root],
+    );
+    const r = await h.call("/api/queues");
+    expect(r.status).toBe(200);
+    const q = queuesReply.parse(r.json).queues.find((x) => x.worker === worker);
+    expect(q).toMatchObject({ queued: 2, money: 0, person: 0, money_since: null });
+    const age = Date.now() - Date.parse(q?.queued_since ?? "");
+    expect(age).toBeGreaterThan(49 * 60_000);
   });
 });
