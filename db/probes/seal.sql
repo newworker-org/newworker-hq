@@ -3136,6 +3136,64 @@ select pg_temp.must_fail('p522 our own Brain is never archived', '23514', 'hq_ap
   $q$update brain set life = 'archived' where kind = 'own'$q$);
 rollback to savepoint probe_l1;
 
+-- 6k-0038. a Brain's package and its lifts (contract yes lines 16 and 21, task S3-10)
+savepoint probe_s310;
+select set_config('hq.all_brains', 'on', true) as _;
+-- Our own Brain's seeded package and any a test left are set aside, so the counts below are the sample's alone.
+delete from package_lift;
+delete from package;
+insert into package (id, brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on) values
+  ('00000000-0000-0000-0000-000000000711', '00000000-0000-0000-0000-00000000000a', 10, 1, 1000000000, '2026-11-01'),
+  ('00000000-0000-0000-0000-000000000712', '00000000-0000-0000-0000-00000000000b', 20, 2, 2000000000, '2026-11-01');
+insert into package_lift (brain_id, month, amount_usd, reason, created_by) values
+  ('00000000-0000-0000-0000-00000000000a', '2026-12-01', 5, 'Örnek lift', '00000000-0000-0000-0000-000000000091'),
+  ('00000000-0000-0000-0000-00000000000a', '2026-11-01', 5, 'Örnek lift', '00000000-0000-0000-0000-000000000091'),
+  ('00000000-0000-0000-0000-00000000000b', '2026-12-01', 5, 'Örnek lift', '00000000-0000-0000-0000-000000000091');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p523 a Brain reads its own package and lifts, never another Brain''s, and with no Brain named none',
+  pg_temp.own_rows('package') || ' | ' || pg_temp.own_rows('package_lift'), '1 1 0 | 1 2 0');
+select pg_temp.same('p524 the record service and a share link read neither table',
+  pg_temp.no_access('x', 'package') || ' ' || pg_temp.no_access('x', 'package_lift'), 'x: ok x: ok');
+select pg_temp.must_fail('p525 a Brain has one open package at a time: a second open one is refused', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into package (brain_id, month_usd, storage_bytes, starts_on) values (current_brain(), 10, 1000000000, '2026-12-01')$q$);
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update package set ends_on = '2026-12-01' where ends_on is null;
+insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on, created_by) values
+  (current_brain(), 30, 3, 3000000000, '2026-12-01', '00000000-0000-0000-0000-000000000091');
+select set_config('probe.s310_a', (select count(*) filter (where ends_on is null) || ' ' || count(*) from package), true) as _;
+reset role;
+select pg_temp.same('p526 the access service closes the open package and adds the next one: one open, two in its history',
+  current_setting('probe.s310_a'), '1 2');
+select pg_temp.all_fail('p527 a closed package is never opened again nor given another end', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update package set ends_on = null where ends_on is not null$q$,
+        $q$update package set ends_on = '2027-01-01' where ends_on is not null$q$]);
+select pg_temp.all_fail('p528 the access service changes nothing else of a package or a lift, and deletes neither', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update package set month_usd = 99$q$, $q$update package set storage_bytes = 1$q$, 'delete from package',
+        $q$update package_lift set amount_usd = 1$q$, 'delete from package_lift']);
+select pg_temp.all_fail('p529 a package or a lift is not written into another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into package (brain_id, month_usd, storage_bytes, starts_on, ends_on) values ('00000000-0000-0000-0000-00000000000b', 10, 1000000000, '2026-01-01', '2026-02-01')$q$,
+        $q$insert into package_lift (brain_id, month, amount_usd, reason, created_by) values ('00000000-0000-0000-0000-00000000000b', '2026-12-01', 5, 'Örnek', '00000000-0000-0000-0000-000000000091')$q$]);
+select pg_temp.all_fail('p530 amounts never below zero, the Ask reserve within the month, storage above zero, the end after the start, a lift above zero on the first day of a month with a reason', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on, ends_on) values (current_brain(), 10, 11, 1000000000, '2026-01-01', '2026-02-01')$q$,
+        $q$insert into package (brain_id, month_usd, storage_bytes, starts_on, ends_on) values (current_brain(), -1, 1000000000, '2026-01-01', '2026-02-01')$q$,
+        $q$insert into package (brain_id, month_usd, per_team_usd, storage_bytes, starts_on, ends_on) values (current_brain(), 10, -1, 1000000000, '2026-01-01', '2026-02-01')$q$,
+        $q$insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on, ends_on) values (current_brain(), 10, -1, 1000000000, '2026-01-01', '2026-02-01')$q$,
+        $q$insert into package (brain_id, month_usd, storage_bytes, starts_on, ends_on) values (current_brain(), 10, 0, '2026-01-01', '2026-02-01')$q$,
+        $q$insert into package (brain_id, month_usd, storage_bytes, seats, starts_on, ends_on) values (current_brain(), 10, 1000000000, -1, '2026-01-01', '2026-02-01')$q$,
+        $q$insert into package (brain_id, month_usd, storage_bytes, starts_on, ends_on) values (current_brain(), 10, 1000000000, '2026-01-01', '2026-01-01')$q$,
+        $q$insert into package (brain_id, month_usd, storage_bytes, starts_on, ends_on, paper) values (current_brain(), 10, 1000000000, '2026-01-01', '2026-02-01', '')$q$,
+        $q$insert into package_lift (brain_id, month, amount_usd, reason, created_by) values (current_brain(), '2026-12-01', -5, 'Örnek', '00000000-0000-0000-0000-000000000091')$q$,
+        $q$insert into package_lift (brain_id, month, amount_usd, reason, created_by) values (current_brain(), '2026-12-01', 0, 'Örnek', '00000000-0000-0000-0000-000000000091')$q$,
+        $q$insert into package_lift (brain_id, month, amount_usd, reason, created_by) values (current_brain(), '2026-12-02', 5, 'Örnek', '00000000-0000-0000-0000-000000000091')$q$,
+        $q$insert into package_lift (brain_id, month, amount_usd, reason, created_by) values (current_brain(), '2026-12-01', 5, '  ', '00000000-0000-0000-0000-000000000091')$q$]);
+select pg_temp.all_fail('p531 the erase right adds and changes nothing', '42501', 'hq_maint', '',
+  array[$q$insert into package (brain_id, month_usd, storage_bytes, starts_on) values ('00000000-0000-0000-0000-00000000000c', 10, 1000000000, '2026-12-01')$q$,
+        $q$update package_lift set amount_usd = 1$q$]);
+select pg_temp.same('p532 the erase right reads and deletes every Brain''s package and lifts',
+  pg_temp.maint_works('x', 'package', 3) || ' ' || pg_temp.maint_works('x', 'package_lift', 3), 'x: ok x: ok');
+rollback to savepoint probe_s310;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -3152,7 +3210,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_type, change_set, change_set_line, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, mark, mark_undo, measure_result, output, output_claim, passage, passage_word, phase_event, record, record_part, record_seen, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_type, change_set, change_set_line, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',

@@ -48,7 +48,6 @@ import {
   REASON_CODES,
   researchBody,
   researchReply,
-  STORAGE_ALLOWANCE_BYTES,
   seenBody,
   seenReply,
   signOutReply,
@@ -95,6 +94,7 @@ import { readLoopCard } from "../work/card.js";
 import { archiveRoutes } from "./archive.js";
 import { changeRoutes } from "./changes.js";
 import { linkRoutes } from "./links.js";
+import { packageRoutes } from "./package.js";
 import { privacyRoutes } from "./privacy.js";
 import { queueRoutes } from "./queue.js";
 import { reportRoutes } from "./reports.js";
@@ -313,6 +313,7 @@ export function apiRoutes(platform: Platform, data: Data) {
   api.route("/", privacyRoutes(platform, data));
   api.route("/", workerRoutes(platform, data));
   api.route("/", archiveRoutes(platform, data));
+  api.route("/", packageRoutes(platform, data));
 
   // ---------- Phase 2: Ask and the frame (api.md; migration 0013) ----------
   // A slug or an id that cannot name a row answers 404, like one that names nothing.
@@ -339,11 +340,12 @@ export function apiRoutes(platform: Platform, data: Data) {
     const brain = slug === null ? null : await data.brainBySlug(slug);
     if (brain === null) return notFound(c);
     const used = await data.storageUsed(brain.id);
+    const allowance = await data.storageAllowance(brain.id);
     return c.json(
       storageReply.parse({
         used_bytes: used,
-        allowance_bytes: STORAGE_ALLOWANCE_BYTES,
-        level: storageLevel(used),
+        allowance_bytes: allowance,
+        level: storageLevel(used, allowance),
       }),
     );
   });
@@ -499,7 +501,9 @@ export function apiRoutes(platform: Platform, data: Data) {
       return c.json(uploadReply.parse({ skipped: "seen" }), 200);
     }
     // Full: nothing is stored, and no `upload` row is written (REASON_CODES has no code for it).
-    if ((await data.storageUsed(brain.id)) + file.size > STORAGE_ALLOWANCE_BYTES)
+    // The allowance is the Brain's package's storage, or the default (migration 0038).
+    const allowance = await data.storageAllowance(brain.id);
+    if ((await data.storageUsed(brain.id)) + file.size > allowance)
       return c.json({ error: "storage_full" }, 409);
     const storageKey = rawKey(brain.id, sha256);
     await platform.files.put(storageKey, file.stream(), file.size);
@@ -522,7 +526,7 @@ export function apiRoutes(platform: Platform, data: Data) {
           upload: { lastModified },
           ...(replaces === undefined ? {} : { replaces }),
         },
-        STORAGE_ALLOWANCE_BYTES,
+        allowance,
       )
       .catch((cause: unknown) => {
         // The old file stopped being replaceable between the check and the keep: nothing was kept.
@@ -665,7 +669,7 @@ export function apiRoutes(platform: Platform, data: Data) {
       await data.endedUpload(brain.id, fields, { state: "seen", recordId: before });
       return c.json(uploadStartReply.parse({ skipped: "seen", record_id: before }), 200);
     }
-    if ((await data.storageUsed(brain.id)) + body.bytes > STORAGE_ALLOWANCE_BYTES)
+    if ((await data.storageUsed(brain.id)) + body.bytes > (await data.storageAllowance(brain.id)))
       return c.json({ error: "storage_full" }, 409);
     const id = crypto.randomUUID();
     const storageKey = upKey(brain.id, id);
@@ -805,8 +809,8 @@ export function apiRoutes(platform: Platform, data: Data) {
       await data.abortUpload(brain.id, upload.id);
       return c.json({ error: "storage_full" }, 409);
     };
-    if ((await data.storageUsed(brain.id)) + upload.bytes > STORAGE_ALLOWANCE_BYTES)
-      return full(false);
+    const allowance = await data.storageAllowance(brain.id);
+    if ((await data.storageUsed(brain.id)) + upload.bytes > allowance) return full(false);
     try {
       await platform.files.finishParts(
         upload.storage_key,
@@ -821,12 +825,7 @@ export function apiRoutes(platform: Platform, data: Data) {
       upload.last_modified ?? new Date(Number.NaN),
       platform.clock.now(),
     );
-    const kept = await data.keepFinishedWithin(
-      brain.id,
-      upload.id,
-      fileDate,
-      STORAGE_ALLOWANCE_BYTES,
-    );
+    const kept = await data.keepFinishedWithin(brain.id, upload.id, fileDate, allowance);
     if ("full" in kept) return full(true);
     if (kept.kept) {
       return c.json(uploadFinishReply.parse({ id: kept.recordId, state: kept.state }), 201);

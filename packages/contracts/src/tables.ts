@@ -950,6 +950,40 @@ export const alarm = z.object({
   closed_at: timestamp.nullable(),
 });
 
+// ---------- 0038. A Brain's package and its lifts (S3-10) ----------
+/**
+ * What a customer signed. At most one open package a Brain (no `ends_on`); the rows of a Brain are its history.
+ * A Brain without one runs on the house numbers, and its storage is STORAGE_ALLOWANCE_BYTES.
+ */
+export const brainPackage = z.object({
+  id: uuid,
+  brain_id: uuid,
+  month_usd: numeric.pipe(z.number().nonnegative()),
+  per_team_usd: numeric.pipe(z.number().nonnegative()).nullable(),
+  ask_reserve_usd: numeric.pipe(z.number().nonnegative()),
+  storage_bytes: bigint.pipe(z.number().positive()),
+  seats: int.nonnegative().nullable(),
+  teams: int.nonnegative().nullable(),
+  rounds: int.nonnegative().nullable(),
+  starts_on: dateOnly,
+  ends_on: dateOnly.nullable(),
+  paper: text.min(1).max(500).nullable(),
+  created_by: uuid.nullable(),
+  created_at: timestamp,
+});
+
+/** A founder's lift of the work allowance for one UTC calendar month (`month` is its first day). */
+export const packageLift = z.object({
+  id: uuid,
+  brain_id: uuid,
+  // The first day of a month: held by the database (package_lift_month).
+  month: dateOnly,
+  amount_usd: numeric.pipe(z.number().positive()),
+  reason: text.refine((r) => r.trim().length >= 1 && r.trim().length <= 500, "1 to 500 letters"),
+  created_by: uuid,
+  created_at: timestamp,
+});
+
 /** One question's mark in one run. Empty until a person gives it. */
 export const examMark = z.object({
   id: uuid,
@@ -1351,6 +1385,8 @@ export const tables = {
   exam_question: examQuestion,
   exam_run: examRun,
   measure_result: measureResult,
+  package: brainPackage,
+  package_lift: packageLift,
   exam_mark: examMark,
   house_beat: houseBeat,
   alarm,

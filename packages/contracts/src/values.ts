@@ -777,17 +777,33 @@ export const THING_SHEET_CLAIMS = 200;
 export const RECORD_SHEET_FIRST = 500;
 
 // ---------- 0027. Storage (contract PR 3, change 20; esad, 6 Dec 2026) ----------
-/** The most a Brain may keep: 50 GB as esad said it, in decimal bytes. A hard stop for new files (`409 storage_full`). */
+/**
+ * The most a Brain with no package may keep: 50 GB as esad said it, in decimal bytes. Since 0038 a Brain's open
+ * package holds its own storage (`package.storage_bytes`); this is only the default, the same number as
+ * `default_storage_bytes` in config/packages.yaml (a test holds them equal). A hard stop for new files (`409 storage_full`).
+ */
 export const STORAGE_ALLOWANCE_BYTES = 50_000_000_000;
 /** The warning starts at this share of the allowance. */
 export const STORAGE_WARN_SHARE = 0.8;
 /** `ok` below the warning, `warn` from 80% of the allowance, `full` from 100%. */
 export const STORAGE_LEVELS = ["ok", "warn", "full"] as const;
 export type StorageLevel = (typeof STORAGE_LEVELS)[number];
-/** The level of a Brain that keeps `usedBytes`: the same rule for the server and the screen. */
-export const storageLevel = (usedBytes: number): StorageLevel =>
-  usedBytes >= STORAGE_ALLOWANCE_BYTES
+/**
+ * The level of a Brain that keeps `usedBytes` under `allowanceBytes` (its package's storage, or the default):
+ * the same rule for the server and the screen.
+ */
+export const storageLevel = (
+  usedBytes: number,
+  allowanceBytes: number = STORAGE_ALLOWANCE_BYTES,
+): StorageLevel =>
+  usedBytes >= allowanceBytes
     ? "full"
-    : usedBytes >= STORAGE_ALLOWANCE_BYTES * STORAGE_WARN_SHARE
+    : usedBytes >= allowanceBytes * STORAGE_WARN_SHARE
       ? "warn"
       : "ok";
+
+// ---------- 0038. A Brain's package and its lifts (S3-10) ----------
+/** A lift's reason: one line, at most this many letters. */
+export const PACKAGE_LIFT_REASON_MAX = 500;
+/** The paper a package comes from (a file name or a reference): at most this many letters. */
+export const PACKAGE_PAPER_MAX = 500;
