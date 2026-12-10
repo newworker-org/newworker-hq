@@ -1,5 +1,5 @@
 // Job B10B: the Düzeltici (src/work/duzeltici.ts, POST changes, src/data/changes.ts), with the fake model, made-up
-// "Örnek" facts, and A's engine for the end to end run. Like sorter.ts it is called at the end of model.test.ts:
+// "Örnek" facts, and A's engine for the end to end run. Like sorter.ts it is not a test file of its own (model-duzeltici.test.ts calls it):
 // the model's steps cost money, and the month's cap is shared.
 //
 // The fake model answers call 1 with `understood` and call 2 with what `judge` says for each fact, so a test

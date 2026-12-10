@@ -126,6 +126,9 @@ function grams(name: string): string[] {
 export type NameIndex = {
   /** Candidate pairs of ids of one class: the names are equal, or one name lies inside the other. */
   pairs: { a: string; b: string; equal: boolean }[];
+  /** The work done: one for each lookup of a name part, and one for each thing a lookup gave. It grows with
+   * the names and their parts, never with all pairs, and the tests hold it to that instead of a time. */
+  lookups: number;
 };
 
 /**
@@ -137,9 +140,12 @@ export function nameIndex(things: MatchThing[]): NameIndex {
   for (const t of things) {
     const c = CLASS_OF[t.kind];
     if (!c || t.mergedInto) continue;
-    byClass.set(c, [...(byClass.get(c) ?? []), t]);
+    const group = byClass.get(c);
+    if (group) group.push(t);
+    else byClass.set(c, [t]);
   }
   const found = new Map<string, { a: string; b: string; equal: boolean }>();
+  let lookups = 0;
   for (const group of byClass.values()) {
     const names = (t: MatchThing) => [
       ...new Set([t.name, ...t.aliases].map(fold).filter((n) => n.length >= 2)),
@@ -151,7 +157,9 @@ export function nameIndex(things: MatchThing[]): NameIndex {
     for (const t of group) {
       for (const n of names(t)) {
         for (const g of grams(n)) {
+          lookups++;
           for (const other of whole.get(g) ?? []) {
+            lookups++;
             if (other === t.id) continue;
             const k = pairKey(t.id, other);
             const equal = g === n && (whole.get(n)?.has(other) ?? false);
@@ -163,7 +171,7 @@ export function nameIndex(things: MatchThing[]): NameIndex {
       }
     }
   }
-  return { pairs: [...found.values()] };
+  return { pairs: [...found.values()], lookups };
 }
 
 /** The decision for every pair that has a reason to be looked at. Same input, same answer. */

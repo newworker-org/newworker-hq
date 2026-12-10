@@ -1,8 +1,8 @@
 // Task E0: the worker loop (src/work/run.ts), with the fake model and a made-up worker
 // "ornek-echo" that lives in these tests only.
 //
-// The loop's model calls write steps with a cost, and the month's cap is owned by model.test.ts:
-// so, like follow-ups.ts, this is not a test file of its own. model.test.ts calls loopTests() at
+// The loop's model calls write steps with a cost, and the month's cap is shared:
+// so, like follow-ups.ts, this is not a test file of its own. model-loop.test.ts calls loopTests() at
 // its end, and these run after its other tests, one after the other. Made-up names only.
 
 import pg from "pg";

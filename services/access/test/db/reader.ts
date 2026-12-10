@@ -1,7 +1,7 @@
 // Task E2: the Reader (src/work/reader.ts), with the fake model and made-up "Örnek" texts.
 //
 // Like loop.ts, this is not a test file of its own: the loop's model calls write steps with a
-// cost, and the month's cap is owned by model.test.ts, which calls readerTests() at its end.
+// cost, and the month's cap is shared: model-reader.test.ts calls readerTests().
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

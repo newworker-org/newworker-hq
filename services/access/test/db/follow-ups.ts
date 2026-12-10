@@ -1,8 +1,8 @@
 // Task A2: the worker loop gives the record service's follow-up tasks their card's budget and
 // queues them (src/data/follow-ups.ts, src/work/loop.ts).
 //
-// These tests change the "month" budget row, which model.test.ts owns: its tests run one after
-// the other. So this file is not a test file of its own: model.test.ts calls followUpTests() at
+// These tests change the "month" budget row, which model-loop.test.ts owns: its tests run one after
+// the other. So this file is not a test file of its own: model-loop.test.ts calls followUpTests() at
 // its end, and these run after its other tests, in the same order.
 //
 // A follow-up task is written the way the record service writes it: signed in as hq_record, as

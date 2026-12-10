@@ -67,11 +67,16 @@ describe("the name index", () => {
     const b = thing("Örnek Ayşe", "role", { mergedInto: a.id });
     expect(nameIndex([a, b]).pairs).toEqual([]);
   });
-  it("does not compare every pair: 3000 unlike names make no pairs, fast", () => {
-    const many = Array.from({ length: 3000 }, (_, i) => thing(`Örnek Kişi${i} Soyad${i}`));
-    const t = Date.now();
-    expect(nameIndex(many).pairs).toEqual([]);
-    expect(Date.now() - t).toBeLessThan(2000);
+  // Task 3.3: it counts the work instead of timing it. A time of 2 s measured the machine as much as the code.
+  it("does not compare every pair: 3000 unlike names make no pairs, and twice the names is twice the work", () => {
+    const names = (n: number) =>
+      Array.from({ length: n }, (_, i) => thing(`Örnek Kişi${i} Soyad${i}`));
+    const half = nameIndex(names(1500));
+    const all = nameIndex(names(3000));
+    expect(all.pairs).toEqual([]);
+    // Each name has three words, so six parts to look up, and each whole name gives back its own thing: 7.
+    expect(all.lookups).toBe(3000 * 7);
+    expect(all.lookups).toBe(2 * half.lookups);
   });
 });
 
