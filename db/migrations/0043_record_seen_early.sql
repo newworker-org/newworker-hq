@@ -133,31 +133,57 @@ begin
   return null;
 end $$;
 
--- A record that is new, or whose state or level changed: its early row is worked out again. The record service
--- writes the state and cannot read facts, so this runs as the owner, like 0012's triggers.
-create function record_seen_record_changed() returns trigger language plpgsql security definer
+-- Records that are new, or whose state or level changed: their early rows are worked out again. The record service
+-- writes the state and cannot read facts, so this runs as the owner, like 0012's triggers. Once per statement, with
+-- all its records: record_seen_early takes their locks together, in 0012's one order, so a statement that moves many
+-- records cannot take them one by one against a rebuild that takes them sorted. Only records that are, or were,
+-- read into text count: a record kept and not yet read (received) costs nothing.
+create function record_seen_records_added() returns trigger language plpgsql security definer
   set search_path = pg_catalog, public, pg_temp as $$
 declare
   before text := coalesce(current_setting('hq.all_brains', true), '');
+  b uuid;
+  recs uuid[];
 begin
   perform set_config('hq.all_brains', 'on', true);
-  perform public.record_seen_early(new.brain_id, array[new.id]);
+  for b, recs in select n.brain_id, array_agg(n.id) from record_seen_new_records n
+                  where n.state in ('parsed', 'sorted', 'read', 'needs_you') group by n.brain_id loop
+    perform public.record_seen_early(b, recs);
+  end loop;
   perform set_config('hq.all_brains', before, true);
   return null;
 end $$;
--- Only a change that can make, move or remove an early row runs it: a record kept and not yet read (received)
--- takes no lock and costs nothing.
-create trigger record_seen_record_added after insert on record
-  for each row when (new.state in ('parsed', 'sorted', 'read', 'needs_you'))
-  execute function record_seen_record_changed();
-create trigger record_seen_record_changed after update of state, sensitivity on record
-  for each row when ((old.state is distinct from new.state or old.sensitivity is distinct from new.sensitivity)
-                     and (old.state in ('parsed', 'sorted', 'read', 'needs_you')
-                          or new.state in ('parsed', 'sorted', 'read', 'needs_you')))
-  execute function record_seen_record_changed();
+create function record_seen_records_changed() returns trigger language plpgsql security definer
+  set search_path = pg_catalog, public, pg_temp as $$
+declare
+  before text := coalesce(current_setting('hq.all_brains', true), '');
+  b uuid;
+  recs uuid[];
+begin
+  perform set_config('hq.all_brains', 'on', true);
+  for b, recs in select n.brain_id, array_agg(n.id)
+                   from record_seen_new_records n join record_seen_old_records o on o.id = n.id
+                  where (o.state is distinct from n.state or o.sensitivity is distinct from n.sensitivity)
+                    and (o.state in ('parsed', 'sorted', 'read', 'needs_you')
+                         or n.state in ('parsed', 'sorted', 'read', 'needs_you'))
+                  group by n.brain_id loop
+    perform public.record_seen_early(b, recs);
+  end loop;
+  perform set_config('hq.all_brains', before, true);
+  return null;
+end $$;
+-- A trigger with transition tables cannot name columns, so the second one runs on every update of record and
+-- keeps only the rows whose state or level changed.
+create trigger record_seen_records_added after insert on record
+  referencing new table as record_seen_new_records
+  for each statement execute function record_seen_records_added();
+create trigger record_seen_records_changed after update on record
+  referencing old table as record_seen_old_records new table as record_seen_new_records
+  for each statement execute function record_seen_records_changed();
 
 revoke all on function record_seen_early(uuid, uuid[]) from public;
-revoke all on function record_seen_record_changed() from public;
+revoke all on function record_seen_records_added() from public;
+revoke all on function record_seen_records_changed() from public;
 
 -- The records already there: each with no fact that is read into text gets its early row.
 do $$

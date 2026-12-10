@@ -147,6 +147,27 @@ describe("record_seen: the rule for who sees a passage, stored and kept by the d
     await noDrift();
   });
 
+  it("0043: one statement that moves many records (read, or failed) works out all their early rows at once", async () => {
+    await newBrain();
+    const a = await source(1);
+    const b = await source(2);
+    const c = await source(1);
+    await fact(c.record, { section: "D" });
+    await owner("update record set state = 'read' where id = any($1::uuid[])", [
+      [a.record, b.record, c.record],
+    ]);
+    expect([await row(a.record), await row(b.record), await row(c.record)]).toEqual([
+      EARLY(1),
+      EARLY(2),
+      "1 D",
+    ]);
+    await owner("update record set state = 'failed' where id = any($1::uuid[])", [
+      [a.record, b.record],
+    ]);
+    expect([await row(a.record), await row(b.record)]).toEqual(["none", "none"]);
+    await noDrift();
+  });
+
   it("0043: a record with no fact that is sorted up moves its early row in the same statement", async () => {
     await newBrain();
     const s = await source(1);
