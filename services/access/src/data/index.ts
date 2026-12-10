@@ -206,6 +206,8 @@ import {
   recordInfo,
   sectionsOfBrain,
   settleReadRecords,
+  thingLockKey,
+  thingsNamed,
   writeGroupHint,
 } from "./reading.js";
 import { batchFiles, brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
@@ -1552,12 +1554,44 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
           throw new Error("the task is no longer this runner's: no thing was written");
         }
-        return run({
-          find: (name, kind) => findThing(tx, brainId, name, kind),
-          make: (input) => findOrMakeThing(tx, brainId, input),
-          hint: async (hint) => {
-            await writeGroupHint(tx, brainId, by.taskId, hint);
-          },
+        const lockedKeys = new Set(names.map((n) => thingLockKey(brainId, n)));
+        // Thread M: the Brain named once for the whole batch, and every name already locked above, so a look-up
+        // costs one statement and a new thing two.
+        // Every name's things read once, here, while its lock is held: nothing else can change them now, so a
+        // look-up is answered from this list, exactly as findThing would answer it. A name whose thing this work
+        // made or gave a type is read again before its next look-up (a type can set the kind).
+        return inBrain(tx, brainId, async () => {
+          const named = await thingsNamed(
+            tx,
+            brainId,
+            names.filter((n) => lockedKeys.has(thingLockKey(brainId, n))),
+          );
+          const look = async (name: string, kind: string | string[]) => {
+            const kinds = Array.isArray(kind) ? kind : [kind];
+            if (!lockedKeys.has(thingLockKey(brainId, name)))
+              return findThing(tx, brainId, name, kinds);
+            let list = named.get(name);
+            if (!list) {
+              list = (await thingsNamed(tx, brainId, [name])).get(name) ?? [];
+              named.set(name, list);
+            }
+            return list.find((t) => kinds.includes(t.kind))?.id ?? null;
+          };
+          return run({
+            find: look,
+            make: async (input) => {
+              const locked = lockedKeys.has(thingLockKey(brainId, input.name));
+              const kinds = [...new Set([...(input.alsoKinds ?? []), input.kind])];
+              const found = locked ? await look(input.name, kinds) : undefined;
+              const id = await findOrMakeThing(tx, brainId, { ...input, locked, found });
+              // A new thing, or a type given: read the name again before its next look-up.
+              if (found === null || (found && input.typeKey)) named.delete(input.name);
+              return id;
+            },
+            hint: async (hint) => {
+              await writeGroupHint(tx, brainId, by.taskId, hint);
+            },
+          });
         });
       }),
     /** A group hint for a thing, held to the task's lease. */

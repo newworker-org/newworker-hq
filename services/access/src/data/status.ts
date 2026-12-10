@@ -67,6 +67,11 @@ export type LoopStatus = {
       modelSeconds: number | null;
       tokensOut: number | null;
     }[];
+    /**
+     * Thread M: seconds from the file's own task being made to the first step of its chain that wrote facts. Until
+     * then the file's passages are hidden from search (record_seen, migration 0012). Null when none was written yet.
+     */
+    firstFactsSeconds: number | null;
   }[];
 };
 
@@ -225,6 +230,7 @@ export async function loopStatus(tx: Tx): Promise<LoopStatus> {
     calls: number;
     model_ms: number | null;
     tokens_out: number | null;
+    first_wrote: number | null;
   }>(
     `with recursive roots as (
        select id, created_at from task
@@ -241,19 +247,26 @@ export async function loopStatus(tx: Tx): Promise<LoopStatus> {
             floor(extract(epoch from s.first_at - t.created_at))::int as wait,
             floor(extract(epoch from s.last_at - s.first_at))::int as work,
             floor(extract(epoch from s.last_at - tr.root_at))::int as since,
-            s.calls, s.model_ms, s.tokens_out
+            s.calls, s.model_ms, s.tokens_out,
+            floor(extract(epoch from s.first_wrote - tr.root_at))::int as first_wrote
        from tree tr join task t on t.id = tr.id
        left join lateral (select min(x.at) as first_at, max(x.at) as last_at,
                                  (count(*) filter (where x.model is not null and x.ms is not null))::int as calls,
                                  (sum(x.ms) filter (where x.model is not null))::bigint::float8 as model_ms,
-                                 (sum(x.tokens_out) filter (where x.model is not null))::bigint::float8 as tokens_out
+                                 (sum(x.tokens_out) filter (where x.model is not null))::bigint::float8 as tokens_out,
+                                 min(x.at) filter (where x.verb = 'wrote' and x.claims > 0) as first_wrote
                             from run_step x where x.task_id = t.id) s on true
       order by tr.root_at desc, tr.root, tr.depth, t.created_at
       limit 200`,
     [FILE_READER_WORKER],
   );
   const files6h = new Map<string, LoopStatus["files6h"][number]["tasks"]>();
+  const firstFacts = new Map<string, number>();
   for (const c of chain) {
+    if (c.first_wrote !== null) {
+      const was = firstFacts.get(c.root);
+      firstFacts.set(c.root, was === undefined ? c.first_wrote : Math.min(was, c.first_wrote));
+    }
     const list = files6h.get(c.root) ?? [];
     if (list.length < 40) {
       list.push({
@@ -298,6 +311,9 @@ export async function loopStatus(tx: Tx): Promise<LoopStatus> {
     })),
     files: { states: files, oldestQueuedSeconds: secs(filesOldest[0]?.oldest) },
     rounds: { states: rounds, oldestOpenSeconds: secs(roundsOldest[0]?.oldest) },
-    files6h: [...files6h.values()].map((tasks) => ({ tasks })),
+    files6h: [...files6h.entries()].map(([root, tasks]) => ({
+      tasks,
+      firstFactsSeconds: secs(firstFacts.get(root) ?? null),
+    })),
   };
 }

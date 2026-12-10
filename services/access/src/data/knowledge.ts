@@ -72,49 +72,68 @@ export async function writeClaims(
       if (read.some((r) => r.removed))
         throw new Error("the claim was not written: its file is removed");
     }
-    for (const c of claims) {
-      const rows = await tx.query<{ id: string }>(
-        `insert into claim (brain_id, kind, section_code, short, body, origin, record_id,
+    if (claims.length === 0) return ids;
+    // Thread M: all the claims in one statement, so the statement triggers (record_seen, the counts) run once a
+    // batch, not once a fact. The ids are made here, so each claim keeps its own id in its own place; "with
+    // ordinality" keeps the rows in the order given.
+    for (const _ of claims) ids.push(crypto.randomUUID());
+    const col = <T>(pick: (c: WorkerClaim) => T) => claims.map(pick);
+    const rows = await tx.query<{ n: number }>(
+      `with x as (
+         select * from unnest($2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::uuid[], $8::uuid[],
+                              $9::uuid[], $10::date[], $11::text[], $12::text[], $13::text[], $14::text[],
+                              $15::smallint[], $16::text[])
+           with ordinality as u(id, kind, section_code, short, body, record_id, passage_id, about_id, true_from,
+                                date_basis, quote, key_kind, key_value, sensitivity_stated, question_code, n)),
+       kept as (
+         insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id,
                             passage_id, about_id, task_id, worker, worker_version, true_from,
                             date_basis, quote, trust, key_kind, key_value, sensitivity_stated,
                             question_code)
-         select $1::uuid, $2, $3, $4, $5, 'worker', $6::uuid, $7::uuid, $8::uuid, $9::uuid, $10, $11::int,
-                $12::date, $13, $14, 'draft', $15, $16, $17::smallint, $18
-          where not exists (select 1 from record rr where rr.brain_id = $1 and rr.id = $6::uuid
+         select x.id, $1::uuid, x.kind, x.section_code, x.short, x.body, 'worker', x.record_id, x.passage_id,
+                x.about_id, $17::uuid, $18, $19::int, x.true_from, x.date_basis, x.quote, 'draft', x.key_kind,
+                x.key_value, x.sensitivity_stated, x.question_code
+           from x
+          where not exists (select 1 from record rr where rr.brain_id = $1 and rr.id = x.record_id
                               and rr.removed_at is not null)
-         returning id::text`,
-        [
-          brainId,
-          c.kind,
-          c.section,
-          c.short,
-          c.body,
-          c.recordId ?? null,
-          c.passageId ?? null,
-          c.aboutId ?? null,
-          by.taskId,
-          by.worker,
-          by.version,
-          c.trueFrom ?? null,
-          c.dateBasis ?? null,
-          c.quote ?? null,
-          c.keyKind ?? null,
-          c.keyValue ?? null,
-          c.sensitivityStated ?? null,
-          c.questionCode ?? null,
-        ],
+          order by x.n
+         returning 1)
+       select count(*)::int as n from kept`,
+      [
+        brainId,
+        ids,
+        col((c) => c.kind),
+        col((c) => c.section),
+        col((c) => c.short),
+        col((c) => c.body),
+        col((c) => c.recordId ?? null),
+        col((c) => c.passageId ?? null),
+        col((c) => c.aboutId ?? null),
+        col((c) => c.trueFrom ?? null),
+        col((c) => c.dateBasis ?? null),
+        col((c) => c.quote ?? null),
+        col((c) => c.keyKind ?? null),
+        col((c) => c.keyValue ?? null),
+        col((c) => c.sensitivityStated ?? null),
+        col((c) => c.questionCode ?? null),
+        by.taskId,
+        by.worker,
+        by.version,
+      ],
+    );
+    // Fewer rows: a file was removed (record.removed_at). A removed file takes no new fact; the work rolls back.
+    if ((rows[0]?.n ?? 0) !== claims.length)
+      throw new Error("the claim was not written: its file is removed");
+    // A gap is closed by a tie, never by changing it (data.md, rule 2). Both ends are in this Brain: a key says so.
+    const ties = claims.flatMap((c, n) =>
+      c.closesId ? [{ from: ids[n] as string, to: c.closesId }] : [],
+    );
+    if (ties.length > 0) {
+      await tx.query(
+        `insert into claim_tie (brain_id, from_id, to_id, tie)
+         select $1, f, t, 'closes' from unnest($2::uuid[], $3::uuid[]) as u(f, t) on conflict do nothing`,
+        [brainId, ties.map((t) => t.from), ties.map((t) => t.to)],
       );
-      const id = rows[0]?.id;
-      // No row: the file was removed (record.removed_at). A removed file takes no new fact; the work rolls back.
-      if (!id) throw new Error("the claim was not written: its file is removed");
-      ids.push(id);
-      // A gap is closed by a tie, never by changing it (data.md, rule 2). Both ends are in this Brain: a key says so.
-      if (c.closesId) {
-        await tx.query(
-          "insert into claim_tie (brain_id, from_id, to_id, tie) values ($1, $2, $3, 'closes') on conflict do nothing",
-          [brainId, id, c.closesId],
-        );
-      }
     }
     return ids;
   });

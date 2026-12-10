@@ -139,13 +139,37 @@ export async function findThing(
   });
 }
 
+/**
+ * Thread M: every thing of this Brain that bears one of these exact names and is not merged, in findThing's order
+ * (created_at, id), with its kind. findThing(name, kinds) is the first of a name's list whose kind is one of kinds.
+ */
+export async function thingsNamed(
+  tx: Tx,
+  brainId: string,
+  names: string[],
+): Promise<Map<string, { id: string; kind: string }[]>> {
+  const out = new Map<string, { id: string; kind: string }[]>(names.map((n) => [n, []]));
+  if (names.length === 0) return out;
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{ id: string; name: string; kind: string }>(
+      `select id::text, name, kind from thing
+        where brain_id = $1 and name = any($2::text[]) and merged_into is null
+        order by created_at, id`,
+      [brainId, [...new Set(names)]],
+    ),
+  );
+  for (const r of rows) out.get(r.name)?.push({ id: r.id, kind: r.kind });
+  return out;
+}
+
 /** The name as the lock of findOrMakeThing keys it: trimmed, single spaces, Turkish lower case. */
 function thingLockName(name: string): string {
   return name.trim().replace(/\s+/g, " ").toLocaleLowerCase("tr");
 }
 
 /** The key of a name's lock in findOrMakeThing: the Brain and the name's normal form. */
-const thingLockKey = (brainId: string, name: string) => `thing:${brainId}:${thingLockName(name)}`;
+export const thingLockKey = (brainId: string, name: string) =>
+  `thing:${brainId}:${thingLockName(name)}`;
 
 /**
  * Thread L: the locks of findOrMakeThing for all these names at once, in one fixed order (sorted keys), for a piece of
@@ -154,9 +178,14 @@ const thingLockKey = (brainId: string, name: string) => `thing:${brainId}:${thin
  */
 export async function lockThingNames(tx: Tx, brainId: string, names: string[]): Promise<void> {
   const keys = [...new Set(names.map((n) => thingLockKey(brainId, n)))].sort();
-  for (const key of keys) {
-    await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
-  }
+  if (keys.length === 0) return;
+  // Thread M: one statement for all of them. The keys are taken one row after another in the order given (sorted
+  // above, "with ordinality" keeps it), so the fixed order holds. A deadlock is still run again by workAgain.
+  await tx.query(
+    `select count(pg_advisory_xact_lock(hashtextextended(k.key, 0)))
+       from (select key from unnest($1::text[]) with ordinality as u(key, n) order by n) k`,
+    [keys],
+  );
 }
 
 /**
@@ -176,6 +205,13 @@ export async function findOrMakeThing(
     typeKind?: string;
     /** Other kinds the thing may stand under already (a type sets the kind). */
     alsoKinds?: string[];
+    /** Thread M: the caller took this name's lock already (lockThingNames), in this transaction. */
+    locked?: boolean;
+    /**
+     * Thread M: what findThing answers for this name and these kinds now, when the caller already knows it in this
+     * transaction (the name locked). Undefined: look.
+     */
+    found?: string | null;
   },
 ): Promise<string> {
   const kinds = [...new Set([...(input.alsoKinds ?? []), input.kind])];
@@ -186,10 +222,13 @@ export async function findOrMakeThing(
   // are one step per name: a lock for this transaction only, on the Brain and the name's normal form (the key is a
   // parameter, never text in the query). A name in another case or with other spaces shares the lock, which only
   // makes the wait a little wider.
-  await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
-    thingLockKey(brainId, input.name),
-  ]);
-  const found = await findThing(tx, brainId, input.name, kinds);
+  if (!input.locked) {
+    await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      thingLockKey(brainId, input.name),
+    ]);
+  }
+  const found =
+    input.found !== undefined ? input.found : await findThing(tx, brainId, input.name, kinds);
   if (found) {
     if (typeKey) {
       // The type sets the kind, so a thing that is a person (role) takes only a type whose base is "role".

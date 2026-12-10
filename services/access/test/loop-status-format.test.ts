@@ -174,10 +174,15 @@ describe("loop status lines", () => {
               tokensOut: null,
             },
           ],
+          firstFactsSeconds: 95,
         },
+        { tasks: [], firstFactsSeconds: null },
       ],
     }).join("\n");
     expect(text).toContain("  file 1");
+    // Thread M: when the file could first be found by search.
+    expect(text).toContain("  file 1: first facts written 1 min 35 s after the file");
+    expect(text).toContain("  file 2: no facts written yet in the steps shown");
     expect(text).toContain("    parser: done, waited 4 s, worked 12 s, 16 s after the file");
     expect(text).toContain("      sorter: queued, waited -, worked -, - after the file");
     // Thread L: a task that called a model says how many calls, their time added up and the tokens they wrote.

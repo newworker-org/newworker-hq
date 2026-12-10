@@ -23,7 +23,7 @@ import { READ_AT_ONCE } from "./reader.js";
 import { type LoopDeps, type RunEnd, type StartResult, tickStart } from "./run.js";
 
 /** HQ_WORK_SLOTS: how many tasks one loop process runs at once. */
-export const SLOTS = { fallback: 3, min: 1, max: 8 } as const;
+export const SLOTS = { fallback: 3, min: 1, max: 32 } as const;
 /** After a run ended waiting for the model, one task at a time for this long. */
 export const COOL_MS = 60_000;
 /** After a stop, how long the tasks running may go on before they are stopped and given back. */
