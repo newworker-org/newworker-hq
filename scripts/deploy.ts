@@ -17,6 +17,9 @@
 //               writes the secrets of the Worker hq-work (the worker loop's container) to <file>,
 //               readable by this user only. HQ_SERPER_KEY is in it only when GitHub gives one
 //   front       after the deploy: a request without a sign-in goes to Cloudflare Access
+//   status      the worker loop and the queues, as counts and times (pnpm loop:status), signed in as hq_access
+//   cards       writes the worker cards of workers/ into the database (pnpm workers:sync), signed in
+//               as hq_access. Without a current card the loop never takes a worker's tasks
 //   model-try   one real model call (pnpm model:try), signed in as hq_access
 //
 // DEPLOY_TARGET=staging (set by .github/workflows/deploy-staging.yml) points the cloudflare and
@@ -28,9 +31,11 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { loopStatusCommand } from "../services/access/src/cli/loop-status.js";
 import { modelTry } from "../services/access/src/cli/model-try.js";
 import { people } from "../services/access/src/cli/people.js";
 import { seenDriftCommand } from "../services/access/src/cli/seen-drift.js";
+import { workersSync } from "../services/access/src/cli/workers-sync.js";
 import { REPO_ROOT } from "./lib/config.js";
 import {
   checkAccessInFront,
@@ -145,11 +150,15 @@ async function main(step: string | undefined, file: string | undefined): Promise
     }
     case "seen-drift":
       return seenDriftCommand(asAccess(), [], say);
+    case "status":
+      return loopStatusCommand(asAccess(), say);
+    case "cards":
+      return workersSync(asAccess(), say);
     case "model-try":
       return modelTry(asAccess(), say);
     default:
       console.error(
-        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|person|record-secrets <file>|work-secrets <file>|front|model-try",
+        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|record-secrets <file>|work-secrets <file>|front|model-try",
       );
       return 2;
   }

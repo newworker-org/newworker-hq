@@ -258,6 +258,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
 
+      # The worker loop takes a task only when its worker has a current card in the database.
+      - name: The worker cards (pnpm workers:sync)
+        run: pnpm exec tsx scripts/deploy.ts cards
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.STAGING_HQ_ACCESS_DB_PASSWORD }}
+
       - name: Check that Cloudflare Access stands in front
         run: pnpm exec tsx scripts/deploy.ts front
         env:

@@ -20,6 +20,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
     "db:logins": "tsx scripts/db-logins.ts",
+    "loop:status": "tsx services/access/src/cli/loop-status.ts",
     "db:seen-drift": "tsx services/access/src/cli/seen-drift.ts",
     "with-db": "tsx scripts/with-db.ts",
     "dev:access": "pnpm --filter @hq/access dev",
