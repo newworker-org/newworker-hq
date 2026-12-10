@@ -5,7 +5,8 @@
 -- first task (the root, parent_id null) and every task below it. Each task is one step (adım) of the job. Until now
 -- a job had no id of its own: the screens walked parent_id up and down. Now every task carries root_id, the id of
 -- its job's first task. A root's root_id is its own id. The database writes it on insert from the parent's, so no
--- writer can name a wrong job. It changes only when a task with no steps below it is moved to another parent. The record service writes follow-up tasks under a task it may
+-- writer can name a wrong job. It changes only when a step with no steps below it is moved to another parent; a
+-- first task stays a first task. The record service writes follow-up tasks under a task it may
 -- not read (a fetcher's parent is a research round), so the function runs as the owner; it only reads the parent's
 -- root_id and gives the record service no other right. Tasks made before 0040 get theirs here, from their parents.
 --
@@ -38,6 +39,8 @@
 -- This file names a sealed table (job_note) and changes rows of task, which is not sealed. A migration that names a
 -- sealed table must say so first.
 set local hq.all_brains = 'on';
+-- The first change below locks task until the end. Rather than queue every loop behind an open transaction, give up.
+set local lock_timeout = '10s';
 
 -- ---------- 1. the job: root_id ----------
 alter table task add column root_id uuid;
@@ -67,9 +70,13 @@ begin
     end if;
   elsif new.parent_id is distinct from old.parent_id then
     -- Moved under another parent (no code does this; the owner may, in a repair): it takes the new parent's job.
-    -- A task with steps below it keeps its parent, or their job would be wrong.
+    -- A task with steps below it keeps its parent, or their job would be wrong. A first task stays a first task (its
+    -- notes name it as a job), and no task is its own parent.
     if exists (select from public.task c where c.parent_id = old.id) then
       raise exception 'task % has steps below it and keeps its parent', old.id using errcode = '23514';
+    end if;
+    if old.parent_id is null or new.parent_id = new.id then
+      raise exception 'task % stays a first task, and is never its own parent', old.id using errcode = '23514';
     end if;
     if new.parent_id is null then
       new.root_id := new.id;

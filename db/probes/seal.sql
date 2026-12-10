@@ -3126,10 +3126,12 @@ reset role;
 select set_config('hq.brain', '', true) as _;
 select pg_temp.same('p515 the record service''s follow-up names the job of a round it cannot read',
   (select root_id::text from task where worker = 'ornek-izle'), '00000000-0000-0000-0000-000000000901');
-select pg_temp.same('p516 a task with steps below it keeps its parent; a task with none that is moved takes its new parent''s job',
+select pg_temp.same('p516 a task with steps below it keeps its parent, a first task stays one, no task is its own parent; a step with none below it that is moved takes its new parent''s job',
   pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     array[$q$update task set parent_id = '00000000-0000-0000-0000-000000000072' where id = '00000000-0000-0000-0000-000000000902'$q$,
-          $q$update task set parent_id = null where id = '00000000-0000-0000-0000-000000000902'$q$]) || ' ' ||
+          $q$update task set parent_id = null where id = '00000000-0000-0000-0000-000000000902'$q$,
+          $q$update task set parent_id = '00000000-0000-0000-0000-000000000901' where id = '00000000-0000-0000-0000-000000000072'$q$,
+          $q$update task set parent_id = id where worker = 'ornek-izle'$q$]) || ' ' ||
   pg_temp.peek('hq_app', '', $q$with t as (update task set parent_id = '00000000-0000-0000-0000-000000000072' where worker = 'ornek-izle' returning root_id) select root_id::text from t$q$) || ' ' ||
   pg_temp.peek('hq_app', '', $q$with t as (update task set parent_id = null where worker = 'ornek-izle' returning id = root_id) select r::text from t as t(r)$q$),
   'x: ok 00000000-0000-0000-0000-000000000072 true');

@@ -991,7 +991,7 @@ export const task = z.object({
   // service), "unknown" before 0006. The database writes it; a value a login sends is ignored.
   made_by: text,
   // 0040. The job: the id of the job's first task (its own id on a first task). The database writes it from the
-  // parent and never changes it; a value a login sends is ignored.
+  // parent; a value a login sends is ignored. It changes only when a step with no steps below it is moved.
   root_id: uuid,
   // 0040. Waiting for a person (state "person"): why, since when, until when, and the Bekleyen item that asks.
   wait_reason: z.enum(TASK_WAIT_REASONS).nullable(),
