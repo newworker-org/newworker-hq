@@ -1,5 +1,5 @@
-// Whether a Brain's Ekle window is open, outside React: the Brain page's Ekle button opens it, and so can
-// the left strip's job tile (open it, then go to the Brain). Closing or folding it leaves the drop running.
+// Whether a Brain's Ekle window is open, outside React: the Brain page's Ekle button opens it, and the
+// page opens it again on arrival while a drop runs. Closing or folding it leaves the drop running.
 
 import { useCallback, useSyncExternalStore } from "react";
 

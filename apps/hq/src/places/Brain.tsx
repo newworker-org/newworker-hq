@@ -63,9 +63,10 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   const map = asked.data;
   const upload = useUpload(brain.slug);
   const working = useWait(brain.slug).running;
-  // The Ekle window. Closed or folded, a drop that runs goes on; back with a pick still to decide on, it opens.
+  // The Ekle window. Closed or folded, a drop that runs goes on. Back on the page (the strip's job tile
+  // leads here) with a pick still to decide on or a drop still running, it opens again.
   const [panel, setPanel] = useEkleOpen(brain.slug);
-  const pending = useRef(upload.planned !== null);
+  const pending = useRef(upload.planned !== null || upload.moving || upload.stalled);
   useEffect(() => {
     if (pending.current) openEkle(brain.slug);
     return () => closeEkle(brain.slug);

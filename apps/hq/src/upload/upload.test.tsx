@@ -826,7 +826,15 @@ describe("a drop on the Map", () => {
     read = true;
     await waitFor(() => expect(made.size).toBeGreaterThan(0), { timeout: 10_000 });
     await router.navigate({ to: "/brains/$slug", params: { slug } });
-    await user.click(await screen.findByRole("button", { name: /Ekle/ }));
+    // Back on the Brain (where its strip tile leads): a drop still running opens the window by itself.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "Ekle" }) ??
+          screen.queryByRole("button", { name: /Ekle/ }),
+      ).not.toBeNull(),
+    );
+    if (!screen.queryByRole("region", { name: "Ekle" }))
+      await user.click(screen.getByRole("button", { name: /Ekle/ }));
     expect(await screen.findByText("Okuma bitti", {}, { timeout: 10_000 })).toBeTruthy();
     expect(screen.getByText("bilgi bulundu").closest("div")?.textContent).toContain("4");
     const review = screen.getByRole("link", { name: "Bu yükleme Beyne ne kattı" });
