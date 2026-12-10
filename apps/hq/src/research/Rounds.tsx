@@ -4,6 +4,8 @@
 import type { researchRound } from "@hq/contracts";
 import { useState } from "react";
 import type { z } from "zod";
+import { type JobLine, minutesStill, tileState, useJobs, waitedLine } from "../shell/jobs.js";
+import { RETRY_NOTE, RetryButton } from "../shell/Stuck.js";
 import { trDay } from "../ui/dates.js";
 import { Alive } from "../upload/Alive.js";
 import { DEPTHS, words } from "./words.js";
@@ -11,27 +13,59 @@ import { DEPTHS, words } from "./words.js";
 export type Round = z.infer<typeof researchRound>;
 const OPEN = new Set(["queued", "running", "waiting"]);
 export const isOpen = (round: Round) => OPEN.has(round.state);
+
+/** Whether an open round's job stopped moving past the stuck limit (the rule of "Tekrar dene"). */
+export const roundStuck = (round: Round, jobs: readonly JobLine[] | undefined, now: number) => {
+  const job = jobs?.find((j) => j.id === round.task_id);
+  return isOpen(round) && job !== undefined && tileState(job, now) === "stuck";
+};
 const SHOWN = 3;
 
 function Line({ round }: { round: Round }) {
+  // The round is a job: when it stopped moving past the limit it says so, with "Tekrar dene".
+  const job = useJobs()?.find((j) => j.id === round.task_id);
+  const now = Date.now();
+  const stuck = job !== undefined && isOpen(round) && tileState(job, now) === "stuck";
+  // Only a round that moves blinks: one waiting its turn or stuck never pretends to work.
+  const moving = round.state === "running" && !stuck;
   return (
     <li className="grid gap-1 border-b border-grey-2 px-pad py-3">
       <p className="flex items-center gap-2">
         <span className="font-medium">{DEPTHS[round.depth].word}</span>
         <span className="text-grey-6">· {trDay(round.started_at)} ·</span>
-        {isOpen(round) && <Alive className="live-blink" />}
-        <span>{words.state[round.state]}</span>
+        {moving && <Alive className="live-blink" />}
+        {/* One state for one round: a stuck one says Takıldı in its head, in the risk colour. */}
+        {stuck ? (
+          <span className="text-risk">{words.stuck}</span>
+        ) : (
+          <span>{words.state[round.state]}</span>
+        )}
         {round.make_deck && <span className="ml-auto text-grey-6">{words.deckShort}</span>}
       </p>
-      <p className="num text-grey-6">
-        {words.roundCounts(
-          round.questions_answered,
-          round.questions_asked,
-          round.pages_read,
-          round.new_claims,
-          round.gaps_left,
-        )}
-      </p>
+      {stuck ? (
+        <div className="grid gap-2">
+          <p className="flex items-center gap-3">
+            <span className="num text-risk">{minutesStill(job, now) ?? 0} dk</span>
+            <span className="ml-auto">
+              <RetryButton job={job} />
+            </span>
+          </p>
+          <p className="text-grey-5">{RETRY_NOTE}</p>
+        </div>
+      ) : round.state === "queued" ? (
+        // Not taken yet: it says what it waits for and since when, never a row of zeros.
+        <p className="num text-grey-6">{waitedLine(round.started_at, Date.now())}</p>
+      ) : (
+        <p className="num text-grey-6">
+          {words.roundCounts(
+            round.questions_answered,
+            round.questions_asked,
+            round.pages_read,
+            round.new_claims,
+            round.gaps_left,
+          )}
+        </p>
+      )}
     </li>
   );
 }

@@ -58,6 +58,8 @@ export const words = {
   again: "Bir tur daha",
   againNote: "Yeni tur açık sorulardan başlar; okunmuş sayfalar yeniden okunmaz.",
   running: "Bir tur sürüyor. Bitince yenisini başlatabilirsiniz.",
+  runningStuck: "Bir tur takıldı. O bitmeden yenisi başlamaz.",
+  stuck: "Takıldı",
   alreadyRunning: "Bir tur zaten sürüyor.",
   rounds: "Son turlar",
   noRounds: "Bu Beyinde henüz tur yok.",

@@ -150,6 +150,8 @@ export function createBrainMap(
 
   // The overlay: area names, thing names, the hover tip and the square.
   const gLabels = document.createElementNS(SVGNS, "g");
+  // Every plate lies under every name: a wide plate never covers a neighbour's letters.
+  const gPlates = document.createElementNS(SVGNS, "g");
   const marker = document.createElementNS(SVGNS, "rect");
   marker.setAttribute("class", "fill-none stroke-paper");
   marker.setAttribute("visibility", "hidden");
@@ -164,7 +166,7 @@ export function createBrainMap(
   tipText.setAttribute("x", "8");
   tipText.setAttribute("y", "3");
   tip.append(tipBox, tipText);
-  overlay.append(gLabels, marker, tip);
+  overlay.append(gPlates, gLabels, marker, tip);
 
   let D: Placed | null = null;
   let names: (dot: number) => { name: string; sub: string } = () => ({ name: "", sub: "" });
@@ -394,6 +396,9 @@ export function createBrainMap(
     return one(el.textContent);
   }
 
+  /** How far a name's plate reaches past its letters (the design thread's word on PR 294: "Para"). */
+  const PLATE_X = 6;
+  const PLATE_Y = 4;
   function makePlate(): SVGRectElement {
     const plate = document.createElementNS(SVGNS, "rect");
     plate.setAttribute("class", "fill-night");
@@ -403,6 +408,7 @@ export function createBrainMap(
 
   function makeLabels() {
     gLabels.replaceChildren();
+    gPlates.replaceChildren();
     labels = [];
     if (!D) return;
     const P = D;
@@ -430,7 +436,8 @@ export function createBrainMap(
       el.dataset.fill = colourClass(AREA_FILL, A.colour);
       el.setAttribute("class", `lbl ${el.dataset.fill}`);
       const plate = makePlate();
-      gLabels.append(plate, el);
+      gPlates.append(plate);
+      gLabels.append(el);
       labels.push({
         el,
         plate,
@@ -448,7 +455,8 @@ export function createBrainMap(
         const el = document.createElementNS(SVGNS, "text");
         el.setAttribute("class", "fill-grey-6 text-num");
         const plate = makePlate();
-        gLabels.append(plate, el);
+        gPlates.append(plate);
+        gLabels.append(el);
         labels.push({
           el,
           plate,
@@ -794,10 +802,11 @@ export function createBrainMap(
       if (box) {
         L.el.setAttribute("x", String(Math.round(box.x)));
         L.el.setAttribute("y", String(Math.round(box.y + LABEL_H - 3)));
-        L.plate.setAttribute("x", String(Math.round(box.x) - 3));
-        L.plate.setAttribute("y", String(Math.round(box.y) - 2));
-        L.plate.setAttribute("width", String(Math.round(L.w) + 6));
-        L.plate.setAttribute("height", String(LABEL_H + 4));
+        // The ground reaches past the letters on every side, so dots end well short of a name.
+        L.plate.setAttribute("x", String(Math.round(box.x) - PLATE_X));
+        L.plate.setAttribute("y", String(Math.round(box.y) - PLATE_Y));
+        L.plate.setAttribute("width", String(Math.round(L.w) + 2 * PLATE_X));
+        L.plate.setAttribute("height", String(LABEL_H + 2 * PLATE_Y));
       }
       L.el.setAttribute("visibility", box ? "visible" : "hidden");
       L.plate.setAttribute("visibility", box ? "visible" : "hidden");
