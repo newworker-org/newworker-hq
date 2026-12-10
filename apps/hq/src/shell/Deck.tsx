@@ -182,7 +182,7 @@ export function Deck({
   /** Every team of the view; the Ekipler tab only when the strip could not show them all. */
   teams?: readonly StripTeam[] | undefined;
   /** My stuck jobs (Stuck.tsx), at the top of Sorunlar with "Tekrar dene". */
-  stuck?: readonly { job: JobLine; minutes: number }[];
+  stuck?: readonly { job: JobLine; minutes: number; name?: string }[];
   /** How many jobs the service counts stuck here (GET /api/queues `stuck`), mine and others'. */
   stuckTotal?: number | undefined;
   /** The tab, when the strip chooses it (a press on a count opens its list). */

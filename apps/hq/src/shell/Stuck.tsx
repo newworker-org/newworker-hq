@@ -63,10 +63,10 @@ export function RetryButton({ job }: { job: Pick<JobLine, "id"> }) {
   );
 }
 
-function StuckRow({ job, minutes }: { job: JobLine; minutes: number }) {
+function StuckRow({ job, minutes, name }: { job: JobLine; minutes: number; name?: string }) {
   return (
     <li className="flex min-h-row items-center gap-3 border-b border-grey-2 px-gutter py-1 last:border-b-0">
-      <span className="min-w-0 truncate font-medium">{jobName(job)}</span>
+      <span className="min-w-0 truncate font-medium">{name ?? jobName(job)}</span>
       <span className="num flex-none text-risk">Takıldı · {minutes} dk</span>
       <span className="ml-auto flex-none">
         <RetryButton job={job} />
@@ -76,8 +76,7 @@ function StuckRow({ job, minutes }: { job: JobLine; minutes: number }) {
 }
 
 /** "Araştırma takıldı · 42 dk": the strip's news line while one of my jobs is stuck. */
-export const stuckNews = (job: JobLine, minutes: number) =>
-  `${jobName(job)} takıldı · ${minutes} dk`;
+export const stuckNews = (name: string, minutes: number) => `${name} takıldı · ${minutes} dk`;
 
 /**
  * My stuck jobs with "Tekrar dene". `total` is how many the service counts stuck here (CA2); the ones
@@ -87,7 +86,7 @@ export function StuckList({
   stuck,
   total,
 }: {
-  stuck: readonly { job: JobLine; minutes: number }[];
+  stuck: readonly { job: JobLine; minutes: number; name?: string }[];
   total?: number | undefined;
 }) {
   const others = Math.max(0, (total ?? 0) - stuck.length);
@@ -97,8 +96,8 @@ export function StuckList({
       {stuck.length > 0 && <p className="px-gutter py-1 text-grey-5">{RETRY_NOTE}</p>}
       {stuck.length > 0 && (
         <ol aria-label="Takılan işler" className="grid">
-          {stuck.map(({ job, minutes }) => (
-            <StuckRow key={job.id} job={job} minutes={minutes} />
+          {stuck.map(({ job, minutes, name }) => (
+            <StuckRow key={job.id} job={job} minutes={minutes} {...(name ? { name } : {})} />
           ))}
         </ol>
       )}
