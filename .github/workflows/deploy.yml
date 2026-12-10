@@ -11,7 +11,8 @@
 #   5. builds the file reader's container and deploys it in the EU, with the Worker hq-record
 #      that keeps it running (infra/record/)
 #   6. builds the worker loop's container and deploys it in the EU, with the Worker hq-work
-#      that keeps it running (infra/work/)
+#      that keeps it running (infra/work/); writes the worker cards; deploys the outside
+#      watcher hq-watch (infra/watch/)
 #   7. checks that a visitor without a sign-in is sent to Cloudflare Access
 #   8. only when asked: one real test model call (pnpm model:try)
 #   9. last: the status of the worker loop and the queues, counts and times only (pnpm loop:status)
@@ -249,6 +250,26 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+
+      # The outside watcher (infra/watch/): a Worker of its own on a 5-minute clock, day and night. It asks the HQ's
+      # health address through a service binding and e-mails the founders when an alarm holds or the HQ does not
+      # answer. After "Deploy the Worker": it binds hq-access, which must exist first. The two addresses are GitHub
+      # variables (docs/deploy.md, "The watcher"); unset, the watcher still checks and its log says nothing was sent.
+      - name: Deploy the outside watcher (hq-watch)
+        if: ${{ !inputs.status_only }}
+        run: |
+          set -- --config ../../infra/watch/wrangler.jsonc --env=
+          if [ -n "$HQ_ALARM_TO" ]; then set -- "$@" --var "WATCH_ALARM_TO:$HQ_ALARM_TO"; fi
+          if [ -n "$HQ_ALARM_FROM" ]; then set -- "$@" --var "WATCH_ALARM_FROM:$HQ_ALARM_FROM"; fi
+          if [ -z "$HQ_ALARM_TO" ] || [ -z "$HQ_ALARM_FROM" ]; then
+            echo "::warning::HQ_ALARM_TO or HQ_ALARM_FROM is not set: the watcher checks the HQ but sends no e-mail (docs/deploy.md, The watcher)."
+          fi
+          pnpm --filter @hq/access exec wrangler deploy "$@"
+        env:
+          HQ_ALARM_TO: ${{ vars.HQ_ALARM_TO }}
+          HQ_ALARM_FROM: ${{ vars.HQ_ALARM_FROM }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Check that Cloudflare Access stands in front
         if: ${{ !inputs.status_only }}
