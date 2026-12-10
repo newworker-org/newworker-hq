@@ -49,6 +49,7 @@ export type ContainerLike = {
   start(options: { env: Record<string, string>; enableInternet: boolean }): void;
   setInactivityTimeout(durationMs: number): Promise<void>;
   interceptOutboundHttp(addr: string, binding: FetcherLike): Promise<void>;
+  signal(signo: number): void;
 };
 
 export type StateLike = { readonly container?: ContainerLike };
@@ -112,8 +113,16 @@ export async function keepRunning(
       enableInternet: true,
     });
     const doors = gates();
-    await container.interceptOutboundHttp(FILES_HOST, doors.files);
-    await container.interceptOutboundHttp(KEEP_HOST, doors.keep);
+    try {
+      await container.interceptOutboundHttp(FILES_HOST, doors.files);
+      await container.interceptOutboundHttp(KEEP_HOST, doors.keep);
+    } catch (cause) {
+      // Without its two doors the loop cannot keep a file, and a later call would only see it
+      // running. So it is stopped (SIGTERM: the loop gives its tasks back within 30 s, never
+      // destroy()), and the next call starts it again with both doors.
+      container.signal(15);
+      throw cause;
+    }
     did = "started";
   }
   // Set on every call: a new copy of this Durable Object (after a deploy) starts without it.

@@ -63,7 +63,7 @@
   // keep.ts LOOP_SETTINGS.
   "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "15" },
 
-  "observability": { "enabled": true },
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
 
   // Staging (docs/deploy.md, "Staging"): its own Worker hq-work-staging, its own container, its
   // own bucket hq-files-staging. Every key is written again: an environment inherits none of
@@ -93,7 +93,7 @@
         { "binding": "FILES", "bucket_name": "hq-files-staging", "jurisdiction": "eu" }
       ],
       "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "15" },
-      "observability": { "enabled": true }
+      "observability": { "enabled": true, "logs": { "invocation_logs": false } }
     }
   }
 }

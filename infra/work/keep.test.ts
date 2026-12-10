@@ -40,6 +40,7 @@ function fakeContainer(running: boolean) {
     internet: [] as boolean[],
     timeout: [] as number[],
     intercepts: [] as [string, FetcherLike][],
+    signals: [] as number[],
   };
   const container: ContainerLike = {
     running,
@@ -52,6 +53,9 @@ function fakeContainer(running: boolean) {
     },
     async interceptOutboundHttp(addr, binding) {
       calls.intercepts.push([addr, binding]);
+    },
+    signal(signo) {
+      calls.signals.push(signo);
     },
   };
   return { container, calls };
@@ -157,6 +161,25 @@ describe("keeping the loop running", () => {
 
   it("says so when the Durable Object has no container", async () => {
     await expect(keepRunning({}, ENV, gates)).rejects.toThrow("no container");
+  });
+});
+
+describe("a door that could not be set", () => {
+  it("stops the container with SIGTERM, so the next call starts it again with both doors", async () => {
+    const { container, calls } = fakeContainer(false);
+    let refuse = true;
+    container.interceptOutboundHttp = async (addr, binding) => {
+      if (refuse) throw new Error("intercept refused");
+      calls.intercepts.push([addr, binding]);
+    };
+    await expect(keepRunning({ container }, ENV, gates)).rejects.toThrow("intercept refused");
+    expect(calls.signals).toEqual([15]);
+    refuse = false;
+    expect(await keepRunning({ container }, ENV, gates)).toBe("started");
+    expect(calls.intercepts.map(([addr]) => addr)).toEqual([
+      "files.hq-work.internal",
+      "keep.hq-work.internal",
+    ]);
   });
 });
 

@@ -64,6 +64,9 @@ export function loopKeep(
   fetchFn?: typeof fetch,
 ): KeepCall | null {
   const url = env.HQ_WORK_KEEP_URL?.trim();
+  if (url && !/^http:\/\/[a-z0-9.-]+\.internal\/?$/.test(url)) {
+    throw new Error("HQ_WORK_KEEP_URL must be http://<name>.internal (set by the Worker hq-work).");
+  }
   return url ? keepWhileBusy(url, say, fetchFn ? { fetch: fetchFn } : {}) : null;
 }
 

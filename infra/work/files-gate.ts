@@ -61,7 +61,9 @@ export async function filesGate(
   bucket: GateBucket,
   fixedLength: FixedLength = workerFixedLength,
 ): Promise<Response> {
-  // The key is read from the address as sent, before any parsing could fold a "..".
+  // request.url is already parsed: a "..", "." or "%2e%2e" segment is folded before this line,
+  // so those cannot be seen here. What is left must still be a plain key. The loop's own store
+  // (services/access/src/platform/gate.ts) refuses a key that is not plain before it sends.
   const key = PATH.exec(request.url)?.[1] ?? "";
   const url = new URL(request.url);
   if (!isPlainKey(key)) return answer(400);

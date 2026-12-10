@@ -142,14 +142,17 @@ describe("the file gate", () => {
 
   it("answers 400 to a key that is not plain, before the bucket is asked", async () => {
     const { bucket, asked } = fakeBucket();
-    for (const path of ["../x", "brains//x", "brains/%2e%2e/x", "", "brains/a b"]) {
-      const request = new Request(`${BASE}/`, { method: "HEAD" });
-      const odd = new Proxy(request, {
-        get: (target, name) => (name === "url" ? `${BASE}/${path}` : Reflect.get(target, name)),
-      });
-      expect((await filesGate(odd, bucket, fixed)).status, path).toBe(400);
+    for (const path of ["brains//x", "", "brains/a%20b", "brains/x/"]) {
+      const request = new Request(`${BASE}/${path}`, { method: "HEAD" });
+      expect((await filesGate(request, bucket, fixed)).status, path).toBe(400);
     }
     expect(asked()).toBe(0);
+  });
+
+  it("sees a dot segment already folded by the URL parser, so the key it checks is the folded one", () => {
+    // Real requests never carry "..": this pins that fact, so nobody trusts the gate to see one.
+    expect(new Request(`${BASE}/brains/%2e%2e/x`).url).toBe(`${BASE}/x`);
+    expect(new Request(`${BASE}/brains/a/../../x`).url).toBe(`${BASE}/x`);
   });
 
   it("does nothing but put, head, delete and abort", async () => {

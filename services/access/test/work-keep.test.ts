@@ -72,6 +72,16 @@ describe("the still-busy call", () => {
     expect(loopKeep({ HQ_WORK_KEEP_URL: "" }, () => {})).toBeNull();
   });
 
+  it("refuses an address that is not http://<name>.internal", () => {
+    for (const url of [
+      "https://keep.hq-work.internal",
+      "http://ornek.example.com",
+      "http://keep.internal.example.com/",
+    ]) {
+      expect(() => loopKeep({ HQ_WORK_KEEP_URL: url }, () => {}), url).toThrow(".internal");
+    }
+  });
+
   it("posts at once and every 5 minutes while a task runs, and never while idle", async () => {
     const f = fakeFetch();
     const keep = loopKeep({ HQ_WORK_KEEP_URL: "http://keep.hq-work.internal" }, () => {}, f.fn);
