@@ -512,8 +512,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     sheets: {
       thing: (slug: string, id: string, view: AskerView | null = null) =>
         work(pool, (tx) => sheets.thingSheet(tx, slug, id, view)),
-      claim: (slug: string, id: string, view: AskerView | null = null) =>
-        work(pool, (tx) => sheets.claimSheet(tx, slug, id, view)),
+      claim: (
+        slug: string,
+        id: string,
+        view: AskerView | null = null,
+        personId: string | null = null,
+      ) => work(pool, (tx) => sheets.claimSheet(tx, slug, id, view, personId)),
       record: (slug: string, id: string, view: AskerView | null = null) =>
         work(pool, (tx) => sheets.recordSheet(tx, slug, id, view)),
       thingClaims: (
