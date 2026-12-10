@@ -271,7 +271,7 @@ const KIND_ICON: Record<Tile["job"]["kind"], Parameters<typeof Icon>[0]["name"]>
   check: "check",
   match: "copy",
   exam: "flag",
-  upload: "plus",
+  upload: "up",
 };
 
 /** What a job tile says under its name: stuck minutes first, then who it waits for, then progress. */
