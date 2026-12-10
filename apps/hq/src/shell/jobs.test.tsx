@@ -6,7 +6,15 @@ import { describe, expect, it } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, OWN, open, signedIn } from "../test/open.js";
 import { tileLine } from "./FrameRail.js";
-import { type JobLine, jobTiles, MAX_TILES, queuedLine, STUCK_MINUTES } from "./jobs.js";
+import {
+  type JobLine,
+  jobTiles,
+  MAX_TILES,
+  queuedLine,
+  STUCK_MINUTES,
+  tileName,
+  waitedLine,
+} from "./jobs.js";
 
 const ME = sample.me.person.id;
 const NOW = Date.parse("2026-12-10T12:00:00Z");
@@ -155,5 +163,21 @@ describe("a waiting job is never silent (his ruling, 11 Dec 12:22 AM)", () => {
     expect(tileLine({ job: queued, state: "running", minutes: 90 }, NOW)).toBe(
       "Sırada · 1 sa bekliyor",
     );
+  });
+});
+
+describe("a tile's name (the design thread's word on PR 296)", () => {
+  it("inside the job's own Brain names what differs, not the Brain; elsewhere the Brain stays", () => {
+    const one = job(1);
+    expect(tileName(one, "ornek-tekstil", "Derin")).toBe("Araştırma · Derin");
+    expect(tileName(one, "ornek-tekstil")).toBe("Araştırma");
+    expect(tileName(one, null, "Derin")).toBe("Araştırma · Örnek İş 1");
+    expect(tileName(one, "ornek-baska", "Derin")).toBe("Araştırma · Örnek İş 1");
+  });
+
+  it("a queued round's line leaves out the word its head already says", () => {
+    const now = Date.parse("2026-12-11T12:00:00Z");
+    expect(waitedLine("2026-12-11T09:00:00Z", now)).toBe("3 sa bekliyor");
+    expect(waitedLine("2026-12-11T12:00:00Z", now)).toBe("yeni girdi");
   });
 });

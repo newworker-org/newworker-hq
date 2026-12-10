@@ -117,7 +117,7 @@ describe("Son turlar", () => {
       list([round(1, "queued", { started_at: since, questions_answered: 0, pages_read: 0 })]),
     );
     const rounds = await screen.findByRole("region", { name: "Son turlar" });
-    expect(await within(rounds).findByText("Sırada · 3 sa bekliyor")).toBeTruthy();
+    expect(await within(rounds).findByText("3 sa bekliyor")).toBeTruthy();
     expect(rounds.textContent).not.toContain("sayfa");
   });
 
@@ -151,7 +151,12 @@ describe("Son turlar", () => {
       [`POST /api/jobs/${id(1)}/retry`]: [200, { job: { id: id(1), put_back: 1 } }],
     });
     const rounds = await screen.findByRole("region", { name: "Son turlar" });
-    expect(await within(rounds).findByText("Takıldı · 40 dk")).toBeTruthy();
+    // One state for one round: Takıldı in the head, in the risk colour, and the time under it.
+    const head = await within(rounds).findByText("Takıldı");
+    expect(head.className).toContain("text-risk");
+    expect(within(rounds).queryByText("Çalışıyor")).toBeNull();
+    expect(within(rounds).getByText("40 dk")).toBeTruthy();
+    expect(screen.getByText("Bir tur takıldı. O bitmeden yenisi başlamaz.")).toBeTruthy();
     expect(
       within(rounds).getByText(
         "Tekrar denerseniz adım baştan çalışır. Yarıda kalan kısmın ücreti geri gelmez.",

@@ -52,6 +52,12 @@ export function queuedLine(since: string, now: number): string {
   return waited === "şimdi" ? "Sırada · yeni girdi" : `Sırada · ${waited} bekliyor`;
 }
 
+/** A queued research round's line, where its head already says "Sırada": "3 sa bekliyor". */
+export function waitedLine(since: string, now: number): string {
+  const waited = age(since, new Date(now));
+  return waited === "şimdi" ? "yeni girdi" : `${waited} bekliyor`;
+}
+
 /** When a job joined the line: its last move, else its start. */
 export const queuedSince = (job: JobLine): string => job.at?.since ?? job.started_at;
 
@@ -75,6 +81,16 @@ export function jobName(job: JobLine): string {
   const what =
     job.kind === "upload" && job.upload ? `Ekle · ${job.upload.files} dosya` : KIND_WORD[job.kind];
   return job.brain ? `${what} · ${job.brain.name}` : what;
+}
+
+/**
+ * A tile's name. Inside the job's own Brain the Brain's name adds nothing: the tile names what differs
+ * (a research round's depth). Elsewhere it is jobName.
+ */
+export function tileName(job: JobLine, scope: string | null, depth?: string): string {
+  if (scope === null || job.brain?.slug !== scope) return jobName(job);
+  if (job.kind === "upload" && job.upload) return `Ekle · ${job.upload.files} dosya`;
+  return depth ? `${KIND_WORD[job.kind]} · ${depth}` : KIND_WORD[job.kind];
 }
 
 export type Tile = { job: JobLine; state: TileState; minutes: number | null };

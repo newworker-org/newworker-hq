@@ -29,6 +29,7 @@ import {
   roundsQuery,
 } from "../api/queries.js";
 import { useView } from "../frame/View.js";
+import { useJobs } from "../shell/jobs.js";
 import { useHandled, useKeyboard, useVerb } from "../shell/keyboard.js";
 import { button, Note } from "../ui/bits.js";
 import { fixed } from "../ui/money.js";
@@ -38,7 +39,7 @@ import { Alive } from "../upload/Alive.js";
 import { STEP_GATE, STEP_LINE, STEPS as UPLOAD_STEPS } from "../upload/steps.js";
 import { webAddress } from "./address.js";
 import { CardRows, type Row } from "./CardRows.js";
-import { isOpen, type Round, Rounds } from "./Rounds.js";
+import { isOpen, type Round, Rounds, roundStuck } from "./Rounds.js";
 import {
   DEPTH_ORDER,
   DEPTHS,
@@ -243,6 +244,9 @@ function Window({
   });
   const asked = read.data?.rounds;
   const running = asked?.some(isOpen) ?? false;
+  const jobsNow = useJobs();
+  // An open round that stopped moving: the window says it is stuck, not that it runs.
+  const stuckOpen = asked?.some((r) => roundStuck(r, jobsNow, Date.now())) ?? false;
   const again = asked !== undefined && asked.length > 0 && !running;
   const newest = asked?.[0];
   const round = started ? asked?.find((r) => r.task_id === started.task) : undefined;
@@ -644,7 +648,7 @@ function Window({
         {running ? (
           <div className="grid gap-2 px-pad py-3">
             {refused !== null && <p role="alert">{refused}</p>}
-            <p>{words.running}</p>
+            <p>{stuckOpen ? words.runningStuck : words.running}</p>
           </div>
         ) : (
           <>
@@ -989,11 +993,19 @@ export function BrainResearch({ brain }: { brain: { slug: string; name: string }
     refetchInterval: (q) =>
       q.state.status !== "error" && q.state.data?.rounds.some(isOpen) ? 10_000 : false,
   }).data?.rounds;
-  const alive = rounds?.[0] !== undefined && isOpen(rounds[0]);
+  // Yellow means alive: the sign shows a round that works now. A stuck round gets the risk mark; a
+  // round only waiting its turn gets no sign.
+  const jobs = useJobs();
+  const now = Date.now();
+  const stuck = rounds?.some((r) => roundStuck(r, jobs, now)) ?? false;
+  const alive = !stuck && (rounds?.some((r) => r.state === "running") ?? false);
   return (
     <>
       <button type="button" className={button()} onClick={() => setOpen("ask")}>
         {words.openBrain}
+        {stuck && (
+          <i aria-hidden="true" data-risk="" className="ml-2 block size-[9px] flex-none bg-risk" />
+        )}
         {alive && <Alive className="live-blink ml-2" />}
       </button>
       <span className="sr-only">

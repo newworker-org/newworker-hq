@@ -8,12 +8,14 @@
 // rail column: the same list is in the menu of the bar (RailList is used there as well).
 
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { meQuery, teamsQuery } from "../api/queries.js";
+import { meQuery, roundsQuery, teamsQuery } from "../api/queries.js";
 import { BUILT } from "../frame/built.js";
+import { scopeSlug } from "../frame/scope.js";
+import { DEPTHS } from "../research/words.js";
 import { Icon } from "./icons.js";
-import { jobName, jobTiles, queuedLine, queuedSince, type Tile, useJobs } from "./jobs.js";
+import { jobTiles, queuedLine, queuedSince, type Tile, tileName, useJobs } from "./jobs.js";
 import { useHandled, useKeyboard } from "./keyboard.js";
 import { usePanel } from "./panel.js";
 import { type Pin, type PinKind, usePins } from "./pins.js";
@@ -296,7 +298,15 @@ export function tileLine(tile: Tile, now: number = Date.now()): string {
  */
 export function MyJobs({ wide }: { wide: boolean }) {
   const jobs = useJobs();
-  const me = useQuery(meQuery).data?.person.id;
+  const meReply = useQuery(meQuery).data;
+  const me = meReply?.person.id;
+  // Inside a Brain a tile names what differs (a round's depth, from that Brain's rounds), not the Brain.
+  const path = useLocation({ select: (l) => l.pathname });
+  const scope = scopeSlug(path, meReply?.own_brain?.slug);
+  const rounds = useQuery({
+    ...roundsQuery(scope ?? ""),
+    enabled: scope !== null && (jobs?.some((j) => j.kind === "research") ?? false),
+  }).data?.rounds;
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -314,7 +324,8 @@ export function MyJobs({ wide }: { wide: boolean }) {
     >
       {tiles.map((tile) => {
         const line = tileLine(tile, now);
-        const name = jobName(tile.job);
+        const depth = rounds?.find((r) => r.task_id === tile.job.id)?.depth;
+        const name = tileName(tile.job, scope, depth ? DEPTHS[depth].word : undefined);
         const { brain, result } = tile.job;
         // A finished upload opens its drop; anything else opens its Brain (a report or output has no
         // page of its own yet), or Geçmiş when it has no Brain.
