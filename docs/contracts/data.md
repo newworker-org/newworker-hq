@@ -22,6 +22,8 @@ The tables are in `db/migrations/`. Those files are the contract. This page says
 | Exam question | `exam_question` | A question with its true answer, written by a person before the engine answers |
 | Exam run, mark | `exam_run`, `exam_mark` | One run of the exam, and a person's mark for each question |
 | Measure result | `measure_result` | One row for every measure that ran: what it counted, on which code, at what cost (0032) |
+| House beat | `house_beat` | One row for the worker loop and one for the file reader, rewritten on every round, with the last time it took a task (0036) |
+| Alarm | `alarm` | The log of the six "Şimdi" alarms: when each was seen first and last, and when it was over (0036) |
 | Conversation | `conversation` | A group of turns one person asked, in order |
 | Mark | `mark` | A person's keep or flag on an answer or a fact. Only added |
 | Undo | `mark_undo` | A person took a mark back. Only added |
@@ -470,6 +472,8 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `task` | sees only the tasks of its own two workers, `parser` (reads a file into text) and `fetcher` (fetches a page). On those it may write `state`, `wake_at`, `attempts`, `lease_until` and `handover`: enough to take a task, hand it back and say how it ended. It cannot change a budget or money. It may start a follow-up task, see "Follow-up tasks" below. Since 0029 the end of a `fetcher` task wakes its Brain's queued round root, by a trigger that runs as the owner | everything |
 | `run_step` | adds steps for its own two workers, on their own tasks, and writes `reason` on a step that failed, was skipped or was blocked. Reads only `task_id` and `n` of those steps, in the Brain it named, to find the next number. Reads nothing else of a step. Cannot write `call_id` or `seq` | adds and reads, and writes `call_id`. Nobody changes a step |
 | `worker_beat` | writes the beats of its own two workers | everything |
+| `house_beat` (0036) | reads and writes the `reader` row only | reads both rows, writes the `loop` row only |
+| `alarm` (0036) | nothing | reads, opens, sees again and closes alarms. A closed alarm never changes; none is deleted |
 | `worker_switch`, `worker_card` | reads the switch and the `current` card of its own two workers, so it can honour a pause. Not who wrote a card. Changes neither | everything |
 | `queue_item` | adds `sort` items that are open and undecided, for the Brain it named or for none. An item may name a record of that Brain, and no claim | everything |
 | share links | nothing | reads and writes; makes the code's hash and the link's report; extends a link only through `share_extend()`, and has update on `revoked_at`, `sections`, `allow_flags`, `allow_answers` and `report_id` only: never `expires_at`, `tries`, `locked_at`, the hashes, `brain_id`, `id` or the creation (a guest reads and counts only through the share functions) |
