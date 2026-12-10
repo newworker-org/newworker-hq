@@ -259,6 +259,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((card IS NULL) OR (jsonb_typeof(card) = 'object'::text)))",
     "CHECK (((kind <> 'own'::text) OR (phase IS NULL)))",
     "CHECK (((kind <> 'own'::text) OR (pack IS NULL)))",
+    // 0039. mirrored by brain.sections_version: from 1 up
+    "CHECK ((sections_version >= 1))",
     // 0037. mirrored by brainProblems in tables.ts: the erase day exactly while to_be_deleted, a copy's
     // end only on a copy, a copy never of itself, our own Brain only active or paused
     "CHECK (((life = 'to_be_deleted'::text) = (delete_after IS NOT NULL)))",
@@ -279,7 +281,17 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
     "CHECK (((sensitivity_stated >= 1) AND (sensitivity_stated <= 4)))",
   ],
-  section: ["CHECK (((sensitivity_floor >= 1) AND (sensitivity_floor <= 4)))"],
+  // 0039. mirrored by section in tables.ts and scripts/lib/config.ts: a grey only for a section that is ours only
+  section: [
+    "CHECK (((sensitivity_floor >= 1) AND (sensitivity_floor <= 4)))",
+    "CHECK (((char_length(definition) >= 1) AND (char_length(definition) <= 2000)))",
+    "CHECK ((us_only OR (color <> ALL (ARRAY['grey-4'::text, 'grey-5'::text]))))",
+  ],
+  // 0039. mirrored by brainSection in tables.ts: a name of 1 to 60 letters, a definition of 1 to 2000
+  brain_section: [
+    "CHECK (((char_length(definition) >= 1) AND (char_length(definition) <= 2000)))",
+    "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 60)))",
+  ],
   // 0012. mirrored by recordSeen.level (1 to 4) and recordSeen.areas (never empty)
   record_seen: ["CHECK (((level >= 1) AND (level <= 4)))", "CHECK ((cardinality(areas) > 0))"],
   // mirrored by runStep.cost_usd: never below zero, and a real number (not NaN, not infinite)

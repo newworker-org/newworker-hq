@@ -235,6 +235,12 @@ import {
   stopRun,
 } from "./runs.js";
 import { type FetchAddress, keepLookup, type LookupRecord, queueFetches } from "./search.js";
+import {
+  brainSections,
+  resetBrainSection,
+  type SectionChange,
+  setBrainSection,
+} from "./sections.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import * as shareLinks from "./share-links.js";
 import * as sheets from "./sheets.js";
@@ -835,6 +841,32 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         if (isClosedLife(brain.life)) return "brain_archived" as const;
         return setHoldLevel3(tx, brain.id, personId, on);
       }),
+
+    // ---------- a Brain's own sections (src/data/sections.ts; api.md, "A Brain's sections") ----------
+    sections: {
+      /** GET /api/brains/:slug/sections. Null: no such Brain. */
+      list: (slug: string) =>
+        work(pool, async (tx) => {
+          const brain = await brainBySlug(tx, slug);
+          return brain ? brainSections(tx, brain.id) : null;
+        }),
+      /** PATCH /api/brains/:slug/sections/:code: one write and one audit line. */
+      set: (slug: string, code: string, change: SectionChange, personId: string) =>
+        workAgain(pool, async (tx) => {
+          const brain = await brainBySlug(tx, slug);
+          if (!brain) return "not_found" as const;
+          if (isClosedLife(brain.life)) return "brain_archived" as const;
+          return setBrainSection(tx, brain.id, code, change, personId);
+        }),
+      /** POST /api/brains/:slug/sections/:code/reset: back to the kind's default, one audit line. */
+      reset: (slug: string, code: string, personId: string) =>
+        workAgain(pool, async (tx) => {
+          const brain = await brainBySlug(tx, slug);
+          if (!brain) return "not_found" as const;
+          if (isClosedLife(brain.life)) return "brain_archived" as const;
+          return resetBrainSection(tx, brain.id, code, personId);
+        }),
+    },
 
     // ---------- the worker switch (src/data/switches.ts; api.md C6) ----------
     switches: {

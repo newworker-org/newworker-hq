@@ -227,7 +227,9 @@ export function createExamData(pool: DbPool) {
       work(pool, (tx) =>
         inBrain(tx, brainId, async () => {
           const rows = await tx.query<{ id: string }>(
-            `insert into exam_run (brain_id, started_by, snapshot) values ($1, $2, $3::jsonb)
+            // 0039: the run keeps the sections_version it ran on.
+            `insert into exam_run (brain_id, started_by, snapshot, sections_version)
+             values ($1, $2, $3::jsonb, (select sections_version from brain where id = $1))
              returning id::text`,
             [brainId, startedBy, JSON.stringify(snapshot)],
           );

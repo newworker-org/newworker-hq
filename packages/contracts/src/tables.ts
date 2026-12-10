@@ -40,6 +40,7 @@ import {
   CLAIM_TRUST,
   CLASH_DECISIONS,
   CLASH_GROUP_STATES,
+  DATA_COLORS,
   DOC_DATE_BASES,
   DOC_KINDS,
   EXAM_MARK_WHY,
@@ -72,6 +73,7 @@ import {
   REPORT_SCOPES,
   RUN_STEP_KINDS,
   RUN_STEP_STATES,
+  SECTION_COLORS,
   TALLY_KEY,
   TASK_KINDS,
   TASK_STATES,
@@ -151,6 +153,8 @@ export const brain = z.object({
   pack: text.nullable(),
   // 0026 (contract PR 3, change 17): while true, no text of level 3 or more of this Brain goes to a model provider.
   hold_level3: z.boolean(),
+  // 0039: counts changes to the Brain's section definitions (what the Reader reads). Names and colours do not raise it.
+  sections_version: int.min(1),
   // 0037: whether it works (BRAIN_LIVES); the erase day while it is to_be_deleted; the Brain a copy came from.
   life: z.enum(BRAIN_LIVES),
   delete_after: dateOnly.nullable(),
@@ -184,12 +188,30 @@ export const section = z.object({
   brain_kind: z.enum(BRAIN_KINDS),
   code: text,
   name: text,
-  color: text,
+  // 0039: a token name, never hex. A grey only for a section that is ours only.
+  color: z.enum(SECTION_COLORS),
   us_only: bool,
   pos: int,
   sensitivity_floor: level,
   tip: text.nullable(),
   found_in: text.nullable(),
+  // 0039: the kind's default definition, for the Reader. Empty until written.
+  definition: text.min(1).max(2000).nullable(),
+});
+
+/**
+ * 0039. A Brain's own name, colour and definition of a section of its kind. Null is "as the kind says" (section).
+ * The code must be a section of the Brain's kind (HQ001). Sealed; a share link reads its own Brain's shown sections
+ * that are not ours only.
+ */
+export const brainSection = z.object({
+  brain_id: uuid,
+  code: text,
+  name: text.min(1).max(60).nullable(),
+  color: z.enum(DATA_COLORS).nullable(),
+  definition: text.min(1).max(2000).nullable(),
+  updated_by: uuid.nullable(),
+  updated_at: timestamp,
 });
 
 export const question = z.object({
@@ -895,6 +917,8 @@ export const examRun = z.object({
   ended_at: timestamp.nullable(),
   snapshot: jsonObject,
   score: numeric.pipe(z.number().nonnegative()).nullable(),
+  // 0039: the Brain's sections_version the run ran on. Empty for runs before it.
+  sections_version: int.nullable(),
 });
 
 /**
@@ -1388,6 +1412,7 @@ export const tables = {
   package: brainPackage,
   package_lift: packageLift,
   exam_mark: examMark,
+  brain_section: brainSection,
   house_beat: houseBeat,
   alarm,
 } as const;
@@ -1398,6 +1423,7 @@ export type Person = z.infer<typeof person>;
 export type Session = z.infer<typeof session>;
 export type Brain = z.infer<typeof brain>;
 export type Section = z.infer<typeof section>;
+export type BrainSection = z.infer<typeof brainSection>;
 export type Question = z.infer<typeof question>;
 export type SectionSummary = z.infer<typeof sectionSummary>;
 /** A source. Named SourceRecord because Record is a TypeScript built-in. */

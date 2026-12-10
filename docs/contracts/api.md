@@ -433,6 +433,18 @@ Contract PR 4, written by task C13. The owner's yes: esad, 8 Dec 2026, "yes on t
 | `approve` with `points_at.type = 'report'` and `payload { report_id }` (`roomReportPayload`; W6 need 6) | `approve`, `dismiss` | approve: the room report is frozen (`frozen = true`), then `p0-dis-beyin` is ticked by the system. A linked fact that is no longer room-safe makes the database refuse the freeze: `409 room_report_stale`, and the item stays open. dismiss: the report stays unfrozen and is never given to a link; no reason is asked |
 | `approve` with `points_at.type = 'record'` (`points_at.id` is the round's most cited record of that host) and `payload { site: <host> }` (`siteItemPayload`; R4), title "Bu site bu şirketin mi?" | `approve`, `dismiss` | approve: the card's `Web sitesi` field is written with the host and state `confirmed`, so the site's facts count as given. dismiss: nothing changes; the site stays unconfirmed and no second item is made for that host. Made by `research-close` once a round at most, for the one unconfirmed host most cited by its sample, when the card has no `Web sitesi` |
 
+## A Brain's sections (contract yes line 15; migration 0039; tasks S3-02, S3-03)
+
+Each Brain keeps the letters of its kind. A letter never changes, and a section is never added or taken away. A Brain may give each section its own name, colour and definition. What it does not change stays as the kind says (`section`, from `config/sections.yaml` and Kurallar). A colour is a token name: `data-1` to `data-6`. The kind's colours are token names too (a section that is ours only may be `grey-4` or `grey-5`). The shapes are `brainSectionsReply`, `brainSectionBody` and `brainSectionReply` in `packages/contracts/src/api.ts`.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET sections` | `200 { sections_version, sections }`: every section of the Brain's kind, in screen order. Each line has the letter, `us_only`, `pos`, the `name`, `color` and `definition` the Brain uses, the kind's own three in `default`, and in `own` which of the three the Brain changed | `404` |
+| `PATCH sections/:code` with any of `{ name, color, definition }` | `200 { sections_version, section }`. Writes the Brain's own values. A field left out keeps what it has; `null` takes it back to the kind's. A value equal to the kind's is not kept. One `audit` line `brain.section` with `{ code, name, color, definition }`, each a boolean: was it sent. A definition that changes raises `sections_version` by one; a name or a colour does not, because it moves nothing | `400 bad_request` (a colour that is not `data-1` to `data-6`, an empty name, a name over 60 or a definition over 2000 characters, or nothing sent). `403 not_allowed` (only founder and engineer). `404` (no such Brain, or a letter its kind does not have). `409 brain_archived` |
+| `POST sections/:code/reset` | `200 { sections_version, section }`: the section is as its kind says again. One `audit` line `brain.section_reset` with `{ code }`. If the definition was the Brain's own, `sections_version` goes up by one | `403 not_allowed`. `404`. `409 brain_archived` |
+
+`GET /api/brains/:slug` (`sections`), the Map (`GET map`) and a share link's Map show the Brain's own names and colours. `color` there is now a token name, not hex. The screen did not read it.
+
 ## A Brain's package (migration 0038; sitting 3, tasks S3-10 and S3-11)
 
 The owner's yes: contract lines 16 and 21 of 10 Dec 2026. The shapes are in `packages/contracts/src/api.ts` (`packageReply`, `packageBody`, `liftBody`, `liftReply`). The tables are in `data.md`, "A Brain's package".

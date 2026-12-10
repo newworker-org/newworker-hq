@@ -2,7 +2,7 @@
 // The page that explains them is docs/contracts/api.md. Change both together.
 
 import { z } from "zod";
-import { brain, person, piiSpan, reportBody, runStep, section } from "./tables.js";
+import { brain, brainSection, person, piiSpan, reportBody, runStep, section } from "./tables.js";
 import {
   ASK_BACK_MAX_CHOICES,
   CHANGE_LINE_ACTIONS,
@@ -139,9 +139,11 @@ export type BrainCard = z.infer<typeof brainCard>;
 
 export const brainsReply = z.object({ brains: z.array(brainCard) });
 
+// `color` is the Brain's own colour or its kind's (0039): a token name such as data-2. Read as text, so a screen
+// built before 0039 and its samples still read.
 export const sectionCount = section
-  .pick({ code: true, name: true, color: true, us_only: true, pos: true })
-  .extend({ claims: z.number().int().nonnegative() });
+  .pick({ code: true, name: true, us_only: true, pos: true })
+  .extend({ color: z.string(), claims: z.number().int().nonnegative() });
 
 export const brainReply = z.object({
   brain: brainCard,
@@ -430,7 +432,9 @@ export const mapReply = z.object({
     phase: phase.nullable(),
   }),
   sections: z.array(
-    section.pick({ code: true, name: true, color: true, pos: true, us_only: true }).extend({
+    section.pick({ code: true, name: true, pos: true, us_only: true }).extend({
+      color: z.string(), // a token name since 0039, as in sectionCount
+
       claims: count,
       holes: count,
       // Contract PR 3 (A1, the Map at scale): every thing of the section that is not merged, listed or not, and what the
@@ -1497,6 +1501,40 @@ export const recordPagesReply = z.object({
 // Personal data and the model (change 17). POST privacy: sets the Brain's switch, one `audit` line `brain.hold_level3` with `{ on }` only.
 export const privacyBody = z.object({ hold_level3: z.boolean() });
 export const privacyReply = z.object({ hold_level3: z.boolean() });
+
+// A Brain's own sections (0039; sitting 3, Alanlar). GET sections: each section of the Brain's kind, in screen order,
+// with the Brain's own name, colour and definition laid over the kind's, the kind's own values in `default`, and in
+// `own` which of the three the Brain changed. The letter never changes.
+const sectionFields = z.object({
+  name: z.string(),
+  color: section.shape.color,
+  definition: z.string().nullable(),
+});
+export const brainSectionLine = section
+  .pick({ code: true, us_only: true, pos: true })
+  .extend(sectionFields.shape)
+  .extend({
+    default: sectionFields,
+    own: z.object({ name: z.boolean(), color: z.boolean(), definition: z.boolean() }),
+  });
+export type BrainSectionLine = z.infer<typeof brainSectionLine>;
+export const brainSectionsReply = z.object({
+  sections_version: z.number().int().min(1),
+  sections: z.array(brainSectionLine),
+});
+// PATCH sections/:code: any of the three. null takes that one back to the kind's default. A colour is a token name.
+export const brainSectionBody = z
+  .strictObject({
+    name: z.string().trim().min(1).max(60).nullable(),
+    color: brainSection.shape.color,
+    definition: z.string().trim().min(1).max(2000).nullable(),
+  })
+  .partial()
+  .refine((b) => Object.keys(b).length > 0, "name, color or definition");
+export const brainSectionReply = z.object({
+  sections_version: z.number().int().min(1),
+  section: brainSectionLine,
+});
 
 // Storage (change 20). GET storage: the bytes a Brain keeps, from `tally_sum` `storage:bytes`.
 export const storageReply = z.object({
