@@ -11,7 +11,6 @@ import {
   keepLoop,
   keepRunning,
   type LoopNamespace,
-  oneAtATime,
   type StateLike,
 } from "./keep.js";
 import { keepDoor } from "./keep-door.js";
@@ -26,23 +25,19 @@ type Exports = {
 
 /** The one Durable Object ("main"), which owns the container. */
 export class WorkLoop {
-  /** Two calls at once (a press and the timer) start one loop: the second waits for the first. */
-  private readonly serial = oneAtATime();
-
   constructor(
     private readonly state: StateLike & { readonly exports?: Exports },
     private readonly env: HostEnv,
   ) {}
 
   async fetch(_request: Request): Promise<Response> {
-    const did = await this.serial(() =>
-      keepRunning(this.state, this.env, () => {
-        const exports = this.state.exports;
-        if (!exports)
-          throw new Error("This Durable Object has no ctx.exports (compatibility date).");
-        return { files: exports.FilesGate({ props: {} }), keep: exports.KeepDoor({ props: {} }) };
-      }),
-    );
+    // Two calls at once (a press and the timer) start one loop: keepRunning awaits nothing between the check of
+    // `running` and start(), and start() sets `running` at once (Cloudflare's container API page).
+    const did = await keepRunning(this.state, this.env, () => {
+      const exports = this.state.exports;
+      if (!exports) throw new Error("This Durable Object has no ctx.exports (compatibility date).");
+      return { files: exports.FilesGate({ props: {} }), keep: exports.KeepDoor({ props: {} }) };
+    });
     console.log(`work loop: ${did}`);
     return new Response(did);
   }

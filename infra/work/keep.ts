@@ -142,20 +142,6 @@ export async function keepRunning(
   return did;
 }
 
-/**
- * Runs the calls given to it one after the other, never two at once. A Durable Object takes a second request while
- * the first waits (for the container's doors), so a press and the timer at the same moment could both see the
- * container stopped and start it twice. Through this the second waits, and then sees it running.
- */
-export function oneAtATime(): <T>(run: () => Promise<T>) => Promise<T> {
-  let last: Promise<unknown> = Promise.resolve();
-  return <T>(run: () => Promise<T>): Promise<T> => {
-    const next = last.then(run);
-    last = next.catch(() => undefined);
-    return next;
-  };
-}
-
 /** Asks the one Durable Object to keep the loop up. Throws on an answer that is not 2xx. */
 export async function keepLoop(loop: LoopNamespace): Promise<void> {
   const answer = await loop.get(loop.idFromName(LOOP_NAME)).fetch("https://work-loop/keep");

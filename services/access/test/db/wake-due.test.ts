@@ -108,4 +108,23 @@ describe("the wake timer's question", () => {
     expect((await data.dueWork()).loop).toBe(false);
     await finish(kept);
   });
+
+  it("no wake for a Brain that holds level 3 back (the loop takes nothing there), nor for a running task with no lease", async () => {
+    await card("research-plan");
+    const held = await brain();
+    await asOwner("update brain set hold_level3 = true where id = $1", [held]);
+    const waiting = await task(held, "research-plan", -5);
+    // research-plan's card has job: plan, so the hold keeps it back (only job: meaning goes on).
+    expect((await data.dueWork()).loop).toBe(false);
+    await finish(waiting);
+
+    // pnpm model:try writes its task running with no lease; a crash leaves it so, and the loop never takes it.
+    const left = await asOwner<{ id: string }>(
+      `insert into task (brain_id, worker, kind, trigger, budget_usd, state)
+       values ($1, 'research-plan', 'research', 'hand', 1, 'running') returning id::text`,
+      [b],
+    );
+    expect((await data.dueWork()).loop).toBe(false);
+    await finish(left[0]?.id as string);
+  });
 });

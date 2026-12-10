@@ -135,16 +135,3 @@ export async function keepAll(env: HostEnv): Promise<void> {
   const failed = answers.find((a): a is PromiseRejectedResult => a.status === "rejected");
   if (failed) throw failed.reason;
 }
-
-/**
- * Runs the calls given to it one after the other, never two at once (as infra/work/keep.ts): a press and the timer at
- * the same moment start one runner.
- */
-export function oneAtATime(): <T>(run: () => Promise<T>) => Promise<T> {
-  let last: Promise<unknown> = Promise.resolve();
-  return <T>(run: () => Promise<T>): Promise<T> => {
-    const next = last.then(run);
-    last = next.catch(() => undefined);
-    return next;
-  };
-}

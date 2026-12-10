@@ -429,13 +429,13 @@ in the EU, in the step "Deploy the file reader". From then on:
 - Cloudflare starts a container only when someone asks it to, and stops it a while after the
   last call. Nobody calls the file reader: it looks in the database for work on its own. So
   the Worker `hq-record` calls it every 5 minutes with a timer (a Cron Trigger), and starts it
-  again if it has stopped. Each call keeps it up for 10 more minutes. For now the timer runs every
+  again if it has stopped. Each call keeps it up for 15 more minutes. For now the timer runs every
   day, all hours, so it never sleeps: see "The testing window" below.
 - To see it: **Workers & Pages**, then `hq-record`, then **Logs**, and on the dashboard under
   **Containers**. Each start writes "record runner: signed in as hq_record". A runner that does
   not start writes why, and the next call 5 minutes later tries again.
 - Both numbers are in `infra/record/wrangler.jsonc`, not in the code: the timer
-  (`triggers.crons`) and the 10 minutes (`RECORD_AWAKE_MINUTES`). The timer is
+  (`triggers.crons`) and the 15 minutes (`RECORD_AWAKE_MINUTES`). The timer is
   `*/5 * * * *`: every 5 minutes, day and night. Before 2026-12-11 it was meant to be weekdays
   from 8 AM to 8 PM Istanbul time, the hours Muhammed chose. A person's upload or research also
   wakes it at any hour, and the access Worker's 5-minute timer keeps it up while a file task
@@ -615,9 +615,10 @@ The loop and the file reader wake when there is work, at any hour, and sleep whe
   and the reader still read their work from the database (`services/access/src/platform/wake.ts`).
   It goes on after the person's answer is sent, so it never slows a click, and a wake that fails
   is written to the log only.
-- **Sleep.** Each wake keeps the container up for 10 more minutes (`WORK_AWAKE_MINUTES`,
-  `RECORD_AWAKE_MINUTES`). While a task runs, the loop keeps itself up (the keep door). With
-  nothing to do for 10 minutes, Cloudflare stops the container.
+- **Sleep.** Each wake keeps the loop up for 10 more minutes (`WORK_AWAKE_MINUTES`) and the file
+  reader for 15 (`RECORD_AWAKE_MINUTES`). While a task runs, the loop keeps itself up (the keep
+  door); the reader has no keep door, so the timer below keeps it up, with two missed ticks to
+  spare. With nothing to do for that long, Cloudflare stops the container.
 - **The timer.** Every 5 minutes, every day, `hq-access` asks the database one small question:
   has the loop or the reader a task due now, or one running? It wakes the one that has
   (`src/worker-start.ts`, `dueWork` in `src/data/house.ts`). This catches a missed press, a task

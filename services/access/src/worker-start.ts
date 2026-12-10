@@ -15,6 +15,7 @@
 // Until it has started, every request gets 503 and a plain line. Why is written to the log,
 // not to the page: the page is the same for everyone who reaches the address.
 
+import type { ExecutionContext } from "hono";
 import { buildApp } from "./app.js";
 import { createData } from "./data/index.js";
 import type { DbPool } from "./platform/types.js";
@@ -39,9 +40,12 @@ export type WorkerEnv = {
   [name: string]: unknown;
 };
 
+/** What Cloudflare passes as the third argument of fetch: work that may go on after the reply. */
+export type ExecutionContextLike = ExecutionContext;
+
 /** A started copy: its request handler, and the wake timer's one run. */
 type Started = {
-  handle: (request: Request) => Response | Promise<Response>;
+  handle: (request: Request, ctx?: ExecutionContextLike) => Response | Promise<Response>;
   timer: () => Promise<void>;
 };
 
@@ -130,7 +134,8 @@ async function start(
   log(`access service on a Worker (${settings.env}); ${sign}`);
   const app = buildApp(platform);
   return {
-    handle: (request) => app.fetch(request),
+    // The execution context goes to the app, so the press wake runs after the reply (waitUntil) and never holds it.
+    handle: (request, ctx) => app.fetch(request, undefined, ctx),
     timer: async () => {
       let due: Awaited<ReturnType<typeof data.dueWork>>;
       try {
@@ -201,9 +206,9 @@ export function accessWorker(
   }
 
   return {
-    async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+    async fetch(request: Request, env: WorkerEnv, ctx?: ExecutionContextLike): Promise<Response> {
       const copy = await started(env);
-      return copy ? copy.handle(request) : notRunning();
+      return copy ? copy.handle(request, ctx) : notRunning();
     },
 
     /**

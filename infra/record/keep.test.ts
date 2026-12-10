@@ -193,12 +193,13 @@ describe("each call of the Cron Trigger", () => {
       get running() {
         return running;
       },
+      // As Cloudflare's container API page says: start() sets running at once.
       start() {
         starts.push(1);
+        running = true;
       },
       async setInactivityTimeout() {
         await new Promise((r) => setTimeout(r, 5));
-        running = true;
       },
     };
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -208,7 +209,10 @@ describe("each call of the Cron Trigger", () => {
       object.fetch(new Request(url)),
       object.fetch(new Request(url)),
     ]);
-    expect(await Promise.all(answers.map((a) => a.text()))).toEqual(["started", "running"]);
+    expect((await Promise.all(answers.map((a) => a.text()))).sort()).toEqual([
+      "running",
+      "started",
+    ]);
     expect(starts).toHaveLength(1);
     log.mockRestore();
   });

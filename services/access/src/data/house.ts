@@ -166,7 +166,9 @@ export type DueWork = { loop: boolean; reader: boolean };
 /**
  * The wake timer's question (task G7E): has the loop, or the file reader, a task it would take now, or one running?
  * The same tests as each side's take (src/data/loop.ts; services/record db.py): the worker is not paused, the Brain
- * (if any) is active, and a loop worker has a current card (the file reader's two workers have no card). A running task counts, so a long reading keeps its container up. A task that waits for a
+ * (if any) is active, and a loop worker has a current card (the file reader's two workers have no card) and is not
+ * held back by its Brain's level-3 hold (the loop takes with waitWhenHeld, src/work/run.ts). A running task counts only
+ * with a lease: a task written running with none (model:try) is never taken again and must not keep the loop up. A running task counts, so a long reading keeps its container up. A task that waits for a
  * person, its money or its time does not. One small read of the task table (task_due), no Brain named.
  */
 export async function dueWork(tx: Tx): Promise<DueWork> {
@@ -174,9 +176,14 @@ export async function dueWork(tx: Tx): Promise<DueWork> {
     `with due as (
        select t.worker = any ($1::text[]) as loop_task from task t
         where (t.worker = any ($1::text[]) or t.worker = any ($2::text[]))
-          and ((t.state = 'queued' and t.wake_at <= now()) or t.state = 'running')
+          and ((t.state = 'queued' and t.wake_at <= now())
+            or (t.state = 'running' and t.lease_until is not null))
           and (not t.worker = any ($1::text[])
                or exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current'))
+          and not (t.worker = any ($1::text[]) and exists (
+                select 1 from brain b where b.id = t.brain_id and b.hold_level3
+                   and exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current'
+                                  and w.card ->> 'job' is not null and w.card ->> 'job' <> 'meaning')))
           and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
           and not exists (select 1 from brain b where b.id = t.brain_id and b.life <> 'active')
      )

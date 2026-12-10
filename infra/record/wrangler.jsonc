@@ -22,7 +22,9 @@
 
   // How the runner stays up. Every 5 minutes the Worker tells the container's Durable Object
   // to start the runner if it is not running, and to keep it up for RECORD_AWAKE_MINUTES
-  // without another call. 10 is twice the gap, so one missed call changes nothing.
+  // without another call. 15 is three times the gap, so two missed calls change nothing: the
+  // runner has no keep door of its own, and a long reading at night is kept up only by the
+  // access Worker's 5-minute timer (task G7E).
   // A TESTING WINDOW: every day, all hours, as the worker loop. All three runners stay up. The
   // press wake (task G7E) also wakes them at any hour: a person's upload or research, and the
   // access Worker's 5-minute timer while a file task is due or running. Once a night press is
@@ -63,7 +65,7 @@
     "HQ_WORKERS_DIR": "/app/workers",
     // The reading child's memory cap: 3072 MB, so the runner and the child fit in 4 GiB.
     "HQ_READ_MEMORY_MB": "3072",
-    "RECORD_AWAKE_MINUTES": "10"
+    "RECORD_AWAKE_MINUTES": "15"
   },
 
   "observability": { "enabled": true },
@@ -99,7 +101,7 @@
         "R2_BUCKET": "hq-files-staging",
         "HQ_WORKERS_DIR": "/app/workers",
         "HQ_READ_MEMORY_MB": "3072",
-        "RECORD_AWAKE_MINUTES": "10"
+        "RECORD_AWAKE_MINUTES": "15"
       },
       "observability": { "enabled": true }
     }

@@ -239,7 +239,7 @@ describe("the Worker", () => {
   });
 
   it("two calls at once (a press and the timer) start one loop", async () => {
-    // A container that says it runs only once its doors are set, as one just started may.
+    // As Cloudflare's container API page says: start() sets running at once.
     let running = false;
     const starts: number[] = [];
     const container: ContainerLike = {
@@ -248,11 +248,11 @@ describe("the Worker", () => {
       },
       start() {
         starts.push(1);
+        running = true;
       },
       async setInactivityTimeout() {},
       async interceptOutboundHttp() {
         await new Promise((r) => setTimeout(r, 5));
-        running = true;
       },
       signal() {},
     };
@@ -267,7 +267,10 @@ describe("the Worker", () => {
       object.fetch(new Request("https://work-loop/keep")),
       object.fetch(new Request("https://work-loop/keep")),
     ]);
-    expect(await Promise.all(answers.map((a) => a.text()))).toEqual(["started", "running"]);
+    expect((await Promise.all(answers.map((a) => a.text()))).sort()).toEqual([
+      "running",
+      "started",
+    ]);
     expect(starts).toHaveLength(1);
     log.mockRestore();
   });

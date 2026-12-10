@@ -3,13 +3,10 @@
 // the record service's containers. Why and how: keep.ts. A Worker's entry may export only its
 // handlers and its Durable Object classes, so nothing else is exported here.
 
-import { type HostEnv, keepAll, keepRunning, oneAtATime, type StateLike } from "./keep.js";
+import { type HostEnv, keepAll, keepRunning, type StateLike } from "./keep.js";
 
 /** A Durable Object, which owns one container. There are three (keep.ts RUNNERS). */
 export class RecordRunner {
-  /** Two calls at once (a press and the timer) start one runner: the second waits for the first. */
-  private readonly serial = oneAtATime();
-
   constructor(
     private readonly state: StateLike,
     private readonly env: HostEnv,
@@ -17,7 +14,9 @@ export class RecordRunner {
 
   async fetch(request: Request): Promise<Response> {
     const workers = new URL(request.url).searchParams.get("workers") ?? undefined;
-    const did = await this.serial(() => keepRunning(this.state, this.env, workers));
+    // Two calls at once start one runner: nothing is awaited between the check of `running` and start(), which sets
+    // `running` at once (Cloudflare's container API page).
+    const did = await keepRunning(this.state, this.env, workers);
     console.log(`record runner: ${did}`);
     return new Response(did);
   }
