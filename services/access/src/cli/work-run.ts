@@ -25,6 +25,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createData } from "../data/index.js";
 import { readMonthZone } from "../model/month-zone.js";
+import { atOnce, readAtOnce } from "../model/at-once.js";
 import { offProvider } from "../model/off.js";
 import { realProvider } from "../model/real.js";
 import { gateStore } from "../platform/gate.js";
@@ -111,11 +112,20 @@ export async function workRun(
       `No model key (${settings.missing}): only workers that call no model run (change-apply, matcher). The others' tasks wait, with a note.`,
     );
   }
+  const most = readAtOnce(env);
+  if ("why" in most) {
+    say(most.why);
+    return 2;
+  }
+  // Thread M: the tasks may be many; the calls at the provider at one moment are at most this (model/at-once.ts).
   const provider = modelOff
     ? offProvider("model_down")
-    : options.provider
-      ? options.provider(key)
-      : realProvider(key);
+    : atOnce(
+        options.provider ? options.provider(key) : realProvider(key),
+        most.atOnce,
+        Date.now,
+        say,
+      );
   // Room for every task at once (its work and its beat), the tick between them and the rest (review L1, finding 5).
   const pool = nodePool(url, say, { max: poolSizeFor(slots.slots) });
   const stop = new AbortController();
