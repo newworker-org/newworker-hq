@@ -14,8 +14,8 @@ From `brand/tokens.css`, edition 1.0 (27 Nov 2026), with the rich data colours o
 - Document colours: doc-1 `#CDB98A`, doc-2 `#8FA8CC`, doc-3 `#9DB58C`, doc-4 `#7DB3B3`. One per document in an answer. They keep the first data set, so the approved Ask look stays as it is. (call, page 5a review)
 - Names for a job, each one colour above (his word, 3 Dec 7:53 PM: preview 2 approved):
   - The three grounds: `--nw-ground` = `--nw-night` (the reading ground), `--nw-ground-raised` = `--nw-grey-1` (rail, field, question, paper), `--nw-ground-hover` = `--nw-grey-2` (hover, selected, menus).
-- Sizes now in the app: bar 44 px, row 30 px, gutter 24 px, panel padding 12 px, mark square 11 px. To check against `--nw-unit` (8 px). (call)
-- Where no token is named for a use (hover, press, band, scrim, focus ring, selected), the app uses the grey ladder, night and paper. Each choice is a call. (call)
+- Sizes: bar 48 px, row 32 px, gutter 24 px, panel padding 12 px, mark square 11 px, all on `--nw-unit` (8 px). The app still draws bar 44 and row 30 until task 4.3 moves them. (his word, 10 Dec 1:37 PM: the frame spec and its calls)
+- Where no token is named for a use (hover, press, band, scrim, focus ring, selected), the app uses the grey ladder, night and paper, as section 11 sets them. (his word, 10 Dec 1:37 PM)
 
 ## Logo
 
@@ -116,6 +116,78 @@ Tags: "(his word, date)" is his. "(call)" is mine. Sources: brand tokens, his ru
 8. Passes the 10, 1,000, 100,000 test?
 9. Can every text be edited, and does the edit show?
 10. Can every fact show its source, and no block over three lines?
+
+## 11. Parts and the frame
+
+Approved by him on 10 Dec 2026, 1:37 PM ("sounds good, do your best continue"). The full page, with the reasons and the sources: `plan-thursday/designs/frame-spec.md` in the project's files. This section is what a builder follows. Every part below is drawn on the bench (`/bench`) before a screen uses it, and a screen uses only bench parts. (his word, 8 Dec: frame line 7)
+
+### 11.1 The frame
+- **Top bar, 48 px, full width, three zones, the same at 1,536 and 2,570 wide.** (his word, 8 Dec: F1)
+  - Left, fixed: the mark (opens the house), a slash, the Brain's colour square and name with ⌄ (the Brain picker), then one chip with phase and health ("P3 · İyi"; our Brain: "İyi") that opens the Brain's Bakım. While "hold personal data" is on, a lock mark after the name opens Ayarlar, Erişim. The company card opens from the picker's first line.
+  - Middle: the tabs of the place. Centred on the screen when they fit; else centred between the zones; else the last ones go into "Daha ⌄". Inside a Brain: Bugün, Harita, Raporlar, Ekipler, Geçmiş, Kurallar, a gap, Bakım, Ayarlar. In the house: Bugün, Beyinler, Geçmiş, and Ölçüm for our seats. A tab not built is not drawn.
+  - Right, in this order: the count ("3 bekliyor", opens Bugün), search (the command bar), Biz and Onlar (a customer's Brain, our seats only), Ekle, Sor, the account. Ekle and Sor are quiet buttons with a word.
+  - A customer's person: their Brain's name, no picker, no house. A guest: the company name only.
+- **Brain line:** 2 px, full width, in the Brain's colour (one of data-1 to 6), under the bar, inside every Brain that is not ours. The same colour square stands beside the name in the left zone, the picker, the Ekle panel, the drop layer and every window's head. Until a Brain has a stored colour, a fixed rule on its id picks it. (his word, 8 Dec: A1; 10 Dec)
+- **Bottom strip:** 32 px, full width, on our pages and on P4 and P5 customers' Brains. Left: what runs now (yellow square, "Araştırma · Oku · tur 2/3 · 9/14 soru · 4,10 / 12 $", money for our seats only; "Yükleme · 12/40 dosya"); a press opens that job's page. Middle: team names by department; working = yellow square, waiting = yellow number, paused = dimmed; overflow "+N ekip". Right: "Son iş 14:32". Point grows it upward over the page with the last 13 jobs; a press pins it; Esc lets go. No Durdur: stopping lives in a team's Duraklat and in "İşi bitir" on a job's page. (his word, 10 Dec: P30)
+- **The page box:** screen height minus bar, Brain line and strip. Every page ends above the strip and scrolls only inside its box. (his word, 8 Dec: F2)
+- **Layers, bottom to top:** page, floating panels and sheets, windows, the grown strip, menus and pickers, the drop layer, dialog, toasts. They are named once in `apps/hq/src/ui/`; no other z-index.
+
+### 11.2 Width
+- Reading page (a report, an answer, a form, Ayarlar, a step of Yeni Beyin): one column of 720 px, centred; extra width is margin. A source paper of 400 px opens beside it and the pair stays centred.
+- Working page (Beyinler, Bugün, Raporlar, Ekipler): more columns of the same card, never wider cards. Margin 24, gutter 24. Brain cards: 4 a row at 1,536, 7 at 2,570.
+- List page: full width, fixed columns, the sentence column takes the rest, at most 90 characters.
+- The Map: all of the page box.
+- Checked at 1,536 × 864 and 2,570 × 1,300. No phone sizes. (his word, 7 Dec: W11)
+
+### 11.3 States (every part)
+| State | Look | Speed |
+|---|---|---|
+| Rest | as drawn | |
+| Hover | one step up the grey ladder; words grey-6 to paper; nothing grows or moves | 180 in and out |
+| Pressed | one more step (grey-3; the main button paper to grey-6), on pointer-down, in the same frame | 0 in, 180 out |
+| Focus | keyboard only: 2 px paper outline, 2 px outside; never yellow | 0 |
+| Loading | same size; words grey-5; a 1 px paper line drawn once along the bottom edge, staying until the answer; after 10 s one line says what it waits for | 320, once |
+| Empty | one plain sentence in grey-5, at most one action | |
+| Error | 1 px risk edge; one grey-6 sentence: what went wrong, what to do; the typed value stays | 180 |
+| Done, selected | selected: grey-2 ground and a 2 px paper mark (row: left edge; tab: under the word). Done: the result or "Kaydedildi" in grey-5 for 2 s, in place. Never yellow | 180 |
+
+- **The feel rule:** the pressed look in the same frame; within 100 ms the result or the loading state; saves show at once and roll back with an error line if refused; nothing moves the layout (a part grows over its neighbours); closing is 180, opening a panel, sheet, window or dialog is 320. (his word, 8 Dec: A2)
+- **Heights:** S 24 (in bars, rows, chips), M 32 (everywhere else), the Sor field 48.
+
+### 11.4 The parts, and the product each one copies
+Only behaviour is copied. The look stays ours.
+
+| Part | Sizes and behaviour | Copies |
+|---|---|---|
+| Button: main, quiet, icon, dangerous | S or M, 12 px sides, icon 16; width never changes between states; one main per page; icon buttons show name and key after 500 ms; a dangerous act opens a dialog | Linear (pressed on pointer-down, label holds while loading, a second press does nothing); GitHub's danger zone |
+| Field: one line, many lines, with picker | M 32; many lines grow from 3 to 10 lines, then scroll; label above, no hint under; checked on leaving, never while typing; Enter sends one line, Ctrl+Enter many; Esc clears, Esc again leaves; Alt+↓ opens the picker | Stripe's forms; GitHub's comment box |
+| Menu and picker | rows S 24, 240 to 400 wide, 12 rows then search; opens on press; Brain picker: search, "Bütün beyinler", last five, all by kind with colour, name, phase; ↑ ↓ Enter Esc, typing filters | Vercel's team and project switcher; Linear's menus |
+| Command bar (/ or Ctrl+K) | 640 wide at 20% from the top; Brains, things, pages and verbs, grouped, top 5 each, keys shown, recent first; replaces "Git" | Raycast; Linear's command menu |
+| Tabs | words S 24, 16 apart, count in grey-5; a tab is an address; the selected line slides in 180; overflow into "Daha ⌄", never sideways | GitHub's repository tabs |
+| Card: Brain 320 × 240, report 320 × 160, waiting 320 wide | the whole card is one link, actions on hover top right, the rest in "…"; point grows a Brain card over dimmed, still neighbours; a decided waiting card folds to "Onaylandı · Geri al" for 5 s, then the row closes up in 320 | Vercel's project cards; Linear's Inbox |
+| Row and list head | row M 32; head: filter chips, search, "1 - 50 / 1.284", view in the address; a press unfolds the row in place, a job folds its steps; J K, Enter, Esc, / | GitHub Actions' and Vercel's logs; Linear's filters |
+| Sheet (thing, fact, source) | 400 wide on the right, between bar and strip; slides in 320; the Map does not move; the next thing replaces it; Alt+← goes back | Google Maps' place sheet |
+| Floating panel (groups) | 280 wide, 12 from the edges; closed it is one 32 square in its corner; the Map never moves; open or closed kept per person | Figma's floating panels |
+| Window: chat, job, report | chat and job 400 × 560 at the bottom right, above the strip; report 720 wide, page-high, centred; min 360 × 320; resize by edges, move by head; head 32 with colour, name, title, Küçült, Sabitle, Tam sayfa, Kapat; the page behind is not dimmed and stays usable; at most three, a fourth closes the oldest unpinned with "… kapandı · Geri aç"; pinned ones follow every page, unpinned ones close on leaving the page; Esc closes, F6 moves focus | Gmail's compose windows; macOS Quick Look for the report |
+| Dialog | 480, centred; the only part that dims the page (scrim of night); only for a danger act, a spend over its cap, leaving unsaved work; a typed name for what cannot be undone | GitHub's delete-repository dialog |
+| Step flow (Yeni Beyin) | a full reading page; steps named at the top; Geri keeps what was typed; nothing is spent before the last press; Esc asks first | Vercel's new-project flow |
+| Chip and count | S 24; a number always with its label; yellow only when alive or needs you; filter chips go with × or Backspace | GitHub's counters; Linear's chips |
+| Process line | one row of named steps: waiting grey-5, running yellow square with one live sentence, done with its count, failed with its reason, waiting long says for what | GitHub Actions' run view |
+| Toast and saved | toast bottom left above the strip, 360, one line, one action, 5 s, stays while pointed at, one at a time; a save says "Kaydedildi" in place, never a toast | Linear's toasts; Google Docs' "Saved" |
+| Whole page: loading, empty, error | loading draws grey-2 blocks at their final sizes; empty: one sentence and one action; error: what and what to do, "Tekrar dene"; bar and strip stay alive | Vercel's skeletons; GitHub's empty states |
+| Switch | 32 × 16, label on the left; on paper, off grey-3; a switch that stops or holds work asks one line of reason; every switch is a Geçmiş line | GitHub's settings switches |
+| Ekle and the drop layer | dragging files over the window covers the page box in the same frame: 2 px paper edge inset 12 and "Bırakın · ■ Örnek Lojistik Beynine eklenir" (house: "Beyni sonra seçeceksiniz"); then the Ekle window: Brain picker first in the house, the count before sending, "Başlat"; the upload goes on in the strip | Google Drive's web upload; Slack's "share to which channel" |
+| Top bar, Brain line, strip | 11.1 | Vercel's top bar; Stripe's test-mode band; VS Code's status bar |
+
+### 11.5 Keys (the key map behind `?`)
+/ or Ctrl+K command bar · , Sor · E Ekle · G then the tab's first letter · Esc closes the top-most thing (menu, dialog, focused window, sheet, pinned strip) · F6 page and windows · J K rows · ? the key map.
+
+### 11.6 The bench
+- `/bench`, title "Parçalar", our seats only, never linked from a customer's or guest's screen, sample text with "Örnek" names, no real data, no writes.
+- The parts list is a floating panel; the middle shows one row per kind and one column per state, each cell named (`button.main.pressed`).
+- Four switches: state (Hepsi or one state forced), speed (Normal, Yavaş at five times slower), data (10, 1.000, 100.000), seat (ours, a customer's person, a guest).
+- It draws every part of 11.4 in every state of 11.3, and the frame in every row of 11.1: the bar per seat and place at both widths, the Brain line in six colours, the strip quiet, running, waiting, paused, grown, pinned, overflowing, the drop layer, the Ekle window.
+- After each deploy the robot photographs it at both widths. A browser test fails when a press shows no pressed look in the next frame or no answer within 100 ms. A code test fails when a screen draws its own button, field, card, menu, tab or dialog outside `apps/hq/src/ui/parts/`.
 
 ## Open questions
 1. Yellow for "happening now"? Ruled: yes, yellow is for alive or needs you. (his word, 3 Dec 7:53 PM)
