@@ -181,7 +181,7 @@ describe("Güven and Kaynak", () => {
     await waitFor(() => expect(drawn.events).not.toBeNull());
     await pickView(user, "Güven");
     drawn.events?.select(kimya.dot);
-    await waitFor(() => expect(drawn.paint?.dot.size).toBe(N));
+    await waitFor(() => expect(drawn.paint?.dot.size).toBe(dots.length));
     const p = drawn.paint as Paint;
     expect([0, 1, 2].map((n) => tokenOfDot(p, dots[n] as number))).toEqual([
       "--nw-paper",
@@ -193,7 +193,9 @@ describe("Güven and Kaynak", () => {
       within(key)
         .getAllByRole("listitem")
         .map((l) => l.textContent),
-    ).toEqual(["Denetlendi", "Onaysız"]);
+    ).toEqual(["Denetlendi", "Onaysız", "Yüklenmedi"]);
+    // The sheet gave 200 of the topic's dots their facts: the rest are grey-4 and named, never a trust step.
+    expect(tokenOfDot(p, dots[N] as number)).toBe("--nw-grey-4");
   });
 
   it("reads the facts page by page until every bound fact is found", async () => {
@@ -210,7 +212,7 @@ describe("Güven and Kaynak", () => {
     await pickView(user, "Güven");
     drawn.events?.select(kimya.dot);
     // The oldest facts (the sheet's first dots) are on the second page; once all are found it stops.
-    await waitFor(() => expect(drawn.paint?.dot.size).toBe(N));
+    await waitFor(() => expect(drawn.paint?.dot.size).toBe(dots.length));
     expect(count(`${base}/map/things/${kimya.id}/facts?after=${CUT}`)).toBe(1);
     expect(count(`${base}/map/things/${kimya.id}/facts?after=BBBB2`)).toBe(0);
   });
@@ -255,7 +257,7 @@ describe("Güven and Kaynak", () => {
       new Set(["--nw-grey-4"]),
     );
     drawn.events?.select(kimya.dot);
-    await waitFor(() => expect(drawn.paint?.dot.size).toBe(N));
+    await waitFor(() => expect(drawn.paint?.dot.size).toBe(dots.length));
     const p = drawn.paint as Paint;
     const [d0, d1, d2] = dots as [number, number, number];
     expect(tokenOfDot(p, d1)).toBe("--nw-data-1");

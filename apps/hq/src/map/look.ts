@@ -136,6 +136,8 @@ export const TRUST_STEPS = [
  * and confirmed both take the top step, as `checked` counts both at rest, so a fully checked topic
  * keeps its paper when it is selected; a draft takes the lowest.
  */
+/** A selected topic's dot whose fact is not read: grey-4, never a trust step. */
+export const MISSING_TRUST = 3;
 export const FACT_TRUST: Record<MapFact["trust"], number> = { confirmed: 0, checked: 0, draft: 2 };
 
 /** Which Güven step a topic falls in: 0 most (two thirds or more), 1 some (a third or more), 2 few; 3 no count. */
@@ -189,6 +191,8 @@ export function paint(
   things: ReadonlyMap<string, PaintThing>,
   facts: ReadonlyMap<number, MapFact>,
   now: number,
+  /** The selected topic's dots whose fact is not read (yet): grey-4, "Yüklenmedi" in the key. */
+  missing: readonly number[] = [],
 ): Paint | null {
   if (view === "alan") return null;
   const of = (id: string) => things.get(id);
@@ -204,6 +208,7 @@ export function paint(
     };
   if (view === "güven") {
     for (const [d, f] of facts) dot.set(d, FACT_TRUST[f.trust]);
+    for (const d of missing) dot.set(d, MISSING_TRUST);
     return {
       view,
       tokens: TRUST_TOKENS,
@@ -219,6 +224,7 @@ export function paint(
     dot.set(d, sourceStep(f.source));
     if (!f.source) hollow.add(d);
   }
+  for (const d of missing) dot.set(d, SOURCE_REST);
   return {
     view,
     tokens: SOURCE_TOKENS,

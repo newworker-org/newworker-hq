@@ -27,7 +27,7 @@ import { TRUST_WORD } from "../ui/wordlist.js";
 import type { MapHandle } from "./BrainMap.js";
 import { bind, factDots } from "./bind.js";
 import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
-import { FACT_TRUST_STEPS, NO_SOURCE, PICK_TOPIC, SOURCE_STEPS } from "./keys.js";
+import { FACT_TRUST_STEPS, NO_SOURCE, NOT_LOADED, PICK_TOPIC, SOURCE_STEPS } from "./keys.js";
 import {
   COLOURING_WORD,
   COLOURINGS,
@@ -223,6 +223,14 @@ export function BrainMapView({ map: whole, view, end }: Props) {
     }
     return out;
   }, [byFact, trustRead, bound]);
+  // Dots of the selected topic left without their fact once the read is in: never a silent grey.
+  const missing = useMemo(
+    () =>
+      realTopic && byFact && trustRead
+        ? factDots(placed, topicIndex).filter((d) => !coloured.has(d))
+        : [],
+    [realTopic, byFact, trustRead, placed, topicIndex, coloured],
+  );
   // The hover tip reads it as it is now: a small dot of the selected topic names its fact.
   const boundNow = useRef(bound);
   boundNow.current = bound;
@@ -281,8 +289,8 @@ export function BrainMapView({ map: whole, view, end }: Props) {
   // topic's newest fact; Güven: from its share checked; a selected topic's dots from their facts.
   const byId = useMemo(() => new Map(summed.things.map((t) => [t.id, t])), [summed]);
   const painted = useMemo(
-    () => paint(look, placed, byId, coloured, Date.now()),
-    [look, placed, byId, coloured],
+    () => paint(look, placed, byId, coloured, Date.now(), missing),
+    [look, placed, byId, coloured, missing],
   );
   useEffect(() => {
     handle?.setLook(layers, painted);
@@ -647,6 +655,12 @@ export function BrainMapView({ map: whole, view, end }: Props) {
               </li>
             ))
           )}
+          {!keyNote && missing.length > 0 && (
+            <li className="flex items-center gap-1.5">
+              <i aria-hidden="true" className="size-2 bg-grey-4" />
+              {NOT_LOADED}
+            </li>
+          )}
         </ul>
       )}
       {look === "kaynak" && (
@@ -668,6 +682,12 @@ export function BrainMapView({ map: whole, view, end }: Props) {
                 <i aria-hidden="true" className="size-2 border border-grey-6" />
                 {NO_SOURCE}
               </li>
+              {missing.length > 0 && (
+                <li className="flex items-center gap-1.5">
+                  <i aria-hidden="true" className="size-2 bg-grey-4" />
+                  {NOT_LOADED}
+                </li>
+              )}
             </>
           )}
         </ul>
