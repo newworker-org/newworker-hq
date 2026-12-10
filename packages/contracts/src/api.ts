@@ -1511,12 +1511,15 @@ export const MAP_PER_AREA_DEFAULT = 100;
 export const mapQuery = z.object({ per_area: pageSize(MAP_PER_AREA_MAX, MAP_PER_AREA_DEFAULT) });
 
 // ---------- 0035. A Brain's package and its lifts (S3-10, S3-11) ----------
-/** One package as the API shows it. Money in dollars, days as YYYY-MM-DD. */
+/**
+ * One package as the API shows it. Money in dollars, days as YYYY-MM-DD. Money (C10): a role that does not see
+ * money gets null in `month_usd`, `per_team_usd` and `ask_reserve_usd`.
+ */
 export const packageView = z.object({
   id: z.guid(),
-  month_usd: z.number().nonnegative(),
+  month_usd: z.number().nonnegative().nullable(),
   per_team_usd: z.number().nonnegative().nullable(),
-  ask_reserve_usd: z.number().nonnegative(),
+  ask_reserve_usd: z.number().nonnegative().nullable(),
   storage_bytes: z.number().int().positive(),
   seats: z.number().int().nonnegative().nullable(),
   teams: z.number().int().nonnegative().nullable(),
@@ -1527,11 +1530,11 @@ export const packageView = z.object({
   created_by: z.guid().nullable(),
   created_at: moment,
 });
-/** One lift of the work allowance for one UTC calendar month (`month` is its first day). */
+/** One lift of the work allowance for one UTC calendar month (`month` is its first day). Null money: Money (C10). */
 export const liftView = z.object({
   id: z.guid(),
   month: day,
-  amount_usd: z.number().positive(),
+  amount_usd: z.number().positive().nullable(),
   reason: z.string().min(1).max(PACKAGE_LIFT_REASON_MAX),
   created_by: z.guid(),
   created_at: moment,
@@ -1546,7 +1549,7 @@ export const packageReply = z.object({
   month: day,
   lifts: z.array(liftView),
 });
-/** PUT package (founders only): the new open package. It starts today (UTC) unless `starts_on` says otherwise. */
+/** PUT package (founders only): the new open package. It starts today (UTC) unless `starts_on` says an earlier day; a later day is refused. */
 export const packageBody = z
   .object({
     month_usd: z.number().nonnegative().finite(),

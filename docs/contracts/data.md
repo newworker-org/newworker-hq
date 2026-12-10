@@ -368,7 +368,7 @@ The owner's yes: contract lines 16 and 21 of 10 Dec 2026. The calls are in `api.
 - **`package_lift`**: `month` (the first day of a UTC calendar month), `amount_usd` (above zero), `reason` (1 to 500 letters, not only spaces), `created_by` (a person), `created_at`.
 - **Sealed** like the knowledge tables: the access service reads and adds rows of the Brain it named and changes only `package.ends_on`. The erase right reads and deletes. The record service and a share link get nothing. The owner passes with `hq.all_brains` on.
 - **Starting numbers** are in `config/packages.yaml`. They are placeholders until the owner sets them. `pnpm db:seed` gives our own Brain the package the file names under `own`, once: a package it already has is kept. A Brain with no package keeps 50 GB of storage (`STORAGE_ALLOWANCE_BYTES`, equal to `default_storage_bytes` in the file).
-- Probes p503 to p512.
+- Probes p513 to p522.
 
 ## Money in a task
 

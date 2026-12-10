@@ -119,9 +119,18 @@ describe("PUT /api/brains/:slug/package", () => {
       founder.call(`/api/brains/${b.slug}/package`, { method: "PUT", body });
     expect((await put(packageBody())).status).toBe(200);
     expect((await put(packageBody())).status).toBe(400);
-    expect((await put(packageBody({ starts_on: "2026-11-28", ask_reserve_usd: 11 }))).status).toBe(
-      400,
-    );
+    expect((await put(packageBody({ ask_reserve_usd: 11 }))).status).toBe(400);
+    expect(await auditLines(b.id, "package.set")).toBe(1);
+  });
+
+  it("refuses a package that starts after today (UTC): it would take effect at once", async () => {
+    const b = await brain();
+    const put = (body: unknown) =>
+      founder.call(`/api/brains/${b.slug}/package`, { method: "PUT", body });
+    const later = await put(packageBody({ starts_on: "2026-11-28" }));
+    expect(later.status).toBe(400);
+    expect(later.json).toMatchObject({ error: "bad_request" });
+    expect((await put(packageBody({ starts_on: "2026-11-27" }))).status).toBe(200);
     expect(await auditLines(b.id, "package.set")).toBe(1);
   });
 

@@ -368,6 +368,44 @@ describe("two keeps at the same moment (the check is made again under the Brain'
     expect(finished.length).toBe(joined);
   });
 
+  // Migration 0035: the Brain's package decides the allowance. A 1 GB package with 1 GB minus 5 bytes kept.
+  const GB = 1_000_000_000;
+  async function oneGbPackage() {
+    const b = await brain();
+    const set = await me.call(`/api/brains/${b.slug}/package`, {
+      method: "PUT",
+      body: { month_usd: 10, storage_bytes: GB },
+    });
+    expect(set.status).toBe(200);
+    return b;
+  }
+
+  it("a 1 GB package: POST files refuses a file past it, and takes one that fits", async () => {
+    const b = await oneGbPackage();
+    await plant(b.id, GB - 5);
+    expect(Buffer.byteLength("Örnek")).toBe(6);
+    const past = await sendFile(b.slug, "Örnek", "fazla.txt");
+    expect(past.status).toBe(409);
+    expect(apiError.parse(past.json).error).toBe("storage_full");
+    expect((await sendFile(b.slug, "12345", "sigar.txt")).status).toBe(201);
+    expect(storageReply.parse((await storage(b.slug)).json)).toEqual({
+      used_bytes: GB,
+      allowance_bytes: GB,
+      level: "full",
+    });
+  });
+
+  it("a 1 GB package: a parts upload that would pass it is 409 storage_full at its finish", async () => {
+    const b = await oneGbPackage();
+    const id = await send(b.slug, "Örnek paket sonu");
+    await plant(b.id, GB - 5);
+    const joined = finished.length;
+    const r = await finish(b.slug, id);
+    expect(r.status).toBe(409);
+    expect(apiError.parse(await r.json()).error).toBe("storage_full");
+    expect(finished.length).toBe(joined);
+  });
+
   it("a finish repeated after the file was kept is never storage_full (the state is looked at before the room)", async () => {
     const b = await brain();
     const id = await send(b.slug, "Örnek tek kez");
