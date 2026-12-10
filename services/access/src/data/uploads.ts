@@ -8,6 +8,7 @@ import { UPLOAD_PART_BYTES } from "@hq/contracts";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
 import { replacesOk, startReplaceOrKeep } from "./file-actions.js";
+import { writeUploadJob } from "./jobs.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export type BatchRow = {
@@ -65,6 +66,8 @@ export async function makeBatch(
         madeBy,
       ],
     );
+    // 0042 (C6): a new drop is a job of its own, written in the same piece of work.
+    if (made.length > 0) await writeUploadJob(tx, brainId, batch.id, madeBy);
     const rows = await tx.query<RawBatch>(
       `select ${BATCH_COLUMNS} from batch where brain_id = $1 and id = $2`,
       [brainId, batch.id],

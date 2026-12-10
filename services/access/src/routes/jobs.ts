@@ -15,7 +15,7 @@ import { bodyLimit } from "hono/body-limit";
 import { seesMoney } from "../auth/money-role.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
-import type { JobRow } from "../data/jobs.js";
+import { type JobRow, uploadState, uploadView } from "../data/jobs.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -26,7 +26,11 @@ const sum = (values: string[]) => values.reduce((a, v) => a + Number(v), 0);
  * is queued or waits for its money (or runs with a lease that ran out: the loop takes it again); once nothing is
  * open, the first task's own state.
  */
-export function jobState(job: Pick<JobRow, "state" | "steps">) {
+export function jobState(
+  job: Pick<JobRow, "state" | "steps"> & Partial<Pick<JobRow, "upload_counts">>,
+) {
+  // 0042 (C6): a drop's job has no steps of its own; its drop says where it stands.
+  if (job.upload_counts) return uploadState(job.upload_counts);
   const steps = job.steps;
   if (steps.some((s) => s.state === "person")) return "person" as const;
   if (steps.some((s) => s.lease_held)) return "running" as const;
@@ -104,6 +108,8 @@ export function jobView(job: JobRow, money: boolean) {
     })),
     more: job.more,
     notes: job.notes,
+    result: job.result,
+    ...(job.upload_counts ? { upload: uploadView(job.upload_counts) } : {}),
   };
 }
 

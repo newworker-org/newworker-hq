@@ -279,7 +279,13 @@ export const TASK_KINDS = [
   "check",
   "match",
   "exam",
+  // 0042 (C6). The first task of a drop's job: worker "upload", no steps, never queued. Its state is read from the drop.
+  "upload",
 ] as const;
+/** 0042 (C6). What a job's result is: the drop it made, a report it wrote, or an output (the deck). */
+export const JOB_RESULT_KINDS = ["batch", "report", "output"] as const;
+/** 0042 (C6). How far back the left strip looks for a person's upload jobs that are still open. */
+export const UPLOAD_JOB_DAYS = 7;
 export const TASK_TRIGGERS = ["schedule", "ask", "event", "hand"] as const;
 /**
  * "waiting": a record-service follow-up waiting for the loop to give it money. "person" (0040): a step waits for a
@@ -683,6 +689,7 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "task.state": TASK_STATES,
   "task.wait_reason": TASK_WAIT_REASONS,
   "task.stop_reason": TASK_STOP_REASONS,
+  "task.result_kind": JOB_RESULT_KINDS,
   "run_step.kind": RUN_STEP_KINDS,
   "run_step.state": RUN_STEP_STATES,
   "worker_beat.state": WORKER_BEAT_STATES,

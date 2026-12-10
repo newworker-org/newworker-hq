@@ -3618,6 +3618,43 @@ select pg_temp.same('p587 an engineer signs only the Durdur level in the log; a 
 update person set disabled_at = null where id = '00000000-0000-0000-0000-000000000091';
 rollback to savepoint probe_danger2;
 
+-- ---------- 0042: an upload is a job of its own, and a job names its result (contract line C6) ----------
+savepoint probe_c6;
+insert into task (id, brain_id, worker, kind, trigger, parent_id) values
+  ('00000000-0000-0000-0000-0000000c6010', '00000000-0000-0000-0000-00000000000a', 'reader', 'research', 'hand', '00000000-0000-0000-0000-000000000071');
+select pg_temp.must_work('p588 the access service writes a drop''s job: a first task of kind upload, done, its drop named and its result the drop',
+  'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into task (brain_id, worker, kind, trigger, input, state, dedupe, result_kind, result_id)
+     values (current_brain(), 'upload', 'upload', 'hand', '{"batch_id": "00000000-0000-0000-0000-0000000c6001"}', 'done', 'upload:00000000-0000-0000-0000-0000000c6001', 'batch', '00000000-0000-0000-0000-0000000c6001')$q$);
+insert into task (brain_id, worker, kind, trigger, input, state, dedupe, result_kind, result_id)
+  values ('00000000-0000-0000-0000-00000000000a', 'upload', 'upload', 'hand', '{"batch_id": "00000000-0000-0000-0000-0000000c6001"}', 'done', 'upload:00000000-0000-0000-0000-0000000c6001', 'batch', '00000000-0000-0000-0000-0000000c6001');
+select pg_temp.same('p589 an upload task is nothing else: no parent, never queued, no money, one worker, its drop and result its own',
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into task (brain_id, worker, kind, trigger, input, state, dedupe, result_kind, result_id) values (current_brain(), 'upload', 'upload', 'hand', '{"batch_id": "00000000-0000-0000-0000-0000000c6002"}', 'queued', 'upload:00000000-0000-0000-0000-0000000c6002', 'batch', '00000000-0000-0000-0000-0000000c6002')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, input, state, dedupe, result_kind, result_id, parent_id) values (current_brain(), 'upload', 'upload', 'hand', '{"batch_id": "00000000-0000-0000-0000-0000000c6002"}', 'done', 'upload:00000000-0000-0000-0000-0000000c6002', 'batch', '00000000-0000-0000-0000-0000000c6002', '00000000-0000-0000-0000-000000000072')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, input, state, dedupe, result_kind, result_id, budget_usd) values (current_brain(), 'upload', 'upload', 'hand', '{"batch_id": "00000000-0000-0000-0000-0000000c6002"}', 'done', 'upload:00000000-0000-0000-0000-0000000c6002', 'batch', '00000000-0000-0000-0000-0000000c6002', 1)$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, input, state, dedupe, result_kind, result_id) values (current_brain(), 'parser', 'upload', 'hand', '{"batch_id": "00000000-0000-0000-0000-0000000c6002"}', 'done', 'upload:00000000-0000-0000-0000-0000000c6002', 'batch', '00000000-0000-0000-0000-0000000c6002')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state) values (current_brain(), 'upload', 'research', 'hand', 'done')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, input, state, dedupe, result_kind, result_id) values (current_brain(), 'upload', 'upload', 'hand', '{"batch_id": "00000000-0000-0000-0000-0000000c6002"}', 'done', 'upload:00000000-0000-0000-0000-0000000c6003', 'batch', '00000000-0000-0000-0000-0000000c6002')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, input, state, dedupe, result_kind, result_id) values (current_brain(), 'upload', 'upload', 'hand', '{"batch_id": "00000000-0000-0000-0000-0000000c6002"}', 'done', 'upload:00000000-0000-0000-0000-0000000c6002', 'batch', '00000000-0000-0000-0000-0000000c6003')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, input, state, dedupe) values (current_brain(), 'upload', 'upload', 'hand', '{"batch_id": "00000000-0000-0000-0000-0000000c6002"}', 'done', 'upload:00000000-0000-0000-0000-0000000c6002')$q$,
+    $q$update task set state = 'queued' where dedupe = 'upload:00000000-0000-0000-0000-0000000c6001'$q$]),
+  'x: ok');
+select pg_temp.same('p590 a result is on a first task only, both or neither; the access service names one on a first task',
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update task set result_kind = 'report', result_id = gen_random_uuid() where id = '00000000-0000-0000-0000-0000000c6010'$q$,
+    $q$update task set result_kind = 'report' where id = '00000000-0000-0000-0000-000000000071'$q$,
+    $q$update task set result_id = gen_random_uuid() where id = '00000000-0000-0000-0000-000000000071'$q$]) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update task set result_kind = 'report', result_id = gen_random_uuid() where id = '00000000-0000-0000-0000-000000000071'$q$),
+  'x: ok x: ok');
+select pg_temp.same('p591 the record service writes no result and no upload task',
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update task set result_kind = 'report', result_id = gen_random_uuid() where worker = 'parser'$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, input, state, dedupe, result_kind, result_id) values (current_brain(), 'upload', 'upload', 'hand', '{"batch_id": "00000000-0000-0000-0000-0000000c6002"}', 'done', 'upload:00000000-0000-0000-0000-0000000c6002', 'batch', '00000000-0000-0000-0000-0000000c6002')$q$]),
+  'x: ok');
+rollback to savepoint probe_c6;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.

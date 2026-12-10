@@ -6,7 +6,7 @@
 // What a person can do to a job here: read it, add a note, end it ("İşi bitir"). What the loop does: put a step to
 // wait for a person, put it back after the answer, end a wait that ran out.
 
-import { JOB_NOTES_MAX, JOB_STEPS_MAX, PERSON_WAIT_DAYS } from "@hq/contracts";
+import { JOB_NOTES_MAX, JOB_STEPS_MAX, PERSON_WAIT_DAYS, UPLOAD_JOB_DAYS } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -46,7 +46,83 @@ export type JobRow = {
   steps: JobStepRow[];
   more: boolean;
   notes: { id: string; by: { id: string; name: string }; body: string; at: string }[];
+  /** 0042 (C6): what the job made, once known. */
+  result: { kind: "batch" | "report" | "output"; id: string } | null;
+  /** 0042 (C6): only on an upload job, its drop's counts as tally_sum keeps them. */
+  upload_counts: Record<string, number> | null;
 };
+
+/** 0042 (C6). The worker and kind of a drop's job. */
+export const UPLOAD_WORKER = "upload";
+
+/**
+ * 0042 (C6). The first task of a drop's job, in the piece of work that makes the drop's row. It has no steps and is
+ * never queued (state done); its drop is its result from the first write. Once per drop (dedupe upload:<batch id>).
+ */
+export async function writeUploadJob(
+  tx: Tx,
+  brainId: string,
+  batchId: string,
+  madeBy: string | null,
+): Promise<void> {
+  await tx.query(
+    `insert into task (brain_id, worker, kind, trigger, asked_by, input, state, dedupe, result_kind, result_id)
+     values ($1, 'upload', 'upload', 'hand', $3, jsonb_build_object('batch_id', $2::text), 'done',
+             'upload:' || $2::text, 'batch', $2::uuid)
+     on conflict (dedupe) do nothing`,
+    [brainId, batchId, madeBy],
+  );
+}
+
+/** 0042 (C6). The keys of a drop's tally that are not at rest yet (as settled reads them in GET batches/:id). */
+const NOT_AT_REST = ["upload:sending", "file:received", "file:parsed", "file:sorted"] as const;
+
+/**
+ * 0042 (C6). Where a drop's job stands, from its counts: `queued` while no file was sent yet, `running` while a file
+ * is still on the way or being read, `person` once every file is at rest and one waits for a person, else `done`.
+ */
+export function uploadState(
+  counts: Record<string, number>,
+): "queued" | "running" | "person" | "done" {
+  if ((counts["upload:sent"] ?? 0) === 0) return "queued";
+  if (NOT_AT_REST.some((key) => (counts[key] ?? 0) > 0)) return "running";
+  if ((counts["file:needs_you"] ?? 0) > 0) return "person";
+  return "done";
+}
+
+/** 0042 (C6). The four numbers an upload job's tile shows. */
+export function uploadView(counts: Record<string, number>) {
+  const files = counts["upload:sent"] ?? 0;
+  const moving = NOT_AT_REST.reduce((n, key) => n + (counts[key] ?? 0), 0);
+  const refused = Object.entries(counts)
+    .filter(([key]) => key.startsWith("upload:refused:"))
+    .reduce((n, [, v]) => n + v, 0);
+  const problems =
+    refused +
+    (counts["upload:aborted"] ?? 0) +
+    (counts["upload:failed"] ?? 0) +
+    (counts["file:failed"] ?? 0) +
+    (counts["file:needs_ocr"] ?? 0);
+  return {
+    files,
+    at_rest: Math.max(files - moving, 0),
+    needs_you: counts["file:needs_you"] ?? 0,
+    problems,
+  };
+}
+
+/** 0042 (C6). A drop's counts (its tally_sum rows), read in its Brain: one keyed read. */
+async function dropCounts(tx: Tx, brainId: string, batchId: string) {
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{ key: string; n: string }>(
+      "select key, n::text as n from tally_sum where brain_id = $1 and batch_id = $2",
+      [brainId, batchId],
+    ),
+  );
+  const counts: Record<string, number> = {};
+  for (const r of rows) counts[r.key] = Number(r.n);
+  return counts;
+}
 
 /**
  * One job: its first task, its steps (first made first, at most JOB_STEPS_MAX, `more` when there were more) and its
@@ -67,10 +143,12 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
     ended_by: string | null;
     ended_name: string | null;
     started_at: string;
+    result_kind: "batch" | "report" | "output" | null;
+    result_id: string | null;
   }>(
     `select t.id::text, t.brain_id::text, t.worker, t.kind, t.state, b.slug, b.name as brain_name,
             t.asked_by::text, pa.name as asked_name, t.stop_reason, t.ended_by::text, pe.name as ended_name,
-            to_json(t.created_at)#>>'{}' as started_at
+            to_json(t.created_at)#>>'{}' as started_at, t.result_kind, t.result_id::text
        from task t
        left join brain b on b.id = t.brain_id
        left join person pa on pa.id = t.asked_by
@@ -99,6 +177,10 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
     [id, JOB_STEPS_MAX + 1],
   );
   const more = steps.length > JOB_STEPS_MAX;
+  const uploadCounts =
+    root.kind === "upload" && root.brain_id !== null && root.result_id !== null
+      ? await dropCounts(tx, root.brain_id, root.result_id)
+      : null;
   const notes =
     root.brain_id === null
       ? []
@@ -132,6 +214,9 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
       body: n.body,
       at: n.at,
     })),
+    result:
+      root.result_kind && root.result_id ? { kind: root.result_kind, id: root.result_id } : null,
+    upload_counts: uploadCounts,
   };
 }
 
@@ -315,12 +400,24 @@ export async function openJobs(tx: Tx, personId: string): Promise<JobRow[]> {
       limit $2`,
     [personId, OPEN_JOBS_MAX],
   );
+  // 0042 (C6): an upload job has no open step; its drop says whether it is open. The person's newest drops of the
+  // last UPLOAD_JOB_DAYS, through task_upload.
+  const drops = await tx.query<{ id: string }>(
+    `select id::text from task
+      where kind = 'upload' and asked_by = $1 and created_at > now() - make_interval(days => $3)
+      order by created_at desc, id desc
+      limit $2`,
+    [personId, OPEN_JOBS_MAX, UPLOAD_JOB_DAYS],
+  );
   const jobs: JobRow[] = [];
-  for (const r of roots) {
+  for (const r of [...roots, ...drops]) {
     const job = await readJob(tx, r.id);
-    if (job) jobs.push(job);
+    if (job && (job.upload_counts === null || uploadState(job.upload_counts) !== "done"))
+      jobs.push(job);
   }
-  return jobs;
+  return jobs
+    .sort((a, b) => b.started_at.localeCompare(a.started_at) || b.id.localeCompare(a.id))
+    .slice(0, OPEN_JOBS_MAX);
 }
 
 export type QueueWait = {

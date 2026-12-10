@@ -24,6 +24,7 @@ import {
   GOLD_CASE_STATES,
   GRADE_SCORES,
   GRADE_WHY_MAX,
+  JOB_RESULT_KINDS,
   MARK_KINDS,
   MAX_FILE_BYTES,
   OUTPUT_STATES,
@@ -826,6 +827,18 @@ export const jobAt = z.object({
   done: count,
   total: count,
 });
+/** 0042 (C6). What a job made: open it with GET batches/:id, GET reports/:id or the output's read. */
+export const jobResult = z.object({ kind: z.enum(JOB_RESULT_KINDS), id });
+/**
+ * 0042 (C6). Where an upload job's drop stands, from its counts (one keyed read): its files, how many are at rest,
+ * how many wait for a person, how many had a problem (refused, failed, unreadable).
+ */
+export const jobUpload = z.object({
+  files: count,
+  at_rest: count,
+  needs_you: count,
+  problems: count,
+});
 export const jobView = z.object({
   id,
   worker: z.string(),
@@ -846,6 +859,10 @@ export const jobView = z.object({
   steps: z.array(jobStep),
   more: z.boolean(),
   notes: z.array(jobNoteView),
+  /** 0042 (C6), optional: what the job made, once known; null before. An upload job names its drop from the start. */
+  result: jobResult.nullable().optional(),
+  /** 0042 (C6), optional: only on an upload job, where its drop stands. */
+  upload: jobUpload.optional(),
 });
 export const jobReply = z.object({ job: jobView });
 /** GET /api/jobs: a job without its steps and notes. */

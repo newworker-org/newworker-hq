@@ -414,5 +414,13 @@ export async function queueCloseGrade(
     reportId: input.reportId,
   });
   await writeStep(tx, { ...step, message: { report_id: input.reportId, task_id: id } });
+  // 0042 (C6): the edition is the result of the close's job and of the round it closes (the close's input names it).
+  await tx.query(
+    `update task set result_kind = 'report', result_id = $3::uuid
+      where brain_id = $1 and parent_id is null
+        and (id = $2 or id = (select (c.input ->> 'round_task_id')::uuid from task c
+                               where c.id = $2 and c.brain_id = $1 and c.input ? 'round_task_id'))`,
+    [brainId, input.closeTaskId, input.reportId],
+  );
   return id;
 }
