@@ -162,19 +162,22 @@ describe("the body", () => {
     expect(await screen.findByText("Onaylı alan: değişmez.")).toBeTruthy();
     await press(user);
     await waitFor(() => expect(sent(calls, RESEARCH)).toEqual([{ depth: "standard" }]));
+  });
 
+  it("stops on a label written twice", async () => {
+    const { user, calls } = window_(ok, here, holding(card([])));
+    await screen.findByLabelText(/Web adresi/);
     await user.click(screen.getByRole("button", { name: "Alan ekle" }));
     await user.click(screen.getByRole("button", { name: "Alan ekle" }));
     const labels = screen.getAllByLabelText("Alan");
     const values = screen.getAllByLabelText("Değer");
-    await user.clear(labels[0] as HTMLElement);
     await user.type(labels[0] as HTMLElement, "Ürün");
     await user.type(values[0] as HTMLElement, "a");
     await user.type(labels[1] as HTMLElement, " ürün ");
     await user.type(values[1] as HTMLElement, "b");
     await press(user);
     expect(await screen.findByText("Bu alan iki kez yazıldı.")).toBeTruthy();
-    expect(sent(calls, RESEARCH)).toHaveLength(1);
+    expect(sent(calls, RESEARCH)).toHaveLength(0);
   });
 
   it("neither checks nor sends the card's own address when it is left as it is", async () => {
@@ -260,6 +263,9 @@ describe("a new company", () => {
     });
     await user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Sigorta");
     await press(user);
+    // The window stays on the job it started; the Brain opens from it.
+    expect(await screen.findByRole("heading", { name: "Araştırma başladı" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Beyni aç" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/brains/${slug}`));
     await waitFor(() =>
       expect(
@@ -374,6 +380,9 @@ describe("where it opens", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByText("Araştırma · Örnek Danışmanlık")).toBeNull());
     await user.keyboard("b");
+    // İş ver opens on the job to start: the Brain's team and its one job.
+    expect(await screen.findByText("İş ver · Örnek Danışmanlık")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Araştırma turu" }));
     expect(await screen.findByText("Araştırma · Örnek Danışmanlık")).toBeTruthy();
   });
 
@@ -400,6 +409,53 @@ describe("where it opens", () => {
     const button = screen.getByRole("button", { name: "Yeni araştırma", hidden: true });
     expect(within(document.body).getByRole("dialog")).toBeTruthy();
     expect(button).toBeTruthy();
+  });
+});
+
+describe("one job, two ways in", () => {
+  /** What the window shows of the job it started: its state, question and steps from İstek on. */
+  const job = () => {
+    const flow = document.querySelector('[data-part="flow"]') as HTMLElement;
+    const steps = [...flow.querySelectorAll("li")].map((li) =>
+      (li.textContent ?? "").replace(/^\d+/, ""),
+    );
+    return {
+      state: flow.dataset.flow,
+      question: within(flow).getByRole("heading", { level: 3 }).textContent,
+      steps: steps.slice(steps.findIndex((s) => s.startsWith("İstek"))),
+    };
+  };
+
+  it("starts the same round from İş ver and from Beyinler", async () => {
+    const fromTeam = open(`/brains/${BRAIN}`, {
+      ...signedIn,
+      [ROUNDS]: [200, { rounds: [] }],
+      [RESEARCH]: [202, { task_id: TASK }],
+    });
+    await screen.findByRole("button", { name: "Araştır" });
+    await fromTeam.user.keyboard("b");
+    await fromTeam.user.click(await screen.findByRole("button", { name: "Araştırma turu" }));
+    await press(fromTeam.user);
+    await screen.findByRole("heading", { name: "Araştırma başladı" });
+    const first = job();
+    const firstBody = sent(fromTeam.calls, RESEARCH);
+    cleanup();
+
+    const slug = sample.created.slug;
+    const fromBrains = open("/brains?arastir=1", {
+      ...signedIn,
+      "POST /api/brains": [201, { brain: sample.created }],
+      [`POST /api/brains/${slug}/research`]: [202, { task_id: TASK }],
+    });
+    await fromBrains.user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Sigorta");
+    await press(fromBrains.user);
+    await screen.findByRole("heading", { name: "Araştırma başladı" });
+    const second = job();
+
+    expect(firstBody).toEqual([{ depth: "standard" }]);
+    expect(sent(fromBrains.calls, `POST /api/brains/${slug}/research`)).toEqual(firstBody);
+    expect(second).toEqual(first);
+    expect(first.state).toBe("running");
   });
 });
 
