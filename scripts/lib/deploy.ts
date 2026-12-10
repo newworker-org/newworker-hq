@@ -453,3 +453,56 @@ export function recordSecrets(env: NodeJS.ProcessEnv): Record<string, string> {
     R2_SECRET_ACCESS_KEY: secret,
   };
 }
+
+/**
+ * The worker loop's database address: the direct address, signed in as hq_access (the login the
+ * HQ's own API uses, never the owner). Same shape as recordDatabaseUrl: only host, port and
+ * database are kept, and TLS is checked against the container's CA certificates. The image of
+ * infra/work/Dockerfile installs ca-certificates, so CONTAINER_CA_FILE is there.
+ */
+export function accessDatabaseUrl(ownerUrl: string, password: string): string {
+  const origin = directOrigin(ownerUrl);
+  const u = new URL(`postgresql://${origin.host}`);
+  u.port = origin.port === 5432 ? "" : String(origin.port);
+  u.pathname = `/${encodeURIComponent(origin.database)}`;
+  u.username = "hq_access";
+  u.password = encodeURIComponent(password);
+  u.searchParams.set("sslmode", "verify-full");
+  u.searchParams.set("sslrootcert", CONTAINER_CA_FILE);
+  return u.toString();
+}
+
+/**
+ * The secrets of the Worker hq-work, which it hands to the loop when it starts the container
+ * (infra/work/keep.ts, LOOP_SETTINGS). ACCESS_DATABASE_URL and ANTHROPIC_API_KEY are needed.
+ *
+ * HQ_SERPER_KEY is different. The owner may have set it by hand on hq-work in Cloudflare, and
+ * "wrangler deploy --secrets-file" keeps every secret that is not in the file. So it goes into
+ * the file only when GitHub gives a real value. An empty or unset one is left out of the file
+ * entirely, never written as "", so the value in Cloudflare stays.
+ */
+export function workSecrets(env: NodeJS.ProcessEnv): Record<string, string> {
+  const need = (name: string) => {
+    const value = env[name]?.trim();
+    if (!value) throw new DeployError(`${name} is not set.`);
+    return value;
+  };
+  const anthropic = need("ANTHROPIC_API_KEY");
+  if (!anthropic.startsWith("sk-ant-")) {
+    throw new DeployError("ANTHROPIC_API_KEY must start with sk-ant- (step 5).");
+  }
+  const secrets: Record<string, string> = {
+    ACCESS_DATABASE_URL: accessDatabaseUrl(need("DATABASE_URL"), need("HQ_ACCESS_DB_PASSWORD")),
+    ANTHROPIC_API_KEY: anthropic,
+  };
+  const serper = env.HQ_SERPER_KEY?.trim() ?? "";
+  if (serper !== "") {
+    if (!/^[\x21-\x7e]+$/.test(serper)) {
+      throw new DeployError(
+        "HQ_SERPER_KEY has a space or a character that is not plain ASCII. Paste the key again.",
+      );
+    }
+    secrets.HQ_SERPER_KEY = serper;
+  }
+  return secrets;
+}

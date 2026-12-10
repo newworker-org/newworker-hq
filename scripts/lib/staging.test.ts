@@ -43,6 +43,7 @@ describe("the staging deploy's first step names each missing secret", () => {
     STAGING_CF_ACCESS_TEAM_DOMAIN: "x",
     STAGING_CF_ACCESS_AUD: "x",
     PRODUCTION_DB_HOST: "x",
+    STAGING_HQ_SERPER_KEY: "x",
   };
   const NEON = {
     STAGING_NEON_API_KEY: "x",
@@ -59,6 +60,13 @@ describe("the staging deploy's first step names each missing secret", () => {
     const run = check(ALL);
     expect(run.status).toBe(0);
     expect(run.stdout).toBe("All 9 staging secrets and 3 variables are set.\n");
+  });
+
+  it("a missing STAGING_HQ_SERPER_KEY is a note, not a stop", () => {
+    const { STAGING_HQ_SERPER_KEY: _drop, ...without } = ALL;
+    const run = check(without);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain("Note: STAGING_HQ_SERPER_KEY is not in GitHub.");
   });
 
   it("names each missing secret and variable, and no value", () => {
@@ -198,7 +206,8 @@ describe("the staging workflow names nothing of production", () => {
     const deploys = WORKFLOW.split("\n").filter(
       (l) => /wrangler deploy/.test(l) && !l.trim().startsWith("#"),
     );
-    expect(deploys.length).toBe(2);
+    // The Worker, the file reader and the worker loop.
+    expect(deploys.length).toBe(3);
     for (const l of deploys) expect(l).toContain("--env staging");
   });
 

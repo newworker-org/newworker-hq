@@ -10,13 +10,17 @@ only the two listed e-mail addresses get in, with a code sent by e-mail. The one
 share link's page, on a few paths only (step 7a). Kept files go into one R2 bucket in
 the EU. The file reader (the record service) runs in a Cloudflare container in the EU, with the
 R2 key you make in step 9. A second, small Worker, `hq-record`, keeps that container running.
-It has no address: nobody can call it, and it never calls the HQ.
+It has no address: nobody can call it, and it never calls the HQ. The worker loop, which runs
+the research tasks, is a second container in the EU, kept running by a third small Worker,
+`hq-work`. It signs in to the database as `hq_access`, writes its files to the same R2 bucket
+through the Worker's own door (no new R2 key), and has no address either.
 
 Cost: Cloudflare Workers Paid is 5 dollars a month. Cloudflare Access is free for up to 50
 people. R2 has a free monthly allowance, and we are far below it for now. Claude is paid per
 call. Neon's Free plan has a limit to watch: see step 4. The file reader costs about 7 to 8
 dollars a month more on Cloudflare, and it keeps the database awake: see "What the file
-reader costs" below.
+reader costs" below. The worker loop costs about 3 dollars more: see "What the worker loop
+costs" below.
 
 A second copy for judging a branch before it reaches main is described in "Staging" at the end
 of this page. It has its own Workers, bucket, secrets and database branch, kept apart from this
@@ -265,7 +269,7 @@ could see it:
 
 ## 10. The secrets in GitHub
 
-The nine secrets and two variables go in one of two places, depending on the GitHub plan of
+The nine secrets and two variables (and one optional secret, `HQ_SERPER_KEY`) go in one of two places, depending on the GitHub plan of
 the organization. First find out which:
 
 1. Open the repository on GitHub, then **Settings**. Look in the left column, under **Code and
@@ -298,6 +302,7 @@ The table of values, for 10a and 10b alike:
 | `HQ_RECORD_DB_PASSWORD` | secret | step 6, the third |
 | `R2_ACCESS_KEY_ID` | secret | step 9, the Access Key ID. For the file reader |
 | `R2_SECRET_ACCESS_KEY` | secret | step 9, the Secret Access Key. Also for the file reader |
+| `HQ_SERPER_KEY` | secret, optional | serper.dev, for the worker loop's web search. See "The worker loop" below. Leave it out if you set it in Cloudflare by hand |
 | `CF_ACCESS_TEAM_DOMAIN` | variable | step 7.1, like `newworker.cloudflareaccess.com` |
 | `CF_ACCESS_AUD` | variable | step 7.8 |
 
@@ -352,7 +357,7 @@ repository secrets.
    says so, and changes nothing: another branch's migrations would run on the real database.
    Person's e-mail: `person-one@example.com`. Name: the name the HQ should show. Leave the test
    call box empty the first time. Choose **Run workflow**.
-3. It takes about five minutes: the file reader's image is built each time. Each step has a plain name. A red step says why it stopped. If
+3. It takes longer than it used to: the images of the file reader and of the worker loop are built each time, and the run stops after 30 minutes. Each step has a plain name. A red step says why it stopped. If
    a secret or variable is missing, the first step names it and nothing is changed.
 4. Run it once more for the second person: `person-two@example.com` and that name.
 
@@ -444,6 +449,97 @@ in the EU, in the step "Deploy the file reader". From then on:
   pace for each site in one process. The other two take file reading only. The reading
   child's memory cap is 3072 MB (`HQ_READ_MEMORY_MB`).
 
+## The worker loop
+
+The worker loop runs the research tasks ("Araştır"). It is `pnpm work:run` in a container in the
+EU, kept running by the Worker `hq-work`. The workflow builds it in the step "Deploy the worker
+loop", right after the file reader. You do nothing to start it. It needs one key that may be new
+to you, `HQ_SERPER_KEY`. Without it, the HQ still searches the web, through Claude's own search,
+which costs more per search (`config/web-search.yaml`).
+
+### Every secret the loop uses
+
+| Name | Where it is | Already there? |
+|---|---|---|
+| `DATABASE_URL` | GitHub (step 4) | Yes. The workflow turns it into the loop's database address, signed in as `hq_access` |
+| `HQ_ACCESS_DB_PASSWORD` | GitHub (step 6) | Yes. The password of that login |
+| `ANTHROPIC_API_KEY` | GitHub (step 5) | Yes |
+| `CLOUDFLARE_API_TOKEN` | GitHub (step 3) | Yes. It already deploys containers for the file reader |
+| `CLOUDFLARE_ACCOUNT_ID` | GitHub (step 2) | Yes |
+| `HQ_SERPER_KEY` | Cloudflare, on `hq-work`, or GitHub | Maybe not. This is the only one that can be new |
+
+Inside the container the database address names `/etc/ssl/certs/ca-certificates.crt`. The image
+(`infra/work/Dockerfile`) is `node:22-slim` with `ca-certificates` installed, so that file is
+there.
+
+### Where the serper key goes
+
+Pick one. Do not do both for the same key.
+
+**In Cloudflare (what is done today).** After the first deploy has made `hq-work`:
+
+1. Open https://serper.dev, sign in, and copy the API key from the dashboard.
+2. In Cloudflare: **Workers & Pages**, then `hq-work`, then **Settings**, then **Variables and
+   Secrets**, then **Add**. Type: **Secret** (not Text). Name: `HQ_SERPER_KEY`. Paste the key
+   and save.
+3. If you set the key on another Worker first (for example `hq-access`), set it on `hq-work`
+   too. Only `hq-work` hands it to the loop.
+
+The deploy never overwrites it. When GitHub has no `HQ_SERPER_KEY`, the workflow leaves that
+name out of the secrets file, and Cloudflare keeps the secrets that are not in the file
+("Existing secrets not included in the file are preserved from the previous version", Cloudflare's
+Workers commands page for `wrangler deploy --secrets-file`, modified 2026-11-30). The first step of
+the workflow says "Note: HQ_SERPER_KEY is not in GitHub" and goes on. A key set as Text is not
+safe: use Secret.
+
+**In GitHub.** On GitHub: the repository, **Settings**, **Secrets and variables**, **Actions**.
+Where your other deploy secrets are (10a or 10b): **New secret**, name `HQ_SERPER_KEY`, paste
+the key. From then on every deploy sets it on `hq-work`. A key with a space in it, or a
+character that is not plain ASCII, stops the deploy and names `HQ_SERPER_KEY`, never the value.
+
+### Run it, and see it
+
+1. Run the workflow `deploy` (step 11). The first run makes `hq-work`. Add the key in Cloudflare
+   now if you chose that, and run the workflow once more (or wait: the loop reads it when it
+   next starts).
+2. To see it: **Workers & Pages**, then `hq-work`, then **Logs**. Each start writes "work loop:
+   started". It runs on weekdays from 08:00 to about 20:10 Istanbul time, and for as long as
+   a task is running. At night and at weekends it sleeps: a task started then waits for 08:00,
+   until the press wake (task G7E) is built. The timer
+   (`*/5 5-16 * * 1-5`) and the 15 minutes (`WORK_AWAKE_MINUTES`) are in
+   `infra/work/wrangler.jsonc`.
+
+Not needed: no new R2 key, no new password, no change in Cloudflare Access (`hq-work` has no
+address).
+
+### What the worker loop costs
+
+Read from Cloudflare's pages on 2026-12-08, worked out per month. The file reader already uses
+the month's included container hours, so every hour of the loop is paid. Size `basic`: 1 GiB of
+memory, 4 GB of disk, one container.
+
+| What | Working hours (about 260 hours) | Always on (720 hours, for comparison) |
+|---|---|---|
+| Container memory | about 2.35 dollars | about 6.50 |
+| Container disk | about 0.25 | about 0.75 |
+| Container processor, only while it works | under 0.50 | under 1 |
+| The timer and the Durable Object | 0 (1 million calls included) | 0 |
+| Neon | about 0: the file reader keeps the database awake in the same hours. Each night-time wake adds about 20 minutes, about 1 cent | about 12 more |
+| **In all** | **about 3** | **about 20** |
+
+Claude and serper cost what the tasks use. The caps in `config/budgets.yaml` and the Claude spend
+limit (step 5) still hold. If the loop needs more than 600 MB, it moves to `standard-1`: about 10
+dollars a month in working hours.
+
+### What the deploy does not delete
+
+Checked in this change: nothing in the workflows or in `scripts/` runs `wrangler secret`, and
+the `hq-access` deploy and the file reader's deploy name no secrets file but their own. A
+`wrangler deploy` keeps the secrets of its Worker, so those deploys leave the serper key alone.
+One more thing to know: `wrangler deploy` does replace a plain Text variable that was added in
+the dashboard and is not in the settings file. That is one more reason to add the key as a
+Secret.
+
 ### What the file reader costs
 
 Read on Cloudflare's and Neon's pages on 2026-11-27 (developers.cloudflare.com/containers/
@@ -474,6 +570,17 @@ The prices above are for a runner that never sleeps. With the working-hours time
 
 ## What is not proven yet
 
+- The worker loop on Cloudflare. Its image and its Worker were tested on a Linux machine, not
+  on Cloudflare. Not proven there: that the container starts and signs in to the database, that
+  the EU setting holds, and that the timer keeps it up.
+- The file gate. The loop reaches R2 through the Worker's own door (`infra/work/files-gate.ts`).
+  It was tested on a stand-in, not on the real bucket.
+- The press wake. A change in the HQ is meant to wake the loop at night. That part (task G7E) is
+  not built yet. When it is, `hq-work` must deploy before the Worker `hq-access`, because the
+  Worker binds a class of `hq-work`.
+- Nothing restarts the loop if its container stops in working hours, except the next 5-minute
+  timer tick. And `/api/health` does not read the database, so it cannot tell you that the loop
+  has no database. Neither is fixed.
 - The file reader on Cloudflare. Its image was built and run on a Linux machine against a
   local database: as its first process, as root, with only its four rights left, reading a
   kept file into passages. It has not run on Cloudflare yet. Not proven there: that a container
@@ -517,10 +624,12 @@ match.
 
 What runs where: the workflow `deploy staging` (`.github/workflows/deploy-staging.yml`) does what
 `deploy` does, with other names. The Worker is `hq-access-staging`, the file reader's Worker
-`hq-record-staging` with its own container, the Hyperdrive configs `hq-staging` and
+`hq-record-staging` with its own container, the worker loop's Worker `hq-work-staging` with its
+own container (its serper key is the secret `STAGING_HQ_SERPER_KEY`, optional, kept like
+production's: S8), the Hyperdrive configs `hq-staging` and
 `hq-guest-staging`, the bucket
-`hq-files-staging`. The settings are the section `env.staging` of `services/access/wrangler.jsonc`
-and `infra/record/wrangler.jsonc`. The workflow reads only the GitHub environment `staging` and
+`hq-files-staging`. The settings are the section `env.staging` of `services/access/wrangler.jsonc`,
+`infra/record/wrangler.jsonc` and `infra/work/wrangler.jsonc`. The workflow reads only the GitHub environment `staging` and
 secrets whose names start with `STAGING_`. A step at its start fails the run when the file names
 the other environment or any other secret. Another step refuses to run when the database is the
 production one. These checks catch mistakes. They do not stop a hostile change to the workflow:
@@ -686,6 +795,7 @@ repository public: not recommended), and then do this step.
    | `STAGING_HQ_RECORD_DB_PASSWORD` | secret | the third |
    | `STAGING_R2_ACCESS_KEY_ID` | secret | S6 |
    | `STAGING_R2_SECRET_ACCESS_KEY` | secret | S6 |
+   | `STAGING_HQ_SERPER_KEY` | secret, optional | a second serper key, so it can be stopped alone. Or set `HQ_SERPER_KEY` by hand on `hq-work-staging` in Cloudflare, as under "The worker loop": the deploy leaves it alone when this one is empty |
    | `STAGING_NEON_API_KEY` | secret | S2 |
    | `STAGING_NEON_PROJECT_ID` | secret | S2 |
    | `STAGING_NEON_BRANCH_ID` | secret | S2 |
@@ -814,14 +924,15 @@ dollars a month, on top of production:
 | Hyperdrive, Access, the second Worker | 0 | Hyperdrive and Access (up to 50 people) cost nothing extra |
 | R2 `hq-files-staging` | about 0 | R2's free monthly allowance covers a small bucket |
 | The staging file reader's container | about 2.5 to 3 | about a third of the 7 to 8 dollars of production, because the Worker keeps it up on weekdays from 05:00 to 16:59 UTC only |
+| The staging worker loop's container | about 3 | the same as production's "What the worker loop costs" |
 | Neon, the branch | 0 | Launch includes 10 branches per project, and an extra one costs 1.50 dollars a month, prorated hourly (neon.com/pricing, read on 2026-12-05). Staging is the second, so nothing is added while the project has 10 branches or fewer |
 | Neon, compute | about 7 | the staging file reader asks for work every 2 seconds, in the same hours, at 0.25 compute and 0.106 dollars a compute hour: about 65 compute hours. Less when nobody runs it |
 | Neon, storage | cents | 0.35 dollars a GB a month, for the copy of the data |
 | Claude | what the test calls use | the key of S8 has its own limit |
-| **In all** | **about 9 to 11 dollars** | |
+| **In all** | **about 12 to 14 dollars** | |
 
 On Neon's Free plan the 100 compute hours a month are for the whole project, so staging uses the
 hours production needs (step 4). Plan for the Launch plan, as for production.
 
-To stop paying for staging: delete the Worker `hq-record-staging` in Cloudflare (that stops the
-container), and suspend nothing else: the database sleeps by itself after 5 idle minutes.
+To stop paying for staging: delete the Workers `hq-record-staging` and `hq-work-staging` in
+Cloudflare (that stops the containers), and suspend nothing else: the database sleeps by itself after 5 idle minutes.

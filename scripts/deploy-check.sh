@@ -39,6 +39,17 @@ VARIABLES=(
   CF_ACCESS_AUD
 )
 
+# Not needed to deploy. HQ_SERPER_KEY may already be set in Cloudflare on hq-work, and the deploy
+# never overwrites it with an empty value.
+OPTIONAL_SECRETS=(
+  HQ_SERPER_KEY
+)
+for name in "${OPTIONAL_SECRETS[@]}"; do
+  if [[ -z "${!name:-}" ]]; then
+    echo "Note: $name is not in GitHub. The deploy keeps the one set in Cloudflare on hq-work, if any."
+  fi
+done
+
 missing_secrets=()
 for name in "${SECRETS[@]}"; do
   if [[ -z "${!name:-}" ]]; then missing_secrets+=("$name"); fi
