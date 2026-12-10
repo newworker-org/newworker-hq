@@ -10,6 +10,7 @@ import { place } from "../map/place.js";
 import { sampleMap } from "../map/sample.js";
 import { brain } from "../test/fixtures.js";
 import { later, open, type Replies, signedIn } from "../test/open.js";
+import { runs } from "./run.js";
 
 const drawn = vi.hoisted(() => ({ events: null as MapEvents | null }));
 vi.mock("../map/BrainMap.js", () => ({
@@ -1267,5 +1268,81 @@ describe("the sheet in its new order (W5.1)", () => {
     await page.user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(within(side()).getByText("Örnek Kimya bilgisi 2.")).toBeTruthy();
+  });
+});
+
+describe("Sırayla bak (W5.2)", () => {
+  // Ten drafts and two checked facts of one topic: the queue walks the drafts only, in the sheet's order.
+  const rows = [
+    ...Array.from({ length: 10 }, (_, i) => ({ ...ref(i + 1), id: uuid(9100 + i + 1) })),
+    { ...ref(11, "fact", "Örnek denetlenmiş 11", "checked"), id: uuid(9111) },
+    { ...ref(12, "fact", "Örnek denetlenmiş 12", "checked"), id: uuid(9112) },
+  ];
+  const fact = (n: number) =>
+    claim({
+      id: uuid(9100 + n),
+      trust: n > 10 ? "checked" : "draft",
+      body: `Örnek Kimya taslağı ${n}.`,
+      about: { id: kimya.id, name: "Örnek Kimya" },
+    });
+  async function openQueue() {
+    const replies: Replies = {
+      [`${base}/things/${kimya.id}`]: [200, thing(rows)],
+      [`${base}/records/${RECORD}`]: [200, record],
+    };
+    for (let n = 1; n <= 12; n++) replies[`${base}/claims/${uuid(9100 + n)}`] = [200, fact(n)];
+    const page = await openThing(replies);
+    const start = await within(side()).findByRole("button", {
+      name: "Taslakları sırayla bak · 10",
+    });
+    start.focus();
+    await page.user.keyboard("{Enter}");
+    await within(side()).findByText("Örnek Kimya taslağı 1.");
+    return page;
+  }
+  afterEach(() => runs.reset());
+
+  it("walks ten drafts with the keyboard alone, shows the place, and returns to the topic past the last", async () => {
+    const page = await openQueue();
+    expect(within(side()).getByRole("navigation", { name: "Sırayla bak: 1 / 10" })).toBeTruthy();
+    expect(within(side()).getByText("Sıra 1 / 10")).toBeTruthy();
+    for (let n = 2; n <= 10; n++) {
+      await page.user.keyboard("{ArrowRight}");
+      expect(await within(side()).findByText(`Örnek Kimya taslağı ${n}.`)).toBeTruthy();
+      expect(within(side()).getByText(`Sıra ${n} / 10`)).toBeTruthy();
+    }
+    await page.user.keyboard("{ArrowLeft}");
+    expect(await within(side()).findByText("Sıra 9 / 10")).toBeTruthy();
+    await page.user.keyboard("{ArrowRight}{ArrowRight}");
+    // Past the last draft: back on the topic's sheet, and the checked facts were never in the queue.
+    expect(
+      await within(side()).findByRole("button", { name: "Taslakları sırayla bak · 10" }),
+    ).toBeTruthy();
+    expect(runs.get()).toBeNull();
+  });
+
+  it("Esc leaves the queue for the topic's sheet and keeps the side panel open", async () => {
+    const page = await openQueue();
+    await page.user.keyboard("{ArrowRight}");
+    await within(side()).findByText("Sıra 2 / 10");
+    await page.user.keyboard("{Escape}");
+    expect(
+      await within(side()).findByRole("button", { name: "Taslakları sırayla bak · 10" }),
+    ).toBeTruthy();
+    expect(runs.get()).toBeNull();
+  });
+
+  it("Sıradan çık does the same", async () => {
+    const page = await openQueue();
+    await page.user.click(within(side()).getByRole("button", { name: "Sıradan çık" }));
+    expect(
+      await within(side()).findByRole("button", { name: "Taslakları sırayla bak · 10" }),
+    ).toBeTruthy();
+  });
+
+  it("a topic with no draft offers no queue", async () => {
+    await openThing({ [`${base}/things/${kimya.id}`]: [200, thing(rows.slice(10))] });
+    await within(side()).findByText("Örnek denetlenmiş 11");
+    expect(within(side()).queryByRole("button", { name: /sırayla bak/ })).toBeNull();
   });
 });

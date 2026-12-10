@@ -12,8 +12,10 @@ import { AREA_BG, pick } from "../map/colours.js";
 import { forView } from "../map/place.js";
 import { WORDS as REPORT_WORDS } from "../reports/words.js";
 import { usePanel } from "../shell/panel.js";
+import { Button } from "../ui/parts/Button.js";
 import { Failed } from "../ui/states.js";
 import { Cut, Fold, label, ReadOn, type ReadState, TrustMark, Waiting } from "./parts.js";
+import { runs, walkOrder } from "./run.js";
 import type { ClaimKind, ClaimRef } from "./types.js";
 import { KIND_GROUP, WORDS } from "./words.js";
 
@@ -98,6 +100,9 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
   };
 
   const openFact = (c: ClaimRef) => panel.open("fact", { slug, id: c.id });
+  // Sırayla bak: the topic's drafts among the rows read so far, in the sheet's order. Old facts and
+  // unknowns have no queue: the rows carry no state, and an unknown has no sheet of its own.
+  const drafts = walkOrder(shownRows).filter((c) => c.trust === "draft");
 
   return (
     <div className="grid gap-5">
@@ -165,6 +170,22 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
         >
           {REPORT_WORDS.thingPage}
         </Link>
+      )}
+
+      {drafts.length > 0 && (
+        <div>
+          <Button
+            kind="quiet"
+            label={WORDS.runStart(drafts.length)}
+            onPress={() =>
+              runs.start(panel, {
+                slug,
+                thing: { id: thing.id, name: thing.name },
+                ids: drafts.map((c) => c.id),
+              })
+            }
+          />
+        </div>
       )}
 
       {shownRows.length === 0 && (

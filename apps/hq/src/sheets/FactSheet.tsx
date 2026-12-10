@@ -6,7 +6,7 @@
 
 import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { brainQuery, claimQuery, recordQuery, thingQuery, useAsked } from "../api/queries.js";
 import { KIND_WORDS } from "../ask/format.js";
 import { TellForm } from "../changes/TellForm.js";
@@ -25,7 +25,8 @@ import { FixForm } from "./FixForm.js";
 import { onFixing, takeFixing } from "./intent.js";
 import { Cut, label, tidy, Waiting } from "./parts.js";
 import { findQuote } from "./quote.js";
-import { stepOf, walkOrder } from "./run.js";
+import { RunBar } from "./RunBar.js";
+import { runOf, runs, stepOf, walkOrder } from "./run.js";
 import { SourceWindow } from "./SourceSheet.js";
 import { dayWords, period, STATE_WORD, WORDS } from "./words.js";
 
@@ -113,17 +114,25 @@ export function FactSheet({
     if (!canFix) setFixing(false);
   }, [ready, canFix]);
 
-  // The arrows step through the topic's facts, in the topic sheet's order.
+  // The arrows step through the queue this fact stands in (Sırayla bak), else through the topic's
+  // facts in the topic sheet's order. Past the queue's last fact the queue ends.
+  const run = runOf(useSyncExternalStore(runs.subscribe, runs.get), slug, id);
   const step =
-    topic === undefined
-      ? null
-      : stepOf(
-          walkOrder(topic.claims).map((c) => c.id),
-          id,
-        );
+    run !== null
+      ? stepOf(run.ids, id)
+      : topic === undefined
+        ? null
+        : stepOf(
+            walkOrder(topic.claims).map((c) => c.id),
+            id,
+          );
+  const inRun = useRef(false);
+  inRun.current = run !== null;
   const goTo = (to: string | null) => {
     if (to !== null) panel.open("fact", { slug, id: to });
   };
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
   const walk = useRef(goTo);
   walk.current = goTo;
   const steps = useRef(step);
@@ -157,6 +166,9 @@ export function FactSheet({
       } else if (event.key === "ArrowRight" && at.next !== null) {
         event.preventDefault();
         walk.current(at.next);
+      } else if (event.key === "ArrowRight" && inRun.current) {
+        event.preventDefault();
+        runs.leave(panelRef.current);
       }
     };
     document.addEventListener("keydown", onKey);
@@ -235,7 +247,10 @@ export function FactSheet({
   return (
     <div ref={root} className="grid gap-4">
       <h3 className="sr-only">{claim.short}</h3>
-      {(topicLink || (step !== null && step.of > 1)) && (
+      {run !== null && step !== null && (
+        <RunBar step={step} onGo={goTo} onLeave={() => runs.leave(panel)} />
+      )}
+      {(topicLink || (run === null && step !== null && step.of > 1)) && (
         <div className="flex min-h-8 items-center gap-2">
           {topicLink && claim.about != null && (
             <button
@@ -254,7 +269,7 @@ export function FactSheet({
               <Icon name="go" size={14} />
             </button>
           )}
-          {step !== null && step.of > 1 && (
+          {run === null && step !== null && step.of > 1 && (
             <nav
               aria-label={
                 topic?.claims_next == null
