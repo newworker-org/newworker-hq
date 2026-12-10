@@ -121,10 +121,16 @@ export async function writeLevel(
   conf: number | null,
 ): Promise<boolean> {
   return inBrain(tx, brainId, async () => {
-    await tx.query("select id from record where brain_id = $1 and id = $2 for update", [
-      brainId,
-      recordId,
-    ]);
+    // The record's lock, and more working memory for this transaction only (set_config(..., true) ends with it).
+    // The update below moves every passage and fact of the file, and the counting trigger on claim
+    // (tally_claims_changed, 0028) joins the old and new rows of each of its two claim updates. Past the default
+    // 4 MB those rows go to disk, and the join then grew far faster than the file: on 10 Dec a file of 5,000 facts
+    // spent 950 ms in each of the two counts against under 30 ms for 1,300 facts, and the whole write 8 to 12 times
+    // a quarter's (file-level.test.ts). With 64 MB the counts take 90 ms and the write grows with its rows.
+    await tx.query(
+      "select set_config('work_mem', '64MB', true), id from record where brain_id = $1 and id = $2 for update",
+      [brainId, recordId],
+    );
     const rows = await tx.query<{ id: string }>(
       `update record set sensitivity = $3, sorted_by = $4, sort_conf = $5
         where brain_id = $1 and id = $2 and origin = 'upload' and sorted_by is null and removed_at is null
