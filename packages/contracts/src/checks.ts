@@ -227,6 +227,21 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((char_length(btrim(reason)) >= 1) AND (char_length(btrim(reason)) <= 500)))",
     "CHECK ((EXTRACT(day FROM month) = (1)::numeric))",
   ],
+  // 0041. mirrored by dangerRequest and dangerRequestProblems() in tables.ts: numbers only, a copy named in 1 to 500
+  // letters, a confirm or a cancel with its time, never both, never by the asker.
+  danger_request: [
+    "CHECK (((cancelled_by IS NULL) = (cancelled_at IS NULL)))",
+    "CHECK (((char_length(snapshot_key) >= 1) AND (char_length(snapshot_key) <= 500)))",
+    "CHECK (((confirmed_by IS NULL) = (confirmed_at IS NULL)))",
+    "CHECK (((confirmed_by IS NULL) OR (cancelled_by IS NULL)))",
+    `CHECK (((jsonb_typeof(counts) = 'object'::text) AND (NOT jsonb_path_exists(counts, '$.*?(@.type() != "number" || @ < 0)'::jsonpath))))`,
+    "CHECK ((confirmed_by <> asked_by))",
+  ],
+  // 0041. mirrored by dangerAct in tables.ts: numbers only, never confirmed by the one who did it.
+  danger_act: [
+    `CHECK (((jsonb_typeof(counts) = 'object'::text) AND (NOT jsonb_path_exists(counts, '$.*?(@.type() != "number" || @ < 0)'::jsonpath))))`,
+    "CHECK ((confirmed_by <> done_by))",
+  ],
   // 0006. mirrored by examMarkProblems(): a mark names who gave it and when
   exam_mark: [
     "CHECK ((((marked_by IS NULL) = (marked_at IS NULL)) AND ((mark IS NULL) OR (marked_by IS NOT NULL))))",

@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   BUDGET_SCOPES,
+  DANGER_ACT_KEEP_YEARS,
   isTeamBudgetScope,
   ROUTING_JOBS,
   SECTION_COLORS,
@@ -137,6 +138,27 @@ const packagesSchema = z
   .refine((f) => f.own in f.packages, { message: "own names no package", path: ["own"] });
 export type PackageFile = z.infer<typeof packagesSchema>;
 
+// config/danger.yaml (migration 0041): how many days a Brain waits before the hand erase, by what it is, and how
+// many years a line of the log of danger acts is kept. Our own Brain has no wait: it is never deleted, so the file
+// may not name it. The database refuses an erase day before tomorrow, so every wait is a whole number from 1.
+const waitDays = z.number().int().min(1).max(30);
+const dangerSchema = z.strictObject({
+  wait_days: z.strictObject({
+    prospect_public_only: waitDays,
+    prospect_with_files: waitDays,
+    customer: waitDays,
+    target: waitDays,
+    sector: waitDays,
+  }),
+  act_record_keep_years: z.literal(DANGER_ACT_KEEP_YEARS),
+});
+export type DangerFile = z.infer<typeof dangerSchema>;
+
+/** Reads config/danger.yaml alone, for the access service and the erase job. */
+export function loadDanger(dir: string = CONFIG_DIR): DangerFile {
+  return readYaml(dir, "danger.yaml", dangerSchema);
+}
+
 export type SectionRow = z.infer<typeof sectionSchema> & {
   brain_kind: ConfigBrainKind;
   pos: number;
@@ -158,6 +180,7 @@ export type Config = {
   budgets: { scope: string; usd: number }[];
   teams: Team[];
   packages: PackageFile;
+  danger: DangerFile;
 };
 
 function readYaml<T extends z.ZodType>(dir: string, file: string, schema: T): z.infer<T> {
@@ -226,6 +249,7 @@ export function loadConfig(
   const models = readYaml(dir, "models.yaml", modelsSchema);
   const budgets = readYaml(dir, "budgets.yaml", budgetsSchema);
   const packages = readYaml(dir, "packages.yaml", packagesSchema);
+  const danger = loadDanger(dir);
 
   const sections: SectionRow[] = [];
   const questions: QuestionRow[] = [];
@@ -271,5 +295,6 @@ export function loadConfig(
     // The workers config/teams.yaml names must have a card in workers/ or be marked planned.
     teams: readTeams(join(dir, "teams.yaml"), workersDir),
     packages,
+    danger,
   };
 }

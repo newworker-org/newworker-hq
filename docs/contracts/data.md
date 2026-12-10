@@ -391,6 +391,20 @@ The owner's yes: contract lines 16 and 21 of 10 Dec 2026. The calls are in `api.
 - **Starting numbers** are in `config/packages.yaml`. They are placeholders until the owner sets them. `pnpm db:seed` gives our own Brain the package the file names under `own`, once: a package it already has is kept. A Brain with no package keeps 50 GB of storage (`STORAGE_ALLOWANCE_BYTES`, equal to `default_storage_bytes` in the file).
 - Probes p523 to p532.
 
+## The danger zone and the erase (migration 0041; sitting 3, task S3-16)
+
+The owner's yes: contract lines 19 and 20 of 10 Dec 2026. Ruling P43 sets the waits.
+
+- **`danger_request`**: one Yok et action a founder asked for on one Brain. `action` is `flush` (Boşalt), `rebuild` (Yeniden kur), `restore` (Geri yükle) or `erase` (Kalıcı sil). `asked_by` (a founder), `confirmed_by` and `confirmed_at` (a second founder, both or neither), `cancelled_by` and `cancelled_at` (any founder, both or neither), `counts` (what the screen showed, such as `{"records": 12, "facts": 340}`: numbers only, never below zero), `snapshot_key` (where the copy made first is kept; empty until it is made, 1 to 500 letters), `created_at`.
+- **What the database refuses** (`23514`): a confirm by the asker; an asker, a confirmer or a canceller who is not a founder or whose sign-in is off; a request both confirmed and cancelled; a second confirm, a second cancel or a second copy; any change of the Brain, the action, the asker, the numbers or the time; Boşalt or Kalıcı sil on our own Brain.
+- **Who reaches it.** Sealed like the knowledge tables. The access service reads and adds the requests of the Brain it named, and changes only the confirm, cancel and copy columns. It deletes none. The erase right reads and deletes. The record service and a share link get nothing.
+- **`danger_act`**: the log of every danger act, with no content. `brain_id` (a bare id with **no key** to `brain`, so the line outlives the Brain), `action` (the four above, `archive`, `unarchive`, `pause`, `resume`, `to_be_deleted`, `cancel_delete`, `export`, `copy`, and `erased`), `done_by` (a person), `confirmed_by` (another person, or empty), `at`, `counts` (numbers only), `keep_until` (three years from the day it was written). It has no name, no reason and no other text. The database writes `at` and `keep_until`; no account may.
+- **Who reaches the log.** Not held to one Brain: founders read the whole log. The access service reads every line and adds any act but `erased`. The erase right reads and adds only its `erased` line, signed when the Brain is gone. Nobody changes a line. The erase right deletes a line only after its `keep_until` day. The record service and a share link get nothing. The owner passes with `hq.all_brains` on.
+- **The erase day.** When a Brain moves to `to_be_deleted`, or its `delete_after` changes while it is, the day must be tomorrow or later (`23514`). How many days is the access service's choice, from `config/danger.yaml`: 1 day for a prospect or a target that holds only public facts, 14 days for a prospect with an uploaded file, a customer or a sector Brain. Our own Brain has no wait: it is never deleted.
+- **What the erase right may delete (C7).** Every table with a `brain_id`: the knowledge tables, `package`, `package_lift`, `brain_section`, `danger_request`, and since 0041 the Brain's `task`, `queue_item` and `share_link` rows, the `share_open` rows of those links, and the `brain` row itself, only while its life is `to_be_deleted`. A task's steps (`run_step`) and worker beats go with the task, by the key (`on delete cascade`): the erase right still never reads a step. Our own Brain's dot that opens an erased Brain (`thing.opens_brain`) loses its link (`on delete set null`). A copy (`brain.copy_of`) still blocks the erase of the Brain it came from: erase the copy first. The access service still deletes no Brain.
+- **The order.** Share opens; then every table with a `brain_id` again and again until nothing more goes, with `tally` and `tally_delta` last (see "Counts kept as work lands"); then the `brain` row; then the `erased` line in `danger_act`. Probe p544 runs this as `hq_maint`, and p545 finds no row of the Brain left in any table with a `brain_id`, a table added later included.
+- Probes p543 to p567.
+
 ## Money in a task
 
 Three columns of `task` hold money, all in dollars:
@@ -563,7 +577,7 @@ There are four sets of rights. Nobody can sign in as one of them.
 | `hq_app` | the access service | read and write knowledge in the Brain it named. Never delete |
 | `hq_ingest` | the record service | what the table above says |
 | `hq_share` | a request through a share link | read what "What a share link reads" says |
-| `hq_maint` | erasing knowledge rows, by a named job | read and delete rows of the knowledge tables (the sealed list above). It adds and changes nothing |
+| `hq_maint` | erasing knowledge rows and whole Brains, by a named job | read and delete rows of the knowledge tables (the sealed list above), and since 0041 a Brain's tasks, Queue items, share links and their opens, and a Brain to be deleted. It adds only its `erased` line in `danger_act` and changes nothing |
 
 A service signs in with an account of its own, made by `pnpm db:logins`. Each account holds no rights by itself. It may take on exactly one of the sets above, for one piece of work at a time, and cannot take on any other.
 
@@ -609,7 +623,7 @@ No other account gains anything from saying it. Three things to know about the o
 - **Migrations.** A migration that names a sealed table has that line as its first statement, and does not touch the setting again. Without it a change would touch no row and say nothing. `pnpm db:migrate` reads each new file and refuses one that names a sealed table without the line. It cannot see a table name that is put together while the file runs, or a change made through a function or view from an earlier migration.
 - **Dumps.** The owner makes them, with `pg_dump --enable-row-security` and `hq.all_brains` switched on for that connection. A plain `pg_dump` is refused. With row security enabled and the setting left out, the dump holds no knowledge and does not say so. The dump job itself is phase 7.
 - **Restores.** Restore the whole dump into an empty database, as the owner. Loading only the rows into a database that is already migrated is refused by PostgreSQL. Make the `vector` extension first, as the server's own account (the owner cannot, and the dump's own line then passes). Then run `pnpm db:logins`: the line that stops temporary tables is kept with the database, not with its tables, so a restored database comes back without it, and the script says it again.
-- **Erasing.** The rights `hq_maint` can read and delete rows of the knowledge tables (the sealed list above), and write a line to `audit`. Erasing a conversation means erasing its marks and undos, then its answers (their choices go with them), then the conversation, because of the keys. Erasing a whole Brain is not possible yet: it also needs the Brain's Queue items, tasks, steps and the Brain row itself. That comes with its own task (C7 on the board) and its own migration.
+- **Erasing.** The rights `hq_maint` can read and delete rows of the knowledge tables (the sealed list above), and write a line to `audit`. Erasing a conversation means erasing its marks and undos, then its answers (their choices go with them), then the conversation, because of the keys. Erasing a whole Brain is possible since 0041: see "The danger zone and the erase".
 
 ## Changing this contract
 
