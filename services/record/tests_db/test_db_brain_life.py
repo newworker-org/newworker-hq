@@ -2,8 +2,9 @@
 
 The two services never call each other. The access service moves a Brain's life (`brain.life`,
 migration 0037) as hq_app; the record service reads it as hq_ingest when it takes a task. These
-tests do the access side through the real hq_access login, the same statement its data module
-runs (`services/access/src/data/archive.ts`), and the record side through the real hq_record login.
+tests move the life through the real hq_access login as hq_app (the move alone: archive.ts also
+stops the queued work at that moment, which these tests leave out on purpose, to show the record
+service does not depend on it), and take through the real hq_record login.
 """
 
 import asyncpg
@@ -41,18 +42,51 @@ async def test_a_paused_brains_task_waits_and_runs_once_it_is_active_again(h: Ha
 
 
 @in_db
-async def test_archived_and_to_be_deleted_brains_are_skipped_too(h: Harness) -> None:
+async def test_an_archived_brains_queued_task_is_stopped_not_taken(h: Harness) -> None:
+    brain = await h.brain()
+    await move_as_access(brain, "archived")
+    # A follow-up queued after the archive (a running parser split its file, say).
+    task_id = await h.task(brain, await h.drop(brain, "örnek.txt", NOTE))
+    assert await h.data.take_task(30) is None
+    row = await task_row(task_id)
+    assert (row["state"], row["attempts"]) == ("stopped", 0)
+
+
+@in_db
+async def test_a_to_be_deleted_brains_task_is_not_taken(h: Harness) -> None:
     brain = await h.brain()
     task_id = await h.task(brain, await h.drop(brain, "örnek.txt", NOTE))
     await move_as_access(brain, "archived")
-    assert await h.data.take_task(30) is None
     # to_be_deleted needs its erase day; the owner sets both, as the access call will.
+    await owner("update task set state = 'queued' where id = $1", task_id)
     await owner(
         "update brain set life = 'to_be_deleted', delete_after = current_date + 14 where id = $1",
         brain,
     )
     assert await h.data.take_task(30) is None
-    assert (await task_row(task_id))["state"] == "queued"
+    assert (await task_row(task_id))["state"] == "stopped"
+
+
+@in_db
+async def test_a_dead_runners_task_in_an_archived_brain_is_stopped_not_left_stuck(
+    h: Harness,
+) -> None:
+    brain = await h.brain()
+    task_id = await h.task(brain, await h.drop(brain, "örnek.txt", NOTE))
+    taken = await h.data.take_task(30)
+    assert taken is not None and taken.id == task_id
+    await move_as_access(brain, "archived")
+    # Still within its lease: the runner may be alive, so the task is left to end as it ends.
+    assert await h.data.take_task(30) is None
+    assert (await task_row(task_id))["state"] == "running"
+    await owner("update task set lease_until = now() - interval '1 second' where id = $1", task_id)
+    assert await h.data.take_task(30) is None
+    row = await task_row(task_id)
+    assert (row["state"], row["lease_until"], row["handover"]) == (
+        "stopped",
+        None,
+        "brain archived",
+    )
 
 
 @in_db
