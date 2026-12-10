@@ -645,7 +645,8 @@ export function researchPlan(
         return {
           handover: "Stopped: the plan named no question with a query the code could keep.",
           failed: {
-            reason: "bad_reply",
+            // A call that failed for a reason that cannot pass (refused, no route) keeps its own code.
+            reason: tools.failure()?.code ?? "bad_reply",
             why: "the plan named no question with a query the code could keep",
           },
         };

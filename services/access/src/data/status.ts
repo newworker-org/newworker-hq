@@ -63,7 +63,7 @@ const KNOWN_ERRORS: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/file gate's address/, "file_gate_address"],
   [/\bfetch failed\b/, "fetch_failed"],
   [
-    /\b(ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UND_ERR_[A-Z_]{1,30})\b/,
+    /\b(ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|UND_ERR_HEADERS_TIMEOUT|UND_ERR_BODY_TIMEOUT|UND_ERR_CLOSED|UND_ERR_ABORTED)\b/,
     (m) => `net_${(m[1] ?? "").toLowerCase()}`,
   ],
   [/kept as a text file: the searcher needs a file store/, "no_file_store"],
