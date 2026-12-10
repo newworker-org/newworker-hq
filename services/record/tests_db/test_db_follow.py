@@ -386,3 +386,54 @@ async def test_a_file_kept_for_passages_only_starts_no_follow_up(h: Harness) -> 
     assert await follow_ups_of(bulk_task) == []
     assert [f["worker"] for f in await follow_ups_of(plain_task)] == [sorter]
     assert "queued" not in [s["verb"] for s in await steps_of(bulk_task)]
+
+
+# ---------- thread J: a file read before its follower's card was current ----------
+
+
+@in_db
+async def test_the_sweep_starts_a_follow_up_a_file_read_before_the_card_lacks(h: Harness) -> None:
+    cards = h.store.root.parent / "workers"
+    sorter = unique("ornek-sirala")
+    card_file(cards, sorter, ["record.parsed"])
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE)
+    parent = await h.task(brain, record)
+    runner = h.runner(workers_dir=cards)
+    # Read while the worker has no current card in the database: nothing follows, as on 10 Dec.
+    assert await runner.run_once()
+    assert await follow_ups_of(parent) == []
+    # The sweep with no card yet starts nothing and leaves the parent to be asked again.
+    assert await runner.sweep_follow_ups() == 0
+    assert parent not in runner.swept
+
+    await card_row(sorter, ["record.parsed"])
+    assert await runner.sweep_follow_ups() >= 1  # other tests' reads in the shared database too
+    made = await follow_ups_of(parent)
+    assert [(f["worker"], f["state"], f["trigger"], f["budget_usd"]) for f in made] == [
+        (sorter, "waiting", "event", 0)
+    ]
+    assert parent in runner.swept
+    assert (await steps_of(parent))[-1]["verb"] == "queued"
+    # Again, from a fresh runner (a restart): nothing twice.
+    assert await h.runner(workers_dir=cards).sweep_follow_ups() == 0
+    assert len(await follow_ups_of(parent)) == 1
+
+
+@in_db
+async def test_the_sweep_leaves_a_passages_only_file_and_a_file_not_read_into_text(
+    h: Harness,
+) -> None:
+    cards = h.store.root.parent / "workers"
+    sorter = unique("ornek-sirala")
+    card_file(cards, sorter, ["record.parsed"])
+    brain = await h.brain()
+    only = await h.drop(brain, "yalniz.txt", NOTE + b"3", meta={"passages_only": "yes"})
+    picture = await h.drop(brain, "tarama.png", PNG)
+    p1, p2 = await h.task(brain, only), await h.task(brain, picture)
+    runner = h.runner(workers_dir=cards)
+    assert await runner.run_once() and await runner.run_once()
+    await card_row(sorter, ["record.parsed"])
+    await runner.sweep_follow_ups()
+    assert await follow_ups_of(p1) == [] and await follow_ups_of(p2) == []
+    assert {p1, p2} <= runner.swept

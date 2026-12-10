@@ -96,6 +96,14 @@ _TARGET_MAX = 200
 # The house beat (0036): once a minute. The health check calls a part silent after 15 minutes
 # without one.
 HOUSE_BEAT_SECONDS = 60.0
+# Thread J (10 Dec 2026): files read before a worker's card was current never got their next
+# task, and stayed at "Okundu". Every FOLLOW_UP_SWEEP_SECONDS the runner looks at the reads of the
+# last FOLLOW_UP_SWEEP_HOURS hours (at most FOLLOW_UP_SWEEP_LIMIT) and starts what is missing, by
+# the same rule as at the end of a read. A parent looked at once is not looked at again by this
+# process. Money is the access service's: its loop funds the tasks under the month's cap.
+FOLLOW_UP_SWEEP_SECONDS = 600.0
+FOLLOW_UP_SWEEP_HOURS = 168
+FOLLOW_UP_SWEEP_LIMIT = 500
 _STEP_STATE: dict[str, StepState] = {
     "parsed": "ok",
     "needs_ocr": "skipped",
@@ -185,6 +193,8 @@ class Runner:
         self.log = log
         found = followers(settings.workers_dir)
         self.follow_ups = found.workers
+        self.swept: set[str] = set()
+        """Parents whose follow-ups this process has made sure of (sweep_follow_ups)."""
         for problem in found.problems:
             log(f"record runner: a worker card was left out: {problem}")
 
@@ -205,10 +215,47 @@ class Runner:
         """The house beat (0036), every HOUSE_BEAT_SECONDS while the runner runs, also while it
         reads a long file. A beat that cannot be written is logged: the health check then says the
         reader is silent."""
+        last_sweep: float | None = None
+        loop = asyncio.get_running_loop()
         while not stop.is_set():
             await self._house_beat(took=False)
+            if last_sweep is None or loop.time() - last_sweep >= FOLLOW_UP_SWEEP_SECONDS:
+                last_sweep = loop.time()
+                await self.sweep_follow_ups()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), HOUSE_BEAT_SECONDS)
+
+    async def sweep_follow_ups(self) -> int:
+        """Starts the follow-ups that read files lack (thread J). Returns how many were started.
+        A parent is remembered once it is settled (start_missing_follow_ups): a worker with no
+        current card yet is asked again on the next sweep. Never raises: a failure is one log
+        line, with no file name."""
+        if not self.follow_ups:
+            return 0
+        started = 0
+        try:
+            parents = await self.data.read_parents(
+                hours=FOLLOW_UP_SWEEP_HOURS, limit=FOLLOW_UP_SWEEP_LIMIT
+            )
+            for parent, record_id in parents:
+                if parent.id in self.swept:
+                    continue
+                made, settled = await self.data.start_missing_follow_ups(
+                    parent, record_id, self.follow_ups
+                )
+                for worker in made:
+                    await self.data.add_step(
+                        parent, kind="action", verb="queued", target=worker, state="ok"
+                    )
+                    self.log(f"task {parent.id}: started a missing waiting task for {worker}")
+                started += len(made)
+                if settled:
+                    self.swept.add(parent.id)
+        except Exception as error:  # the sweep must never stop the reading
+            self.log(
+                f"the follow-up sweep failed, the next one tries again: {type(error).__name__}"
+            )
+        return started
 
     async def _house_beat(self, took: bool) -> None:
         try:
