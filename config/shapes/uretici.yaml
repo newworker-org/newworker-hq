@@ -1,0 +1,28 @@
+# A maker of goods. About 300 files, mostly Turkish, some tables and rough scans.
+company: Örnek Tekstil
+sector: tekstil üretimi
+files: 300
+sections: [Satış, Üretim, Satın alma, İnsan kaynakları, Kalite]
+product_words: [Havlu, Kumaş, Çarşaf, Perde, Bornoz, İplik, Battaniye, Yastık]
+turkish_share: 0.75
+table_share: 0.15
+scan_share: 0.1
+question_sets: 3
+cases:
+  clash: 7
+  change: 7
+  duplicate: 6
+  scan: 6
+  chain: 7
+  unit_form: 6
+  number_format: 6
+  range: 6
+  list: 6
+  no_date: 6
+  two_values_one_day: 6
+  weak_date: 6
+  hedge: 6
+  told: 6
+  draft: 6
+  merge_undo: 6
+  retired: 6

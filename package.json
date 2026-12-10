@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && pnpm -r typecheck",
     "test": "vitest run && pnpm -r test",
     "build": "pnpm -r build",
+    "maker": "tsx eval/maker/cli.ts",
     "db:start": "bash scripts/db-local.sh start",
     "db:stop": "bash scripts/db-local.sh stop",
     "db:reset": "bash scripts/db-local.sh reset && pnpm db:migrate && pnpm db:seed && pnpm db:logins",
