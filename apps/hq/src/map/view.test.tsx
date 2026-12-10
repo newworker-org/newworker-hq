@@ -29,8 +29,8 @@ vi.mock("./BrainMap.js", () => ({
       fit: () => drawn.calls.push("fit"),
       focus: () => drawn.calls.push("focus"),
       zoom: (by: number) => drawn.calls.push(`zoom ${by}`),
-      setLook: (layers: unknown, fresh: number[] | null) =>
-        drawn.calls.push(`look ${JSON.stringify(layers)} ${fresh ? "tazelik" : "alan"}`),
+      setLook: (layers: unknown, paint: { view: string } | null) =>
+        drawn.calls.push(`look ${JSON.stringify(layers)} ${paint ? paint.view : "alan"}`),
       setTurn: (now: boolean) => {
         turning = now;
         on.turn(now);
@@ -260,12 +260,14 @@ describe("Görünüm and Katmanlar", () => {
   beforeEach(() => localStorage.clear());
   const lastLook = () => [...drawn.calls].reverse().find((c) => c.startsWith("look ")) ?? "";
 
-  it("offer only what has data today: Alan and Tazelik; adlar, bağ çizgileri, bilinmeyenler, yalnız konular", async () => {
+  it("offer only what has data today: Alan, Güven, Tazelik, Kaynak; adlar, bağ çizgileri, bilinmeyenler, yalnız konular", async () => {
     const { user } = await openMap();
     await user.click(screen.getByRole("button", { name: "Görünüm" }));
     expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent)).toEqual([
       "Alan",
+      "Güven",
       "Tazelik",
+      "Kaynak",
     ]);
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Katmanlar" }));

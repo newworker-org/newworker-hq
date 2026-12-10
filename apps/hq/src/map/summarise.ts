@@ -97,8 +97,11 @@ export function summarise(input: MapReply): SummedMap {
     const rid = restId(code);
     let claims = 0;
     let latest: string | null = null;
+    // Güven: the rest's checked facts, summed only when every one of them carries its count.
+    let checked: number | undefined = 0;
     for (const t of left) {
       claims += t.claims;
+      checked = checked === undefined || t.checked === undefined ? undefined : checked + t.checked;
       if (t.latest_at && (latest === null || t.latest_at > latest)) latest = t.latest_at;
       endOf.set(t.id, rid);
     }
@@ -113,6 +116,7 @@ export function summarise(input: MapReply): SummedMap {
       kind: "rest",
       claims,
       latest_at: latest,
+      ...(checked === undefined ? {} : { checked }),
       rest: left.length,
     });
   }

@@ -24,7 +24,7 @@ import { AREA_FILL, pick as colourClass } from "./colours.js";
 import { cut, type Dot, fitLabels, LABEL_H, thingLabelShown, type Want } from "./labels.js";
 import { drawnLines, lineAlpha } from "./links.js";
 import { litLines } from "./lit.js";
-import { FRESH_TOKENS, LAYERS, type Layers } from "./look.js";
+import { LAYERS, type Layers, type Paint } from "./look.js";
 import type { Placed, Vec } from "./place.js";
 import { glide, glideStart, level, spin, spinning, start, turnBy } from "./turn.js";
 
@@ -50,10 +50,10 @@ export type MapHandle = {
   setTurn(on: boolean): void;
   readonly turning: boolean;
   /**
-   * What is drawn (Katmanlar) and how it is coloured (Görünüm). `fresh` is each placed thing's
-   * Tazelik step (look.ts freshness), or null for today's colours by area.
+   * What is drawn (Katmanlar) and how it is coloured (Görünüm). `paint` is Güven, Tazelik or
+   * Kaynak (look.ts paint), or null for today's colours by area.
    */
-  setLook(layers: Layers, fresh: number[] | null): void;
+  setLook(layers: Layers, paint: Paint | null): void;
   /**
    * Where a card w by h may stand beside a dot, in the Map's own pixels: on the side with fewer
    * lit dots, clear of the tools at the top and the Ask bar at the foot, inside the Map's box. Null
@@ -110,10 +110,10 @@ export function createBrainMap(
   const tok = (name: string) => unitColour(css.getPropertyValue(name) || "000");
   const COL = [...[1, 2, 3, 4, 5, 6].map((i) => tok(`--nw-data-${i}`)), tok("--nw-grey-5")];
   const PAPER = tok("--nw-paper");
-  const FRESH = FRESH_TOKENS.map((name) => tok(name));
   const LINK_GREY = tok("--nw-grey-5");
   let layers: Layers = { ...LAYERS };
-  let fresh: number[] | null = null;
+  let painted: Paint | null = null;
+  let palette: [number, number, number][] = [];
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const ren = new WebGLRenderer({
@@ -214,9 +214,10 @@ export function createBrainMap(
   const pxPer = () => height() / (2 * V.dist * TAN);
   const colourOf = (dot: number): [number, number, number] => {
     const a = D?.dots.area[dot] ?? -1;
-    if (fresh && a >= 0) {
+    if (painted && a >= 0) {
       const th = D?.dots.thing[dot] ?? -1;
-      return FRESH[th >= 0 ? (fresh[th] ?? 4) : 4] as [number, number, number];
+      const step = painted.dot.get(dot) ?? (th >= 0 ? painted.thing[th] : undefined);
+      return palette[step ?? palette.length - 1] ?? LINK_GREY;
     }
     return a < 0
       ? PAPER
@@ -358,9 +359,12 @@ export function createBrainMap(
     const P = D;
     const pOff = (pts.geometry.attributes.off as BufferAttribute).array as Float32Array;
     const col = (pts.geometry.attributes.col as BufferAttribute).array as Float32Array;
+    // A fact with no source (Kaynak) is drawn hollow, as an unknown is.
+    const hollowAt = (pts.geometry.attributes.hole as BufferAttribute).array as Float32Array;
     for (let i = 0; i < P.dots.n; i++) {
       pOff[i] = hidden(i) ? 1 : 0;
       col.set(colourOf(i), i * 3);
+      hollowAt[i] = (P.dots.hole[i] ?? -1) >= 0 || painted?.hollow.has(i) ? 1 : 0;
     }
     const lOff = (lines.geometry.attributes.off as BufferAttribute).array as Float32Array;
     // A link takes no area colour (part 13), so the colouring does not touch the lines.
@@ -368,14 +372,15 @@ export function createBrainMap(
       const off = !layers.ties || hidden(a) || hidden(c);
       lOff[e * 2] = lOff[e * 2 + 1] = off ? 1 : 0;
     });
+    (pts.geometry.attributes.hole as BufferAttribute).needsUpdate = true;
     for (const name of ["off", "col"]) {
       (pts.geometry.attributes[name] as BufferAttribute).needsUpdate = true;
       (lines.geometry.attributes[name] as BufferAttribute).needsUpdate = true;
     }
-    // Under Tazelik colour no longer means area: the area names go grey.
+    // Under Güven, Tazelik and Kaynak colour no longer means area: the area names go grey.
     for (const L of labels)
       if (L.area !== undefined)
-        L.el.setAttribute("class", `lbl ${fresh ? "fill-grey-6" : (L.el.dataset.fill ?? "")}`);
+        L.el.setAttribute("class", `lbl ${painted ? "fill-grey-6" : (L.el.dataset.fill ?? "")}`);
     // A selected dot that is now off lets go.
     if (V.sel >= 0 && hidden(V.sel)) select(-1);
     if (V.hov >= 0 && hidden(V.hov)) V.hov = -1;
@@ -970,9 +975,10 @@ export function createBrainMap(
       const x = sr < sl ? right : sl < sr ? left : r.right - o.x >= o.x - r.left ? right : left;
       return { x, y };
     },
-    setLook(next: Layers, nextFresh: number[] | null) {
+    setLook(next: Layers, nextPaint: Paint | null) {
       layers = { ...next };
-      fresh = nextFresh;
+      painted = nextPaint;
+      palette = (nextPaint?.tokens ?? []).map((name) => tok(name));
       applyLook();
       labT = 0;
     },

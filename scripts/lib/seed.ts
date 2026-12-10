@@ -95,8 +95,9 @@ export async function seed(
         await client.query(
           `insert into model_price (model, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write,
                                     usd_cache_write_1h, long_from_tokens, usd_in_long, usd_out_long, source,
-                                    usd_cache_read_long, usd_cache_write_long, usd_cache_write_1h_long)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                                    usd_cache_read_long, usd_cache_write_long, usd_cache_write_1h_long,
+                                    batch_percent)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
            on conflict (model, valid_from) do update
              set usd_in = excluded.usd_in, usd_out = excluded.usd_out,
                  usd_cache_read = excluded.usd_cache_read,
@@ -107,7 +108,8 @@ export async function seed(
                  source = excluded.source,
                  usd_cache_read_long = excluded.usd_cache_read_long,
                  usd_cache_write_long = excluded.usd_cache_write_long,
-                 usd_cache_write_1h_long = excluded.usd_cache_write_1h_long`,
+                 usd_cache_write_1h_long = excluded.usd_cache_write_1h_long,
+                 batch_percent = excluded.batch_percent`,
           [
             p.model,
             p.valid_from,
@@ -123,6 +125,7 @@ export async function seed(
             p.usd_cache_read_long ?? null,
             p.usd_cache_write_long ?? null,
             p.usd_cache_write_1h_long ?? null,
+            p.batch_percent ?? null,
           ],
         );
       }

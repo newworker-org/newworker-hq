@@ -3860,6 +3860,47 @@ select pg_temp.same('p609 a fact confirmed by one person never has its writer ch
   'x: ok');
 rollback to savepoint probe_c3;
 
+-- ---------- 0048: the batch door's rows (contract list 4, CA4) ----------
+-- model_batch holds ids, a hash and money, no Brain text: only the access service reads and writes it, nothing
+-- deletes a row, and each row has its shape (coalesce in the check: a null must fail it, never pass it).
+savepoint probe_ca4;
+select pg_temp.same('p610 the access service writes a batch request and moves it; it never deletes one',
+  pg_temp.must_work('x', 'hq_app', '',
+    $q$insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256) values ('00000000-0000-0000-0000-0000000ca401', '00000000-0000-0000-0000-000000000072', 'record:x batch 1/1', 'm', 0.01, 0, repeat('a', 64))$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '',
+    $q$with r as (insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256) values ('00000000-0000-0000-0000-0000000ca402', '00000000-0000-0000-0000-000000000072', 'record:x batch 1/1', 'm', 0.01, 0, repeat('a', 64)) returning id) update model_batch set state = 'sending', batch_key = gen_random_uuid() where id in (select id from r)$q$, 0) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_app', '', array['delete from model_batch', 'truncate model_batch']),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p611 the record service, a share link and the upkeep role get nothing of model_batch',
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+    'select count(*) from model_batch',
+    $q$insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256) values (gen_random_uuid(), '00000000-0000-0000-0000-000000000071', 't', 'm', 0, 0, repeat('a', 64))$q$]) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array['select count(*) from model_batch'], 'good-token') || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_maint', '', array['select count(*) from model_batch']),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p612 a batch request has its shape; a target of a task has at most one request out: a send key from sending on, a provider id and a send time once open, an end time once ended, told only once ended',
+  pg_temp.all_fail('x', '23514', 'hq_app', '', array[
+    $q$insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256, batch_key) values (gen_random_uuid(), '00000000-0000-0000-0000-000000000072', 't', 'm', 0, 0, repeat('a', 64), gen_random_uuid())$q$,
+    $q$insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256, state) values (gen_random_uuid(), '00000000-0000-0000-0000-000000000072', 't', 'm', 0, 0, repeat('a', 64), 'sending')$q$,
+    $q$insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256, state, batch_key, sent_at) values (gen_random_uuid(), '00000000-0000-0000-0000-000000000072', 't', 'm', 0, 0, repeat('a', 64), 'open', gen_random_uuid(), now())$q$,
+    $q$insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256, state, batch_key, provider_batch_id, sent_at) values (gen_random_uuid(), '00000000-0000-0000-0000-000000000072', 't', 'm', 0, 0, repeat('a', 64), 'succeeded', gen_random_uuid(), 'msgbatch_1', now())$q$,
+    $q$insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256, told_at) values (gen_random_uuid(), '00000000-0000-0000-0000-000000000072', 't', 'm', 0, 0, repeat('a', 64), now())$q$,
+    $q$insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256) values (gen_random_uuid(), '00000000-0000-0000-0000-000000000072', 't', 'm', -1, 0, repeat('a', 64))$q$,
+    $q$insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256) values (gen_random_uuid(), '00000000-0000-0000-0000-000000000072', 't', 'm', 0, 0, 'Örnek text')$q$,
+    $q$insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256, state) values (gen_random_uuid(), '00000000-0000-0000-0000-000000000072', 't', 'm', 0, 0, repeat('a', 64), 'done')$q$,
+    $q$insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256, state, batch_key) values (gen_random_uuid(), '00000000-0000-0000-0000-000000000072', 't', 'm', 0, 0, repeat('a', 64), 'sending', gen_random_uuid())$q$]) || ' ' ||
+  pg_temp.must_fail('x', '23505', 'hq_app', '',
+    $q$insert into model_batch (id, task_id, target, model, hold_usd, swept_up_to, request_sha256) values (gen_random_uuid(), '00000000-0000-0000-0000-000000000072', 'one', 'm', 0, 0, repeat('a', 64)), (gen_random_uuid(), '00000000-0000-0000-0000-000000000072', 'one', 'm', 0, 0, repeat('a', 64))$q$),
+  'x: ok x: ok');
+select pg_temp.same('p613 a batch price is above 0 and at most 100 percent of the row''s prices',
+  pg_temp.all_fail('x', '23514', 'hq_app', '', array[
+    $q$insert into model_price (model, valid_from, usd_in, usd_out, batch_percent) values ('Örnek model', '2026-12-10', 1, 1, 0)$q$,
+    $q$insert into model_price (model, valid_from, usd_in, usd_out, batch_percent) values ('Örnek model', '2026-12-10', 1, 1, 100.5)$q$]) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '',
+    $q$insert into model_price (model, valid_from, usd_in, usd_out, batch_percent) values ('Örnek model', '2026-12-10', 1, 1, 50)$q$),
+  'x: ok x: ok');
+rollback to savepoint probe_ca4;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
