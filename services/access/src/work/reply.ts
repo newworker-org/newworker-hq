@@ -9,6 +9,7 @@
 // the wrapper's limit). A second cut is a failed step too, and the caller counts its facts as left.
 
 import { type Answer, MAX_TOKENS_LIMIT } from "../model/index.js";
+import { type CallFailure, failureOf } from "./fail.js";
 import type { StepInput, Tools } from "./run.js";
 
 export type ReadReply =
@@ -31,8 +32,11 @@ export function readReply(message: Message): ReadReply {
 
 export type Asked =
   | { ok: true; text: string }
-  /** The wrapper refused or failed the call, and wrote its own step. */
-  | { ok: false; why: "refused" }
+  /**
+   * The wrapper refused or failed the call, and wrote its own step. `failure` is this call's own, so a handler that
+   * asks several calls at once never reads another call's failure (tools.failure() is the run's last).
+   */
+  | { ok: false; why: "refused"; failure: CallFailure }
   /** Cut at its cap twice (or at the limit once). A failed step was written for each. */
   | { ok: false; why: "cut"; tokens: number }
   | { ok: false; why: "empty" };
@@ -54,7 +58,7 @@ export async function askForMessage(
   let maxTokens = input.maxTokens;
   for (let attempt = 1; ; attempt += 1) {
     const answer = await tools.ask({ ...input, maxTokens });
-    if (!answer.ok) return { ok: false, why: "refused" };
+    if (!answer.ok) return { ok: false, why: "refused", failure: failureOf(answer) };
     const got = readReply(answer.message);
     if (got.kind === "text") return { ok: true, message: answer.message };
     if (got.kind === "empty") {

@@ -257,6 +257,11 @@ export type HandlerResult = {
      * "seconds". Only for a task the loop took; a named task (a command) ends failed with the reason instead.
      */
     wait?: "model_down";
+    /**
+     * Thread L: the failure the run waits for. A handler with several calls at once names it, as the run's last
+     * failure (tools.failure()) may be another call's. Without it, the run's last failure is used.
+     */
+    failure?: CallFailure;
   };
   /**
    * Task R2: the run ends failed, with a reason code a screen shows (Sorunlar): its calls failed for a reason that
@@ -1402,11 +1407,12 @@ async function runTakenInner(
     // Task R2: work left undone because calls failed. A task the loop took waits for the model; a named task (a
     // command that waits for its answer) ends failed with the reason, and can be asked again.
     if (result.later?.wait !== undefined) {
-      const failure = last ?? {
-        passing: true,
-        code: "model_down" as const,
-        words: "the model did not answer",
-      };
+      const failure = result.later.failure ??
+        last ?? {
+          passing: true,
+          code: "model_down" as const,
+          words: "the model did not answer",
+        };
       if (waitWhenHeld) return await waitForModel(handover, failure);
       // A named run (a command): failed now, and its file left as it was, to be asked again.
       return await endFailed(handover, { reason: failure.code, why: failure.words }, [], false);

@@ -19,6 +19,7 @@
 // again with no lease and its take given back (src/work/run.ts, "stopping"). A host that kills the process after its
 // own grace then finds nothing held and no attempt burned.
 
+import { READ_AT_ONCE } from "./reader.js";
 import { type LoopDeps, type RunEnd, type StartResult, tickStart } from "./run.js";
 
 /** HQ_WORK_SLOTS: how many tasks one loop process runs at once. */
@@ -30,10 +31,11 @@ export const STOP_GRACE_MS = 30_000;
 
 /**
  * The database connections a loop of `slots` tasks at once asks for: about two a task (its work and its beat, which
- * writes every 5 s), and four for the tick between them, the rounds and the rest.
+ * writes every 5 s), one more for each call a Reader has on its way beside its first (READ_AT_ONCE, thread L: each
+ * takes its hold in the database), and four for the tick between them, the rounds and the rest.
  */
 export function poolSizeFor(slots: number): number {
-  return Math.max(10, 2 * slots + 4);
+  return Math.max(10, (2 + READ_AT_ONCE - 1) * slots + 4);
 }
 
 /**

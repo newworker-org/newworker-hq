@@ -3,8 +3,8 @@
 // pnpm work:run --until-idle   ticks until nothing is due and nothing runs
 //
 // It runs up to HQ_WORK_SLOTS tasks at once (default 3, 1 to 8; src/work/pool.ts, task L1). Each task keeps its own
-// lease and its model calls one after another; the caps hold as with two loops at once. The database pool holds about
-// two connections a task (poolSizeFor), and the loop refuses to start when the database leaves this login less room.
+// lease; its model calls go one after another, except the Reader's (up to four batches at once, thread L); the caps
+// hold as with two loops at once. The database pool holds about five connections a task (poolSizeFor), and the loop refuses to start when the database leaves this login less room.
 // When the provider asks to wait, this process goes back to one task at a time for a while; that cool-down lives in
 // this process only, so a second work:run beside it does not see it.
 //

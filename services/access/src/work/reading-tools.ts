@@ -33,7 +33,17 @@ export type ReadingTools = {
   finish(recordId: string, state: "read" | "failed"): Promise<void>;
   /** The group the Reader guessed for a thing it found no type for, in its sealed place. A dry run writes nothing. */
   groupHint(input: { thingId: string; label: string; plural: string | null }): Promise<void>;
+  /**
+   * Thread L: findThing, thing and groupHint for one batch in one piece of work: one lease check and one transaction
+   * in place of two each per fact (each a trip to the database). `names` are every name `run` may make. `run` may be
+   * run again from its start (a deadlock), so it changes nothing outside the database: it returns what it found.
+   * Answers as the three tools above would, one after another. A dry run looks and writes nothing.
+   */
+  things<T>(names: string[], run: (t: BatchThings) => Promise<T>): Promise<T>;
 };
+
+/** The three tools of a batch, inside ReadingTools.things. */
+export type BatchThings = Pick<ReadingTools, "findThing" | "thing" | "groupHint">;
 
 export function readingTools(args: {
   data: Data;
@@ -85,6 +95,25 @@ export function readingTools(args: {
       if (dryRun) return;
       await track(
         data.writeGroupHint(args.brainId(), { taskId: own.id, attempts: own.attempts }, input),
+      );
+    },
+    async things(names, run) {
+      await ready();
+      const brainId = args.brainId();
+      if (dryRun) {
+        return run({
+          findThing: (name, kind) => data.findThing(brainId, name, kind),
+          thing: (input) =>
+            data.findThing(brainId, input.name, [
+              ...new Set([...(input.alsoKinds ?? []), input.kind]),
+            ]),
+          groupHint: async () => {},
+        });
+      }
+      return track(
+        data.thingsInOne(brainId, { taskId: own.id, attempts: own.attempts }, names, (t) =>
+          run({ findThing: t.find, thing: t.make, groupHint: t.hint }),
+        ),
       );
     },
   };

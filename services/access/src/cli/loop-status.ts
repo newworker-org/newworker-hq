@@ -129,7 +129,7 @@ export function statusLines(s: LoopStatus): string[] {
     for (const t of f.tasks) {
       const sec = (n: number | null) => (n === null ? "-" : age(n));
       out.push(
-        `    ${"  ".repeat(Math.min(t.depth, 4))}${workerName(t.worker)}: ${code(t.state)}, waited ${sec(t.waitSeconds)}, worked ${sec(t.workSeconds)}, ${sec(t.sinceFileSeconds)} after the file`,
+        `    ${"  ".repeat(Math.min(t.depth, 4))}${workerName(t.worker)}: ${code(t.state)}, waited ${sec(t.waitSeconds)}, worked ${sec(t.workSeconds)}, ${sec(t.sinceFileSeconds)} after the file${t.modelCalls > 0 ? `; ${t.modelCalls} model calls, ${sec(t.modelSeconds)} of model time added up, ${t.tokensOut ?? 0} tokens written` : ""}`,
       );
     }
   });

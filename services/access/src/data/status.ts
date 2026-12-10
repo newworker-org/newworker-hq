@@ -62,6 +62,10 @@ export type LoopStatus = {
       waitSeconds: number | null;
       workSeconds: number | null;
       sinceFileSeconds: number | null;
+      /** Thread L: the task's model calls, their own seconds added up (calls at once overlap), their output tokens. */
+      modelCalls: number;
+      modelSeconds: number | null;
+      tokensOut: number | null;
     }[];
   }[];
 };
@@ -218,6 +222,9 @@ export async function loopStatus(tx: Tx): Promise<LoopStatus> {
     wait: number | null;
     work: number | null;
     since: number | null;
+    calls: number;
+    model_ms: number | null;
+    tokens_out: number | null;
   }>(
     `with recursive roots as (
        select id, created_at from task
@@ -233,9 +240,13 @@ export async function loopStatus(tx: Tx): Promise<LoopStatus> {
      select tr.root::text as root, t.worker, tr.depth, t.state,
             floor(extract(epoch from s.first_at - t.created_at))::int as wait,
             floor(extract(epoch from s.last_at - s.first_at))::int as work,
-            floor(extract(epoch from s.last_at - tr.root_at))::int as since
+            floor(extract(epoch from s.last_at - tr.root_at))::int as since,
+            s.calls, s.model_ms, s.tokens_out
        from tree tr join task t on t.id = tr.id
-       left join lateral (select min(x.at) as first_at, max(x.at) as last_at
+       left join lateral (select min(x.at) as first_at, max(x.at) as last_at,
+                                 (count(*) filter (where x.model is not null and x.ms is not null))::int as calls,
+                                 (sum(x.ms) filter (where x.model is not null))::bigint::float8 as model_ms,
+                                 (sum(x.tokens_out) filter (where x.model is not null))::bigint::float8 as tokens_out
                             from run_step x where x.task_id = t.id) s on true
       order by tr.root_at desc, tr.root, tr.depth, t.created_at
       limit 200`,
@@ -252,6 +263,9 @@ export async function loopStatus(tx: Tx): Promise<LoopStatus> {
         waitSeconds: secs(c.wait),
         workSeconds: secs(c.work),
         sinceFileSeconds: secs(c.since),
+        modelCalls: c.calls ?? 0,
+        modelSeconds: c.model_ms === null ? null : Math.round(Number(c.model_ms) / 1000),
+        tokensOut: c.tokens_out === null ? null : Number(c.tokens_out),
       });
     }
     files6h.set(c.root, list);
