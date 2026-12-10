@@ -69,6 +69,15 @@ question_split: false
 # the same call (workers/reader.yaml, the END DATES part, read only while this is true). The Checker's step writes them, only for
 # facts it holds; a replaced fact stays live with its period closed. Judged on a fresh read, off against on.
 reader_end_dates: false
+# CA4 (contract list 4; Muhammed's ruling of 10 Dec: "Off; on per Brain by contract"). A drop of more files than
+# batch_lane_from_files sends its Reader calls through the provider's batch door, at half price (config/models.yaml,
+# batch_percent), back within 24 hours; but only in a Brain on batch_brains. A Brain not on the list never batches,
+# whatever its drop's size. Batches are not zero-data-retention eligible: the provider keeps their results 29 days
+# (docs/contracts/data.md, model_batch). So a Brain goes on the list only when its customer's contract allows that;
+# test Brains and our own Brain may. The list stays EMPTY in the repository: it is the off switch. A paid run names
+# its test Brain in HQ_BATCH_BRAINS (and may set HQ_BATCH_LANE_FROM_FILES), which win over these two lines.
+batch_lane_from_files: 200
+batch_brains: []
 # Task B5 (built and wired in B3b; on since W6 (brief W6); the guard keeps it in `KEPT_ON`): the Reader notes a new group name for a thing no type fits, in the sealed table group_hint
 # (migration 0020), and the Matcher proposes the group to a person when three untyped things share one. A company Brain only.
 group_proposals: true

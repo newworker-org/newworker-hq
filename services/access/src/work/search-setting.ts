@@ -64,6 +64,19 @@ export type SearchConfig = {
    */
   groupProposals: boolean;
   /**
+   * CA4: a drop of more files than this sends its Reader calls through the batch door, at half price, back within 24
+   * hours, but only in a Brain on `batchBrains`. Null: never. config/search.yaml batch_lane_from_files, or
+   * HQ_BATCH_LANE_FROM_FILES, which wins.
+   */
+  batchLaneFromFiles: number | null;
+  /**
+   * CA4 (Muhammed's ruling of 10 Dec: "Off; on per Brain by contract"): the slugs of the Brains that may use the batch
+   * door, whose contract allows 29 days of storage at the provider (test Brains and our own may). Empty as shipped:
+   * the off switch. A Brain not on it never batches, whatever its drop's size. config/search.yaml batch_brains, or
+   * HQ_BATCH_BRAINS (slugs split by commas), which wins.
+   */
+  batchBrains: readonly string[];
+  /**
    * Task S20 (m1, off): the small model (job "sort") writes a two-sentence made-up answer in Turkish; search treats it as one
    * more rewrite (one more meaning list, one more word list, same weights). Its instructions are `madeUpPrompt`, read from
    * config/made-up-answer.txt only while this is true. Needs `meaning`.
@@ -100,9 +113,28 @@ export const PLAIN_SEARCH: SearchConfig = {
   questionSplit: false,
   readerEndDates: false,
   groupProposals: false,
+  batchLaneFromFiles: null,
+  batchBrains: [],
   madeUpAnswer: false,
   neighbours: 0,
   facts: DEFAULT_MIX,
   passages: DEFAULT_MIX,
   secondSort: { mode: "off", depth: 100, cutChars: 0 },
 };
+
+/**
+ * CA4: whether a source's Reader calls go through the batch door: only when its Brain is on the list (its contract
+ * allows 29 days of storage at the provider) and its drop has more files than the setting. A Brain not on the list,
+ * a source with no drop, or a drop with no count goes the normal way.
+ */
+export function byBatchDoor(
+  setting: Pick<SearchConfig, "batchLaneFromFiles" | "batchBrains">,
+  source: { brainSlug: string | null | undefined; dropFiles: number | null | undefined },
+): boolean {
+  const { brainSlug, dropFiles } = source;
+  if (brainSlug === null || brainSlug === undefined || !setting.batchBrains.includes(brainSlug))
+    return false;
+  if (setting.batchLaneFromFiles === null || dropFiles === null || dropFiles === undefined)
+    return false;
+  return dropFiles > setting.batchLaneFromFiles;
+}

@@ -46,8 +46,16 @@ const OFF = (v: unknown) => v === false || v === 0;
  * the answer call came back; nothing it does is sent, and its count is not among the steps the guard records.
  * groupProposals: task B5, on since W6. It acts only in the Reader (a hint row after a fact is written) and the Matcher
  * (a proposal); the Ask path the recording holds never reads it, so the recording still matches request for request.
+ * batchLaneFromFiles, batchBrains: CA4, the batch door. Only the Reader reads them, and only for a Brain on batchBrains
+ * (empty on main: the off switch); the Ask path never reads them.
  */
-const KEPT_ON = new Set(["quoteFallback", "noSayEmpty", "groupProposals"]);
+const KEPT_ON = new Set([
+  "quoteFallback",
+  "noSayEmpty",
+  "groupProposals",
+  "batchLaneFromFiles",
+  "batchBrains",
+]);
 
 /**
  * Switches a judge kept that DO change what is sent. Each names its one known difference, as a change to the

@@ -24,6 +24,8 @@ export const OWN_DATABASE = [
   "test/db/model-reader-speed.test.ts",
   "test/db/model-sorter.test.ts",
   "test/db/model-duzeltici.test.ts",
+  // CA4: the batch door, with its own route, price and cap.
+  "test/db/model-batch.test.ts",
   "test/db/close.test.ts",
   "test/db/hold-level3.test.ts",
   "test/db/file-level.test.ts",

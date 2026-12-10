@@ -441,6 +441,28 @@ Every cap counts spent plus held, so calls at the same moment cannot pass a cap 
 
 A model step carries the id of its call in `run_step.call_id`. The wrapper makes one id per call. A task has at most one step per call id, and the database refuses a second one. So when the answer to a step's commit is lost and the wrapper writes it again, the second write is skipped: it adds no cost to `spent_usd` and takes no hold from `held_usd`. Only the access service writes `call_id`. Every other step, and every step written before migration 0005, has none.
 
+**The batch door (contract list 4, CA4, migration 0048).** A request sent through the provider's batch door is out for up to 24 hours. Its hold stays in `held_usd` as for any call, and it has a row of its own in `model_batch`, written right after its hold and before it can leave:
+
+| Column | What it means |
+|---|---|
+| `id` | The call's id: the step's `call_id`, and the request's `custom_id` at the provider |
+| `task_id`, `target`, `model`, `worker_version` | The task that asked, what it worked on (never content), the routed model, the card's version |
+| `hold_usd`, `swept_up_to` | The worst case it holds, and the sweep's last release of that task when it was held, so its step takes back only its own hold |
+| `request_sha256` | The hash of the masked request. Never the request: the request lives only in the memory of the process that sends it |
+| `batch_key`, `provider_batch_id` | Our key of the send it went in, and the provider's batch id once the provider has it |
+| `state` | `gathering` (held, waiting to leave), `sending`, `open`, then one end: `succeeded`, `errored`, `expired`, `canceled` (the provider's result types), `maybe_billed` (the send's answer was lost, or no result came for it), `not_sent` |
+| `told_at` | A failed end was told to the task that asked; its next ask sends the request again, as a new call |
+| `created_at`, `sending_at`, `sent_at`, `checked_at`, `ended_at` | When it was held, when its send began, when the provider had it, when it was last looked at the provider, and when it ended |
+
+- **Sent once.** A task that asks again for the same target finds its row. While the row is out, nothing is sent again, by batch or the normal way. A runner that starts again finds every row, so a request is never paid twice. The database holds it too: one row out at most for each task and target (the unique index `model_batch_one_out`, probe p612), so a second runner's row is refused and that runner waits. A send that is slow is not counted lost: its rows stay the sending process's until the provider answers, and a row still `sending` is counted lost only 30 minutes after its send began, three times the longest a send may take.
+- **Settled once.** A request's row moves to its end and its step is written, with its call id, in one piece of work (Money rule 4 in `events.md` says what each end costs). Each row has its shape, held by a check (`MODEL_BATCH_STATES`, probes p610 to p612).
+- **No Brain text.** The row holds ids, a hash and money. It has no `brain_id` (its task has one) and is not sealed. Only the access service reads and writes it (`hq_app`: select, insert, update). The record service, a share link and `hq_maint` get nothing. Nobody deletes a row.
+- **Replies.** A reply is kept only in the memory of the loop process until its task reads it, masked. After a restart it is downloaded again from the provider, once for each batch. Memory keeps at most 20,000 replies; past that the oldest batch's go and are downloaded again if asked. A reply that cannot be read now leaves its task waiting, not failed. It is never stored.
+- **Off still settles.** A loop process whose provider has batches always looks at the requests still out and settles them, even when no Brain is on the list. A Brain taken off the list never sends by batch again, but what it has out is still read.
+- **The price.** `model_price.batch_percent` (0048): the batch door's price as a share of every price of the row, 50 = half, from the provider's price page with its date (`config/models.yaml`). Empty: the model has no batch price, and its calls go the normal way. Above 0 and at most 100 (probe p613).
+- **When it pays.** Only for big drops. Measured on 300 small invented files (11 Dec 2026): the batch lane wrote every Reader fact 14 minutes after the files were kept and finished every step at 20 minutes, against about 2.5 minutes on the normal lane. It is for drops where the key's rate limit bites (5,000 files were projected at 5.5 hours on the normal lane).
+- **29 days at the provider.** Provider batches are not zero-data-retention eligible: the provider keeps a batch's results 29 days (source https://platform.claude.com/docs/en/build-with-claude/batch-processing, read 2026-12-10). So the batch door is **off**, and on only per Brain (Muhammed's ruling of 10 Dec 2026, "Off; on per Brain by contract"): a Brain may use it only when its customer's contract allows 29 days of storage at the provider. Test Brains and our own Brain may. The list is `batch_brains` in `config/search.yaml` (Brain slugs), **empty in the repository**; a paid run names its test Brain in `HQ_BATCH_BRAINS`. A drop is read through the batch door only when its Brain is on the list **and** it has more files than `batch_lane_from_files`. A Brain not on the list never batches, whatever its drop's size. Only the Reader uses the batch door today.
+
 `held_usd` came with migration 0004, and task A1c moved the holds there. Each column means only what the table says. A screen that shows what a run or a month cost sums `run_step.cost_usd`, never `spent_usd` (`events.md`).
 
 ## Levels
@@ -548,6 +570,7 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `worker_switch`, `worker_card` | reads the switch and the `current` card of its own two workers, so it can honour a pause. Not who wrote a card. Changes neither | everything |
 | `queue_item` | adds `sort` items that are open and undecided, for the Brain it named or for none. An item may name a record of that Brain, and no claim | everything |
 | share links | nothing | reads and writes; makes the code's hash and the link's report; extends a link only through `share_extend()`, and has update on `revoked_at`, `sections`, `allow_flags`, `allow_answers` and `report_id` only: never `expires_at`, `tries`, `locked_at`, the hashes, `brain_id`, `id` or the creation (a guest reads and counts only through the share functions) |
+| `model_batch` (0048) | nothing. It cannot read it | reads, adds and moves a request to its end. Never deletes. Only the money wrapper writes it |
 | people, sessions, budgets, prices, audit, all other tables | nothing | reads and writes |
 
 ### Keys in `record.meta`

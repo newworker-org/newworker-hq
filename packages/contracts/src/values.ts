@@ -383,6 +383,22 @@ export const RUN_STEP_VERBS = [
 ] as const;
 
 export const WORKER_BEAT_STATES = ["working", "waiting", "idle"] as const;
+/**
+ * A request sent by the batch door (0048, contract list 4, CA4). The first three are still out; the rest are its end:
+ * the provider's four result types, "maybe_billed" (the send's answer was lost, or no result came for it) and
+ * "not_sent" (it never left).
+ */
+export const MODEL_BATCH_STATES = [
+  "gathering",
+  "sending",
+  "open",
+  "succeeded",
+  "errored",
+  "expired",
+  "canceled",
+  "maybe_billed",
+  "not_sent",
+] as const;
 export const WORKER_CARD_STATUSES = ["draft", "waiting", "current", "rejected", "retired"] as const;
 
 /** From docs/contracts/events.md. A worker's card names one of these, never a model. */
@@ -615,6 +631,7 @@ export type RunStepKind = (typeof RUN_STEP_KINDS)[number];
 export type RunStepState = (typeof RUN_STEP_STATES)[number];
 export type RunStepVerb = (typeof RUN_STEP_VERBS)[number];
 export type WorkerBeatState = (typeof WORKER_BEAT_STATES)[number];
+export type ModelBatchState = (typeof MODEL_BATCH_STATES)[number];
 export type WorkerCardStatus = (typeof WORKER_CARD_STATUSES)[number];
 export type RoutingJob = (typeof ROUTING_JOBS)[number];
 export type BudgetScope = (typeof BUDGET_SCOPES)[number] | `team:${string}`;
@@ -685,6 +702,7 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "measure_result.kind": MEASURE_KINDS,
   "measure_result.started_how": MEASURE_STARTS,
   "measure_result.verdict": MEASURE_VERDICTS,
+  "model_batch.state": MODEL_BATCH_STATES,
   "measure_result.decision": MEASURE_DECISIONS,
   "section.color": SECTION_COLORS,
   "brain_section.color": DATA_COLORS,

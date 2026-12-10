@@ -70,6 +70,7 @@
 
 import { ROUTING_JOBS, type RoutingJob } from "@hq/contracts";
 import {
+  type BatchRow,
   type Data,
   type Hold,
   type MonthWindow,
@@ -84,11 +85,13 @@ import {
 } from "../data/index.js";
 import type { RoundRoot } from "../data/rounds.js";
 import type { Cards, Clock, WorkerCard } from "../platform/types.js";
+import type { BatchLane } from "./batch.js";
 import { brainMonthOf } from "./brain-month.js";
 import { MaskFull, maskRequest, unmaskReply } from "./mask.js";
 import {
   attoToUsd,
   type BilledTokens,
+  batchPriceOf,
   type CacheUse,
   costOf,
   leastWorstCase,
@@ -117,6 +120,8 @@ export const withMargin = (counted: number) =>
   counted + Math.ceil((counted * COUNT_MARGIN_PERCENT) / 100);
 /** The error of a call held back because it holds too many values of one kind to mask. */
 const HELD_BACK_MODEL = "held back: too many personal values in one call";
+/** How long the provider keeps a batch's results (its batch page, read 2026-12-10): 29 days. */
+const RESULTS_KEPT_MS = 29 * 24 * 60 * 60 * 1000;
 /** The error of a call held back because its Brain holds level 3 text back. */
 const HELD_BACK_LEVEL3 = "held back: this Brain holds level 3 text back";
 /**
@@ -142,7 +147,14 @@ export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export type Ask = {
   job: RoutingJob;
-  task: { id: string; brainId: string | null; worker: string; round?: RoundRoot | null };
+  task: {
+    id: string;
+    brainId: string | null;
+    worker: string;
+    round?: RoundRoot | null;
+    /** The take of the runner that asks (task.attempts). The batch door's answer goes only to that take. */
+    attempts?: number;
+  };
   /** What the call works on: an address, a file name, a thing. Never content. */
   target?: string | null;
   system?: ModelRequest["system"];
@@ -245,7 +257,18 @@ export type ModelDeps = {
    * Node code that builds the wrapper: readMonthZone in ./month-zone.ts). Left out: UTC.
    */
   monthZone?: string;
+  /**
+   * The batch door (CA4; ./batch.ts): one lane for the whole loop process, shared by every task. Left out: askInBatch
+   * asks the normal way.
+   */
+  lane?: BatchLane;
 };
+
+/**
+ * A call that went to the batch door and is out (CA4): its hold is in, its row says where it is. The task asks again
+ * later with the same request, and gets its answer when the batch has ended.
+ */
+export type Queued = { queued: true; callId: string };
 
 /** The error of a call the loop's stop cut after it was sent. No status: the wrapper costs it at its hold. */
 export class CallCut extends Error {
@@ -594,6 +617,147 @@ export function createModel(deps: ModelDeps) {
     return (await guarded(input.task.id, () => askOnce(asked, input))) as PricedAnswer<T>;
   }
 
+  /**
+   * One call through the batch door (CA4), for a task that may wait: the same caps, mask, count and hold as ask, at
+   * the batch price. The first ask of a target sends it and answers Queued. Each later ask of the same target finds
+   * its row (model_batch): still out, Queued again (and the lane looks at the provider); ended, its answer, as ask
+   * would give it. So a task taken again never sends a request a second time while one is out. A failed end is told
+   * once; the next ask of the target sends it again, as a new call. With no lane, no target, a Brain the lane does not
+   * send for (config/search.yaml, batch_brains), or a model with no batch price, it is ask, once nothing is out.
+   */
+  async function askInBatch(input: Ask): Promise<Answer | Queued> {
+    const lane = deps.lane;
+    const target = cut(input.target ?? null);
+    if (lane === undefined || target === null || target === "") return ask(input);
+    const waiting = await fromBatch(input);
+    if (waiting !== null) return waiting;
+    if (input.task.brainId === null || !lane.mayBatch(input.task.brainId)) return ask(input);
+    return (await guarded(input.task.id, () => askOnce(input, undefined, lane))) as Answer | Queued;
+  }
+
+  /**
+   * What the batch door has for this target, sending nothing: Queued while its request is out (the lane looks at the
+   * provider first), the answer of an ended request not yet told, or null when there is none. A caller that would send
+   * the normal way asks this first, so a request is never sent again while it is out, even when the lane no longer
+   * sends for this Brain.
+   */
+  async function fromBatch(input: Ask): Promise<Answer | Queued | null> {
+    const lane = deps.lane;
+    const target = cut(input.target ?? null);
+    if (lane === undefined || target === null || target === "") return null;
+    const latest = () => data.modelBatch.latestOf(input.task.id, target);
+    let row = await latest();
+    if (row !== null && OUT.has(row.state)) {
+      await lane
+        .poll()
+        .catch((cause: unknown) => log(`the batch lane's look failed: ${errorText(cause)}`));
+      row = await latest();
+    }
+    if (row === null) return null;
+    if (OUT.has(row.state)) return { queued: true, callId: row.id };
+    if (row.told_at !== null) return null;
+    return endedAnswer(input, row);
+  }
+
+  /**
+   * The answer of an ended request, or null when it was told already (another runner told it first). Queued when its
+   * reply cannot be read now: the task asks again later. Nothing is told to a task that no longer runs for this take,
+   * and a Brain that holds level 3 back now gets its held-back answer, not the reply.
+   */
+  async function endedAnswer(input: Ask, row: BatchRow): Promise<Answer | Queued | null> {
+    const gate = await data.modelBatch.gateOf(row.task_id);
+    if (gate === null) throw new Error(`there is no task ${row.task_id}`);
+    if (gate.state !== "running") {
+      return {
+        ok: false,
+        why: "task_not_running",
+        reason: `the task is ${gate.state}`,
+        step: null,
+      };
+    }
+    if (input.task.attempts !== undefined && gate.attempts !== input.task.attempts) {
+      return {
+        ok: false,
+        why: "task_not_running",
+        reason: "the task is no longer this runner's",
+        step: null,
+      };
+    }
+    const written = await data.modelBatch.stepOfRequest(row);
+    if (written === null) throw new Error(`request ${row.id} ended with no step`);
+    // The Brain holds level 3 back now: a reply that came back is kept at the provider, untold, and the task waits.
+    // When the switch is lifted, the task reads it, so nothing is sent and paid again.
+    if (row.state === "succeeded" && gate.hold_level3 && levelOf(input.level) >= 3) {
+      log(`batch request for task ${row.task_id} waits: ${HELD_BACK_LEVEL3}`);
+      return { queued: true, callId: row.id };
+    }
+    const failed = async (words: string, billed: boolean): Promise<Answer | null> => {
+      if (!(await data.modelBatch.markTold(row.id))) return null;
+      log(`batch request for task ${row.task_id} ended ${row.state}: ${words}`);
+      return {
+        ok: false,
+        why: "failed",
+        reason: words,
+        step: written.step,
+        unbilled: !billed,
+        status: null,
+        fault: {
+          status: null,
+          type: null,
+          code: null,
+          name: "BatchEnd",
+          message: words,
+          under: null,
+        },
+      };
+    };
+    if (row.state !== "succeeded") {
+      const words =
+        row.state === "expired"
+          ? "the batch door timed out: the request expired before it was read"
+          : row.state === "maybe_billed"
+            ? "the batch's answer was lost; it may have been billed"
+            : row.state === "not_sent"
+              ? "the request was not sent"
+              : `the batch door ended it ${row.state}`;
+      return failed(words, row.state === "maybe_billed");
+    }
+    // The same request, masked again: the same text gives the same placeholders, so the reply can be put back. A
+    // request that changed while it was out (the source, the round's questions) cannot take this reply.
+    let back: Map<string, string>;
+    try {
+      const masked = maskRequest(requestOf(input, row.model));
+      if ((await requestHash(masked.request)) !== row.request_sha256) {
+        return failed("the request changed while it was out; it is asked again", true);
+      }
+      back = masked.back;
+    } catch (cause) {
+      if (!(cause instanceof MaskFull)) throw cause;
+      return failed(HELD_BACK_MODEL, true);
+    }
+    const reply = deps.lane ? await deps.lane.replyOf(row) : null;
+    if (reply === null) {
+      // The provider keeps results 29 days: past that, the reply is gone for good and the task is told so.
+      const ended = row.ended_at ?? row.created_at;
+      if (clock.now().getTime() - ended.getTime() > RESULTS_KEPT_MS) {
+        return failed(
+          "the batch's result for this request is no longer kept by the provider",
+          true,
+        );
+      }
+      return { queued: true, callId: row.id };
+    }
+    // A reply is handed to its task once and marked told: a reply the task cannot use (not the form it wants) is not
+    // handed again on every take, each followed by a paid second try.
+    if (!(await data.modelBatch.markTold(row.id))) return null;
+    return {
+      ok: true,
+      message: unmaskReply(reply, back),
+      costUsd: written.costUsd,
+      step: written.step,
+    };
+  }
+
   // Every ask and priced call of this wrapper until it has ended, its step written (ended()).
   const going = new Set<Promise<unknown>>();
 
@@ -620,7 +784,8 @@ export function createModel(deps: ModelDeps) {
   async function askOnce(
     input: Ask,
     priced?: PricedAsk<unknown>,
-  ): Promise<Answer | PricedAnswer<unknown>> {
+    lane?: BatchLane,
+  ): Promise<Answer | PricedAnswer<unknown> | Queued> {
     if (!(ROUTING_JOBS as readonly string[]).includes(input.job)) {
       throw new Error(`"${input.job}" is not a job (events.md, "Routing")`);
     }
@@ -740,11 +905,18 @@ export function createModel(deps: ModelDeps) {
     if (priced === undefined && plan.model === null) {
       return refuse("no_route", `no model is routed for the job "${input.job}"`, {});
     }
-    const price: PriceRow | null = plan.price;
-    if (priced === undefined && price === null) {
+    const routed: PriceRow | null = plan.price;
+    if (priced === undefined && routed === null) {
       return refuse("no_price", `model_price has no price for ${plan.model} on ${day}`, {});
     }
     const serverTools = input.serverTools ?? [];
+    // CA4: the batch door, when the caller asked for it and the model has a batch price on this day; else the normal
+    // way. Its caps, its hold and its step are at the batch price. No server tools by batch.
+    const byBatch =
+      lane !== undefined && priced === undefined && routed !== null && serverTools.length === 0
+        ? batchPriceOf(routed)
+        : null;
+    const price: PriceRow | null = byBatch ?? routed;
     let searches = 0;
     for (const tool of serverTools) {
       const uses = (tool as { max_uses?: unknown }).max_uses;
@@ -945,16 +1117,7 @@ export function createModel(deps: ModelDeps) {
     let back: Map<string, string>;
     let request: ModelRequest;
     try {
-      const masked = maskRequest({
-        model: plan.model ?? "",
-        max_tokens: input.maxTokens,
-        messages: input.messages,
-        ...(input.system === undefined ? {} : { system: input.system }),
-        ...(input.tools === undefined && input.serverTools === undefined
-          ? {}
-          : { tools: [...(input.tools ?? []), ...(input.serverTools ?? [])] }),
-        ...(input.effort === undefined ? {} : { output_config: { effort: input.effort } }),
-      });
+      const masked = maskRequest(requestOf(input, plan.model ?? ""));
       request = masked.request;
       back = masked.back;
     } catch (cause) {
@@ -1078,6 +1241,7 @@ export function createModel(deps: ModelDeps) {
     // The loop stopped while this call was made ready: it is not sent, and its hold goes at 0.
     if (deps.signal?.aborted) return notSent();
     if (priced !== undefined) return pricedCall(priced);
+    if (byBatch !== null && lane !== undefined) return toBatch(lane);
     let reply: ModelReply;
     try {
       reply = await orCut(provider.create(request, deps.signal), deps.signal);
@@ -1113,6 +1277,73 @@ export function createModel(deps: ModelDeps) {
         `a reply that could not be read, priced at its worst case of $${held}`,
       );
       throw cause;
+    }
+
+    /**
+     * CA4: the request is held; its row is written before it can leave, then the lane sends it with others. If the
+     * row cannot be written, nothing is sent and its hold goes at 0.
+     */
+    async function toBatch(door: BatchLane): Promise<Answer | Queued> {
+      let added: boolean;
+      try {
+        added = await data.modelBatch.addRequest({
+          id: callId,
+          taskId,
+          target: cut(input.target ?? null) ?? "",
+          model: plan.model ?? "",
+          workerVersion: card?.version ?? null,
+          hold,
+          requestSha256: await requestHash(request),
+        });
+      } catch (cause) {
+        const reason = `not sent: its batch row could not be written (${errorText(cause)})`;
+        log(`model call for task ${taskId} ${reason}`);
+        const step = await record(
+          {
+            ...base,
+            callId,
+            kind: "model",
+            verb: input.verb ?? "asked",
+            state: "skipped",
+            costUsd: "0",
+            ms: 0,
+            error: cut(reason),
+            message: null,
+            at: clock.now(),
+          },
+          hold,
+          `nothing: ${reason}`,
+        );
+        return { ok: false, why: "failed", reason, step, unbilled: true, status: null };
+      }
+      if (!added) {
+        // Another runner has this target's request out (model_batch_one_out): this one is not sent, its hold goes at 0,
+        // and the task waits for the one that is out.
+        const target = cut(input.target ?? null) ?? "";
+        const reason = "not sent: another runner has this request out at the batch door";
+        log(`model call for task ${taskId} ${reason}`);
+        await record(
+          {
+            ...base,
+            callId,
+            kind: "model",
+            verb: input.verb ?? "asked",
+            state: "skipped",
+            costUsd: "0",
+            ms: 0,
+            error: cut(reason),
+            message: null,
+            at: clock.now(),
+          },
+          hold,
+          `nothing: ${reason}`,
+        );
+        const out = await data.modelBatch.latestOf(taskId, target);
+        return { queued: true, callId: out?.id ?? callId };
+      }
+      door.add(callId, request, plan.model ?? "");
+      log(`model call for task ${taskId} held for the batch door: $${held}`);
+      return { queued: true, callId };
     }
 
     /** A call the loop's stop reached before it was sent: one step at 0, and its hold goes. */
@@ -1358,7 +1589,34 @@ export function createModel(deps: ModelDeps) {
     );
   }
 
-  return { ask, callPriced, heldBack, ended };
+  return { ask, askInBatch, fromBatch, callPriced, heldBack, ended };
+}
+
+/**
+ * The hash of a masked request, as its batch row keeps it: a request built again must be the same to take its reply.
+ * Web Crypto, so this file still runs on a Worker.
+ */
+export async function requestHash(request: ModelRequest): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(request));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** The states of a batch request still out (model_batch, 0048). */
+const OUT = new Set(["gathering", "sending", "open"]);
+
+/** The request of an ask, before masking. The batch door builds it again to put a reply's placeholders back. */
+function requestOf(input: Ask, model: string): ModelRequest {
+  return {
+    model,
+    max_tokens: input.maxTokens,
+    messages: input.messages,
+    ...(input.system === undefined ? {} : { system: input.system }),
+    ...(input.tools === undefined && input.serverTools === undefined
+      ? {}
+      : { tools: [...(input.tools ?? []), ...(input.serverTools ?? [])] }),
+    ...(input.effort === undefined ? {} : { output_config: { effort: input.effort } }),
+  };
 }
 
 export type Model = ReturnType<typeof createModel>;

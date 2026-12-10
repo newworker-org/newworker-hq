@@ -2,7 +2,7 @@
 // The model scores each item 0, 1 or 2 with a reason; the sum is made here, never by the model
 // (docs/contracts/worker.md, "The card"; method of HealthBench and MT-Bench, see the brief).
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { GRADE_WHY_MAX, gradeScores } from "@hq/contracts";
 import type { z } from "zod";
 import type { CardRubric } from "./card.js";
@@ -33,6 +33,20 @@ export const passedAt = (rubric: CardRubric, total: number): boolean => total >=
 const FENCE_LETTERS = "abcdefghijklmnop";
 export const newFence = (): string =>
   randomBytes(12)
+    .toString("hex")
+    .replace(/[0-9a-f]/g, (c) => FENCE_LETTERS[Number.parseInt(c, 16)] as string);
+
+/**
+ * CA4: a fence word that is the same each time it is made from the same seed, for a request that is built again
+ * later (the batch door puts a reply's placeholders back by building its request again, and checks it is the same).
+ * The seed holds the task's id, a random uuid made after the source was written and never sent to the model, so the
+ * source still cannot know the word. The same letters as newFence.
+ */
+export const fenceFrom = (seed: string): string =>
+  createHash("sha256")
+    .update(`hq-fence:${seed}`)
+    .digest()
+    .subarray(0, 12)
     .toString("hex")
     .replace(/[0-9a-f]/g, (c) => FENCE_LETTERS[Number.parseInt(c, 16)] as string);
 

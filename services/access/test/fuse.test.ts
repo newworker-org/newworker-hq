@@ -141,6 +141,9 @@ describe("config/search.yaml", () => {
       questionSplit: false,
       readerEndDates: false,
       groupProposals: false,
+      // CA4: no batch door when the file names none.
+      batchLaneFromFiles: null,
+      batchBrains: [],
       madeUpAnswer: false,
       neighbours: 0,
       facts: { wordWeight: 0.25, k: 20 },
