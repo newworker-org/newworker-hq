@@ -933,7 +933,8 @@ export const brainPackage = z.object({
 export const packageLift = z.object({
   id: uuid,
   brain_id: uuid,
-  month: dateOnly.refine((d) => d.endsWith("-01"), "the first day of a month"),
+  // The first day of a month: held by the database (package_lift_month).
+  month: dateOnly,
   amount_usd: numeric.pipe(z.number().positive()),
   reason: text.refine((r) => r.trim().length >= 1 && r.trim().length <= 500, "1 to 500 letters"),
   created_by: uuid,
