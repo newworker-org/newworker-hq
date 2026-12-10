@@ -145,6 +145,23 @@ export const MEASURE_STARTS = ["hand", "change", "schedule"] as const;
 export const MEASURE_VERDICTS = ["keep", "drop", "needs_yes"] as const;
 /** 0032. A person's answer to a needs_yes result. */
 export const MEASURE_DECISIONS = ["yes", "no"] as const;
+/** 0036. The parts of the house that write a beat on every round: the worker loop and the file reader. */
+export const HOUSE_PARTS = ["loop", "reader"] as const;
+/**
+ * 0036. The codes of the "Şimdi" alarms (page 7, step 4d). Alarm 1: loop_silent, work_untaken, reader_silent.
+ * Alarm 2 (the HQ or its database does not answer) lives in the outside watcher only. 3: copy_failed, night_missed.
+ * 4: restore_failed. 5: money_cap. 6: seal_failed. Nothing writes the codes of 3 to 6 yet.
+ */
+export const ALARM_CODES = [
+  "loop_silent",
+  "work_untaken",
+  "reader_silent",
+  "copy_failed",
+  "night_missed",
+  "restore_failed",
+  "money_cap",
+  "seal_failed",
+] as const;
 /** 0017. What a report is about: the whole Brain, a group (a type) or one thing. */
 export const REPORT_SCOPES = ["brain", "group", "thing", "batch"] as const;
 /** 0017. What a worker makes that is not a report. Only the deck in v1. */
@@ -559,6 +576,8 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "measure_result.started_how": MEASURE_STARTS,
   "measure_result.verdict": MEASURE_VERDICTS,
   "measure_result.decision": MEASURE_DECISIONS,
+  "house_beat.part": HOUSE_PARTS,
+  "alarm.code": ALARM_CODES,
   "change_set.kind": CHANGE_SET_KINDS,
   "change_set.state": CHANGE_SET_STATES,
   "change_set_line.action": CHANGE_LINE_ACTIONS,
@@ -749,7 +768,7 @@ export const RECORD_SHEET_FIRST = 500;
 
 // ---------- 0027. Storage (contract PR 3, change 20; esad, 6 Dec 2026) ----------
 /**
- * The most a Brain with no package may keep: 50 GB as esad said it, in decimal bytes. Since 0035 a Brain's open
+ * The most a Brain with no package may keep: 50 GB as esad said it, in decimal bytes. Since 0038 a Brain's open
  * package holds its own storage (`package.storage_bytes`); this is only the default, the same number as
  * `default_storage_bytes` in config/packages.yaml (a test holds them equal). A hard stop for new files (`409 storage_full`).
  */
@@ -773,7 +792,7 @@ export const storageLevel = (
       ? "warn"
       : "ok";
 
-// ---------- 0035. A Brain's package and its lifts (S3-10) ----------
+// ---------- 0038. A Brain's package and its lifts (S3-10) ----------
 /** A lift's reason: one line, at most this many letters. */
 export const PACKAGE_LIFT_REASON_MAX = 500;
 /** The paper a package comes from (a file name or a reference): at most this many letters. */

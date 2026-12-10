@@ -93,6 +93,9 @@ Log = Callable[[str], None]
 T = TypeVar("T")
 
 _TARGET_MAX = 200
+# The house beat (0036): once a minute. The health check calls a part silent after 15 minutes
+# without one.
+HOUSE_BEAT_SECONDS = 60.0
 _STEP_STATE: dict[str, StepState] = {
     "parsed": "ok",
     "needs_ocr": "skipped",
@@ -189,10 +192,29 @@ class Runner:
 
     async def run_forever(self, stop: asyncio.Event) -> None:
         """Takes tasks until `stop` is set. A task under way when it is set is given back."""
+        beating = asyncio.create_task(self._house_beats(stop))
         try:
             await self._loop(stop)
         finally:
+            beating.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await beating
             await self.raw.drop()  # the runner stops: no raw copy stays on the disk
+
+    async def _house_beats(self, stop: asyncio.Event) -> None:
+        """The house beat (0036), every HOUSE_BEAT_SECONDS while the runner runs, also while it
+        reads a long file. A beat that cannot be written is logged: the health check then says the
+        reader is silent."""
+        while not stop.is_set():
+            await self._house_beat(took=False)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), HOUSE_BEAT_SECONDS)
+
+    async def _house_beat(self, took: bool) -> None:
+        try:
+            await self.data.house_beat(took)
+        except Exception as error:  # a lost beat must not stop the reading
+            self.log(f"the reader's house beat was not written: {type(error).__name__}: {error}")
 
     async def _loop(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
@@ -220,6 +242,7 @@ class Runner:
         if task is None:
             return False
         self.log(f"took {task.worker} task {task.id} (take {task.attempts})")
+        await self._house_beat(took=True)
         try:
             await self._do(task)
         except LeaseLost as lost:

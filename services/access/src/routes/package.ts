@@ -1,4 +1,4 @@
-// A Brain's package and its lifts (api.md, "A Brain's package"; migration 0035). Reading is for anyone signed in;
+// A Brain's package and its lifts (api.md, "A Brain's package"; migration 0038). Reading is for anyone signed in;
 // writing a package and adding a lift are for founders only. The shapes are in packages/contracts (api.ts).
 
 import type { PersonRole } from "@hq/contracts";

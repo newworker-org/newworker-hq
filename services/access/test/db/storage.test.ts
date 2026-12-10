@@ -368,7 +368,7 @@ describe("two keeps at the same moment (the check is made again under the Brain'
     expect(finished.length).toBe(joined);
   });
 
-  // Migration 0035: the Brain's package decides the allowance. A 1 GB package with 1 GB minus 5 bytes kept.
+  // Migration 0038: the Brain's package decides the allowance. A 1 GB package with 1 GB minus 5 bytes kept.
   const GB = 1_000_000_000;
   async function oneGbPackage() {
     const b = await brain();

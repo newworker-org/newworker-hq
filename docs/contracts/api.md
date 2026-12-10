@@ -428,7 +428,7 @@ Contract PR 4, written by task C13. The owner's yes: esad, 8 Dec 2026, "yes on t
 | `approve` with `points_at.type = 'report'` and `payload { report_id }` (`roomReportPayload`; W6 need 6) | `approve`, `dismiss` | approve: the room report is frozen (`frozen = true`), then `p0-dis-beyin` is ticked by the system. A linked fact that is no longer room-safe makes the database refuse the freeze: `409 room_report_stale`, and the item stays open. dismiss: the report stays unfrozen and is never given to a link; no reason is asked |
 | `approve` with `points_at.type = 'record'` (`points_at.id` is the round's most cited record of that host) and `payload { site: <host> }` (`siteItemPayload`; R4), title "Bu site bu şirketin mi?" | `approve`, `dismiss` | approve: the card's `Web sitesi` field is written with the host and state `confirmed`, so the site's facts count as given. dismiss: nothing changes; the site stays unconfirmed and no second item is made for that host. Made by `research-close` once a round at most, for the one unconfirmed host most cited by its sample, when the card has no `Web sitesi` |
 
-## A Brain's package (migration 0035; sitting 3, tasks S3-10 and S3-11)
+## A Brain's package (migration 0038; sitting 3, tasks S3-10 and S3-11)
 
 The owner's yes: contract lines 16 and 21 of 10 Dec 2026. The shapes are in `packages/contracts/src/api.ts` (`packageReply`, `packageBody`, `liftBody`, `liftReply`). The tables are in `data.md`, "A Brain's package".
 

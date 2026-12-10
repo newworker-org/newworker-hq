@@ -101,6 +101,7 @@ import {
   readReport,
   writeGrade,
 } from "./grades.js";
+import { houseCheck, writeLoopBeat } from "./house.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
 import { extraPassages, linksSeenBy } from "./links.js";
 import { replaceWordPassages, scanRecords } from "./links-scan.js";
@@ -798,7 +799,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The storage in force: the open package's, or STORAGE_ALLOWANCE_BYTES (data/package.ts). */
     storageAllowance: (brainId: string) => work(pool, (tx) => storageAllowance(tx, brainId)),
 
-    // ---------- a Brain's package and its lifts (migration 0035) ----------
+    // ---------- a Brain's package and its lifts (migration 0038) ----------
     /** GET package: the open package, the storage in force, this UTC month and its lifts. */
     packageNow: (brainId: string, now: Date) => work(pool, (tx) => packageNow(tx, brainId, now)),
     /** PUT package: a new open package; the old one closes in the same transaction. One audit line. */
@@ -1280,6 +1281,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     brainsForDrift: () => work(pool, (tx) => brainsForDrift(tx)),
     /** Counts and times of the worker loop and the queues (pnpm loop:status). No name, no text. */
     loopStatus: () => work(pool, (tx) => loopStatus(tx)),
+    /** The loop's house beat (0036), on every tick. `took`: this tick took a task. */
+    writeLoopBeat: (took: boolean) => work(pool, (tx) => writeLoopBeat(tx, took)),
+    /** Alarm 1 by the database's clock, with the alarm log kept in step (GET /api/health). Codes only. */
+    houseCheck: (judge: boolean) => work(pool, (tx) => houseCheck(tx, judge)),
     /** The answer, its facts and the gap, and the step that says so: all or none, once per task. */
     writeAnswer: (
       brainId: string,

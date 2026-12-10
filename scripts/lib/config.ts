@@ -97,7 +97,7 @@ const budgetsSchema = z
     }
   });
 
-// config/packages.yaml (migration 0035): the starting numbers of a package. Every package says whether its
+// config/packages.yaml (migration 0038): the starting numbers of a package. Every package says whether its
 // numbers are still placeholders. `own` names the package the seed gives our own Brain.
 const packageSchema = z
   .strictObject({

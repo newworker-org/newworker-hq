@@ -202,7 +202,13 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((ended_at >= started_at))",
     "CHECK ((jsonb_typeof(counts) = 'object'::text))",
   ],
-  // 0035. mirrored by brainPackage in tables.ts: money never below zero, the Ask reserve within the month, storage above
+  // 0036. mirrored by alarm.seen (int.min(1)); the times in order are written by the health check and held here
+  alarm: [
+    "CHECK (((closed_at IS NULL) OR (closed_at >= last_seen_at)))",
+    "CHECK ((last_seen_at >= opened_at))",
+    "CHECK ((seen >= 1))",
+  ],
+  // 0038. mirrored by brainPackage in tables.ts: money never below zero, the Ask reserve within the month, storage above
   // zero, counts never below zero, the end after the start, a paper of 1 to 500 letters.
   package: [
     "CHECK (((ask_reserve_usd >= (0)::numeric) AND (ask_reserve_usd <= month_usd)))",
@@ -215,7 +221,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((storage_bytes > 0))",
     "CHECK ((teams >= 0))",
   ],
-  // 0035. mirrored by packageLift in tables.ts: above zero, the first day of a month, a reason of 1 to 500 letters.
+  // 0038. mirrored by packageLift in tables.ts: above zero, the first day of a month, a reason of 1 to 500 letters.
   package_lift: [
     "CHECK (((amount_usd > (0)::numeric) AND (amount_usd < 'Infinity'::numeric)))",
     "CHECK (((char_length(btrim(reason)) >= 1) AND (char_length(btrim(reason)) <= 500)))",

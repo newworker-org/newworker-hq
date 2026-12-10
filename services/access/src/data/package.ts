@@ -1,4 +1,4 @@
-// A Brain's package and its lifts (migration 0035; api.md, "A Brain's package"). Every function takes the Brain's
+// A Brain's package and its lifts (migration 0038; api.md, "A Brain's package"). Every function takes the Brain's
 // id and works inside inBrain: both tables are sealed. Parameters only.
 
 import { STORAGE_ALLOWANCE_BYTES } from "@hq/contracts";

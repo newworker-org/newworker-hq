@@ -1,5 +1,5 @@
 set local hq.all_brains = 'on';
--- 0035 (contract yes of 10 Dec, lines 16 and 21; sitting 3, task S3-10): a Brain's package and its lifts.
+-- 0038 (contract yes of 10 Dec, lines 16 and 21; sitting 3, task S3-10): a Brain's package and its lifts.
 --
 -- `package` holds what a customer signed: the work allowance of a month, an allowance per team, the small reserve
 -- that keeps Ask answering, the storage, seats, teams and research rounds, the start and end, and the paper it comes

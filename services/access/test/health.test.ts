@@ -3,10 +3,10 @@ import { expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { devSettings, testPlatform } from "./support/platform.js";
 
-it("GET /api/health says ok, without a sign-in and without asking the database", async () => {
+it("GET /api/health needs no sign-in, asks the database, and says so when the database does not answer", async () => {
   const response = await buildApp(testPlatform()).request("/api/health");
-  expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ ok: true });
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({ ok: false, alarms: ["database"] });
 });
 
 it("a fault answers 500 server_error, without its details, and is logged", async () => {

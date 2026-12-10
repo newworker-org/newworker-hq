@@ -3060,7 +3060,50 @@ select pg_temp.same('p502 the erase right reads and deletes them, a result that 
   pg_temp.maint_works('x', 'measure_result', 3), 'x: ok');
 rollback to savepoint probe_m1;
 
--- 6k-0035. a Brain's package and its lifts (contract yes lines 16 and 21, task S3-10)
+-- 6j-0036. the house beat and the alarm log (contract yes lines 39 and 46; page 7, step 4d)
+savepoint probe_g1;
+select pg_temp.must_work('p503 the access service writes the loop''s beat and the time it last took a task', 'hq_app', '',
+  $q$insert into house_beat (part, at, took_at) values ('loop', now(), now())$q$);
+select pg_temp.must_work('p504 the record service writes the file reader''s beat', 'hq_ingest', '',
+  $q$insert into house_beat (part) values ('reader')$q$);
+insert into house_beat (part) values ('loop'), ('reader');
+select pg_temp.same('p505 each service writes only its own part''s beat', pg_temp.all_fail('x', '42501', 'hq_app', '',
+  array[$q$insert into house_beat (part) values ('reader') on conflict (part) do update set at = now()$q$, 'delete from house_beat']) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '',
+  array[$q$insert into house_beat (part) values ('loop') on conflict (part) do update set at = now()$q$, $q$insert into house_beat (part) values ('loop')$q$]), 'x: ok x: ok');
+select pg_temp.same('p506 the access service reads both beats and changes only the loop''s; the record service changes only the reader''s; a share link reads none',
+  pg_temp.peek('hq_app', '', $q$with c as (update house_beat set at = now() returning part) select (select count(*) from house_beat)::text || ' ' || string_agg(part, ',') from c$q$) || ' ' ||
+  pg_temp.peek('hq_ingest', '', $q$with c as (update house_beat set at = now() returning part) select string_agg(part, ',') from c$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_share', '', 'select count(*) from house_beat', 'good-token'),
+  '2 loop reader x: ok');
+insert into alarm (id, code) values ('00000000-0000-0000-0000-000000000801', 'work_untaken');
+select pg_temp.must_work('p507 the access service opens an alarm', 'hq_app', '',
+  $q$insert into alarm (code) values ('loop_silent')$q$);
+select pg_temp.must_work('p508 the access service sees an open alarm again and closes it', 'hq_app', '',
+  $q$update alarm set seen = seen + 1, last_seen_at = now(), closed_at = now() where id = '00000000-0000-0000-0000-000000000801'$q$);
+select pg_temp.must_fail('p509 at most one open alarm a code', '23505', 'hq_app', '',
+  $q$insert into alarm (code) values ('work_untaken')$q$);
+insert into alarm (code) values ('loop_silent');
+update alarm set closed_at = now() where id = '00000000-0000-0000-0000-000000000801';
+select pg_temp.all_fail('p510 a closed alarm stays closed; an alarm keeps its code and opening; times in order; a known code only', '23514', 'hq_app', '',
+  array[$q$update alarm set seen = seen + 1 where id = '00000000-0000-0000-0000-000000000801'$q$,
+        $q$update alarm set closed_at = null where id = '00000000-0000-0000-0000-000000000801'$q$,
+        $q$update alarm set code = 'money_cap' where code = 'loop_silent'$q$,
+        $q$update alarm set opened_at = now() - interval '1 day' where code = 'loop_silent'$q$,
+        $q$insert into alarm (code, opened_at, last_seen_at) values ('money_cap', now(), now() - interval '1 minute')$q$,
+        $q$insert into alarm (code, seen) values ('money_cap', 0)$q$,
+        $q$insert into alarm (code, last_seen_at, closed_at) values ('money_cap', now(), now() - interval '1 minute')$q$,
+        $q$insert into alarm (code) values ('loop_stopped')$q$,
+        $q$update alarm set seen = 0 where code = 'loop_silent'$q$,
+        $q$update alarm set last_seen_at = opened_at - interval '1 second' where code = 'loop_silent'$q$]);
+select pg_temp.must_fail('p511 the access service never deletes an alarm', '42501', 'hq_app', '',
+  'delete from alarm');
+select pg_temp.same('p512 the record service, a share link and the erase right read no alarm; the erase right no beat either',
+  pg_temp.no_access('x', 'alarm') || ' ' || pg_temp.must_fail('x', '42501', 'hq_maint', '', 'select count(*) from alarm') || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_maint', '', 'select count(*) from house_beat'), 'x: ok x: ok x: ok');
+rollback to savepoint probe_g1;
+
+-- 6k-0038. a Brain's package and its lifts (contract yes lines 16 and 21, task S3-10)
 savepoint probe_s310;
 select set_config('hq.all_brains', 'on', true) as _;
 -- Our own Brain's seeded package and any a test left are set aside, so the counts below are the sample's alone.
@@ -3074,11 +3117,11 @@ insert into package_lift (brain_id, month, amount_usd, reason, created_by) value
   ('00000000-0000-0000-0000-00000000000a', '2026-11-01', 5, 'Örnek lift', '00000000-0000-0000-0000-000000000091'),
   ('00000000-0000-0000-0000-00000000000b', '2026-12-01', 5, 'Örnek lift', '00000000-0000-0000-0000-000000000091');
 select set_config('hq.all_brains', 'off', true) as _;
-select pg_temp.same('p513 a Brain reads its own package and lifts, never another Brain''s, and with no Brain named none',
+select pg_temp.same('p523 a Brain reads its own package and lifts, never another Brain''s, and with no Brain named none',
   pg_temp.own_rows('package') || ' | ' || pg_temp.own_rows('package_lift'), '1 1 0 | 1 2 0');
-select pg_temp.same('p514 the record service and a share link read neither table',
+select pg_temp.same('p524 the record service and a share link read neither table',
   pg_temp.no_access('x', 'package') || ' ' || pg_temp.no_access('x', 'package_lift'), 'x: ok x: ok');
-select pg_temp.must_fail('p515 a Brain has one open package at a time: a second open one is refused', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.must_fail('p525 a Brain has one open package at a time: a second open one is refused', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$insert into package (brain_id, month_usd, storage_bytes, starts_on) values (current_brain(), 10, 1000000000, '2026-12-01')$q$);
 set local role hq_app;
 select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
@@ -3087,18 +3130,18 @@ insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts
   (current_brain(), 30, 3, 3000000000, '2026-12-01', '00000000-0000-0000-0000-000000000091');
 select set_config('probe.s310_a', (select count(*) filter (where ends_on is null) || ' ' || count(*) from package), true) as _;
 reset role;
-select pg_temp.same('p516 the access service closes the open package and adds the next one: one open, two in its history',
+select pg_temp.same('p526 the access service closes the open package and adds the next one: one open, two in its history',
   current_setting('probe.s310_a'), '1 2');
-select pg_temp.all_fail('p517 a closed package is never opened again nor given another end', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.all_fail('p527 a closed package is never opened again nor given another end', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   array[$q$update package set ends_on = null where ends_on is not null$q$,
         $q$update package set ends_on = '2027-01-01' where ends_on is not null$q$]);
-select pg_temp.all_fail('p518 the access service changes nothing else of a package or a lift, and deletes neither', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.all_fail('p528 the access service changes nothing else of a package or a lift, and deletes neither', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   array[$q$update package set month_usd = 99$q$, $q$update package set storage_bytes = 1$q$, 'delete from package',
         $q$update package_lift set amount_usd = 1$q$, 'delete from package_lift']);
-select pg_temp.all_fail('p519 a package or a lift is not written into another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.all_fail('p529 a package or a lift is not written into another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   array[$q$insert into package (brain_id, month_usd, storage_bytes, starts_on, ends_on) values ('00000000-0000-0000-0000-00000000000b', 10, 1000000000, '2026-01-01', '2026-02-01')$q$,
         $q$insert into package_lift (brain_id, month, amount_usd, reason, created_by) values ('00000000-0000-0000-0000-00000000000b', '2026-12-01', 5, 'Örnek', '00000000-0000-0000-0000-000000000091')$q$]);
-select pg_temp.all_fail('p520 amounts never below zero, the Ask reserve within the month, storage above zero, the end after the start, a lift above zero on the first day of a month with a reason', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.all_fail('p530 amounts never below zero, the Ask reserve within the month, storage above zero, the end after the start, a lift above zero on the first day of a month with a reason', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   array[$q$insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on, ends_on) values (current_brain(), 10, 11, 1000000000, '2026-01-01', '2026-02-01')$q$,
         $q$insert into package (brain_id, month_usd, storage_bytes, starts_on, ends_on) values (current_brain(), -1, 1000000000, '2026-01-01', '2026-02-01')$q$,
         $q$insert into package (brain_id, month_usd, per_team_usd, storage_bytes, starts_on, ends_on) values (current_brain(), 10, -1, 1000000000, '2026-01-01', '2026-02-01')$q$,
@@ -3111,10 +3154,10 @@ select pg_temp.all_fail('p520 amounts never below zero, the Ask reserve within t
         $q$insert into package_lift (brain_id, month, amount_usd, reason, created_by) values (current_brain(), '2026-12-01', 0, 'Örnek', '00000000-0000-0000-0000-000000000091')$q$,
         $q$insert into package_lift (brain_id, month, amount_usd, reason, created_by) values (current_brain(), '2026-12-02', 5, 'Örnek', '00000000-0000-0000-0000-000000000091')$q$,
         $q$insert into package_lift (brain_id, month, amount_usd, reason, created_by) values (current_brain(), '2026-12-01', 5, '  ', '00000000-0000-0000-0000-000000000091')$q$]);
-select pg_temp.all_fail('p521 the erase right adds and changes nothing', '42501', 'hq_maint', '',
+select pg_temp.all_fail('p531 the erase right adds and changes nothing', '42501', 'hq_maint', '',
   array[$q$insert into package (brain_id, month_usd, storage_bytes, starts_on) values ('00000000-0000-0000-0000-00000000000c', 10, 1000000000, '2026-12-01')$q$,
         $q$update package_lift set amount_usd = 1$q$]);
-select pg_temp.same('p522 the erase right reads and deletes every Brain''s package and lifts',
+select pg_temp.same('p532 the erase right reads and deletes every Brain''s package and lifts',
   pg_temp.maint_works('x', 'package', 3) || ' ' || pg_temp.maint_works('x', 'package_lift', 3), 'x: ok x: ok');
 rollback to savepoint probe_s310;
 

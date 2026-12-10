@@ -1,4 +1,4 @@
-// A Brain's package and its lifts (api.md, "A Brain's package"; migration 0035; tasks S3-10 and S3-11), against a
+// A Brain's package and its lifts (api.md, "A Brain's package"; migration 0038; tasks S3-10 and S3-11), against a
 // real database signed in as hq_access. The test clock stands on 27 Nov 2026, so "this month" is 2026-11-01.
 
 import { randomUUID } from "node:crypto";

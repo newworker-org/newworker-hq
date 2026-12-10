@@ -133,7 +133,7 @@ export async function seed(
       );
       await refuseHalfDone(client, config);
       // Our own Brain gets the package config/packages.yaml names under "own", once: a package it has
-      // (the file's or one a founder set) is never replaced. package is sealed (0035): the owner names all Brains.
+      // (the file's or one a founder set) is never replaced. package is sealed (0038): the owner names all Brains.
       const own = config.packages.packages[config.packages.own];
       if (!own) throw new Error(`config/packages.yaml: own names no package`);
       await client.query("set local hq.all_brains = 'on'");

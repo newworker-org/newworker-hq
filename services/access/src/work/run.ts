@@ -565,6 +565,16 @@ async function tickWith(
   }
   // A Brain that holds level 3 back says so on the work it keeps waiting, whatever else ran.
   if (!only) await waitNotes(deps, { reason: "held_back", workers: all });
+  // The house beat (0036): every tick of the loop says it is alive, and whether it took a task (or left the work on
+  // purpose: the open run's cap is reached and has its card). GET /api/health reads it. A beat that cannot be written
+  // is logged: a lost beat must not stop the work (the health check then says so).
+  if (!only && options.rounds !== false) {
+    try {
+      await deps.data.writeLoopBeat(taken !== null || reached !== null);
+    } catch (cause) {
+      deps.log(`the loop's house beat was not written: ${String(cause)}`);
+    }
+  }
   if (ran) return ran;
   return reached === null ? { kind: "idle" } : { kind: "idle", why: reached };
 }

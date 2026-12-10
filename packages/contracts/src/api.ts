@@ -1510,7 +1510,7 @@ export const MAP_PER_AREA_MAX = 200;
 export const MAP_PER_AREA_DEFAULT = 100;
 export const mapQuery = z.object({ per_area: pageSize(MAP_PER_AREA_MAX, MAP_PER_AREA_DEFAULT) });
 
-// ---------- 0035. A Brain's package and its lifts (S3-10, S3-11) ----------
+// ---------- 0038. A Brain's package and its lifts (S3-10, S3-11) ----------
 /**
  * One package as the API shows it. Money in dollars, days as YYYY-MM-DD. Money (C10): a role that does not see
  * money gets null in `month_usd`, `per_team_usd` and `ask_reserve_usd`.
