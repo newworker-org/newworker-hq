@@ -19,8 +19,13 @@ const HQ_ACCESS: Login = {
   app: true,
 };
 
+const NOTHING_DUE = { loop: false, reader: false };
+
 /** A database that answers the login check as "login", and counts how often it is asked. */
-function fakeDb(login: Login | Error) {
+function fakeDb(
+  login: Login | Error,
+  due: { loop: boolean; reader: boolean } | Error = NOTHING_DUE,
+) {
   const seen = { connects: 0, loginChecks: 0 };
   const pool: DbPool = {
     async connect(): Promise<DbClient> {
@@ -42,11 +47,14 @@ function fakeDb(login: Login | Error) {
             due_loop_no_card: 0,
             due_reader: 0,
           };
+          if (sql.includes("loop_task") && due instanceof Error) throw due;
           const rows = sql.includes("session_user")
             ? [login]
-            : sql.includes("house_beat")
-              ? [house]
-              : [];
+            : sql.includes("loop_task")
+              ? [due]
+              : sql.includes("house_beat")
+                ? [house]
+                : [];
           const command = sql.trim().split(/\s+/)[0]?.toUpperCase() ?? "";
           return { rows: rows as R[], rowCount: rows.length, command };
         },
@@ -275,5 +283,60 @@ describe("the Worker's platform", () => {
     second.release();
     expect(made).toHaveLength(2);
     expect(logs).toEqual(["database connection lost: connection reset"]);
+  });
+});
+
+describe("the wake timer (task G7E)", () => {
+  function timed(due: { loop: boolean; reader: boolean } | Error, bound = true) {
+    const db = fakeDb(HQ_ACCESS, due);
+    const logs: string[] = [];
+    const woke: string[] = [];
+    const binding = (name: string) => ({
+      fetch: async (url: string, init?: RequestInit) => {
+        woke.push(`${name} ${init?.method} ${url}`);
+        return new Response(null, { status: 204 });
+      },
+    });
+    const env: WorkerEnv = bound
+      ? { ...PRODUCTION, WORK_WAKE: binding("work"), RECORD_WAKE: binding("record") }
+      : PRODUCTION;
+    const w = accessWorker({ pool: () => db.pool, log: (line) => logs.push(line) });
+    return { run: () => w.scheduled(undefined, env), logs, woke };
+  }
+
+  it("no work means no wake", async () => {
+    const t = timed({ loop: false, reader: false });
+    await t.run();
+    expect(t.woke).toEqual([]);
+  });
+
+  it("wakes the loop when it has work due or running, and the reader when it has", async () => {
+    const loop = timed({ loop: true, reader: false });
+    await loop.run();
+    expect(loop.woke).toEqual(["work POST https://hq-work/"]);
+    const both = timed({ loop: true, reader: true });
+    await both.run();
+    expect(both.woke.sort()).toEqual([
+      "record POST https://hq-record/",
+      "work POST https://hq-work/",
+    ]);
+    expect(both.logs).toContain("wake timer: the file reader has work");
+  });
+
+  it("a missed press is caught: work left in the database is woken by the next run", async () => {
+    const t = timed({ loop: true, reader: false });
+    await t.run();
+    await t.run();
+    expect(t.woke).toEqual(["work POST https://hq-work/", "work POST https://hq-work/"]);
+  });
+
+  it("never fails: a database that does not answer, or no binding, is only logged", async () => {
+    const down = timed(new Error("postgres://hq_access:ornek@host/db"));
+    await expect(down.run()).resolves.toBeUndefined();
+    expect(down.woke).toEqual([]);
+    expect(down.logs.at(-1)).toBe("wake timer: the database did not answer: Error");
+    const unbound = timed({ loop: true, reader: true }, false);
+    await expect(unbound.run()).resolves.toBeUndefined();
+    expect(unbound.logs.filter((l) => l.startsWith("wake: no binding"))).toHaveLength(2);
   });
 });

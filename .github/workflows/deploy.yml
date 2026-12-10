@@ -7,12 +7,13 @@
 #   3. the migrations, the seed and the three service logins, on that direct address. Never
 #      through Hyperdrive: the migrations need one session of their own. Then, when the run was
 #      given one, a person who may sign in
-#   4. builds the HQ page, makes or puts right the Hyperdrive config, deploys the Worker
-#   5. builds the file reader's container and deploys it in the EU, with the Worker hq-record
+#   4. builds the file reader's container and deploys it in the EU, with the Worker hq-record
 #      that keeps it running (infra/record/)
-#   6. builds the worker loop's container and deploys it in the EU, with the Worker hq-work
-#      that keeps it running (infra/work/); writes the worker cards; deploys the outside
-#      watcher hq-watch (infra/watch/)
+#   5. builds the worker loop's container and deploys it in the EU, with the Worker hq-work
+#      that keeps it running (infra/work/); writes the worker cards
+#   6. builds the HQ page, makes or puts right the Hyperdrive config, deploys the Worker. Last of
+#      the three: it binds hq-record and hq-work for the press wake (task G7E), so they must be
+#      there first. Then the outside watcher hq-watch (infra/watch/), which binds the Worker
 #   7. checks that a visitor without a sign-in is sent to Cloudflare Access
 #   8. only when asked: one real test model call (pnpm model:try)
 #   9. last: the status of the worker loop and the queues, counts and times only (pnpm loop:status)
@@ -171,30 +172,8 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
 
-      - name: Build the HQ page
-        if: ${{ !inputs.status_only }}
-        run: pnpm --filter @hq/app build
-
-      - name: Hyperdrive and the Worker's settings
-        if: ${{ !inputs.status_only }}
-        run: pnpm exec tsx scripts/deploy.ts cloudflare
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
-          HQ_GUEST_DB_PASSWORD: ${{ secrets.HQ_GUEST_DB_PASSWORD }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN || secrets.CF_ACCESS_TEAM_DOMAIN }}
-          CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD || secrets.CF_ACCESS_AUD }}
-
-      - name: Deploy the Worker
-        if: ${{ !inputs.status_only }}
-        working-directory: services/access
-        run: pnpm exec wrangler deploy --config wrangler.deploy.jsonc
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
+      # The press wake (task G7E): the Worker hq-access binds hq-work and hq-record (wrangler.jsonc, "services"), so
+      # those two are deployed first, with the worker cards, and the Worker after them.
       # The file reader: the record service's runner as a container in the EU, and the small
       # Worker hq-record that keeps it running (infra/record/). wrangler builds the image with
       # docker here and sends it to Cloudflare's registry. The four secrets go to the Worker in
@@ -222,9 +201,7 @@ jobs:
       # above. HQ_SERPER_KEY is in the file only when GitHub has one: a key set by hand in
       # Cloudflare stays (wrangler keeps secrets that are not in the file).
       # Two image builds (this and the file reader) may take a while: timeout-minutes is 30.
-      # Today the Worker does not bind hq-work, so the order does not matter. When it does (task
-      # G7E), this step must move before "Deploy the Worker": the Worker then binds a class of
-      # hq-work, which must exist first.
+      # Before "Deploy the Worker": the Worker binds hq-work (task G7E), which must exist first.
       - name: Deploy the worker loop (a container in the EU)
         if: ${{ !inputs.status_only }}
         run: |
@@ -253,6 +230,30 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+
+      - name: Build the HQ page
+        if: ${{ !inputs.status_only }}
+        run: pnpm --filter @hq/app build
+
+      - name: Hyperdrive and the Worker's settings
+        if: ${{ !inputs.status_only }}
+        run: pnpm exec tsx scripts/deploy.ts cloudflare
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+          HQ_GUEST_DB_PASSWORD: ${{ secrets.HQ_GUEST_DB_PASSWORD }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN || secrets.CF_ACCESS_TEAM_DOMAIN }}
+          CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD || secrets.CF_ACCESS_AUD }}
+
+      - name: Deploy the Worker
+        if: ${{ !inputs.status_only }}
+        working-directory: services/access
+        run: pnpm exec wrangler deploy --config wrangler.deploy.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       # The outside watcher (infra/watch/): a Worker of its own on a 5-minute clock, day and night. It asks the HQ's
       # health address through a service binding and e-mails the founders when an alarm holds or the HQ does not

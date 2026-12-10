@@ -15,9 +15,11 @@
 // Until it has started, every request gets 503 and a plain line. Why is written to the log,
 // not to the page: the page is the same for everyone who reaches the address.
 
+import type { ExecutionContext } from "hono";
 import { buildApp } from "./app.js";
 import { createData } from "./data/index.js";
 import type { DbPool } from "./platform/types.js";
+import { bindingWake, type WakeBinding } from "./platform/wake.js";
 import {
   type AssetsBinding,
   type HyperdriveBinding,
@@ -32,10 +34,20 @@ export type WorkerEnv = {
   HYPERDRIVE_GUEST?: HyperdriveBinding;
   ASSETS?: AssetsBinding;
   FILES?: R2BucketBinding;
+  /** The press wake's two service bindings: hq-work and hq-record (wrangler.jsonc, "services"). */
+  WORK_WAKE?: WakeBinding;
+  RECORD_WAKE?: WakeBinding;
   [name: string]: unknown;
 };
 
-type Handler = (request: Request) => Response | Promise<Response>;
+/** What Cloudflare passes as the third argument of fetch: work that may go on after the reply. */
+export type ExecutionContextLike = ExecutionContext;
+
+/** A started copy: its request handler, and the wake timer's one run. */
+type Started = {
+  handle: (request: Request, ctx?: ExecutionContextLike) => Response | Promise<Response>;
+  timer: () => Promise<void>;
+};
 
 /** Why this copy does not serve. "final": asking again cannot help (a setting is wrong). */
 class NotStarted extends Error {
@@ -67,7 +79,7 @@ async function start(
   guestPool?: (hyperdrive: HyperdriveBinding) => DbPool,
   monthZone?: string,
   stuckMinutes?: number,
-): Promise<Handler> {
+): Promise<Started> {
   let settings: ReturnType<typeof readSettings>;
   try {
     settings = readSettings(textValues(env));
@@ -87,6 +99,7 @@ async function start(
   if (!files || typeof files.put !== "function") {
     throw new NotStarted("The FILES binding (the R2 bucket) is missing. See wrangler.jsonc.", true);
   }
+  const wake = bindingWake({ loop: env.WORK_WAKE, reader: env.RECORD_WAKE }, log);
   const guest = env.HYPERDRIVE_GUEST;
   const guestHyperdrive = guest && typeof guest.connectionString === "string" ? guest : undefined;
   const platform = workerPlatform({
@@ -101,9 +114,11 @@ async function start(
     ...(teams ? { teams } : {}),
     ...(monthZone ? { monthZone } : {}),
     ...(stuckMinutes ? { stuckMinutes } : {}),
+    wake,
   });
+  const data = createData(platform.db);
   try {
-    const login = await createData(platform.db).checkLogin();
+    const login = await data.checkLogin();
     log(`database login: ${login}`);
     if (!guestHyperdrive) {
       log(
@@ -118,7 +133,27 @@ async function start(
     : "no sign-in is configured: every call but /api/health answers 401";
   log(`access service on a Worker (${settings.env}); ${sign}`);
   const app = buildApp(platform);
-  return (request) => app.fetch(request);
+  return {
+    // The execution context goes to the app, so the press wake runs after the reply (waitUntil) and never holds it.
+    handle: (request, ctx) => app.fetch(request, undefined, ctx),
+    timer: async () => {
+      let due: Awaited<ReturnType<typeof data.dueWork>>;
+      try {
+        due = await data.dueWork();
+      } catch (cause) {
+        log(
+          `wake timer: the database did not answer: ${cause instanceof Error ? cause.name : "error"}`,
+        );
+        return;
+      }
+      if (due.loop) log("wake timer: the worker loop has work");
+      if (due.reader) log("wake timer: the file reader has work");
+      await Promise.all([
+        due.loop ? wake.loop() : undefined,
+        due.reader ? wake.reader() : undefined,
+      ]);
+    },
+  };
 }
 
 /**
@@ -140,36 +175,50 @@ export function accessWorker(
   } = {},
 ) {
   const log = options.log ?? ((line: string) => console.log(line));
-  let starting: Promise<Handler> | null = null;
+  let starting: Promise<Started> | null = null;
   let refused: string | null = null;
 
-  return {
-    async fetch(request: Request, env: WorkerEnv): Promise<Response> {
-      if (refused !== null) return notRunning();
-      starting ??= start(
-        env,
-        log,
-        options.pool,
-        options.teams,
-        options.guestPool,
-        options.monthZone,
-        options.stuckMinutes,
-      );
-      let handler: Handler;
-      try {
-        handler = await starting;
-      } catch (cause) {
-        const why = cause instanceof Error ? cause.message : String(cause);
-        if (cause instanceof NotStarted && cause.final) {
-          if (refused === null) log(`The access service will not start. ${why}`);
-          refused = why;
-        } else {
-          log(`The access service could not start yet, and will try again: ${why}`);
-          starting = null;
-        }
-        return notRunning();
+  /** This copy, started once; null when it does not serve (yet). */
+  async function started(env: WorkerEnv): Promise<Started | null> {
+    if (refused !== null) return null;
+    starting ??= start(
+      env,
+      log,
+      options.pool,
+      options.teams,
+      options.guestPool,
+      options.monthZone,
+      options.stuckMinutes,
+    );
+    try {
+      return await starting;
+    } catch (cause) {
+      const why = cause instanceof Error ? cause.message : String(cause);
+      if (cause instanceof NotStarted && cause.final) {
+        if (refused === null) log(`The access service will not start. ${why}`);
+        refused = why;
+      } else {
+        log(`The access service could not start yet, and will try again: ${why}`);
+        starting = null;
       }
-      return handler(request);
+      return null;
+    }
+  }
+
+  return {
+    async fetch(request: Request, env: WorkerEnv, ctx?: ExecutionContextLike): Promise<Response> {
+      const copy = await started(env);
+      return copy ? copy.handle(request, ctx) : notRunning();
+    },
+
+    /**
+     * The wake timer (wrangler.jsonc, "triggers"; task G7E): wakes the loop or the file reader when the database holds
+     * work for it that is due or running. A press may have been missed, or the work was made by the other side (a
+     * file read makes the loop's next task) or by time (a task's wake_at). Never fails: what went wrong is logged.
+     */
+    async scheduled(_controller: unknown, env: WorkerEnv): Promise<void> {
+      const copy = await started(env);
+      if (copy) await copy.timer();
     },
   };
 }

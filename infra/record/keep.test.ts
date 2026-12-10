@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import host, { RecordRunner } from "./host.js";
 import { awakeMs, type ContainerLike, keepRunning, RUNNER_SETTINGS, runnerEnv } from "./keep.js";
 
@@ -147,5 +147,73 @@ describe("each call of the Cron Trigger", () => {
     };
     await expect(host.scheduled(undefined, env)).rejects.toThrow("runner could not be kept");
     expect(asked).toEqual(["runner", "runner-2", "runner-3"]);
+  });
+
+  it("the press wake: a POST to / keeps all three runners up; anything else does nothing (task G7E)", async () => {
+    const asked: string[] = [];
+    const env = {
+      ...ENV,
+      RECORD_RUNNER: {
+        idFromName: (name: string) => name,
+        get: (id: unknown) => ({
+          fetch: async () => {
+            asked.push(String(id));
+            return new Response("running");
+          },
+        }),
+      },
+    };
+    const post = new Request("https://hq-record/", { method: "POST" });
+    expect((await host.fetch(post, env)).status).toBe(204);
+    expect(asked).toEqual(["runner", "runner-2", "runner-3"]);
+    expect((await host.fetch(new Request("https://hq-record/"), env)).status).toBe(405);
+    expect(
+      (await host.fetch(new Request("https://hq-record/x", { method: "POST" }), env)).status,
+    ).toBe(404);
+    expect(asked).toHaveLength(3);
+  });
+
+  it("the press wake answers 502 when a runner could not be kept", async () => {
+    const env = {
+      ...ENV,
+      RECORD_RUNNER: {
+        idFromName: (name: string) => name,
+        get: () => ({ fetch: async () => new Response("no", { status: 500 }) }),
+      },
+    };
+    expect(
+      (await host.fetch(new Request("https://hq-record/", { method: "POST" }), env)).status,
+    ).toBe(502);
+  });
+
+  it("two calls at once (a press and the timer) start one runner", async () => {
+    let running = false;
+    const starts: number[] = [];
+    const container = {
+      get running() {
+        return running;
+      },
+      // As Cloudflare's container API page says: start() sets running at once.
+      start() {
+        starts.push(1);
+        running = true;
+      },
+      async setInactivityTimeout() {
+        await new Promise((r) => setTimeout(r, 5));
+      },
+    };
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const object = new RecordRunner({ container }, ENV as never);
+    const url = "https://record-runner/keep?workers=parser";
+    const answers = await Promise.all([
+      object.fetch(new Request(url)),
+      object.fetch(new Request(url)),
+    ]);
+    expect((await Promise.all(answers.map((a) => a.text()))).sort()).toEqual([
+      "running",
+      "started",
+    ]);
+    expect(starts).toHaveLength(1);
+    log.mockRestore();
   });
 });
