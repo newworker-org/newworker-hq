@@ -42,7 +42,7 @@ describe("pnpm measure (M1)", () => {
     };
   const run = async (exam: ReturnType<typeof examWith>, extra: string[] = []) => {
     const lines: string[] = [];
-    const out = join(dir, unique("run"));
+    const out = join(dir, "exam", unique("run"));
     const code = await measure(
       env,
       [
@@ -76,7 +76,19 @@ describe("pnpm measure (M1)", () => {
       [slug],
     );
     brain = made[0]?.id ?? "";
-    await asOwner("insert into person (email, name) values ($1, 'Örnek Kişi')", [email]);
+    const person = await asOwner<{ id: string }>(
+      "insert into person (email, name) values ($1, 'Örnek Kişi') returning id::text",
+      [email],
+    );
+    // The exam the Brain holds: as many questions as the file, so the price is right.
+    for (const id of ids) {
+      await asOwner(
+        `insert into exam_question (brain_id, exam, kind, body, true_answer, true_by, asked_as_level, sensitivity_stated, frozen)
+         values ($1, 'brain', 'lookup', $2, 'Örnek', $3, 2, 2, true)`,
+        [brain, `Örnek soru ${id}?`, person[0]?.id],
+        true,
+      );
+    }
     dir = mkdtempSync(join(tmpdir(), "ornek-measure-db-"));
     file = join(dir, "q.json");
     const q = (id: string) => ({
@@ -146,6 +158,70 @@ describe("pnpm measure (M1)", () => {
       ),
     ).toBe(1);
     expect((await createResultData(pool).one(brain, after.id))?.decision).toBe("yes");
+  });
+
+  it("refuses to weigh against a run of another set, before paying", async () => {
+    const other = await run(
+      examWith(() => "wrong"),
+      ["--set", "sunday"],
+    );
+    const calls: string[][] = [];
+    const r = await run(
+      examWith(() => "right", calls),
+      ["--compare", other.id],
+    );
+    expect(r.code).toBe(1);
+    expect(calls).toEqual([]);
+  });
+
+  it("a run that stops after it may have paid still writes a row, with the estimate as cost", async () => {
+    const r = await run(async (_e, args) => (args[0] === "run" ? 1 : 0));
+    expect(r.code).toBe(1);
+    const row = await createResultData(pool).one(brain, r.id);
+    expect(row?.counts).toEqual({ stopped_at: "run", questions: 20 });
+    expect(Number(row?.cost_usd)).toBeCloseTo(1.2, 10);
+  });
+
+  it("refuses when the Brain's exam does not hold the file's questions", async () => {
+    const small = join(dir, "small.json");
+    writeFileSync(
+      small,
+      JSON.stringify({
+        questions: [
+          {
+            question: "Örnek?",
+            kind: "lookup",
+            true_answer: "Örnek",
+            level: 2,
+            asked_as: { level: 2, sections: ["B"] },
+          },
+        ],
+      }),
+    );
+    const lines: string[] = [];
+    const calls: string[][] = [];
+    const code = await measure(
+      env,
+      [
+        "run",
+        "--brain",
+        slug,
+        "--file",
+        small,
+        "--set",
+        "quick-20",
+        "--by",
+        email,
+        "--out",
+        join(dir, "exam", "s"),
+        "--paid",
+      ],
+      (l) => lines.push(l),
+      examWith(() => "right", calls),
+    );
+    expect(code).toBe(1);
+    expect(lines.join("\n")).toContain("holds 20 questions and the file 1");
+    expect(calls).toEqual([]);
   });
 
   it("refuses a paid run that would pass the month's cap, and runs nothing", async () => {

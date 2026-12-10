@@ -13,12 +13,14 @@
 
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createExamData } from "../data/exam.js";
 import { createData } from "../data/index.js";
 import { createResultData } from "../data/results.js";
 import { EXAM_NAMES, readQuestionFile } from "../exam/questions.js";
 import { readMeasureConfig } from "../measure/config.js";
+import { refusedPath } from "../measure/file.js";
 import { type KeepResult, keepRule, type ResultMark } from "../measure/keep.js";
 import { codeVersion, configVersion } from "../measure/versions.js";
 import { nodePool } from "../platform/node.js";
@@ -94,6 +96,8 @@ export function countsOf(file: KeyMarksFile) {
       wrong: n("wrong"),
       not_key_marked: n("not_key_marked"),
       made_up: madeUp.length,
+      // The guard of engine:exam run refuses a run when a passage holds a true answer, so a run
+      // that reached marking had no leak.
       leaks: 0,
       marks,
       made_up_ids: madeUp,
@@ -178,6 +182,12 @@ export async function measure(
     say(
       `Set ${set}: ${questions} questions, about ${estimate.toFixed(2)} USD (estimate: ${config.answer_usd} USD an answer).`,
     );
+    const out = p.values.get("--out") ?? join(tmpdir(), "exam", `measure-${Date.now()}`);
+    const refused = refusedPath(out);
+    if (refused) {
+      say(`${refused} Nothing was run.`);
+      return 2;
+    }
     if (!p.on.has("--paid")) {
       say("Nothing was run. Add --paid to run it and pay for it.");
       return 0;
@@ -231,6 +241,10 @@ export async function measure(
         say("One of the two results is not in this Brain.");
         return 1;
       }
+      if (older.set_name !== newer.set_name) {
+        say("The two results ran on different sets. They cannot be weighed.");
+        return 1;
+      }
       const k = weigh(older.counts, newer.counts, config.keep_alpha);
       if (!k) {
         say("One of the two results has no marks to weigh.");
@@ -252,11 +266,18 @@ export async function measure(
 
     // command === "run" with --paid
     const set = p.values.get("--set") as string;
+    const loaded = (await createExamData(pool).questions(brain.id, examName)).length;
+    if (loaded !== questions) {
+      say(
+        `Exam ${examName} of this Brain holds ${loaded} questions and the file ${questions}. The run asks what the Brain holds, so the price would be wrong. Load the file first (pnpm engine:exam load). Nothing was run.`,
+      );
+      return 1;
+    }
     const estimate = questions * config.answer_usd;
     const spent = await results.spentThisMonth(brain.id);
-    if (spent + estimate > config.month_cap_usd) {
+    if (spent + estimate > config.brain_month_cap_usd) {
       say(
-        `Refused: this Brain's measuring spent ${spent.toFixed(2)} USD this month; with about ${estimate.toFixed(2)} more it would pass the cap of ${config.month_cap_usd} USD. Nothing was run.`,
+        `Refused: this Brain's measuring spent ${spent.toFixed(2)} USD this month; with about ${estimate.toFixed(2)} more it would pass the cap of ${config.brain_month_cap_usd} USD. Nothing was run.`,
       );
       return 1;
     }
@@ -266,14 +287,41 @@ export async function measure(
       say(`Result ${compareId} is not in this Brain. Nothing was run.`);
       return 1;
     }
-    const out = p.values.get("--out") ?? join(REPO_ROOT, "exam", "runs", `measure-${Date.now()}`);
+    if (older && (older.set_name !== set || !(older.counts as { marks?: unknown }).marks)) {
+      say(
+        `Result ${compareId} is not a marked run of set ${set}, so it cannot be weighed. Nothing was run.`,
+      );
+      return 1;
+    }
+    const out = p.values.get("--out") ?? join(tmpdir(), "exam", `measure-${Date.now()}`);
     const startedAt = new Date();
     const runArgs = ["run", "--brain", slug, "--exam", examName, "--out", out, "--quiet"];
     if (by) runArgs.push("--by", by);
-    if ((await exam(env, runArgs, say)) !== 0) {
-      say("The exam run did not finish. No result row was written.");
+    const stopped = async (step: "run" | "mark") => {
+      // Answers may have been paid for, so the row counts the estimate against the cap.
+      const id = await results.add(brain.id, {
+        kind: "answers",
+        setName: set,
+        codeVersion: codeVersion(),
+        configVersion: configVersion(),
+        brainState: null,
+        changeRef: p.values.get("--change") ?? null,
+        examRunId: null,
+        counts: { stopped_at: step, questions },
+        costUsd: estimate,
+        seconds: (Date.now() - startedAt.getTime()) / 1000,
+        startedHow: (p.values.get("--how") ?? "hand") as (typeof HOWS)[number],
+        startedBy: person?.id ?? null,
+        startedAt,
+        comparedTo: null,
+        verdict: null,
+      });
+      say(
+        `The ${step === "run" ? "exam run" : "marking"} did not finish. Result ${id} records the stop, with the estimate as its cost.`,
+      );
       return 1;
-    }
+    };
+    if ((await exam(env, runArgs, say)) !== 0) return await stopped("run");
     const markArgs = [
       "key-mark",
       "--brain",
@@ -285,10 +333,7 @@ export async function measure(
       "--out",
       out,
     ];
-    if ((await exam(env, markArgs, say)) !== 0) {
-      say("The marking did not finish. No result row was written.");
-      return 1;
-    }
+    if ((await exam(env, markArgs, say)) !== 0) return await stopped("mark");
     const marked = JSON.parse(await readFile(join(out, "key-marks.json"), "utf8")) as KeyMarksFile;
     const { counts, cost } = countsOf(marked);
     const examRun = await createExamData(pool).latestKnown(brain.id, examName);

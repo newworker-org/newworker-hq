@@ -4,7 +4,10 @@
 // test), no made-up answer is new, and no leak. A question that went from right to wrong is listed
 // by its id and needs a person's yes. Only ids and counts leave: never a question or an answer.
 
-/** A question's mark in one result. "partly" counts half way: it is neither right nor wrong. */
+/**
+ * A question's mark in one result. Wins and losses count only wrong to right and right to wrong, as
+ * the page says: a move to or from "partly" is neither. Right to partly is still listed for a yes.
+ */
 export type ResultMark = "right" | "partly" | "wrong" | "not_key_marked";
 
 export type KeepInput = {
@@ -69,8 +72,8 @@ export function keepRule(input: KeepInput): KeepResult {
     const b = RANK[after];
     if (a === null || b === null) continue;
     shared += 1;
-    if (b > a) wins += 1;
-    else if (b < a) losses += 1;
+    if (before === "wrong" && after === "right") wins += 1;
+    else if (before === "right" && after === "wrong") losses += 1;
     if (a === 2 && b < 2) rightToWorse.push(id);
   }
   const oldMadeUp = new Set(input.oldMadeUp);

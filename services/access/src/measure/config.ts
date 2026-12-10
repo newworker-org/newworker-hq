@@ -13,6 +13,7 @@ const shape = z.strictObject({
   answer_usd: z.number().positive().max(10),
   quick_questions: z.number().int().min(1).max(1000),
   month_cap_usd: z.number().nonnegative().max(10_000),
+  brain_month_cap_usd: z.number().nonnegative().max(10_000),
   keep_alpha: z.number().gt(0).lt(0.5),
 });
 export type MeasureConfig = z.infer<typeof shape>;

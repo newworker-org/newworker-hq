@@ -59,6 +59,16 @@ describe("the keep rule", () => {
     );
     expect(keepRule({ ...base, old, new: now, leaks: 1 }).verdict).toBe("drop");
   });
+  it("counts only wrong to right and right to wrong; right to partly still needs a yes", () => {
+    const k = keepRule({
+      ...base,
+      old: marks(["wrong", "partly", "right", ...Array(8).fill("wrong")]),
+      new: marks(["partly", "right", "partly", ...Array(8).fill("right")]),
+    });
+    expect([k.wins, k.losses]).toEqual([8, 0]);
+    expect(k.right_to_worse).toEqual(["q3"]);
+    expect(k.verdict).toBe("needs_yes");
+  });
   it("weighs only questions both sides marked by key", () => {
     const k = keepRule({
       ...base,
@@ -113,12 +123,12 @@ describe("the measuring config and versions", () => {
   it("refuses a bad file", () => {
     expect(
       parseMeasureConfig(
-        "version: 1\nanswer_usd: -1\nquick_questions: 20\nmonth_cap_usd: 150\nkeep_alpha: 0.05\n",
+        "version: 1\nanswer_usd: -1\nquick_questions: 20\nmonth_cap_usd: 150\nbrain_month_cap_usd: 150\nkeep_alpha: 0.05\n",
       ).ok,
     ).toBe(false);
     expect(
       parseMeasureConfig(
-        "version: 1\nanswer_usd: 0.06\nquick_questions: 20\nmonth_cap_usd: 150\nkeep_alpha: 0.05\nextra: 1\n",
+        "version: 1\nanswer_usd: 0.06\nquick_questions: 20\nmonth_cap_usd: 150\nbrain_month_cap_usd: 150\nkeep_alpha: 0.05\nextra: 1\n",
       ).ok,
     ).toBe(false);
     expect(parseMeasureConfig(": :").ok).toBe(false);
@@ -158,6 +168,44 @@ describe("pnpm measure run without --paid", () => {
       expect(examCalls).toBe(0);
       expect(lines.join("\n")).toContain("20 questions, about 1.20 USD");
       expect(lines.join("\n")).toContain("Nothing was run");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it("refuses an out folder inside the repository before anything runs", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ornek-measure-"));
+    try {
+      const file = join(dir, "q.json");
+      const q = {
+        question: "Örnek soru?",
+        kind: "lookup",
+        true_answer: "Örnek",
+        level: 2,
+        asked_as: { level: 2, sections: ["B"] },
+      };
+      writeFileSync(file, JSON.stringify({ questions: [q] }));
+      const lines: string[] = [];
+      const inRepo = join(import.meta.dirname, "..", "..", "..", "exam", "runs", "x");
+      const args = [
+        "run",
+        "--brain",
+        "ornek",
+        "--file",
+        file,
+        "--set",
+        "s",
+        "--by",
+        "a@example.com",
+      ];
+      expect(await measure({}, [...args, "--out", inRepo], (l) => lines.push(l))).toBe(2);
+      expect(lines.join("\n")).toContain("inside the repository");
+      // a folder outside the repository that is not on the never-load list is refused too
+      expect(await measure({}, [...args, "--out", join(dir, "runs")], (l) => lines.push(l))).toBe(
+        2,
+      );
+      expect(
+        await measure({}, [...args, "--out", join(dir, "exam", "runs")], (l) => lines.push(l)),
+      ).toBe(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
