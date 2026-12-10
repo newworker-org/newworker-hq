@@ -93,7 +93,7 @@ else
   DB_PARTS=4
   for n in $(seq 1 "$DB_PARTS"); do
     if wants "db-$n"; then
-      step "8/8 database, part $n of $DB_PARTS (part 1 also: migrations, seed, drift, leak probes, old rows, logins; the last also: the record service's database tests)"
+      step "8/8 database, part $n of $DB_PARTS (part 1 also: migrations, seed, drift, leak probes, old rows, logins; part 2 also: the record service's database tests)"
       pnpm exec tsx scripts/check-db.ts --part "$n/$DB_PARTS"
     fi
   done

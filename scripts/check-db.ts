@@ -56,8 +56,8 @@ const PROBE_IDS = Array.from(
 // Which part of this step to run. No flag: all of it, as "pnpm check" on a laptop does. CI runs
 // the step as parts side by side, each with a database server of its own (--part N/M):
 //   part 1      everything below, with the first share of the access service's database tests
-//   part 2..M-1 one share of those tests each
-//   part M      the last share of those tests, and the record service's database tests
+//   part 2      one share of those tests, and the record service's database tests
+//   part 3..M   one share of those tests each
 // Together the M parts run every check and every test of the whole step, once.
 const partFlag = process.argv.indexOf("--part");
 const partArg = partFlag === -1 ? undefined : process.argv[partFlag + 1];
@@ -132,7 +132,9 @@ async function recordTests(): Promise<void> {
 
 if (part && part.n > 1) {
   await accessTests(`${part.n}/${part.of}`);
-  if (part.n === part.of) await recordTests();
+  // The record service's tests go with part 2: with four parts, part 4 holds model.test.ts, the longest file
+  // (544 tests, about 5 minutes in CI on 10 Dec), and part 2 had the least.
+  if (part.n === 2) await recordTests();
   console.log(`\ncheck-db: part ${part.n} of ${part.of} passed`);
   process.exit(0);
 }
