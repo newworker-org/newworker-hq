@@ -3,7 +3,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Team, teamsFromText } from "./teams.js";
+import { stuckMinutesFromText, type Team, teamsFromText } from "./teams.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
 
@@ -16,9 +16,13 @@ export function cardNames(folder: string = join(REPO_ROOT, "workers")): Set<stri
   );
 }
 
-export function readTeams(
-  file: string = join(REPO_ROOT, "config", "teams.yaml"),
-  workersFolder?: string,
-): Team[] {
+const TEAMS_FILE = join(REPO_ROOT, "config", "teams.yaml");
+
+/** config/teams.yaml's stuck_minutes: after how long with no move an open job is stuck. */
+export function readStuckMinutes(file: string = TEAMS_FILE): number {
+  return stuckMinutesFromText(readFileSync(file, "utf8"));
+}
+
+export function readTeams(file: string = TEAMS_FILE, workersFolder?: string): Team[] {
   return teamsFromText(readFileSync(file, "utf8"), cardNames(workersFolder));
 }
