@@ -69,7 +69,7 @@ describe("the parts", () => {
       "FloatPanel.tsx",
       "Window.tsx",
       "Dialog.tsx",
-      "StepFlow.tsx",
+      "Flow.tsx",
       "Chip.tsx",
       "ProcessLine.tsx",
       "Toast.tsx",

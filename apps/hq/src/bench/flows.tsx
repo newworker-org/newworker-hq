@@ -1,194 +1,420 @@
-// The three step flows on the bench (the lead's ruling, 10 Dec): Ekle, Araştır, Yeni Beyin, each
-// one focused window in the middle of the screen. Sample data only; "Başlat" sends nothing.
+// The flow window on the bench (designs/work-area.md parts 4 and 5): Ekle and a team's job, each in
+// every state: each step, running, waiting, stuck, failed, result, folded into its tile, and live over
+// the page. Sample data only; "Başlat" sends nothing.
 
+import { FilePlus2, Search } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Button } from "../ui/parts/Button.js";
-import { Field } from "../ui/parts/Field.js";
-import { PickRow } from "../ui/parts/Menu.js";
-import { PickerList } from "../ui/parts/Picker.js";
-import type { FlowStep, StepFlowProps, Values } from "../ui/parts/StepFlow.js";
-import { type Colour, colourOf } from "../ui/parts/Swatch.js";
-import { RECENT, sampleBrains } from "./samples.js";
+import {
+  Flow,
+  FlowFigures,
+  FlowPanel,
+  type FlowProps,
+  type FlowState,
+  FlowTile,
+  type PlanNode,
+  stuckLine,
+  waitLine,
+} from "../ui/parts/Flow.js";
+import type { Colour } from "../ui/parts/Swatch.js";
 
-const BRAINS = sampleBrains(30);
+export type FlowId = "ekle" | "arastir";
+export const FLOW_STATES = [
+  "live",
+  "step-1",
+  "step-2",
+  "running",
+  "waiting",
+  "stuck",
+  "failed",
+  "result",
+  "folded",
+] as const;
+
 const LOJISTIK = { name: "Örnek Lojistik", colour: 2 as Colour };
-const brainOf = (id: string | undefined) => {
-  const found = BRAINS.find((b) => b.id === id);
-  return found ? { name: found.name, colour: found.colour } : null;
-};
-const later = (line: string) => new Promise<string>((done) => setTimeout(() => done(line), 600));
+const TOTAL = 40;
 
-function pickBrain(): FlowStep {
+type Sample = { state: FlowState; at: number; picked: boolean; done: number; minutes: number };
+type Act = {
+  next: () => void;
+  back: () => void;
+  pick: () => void;
+  start: () => void;
+  retry: () => void;
+};
+
+/** Ekle: Dosyalar → Kontrol → Okuma → Sonuç. */
+function ekle(s: Sample, act: Act): Omit<FlowProps, "onClose" | "onFold" | "contained"> {
+  const per = [TOTAL, TOTAL, Math.min(TOTAL, s.done + 9), s.done];
+  const active = s.state === "stuck" ? 2 : per.findIndex((n) => n < TOTAL);
+  const going = s.state === "running" || s.state === "waiting" || s.state === "stuck";
+  const plan: PlanNode[] = [
+    ["Geldi", "olduğu gibi saklanır"],
+    ["Okundu", "metin ve tablolar okunur"],
+    ["Ayrıldı", "bilgilere ayrılır, her biri kaynağıyla"],
+    ["Anlaşıldı", "Beyindekiyle karşılaştırılır"],
+  ].map(([name, line], i) => ({
+    name: name as string,
+    line: line as string,
+    value: going || s.state === "result" ? `${per[i]}` : undefined,
+    on: s.state === "running" && i === active,
+    stuck: s.state === "stuck" && i === active,
+    past: (going || s.state === "result") && (per[i] ?? 0) >= TOTAL,
+    gate: i === 3 ? "emin olunmayan size sorulur" : undefined,
+  }));
+  plan.push({ name: "Örnek Lojistik Beyni", line: "kaynağı olmayan bilgi girmez", end: true });
+  const steps = [
+    { name: "Dosyalar", chose: s.picked ? `${TOTAL} dosya` : undefined },
+    { name: "Kontrol", chose: "38 okunacak" },
+    { name: "Okuma", chose: s.state === "result" ? "bitti" : `${s.done}/${TOTAL}` },
+    { name: "Sonuç" },
+  ];
+  const base = { title: "Ekle", glyph: FilePlus2, target: LOJISTIK, steps, plan };
+  if (s.state === "step" && s.at === 0)
+    return {
+      ...base,
+      at: 0,
+      state: "step",
+      question: "Hangi dosyalar eklenecek?",
+      sub: "Dosya ya da klasör bırakın. Siz Başlat demeden hiçbir şey gönderilmez.",
+      children: s.picked ? (
+        <p className="border border-grey-3 p-4">
+          <b className="font-medium">{TOTAL} dosya</b> · 3 klasör · 212 MB · Örnek Depo Sözleşmeleri
+        </p>
+      ) : (
+        <Button icon="plus" label="Örnek dosya seç" onPress={act.pick} />
+      ),
+      sum: s.picked ? [`${TOTAL} dosya seçildi`] : ["Henüz dosya yok"],
+      actions: <Button kind="main" label="İleri" icon="go" onPress={act.next} />,
+    };
+  if (s.state === "step")
+    return {
+      ...base,
+      at: 1,
+      state: "step",
+      question: "Göndermeden önce",
+      sub: `${TOTAL} dosyaya bakıldı. Başlat dediğinizde şunlar olur.`,
+      children: (
+        <FlowFigures
+          items={[
+            { n: "38", label: "okunacak" },
+            { n: "1", label: "zaten Beyinde, atlanır" },
+            { n: "1", label: "okunamıyor: Örnek Tarama.tif", tone: "risk" },
+            { n: "6 dk", label: "tahmini süre" },
+          ]}
+        />
+      ),
+      sum: ["38 dosya", "yaklaşık 6 dk", "en çok 0,80 $"],
+      actions: (
+        <>
+          <Button label="Geri" icon="back" onPress={act.back} />
+          <Button kind="main" label="Başlat" onPress={act.start} />
+        </>
+      ),
+    };
+  if (s.state === "failed")
+    return {
+      ...base,
+      at: 1,
+      state: "failed",
+      question: "Gönderilemedi",
+      sub: "Dosyalar sizde duruyor. Hiçbir şey harcanmadı.",
+      now: { tone: "failed", line: "Sunucu yanıt vermedi · 3 kez denendi" },
+      sum: ["Başlamadı", "0 $"],
+      actions: <Button kind="main" label="Tekrar dene" onPress={act.retry} />,
+    };
+  if (s.state === "result")
+    return {
+      ...base,
+      at: 3,
+      state: "result",
+      question: "Bu yükleme Beyne ne kattı",
+      sub: `${TOTAL} dosya okundu. Örnek Lojistik Beyni artık bunları biliyor.`,
+      children: (
+        <>
+          <FlowFigures
+            items={[
+              { n: "212", label: "bilgi eklendi" },
+              { n: "9", label: "bilgi değişti" },
+              { n: "4", label: "sizi bekliyor", tone: "needs" },
+              { n: "1", label: "okunamadı", tone: "risk" },
+            ]}
+          />
+          <p className="border-l-2 border-risk pl-3 text-grey-6">
+            Örnek Tarama.tif okunamadı: taranmış resim, içinde yazı yok. Dosya saklandı.
+          </p>
+        </>
+      ),
+      sum: ["212 bilgi", `${TOTAL} dosya`, "0,61 $"],
+      actions: (
+        <>
+          <Button label="Haritada gör" onPress={() => undefined} />
+          <Button kind="main" label="Bekleyenleri aç" onPress={() => undefined} />
+        </>
+      ),
+    };
+  const stuck = s.state === "stuck";
   return {
-    name: "Beyin",
-    need: "Önce dosyaların gideceği Beyni seçin.",
-    ready: (v) => !!v.brain,
-    body: (v, set) => (
-      <PickerList
-        brains={BRAINS}
-        recent={RECENT}
-        current={v.brain}
-        onPick={(b) => b !== "all" && set("brain", b.id)}
-      />
-    ),
+    ...base,
+    at: 2,
+    state: s.state,
+    question: stuck ? "Okuma takıldı" : "Okunuyor",
+    sub: stuck
+      ? `${TOTAL} dosya Ayrıldı adımında ${s.minutes} dakikadır bekliyor. Dosyalar güvende.`
+      : `${TOTAL} dosya dört adımdan geçiyor. Bu pencereyi kapatabilirsiniz.`,
+    now: stuck
+      ? { tone: "stuck", line: `${stuckLine(s.minutes)} · Ayırıcı iş almıyor` }
+      : s.state === "waiting"
+        ? { tone: "wait", line: waitLine("Okuyucu sırada", s.minutes) }
+        : { tone: "live", line: `Ayırıcı çalışıyor · ${s.done}/${TOTAL} dosya anlaşıldı` },
+    sum: stuck
+      ? [stuckLine(s.minutes)]
+      : [`%${Math.round((s.done / TOTAL) * 100)}`, `${s.done}/${TOTAL} dosya anlaşıldı`],
+    actions: (fold) =>
+      stuck ? (
+        <>
+          {fold && <Button label="Sola al" icon="shrink" onPress={fold} />}
+          <Button kind="main" label="Tekrar dene" onPress={act.retry} />
+        </>
+      ) : (
+        fold && <Button kind="main" label="Sola al" icon="shrink" onPress={fold} />
+      ),
   };
 }
 
-const files: FlowStep = {
-  name: "Dosyalar",
-  need: "Önce dosya seçin.",
-  ready: (v) => Number(v.files ?? 0) > 0,
-  body: (v, set) => (
-    <div className="grid justify-items-start gap-3">
-      <p className="text-grey-6">
-        {Number(v.files ?? 0) > 0
-          ? `${v.files} dosya seçildi: Örnek Depo Sözleşmesi.pdf ve diğerleri.`
-          : "Dosyaları buraya bırakın ya da seçin."}
-      </p>
-      <Button
-        icon="plus"
-        label="Örnek dosya seç"
-        onPress={() => set("files", String(Number(v.files ?? 0) + 40))}
-      />
-    </div>
-  ),
-};
+/** A team's job (Araştırma ekibi): İstek → Kontrol → Çalışıyor → Rapor. */
+function arastir(s: Sample, act: Act): Omit<FlowProps, "onClose" | "onFold" | "contained"> {
+  const at = s.state === "step" ? s.at : s.state === "result" ? 3 : s.state === "failed" ? 1 : 2;
+  const work = Math.min(3, Math.floor(s.done / 10));
+  const plan: PlanNode[] = [
+    { name: "İstek", line: "sizden gelir", past: at > 0 },
+    ...["Ara", "Oku", "Yaz", "Denetle"].map((name, i) => ({
+      name,
+      line: [
+        "açık kaynaklar taranır",
+        "sayfalar okunur",
+        "her bilgi alıntısıyla yazılır",
+        "alıntısı tutmayan silinir",
+      ][i] as string,
+      on: s.state === "running" && i === work,
+      past: s.state === "result" || (at === 2 && i < work),
+      gate: i === 3 ? "siz onaylamadan dışarı çıkmaz" : undefined,
+    })),
+    { name: "Taslak rapor", line: "onayınızla yayına girer", end: true },
+  ];
+  const base = {
+    title: "Araştırma",
+    glyph: Search,
+    team: "Araştırma ekibi",
+    target: LOJISTIK,
+    steps: [
+      { name: "İstek", chose: "Örnek Lojistik'in depoları" },
+      { name: "Kontrol", chose: "Standart · en çok 12 $" },
+      { name: "Araştırma", chose: s.state === "result" ? "bitti" : undefined },
+      { name: "Rapor" },
+    ],
+    plan,
+  };
+  if (s.state === "step" && s.at === 0)
+    return {
+      ...base,
+      at: 0,
+      state: "step",
+      question: "Ne araştırılsın?",
+      sub: "Siz Başlat demeden hiçbir şey çalışmaz.",
+      children: (
+        <p className="border border-grey-3 p-4">Örnek Lojistik'in depoları ve kapasitesi</p>
+      ),
+      sum: ["Henüz para harcanmadı"],
+      actions: <Button kind="main" label="İleri" icon="go" onPress={act.next} />,
+    };
+  if (s.state === "step")
+    return {
+      ...base,
+      at: 1,
+      state: "step",
+      question: "Başlamadan önce",
+      sub: "Araştırma ekibi bu işi dört adımda yapar.",
+      children: (
+        <FlowFigures
+          items={[
+            { n: "14", label: "soru" },
+            { n: "3", label: "tur" },
+            { n: "12 $", label: "en çok" },
+            { n: "10 dk", label: "hedef" },
+          ]}
+        />
+      ),
+      sum: ["14 soru", "3 tur", "en çok 12 $"],
+      actions: (
+        <>
+          <Button label="Geri" icon="back" onPress={act.back} />
+          <Button kind="main" label="Başlat" onPress={act.start} />
+        </>
+      ),
+    };
+  if (s.state === "failed")
+    return {
+      ...base,
+      at: 1,
+      state: "failed",
+      question: "Başlatılamadı",
+      sub: "Arama servisi yanıt vermedi. Hiçbir şey harcanmadı, seçtikleriniz duruyor.",
+      now: { tone: "failed", line: "Ara adımı başlamadı · 3 kez denendi" },
+      sum: ["Başlatılamadı", "0 $"],
+      actions: <Button kind="main" label="Tekrar dene" onPress={act.retry} />,
+    };
+  if (s.state === "result")
+    return {
+      ...base,
+      at: 3,
+      state: "result",
+      question: "R-12 hazır",
+      sub: "Örnek Lojistik için ilk rapor çıktı. Onaylayana kadar taslaktır.",
+      children: (
+        <FlowFigures
+          items={[
+            { n: "11", label: "/ 14 soru yanıtlandı" },
+            { n: "96", label: "bilgi, hepsi kaynaklı" },
+            { n: "3", label: "açıkta" },
+            { n: "9,40 $", label: "harcandı" },
+          ]}
+        />
+      ),
+      sum: ["R-12", "İlk araştırma raporu"],
+      actions: <Button kind="main" label="Raporu aç" onPress={() => undefined} />,
+    };
+  const stuck = s.state === "stuck";
+  return {
+    ...base,
+    at: 2,
+    state: s.state,
+    question: stuck ? "Araştırma takıldı" : "Araştırılıyor",
+    sub: stuck
+      ? `Yaz adımı ${s.minutes} dakikadır ilerlemiyor. Okunan sayfalar güvende.`
+      : "Yanıt bulundukça Haritadaki boş noktalar dolar. Bu pencereyi kapatabilirsiniz.",
+    now: stuck
+      ? { tone: "stuck", line: `${stuckLine(s.minutes)} · Yazıcı yanıt vermiyor` }
+      : s.state === "waiting"
+        ? { tone: "wait", line: waitLine("Arama sırası bekleniyor", s.minutes) }
+        : { tone: "live", line: `Sayfalar okunuyor · ${s.done} sayfa` },
+    sum: stuck
+      ? [stuckLine(s.minutes)]
+      : [`%${Math.round((s.done / TOTAL) * 100)}`, "3,10 $ harcandı"],
+    actions: (fold) =>
+      stuck ? (
+        <>
+          {fold && <Button label="Sola al" icon="shrink" onPress={fold} />}
+          <Button kind="main" label="Tekrar dene" onPress={act.retry} />
+        </>
+      ) : (
+        fold && <Button kind="main" label="Sola al" icon="shrink" onPress={fold} />
+      ),
+  };
+}
 
-const count: FlowStep = {
-  name: "Gönder",
-  body: (v) => {
-    const n = Number(v.files ?? 0);
-    return (
-      <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1">
-        <dt className="text-grey-6">Dosya</dt>
-        <dd className="num">{n}</dd>
-        <dt className="text-grey-6">Okunacak</dt>
-        <dd className="num">{Math.max(0, n - 1)}</dd>
-        <dt className="text-grey-6">Beyinde zaten var</dt>
-        <dd className="num">0</dd>
-        <dt className="text-grey-6">Okunamıyor: Örnek Tarama.tif</dt>
-        <dd className="num">{n > 0 ? 1 : 0}</dd>
-      </dl>
+const FLOW = { ekle, arastir };
+
+/** Where a bench state starts. */
+function startOf(state: string): Sample & { open: boolean; folded: boolean } {
+  const s = {
+    state: "step" as FlowState,
+    at: 0,
+    picked: false,
+    done: 23,
+    minutes: 2,
+    open: true,
+    folded: false,
+  };
+  if (state === "step-1") return s;
+  if (state === "step-2") return { ...s, at: 1, picked: true };
+  if (state === "folded")
+    return { ...s, state: "running", picked: true, folded: true, open: false };
+  if (state === "stuck") return { ...s, state: "stuck", picked: true, minutes: 14 };
+  if (state === "result") return { ...s, state: "result", picked: true, done: TOTAL };
+  return { ...s, state: state as FlowState, picked: true };
+}
+
+/** One flow at one state: in its box, or ("live") over the page, moving as a job would. */
+export function FlowSample({ flow, state }: { flow: FlowId; state: string }) {
+  const live = state === "live";
+  const first = startOf(live ? "step-1" : state);
+  const [s, setS] = useState<Sample>(first);
+  const [open, setOpen] = useState(live ? false : first.open);
+  const [folded, setFolded] = useState(first.folded);
+  // A live job moves: a file every 400 ms, then the result.
+  useEffect(() => {
+    if (!live || s.state !== "running") return;
+    const tick = setTimeout(
+      () =>
+        setS((was) =>
+          was.done + 1 >= TOTAL
+            ? { ...was, state: "result", done: TOTAL }
+            : { ...was, done: was.done + 1 },
+        ),
+      400,
     );
-  },
-};
-
-export type FlowId = "ekle-brain" | "ekle-house" | "arastir" | "yeni";
-
-export const FLOWS: Record<FlowId, Omit<StepFlowProps, "start" | "onClose" | "contained">> = {
-  "ekle-brain": {
-    title: "Ekle",
-    brain: () => LOJISTIK,
-    steps: [files, count],
-    last: "Başlat",
-    run: (v) =>
-      later(
-        `Yükleme başladı · ${v.files} dosya. Alttaki şeritte sürüyor; sayfadan çıkabilirsiniz.`,
-      ),
-  },
-  "ekle-house": {
-    title: "Ekle",
-    brain: (v) => brainOf(v.brain),
-    steps: [pickBrain(), files, count],
-    last: "Başlat",
-    run: (v) =>
-      later(
-        `Yükleme başladı · ${v.files} dosya, ${brainOf(v.brain)?.name}. Alttaki şeritte sürüyor.`,
-      ),
-  },
-  arastir: {
-    title: "Araştır",
-    brain: (v) => brainOf(v.brain),
-    steps: [
-      {
-        name: "Konu",
-        need: "Önce neyin araştırılacağını yazın.",
-        ready: (v) => (v.konu ?? "").trim() !== "",
-        body: (v, set) => (
-          <Field
-            kind="many"
-            label="Ne araştırılsın?"
-            example="Örnek Lojistik'in depoları ve kapasitesi"
-            value={v.konu ?? ""}
-            onChange={(x) => set("konu", x)}
+    return () => clearTimeout(tick);
+  }, [live, s]);
+  const fold = () => {
+    setOpen(false);
+    setFolded(true);
+  };
+  const act: Act = {
+    next: () => setS({ ...s, at: s.at + 1, picked: true }),
+    back: () => setS({ ...s, at: s.at - 1 }),
+    pick: () => setS({ ...s, picked: true }),
+    start: () => setS({ ...s, state: "running", done: live ? 0 : s.done }),
+    retry: () => setS({ ...s, state: "running", minutes: 0 }),
+  };
+  const props = FLOW[flow](s, act);
+  const tile = (
+    <FlowTile
+      glyph={props.glyph ?? FilePlus2}
+      colour={LOJISTIK.colour}
+      count={s.state === "result" ? "bitti" : `${s.done}/${TOTAL}`}
+      part={s.done / TOTAL}
+      state={
+        s.state === "result"
+          ? "result"
+          : s.state === "stuck"
+            ? "stuck"
+            : s.state === "waiting"
+              ? "waiting"
+              : "running"
+      }
+      minutes={s.minutes}
+      label={`${props.title} · ${LOJISTIK.name}: aç`}
+      job={`bench-${flow}`}
+      onOpen={() => {
+        setFolded(false);
+        setOpen(true);
+      }}
+    />
+  );
+  if (live)
+    return (
+      <div className="flex items-center gap-3">
+        {s.state !== "step" && tile}
+        {!open && (s.state === "step" || s.state === "result" || s.state === "failed") && (
+          <Button
+            kind="main"
+            label={`${props.title} aç`}
+            onPress={() => {
+              setS(startOf("step-1"));
+              setOpen(true);
+            }}
           />
-        ),
-      },
-      {
-        name: "Kapsam",
-        need: "Önce bir Beyin seçin.",
-        ready: (v) => !!v.brain,
-        body: (v, set) => (
-          <PickerList
-            brains={BRAINS}
-            recent={RECENT}
-            current={v.brain}
-            onPick={(b) => b !== "all" && set("brain", b.id)}
-          />
-        ),
-      },
-      {
-        name: "Başlat",
-        body: (v) => (
-          <p className="text-grey-6">
-            {brainOf(v.brain)?.name ?? "Örnek Lojistik"} için 3 tur araştırma. Tahmini harcama 4 $,
-            sınır 12 $.
-          </p>
-        ),
-      },
-    ],
-    last: "Başlat",
-    run: () => later("Araştırma başladı. Alttaki şeritte sürüyor."),
-  },
-  yeni: {
-    title: "Yeni Beyin",
-    brain: (v) =>
-      (v.ad ?? "").trim() ? { name: v.ad as string, colour: colourOf(v.ad as string) } : null,
-    steps: [
-      {
-        name: "Ad",
-        need: "Önce Beynin adını yazın.",
-        ready: (v) => (v.ad ?? "").trim() !== "",
-        body: (v, set) => (
-          <Field
-            label="Beynin adı"
-            example="Örnek Lojistik"
-            value={v.ad ?? ""}
-            onChange={(x) => set("ad", x)}
-          />
-        ),
-      },
-      {
-        name: "Tür",
-        need: "Önce bir tür seçin.",
-        ready: (v) => !!v.tur,
-        body: (v, set) => (
-          <div className="grid w-[240px] border border-grey-2 py-1">
-            {["Şirket", "Sektör", "Konu"].map((t) => (
-              <PickRow key={t} current={v.tur === t} onPick={() => set("tur", t)}>
-                {t}
-              </PickRow>
-            ))}
-          </div>
-        ),
-      },
-      {
-        name: "Bu mu?",
-        body: (v) => (
-          <p className="text-grey-6">
-            {v.ad || "Örnek Lojistik"} ({v.tur || "Şirket"}) kurulacak.
-          </p>
-        ),
-      },
-    ],
-    last: "Beyni kur",
-    run: (v) => later(`${v.ad} kuruldu.`),
-  },
-};
-
-/** What a flow holds when the bench starts it past its first step. */
-export const FILLED: Record<FlowId, Values> = {
-  "ekle-brain": { files: "40" },
-  "ekle-house": { brain: "b1", files: "40" },
-  arastir: { konu: "Örnek Lojistik'in depoları", brain: "b1" },
-  yeni: { ad: "Örnek Lojistik", tur: "Şirket" },
-};
+        )}
+        <Flow
+          {...props}
+          job={`bench-${flow}`}
+          open={open}
+          onClose={() => setOpen(false)}
+          onFold={fold}
+        />
+      </div>
+    );
+  if (folded || !open) return folded ? tile : <p className="text-grey-5">Kapandı.</p>;
+  return <FlowPanel {...props} contained onClose={() => setOpen(false)} onFold={fold} />;
+}
