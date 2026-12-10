@@ -47,7 +47,7 @@ ok("the database account is not a superuser and cannot skip row policies");
 
 // The leak probes that must answer, p01 to the last one. The list lives here and not in the probe
 // file, so that a probe taken out of the file fails the check. A new probe raises this number.
-const PROBES = 486;
+const PROBES = 489;
 const PROBE_IDS = Array.from(
   { length: PROBES },
   (_, i) => `p${String(i + 1).padStart(2, "0")}`,
@@ -422,6 +422,17 @@ try {
       );
       await c.query(`update claim set trust = 'checked', check_verdict = 'holds',
                        checked_by_worker = 'checker', checked_at = now()`);
+      // Since 0031 a link reads only the facts its frozen room edition cites: a person approves one that cites
+      // every fact a link may read today, as the HQ makes every link.
+      await c.query(`insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, written_by)
+                     select brain_id, 'brain', '', 1, true, '{"people":[]}', 1, 'reporter' from share_link
+                      where token_sha256 = 'ornek-token'`);
+      await c.query(`insert into report_claim (report_id, brain_id, claim_id, used)
+                     select r.id, r.brain_id, c.id, true from report r join claim c on c.brain_id = r.brain_id
+                      where r.room and claim_room_ok(c.brain_id, c.id)`);
+      await c.query("update report set frozen = true where room");
+      await c.query(`update share_link l set report_id = r.id from report r
+                      where r.brain_id = l.brain_id and r.room and l.token_sha256 = 'ornek-token'`);
       await c.query("commit");
       return {
         levels: levels.rows.map((r) => r.what),
