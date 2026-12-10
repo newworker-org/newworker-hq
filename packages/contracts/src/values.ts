@@ -255,7 +255,28 @@ export const TASK_KINDS = [
   "exam",
 ] as const;
 export const TASK_TRIGGERS = ["schedule", "ask", "event", "hand"] as const;
-export const TASK_STATES = ["queued", "running", "done", "failed", "stopped", "waiting"] as const;
+/**
+ * "waiting": a record-service follow-up waiting for the loop to give it money. "person" (0040): a step waits for a
+ * person ("Sizi bekliyor"), with one of TASK_WAIT_REASONS.
+ */
+export const TASK_STATES = [
+  "queued",
+  "running",
+  "done",
+  "failed",
+  "stopped",
+  "waiting",
+  "person",
+] as const;
+/** 0040. Why a step waits for a person: an approval at a gate (onay), a question the agent asks (soru), a cap (sınır). */
+export const TASK_WAIT_REASONS = ["approve", "question", "cap"] as const;
+/**
+ * 0040. Why a task stopped: a person pressed "İşi bitir" (ended), a cap was not raised (cap), nobody answered by
+ * wait_until (wait_expired), the Brain was paused, archived or erased (brain). Null on older stops.
+ */
+export const TASK_STOP_REASONS = ["ended", "cap", "wait_expired", "brain"] as const;
+/** 0040. A waiting step ends after this many days unless the code sets another wait_until. */
+export const PERSON_WAIT_DAYS = 7;
 
 export const RUN_STEP_KINDS = ["model", "tool", "action", "note"] as const;
 export const RUN_STEP_STATES = ["ok", "failed", "skipped", "blocked"] as const;
@@ -604,6 +625,8 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "task.kind": TASK_KINDS,
   "task.trigger": TASK_TRIGGERS,
   "task.state": TASK_STATES,
+  "task.wait_reason": TASK_WAIT_REASONS,
+  "task.stop_reason": TASK_STOP_REASONS,
   "run_step.kind": RUN_STEP_KINDS,
   "run_step.state": RUN_STEP_STATES,
   "worker_beat.state": WORKER_BEAT_STATES,
