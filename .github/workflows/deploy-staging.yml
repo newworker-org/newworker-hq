@@ -122,6 +122,7 @@ jobs:
           STAGING_HQ_RECORD_DB_PASSWORD: ${{ secrets.STAGING_HQ_RECORD_DB_PASSWORD }}
           STAGING_R2_ACCESS_KEY_ID: ${{ secrets.STAGING_R2_ACCESS_KEY_ID }}
           STAGING_R2_SECRET_ACCESS_KEY: ${{ secrets.STAGING_R2_SECRET_ACCESS_KEY }}
+          STAGING_HQ_SERPER_KEY: ${{ secrets.STAGING_HQ_SERPER_KEY }}
           STAGING_CF_ACCESS_TEAM_DOMAIN: ${{ vars.STAGING_CF_ACCESS_TEAM_DOMAIN || secrets.STAGING_CF_ACCESS_TEAM_DOMAIN }}
           STAGING_CF_ACCESS_AUD: ${{ vars.STAGING_CF_ACCESS_AUD || secrets.STAGING_CF_ACCESS_AUD }}
           STAGING_NEON_API_KEY: ${{ secrets.STAGING_NEON_API_KEY }}
@@ -239,8 +240,8 @@ jobs:
       # that keeps it running (infra/work/). Its secrets go in a file of this step's own, as
       # above. STAGING_HQ_SERPER_KEY is in the file only when GitHub has one: a key set by hand in
       # Cloudflare on hq-work-staging stays (wrangler keeps secrets that are not in the file).
-      # When the Worker gets its WORK_LOOP binding (task G7E), this step must come before
-      # "Deploy the Worker hq-access-staging".
+      # Today the Worker does not bind hq-work-staging, so the order does not matter. When it
+      # does (task G7E), this step must move before "Deploy the Worker hq-access-staging".
       - name: Deploy the worker loop (a container in the EU)
         run: |
           folder="$(mktemp -d)"

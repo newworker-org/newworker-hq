@@ -628,8 +628,8 @@ What runs where: the workflow `deploy staging` (`.github/workflows/deploy-stagin
 own container (its serper key is the secret `STAGING_HQ_SERPER_KEY`, optional, kept like
 production's: S8), the Hyperdrive configs `hq-staging` and
 `hq-guest-staging`, the bucket
-`hq-files-staging`. The settings are the section `env.staging` of `services/access/wrangler.jsonc`
-and `infra/record/wrangler.jsonc`. The workflow reads only the GitHub environment `staging` and
+`hq-files-staging`. The settings are the section `env.staging` of `services/access/wrangler.jsonc`,
+`infra/record/wrangler.jsonc` and `infra/work/wrangler.jsonc`. The workflow reads only the GitHub environment `staging` and
 secrets whose names start with `STAGING_`. A step at its start fails the run when the file names
 the other environment or any other secret. Another step refuses to run when the database is the
 production one. These checks catch mistakes. They do not stop a hostile change to the workflow:

@@ -92,6 +92,7 @@ jobs:
           HQ_RECORD_DB_PASSWORD: ${{ secrets.HQ_RECORD_DB_PASSWORD }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          HQ_SERPER_KEY: ${{ secrets.HQ_SERPER_KEY }}
           CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN || secrets.CF_ACCESS_TEAM_DOMAIN }}
           CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD || secrets.CF_ACCESS_AUD }}
 
@@ -202,8 +203,9 @@ jobs:
       # above. HQ_SERPER_KEY is in the file only when GitHub has one: a key set by hand in
       # Cloudflare stays (wrangler keeps secrets that are not in the file).
       # Two image builds (this and the file reader) may take a while: timeout-minutes is 30.
-      # When the Worker gets its WORK_LOOP binding (task G7E), this step must stay before
-      # "Deploy the Worker": the Worker binds a class of hq-work, which must exist first.
+      # Today the Worker does not bind hq-work, so the order does not matter. When it does (task
+      # G7E), this step must move before "Deploy the Worker": the Worker then binds a class of
+      # hq-work, which must exist first.
       - name: Deploy the worker loop (a container in the EU)
         run: |
           folder="$(mktemp -d)"
