@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { AskPage } from "./ask/AskPage.js";
+import { Bench } from "./bench/Bench.js";
 import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
 import { Live } from "./places/Live.js";
@@ -105,6 +106,8 @@ const routeTree = root.addChildren([
   at("ask", AskPage),
   at("teams", Teams),
   at("rules", Rules),
+  // The bench: every part in every state, for our seats only (design/README.md 11.6).
+  at("bench", Bench),
 ]);
 
 export function makeRouter(history?: RouterHistory) {
