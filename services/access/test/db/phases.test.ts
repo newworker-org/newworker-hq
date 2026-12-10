@@ -30,7 +30,7 @@ async function brainAt(phase: string | null = "P0", state = "target") {
   const made = await h.call("/api/brains", { method: "POST", body: { name, kind: "company" } });
   expect(made.status).toBe(201);
   const brain = (made.json as { brain: { id: string; slug: string } }).brain;
-  // 0033: archived is a life, not a state: such a Brain is made as a target, then archived.
+  // 0037: archived is a life, not a state: such a Brain is made as a target, then archived.
   await asOwner(
     "update brain set phase = $2, state = (case when $3::text = 'archived' then 'target' else $3::text end), life = case when $3::text = 'archived' then 'archived' else life end where id = $1",
     [brain.id, phase, state],

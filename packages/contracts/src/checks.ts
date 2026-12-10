@@ -202,6 +202,12 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((ended_at >= started_at))",
     "CHECK ((jsonb_typeof(counts) = 'object'::text))",
   ],
+  // 0036. mirrored by alarm.seen (int.min(1)); the times in order are written by the health check and held here
+  alarm: [
+    "CHECK (((closed_at IS NULL) OR (closed_at >= last_seen_at)))",
+    "CHECK ((last_seen_at >= opened_at))",
+    "CHECK ((seen >= 1))",
+  ],
   // 0006. mirrored by examMarkProblems(): a mark names who gave it and when
   exam_mark: [
     "CHECK ((((marked_by IS NULL) = (marked_at IS NULL)) AND ((mark IS NULL) OR (marked_by IS NOT NULL))))",
@@ -234,7 +240,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((card IS NULL) OR (jsonb_typeof(card) = 'object'::text)))",
     "CHECK (((kind <> 'own'::text) OR (phase IS NULL)))",
     "CHECK (((kind <> 'own'::text) OR (pack IS NULL)))",
-    // 0033. mirrored by brainProblems in tables.ts: the erase day exactly while to_be_deleted, a copy's
+    // 0037. mirrored by brainProblems in tables.ts: the erase day exactly while to_be_deleted, a copy's
     // end only on a copy, a copy never of itself, our own Brain only active or paused
     "CHECK (((life = 'to_be_deleted'::text) = (delete_after IS NOT NULL)))",
     "CHECK (((copy_ends_on IS NULL) OR (copy_of IS NOT NULL)))",

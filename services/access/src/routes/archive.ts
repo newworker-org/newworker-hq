@@ -1,5 +1,5 @@
 // POST /api/brains/:slug/archive (api.md, "Archive a Brain (C12)"), and the moves of a Brain's life
-// (migration 0033): pause, resume, unarchive. The shape is archiveReply in packages/contracts (api.ts).
+// (migration 0037): pause, resume, unarchive. The shape is archiveReply in packages/contracts (api.ts).
 // Calling one again answers the same card.
 
 import { archiveReply, slug as slugShape } from "@hq/contracts";

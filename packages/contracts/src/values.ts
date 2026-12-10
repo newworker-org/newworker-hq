@@ -6,16 +6,16 @@ export const PERSON_ROLES = ["founder", "engineer", "guest"] as const;
 export const BRAIN_KINDS = ["own", "company", "sector"] as const;
 export const BRAIN_STATES = ["ours", "target", "prospect", "customer", "sector"] as const;
 /**
- * 0033: whether a Brain works. "archived" left BRAIN_STATES for this list. The moves the database allows:
+ * 0037: whether a Brain works. "archived" left BRAIN_STATES for this list. The moves the database allows:
  * active <-> paused, active or paused -> archived, archived -> active, archived <-> to_be_deleted.
  * Our own Brain is only ever active or paused.
  */
 export const BRAIN_LIVES = ["active", "paused", "archived", "to_be_deleted"] as const;
 export type BrainLife = (typeof BRAIN_LIVES)[number];
-/** 0033: a closed Brain is read only and a share link reads nothing of it (api.md: 409 brain_archived). */
+/** 0037: a closed Brain is read only and a share link reads nothing of it (api.md: 409 brain_archived). */
 export const isClosedLife = (life: BrainLife): boolean =>
   life === "archived" || life === "to_be_deleted";
-/** 0033: the moves of a Brain's life, as the trigger `brain_life_move` allows them. */
+/** 0037: the moves of a Brain's life, as the trigger `brain_life_move` allows them. */
 export const BRAIN_LIFE_MOVES: Record<BrainLife, readonly BrainLife[]> = {
   active: ["paused", "archived"],
   paused: ["active", "archived"],
@@ -154,6 +154,23 @@ export const MEASURE_STARTS = ["hand", "change", "schedule"] as const;
 export const MEASURE_VERDICTS = ["keep", "drop", "needs_yes"] as const;
 /** 0032. A person's answer to a needs_yes result. */
 export const MEASURE_DECISIONS = ["yes", "no"] as const;
+/** 0036. The parts of the house that write a beat on every round: the worker loop and the file reader. */
+export const HOUSE_PARTS = ["loop", "reader"] as const;
+/**
+ * 0036. The codes of the "Şimdi" alarms (page 7, step 4d). Alarm 1: loop_silent, work_untaken, reader_silent.
+ * Alarm 2 (the HQ or its database does not answer) lives in the outside watcher only. 3: copy_failed, night_missed.
+ * 4: restore_failed. 5: money_cap. 6: seal_failed. Nothing writes the codes of 3 to 6 yet.
+ */
+export const ALARM_CODES = [
+  "loop_silent",
+  "work_untaken",
+  "reader_silent",
+  "copy_failed",
+  "night_missed",
+  "restore_failed",
+  "money_cap",
+  "seal_failed",
+] as const;
 /** 0017. What a report is about: the whole Brain, a group (a type) or one thing. */
 export const REPORT_SCOPES = ["brain", "group", "thing", "batch"] as const;
 /** 0017. What a worker makes that is not a report. Only the deck in v1. */
@@ -569,6 +586,8 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "measure_result.started_how": MEASURE_STARTS,
   "measure_result.verdict": MEASURE_VERDICTS,
   "measure_result.decision": MEASURE_DECISIONS,
+  "house_beat.part": HOUSE_PARTS,
+  "alarm.code": ALARM_CODES,
   "change_set.kind": CHANGE_SET_KINDS,
   "change_set.state": CHANGE_SET_STATES,
   "change_set_line.action": CHANGE_LINE_ACTIONS,

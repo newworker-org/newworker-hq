@@ -1,4 +1,4 @@
--- 0033 (contract yes of 10 Dec, line 18; page 3 "Brain settings", build plan part 1 item 3): a Brain's life.
+-- 0037 (contract yes of 10 Dec, line 18; page 3 "Brain settings", build plan part 1 item 3): a Brain's life.
 --
 -- `brain.state` said two things at once: what the company is to us (target, prospect, customer) and whether the Brain
 -- is closed (archived). From here they are apart:

@@ -10,7 +10,7 @@ export async function brain(state = "target") {
     "insert into brain (kind, slug, name, state) values ('company', $1, 'Örnek Şirket', (case when $2::text = 'archived' then 'target' else $2::text end)) returning id::text",
     [slug, state],
   );
-  // 0033: archived is a life, not a state: such a Brain is made as a target, then archived.
+  // 0037: archived is a life, not a state: such a Brain is made as a target, then archived.
   if (state === "archived")
     await asOwner("update brain set life = 'archived' where id = $1", [rows[0]?.id]);
   return { id: rows[0]?.id as string, slug };

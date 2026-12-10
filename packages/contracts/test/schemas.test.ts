@@ -112,7 +112,7 @@ describe("row schemas", () => {
       card: null,
       pack: null,
       hold_level3: false, // 0026, contract PR 3
-      life: "active", // 0033
+      life: "active", // 0037
       delete_after: null,
       copy_of: null,
       copy_ends_on: null,

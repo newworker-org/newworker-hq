@@ -17,7 +17,7 @@
 -- Probes 286 and up came with migrations 0019 to 0023 (contract PR 2) and stand together in part 6h, one sub-heading for each part.
 -- Probes 458 and up came with migrations 0024 to 0027 (contract PR 3) and stand together in part 6i, one sub-heading for each change.
 -- Probes 477 and up came with migrations 0028 to 0030 (contract PR 4, C13) and stand together in part 6j.
--- Probes 503 and up came with migration 0033 (a Brain's life) and stand at the end of part 6j.
+-- Probes 513 to 522 came with migration 0037 (a Brain's life) and stand at the end of part 6j.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -93,7 +93,7 @@ insert into brain (id, kind, slug, name, summary) values
   ('00000000-0000-0000-0000-00000000000b', 'company', 'ornek-b', 'Örnek B', 'Örnek B: a summary for us');
 insert into brain (id, kind, slug, name) values
   ('00000000-0000-0000-0000-00000000000c', 'company', 'ornek-c', 'Örnek C');
-update brain set life = 'archived' where id = '00000000-0000-0000-0000-00000000000c';  -- 0033: archived is a life, not a state
+update brain set life = 'archived' where id = '00000000-0000-0000-0000-00000000000c';  -- 0037: archived is a life, not a state
 insert into section (brain_kind, code, name, color, us_only, pos, sensitivity_floor) values
   ('company', 'B', 'Business', '#C097E6', false, 1, 1),
   ('company', 'P', 'People',   '#FFFFFF', false, 2, 3),
@@ -3062,35 +3062,77 @@ select pg_temp.same('p502 the erase right reads and deletes them, a result that 
   pg_temp.maint_works('x', 'measure_result', 3), 'x: ok');
 rollback to savepoint probe_m1;
 
--- 6j-0033. a Brain's life (contract yes line 18): active, paused, archived, to_be_deleted; only the allowed moves
+-- 6j-0036. the house beat and the alarm log (contract yes lines 39 and 46; page 7, step 4d)
+savepoint probe_g1;
+select pg_temp.must_work('p503 the access service writes the loop''s beat and the time it last took a task', 'hq_app', '',
+  $q$insert into house_beat (part, at, took_at) values ('loop', now(), now())$q$);
+select pg_temp.must_work('p504 the record service writes the file reader''s beat', 'hq_ingest', '',
+  $q$insert into house_beat (part) values ('reader')$q$);
+insert into house_beat (part) values ('loop'), ('reader');
+select pg_temp.same('p505 each service writes only its own part''s beat', pg_temp.all_fail('x', '42501', 'hq_app', '',
+  array[$q$insert into house_beat (part) values ('reader') on conflict (part) do update set at = now()$q$, 'delete from house_beat']) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '',
+  array[$q$insert into house_beat (part) values ('loop') on conflict (part) do update set at = now()$q$, $q$insert into house_beat (part) values ('loop')$q$]), 'x: ok x: ok');
+select pg_temp.same('p506 the access service reads both beats and changes only the loop''s; the record service changes only the reader''s; a share link reads none',
+  pg_temp.peek('hq_app', '', $q$with c as (update house_beat set at = now() returning part) select (select count(*) from house_beat)::text || ' ' || string_agg(part, ',') from c$q$) || ' ' ||
+  pg_temp.peek('hq_ingest', '', $q$with c as (update house_beat set at = now() returning part) select string_agg(part, ',') from c$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_share', '', 'select count(*) from house_beat', 'good-token'),
+  '2 loop reader x: ok');
+insert into alarm (id, code) values ('00000000-0000-0000-0000-000000000801', 'work_untaken');
+select pg_temp.must_work('p507 the access service opens an alarm', 'hq_app', '',
+  $q$insert into alarm (code) values ('loop_silent')$q$);
+select pg_temp.must_work('p508 the access service sees an open alarm again and closes it', 'hq_app', '',
+  $q$update alarm set seen = seen + 1, last_seen_at = now(), closed_at = now() where id = '00000000-0000-0000-0000-000000000801'$q$);
+select pg_temp.must_fail('p509 at most one open alarm a code', '23505', 'hq_app', '',
+  $q$insert into alarm (code) values ('work_untaken')$q$);
+insert into alarm (code) values ('loop_silent');
+update alarm set closed_at = now() where id = '00000000-0000-0000-0000-000000000801';
+select pg_temp.all_fail('p510 a closed alarm stays closed; an alarm keeps its code and opening; times in order; a known code only', '23514', 'hq_app', '',
+  array[$q$update alarm set seen = seen + 1 where id = '00000000-0000-0000-0000-000000000801'$q$,
+        $q$update alarm set closed_at = null where id = '00000000-0000-0000-0000-000000000801'$q$,
+        $q$update alarm set code = 'money_cap' where code = 'loop_silent'$q$,
+        $q$update alarm set opened_at = now() - interval '1 day' where code = 'loop_silent'$q$,
+        $q$insert into alarm (code, opened_at, last_seen_at) values ('money_cap', now(), now() - interval '1 minute')$q$,
+        $q$insert into alarm (code, seen) values ('money_cap', 0)$q$,
+        $q$insert into alarm (code, last_seen_at, closed_at) values ('money_cap', now(), now() - interval '1 minute')$q$,
+        $q$insert into alarm (code) values ('loop_stopped')$q$,
+        $q$update alarm set seen = 0 where code = 'loop_silent'$q$,
+        $q$update alarm set last_seen_at = opened_at - interval '1 second' where code = 'loop_silent'$q$]);
+select pg_temp.must_fail('p511 the access service never deletes an alarm', '42501', 'hq_app', '',
+  'delete from alarm');
+select pg_temp.same('p512 the record service, a share link and the erase right read no alarm; the erase right no beat either',
+  pg_temp.no_access('x', 'alarm') || ' ' || pg_temp.must_fail('x', '42501', 'hq_maint', '', 'select count(*) from alarm') || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_maint', '', 'select count(*) from house_beat'), 'x: ok x: ok x: ok');
+rollback to savepoint probe_g1;
+-- 6j-0037. a Brain's life (contract yes line 18): active, paused, archived, to_be_deleted; only the allowed moves
 savepoint probe_l1;
-select pg_temp.must_fail('p503 archived is no longer a state', '23514', 'hq_app', '',
+select pg_temp.must_fail('p513 archived is no longer a state', '23514', 'hq_app', '',
   $q$update brain set state = 'archived' where id = '00000000-0000-0000-0000-00000000000b'$q$);
-select pg_temp.must_fail('p504 an active Brain cannot go straight to be deleted', '23514', 'hq_app', '',
+select pg_temp.must_fail('p514 an active Brain cannot go straight to be deleted', '23514', 'hq_app', '',
   $q$update brain set life = 'to_be_deleted', delete_after = current_date + 14 where id = '00000000-0000-0000-0000-00000000000b'$q$);
-select pg_temp.must_fail('p505 to be deleted needs its erase day', '23514', 'hq_app', '',
+select pg_temp.must_fail('p515 to be deleted needs its erase day', '23514', 'hq_app', '',
   $q$update brain set life = 'to_be_deleted' where id = '00000000-0000-0000-0000-00000000000c'$q$);
-select pg_temp.must_fail('p506 a new Brain cannot start archived', '23514', 'hq_app', '',
+select pg_temp.must_fail('p516 a new Brain cannot start archived', '23514', 'hq_app', '',
   $q$insert into brain (kind, slug, name, life) values ('company', 'ornek-l1', 'Örnek L1', 'archived')$q$);
-select pg_temp.must_fail('p507 the record service cannot move a Brain''s life', '42501', 'hq_ingest', '',
+select pg_temp.must_fail('p517 the record service cannot move a Brain''s life', '42501', 'hq_ingest', '',
   $q$update brain set life = 'paused' where id = '00000000-0000-0000-0000-00000000000b'$q$);
-select pg_temp.same('p508 the access service may mark an archived Brain for deletion with its erase day',
+select pg_temp.same('p518 the access service may mark an archived Brain for deletion with its erase day',
   pg_temp.peek('hq_app', '', $q$with a as (update brain set life = 'to_be_deleted', delete_after = current_date + 14
     where id = '00000000-0000-0000-0000-00000000000c' returning 1) select count(*)::text from a$q$), '1');
 update brain set life = 'paused' where id = '00000000-0000-0000-0000-00000000000b';
 update brain set life = 'paused' where id = '00000000-0000-0000-0000-00000000000a';
-select pg_temp.same('p509 a share link still reads a paused Brain',
+select pg_temp.same('p519 a share link still reads a paused Brain',
   pg_temp.peek('hq_share', '', 'select share_brain()::text', 'good-token'), '00000000-0000-0000-0000-00000000000a');
 update brain set life = 'archived' where id = '00000000-0000-0000-0000-00000000000a';
 update brain set life = 'to_be_deleted', delete_after = current_date + 14 where id = '00000000-0000-0000-0000-00000000000a';
-select pg_temp.same('p510 a share link reads nothing of a Brain to be deleted',
+select pg_temp.same('p520 a share link reads nothing of a Brain to be deleted',
   pg_temp.peek('hq_share', '', 'select share_brain()::text', 'good-token'), '<null>');
 update brain set life = 'archived', delete_after = null where id = '00000000-0000-0000-0000-00000000000a';
 update brain set life = 'active' where id = '00000000-0000-0000-0000-00000000000a';
-select pg_temp.same('p511 the way back: to be deleted, archived, active', (select life from brain where id = '00000000-0000-0000-0000-00000000000a'), 'active');
+select pg_temp.same('p521 the way back: to be deleted, archived, active', (select life from brain where id = '00000000-0000-0000-0000-00000000000a'), 'active');
 insert into brain (kind, slug, name, state) select 'own', 'ornek-biz-l1', 'Örnek Biz', 'ours'
  where not exists (select 1 from brain where kind = 'own');
-select pg_temp.must_fail('p512 our own Brain is never archived', '23514', 'hq_app', '',
+select pg_temp.must_fail('p522 our own Brain is never archived', '23514', 'hq_app', '',
   $q$update brain set life = 'archived' where kind = 'own'$q$);
 rollback to savepoint probe_l1;
 

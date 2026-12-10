@@ -20,7 +20,7 @@ async function brain(state = "target") {
     "insert into brain (kind, slug, name, state) values ('company', $1, 'Örnek Zeytin A.Ş.', (case when $2::text = 'archived' then 'target' else $2::text end)) returning id::text",
     [unique("ornek-zeytin"), state],
   );
-  // 0033: archived is a life, not a state: such a Brain is made as a target, then archived.
+  // 0037: archived is a life, not a state: such a Brain is made as a target, then archived.
   if (state === "archived")
     await asOwner("update brain set life = 'archived' where id = $1", [r[0]?.id]);
   return r[0]?.id as string;
@@ -137,7 +137,7 @@ describe("an archived Brain in the loop (T6)", () => {
     expect(await data.takeTask({ workers: [w], leaseSeconds: 60 })).toBeNull();
   });
 
-  it("0033: a queued task of a paused Brain is not taken and stays queued; after the resume it is", async () => {
+  it("0037: a queued task of a paused Brain is not taken and stays queued; after the resume it is", async () => {
     const w = await worker();
     const held = await brain();
     await asOwner("update brain set life = 'paused' where id = $1", [held]);

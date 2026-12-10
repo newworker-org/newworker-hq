@@ -219,7 +219,7 @@ describe("archive a Brain", () => {
   });
 });
 
-// 0033: a Brain's life. Pause, resume and unarchive, each one audit line; a move that is not allowed is 409.
+// 0037: a Brain's life. Pause, resume and unarchive, each one audit line; a move that is not allowed is 409.
 describe("a Brain's life", () => {
   const move = (slug: string, to: "pause" | "resume" | "unarchive") =>
     h.call(`/api/brains/${slug}/${to}`, { method: "POST" });

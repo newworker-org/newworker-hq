@@ -1,4 +1,4 @@
-// A Brain's life (migration 0033; api.md C12 and "A Brain's life"): archive, unarchive, pause, resume.
+// A Brain's life (migration 0037; api.md C12 and "A Brain's life"): archive, unarchive, pause, resume.
 // Archive: life becomes archived, the phase and state are kept, its queued and waiting tasks stop.
 // A running task is left to end as it ends; the loop stops what it leaves.
 // Pause: life becomes paused; the loop takes none of its tasks, which stay queued. Resume undoes it.

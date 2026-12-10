@@ -11,7 +11,7 @@ export type DropBrain = {
   slug: string;
   name: string;
   state: BrainState;
-  /** 0033: whether it works. A closed one (archived, to be deleted) takes no writes. */
+  /** 0037: whether it works. A closed one (archived, to be deleted) takes no writes. */
   life: BrainLife;
 };
 

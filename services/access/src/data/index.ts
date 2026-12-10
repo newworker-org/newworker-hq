@@ -102,6 +102,7 @@ import {
   readReport,
   writeGrade,
 } from "./grades.js";
+import { houseCheck, writeLoopBeat } from "./house.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
 import { extraPassages, linksSeenBy } from "./links.js";
 import { replaceWordPassages, scanRecords } from "./links-scan.js";
@@ -831,7 +832,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** POST /api/brains/:slug/archive. "not_found", "own", or how many tasks it stopped. */
     archive: (slug: string, personId: string) =>
       workAgain(pool, (tx) => archiveBrain(tx, slug, personId)),
-    /** POST /api/brains/:slug/pause, /resume, /unarchive (migration 0033). */
+    /** POST /api/brains/:slug/pause, /resume, /unarchive (migration 0037). */
     moveLife: (slug: string, move: LifeMove, personId: string) =>
       workAgain(pool, (tx) => moveLife(tx, slug, move, personId)),
 
@@ -1267,6 +1268,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     brainsForDrift: () => work(pool, (tx) => brainsForDrift(tx)),
     /** Counts and times of the worker loop and the queues (pnpm loop:status). No name, no text. */
     loopStatus: () => work(pool, (tx) => loopStatus(tx)),
+    /** The loop's house beat (0036), on every tick. `took`: this tick took a task. */
+    writeLoopBeat: (took: boolean) => work(pool, (tx) => writeLoopBeat(tx, took)),
+    /** Alarm 1 by the database's clock, with the alarm log kept in step (GET /api/health). Codes only. */
+    houseCheck: (judge: boolean) => work(pool, (tx) => houseCheck(tx, judge)),
     /** The answer, its facts and the gap, and the step that says so: all or none, once per task. */
     writeAnswer: (
       brainId: string,
