@@ -252,9 +252,10 @@ describe("a job", () => {
       j.fetcher,
       j.reader,
     ]);
-    await asOwner("update task set created_at = now() - interval '2 hours' where root_id = $1", [
-      j.root,
-    ]);
+    await asOwner(
+      "update task set created_at = now() - case when id = $1 then interval '3 hours' else interval '2 hours' end where root_id = $1",
+      [j.root],
+    );
     const job = await read(j.root);
     expect(job.at).toMatchObject({
       step_id: j.reader,
