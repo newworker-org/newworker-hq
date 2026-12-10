@@ -100,26 +100,27 @@ describe("loop status", () => {
 
   it("times a recent file's tasks step by step (J3)", async () => {
     const fw = unique("ornek-f");
+    // An hour ahead, so this file is the newest even with other test files writing parser tasks.
     const root = (
       await asOwner<{ id: string }>(
         `insert into task (brain_id, worker, kind, trigger, state, created_at)
-         values ($1, 'parser', 'intake', 'hand', 'done', now() - interval '1 minute') returning id::text`,
+         values ($1, 'parser', 'intake', 'hand', 'done', now() + interval '1 hour' - interval '1 minute') returning id::text`,
         [brain],
       )
     )[0]?.id;
     const child = (
       await asOwner<{ id: string }>(
         `insert into task (brain_id, worker, kind, trigger, state, parent_id, created_at)
-         values ($1, $2, 'intake', 'event', 'done', $3, now() - interval '40 seconds') returning id::text`,
+         values ($1, $2, 'intake', 'event', 'done', $3, now() + interval '1 hour' - interval '40 seconds') returning id::text`,
         [brain, fw, root],
       )
     )[0]?.id;
     await asOwner(
       `insert into run_step (task_id, n, brain_id, worker, kind, verb, target, state, at)
-       values ($1, 1, $3, 'parser', 'tool', 'read', $4, 'ok', now() - interval '50 seconds'),
-              ($1, 2, $3, 'parser', 'action', 'queued', $4, 'ok', now() - interval '45 seconds'),
-              ($2, 1, $3, $5, 'note', 'ran', null, 'ok', now() - interval '30 seconds'),
-              ($2, 2, $3, $5, 'note', 'ran', null, 'ok', now() - interval '10 seconds')`,
+       values ($1, 1, $3, 'parser', 'tool', 'read', $4, 'ok', now() + interval '1 hour' - interval '50 seconds'),
+              ($1, 2, $3, 'parser', 'action', 'queued', $4, 'ok', now() + interval '1 hour' - interval '45 seconds'),
+              ($2, 1, $3, $5, 'note', 'ran', null, 'ok', now() + interval '1 hour' - interval '30 seconds'),
+              ($2, 2, $3, $5, 'note', 'ran', null, 'ok', now() + interval '1 hour' - interval '10 seconds')`,
       [root, child, brain, secrets[1], fw],
     );
     const s = await data.loopStatus();
