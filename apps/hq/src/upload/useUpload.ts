@@ -16,7 +16,6 @@ import { type Item, moving, type UploadStore, uploads } from "./queue.js";
 
 export type { Item, Phase, PlanState, Why } from "./queue.js";
 export { atRest, IDLE_MS, POLL_MS, stoppable } from "./queue.js";
-export const AT_ONCE = 4;
 
 const Context = createContext<UploadStore>(uploads);
 

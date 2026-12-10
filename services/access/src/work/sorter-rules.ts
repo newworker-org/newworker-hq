@@ -36,8 +36,6 @@ export const TITLES: Record<Reason, string> = {
 /** The sub-code of a fact that waits because a pair got no answer from the model. */
 export const NOT_COMPARED = "not_compared";
 
-export const SPOT_TITLE = "Kontrol örneği";
-
 export type Relation = "same" | "clash" | "newer" | "different";
 export const RELATIONS: readonly string[] = ["same", "clash", "newer", "different"];
 

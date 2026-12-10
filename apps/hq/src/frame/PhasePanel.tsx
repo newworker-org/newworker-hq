@@ -14,7 +14,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import type { BrainCard, Phase } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { api } from "../api/client.js";
 import { phaseQuery } from "../api/queries.js";
 import { Icon } from "../shell/icons.js";
@@ -42,16 +42,6 @@ export type PhaseSource = {
 
 const NONE: PhaseSource = { ticks: {} };
 const SourceContext = createContext<PhaseSource>(NONE);
-/** Gives the screen below it a source of ticks and moves: tests. The bar builds its own with usePhaseSource. */
-export function PhaseSourceProvider({
-  source,
-  children,
-}: {
-  source: PhaseSource;
-  children: ReactNode;
-}) {
-  return <SourceContext.Provider value={source}>{children}</SourceContext.Provider>;
-}
 
 /**
  * The app's source of ticks and moves, from the service. While the phase read has not arrived or has

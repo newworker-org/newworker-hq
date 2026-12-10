@@ -7,7 +7,7 @@ import { z } from "zod";
 import { block } from "../measure/write.js";
 import { jsonOf } from "../work/answerer.js";
 import { flat } from "./flat.js";
-import { KINDS, type Kind } from "./pools.js";
+import type { Kind } from "./pools.js";
 
 export type Entity = { kind: Kind; name: string; aliases: string[] };
 
@@ -126,5 +126,3 @@ export async function listNames(
   }
   return { entities: mergeNames(lists), pieces: pieces.length, failed, dropped };
 }
-
-export const NAME_KINDS = KINDS;

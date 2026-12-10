@@ -36,6 +36,10 @@ export const OWN_DATABASE = [
   "test/db/scope-report.test.ts",
   "test/db/types.test.ts",
   "test/db/workers-switch.test.ts",
+  // Task 3.3: it counts the open tasks and the open items of a worker of its own, but its tasks belong to no Brain,
+  // and in the shared database another file's work on every task or item once moved one of its five waiting tasks
+  // (CI, PR 243: working 46 against 45, waiting for a person 4 against 5).
+  "test/db/teams.test.ts",
 ];
 
 // A file whose assertions are wall-clock budgets on heavy work runs alone instead: after every other file of the

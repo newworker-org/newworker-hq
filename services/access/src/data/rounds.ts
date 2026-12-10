@@ -22,9 +22,6 @@ export const ROUND_KIND = "research";
 /** How far up the walk from a task to its root goes: reader, fetcher, root is 2. */
 export const ROUND_DEPTH_MAX = 10;
 
-/** The name of a round's named run, as the caps and a refused call's Queue item say it. */
-export const roundName = (rootId: string) => `research:${rootId}`;
-
 export type RoundRoot = {
   id: string;
   brainId: string;

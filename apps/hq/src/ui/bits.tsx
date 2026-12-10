@@ -84,10 +84,6 @@ export function button(main = false): string {
   return `lbl inline-flex h-7 flex-none cursor-pointer items-center border px-2.5 ${tone}`;
 }
 
-/** A place link in a bar: a label, and lit with a line under it where you are. */
-export const placeLink =
-  "lbl flex h-7 flex-none items-center border-y-2 border-transparent text-grey-5 -outline-offset-2 hover:text-paper aria-[current=page]:border-b-paper aria-[current=page]:text-paper";
-
 /** The name in the browser's tab: "Brains · HQ". Without a name it is "HQ". */
 export function useTitle(name?: string) {
   useEffect(() => {

@@ -23,10 +23,7 @@ export { type Body, fenceFor, type Line, type MapCall, type Sentence };
 
 /** The group of the facts about people: its sentences become `people`. */
 export const PEOPLE_GROUP = "~people";
-/** The group that holds the smallest groups past `groups`. */
-export const OTHER_GROUP = "~other";
 export const PEOPLE_LABEL = "İnsanlar";
-export const OTHER_LABEL = "Diğer";
 
 /** The words of the kinds of fact, for the groups of a thing's report (a fixed word of ours, never read from a file). */
 export const KIND_WORDS: Readonly<Record<string, string>> = {

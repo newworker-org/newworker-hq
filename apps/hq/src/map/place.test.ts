@@ -10,7 +10,6 @@ import {
   ballRadius,
   CONE_GAP,
   forView,
-  healthLine,
   type Placed,
   type PlaceStats,
   place,
@@ -313,14 +312,6 @@ describe("the other side's view", () => {
     const theirs = forView(map, "their");
     expect(theirs.rest_ties?.map((t) => t.n)).toEqual([2, 4]);
     expect(theirs.total.ties).toBe(3 + 2 + 4);
-  });
-});
-
-describe("the health line", () => {
-  it("reads N bilgi · N bağ · N boşluk", () => {
-    expect(healthLine(sampleMap)).toBe(
-      `3.400 bilgi · ${sampleMap.total.ties} bağ · ${sampleMap.total.holes} boşluk`,
-    );
   });
 });
 

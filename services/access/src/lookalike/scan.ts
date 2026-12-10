@@ -443,35 +443,3 @@ export function numberValue(t: string, s: NumStyle): number {
   if (s.decimal) x = x.replace(s.decimal, ".");
   return Number(x);
 }
-
-export type Sets = {
-  /** Number texts with two digits or more (a decimal counts its digits too). */
-  numbers: Set<string>;
-  codes: Set<string>;
-  years: Set<number>;
-  /** "y-m-d" of full dates, "y-m" of month and year, "m-d" of day and month. */
-  dates: Set<string>;
-};
-
-export const dateKey = (s: Span): string =>
-  s.kind === "date"
-    ? `${s.y}-${s.m}-${s.d}`
-    : s.kind === "monthyear"
-      ? `${s.y}-${s.m}`
-      : `${s.m}-${s.d}`;
-
-/** What a text holds, from its spans. The original's sets are the ones no look-alike may hold. */
-export function setsOf(spans: Span[]): Sets {
-  const sets: Sets = { numbers: new Set(), codes: new Set(), years: new Set(), dates: new Set() };
-  for (const s of spans) {
-    if (s.kind === "number") {
-      if (s.text.replace(/\D/g, "").length >= 2) sets.numbers.add(s.text);
-    } else if (s.kind === "code") sets.codes.add(s.text);
-    else if (s.kind === "year") sets.years.add(s.y as number);
-    else if (s.kind !== "url") {
-      sets.dates.add(`${s.kind}:${dateKey(s)}`);
-      if (s.kind !== "dm") sets.years.add(s.y as number);
-    }
-  }
-  return sets;
-}
