@@ -17,6 +17,8 @@ import {
 } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
 
+import { inBrain, type Tx } from "./tx.js";
+
 /** Contract line C1: the next step of a Brain's gate, who owes it and since when. */
 export type NextStep = { item: string; owner: "us" | "them" | "team"; since: string };
 /** The ids of a phase's gate, in order; none for no phase or P5. */
@@ -24,8 +26,6 @@ const gateItems = (phase: Phase | null): string[] =>
   phase === null
     ? []
     : ((PHASE_GATES as Record<string, readonly { id: string }[]>)[phase] ?? []).map((i) => i.id);
-
-import { inBrain, type Tx } from "./tx.js";
 
 type SectionCount = ReturnType<typeof sectionCount.parse>;
 

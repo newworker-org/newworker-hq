@@ -142,7 +142,7 @@ export const brainCard = brain
     // Contract PR 3 (A3): the number the Map's `total.holes` gives, worked out the same way. Sent by the job that builds the read.
     holes: z.number().int().min(0).optional(),
     // Contract line C1 (10 Dec 2026), for Beyinler. All optional; sent by GET /api/brains.
-    /** Files kept from the Brain's drops: the sum of its drops' `files` counts. */
+    /** Files in the Brain's drops, in any state: the sum of its drops' `files` counts. */
     files: z.number().int().min(0).optional(),
     /** Open Bekleyen items of the Brain (`queue:open`), the count GET /api/queue gives for it. */
     waiting: z.number().int().min(0).optional(),

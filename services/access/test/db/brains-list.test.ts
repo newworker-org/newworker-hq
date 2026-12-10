@@ -60,7 +60,11 @@ describe("Beyinler's columns", () => {
       [b.id],
       true,
     );
-    expect((await line(b.slug)).next_step).toMatchObject({ item: "p1-siparis", owner: "them" });
+    expect((await line(b.slug)).next_step).toEqual({
+      item: "p1-siparis",
+      owner: "them",
+      since: "2026-12-02T09:00:00.000000Z",
+    });
   });
 
   it("P5, a gate all ticked and our own Brain have no next step", async () => {
