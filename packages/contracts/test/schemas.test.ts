@@ -161,6 +161,8 @@ describe("row schemas", () => {
       wait_item: null,
       stop_reason: null,
       ended_by: null,
+      result_kind: null, // 0042
+      result_id: null,
     });
     expect(row.budget_usd).toBe(12);
     expect(row.spent_usd).toBe(0.25);

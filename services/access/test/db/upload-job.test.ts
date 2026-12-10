@@ -131,6 +131,31 @@ describe("an upload job", () => {
     expect((await listed()).map((j) => j.id)).not.toContain(id);
   });
 
+  it("an open drop behind twenty finished newer ones is still on the strip", async () => {
+    const batch = randomUUID();
+    await send(batch, "Örnek içerik eski");
+    const open = (await jobOfBatch(batch))[0] ?? "";
+    const person = (
+      await asOwner<{ id: string }>("select id::text from person where email = $1", [email])
+    )[0]?.id;
+    for (let i = 0; i < 21; i++) {
+      const b = randomUUID();
+      await asOwner("insert into batch (id, brain_id) values ($1, $2)", [b, brain.id], true);
+      await asOwner(
+        `insert into task (brain_id, worker, kind, trigger, asked_by, input, state, dedupe, result_kind, result_id, created_at)
+         values ($1, 'upload', 'upload', 'hand', $3, jsonb_build_object('batch_id', $2::text), 'done', 'upload:' || $2::text,
+                 'batch', $2::uuid, now() + make_interval(secs => $4))`,
+        [brain.id, b, person, i + 1],
+      );
+      await asOwner(
+        "insert into tally_delta (brain_id, batch_id, key, n) values ($1, $2, 'upload:sent', 1), ($1, $2, 'file:read', 1)",
+        [brain.id, b],
+        true,
+      );
+    }
+    expect((await listed()).map((j) => j.id)).toContain(open);
+  });
+
   it("takes no note and no İşi bitir: a drop is stopped by aborting its files", async () => {
     const batch = randomUUID();
     await send(batch, "Örnek içerik üç");

@@ -381,6 +381,9 @@ export async function endExpiredWaits(tx: Tx): Promise<number> {
   return rows.length;
 }
 
+/** 0042 (C6). The most of a person's recent drops the list looks through for open ones. */
+export const UPLOAD_JOBS_SCAN = 200;
+
 /** The most jobs the list of open jobs returns. */
 export const OPEN_JOBS_MAX = 20;
 
@@ -400,23 +403,33 @@ export async function openJobs(tx: Tx, personId: string): Promise<JobRow[]> {
       limit $2`,
     [personId, OPEN_JOBS_MAX],
   );
-  // 0042 (C6): an upload job has no open step; its drop says whether it is open. The person's newest drops of the
-  // last UPLOAD_JOB_DAYS, through task_upload.
-  const drops = await tx.query<{ id: string }>(
-    `select id::text from task
+  // 0042 (C6): an upload job has no open step; its drop says whether it is open. The person's drops of the last
+  // UPLOAD_JOB_DAYS, newest first, through task_upload. Each drop's counts are read first (one keyed read in its
+  // Brain), and only an open one is read whole, until OPEN_JOBS_MAX are found or UPLOAD_JOBS_SCAN drops are seen.
+  const drops = await tx.query<{ id: string; brain_id: string; batch_id: string }>(
+    `select id::text, brain_id::text, result_id::text as batch_id from task
       where kind = 'upload' and asked_by = $1 and created_at > now() - make_interval(days => $3)
       order by created_at desc, id desc
       limit $2`,
-    [personId, OPEN_JOBS_MAX, UPLOAD_JOB_DAYS],
+    [personId, UPLOAD_JOBS_SCAN, UPLOAD_JOB_DAYS],
   );
   const jobs: JobRow[] = [];
-  for (const r of [...roots, ...drops]) {
+  for (const r of roots) {
     const job = await readJob(tx, r.id);
-    if (job && (job.upload_counts === null || uploadState(job.upload_counts) !== "done"))
+    if (job) jobs.push(job);
+  }
+  let openDrops = 0;
+  for (const d of drops) {
+    if (openDrops >= OPEN_JOBS_MAX) break;
+    if (uploadState(await dropCounts(tx, d.brain_id, d.batch_id)) === "done") continue;
+    const job = await readJob(tx, d.id);
+    if (job) {
       jobs.push(job);
+      openDrops += 1;
+    }
   }
   return jobs
-    .sort((a, b) => b.started_at.localeCompare(a.started_at) || b.id.localeCompare(a.id))
+    .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at) || b.id.localeCompare(a.id))
     .slice(0, OPEN_JOBS_MAX);
 }
 
