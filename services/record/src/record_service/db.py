@@ -18,7 +18,7 @@ import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Literal, TypeGuard
 
 import asyncpg
@@ -308,13 +308,18 @@ class Data:
 
     # ---------- follow-ups that were not started (thread J, 10 Dec 2026) ----------
 
-    async def read_parents(self, *, hours: int, limit: int) -> list[tuple[Task, str]]:
-        """Tasks of the file reader that ended done in the last `hours` hours, newest first, with
-        their record's id: the parents a follow-up may hang on. A part's task is never one (its
-        follow-up hangs on the parser task that split the file). Reads the task table only, which
-        is not sealed; the record is looked at in its own Brain (`start_missing_follow_ups`)."""
+    async def read_parents(
+        self, *, before: datetime, hours: int, limit: int, brain_id: str | None = None
+    ) -> list[tuple[Task, str]]:
+        """Tasks of the file reader that ended done, made before `before` and in the last
+        `hours` hours, newest first, with their record's id: the parents a follow-up may hang on.
+        A part's task is never one (its follow-up hangs on the parser task that split the file).
+        Reads the task table only, which is not sealed; the record is looked at in its own Brain
+        (`start_missing_follow_ups`). `brain_id` narrows it to one Brain (tests)."""
         if hours < 1 or limit < 1:
             raise ValueError("hours and limit are whole numbers above 0")
+        if brain_id is not None and not is_uuid(brain_id):
+            raise ValueError("a Brain id must be a uuid")
         async with self._work() as conn:
             rows = await conn.fetch(
                 """select id::text as id, brain_id::text as brain_id, worker,
@@ -323,11 +328,15 @@ class Data:
                     where worker in ('parser', 'fetcher') and state = 'done'
                       and brain_id is not null and not (input ? 'part')
                       and jsonb_typeof(input -> 'record_id') = 'string'
-                      and created_at > now() - make_interval(hours => $1)
+                      and created_at < $1
+                      and created_at > now() - make_interval(hours => $2)
+                      and ($4::uuid is null or brain_id = $4::uuid)
                     order by created_at desc, id
-                    limit $2""",
+                    limit $3""",
+                before,
                 hours,
                 limit,
+                brain_id,
             )
         return [
             (Task(r["id"], r["brain_id"], r["worker"], {}, 0), r["record_id"])

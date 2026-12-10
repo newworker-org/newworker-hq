@@ -36,6 +36,7 @@ import tempfile
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, TypeVar
 
@@ -96,11 +97,16 @@ _TARGET_MAX = 200
 # The house beat (0036): once a minute. The health check calls a part silent after 15 minutes
 # without one.
 HOUSE_BEAT_SECONDS = 60.0
-# Thread J (10 Dec 2026): files read before a worker's card was current never got their next
-# task, and stayed at "Okundu". Every FOLLOW_UP_SWEEP_SECONDS the runner looks at the reads of the
-# last FOLLOW_UP_SWEEP_HOURS hours (at most FOLLOW_UP_SWEEP_LIMIT) and starts what is missing, by
-# the same rule as at the end of a read. A parent looked at once is not looked at again by this
-# process. Money is the access service's: its loop funds the tasks under the month's cap.
+# Thread J (10 Dec 2026): production had no current worker card until the deploy of 10 Dec,
+# 15:25 Istanbul, so the files read before then never got their next task and stayed at "Okundu".
+# Every FOLLOW_UP_SWEEP_SECONDS the runner starts what those reads lack, by the same rule as at
+# the end of a read. Only reads made before FOLLOW_UP_SWEEP_BEFORE count, and only those of the
+# last FOLLOW_UP_SWEEP_HOURS hours, so the sweep ends by itself on 17 Dec: a card that becomes
+# current later never starts work for files read before it (the normal read would not either).
+# Since that deploy the deploy writes the cards itself (step "The worker cards"), and
+# pnpm loop:status warns when a task waits with no card. Money is the access service's: its loop
+# funds the tasks under the month's cap.
+FOLLOW_UP_SWEEP_BEFORE = datetime(2026, 12, 10, 12, 30, tzinfo=UTC)
 FOLLOW_UP_SWEEP_SECONDS = 600.0
 FOLLOW_UP_SWEEP_HOURS = 168
 FOLLOW_UP_SWEEP_LIMIT = 500
@@ -225,36 +231,45 @@ class Runner:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), HOUSE_BEAT_SECONDS)
 
-    async def sweep_follow_ups(self) -> int:
-        """Starts the follow-ups that read files lack (thread J). Returns how many were started.
-        A parent is remembered once it is settled (start_missing_follow_ups): a worker with no
-        current card yet is asked again on the next sweep. Never raises: a failure is one log
-        line, with no file name."""
+    async def sweep_follow_ups(
+        self, *, before: datetime = FOLLOW_UP_SWEEP_BEFORE, brain_id: str | None = None
+    ) -> int:
+        """Starts the follow-ups that files read before `before` lack (thread J). Returns how
+        many were started. A parent is remembered once it is settled (start_missing_follow_ups):
+        a worker with no current card yet is asked again on the next sweep. One parent that
+        fails is logged and skipped; the others go on. Never raises; logs no file name."""
         if not self.follow_ups:
             return 0
         started = 0
         try:
             parents = await self.data.read_parents(
-                hours=FOLLOW_UP_SWEEP_HOURS, limit=FOLLOW_UP_SWEEP_LIMIT
+                before=before,
+                hours=FOLLOW_UP_SWEEP_HOURS,
+                limit=FOLLOW_UP_SWEEP_LIMIT,
+                brain_id=brain_id,
             )
-            for parent, record_id in parents:
-                if parent.id in self.swept:
-                    continue
-                made, settled = await self.data.start_missing_follow_ups(
-                    parent, record_id, self.follow_ups
-                )
-                for worker in made:
-                    await self.data.add_step(
-                        parent, kind="action", verb="queued", target=worker, state="ok"
-                    )
-                    self.log(f"task {parent.id}: started a missing waiting task for {worker}")
-                started += len(made)
-                if settled:
-                    self.swept.add(parent.id)
         except Exception as error:  # the sweep must never stop the reading
             self.log(
                 f"the follow-up sweep failed, the next one tries again: {type(error).__name__}"
             )
+            return 0
+        for parent, record_id in parents:
+            if parent.id in self.swept:
+                continue
+            try:
+                made, settled = await self.data.start_missing_follow_ups(
+                    parent, record_id, self.follow_ups
+                )
+                started += len(made)
+                if settled:
+                    self.swept.add(parent.id)
+                for worker in made:
+                    self.log(f"task {parent.id}: started a missing waiting task for {worker}")
+                    await self.data.add_step(
+                        parent, kind="action", verb="queued", target=worker, state="ok"
+                    )
+            except Exception as error:
+                self.log(f"task {parent.id}: the follow-up sweep failed: {type(error).__name__}")
         return started
 
     async def _house_beat(self, took: bool) -> None:
