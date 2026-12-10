@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { buildApp } from "./app.js";
 import { createData } from "./data/index.js";
+import { readMonthZone } from "./model/month-zone.js";
 import { realProvider } from "./model/real.js";
 import { nodePlatform, storageDir } from "./platform/node.js";
 import { readModelSettings, readSettings, SettingsError } from "./settings.js";
@@ -50,6 +51,7 @@ const platform = nodePlatform({
   pageFolder: join(REPO_ROOT, "apps", "hq", "dist"),
   storageFolder: storageDir(process.env),
   teams: readTeams(),
+  monthZone: readMonthZone(),
 });
 
 // Who runs an Ask's Answerer: here, in this process, only when the model key is set. Without it POST ask answers

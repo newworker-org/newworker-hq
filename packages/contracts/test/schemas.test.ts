@@ -154,6 +154,13 @@ describe("row schemas", () => {
       created_at: new Date(),
       held_usd: "0.0003",
       made_by: "hq_ingest",
+      root_id: id(5), // 0040
+      wait_reason: null,
+      wait_since: null,
+      wait_until: null,
+      wait_item: null,
+      stop_reason: null,
+      ended_by: null,
     });
     expect(row.budget_usd).toBe(12);
     expect(row.spent_usd).toBe(0.25);

@@ -28,6 +28,13 @@ export function code(value: string | null): string {
   return /^[a-z][a-z0-9_]{0,39}$/.test(value) ? value : "other";
 }
 
+/** An error class from data/status.ts: a class name and a code, each letters, digits and "_" only. */
+export function errorWords(value: string): string {
+  return /^[A-Za-z][A-Za-z0-9_]{0,39}( [a-z][a-z0-9_]{0,39})?$|^no error written$/.test(value)
+    ? value
+    : "other";
+}
+
 /** Only a worker name of a card (lowercase, digits, "-" and "_") is printed. */
 function workerName(value: string): string {
   return /^[a-z][a-z0-9_-]{0,39}$/.test(value) ? value : "(unnamed)";
@@ -84,7 +91,14 @@ export function statusLines(s: LoopStatus): string[] {
   out.push("Last failed tasks");
   if (s.failed.length === 0) out.push("  none");
   for (const f of s.failed) {
-    out.push(`  ${workerName(f.worker)}: ${age(f.ageSeconds)} ago, reason ${code(f.reason)}`);
+    out.push(
+      `  ${workerName(f.worker)} (${code(f.kind)}): ${age(f.ageSeconds)} ago, reason ${code(f.reason)}, error ${errorWords(f.errorClass)}`,
+    );
+    for (const st of f.steps) {
+      out.push(
+        `    step: ${code(st.verb)}, ${code(st.kind)}, ${code(st.state)}${st.target ? `, ${st.target}` : ""}`,
+      );
+    }
   }
 
   out.push("Files waiting for the file reader");
@@ -108,6 +122,17 @@ export function statusLines(s: LoopStatus): string[] {
         : `  the oldest open one is ${age(s.rounds.oldestOpenSeconds)} old`,
     );
   }
+  out.push("Files read in the last 6 hours, step by step (newest first)");
+  if (s.files6h.length === 0) out.push("  none");
+  s.files6h.forEach((f, i) => {
+    out.push(`  file ${i + 1}`);
+    for (const t of f.tasks) {
+      const sec = (n: number | null) => (n === null ? "-" : age(n));
+      out.push(
+        `    ${"  ".repeat(Math.min(t.depth, 4))}${workerName(t.worker)}: ${code(t.state)}, waited ${sec(t.waitSeconds)}, worked ${sec(t.workSeconds)}, ${sec(t.sinceFileSeconds)} after the file`,
+      );
+    }
+  });
   return out;
 }
 

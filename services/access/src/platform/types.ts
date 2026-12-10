@@ -165,4 +165,9 @@ export interface Platform {
    * Missing only in a test that gives none, and then the two team calls answer 503 teams_not_loaded.
    */
   teams?: Team[];
+  /**
+   * Where a Brain's month turns: config/packages.yaml, month_time_zone (ruling P42). Read from disk on Node;
+   * bundled into the Worker as text (src/worker.ts). Left out (a test): UTC.
+   */
+  monthZone?: string;
 }

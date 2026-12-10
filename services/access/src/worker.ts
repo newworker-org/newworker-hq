@@ -7,8 +7,13 @@
 // against the cards of workers/ when pnpm check loaded config (scripts/lib/config.ts); the Worker
 // has no folder to check against, so it checks the shape and the edges only.
 
+import packagesYaml from "../../../config/packages.yaml";
 import teamsYaml from "../../../config/teams.yaml";
+import { monthZoneFromText } from "./model/month-zone-text.js";
 import { teamsFromText } from "./teams.js";
 import { accessWorker } from "./worker-start.js";
 
-export default accessWorker({ teams: teamsFromText(teamsYaml) });
+export default accessWorker({
+  teams: teamsFromText(teamsYaml),
+  monthZone: monthZoneFromText(packagesYaml),
+});

@@ -65,6 +65,7 @@ async function start(
   pool?: (hyperdrive: HyperdriveBinding) => DbPool,
   teams?: Team[],
   guestPool?: (hyperdrive: HyperdriveBinding) => DbPool,
+  monthZone?: string,
 ): Promise<Handler> {
   let settings: ReturnType<typeof readSettings>;
   try {
@@ -97,6 +98,7 @@ async function start(
     ...(guestHyperdrive ? { guestHyperdrive } : {}),
     ...(guestHyperdrive && guestPool ? { guestPool: guestPool(guestHyperdrive) } : {}),
     ...(teams ? { teams } : {}),
+    ...(monthZone ? { monthZone } : {}),
   });
   try {
     const login = await createData(platform.db).checkLogin();
@@ -129,6 +131,8 @@ export function accessWorker(
     guestPool?: (hyperdrive: HyperdriveBinding) => DbPool;
     /** config/teams.yaml, read by src/worker.ts (the Worker reads no files). */
     teams?: Team[];
+    /** config/packages.yaml's month_time_zone, read by src/worker.ts as text. */
+    monthZone?: string;
   } = {},
 ) {
   const log = options.log ?? ((line: string) => console.log(line));
@@ -138,7 +142,14 @@ export function accessWorker(
   return {
     async fetch(request: Request, env: WorkerEnv): Promise<Response> {
       if (refused !== null) return notRunning();
-      starting ??= start(env, log, options.pool, options.teams, options.guestPool);
+      starting ??= start(
+        env,
+        log,
+        options.pool,
+        options.teams,
+        options.guestPool,
+        options.monthZone,
+      );
       let handler: Handler;
       try {
         handler = await starting;

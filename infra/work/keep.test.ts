@@ -136,6 +136,20 @@ describe("keeping the loop running", () => {
     expect(calls.timeout).toEqual([15 * 60_000]);
   });
 
+  it("with the loop's own R2 key, names no file gate and sets up only the keep door (thread J)", async () => {
+    const { container, calls } = fakeContainer(false);
+    const keys = {
+      R2_ENDPOINT: "https://0123456789abcdef0123456789abcdef.eu.r2.cloudflarestorage.com",
+      R2_BUCKET: "hq-files",
+      R2_ACCESS_KEY_ID: "a".repeat(32),
+      R2_SECRET_ACCESS_KEY: "b".repeat(64),
+    };
+    expect(await keepRunning({ container }, { ...ENV, ...keys }, gates)).toBe("started");
+    expect(calls.start[0]).toMatchObject(keys);
+    expect(calls.start[0]).not.toHaveProperty("HQ_FILES_URL");
+    expect(calls.intercepts).toEqual([["keep.hq-work.internal", KEEP]]);
+  });
+
   it("does not start a running container again, nor set its doors again, but keeps it up", async () => {
     const { container, calls } = fakeContainer(true);
     const made = vi.fn(gates);

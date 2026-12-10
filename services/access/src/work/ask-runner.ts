@@ -8,6 +8,8 @@
 // Every model call goes through the money wrapper inside tick, as every call does: a cap reached ends the task
 // "stopped". Nothing here calls a provider.
 
+import { ASK_WORKER } from "../model/index.js";
+import { readMonthZone } from "../model/month-zone.js";
 import type { AskRunner } from "../platform/types.js";
 import { answerer } from "./answerer.js";
 import { readAskConfig } from "./ask-config.js";
@@ -15,7 +17,7 @@ import { type LoopDeps, stopIfNotTaken, tick } from "./run.js";
 import { meaningFromEnv, readSearchConfig, type SearchConfig } from "./search-config.js";
 import { tapRound } from "./tap-round.js";
 
-export const ASK_WORKER = "answerer";
+export { ASK_WORKER };
 
 /**
  * The runner as the server builds it: the search setting, the tap switch and (unless the caller names one) the
@@ -35,6 +37,7 @@ export function askRunnerFromEnv(
     meaning: parts.meaning === undefined ? meaningFromEnv(env) : parts.meaning,
     search,
     tapNextTurn: readAskConfig().tapNextTurn,
+    monthZone: parts.monthZone ?? readMonthZone(),
   });
   // "search" is the setting the runner holds, so the guard records what ran and not a second read of the file.
   return { ...runner, search };

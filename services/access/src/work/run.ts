@@ -77,6 +77,7 @@ import {
   abortRound,
   archiveRound,
   compactAfterTask,
+  expiredWaitsRound,
   ownerRound,
   pausedNotes,
   queueFollowUps,
@@ -293,6 +294,8 @@ export type LoopDeps = {
   provider: ModelProvider;
   clock: Clock;
   log: (line: string) => void;
+  /** Where a Brain's month turns (config/packages.yaml, month_time_zone: readMonthZone). Left out: UTC. */
+  monthZone?: string;
   handlers: Record<string, Handler>;
   /**
    * There is no model key (pnpm work:run, src/model/off.ts): only the workers whose card calls no model are taken, and
@@ -351,6 +354,8 @@ const CAP_WORDS: Record<string, string> = {
   named_run: "the named run's cap",
   round: "the round's cap",
   month: "the month's cap",
+  brain_month: "the Brain's month",
+  ask_reserve: "Ask's reserve for the month",
 };
 
 /** A stop: the run ends, and says why. */
@@ -521,6 +526,7 @@ async function tickWith(
     await tallyRound(deps);
     await abortRound(deps);
     await archiveRound(deps);
+    await expiredWaitsRound(deps);
     await pausedNotes(deps);
     await reviewRound(deps);
     await reportRound(deps);
@@ -789,6 +795,8 @@ async function runTakenInner(
     // Second look at L1, finding 1: when the loop stops after its grace, a call on its way is cut and costed at its
     // hold (it may have been billed), never left for the sweep to set to 0.
     ...(deps.stopping ? { signal: deps.stopping } : {}),
+    // Where a Brain's month turns (config/packages.yaml, month_time_zone).
+    ...(deps.monthZone ? { monthZone: deps.monthZone } : {}),
   });
   // With no meaning server the rewrites would be paid for and never searched: they are off.
   const asked = deps.search ?? PLAIN_SEARCH;
@@ -1376,9 +1384,15 @@ async function runTakenInner(
       return { state: "stopped", why, task: task.id, followUps: [] };
     }
     if (thrown !== null || result === null) {
-      const text = thrown instanceof Error ? `${thrown.name}: ${thrown.message}` : String(thrown);
+      // Only an Error's own class name leads the text: anything else thrown is "NonError" (pnpm loop:status reads the lead).
+      const text =
+        thrown instanceof Error
+          ? `${thrown.name}: ${thrown.message}`
+          : `NonError: ${String(thrown)}`;
       const why = `The worker's code failed: ${text}`;
-      await note("failed", "failed", why, card.version, null, await fileOfTask());
+      // Thread J (10 Dec 2026): the end carries the reason "other", so Geçmiş and Sorunlar say "beklenmeyen bir
+      // hata" and not only "olmadı". The text stays in the step's error, which pnpm loop:status sorts into a code.
+      await note("failed", "failed", why, card.version, "other", await fileOfTask());
       await data.endRun(own, "failed", why);
       // A named run whose last call failed for a reason that can pass leaves its work as it was.
       await giveUp(why, null, last?.passing !== true);

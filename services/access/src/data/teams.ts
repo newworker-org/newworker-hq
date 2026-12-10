@@ -7,7 +7,7 @@
 //
 // Where a task stands, for the counts and the filter ("bucket"):
 //   stopped              state 'stopped' (a cap the money wrapper refused, or an archived Brain)
-//   waiting_for_person   a task not stopped and not failed with an open queue_item (a Bekleyen item)
+//   waiting_for_person   a task in state 'person' (0040), or one not stopped and not failed with an open queue_item
 //   working              state 'queued', 'running' or 'waiting', with no open item. State 'waiting' is NOT a
 //                        person: it is a record-service follow-up waiting for the loop to give it budget
 //   (done and failed tasks are in none of the three, unless an item is still open on a done one)
@@ -23,8 +23,8 @@ export const TASK_FILTERS: readonly string[] = [...TASK_STATES, ...TEAM_BUCKETS]
 
 const BUCKET = `case
     when t.state = 'stopped' then 'stopped'
-    when t.state <> 'failed' and exists (
-      select 1 from queue_item q where q.task_id = t.id and q.state = 'open') then 'waiting_for_person'
+    when t.state = 'person' or (t.state <> 'failed' and exists (
+      select 1 from queue_item q where q.task_id = t.id and q.state = 'open')) then 'waiting_for_person'
     when t.state in ('queued', 'running', 'waiting') then 'working'
   end`;
 
@@ -39,7 +39,7 @@ const BUCKET = `case
 export const TEAM_COUNTS_SQL = `select t.worker,
        case
          when t.state = 'stopped' then 'stopped'
-         when t.state <> 'failed' and o.held then 'waiting_for_person'
+         when t.state = 'person' or (t.state <> 'failed' and o.held) then 'waiting_for_person'
          when t.state in ('queued', 'running', 'waiting') then 'working'
        end as bucket,
        count(*)::int as n,
@@ -50,7 +50,7 @@ export const TEAM_COUNTS_SQL = `select t.worker,
   left join lateral (select exists (select 1 from queue_item q
                                      where q.task_id = t.id and q.state = 'open') as held) o on true
  where t.worker = any($1::text[])
-   and (t.state in ('queued', 'running', 'waiting', 'stopped')
+   and (t.state in ('queued', 'running', 'waiting', 'stopped', 'person')
         or t.id in (select q.task_id from queue_item q where q.state = 'open' and q.task_id is not null))
  group by 1, 2`;
 

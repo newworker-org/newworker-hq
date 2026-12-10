@@ -43,7 +43,29 @@ export type Spend = {
    * every task of the round has spent or holds. Null for a task in no round.
    */
   round: { taskId: string; capUsd: string; spentUsd: string } | null;
+  /**
+   * The task's Brain's month (page 3, S3-12): its open package's work allowance, the lifts a
+   * founder gave for this month, Ask's reserve, and what every task of the Brain spent in the
+   * Brain's calendar month plus what they hold now. Null when the task has no Brain, its Brain
+   * has no open package (a prospect's Brain runs on the house numbers), or no month was given.
+   */
+  brain: BrainSpend | null;
 };
+
+/** A Brain's month as its package counts it. Exact decimal text. */
+export type BrainSpend = {
+  monthUsd: string;
+  liftUsd: string;
+  askReserveUsd: string;
+  spentUsd: string;
+};
+
+/**
+ * A Brain's calendar month (ruling P42): [from, to) in the month's time zone, its first day as
+ * YYYY-MM-01 (how package_lift names the month it lifts), and today's date there (which package
+ * is in force).
+ */
+export type BrainMonth = { from: Date; to: Date; firstDay: string; today: string };
 
 /** Everything the wrapper needs to decide before a call, read in one piece of work. */
 export type MoneyPlan = {
@@ -143,6 +165,7 @@ export async function spendOf(
   month: MonthWindow,
   /** The task's round when the caller knows it (null: none). Left out: it is looked up. */
   known?: RoundRoot | null,
+  brainMonth?: BrainMonth,
 ): Promise<Spend> {
   const rows = await tx.query<{ task: string; month: string; cap: string | null }>(
     `select
@@ -165,6 +188,62 @@ export async function spendOf(
       root === null
         ? null
         : { taskId: root.id, capUsd: root.capUsd, spentUsd: await roundSpend(tx, root.id) },
+    brain: brainMonth === undefined ? null : await brainSpend(tx, taskId, brainMonth),
+  };
+}
+
+/**
+ * The task's Brain's month (BrainSpend), or null. `package` and `package_lift` are sealed, so the
+ * Brain is named for the rest of this transaction only (set_config(..., true)), and only the
+ * task's own Brain. `task` and `run_step` are not sealed: the house month above reads them all.
+ */
+export async function brainSpend(
+  tx: Tx,
+  taskId: string,
+  month: BrainMonth,
+): Promise<BrainSpend | null> {
+  // One statement: the task's Brain, named for this transaction only. A task with no Brain names none.
+  const of = await tx.query<{ brain_id: string }>(
+    `select t.brain_id::text as brain_id, set_config('hq.brain', t.brain_id::text, true)
+       from task t where t.id = $1 and t.brain_id is not null`,
+    [taskId],
+  );
+  const brainId = of[0]?.brain_id ?? null;
+  if (brainId === null) return null;
+  const rows = await tx.query<{
+    month: string;
+    lift: string;
+    reserve: string;
+    spent: string;
+  }>(
+    `select p.month_usd::text as month, p.ask_reserve_usd::text as reserve,
+            (select coalesce(sum(l.amount_usd), 0) from package_lift l
+              where l.brain_id = p.brain_id and l.month = $2::date)::text as lift,
+            ((select coalesce(sum(s.cost_usd), 0) from run_step s
+               where s.brain_id = p.brain_id and s.at >= $3 and s.at < $4)
+             -- Holds as the house month counts them (monthMoneySql): a hold kept for a billed call
+             -- with no step counts only in the month of its audit line.
+             + (select coalesce(sum(greatest(t.held_usd - coalesce(
+                         (select sum(coalesce(a.detail->>'kept_usd', a.detail->>'held_usd')::numeric)
+                            from audit a
+                           where a.action = $6 and a.object = 'task:' || t.id::text
+                             and not (a.at >= $3 and a.at < $4)), 0), 0)), 0)
+                  from task t where t.brain_id = p.brain_id and t.held_usd > 0))::text as spent
+       from package p
+      -- The package in force today: a new package that starts later this month leaves the old one
+      -- open until then (setPackage closes it on the new start).
+      where p.brain_id = $1 and p.starts_on <= $5::date and (p.ends_on is null or p.ends_on > $5::date)
+      order by p.starts_on desc
+      limit 1`,
+    [brainId, month.firstDay, month.from, month.to, month.today, UNRECORDED],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    monthUsd: row.month,
+    liftUsd: row.lift,
+    askReserveUsd: row.reserve,
+    spentUsd: row.spent,
   };
 }
 
@@ -176,6 +255,7 @@ export async function moneyPlan(
     day: string;
     month: MonthWindow;
     round?: RoundRoot | null;
+    brainMonth?: BrainMonth;
   },
 ): Promise<MoneyPlan> {
   // First the holds whose runner is gone, so that no cap counts them against this call.
@@ -196,7 +276,7 @@ export async function moneyPlan(
     task: tasks[0] ? (task as TaskForMoney) : null,
     model,
     price,
-    spend: await spendOf(tx, input.taskId, input.month, input.round),
+    spend: await spendOf(tx, input.taskId, input.month, input.round, input.brainMonth),
     holdLevel3,
   };
 }
@@ -302,6 +382,7 @@ export async function reserve(
     worstUsd: string;
     lockWaitMs: number;
     round?: RoundRoot | null;
+    brainMonth?: BrainMonth;
   },
   decide: (view: ReserveView) => Decision,
 ): Promise<Reserved> {
@@ -329,7 +410,7 @@ export async function reserve(
   const row = rows[0];
   if (!row) throw new Error(`there is no task ${input.taskId}`);
   const view = {
-    ...(await spendOf(tx, input.taskId, input.month, input.round)),
+    ...(await spendOf(tx, input.taskId, input.month, input.round, input.brainMonth)),
     state: row.state,
     budgetUsd: row.budget_usd,
     holdLevel3: row.hold_level3,

@@ -103,6 +103,16 @@ import {
   writeGrade,
 } from "./grades.js";
 import { houseCheck, writeLoopBeat } from "./house.js";
+import {
+  addJobNote,
+  endExpiredWaits,
+  endJob,
+  notesOfJob,
+  openJobs,
+  queueWaits,
+  readJob,
+  waitForPerson,
+} from "./jobs.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
 import { extraPassages, linksSeenBy } from "./links.js";
 import { replaceWordPassages, scanRecords } from "./links-scan.js";
@@ -138,6 +148,7 @@ import {
   writeMeanings,
 } from "./meaning.js";
 import {
+  type BrainMonth,
   busyLock,
   type Hold,
   lockTimedOut,
@@ -277,6 +288,7 @@ export type { LiveRow } from "./live.js";
 export type { FollowUpRound, StartedFollowUp, TakenTask } from "./loop.js";
 export type { AppliedMatch } from "./match.js";
 export type {
+  BrainMonth,
   BusyLock,
   Hold,
   MoneyPlan,
@@ -808,17 +820,19 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     // ---------- a Brain's package and its lifts (migration 0038) ----------
     /** GET package: the open package, the storage in force, this UTC month and its lifts. */
-    packageNow: (brainId: string, now: Date) => work(pool, (tx) => packageNow(tx, brainId, now)),
+    packageNow: (brainId: string, now: Date, zone?: string) =>
+      work(pool, (tx) => packageNow(tx, brainId, now, zone)),
     /** PUT package: a new open package; the old one closes in the same transaction. One audit line. */
     setPackage: (brainId: string, personId: string, next: NewPackage) =>
       work(pool, (tx) => setPackage(tx, brainId, personId, next)),
-    /** POST package/lifts: a lift for this UTC month. One audit line. */
+    /** POST package/lifts: a lift for this month of the Brain (zone: month_time_zone). One audit line. */
     addLift: (
       brainId: string,
       personId: string,
       lift: { amount_usd: number; reason: string },
       now: Date,
-    ) => work(pool, (tx) => addLift(tx, brainId, personId, lift, now)),
+      zone?: string,
+    ) => work(pool, (tx) => addLift(tx, brainId, personId, lift, now, zone)),
 
     // ---------- teams (C6) ----------
     /** GET /api/teams: each team's tasks working, waiting for a person and stopped (data/teams.ts). */
@@ -866,6 +880,29 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           if (isClosedLife(brain.life)) return "brain_archived" as const;
           return resetBrainSection(tx, brain.id, code, personId);
         }),
+    },
+
+    // ---------- jobs (src/data/jobs.ts; api.md "Jobs", migration 0040) ----------
+    jobs: {
+      /** GET /api/jobs/:id: a job, its steps and its notes. Null: not the first task of a job. */
+      read: (id: string) => work(pool, (tx) => readJob(tx, id)),
+      /** POST /api/jobs/:id/notes. */
+      note: (id: string, personId: string, body: string) =>
+        workAgain(pool, (tx) => addJobNote(tx, id, personId, body)),
+      /** POST /api/jobs/:id/end ("İşi bitir"). */
+      end: (id: string, personId: string) => workAgain(pool, (tx) => endJob(tx, id, personId)),
+      /** The loop puts a step it holds to wait for a person. */
+      waitForPerson: (input: Parameters<typeof waitForPerson>[1]) =>
+        work(pool, (tx) => waitForPerson(tx, input)),
+      /** The notes of a job, oldest first, for its next step. */
+      notes: (rootId: string, brainId: string | null) =>
+        work(pool, (tx) => notesOfJob(tx, rootId, brainId)),
+      /** GET /api/jobs: the person's open jobs and every job that waits for a person. */
+      open: (personId: string) => work(pool, (tx) => openJobs(tx, personId)),
+      /** GET /api/queues: per worker, what waits and since when. */
+      queues: () => work(pool, (tx) => queueWaits(tx)),
+      /** The loop's sweep of waits that ran out. */
+      endExpiredWaits: () => work(pool, (tx) => endExpiredWaits(tx)),
     },
 
     // ---------- the worker switch (src/data/switches.ts; api.md C6) ----------
@@ -1151,9 +1188,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, async (tx) =>
         (
           await tx.query<{ id: string }>(
-            `update task set state = 'stopped', handover = 'brain archived', lease_until = null
+            `update task set state = 'stopped', handover = 'brain archived', lease_until = null, stop_reason = 'brain',
+                             wait_reason = null, wait_since = null, wait_until = null, wait_item = null
               where id in (select t.id from task t join brain b on b.id = t.brain_id
-                            where b.life in ('archived', 'to_be_deleted') and t.state in ('queued', 'waiting')
+                            where b.life in ('archived', 'to_be_deleted') and t.state in ('queued', 'waiting', 'person')
                             limit $1 for update of t skip locked)
               returning id::text`,
             [limit],
