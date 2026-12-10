@@ -19,6 +19,15 @@ FORBIDDEN: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bset\s+session\b", re.I), '"set session"'),
     (re.compile(r"(?<!\blocal\s)\bset\s+hq\.", re.I), '"set hq.…" without "local"'),
     (re.compile(r"set_config\s*\([^;]*,\s*false\s*\)", re.I), "set_config(…, false)"),
+    # Any other setting (hnsw.*, enable_*, timeouts): a statement that starts with "set" and is not
+    # "set local" lasts for the whole connection. Only a statement's start counts (after a quote or
+    # a ";"), so "update … set x = …" passes.
+    (
+        re.compile(
+            r"""(?:^|[;"'])\s*set\s+(?!local\b)(?!transaction\b)[a-z_][\w.]*\s*(?:=|\bto\b)""", re.I
+        ),
+        '"set …" of a setting without "local"',
+    ),
     # At these levels a revoked share link keeps reading, and a writer can keep an old, lower level.
     (re.compile(r"\brepeatable\s+read\b", re.I), '"repeatable read"'),
     (re.compile(r"\bserializable\b", re.I), '"serializable"'),
@@ -39,6 +48,9 @@ def problems(text: str) -> list[str]:
         "reset role",
         "set session authorization hq_record",
         "set hq.brain = '00000000-0000-0000-0000-00000000000a'",
+        "set hnsw.iterative_scan = 'strict_order'",
+        "SET enable_seqscan TO off",
+        "begin; set statement_timeout = '5s'",
         "select set_config('hq.brain', %s, false)",
         "select set_config('hq.brain', %s,\n  false)",
         "begin isolation level repeatable read",
@@ -56,6 +68,10 @@ def test_the_test_sees(sql: str) -> None:
         "SET LOCAL  ROLE hq_ingest",
         "select set_config('hq.brain', %s, true)",
         "set local hq.all_brains = 'on'",
+        "set local statement_timeout = '5s'",
+        "update record\n   set state = 'parsed' where id = %s",
+        "insert into passage (id) values (%s) on conflict (id) do update set body = excluded.body",
+        "set transaction isolation level read committed",
     ],
 )
 def test_the_test_lets_through(sql: str) -> None:
