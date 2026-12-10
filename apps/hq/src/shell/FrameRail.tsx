@@ -13,7 +13,8 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { meQuery, teamsQuery } from "../api/queries.js";
 import { BUILT } from "../frame/built.js";
 import { Icon } from "./icons.js";
-import { jobName, jobTiles, type Tile, useJobs } from "./jobs.js";
+import { useJobNamer } from "./jobNamer.js";
+import { jobTiles, queuedLine, queuedSince, type Tile, useJobs } from "./jobs.js";
 import { useHandled, useKeyboard } from "./keyboard.js";
 import { usePanel } from "./panel.js";
 import { type Pin, type PinKind, usePins } from "./pins.js";
@@ -275,7 +276,7 @@ const KIND_ICON: Record<Tile["job"]["kind"], Parameters<typeof Icon>[0]["name"]>
 };
 
 /** What a job tile says under its name: stuck minutes first, then who it waits for, then progress. */
-export function tileLine(tile: Tile): string {
+export function tileLine(tile: Tile, now: number = Date.now()): string {
   if (tile.state === "stuck") return `Takıldı · ${tile.minutes ?? 0} dk`;
   if (tile.state === "person") return "Sizi bekliyor";
   if (tile.state === "done")
@@ -284,7 +285,7 @@ export function tileLine(tile: Tile): string {
       : tile.job.state === "failed"
         ? "Hata verdi"
         : "Durdu";
-  if (tile.job.state === "queued") return "Sırada";
+  if (tile.job.state === "queued") return queuedLine(queuedSince(tile.job), now);
   const at = tile.job.at;
   return at && at.total > 0 ? `Çalışıyor · ${at.done}/${at.total}` : "Çalışıyor";
 }
@@ -297,6 +298,8 @@ export function tileLine(tile: Tile): string {
 export function MyJobs({ wide }: { wide: boolean }) {
   const jobs = useJobs();
   const me = useQuery(meQuery).data?.person.id;
+  // Inside a Brain a tile names what differs (a round's depth), not the Brain (jobNamer.ts).
+  const nameOf = useJobNamer(jobs);
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -313,8 +316,8 @@ export function MyJobs({ wide }: { wide: boolean }) {
       className="flex flex-none flex-col border-b border-grey-2 py-1"
     >
       {tiles.map((tile) => {
-        const line = tileLine(tile);
-        const name = jobName(tile.job);
+        const line = tileLine(tile, now);
+        const name = nameOf(tile.job);
         const { brain, result } = tile.job;
         // A finished upload opens its drop; anything else opens its Brain (a report or output has no
         // page of its own yet), or Geçmiş when it has no Brain.

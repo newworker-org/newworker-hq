@@ -47,6 +47,7 @@ import {
   TeamMark,
   workingNow,
 } from "./Deck.js";
+import { useJobNamer } from "./jobNamer.js";
 import { useJobs } from "./jobs.js";
 import { useKeyboard } from "./keyboard.js";
 import { type LiveStep, useLiveState } from "./liveFeed.js";
@@ -321,10 +322,12 @@ export function Strip() {
   const pulse = usePulse(steps, scope);
   const teams = useStripTeams(steps, scope, ownSlug, only);
   const jobs = useJobs();
-  const stuck = useMemo(
-    () => (jobs === undefined ? [] : stuckJobs(jobs, pulse.now, scope)),
-    [jobs, pulse.now, scope],
-  );
+  // One name for one job: inside a Brain the depth, not the Brain's name (jobNamer.ts).
+  const nameOf = useJobNamer(jobs);
+  const stuck = (jobs === undefined ? [] : stuckJobs(jobs, pulse.now, scope)).map((s) => ({
+    ...s,
+    name: nameOf(s.job),
+  }));
   const [tab, setTab] = useState<DeckTab>("now");
   // A press on a count opens its list upward; a second press on the same count closes it.
   const [opened, setOpened] = useState(false);
@@ -359,7 +362,7 @@ export function Strip() {
   const stuckLine =
     firstStuck !== undefined &&
     (newest === undefined || Date.parse(newest.at) < pulse.now - firstStuck.minutes * 60_000)
-      ? stuckNews(firstStuck.job, firstStuck.minutes)
+      ? stuckNews(firstStuck.name, firstStuck.minutes)
       : undefined;
   const openTab = (next: DeckTab) => {
     const closing = grown && tab === next;
