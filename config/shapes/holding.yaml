@@ -1,0 +1,28 @@
+# A holding. About 300 files, many tables, many English files.
+company: Örnek Holding
+sector: yatırım ve iştirakler
+files: 300
+sections: [Finans, İştirakler, Hukuk, Yönetim kurulu, Denetim]
+product_words: [Fon, Hisse, Tahvil, Gayrimenkul, Sigorta, Kredi, Portföy, Varlık]
+turkish_share: 0.45
+table_share: 0.25
+scan_share: 0.1
+question_sets: 3
+cases:
+  clash: 8
+  change: 6
+  duplicate: 7
+  scan: 6
+  chain: 6
+  unit_form: 8
+  number_format: 8
+  range: 5
+  list: 5
+  no_date: 5
+  two_values_one_day: 7
+  weak_date: 7
+  hedge: 5
+  told: 5
+  draft: 7
+  merge_undo: 8
+  retired: 5

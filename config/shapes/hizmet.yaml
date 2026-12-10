@@ -1,0 +1,28 @@
+# A service firm. About 300 files, more English, fewer tables.
+company: Örnek Danışmanlık
+sector: yönetim danışmanlığı
+files: 300
+sections: [Satış, Projeler, Finans, İnsan kaynakları, Hukuk]
+product_words: [Denetim, Eğitim, Rapor, Analiz, Strateji, Destek, Araştırma, Planlama]
+turkish_share: 0.55
+table_share: 0.1
+scan_share: 0.08
+question_sets: 3
+cases:
+  clash: 6
+  change: 8
+  duplicate: 6
+  scan: 5
+  chain: 6
+  unit_form: 6
+  number_format: 7
+  range: 6
+  list: 6
+  no_date: 7
+  two_values_one_day: 5
+  weak_date: 6
+  hedge: 7
+  told: 7
+  draft: 6
+  merge_undo: 6
+  retired: 5
