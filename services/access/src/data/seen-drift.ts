@@ -2,7 +2,8 @@
 // needs to see its passages. This checks, for one Brain, that what is kept equals the rule worked out again
 // from the facts and things, in two ways:
 //   1. each record: the stored row (or none) against the row worked out from all its facts and the things they
-//      name (the highest level, every area; none when the record has no fact);
+//      name (the highest level, every area); for a record with no fact, 0043's early row (its own level, every
+//      area of the Brain's kind) when its text is read, else none;
 //   2. each passage: for a grid of askers (each level 1 to 4, with every area of the Brain's kind, each area
 //      alone, all but each one, and none), the passages the rule as it stood before 0012 shows (kept below word
 //      for word) against the passages the stored rows show.
@@ -10,7 +11,19 @@
 
 import { inBrain, type Tx } from "./tx.js";
 
-/** The rule as it stood before migration 0012 (data/passages.ts on main 1e02658), the reference. $1 brain, $2 level, $3 areas. */
+/**
+ * Migration 0043, written out without the stored rows: a record with no fact at all whose text is read is seen by an
+ * asker at the record's level or above who may see every area of the Brain's kind. $1 brain, $2 level, $3 areas.
+ */
+const EARLY_RULE = `select p.id from passage p join record r on r.brain_id = p.brain_id and r.id = p.record_id
+     where p.brain_id = $1 and p.sensitivity <= $2 and r.sensitivity <= $2 and r.removed_at is null
+       and r.state in ('parsed', 'sorted', 'read', 'needs_you')
+       and not exists (select 1 from claim c where c.brain_id = $1 and c.record_id = r.id)
+       and exists (select 1 from section s join brain b on b.kind = s.brain_kind where b.id = $1)
+       and not exists (select 1 from section s join brain b on b.kind = s.brain_kind
+                        where b.id = $1 and s.code <> all($3::text[]))`;
+
+/** The rule as it stood before migration 0012, with 0043's rule for a record with no fact beside it (data/passages.ts on main 1e02658), the reference. $1 brain, $2 level, $3 areas. */
 const RULE_BEFORE = `select p.id from passage p join (
       select c.record_id from claim c where c.brain_id = $1
        group by c.record_id
@@ -20,7 +33,9 @@ const RULE_BEFORE = `select p.id from passage p join (
                             and not coalesce(t.sensitivity <= $2 and t.section_code = any($3::text[]), false))) r
         on r.record_id = p.record_id
      where p.brain_id = $1 and p.sensitivity <= $2
-       and p.record_id not in (select r.id from record r where r.brain_id = $1 and r.removed_at is not null)`;
+       and p.record_id not in (select r.id from record r where r.brain_id = $1 and r.removed_at is not null)
+    union
+    ${EARLY_RULE}`;
 
 /** The rule from the stored rows: the statement data/passages.ts runs. */
 const RULE_STORED = `select p.id from passage p
@@ -65,7 +80,15 @@ export async function seenDrift(tx: Tx, brainId: string): Promise<SeenDrift> {
               where t.brain_id = c.brain_id and t.id in (c.about_id, c.to_id)) f
           where c.brain_id = $1 and c.record_id is not null
           group by c.record_id
-         having bool_and(f.level is not null and f.area is not null)),
+         having bool_and(f.level is not null and f.area is not null)
+         union all
+         -- 0043: a record with no fact at all, whose text is read, at its own level, with every area of the Brain's kind.
+         select r.id, r.sensitivity, a.areas
+           from record r
+           cross join (select array_agg(s.code order by s.code) as areas
+                         from section s join brain b on b.kind = s.brain_kind where b.id = $1) a
+          where r.brain_id = $1 and r.state in ('parsed', 'sorted', 'read', 'needs_you') and a.areas is not null
+            and not exists (select 1 from claim c where c.brain_id = $1 and c.record_id = r.id)),
        stored as (select s.record_id, s.level, s.areas from record_seen s where s.brain_id = $1)
        select (select count(*) from record where brain_id = $1)::int as records,
               (select count(*) from passage where brain_id = $1)::int as passages,

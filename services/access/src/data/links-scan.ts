@@ -1,4 +1,5 @@
-// Task P9, Step A reads. Records that already have a record_seen row (a record with no fact is never linked), their
+// Task P9, Step A reads. Records that already have a record_seen row made from facts (a record with no fact is never
+// linked: its early row of 0043 does not count), their
 // first text, and the passages that hold replace words (found with one query on passage_word, then confirmed in
 // code). Read only. For one changed record, `recordIds` limits it to that record's family.
 
@@ -18,7 +19,7 @@ export type ScanRecord = {
   firstBody: string;
 };
 
-/** Every record with a seen row, in the Brain, with the first 1500 characters of its first passage. */
+/** Every record with a seen row made from facts, in the Brain, with the first 1500 characters of its first passage. */
 export async function scanRecords(tx: Tx, brainId: string): Promise<ScanRecord[]> {
   return inBrain(tx, brainId, () =>
     tx.query<ScanRecord>(
@@ -26,7 +27,7 @@ export async function scanRecords(tx: Tx, brainId: string): Promise<ScanRecord[]
               r.doc_date_basis as "dateBasis", r.meta, r.sha256, s.level::int as level, s.areas,
               f.id::text as "firstPassageId", coalesce(f.body, '') as "firstBody"
          from record r
-         join record_seen s on s.brain_id = r.brain_id and s.record_id = r.id
+         join record_seen s on s.brain_id = r.brain_id and s.record_id = r.id and not s.early
          left join lateral (select q.id, left(q.body, 1500) as body from passage q
                              where q.brain_id = r.brain_id and q.record_id = r.id
                              order by q.page nulls first, q.start_char nulls first, q.id limit 1) f on true

@@ -12,6 +12,9 @@ import { nodePool } from "../../src/platform/node.js";
 import { ACCESS_URL, asOwner, OWNER_URL, unique } from "./support.js";
 
 const ALL = ["I", "B", "P", "D", "H", "F"];
+/** Every area of a company Brain, and the early row (0043) of a record at level 1: all of them. */
+const EVERY = ["B", "D", "F", "H", "I", "N", "P", "Y"];
+const EARLY = (level: number) => `${level} ${EVERY.join(",")}`;
 
 describe("record_seen: the rule for who sees a passage, stored and kept by the database", () => {
   let data: Data;
@@ -114,14 +117,58 @@ describe("record_seen: the rule for who sees a passage, stored and kept by the d
   });
   afterAll(() => pool?.end());
 
-  it("a record with no fact has no row and its passages are hidden; its first fact makes the row", async () => {
+  it("0043: a record with no fact, read into text, is seen at its own level by an asker of every area; its first fact replaces that row", async () => {
+    await newBrain();
+    const s = await source(2);
+    expect(await row(s.record)).toBe(EARLY(2));
+    expect(await seen(2, EVERY)).toBe(1);
+    expect(await seen(1, EVERY)).toBe(0);
+    // An asker held to some areas does not see it: the record's area is not known yet.
+    expect(await seen(4, ALL)).toBe(0);
+    await noDrift();
+    await fact(s.record, { section: "B" });
+    expect(await row(s.record)).toBe("2 B");
+    expect(await seen(2, ["B"])).toBe(1);
+    await noDrift();
+  });
+
+  it("0043: a record not yet read into text, or failed, has no row; reading it makes the row and failing takes it away", async () => {
     await newBrain();
     const s = await source(1);
-    expect(await row(s.record)).toBe("none");
-    expect(await seen(4, ALL)).toBe(0);
-    await fact(s.record, { section: "B" });
-    expect(await row(s.record)).toBe("1 B");
-    expect(await seen(1, ["B"])).toBe(1);
+    for (const state of ["received", "failed", "skipped", "needs_ocr"]) {
+      await owner("update record set state = $2 where id = $1", [s.record, state]);
+      expect(await row(s.record)).toBe("none");
+      expect(await seen(4, EVERY)).toBe(0);
+    }
+    for (const state of ["parsed", "sorted", "read", "needs_you"]) {
+      await owner("update record set state = $2 where id = $1", [s.record, state]);
+      expect(await row(s.record)).toBe(EARLY(1));
+    }
+    await noDrift();
+  });
+
+  it("0043: a record with no fact that is sorted up moves its early row in the same statement", async () => {
+    await newBrain();
+    const s = await source(1);
+    await owner("update record set sensitivity = 3 where id = $1", [s.record]);
+    expect(await row(s.record)).toBe(EARLY(3));
+    expect(await seen(2, EVERY)).toBe(0);
+    await noDrift();
+  });
+
+  it("0043: many first facts in one statement replace the early rows", async () => {
+    await newBrain();
+    const a = await source(1);
+    const b = await source(1);
+    await owner(
+      `insert into claim (brain_id, kind, section_code, short, body, origin, record_id)
+       select $1, 'fact', x.area, 'Örnek', 'Örnek bilgi.', 'hand', x.rec
+         from (values ($2::uuid, 'B'), ($2::uuid, 'D'), ($3::uuid, 'H')) x(rec, area)`,
+      [brain, a.record, b.record],
+    );
+    expect(await row(a.record)).toBe("1 B,D");
+    expect(await row(b.record)).toBe("1 H");
+    expect(await seen(4, EVERY)).toBe(2);
     await noDrift();
   });
 
@@ -191,7 +238,8 @@ describe("record_seen: the rule for who sees a passage, stored and kept by the d
     await owner("update claim set section_code = 'H' where id = $1", [f]);
     expect(await row(a.record)).toBe("1 H");
     await owner("update claim set record_id = $2 where id = $1", [f, b.record]);
-    expect(await row(a.record)).toBe("none");
+    // a has no fact again: its early row is back (0043).
+    expect(await row(a.record)).toBe(EARLY(1));
     expect(await row(b.record)).toBe("1 B,H");
     const hidden = await thing("I");
     await owner("update claim set about_id = $2 where id = $1", [f, hidden]);
@@ -229,7 +277,7 @@ describe("record_seen: the rule for who sees a passage, stored and kept by the d
     await noDrift();
   });
 
-  it("delete: erasing a record's high fact lowers its row; erasing its last fact removes the row", async () => {
+  it("delete: erasing a record's high fact lowers its row; erasing its last fact brings the early row back", async () => {
     await newBrain();
     const s = await source(1);
     const low = await fact(s.record);
@@ -239,8 +287,10 @@ describe("record_seen: the rule for who sees a passage, stored and kept by the d
     expect(await row(s.record)).toBe("1 B");
     expect(await seen(1, ["B"])).toBe(1);
     await asMaint("delete from claim where id = $1", [low]);
-    expect(await row(s.record)).toBe("none");
+    // No fact again: the early row is back (0043), for an asker of every area only.
+    expect(await row(s.record)).toBe(EARLY(1));
     expect(await seen(4, ALL)).toBe(0);
+    expect(await seen(1, EVERY)).toBe(1);
     await noDrift();
   });
 

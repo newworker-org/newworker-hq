@@ -1330,7 +1330,7 @@ select set_config('hq.all_brains', '', true) as _;
 rollback to savepoint probe_words;
 -- ---------- 6e. who may see a record's passages, stored once (record_seen), since 0012 ----------
 -- One row per record that has a fact: the highest level among its facts and the things they name, and every area
--- of those. Brain A's three records and Brain B's one have rows (the sample above). Everything here is undone.
+-- of those. Since 0043 a record with no fact that is read into text has an early row too (p592 to p597). Brain A's three records and Brain B's one have rows (the sample above). Everything here is undone.
 savepoint probe_seen;
 select set_config('hq.all_brains', 'off', true) as _;
 set local role hq_app;
@@ -1366,12 +1366,61 @@ select pg_temp.same('p191 a fact raised in Brain A moves its record''s row in th
 select set_config('hq.all_brains', 'off', true) as _;
 set local role hq_maint;
 delete from claim where short = 'from the note';
-select pg_temp.same('p192 a record whose last fact is erased keeps no row: its passages are hidden',
+select pg_temp.same('p192 a record whose last fact is erased, and whose text is not read, keeps no row: its passages are hidden',
   (select count(*) from record_seen where record_id = '00000000-0000-0000-0000-0000000000a5')::text, '0');
 reset role;
 select pg_temp.all_fail('p193 no service role may run the functions that write record_seen', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   array[$q$select record_seen_rebuild('00000000-0000-0000-0000-00000000000a', array['00000000-0000-0000-0000-0000000000a1'::uuid])$q$,
         $q$select record_seen_lock(array['00000000-0000-0000-0000-0000000000a1'::uuid])$q$]);
+-- 0043: a record with no fact at all is seen once its text is read: an "early" row at the record's own level, with
+-- every area of the Brain's kind, so only an asker of every area sees it. The record service writes the state and
+-- reads no row of record_seen: the database writes the row. Record a5 (level 2) has no fact left after p192.
+set local role hq_ingest;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update record set state = 'parsed' where id = '00000000-0000-0000-0000-0000000000a5';
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p592 a record with no fact, marked as read into text by the record service, gets its early row: its own level, every area',
+  (select level || ' ' || array_to_string(areas, ',') || ' ' || early from record_seen where record_id = '00000000-0000-0000-0000-0000000000a5'),
+  '2 B,D,F,H,I,N,P,Y true');
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+select pg_temp.same('p593 an early row shows the record''s passages to an asker of every area at its level, and to nobody held to some areas or below it',
+  (select string_agg((select count(*) from passage p join record_seen s on s.brain_id = p.brain_id and s.record_id = p.record_id
+                       where p.record_id = '00000000-0000-0000-0000-0000000000a5' and p.sensitivity <= a.level and s.level <= a.level and s.areas <@ a.areas)::text, ' ' order by a.n)
+     from (values (1, 2, array['B','D','F','H','I','N','P','Y']), (2, 4, array['B','D','F','H','I','N','P']), (3, 1, array['B','D','F','H','I','N','P','Y'])) a(n, level, areas)),
+  '1 0 0');
+insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, seen_by, state, sensitivity, quote)
+  values ('00000000-0000-0000-0000-00000000000a', 'fact', 'D', 'first fact after early', 'x', 'worker', '00000000-0000-0000-0000-0000000000a5', '00000000-0000-0000-0000-0000000000a6', 'us', 'live', 1, 'x');
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p594 the first fact replaces the early row by the facts'' own level and areas: nothing of the stand-in areas stays',
+  (select level || ' ' || array_to_string(areas, ',') || ' ' || early from record_seen where record_id = '00000000-0000-0000-0000-0000000000a5'),
+  '2 D false');
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_maint;
+delete from claim where short = 'first fact after early';
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p595 the last fact erased brings the early row back',
+  (select level || ' ' || array_to_string(areas, ',') || ' ' || early from record_seen where record_id = '00000000-0000-0000-0000-0000000000a5'),
+  '2 B,D,F,H,I,N,P,Y true');
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_ingest;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update record set state = 'failed' where id = '00000000-0000-0000-0000-0000000000a5';
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p596 a record with no fact that the record service marks failed loses its early row: its passages are hidden',
+  (select count(*) from record_seen where record_id = '00000000-0000-0000-0000-0000000000a5')::text, '0');
+select set_config('hq.all_brains', 'off', true) as _;
+select case when x.a like '%: ok' and x.b like '%: ok' then 'p597 no service role may run the function that writes an early row: ok'
+            else 'p597 no service role may run the function that writes an early row: FAIL ' || x.a || ' / ' || x.b end
+  from (select pg_temp.must_fail('the access service', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+                 $q$select record_seen_early('00000000-0000-0000-0000-00000000000a', array['00000000-0000-0000-0000-0000000000a5'::uuid])$q$) as a,
+               pg_temp.must_fail('the record service', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+                 $q$select record_seen_early('00000000-0000-0000-0000-00000000000a', array['00000000-0000-0000-0000-0000000000a5'::uuid])$q$) as b) x;
 rollback to savepoint probe_seen;
 -- Truncate is the owner's only. Each of these empties claim (cascade), and no row of record_seen may stay behind.
 create function pg_temp.rows_after_truncate(tab text) returns text language plpgsql as $$
