@@ -2,7 +2,8 @@
 // top answers "what is this and can I trust it" without scrolling: the topic, the sentence, its marks,
 // the clash when there is one, and Güven. Then Kanıt (the source's exact words, marked in their
 // lines), Ne zaman, Buna dayananlar, Geçmişi and Kim görür. A block is drawn only when its data exists.
-// Düzelt, Yanlış, Eski and taşı work in place; Onayla at once; each act has Geri al (acts.tsx, C3, C4).
+// Düzelt, Yanlış, Eski and taşı work in place; Onayla at once, but on one's own fact only after
+// "Bu onay ne değiştirir"; each act has Geri al (acts.tsx, C3, C4).
 // A clash and the source open as windows in the middle. GET claims/:id.
 
 import { isClosedLife } from "@hq/contracts";
@@ -33,6 +34,7 @@ import {
   type ActMode,
   actLine,
   actsQuery,
+  ConfirmOwn,
   Rests,
   restsQuery,
   Touch,
@@ -43,7 +45,7 @@ import { Block, MarkedText, Trust, trustWhy } from "./blocks.js";
 import { ClashWindow } from "./ClashWindow.js";
 import { useClash } from "./clash.js";
 import { FixForm } from "./FixForm.js";
-import { onFixing, takeFixing } from "./intent.js";
+import { onFixing, takeConfirming, takeFixing } from "./intent.js";
 import { Cut, label, tidy, Waiting } from "./parts.js";
 import { findQuote } from "./quote.js";
 import { RunBar } from "./RunBar.js";
@@ -76,6 +78,11 @@ export function FactSheet({
   const wished = useRef(fixing);
   const [telling, setTelling] = useState(false);
   const [acting, setActing] = useState<ActMode | null>(null);
+  // Onayla on one's own fact first shows what it changes; the quick card may ask for that at once.
+  const [confirming, setConfirming] = useState(false);
+  const [wishedConfirm] = useState(() => takeConfirming(id));
+  const confirmWish = useRef(wishedConfirm);
+  const ownStep = useRef(false);
   const [middle, setMiddle] = useState<Middle>(null);
   const closeMiddle = useCallback(() => setMiddle(null), []);
   const fixes = useRef(false);
@@ -85,6 +92,10 @@ export function FactSheet({
   useEffect(
     () =>
       onFixing(() => {
+        if (takeConfirming(id)) {
+          if (readyRef.current) setConfirming(ownStep.current);
+          else confirmWish.current = true;
+        }
         if (!takeFixing(id)) return;
         // A fact already read that cannot be fixed (a draft waiting, an archived Brain) keeps its sheet as it is.
         if (fixes.current === false && readyRef.current) return;
@@ -131,13 +142,24 @@ export function FactSheet({
   const canFix = claim?.state === "live" && !archived;
   // A fact still waiting in Bekleyen can be told to the Düzeltici too (not fixed by hand: that needs a live one).
   const canTell = (claim?.state === "live" || claim?.state === "proposed") && !archived;
-  const editing = fixing || telling || acting !== null;
+  // "Bu onay ne değiştirir" opens only on one's own live fact not yet confirmed, and stands only
+  // while Onayla could land: a clash or a Bekleyen item read later takes it away.
+  const own =
+    ready && claim?.mine === true && canFix && claim?.trust !== "confirmed" && clash === null;
+  ownStep.current = own;
+  const ownConfirm = confirming && own && item === null;
+  const editing = fixing || telling || acting !== null || ownConfirm;
   // The person's acts (C3) and what rests on the fact (C4), read once the fact is.
   const actor = useActs(slug, id);
   const acts = useQuery({ ...actsQuery(slug, id), enabled: ready }).data;
   const rests = useQuery({ ...restsQuery(slug, id), enabled: ready }).data;
   const lastUndoable = acts?.find((a) => a.undoable) ?? null;
   const me = useQuery({ ...meQuery, enabled: ready }).data;
+  useEffect(() => {
+    if (!ready || !confirmWish.current) return;
+    confirmWish.current = false;
+    setConfirming(own);
+  }, [ready, own]);
   useEffect(() => {
     if (!ready || !wished.current) return;
     wished.current = false;
@@ -282,10 +304,10 @@ export function FactSheet({
     Boolean,
   );
 
-  // Onayla is offered on a live fact not yet confirmed. On one's own fact the service refuses it for
-  // now; his ruling of 10 Dec (11:36 PM) lets a person confirm their own after a "what it changes"
-  // step, which waits for migration 0047 and a task of its own.
+  // Onayla is offered on a live fact not yet confirmed, one's own too (`mine` never hides it). On
+  // one's own it first shows "Bu onay ne değiştirir" (his ruling of 10 Dec, 11:36 PM; migration 0047).
   const canConfirm = canFix && claim.trust !== "confirmed";
+  const mine = claim.mine === true;
   const toItem = item !== null && clash === null ? item : null;
   const itemHref =
     toItem !== null ? `/today?beyin=${encodeURIComponent(slug)}&is=${toItem.id}` : null;
@@ -295,7 +317,10 @@ export function FactSheet({
   };
   const confirm = () => {
     if (clash !== null || toItem !== null) decideThere();
-    else void actor.send({ act: "confirm" });
+    else if (mine) {
+      actor.clearError();
+      setConfirming(true);
+    } else void actor.send({ act: "confirm" });
   };
   const wrong = () => {
     if (clash !== null || toItem !== null) decideThere();
@@ -515,7 +540,7 @@ export function FactSheet({
           )}
         </p>
       )}
-      {actor.error !== null && acting === null && (
+      {actor.error !== null && acting === null && !ownConfirm && (
         <p role="alert" className="text-name text-paper">
           {actor.error}
         </p>
@@ -708,7 +733,25 @@ export function FactSheet({
         </Block>
       )}
 
-      {foot}
+      {/* While the step stands it takes the foot's place, at the bottom. */}
+      {ownConfirm ? (
+        <ConfirmOwn
+          slug={slug}
+          claim={claim}
+          older={older}
+          busy={actor.busy}
+          error={actor.error}
+          onConfirm={async () => {
+            if (await actor.send({ act: "confirm" })) setConfirming(false);
+          }}
+          onCancel={() => {
+            actor.clearError();
+            setConfirming(false);
+          }}
+        />
+      ) : (
+        foot
+      )}
 
       {middle?.kind === "source" && (
         <SourceWindow

@@ -237,8 +237,28 @@ export const ACT_WORDS = {
   inQueue: "Bu bilgi Bekleyen'de bir karar bekliyor. Onayla ve Yanlış oradan verilir.",
   openItem: "Bekleyen'de aç",
   removedNote: "Kaldırılan bilgi geçmişte durur.",
-  refusedConfirm:
-    "Onaylanamadı. Ya bu bilgiyi siz yazdınız, ya da Bekleyen'de bunun için açık bir karar var.",
+  refusedConfirm: "Onaylanamadı. Bilgi bu arada değişmiş olabilir. Sayfa yeniden okundu.",
+  /** An act's refusal, by the contract's code (C3). */
+  refusedBy: {
+    own_fact:
+      "Onaylanamadı. Kendi yazdığınız bilgiyi yalnız kendi girişinizle, kendiniz basarak onaylayabilirsiniz. Sayfayı yenileyip yeniden deneyin.",
+    in_queue: "Onaylanamadı. Bekleyen'de bunun için açık bir karar var; oradan verin.",
+    not_live: "Bu işlem yapılamadı: bilgi artık geçerli değil. Sayfa yeniden okundu.",
+    no_change: "Bu zaten böyle. Sayfa yeniden okundu.",
+    brain_archived: "Bu Beyin arşivde; bilgisi değiştirilemez.",
+  } as Partial<Record<string, string>>,
+  // Onayla on one's own fact: what it changes, before it lands (his ruling of 10 Dec, 11:36 PM).
+  change: "Bu onay ne değiştirir",
+  adds: "Yeni bir bilgi ekler. Hiçbir bilginin yerine geçmez.",
+  topicLine: (name: string) => `Konu: ${name}`,
+  noTopicLine: "Bir konuya bağlı değil.",
+  replacesWhat: "Şu bilginin yerine geçer:",
+  oldOne: "Eskisi",
+  newOne: "Yenisi",
+  onOld: (parts: string) => `Eskisine dayananlar: ${parts}.`,
+  nothingOnOld: "Eskisine dayanan bir şey yok.",
+  fixReports: (n: number) => `${n.toLocaleString("tr-TR")} rapor`,
+  fixFacts: (n: number) => `${n.toLocaleString("tr-TR")} bilgi`,
   refused: "Bu işlem yapılamadı: bilgi bu arada değişmiş olabilir. Sayfa yeniden okundu.",
   cannotUndo: "Geri alınamadı: bilgi bu arada değişti.",
   badDayRange: "Bu gün olmaz: bilginin başladığı günden önce ya da bugünden sonra.",

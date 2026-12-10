@@ -1445,14 +1445,14 @@ describe("a fact's acts (W5.3)", () => {
       ...more,
     },
   });
-  const act = (body: Record<string, unknown>, more: object = {}) => ({
+  const act = (body: Record<string, unknown>, more: object = {}, who = me) => ({
     id: ACT_ID,
     act: body.act,
     reason: body.reason ?? null,
     true_to: body.true_to ?? null,
     from_thing: null,
     to_thing: null,
-    by: me,
+    by: who,
     at: "2026-12-10T20:00:00+03:00",
     undone: null,
     undoable: true,
@@ -1460,7 +1460,7 @@ describe("a fact's acts (W5.3)", () => {
   });
 
   // A small server: the acts list grows with each act, Geri al marks it undone, the fact changes with them.
-  function server(first = claim({ trust: "draft" }), more: Replies = {}) {
+  function server(first = claim({ trust: "draft" }), more: Replies = {}, who = me) {
     let acts: ReturnType<typeof act>[] = [];
     let fact = first;
     const replies: Replies = {
@@ -1483,6 +1483,7 @@ describe("a fact's acts (W5.3)", () => {
                 },
               }
             : {},
+          who,
         );
         acts = [made, ...acts.map((a) => ({ ...a, undoable: false }))];
         if (body.act === "confirm") fact = claim({ trust: "confirmed" });
@@ -1722,5 +1723,130 @@ describe("a fact's acts (W5.3)", () => {
     await page.user.keyboard("yw");
     expect(within(panel).queryByRole("region", { name: "Yanlış" })).toBeNull();
     expect(page.calls.some((c) => c.call === POST_ACT)).toBe(false);
+  });
+
+  describe("Onayla on one's own fact (W5.4)", () => {
+    // The signed-in person of the test's /api/me: the act comes back as theirs, so Güven says "siz".
+    const self = { id: uuid(1), name: "Örnek Kişi" };
+    const OLD = uuid(9406);
+    const about = { id: kimya.id, name: "Örnek Kimya" };
+    const OLD_BODY = "Örnek Kimya, sözleşmeyi 31 Ocak 2027'de yenileyecek.";
+    const own = (more: object = {}) => claim({ trust: "draft", mine: true, about, ...more });
+    const change = () => within(side()).getByRole("region", { name: "Bu onay ne değiştirir" });
+    const posts = (page: { calls: { call: string }[] }) =>
+      page.calls.filter((c) => c.call === POST_ACT).length;
+
+    it("shows Onayla; pressing it shows what it adds and sends nothing", async () => {
+      const page = await openFact(server(own(), {}, self));
+      const panel = side();
+      await page.user.click(within(panel).getByRole("button", { name: "Onayla" }));
+      const block = within(change());
+      expect(block.getByText(BODY)).toBeTruthy();
+      expect(block.getByText("Konu: Örnek Kimya")).toBeTruthy();
+      expect(block.getByText(/Hiçbir bilginin yerine geçmez/)).toBeTruthy();
+      // The step takes the foot's place: no Düzelt or Yanlış beside it.
+      expect(within(panel).queryByRole("button", { name: "Düzelt" })).toBeNull();
+      expect(within(panel).queryByRole("button", { name: "Yanlış" })).toBeNull();
+      expect(posts(page)).toBe(0);
+    });
+
+    it("Vazgeç sends nothing and gives the foot back", async () => {
+      const page = await openFact(server(own(), {}, self));
+      const panel = side();
+      await page.user.click(within(panel).getByRole("button", { name: "Onayla" }));
+      await page.user.click(within(change()).getByRole("button", { name: "Vazgeç" }));
+      expect(within(panel).queryByRole("region", { name: "Bu onay ne değiştirir" })).toBeNull();
+      expect(within(panel).getByRole("button", { name: "Onayla" })).toBeTruthy();
+      expect(within(panel).getByRole("button", { name: "Düzelt" })).toBeTruthy();
+      expect(posts(page)).toBe(0);
+    });
+
+    it("Y opens the step too, and still sends nothing", async () => {
+      const page = await openFact(server(own(), {}, self));
+      side().focus();
+      await page.user.keyboard("y");
+      expect(change()).toBeTruthy();
+      expect(posts(page)).toBe(0);
+    });
+
+    it("Onayla in the step sends the act once, then says Onaylayan: siz, with Geri al", async () => {
+      const page = await openFact(server(own(), {}, self));
+      const panel = side();
+      await page.user.click(within(panel).getByRole("button", { name: "Onayla" }));
+      await page.user.click(within(change()).getByRole("button", { name: "Onayla" }));
+      expect((await within(panel).findByRole("status")).textContent).toContain("Onaylandı.");
+      expect(page.calls.filter((c) => c.call === POST_ACT).map((c) => c.body)).toEqual([
+        { act: "confirm" },
+      ]);
+      expect(
+        await within(within(panel).getByRole("region", { name: "Güven" })).findByText(
+          "Onaylayan: siz · 10.12.2026",
+        ),
+      ).toBeTruthy();
+      expect(within(panel).queryByRole("region", { name: "Bu onay ne değiştirir" })).toBeNull();
+      await page.user.click(
+        within(within(panel).getByRole("status")).getByRole("button", { name: "Geri al" }),
+      );
+      await waitFor(() => expect(page.calls.some((c) => c.call === UNDO)).toBe(true));
+    });
+
+    it("when it replaces a fact: the old sentence struck above the new one, their dates, and what rests on the old", async () => {
+      const old = claim({ id: OLD, body: OLD_BODY, true_from: "2025-01-01", true_to: null });
+      const oldRests = rests({
+        fix: { answers: 3, reports: 1, outputs: 0, card_fields: 0, facts: 0, items: 0 },
+      });
+      const page = await openFact(
+        server(
+          own({ replaces: OLD, origin: "hand" }),
+          {
+            [`${base}/claims/${OLD}`]: [200, old],
+            [`${base}/claims/${OLD}/rests`]: [200, oldRests],
+          },
+          self,
+        ),
+      );
+      await page.user.click(within(side()).getByRole("button", { name: "Onayla" }));
+      const block = within(change());
+      const struck = await block.findByText(OLD_BODY);
+      expect(struck.className).toContain("line-through");
+      expect(block.getByText(BODY).className).not.toContain("line-through");
+      // The old one stands above the new one.
+      expect(
+        struck.compareDocumentPosition(block.getByText(BODY)) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(block.getByText("01.01.2025 – bugüne kadar")).toBeTruthy();
+      expect(block.getByText("05.03.2026 – bugüne kadar")).toBeTruthy();
+      expect(await block.findByText("Eskisine dayananlar: 3 cevap, 1 rapor.")).toBeTruthy();
+      expect(posts(page)).toBe(0);
+    });
+
+    it("says so in one line when nothing rests on the old one", async () => {
+      const none = rests({
+        fix: { answers: 0, reports: 0, outputs: 0, card_fields: 0, facts: 0, items: 0 },
+      });
+      const page = await openFact(
+        server(
+          own({ replaces: OLD }),
+          {
+            [`${base}/claims/${OLD}`]: [200, claim({ id: OLD, body: OLD_BODY })],
+            [`${base}/claims/${OLD}/rests`]: [200, none],
+          },
+          self,
+        ),
+      );
+      await page.user.click(within(side()).getByRole("button", { name: "Onayla" }));
+      expect(await within(change()).findByText("Eskisine dayanan bir şey yok.")).toBeTruthy();
+    });
+
+    it("a 409 own_fact says its own words in the step", async () => {
+      const page = await openFact(
+        server(own(), { [POST_ACT]: [409, { error: "own_fact" }] }, self),
+      );
+      await page.user.click(within(side()).getByRole("button", { name: "Onayla" }));
+      await page.user.click(within(change()).getByRole("button", { name: "Onayla" }));
+      expect((await within(change()).findByRole("alert")).textContent).toContain(
+        "yalnız kendi girişinizle",
+      );
+    });
   });
 });

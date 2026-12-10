@@ -1,6 +1,7 @@
 // The quick card (W4.3): a topic's facts take its small dots, so ten presses on ten dots of one
-// topic open ten different facts; a fact's card has one action that exists today (Düzelt, or
-// Çelişkiyi çöz while an open clash points at it), never Onayla; Ayrıntı opens the sheet.
+// topic open ten different facts; a fact's card has one main action (Düzelt, or Çelişkiyi çöz while
+// an open clash points at it); Onayla only on one's own fact, and it opens the sheet at "Bu onay ne
+// değiştirir" without sending anything; Ayrıntı opens the sheet.
 
 import { claimSheet, thingSheet } from "@hq/contracts";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -66,7 +67,7 @@ const sheet = thingSheet.parse({
   report: null,
   claims_next: dots.length > FIRST ? CUT : null,
 });
-const claimOf = (n: number) =>
+const claimOf = (n: number, more: object = {}) =>
   claimSheet.parse({
     claim: {
       id: uuid(5000 + n),
@@ -83,6 +84,7 @@ const claimOf = (n: number) =>
       source: { id: uuid(9101), title: "Örnek sözleşme.pdf", kind: "file" },
       check_verdict: null,
       marks: 0,
+      ...more,
     },
   });
 const ownBrain = {
@@ -108,7 +110,7 @@ function openMap(more: Replies = {}) {
     ...more,
   };
   for (const n of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, FIRST])
-    replies[`${base}/claims/${uuid(5000 + n)}`] = [200, claimOf(n)];
+    replies[`${base}/claims/${uuid(5000 + n)}`] ??= [200, claimOf(n)];
   return open(`/brains/${SLUG}`, replies);
 }
 
@@ -142,7 +144,7 @@ describe("the quick card", () => {
     expect(new Set(seen).size).toBe(10);
   });
 
-  it("gives a fact one action, Düzelt, and never Onayla; Ayrıntı opens its sheet", async () => {
+  it("gives another's fact one action, Düzelt, and no Onayla; Ayrıntı opens its sheet", async () => {
     const page = openMap();
     await waitFor(() => expect(drawn.events).not.toBeNull());
     drawn.events?.select(dots[0] as number);
@@ -156,6 +158,19 @@ describe("the quick card", () => {
     await page.user.click(within(card).getByRole("button", { name: "Ayrıntı" }));
     const side = await screen.findByRole("complementary", { name: "Yan panel" });
     await waitFor(() => expect(side.textContent).toContain("Örnek Kimya hakkında bilgi 0."));
+  });
+
+  it("Onayla on one's own fact opens the sheet at Bu onay ne değiştirir and sends nothing (W5.4)", async () => {
+    const page = openMap({ [`${base}/claims/${uuid(5000)}`]: [200, claimOf(0, { mine: true })] });
+    await waitFor(() => expect(drawn.events).not.toBeNull());
+    drawn.events?.select(dots[0] as number);
+    const card = await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 0." });
+    await page.user.click(await within(card).findByRole("button", { name: "Onayla" }));
+    const side = await screen.findByRole("complementary", { name: "Yan panel" });
+    const block = await within(side).findByRole("region", { name: "Bu onay ne değiştirir" });
+    expect(within(block).getByText("Örnek Kimya hakkında bilgi 0.")).toBeTruthy();
+    expect(within(block).getByRole("button", { name: "Onayla" })).toBeTruthy();
+    expect(page.calls.some((c) => c.call.startsWith("POST"))).toBe(false);
   });
 
   it("Düzelt opens the fact's sheet with its fix form already open (W5.1)", async () => {

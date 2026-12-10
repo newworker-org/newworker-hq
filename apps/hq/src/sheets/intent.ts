@@ -25,3 +25,19 @@ export function onFixing(listener: () => void): () => void {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }
+
+// The same for Onayla on one's own fact (his ruling of 10 Dec, 11:36 PM): the quick card never
+// lands it; it opens the sheet at "Bu onay ne değiştirir", and the sheet's own Onayla lands it.
+const confirmWanted = new Set<string>();
+
+/** Opens the fact's sheet at "Bu onay ne değiştirir". Nothing is sent. */
+export function openConfirming(panel: Pick<Panel, "open">, slug: string, id: string): void {
+  confirmWanted.add(id);
+  panel.open("fact", { slug, id });
+  for (const listener of listeners) listener();
+}
+
+/** True once for a fact someone asked to confirm from the quick card: the wish is taken. */
+export function takeConfirming(id: string): boolean {
+  return confirmWanted.delete(id);
+}
