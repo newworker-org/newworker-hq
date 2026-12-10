@@ -3,7 +3,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILT } from "../frame/built.js";
-import { headingIs, open, signedIn } from "../test/open.js";
+import { headingIs, OWN, open, signedIn } from "../test/open.js";
 import { LEAVE_MS, REST_MS } from "./FrameRail.js";
 
 const rail = () => document.querySelector("[data-rail]") as HTMLElement;
@@ -22,7 +22,7 @@ describe("the rail", () => {
   });
 
   it("is slim at rest and lists the four teams by their two-letter mark, as config/teams.yaml has them", async () => {
-    open("/", signedIn);
+    open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     expect(rail().dataset.rail).toBe("slim");
     expect(rail().className).toContain("w-12");
@@ -34,7 +34,7 @@ describe("the rail", () => {
   });
 
   it("opens when the pointer has rested on it, slides over the page without moving it, and leaves 300 ms after the pointer does", async () => {
-    open("/", signedIn);
+    open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     vi.useFakeTimers({ shouldAdvanceTime: false });
     fireEvent.pointerEnter(rail());
@@ -52,7 +52,7 @@ describe("the rail", () => {
   });
 
   it("a pointer that only passes over does not open it", async () => {
-    open("/", signedIn);
+    open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     vi.useFakeTimers({ shouldAdvanceTime: false });
     fireEvent.pointerEnter(rail());
@@ -63,7 +63,7 @@ describe("the rail", () => {
   });
 
   it("shows each team's name and what it holds now once the teams answer", async () => {
-    const { user } = open("/", {
+    const { user } = open(OWN, {
       ...signedIn,
       "GET /api/teams": [
         200,
@@ -108,7 +108,7 @@ describe("the rail", () => {
       stopped: 0,
       ...extra,
     });
-    const { user } = open("/", {
+    const { user } = open(OWN, {
       ...signedIn,
       "GET /api/teams": [
         200,
@@ -139,7 +139,7 @@ describe("the rail", () => {
       stopped: 0,
       ...extra,
     });
-    const { user } = open("/", {
+    const { user } = open(OWN, {
       ...signedIn,
       "GET /api/teams": [
         200,
@@ -214,7 +214,7 @@ describe("the rail", () => {
   });
 
   it("the rail is a labelled region, and its moves stand still for a person who asked for less motion", async () => {
-    open("/", signedIn);
+    open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     expect(screen.getByRole("region", { name: "Hızlı erişim" })).toBe(rail());
     expect(rail().className).toContain("motion-reduce:transition-none");
@@ -222,7 +222,7 @@ describe("the rail", () => {
   });
 
   it("a press inside it does not keep it open: press, leave, and it closes after 300 ms", async () => {
-    const { user } = open("/", signedIn);
+    const { user } = open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     await user.hover(rail());
     // Real timers are fine for the press; the rest and the leave are driven by fake ones below.
@@ -242,7 +242,7 @@ describe("the rail", () => {
   });
 
   it("keyboard focus keeps it open when the pointer leaves", async () => {
-    open("/", signedIn);
+    open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     fireEvent.keyDown(document.body, { key: "Tab" });
     act(() => list().getAllByRole("link")[0]?.focus());
@@ -254,7 +254,7 @@ describe("the rail", () => {
   });
 
   it("touch: the chevron opens it, a press outside lets it go, and a touch over it opens nothing by itself", async () => {
-    const { user } = open("/", signedIn);
+    const { user } = open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     vi.useFakeTimers({ shouldAdvanceTime: true });
     fireEvent.pointerEnter(rail(), { pointerType: "touch" });
@@ -269,7 +269,7 @@ describe("the rail", () => {
   });
 
   it("keyboard focus inside opens it, and leaving lets it go", async () => {
-    const { user } = open("/", signedIn);
+    const { user } = open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     act(() => list().getAllByRole("link")[0]?.focus());
     expect(rail().dataset.rail).toBe("wide");
@@ -278,8 +278,9 @@ describe("the rail", () => {
   });
 
   it("Sabit takes its room (220 px), is kept in this browser, and the chevron lets it go", async () => {
-    const { user } = open("/", signedIn);
-    await headingIs("Örnek Şirket");
+    const { user } = open("/live", signedIn);
+    // At the HQ: no Brain, so the bar has no Sabitle of its own.
+    await headingIs("Geçmiş");
     await user.click(screen.getByRole("button", { name: "Genişlet" }));
     expect(screen.getByRole("button", { name: "Sabitle" }).className).not.toMatch(/\b(num|lbl)\b/);
     await user.click(screen.getByRole("button", { name: "Sabitle" }));
@@ -293,15 +294,16 @@ describe("the rail", () => {
 
   it("a pinned rail is pinned again on the next visit", async () => {
     localStorage.setItem("hq.rail", "pin");
-    open("/", signedIn);
+    open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     expect(rail().dataset.rail).toBe("wide");
     expect(rail().hasAttribute("data-pinned")).toBe(true);
   });
 
   it("pinned, it gives the page its room: the frame says so (and index.css makes it 220 px); slim, it says nothing", async () => {
-    const { user } = open("/", signedIn);
-    await headingIs("Örnek Şirket");
+    const { user } = open("/live", signedIn);
+    // At the HQ: no Brain, so the bar has no Sabitle of its own.
+    await headingIs("Geçmiş");
     const frame = () => document.querySelector("[data-panel]") as HTMLElement;
     expect(frame().hasAttribute("data-rail-pinned")).toBe(false);
     await user.click(screen.getByRole("button", { name: "Genişlet" }));
@@ -343,7 +345,7 @@ describe("the rail", () => {
         { kind: "brain", id: "ornek-tekstil", name: "Örnek Tekstil", to: "/brains/ornek-tekstil" },
       ]),
     );
-    open("/", signedIn);
+    open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     expect(rail().querySelectorAll("[data-team]")).toHaveLength(0);
     expect(
@@ -357,7 +359,7 @@ describe("the rail", () => {
 
   it("with nothing to list, the slim rail is only the chevron and the open one says so in one line", async () => {
     BUILT.teams = false;
-    const { user } = open("/", signedIn);
+    const { user } = open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     expect(rail().querySelectorAll("li")).toHaveLength(0);
     expect(within(rail()).getByRole("navigation", { name: "Sabitler" })).toBeTruthy();

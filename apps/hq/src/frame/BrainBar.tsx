@@ -117,7 +117,7 @@ function PhaseOfService({ brain }: { brain: BrainCard }) {
 }
 
 /**
- * The Brain's own parts in the bar. The card is always there. The phase (newworker's view only: never
+ * The Brain's own parts in the bar. The card is always there, but in our own Brain, which has none. The phase (newworker's view only: never
  * in Onlar) and, on a public Brain, the chip stand beside it from 1100 px; under that they are in the
  * menu, which asks for them with `menu`.
  */
@@ -146,7 +146,7 @@ export function BrainBits({
         rest
       ) : (
         <>
-          <CardChip brain={brain} their={their} />
+          {kind !== "own" && <CardChip brain={brain} their={their} />}
           <div className="flex items-center gap-3 max-bar:hidden">
             {rest}
             {pin}

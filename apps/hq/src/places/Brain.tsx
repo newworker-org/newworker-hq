@@ -1,10 +1,10 @@
 // One Brain: its bar (frame/BrainBar.tsx) and its Map (map/BrainMapView.tsx) filling the rest.
-// Home ("Bugün" until page 5b builds it) is our own Brain, in the same frame.
+// Our own Brain is a Brain like any other, at /brains/<its slug>; the old address /map forwards there.
 
 import type { BrainCard } from "@hq/contracts";
 import { isClosedLife } from "@hq/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, Navigate, useParams } from "@tanstack/react-router";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 import { brainQuery, brainsQuery, useAsked, useBrainMap } from "../api/queries.js";
 import { AskBar } from "../frame/AskBar.js";
@@ -88,7 +88,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
     setPanel(true);
     void fromDrop(e.dataTransfer).then((found) => upload.plan(found.picked, found.hidden));
   };
-  useTitle(brain.kind === "own" ? "Harita" : brain.name);
+  useTitle(brain.kind === "own" ? "newworker" : brain.name);
   return (
     <div className="flex h-full flex-col">
       <H1 className="sr-only">{brain.name}</H1>
@@ -166,7 +166,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   );
 }
 
-/** Home and Harita of newworker: our own Brain's Map (Bugün is its own place, see Soon.tsx). */
+/** "/map", the old address of our own Brain's Map: forwards to /brains/<our slug>, which is a Brain like any other. */
 export function Home() {
   const asked = useAsked(brainsQuery);
   const own = asked.data?.brains.find((b) => b.kind === "own");
@@ -181,5 +181,5 @@ export function Home() {
       </Page>
     );
   }
-  return <BrainPlace key={own.slug} brain={own} />;
+  return <Navigate to="/brains/$slug" params={{ slug: own.slug }} replace />;
 }

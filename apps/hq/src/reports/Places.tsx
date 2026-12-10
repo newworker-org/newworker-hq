@@ -1,6 +1,6 @@
 // The routes' components: whole Brain, a group, a thing, and our own Brain's report.
 
-import { useParams, useSearch } from "@tanstack/react-router";
+import { Navigate, useParams, useSearch } from "@tanstack/react-router";
 import { brainsQuery, useAsked } from "../api/queries.js";
 import { NotFound } from "../places/Brain.js";
 import { Unready } from "../ui/states.js";
@@ -28,7 +28,7 @@ export function ThingReport() {
   );
 }
 
-/** "/report": our own Brain's whole-Brain report, as "/map" is its Map. */
+/** "/report", the old address of our own Brain's report: forwards to /brains/<our slug>/reports. */
 export function OwnReport() {
   const { baski } = useSearch({ from: "/report" });
   const asked = useAsked(brainsQuery);
@@ -36,5 +36,12 @@ export function OwnReport() {
   if (!own) {
     return asked.data ? <NotFound /> : <Unready asked={asked} />;
   }
-  return <ReportPage key={own.slug} slug={own.slug} aim={{ scope: "brain" }} baski={baski} />;
+  return (
+    <Navigate
+      to="/brains/$slug/reports"
+      params={{ slug: own.slug }}
+      search={baski ? { baski } : {}}
+      replace
+    />
+  );
 }

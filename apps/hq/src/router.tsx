@@ -1,10 +1,13 @@
-// The places and their addresses. Home is our own Brain.
+// The places and their addresses. Two levels: the HQ (Bugün /today, Beyinler /brains, Geçmiş /live)
+// and a Brain (/brains/<slug>/…, ours too). "/" is the HQ's Bugün; "/map" and "/report", the old
+// addresses of our own Brain, forward to it.
 
 import {
   createRootRoute,
   createRoute,
   createRouter,
   type RouterHistory,
+  redirect,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { AskPage } from "./ask/AskPage.js";
@@ -90,8 +93,14 @@ const reportAt = <const P extends string>(path: P, component: () => ReactNode) =
   createRoute({ getParentRoute: () => root, path, component, validateSearch: baskiOf });
 
 const routeTree = root.addChildren([
-  at("/", Home),
-  // Home and Harita of newworker are our own Brain's Map. Bugün is Bekleyen: what waits for a person.
+  createRoute({
+    getParentRoute: () => root,
+    path: "/",
+    beforeLoad: () => {
+      throw redirect({ to: "/today", replace: true });
+    },
+  }),
+  // The old address of our own Brain's Map. Bugün is Bekleyen: what waits for a person.
   at("map", Home),
   today,
   brains,

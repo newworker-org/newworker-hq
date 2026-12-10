@@ -348,7 +348,7 @@ describe("the heading is the service's number", () => {
 
 describe("the count in the bar", () => {
   it("the word bekliyor opens Bugün", async () => {
-    const { user, router } = open("/", {
+    const { user, router } = open("/live", {
       ...withQueue({ [FIRST]: [200, page([])] }),
       "GET /api/queue?state=open": [200, page([line(1), line(2)])],
     });

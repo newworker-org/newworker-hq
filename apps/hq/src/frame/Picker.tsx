@@ -1,7 +1,10 @@
-// The scope name and the Brain picker. In our own scope the name is the word "newworker"; in any
-// other it is that Brain's name. A press opens a search field and the list: newworker first, then
-// the Brains grouped by phase (a customer's Brain with its phase colour and its open gaps), and at the
-// foot "Tüm Beyinler" and "Yeni Beyin". Arrow keys move, Enter goes, Esc leaves. Real Brains from the API.
+// The Brain's name in the bar and the Brain picker (work area, designs/work-area.md parts 9 and 11a).
+// Inside a Brain the bar reads "HQ / ■ name ▾". The name opens the company card (CompanyWindow); our
+// own Brain has no company card, so there the name opens the picker too. The arrow opens the picker: a
+// search field and the list, HQ first, then our own Brain, then the Brains grouped by phase (a
+// customer's Brain with its phase colour and its open gaps), and at the foot "Tüm Beyinler" and
+// "Yeni Beyin". Arrow keys move, Enter goes, Esc leaves. Real Brains from the API.
+// In the Onlar view a customer sees one Brain, theirs: the name opens their card, and there is no list.
 
 import type { BrainCard, Phase } from "@hq/contracts";
 import { isClosedLife } from "@hq/contracts";
@@ -10,17 +13,18 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { brainsQuery } from "../api/queries.js";
 import { Icon } from "../shell/icons.js";
-import { Wordmark } from "../ui/bits.js";
 import { foldName } from "../ui/fold.js";
-import { PHASE_FILL, PHASE_LIST, PHASE_TEXT, PHASE_WORD } from "./kind.js";
-import type { Scope, View } from "./scope.js";
+import { CompanyWindow } from "./CompanyWindow.js";
+import { type FrameKind, PHASE_FILL, PHASE_LIST, PHASE_TEXT, PHASE_WORD } from "./kind.js";
+import type { View } from "./scope.js";
 
 type Row =
+  | { type: "hq"; id: string; label: string }
   | { type: "head"; id: string; label: string; phase: Phase | null }
   | { type: "brain"; id: string; brain: BrainCard }
   | { type: "all" | "new"; id: string; label: string };
 
-/** newworker first, then the Brains by phase, the latest phase first, each group by name. */
+/** HQ first, then our own Brain, then the Brains by phase, the latest phase first, each group by name. */
 export function pickerRows(brains: readonly BrainCard[], text: string): Row[] {
   const asked = foldName(text);
   const fits = (b: BrainCard) =>
@@ -29,6 +33,7 @@ export function pickerRows(brains: readonly BrainCard[], text: string): Row[] {
     (b.kind === "own" && "newworker".includes(asked));
   const live = brains.filter((b) => !isClosedLife(b.life) && fits(b));
   const rows: Row[] = [];
+  if (asked === "" || "hq".includes(asked)) rows.push({ type: "hq", id: "hq", label: "HQ" });
   for (const own of live.filter((b) => b.kind === "own")) {
     rows.push({ type: "brain", id: own.id, brain: own });
   }
@@ -55,22 +60,92 @@ export function pickerRows(brains: readonly BrainCard[], text: string): Row[] {
 
 const choosable = (r: Row) => r.type !== "head";
 
-export function Picker({ scope, name, view }: { scope: Scope; name: string; view: View }) {
-  // A customer sees one Brain, theirs: in Onlar the name is only a name, with no list and no phases.
-  if (scope.type === "brain" && view === "their") {
-    return (
-      <span
-        title={name}
-        className="flex h-8 min-w-0 max-w-[min(40vw,320px)] items-center truncate text-head font-medium"
-      >
-        {name}
-      </span>
-    );
-  }
-  return <PickerMenu scope={scope} name={name} />;
+/**
+ * The Brain's square: a Brain with a phase takes its phase colour, one without a grey edge. Our own is
+ * paper in the bar (a name is neither alive nor waiting), and the live yellow square only in the picker's
+ * list (`live`), as frame round 3 drew it.
+ */
+export function BrainSquare({
+  brain,
+  live = false,
+  className = "",
+}: {
+  brain: BrainCard;
+  live?: boolean;
+  className?: string;
+}) {
+  const fill =
+    brain.kind === "own"
+      ? live
+        ? "live-blink border-yellow bg-yellow"
+        : "border-paper bg-paper"
+      : brain.phase
+        ? PHASE_FILL[brain.phase]
+        : "border-grey-3";
+  return <i aria-hidden="true" className={`block size-2 flex-none border ${fill} ${className}`} />;
 }
 
-function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
+/** At the HQ the picker is the arrow beside the word HQ: the way into a Brain, and Yeni Beyin, from the bar. */
+export function HqPicker() {
+  return <PickerMenu name="HQ" arrowOnly />;
+}
+
+/** What the bar shows of a Brain after "HQ /": its square and name, and (but in Onlar) the picker's arrow. */
+export function Picker({ brain, kind, view }: { brain: BrainCard; kind: FrameKind; view: View }) {
+  const [cardOpen, setCardOpen] = useState(false);
+  const their = kind === "customer" && view === "their";
+  const name = kind === "own" ? "newworker" : brain.name;
+  const card = (
+    <CompanyWindow
+      slug={brain.slug}
+      name={brain.name}
+      view={their ? "their" : "our"}
+      open={cardOpen}
+      onOpenChange={setCardOpen}
+    />
+  );
+  const nameButton = (
+    <button
+      type="button"
+      aria-label={`${name}: şirket kartı`}
+      title="Şirket kartı"
+      onClick={() => setCardOpen(true)}
+      className="-ml-1.5 flex h-8 min-w-0 max-w-[min(40vw,320px)] cursor-pointer items-center gap-2 px-1.5 hover:bg-grey-2"
+    >
+      <BrainSquare brain={brain} />
+      <span className="truncate text-head font-medium">{name}</span>
+    </button>
+  );
+  if (their) {
+    return (
+      <>
+        {nameButton}
+        {card}
+      </>
+    );
+  }
+  return (
+    <PickerMenu brain={brain} name={name} arrowOnly={kind !== "own"} nameButton={nameButton}>
+      {kind !== "own" && card}
+    </PickerMenu>
+  );
+}
+
+function PickerMenu({
+  brain,
+  name,
+  arrowOnly,
+  nameButton,
+  children,
+}: {
+  /** The Brain on screen; none at the HQ. */
+  brain?: BrainCard;
+  name: string;
+  /** The button is the arrow alone (the name beside it, if any, is its own button). */
+  arrowOnly: boolean;
+  nameButton?: React.ReactNode;
+  children?: React.ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [at, setAt] = useState(0);
@@ -110,11 +185,11 @@ function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
   }
   function go(row: Row) {
     close(false);
-    if (row.type === "all") void navigate({ to: "/brains" });
+    if (row.type === "hq") void navigate({ to: "/today" });
+    else if (row.type === "all") void navigate({ to: "/brains" });
     else if (row.type === "new") void navigate({ to: "/brains", search: { yeni: 1 } });
     else if (row.type === "brain") {
-      if (row.brain.kind === "own") void navigate({ to: "/" });
-      else void navigate({ to: "/brains/$slug", params: { slug: row.brain.slug } });
+      void navigate({ to: "/brains/$slug", params: { slug: row.brain.slug } });
     }
   }
   function key(event: React.KeyboardEvent) {
@@ -135,7 +210,8 @@ function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
   }
 
   return (
-    <div className="relative min-w-0 shrink">
+    <div className="relative flex min-w-0 shrink items-center">
+      {arrowOnly && nameButton}
       <button
         ref={trigger}
         type="button"
@@ -143,16 +219,20 @@ function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => (open ? close(false) : setOpen(true))}
-        title={name}
-        className="-ml-1.5 flex h-8 min-w-0 max-w-[min(40vw,320px)] cursor-pointer items-center gap-1.5 px-1.5 hover:bg-grey-2 aria-expanded:bg-grey-2"
+        title={arrowOnly ? "Beyin seç" : name}
+        className={`flex h-8 min-w-0 cursor-pointer items-center gap-2 hover:bg-grey-2 aria-expanded:bg-grey-2 ${
+          arrowOnly ? "flex-none px-1.5" : "-ml-1.5 max-w-[min(40vw,320px)] px-1.5"
+        }`}
       >
-        {scope.type === "newworker" ? (
-          <Wordmark />
-        ) : (
-          <span className="truncate text-head font-medium">{name}</span>
+        {!arrowOnly && brain && (
+          <>
+            <BrainSquare brain={brain} />
+            <span className="truncate text-head font-medium">{name}</span>
+          </>
         )}
         <Icon name="down" size={12} />
       </button>
+      {children}
       {open && (
         <div
           ref={box}
@@ -203,26 +283,11 @@ function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
                   aria-selected={on}
                   onPointerMove={() => setAt(picks.indexOf(row))}
                   onClick={() => go(row)}
-                  className={`flex min-h-[30px] cursor-pointer items-center gap-2.5 px-3.5 py-1 text-name ${on ? "bg-grey-2" : ""} ${row.type === "all" ? "mt-1 border-t border-grey-2" : ""}`}
+                  className={`flex min-h-[30px] cursor-pointer items-center gap-2.5 px-3.5 py-1 text-name ${on ? "bg-grey-2" : ""} ${row.type === "all" ? "mt-1 border-t border-grey-2" : ""} ${row.type === "hq" ? "mb-1 border-b border-grey-2" : ""}`}
                 >
                   {row.type === "brain" ? (
                     <>
-                      {row.brain.kind === "own" ? (
-                        <i
-                          aria-hidden="true"
-                          className="live-blink block size-2 flex-none bg-yellow"
-                        />
-                      ) : row.brain.phase ? (
-                        <i
-                          aria-hidden="true"
-                          className={`block size-2 flex-none border ${PHASE_FILL[row.brain.phase]}`}
-                        />
-                      ) : (
-                        <i
-                          aria-hidden="true"
-                          className="block size-2 flex-none border border-grey-3"
-                        />
-                      )}
+                      <BrainSquare brain={row.brain} live />
                       <span className="min-w-0 flex-1 truncate">
                         {row.brain.kind === "own" ? "newworker" : row.brain.name}
                       </span>
@@ -233,13 +298,18 @@ function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
                         </span>
                       )}
                     </>
+                  ) : row.type === "hq" ? (
+                    <>
+                      <i aria-hidden="true" className="block size-2 flex-none" />
+                      <span className="flex-1 font-medium">{row.label}</span>
+                    </>
                   ) : (
                     <span className="flex-1 font-medium">{row.label}</span>
                   )}
                 </div>
               );
             })}
-            {picks.length === 2 && text !== "" && (
+            {picks.filter((r) => r.type === "brain").length === 0 && text !== "" && (
               <div role="presentation" className="px-3.5 py-2 text-name text-grey-5">
                 Bu adla Beyin yok.
               </div>

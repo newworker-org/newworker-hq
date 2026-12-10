@@ -504,13 +504,13 @@ describe("asking for a new edition", () => {
 });
 
 describe("the way in", () => {
-  it("the tab Rapor stands after Harita, for the whole Brain and for ours", async () => {
-    open("/map", base);
-    const tab = await screen.findByRole("link", { name: "Rapor" });
-    expect(tab.getAttribute("href")).toBe("/report");
+  it("the tab Raporlar stands after Harita in every Brain, ours too", async () => {
+    open(`/brains/${SLUG}`, base);
+    const tab = await screen.findByRole("link", { name: "Raporlar" });
+    expect(tab.getAttribute("href")).toBe(`/brains/${SLUG}/reports`);
     cleanup();
     open(`/brains/${SLUG}/reports`, base);
-    const brainTab = await screen.findByRole("link", { name: "Rapor" });
+    const brainTab = await screen.findByRole("link", { name: "Raporlar" });
     expect(brainTab.getAttribute("aria-current")).toBe("page");
   });
 });

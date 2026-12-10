@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
-import { headingIs, open, signedIn } from "../test/open.js";
+import { headingIs, OWN, open, signedIn } from "../test/open.js";
 import { PhaseBits, type PhaseSource } from "./PhasePanel.js";
 import { GATES, missingFor, type Ticks } from "./phases.js";
 
@@ -246,7 +246,7 @@ describe("in the app: phases and the card by scope", () => {
   });
 
   it("our own Brain has no phase and no card", async () => {
-    open("/", replies);
+    open(OWN, replies);
     await headingIs("Örnek Şirket");
     expect(document.querySelector("[data-phase]")).toBeNull();
     expect(bar().queryByRole("button", { name: "Şirket kartı" })).toBeNull();

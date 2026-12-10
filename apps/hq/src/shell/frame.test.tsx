@@ -8,7 +8,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
-import { headingIs, open, openGit, signedIn } from "../test/open.js";
+import { headingIs, OWN, open, openGit, signedIn } from "../test/open.js";
 import { KeyboardProvider, useVerb } from "./keyboard.js";
 import { PanelProvider, usePanel } from "./panel.js";
 
@@ -54,7 +54,7 @@ describe("the top line", () => {
   });
 
   it('"Sor" in a Brain opens the column and the column lets go of it; it never opens by itself', async () => {
-    const { user } = open("/");
+    const { user } = open(OWN);
     await home();
     expect(side().getAttribute("aria-hidden")).toBe("true");
     await user.click(sor());
@@ -67,7 +67,7 @@ describe("the top line", () => {
   });
 
   it('"Sor" carries the answer-ready mark only while the panel is closed, and one control holds both jobs', async () => {
-    const { user } = open("/");
+    const { user } = open(OWN);
     await home();
     expect(screen.queryByRole("button", { name: /^Paneli aç/ })).toBeNull();
     await user.click(sor());
@@ -131,7 +131,7 @@ describe("Git", () => {
   });
 
   it("a question is never lost: Esc lets go of the panel, and Sor brings it back", async () => {
-    const { user } = open("/");
+    const { user } = open(OWN);
     await home();
     await openGit(user);
     await user.type(field(), "Ne var ne yok?{Enter}");
@@ -145,7 +145,7 @@ describe("Git", () => {
   });
 
   it("Esc that closes the panel from inside it sends the focus to Sor", async () => {
-    const { user } = open("/");
+    const { user } = open(OWN);
     await home();
     await openGit(user);
     await user.type(field(), "Ne var ne yok?{Enter}");
@@ -303,7 +303,7 @@ describe("the keys", () => {
   });
 
   it("Esc closes the key map first, and the panel on the next one", async () => {
-    const { user } = open("/");
+    const { user } = open(OWN);
     await home();
     await openGit(user);
     await user.type(field(), "x{Enter}");

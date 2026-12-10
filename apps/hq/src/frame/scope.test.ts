@@ -1,68 +1,92 @@
 import { describe, expect, it } from "vitest";
 import { BUILT } from "./built.js";
-import { activeTab, type Scope, tabsFor } from "./scope.js";
+import { activeTab, type Scope, scopeSlug, tabsFor } from "./scope.js";
 
 const names = (scope: Scope, view: "our" | "their", built = BUILT) =>
   tabsFor(scope, view, built).map((t) => t.name);
-const all = { teams: true, rules: true, brainHistory: true };
-const brain = (kind: "customer" | "public"): Scope => ({ type: "brain", slug: "ornek-x", kind });
+const off = { teams: false, rules: false, brainHistory: false, settings: false, measure: false };
+const all = { teams: true, rules: true, brainHistory: true, settings: true, measure: true };
+const brain = (kind: "customer" | "public" | "own"): Scope => ({
+  type: "brain",
+  slug: "ornek-x",
+  kind,
+});
+const HQ: Scope = { type: "hq" };
 
-describe("the tabs of a scope", () => {
-  it("nothing is built yet: Ekipler, Kurallar and a Brain's Geçmiş are left out", () => {
-    expect(BUILT).toEqual({ teams: false, rules: false, brainHistory: false });
-    expect(names({ type: "newworker" }, "our")).toEqual([
-      "Bugün",
-      "Beyinler",
-      "Harita",
-      "Rapor",
-      "Geçmiş",
-    ]);
-    expect(names(brain("customer"), "our")).toEqual(["Bugün", "Beyinler", "Harita", "Rapor"]);
-    expect(names(brain("public"), "our")).toEqual(["Bugün", "Beyinler", "Harita", "Rapor"]);
+describe("the two levels: the tabs of the HQ and of a Brain", () => {
+  it("nothing more is built yet: the HQ has Bugün, Beyinler, Geçmiş; a Brain Bugün, Harita, Raporlar", () => {
+    expect(BUILT).toEqual(off);
+    expect(names(HQ, "our")).toEqual(["Bugün", "Beyinler", "Geçmiş"]);
+    expect(tabsFor(HQ, "our").map((t) => t.to)).toEqual(["/today", "/brains", "/live"]);
+    for (const kind of ["own", "customer", "public"] as const) {
+      expect(names(brain(kind), "our")).toEqual(["Bugün", "Harita", "Raporlar"]);
+    }
     expect(names(brain("customer"), "their")).toEqual(["Bugün", "Beyin"]);
   });
 
-  it("each place comes back with its own line", () => {
-    const off = { teams: false, rules: false, brainHistory: false };
-    expect(names({ type: "newworker" }, "our", { ...off, teams: true })).toContain("Ekipler");
-    expect(names({ type: "newworker" }, "our", { ...off, rules: true })).toContain("Kurallar");
-    expect(names(brain("customer"), "our", { ...off, brainHistory: true })).toEqual([
+  it("with every place built: Ölçüm at the HQ; Ekipler, Geçmiş, Kurallar, Ayarlar in a Brain", () => {
+    expect(names(HQ, "our", all)).toEqual(["Bugün", "Beyinler", "Geçmiş", "Ölçüm"]);
+    expect(names(brain("own"), "our", all)).toEqual([
       "Bugün",
-      "Beyinler",
       "Harita",
-      "Rapor",
-      "Geçmiş",
-    ]);
-    expect(names(brain("customer"), "our", { ...off, teams: true })).toContain("Ekipler");
-    expect(names(brain("public"), "our", { ...off, rules: true })).toContain("Kurallar");
-    expect(names({ type: "newworker" }, "our", all)).toEqual([
-      "Bugün",
-      "Beyinler",
-      "Harita",
-      "Rapor",
+      "Raporlar",
       "Ekipler",
       "Geçmiş",
       "Kurallar",
+      "Ayarlar",
     ]);
-    expect(names(brain("customer"), "our", all)).toEqual([
+    // A customer sees no Ayarlar.
+    expect(names(brain("customer"), "their", all)).toEqual([
       "Bugün",
-      "Beyinler",
-      "Harita",
-      "Rapor",
+      "Beyin",
       "Ekipler",
       "Geçmiş",
       "Kurallar",
     ]);
   });
 
-  it("Bugün and Beyinler lead out of a Brain in Biz; Onlar keeps the customer's own Bugün", () => {
-    const biz = tabsFor(brain("customer"), "our");
-    expect(biz.slice(0, 3).map((t) => t.to)).toEqual(["/today", "/brains", "/brains/ornek-x"]);
+  it("each place comes back with its own line", () => {
+    expect(names(HQ, "our", { ...off, measure: true })).toContain("Ölçüm");
+    expect(names(brain("customer"), "our", { ...off, brainHistory: true })).toContain("Geçmiş");
+    expect(names(brain("public"), "our", { ...off, teams: true })).toContain("Ekipler");
+    expect(names(brain("public"), "our", { ...off, rules: true })).toContain("Kurallar");
+    expect(names(brain("own"), "our", { ...off, settings: true })).toContain("Ayarlar");
+    expect(names(HQ, "our", { ...off, teams: true, rules: true })).toEqual([
+      "Bugün",
+      "Beyinler",
+      "Geçmiş",
+    ]);
+  });
+
+  it("a Brain's tabs stay inside the Brain; its Bugün is its own", () => {
+    const tabs = tabsFor(brain("customer"), "our");
+    expect(tabs.map((t) => t.to)).toEqual([
+      "/brains/ornek-x/today",
+      "/brains/ornek-x",
+      "/brains/ornek-x/reports",
+    ]);
     expect(tabsFor(brain("customer"), "their")[0]?.to).toBe("/brains/ornek-x/today");
   });
 
-  it("on a Brain's Map the line stays under Harita", () => {
+  it("the Onlar view is a customer's only: our own and a public Brain keep their tabs", () => {
+    expect(names(brain("own"), "their")).toEqual(["Bugün", "Harita", "Raporlar"]);
+    expect(names(brain("public"), "their")).toEqual(["Bugün", "Harita", "Raporlar"]);
+  });
+
+  it("the line: Harita on the Map, Raporlar on any report, Beyinler on Ask", () => {
     const tabs = tabsFor(brain("public"), "our");
     expect(tabs[activeTab(tabs, "/brains/ornek-x")]?.name).toBe("Harita");
+    expect(tabs[activeTab(tabs, "/brains/ornek-x/reports/group/kisi")]?.name).toBe("Raporlar");
+    const hq = tabsFor(HQ, "our");
+    expect(hq[activeTab(hq, "/ask")]?.name).toBe("Beyinler");
+    expect(activeTab(hq, "/brains/ornek-x")).toBe(-1);
+  });
+
+  it("every /brains/<slug> address is a Brain, our own too; the HQ has none", () => {
+    expect(scopeSlug("/brains/newworker")).toBe("newworker");
+    expect(scopeSlug("/brains/ornek-x/reports")).toBe("ornek-x");
+    expect(scopeSlug("/brains")).toBeNull();
+    expect(scopeSlug("/today")).toBeNull();
+    expect(scopeSlug("/live")).toBeNull();
   });
 });

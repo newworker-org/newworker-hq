@@ -75,9 +75,7 @@ export function GitList() {
       void navigate({ to: row.to });
     } else if (row.type === "brain") {
       leave(false);
-      void (row.own
-        ? navigate({ to: "/" })
-        : navigate({ to: "/brains/$slug", params: { slug: row.slug } }));
+      void navigate({ to: "/brains/$slug", params: { slug: row.slug } });
     } else {
       // The verbs are drawn here by name. Each gets its job from the page that has it.
       setText("");

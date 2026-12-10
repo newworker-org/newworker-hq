@@ -1,6 +1,7 @@
-// The top bar (44 px): where am I. The mark (always opens Bugün of newworker), the scope name that
-// is the Brain picker, what the scope's Brain brings (company card, phase, the public chip, Sabitle),
-// the tabs of the scope, and on the right the counts, Biz and Onlar, search and the account.
+// The top bar (44 px): where am I. Two levels (designs/work-area.md parts 11a and 12): the mark and
+// the word HQ (both open Bugün at the HQ), and inside a Brain "/ ■ name ▾" (frame/Picker.tsx: the name
+// opens the company card, the arrow the picker), what the Brain brings (company card, phase, the public
+// chip, Sabitle), the tabs of the level, and on the right the counts, Biz and Onlar, search and the account.
 // On a phone it is two rows: the first holds the mark, the name, the switch and the buttons, the
 // second holds the tabs, which scroll sideways. The rail's contents and the counts are in the menu.
 // From 760 to 1099 px the bar is one row and the counts (and the Brain's card and pin) are in the
@@ -10,7 +11,7 @@ import type { BrainCard } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { brainQuery, meQuery } from "../api/queries.js";
+import { brainQuery } from "../api/queries.js";
 import { RailList } from "../shell/FrameRail.js";
 import { GitList } from "../shell/GitList.js";
 import { Icon } from "../shell/icons.js";
@@ -19,7 +20,7 @@ import { Mark } from "../ui/bits.js";
 import { BrainBits } from "./BrainBar.js";
 import { Counts, useCountParts } from "./Counts.js";
 import { frameKind } from "./kind.js";
-import { Picker } from "./Picker.js";
+import { HqPicker, Picker } from "./Picker.js";
 import { activeTab, type Scope, scopeSlug, tabsFor, type View } from "./scope.js";
 import { Tabs } from "./Tabs.js";
 import { useView } from "./View.js";
@@ -69,23 +70,21 @@ function PinButton({ brain }: { brain: BrainCard }) {
 export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode }) {
   const path = useLocation({ select: (l) => l.pathname });
   const navigate = useNavigate();
-  // Our own Brain's slug comes with who is signed in, and the Brain on screen is the one the page
-  // asks for: the bar adds no call. The list of Brains is asked only when the picker opens.
-  const ownSlug = useQuery(meQuery).data?.own_brain?.slug;
-  const slug = scopeSlug(path, ownSlug);
+  // The Brain on screen is the one the page asks for: the bar adds no call. The list of Brains is
+  // asked only when the picker opens.
+  const slug = scopeSlug(path);
   const brain =
     useQuery({ ...brainQuery(slug ?? "-"), enabled: slug !== null }).data?.brain ?? null;
   const kind = brain ? frameKind(brain) : "public";
-  const scope: Scope = slug ? { type: "brain", slug, kind } : { type: "newworker" };
+  const scope: Scope = slug ? { type: "brain", slug, kind } : { type: "hq" };
   const [chosen, setChosen] = useView(slug);
   const view: View = kind === "customer" ? chosen : "our";
   // Until the Brain has come, its kind is not known, so its tabs wait with it.
   const tabs = slug && !brain ? [] : tabsFor(scope, view);
   const active = activeTab(tabs, path);
-  const parts = useCountParts(scope, view, ownSlug ?? null);
+  const parts = useCountParts(scope, view);
   const [menu, setMenu] = useState(false);
   const header = useRef<HTMLElement>(null);
-  const name = scope.type === "newworker" ? "newworker" : (brain?.name ?? "Beyin");
 
   // The menu lets go on Esc and on a press outside the bar.
   useEffect(() => {
@@ -123,7 +122,23 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
           >
             <Mark className="size-[20px]" />
           </Link>
-          <Picker scope={scope} name={name} view={view} />
+          <Link
+            to="/today"
+            activeOptions={{ exact: true, includeSearch: false }}
+            data-hq=""
+            className="-mx-1 flex h-7 flex-none items-center px-1 text-head font-medium hover:bg-grey-2"
+          >
+            HQ
+          </Link>
+          {!slug && <HqPicker />}
+          {slug && (
+            <>
+              <span aria-hidden="true" className="flex-none text-head text-grey-4">
+                /
+              </span>
+              {brain && <Picker brain={brain} kind={kind} view={view} />}
+            </>
+          )}
         </div>
         {/* From 760 px these two stand in the row beside the name. On a phone they are the second row:
             the card first, then the tabs, which scroll sideways. */}
@@ -133,7 +148,7 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
               <BrainBits brain={brain} their={view === "their"} pin={<PinButton brain={brain} />} />
             </div>
           )}
-          <div className="h-bar min-w-0 flex-1 bar:flex-none bar:max-w-full max-rail:h-9">
+          <div className="flex h-bar min-w-0 flex-1 justify-start bar:justify-center max-rail:h-9">
             <Tabs tabs={tabs} active={active} />
           </div>
         </div>
