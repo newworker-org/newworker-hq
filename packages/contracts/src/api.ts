@@ -27,6 +27,8 @@ import {
   MARK_KINDS,
   MAX_FILE_BYTES,
   OUTPUT_STATES,
+  PACKAGE_LIFT_REASON_MAX,
+  PACKAGE_PAPER_MAX,
   PHASE_GATE_ITEMS,
   PHASE_NOTE_MAX,
   PHASES,
@@ -1507,3 +1509,66 @@ export const storageReply = z.object({
 export const MAP_PER_AREA_MAX = 200;
 export const MAP_PER_AREA_DEFAULT = 100;
 export const mapQuery = z.object({ per_area: pageSize(MAP_PER_AREA_MAX, MAP_PER_AREA_DEFAULT) });
+
+// ---------- 0035. A Brain's package and its lifts (S3-10, S3-11) ----------
+/** One package as the API shows it. Money in dollars, days as YYYY-MM-DD. */
+export const packageView = z.object({
+  id: z.guid(),
+  month_usd: z.number().nonnegative(),
+  per_team_usd: z.number().nonnegative().nullable(),
+  ask_reserve_usd: z.number().nonnegative(),
+  storage_bytes: z.number().int().positive(),
+  seats: z.number().int().nonnegative().nullable(),
+  teams: z.number().int().nonnegative().nullable(),
+  rounds: z.number().int().nonnegative().nullable(),
+  starts_on: day,
+  ends_on: day.nullable(),
+  paper: z.string().min(1).max(PACKAGE_PAPER_MAX).nullable(),
+  created_by: z.guid().nullable(),
+  created_at: moment,
+});
+/** One lift of the work allowance for one UTC calendar month (`month` is its first day). */
+export const liftView = z.object({
+  id: z.guid(),
+  month: day,
+  amount_usd: z.number().positive(),
+  reason: z.string().min(1).max(PACKAGE_LIFT_REASON_MAX),
+  created_by: z.guid(),
+  created_at: moment,
+});
+/**
+ * GET and PUT package: the open package (null: none, the Brain runs on the house numbers), the storage in force
+ * (the package's, or STORAGE_ALLOWANCE_BYTES), this UTC month and its lifts, oldest first.
+ */
+export const packageReply = z.object({
+  package: packageView.nullable(),
+  storage_bytes: z.number().int().positive(),
+  month: day,
+  lifts: z.array(liftView),
+});
+/** PUT package (founders only): the new open package. It starts today (UTC) unless `starts_on` says otherwise. */
+export const packageBody = z
+  .object({
+    month_usd: z.number().nonnegative().finite(),
+    per_team_usd: z.number().nonnegative().finite().nullable().default(null),
+    ask_reserve_usd: z.number().nonnegative().finite().default(0),
+    storage_bytes: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    seats: z.number().int().nonnegative().max(1_000_000).nullable().default(null),
+    teams: z.number().int().nonnegative().max(1_000_000).nullable().default(null),
+    rounds: z.number().int().nonnegative().max(1_000_000).nullable().default(null),
+    starts_on: day.optional(),
+    paper: z.string().trim().min(1).max(PACKAGE_PAPER_MAX).nullable().default(null),
+  })
+  .strict()
+  .refine((b) => b.ask_reserve_usd <= b.month_usd, {
+    message: "the Ask reserve is not more than the month",
+    path: ["ask_reserve_usd"],
+  });
+/** POST package/lifts (founders only): a lift for this UTC month, with one line of reason. */
+export const liftBody = z
+  .object({
+    amount_usd: z.number().positive().finite(),
+    reason: z.string().trim().min(1).max(PACKAGE_LIFT_REASON_MAX),
+  })
+  .strict();
+export const liftReply = z.object({ lift: liftView });

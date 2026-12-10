@@ -155,6 +155,7 @@ import {
   writeStep,
 } from "./money.js";
 import { ownerRead, ownerTags, recordsForOwner, writeOwners } from "./owner.js";
+import { addLift, type NewPackage, packageNow, setPackage, storageAllowance } from "./package.js";
 import {
   countPassages,
   findPassages,
@@ -794,6 +795,22 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The bytes the Brain keeps, from the tally (data/storage.ts). Null: no such Brain. */
     storageUsed: (brainId: string) =>
       work(pool, (tx) => inBrain(tx, brainId, () => storageUsed(tx, brainId))),
+    /** The storage in force: the open package's, or STORAGE_ALLOWANCE_BYTES (data/package.ts). */
+    storageAllowance: (brainId: string) => work(pool, (tx) => storageAllowance(tx, brainId)),
+
+    // ---------- a Brain's package and its lifts (migration 0035) ----------
+    /** GET package: the open package, the storage in force, this UTC month and its lifts. */
+    packageNow: (brainId: string, now: Date) => work(pool, (tx) => packageNow(tx, brainId, now)),
+    /** PUT package: a new open package; the old one closes in the same transaction. One audit line. */
+    setPackage: (brainId: string, personId: string, next: NewPackage) =>
+      work(pool, (tx) => setPackage(tx, brainId, personId, next)),
+    /** POST package/lifts: a lift for this UTC month. One audit line. */
+    addLift: (
+      brainId: string,
+      personId: string,
+      lift: { amount_usd: number; reason: string },
+      now: Date,
+    ) => work(pool, (tx) => addLift(tx, brainId, personId, lift, now)),
 
     // ---------- teams (C6) ----------
     /** GET /api/teams: each team's tasks working, waiting for a person and stopped (data/teams.ts). */

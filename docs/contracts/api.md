@@ -428,6 +428,22 @@ Contract PR 4, written by task C13. The owner's yes: esad, 8 Dec 2026, "yes on t
 | `approve` with `points_at.type = 'report'` and `payload { report_id }` (`roomReportPayload`; W6 need 6) | `approve`, `dismiss` | approve: the room report is frozen (`frozen = true`), then `p0-dis-beyin` is ticked by the system. A linked fact that is no longer room-safe makes the database refuse the freeze: `409 room_report_stale`, and the item stays open. dismiss: the report stays unfrozen and is never given to a link; no reason is asked |
 | `approve` with `points_at.type = 'record'` (`points_at.id` is the round's most cited record of that host) and `payload { site: <host> }` (`siteItemPayload`; R4), title "Bu site bu şirketin mi?" | `approve`, `dismiss` | approve: the card's `Web sitesi` field is written with the host and state `confirmed`, so the site's facts count as given. dismiss: nothing changes; the site stays unconfirmed and no second item is made for that host. Made by `research-close` once a round at most, for the one unconfirmed host most cited by its sample, when the card has no `Web sitesi` |
 
+## A Brain's package (migration 0035; sitting 3, tasks S3-10 and S3-11)
+
+The owner's yes: contract lines 16 and 21 of 10 Dec 2026. The shapes are in `packages/contracts/src/api.ts` (`packageReply`, `packageBody`, `liftBody`, `liftReply`). The tables are in `data.md`, "A Brain's package".
+
+A package is what a customer signed: a work allowance a month, an allowance per team, a small reserve that keeps Ask answering, storage, seats, teams and research rounds, a start and an end, and the paper it comes from. A Brain has at most one open package. A Brain with none (a prospect's) runs on the house numbers, and its storage is the default, 50 GB (`STORAGE_ALLOWANCE_BYTES`, the same number as `default_storage_bytes` in `config/packages.yaml`). Money is in dollars. A month is a UTC calendar month.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET package` | `200 { package, storage_bytes, month, lifts }`: the open package or null, the storage in force (the package's, or the default), the first day of this UTC month, and this month's lifts, oldest first | `404` |
+| `PUT package` with `{ month_usd, storage_bytes, ask_reserve_usd?, per_team_usd?, seats?, teams?, rounds?, starts_on?, paper? }` (founders only) | `200`, the same reply as `GET package`. The new package is open from `starts_on` (today, UTC, when left out). The open one, if any, ends on that day in the same transaction. One `audit` line `package.set` with `{ package, closed }` (ids only) | `400 bad_request` (a bad field; an Ask reserve over the month; a start on or before the open package's start). `403 not_allowed` (not a founder). `404` |
+| `POST package/lifts` with `{ amount_usd, reason }` (founders only) | `201 { lift }`: a lift of the work allowance for this UTC month. The reason is one line, 1 to 500 letters. One `audit` line `package.lift` with `{ lift, month, amount_usd }` | `400 bad_request` (an amount of 0 or less, no reason). `403 not_allowed`. `404` |
+
+**Storage follows the package.** `GET storage` answers the package's `storage_bytes` as `allowance_bytes`, and its `level` is worked out on it. `POST files`, `POST uploads` and `POST uploads/:id/finish` refuse a file past the package's storage with `409 storage_full`, as they did at 50 GB. A Brain with no package keeps the 50 GB default.
+
+Not built yet: the money wrapper does not read the package's month, per-team allowance, Ask reserve or lifts. Tasks wait at a limit from task S3-13 on. Seats, teams and rounds are stored and shown, not enforced.
+
 ## Later phases
 
 Anything not listed above gets its calls when its task starts. They are added to this page first.
