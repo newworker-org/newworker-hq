@@ -1,0 +1,77 @@
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { bundle, faultOf } from "./bundle.mjs";
+
+const ROOT = resolve(import.meta.dirname, "..", "..");
+const SRC = join(ROOT, "services", "access", "src");
+
+// The bundle in a folder of its own, four folders below a copy of config/, as in the image.
+let app: string;
+let file: string;
+beforeAll(async () => {
+  app = mkdtempSync(join(tmpdir(), "hq-work-"));
+  cpSync(join(ROOT, "config"), join(app, "config"), { recursive: true });
+  file = join(app, "services", "access", "dist", "cli", "work-run.mjs");
+  await bundle(file);
+}, 60_000);
+afterAll(() => rmSync(app, { recursive: true, force: true }));
+
+/** Runs the bundle with only these settings: no key and no address of this machine reach it. */
+function run(env: Record<string, string>, ...args: string[]) {
+  return spawnSync(process.execPath, [file, ...args], {
+    cwd: tmpdir(),
+    env: { PATH: process.env.PATH ?? "", ...env },
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+}
+
+describe("the loop's bundle", () => {
+  it("starts with node alone and asks for ACCESS_DATABASE_URL (status 2)", () => {
+    const out = run({}, "--once");
+    expect(out.status).toBe(2);
+    expect(out.stdout).toContain("ACCESS_DATABASE_URL is not set.");
+  });
+
+  it("finds the root four folders above itself: it reads the .env that stands there", () => {
+    // A .env at the copy's root is read by the bundle (work-run.ts, REPO_ROOT). It sets a slot
+    // count out of range, so the loop stops before it asks the database.
+    writeFileSync(join(app, ".env"), "HQ_WORK_SLOTS=99\n");
+    try {
+      const out = run(
+        { ACCESS_DATABASE_URL: "postgres://ornek:ornek@127.0.0.1:1/ornek" },
+        "--once",
+      );
+      expect(out.stdout).toContain('HQ_WORK_SLOTS must be a whole number from 1 to 8; it is "99".');
+      expect(out.status).toBe(2);
+    } finally {
+      rmSync(join(app, ".env"));
+    }
+  });
+});
+
+describe("what the bundle refuses", () => {
+  it("passes a reader four folders below the root", () => {
+    expect(faultOf(join(SRC, "search", "config.ts"), "join(import.meta.dirname, '..')")).toBeNull();
+  });
+
+  it("refuses a reader at another depth", () => {
+    expect(faultOf(join(SRC, "teams-file.ts"), "join(import.meta.dirname, '..')")).toMatch(
+      /teams-file\.ts asks for its own folder/,
+    );
+    expect(faultOf(join(SRC, "a", "b", "c.ts"), "import.meta.url")).toMatch(/a\/b\/c\.ts/);
+  });
+
+  it("refuses a second script that would start itself", () => {
+    const guard = "if (process.argv[1] && import.meta.filename === process.argv[1]) main();";
+    expect(faultOf(join(SRC, "cli", "work-run.ts"), guard)).toBeNull();
+    expect(faultOf(join(SRC, "cli", "engine-run.ts"), guard)).toMatch(/would start itself/);
+  });
+
+  it("does not look at packages", () => {
+    expect(faultOf(join(ROOT, "node_modules", "x", "index.js"), "import.meta.url")).toBeNull();
+  });
+});

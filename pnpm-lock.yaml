@@ -41,6 +41,9 @@ importers:
       '@types/pg':
         specifier: 'catalog:'
         version: 8.23.1
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       js-yaml:
         specifier: ^5.5.0
         version: 5.5.0

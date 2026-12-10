@@ -1,0 +1,99 @@
+// The worker loop on Cloudflare: `pnpm work:run` as a container in the EU (the image is
+// infra/work/Dockerfile, task G7A), and the small Worker hq-work that keeps it running
+// (host.ts, keep.ts). docs/deploy.md says how it goes live.
+//
+// No account id and no secret in this file. The deploy workflow passes the loop's secrets with
+// "wrangler deploy --secrets-file": ACCESS_DATABASE_URL (the hq_access login, never the owner),
+// ANTHROPIC_API_KEY, and HQ_SERPER_KEY when it is set. The Worker hands them to the container
+// when it starts it, with the two addresses of its own doors (keep.ts).
+//
+// The loop keeps its files in R2 through this Worker's own binding FILES (files-gate.ts): no R2
+// key exists for it. It reaches the binding through Cloudflare's outbound intercept.
+//
+// Read on 2026-12-08: developers.cloudflare.com/containers/api/durable-object-container/
+// (start, setInactivityTimeout, interceptOutboundHttp), .../containers/configuration/
+// scheduling-policy/ (2026-12-03; the old address platform-details/scheduling-policy/ is gone),
+// .../containers/platform-details/limits/ and .../containers/pricing/.
+{
+  "$schema": "../../services/access/node_modules/wrangler/config-schema.json",
+  "name": "hq-work",
+  "main": "host.ts",
+  "compatibility_date": "2026-11-20",
+
+  // No address at all: nothing calls this Worker from outside. The Cron Trigger below, the
+  // access Worker's wake (a Durable Object binding, task G7E) and the container's own two
+  // doors are its only ways in.
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // How the loop stays up. Every 5 minutes in working hours the Worker tells the container's
+  // Durable Object to start the loop if it is not running, and to keep it up for
+  // WORK_AWAKE_MINUTES without another call. Weekdays from 8 AM to 8 PM Istanbul time (UTC+3),
+  // which is 05:00 to 16:59 UTC, Monday to Friday, as the file reader. Outside those hours a
+  // person's change in the HQ wakes it, and the loop keeps itself up while a task runs.
+  "triggers": { "crons": ["*/5 5-16 * * 1-5"] },
+
+  "containers": [
+    {
+      "class_name": "WorkLoop",
+      // The "default" policy, as the file reader: one image and one size for the application,
+      // rolled out by Cloudflare. The EU constraint is the file reader's (checked 2026-11-27;
+      // the scheduling-policy page of 2026-12-03 no longer speaks of it). The policy cannot be
+      // changed later on the same application: moving means a new one.
+      "scheduling_policy": "default",
+      "image": "./Dockerfile",
+      "image_build_context": "../..",
+      // basic: 1/4 vCPU, 1 GiB memory, 4 GB disk (limits page). The loop reads no files itself;
+      // it waits on the model and the database.
+      "instance_type": "basic",
+      // One container, one loop. Two at once would be safe (pool.ts), but cost twice.
+      "max_instances": 1,
+      "constraints": { "jurisdiction": "eu" }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "WORK_LOOP", "class_name": "WorkLoop" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkLoop"] }],
+
+  // The bucket the HQ page and the record service read kept files from.
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "hq-files", "jurisdiction": "eu" }],
+
+  // The loop's settings that are not secret. The Worker passes only the names in
+  // keep.ts LOOP_SETTINGS.
+  "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "15" },
+
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+
+  // Staging (docs/deploy.md, "Staging"): its own Worker hq-work-staging, its own container, its
+  // own bucket hq-files-staging. Every key is written again: an environment inherits none of
+  // the bindings, containers or migrations. Its secrets come from the staging workflow.
+  "env": {
+    "staging": {
+      "name": "hq-work-staging",
+      "workers_dev": false,
+      "preview_urls": false,
+      "triggers": { "crons": ["*/5 5-16 * * 1-5"] },
+      "containers": [
+        {
+          "class_name": "WorkLoop",
+          "scheduling_policy": "default",
+          "image": "./Dockerfile",
+          "image_build_context": "../..",
+          "instance_type": "basic",
+          "max_instances": 1,
+          "constraints": { "jurisdiction": "eu" }
+        }
+      ],
+      "durable_objects": {
+        "bindings": [{ "name": "WORK_LOOP", "class_name": "WorkLoop" }]
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkLoop"] }],
+      "r2_buckets": [
+        { "binding": "FILES", "bucket_name": "hq-files-staging", "jurisdiction": "eu" }
+      ],
+      "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "15" },
+      "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+    }
+  }
+}
