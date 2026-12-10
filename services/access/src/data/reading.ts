@@ -144,6 +144,21 @@ function thingLockName(name: string): string {
   return name.trim().replace(/\s+/g, " ").toLocaleLowerCase("tr");
 }
 
+/** The key of a name's lock in findOrMakeThing: the Brain and the name's normal form. */
+const thingLockKey = (brainId: string, name: string) => `thing:${brainId}:${thingLockName(name)}`;
+
+/**
+ * Thread L: the locks of findOrMakeThing for all these names at once, in one fixed order (sorted keys), for a piece of
+ * work that finds or makes several things. Two such pieces of work wait for each other and never deadlock, as each
+ * takes its locks in the same order. findOrMakeThing's own lock on a name locked here is taken again at once.
+ */
+export async function lockThingNames(tx: Tx, brainId: string, names: string[]): Promise<void> {
+  const keys = [...new Set(names.map((n) => thingLockKey(brainId, n)))].sort();
+  for (const key of keys) {
+    await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
+  }
+}
+
 /**
  * The thing by its exact name, or a new one. The Reader never merges. With a type (task B5, a key the
  * Brain may use) the thing is looked for under its own kind and under the type's kind, a thing found with
@@ -172,7 +187,7 @@ export async function findOrMakeThing(
   // parameter, never text in the query). A name in another case or with other spaces shares the lock, which only
   // makes the wait a little wider.
   await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
-    `thing:${brainId}:${thingLockName(input.name)}`,
+    thingLockKey(brainId, input.name),
   ]);
   const found = await findThing(tx, brainId, input.name, kinds);
   if (found) {
@@ -191,7 +206,10 @@ export async function findOrMakeThing(
   }
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<{ id: string }>(
-      `insert into thing (brain_id, kind, name, section_code, type_key) values ($1, $2, $3, $4, $5)
+      // Thread L: the time of this statement, not of the transaction: things the Reader makes for one batch share a
+      // transaction (thingsInOne) and keep the order they were made in, as when each had its own.
+      `insert into thing (brain_id, kind, name, section_code, type_key, created_at)
+       values ($1, $2, $3, $4, $5, clock_timestamp())
        returning id::text`,
       [
         brainId,

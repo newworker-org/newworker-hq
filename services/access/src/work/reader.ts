@@ -40,6 +40,28 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const MAX_TOKENS = 12_000;
 /** Effort "low" on every route: it works on any model, unlike the thinking switch (call). */
 export const EFFORT = "low" as const;
+/**
+ * Thread L: how many batches of one source are asked at once. Their replies are still written one batch after
+ * another, in order, so the facts are the same as when they were asked one by one; only the waiting overlaps.
+ * Each call takes its own hold under the money wrapper's locks, so the caps hold as before. One difference: a cap
+ * stops the task at once (the money wrapper's rule), so the replies of batches still on their way then are not
+ * written; they are asked again when the run goes on. At most READ_AT_ONCE - 1 calls are paid twice that way.
+ */
+export const READ_AT_ONCE = 4;
+
+/** One batch's call: the reply read, or why there is none (null: not the one form, twice). */
+type BatchAnswer = { parsed: Extract<Parsed, { ok: true }> } | { failure: CallFailure | null };
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+/** A promise that never rejects: what it ended with, kept until it is read. */
+const settle = <T>(p: Promise<T>): Promise<Settled<T>> =>
+  p.then(
+    (value) => ({ ok: true, value }),
+    (error: unknown) => ({ ok: false, error }),
+  );
+const unsettle = <T>(s: Settled<T>): T => {
+  if (s.ok) return s.value;
+  throw s.error;
+};
 
 /**
  * Other kinds a thing the model calls this may already stand under, because a type set its kind (migration
@@ -423,6 +445,17 @@ export function keyFor(
   return { keyKind: key.kind, keyValue: value };
 }
 
+/** A fact that passed the code's checks, waiting for its thing. */
+type Passing = {
+  fact: Fact;
+  place: number;
+  modelKind: (typeof THING_KINDS)[keyof typeof THING_KINDS];
+  picked: AllowedType | null;
+  kinds: string[];
+  name: string;
+  checked: Extract<Checked, { ok: true }>;
+};
+
 const plus = (counts: Record<string, number>, why: string) => {
   counts[why] = (counts[why] ?? 0) + 1;
 };
@@ -477,16 +510,15 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
   // asking at once: the task waits and is taken again, and the batches read so far are not paid twice.
   let waitFor: CallFailure | null = null;
   let lasting: CallFailure | null = null;
-  for (const [i, batch] of parts.entries()) {
-    const target = `record:${recordId} batch ${i + 1}/${parts.length}`;
-    if (done.has(target)) {
-      read += 1;
-      continue;
-    }
+  const instructions = cardText(card.instructions, ends, inRound);
+  const targetOf = (i: number) => `record:${recordId} batch ${i + 1}/${parts.length}`;
+  /**
+   * One batch's model call: the reply read once, and asked for once more when it is not the one form (task G3).
+   * Writes only its own steps, so several can be on their way at once.
+   */
+  const askBatch = async (i: number, batch: PassageRow[]): Promise<BatchAnswer> => {
+    const target = targetOf(i);
     const user = `${requestText(rec.title, sections, batch, undefined, types)}${inRound ? roundBlock(roundQuestions) : ""}`;
-    const instructions = cardText(card.instructions, ends, inRound);
-    // The reply is read once, and asked for once more when it is not the one form (task G3).
-    let parsed: Extract<Parsed, { ok: true }> | null = null;
     let note = "";
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       const got = await askForText(
@@ -501,17 +533,9 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
         { target },
       );
       // A refused call or a cut reply already has its step; the batch stays unread.
-      if (!got.ok) {
-        const failure = got.why === "refused" ? (tools.failure() ?? BAD_REPLY) : BAD_REPLY;
-        if (failure.passing) waitFor = failure;
-        else lasting = failure;
-        break;
-      }
+      if (!got.ok) return { failure: got.why === "refused" ? got.failure : BAD_REPLY };
       const result = parseReply(got.text);
-      if (result.ok) {
-        parsed = result;
-        break;
-      }
+      if (result.ok) return { parsed: result };
       await tools.step({
         verb: "failed",
         target,
@@ -521,11 +545,40 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
       });
       note = `\n\nYour last answer to this same request was not the one form: ${result.reason}. Answer again with one JSON object and nothing else.`;
     }
-    if (waitFor) break;
-    if (!parsed) {
-      lasting ??= BAD_REPLY;
+    return { failure: null };
+  };
+  // Thread L: up to READ_AT_ONCE batches are asked at once; their replies are written one batch after another, in
+  // order, exactly as when they were asked one by one. A batch asked and not yet written is held as settled, so a
+  // run that ends early (a stop) leaves no promise without a reader.
+  const asked = new Map<number, Promise<Settled<BatchAnswer>>>();
+  let next = 0;
+  const askAhead = (upTo: number) => {
+    for (; next < parts.length && next <= upTo; next += 1) {
+      const batch = parts[next];
+      if (!batch || done.has(targetOf(next))) continue;
+      asked.set(next, settle(askBatch(next, batch)));
+    }
+  };
+  for (const [i, batch] of parts.entries()) {
+    const target = targetOf(i);
+    if (done.has(target)) {
+      read += 1;
       continue;
     }
+    // After a wait that can pass, nothing more is asked: the batches already on their way are still written.
+    if (!waitFor) askAhead(i + READ_AT_ONCE - 1);
+    const pending = asked.get(i);
+    if (!pending) break;
+    asked.delete(i);
+    const answer = unsettle(await pending);
+    if (!("parsed" in answer)) {
+      // As when the batches were asked one by one: the first wait that can pass, the last failure that cannot.
+      if (answer.failure?.passing) waitFor ??= answer.failure;
+      else if (answer.failure) lasting = answer.failure;
+      else lasting ??= BAD_REPLY;
+      continue;
+    }
+    const parsed = answer.parsed;
     const claims: WorkerClaim[] = [];
     /** Task R19a: what the Reader noted for each fact, by its place in the reply. Written after the Checker holds. */
     const noted = new Map<number, Side & { claimAt: number; ref: unknown }>();
@@ -549,6 +602,8 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
     }
     // An item the schema refused is a counted step. Every other item of the reply is kept.
     for (const why of parsed.skipped) await refuse("bad_item", why);
+    // The code's checks first, fact by fact: what each refuses is a step, in the reply's order.
+    const passing: Passing[] = [];
     for (const [factAt, fact] of parsed.facts.entries()) {
       const place = parsed.places[factAt] ?? factAt + 1;
       const modelKind = THING_KINDS[fact.thing.kind];
@@ -573,28 +628,52 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
         await refuse("thing_not_in_text", name);
         continue;
       }
-      const about = await brain.reading.findThing(name, kinds);
-      const id = `${checked.passage.id}|${normal(checked.quote).text}|${about ?? ""}`;
-      if (seen.has(id)) {
+      passing.push({ fact, place, modelKind, picked, kinds, name, checked });
+    }
+    // Thread L: the things of the facts that passed, in one piece of work, in the reply's order. It changes nothing
+    // outside the database (it may be run again from its start): what it found is used below, after it ended.
+    const grouping = tools.search.groupProposals && types.length > 0;
+    const found = await brain.reading.things(
+      passing.map((p) => p.name),
+      async (t) => {
+        const seenHere = new Set(seen);
+        const out: ({ already: true } | { already: false; thing: string | null })[] = [];
+        for (const p of passing) {
+          const about = await t.findThing(p.name, p.kinds);
+          if (
+            seenHere.has(`${p.checked.passage.id}|${normal(p.checked.quote).text}|${about ?? ""}`)
+          ) {
+            out.push({ already: true });
+            continue;
+          }
+          const thing = await t.thing({
+            name: p.name,
+            kind: p.modelKind,
+            section: p.fact.section,
+            alsoKinds: p.kinds,
+            ...(p.picked ? { typeKey: p.picked.key, typeKind: p.picked.base } : {}),
+          });
+          // Task B5. Only a company Brain (a non-empty type list) has groups. The hint goes to its sealed place
+          // (group_hint); the Matcher reads it there. A dry run writes nothing.
+          const group = grouping && !p.picked ? pickGroup(p.fact.thing.group) : null;
+          if (group && thing && !task.dryRun) {
+            await t.groupHint({ thingId: thing, label: group.label, plural: group.plural });
+          }
+          seenHere.add(`${p.checked.passage.id}|${normal(p.checked.quote).text}|${thing ?? ""}`);
+          out.push({ already: false, thing });
+        }
+        return out;
+      },
+    );
+    for (const [n, p] of passing.entries()) {
+      const got = found[n];
+      if (!got) continue;
+      if (got.already) {
         counts.already += 1;
         continue;
       }
-      const thing = await brain.reading.thing({
-        name,
-        kind: modelKind,
-        section: fact.section,
-        alsoKinds: kinds,
-        ...(picked ? { typeKey: picked.key, typeKind: picked.base } : {}),
-      });
-      // Task B5. Only a company Brain (a non-empty type list) has groups. The hint goes to its sealed place
-      // (group_hint); the Matcher reads it there. A dry run writes nothing.
-      const group =
-        tools.search.groupProposals && types.length > 0 && !picked
-          ? pickGroup(fact.thing.group)
-          : null;
-      if (group && thing && !task.dryRun) {
-        await brain.reading.groupHint({ thingId: thing, label: group.label, plural: group.plural });
-      }
+      const { fact, place, checked, name } = p;
+      const thing = got.thing;
       const end = ends ? endDateOf(fact.true_to, checked.quote) : null;
       if (end && "drop" in end) plus(counts.refused, end.drop);
       const trueToday = end && "trueTo" in end ? end.trueTo : undefined;
@@ -612,7 +691,7 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
           pos: place,
           aboutId: thing ?? null,
           section: fact.section,
-          passageAt: batch.findIndex((p) => p.id === checked.passage.id),
+          passageAt: batch.findIndex((b) => b.id === checked.passage.id),
           quote: checked.quote,
           trueFrom,
           dateBasis: dateBasis ?? null,

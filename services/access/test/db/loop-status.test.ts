@@ -123,6 +123,13 @@ describe("loop status", () => {
               ($2, 2, $3, $5, 'note', 'ran', null, 'ok', now() + interval '1 hour' - interval '10 seconds')`,
       [root, child, brain, secrets[1], fw],
     );
+    // Thread L: two model calls of the child, 4.2 s and 3.1 s, 900 and 1,100 tokens written.
+    await asOwner(
+      `insert into run_step (task_id, n, brain_id, worker, kind, verb, target, state, at, model, ms, tokens_out)
+       values ($1, 3, $2, $3, 'tool', 'asked', null, 'ok', now() + interval '1 hour' - interval '20 seconds', 'ornek-model', 4200, 900),
+              ($1, 4, $2, $3, 'tool', 'asked', null, 'ok', now() + interval '1 hour' - interval '15 seconds', 'ornek-model', 3100, 1100)`,
+      [child, brain, fw],
+    );
     const s = await data.loopStatus();
     const file = s.files6h.find((f) => f.tasks.some((t) => t.worker === fw));
     expect(file?.tasks.map((t) => [t.worker, t.depth, t.state])).toEqual([
@@ -134,6 +141,8 @@ describe("loop status", () => {
     expect(p?.workSeconds).toBe(5);
     expect(c?.workSeconds).toBe(20);
     expect(c?.sinceFileSeconds ?? 0).toBeGreaterThanOrEqual(49);
+    expect([p?.modelCalls, p?.modelSeconds, p?.tokensOut]).toEqual([0, null, null]);
+    expect([c?.modelCalls, c?.modelSeconds, c?.tokensOut]).toEqual([2, 7, 2000]);
   });
 
   it("reads the file reader's queue and the rounds' states", async () => {

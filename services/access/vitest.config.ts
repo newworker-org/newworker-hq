@@ -19,6 +19,7 @@ export const OWN_DATABASE = [
   // Split out of model.test.ts (task 3.3), for the same reasons.
   "test/db/model-loop.test.ts",
   "test/db/model-reader.test.ts",
+  "test/db/model-reader-speed.test.ts",
   "test/db/model-sorter.test.ts",
   "test/db/model-duzeltici.test.ts",
   "test/db/close.test.ts",

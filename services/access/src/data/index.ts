@@ -201,6 +201,7 @@ import {
   findOrMakeThing,
   findThing,
   keptOfRecord,
+  lockThingNames,
   queueReadTask,
   recordInfo,
   sectionsOfBrain,
@@ -311,6 +312,13 @@ export type {
   PassageSearch,
 } from "./passages.js";
 export type { KeptClaim, RecordInfo } from "./reading.js";
+
+/** Thread L: what the Reader may do with things inside one piece of work (Data.thingsInOne). */
+export type ThingsInOne = {
+  find(name: string, kind: string | string[]): Promise<string | null>;
+  make(input: Parameters<typeof findOrMakeThing>[2]): Promise<string>;
+  hint(hint: Parameters<typeof writeGroupHint>[3]): Promise<void>;
+};
 export type { DropBrain, KeepResult, KeptFile } from "./records.js";
 export type { OpenRun, RunChange, RunReport } from "./runs.js";
 export { POOL_WAIT_MS, PoolWaitEnded } from "./tx.js";
@@ -1526,6 +1534,30 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         return findOrMakeThing(tx, brainId, input);
       }),
 
+    /**
+     * Thread L: the Reader's thing look-ups and writes for one batch in one piece of work, held to the task's lease
+     * once: `names` are locked first, in a fixed order, so `run` may find and make any of them. Run again from its
+     * start on a deadlock or a serialization failure (workAgain), so `run` must change nothing outside the database.
+     */
+    thingsInOne: <T>(
+      brainId: string,
+      by: { taskId: string; attempts: number },
+      names: string[],
+      run: (t: ThingsInOne) => Promise<T>,
+    ) =>
+      workAgain(pool, async (tx) => {
+        if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
+          throw new Error("the task is no longer this runner's: no thing was written");
+        }
+        await lockThingNames(tx, brainId, names);
+        return run({
+          find: (name, kind) => findThing(tx, brainId, name, kind),
+          make: (input) => findOrMakeThing(tx, brainId, input),
+          hint: async (hint) => {
+            await writeGroupHint(tx, brainId, by.taskId, hint);
+          },
+        });
+      }),
     /** A group hint for a thing, held to the task's lease. */
     writeGroupHint: (
       brainId: string,

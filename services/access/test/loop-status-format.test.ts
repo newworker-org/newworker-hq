@@ -147,6 +147,20 @@ describe("loop status lines", () => {
               waitSeconds: 4,
               workSeconds: 12,
               sinceFileSeconds: 16,
+              modelCalls: 0,
+              modelSeconds: null,
+              tokensOut: null,
+            },
+            {
+              worker: "reader",
+              depth: 1,
+              state: "done",
+              waitSeconds: 20,
+              workSeconds: 721,
+              sinceFileSeconds: 774,
+              modelCalls: 14,
+              modelSeconds: 600,
+              tokensOut: 56000,
             },
             {
               worker: "sorter",
@@ -155,6 +169,9 @@ describe("loop status lines", () => {
               waitSeconds: null,
               workSeconds: null,
               sinceFileSeconds: null,
+              modelCalls: 0,
+              modelSeconds: null,
+              tokensOut: null,
             },
           ],
         },
@@ -163,6 +180,10 @@ describe("loop status lines", () => {
     expect(text).toContain("  file 1");
     expect(text).toContain("    parser: done, waited 4 s, worked 12 s, 16 s after the file");
     expect(text).toContain("      sorter: queued, waited -, worked -, - after the file");
+    // Thread L: a task that called a model says how many calls, their time added up and the tokens they wrote.
+    expect(text).toContain(
+      "      reader: done, waited 20 s, worked 12 min 1 s, 12 min 54 s after the file; 14 model calls, 10 min 0 s of model time added up, 56000 tokens written",
+    );
   });
 
   it("writes ages in plain words", () => {

@@ -484,7 +484,7 @@ export function readerTests() {
       expect(await asOwner("select 1 from task where parent_id = $1", [id])).toEqual([]);
     });
 
-    it("a budget stop in the middle of a source keeps the first batch and says where it stopped", async () => {
+    it("a budget stop in the middle of a source stops at once; a batch on its way is not written (thread L)", async () => {
       const words = (n: number) => Array.from({ length: n }, () => "kelime").join(" ");
       const rec = await newRecord([
         { body: `${text} ${words(3100)}`, page: 1 },
@@ -502,10 +502,20 @@ export function readerTests() {
         [brain, rec],
       );
       const id = t[0]?.id ?? "";
-      fake.during = async () => {
-        if (fake.sent.length === 1) {
-          await asOwner("update task set budget_usd = spent_usd + 0.0000001 where id = $1", [id]);
+      // Thread L: the two batches are asked at once. The second is counted a little later, so the first takes its
+      // hold first; while the first is on its way, the run's budget has room for one hold only, so the second meets
+      // the cap. The cap stops the task at once (the money wrapper's rule): the first batch's reply, still on its way,
+      // is not written. When the run goes on, both batches are asked again.
+      await asOwner("update task set budget_usd = 0.02 where id = $1", [id]);
+      const count = fake.countTokens.bind(fake);
+      fake.countTokens = async (request) => {
+        if (JSON.stringify(request.messages).includes("Örnek B Ltd.")) {
+          await new Promise((r) => setTimeout(r, 100));
         }
+        return count(request);
+      };
+      fake.during = async () => {
+        if (fake.sent.length === 1) await new Promise((r) => setTimeout(r, 500));
       };
       const done = await tick(
         {
@@ -520,12 +530,13 @@ export function readerTests() {
         id,
       );
       expect(done).toMatchObject({ state: "stopped" });
-      expect((await claims(rec)).map((c) => c.kind)).toEqual(["fact"]);
+      expect(await claims(rec)).toEqual([]);
       const steps = await asOwner<{ target: string; error: string }>(
         "select target, error from run_step where task_id = $1 and verb = 'read'",
         [id],
       );
-      expect(steps).toMatchObject([{ error: expect.stringContaining("batch 1 of 2") }]);
+      expect(steps).toEqual([]);
+      expect(fake.sent).toHaveLength(1);
       const row = await asOwner<{ handover: string }>("select handover from task where id = $1", [
         id,
       ]);
