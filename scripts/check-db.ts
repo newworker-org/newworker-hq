@@ -753,7 +753,7 @@ try {
     );
     assert.deepEqual(phases.rows, [
       { slug: "ornek-aday", phase: "P1", card: null },
-      { slug: "ornek-arsiv", phase: null, card: null },
+      { slug: "ornek-arsiv", phase: "P0", card: null }, // null after 0015, P0 since 0033 (it left archived as a state)
       { slug: "ornek-biz", phase: null, card: null },
       { slug: "ornek-hedef", phase: "P0", card: null },
       { slug: "ornek-musteri", phase: "P3", card: null },
@@ -775,13 +775,13 @@ try {
     );
     // 0033: the archived Brain moved to life "archived" and took the state its phase gives (none: target).
     const lives = await withClient(before0015.url, (c) =>
-      c.query<{ slug: string; state: string; life: string }>(
-        "select slug, state, life from brain where slug in ('ornek-arsiv', 'ornek-aday') order by slug",
+      c.query<{ slug: string; state: string; life: string; phase: string | null }>(
+        "select slug, state, life, phase from brain where slug in ('ornek-arsiv', 'ornek-aday') order by slug",
       ),
     );
     assert.deepEqual(lives.rows, [
-      { slug: "ornek-aday", state: "prospect", life: "active" },
-      { slug: "ornek-arsiv", state: "target", life: "archived" },
+      { slug: "ornek-aday", state: "prospect", life: "active", phase: "P1" },
+      { slug: "ornek-arsiv", state: "target", life: "archived", phase: "P0" },
     ]);
     ok(
       "Brains from before 0015: each gets the phase its old state gives, our own and an archived " +

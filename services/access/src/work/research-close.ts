@@ -62,6 +62,10 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
     }
 
     const state = await data.close.state(brainId, rootId, task.id);
+    if (state.brain?.life === "paused") {
+      // 0033: a paused Brain's close waits for the resume; the loop takes it again only then.
+      return { handover: "the Brain is paused", later: { seconds: config.waitSeconds } };
+    }
     if (!state.brain || state.brain.life !== "active" || state.brain.kind !== "company") {
       return { handover: "the Brain is archived or not a company Brain; nothing was closed" };
     }

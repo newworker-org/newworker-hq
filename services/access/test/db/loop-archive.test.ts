@@ -137,6 +137,17 @@ describe("an archived Brain in the loop (T6)", () => {
     expect(await data.takeTask({ workers: [w], leaseSeconds: 60 })).toBeNull();
   });
 
+  it("0033: a queued task of a paused Brain is not taken and stays queued; after the resume it is", async () => {
+    const w = await worker();
+    const held = await brain();
+    await asOwner("update brain set life = 'paused' where id = $1", [held]);
+    const a = await task(held, w);
+    expect(await data.takeTask({ workers: [w], leaseSeconds: 60, only: a })).toBeNull();
+    expect(await row(a)).toMatchObject({ state: "queued", attempts: 0 });
+    await asOwner("update brain set life = 'active' where id = $1", [held]);
+    expect((await data.takeTask({ workers: [w], leaseSeconds: 60, only: a }))?.id).toBe(a);
+  });
+
   it("the round stops what landed after the archive, leaves a running one, and waits a minute", async () => {
     const w = await worker();
     const gone = await brain("archived");

@@ -3074,9 +3074,10 @@ select pg_temp.must_fail('p506 a new Brain cannot start archived', '23514', 'hq_
   $q$insert into brain (kind, slug, name, life) values ('company', 'ornek-l1', 'Örnek L1', 'archived')$q$);
 select pg_temp.must_fail('p507 the record service cannot move a Brain''s life', '42501', 'hq_ingest', '',
   $q$update brain set life = 'paused' where id = '00000000-0000-0000-0000-00000000000b'$q$);
-select pg_temp.same('p508 the access service pauses, resumes, archives, marks for deletion and takes it back',
-  pg_temp.peek('hq_app', '', $q$with a as (update brain set life = 'paused' where id = '00000000-0000-0000-0000-00000000000b' returning 1)
-    select count(*)::text from a$q$), '1');
+select pg_temp.same('p508 the access service may mark an archived Brain for deletion with its erase day',
+  pg_temp.peek('hq_app', '', $q$with a as (update brain set life = 'to_be_deleted', delete_after = current_date + 14
+    where id = '00000000-0000-0000-0000-00000000000c' returning 1) select count(*)::text from a$q$), '1');
+update brain set life = 'paused' where id = '00000000-0000-0000-0000-00000000000b';
 update brain set life = 'paused' where id = '00000000-0000-0000-0000-00000000000a';
 select pg_temp.same('p509 a share link still reads a paused Brain',
   pg_temp.peek('hq_share', '', 'select share_brain()::text', 'good-token'), '00000000-0000-0000-0000-00000000000a');

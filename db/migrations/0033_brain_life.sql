@@ -19,7 +19,7 @@
 --   copy_of        the Brain this one was copied from (Çoğalt). A copy ends on `copy_ends_on`.
 --
 -- The rows that were archived move over: life archived, and state from the phase the archive kept
--- (P0 target, P1 prospect, P2 to P5 customer; a sector Brain is sector; no phase, target).
+-- (P0 target, P1 prospect, P2 to P5 customer; a sector Brain is sector; no phase, target and phase P0).
 -- `brain` is not a sealed table, so the file needs no "hq.all_brains" line.
 
 alter table brain add column life text not null default 'active'
@@ -34,7 +34,10 @@ update brain set life = 'archived',
          when phase = 'P1' then 'prospect'
          when phase in ('P2', 'P3', 'P4', 'P5') then 'customer'
          else 'target'
-       end
+       end,
+       -- A Brain archived before 0015 (or made archived) has no phase; it gets the one its new state gives, so the
+       -- phase calls work again after an unarchive.
+       phase = coalesce(phase, 'P0')
  where state = 'archived';
 
 alter table brain drop constraint brain_state_check;
