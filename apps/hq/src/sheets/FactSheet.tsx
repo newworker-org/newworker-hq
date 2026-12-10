@@ -129,8 +129,16 @@ export function FactSheet({
   const inRun = useRef(false);
   inRun.current = run !== null;
   const goTo = (to: string | null) => {
-    if (to !== null) panel.open("fact", { slug, id: to });
+    if (to === null) return;
+    if (run !== null) runs.go(panel, to);
+    else panel.open("fact", { slug, id: to });
   };
+  // A closed panel ends the queue: nothing reopens it by itself (a key, Esc), and a later visit to
+  // one of its facts is a plain visit.
+  const shut = !panel.state.open;
+  useEffect(() => {
+    if (shut) runs.reset();
+  }, [shut]);
   const panelRef = useRef(panel);
   panelRef.current = panel;
   const walk = useRef(goTo);
@@ -146,6 +154,7 @@ export function FactSheet({
     if (quiet) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (!panelRef.current.state.open) return;
       if (typingIn(event.target)) return;
       const side = root.current?.closest("aside") ?? null;
       const target = event.target as Node | null;

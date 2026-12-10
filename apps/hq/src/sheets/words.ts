@@ -55,6 +55,8 @@ export const WORDS = {
   all: (n: number) => `Tümü (${n.toLocaleString("tr-TR")})`,
   fewer: "Daha az",
   ties: "Bağlı olduğu",
+  tieCount: "bağ",
+  openCount: "açık soru",
   gaps: "Boşluklar",
   latestReport: "Son rapor",
   readAll: "Tümünü oku",

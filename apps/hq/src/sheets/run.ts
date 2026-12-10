@@ -35,6 +35,9 @@ export type Run = {
   slug: string;
   thing: { id: string; name: string };
   ids: readonly string[];
+  /** The fact the queue itself opened last. A fact reached another way (the topic sheet, the Map, the
+   * back line) does not stand in the queue, even when it is one of its facts. */
+  at?: string;
 };
 
 let current: Run | null = null;
@@ -58,9 +61,16 @@ export const runs = {
   start(panel: Opens, run: Run) {
     const first = run.ids[0];
     if (first === undefined) return;
-    current = run;
+    current = { ...run, at: first };
     tell();
     panel.open("fact", { slug: run.slug, id: first });
+  },
+  /** Steps the queue to one of its facts. */
+  go(panel: Opens, id: string) {
+    if (current === null || !current.ids.includes(id)) return;
+    current = { ...current, at: id };
+    tell();
+    panel.open("fact", { slug: current.slug, id });
   },
   /** Leaves the queue and goes back to the topic's sheet. */
   leave(panel: Opens) {
@@ -70,8 +80,9 @@ export const runs = {
     if (was !== null)
       panel.open("thing", { slug: was.slug, id: was.thing.id, name: was.thing.name });
   },
-  /** Drops the queue without moving (tests, and a sheet of another Brain). */
+  /** Drops the queue without moving: the panel closed, a topic sheet opened, and tests. */
   reset() {
+    if (current === null) return;
     current = null;
     tell();
   },
@@ -79,5 +90,5 @@ export const runs = {
 
 /** The queue this fact stands in, or null. */
 export function runOf(run: Run | null, slug: string, id: string): Run | null {
-  return run !== null && run.slug === slug && run.ids.includes(id) ? run : null;
+  return run !== null && run.slug === slug && run.at === id && run.ids.includes(id) ? run : null;
 }

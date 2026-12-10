@@ -192,7 +192,7 @@ describe("Aç and the thing sheet", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(within(side()).getByText(BODY)).toBeTruthy();
     // Geri: the bilgi, then the thing
-    await page.user.click(within(side()).getByRole("button", { name: /Örnek Kimya/ }));
+    await page.user.click(within(side()).getByRole("button", { name: /^Geri: / }));
     expect(await within(panel).findByText("Örnek bilgi 1")).toBeTruthy();
   });
 
@@ -1139,6 +1139,45 @@ describe("the report links of the thing sheet", () => {
     expect(within(side()).getByText(/Şirket ·/)).toBeTruthy();
   });
 
+  it("never says less than the topic's card: three numbers, the whole lead and the ties before the facts", async () => {
+    const long = `${"Örnek Kimya'nın dört deposu var ve hepsi Marmara'da. ".repeat(6)}Son cümle burada.`;
+    await openThing({
+      [`${base}/things/${kimya.id}`]: [
+        200,
+        thing([ref(1), ref(2)], {
+          report: { ...view, body: { ...view.body, lead: { text: long, claims: [] } } },
+          ties: [
+            {
+              claim_id: TIE,
+              relation: "tedarikçisi",
+              other: { id: uuid(4243), name: "Örnek Gıda" },
+            },
+          ],
+          open_questions: [
+            { question_code: "M1", label: "Örnek soru bir?" },
+            { question_code: "M2", label: "Örnek soru iki?" },
+          ],
+        }),
+      ],
+    });
+    const panel = side();
+    const numbers = (await within(panel).findByText(/\d bilgi$/)).closest("p") as HTMLElement;
+    expect(numbers.textContent).toContain("1 bağ");
+    expect(numbers.textContent).toContain("2 açık soru");
+    // The whole lead, its last words too: nothing is cut behind a "more".
+    expect(within(panel).getByText(/Son cümle burada\.$/)).toBeTruthy();
+    // The ties come before the facts and the queue.
+    const tie = within(panel).getByRole("button", { name: /Örnek Gıda/ });
+    const queue = within(panel).getByRole("button", { name: "Taslakları sırayla bak · 2" });
+    const firstFact = within(panel).getByRole("button", { name: /Örnek bilgi 1/ });
+    expect(tie.compareDocumentPosition(queue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      queue.compareDocumentPosition(firstFact) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Each fact's square says its trust on hover.
+    expect(firstFact.querySelector("[title]")?.getAttribute("title")).toBe("Onaysız");
+  });
+
   it("without a report: Rapor sayfası goes to the same page", async () => {
     await openThing({ [`${base}/things/${kimya.id}`]: [200, thing([])] });
     const link = await within(side()).findByRole("link", { name: "Rapor sayfası" });
@@ -1338,6 +1377,31 @@ describe("Sırayla bak (W5.2)", () => {
     expect(
       await within(side()).findByRole("button", { name: "Taslakları sırayla bak · 10" }),
     ).toBeTruthy();
+  });
+
+  it("Kapat ends the queue: Esc and the arrows then leave the closed panel closed", async () => {
+    const page = await openQueue();
+    await page.user.click(within(side()).getByRole("button", { name: "Paneli kapat" }));
+    expect(runs.get()).toBeNull();
+    (document.activeElement as HTMLElement | null)?.blur();
+    await page.user.keyboard("{Escape}{ArrowRight}");
+    const aside = document.querySelector('aside[aria-label="Yan panel"]');
+    expect(aside?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("back to the topic by the back line ends the queue: a draft opened from the list is a plain visit", async () => {
+    const page = await openQueue();
+    await page.user.keyboard("{ArrowRight}");
+    await within(side()).findByText("Sıra 2 / 10");
+    // The back line first holds the first draft (a plain visit now: no place shown), then the topic.
+    await page.user.click(within(side()).getByRole("button", { name: /^Geri: / }));
+    await within(side()).findByText("Örnek Kimya taslağı 1.");
+    expect(within(side()).queryByText(/^Sıra \d/)).toBeNull();
+    await page.user.click(within(side()).getByRole("button", { name: /^Geri: / }));
+    await page.user.click(await within(side()).findByRole("button", { name: /Örnek bilgi 4/ }));
+    await within(side()).findByText("Örnek Kimya taslağı 4.");
+    expect(runs.get()).toBeNull();
+    expect(within(side()).queryByText(/^Sıra \d/)).toBeNull();
   });
 
   it("a topic with no draft offers no queue", async () => {
