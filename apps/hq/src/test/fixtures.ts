@@ -18,6 +18,7 @@ function card(n: number, slug: string, name: string, rest: Partial<BrainCard> = 
     slug,
     name,
     state: "target",
+    life: "active",
     sector: null,
     phase: null,
     next_meeting: null,
@@ -38,7 +39,7 @@ export const own = card(10, "ornek-sirket", "Örnek Şirket", {
 /** In the order the contract promises: our own Brain first, then by name. */
 export const brains: BrainCard[] = [
   own,
-  card(11, "ornek-arsiv", "Örnek Arşiv", { state: "archived" }),
+  card(11, "ornek-arsiv", "Örnek Arşiv", { life: "archived" }),
   card(12, "ornek-danismanlik", "Örnek Danışmanlık", {
     sector: "Consulting",
     next_meeting: "2026-12-03",

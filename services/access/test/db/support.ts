@@ -70,7 +70,7 @@ export function harness(settings: Settings, parts: Partial<Platform> = {}) {
   async function call(
     path: string,
     options: {
-      method?: "GET" | "POST" | "PATCH";
+      method?: "GET" | "POST" | "PATCH" | "PUT";
       body?: unknown;
       rawBody?: string;
       cookie?: string | null;

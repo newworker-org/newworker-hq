@@ -8,6 +8,7 @@
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isClosedLife } from "@hq/contracts";
 import type { AnswerView, ExamData, FactView } from "../data/exam.js";
 import { AlreadyMarked, FrozenQuestion } from "../data/exam.js";
 import type { Data } from "../data/index.js";
@@ -48,7 +49,7 @@ async function who(
     say(`There is no Brain "${slug}".`);
     return null;
   }
-  if (brain.state === "archived") {
+  if (isClosedLife(brain.life)) {
     say(`Brain ${brain.slug} is archived.`);
     return null;
   }

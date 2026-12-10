@@ -18,6 +18,7 @@ import {
   ANSWER_FACT_USES,
   ASK_BACK_MAX_CHOICES,
   BRAIN_KINDS,
+  BRAIN_LIVES,
   BRAIN_STATES,
   BRAIN_TYPE_STATES,
   CHANGE_LINE_ACTIONS,
@@ -154,15 +155,32 @@ export const brain = z.object({
   hold_level3: z.boolean(),
   // 0039: counts changes to the Brain's section definitions (what the Reader reads). Names and colours do not raise it.
   sections_version: int.min(1),
+  // 0037: whether it works (BRAIN_LIVES); the erase day while it is to_be_deleted; the Brain a copy came from.
+  life: z.enum(BRAIN_LIVES),
+  delete_after: dateOnly.nullable(),
+  copy_of: uuid.nullable(),
+  copy_ends_on: dateOnly.nullable(),
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */
 export function brainProblems(
-  b: Pick<z.infer<typeof brain>, "kind" | "phase"> & { pack?: string | null },
+  b: Pick<z.infer<typeof brain>, "kind" | "phase"> & {
+    pack?: string | null;
+    life?: z.infer<typeof brain>["life"];
+    delete_after?: string | null;
+  },
 ): string[] {
   const problems: string[] = [];
   if (b.kind === "own" && b.phase !== null) problems.push("Our own Brain has no phase.");
   if (b.kind === "own" && b.pack != null) problems.push("Our own Brain has no pack.");
+  if (b.kind === "own" && b.life !== undefined && b.life !== "active" && b.life !== "paused")
+    problems.push("Our own Brain is only ever active or paused.");
+  if (
+    b.life !== undefined &&
+    b.delete_after !== undefined &&
+    (b.life === "to_be_deleted") !== (b.delete_after !== null)
+  )
+    problems.push("A Brain has an erase day exactly while it is to be deleted.");
   return problems;
 }
 
@@ -956,6 +974,40 @@ export const alarm = z.object({
   closed_at: timestamp.nullable(),
 });
 
+// ---------- 0038. A Brain's package and its lifts (S3-10) ----------
+/**
+ * What a customer signed. At most one open package a Brain (no `ends_on`); the rows of a Brain are its history.
+ * A Brain without one runs on the house numbers, and its storage is STORAGE_ALLOWANCE_BYTES.
+ */
+export const brainPackage = z.object({
+  id: uuid,
+  brain_id: uuid,
+  month_usd: numeric.pipe(z.number().nonnegative()),
+  per_team_usd: numeric.pipe(z.number().nonnegative()).nullable(),
+  ask_reserve_usd: numeric.pipe(z.number().nonnegative()),
+  storage_bytes: bigint.pipe(z.number().positive()),
+  seats: int.nonnegative().nullable(),
+  teams: int.nonnegative().nullable(),
+  rounds: int.nonnegative().nullable(),
+  starts_on: dateOnly,
+  ends_on: dateOnly.nullable(),
+  paper: text.min(1).max(500).nullable(),
+  created_by: uuid.nullable(),
+  created_at: timestamp,
+});
+
+/** A founder's lift of the work allowance for one UTC calendar month (`month` is its first day). */
+export const packageLift = z.object({
+  id: uuid,
+  brain_id: uuid,
+  // The first day of a month: held by the database (package_lift_month).
+  month: dateOnly,
+  amount_usd: numeric.pipe(z.number().positive()),
+  reason: text.refine((r) => r.trim().length >= 1 && r.trim().length <= 500, "1 to 500 letters"),
+  created_by: uuid,
+  created_at: timestamp,
+});
+
 /** One question's mark in one run. Empty until a person gives it. */
 export const examMark = z.object({
   id: uuid,
@@ -1357,6 +1409,8 @@ export const tables = {
   exam_question: examQuestion,
   exam_run: examRun,
   measure_result: measureResult,
+  package: brainPackage,
+  package_lift: packageLift,
   exam_mark: examMark,
   brain_section: brainSection,
   house_beat: houseBeat,

@@ -10,6 +10,7 @@
 // and a second "work" function of its own, in src/data/guest.ts, used only by src/routes/share.ts.
 
 import type { BrainState, Person, PersonRole, Phase } from "@hq/contracts";
+import { type BrainLife, isClosedLife } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import type { Mark } from "../replace/types.js";
 import type { MatchAction, MatchInput } from "../work/match.js";
@@ -26,7 +27,7 @@ import {
   writeAnswer,
 } from "./answer.js";
 import { factsOfPassages, notesOfTask } from "./answer-facts.js";
-import { archiveBrain } from "./archive.js";
+import { archiveBrain, type LifeMove, moveLife } from "./archive.js";
 import {
   type AnswerFilter,
   addMark,
@@ -156,6 +157,7 @@ import {
   writeStep,
 } from "./money.js";
 import { ownerRead, ownerTags, recordsForOwner, writeOwners } from "./owner.js";
+import { addLift, type NewPackage, packageNow, setPackage, storageAllowance } from "./package.js";
 import {
   countPassages,
   findPassages,
@@ -801,6 +803,22 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The bytes the Brain keeps, from the tally (data/storage.ts). Null: no such Brain. */
     storageUsed: (brainId: string) =>
       work(pool, (tx) => inBrain(tx, brainId, () => storageUsed(tx, brainId))),
+    /** The storage in force: the open package's, or STORAGE_ALLOWANCE_BYTES (data/package.ts). */
+    storageAllowance: (brainId: string) => work(pool, (tx) => storageAllowance(tx, brainId)),
+
+    // ---------- a Brain's package and its lifts (migration 0038) ----------
+    /** GET package: the open package, the storage in force, this UTC month and its lifts. */
+    packageNow: (brainId: string, now: Date) => work(pool, (tx) => packageNow(tx, brainId, now)),
+    /** PUT package: a new open package; the old one closes in the same transaction. One audit line. */
+    setPackage: (brainId: string, personId: string, next: NewPackage) =>
+      work(pool, (tx) => setPackage(tx, brainId, personId, next)),
+    /** POST package/lifts: a lift for this UTC month. One audit line. */
+    addLift: (
+      brainId: string,
+      personId: string,
+      lift: { amount_usd: number; reason: string },
+      now: Date,
+    ) => work(pool, (tx) => addLift(tx, brainId, personId, lift, now)),
 
     // ---------- teams (C6) ----------
     /** GET /api/teams: each team's tasks working, waiting for a person and stopped (data/teams.ts). */
@@ -814,13 +832,13 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** POST /api/brains/:slug/privacy. "not_found" for no Brain; "brain_archived" for an archived one. */
     setHoldLevel3: (slug: string, personId: string, on: boolean) =>
       workAgain(pool, async (tx) => {
-        const rows = await tx.query<{ id: string; state: string }>(
-          "select id::text, state from brain where slug = $1",
+        const rows = await tx.query<{ id: string; life: BrainLife }>(
+          "select id::text, life from brain where slug = $1",
           [slug],
         );
         const brain = rows[0];
         if (!brain) return "not_found" as const;
-        if (brain.state === "archived") return "brain_archived" as const;
+        if (isClosedLife(brain.life)) return "brain_archived" as const;
         return setHoldLevel3(tx, brain.id, personId, on);
       }),
 
@@ -837,7 +855,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         workAgain(pool, async (tx) => {
           const brain = await brainBySlug(tx, slug);
           if (!brain) return "not_found" as const;
-          if (brain.state === "archived") return "brain_archived" as const;
+          if (isClosedLife(brain.life)) return "brain_archived" as const;
           return setBrainSection(tx, brain.id, code, change, personId);
         }),
       /** POST /api/brains/:slug/sections/:code/reset: back to the kind's default, one audit line. */
@@ -845,7 +863,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         workAgain(pool, async (tx) => {
           const brain = await brainBySlug(tx, slug);
           if (!brain) return "not_found" as const;
-          if (brain.state === "archived") return "brain_archived" as const;
+          if (isClosedLife(brain.life)) return "brain_archived" as const;
           return resetBrainSection(tx, brain.id, code, personId);
         }),
     },
@@ -863,6 +881,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** POST /api/brains/:slug/archive. "not_found", "own", or how many tasks it stopped. */
     archive: (slug: string, personId: string) =>
       workAgain(pool, (tx) => archiveBrain(tx, slug, personId)),
+    /** POST /api/brains/:slug/pause, /resume, /unarchive (migration 0037). */
+    moveLife: (slug: string, move: LifeMove, personId: string) =>
+      workAgain(pool, (tx) => moveLife(tx, slug, move, personId)),
 
     // ---------- Bekleyen and the clash groups (src/data/queue.ts) ----------
     queue: {
@@ -929,13 +950,13 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       resort: (slug: string, recordId: string, personId: string, hint: string) =>
         changeSets.refusedChange(
           workAgain(pool, async (tx) => {
-            const brain = await tx.query<{ id: string; state: string }>(
-              "select id::text, state from brain where slug = $1",
+            const brain = await tx.query<{ id: string; life: BrainLife }>(
+              "select id::text, life from brain where slug = $1",
               [slug],
             );
             const b = brain[0];
             if (!b) throw new changeSets.ChangeRefusal("not_found");
-            if (b.state === "archived") throw new changeSets.ChangeRefusal("brain_archived");
+            if (isClosedLife(b.life)) throw new changeSets.ChangeRefusal("brain_archived");
             const view = await askedAsOf(tx, b.id);
             return fileActions.resortFile(tx, b.id, recordId, personId, hint, view.level);
           }),
@@ -1132,7 +1153,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           await tx.query<{ id: string }>(
             `update task set state = 'stopped', handover = 'brain archived', lease_until = null
               where id in (select t.id from task t join brain b on b.id = t.brain_id
-                            where b.state = 'archived' and t.state in ('queued', 'waiting')
+                            where b.life in ('archived', 'to_be_deleted') and t.state in ('queued', 'waiting')
                             limit $1 for update of t skip locked)
               returning id::text`,
             [limit],
@@ -1153,7 +1174,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           const rows = await tx.query<{ id: string; brainId: string }>(
             `select id::text, brain_id::text as "brainId" from task
               where worker = $1 and state = 'queued' and wake_at <= now() and brain_id is not null
-                and not exists (select 1 from brain b where b.id = task.brain_id and b.state = 'archived')
+                and not exists (select 1 from brain b where b.id = task.brain_id and b.life <> 'active')
               order by wake_at limit 1`,
             [worker],
           );

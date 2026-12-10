@@ -2,6 +2,7 @@
 // Home ("Bugün" until page 5b builds it) is our own Brain, in the same frame.
 
 import type { BrainCard } from "@hq/contracts";
+import { isClosedLife } from "@hq/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { type DragEvent, useEffect, useRef, useState } from "react";
@@ -65,7 +66,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   const [over, setOver] = useState(false);
   const [stirring, setStirring] = useState(false);
   const queries = useQueryClient();
-  const canAdd = brain.state !== "archived";
+  const canAdd = !isClosedLife(brain.life);
   // Only a company Brain is researched, and only in Biz.
   const canResearch = canAdd && brain.kind === "company" && view === "our";
 

@@ -5,6 +5,7 @@
 import {
   type BrainCard,
   type BrainKind,
+  type BrainLife,
   type BrainState,
   brainCard,
   type MapReply,
@@ -23,6 +24,7 @@ type BrainRow = {
   slug: string;
   name: string;
   state: BrainState;
+  life: BrainLife;
   sector: string | null;
   next_meeting: string | null;
   summary: string | null;
@@ -31,7 +33,7 @@ type BrainRow = {
   hold_level3: boolean;
 };
 
-const BRAIN_COLUMNS = `id, kind, slug, name, state, sector,
+const BRAIN_COLUMNS = `id, kind, slug, name, state, life, sector,
   to_char(next_meeting, 'YYYY-MM-DD') as next_meeting, summary, created_at, phase, hold_level3`;
 
 /**
@@ -131,6 +133,7 @@ function card(row: BrainRow, counts: Counts): BrainCard {
     slug: row.slug,
     name: row.name,
     state: row.state,
+    life: row.life,
     sector: row.sector,
     phase: row.phase,
     next_meeting: row.next_meeting,

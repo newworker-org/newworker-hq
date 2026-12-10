@@ -111,6 +111,32 @@ const budgetsSchema = z
     }
   });
 
+// config/packages.yaml (migration 0038): the starting numbers of a package. Every package says whether its
+// numbers are still placeholders. `own` names the package the seed gives our own Brain.
+const packageSchema = z
+  .strictObject({
+    placeholder: z.boolean(),
+    month_usd: z.number().nonnegative(),
+    per_team_usd: z.number().nonnegative().nullable(),
+    ask_reserve_usd: z.number().nonnegative(),
+    storage_bytes: z.number().int().positive(),
+    seats: z.number().int().nonnegative().nullable(),
+    teams: z.number().int().nonnegative().nullable(),
+    rounds: z.number().int().nonnegative().nullable(),
+  })
+  .refine((p) => p.ask_reserve_usd <= p.month_usd, {
+    message: "the Ask reserve is not more than the month",
+    path: ["ask_reserve_usd"],
+  });
+const packagesSchema = z
+  .strictObject({
+    default_storage_bytes: z.number().int().positive(),
+    own: z.string().regex(/^[a-z][a-z0-9_-]*$/),
+    packages: z.record(z.string().regex(/^[a-z][a-z0-9_-]*$/), packageSchema),
+  })
+  .refine((f) => f.own in f.packages, { message: "own names no package", path: ["own"] });
+export type PackageFile = z.infer<typeof packagesSchema>;
+
 export type SectionRow = z.infer<typeof sectionSchema> & {
   brain_kind: ConfigBrainKind;
   pos: number;
@@ -131,6 +157,7 @@ export type Config = {
   types: TypeRow[];
   budgets: { scope: string; usd: number }[];
   teams: Team[];
+  packages: PackageFile;
 };
 
 function readYaml<T extends z.ZodType>(dir: string, file: string, schema: T): z.infer<T> {
@@ -198,6 +225,7 @@ export function loadConfig(
   const questionsFile = readYaml(dir, "questions.yaml", byKind(questionSchema));
   const models = readYaml(dir, "models.yaml", modelsSchema);
   const budgets = readYaml(dir, "budgets.yaml", budgetsSchema);
+  const packages = readYaml(dir, "packages.yaml", packagesSchema);
 
   const sections: SectionRow[] = [];
   const questions: QuestionRow[] = [];
@@ -242,5 +270,6 @@ export function loadConfig(
     budgets: Object.entries(budgets.budgets).map(([scope, usd]) => ({ scope, usd })),
     // The workers config/teams.yaml names must have a card in workers/ or be marked planned.
     teams: readTeams(join(dir, "teams.yaml"), workersDir),
+    packages,
   };
 }

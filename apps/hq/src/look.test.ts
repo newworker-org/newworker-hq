@@ -400,7 +400,7 @@ describe("the source", () => {
       // Change sets (B10D): the one square on a set that needs the person or is alive (changes/ChangeCard.tsx Mark).
       "changes/ChangeCard.tsx:38",
       "frame/BrainBar.tsx:23",
-      "frame/Picker.tsx:212",
+      "frame/Picker.tsx:213",
       "shell/FrameRail.tsx:154",
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.

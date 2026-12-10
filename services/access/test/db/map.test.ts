@@ -230,7 +230,6 @@ describe("GET /api/brains/:slug/card", () => {
       [undefined, "P0"],
       ["prospect", "P1"],
       ["customer", "P3"],
-      ["archived", null],
     ] as const) {
       const brain = await made(state);
       expect(brain.phase, String(state)).toBe(phase);

@@ -68,7 +68,7 @@ export async function takeTask(
             or (t.state = 'running' and t.lease_until < now()))
           and exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current')
           and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
-          and not exists (select 1 from brain b where b.id = t.brain_id and b.state = 'archived')
+          and not exists (select 1 from brain b where b.id = t.brain_id and b.life <> 'active')
           and not ($4::boolean and exists (
                 select 1 from brain b where b.id = t.brain_id and b.hold_level3
                    and exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current'

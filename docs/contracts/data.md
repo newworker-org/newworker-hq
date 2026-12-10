@@ -24,6 +24,8 @@ The tables are in `db/migrations/`. Those files are the contract. This page says
 | Measure result | `measure_result` | One row for every measure that ran: what it counted, on which code, at what cost (0032) |
 | House beat | `house_beat` | One row for the worker loop and one for the file reader, rewritten on every round, with the last time it took a task (0036) |
 | Alarm | `alarm` | The log of the six "Şimdi" alarms: when each was seen first and last, and when it was over (0036) |
+| Package | `package` | What a customer signed for a Brain: the month's allowance, Ask's reserve, storage, seats, teams, rounds, start and end. One open at a time (0038) |
+| Lift | `package_lift` | A founder's lift of a Brain's allowance for one month, with a reason (0038) |
 | Conversation | `conversation` | A group of turns one person asked, in order |
 | Mark | `mark` | A person's keep or flag on an answer or a fact. Only added |
 | Undo | `mark_undo` | A person took a mark back. Only added |
@@ -70,7 +72,7 @@ On the cloud: a fact is a solid dot, a quote or meeting claim a square, a guess 
 
 ## Rules
 
-1. **Sealed, in the database.** The knowledge tables are `record`, `passage`, `thing`, `claim`, `claim_tie` and `section_summary`, and since 0006 `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run` and `exam_mark`, since 0011 `passage_word`, and since 0012 `record_seen`, and since 0013 `conversation`, `mark`, `mark_undo` and `ask_back_choice`, since 0016 `brain_type`, since 0017 `report`, `report_claim`, `output` and `output_claim`, and since 0018 `team_message`, and since 0019 `phase_event`, and since 0020 `group_hint` and `clash_group`, and since 0021 `tally` and `tally_delta`, and since 0022 `batch`, `upload`, `upload_part` and `record_part`, and since 0023 `grade`, `gold_case`, `change_set` and `change_set_line`, and since 0032 `measure_result`. Each has rules in the database that decide, row by row, who may read or write it. The rules hold for every account but two: the server's own account, and an owner that the host lets skip such rules (see "The owner, migrations and dumps"). On our servers the account that owns the tables is held to them too. A piece of work first says which service it is and which Brain it works in. Without a Brain it gets no rows. Code does this in one data module per service, and every function in it takes a `brain_id`. Whatever a claim points at (its record, its passage, the things it names, the claim it replaces) must be in the same Brain: a key in the database says so, for every account. Names and counts of other Brains come from the `brain` table, never from a knowledge table. See "What the seal stops" below.
+1. **Sealed, in the database.** The knowledge tables are `record`, `passage`, `thing`, `claim`, `claim_tie` and `section_summary`, and since 0006 `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run` and `exam_mark`, since 0011 `passage_word`, and since 0012 `record_seen`, and since 0013 `conversation`, `mark`, `mark_undo` and `ask_back_choice`, since 0016 `brain_type`, since 0017 `report`, `report_claim`, `output` and `output_claim`, and since 0018 `team_message`, and since 0019 `phase_event`, and since 0020 `group_hint` and `clash_group`, and since 0021 `tally` and `tally_delta`, and since 0022 `batch`, `upload`, `upload_part` and `record_part`, and since 0023 `grade`, `gold_case`, `change_set` and `change_set_line`, and since 0032 `measure_result`, and since 0038 `package` and `package_lift`. Each has rules in the database that decide, row by row, who may read or write it. The rules hold for every account but two: the server's own account, and an owner that the host lets skip such rules (see "The owner, migrations and dumps"). On our servers the account that owns the tables is held to them too. A piece of work first says which service it is and which Brain it works in. Without a Brain it gets no rows. Code does this in one data module per service, and every function in it takes a `brain_id`. Whatever a claim points at (its record, its passage, the things it names, the claim it replaces) must be in the same Brain: a key in the database says so, for every account. Names and counts of other Brains come from the `brain` table, never from a knowledge table. See "What the seal stops" below.
 2. **Nothing is deleted.** To correct a claim, write a new one with `replaces` and set the old one to `superseded`. To close a gap, add a `closes` tie. Merging things sets `merged_into`.
 3. **No claim without proof.** A worker's claim must carry the passage it rests on, and the record that passage is part of. The database refuses it otherwise. The exceptions are the kinds that are our own thinking: guesses, ideas, gaps and lessons carry `rests_on` ties instead. A claim typed by a person (`origin = hand`) needs no document: its proof is who said it and when.
 4. **Origin is always known.** `worker`, `hand`, `meeting`, `share_link` or `import`. A worker's claim also carries the worker's name and card version.
@@ -185,6 +187,13 @@ New values with 0006: `thing.kind` adds `product` and `brand`. `task.kind` adds 
 - The choice holds for the rest of the conversation. The engine reads it from the conversation's latest tapped turn. `conversation` has no copy of it.
 - One question back per conversation is the engine's rule. The database does not hold it.
 - Erasing an answer erases its choices.
+
+## A Brain's life (migration 0037)
+
+- **`brain.life`** says whether a Brain works: `active`, `paused` (its work waits: the loop takes none of its tasks), `archived` (read only, its queued work stopped, its links read nothing) or `to_be_deleted` (archived, waiting for the hand erase from `delete_after` on). `brain.state` keeps only what the Brain is: ours, target, prospect, customer, sector. 0037 moved every archived Brain to `life = archived` and gave it the state its phase gives (P1 prospect, P2 to P5 customer, a sector Brain sector, otherwise target).
+- A trigger (`brain_life_move`) allows only these moves: active and paused both ways, active or paused to archived, archived to active, archived and to_be_deleted both ways. A new Brain starts active or paused. Our own Brain is only ever active or paused. `delete_after` is set exactly while the Brain is to_be_deleted.
+- `copy_of` and `copy_ends_on` are for a copy (Çoğalt, a later task): the Brain it came from and the day it ends.
+- The access service may change `life` and `delete_after`; the record service may read `life`. A share link reads an active or a paused Brain only.
 
 ## A company's phase and card (migration 0015)
 
@@ -371,6 +380,17 @@ Contract yes line 15 (sitting 3, Alanlar). The letters belong to the kind of Bra
 - **`brain.sections_version`** starts at 1 and goes up by one each time a definition of that Brain changes (a write or a reset that changes what the Reader reads). A new name or colour moves nothing and leaves it. **`exam_run.sections_version`** is the number an exam run ran on, empty for runs before 0039.
 - **Who reads it.** The access service reads, adds, changes and deletes the rows of the Brain it named (a reset deletes). The erase right reads and deletes. A share link reads `name`, `color` and `definition` of its own Brain's sections that the link shows and that are not ours only. The record service reads none. Probes p533 to p542.
 
+## A Brain's package (migration 0038; sitting 3, task S3-10)
+
+The owner's yes: contract lines 16 and 21 of 10 Dec 2026. The calls are in `api.md`, "A Brain's package".
+
+- **`package`**: what a customer signed. `month_usd` (the work allowance of a UTC calendar month), `per_team_usd` (or empty), `ask_reserve_usd` (Ask's own reserve, never more than the month), `storage_bytes` (above zero), `seats`, `teams`, `rounds` (each empty or 0 and up), `starts_on`, `ends_on` (empty while open; after the start), `paper` (the contract file it comes from, 1 to 500 letters, or empty), `created_by` (empty only for the seed), `created_at`. Money never below zero.
+- **One open package a Brain.** A unique index on `brain_id` where `ends_on` is empty. A new package closes the open one on its start, in the same transaction. A closed package is never opened again or given another end: a trigger refuses it. So the rows of a Brain are its history.
+- **`package_lift`**: `month` (the first day of a UTC calendar month), `amount_usd` (above zero), `reason` (1 to 500 letters, not only spaces), `created_by` (a person), `created_at`.
+- **Sealed** like the knowledge tables: the access service reads and adds rows of the Brain it named and changes only `package.ends_on`. The erase right reads and deletes. The record service and a share link get nothing. The owner passes with `hq.all_brains` on.
+- **Starting numbers** are in `config/packages.yaml`. They are placeholders until the owner sets them. `pnpm db:seed` gives our own Brain the package the file names under `own`, once: a package it already has is kept. A Brain with no package keeps 50 GB of storage (`STORAGE_ALLOWANCE_BYTES`, equal to `default_storage_bytes` in the file).
+- Probes p523 to p532.
+
 ## Money in a task
 
 Three columns of `task` hold money, all in dollars:
@@ -461,6 +481,7 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `thing`, `claim`, `claim_tie`, `section_summary` | nothing. It cannot read them | writes (workers, hand edits). Since 0006 also the Reader's drafts, the Checker's verdicts, a person's confirmation, hard keys and merges |
 | `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run`, `exam_mark` | nothing. It cannot read them | reads, adds and changes them in the Brain it named. Never deletes |
 | `measure_result` | nothing. It cannot read it | reads and adds it in the Brain it named, and gives a needs_yes row its decision once. Changes nothing else, never deletes |
+| `package`, `package_lift` | nothing. It cannot read them | reads and adds them in the Brain it named, and closes an open package once (`ends_on` only). Changes nothing else, never deletes |
 | `phase_event` | nothing. It cannot read it | reads and adds it in the Brain it named. Never changes or deletes a row |
 | `brain_section` | nothing. It cannot read it | reads, adds, changes and deletes it in the Brain it named. A delete takes a section back to its kind's default |
 | `group_hint`, `clash_group` | nothing. It cannot read them | reads, adds and changes them in the Brain it named. Never deletes. The Reader writes a hint (a later hint for the same thing replaces it), the Matcher reads hints to propose a group, the Sorter makes a clash group and the decide calls close it |

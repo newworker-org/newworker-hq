@@ -1,7 +1,7 @@
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BUDGET_SCOPES, ROUTING_JOBS } from "@hq/contracts";
+import { BUDGET_SCOPES, ROUTING_JOBS, STORAGE_ALLOWANCE_BYTES } from "@hq/contracts";
 import { describe, expect, it } from "vitest";
 import { CONFIG_DIR, loadConfig } from "./config.js";
 
@@ -88,6 +88,15 @@ describe("the files in config/", () => {
       ask: 0.5,
     });
   });
+
+  it("has packages, each marked as placeholder or not, and the default storage the code falls back to", () => {
+    const p = config.packages;
+    expect(p.default_storage_bytes).toBe(STORAGE_ALLOWANCE_BYTES);
+    expect(Object.keys(p.packages).sort()).toEqual(["deneme", "house", "standart"]);
+    expect(p.packages[p.own]?.storage_bytes).toBe(STORAGE_ALLOWANCE_BYTES);
+    // No number here is real yet: the owner sets them (config/packages.yaml).
+    for (const [name, pkg] of Object.entries(p.packages)) expect(pkg.placeholder, name).toBe(true);
+  });
 });
 
 describe("the loader refuses a broken file", () => {
@@ -111,6 +120,15 @@ describe("the loader refuses a broken file", () => {
     expect(loadConfig(dir).budgets.map((b) => b.scope)).toContain("team:ornek-ekip");
     edit(dir, "budgets.yaml", (t) => `${t}  weekly: 5\n`);
     expect(() => loadConfig(dir)).toThrow(/unknown budget scope "weekly"/);
+  });
+
+  it("a package whose Ask reserve is more than its month, or one with no placeholder mark", () => {
+    const dir = copy();
+    edit(dir, "packages.yaml", (t) => t.replace("ask_reserve_usd: 2\n", "ask_reserve_usd: 21\n"));
+    expect(() => loadConfig(dir)).toThrow(/packages\.yaml/);
+    const other = copy();
+    edit(other, "packages.yaml", (t) => t.replace("    placeholder: true\n", ""));
+    expect(() => loadConfig(other)).toThrow(/packages\.yaml/);
   });
 
   it("a type in an area that does not exist", () => {

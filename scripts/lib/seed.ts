@@ -17,6 +17,8 @@ export type SeedCounts = {
   thing_type: number;
   budget: number;
   own_brain: number;
+  /** Our own Brain's open package: 1. */
+  own_package: number;
 };
 
 export async function seed(
@@ -131,6 +133,28 @@ export async function seed(
         [OWN_BRAIN.kind, OWN_BRAIN.slug, OWN_BRAIN.name, OWN_BRAIN.state],
       );
       await refuseHalfDone(client, config);
+      // Our own Brain gets the package config/packages.yaml names under "own", once: a package it has
+      // (the file's or one a founder set) is never replaced. package is sealed (0038): the owner names all Brains.
+      const own = config.packages.packages[config.packages.own];
+      if (!own) throw new Error(`config/packages.yaml: own names no package`);
+      await client.query("set local hq.all_brains = 'on'");
+      await client.query(
+        `insert into package (brain_id, month_usd, per_team_usd, ask_reserve_usd, storage_bytes, seats, teams, rounds,
+                              starts_on, paper)
+         select b.id, $1, $2, $3, $4, $5, $6, $7, (now() at time zone 'UTC')::date, $8
+           from brain b
+          where b.kind = 'own' and not exists (select from package p where p.brain_id = b.id and p.ends_on is null)`,
+        [
+          own.month_usd,
+          own.per_team_usd,
+          own.ask_reserve_usd,
+          own.storage_bytes,
+          own.seats,
+          own.teams,
+          own.rounds,
+          `config/packages.yaml: ${config.packages.own}`,
+        ],
+      );
       const counts = await client.query<SeedCounts>(`
         select (select count(*)::int from section)      as section,
                (select count(*)::int from question)     as question,
@@ -138,7 +162,9 @@ export async function seed(
                (select count(*)::int from model_price)  as model_price,
                (select count(*)::int from thing_type)   as thing_type,
                (select count(*)::int from budget)       as budget,
-               (select count(*)::int from brain where kind = 'own') as own_brain`);
+               (select count(*)::int from brain where kind = 'own') as own_brain,
+               (select count(*)::int from package p join brain b on b.id = p.brain_id
+                 where b.kind = 'own' and p.ends_on is null) as own_package`);
       await client.query("commit");
       const row = counts.rows[0];
       if (!row) throw new Error("The seed could not count its rows.");

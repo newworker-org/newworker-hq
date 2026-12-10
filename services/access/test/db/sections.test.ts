@@ -22,12 +22,16 @@ const owner = <R extends Record<string, unknown> = Record<string, unknown>>(
   values: unknown[] = [],
 ) => asOwner<R>(sql, values, true);
 
-async function newBrain(state = "target") {
+// 0037: archived is a life, not a state. Such a Brain is made as a target, then archived.
+async function newBrain(life = "active") {
   const slug = unique("ornek-alan");
   const rows = await owner<{ id: string }>(
-    "insert into brain (kind, slug, name, state) values ('company', $1, 'Örnek Şirket', $2) returning id::text",
-    [slug, state],
+    "insert into brain (kind, slug, name, state) values ('company', $1, 'Örnek Şirket', 'target') returning id::text",
+    [slug],
   );
+  if (life !== "active") {
+    await owner("update brain set life = $2 where id = $1", [rows[0]?.id, life]);
+  }
   return { id: rows[0]?.id as string, slug };
 }
 const auditOf = (id: string) =>
