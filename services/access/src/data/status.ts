@@ -228,7 +228,7 @@ export async function loopStatus(tx: Tx): Promise<LoopStatus> {
        select r.id as root, r.created_at as root_at, r.id, 0 as depth from roots r
        union all
        select tr.root, tr.root_at, t.id, tr.depth + 1 from tree tr join task t on t.parent_id = tr.id
-        where tr.depth < 4
+        where tr.depth < 4 and not (t.worker = $1 and t.input ? 'part')
      )
      select tr.root::text as root, t.worker, tr.depth, t.state,
             floor(extract(epoch from s.first_at - t.created_at))::int as wait,
@@ -237,7 +237,7 @@ export async function loopStatus(tx: Tx): Promise<LoopStatus> {
        from tree tr join task t on t.id = tr.id
        left join lateral (select min(x.at) as first_at, max(x.at) as last_at
                             from run_step x where x.task_id = t.id) s on true
-      order by tr.root, tr.depth, t.created_at
+      order by tr.root_at desc, tr.root, tr.depth, t.created_at
       limit 200`,
     [FILE_READER_WORKER],
   );

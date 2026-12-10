@@ -109,7 +109,9 @@ HOUSE_BEAT_SECONDS = 60.0
 FOLLOW_UP_SWEEP_BEFORE = datetime(2026, 12, 10, 12, 30, tzinfo=UTC)
 FOLLOW_UP_SWEEP_SECONDS = 600.0
 FOLLOW_UP_SWEEP_HOURS = 168
-FOLLOW_UP_SWEEP_LIMIT = 500
+# Production had a handful of reads before the cutoff; this limit leaves room to spare, so the
+# newest-first list never cuts an older read off.
+FOLLOW_UP_SWEEP_LIMIT = 5000
 _STEP_STATE: dict[str, StepState] = {
     "parsed": "ok",
     "needs_ocr": "skipped",
