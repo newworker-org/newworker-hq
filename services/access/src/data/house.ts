@@ -16,11 +16,25 @@ import type { Tx } from "./tx.js";
 export const SILENT_MINUTES = 15;
 
 /**
- * When the loop and the file reader are kept awake: the Cron Triggers of infra/work/wrangler.jsonc and
- * infra/record/wrangler.jsonc, "*\/5 5-16 * * 1-5", weekdays 05:00 to 16:59 UTC (08:00 to 19:59 Istanbul).
- * test/house.test.ts holds the three in step. A part is expected to beat from SILENT_MINUTES after the first hour.
+ * When the loop and the file reader are kept awake: the production Cron Triggers of infra/work/wrangler.jsonc and
+ * infra/record/wrangler.jsonc. A testing window for now: every day, all hours ("*\/5 * * * *"), until the press wake
+ * (task G7E) exists. Days are ISO, 1 = Monday to 7 = Sunday, by UTC. test/house.test.ts holds the three in step.
+ * With narrower hours, a part is expected to beat from SILENT_MINUTES after the first hour.
  */
-export const AWAKE = { days: [1, 2, 3, 4, 5], fromHour: 5, toHour: 16 } as const;
+export const AWAKE = { days: [1, 2, 3, 4, 5, 6, 7], fromHour: 0, toHour: 23 } as const;
+
+/** The Cron Trigger that AWAKE stands for. Cloudflare counts 1 = Sunday, so days go by name. */
+export function awakeCron(
+  awake: { days: readonly number[]; fromHour: number; toHour: number } = AWAKE,
+): string {
+  const names = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+  const allHours = awake.fromHour === 0 && awake.toHour === 23;
+  const allDays = awake.days.length === 7;
+  const hours = allHours ? "*" : `${awake.fromHour}-${awake.toHour}`;
+  const first = names[(awake.days[0] ?? 1) - 1];
+  const last = names[(awake.days[awake.days.length - 1] ?? 7) - 1];
+  return `*/5 ${hours} * * ${allDays ? "*" : `${first}-${last}`}`;
+}
 
 /** Alarm 1's three codes. The codes of alarms 3 to 6 are not checked here yet. */
 export const HOUSE_CODES = ["loop_silent", "work_untaken", "reader_silent"] as const;
@@ -147,15 +161,17 @@ export async function houseFacts(tx: Tx): Promise<HouseFacts> {
 export function shouldBeAwake(at: Date): boolean {
   const day = at.getUTCDay() === 0 ? 7 : at.getUTCDay();
   const minute = at.getUTCHours() * 60 + at.getUTCMinutes();
+  // Awake all day: there is no morning start to wait out.
+  const grace = AWAKE.fromHour === 0 && AWAKE.toHour === 23 ? 0 : SILENT_MINUTES;
   return (
     (AWAKE.days as readonly number[]).includes(day) &&
-    minute >= AWAKE.fromHour * 60 + SILENT_MINUTES &&
+    minute >= AWAKE.fromHour * 60 + grace &&
     minute < (AWAKE.toHour + 1) * 60
   );
 }
 
 /**
- * Which of alarm 1's cases hold. Pure: the facts in, the codes out. Only in the awake hours: at night and at the weekend
+ * Which of alarm 1's cases hold. Pure: the facts in, the codes out. Only in the awake hours (AWAKE): outside them
  * the loop and the reader sleep, and work waits for the morning (docs/deploy.md).
  * - loop_silent: no beat for SILENT_MINUTES (neither the loop's own nor one of its running tasks'), or never.
  * - work_untaken: a task of the loop has been due for SILENT_MINUTES, and no current card names its worker (the loop

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   AWAKE,
+  awakeCron,
   type HouseFacts,
   houseAlarms,
   LOOP_WORKERS,
@@ -17,7 +18,7 @@ import { createHandlers } from "../src/work/handlers.js";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 
-// Wednesday 10 Dec 2026, 09:00 UTC (12:00 Istanbul): awake. Sunday 13 Dec, 09:00 UTC: asleep.
+// Thursday 10 Dec 2026, 09:00 UTC (12:00 Istanbul), and Sunday 13 Dec, 09:00 UTC: both awake in the testing window.
 const AWAKE_AT = new Date("2026-12-10T09:00:00Z");
 const SUNDAY = new Date("2026-12-13T09:00:00Z");
 const NO_DUE = { loop: 0, loopNoCard: 0, reader: 0 };
@@ -79,7 +80,7 @@ describe("alarm 1", () => {
     expect(houseAlarms(facts({ due, readerTookSeconds: QUIET, readerBusy: true }))).toEqual([]);
   });
 
-  it("asleep (weekend or night): nothing is judged, the work waits for the morning", () => {
+  it("the testing window: weekend and night are judged as any other hour", () => {
     const dead = {
       loopBeatSeconds: null,
       readerBeatSeconds: null,
@@ -88,26 +89,32 @@ describe("alarm 1", () => {
     };
     expect(
       houseAlarms(facts({ ...dead, now: SUNDAY, due: { loop: 5, loopNoCard: 5, reader: 2 } })),
-    ).toEqual([]);
-    expect(houseAlarms(facts({ ...dead, now: new Date("2026-12-10T20:00:00Z") }))).toEqual([]);
+    ).not.toEqual([]);
+    expect(houseAlarms(facts({ ...dead, now: new Date("2026-12-10T20:00:00Z") }))).not.toEqual([]);
   });
 
-  it("awake from 15 minutes after the first hour to the end of the last, weekdays, by UTC", () => {
-    expect(shouldBeAwake(new Date("2026-12-10T05:14:00Z"))).toBe(false);
-    expect(shouldBeAwake(new Date("2026-12-10T05:15:00Z"))).toBe(true);
-    expect(shouldBeAwake(new Date("2026-12-10T16:59:00Z"))).toBe(true);
-    expect(shouldBeAwake(new Date("2026-12-10T17:00:00Z"))).toBe(false);
-    expect(shouldBeAwake(new Date("2026-12-12T09:00:00Z"))).toBe(false); // Saturday
-    expect(shouldBeAwake(SUNDAY)).toBe(false);
+  it("awake every day and every hour while the testing window lasts, by UTC", () => {
+    expect(AWAKE).toEqual({ days: [1, 2, 3, 4, 5, 6, 7], fromHour: 0, toHour: 23 });
+    expect(shouldBeAwake(new Date("2026-12-10T00:00:00Z"))).toBe(true);
+    expect(shouldBeAwake(new Date("2026-12-11T21:10:00Z"))).toBe(true); // Friday night
+    expect(shouldBeAwake(new Date("2026-12-12T09:00:00Z"))).toBe(true); // Saturday
+    expect(shouldBeAwake(SUNDAY)).toBe(true);
   });
 
-  it("the awake hours are the Cron Triggers of hq-work and hq-record, production and staging", () => {
-    const cron = `*/5 ${AWAKE.fromHour}-${AWAKE.toHour} * * ${AWAKE.days[0]}-${AWAKE.days[AWAKE.days.length - 1]}`;
+  it("writes the Cron Trigger with days by name: Cloudflare counts 1 as Sunday", () => {
+    expect(awakeCron()).toBe("*/5 * * * *");
+    expect(awakeCron({ days: [1, 2, 3, 4, 5], fromHour: 5, toHour: 16 })).toBe(
+      "*/5 5-16 * * MON-FRI",
+    );
+  });
+
+  it("the awake hours are the production Cron Triggers of hq-work and hq-record", () => {
     for (const file of ["infra/work/wrangler.jsonc", "infra/record/wrangler.jsonc"]) {
       const text = readFileSync(join(ROOT, file), "utf8");
       const crons = [...text.matchAll(/"crons":\s*\[([^\]]*)\]/g)].map((m) => m[1]?.trim());
-      expect(crons.length, file).toBeGreaterThanOrEqual(2);
-      for (const c of crons) expect(c, file).toBe(`"${cron}"`);
+      // Production first, then staging, which keeps working hours and costs nothing at night.
+      expect(crons, file).toEqual([`"${awakeCron()}"`, '"*/5 5-16 * * MON-FRI"']);
+      expect(text, file).not.toMatch(/"crons":[^\n]*\* \d-\d"/);
     }
   });
 

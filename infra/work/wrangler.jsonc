@@ -26,12 +26,16 @@
   "workers_dev": false,
   "preview_urls": false,
 
-  // How the loop stays up. Every 5 minutes in working hours the Worker tells the container's
-  // Durable Object to start the loop if it is not running, and to keep it up for
-  // WORK_AWAKE_MINUTES without another call. Weekdays from 8 AM to 8 PM Istanbul time (UTC+3),
-  // which is 05:00 to 16:59 UTC, Monday to Friday, as the file reader. Outside those hours a
-  // person's change in the HQ wakes it, and the loop keeps itself up while a task runs.
-  "triggers": { "crons": ["*/5 5-16 * * 1-5"] },
+  // How the loop stays up. Every 5 minutes the Worker tells the container's Durable Object to
+  // start the loop if it is not running, and to keep it up for WORK_AWAKE_MINUTES without
+  // another call.
+  // A TESTING WINDOW: every day, all hours, as the file reader, so a round started at night or
+  // at the weekend is taken at once. Narrow it again when the press wake (task G7E) exists:
+  // then a person's change in the HQ wakes the loop and the timer can go back to working hours.
+  // Cloudflare counts weekdays from 1 = Sunday to 7 = Saturday, so write days by name
+  // (MON-FRI): the old "1-5" ran Sunday to Thursday and never on a Friday.
+  // services/access/src/data/house.ts (AWAKE) must say the same hours: test/house.test.ts.
+  "triggers": { "crons": ["*/5 * * * *"] },
 
   "containers": [
     {
@@ -73,7 +77,7 @@
       "name": "hq-work-staging",
       "workers_dev": false,
       "preview_urls": false,
-      "triggers": { "crons": ["*/5 5-16 * * 1-5"] },
+      "triggers": { "crons": ["*/5 5-16 * * MON-FRI"] },
       "containers": [
         {
           "class_name": "WorkLoop",

@@ -429,17 +429,15 @@ in the EU, in the step "Deploy the file reader". From then on:
 - Cloudflare starts a container only when someone asks it to, and stops it a while after the
   last call. Nobody calls the file reader: it looks in the database for work on its own. So
   the Worker `hq-record` calls it every 5 minutes with a timer (a Cron Trigger), and starts it
-  again if it has stopped. Each call keeps it up for 15 more minutes. The timer runs only on
-  weekdays from 8 AM to 8 PM Istanbul time, so in those hours it never sleeps.
+  again if it has stopped. Each call keeps it up for 15 more minutes. For now the timer runs every
+  day, all hours, so it never sleeps: see "The testing window" below.
 - To see it: **Workers & Pages**, then `hq-record`, then **Logs**, and on the dashboard under
   **Containers**. Each start writes "record runner: signed in as hq_record". A runner that does
   not start writes why, and the next call 5 minutes later tries again.
 - Both numbers are in `infra/record/wrangler.jsonc`, not in the code: the timer
   (`triggers.crons`) and the 15 minutes (`RECORD_AWAKE_MINUTES`). The timer is
-  `*/5 5-16 * * 1-5`: every 5 minutes from 05:00 to 16:59 UTC, which is 8 AM to 8 PM in
-  Istanbul, Monday to Friday. Muhammed chose these hours. A file dropped at night or at the
-  weekend is read the next working morning, within about 5 minutes of 8 AM (the runner may
-  stay up for up to 15 minutes after the last call, so it can also finish late work).
+  `*/5 * * * *`: every 5 minutes, day and night. Before 2026-12-11 it was meant to be weekdays
+  from 8 AM to 8 PM Istanbul time, the hours Muhammed chose.
   Run the workflow again after a change.
 - There are three containers (`max_instances` 3), each with its own Durable Object (`runner`,
   `runner-2`, `runner-3`; `infra/record/keep.ts`), each one runner, each on `standard-1` (half a
@@ -503,14 +501,44 @@ character that is not plain ASCII, stops the deploy and names `HQ_SERPER_KEY`, n
    now if you chose that, and run the workflow once more (or wait: the loop reads it when it
    next starts).
 2. To see it: **Workers & Pages**, then `hq-work`, then **Logs**. Each start writes "work loop:
-   started". It runs on weekdays from 08:00 to about 20:10 Istanbul time, and for as long as
-   a task is running. At night and at weekends it sleeps: a task started then waits for 08:00,
-   until the press wake (task G7E) is built. The timer
-   (`*/5 5-16 * * 1-5`) and the 15 minutes (`WORK_AWAKE_MINUTES`) are in
+   started". For now it runs every day, all hours ("The testing window" below). The timer
+   (`*/5 * * * *`) and the 15 minutes (`WORK_AWAKE_MINUTES`) are in
    `infra/work/wrangler.jsonc`.
 
 Not needed: no new R2 key, no new password, no change in Cloudflare Access (`hq-work` has no
 address).
+
+### The testing window: every day, all hours
+
+From 2026-12-11 the timers of `hq-work` and `hq-record` in production run every 5 minutes, day
+and night, so a round or a file started at night or at the weekend is taken at once. It is a
+testing window. Narrow it again when the press wake (task G7E) is built: then a person's change
+in the HQ wakes the loop, and the timers can go back to working hours. Staging keeps working
+hours.
+
+Two things to know:
+
+- Cloudflare counts weekdays from 1 = Sunday to 7 = Saturday (its Cron Triggers page, read
+  2026-12-10). The old timer `*/5 5-16 * * 1-5` was written as Monday to Friday, but by that
+  page it ran Sunday to Thursday and never on a Friday. Write days by name: `MON-FRI`.
+- The alarm hours follow the timers (`AWAKE` in `services/access/src/data/house.ts`), so alarm 1
+  now judges nights and weekends too.
+
+What it costs, worked out from Cloudflare's Containers pricing page read on 2026-12-10 (memory
+0.0000025 dollars per GiB-second, disk 0.00000007 per GB-second; processor only while it
+works, left out) and Neon's pricing page read the same day (Launch plan, 0.106 dollars per
+compute hour, smallest size 0.25):
+
+| What | Each day, always on | Each day, working hours as meant (averaged over the week) |
+|---|---|---|
+| The loop, one `basic` container | 24 machine hours, about 0.24 dollars | about 9 hours, about 0.09 |
+| The file reader, three `standard-1` containers | 72 machine hours, about 2.74 dollars | about 26 hours, about 1.00 |
+| Cloudflare in all | 96 machine hours, about 3 dollars (about 90 a month) | about 35 hours, about 1.10 (about 33 a month) |
+| Neon | never sleeps: 6 compute hours, about 0.64 dollars (about 19 a month) | about 2 compute hours, about 0.23 |
+
+The month's included container hours (25 GiB-hours, 200 GB-hours) take about 0.30 dollars off,
+once. On Neon's Free plan the 100 compute hours of a month are used up after about 17 days of
+never sleeping, and the database then stops until the next month: be on the Launch plan.
 
 ### What the worker loop costs
 
@@ -615,7 +643,7 @@ The Worker `hq-watch` (infra/watch/) asks the HQ every 5 minutes, day and night,
 (the address `/api/health`). The HQ answers by reading its database: has the worker loop beaten in
 the last 15 minutes, has the file reader, is there work waiting that nothing takes (for example
 work whose worker has no current card, as on 10 Dec). The loop and the file reader are only
-judged on weekdays from 08:15 to 20:00 Istanbul, when they are kept awake. When something is
+judged in the hours they are kept awake (every hour while the testing window lasts; on weekdays from 08:15 to 20:00 Istanbul after it). When something is
 wrong, or the HQ or its database does not answer at all, the watcher sends the founders one
 e-mail with a fixed line and the HQ's address. Never a Brain, a name or a text. It sends again
 after 6 hours if it still holds, and one line when all is well again.
