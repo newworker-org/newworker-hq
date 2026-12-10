@@ -324,7 +324,12 @@ export function MyJobs({ wide }: { wide: boolean }) {
               ? { to: "/brains/$slug", params: { slug: brain.slug } }
               : { to: "/live" };
         return (
-          <li key={tile.job.id} data-job={tile.state} data-kind={tile.job.kind}>
+          <li
+            key={tile.job.id}
+            data-job={tile.state}
+            data-kind={tile.job.kind}
+            data-job-id={tile.job.id}
+          >
             <Link
               {...(to as { to: "/live" })}
               aria-label={`${name}: ${line}`}
