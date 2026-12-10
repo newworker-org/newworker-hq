@@ -48,7 +48,7 @@ describe("the Node entry", () => {
       expect(out).toContain("database login: hq_access");
       expect(out).toContain(`every request is signed in as ${email}`);
       const health = await fetch(`http://localhost:${port}/api/health`);
-      expect(await health.json()).toEqual({ ok: true });
+      expect(await health.json()).toEqual({ ok: true, alarms: [] });
       const me = await fetch(`http://localhost:${port}/api/me`);
       expect(me.status).toBe(200);
       expect(((await me.json()) as { person: { email: string } }).person.email).toBe(email);

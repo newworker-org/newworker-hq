@@ -21,14 +21,30 @@ const HQ_ACCESS: Login = {
 
 /** A database that answers the login check as "login", and counts how often it is asked. */
 function fakeDb(login: Login | Error) {
-  const seen = { connects: 0 };
+  const seen = { connects: 0, loginChecks: 0 };
   const pool: DbPool = {
     async connect(): Promise<DbClient> {
       seen.connects++;
       if (login instanceof Error) throw login;
       return {
         query: async <R>(sql: string) => {
-          const rows = sql.includes("session_user") ? [login] : [];
+          if (sql.includes("session_user")) seen.loginChecks++;
+          // The health check's facts: a Sunday, nothing due. Asleep, so nothing is silent.
+          const house = {
+            now: new Date("2026-12-13T09:00:00Z"),
+            loop_beat: null,
+            loop_took: null,
+            reader_beat: null,
+            due_all: 0,
+            due_no_card: 0,
+            due_person: 0,
+            due_person_no_card: 0,
+          };
+          const rows = sql.includes("session_user")
+            ? [login]
+            : sql.includes("house_beat")
+              ? [house]
+              : [];
           const command = sql.trim().split(/\s+/)[0]?.toUpperCase() ?? "";
           return { rows: rows as R[], rowCount: rows.length, command };
         },
@@ -131,10 +147,13 @@ describe("the Worker, started", () => {
     const w = worker(HQ_ACCESS);
     const health = await w.ask("/api/health");
     expect(health.status).toBe(200);
-    expect(await health.json()).toEqual({ ok: true });
+    // The health address reads the database on every call (alarm 1); the login is checked only once.
+    expect(await health.json()).toEqual({ ok: true, alarms: [] });
+    const checks = w.seen.loginChecks;
     const connects = w.seen.connects;
     expect((await w.ask("/api/health")).status).toBe(200);
-    expect(w.seen.connects).toBe(connects);
+    expect(w.seen.loginChecks).toBe(checks);
+    expect(w.seen.connects).toBeGreaterThan(connects);
     expect(w.logs).toContain("database login: hq_access");
   });
 
