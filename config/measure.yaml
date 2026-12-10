@@ -1,0 +1,12 @@
+# Measuring (page 2 of the plan, ruled 10 Dec 2026, ledger P49 to P54). Read by "pnpm measure".
+# Every figure in dollars is an estimate from the runs of 3 Dec (6 cents and 7 seconds an answer at
+# 5,000 files). Reset them after two weeks of real runs.
+version: 1
+# What one answer is estimated to cost, shown before a paid run starts.
+answer_usd: 0.06
+# The quick check on a change that can alter answers: this many fixed questions.
+quick_questions: 20
+# What all paid measuring may spend in one calendar month. A paid run that would pass it is refused.
+month_cap_usd: 150
+# The keep rule: wins must beat losses with a one-sided sign test below this chance level.
+keep_alpha: 0.05
