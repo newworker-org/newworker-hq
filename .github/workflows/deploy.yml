@@ -232,3 +232,5 @@ jobs:
           name: robot-out
           path: robot-out/
           if-no-files-found: ignore
+          # The pictures show live data: keep them 3 days only.
+          retention-days: 3

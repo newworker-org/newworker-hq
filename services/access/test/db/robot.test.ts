@@ -67,6 +67,17 @@ describe("the robot", () => {
     expect(rows).toHaveLength(0);
   });
 
+  it("a HEAD from the robot reads", async () => {
+    const reply = await on.call("/api/me", { method: "HEAD", token: await robotToken() });
+    expect(reply.status).toBe(200);
+  });
+
+  it.each(["PUT", "DELETE"] as const)("a %s from the robot is 403 not_allowed", async (method) => {
+    const reply = await on.call("/api/brains/newworker", { method, token: await robotToken() });
+    expect(reply.status).toBe(403);
+    expect(errorOf(reply.json)).toBe("not_allowed");
+  });
+
   it("another common name, with no e-mail, is 401 not_signed_in", async () => {
     const reply = await on.call("/api/me", { token: await robotToken("ornek-other.access") });
     expect(reply.status).toBe(401);

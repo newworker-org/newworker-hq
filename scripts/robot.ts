@@ -134,9 +134,19 @@ async function read(
   path: string,
   problems: string[],
 ): Promise<unknown> {
-  const response = await request.get(`${base}${path}`, { headers, failOnStatusCode: false });
+  // maxRedirects 0: the token headers never follow a redirect to another site.
+  const response = await request.get(`${base}${path}`, {
+    headers,
+    failOnStatusCode: false,
+    maxRedirects: 0,
+  });
   if (!response.ok()) {
-    problems.push(`GET ${path} answered ${response.status()}`);
+    const to = response.headers().location;
+    problems.push(
+      response.status() >= 300 && response.status() < 400 && to
+        ? `GET ${path} sent away to ${hostOf(to, base)}`
+        : `GET ${path} answered ${response.status()}`,
+    );
     return null;
   }
   try {
@@ -144,6 +154,15 @@ async function read(
   } catch {
     problems.push(`GET ${path} did not answer JSON`);
     return null;
+  }
+}
+
+/** The host a redirect points to, and only the host: the rest of an address may hold data. */
+function hostOf(location: string, base: string): string {
+  try {
+    return new URL(location, base).host;
+  } catch {
+    return "an address that is not valid";
   }
 }
 
@@ -170,8 +189,12 @@ async function readIds(
   const thing = asList(map.things)[0];
   if (thing) {
     ids.id = text(thing.id);
-    ids.key = text(thing.kind);
   }
+  // A group's key is the one the groups call sends (api.md, "Groups"), not a thing's kind.
+  const groups = asRecord(
+    await read(request, base, headers, `/api/brains/${encodeURIComponent(slug)}/groups`, problems),
+  );
+  ids.key = text(asList(groups.groups)[0]?.key);
   const batches = asRecord(
     await read(request, base, headers, `/api/brains/${encodeURIComponent(slug)}/batches`, problems),
   );
@@ -185,6 +208,7 @@ async function openPage(
   file: string,
   size: { width: number; height: number },
   origin: string,
+  drainSentAway: () => string[],
 ): Promise<string[]> {
   const failures: string[] = [];
   const page: Page = await context.newPage();
@@ -229,6 +253,7 @@ async function openPage(
         );
       }
     }
+    failures.push(...drainSentAway().map((host) => `the page was sent away to ${host}`));
   } catch (cause) {
     failures.push(`could not open the page: ${String(cause).split("\n")[0]}`);
   } finally {
@@ -248,8 +273,12 @@ async function main(): Promise<number> {
     const context = await browser.newContext({ baseURL: base });
     // esbuild may wrap functions with a helper called __name: give the page one.
     await context.addInitScript("window.__name = (f) => f;");
-    // The token goes only to the HQ's own address. Anything that would write is stopped here.
+    // The token goes only to the HQ's own address, and a redirect is never followed with it: the
+    // answer is fetched here with no redirects, the headers are added only on this origin, and
+    // the browser follows any redirect itself, without them. A redirect of a page to another
+    // address is a failure, named by its host only. Anything that would write is stopped here.
     const stopped: string[] = [];
+    let sentAway: string[] = [];
     await context.route("**/*", async (route) => {
       const req = route.request();
       if (new URL(req.url()).origin !== origin) return route.continue();
@@ -257,7 +286,19 @@ async function main(): Promise<number> {
         stopped.push(`${req.method()} ${new URL(req.url()).pathname}`);
         return route.abort();
       }
-      return route.continue({ headers: { ...req.headers(), ...headers } });
+      const response = await route.fetch({
+        headers: { ...req.headers(), ...headers },
+        maxRedirects: 0,
+      });
+      const to = response.headers().location;
+      if (
+        req.resourceType() === "document" &&
+        response.status() >= 300 &&
+        response.status() < 400
+      ) {
+        sentAway.push(to ? hostOf(to, base) : "an unknown address");
+      }
+      return route.fulfill({ response });
     });
 
     const results: PageResult[] = [];
@@ -281,7 +322,11 @@ async function main(): Promise<number> {
           continue;
         }
         const file = join(out, pictureName(pattern, size.width));
-        const failures = await openPage(context, `${base}${path}`, file, size, origin);
+        const failures = await openPage(context, `${base}${path}`, file, size, origin, () => {
+          const hosts = sentAway;
+          sentAway = [];
+          return hosts;
+        });
         results.push({ name, failures });
       }
     }
