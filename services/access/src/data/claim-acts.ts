@@ -246,7 +246,32 @@ async function undoableOf(tx: Tx, brainId: string, fact: Fact): Promise<string |
     (await openItems(tx, brainId, fact.id)) > 0
   )
     return null;
+  // A copy that waits to replace the fact (a file moved to another area) carries its confirmation: undone here, the
+  // copy would keep it with no act behind it (0047). Geri al waits until the move is decided.
+  if (open.act === "confirm" && (await copiesCarrying(tx, brainId, fact.id)) > 0) return null;
   return open.id;
+}
+
+/** Copies that replace the fact, not retired, carrying its confirmation. */
+async function copiesCarrying(tx: Tx, brainId: string, id: string): Promise<number> {
+  const rows = await tx.query<{ n: number }>(
+    `select count(*)::int as n from claim n join claim o on o.brain_id = n.brain_id and o.id = n.replaces
+      where n.brain_id = $1 and n.replaces = $2 and n.state in ('proposed', 'live')
+        and n.confirmed_by is not distinct from o.confirmed_by and n.confirmed_at is not distinct from o.confirmed_at`,
+    [brainId, id],
+  );
+  return rows[0]?.n ?? 0;
+}
+
+/** An open session of this person, by the database's clock: the one the trigger asks for (0047). */
+async function sessionOpen(tx: Tx, sessionId: string | null, personId: string): Promise<boolean> {
+  if (sessionId === null) return false;
+  const rows = await tx.query(
+    `select 1 from session where id = $1::uuid and person_id = $2::uuid and ended_at is null
+        and expires_at > clock_timestamp()`,
+    [sessionId, personId],
+  );
+  return rows.length > 0;
 }
 
 /** Open Bekleyen items that name the fact, read after the fact's lock (a writer that added one has committed). */
@@ -321,7 +346,10 @@ export async function actOnClaim(
     if (input.act === "confirm") {
       // 0047: a person may confirm a fact they wrote, by their own press (a session); never a fact an agent wrote.
       // The database holds the same rule (claim_act_not_writer, claim_confirmer_not_writer).
-      if (fact.created_by === personId && (fact.worker !== null || sessionId === null))
+      if (
+        fact.created_by === personId &&
+        (fact.worker !== null || !(await sessionOpen(tx, sessionId, personId)))
+      )
         return "own_fact";
       if (fact.trust === "confirmed") return "no_change";
       actId = await addAct(tx, brain.id, id, personId, sessionId, {

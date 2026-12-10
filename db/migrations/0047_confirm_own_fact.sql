@@ -16,8 +16,14 @@
 -- writer is taken when:
 --   (a) the writer is a person (no worker on the fact), and a confirm act on this fact by that person, at exactly the
 --       claim's confirmed_at, came through a session and is not undone; or
---   (b) it is a copy that replaces a fact carrying the same writer and the same confirmation (file-actions.ts copies a
---       fact, its trust and its confirmation, to another area). The original passed (a) or (b) when it was written.
+--   (b) it is a copy that replaces a fact carrying the same writer, the same confirmation and the same words
+--       (file-actions.ts copies a fact, its trust and its confirmation, to another area). The original passed (a) or
+--       (b) when it was written. While such a copy waits, the access service refuses Geri al on the original's confirm.
+-- A confirmed fact's writer is never changed onto its confirmer.
+--
+-- What the database does not see: a session row that code running as the access service writes, reopens or borrows
+-- from another tab of the same person. Against that, the access service's own rule holds (only the sign-in writes a
+-- session, only the act route names one; test/session-paths.test.ts).
 -- Everything else is refused, as before: an agent's fact, a Queue decision on one's own fact, any path without a
 -- session. The refusal code stays 23514.
 --
@@ -63,6 +69,10 @@ begin
   if new.confirmed_by is null or new.confirmed_by is distinct from new.created_by then
     return new;
   end if;
+  -- A fact's writer is never changed onto its confirmer: the confirmation was given to someone else's fact.
+  if tg_op = 'UPDATE' and old.created_by is distinct from new.created_by then
+    raise exception 'a confirmed fact''s writer does not change to its confirmer' using errcode = '23514';
+  end if;
   -- Unchanged on an update that only names the columns: nothing new is being confirmed.
   if tg_op = 'UPDATE' and old.confirmed_by is not distinct from new.confirmed_by
      and old.confirmed_at is not distinct from new.confirmed_at and old.created_by is not distinct from new.created_by
@@ -80,7 +90,9 @@ begin
        select from public.claim o
         where o.brain_id = new.brain_id and o.id = new.replaces and o.worker is null
           and o.created_by = new.created_by and o.confirmed_by = new.confirmed_by
-          and o.confirmed_at = new.confirmed_at) then
+          and o.confirmed_at = new.confirmed_at
+          and o.short is not distinct from new.short and o.body is not distinct from new.body
+          and o.quote is not distinct from new.quote) then
     return new;
   end if;
   raise exception 'a fact is confirmed by its writer only by that person''s own press on the screen'

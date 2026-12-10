@@ -344,7 +344,10 @@ type ClaimRow = {
   worker_version: number | null;
 };
 
-/** The decisions that confirm the item's own fact: its writer never gives them (`claim_confirmer_not_writer`). */
+/**
+ * The decisions that confirm the item's own fact: its writer never gives them here (`claim_confirmer_not_writer`).
+ * Since 0047 a person confirms a fact they wrote only by Onayla on the fact's sheet, through their sign-in session.
+ */
 const CONFIRMS = new Set(["approve", "take_new", "both_true", "right"]);
 /** The decisions that close an item as done; the rest dismiss it. */
 const DONE = new Set(["approve", "keep_old", "take_new", "both_true", "right"]);

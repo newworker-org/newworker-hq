@@ -137,6 +137,22 @@ describe("acts on a fact", () => {
     );
     expect(session.session_id).not.toBeNull();
 
+    // A copy waiting to replace it (a file moved to another area) carries the confirmation: Geri al waits for it.
+    const copy = await one<{ id: string }>(
+      `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, state, trust, created_by,
+                          confirmed_by, confirmed_at, replaces)
+       select brain_id, kind, about_id, section_code, short, body, origin, 'proposed', trust, created_by,
+              confirmed_by, confirmed_at, id from claim where id = $1
+       returning id::text`,
+      [f],
+    );
+    const held = await h.call(`/api/brains/${b.slug}/claims/${f}/acts/${act.id}/undo`, {
+      method: "POST",
+    });
+    expect(held.status).toBe(409);
+    expect(held.json).toEqual({ error: "not_undoable" });
+    await asOwner("delete from claim where id = $1", [copy.id], true);
+
     const u = await h.call(`/api/brains/${b.slug}/claims/${f}/acts/${act.id}/undo`, {
       method: "POST",
     });

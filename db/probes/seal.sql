@@ -3803,7 +3803,7 @@ select set_config('hq.brain', '', true) as _;
 reset role;
 select pg_temp.same('p604 a person confirms a fact they wrote, by their own press in an open session of their own',
   current_setting('probe.c3_own'), 'confirmed by true');
-select pg_temp.same('p605 that confirmation holds only with its act: moved off the act, or after the act is undone, it is refused; a copy that replaces the fact carries it',
+select pg_temp.same('p605 that confirmation holds only with its act: moved off the act, after the act is undone, on a copy that replaces nothing, has other words or an agent: refused; a true copy carries it',
   pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
     $q$update claim set confirmed_at = now() where id = '00000000-0000-0000-0000-0000000c3003'$q$,
     $q$do $u$ begin
@@ -3815,6 +3815,12 @@ select pg_temp.same('p605 that confirmation holds only with its act: moved off t
        end $u$$q$,
     $q$insert into claim (brain_id, kind, section_code, short, body, origin, seen_by, created_by, trust, confirmed_by, confirmed_at, state)
        select brain_id, kind, section_code, short, body, origin, seen_by, created_by, trust, confirmed_by, confirmed_at, 'proposed'
+         from claim where id = '00000000-0000-0000-0000-0000000c3003'$q$,
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, seen_by, created_by, trust, confirmed_by, confirmed_at, replaces, state)
+       select brain_id, kind, section_code, short, 'Örnek other words', origin, seen_by, created_by, trust, confirmed_by, confirmed_at, id, 'proposed'
+         from claim where id = '00000000-0000-0000-0000-0000000c3003'$q$,
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, seen_by, created_by, trust, confirmed_by, confirmed_at, replaces, state, worker)
+       select brain_id, kind, section_code, short, body, origin, seen_by, created_by, trust, confirmed_by, confirmed_at, id, 'proposed', 'reader'
          from claim where id = '00000000-0000-0000-0000-0000000c3003'$q$]) || ' ' ||
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into claim (brain_id, kind, section_code, short, body, origin, seen_by, created_by, trust, confirmed_by, confirmed_at, replaces, state)
@@ -3843,6 +3849,15 @@ select pg_temp.same('p608 only the access service starts a session: the record s
   pg_temp.all_fail('x', '42501', 'hq_maint', '', array[
     $q$insert into session (token_sha256, person_id, expires_at) values ('probe-c3-maint', '00000000-0000-0000-0000-000000000091', now() + interval '1 hour')$q$]),
   'x: ok x: ok x: ok');
+select set_config('hq.all_brains', 'on', true) as _;
+insert into claim (id, brain_id, kind, section_code, short, body, origin, seen_by, created_by, trust, confirmed_by, confirmed_at) values
+  ('00000000-0000-0000-0000-0000000c3004', '00000000-0000-0000-0000-00000000000a', 'fact', 'B', 'Örnek someone else wrote', 'x', 'hand', 'room',
+   '00000000-0000-0000-0000-000000000092', 'confirmed', '00000000-0000-0000-0000-000000000091', now());
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p609 a fact confirmed by one person never has its writer changed to that person',
+  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update claim set created_by = '00000000-0000-0000-0000-000000000091' where id = '00000000-0000-0000-0000-0000000c3004'$q$),
+  'x: ok');
 rollback to savepoint probe_c3;
 
 -- ---------- 7. the shape of the database ----------

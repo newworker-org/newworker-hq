@@ -81,7 +81,9 @@ export async function startSession(
      values ($1, $2, $3, $3, $4, $5, $6) returning id::text`,
     [input.tokenSha256, input.personId, input.now, input.expiresAt, input.ip, input.agent],
   );
-  return rows[0]?.id ?? "";
+  const id = rows[0]?.id;
+  if (!id) throw new Error("the session was not written");
+  return id;
 }
 
 /** How often "last_seen_at" is written, at most. */
