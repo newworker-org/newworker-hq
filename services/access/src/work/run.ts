@@ -1376,9 +1376,15 @@ async function runTakenInner(
       return { state: "stopped", why, task: task.id, followUps: [] };
     }
     if (thrown !== null || result === null) {
-      const text = thrown instanceof Error ? `${thrown.name}: ${thrown.message}` : String(thrown);
+      // Only an Error's own class name leads the text: anything else thrown is "NonError" (pnpm loop:status reads the lead).
+      const text =
+        thrown instanceof Error
+          ? `${thrown.name}: ${thrown.message}`
+          : `NonError: ${String(thrown)}`;
       const why = `The worker's code failed: ${text}`;
-      await note("failed", "failed", why, card.version, null, await fileOfTask());
+      // Thread J (10 Dec 2026): the end carries the reason "other", so Geçmiş and Sorunlar say "beklenmeyen bir
+      // hata" and not only "olmadı". The text stays in the step's error, which pnpm loop:status sorts into a code.
+      await note("failed", "failed", why, card.version, "other", await fileOfTask());
       await data.endRun(own, "failed", why);
       // A named run whose last call failed for a reason that can pass leaves its work as it was.
       await giveUp(why, null, last?.passing !== true);

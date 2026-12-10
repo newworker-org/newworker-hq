@@ -3,7 +3,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BUDGET_SCOPES, isTeamBudgetScope, ROUTING_JOBS, THING_KINDS } from "@hq/contracts";
+import {
+  BUDGET_SCOPES,
+  isTeamBudgetScope,
+  ROUTING_JOBS,
+  SECTION_COLORS,
+  THING_KINDS,
+} from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 import type { Team } from "../../services/access/src/teams.js";
@@ -16,16 +22,24 @@ export const CONFIG_DIR = join(REPO_ROOT, "config");
 const KINDS = ["company", "own"] as const;
 export type ConfigBrainKind = (typeof KINDS)[number];
 
-const sectionSchema = z.strictObject({
-  code: z.string().regex(/^[A-Z]$/, "one capital letter"),
-  name: z.string().min(1),
-  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "a colour like #E8A562"),
-  us_only: z.boolean(),
-  // The lowest sensitivity a claim in this section can have. People is 3: personal data.
-  sensitivity_floor: z.number().int().min(1).max(4).default(1),
-  tip: z.string().min(1).optional(),
-  found_in: z.string().min(1).optional(),
-});
+const sectionSchema = z
+  .strictObject({
+    code: z.string().regex(/^[A-Z]$/, "one capital letter"),
+    name: z.string().min(1),
+    // A token name (0039): data-1 to data-6, or grey-4 / grey-5 for a section that is ours only.
+    color: z.enum(SECTION_COLORS, "a colour token like data-2"),
+    us_only: z.boolean(),
+    // The lowest sensitivity a claim in this section can have. People is 3: personal data.
+    sensitivity_floor: z.number().int().min(1).max(4).default(1),
+    tip: z.string().min(1).optional(),
+    found_in: z.string().min(1).optional(),
+    // What belongs in the section, for the Reader (0039). A Brain may write its own.
+    definition: z.string().min(1).max(2000).optional(),
+  })
+  .refine((s) => s.us_only || !s.color.startsWith("grey-"), {
+    message: "a grey is only for a section that is ours only (us_only: true)",
+    path: ["color"],
+  });
 
 const questionSchema = z.strictObject({
   code: z.string().regex(/^[A-Z][1-9][0-9]?$/, "a section letter and a number, like B3"),
@@ -97,6 +111,32 @@ const budgetsSchema = z
     }
   });
 
+// config/packages.yaml (migration 0038): the starting numbers of a package. Every package says whether its
+// numbers are still placeholders. `own` names the package the seed gives our own Brain.
+const packageSchema = z
+  .strictObject({
+    placeholder: z.boolean(),
+    month_usd: z.number().nonnegative(),
+    per_team_usd: z.number().nonnegative().nullable(),
+    ask_reserve_usd: z.number().nonnegative(),
+    storage_bytes: z.number().int().positive(),
+    seats: z.number().int().nonnegative().nullable(),
+    teams: z.number().int().nonnegative().nullable(),
+    rounds: z.number().int().nonnegative().nullable(),
+  })
+  .refine((p) => p.ask_reserve_usd <= p.month_usd, {
+    message: "the Ask reserve is not more than the month",
+    path: ["ask_reserve_usd"],
+  });
+const packagesSchema = z
+  .strictObject({
+    default_storage_bytes: z.number().int().positive(),
+    own: z.string().regex(/^[a-z][a-z0-9_-]*$/),
+    packages: z.record(z.string().regex(/^[a-z][a-z0-9_-]*$/), packageSchema),
+  })
+  .refine((f) => f.own in f.packages, { message: "own names no package", path: ["own"] });
+export type PackageFile = z.infer<typeof packagesSchema>;
+
 export type SectionRow = z.infer<typeof sectionSchema> & {
   brain_kind: ConfigBrainKind;
   pos: number;
@@ -117,6 +157,7 @@ export type Config = {
   types: TypeRow[];
   budgets: { scope: string; usd: number }[];
   teams: Team[];
+  packages: PackageFile;
 };
 
 function readYaml<T extends z.ZodType>(dir: string, file: string, schema: T): z.infer<T> {
@@ -184,6 +225,7 @@ export function loadConfig(
   const questionsFile = readYaml(dir, "questions.yaml", byKind(questionSchema));
   const models = readYaml(dir, "models.yaml", modelsSchema);
   const budgets = readYaml(dir, "budgets.yaml", budgetsSchema);
+  const packages = readYaml(dir, "packages.yaml", packagesSchema);
 
   const sections: SectionRow[] = [];
   const questions: QuestionRow[] = [];
@@ -228,5 +270,6 @@ export function loadConfig(
     budgets: Object.entries(budgets.budgets).map(([scope, usd]) => ({ scope, usd })),
     // The workers config/teams.yaml names must have a card in workers/ or be marked planned.
     teams: readTeams(join(dir, "teams.yaml"), workersDir),
+    packages,
   };
 }

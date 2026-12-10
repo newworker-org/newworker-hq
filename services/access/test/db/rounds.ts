@@ -96,9 +96,11 @@ export function roundTests() {
     async function newBrain(more: { state?: string } = {}) {
       const slug = unique("ornek-round");
       const rows = await owner<{ id: string }>(
-        `insert into brain (kind, slug, name, state) values ('company', $1, 'Örnek Şirket', $2) returning id`,
+        `insert into brain (kind, slug, name, state) values ('company', $1, 'Örnek Şirket', (case when $2::text = 'archived' then 'target' else $2::text end)) returning id`,
         [slug, more.state ?? "prospect"],
       );
+      if (more.state === "archived")
+        await owner("update brain set life = 'archived' where id = $1", [rows[0]?.id]);
       return { id: rows[0]?.id ?? "", slug };
     }
 
@@ -191,8 +193,9 @@ export function roundTests() {
         message: Record<string, unknown> | null;
         model: string | null;
         error: string | null;
+        reason: string | null;
       }>(
-        `select n, kind, verb, state, target, cost_usd::text, message, model, error
+        `select n, kind, verb, state, target, cost_usd::text, message, model, error, reason
            from run_step where task_id = $1 order by n`,
         [taskId],
       );
@@ -1406,6 +1409,16 @@ export function roundTests() {
         expect(planSteps(await stepsOf(root))).toHaveLength(1);
       });
 
+      it("PLAN keeps no question: the round ends failed with bad_reply, and does not throw (thread J)", async () => {
+        const { id: brain } = await newBrain();
+        const root = await newRound(brain, { depth: "standard" });
+        behave.queries = () => [];
+        expect(await runRound(root)).toBe("failed");
+        const end = (await stepsOf(root)).filter((s) => s.state === "failed").at(-1);
+        expect(end).toMatchObject({ kind: "note", verb: "failed", reason: "bad_reply" });
+        expect(end?.error).not.toContain("The worker's code failed");
+      });
+
       it("a Brain with no open question has nothing to plan", async () => {
         // Ended done through done(): with a current close card the close is queued once; with none, one step says
         // so. Both branches run: the test sets the close card's status itself, then puts it back as it was.
@@ -2196,7 +2209,7 @@ export function roundTests() {
           } finally {
             await owner("update budget set usd = '100000' where scope = 'month'");
           }
-          await owner("update brain set state = 'archived' where id = $1", [brain]);
+          await owner("update brain set life = 'archived' where id = $1", [brain]);
           const gone = await post(slug, { depth: "light" });
           expect(gone.status).toBe(409);
           expect(gone.json).toEqual({ error: "brain_archived" });

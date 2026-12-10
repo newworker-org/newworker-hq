@@ -15,7 +15,7 @@
 /** The knot where the cloud turns around: the Brain itself. */
 export const CLOUD_HUB = { x: 900, y: 715 } as const;
 
-/** The colours of config/sections.yaml, both kinds of Brain. A test keeps this list equal to the file. */
+/** The colours of config/sections.yaml (token names there, their values here), both kinds of Brain. A test keeps this list equal to the file. */
 export const AREA_COLORS = {
   company: {
     I: "#F2A54A",
@@ -28,13 +28,13 @@ export const AREA_COLORS = {
     F: "#9C9C96",
   },
   own: {
-    M: "#E8A562",
+    M: "#F2A54A",
     R: "#FFFFFF",
-    O: "#C097E6",
-    D: "#6BA6F2",
-    C: "#58C795",
-    Y: "#E57C84",
-    L: "#46DCFA",
+    O: "#B98CF2",
+    D: "#5BA4F5",
+    C: "#4CC38A",
+    Y: "#F07178",
+    L: "#5BA4F5",
   },
 } as const;
 

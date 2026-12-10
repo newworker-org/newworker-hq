@@ -70,7 +70,7 @@ export function harness(settings: Settings, parts: Partial<Platform> = {}) {
   async function call(
     path: string,
     options: {
-      method?: "GET" | "POST";
+      method?: "GET" | "POST" | "PATCH" | "PUT";
       body?: unknown;
       rawBody?: string;
       cookie?: string | null;
@@ -80,7 +80,7 @@ export function harness(settings: Settings, parts: Partial<Platform> = {}) {
   ) {
     const method = options.method ?? "GET";
     const headers: Record<string, string> = { accept: "application/json" };
-    if (method === "POST") headers["sec-fetch-site"] = "same-origin";
+    if (method !== "GET") headers["sec-fetch-site"] = "same-origin";
     if (options.body !== undefined || options.rawBody !== undefined) {
       headers["content-type"] = "application/json";
     }

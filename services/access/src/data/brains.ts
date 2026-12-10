@@ -5,6 +5,7 @@
 import {
   type BrainCard,
   type BrainKind,
+  type BrainLife,
   type BrainState,
   brainCard,
   type MapReply,
@@ -23,6 +24,7 @@ type BrainRow = {
   slug: string;
   name: string;
   state: BrainState;
+  life: BrainLife;
   sector: string | null;
   next_meeting: string | null;
   summary: string | null;
@@ -31,7 +33,7 @@ type BrainRow = {
   hold_level3: boolean;
 };
 
-const BRAIN_COLUMNS = `id, kind, slug, name, state, sector,
+const BRAIN_COLUMNS = `id, kind, slug, name, state, life, sector,
   to_char(next_meeting, 'YYYY-MM-DD') as next_meeting, summary, created_at, phase, hold_level3`;
 
 /**
@@ -114,8 +116,11 @@ export async function sectionCounts(
   kind: BrainKind,
 ): Promise<SectionCount[]> {
   const rows = await tx.query(
-    `select s.code, s.name, s.color, s.us_only, s.pos, ${kept("'area:' || s.code")} as claims
-       from section s where s.brain_kind = $2 order by s.pos, s.code`,
+    `select s.code, coalesce(bs.name, s.name) as name, coalesce(bs.color, s.color) as color,
+            s.us_only, s.pos, ${kept("'area:' || s.code")} as claims
+       from section s
+       left join brain_section bs on bs.brain_id = $1 and bs.code = s.code  -- the Brain's own (0039)
+      where s.brain_kind = $2 order by s.pos, s.code`,
     [brainId, kind],
   );
   return rows.map((r) => sectionCount.parse(r));
@@ -128,6 +133,7 @@ function card(row: BrainRow, counts: Counts): BrainCard {
     slug: row.slug,
     name: row.name,
     state: row.state,
+    life: row.life,
     sector: row.sector,
     phase: row.phase,
     next_meeting: row.next_meeting,

@@ -18,6 +18,7 @@ import {
   ANSWER_FACT_USES,
   ASK_BACK_MAX_CHOICES,
   BRAIN_KINDS,
+  BRAIN_LIVES,
   BRAIN_STATES,
   BRAIN_TYPE_STATES,
   CHANGE_LINE_ACTIONS,
@@ -39,6 +40,7 @@ import {
   CLAIM_TRUST,
   CLASH_DECISIONS,
   CLASH_GROUP_STATES,
+  DATA_COLORS,
   DOC_DATE_BASES,
   DOC_KINDS,
   EXAM_MARK_WHY,
@@ -71,6 +73,7 @@ import {
   REPORT_SCOPES,
   RUN_STEP_KINDS,
   RUN_STEP_STATES,
+  SECTION_COLORS,
   TALLY_KEY,
   TASK_KINDS,
   TASK_STATES,
@@ -152,15 +155,34 @@ export const brain = z.object({
   pack: text.nullable(),
   // 0026 (contract PR 3, change 17): while true, no text of level 3 or more of this Brain goes to a model provider.
   hold_level3: z.boolean(),
+  // 0039: counts changes to the Brain's section definitions (what the Reader reads). Names and colours do not raise it.
+  sections_version: int.min(1),
+  // 0037: whether it works (BRAIN_LIVES); the erase day while it is to_be_deleted; the Brain a copy came from.
+  life: z.enum(BRAIN_LIVES),
+  delete_after: dateOnly.nullable(),
+  copy_of: uuid.nullable(),
+  copy_ends_on: dateOnly.nullable(),
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */
 export function brainProblems(
-  b: Pick<z.infer<typeof brain>, "kind" | "phase"> & { pack?: string | null },
+  b: Pick<z.infer<typeof brain>, "kind" | "phase"> & {
+    pack?: string | null;
+    life?: z.infer<typeof brain>["life"];
+    delete_after?: string | null;
+  },
 ): string[] {
   const problems: string[] = [];
   if (b.kind === "own" && b.phase !== null) problems.push("Our own Brain has no phase.");
   if (b.kind === "own" && b.pack != null) problems.push("Our own Brain has no pack.");
+  if (b.kind === "own" && b.life !== undefined && b.life !== "active" && b.life !== "paused")
+    problems.push("Our own Brain is only ever active or paused.");
+  if (
+    b.life !== undefined &&
+    b.delete_after !== undefined &&
+    (b.life === "to_be_deleted") !== (b.delete_after !== null)
+  )
+    problems.push("A Brain has an erase day exactly while it is to be deleted.");
   return problems;
 }
 
@@ -168,12 +190,30 @@ export const section = z.object({
   brain_kind: z.enum(BRAIN_KINDS),
   code: text,
   name: text,
-  color: text,
+  // 0039: a token name, never hex. A grey only for a section that is ours only.
+  color: z.enum(SECTION_COLORS),
   us_only: bool,
   pos: int,
   sensitivity_floor: level,
   tip: text.nullable(),
   found_in: text.nullable(),
+  // 0039: the kind's default definition, for the Reader. Empty until written.
+  definition: text.min(1).max(2000).nullable(),
+});
+
+/**
+ * 0039. A Brain's own name, colour and definition of a section of its kind. Null is "as the kind says" (section).
+ * The code must be a section of the Brain's kind (HQ001). Sealed; a share link reads its own Brain's shown sections
+ * that are not ours only.
+ */
+export const brainSection = z.object({
+  brain_id: uuid,
+  code: text,
+  name: text.min(1).max(60).nullable(),
+  color: z.enum(DATA_COLORS).nullable(),
+  definition: text.min(1).max(2000).nullable(),
+  updated_by: uuid.nullable(),
+  updated_at: timestamp,
 });
 
 export const question = z.object({
@@ -879,6 +919,8 @@ export const examRun = z.object({
   ended_at: timestamp.nullable(),
   snapshot: jsonObject,
   score: numeric.pipe(z.number().nonnegative()).nullable(),
+  // 0039: the Brain's sections_version the run ran on. Empty for runs before it.
+  sections_version: int.nullable(),
 });
 
 /**
@@ -932,6 +974,40 @@ export const alarm = z.object({
   last_seen_at: timestamp,
   seen: int.min(1),
   closed_at: timestamp.nullable(),
+});
+
+// ---------- 0038. A Brain's package and its lifts (S3-10) ----------
+/**
+ * What a customer signed. At most one open package a Brain (no `ends_on`); the rows of a Brain are its history.
+ * A Brain without one runs on the house numbers, and its storage is STORAGE_ALLOWANCE_BYTES.
+ */
+export const brainPackage = z.object({
+  id: uuid,
+  brain_id: uuid,
+  month_usd: numeric.pipe(z.number().nonnegative()),
+  per_team_usd: numeric.pipe(z.number().nonnegative()).nullable(),
+  ask_reserve_usd: numeric.pipe(z.number().nonnegative()),
+  storage_bytes: bigint.pipe(z.number().positive()),
+  seats: int.nonnegative().nullable(),
+  teams: int.nonnegative().nullable(),
+  rounds: int.nonnegative().nullable(),
+  starts_on: dateOnly,
+  ends_on: dateOnly.nullable(),
+  paper: text.min(1).max(500).nullable(),
+  created_by: uuid.nullable(),
+  created_at: timestamp,
+});
+
+/** A founder's lift of the work allowance for one UTC calendar month (`month` is its first day). */
+export const packageLift = z.object({
+  id: uuid,
+  brain_id: uuid,
+  // The first day of a month: held by the database (package_lift_month).
+  month: dateOnly,
+  amount_usd: numeric.pipe(z.number().positive()),
+  reason: text.refine((r) => r.trim().length >= 1 && r.trim().length <= 500, "1 to 500 letters"),
+  created_by: uuid,
+  created_at: timestamp,
 });
 
 /** One question's mark in one run. Empty until a person gives it. */
@@ -1396,7 +1472,10 @@ export const tables = {
   exam_question: examQuestion,
   exam_run: examRun,
   measure_result: measureResult,
+  package: brainPackage,
+  package_lift: packageLift,
   exam_mark: examMark,
+  brain_section: brainSection,
   house_beat: houseBeat,
   alarm,
 } as const;
@@ -1407,6 +1486,7 @@ export type Person = z.infer<typeof person>;
 export type Session = z.infer<typeof session>;
 export type Brain = z.infer<typeof brain>;
 export type Section = z.infer<typeof section>;
+export type BrainSection = z.infer<typeof brainSection>;
 export type Question = z.infer<typeof question>;
 export type SectionSummary = z.infer<typeof sectionSummary>;
 /** A source. Named SourceRecord because Record is a TypeScript built-in. */

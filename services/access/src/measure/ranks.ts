@@ -13,6 +13,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { isClosedLife } from "@hq/contracts";
 import { dump } from "js-yaml";
 import { fuse, MEANING_DEPTH, type Mix } from "../data/fuse.js";
 import { PASSAGE_FETCH_CAP } from "../data/passages.js";
@@ -384,7 +385,7 @@ export async function ranks(
     return 1;
   }
   const brain = await parts.data.brainBySlug(input.slug);
-  if (!brain || brain.state === "archived") {
+  if (!brain || isClosedLife(brain.life)) {
     say(`There is no open Brain "${input.slug}".`);
     return 1;
   }

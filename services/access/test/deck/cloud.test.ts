@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { COLOR_HEX, type SectionColor } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { describe, expect, it } from "vitest";
 import { AREA_COLORS, cloudInner, networkInner } from "../../src/deck/cloud.js";
@@ -38,13 +39,13 @@ describe("the cover cloud", () => {
     expect(cloudInner([{ area: "D", count: 20 }, ...AREAS.slice(1)], { brainId: ID })).not.toBe(a);
   });
 
-  it("draws an area in its colour from config/sections.yaml", () => {
+  it("draws an area in the colour of its token in config/sections.yaml", () => {
     const file = load(readFileSync(join(__dirname, "../../../../config/sections.yaml"), "utf8"), {
       schema: CORE_SCHEMA,
     }) as Record<string, { code: string; color: string }[]>;
     for (const kind of ["company", "own"] as const) {
       const fromFile = Object.fromEntries(
-        (file[kind] ?? []).map((s) => [s.code, s.color.toUpperCase()]),
+        (file[kind] ?? []).map((s) => [s.code, COLOR_HEX[s.color as SectionColor]]),
       );
       expect(AREA_COLORS[kind]).toEqual(fromFile);
     }

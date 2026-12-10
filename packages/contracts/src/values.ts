@@ -4,14 +4,24 @@
 export const PERSON_ROLES = ["founder", "engineer", "guest"] as const;
 
 export const BRAIN_KINDS = ["own", "company", "sector"] as const;
-export const BRAIN_STATES = [
-  "ours",
-  "target",
-  "prospect",
-  "customer",
-  "sector",
-  "archived",
-] as const;
+export const BRAIN_STATES = ["ours", "target", "prospect", "customer", "sector"] as const;
+/**
+ * 0037: whether a Brain works. "archived" left BRAIN_STATES for this list. The moves the database allows:
+ * active <-> paused, active or paused -> archived, archived -> active, archived <-> to_be_deleted.
+ * Our own Brain is only ever active or paused.
+ */
+export const BRAIN_LIVES = ["active", "paused", "archived", "to_be_deleted"] as const;
+export type BrainLife = (typeof BRAIN_LIVES)[number];
+/** 0037: a closed Brain is read only and a share link reads nothing of it (api.md: 409 brain_archived). */
+export const isClosedLife = (life: BrainLife): boolean =>
+  life === "archived" || life === "to_be_deleted";
+/** 0037: the moves of a Brain's life, as the trigger `brain_life_move` allows them. */
+export const BRAIN_LIFE_MOVES: Record<BrainLife, readonly BrainLife[]> = {
+  active: ["paused", "archived"],
+  paused: ["active", "archived"],
+  archived: ["active", "to_be_deleted"],
+  to_be_deleted: ["archived"],
+};
 /** 0015: where a company stands with us. Our own Brain has none (null). */
 export const PHASES = ["P0", "P1", "P2", "P3", "P4", "P5"] as const;
 /** 0015: the phase the old state gives, as the migration filled it and as a new Brain starts. */
@@ -21,7 +31,6 @@ export const PHASE_OF_STATE = {
   prospect: "P1",
   customer: "P3",
   sector: "P0",
-  archived: null,
 } as const;
 
 export const RECORD_KINDS = [
@@ -145,6 +154,23 @@ export const MEASURE_STARTS = ["hand", "change", "schedule"] as const;
 export const MEASURE_VERDICTS = ["keep", "drop", "needs_yes"] as const;
 /** 0032. A person's answer to a needs_yes result. */
 export const MEASURE_DECISIONS = ["yes", "no"] as const;
+/** 0039. The colours a Brain may give a section: token names of design/README.md, never hex. */
+export const DATA_COLORS = ["data-1", "data-2", "data-3", "data-4", "data-5", "data-6"] as const;
+/** 0039. The colours of a kind's section: a data colour, or a grey for a section that is ours only. */
+export const SECTION_COLORS = [...DATA_COLORS, "grey-4", "grey-5"] as const;
+export type DataColor = (typeof DATA_COLORS)[number];
+export type SectionColor = (typeof SECTION_COLORS)[number];
+/** 0039. Each colour token's value, as design/README.md gives it. For pages that are not the screen (the deck). */
+export const COLOR_HEX: Readonly<Record<SectionColor, string>> = {
+  "data-1": "#5BA4F5",
+  "data-2": "#F2A54A",
+  "data-3": "#B98CF2",
+  "data-4": "#FFFFFF",
+  "data-5": "#4CC38A",
+  "data-6": "#F07178",
+  "grey-4": "#73736E",
+  "grey-5": "#9C9C96",
+};
 /** 0036. The parts of the house that write a beat on every round: the worker loop and the file reader. */
 export const HOUSE_PARTS = ["loop", "reader"] as const;
 /**
@@ -581,6 +607,7 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "brain.kind": BRAIN_KINDS,
   "brain.state": BRAIN_STATES,
   "brain.phase": PHASES,
+  "brain.life": BRAIN_LIVES,
   "section.brain_kind": BRAIN_KINDS,
   "record.kind": RECORD_KINDS,
   "record.origin": RECORD_ORIGINS,
@@ -597,6 +624,8 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "measure_result.started_how": MEASURE_STARTS,
   "measure_result.verdict": MEASURE_VERDICTS,
   "measure_result.decision": MEASURE_DECISIONS,
+  "section.color": SECTION_COLORS,
+  "brain_section.color": DATA_COLORS,
   "house_beat.part": HOUSE_PARTS,
   "alarm.code": ALARM_CODES,
   "change_set.kind": CHANGE_SET_KINDS,
@@ -790,17 +819,33 @@ export const THING_SHEET_CLAIMS = 200;
 export const RECORD_SHEET_FIRST = 500;
 
 // ---------- 0027. Storage (contract PR 3, change 20; esad, 6 Dec 2026) ----------
-/** The most a Brain may keep: 50 GB as esad said it, in decimal bytes. A hard stop for new files (`409 storage_full`). */
+/**
+ * The most a Brain with no package may keep: 50 GB as esad said it, in decimal bytes. Since 0038 a Brain's open
+ * package holds its own storage (`package.storage_bytes`); this is only the default, the same number as
+ * `default_storage_bytes` in config/packages.yaml (a test holds them equal). A hard stop for new files (`409 storage_full`).
+ */
 export const STORAGE_ALLOWANCE_BYTES = 50_000_000_000;
 /** The warning starts at this share of the allowance. */
 export const STORAGE_WARN_SHARE = 0.8;
 /** `ok` below the warning, `warn` from 80% of the allowance, `full` from 100%. */
 export const STORAGE_LEVELS = ["ok", "warn", "full"] as const;
 export type StorageLevel = (typeof STORAGE_LEVELS)[number];
-/** The level of a Brain that keeps `usedBytes`: the same rule for the server and the screen. */
-export const storageLevel = (usedBytes: number): StorageLevel =>
-  usedBytes >= STORAGE_ALLOWANCE_BYTES
+/**
+ * The level of a Brain that keeps `usedBytes` under `allowanceBytes` (its package's storage, or the default):
+ * the same rule for the server and the screen.
+ */
+export const storageLevel = (
+  usedBytes: number,
+  allowanceBytes: number = STORAGE_ALLOWANCE_BYTES,
+): StorageLevel =>
+  usedBytes >= allowanceBytes
     ? "full"
-    : usedBytes >= STORAGE_ALLOWANCE_BYTES * STORAGE_WARN_SHARE
+    : usedBytes >= allowanceBytes * STORAGE_WARN_SHARE
       ? "warn"
       : "ok";
+
+// ---------- 0038. A Brain's package and its lifts (S3-10) ----------
+/** A lift's reason: one line, at most this many letters. */
+export const PACKAGE_LIFT_REASON_MAX = 500;
+/** The paper a package comes from (a file name or a reference): at most this many letters. */
+export const PACKAGE_PAPER_MAX = 500;

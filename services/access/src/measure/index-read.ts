@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { isClosedLife } from "@hq/contracts";
 import { CORE_SCHEMA, dump, load } from "js-yaml";
 import { fuse } from "../data/fuse.js";
 import { INDEX_EF_SEARCH } from "../data/passages.js";
@@ -141,7 +142,7 @@ export async function indexRead(
     return 1;
   }
   const brain = await parts.data.brainBySlug(input.slug);
-  if (!brain || brain.state === "archived") {
+  if (!brain || isClosedLife(brain.life)) {
     say(`There is no open Brain "${input.slug}".`);
     return 1;
   }
@@ -289,7 +290,7 @@ export async function indexSplit(
   say: Say,
 ): Promise<number> {
   const brain = await parts.data.brainBySlug(input.slug);
-  if (!brain || brain.state === "archived") {
+  if (!brain || isClosedLife(brain.life)) {
     say(`There is no open Brain "${input.slug}".`);
     return 1;
   }

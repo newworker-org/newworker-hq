@@ -504,7 +504,7 @@ describe("the bilgi sheet and the fix by hand", () => {
   it("has no Düzelt in an archived Brain", async () => {
     await viaThing({
       ...factOnly(),
-      [base]: [200, { ...brain, brain: { ...brain.brain, state: "archived" } }],
+      [base]: [200, { ...brain, brain: { ...brain.brain, life: "archived" } }],
     });
     expect(within(side()).queryByRole("button", { name: "Elle düzelt" })).toBeNull();
   });

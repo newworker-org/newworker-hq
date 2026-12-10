@@ -47,7 +47,7 @@ ok("the database account is not a superuser and cannot skip row policies");
 
 // The leak probes that must answer, p01 to the last one. The list lives here and not in the probe
 // file, so that a probe taken out of the file fails the check. A new probe raises this number.
-const PROBES = 527;
+const PROBES = 557;
 const PROBE_IDS = Array.from(
   { length: PROBES },
   (_, i) => `p${String(i + 1).padStart(2, "0")}`,
@@ -219,7 +219,7 @@ try {
     await one("delete from brain");
     await seed(spare.url);
     await one(`insert into section (brain_kind, code, name, color, pos, sensitivity_floor)
-               values ('company', 'Z', 'Örnek', '#FFFFFF', 99, 1)`);
+               values ('company', 'Z', 'Örnek', 'data-4', 99, 1)`);
     await one(`insert into question (brain_kind, code, section_code, label, body, pos)
                values ('company', 'Z1', 'Z', 'Örnek', 'Örnek?', 99)`);
     await fails(() => seed(spare.url), /config\/ do not: section company Z, question company Z1\./);
@@ -254,6 +254,7 @@ try {
     thing_type: config.types.length,
     budget: config.budgets.length,
     own_brain: 1,
+    own_package: 1,
   };
   assert.deepEqual(await seed(scratch.url), expected);
   assert.deepEqual(await seed(scratch.url), expected);
@@ -753,7 +754,7 @@ try {
     );
     assert.deepEqual(phases.rows, [
       { slug: "ornek-aday", phase: "P1", card: null },
-      { slug: "ornek-arsiv", phase: null, card: null },
+      { slug: "ornek-arsiv", phase: "P0", card: null }, // null after 0015, P0 since 0037 (it left archived as a state)
       { slug: "ornek-biz", phase: null, card: null },
       { slug: "ornek-hedef", phase: "P0", card: null },
       { slug: "ornek-musteri", phase: "P3", card: null },
@@ -773,9 +774,20 @@ try {
         ),
       /brain_card_check/,
     );
+    // 0037: the archived Brain moved to life "archived" and took the state its phase gives (none: target).
+    const lives = await withClient(before0015.url, (c) =>
+      c.query<{ slug: string; state: string; life: string; phase: string | null }>(
+        "select slug, state, life, phase from brain where slug in ('ornek-arsiv', 'ornek-aday') order by slug",
+      ),
+    );
+    assert.deepEqual(lives.rows, [
+      { slug: "ornek-aday", state: "prospect", life: "active", phase: "P1" },
+      { slug: "ornek-arsiv", state: "target", life: "archived", phase: "P0" },
+    ]);
     ok(
       "Brains from before 0015: each gets the phase its old state gives, our own and an archived " +
-        "one none; our own Brain refuses a phase, and a card must be an object",
+        "one none; our own Brain refuses a phase, and a card must be an object; 0037 moves the " +
+        "archived one to life archived",
     );
   } finally {
     await before0015.drop();

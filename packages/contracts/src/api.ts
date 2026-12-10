@@ -2,7 +2,7 @@
 // The page that explains them is docs/contracts/api.md. Change both together.
 
 import { z } from "zod";
-import { brain, person, piiSpan, reportBody, runStep, section } from "./tables.js";
+import { brain, brainSection, person, piiSpan, reportBody, runStep, section } from "./tables.js";
 import {
   ASK_BACK_MAX_CHOICES,
   CHANGE_LINE_ACTIONS,
@@ -27,6 +27,8 @@ import {
   MARK_KINDS,
   MAX_FILE_BYTES,
   OUTPUT_STATES,
+  PACKAGE_LIFT_REASON_MAX,
+  PACKAGE_PAPER_MAX,
   PHASE_GATE_ITEMS,
   PHASE_NOTE_MAX,
   PHASES,
@@ -121,7 +123,7 @@ export const meReply = z.object({
 });
 
 export const brainCard = brain
-  .pick({ id: true, kind: true, name: true, state: true, sector: true, phase: true })
+  .pick({ id: true, kind: true, name: true, state: true, sector: true, phase: true, life: true })
   .extend({
     slug,
     next_meeting: day.nullable(),
@@ -137,9 +139,11 @@ export type BrainCard = z.infer<typeof brainCard>;
 
 export const brainsReply = z.object({ brains: z.array(brainCard) });
 
+// `color` is the Brain's own colour or its kind's (0039): a token name such as data-2. Read as text, so a screen
+// built before 0039 and its samples still read.
 export const sectionCount = section
-  .pick({ code: true, name: true, color: true, us_only: true, pos: true })
-  .extend({ claims: z.number().int().nonnegative() });
+  .pick({ code: true, name: true, us_only: true, pos: true })
+  .extend({ color: z.string(), claims: z.number().int().nonnegative() });
 
 export const brainReply = z.object({
   brain: brainCard,
@@ -149,8 +153,8 @@ export const brainReply = z.object({
 
 /** The states a new Brain may start in, by kind. "ours" is never one: the seed makes our own Brain. */
 export const NEW_BRAIN_STATES = {
-  company: ["target", "prospect", "customer", "archived"],
-  sector: ["sector", "archived"],
+  company: ["target", "prospect", "customer"],
+  sector: ["sector"],
 } as const;
 
 export const newBrain = z
@@ -428,7 +432,9 @@ export const mapReply = z.object({
     phase: phase.nullable(),
   }),
   sections: z.array(
-    section.pick({ code: true, name: true, color: true, pos: true, us_only: true }).extend({
+    section.pick({ code: true, name: true, pos: true, us_only: true }).extend({
+      color: z.string(), // a token name since 0039, as in sectionCount
+
       claims: count,
       holes: count,
       // Contract PR 3 (A1, the Map at scale): every thing of the section that is not merged, listed or not, and what the
@@ -1496,6 +1502,40 @@ export const recordPagesReply = z.object({
 export const privacyBody = z.object({ hold_level3: z.boolean() });
 export const privacyReply = z.object({ hold_level3: z.boolean() });
 
+// A Brain's own sections (0039; sitting 3, Alanlar). GET sections: each section of the Brain's kind, in screen order,
+// with the Brain's own name, colour and definition laid over the kind's, the kind's own values in `default`, and in
+// `own` which of the three the Brain changed. The letter never changes.
+const sectionFields = z.object({
+  name: z.string(),
+  color: section.shape.color,
+  definition: z.string().nullable(),
+});
+export const brainSectionLine = section
+  .pick({ code: true, us_only: true, pos: true })
+  .extend(sectionFields.shape)
+  .extend({
+    default: sectionFields,
+    own: z.object({ name: z.boolean(), color: z.boolean(), definition: z.boolean() }),
+  });
+export type BrainSectionLine = z.infer<typeof brainSectionLine>;
+export const brainSectionsReply = z.object({
+  sections_version: z.number().int().min(1),
+  sections: z.array(brainSectionLine),
+});
+// PATCH sections/:code: any of the three. null takes that one back to the kind's default. A colour is a token name.
+export const brainSectionBody = z
+  .strictObject({
+    name: z.string().trim().min(1).max(60).nullable(),
+    color: brainSection.shape.color,
+    definition: z.string().trim().min(1).max(2000).nullable(),
+  })
+  .partial()
+  .refine((b) => Object.keys(b).length > 0, "name, color or definition");
+export const brainSectionReply = z.object({
+  sections_version: z.number().int().min(1),
+  section: brainSectionLine,
+});
+
 // Storage (change 20). GET storage: the bytes a Brain keeps, from `tally_sum` `storage:bytes`.
 export const storageReply = z.object({
   used_bytes: z.number().int().min(0),
@@ -1507,3 +1547,69 @@ export const storageReply = z.object({
 export const MAP_PER_AREA_MAX = 200;
 export const MAP_PER_AREA_DEFAULT = 100;
 export const mapQuery = z.object({ per_area: pageSize(MAP_PER_AREA_MAX, MAP_PER_AREA_DEFAULT) });
+
+// ---------- 0038. A Brain's package and its lifts (S3-10, S3-11) ----------
+/**
+ * One package as the API shows it. Money in dollars, days as YYYY-MM-DD. Money (C10): a role that does not see
+ * money gets null in `month_usd`, `per_team_usd` and `ask_reserve_usd`.
+ */
+export const packageView = z.object({
+  id: z.guid(),
+  month_usd: z.number().nonnegative().nullable(),
+  per_team_usd: z.number().nonnegative().nullable(),
+  ask_reserve_usd: z.number().nonnegative().nullable(),
+  storage_bytes: z.number().int().positive(),
+  seats: z.number().int().nonnegative().nullable(),
+  teams: z.number().int().nonnegative().nullable(),
+  rounds: z.number().int().nonnegative().nullable(),
+  starts_on: day,
+  ends_on: day.nullable(),
+  paper: z.string().min(1).max(PACKAGE_PAPER_MAX).nullable(),
+  created_by: z.guid().nullable(),
+  created_at: moment,
+});
+/** One lift of the work allowance for one UTC calendar month (`month` is its first day). Null money: Money (C10). */
+export const liftView = z.object({
+  id: z.guid(),
+  month: day,
+  amount_usd: z.number().positive().nullable(),
+  reason: z.string().min(1).max(PACKAGE_LIFT_REASON_MAX),
+  created_by: z.guid(),
+  created_at: moment,
+});
+/**
+ * GET and PUT package: the open package (null: none, the Brain runs on the house numbers), the storage in force
+ * (the package's, or STORAGE_ALLOWANCE_BYTES), this UTC month and its lifts, oldest first.
+ */
+export const packageReply = z.object({
+  package: packageView.nullable(),
+  storage_bytes: z.number().int().positive(),
+  month: day,
+  lifts: z.array(liftView),
+});
+/** PUT package (founders only): the new open package. It starts today (UTC) unless `starts_on` says an earlier day; a later day is refused. */
+export const packageBody = z
+  .object({
+    month_usd: z.number().nonnegative().finite(),
+    per_team_usd: z.number().nonnegative().finite().nullable().default(null),
+    ask_reserve_usd: z.number().nonnegative().finite().default(0),
+    storage_bytes: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    seats: z.number().int().nonnegative().max(1_000_000).nullable().default(null),
+    teams: z.number().int().nonnegative().max(1_000_000).nullable().default(null),
+    rounds: z.number().int().nonnegative().max(1_000_000).nullable().default(null),
+    starts_on: day.optional(),
+    paper: z.string().trim().min(1).max(PACKAGE_PAPER_MAX).nullable().default(null),
+  })
+  .strict()
+  .refine((b) => b.ask_reserve_usd <= b.month_usd, {
+    message: "the Ask reserve is not more than the month",
+    path: ["ask_reserve_usd"],
+  });
+/** POST package/lifts (founders only): a lift for this UTC month, with one line of reason. */
+export const liftBody = z
+  .object({
+    amount_usd: z.number().positive().finite(),
+    reason: z.string().trim().min(1).max(PACKAGE_LIFT_REASON_MAX),
+  })
+  .strict();
+export const liftReply = z.object({ lift: liftView });

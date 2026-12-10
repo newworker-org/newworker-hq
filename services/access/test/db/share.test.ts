@@ -407,7 +407,7 @@ describe("a link that should be closed reads nothing (T15)", () => {
   it("its Brain archived: 404", async () => {
     const s = await simple();
     expect((await page(s.l, s.l.code)).status).toBe(200);
-    await asOwner("update brain set state = 'archived' where id = $1", [s.brain.id], true);
+    await asOwner("update brain set life = 'archived' where id = $1", [s.brain.id], true);
     expect((await unlock(s.l, s.l.code)).status).toBe(404);
     expect((await page(s.l, s.l.code)).status).toBe(404);
   });

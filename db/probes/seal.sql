@@ -17,7 +17,8 @@
 -- Probes 286 and up came with migrations 0019 to 0023 (contract PR 2) and stand together in part 6h, one sub-heading for each part.
 -- Probes 458 and up came with migrations 0024 to 0027 (contract PR 3) and stand together in part 6i, one sub-heading for each change.
 -- Probes 477 and up came with migrations 0028 to 0030 (contract PR 4, C13) and stand together in part 6j.
--- Probes 513 and up came with migration 0040 (the job and the wait for a person) and stand together in part 6k.
+-- Probes 513 to 522 came with migration 0037 (a Brain's life) and stand at the end of part 6j.
+-- Probes 543 and up came with migration 0040 (the job and the wait for a person) and stand together in part 6k.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -91,18 +92,19 @@ end $$;
 insert into brain (id, kind, slug, name, summary) values
   ('00000000-0000-0000-0000-00000000000a', 'company', 'ornek-a', 'Örnek A', 'Örnek A: a summary for us'),
   ('00000000-0000-0000-0000-00000000000b', 'company', 'ornek-b', 'Örnek B', 'Örnek B: a summary for us');
-insert into brain (id, kind, slug, name, state) values
-  ('00000000-0000-0000-0000-00000000000c', 'company', 'ornek-c', 'Örnek C', 'archived');
+insert into brain (id, kind, slug, name) values
+  ('00000000-0000-0000-0000-00000000000c', 'company', 'ornek-c', 'Örnek C');
+update brain set life = 'archived' where id = '00000000-0000-0000-0000-00000000000c';  -- 0037: archived is a life, not a state
 insert into section (brain_kind, code, name, color, us_only, pos, sensitivity_floor) values
-  ('company', 'B', 'Business', '#C097E6', false, 1, 1),
-  ('company', 'P', 'People',   '#FFFFFF', false, 2, 3),
-  ('company', 'D', 'Data',     '#6BA6F2', false, 3, 1),
-  ('company', 'F', 'Fit',      '#E8A562', true,  4, 1)
+  ('company', 'B', 'Business', 'data-3', false, 1, 1),
+  ('company', 'P', 'People',   'data-4', false, 2, 3),
+  ('company', 'D', 'Data',     'data-1', false, 3, 1),
+  ('company', 'F', 'Fit',      'grey-4', true,  4, 1)
   on conflict (brain_kind, code) do update
     set us_only = excluded.us_only, sensitivity_floor = excluded.sensitivity_floor;
 -- the same letter in another kind of Brain, and one question in each section
 insert into section (brain_kind, code, name, color, us_only, pos, sensitivity_floor) values
-  ('own', 'B', 'Örnek: a section of our own Brain', '#FFFFFF', false, 90, 1)
+  ('own', 'B', 'Örnek: a section of our own Brain', 'data-4', false, 90, 1)
   on conflict (brain_kind, code) do nothing;
 insert into question (brain_kind, code, section_code, label, body, pos) values
   ('company', 'B90', 'B', 'Örnek', 'Örnek: a question in Business?', 90),
@@ -3103,6 +3105,131 @@ select pg_temp.same('p512 the record service, a share link and the erase right r
   pg_temp.no_access('x', 'alarm') || ' ' || pg_temp.must_fail('x', '42501', 'hq_maint', '', 'select count(*) from alarm') || ' ' ||
   pg_temp.must_fail('x', '42501', 'hq_maint', '', 'select count(*) from house_beat'), 'x: ok x: ok x: ok');
 rollback to savepoint probe_g1;
+-- 6j-0037. a Brain's life (contract yes line 18): active, paused, archived, to_be_deleted; only the allowed moves
+savepoint probe_l1;
+select pg_temp.must_fail('p513 archived is no longer a state', '23514', 'hq_app', '',
+  $q$update brain set state = 'archived' where id = '00000000-0000-0000-0000-00000000000b'$q$);
+select pg_temp.must_fail('p514 an active Brain cannot go straight to be deleted', '23514', 'hq_app', '',
+  $q$update brain set life = 'to_be_deleted', delete_after = current_date + 14 where id = '00000000-0000-0000-0000-00000000000b'$q$);
+select pg_temp.must_fail('p515 to be deleted needs its erase day', '23514', 'hq_app', '',
+  $q$update brain set life = 'to_be_deleted' where id = '00000000-0000-0000-0000-00000000000c'$q$);
+select pg_temp.must_fail('p516 a new Brain cannot start archived', '23514', 'hq_app', '',
+  $q$insert into brain (kind, slug, name, life) values ('company', 'ornek-l1', 'Örnek L1', 'archived')$q$);
+select pg_temp.must_fail('p517 the record service cannot move a Brain''s life', '42501', 'hq_ingest', '',
+  $q$update brain set life = 'paused' where id = '00000000-0000-0000-0000-00000000000b'$q$);
+select pg_temp.same('p518 the access service may mark an archived Brain for deletion with its erase day',
+  pg_temp.peek('hq_app', '', $q$with a as (update brain set life = 'to_be_deleted', delete_after = current_date + 14
+    where id = '00000000-0000-0000-0000-00000000000c' returning 1) select count(*)::text from a$q$), '1');
+update brain set life = 'paused' where id = '00000000-0000-0000-0000-00000000000b';
+update brain set life = 'paused' where id = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.same('p519 a share link still reads a paused Brain',
+  pg_temp.peek('hq_share', '', 'select share_brain()::text', 'good-token'), '00000000-0000-0000-0000-00000000000a');
+update brain set life = 'archived' where id = '00000000-0000-0000-0000-00000000000a';
+update brain set life = 'to_be_deleted', delete_after = current_date + 14 where id = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.same('p520 a share link reads nothing of a Brain to be deleted',
+  pg_temp.peek('hq_share', '', 'select share_brain()::text', 'good-token'), '<null>');
+update brain set life = 'archived', delete_after = null where id = '00000000-0000-0000-0000-00000000000a';
+update brain set life = 'active' where id = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.same('p521 the way back: to be deleted, archived, active', (select life from brain where id = '00000000-0000-0000-0000-00000000000a'), 'active');
+insert into brain (kind, slug, name, state) select 'own', 'ornek-biz-l1', 'Örnek Biz', 'ours'
+ where not exists (select 1 from brain where kind = 'own');
+select pg_temp.must_fail('p522 our own Brain is never archived', '23514', 'hq_app', '',
+  $q$update brain set life = 'archived' where kind = 'own'$q$);
+rollback to savepoint probe_l1;
+
+-- 6k-0038. a Brain's package and its lifts (contract yes lines 16 and 21, task S3-10)
+savepoint probe_s310;
+select set_config('hq.all_brains', 'on', true) as _;
+-- Our own Brain's seeded package and any a test left are set aside, so the counts below are the sample's alone.
+delete from package_lift;
+delete from package;
+insert into package (id, brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on) values
+  ('00000000-0000-0000-0000-000000000711', '00000000-0000-0000-0000-00000000000a', 10, 1, 1000000000, '2026-11-01'),
+  ('00000000-0000-0000-0000-000000000712', '00000000-0000-0000-0000-00000000000b', 20, 2, 2000000000, '2026-11-01');
+insert into package_lift (brain_id, month, amount_usd, reason, created_by) values
+  ('00000000-0000-0000-0000-00000000000a', '2026-12-01', 5, 'Örnek lift', '00000000-0000-0000-0000-000000000091'),
+  ('00000000-0000-0000-0000-00000000000a', '2026-11-01', 5, 'Örnek lift', '00000000-0000-0000-0000-000000000091'),
+  ('00000000-0000-0000-0000-00000000000b', '2026-12-01', 5, 'Örnek lift', '00000000-0000-0000-0000-000000000091');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p523 a Brain reads its own package and lifts, never another Brain''s, and with no Brain named none',
+  pg_temp.own_rows('package') || ' | ' || pg_temp.own_rows('package_lift'), '1 1 0 | 1 2 0');
+select pg_temp.same('p524 the record service and a share link read neither table',
+  pg_temp.no_access('x', 'package') || ' ' || pg_temp.no_access('x', 'package_lift'), 'x: ok x: ok');
+select pg_temp.must_fail('p525 a Brain has one open package at a time: a second open one is refused', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into package (brain_id, month_usd, storage_bytes, starts_on) values (current_brain(), 10, 1000000000, '2026-12-01')$q$);
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update package set ends_on = '2026-12-01' where ends_on is null;
+insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on, created_by) values
+  (current_brain(), 30, 3, 3000000000, '2026-12-01', '00000000-0000-0000-0000-000000000091');
+select set_config('probe.s310_a', (select count(*) filter (where ends_on is null) || ' ' || count(*) from package), true) as _;
+reset role;
+select pg_temp.same('p526 the access service closes the open package and adds the next one: one open, two in its history',
+  current_setting('probe.s310_a'), '1 2');
+select pg_temp.all_fail('p527 a closed package is never opened again nor given another end', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update package set ends_on = null where ends_on is not null$q$,
+        $q$update package set ends_on = '2027-01-01' where ends_on is not null$q$]);
+select pg_temp.all_fail('p528 the access service changes nothing else of a package or a lift, and deletes neither', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update package set month_usd = 99$q$, $q$update package set storage_bytes = 1$q$, 'delete from package',
+        $q$update package_lift set amount_usd = 1$q$, 'delete from package_lift']);
+select pg_temp.all_fail('p529 a package or a lift is not written into another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into package (brain_id, month_usd, storage_bytes, starts_on, ends_on) values ('00000000-0000-0000-0000-00000000000b', 10, 1000000000, '2026-01-01', '2026-02-01')$q$,
+        $q$insert into package_lift (brain_id, month, amount_usd, reason, created_by) values ('00000000-0000-0000-0000-00000000000b', '2026-12-01', 5, 'Örnek', '00000000-0000-0000-0000-000000000091')$q$]);
+select pg_temp.all_fail('p530 amounts never below zero, the Ask reserve within the month, storage above zero, the end after the start, a lift above zero on the first day of a month with a reason', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on, ends_on) values (current_brain(), 10, 11, 1000000000, '2026-01-01', '2026-02-01')$q$,
+        $q$insert into package (brain_id, month_usd, storage_bytes, starts_on, ends_on) values (current_brain(), -1, 1000000000, '2026-01-01', '2026-02-01')$q$,
+        $q$insert into package (brain_id, month_usd, per_team_usd, storage_bytes, starts_on, ends_on) values (current_brain(), 10, -1, 1000000000, '2026-01-01', '2026-02-01')$q$,
+        $q$insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on, ends_on) values (current_brain(), 10, -1, 1000000000, '2026-01-01', '2026-02-01')$q$,
+        $q$insert into package (brain_id, month_usd, storage_bytes, starts_on, ends_on) values (current_brain(), 10, 0, '2026-01-01', '2026-02-01')$q$,
+        $q$insert into package (brain_id, month_usd, storage_bytes, seats, starts_on, ends_on) values (current_brain(), 10, 1000000000, -1, '2026-01-01', '2026-02-01')$q$,
+        $q$insert into package (brain_id, month_usd, storage_bytes, starts_on, ends_on) values (current_brain(), 10, 1000000000, '2026-01-01', '2026-01-01')$q$,
+        $q$insert into package (brain_id, month_usd, storage_bytes, starts_on, ends_on, paper) values (current_brain(), 10, 1000000000, '2026-01-01', '2026-02-01', '')$q$,
+        $q$insert into package_lift (brain_id, month, amount_usd, reason, created_by) values (current_brain(), '2026-12-01', -5, 'Örnek', '00000000-0000-0000-0000-000000000091')$q$,
+        $q$insert into package_lift (brain_id, month, amount_usd, reason, created_by) values (current_brain(), '2026-12-01', 0, 'Örnek', '00000000-0000-0000-0000-000000000091')$q$,
+        $q$insert into package_lift (brain_id, month, amount_usd, reason, created_by) values (current_brain(), '2026-12-02', 5, 'Örnek', '00000000-0000-0000-0000-000000000091')$q$,
+        $q$insert into package_lift (brain_id, month, amount_usd, reason, created_by) values (current_brain(), '2026-12-01', 5, '  ', '00000000-0000-0000-0000-000000000091')$q$]);
+select pg_temp.all_fail('p531 the erase right adds and changes nothing', '42501', 'hq_maint', '',
+  array[$q$insert into package (brain_id, month_usd, storage_bytes, starts_on) values ('00000000-0000-0000-0000-00000000000c', 10, 1000000000, '2026-12-01')$q$,
+        $q$update package_lift set amount_usd = 1$q$]);
+select pg_temp.same('p532 the erase right reads and deletes every Brain''s package and lifts',
+  pg_temp.maint_works('x', 'package', 3) || ' ' || pg_temp.maint_works('x', 'package_lift', 3), 'x: ok x: ok');
+rollback to savepoint probe_s310;
+
+-- 6l-0039. each Brain its own section names, colours and definitions (contract yes line 15)
+savepoint probe_s3;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into brain_section (brain_id, code, name, color) values
+  ('00000000-0000-0000-0000-00000000000a', 'B', 'Örnek Pazar', 'data-6'),
+  ('00000000-0000-0000-0000-00000000000a', 'F', 'Örnek Uygunluk', null),
+  ('00000000-0000-0000-0000-00000000000b', 'B', 'Örnek İş', 'data-2');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p533 a Brain reads its own sections, never another Brain''s, and with no Brain named none',
+  pg_temp.own_rows('brain_section'), '1 2 0');
+select pg_temp.must_fail('p534 a letter that the Brain''s kind does not have is refused, even one another kind has', 'HQ001', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into brain_section (brain_id, code, name) values (current_brain(), 'M', 'Örnek')$q$);
+select pg_temp.all_fail('p535 a colour is a data token, never hex and never a grey; a name or a definition is never empty', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into brain_section (brain_id, code, color) values (current_brain(), 'D', '#5BA4F5')$q$,
+        $q$insert into brain_section (brain_id, code, color) values (current_brain(), 'D', 'grey-4')$q$,
+        $q$insert into brain_section (brain_id, code, name) values (current_brain(), 'D', '')$q$,
+        $q$insert into brain_section (brain_id, code, definition) values (current_brain(), 'D', '')$q$]);
+select pg_temp.same('p536 a share link reads its own Brain''s sections that it shows, never one that is ours only, never another Brain''s',
+  pg_temp.peek('hq_share', '', 'select string_agg(code || '':'' || name, '','' order by code) from brain_section', 'good-token') || ' ' ||
+  pg_temp.peek('hq_share', '', 'select count(*)::text from brain_section', 'other-token') || ' ' ||
+  pg_temp.peek('hq_share', '', 'select count(*)::text from brain_section', 'revoked-token'), 'B:Örnek Pazar 1 0');
+select pg_temp.must_fail('p537 a share link reads no more than name, colour and definition', '42501', 'hq_share', '',
+  'select updated_by from brain_section', 'good-token');
+select pg_temp.must_fail('p538 the record service reads none of them', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  'select count(*) from brain_section');
+select pg_temp.all_fail('p539 the access service writes no section of another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into brain_section (brain_id, code, name) values ('00000000-0000-0000-0000-00000000000b', 'D', 'Örnek')$q$,
+        $q$update brain_section set brain_id = '00000000-0000-0000-0000-00000000000b' where code = 'F'$q$]);
+select pg_temp.must_work('p540 the access service takes its own Brain''s section back to the kind (deletes its row), and only that', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  'delete from brain_section', 2);
+select pg_temp.same('p541 the erase right reads and deletes them',
+  pg_temp.maint_works('x', 'brain_section', 3), 'x: ok');
+select pg_temp.same('p542 the owner without hq.all_brains sees none of them',
+  pg_temp.peek(current_user, '', 'select count(*)::text from brain_section'), '0');
+rollback to savepoint probe_s3;
 
 -- 6k-0040. the job and the wait for a person (contract yes lines 22 and 23; page 4, step 4b)
 savepoint probe_i1;
@@ -3111,10 +3238,10 @@ insert into task (id, brain_id, worker, kind, trigger) values
   ('00000000-0000-0000-0000-000000000901', '00000000-0000-0000-0000-00000000000a', 'research-plan', 'research', 'ask');
 insert into task (id, brain_id, worker, kind, trigger, parent_id, root_id) values
   ('00000000-0000-0000-0000-000000000902', '00000000-0000-0000-0000-00000000000a', 'fetcher', 'intake', 'ask', '00000000-0000-0000-0000-000000000901', '00000000-0000-0000-0000-000000000072');
-select pg_temp.same('p513 a first task is its own job; a task below names its parent''s job, whatever the writer sends',
+select pg_temp.same('p543 a first task is its own job; a task below names its parent''s job, whatever the writer sends',
   (select string_agg(root_id::text, ' ' order by id) from task where id in ('00000000-0000-0000-0000-000000000901', '00000000-0000-0000-0000-000000000902')),
   '00000000-0000-0000-0000-000000000901 00000000-0000-0000-0000-000000000901');
-select pg_temp.same('p514 a step two levels down, written by the access service, names the first task''s job',
+select pg_temp.same('p544 a step two levels down, written by the access service, names the first task''s job',
   pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$with t as (insert into task (brain_id, worker, kind, trigger, parent_id) values (current_brain(), 'reader', 'research', 'ask', '00000000-0000-0000-0000-000000000902') returning root_id) select root_id::text from t$q$),
   '00000000-0000-0000-0000-000000000901');
@@ -3124,9 +3251,9 @@ select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _
 insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'ornek-izle', 'intake', 'event', 'waiting', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000902');
 reset role;
 select set_config('hq.brain', '', true) as _;
-select pg_temp.same('p515 the record service''s follow-up names the job of a round it cannot read',
+select pg_temp.same('p545 the record service''s follow-up names the job of a round it cannot read',
   (select root_id::text from task where worker = 'ornek-izle'), '00000000-0000-0000-0000-000000000901');
-select pg_temp.same('p516 a task with steps below it keeps its parent, a first task stays one, no task is its own parent; a step with none below it that is moved takes its new parent''s job',
+select pg_temp.same('p546 a task with steps below it keeps its parent, a first task stays one, no task is its own parent; a step with none below it that is moved takes its new parent''s job',
   pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     array[$q$update task set parent_id = '00000000-0000-0000-0000-000000000072' where id = '00000000-0000-0000-0000-000000000902'$q$,
           $q$update task set parent_id = null where id = '00000000-0000-0000-0000-000000000902'$q$,
@@ -3135,19 +3262,19 @@ select pg_temp.same('p516 a task with steps below it keeps its parent, a first t
   pg_temp.peek('hq_app', '', $q$with t as (update task set parent_id = '00000000-0000-0000-0000-000000000072' where worker = 'ornek-izle' returning root_id) select root_id::text from t$q$) || ' ' ||
   pg_temp.peek('hq_app', '', $q$with t as (update task set parent_id = null where worker = 'ornek-izle' returning id = root_id) select r::text from t as t(r)$q$),
   'x: ok 00000000-0000-0000-0000-000000000072 true');
-select pg_temp.same('p517 a job named on update is ignored',
+select pg_temp.same('p547 a job named on update is ignored',
   pg_temp.peek('hq_app', '', $q$with t as (update task set root_id = '00000000-0000-0000-0000-000000000072' where id = '00000000-0000-0000-0000-000000000902' returning root_id) select root_id::text from t$q$),
   '00000000-0000-0000-0000-000000000901');
-select pg_temp.must_work('p518 the access service puts a step to wait for a person, with its reason, since, until and its Bekleyen item',
+select pg_temp.must_work('p548 the access service puts a step to wait for a person, with its reason, since, until and its Bekleyen item',
   'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$update task set state = 'person', wait_reason = 'question', wait_since = now(), wait_until = now() + interval '7 days', wait_item = (select id from queue_item limit 1), lease_until = null
      where id = '00000000-0000-0000-0000-000000000902'$q$);
 update task set state = 'person', wait_reason = 'cap', wait_since = now(), wait_until = now() + interval '7 days' where id = '00000000-0000-0000-0000-000000000902';
-select pg_temp.must_work('p527 after the answer the access service puts the waiting step back to queued, its wait cleared',
+select pg_temp.must_work('p557 after the answer the access service puts the waiting step back to queued, its wait cleared',
   'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$update task set state = 'queued', wait_reason = null, wait_since = null, wait_until = null, wait_item = null where id = '00000000-0000-0000-0000-000000000902'$q$);
 update task set state = 'queued', wait_reason = null, wait_since = null, wait_until = null where id = '00000000-0000-0000-0000-000000000902';
-select pg_temp.all_fail('p519 a task waits for a person only with a known reason, since and until in order, and no lease; nothing else carries a wait', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.all_fail('p549 a task waits for a person only with a known reason, since and until in order, and no lease; nothing else carries a wait', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   array[$q$update task set state = 'person' where id = '00000000-0000-0000-0000-000000000902'$q$,
         $q$update task set state = 'person', wait_reason = 'approve', wait_since = now() where id = '00000000-0000-0000-0000-000000000902'$q$,
         $q$update task set state = 'person', wait_reason = 'nudge', wait_since = now(), wait_until = now() + interval '1 day' where id = '00000000-0000-0000-0000-000000000902'$q$,
@@ -3155,23 +3282,23 @@ select pg_temp.all_fail('p519 a task waits for a person only with a known reason
         $q$update task set state = 'person', wait_reason = 'cap', wait_since = now(), wait_until = now() + interval '1 day', lease_until = now() + interval '1 minute' where id = '00000000-0000-0000-0000-000000000902'$q$,
         $q$update task set wait_reason = 'cap', wait_since = now(), wait_until = now() + interval '1 day' where id = '00000000-0000-0000-0000-000000000902'$q$,
         $q$update task set wait_item = (select id from queue_item limit 1) where id = '00000000-0000-0000-0000-000000000902'$q$]);
-select pg_temp.same('p520 the record service cannot make a task wait for a person',
+select pg_temp.same('p550 the record service cannot make a task wait for a person',
   pg_temp.must_fail('x', '23514', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', $q$update task set state = 'person' where id = '00000000-0000-0000-0000-000000000902'$q$) || ' ' ||
   pg_temp.must_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', $q$update task set state = 'person', wait_reason = 'question', wait_since = now(), wait_until = now() + interval '1 day' where id = '00000000-0000-0000-0000-000000000902'$q$),
   'x: ok x: ok');
-select pg_temp.same('p521 a person ends a job: stopped, with the reason and who; a cap and a wait that ran out stop with no person',
+select pg_temp.same('p551 a person ends a job: stopped, with the reason and who; a cap and a wait that ran out stop with no person',
   pg_temp.must_work('x', 'hq_app', '', $q$update task set state = 'stopped', stop_reason = 'ended', ended_by = '00000000-0000-0000-0000-000000000091' where id = '00000000-0000-0000-0000-000000000901'$q$) || ' ' ||
   pg_temp.must_work('x', 'hq_app', '', $q$update task set state = 'stopped', stop_reason = 'wait_expired' where id = '00000000-0000-0000-0000-000000000901'$q$),
   'x: ok x: ok');
-select pg_temp.all_fail('p522 a stop reason only on a stopped task, from the list; "ended" always with who, and who only with "ended"', '23514', 'hq_app', '',
+select pg_temp.all_fail('p552 a stop reason only on a stopped task, from the list; "ended" always with who, and who only with "ended"', '23514', 'hq_app', '',
   array[$q$update task set stop_reason = 'cap' where id = '00000000-0000-0000-0000-000000000901'$q$,
         $q$update task set state = 'stopped', stop_reason = 'tired' where id = '00000000-0000-0000-0000-000000000901'$q$,
         $q$update task set state = 'stopped', stop_reason = 'ended' where id = '00000000-0000-0000-0000-000000000901'$q$,
         $q$update task set state = 'stopped', stop_reason = 'cap', ended_by = '00000000-0000-0000-0000-000000000091' where id = '00000000-0000-0000-0000-000000000901'$q$,
         $q$update task set state = 'stopped', ended_by = '00000000-0000-0000-0000-000000000091' where id = '00000000-0000-0000-0000-000000000901'$q$]);
-select pg_temp.must_work('p523 a person adds a note to a job of the Brain named', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.must_work('p553 a person adds a note to a job of the Brain named', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$insert into job_note (brain_id, job_id, person_id, body) values (current_brain(), '00000000-0000-0000-0000-000000000901', '00000000-0000-0000-0000-000000000091', 'Örnek: yalnız 2025')$q$);
-select pg_temp.same('p524 a note goes to a job of its own Brain only, to the job''s first task, with words of at most 2,000 characters',
+select pg_temp.same('p554 a note goes to a job of its own Brain only, to the job''s first task, with words of at most 2,000 characters',
   pg_temp.must_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000b',
     $q$insert into job_note (brain_id, job_id, person_id, body) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000901', '00000000-0000-0000-0000-000000000091', 'Örnek')$q$) || ' ' ||
   pg_temp.must_fail('x', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000b',
@@ -3185,11 +3312,11 @@ select set_config('hq.all_brains', 'on', true) as _;
 insert into job_note (brain_id, job_id, person_id, body) values
   ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000901', '00000000-0000-0000-0000-000000000091', 'Örnek: bir not');
 select set_config('hq.all_brains', 'off', true) as _;
-select pg_temp.same('p525 a Brain reads its own job notes and no other Brain''s; a note is never changed or deleted by the access service',
+select pg_temp.same('p555 a Brain reads its own job notes and no other Brain''s; a note is never changed or deleted by the access service',
   pg_temp.own_rows('job_note') || ' ' ||
   pg_temp.all_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[$q$update job_note set body = 'Örnek'$q$, 'delete from job_note']),
   '0 1 0 x: ok');
-select pg_temp.same('p526 the record service and a share link read no job notes; the erase right reads and deletes them',
+select pg_temp.same('p556 the record service and a share link read no job notes; the erase right reads and deletes them',
   pg_temp.no_access('x', 'job_note') || ' ' || pg_temp.maint_works('x', 'job_note', 1), 'x: ok x: ok');
 rollback to savepoint probe_i1;
 
@@ -3209,7 +3336,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_type, change_set, change_set_line, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, job_note, mark, mark_undo, measure_result, output, output_claim, passage, passage_word, phase_event, record, record_part, record_seen, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_section, brain_type, change_set, change_set_line, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, job_note, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',

@@ -6,6 +6,7 @@
 // the next question goes to that Brain's slug. With one, its name stands as plain text, no menu.
 
 import { Menu } from "@base-ui/react/menu";
+import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import type { FormEvent, KeyboardEvent } from "react";
 import { brainsQuery, meQuery } from "../api/queries.js";
@@ -27,7 +28,7 @@ const KIND: Record<string, string> = {
 /** The Brains the field can ask: every Brain listed that is not archived. */
 export function useAskable() {
   const brains = useQuery(brainsQuery).data?.brains ?? [];
-  return brains.filter((b) => b.state !== "archived");
+  return brains.filter((b) => !isClosedLife(b.life));
 }
 
 /** The name of the Brain asked: from the list, else GET me's own Brain. */

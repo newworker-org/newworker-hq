@@ -1,0 +1,45 @@
+# Packages: the starting numbers of a Brain's package (migration 0038).
+# A customer's package row holds what they signed; these are only where a founder starts from.
+#
+# PLACEHOLDERS. Every number below is a placeholder until the owner sets it. None is a price we offer or
+# a number a customer has signed. "placeholder: true" says so; the owner sets it to false once a package's
+# numbers are real.
+#
+# Money in dollars a UTC calendar month. storage_bytes in decimal bytes (50 GB = 50000000000).
+# seats, teams and rounds: empty (~) means no limit is written.
+#
+# default_storage_bytes: the storage of a Brain with no package (a prospect's). It must equal
+# STORAGE_ALLOWANCE_BYTES in packages/contracts (a test holds them equal).
+# own: the package "pnpm db:seed" gives our own Brain when it has none.
+
+default_storage_bytes: 50000000000
+own: house
+
+packages:
+  house:
+    placeholder: true
+    month_usd: 150
+    per_team_usd: ~
+    ask_reserve_usd: 10
+    storage_bytes: 50000000000
+    seats: ~
+    teams: ~
+    rounds: ~
+  deneme:
+    placeholder: true
+    month_usd: 20
+    per_team_usd: 10
+    ask_reserve_usd: 2
+    storage_bytes: 5000000000
+    seats: 3
+    teams: 1
+    rounds: 2
+  standart:
+    placeholder: true
+    month_usd: 100
+    per_team_usd: 40
+    ask_reserve_usd: 10
+    storage_bytes: 50000000000
+    seats: 10
+    teams: 3
+    rounds: 8

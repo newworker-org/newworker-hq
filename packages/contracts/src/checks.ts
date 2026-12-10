@@ -208,6 +208,25 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((last_seen_at >= opened_at))",
     "CHECK ((seen >= 1))",
   ],
+  // 0038. mirrored by brainPackage in tables.ts: money never below zero, the Ask reserve within the month, storage above
+  // zero, counts never below zero, the end after the start, a paper of 1 to 500 letters.
+  package: [
+    "CHECK (((ask_reserve_usd >= (0)::numeric) AND (ask_reserve_usd <= month_usd)))",
+    "CHECK (((char_length(paper) >= 1) AND (char_length(paper) <= 500)))",
+    "CHECK (((month_usd >= (0)::numeric) AND (month_usd < 'Infinity'::numeric)))",
+    "CHECK (((per_team_usd >= (0)::numeric) AND (per_team_usd < 'Infinity'::numeric)))",
+    "CHECK ((ends_on > starts_on))",
+    "CHECK ((rounds >= 0))",
+    "CHECK ((seats >= 0))",
+    "CHECK ((storage_bytes > 0))",
+    "CHECK ((teams >= 0))",
+  ],
+  // 0038. mirrored by packageLift in tables.ts: above zero, the first day of a month, a reason of 1 to 500 letters.
+  package_lift: [
+    "CHECK (((amount_usd > (0)::numeric) AND (amount_usd < 'Infinity'::numeric)))",
+    "CHECK (((char_length(btrim(reason)) >= 1) AND (char_length(btrim(reason)) <= 500)))",
+    "CHECK ((EXTRACT(day FROM month) = (1)::numeric))",
+  ],
   // 0006. mirrored by examMarkProblems(): a mark names who gave it and when
   exam_mark: [
     "CHECK ((((marked_by IS NULL) = (marked_at IS NULL)) AND ((mark IS NULL) OR (marked_by IS NOT NULL))))",
@@ -240,6 +259,14 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((card IS NULL) OR (jsonb_typeof(card) = 'object'::text)))",
     "CHECK (((kind <> 'own'::text) OR (phase IS NULL)))",
     "CHECK (((kind <> 'own'::text) OR (pack IS NULL)))",
+    // 0039. mirrored by brain.sections_version: from 1 up
+    "CHECK ((sections_version >= 1))",
+    // 0037. mirrored by brainProblems in tables.ts: the erase day exactly while to_be_deleted, a copy's
+    // end only on a copy, a copy never of itself, our own Brain only active or paused
+    "CHECK (((life = 'to_be_deleted'::text) = (delete_after IS NOT NULL)))",
+    "CHECK (((copy_ends_on IS NULL) OR (copy_of IS NOT NULL)))",
+    "CHECK ((copy_of IS DISTINCT FROM id))",
+    "CHECK (((kind <> 'own'::text) OR (life = ANY (ARRAY['active'::text, 'paused'::text]))))",
   ],
   // 0016. mirrored by thingType in tables.ts: every word is filled in
   thing_type: [
@@ -254,7 +281,17 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
     "CHECK (((sensitivity_stated >= 1) AND (sensitivity_stated <= 4)))",
   ],
-  section: ["CHECK (((sensitivity_floor >= 1) AND (sensitivity_floor <= 4)))"],
+  // 0039. mirrored by section in tables.ts and scripts/lib/config.ts: a grey only for a section that is ours only
+  section: [
+    "CHECK (((sensitivity_floor >= 1) AND (sensitivity_floor <= 4)))",
+    "CHECK (((char_length(definition) >= 1) AND (char_length(definition) <= 2000)))",
+    "CHECK ((us_only OR (color <> ALL (ARRAY['grey-4'::text, 'grey-5'::text]))))",
+  ],
+  // 0039. mirrored by brainSection in tables.ts: a name of 1 to 60 letters, a definition of 1 to 2000
+  brain_section: [
+    "CHECK (((char_length(definition) >= 1) AND (char_length(definition) <= 2000)))",
+    "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 60)))",
+  ],
   // 0012. mirrored by recordSeen.level (1 to 4) and recordSeen.areas (never empty)
   record_seen: ["CHECK (((level >= 1) AND (level <= 4)))", "CHECK ((cardinality(areas) > 0))"],
   // mirrored by runStep.cost_usd: never below zero, and a real number (not NaN, not infinite)

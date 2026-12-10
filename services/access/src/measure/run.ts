@@ -7,6 +7,7 @@
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
+import { isClosedLife } from "@hq/contracts";
 import type { Data } from "../data/index.js";
 import type { MeasureData } from "../data/measure.js";
 import { rngOf, shuffled, sortedBy } from "../exam/random.js";
@@ -64,7 +65,7 @@ const sortedOf = (rows: { error?: string }[]) => rows.filter((r) => r.error === 
 /** What every step needs: the Brain, the loop with the measurer in it, and a way to run one item. */
 export async function start(parts: Parts, loop: LoopDeps, slug: string, say: Say) {
   const brain = await parts.data.brainBySlug(slug);
-  if (!brain || brain.state === "archived") {
+  if (!brain || isClosedLife(brain.life)) {
     say(`There is no open Brain "${slug}".`);
     return null;
   }

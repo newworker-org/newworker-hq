@@ -24,7 +24,7 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 | `POST /api/sign-out` | `200 { next }`. The HQ session is ended. `next` is an address the screen must go to right after, or empty. In production it is Cloudflare's own sign-out address, because Cloudflare keeps a session of its own | none but `403 cross_site` |
 | `GET /api/brains` | `200 { brains: BrainCard[] }`, our own Brain first, then by name in Turkish order. Archived Brains are listed too, with their state | `401` |
 | `GET /api/brains/:slug` | `200 { brain: BrainCard, summary, sections: SectionCount[] }` | `401`, `404 not_found` |
-| `POST /api/brains` with `{ name, kind, state?, sector? }` | `201 { brain: BrainCard }`. `kind` is `company` or `sector`. With no `state`, a company Brain starts as `target` and a sector Brain as `sector`. A company Brain takes `target`, `prospect`, `customer` or `archived`; a sector Brain takes `sector` or `archived`. Anything else, `ours` included, is `400 bad_request`: there is one own Brain, made by the seed. The slug is made from the name, with Turkish letters folded | `400 bad_request`, `401`, `409 slug_taken` |
+| `POST /api/brains` with `{ name, kind, state?, sector? }` | `201 { brain: BrainCard }`. `kind` is `company` or `sector`. With no `state`, a company Brain starts as `target` and a sector Brain as `sector`. A company Brain takes `target`, `prospect` or `customer`; a sector Brain takes `sector` (since 0037 a Brain is archived with `POST archive`, never made archived). Anything else, `ours` included, is `400 bad_request`: there is one own Brain, made by the seed. The slug is made from the name, with Turkish letters folded | `400 bad_request`, `401`, `409 slug_taken` |
 | `GET /api/live?after=<cursor>` | `200 { steps: LiveStep[], cursor, reset }`. The screen asks again every second with the cursor it got. With no cursor, the latest 50 steps. With a cursor, the steps after it; the steps up to 500 numbers behind it come again only when a step was saved late among them. At most 1,000 steps in one answer, oldest first. `reset: true` means the answer is the latest 50 steps, as with no cursor, and the screen replaces its whole list: the step the cursor names is gone or is another step (the database was made again or restored), or the cursor is above every step. See `events.md` | `400 bad_request`: a cursor that is not one the service makes, or `after` given twice. `401` |
 | `GET /api/live/today` | `200 { day, lines }`. `day` is today in Europe/Istanbul; `lines` counts the steps written since it began. The strip asks on load and again when the day changes, and adds the new steps it sees in between | `401` |
 | `GET /api/month` | `200 { month, spent_usd, cap_usd }`. `month` is `YYYY-MM`, the month the caps count (the money wrapper's month window). `spent_usd` is the sum of `run_step.cost_usd` of the steps written in that month, never `task.spent_usd` or `task.held_usd` (`events.md`, Money rule 7). `cap_usd` is the `budget` row `month`, or `null` when there is none. Money is a number, as in `LiveStep.cost_usd`. Since v1 Analiz reads it: the top bar and the strip no longer show money (`events.md`, Money rule 7) | `401` |
@@ -83,7 +83,7 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 ## Phase 3: the Map and the frame (migration 0015)
 
 **Rules.** Each path starts with `/api/brains/:slug/`. A Brain you may not see answers `404 not_found`. Every call can answer `401`. Both are reads: no new error codes.
-- **Phase.** `Phase` is `P0`, `P1`, `P2`, `P3`, `P4` or `P5`. Screen words: P0 Bulundu, P1 Görüşüldü, P2 Açıldı, P3 Yükleniyor, P4 Sınanıyor, P5 Çalışıyor. A public Brain is P0 or P1; a customer's Brain is P2 to P5. Our own Brain has `null`. A new Brain starts with the phase its state gives: target P0, prospect P1, customer P3, sector P0, archived `null`.
+- **Phase.** `Phase` is `P0`, `P1`, `P2`, `P3`, `P4` or `P5`. Screen words: P0 Bulundu, P1 Görüşüldü, P2 Açıldı, P3 Yükleniyor, P4 Sınanıyor, P5 Çalışıyor. A public Brain is P0 or P1; a customer's Brain is P2 to P5. Our own Brain has `null`. A new Brain starts with the phase its state gives: target P0, prospect P1, customer P3, sector P0.
 - **The Map needs no new knowledge table.** A section is an area, a thing is a hub, the claims whose `about_id` is a thing are its bilgi, and `relation` claims are the ties between things.
 - **Ids, names and counts only.** The Map carries no claim text, and of a question only its short `label`, never its `body`.
 - **Only live.** Every count counts claims in the state `live`. A thing merged into another (`merged_into` set) is left out, with its ties; its claims are not moved onto the thing it was merged into.
@@ -257,7 +257,12 @@ The prospect's page `/p/<token>` asks for the code, then shows the report, the M
 
 | Call | Success | Refusals |
 |---|---|---|
-| `POST archive` | `200 { brain: BrainCard }`: sets `state = archived`, keeps its `phase`, stops its queued and waiting tasks (`stopped`, with the reason `brain archived` in `handover`), and its links stop reading at once. Calling it again answers `200` with the same card | `404`. `403 not_allowed` (our own Brain cannot be archived) |
+| `POST archive` | `200 { brain: BrainCard }`: sets `life = archived` (migration 0037; before it, `state = archived`), keeps its `state` and `phase`, stops its queued and waiting tasks (`stopped`, with the reason `brain archived` in `handover`), and its links stop reading at once. Calling it again answers `200` with the same card | `404`. `403 not_allowed` (our own Brain cannot be archived) |
+| `POST pause` (0037, Duraklat) | `200 { brain: BrainCard }` with `life = paused`. The loop takes none of its tasks; they stay queued and run again on resume. It can still be read and asked, and its links still read. One audit line `brain.pause`. Our own Brain may pause. Calling it again answers `200` and writes nothing | `404`. `409 not_allowed` (the Brain is archived or to be deleted) |
+| `POST resume` (0037) | `200 { brain: BrainCard }` with `life = active`. One audit line `brain.resume`. Again: `200`, nothing written | `404`. `409 not_allowed` (the Brain is not paused) |
+| `POST unarchive` (0037) | `200 { brain: BrainCard }` with `life = active`; its stopped tasks stay stopped. One audit line `brain.unarchive`. Again: `200`, nothing written | `404`. `409 not_allowed` (the Brain is not archived) |
+
+**A Brain's life (migration 0037).** `BrainCard.life` is `active`, `paused`, `archived` or `to_be_deleted`. A closed Brain (archived or to be deleted) is read only, and every write that names it answers `409 brain_archived`. `state` no longer takes `archived`: it says only what the Brain is (ours, target, prospect, customer, sector). The moves the database allows: active and paused both ways, active or paused to archived, archived to active, archived and to be deleted both ways. Our own Brain is only ever active or paused. No call moves a Brain to `to_be_deleted` yet (the danger zone, a later task).
 
 Destroy and Copy out stay out of v1.
 
@@ -427,6 +432,36 @@ Contract PR 4, written by task C13. The owner's yes: esad, 8 Dec 2026, "yes on t
 |---|---|---|
 | `approve` with `points_at.type = 'report'` and `payload { report_id }` (`roomReportPayload`; W6 need 6) | `approve`, `dismiss` | approve: the room report is frozen (`frozen = true`), then `p0-dis-beyin` is ticked by the system. A linked fact that is no longer room-safe makes the database refuse the freeze: `409 room_report_stale`, and the item stays open. dismiss: the report stays unfrozen and is never given to a link; no reason is asked |
 | `approve` with `points_at.type = 'record'` (`points_at.id` is the round's most cited record of that host) and `payload { site: <host> }` (`siteItemPayload`; R4), title "Bu site bu şirketin mi?" | `approve`, `dismiss` | approve: the card's `Web sitesi` field is written with the host and state `confirmed`, so the site's facts count as given. dismiss: nothing changes; the site stays unconfirmed and no second item is made for that host. Made by `research-close` once a round at most, for the one unconfirmed host most cited by its sample, when the card has no `Web sitesi` |
+
+## A Brain's sections (contract yes line 15; migration 0039; tasks S3-02, S3-03)
+
+Each Brain keeps the letters of its kind. A letter never changes, and a section is never added or taken away. A Brain may give each section its own name, colour and definition. What it does not change stays as the kind says (`section`, from `config/sections.yaml` and Kurallar). A colour is a token name: `data-1` to `data-6`. The kind's colours are token names too (a section that is ours only may be `grey-4` or `grey-5`). The shapes are `brainSectionsReply`, `brainSectionBody` and `brainSectionReply` in `packages/contracts/src/api.ts`.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET sections` | `200 { sections_version, sections }`: every section of the Brain's kind, in screen order. Each line has the letter, `us_only`, `pos`, the `name`, `color` and `definition` the Brain uses, the kind's own three in `default`, and in `own` which of the three the Brain changed | `404` |
+| `PATCH sections/:code` with any of `{ name, color, definition }` | `200 { sections_version, section }`. Writes the Brain's own values. A field left out keeps what it has; `null` takes it back to the kind's. A value equal to the kind's is not kept. One `audit` line `brain.section` with `{ code, name, color, definition }`, each a boolean: was it sent. A definition that changes raises `sections_version` by one; a name or a colour does not, because it moves nothing | `400 bad_request` (a colour that is not `data-1` to `data-6`, an empty name, a name over 60 or a definition over 2000 characters, or nothing sent). `403 not_allowed` (only founder and engineer). `404` (no such Brain, or a letter its kind does not have). `409 brain_archived` |
+| `POST sections/:code/reset` | `200 { sections_version, section }`: the section is as its kind says again. One `audit` line `brain.section_reset` with `{ code }`. If the definition was the Brain's own, `sections_version` goes up by one | `403 not_allowed`. `404`. `409 brain_archived` |
+
+`GET /api/brains/:slug` (`sections`), the Map (`GET map`) and a share link's Map show the Brain's own names and colours. `color` there is now a token name, not hex. The screen did not read it.
+
+## A Brain's package (migration 0038; sitting 3, tasks S3-10 and S3-11)
+
+The owner's yes: contract lines 16 and 21 of 10 Dec 2026. The shapes are in `packages/contracts/src/api.ts` (`packageReply`, `packageBody`, `liftBody`, `liftReply`). The tables are in `data.md`, "A Brain's package".
+
+A package is what a customer signed: a work allowance a month, an allowance per team, a small reserve that keeps Ask answering, storage, seats, teams and research rounds, a start and an end, and the paper it comes from. A Brain has at most one open package. A Brain with none (a prospect's) runs on the house numbers, and its storage is the default, 50 GB (`STORAGE_ALLOWANCE_BYTES`, the same number as `default_storage_bytes` in `config/packages.yaml`). Money is in dollars. A month is a UTC calendar month.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET package` | `200 { package, storage_bytes, month, lifts }`: the open package or null, the storage in force (the package's, or the default), the first day of this UTC month, and this month's lifts, oldest first | `404` |
+| `PUT package` with `{ month_usd, storage_bytes, ask_reserve_usd?, per_team_usd?, seats?, teams?, rounds?, starts_on?, paper? }` (founders only) | `200`, the same reply as `GET package`. The new package is open from `starts_on` (today, UTC, when left out). It takes effect at once, so `starts_on` is today or earlier. The open one, if any, ends on that day in the same transaction. One `audit` line `package.set` with `{ package, closed }` (ids only) | `400 bad_request` (a bad field; an Ask reserve over the month; a start after today, UTC; a start on or before the open package's start). `403 not_allowed` (not a founder). `404` |
+| `POST package/lifts` with `{ amount_usd, reason }` (founders only) | `201 { lift }`: a lift of the work allowance for this UTC month. The reason is one line, 1 to 500 letters. One `audit` line `package.lift` with `{ lift, month, amount_usd }` | `400 bad_request` (an amount of 0 or less, no reason). `403 not_allowed`. `404` |
+
+**Money (C10).** `GET package` and `PUT package` send `month_usd`, `per_team_usd`, `ask_reserve_usd` and each lift's `amount_usd` only to a role that sees money (`founder`, `engineer`). Any other role gets `null` in them.
+
+**Storage follows the package.** `GET storage` answers the package's `storage_bytes` as `allowance_bytes`, and its `level` is worked out on it. `POST files`, `POST uploads` and `POST uploads/:id/finish` refuse a file past the package's storage with `409 storage_full`, as they did at 50 GB. A Brain with no package keeps the 50 GB default.
+
+Not built yet: the money wrapper does not read the package's month, per-team allowance, Ask reserve or lifts. Tasks wait at a limit from task S3-13 on. Seats, teams and rounds are stored and shown, not enforced.
 
 ## Later phases
 
