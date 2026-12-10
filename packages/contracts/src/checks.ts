@@ -184,6 +184,18 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   ],
   // 0006. mirrored by examRun.score: never below zero, and a real number
   exam_run: ["CHECK (((score >= (0)::numeric) AND (score < 'Infinity'::numeric)))"],
+  // 0032. mirrored by measureResult in tables.ts: a set name of 1 to 200 letters, counts an object, cost and time never below
+  // zero. The three rules across columns (a hand run names its person, a verdict names what it weighed, the end is not
+  // before the start) are written by the measuring command and held here by the database.
+  measure_result: [
+    "CHECK (((char_length(set_name) >= 1) AND (char_length(set_name) <= 200)))",
+    "CHECK (((cost_usd >= (0)::numeric) AND (cost_usd < 'Infinity'::numeric)))",
+    "CHECK (((seconds >= (0)::numeric) AND (seconds < 'Infinity'::numeric)))",
+    "CHECK (((started_how <> 'hand'::text) OR (started_by IS NOT NULL)))",
+    "CHECK (((verdict IS NULL) OR (compared_to IS NOT NULL)))",
+    "CHECK ((ended_at >= started_at))",
+    "CHECK ((jsonb_typeof(counts) = 'object'::text))",
+  ],
   // 0006. mirrored by examMarkProblems(): a mark names who gave it and when
   exam_mark: [
     "CHECK ((((marked_by IS NULL) = (marked_at IS NULL)) AND ((mark IS NULL) OR (marked_by IS NOT NULL))))",

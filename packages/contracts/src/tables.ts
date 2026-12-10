@@ -47,6 +47,9 @@ import {
   FLAG_REASONS,
   GOLD_CASE_STATES,
   MARK_KINDS,
+  MEASURE_KINDS,
+  MEASURE_STARTS,
+  MEASURE_VERDICTS,
   OUTPUT_STATES,
   PERSON_ROLES,
   PHASE_EVENT_KINDS,
@@ -873,6 +876,30 @@ export const examRun = z.object({
   score: numeric.pipe(z.number().nonnegative()).nullable(),
 });
 
+/**
+ * 0032. One result of one measure (page 2: measuring). `counts` holds what the measure counted, under keys of its own.
+ * `compared_to` is the earlier result it was weighed against, and `verdict` what the keep rule said. A hand run names
+ * its person. Added only. Sealed.
+ */
+export const measureResult = z.object({
+  id: uuid,
+  brain_id: uuid,
+  kind: z.enum(MEASURE_KINDS),
+  set_name: text.min(1).max(200),
+  code_version: text,
+  config_version: text,
+  counts: jsonObject,
+  cost_usd: numeric.pipe(z.number().nonnegative()),
+  seconds: numeric.pipe(z.number().nonnegative()),
+  started_how: z.enum(MEASURE_STARTS),
+  started_by: uuid.nullable(),
+  started_at: timestamp,
+  ended_at: timestamp,
+  compared_to: uuid.nullable(),
+  verdict: z.enum(MEASURE_VERDICTS).nullable(),
+  created_at: timestamp,
+});
+
 /** One question's mark in one run. Empty until a person gives it. */
 export const examMark = z.object({
   id: uuid,
@@ -1273,6 +1300,7 @@ export const tables = {
   ask_back_choice: askBackChoice,
   exam_question: examQuestion,
   exam_run: examRun,
+  measure_result: measureResult,
   exam_mark: examMark,
 } as const;
 

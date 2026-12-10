@@ -125,6 +125,24 @@ export const CHANGE_SET_STATES = [
 export const CHANGE_LINE_ACTIONS = ["retire", "replace"] as const;
 export const CHANGE_LINE_STATES = ["waiting", "applied", "undone"] as const;
 export const GOLD_CASE_STATES = ["active", "retired"] as const;
+/** 0032. What kind of measure a result row is (page 2: measuring). */
+export const MEASURE_KINDS = [
+  "exam",
+  "quick",
+  "full",
+  "maker",
+  "search",
+  "reading",
+  "safety",
+  "freshness",
+  "files",
+  "research",
+  "team",
+] as const;
+/** 0032. What started a measure: a person by hand, a change that can alter answers, or the schedule. */
+export const MEASURE_STARTS = ["hand", "change", "schedule"] as const;
+/** 0032. What the keep rule said when a result was weighed against an earlier one. */
+export const MEASURE_VERDICTS = ["keep", "drop", "needs_yes"] as const;
 /** 0017. What a report is about: the whole Brain, a group (a type) or one thing. */
 export const REPORT_SCOPES = ["brain", "group", "thing", "batch"] as const;
 /** 0017. What a worker makes that is not a report. Only the deck in v1. */
@@ -535,6 +553,9 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "report.scope": REPORT_SCOPES,
   "gold_case.reason": REJECT_REASONS,
   "gold_case.state": GOLD_CASE_STATES,
+  "measure_result.kind": MEASURE_KINDS,
+  "measure_result.started_how": MEASURE_STARTS,
+  "measure_result.verdict": MEASURE_VERDICTS,
   "change_set.kind": CHANGE_SET_KINDS,
   "change_set.state": CHANGE_SET_STATES,
   "change_set_line.action": CHANGE_LINE_ACTIONS,
