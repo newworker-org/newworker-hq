@@ -61,10 +61,11 @@ export type BrainSpend = {
 };
 
 /**
- * A Brain's calendar month (ruling P42): [from, to) in the month's time zone, and its first day as
- * YYYY-MM-01, which is how package_lift names the month it lifts.
+ * A Brain's calendar month (ruling P42): [from, to) in the month's time zone, its first day as
+ * YYYY-MM-01 (how package_lift names the month it lifts), and today's date there (which package
+ * is in force).
  */
-export type BrainMonth = { from: Date; to: Date; firstDay: string };
+export type BrainMonth = { from: Date; to: Date; firstDay: string; today: string };
 
 /** Everything the wrapper needs to decide before a call, read in one piece of work. */
 export type MoneyPlan = {
@@ -219,11 +220,21 @@ export async function brainSpend(
               where l.brain_id = p.brain_id and l.month = $2::date)::text as lift,
             ((select coalesce(sum(s.cost_usd), 0) from run_step s
                where s.brain_id = p.brain_id and s.at >= $3 and s.at < $4)
-             + (select coalesce(sum(t.held_usd), 0) from task t
-                 where t.brain_id = p.brain_id and t.held_usd > 0))::text as spent
+             -- Holds as the house month counts them (monthMoneySql): a hold kept for a billed call
+             -- with no step counts only in the month of its audit line.
+             + (select coalesce(sum(greatest(t.held_usd - coalesce(
+                         (select sum(coalesce(a.detail->>'kept_usd', a.detail->>'held_usd')::numeric)
+                            from audit a
+                           where a.action = $6 and a.object = 'task:' || t.id::text
+                             and not (a.at >= $3 and a.at < $4)), 0), 0)), 0)
+                  from task t where t.brain_id = p.brain_id and t.held_usd > 0))::text as spent
        from package p
-      where p.brain_id = $1 and p.ends_on is null and p.starts_on <= $2::date`,
-    [brainId, month.firstDay, month.from, month.to],
+      -- The package in force today: a new package that starts later this month leaves the old one
+      -- open until then (setPackage closes it on the new start).
+      where p.brain_id = $1 and p.starts_on <= $5::date and (p.ends_on is null or p.ends_on > $5::date)
+      order by p.starts_on desc
+      limit 1`,
+    [brainId, month.firstDay, month.from, month.to, month.today, UNRECORDED],
   );
   const row = rows[0];
   if (!row) return null;

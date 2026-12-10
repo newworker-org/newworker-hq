@@ -20,6 +20,7 @@ describe("a Brain's month", () => {
       from: new Date("2026-10-31T21:00:00Z"),
       to: new Date("2026-11-30T21:00:00Z"),
       firstDay: "2026-11-01",
+      today: "2026-11-27",
     });
   });
 

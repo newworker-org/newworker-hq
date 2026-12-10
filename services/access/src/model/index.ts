@@ -70,7 +70,6 @@
 
 import { ROUTING_JOBS, type RoutingJob } from "@hq/contracts";
 import {
-  type BrainMonth,
   type Data,
   type Hold,
   type MonthWindow,
@@ -85,6 +84,7 @@ import {
 } from "../data/index.js";
 import type { RoundRoot } from "../data/rounds.js";
 import type { Cards, Clock, WorkerCard } from "../platform/types.js";
+import { brainMonthOf } from "./brain-month.js";
 import { MaskFull, maskRequest, unmaskReply } from "./mask.js";
 import {
   attoToUsd,
@@ -293,59 +293,13 @@ export function monthWindow(at: Date): MonthWindow {
   return { from, to };
 }
 
+export { brainMonthOf } from "./brain-month.js";
+
 /** The worker that answers Ask (src/work/ask-runner.ts). Its calls may use the Brain's Ask reserve. */
 export const ASK_WORKER = "answerer";
 
 /** What Ask says when the Brain's month and its reserve are both used up (ruling P41). */
 export const ASK_RESERVE_WORDS = "Bu ay soru hakkı doldu";
-
-/**
- * A Brain's calendar month (ruling P42) in a named time zone (config/packages.yaml,
- * month_time_zone): from midnight on the 1st to midnight on the 1st of the next month, there.
- * The house month (monthOf) stays the UTC month.
- */
-export function brainMonthOf(at: Date, zone: string): BrainMonth {
-  const parts = (d: Date) => {
-    const p = new Intl.DateTimeFormat("en-CA", {
-      timeZone: zone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(d);
-    const n = (t: string) => Number(p.find((x) => x.type === t)?.value);
-    return {
-      y: n("year"),
-      m: n("month"),
-      d: n("day"),
-      h: n("hour"),
-      mi: n("minute"),
-      s: n("second"),
-    };
-  };
-  // The moment the zone's clock reads y-m-01 00:00: start from that clock time read as UTC, then
-  // take away the zone's offset at that moment (twice, for a turn of the clock near midnight).
-  const midnight = (y: number, m: number): Date => {
-    const wall = Date.UTC(y, m - 1, 1);
-    let guess = wall;
-    for (let i = 0; i < 2; i++) {
-      const q = parts(new Date(guess));
-      const offset = Date.UTC(q.y, q.m - 1, q.d, q.h, q.mi, q.s) - guess;
-      guess = wall - offset;
-    }
-    return new Date(guess);
-  };
-  const { y, m } = parts(at);
-  const next = m === 12 ? { y: y + 1, m: 1 } : { y, m: m + 1 };
-  return {
-    from: midnight(y, m),
-    to: midnight(next.y, next.m),
-    firstDay: `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-01`,
-  };
-}
 
 /** The day of a moment, in UTC, as YYYY-MM-DD. */
 export const dayOf = (at: Date) => at.toISOString().slice(0, 10);

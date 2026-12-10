@@ -1060,7 +1060,9 @@ describe("the Brain's month: its package, Ask's reserve and the lifts (S3-12)", 
       }),
     );
     expect([a, b].filter((x) => x?.ok)).toHaveLength(1);
-    expect([a, b].filter((x) => x && !x.ok && x.why === "cap")).toHaveLength(1);
+    expect(
+      [a, b].filter((x) => x && !x.ok && x.why === "cap" && x.cap === "brain_month"),
+    ).toHaveLength(1);
   });
 
   it("a founder's lift for this month gives the room back; a lift for another month does not", async () => {
@@ -1110,6 +1112,57 @@ describe("the Brain's month: its package, Ask's reserve and the lifts (S3-12)", 
     const refused = await zoned().ask(inBrain(brain, "ornek-reader", over));
     expect(refused).toMatchObject({ ok: false, cap: "brain_month" }); // 0.0004 + 0.000122 > 0.0005
     expect((await queueOf(over))[0]?.payload).toMatchObject({ spent_usd: "0.0004" });
+  });
+
+  it("a lift a founder gives at 22:00 UTC on 30 November is December's, the month the wrapper reads then", async () => {
+    const brain = await packaged("1", "0");
+    const founder = await addPerson(h.data, { role: "founder" });
+    const late = new Date("2026-11-30T22:00:00Z"); // 01:00 on 1 December in Istanbul
+    const lift = await h.data.addLift(
+      brain,
+      founder.id,
+      { amount_usd: 1, reason: "Örnek: ay sonu" },
+      late,
+      "Europe/Istanbul",
+    );
+    expect(lift.month).toBe("2026-12-01");
+    expect((await h.data.packageNow(brain, late, "Europe/Istanbul")).month).toBe("2026-12-01");
+    expect((await h.data.packageNow(brain, late)).month).toBe("2026-11-01"); // no zone: UTC
+  });
+
+  it("a new package that starts later this month leaves the old one in force until then", async () => {
+    const brain = await newBrain();
+    // The old package closes on the new one's start (setPackage); the clock is 27 November.
+    await asOwner(
+      `insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on, ends_on)
+       values ($1, 0.0003, 0, 1000000000, '2026-01-01', '2026-11-28')`,
+      [brain],
+      true,
+    );
+    await asOwner(
+      `insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on)
+       values ($1, 1000, 0, 1000000000, '2026-11-28')`,
+      [brain],
+      true,
+    );
+    fake.count = 10;
+    fake.usage = { input_tokens: 150, output_tokens: 0 };
+    expect(
+      (await zoned().ask(inBrain(brain, "ornek-reader", await newTask({ brainId: brain })))).ok,
+    ).toBe(true);
+    const refused = await zoned().ask(
+      inBrain(brain, "ornek-reader", await newTask({ brainId: brain })),
+    );
+    expect(refused).toMatchObject({ ok: false, cap: "brain_month" });
+    h.clock.move(2 * 24 * 3600 * 1000); // 29 November: the new package is in force
+    try {
+      const next = await zoned().ask(
+        inBrain(brain, "ornek-reader", await newTask({ brainId: brain })),
+      );
+      expect(next.ok ? "ok" : next.reason).toBe("ok");
+    } finally {
+      h.clock.move(-2 * 24 * 3600 * 1000); // the tests after this one read 27 November
+    }
   });
 
   it("a Brain with no package has no month of its own: only the house month", async () => {

@@ -276,6 +276,7 @@ export function workerPlatform(options: {
   pool?: DbPool;
   guestPool?: DbPool;
   teams?: Team[];
+  monthZone?: string;
 }): Platform {
   const log = options.log ?? ((line: string) => console.log(line));
   const guestDb =
@@ -295,5 +296,6 @@ export function workerPlatform(options: {
     neverLoad: NEVER_LOAD_LIST,
     log,
     ...(options.teams ? { teams: options.teams } : {}),
+    ...(options.monthZone ? { monthZone: options.monthZone } : {}),
   };
 }

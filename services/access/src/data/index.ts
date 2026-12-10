@@ -810,17 +810,19 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     // ---------- a Brain's package and its lifts (migration 0038) ----------
     /** GET package: the open package, the storage in force, this UTC month and its lifts. */
-    packageNow: (brainId: string, now: Date) => work(pool, (tx) => packageNow(tx, brainId, now)),
+    packageNow: (brainId: string, now: Date, zone?: string) =>
+      work(pool, (tx) => packageNow(tx, brainId, now, zone)),
     /** PUT package: a new open package; the old one closes in the same transaction. One audit line. */
     setPackage: (brainId: string, personId: string, next: NewPackage) =>
       work(pool, (tx) => setPackage(tx, brainId, personId, next)),
-    /** POST package/lifts: a lift for this UTC month. One audit line. */
+    /** POST package/lifts: a lift for this month of the Brain (zone: month_time_zone). One audit line. */
     addLift: (
       brainId: string,
       personId: string,
       lift: { amount_usd: number; reason: string },
       now: Date,
-    ) => work(pool, (tx) => addLift(tx, brainId, personId, lift, now)),
+      zone?: string,
+    ) => work(pool, (tx) => addLift(tx, brainId, personId, lift, now, zone)),
 
     // ---------- teams (C6) ----------
     /** GET /api/teams: each team's tasks working, waiting for a person and stopped (data/teams.ts). */

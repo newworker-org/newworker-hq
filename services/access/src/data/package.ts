@@ -2,6 +2,7 @@
 // id and works inside inBrain: both tables are sealed. Parameters only.
 
 import { STORAGE_ALLOWANCE_BYTES } from "@hq/contracts";
+import { brainMonthOf } from "../model/brain-month.js";
 import { writeAudit } from "./audit.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -50,8 +51,11 @@ const PACKAGE_COLUMNS = `id::text, month_usd::float8 as month_usd, per_team_usd:
 const LIFT_COLUMNS = `id::text, month::text as month, amount_usd::float8 as amount_usd, reason,
   created_by::text as created_by, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as created_at`;
 
-/** The first day of the UTC calendar month of `now`, as YYYY-MM-DD. */
-export const monthOf = (now: Date): string => `${now.toISOString().slice(0, 7)}-01`;
+/**
+ * The first day of the Brain's calendar month of `now`, as YYYY-MM-DD, in the zone of
+ * config/packages.yaml (month_time_zone; ruling P42). The money wrapper reads lifts by the same day.
+ */
+export const monthOf = (now: Date, zone = "UTC"): string => brainMonthOf(now, zone).firstDay;
 
 /** The Brain's open package, or null. Call inside a transaction. */
 async function openPackageIn(tx: Tx, brainId: string): Promise<PackageRow | null> {
@@ -80,8 +84,8 @@ export const monthLifts = (tx: Tx, brainId: string, month: string) =>
   );
 
 /** The package and this month's lifts, as GET package answers. */
-export async function packageNow(tx: Tx, brainId: string, now: Date) {
-  const month = monthOf(now);
+export async function packageNow(tx: Tx, brainId: string, now: Date, zone?: string) {
+  const month = monthOf(now, zone);
   const open = await openPackage(tx, brainId);
   return {
     package: open,
@@ -142,19 +146,20 @@ export async function setPackage(
   });
 }
 
-/** A lift for the UTC month of `now`. One audit line, `package.lift`. */
+/** A lift for the Brain's month of `now` (monthOf). One audit line, `package.lift`. */
 export async function addLift(
   tx: Tx,
   brainId: string,
   personId: string,
   lift: { amount_usd: number; reason: string },
   now: Date,
+  zone?: string,
 ): Promise<LiftRow> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<LiftRow>(
       `insert into package_lift (brain_id, month, amount_usd, reason, created_by)
        values ($1, $2::date, $3, $4, $5) returning ${LIFT_COLUMNS}`,
-      [brainId, monthOf(now), lift.amount_usd, lift.reason, personId],
+      [brainId, monthOf(now, zone), lift.amount_usd, lift.reason, personId],
     );
     const row = rows[0];
     if (row === undefined) throw new Error("the lift was not written");
