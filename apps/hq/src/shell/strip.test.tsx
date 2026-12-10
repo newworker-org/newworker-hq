@@ -244,3 +244,86 @@ describe("one feed for the frame", () => {
     await waitFor(() => expect(count("GET /api/live")).toBe(1));
   });
 });
+
+describe("the bottom strip: the system's pulse, the teams of the view, this place's numbers (W2.1)", () => {
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const teamLine = (i: number, rest = {}) => ({
+    key: `t${i}`,
+    mark: "OR",
+    name: `Örnek ekip ${i}`,
+    working: 0,
+    waiting_for_person: 0,
+    stopped: 0,
+    ...rest,
+  });
+  const research = {
+    key: "arastirma",
+    mark: "AR",
+    name: "Araştırma",
+    working: 1,
+    waiting_for_person: 0,
+    stopped: 0,
+  };
+  const pulse = (teams: unknown[]) => ({
+    ...signedIn,
+    "GET /api/live": [
+      200,
+      {
+        steps: [
+          sample.step(1, {
+            worker: "research-plan",
+            at: ago(0),
+            brain_slug: "ornek-lojistik",
+            brain_name: "Örnek Lojistik",
+          }),
+        ],
+        cursor: "3",
+        reset: false,
+      },
+    ],
+    "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
+    "GET /api/teams": [200, { teams }],
+    "GET /api/queues": [
+      200,
+      {
+        queues: [
+          {
+            worker: "reader",
+            queued: 14,
+            queued_since: ago(2),
+            money: 0,
+            money_since: null,
+            person: 0,
+            person_since: null,
+          },
+        ],
+      },
+    ],
+    "GET /api/jobs": [200, { jobs: [] }],
+  });
+
+  it("at the HQ: what runs, what waits with the oldest wait, our teams with their company; twelve teams fold into +6 ekip", async () => {
+    const teams = [research, ...Array.from({ length: 11 }, (_, i) => teamLine(i + 1))];
+    const { user } = await show("/brains", pulse(teams) as never);
+    await headingIs("Beyinler");
+    expect(await within(strip()).findByRole("button", { name: "Şimdi çalışanlar" })).toBeTruthy();
+    const queued = await within(strip()).findByRole("button", { name: "Sırada bekleyenler" });
+    expect(queued.textContent).toBe("14sırada · en eski 2 dk");
+    const list = await within(strip()).findByRole("list", { name: "Ekipler" });
+    expect(within(list).getByText("Araştırma · Örnek Lojistik")).toBeTruthy();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(7);
+    await user.click(within(list).getByRole("button", { name: "+6 ekip" }));
+    expect(await screen.findByRole("tab", { name: /Ekipler/, selected: true })).toBeTruthy();
+    await user.click(queued);
+    expect(await screen.findByRole("tab", { name: /Sırada/, selected: true })).toBeTruthy();
+    expect(
+      within(screen.getByRole("list", { name: "Sırada" })).getByText("14 sırada"),
+    ).toBeTruthy();
+  });
+
+  it("inside a customer's Brain no team is drawn: it has no read of its own teams yet", async () => {
+    await show("/brains/ornek-danismanlik", pulse([research]) as never);
+    await within(strip()).findByRole("button", { name: "Sırada bekleyenler" });
+    expect(within(strip()).queryByRole("list", { name: "Ekipler" })).toBeNull();
+  });
+});

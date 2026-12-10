@@ -53,6 +53,7 @@ import {
   privacyReply,
   type QueueItemKind,
   queueReply,
+  queuesReply,
   recordPagesReply,
   recordSheet,
   removeReply,
@@ -450,6 +451,8 @@ export const api = {
   },
   // The left strip's jobs: my open jobs and every open job that waits for a person (api.md, "Jobs").
   jobs: () => ask(jobsReply, "/jobs"),
+  // The bottom strip's wait: per worker, what is queued or waits for its money, and since when (api.md, "Jobs").
+  queues: () => ask(queuesReply, "/queues"),
   // Bekleyen (C7) and the clash groups. `which` keys are the contract's query names.
   queue: (which: QueueFilter = {}) => {
     const q = new URLSearchParams({ state: "open" });

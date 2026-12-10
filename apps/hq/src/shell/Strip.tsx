@@ -1,27 +1,48 @@
-// The live strip at the bottom of every page (product/specs/frame.md, "The live strip").
+// The live strip at the bottom of every page (product/specs/frame.md, "The live strip"; the work area's
+// bottom edge, designs/work-area.md parts 2, 9.4 and 11a.2: the system's pulse).
 //   left    a square: grey and hard-blinking while something runs, hollow and still when quiet.
 //           It is never yellow. It is also the strip's own handle: a click pins the strip open.
-//   middle  the newest line: hour, who, what, on what.
-//   right   "bugün N satır" is left out: the steps /api/live sends are the newest ones only, so
-//           a day's count cannot be made from them. It needs a count from the service (F1 report).
+//           Then the whole system: tasks working now, what waits for its turn with the oldest wait
+//           (GET /api/queues), what is stuck (GET /api/jobs, without the person's own: those are tiles
+//           on the left strip). A press on one opens its list upward. Then the newest line.
+//   middle  the teams of the view one is in (teams.ts): at the HQ ours, each with the company it
+//           works for; inside our own Brain the same teams by name. A customer's Brain has no read of
+//           its own teams yet, so none are drawn there. Six at most, then "+N ekip", which opens them all.
+//   right   this place's numbers: at the HQ the Brains, their bilgi and dosya; inside a Brain its dosya
+//           (its bilgi, bağ and boşluk and what waits are in the bar). Open clashes are left out: the only
+//           count of them is a page of GET /api/queue, a second queue read on every page.
 // New lines pop in (--nw-fast). Pointing grows the strip upward over the page into the deck
 // (Deck.tsx: Şimdi, Sırada, Sorunlar; --nw-panel), and never moves the page. Click pins it
 // (Sabit: it takes its room, 240 px, and the page shrinks); the choice is kept in this browser. Esc
 // lets go. Under 760 px the deck is a sheet from the bar to the strip. The feed asks only while the
 // tab is in view (liveFeed.tsx).
 
+import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { meQuery } from "../api/queries.js";
+import { brainsQuery, jobsQuery, meQuery, queuesQuery, teamsQuery } from "../api/queries.js";
 import { scopeSlug } from "../frame/scope.js";
 import { useView } from "../frame/View.js";
 import { workerWord } from "../ui/words.js";
-import { Deck, hour, PROBLEM_WORDS, RUNNING_MS } from "./Deck.js";
+import { age } from "../waiting/words.js";
+import {
+  Deck,
+  type DeckTab,
+  hour,
+  PROBLEM_WORDS,
+  queuedSum,
+  RUNNING_MS,
+  stuckJobs,
+  TeamMark,
+  workingNow,
+} from "./Deck.js";
+import { minutesStill } from "./jobs.js";
 import { useKeyboard } from "./keyboard.js";
 import { type LiveStep, useLiveState } from "./liveFeed.js";
 import { glide } from "./room.js";
 import { stepLine } from "./stepLine.js";
+import { type StripTeam, stripTeams, teamLabel } from "./teams.js";
 import { isWaitNote, useWait } from "./wait.js";
 import { waitingWords } from "./waitWords.js";
 import { useZone } from "./zone.js";
@@ -96,6 +117,8 @@ function useShown(): {
   steps: readonly LiveStep[] | undefined;
   only: string | undefined;
   scope: string | undefined;
+  view: "our" | "their";
+  ownSlug: string | undefined;
 } {
   const { steps } = useLiveState();
   const path = useLocation({ select: (l) => l.pathname });
@@ -108,13 +131,162 @@ function useShown(): {
       steps: only === undefined ? steps : steps?.filter((s) => s.brain_slug === only),
       only,
       scope: slug ?? undefined,
+      view,
+      ownSlug,
     }),
-    [steps, only, slug],
+    [steps, only, slug, view, ownSlug],
   );
 }
 
+const f = (n: number) => n.toLocaleString("tr-TR");
+
+/** A count on the strip that opens its list upward: the number, then its words. */
+function Pulse({
+  n,
+  words,
+  risk = false,
+  open,
+  onOpen,
+  label,
+}: {
+  n: number;
+  words: string;
+  risk?: boolean;
+  open: boolean;
+  onOpen: () => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-label={label}
+      onClick={onOpen}
+      className={`flex h-7 flex-none cursor-pointer items-center gap-1.5 px-2 whitespace-nowrap hover:bg-grey-2 aria-expanded:bg-grey-2 ${risk ? "text-risk" : "text-grey-6"}`}
+    >
+      <b className={`num font-medium ${risk ? "" : "text-paper"}`}>{f(n)}</b>
+      {words}
+    </button>
+  );
+}
+
+/** The middle: the teams of the view, six at most, then "+N ekip". */
+function Teams({
+  shown,
+  rest,
+  onMore,
+  open,
+}: {
+  shown: readonly StripTeam[];
+  rest: readonly StripTeam[];
+  onMore: () => void;
+  open: boolean;
+}) {
+  if (shown.length === 0) return null;
+  return (
+    <ul aria-label="Ekipler" className="flex min-w-0 flex-none items-center gap-4 max-bar:hidden">
+      {shown.map((team) => (
+        <li key={team.key} className="flex min-w-0 items-center gap-2 whitespace-nowrap">
+          <TeamMark team={team} />
+          <span className={team.state === "idle" ? "text-grey-5" : "text-grey-6"}>
+            {teamLabel(team)}
+          </span>
+        </li>
+      ))}
+      {rest.length > 0 && (
+        <li>
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={onMore}
+            className="flex h-7 cursor-pointer items-center px-2 whitespace-nowrap text-grey-6 hover:bg-grey-2 aria-expanded:bg-grey-2"
+          >
+            +{rest.length} ekip
+          </button>
+        </li>
+      )}
+    </ul>
+  );
+}
+
+/** The right: this place's numbers, each from its read; a number whose read has not answered is left out. */
+function Numbers({ scope }: { scope: string | undefined }) {
+  const brains = useQuery(brainsQuery).data?.brains;
+  const parts: { key: string; n: number | string; word: string }[] = [];
+  if (scope === undefined) {
+    if (brains) {
+      const live = brains.filter((b) => !isClosedLife(b.life));
+      parts.push({ key: "beyin", n: live.length, word: "Beyin" });
+      parts.push({ key: "bilgi", n: live.reduce((sum, b) => sum + b.claims, 0), word: "bilgi" });
+      if (live.some((b) => b.files !== undefined))
+        parts.push({
+          key: "dosya",
+          n: live.reduce((sum, b) => sum + (b.files ?? 0), 0),
+          word: "dosya",
+        });
+    }
+  } else {
+    const files = brains?.find((b) => b.slug === scope)?.files;
+    if (files !== undefined) parts.push({ key: "dosya", n: files, word: "dosya" });
+  }
+  if (parts.length === 0) return null;
+  return (
+    <p data-numbers="" className="flex-none whitespace-nowrap text-grey-5 max-desk:hidden">
+      {parts.map((p, i) => (
+        <span key={p.key}>
+          {i > 0 && " · "}
+          <b className="num font-medium text-paper">{typeof p.n === "number" ? f(p.n) : p.n}</b>{" "}
+          {p.word}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** The left of the strip: the system's work in three counts, each opening its list. */
+function usePulse(steps: readonly LiveStep[] | undefined) {
+  const me = useQuery(meQuery).data?.person.id;
+  const queues = useQuery(queuesQuery).data?.queues;
+  const jobs = useQuery(jobsQuery).data?.jobs;
+  const now = Date.now();
+  const stuck = jobs === undefined ? undefined : stuckJobs(jobs, now, me);
+  return {
+    queues,
+    stuck,
+    working: steps === undefined ? undefined : workingNow(steps, now).length,
+    queued: queues === undefined ? undefined : queuedSum(queues),
+    stuckFor: stuck?.[0] === undefined ? null : minutesStill(stuck[0], now),
+    now,
+  };
+}
+
+/** The teams of the view: ours at the HQ (with their companies), ours by name in our own Brain, none elsewhere. */
+function useStripTeams(
+  steps: readonly LiveStep[] | undefined,
+  scope: string | undefined,
+  ownSlug: string | undefined,
+  only: string | undefined,
+) {
+  const teams = useQuery(teamsQuery).data?.teams;
+  const atHq = scope === undefined;
+  const ours = atHq || (ownSlug !== undefined && scope === ownSlug);
+  if (!teams || !ours || only !== undefined) return { shown: [], rest: [] };
+  const now = Date.now();
+  return stripTeams(teams, steps === undefined ? [] : workingNow(steps, now), ownSlug, atHq);
+}
+
 export function Strip() {
-  const { steps, only, scope } = useShown();
+  const { steps, only, scope, view, ownSlug } = useShown();
+  const pulse = usePulse(steps);
+  const teams = useStripTeams(steps, scope, ownSlug, only);
+  const [tab, setTab] = useState<DeckTab>("now");
+  // A press on a count opens its list upward; a second press on the same count closes it.
+  const [opened, setOpened] = useState(false);
+  const openTab = (next: DeckTab) => {
+    const closing = opened && tab === next;
+    setTab(next);
+    setOpened(!closing);
+  };
   const { pin } = useKeyboard();
   const [mode, setMode] = useZone("deck");
   const pinned = mode === "pin";
@@ -127,12 +299,21 @@ export function Strip() {
   // Inside a Brain the reason is that Brain's own; in the all-Brains view it is named once.
   const wait = useWait(only, scope);
   const { running, reason } = wait;
-  const grown = pinned || pointed;
+  const grown = pinned || pointed || opened;
 
   // Esc lets go of a deck the pointer has grown. A deck kept Sabit is a choice that stays: Esc never
   // takes it back (keyboard.tsx puts pins before the panel in the Esc order).
-  const hover = pointed && !pinned;
-  useEffect(() => (hover ? pin(() => setPointed(false)) : undefined), [hover, pin]);
+  const hover = (pointed || opened) && !pinned;
+  useEffect(
+    () =>
+      hover
+        ? pin(() => {
+            setPointed(false);
+            setOpened(false);
+          })
+        : undefined,
+    [hover, pin],
+  );
 
   // Sabit and Gizli change while the deck is grown: the page above takes or gives the room over
   // --nw-panel, not in one frame (room.ts).
@@ -174,7 +355,16 @@ export function Strip() {
         } ${grown ? "h-[calc(8*var(--spacing-row)+1px)] border-t max-rail:h-auto" : "h-0"}`}
       >
         <div inert={!grown} className="h-full">
-          <Deck steps={steps ?? []} failed={failed} wait={wait} />
+          <Deck
+            steps={steps ?? []}
+            failed={failed}
+            wait={wait}
+            queues={pulse.queues}
+            stuck={pulse.stuck}
+            teams={teams.rest.length > 0 ? [...teams.shown, ...teams.rest] : undefined}
+            tab={tab}
+            onTab={setTab}
+          />
         </div>
       </div>
       <div
@@ -192,6 +382,40 @@ export function Strip() {
             className={`block size-square border border-grey-5 ${running ? "live-blink bg-grey-5" : ""}`}
           />
         </button>
+        <div className="flex flex-none items-center gap-1 max-desk:hidden">
+          {pulse.working !== undefined && (
+            <Pulse
+              n={pulse.working}
+              words="iş sürüyor"
+              label="Şimdi çalışanlar"
+              open={opened && tab === "now"}
+              onOpen={() => openTab("now")}
+            />
+          )}
+          {pulse.queued !== undefined && (
+            <Pulse
+              n={pulse.queued.n}
+              words={
+                pulse.queued.oldest === null
+                  ? "sırada"
+                  : `sırada · en eski ${age(pulse.queued.oldest, new Date(pulse.now))}`
+              }
+              label="Sırada bekleyenler"
+              open={opened && tab === "queued"}
+              onOpen={() => openTab("queued")}
+            />
+          )}
+          {pulse.stuck !== undefined && pulse.stuck.length > 0 && (
+            <Pulse
+              n={pulse.stuck.length}
+              words={`takıldı · ${pulse.stuckFor ?? 0} dk`}
+              risk
+              label="Takılan işler"
+              open={opened && tab === "stuck"}
+              onOpen={() => openTab("stuck")}
+            />
+          )}
+        </div>
         <p className="flex min-w-0 flex-1 items-center gap-3" aria-live="off">
           {reason === "offline" ? (
             <span className="text-grey-6">{waitingWords("offline")}</span>
@@ -210,6 +434,13 @@ export function Strip() {
             <span className="text-grey-5">{steps === undefined ? "" : "Henüz bir satır yok."}</span>
           )}
         </p>
+        <Teams
+          shown={teams.shown}
+          rest={teams.rest}
+          open={opened && tab === "teams"}
+          onMore={() => openTab("teams")}
+        />
+        <Numbers scope={scope} />
       </div>
     </footer>
   );
