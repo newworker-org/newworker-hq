@@ -957,8 +957,20 @@ describe("the close's take", () => {
     const brain = await newBrain();
     await plantFacts(brain);
     const id = await queueClose(brain, await newRoot(brain));
-    await owner("update brain set state = 'archived' where id = $1", [brain]);
-    expect((await run(id)).state).toBe("done");
+    // The loop takes no task of an archived Brain (T6), so the Brain is archived while the close runs.
+    const archiving: LoopDeps = {
+      ...deps(),
+      data: {
+        ...data,
+        takeTask: async (input) => {
+          const taken = await data.takeTask(input);
+          await owner("update brain set state = 'archived' where id = $1", [brain]);
+          return taken;
+        },
+      },
+    };
+    const r = await tick(archiving, id, { rounds: false });
+    expect(r.kind === "ran" ? r.state : r.kind).toBe("done");
     expect((await taskOf(id))?.handover).toMatch(/archived or not a company Brain/);
   });
 
