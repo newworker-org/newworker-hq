@@ -9,7 +9,7 @@ import { Button } from "./Button.js";
 
 export type ToastNews = { line: string; action?: { label: string; run: () => void } };
 
-let now: (ToastNews & { at: number }) | null = null;
+let now: (ToastNews & { at: number; closing?: boolean }) | null = null;
 const listeners = new Set<() => void>();
 const tell = () => {
   for (const listener of listeners) listener();
@@ -20,7 +20,13 @@ export const toasts = {
     now = { ...news, at: Date.now() };
     tell();
   },
+  /** Closes in 180: marked closing, gone when its fade ends (see ToastLayer). */
   clear() {
+    if (!now) return;
+    now = { ...now, closing: true };
+    tell();
+  },
+  remove() {
     now = null;
     tell();
   },
@@ -35,8 +41,12 @@ export const toasts = {
 export function ToastLine({
   news,
   held = false,
+  closing = false,
   onClose,
+  onClosed,
 }: {
+  closing?: boolean;
+  onClosed?: () => void;
   news: ToastNews;
   held?: boolean;
   onClose?: () => void;
@@ -46,7 +56,9 @@ export function ToastLine({
       data-part="toast"
       role="status"
       data-held={held || undefined}
-      className="rise-in flex h-10 w-[360px] items-center gap-3 border border-grey-3 bg-grey-1 pr-1 pl-3 data-[held]:border-grey-5"
+      data-closing={closing || undefined}
+      onTransitionEnd={() => closing && onClosed?.()}
+      className="rise-in transition-opacity data-[closing]:opacity-0 flex h-10 w-[360px] items-center gap-3 border border-grey-3 bg-grey-1 pr-1 pl-3 data-[held]:border-grey-5"
     >
       <span className="min-w-0 flex-1 truncate">{news.line}</span>
       {news.action && (
@@ -68,8 +80,13 @@ export function ToastLine({
 export function ToastLayer({ contained = false }: { contained?: boolean }) {
   const news = useSyncExternalStore(toasts.subscribe, toasts.get);
   const [held, setHeld] = useState(false);
+  // A new toast starts unheld, whatever the pointer did on the old one.
+  const at = news?.at;
   useEffect(() => {
-    if (!news || held) return;
+    if (at !== undefined) setHeld(false);
+  }, [at]);
+  useEffect(() => {
+    if (!news || held || news.closing) return;
     const timer = setTimeout(() => toasts.clear(), 5000);
     return () => clearTimeout(timer);
   }, [news, held]);
@@ -81,7 +98,13 @@ export function ToastLayer({ contained = false }: { contained?: boolean }) {
       onPointerLeave={() => setHeld(false)}
       className={`${contained ? "absolute bottom-3" : "fixed bottom-11"} left-3 ${LAYER.toast}`}
     >
-      <ToastLine news={news} held={held} onClose={() => toasts.clear()} />
+      <ToastLine
+        news={news}
+        held={held}
+        closing={news.closing}
+        onClose={() => toasts.clear()}
+        onClosed={() => toasts.remove()}
+      />
     </div>
   );
 }

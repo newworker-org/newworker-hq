@@ -13,7 +13,7 @@ export type ButtonKind = "main" | "quiet" | "icon" | "danger";
 export type Size = "S" | "M";
 
 const KIND: Record<ButtonKind, string> = {
-  main: "border-paper bg-paper text-night hov:bg-grey-7 hov:border-grey-7 prs:bg-grey-6 prs:border-grey-6 data-[st^=loading]:text-grey-4",
+  main: "border-paper bg-paper text-night hov:bg-grey-7 hov:border-grey-7 prs:bg-grey-6 prs:border-grey-6 data-[st^=loading]:text-grey-5",
   quiet:
     "border-grey-3 text-grey-6 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 prs:text-paper data-[st^=loading]:text-grey-5",
   icon: "border-transparent text-grey-6 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 prs:text-paper data-[st^=loading]:text-grey-5",
@@ -45,6 +45,8 @@ export type ButtonProps = {
   reserve?: string;
   force?: State;
   type?: "button" | "submit";
+  /** An address: the button is a link (Tam sayfa), drawn the same. */
+  href?: string;
   className?: string;
 };
 
@@ -62,6 +64,7 @@ export function Button({
   reserve,
   force,
   type = "button",
+  href,
   className = "",
 }: ButtonProps) {
   const forcedLoading = force === "loading" || force === "loading-long";
@@ -84,22 +87,23 @@ export function Button({
         : undefined;
   const shownDone = force === "done" ? (done ?? "Kaydedildi") : now === "done" ? done : undefined;
   const isIcon = kind === "icon";
-  const body = (
-    <button
-      type={type}
-      data-part="button"
-      {...stateAttrs(now, force)}
-      aria-busy={busy || undefined}
-      aria-label={isIcon ? label : undefined}
-      onPointerDown={press.onPointerDown}
-      onClick={() => {
-        // A second press while it works does nothing (Linear).
-        if (!busy) onPress?.();
-      }}
-      className={`lbl relative inline-grid flex-none cursor-pointer place-items-center border select-none ${
-        isIcon ? SIZE[size].square : SIZE[size].box
-      } ${KIND[kind]} ${look.motion} ${look.focus} ${shownError ? "border-risk" : ""} ${className}`}
-    >
+  const attrs = {
+    "data-part": "button",
+    "data-kind": kind,
+    ...stateAttrs(now, force),
+    "aria-busy": busy || undefined,
+    "aria-label": isIcon ? label : undefined,
+    onPointerDown: press.onPointerDown,
+    onClick: () => {
+      // A second press while it works does nothing (Linear).
+      if (!busy) onPress?.();
+    },
+    className: `lbl relative inline-grid flex-none cursor-pointer place-items-center border select-none ${
+      isIcon ? SIZE[size].square : SIZE[size].box
+    } ${KIND[kind]} ${look.motion} ${look.focus} ${shownError ? "border-risk" : ""} ${className}`,
+  };
+  const inner = (
+    <>
       {isIcon && icon ? (
         <Icon name={icon} />
       ) : (
@@ -124,8 +128,18 @@ export function Button({
       {busy && <LoadLine dark={kind === "main"} />}
       {busy && long && <WaitLine>{waitLine}</WaitLine>}
       {shownError && <ErrorLine>{shownError}</ErrorLine>}
+    </>
+  );
+  const body = href ? (
+    <a href={href} {...attrs}>
+      {inner}
+    </a>
+  ) : (
+    <button type={type} {...attrs}>
+      {inner}
     </button>
   );
+
   if (!isIcon) return body;
   // The icon button names itself and its key after 500 ms of rest (11.4).
   return (

@@ -178,7 +178,7 @@ export function Picker({
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner sideOffset={4} align="start" className={LAYER.menu}>
-          <Popover.Popup className="outline-none">
+          <Popover.Popup className={`outline-none ${look.closing}`}>
             <PickerList
               brains={brains}
               recent={recent}

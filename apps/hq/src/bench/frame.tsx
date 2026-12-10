@@ -6,15 +6,22 @@ import { Mark } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { Count } from "../ui/parts/Chip.js";
 import { Picker } from "../ui/parts/Picker.js";
-import { ProcessLine } from "../ui/parts/ProcessLine.js";
+import { StepFlowPanel } from "../ui/parts/StepFlow.js";
 import { type Colour, LINE_BG, Swatch } from "../ui/parts/Swatch.js";
 import { Tabs } from "../ui/parts/Tabs.js";
 import { NeedsMark } from "../waiting/Item.js";
+import { FLOWS } from "./flows.js";
 import { RECENT, type Seat, sampleBrains, TABS_BRAIN, TABS_HOUSE } from "./samples.js";
 
 export type Place = "house" | "ours" | "public" | "biz" | "onlar" | "person" | "guest";
 
 const BRAINS = sampleBrains(30);
+/** Tabs a Brain may grow later, to show the row overflowing into "Daha ⌄". */
+const EXTRA_TABS = [
+  { label: "Örnek Sekme 1", href: "#ek-1" },
+  { label: "Örnek Sekme 2", href: "#ek-2" },
+  { label: "Örnek Sekme 3", href: "#ek-3" },
+];
 const LOJISTIK = {
   id: "b1",
   name: "Örnek Lojistik",
@@ -28,14 +35,18 @@ const HQ = BRAINS[0] as (typeof BRAINS)[number];
 export function BarSample({
   place,
   seat,
-  wide,
-  fit,
+  width = 1536,
+  scale = "",
+  overflow = false,
   lock = false,
 }: {
   place: Place;
   seat: Seat;
-  wide: boolean;
-  fit?: number;
+  width?: 1536 | 2570;
+  /** A [zoom:…] class: the whole bar, made smaller to fit the bench's box. */
+  scale?: string;
+  /** More tabs than fit: the last ones go into "Daha ⌄". */
+  overflow?: boolean;
   lock?: boolean;
 }) {
   const customerSeat = seat !== "ours" || place === "person";
@@ -44,7 +55,9 @@ export function BarSample({
   const brain = place === "ours" ? HQ : LOJISTIK;
   const colour = place === "ours" || place === "house" ? undefined : brain.colour;
   return (
-    <div className={`${wide ? "w-[2570px]" : "w-[1536px]"} border border-grey-2`}>
+    <div
+      className={`${width === 2570 ? "w-[2570px]" : "w-[1536px]"} ${scale} border border-grey-2`}
+    >
       <div className="grid h-12 grid-cols-[1fr_auto_1fr] items-center gap-6 px-3">
         <div className="flex min-w-0 items-center gap-2">
           {guest ? (
@@ -76,9 +89,15 @@ export function BarSample({
         </div>
         {!guest && (
           <Tabs
-            items={place === "house" ? TABS_HOUSE.slice(0, seat === "ours" ? 4 : 3) : TABS_BRAIN}
+            items={
+              overflow
+                ? [...TABS_BRAIN, ...EXTRA_TABS]
+                : place === "house"
+                  ? TABS_HOUSE.slice(0, seat === "ours" ? 4 : 3)
+                  : TABS_BRAIN
+            }
             value={place === "house" ? "#bugun" : "#harita"}
-            fit={fit}
+            fit={overflow ? TABS_BRAIN.length - 2 : undefined}
             label="Yerin sekmeleri"
           />
         )}
@@ -203,7 +222,9 @@ export function DropSample({
   state: "over" | "out" | "dropped";
 }) {
   return (
-    <div className="relative h-[220px] w-[480px] border border-grey-2 bg-night">
+    <div
+      className={`relative w-[720px] border border-grey-2 bg-night ${state === "dropped" ? "h-[520px]" : "h-[220px]"}`}
+    >
       <p className="p-3 text-grey-5">Sayfa</p>
       {state === "over" && (
         <div className="absolute inset-3 grid place-items-center border-2 border-paper bg-night">
@@ -220,75 +241,14 @@ export function DropSample({
         </div>
       )}
       {state === "dropped" && (
-        <div className="absolute right-3 bottom-3">
-          <EkleSample house={house} state="count" small />
+        <div className="absolute top-1/2 left-1/2 -translate-1/2">
+          <StepFlowPanel
+            {...FLOWS[house ? "ekle-house" : "ekle-brain"]}
+            contained
+            start={{ at: house ? 0 : 0, values: {} }}
+          />
         </div>
       )}
-    </div>
-  );
-}
-
-export type EkleState = "count" | "sending" | "strip" | "unreadable";
-
-/** The Ekle window: the Brain picker first in the house, the count before sending, "Başlat". */
-export function EkleSample({
-  house,
-  state,
-  small = false,
-}: {
-  house: boolean;
-  state: EkleState;
-  small?: boolean;
-}) {
-  return (
-    <div className={`${small ? "w-[320px]" : "w-[400px]"} border border-grey-3 bg-night`}>
-      <header className="flex h-8 items-center gap-2 border-b border-grey-2 pl-3">
-        {house ? (
-          <span className="text-grey-5">Beyin seçilmedi</span>
-        ) : (
-          <>
-            <Swatch colour={2} />
-            <span className="lbl text-grey-5">Örnek Lojistik</span>
-          </>
-        )}
-        <span className="flex-1 font-medium">Ekle</span>
-        <Button kind="icon" icon="close" label="Kapat" keys="Esc" />
-      </header>
-      <div className="grid gap-3 p-3">
-        {house && <Picker brains={BRAINS} recent={RECENT} current={LOJISTIK} />}
-        {state === "sending" || state === "strip" ? (
-          <ProcessLine
-            label="Yükleme"
-            steps={[
-              { name: "Geldi", state: "done", note: "12" },
-              { name: "Okundu", state: "running", note: "12/40 dosya" },
-              { name: "Ayrıldı", state: "waiting" },
-              { name: "Anlaşıldı", state: "waiting" },
-            ]}
-          />
-        ) : (
-          <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1">
-            <dt className="text-grey-6">Dosya</dt>
-            <dd className="num">40</dd>
-            <dt className="text-grey-6">Okunacak</dt>
-            <dd className="num">{state === "unreadable" ? 39 : 40}</dd>
-            <dt className="text-grey-6">Beyinde zaten var</dt>
-            <dd className="num">0</dd>
-            {state === "unreadable" && (
-              <>
-                <dt className="text-grey-6">Okunamıyor: Örnek Tarama.tif</dt>
-                <dd className="num">1</dd>
-              </>
-            )}
-          </dl>
-        )}
-        {state === "strip" && (
-          <p className="text-grey-5">Sayfadan çıkabilirsiniz. Yükleme alttaki şeritte sürüyor.</p>
-        )}
-        <div className="flex justify-end">
-          <Button kind="main" label="Başlat" loading={state === "sending"} />
-        </div>
-      </div>
     </div>
   );
 }

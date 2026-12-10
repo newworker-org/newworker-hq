@@ -64,8 +64,11 @@ type Press = { id: string; pressed: boolean; answerMs: number | null; why?: stri
 function pressCell(page: Page, id: string): Promise<Press> {
   return page.evaluate(async (cellId) => {
     const cell = document.querySelector(`[data-bench="${cellId}"]`);
-    // A tab not yet chosen (pressing the chosen one has nothing to answer), else the first control.
+    // The cell may name its control; else a tab not yet chosen (pressing the chosen one has
+    // nothing to answer), else the first control.
+    const at = cell?.getAttribute("data-press-at");
     const target =
+      (at ? cell?.querySelector<HTMLElement>(at) : null) ??
       cell?.querySelector<HTMLElement>("[role=tab]:not([aria-selected=true])") ??
       cell?.querySelector<HTMLElement>("button, [role=switch], article[data-part]");
     if (!target) return { id: cellId, pressed: false, answerMs: null, why: "nothing to press" };
@@ -80,11 +83,23 @@ function pressCell(page: Page, id: string): Promise<Press> {
       return `${s.backgroundColor}|${s.color}|${s.borderTopColor}`;
     };
     const before = look();
-    // The answer is timed from the press's release (the click): a part may answer already on
-    // pointer-down (a menu opens), which counts as 0.
+    // What a part says when it answers on its own element: open, busy, chosen, its state.
+    const SAYS = [
+      "aria-expanded",
+      "data-popup-open",
+      "data-st",
+      "aria-busy",
+      "aria-checked",
+      "aria-selected",
+    ];
+    const says = () => SAYS.map((name) => target.getAttribute(name)).join("|");
+    const said = says();
+    // The answer is timed from the release (the click), and only what changes after it counts;
+    // a part that answered on pointer-down on its own element (a menu opens) counts as 0.
+    let armed = false;
     let answeredAt: number | null = null;
     const watch = new MutationObserver((changes) => {
-      if (answeredAt !== null) return;
+      if (!armed || answeredAt !== null) return;
       if (changes.some((c) => !(c.type === "attributes" && c.attributeName === "data-pressed")))
         answeredAt = performance.now();
     });
@@ -118,7 +133,9 @@ function pressCell(page: Page, id: string): Promise<Press> {
     await new Promise((done) => setTimeout(done, 250));
     const held = look();
     const pressed = first !== before && first === held;
+    const early = says() !== said;
     const release = performance.now();
+    armed = true;
     hit.dispatchEvent(
       new PointerEvent("pointerup", {
         ...opts,
@@ -131,10 +148,10 @@ function pressCell(page: Page, id: string): Promise<Press> {
     hit.dispatchEvent(new MouseEvent("click", opts));
     await new Promise((done) => setTimeout(done, 100));
     watch.disconnect();
-    const answered = answeredAt === null ? null : Math.max(0, answeredAt - release);
+    const answered = early ? 0 : answeredAt === null ? null : answeredAt - release;
     const why =
       first === before
-        ? `look stayed ${before}`
+        ? `look stayed ${before}; the press landed on <${hit.tagName.toLowerCase()}> "${(hit.textContent ?? "").slice(0, 30)}"`
         : first !== held
           ? `look still moving: ${first} then ${held}`
           : undefined;
@@ -185,6 +202,8 @@ async function run() {
         else if (result.answerMs > 100)
           failures.push(`${id}: answered in ${Math.round(result.answerMs)} ms`);
         await page.keyboard.press("Escape");
+        // Closing takes 180: let what closed finish before the next press.
+        await page.waitForTimeout(250);
         await page.mouse.move(0, 0);
       }
     }

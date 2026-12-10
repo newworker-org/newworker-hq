@@ -21,6 +21,10 @@ export type Win = {
   brain: { name: string; colour: Colour };
   pinned?: boolean;
   min?: boolean;
+  /** Tam sayfa: the same talk or report as its own page. No address, no button. */
+  href?: string;
+  /** Fading out, 180; removed when the fade ends. */
+  closing?: boolean;
   body?: ReactNode;
 };
 
@@ -58,7 +62,9 @@ export const windows = {
     }
     set(next);
   },
-  close: (id: string) => set(open.filter((w) => w.id !== id)),
+  /** Closes in 180: marked closing; WindowFrame removes it when its fade ends. */
+  close: (id: string) => set(open.map((w) => (w.id === id ? { ...w, closing: true } : w))),
+  remove: (id: string) => set(open.filter((w) => w.id !== id)),
   toggle: (id: string, key: "pinned" | "min") =>
     set(open.map((w) => (w.id === id ? { ...w, [key]: !w[key] } : w))),
   /** Leaving the page: the unpinned ones close; what they held stays in Sohbet or Raporlar. */
@@ -75,8 +81,10 @@ export function WindowFrame({
   contained = false,
   resizing = false,
   onClose,
+  onClosed,
   onToggle,
 }: {
+  onClosed?: () => void;
   win: Win;
   at?: number;
   contained?: boolean;
@@ -95,13 +103,18 @@ export function WindowFrame({
       data-window=""
       aria-label={`${win.brain.name} · ${win.title}`}
       tabIndex={-1}
+      data-closing={win.closing || undefined}
+      onTransitionEnd={(event) => {
+        if (win.closing && event.target === event.currentTarget) onClosed?.();
+      }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
+        // A field that cleared on Esc has used the key.
+        if (event.key === "Escape" && !event.defaultPrevented) {
           event.stopPropagation();
           onClose?.();
         }
       }}
-      className={`${contained ? "absolute" : "fixed"} ${place} ${LAYER.window} rise-in flex flex-col border bg-night outline-none focus-visible:outline-2 focus-visible:outline-paper ${
+      className={`${contained ? "absolute" : "fixed"} ${place} ${LAYER.window} rise-in flex flex-col border bg-night transition-opacity data-[closing]:opacity-0 outline-none focus-visible:outline-2 focus-visible:outline-paper ${
         win.min ? "" : "min-h-[320px] min-w-[360px] resize overflow-hidden"
       } ${resizing ? "border-paper" : "border-grey-3"}`}
     >
@@ -124,7 +137,7 @@ export function WindowFrame({
           onPress={() => onToggle?.("pinned")}
           className={win.pinned ? "text-paper" : ""}
         />
-        <Button kind="icon" size="M" icon="grow" label="Tam sayfa" />
+        {win.href && <Button kind="icon" size="M" icon="grow" label="Tam sayfa" href={win.href} />}
         <Button kind="icon" size="M" icon="close" label="Kapat" keys="Esc" onPress={onClose} />
       </header>
       {!win.min && <div className="min-h-0 flex-1 overflow-y-auto p-3">{win.body}</div>}
@@ -166,6 +179,7 @@ export function WindowLayer({ contained = false }: { contained?: boolean }) {
           at={win.kind === "report" ? 0 : side++}
           contained={contained}
           onClose={() => windows.close(win.id)}
+          onClosed={() => windows.remove(win.id)}
           onToggle={(key) => windows.toggle(win.id, key)}
         />
       ))}

@@ -13,16 +13,18 @@ import { look, press, type State, stateAttrs } from "./state.js";
 export function MenuRow({
   current = false,
   lit = false,
+  keyed = false,
   children,
   className = "",
   ...rest
-}: ComponentProps<"div"> & { current?: boolean; lit?: boolean }) {
+}: ComponentProps<"div"> & { current?: boolean; lit?: boolean; keyed?: boolean }) {
   return (
     <div
       {...rest}
-      data-lit={lit || undefined}
+      data-lit={lit || keyed || undefined}
+      data-keyed={keyed || undefined}
       aria-current={current || undefined}
-      className={`relative flex h-6 cursor-pointer items-center gap-2 px-3 whitespace-nowrap text-grey-6 outline-none data-[highlighted]:bg-grey-2 data-[highlighted]:text-paper data-[lit]:bg-grey-2 data-[lit]:text-paper aria-[current]:text-paper ${className}`}
+      className={`relative flex h-6 cursor-pointer items-center gap-2 px-3 whitespace-nowrap text-grey-6 outline-none data-[highlighted]:bg-grey-2 data-[highlighted]:text-paper data-[lit]:bg-grey-2 data-[lit]:text-paper data-[keyed]:outline-2 data-[keyed]:-outline-offset-2 data-[keyed]:outline-solid data-[keyed]:outline-paper aria-[current]:text-paper ${className}`}
     >
       {current && (
         <i aria-hidden="true" className="absolute top-0 bottom-0 left-0 w-0.5 bg-paper" />
@@ -78,7 +80,7 @@ export function Menu({
       </Base.Trigger>
       <Base.Portal>
         <Base.Positioner sideOffset={4} align="start" className={LAYER.menu}>
-          <Base.Popup className={popupBox}>
+          <Base.Popup className={`${popupBox} ${look.closing}`}>
             {many && <MenuSearch focus value={query} onChange={setQuery} />}
             <div className="max-h-[288px] overflow-y-auto">
               {shown.length === 0 ? (
@@ -138,11 +140,14 @@ export function MenuSearch({
 export function MenuRows({
   items,
   lit,
+  keys,
   search,
   empty = false,
 }: {
   items: MenuItem[];
   lit?: number;
+  /** The row the keys reached: lit, and ringed as keyboard focus is. */
+  keys?: number;
   search?: string;
   empty?: boolean;
 }) {
@@ -158,7 +163,7 @@ export function MenuRows({
         <p className="flex h-6 items-center px-3 text-grey-5">Bulunamadı</p>
       ) : (
         items.map((item, i) => (
-          <MenuRow key={item.label} lit={i === lit} current={item.current}>
+          <MenuRow key={item.label} lit={i === lit} keyed={i === keys} current={item.current}>
             {item.label}
           </MenuRow>
         ))

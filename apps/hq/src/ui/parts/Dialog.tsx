@@ -11,6 +11,7 @@ import { type ReactNode, useState } from "react";
 import { LAYER } from "../layers.js";
 import { Button } from "./Button.js";
 import { Field } from "./Field.js";
+import { look } from "./state.js";
 
 export type DialogBodyProps = {
   title: string;
@@ -86,9 +87,11 @@ export function Dialog({
   return (
     <Base.Root open={open} onOpenChange={onOpenChange}>
       <Base.Portal>
-        <Base.Backdrop className={`fixed inset-0 bg-night opacity-60 ${LAYER.dialog}`} />
+        <Base.Backdrop
+          className={`fixed inset-0 bg-night opacity-60 transition-opacity data-[ending-style]:opacity-0 ${LAYER.dialog}`}
+        />
         <Base.Popup
-          className={`fixed top-1/2 left-1/2 -translate-1/2 outline-none ${LAYER.dialog}`}
+          className={`fixed top-1/2 left-1/2 -translate-1/2 outline-none ${LAYER.dialog} ${look.closing}`}
         >
           <div className="rise-in">
             <DialogBody {...body} onCancel={() => onOpenChange(false)} />

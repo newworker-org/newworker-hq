@@ -9,6 +9,7 @@ import { NotFound } from "../places/Brain.js";
 import { useTitle } from "../ui/bits.js";
 import { FloatPanel } from "../ui/parts/FloatPanel.js";
 import { Menu, PickRow } from "../ui/parts/Menu.js";
+import { PageLoading } from "../ui/parts/PageState.js";
 import { type Ctx, PARTS } from "./parts.js";
 import type { DataSize, Seat } from "./samples.js";
 
@@ -40,13 +41,16 @@ const matches = (column: string, chosen: string) =>
   chosen === "all" || column === chosen || column.startsWith(`${chosen}-`);
 
 export function Bench() {
-  const role = useQuery(meQuery).data?.person.role;
+  const me = useQuery(meQuery);
+  const role = me.data?.person.role;
   useTitle(role && BENCH_ROLES.includes(role) ? "Parçalar" : undefined);
   const [partId, setPartId] = useState(PARTS[0]?.id ?? "button");
   const [chosen, setChosen] = useState("all");
   const [slow, setSlow] = useState(false);
   const [size, setSize] = useState<DataSize>(1000);
   const [seat, setSeat] = useState<Seat>("ours");
+  // While it asks who is there, the page draws its blocks, not "not found".
+  if (me.isPending) return <PageLoading />;
   if (!role || !BENCH_ROLES.includes(role)) return <NotFound />;
   const part = PARTS.find((p) => p.id === partId) ?? (PARTS[0] as (typeof PARTS)[number]);
   const ctx: Ctx = { size, seat, wide: typeof window !== "undefined" && window.innerWidth >= 2000 };
@@ -117,6 +121,7 @@ export function Bench() {
                       key={id}
                       data-bench={id}
                       data-pressable={part.press?.(kind, state) || undefined}
+                      data-press-at={part.press?.(kind, state) ? part.pressAt : undefined}
                       className="grid min-w-0 content-start gap-2"
                     >
                       <p className="num text-grey-5">{id}</p>

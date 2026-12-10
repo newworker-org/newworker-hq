@@ -4,6 +4,7 @@ import { LAYER, LAYERS } from "../layers.js";
 import { Button } from "./Button.js";
 import { DialogBody } from "./Dialog.js";
 import { Field } from "./Field.js";
+import { StepFlowPanel } from "./StepFlow.js";
 import { STATES } from "./state.js";
 import { toasts } from "./Toast.js";
 import { MAX_WINDOWS, type Win, windows } from "./Window.js";
@@ -148,5 +149,71 @@ describe("the windows", () => {
     for (const id of ["a", "b", "c"]) windows.open(win(id, true));
     windows.open(win("d"));
     expect(windows.get().map((w) => w.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("close in two moves: marked closing (the 180 fade), then removed", () => {
+    windows.open(win("a"));
+    windows.close("a");
+    expect(windows.get()[0]?.closing).toBe(true);
+    windows.remove("a");
+    expect(windows.get()).toEqual([]);
+  });
+});
+
+describe("Field inside a window", () => {
+  it("uses Esc to clear, and the key goes no further", () => {
+    const outer = vi.fn();
+    render(
+      // biome-ignore lint/a11y/noStaticElementInteractions: a stand-in for a window's Esc.
+      <div onKeyDown={outer}>
+        <Field label="Ad" />
+      </div>,
+    );
+    const box = screen.getByLabelText("Ad") as HTMLInputElement;
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "Örnek" } });
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(box.value).toBe("");
+    expect(outer).not.toHaveBeenCalled();
+  });
+});
+
+describe("StepFlowPanel", () => {
+  const flow = {
+    title: "Yeni Beyin",
+    brain: () => null,
+    last: "Beyni kur",
+    steps: [
+      { name: "Ad", body: () => <p>Ad adımı</p> },
+      { name: "Bu mu?", body: () => <p>Son adım</p> },
+    ],
+  };
+
+  it("closes on Esc at once when nothing was entered, and asks first when something was", () => {
+    const close = vi.fn();
+    const { unmount } = render(<StepFlowPanel {...flow} onClose={close} />);
+    fireEvent.keyDown(screen.getByText("Ad adımı"), { key: "Escape" });
+    expect(close).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<StepFlowPanel {...flow} onClose={close} start={{ values: { ad: "Örnek" } }} />);
+    fireEvent.keyDown(screen.getByText("Ad adımı"), { key: "Escape" });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
+  it("marks a done step with a tick and the current one as the step, never with yellow", () => {
+    const { container } = render(<StepFlowPanel {...flow} start={{ at: 1 }} />);
+    const [done, now] = screen.getAllByRole("listitem");
+    expect(done?.querySelector("svg")).not.toBeNull();
+    expect(now?.getAttribute("aria-current")).toBe("step");
+    expect(container.innerHTML).not.toMatch(/yellow/);
+  });
+
+  it("runs the last press with what was typed, and says it is done", async () => {
+    const run = vi.fn(async () => "Örnek kuruldu.");
+    render(<StepFlowPanel {...flow} run={run} start={{ at: 1, values: { ad: "Örnek" } }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Beyni kur" }));
+    expect(await screen.findByText("Örnek kuruldu.")).toBeTruthy();
+    expect(run).toHaveBeenCalledWith({ ad: "Örnek" });
   });
 });

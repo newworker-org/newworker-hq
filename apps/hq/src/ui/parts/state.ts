@@ -86,5 +86,8 @@ export const look = {
   /** Small changes ease in 180; the pressed look comes in at once and eases out in 180. */
   motion: "transition-colors prs:transition-none",
   /** Keyboard focus: 2 px paper outline, 2 px outside. Never yellow. Takes no space. */
+  /** Closing is 180: a popup fades out while Base UI marks it data-ending-style. */
+  closing:
+    "transition-opacity data-[ending-style]:pointer-events-none data-[ending-style]:opacity-0 data-[closing]:pointer-events-none data-[closing]:opacity-0",
   focus: "outline-none kfoc:outline-2 kfoc:outline-solid kfoc:outline-paper kfoc:outline-offset-2",
 } as const;

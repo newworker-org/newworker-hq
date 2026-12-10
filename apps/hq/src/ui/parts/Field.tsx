@@ -85,9 +85,12 @@ export function Field({
   const keys = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (event.key === "Escape") {
       // Esc clears what was typed since the focus came; Esc again leaves the field.
-      if (value !== atFocus.current) set(atFocus.current);
-      else event.currentTarget.blur();
-      event.preventDefault();
+      // Esc clears; the window or flow around it must not close on the same key.
+      if (value !== atFocus.current) {
+        set(atFocus.current);
+        event.preventDefault();
+        event.stopPropagation();
+      } else event.currentTarget.blur();
       return;
     }
     if (event.key === "ArrowDown" && event.altKey && kind === "picker") {
@@ -151,7 +154,9 @@ export function Field({
             </Menu.Trigger>
             <Menu.Portal>
               <Menu.Positioner sideOffset={4} align="end" className={LAYER.menu}>
-                <Menu.Popup className="min-w-[240px] border border-grey-2 bg-night py-1 outline-none">
+                <Menu.Popup
+                  className={`min-w-[240px] border border-grey-2 bg-night py-1 outline-none ${look.closing}`}
+                >
                   {choices.map((choice) => (
                     <Menu.Item
                       key={choice}

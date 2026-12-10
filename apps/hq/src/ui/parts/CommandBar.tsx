@@ -8,6 +8,7 @@ import { Icon } from "../../shell/icons.js";
 import { Kbd } from "../bits.js";
 import { LAYER } from "../layers.js";
 import { MenuRow } from "./Menu.js";
+import { look } from "./state.js";
 
 export type Command = { group: string; label: string; keys?: string; run?: () => void };
 
@@ -113,7 +114,7 @@ export function CommandBar({
       <Dialog.Portal>
         <Dialog.Popup
           aria-label="Komut çubuğu"
-          className={`fixed top-[20%] left-1/2 -translate-x-1/2 outline-none ${LAYER.menu}`}
+          className={`fixed top-[20%] left-1/2 -translate-x-1/2 outline-none ${LAYER.menu} ${look.closing}`}
         >
           <div className="rise-in">
             <CommandPanel

@@ -5,6 +5,7 @@
 // project cards and Linear's Inbox.
 
 import { type ReactNode, useEffect, useState } from "react";
+import { LAYER } from "../layers.js";
 import { LoadLine } from "./Busy.js";
 import { Button } from "./Button.js";
 import { type Colour, Swatch } from "./Swatch.js";
@@ -58,7 +59,7 @@ function Shell({
         if (timer) clearTimeout(timer);
         setPointed(false);
       }}
-      className={`${frame} ${className} ${grown ? "z-10 scale-[1.04] bg-grey-1 transition-[scale,background-color]" : ""}`}
+      className={`${frame} ${className} ${grown ? `${LAYER.float} scale-[1.04] bg-grey-1 transition-[scale,background-color]` : ""}`}
     >
       {/* The whole card is one link; its name is the card's title. */}
       <a
@@ -75,7 +76,7 @@ function Shell({
       </a>
       {children}
       {actions && (
-        <div className="absolute top-2 right-2 hidden gap-1 group-hover/card:flex group-data-[force=hover]/card:flex">
+        <div className="absolute top-2 right-2 hidden gap-1 group-focus-within/card:flex group-hover/card:flex group-data-[force=hover]/card:flex">
           {actions}
         </div>
       )}
@@ -288,7 +289,7 @@ export function WaitingCard({
                 Kaydedilemedi. Yeniden deneyin.
               </p>
             )}
-            <div className="relative z-[1] flex gap-2">
+            <div className="relative flex gap-2">
               {answers.map((answer, i) => (
                 <Button
                   key={answer}

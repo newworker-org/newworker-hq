@@ -16,18 +16,17 @@ import { Picker, PickerList } from "../ui/parts/Picker.js";
 import { ProcessLine, type Step } from "../ui/parts/ProcessLine.js";
 import { ListEmpty, ListHead, Row, RowsLoading } from "../ui/parts/Row.js";
 import { Sheet } from "../ui/parts/Sheet.js";
-import { StepFlow } from "../ui/parts/StepFlow.js";
+import { StepFlow, StepFlowPanel } from "../ui/parts/StepFlow.js";
 import { Switch } from "../ui/parts/Switch.js";
 import type { State } from "../ui/parts/state.js";
 import { Tabs } from "../ui/parts/Tabs.js";
 import { ToastLayer, ToastLine, toasts } from "../ui/parts/Toast.js";
 import { type Win, WindowFrame, WindowLayer, windows } from "../ui/parts/Window.js";
+import { FILLED, FLOWS, type FlowId } from "./flows.js";
 import {
   BarSample,
   BrainLine,
   DropSample,
-  EkleSample,
-  type EkleState,
   type Place,
   StripSample,
   type StripState,
@@ -51,6 +50,8 @@ export type PartDef = {
   states: string[];
   /** The cells a person can press on the bench (the browser test presses these). */
   press?: (kind: string, state: string) => boolean;
+  /** Which control of a pressable cell the browser test presses (a CSS selector); default the first. */
+  pressAt?: string;
   draw: (kind: string, state: string, ctx: Ctx) => ReactNode;
 };
 
@@ -123,7 +124,7 @@ function SampleButton({
 }
 
 const MENU: Record<string, MenuItem[]> = {
-  account: [{ label: "Hesabım" }, { label: "Kısayollar" }, { label: "Çıkış" }],
+  account: [{ label: "Hesabım", current: true }, { label: "Kısayollar" }, { label: "Çıkış" }],
   dots: [{ label: "Kopyala" }, { label: "Yeniden adlandır", current: true }, { label: "Sil" }],
   daha: [{ label: "Bakım" }, { label: "Ayarlar", current: true }, { label: "Kurallar" }],
 };
@@ -306,7 +307,7 @@ const WIN = (kind: Win["kind"], extra: Partial<Win> = {}): Win => ({
 
 const DIALOGS: Record<
   string,
-  { title: string; lines: string[]; typeName?: string; act: string; danger: boolean }
+  { title: string; lines: string[]; typeName?: string; act: string; danger: boolean; error: string }
 > = {
   danger: {
     title: "Örnek Lojistik silinsin mi?",
@@ -314,57 +315,23 @@ const DIALOGS: Record<
     typeName: "Örnek Lojistik",
     act: "Beyni sil",
     danger: true,
+    error: "Silinemedi. Bağlantınızı denetleyip yeniden deneyin.",
   },
   spend: {
     title: "Bu iş sınırı aşıyor",
     lines: ["Tahmini harcama 18 $; bu Beynin aylık sınırı 12 $. Onaylarsanız iş başlar."],
     act: "Yine de başlat",
     danger: false,
+    error: "İş başlatılamadı. Sınırı Ayarlar'dan değiştirip yeniden deneyin.",
   },
   leave: {
     title: "Yazdıklarınız kaybolacak",
     lines: ["Bu sayfada kaydedilmemiş yazı var. Çıkarsanız silinir."],
     act: "Çık",
     danger: true,
+    error: "Çıkılamadı. Sayfayı yenileyin.",
   },
 };
-
-const FLOW = [
-  {
-    name: "Ad",
-    body: (t: Record<string, string>, set: (k: string, v: string) => void) => (
-      <Field
-        label="Beynin adı"
-        example="Örnek Lojistik"
-        value={t.ad ?? ""}
-        onChange={(v) => set("ad", v)}
-      />
-    ),
-  },
-  {
-    name: "Tür",
-    body: (t: Record<string, string>, set: (k: string, v: string) => void) => (
-      <Field
-        label="Sektör"
-        example="Lojistik"
-        value={t.tur ?? ""}
-        onChange={(v) => set("tur", v)}
-      />
-    ),
-  },
-  {
-    name: "Kaynaklar",
-    body: () => <p className="text-grey-6">Örnek Lojistik için 3 kaynak seçildi.</p>,
-  },
-  {
-    name: "Bu mu?",
-    body: (t: Record<string, string>) => (
-      <p className="text-grey-6">
-        {t.ad || "Örnek Lojistik"} kurulacak. Bu adıma kadar hiçbir şey harcanmadı.
-      </p>
-    ),
-  },
-];
 
 function ToastStage() {
   return (
@@ -479,7 +446,8 @@ export const PARTS: PartDef[] = [
       return (
         <MenuRows
           items={plain}
-          lit={state === "hovered" || state === "keys" ? 0 : undefined}
+          lit={state === "hovered" ? 0 : undefined}
+          keys={state === "keys" ? 1 : undefined}
           search={state === "empty" ? "zzz" : undefined}
           empty={state === "empty"}
         />
@@ -698,28 +666,33 @@ export const PARTS: PartDef[] = [
       ["source", "Kaynak"],
     ],
     states: ["opening", "open", "replaced", "loading", "error", "marked"],
+    press: (_kind, state) => state === "open",
     draw: (kind, state) =>
       box(
-        <Sheet
-          contained
-          kind={kind === "thing" ? "Şey" : kind === "fact" ? "Bilgi" : "Kaynak"}
-          title={state === "replaced" ? "Örnek İzmir Deposu" : "Örnek Ankara Deposu"}
-          loading={state === "loading"}
-          error={state === "error" ? "Okunamadı. Kapatıp yeniden açın." : undefined}
-          onBack={state === "replaced" ? () => {} : undefined}
-          onClose={() => {}}
-        >
-          <p className="leading-relaxed text-grey-6">
-            Örnek Lojistik'in Ankara deposu 2019'da açıldı.{" "}
-            <span
-              className={
-                state === "marked" ? "text-paper underline decoration-1 underline-offset-4" : ""
-              }
+        <Closable>
+          {(close) => (
+            <Sheet
+              contained
+              kind={kind === "thing" ? "Şey" : kind === "fact" ? "Bilgi" : "Kaynak"}
+              title={state === "replaced" ? "Örnek İzmir Deposu" : "Örnek Ankara Deposu"}
+              loading={state === "loading"}
+              error={state === "error" ? "Okunamadı. Kapatıp yeniden açın." : undefined}
+              onBack={state === "replaced" ? () => {} : undefined}
+              onClose={close}
             >
-              Depo 12.000 metrekaredir.
-            </span>
-          </p>
-        </Sheet>,
+              <p className="leading-relaxed text-grey-6">
+                Örnek Lojistik'in Ankara deposu 2019'da açıldı.{" "}
+                <span
+                  className={
+                    state === "marked" ? "text-paper underline decoration-1 underline-offset-4" : ""
+                  }
+                >
+                  Depo 12.000 metrekaredir.
+                </span>
+              </p>
+            </Sheet>
+          )}
+        </Closable>,
         "h-[300px] w-[440px]",
       ),
   },
@@ -748,14 +721,48 @@ export const PARTS: PartDef[] = [
       ["chat", "Sohbet"],
       ["job", "İş"],
       ["report", "Rapor"],
-      ["stack", "Yığın (canlı: üç açık, dördüncü en eskiyi kapatır)"],
+      ["stack", "Yığın"],
+      ["live", "Canlı yığın (aç, kapat, dördüncüyü dene)"],
     ],
-    states: ["one", "min", "pinned", "resizing"],
+    states: ["one", "min", "pinned", "resizing", "fullpage", "three", "fourth"],
+    press: (kind, state) => kind !== "stack" && kind !== "live" && state === "one",
     draw: (kind, state) => {
-      if (kind === "stack") return state === "one" ? <WindowStage /> : null;
-      const win = WIN(kind as Win["kind"], { min: state === "min", pinned: state === "pinned" });
+      if (kind === "live") return state === "one" ? <WindowStage /> : null;
+      if (kind === "stack") {
+        if (state !== "three" && state !== "fourth") return null;
+        const list = state === "three" ? ["chat", "job", "chat"] : ["job", "chat", "chat"];
+        return box(
+          <>
+            <p className="p-3 text-grey-5">Arkadaki sayfa: kararmaz, kullanılır.</p>
+            {list.map((k, i) => (
+              <WindowFrame
+                // biome-ignore lint/suspicious/noArrayIndexKey: fixed sample stack.
+                key={i}
+                at={2 - i}
+                contained
+                win={WIN(k as Win["kind"], {
+                  id: `s${i}`,
+                  title:
+                    state === "fourth" && i === 2
+                      ? "Örnek Satış ekibi"
+                      : WIN(k as Win["kind"]).title,
+                })}
+              />
+            ))}
+            {state === "fourth" && (
+              <div className="absolute bottom-3 left-3">
+                <ToastLine
+                  news={{ line: "Sor kapandı", action: { label: "Geri aç", run: () => {} } }}
+                />
+              </div>
+            )}
+          </>,
+          "h-[640px] w-[1260px]",
+        );
+      }
+      if (state === "three" || state === "fourth") return null;
       return box(
-        <WindowFrame win={win} contained resizing={state === "resizing"} />,
+        <SampleWindow kind={kind as Win["kind"]} state={state} />,
         kind === "report" ? "h-[600px] w-[760px]" : "h-[600px] w-[430px]",
       );
     },
@@ -769,48 +776,43 @@ export const PARTS: PartDef[] = [
       ["leave", "Kaydedilmemiş yazı"],
     ],
     states: ["open", "typing", "wrong", "loading", "error"],
+    press: (_kind, state) => state === "open",
     draw: (kind, state) => {
       const d = DIALOGS[kind] ?? (DIALOGS.danger as (typeof DIALOGS)["danger"]);
       if (state === "typing" && !d.typeName) return null;
       if (state === "wrong" && !d.typeName) return null;
       return (
-        <Scrim>
-          <DialogBody
-            {...d}
-            typed={state === "typing" ? "Örnek Lojistik" : state === "wrong" ? "Örnek Lojis" : ""}
-            loading={state === "loading"}
-            error={
-              state === "error" ? "Silinemedi. Bağlantınızı denetleyip yeniden deneyin." : undefined
-            }
-          />
-        </Scrim>
+        <Closable>
+          {(close) => (
+            <Scrim>
+              <DialogBody
+                {...d}
+                onCancel={close}
+                typed={
+                  state === "typing" ? "Örnek Lojistik" : state === "wrong" ? "Örnek Lojis" : ""
+                }
+                loading={state === "loading"}
+                error={state === "error" ? d.error : undefined}
+              />
+            </Scrim>
+          )}
+        </Closable>
       );
     },
   },
   {
     id: "stepflow",
     name: "Adım akışı",
-    kinds: [["yeni", "Yeni Beyin"]],
-    states: ["step-1", "step-2", "step-3", "step-4", "back", "leave"],
-    draw: (_kind, state) => {
-      if (state === "leave")
-        return (
-          <Scrim>
-            <DialogBody {...(DIALOGS.leave as (typeof DIALOGS)["leave"])} />
-          </Scrim>
-        );
-      const at = state === "back" ? 0 : Number(state.slice(-1)) - 1;
-      return (
-        <div className="w-[720px] border border-grey-2 p-6">
-          <StepFlow
-            steps={FLOW}
-            last="Beyni kur"
-            at={at}
-            typed={state === "back" || at > 0 ? { ad: "Örnek Lojistik", tur: "Lojistik" } : {}}
-          />
-        </div>
-      );
-    },
+    kinds: [
+      ["ekle-brain", "Ekle, Beyin içinde"],
+      ["ekle-house", "Ekle, evde (önce Beyin)"],
+      ["arastir", "Araştır"],
+      ["yeni", "Yeni Beyin"],
+    ],
+    states: ["live", "step-1", "step-2", "step-3", "back", "esc", "loading", "error", "done"],
+    press: (_kind, state) => state === "live" || state === "step-1",
+    pressAt: "button[data-kind=main]",
+    draw: (kind, state) => <FlowSample flow={kind as FlowId} state={state} />,
   },
   {
     id: "chip",
@@ -851,6 +853,7 @@ export const PARTS: PartDef[] = [
       ["live", "Canlı (5 sn, üstüne gelince durur)"],
     ],
     states: ["in", "held", "replaced", "out"],
+    press: (kind, state) => kind !== "live" && state === "in",
     draw: (kind, state) => {
       if (kind === "live") return state === "in" ? <ToastStage /> : null;
       if (state === "out") return <p className="text-grey-5">5 sn sonra ya da × ile kapanır.</p>;
@@ -859,10 +862,15 @@ export const PARTS: PartDef[] = [
           ? { line: "Örnek Lojistik raporu hazır", action: { label: "Aç", run: () => {} } }
           : { line: "Örnek kart silindi", action: { label: "Geri al", run: () => {} } };
       return (
-        <ToastLine
-          news={state === "replaced" ? { ...news, line: "Örnek Sigorta raporu hazır" } : news}
-          held={state === "held"}
-        />
+        <Closable>
+          {(close) => (
+            <ToastLine
+              news={state === "replaced" ? { ...news, line: "Örnek Sigorta raporu hazır" } : news}
+              held={state === "held"}
+              onClose={close}
+            />
+          )}
+        </Closable>
       );
     },
   },
@@ -924,7 +932,7 @@ export const PARTS: PartDef[] = [
     states: ["off", "on"],
     draw: (_kind, state) => (
       <div className="grid gap-4">
-        <BarSample place="onlar" seat="ours" wide={false} lock={state === "on"} />
+        <BarSample place="onlar" seat="ours" scale="[zoom:0.72]" lock={state === "on"} />
         <section className="grid w-[720px] gap-3 border border-grey-2 p-6">
           <h3 className="text-head font-medium">Ayarlar · Erişim</h3>
           <Switch label="Kişisel verileri tut" holds on={state === "on"} />
@@ -947,16 +955,24 @@ export const PARTS: PartDef[] = [
       ["person", "Müşterinin kişisi"],
       ["guest", "Misafir"],
     ],
-    states: ["fits", "overflow"],
+    states: ["1536", "2570", "overflow"],
     draw: (kind, state, ctx) => (
-      <div className="max-w-full overflow-x-auto">
-        <BarSample
-          place={kind as Place}
-          seat={kind === "person" ? "customer" : kind === "guest" ? "guest" : ctx.seat}
-          wide={ctx.wide}
-          fit={state === "overflow" ? 4 : undefined}
-        />
-      </div>
+      <BarSample
+        place={kind as Place}
+        seat={kind === "person" ? "customer" : kind === "guest" ? "guest" : ctx.seat}
+        width={state === "2570" ? 2570 : 1536}
+        // The bench box is narrower than the screen: the whole bar is drawn, made smaller to fit.
+        scale={
+          state === "2570"
+            ? ctx.wide
+              ? "[zoom:0.84]"
+              : "[zoom:0.43]"
+            : ctx.wide
+              ? ""
+              : "[zoom:0.72]"
+        }
+        overflow={state === "overflow"}
+      />
     ),
   },
   {
@@ -1008,11 +1024,13 @@ export const PARTS: PartDef[] = [
     id: "frame.ekle",
     name: "Çerçeve · Ekle",
     kinds: [
-      ["brain", "Beyin içinde"],
-      ["house", "Evde (önce Beyin)"],
+      ["ekle-brain", "Beyin içinde"],
+      ["ekle-house", "Evde (önce Beyin)"],
     ],
-    states: ["count", "sending", "strip", "unreadable"],
-    draw: (kind, state) => <EkleSample house={kind === "house"} state={state as EkleState} />,
+    states: ["live", "step-1", "step-2", "step-3", "loading", "error", "done"],
+    press: (_kind, state) => state === "live" || state === "step-1",
+    pressAt: "button[data-kind=main]",
+    draw: (kind, state) => <FlowSample flow={kind as FlowId} state={state} />,
   },
 ];
 
@@ -1034,5 +1052,86 @@ function CommandOpener() {
         recent={["Örnek Lojistik"]}
       />
     </>
+  );
+}
+
+/** A bench sample that can be closed, and opened again: its close is a real answer. */
+function Closable({ children }: { children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(true);
+  if (!open)
+    return (
+      <div className="flex items-center gap-3 p-3 text-grey-5">
+        Kapandı.
+        <Button size="S" label="Yeniden aç" onPress={() => setOpen(true)} />
+      </div>
+    );
+  return <>{children(() => setOpen(false))}</>;
+}
+
+function SampleWindow({ kind, state }: { kind: Win["kind"]; state: string }) {
+  const [win, setWin] = useState(
+    WIN(kind, {
+      min: state === "min",
+      pinned: state === "pinned",
+      href: state === "fullpage" || kind === "report" ? "#tam-sayfa" : undefined,
+    }),
+  );
+  return (
+    <Closable>
+      {(close) => (
+        <WindowFrame
+          win={win}
+          contained
+          resizing={state === "resizing"}
+          onToggle={(key) => setWin({ ...win, [key]: !win[key] })}
+          onClose={() => setWin({ ...win, closing: true })}
+          onClosed={close}
+        />
+      )}
+    </Closable>
+  );
+}
+
+/** One step flow, drawn in place at a state, or ("live") opened over the page for real. */
+function FlowSample({ flow, state }: { flow: FlowId; state: string }) {
+  const [open, setOpen] = useState(false);
+  const def = FLOWS[flow];
+  const n = def.steps.length;
+  if (state === "live")
+    return (
+      <>
+        <Button kind="main" label={`${def.title} aç`} onPress={() => setOpen(true)} />
+        <StepFlow {...def} open={open} onOpenChange={setOpen} />
+      </>
+    );
+  const step = state.startsWith("step-") ? Number(state.slice(5)) - 1 : -1;
+  if (step >= n) return null;
+  const filled = FILLED[flow];
+  const start =
+    step >= 0
+      ? { at: step, values: step > 0 ? filled : {} }
+      : state === "back"
+        ? { at: 0, values: filled }
+        : state === "esc"
+          ? { at: 0, values: filled, phase: "asking" as const }
+          : state === "loading"
+            ? { at: n - 1, values: filled, phase: "loading" as const }
+            : state === "error"
+              ? {
+                  at: n - 1,
+                  values: filled,
+                  phase: "error" as const,
+                  line: "Başlatılamadı: sunucu yanıt vermedi. Tekrar deneyin; yazdıklarınız duruyor.",
+                }
+              : {
+                  at: n - 1,
+                  values: filled,
+                  phase: "done" as const,
+                  line: "Başladı. Alttaki şeritte sürüyor.",
+                };
+  return (
+    <Closable>
+      {(close) => <StepFlowPanel {...def} contained start={start} onClose={close} />}
+    </Closable>
   );
 }
