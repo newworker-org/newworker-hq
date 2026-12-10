@@ -50,12 +50,14 @@ import { ROUND_KIND, ROUND_WORKER, type RoundRoot } from "../data/rounds.js";
 import type { PaperLink } from "../links/sentence.js";
 import { passageLine } from "../load/line.js";
 import { timeArgOf } from "../load/time-window.js";
+import type { BatchLane } from "../model/batch.js";
 import {
   type Answer,
   type Ask,
   createModel,
   MONTH_LOCK_WAIT_MS,
   monthWindow,
+  type Queued,
 } from "../model/index.js";
 import { createMeaning, type MeaningProvider, vectorText } from "../model/meaning.js";
 import { attoToUsd, usdToAtto } from "../model/price.js";
@@ -207,6 +209,12 @@ export type Tools = {
    * one budget.
    */
   ask(input: Omit<Ask, "job" | "task"> & { job?: RoutingJob }): Promise<Answer>;
+  /**
+   * CA4: one call through the batch door, for a run that can wait: Queued while it is out (the run comes back later
+   * and asks again with the same request and target), then its answer as ask gives it. With no batch lane in this
+   * loop, it is ask. The card's job only.
+   */
+  askInBatch(input: Omit<Ask, "job" | "task">): Promise<Answer | Queued>;
   /** One step done by code. */
   step(input: StepInput): Promise<WrittenStep>;
   /** Only for a card that lists "search_web" (and a loop built with `web`). */
@@ -320,6 +328,11 @@ export type LoopDeps = {
   web?: { config: WebSearchConfig; serperKey: string | null; files: FileStore };
   /** Kept files, for the round that aborts uploads left sending. Left out: that round does nothing. */
   files?: FileStore;
+  /**
+   * CA4: the batch door, one lane for the whole loop process (src/model/batch.ts). Left out: tools.askInBatch is
+   * tools.ask.
+   */
+  batchLane?: BatchLane;
   /**
    * Review L1, finding 2: the loop process is stopping (src/work/pool.ts fires it after a grace). A run still going
    * stops at once, and its task is queued again with its lease and its take given back (STOPPING_HANDOVER).
@@ -802,6 +815,7 @@ async function runTakenInner(
     ...(deps.stopping ? { signal: deps.stopping } : {}),
     // Where a Brain's month turns (config/packages.yaml, month_time_zone).
     ...(deps.monthZone ? { monthZone: deps.monthZone } : {}),
+    ...(deps.batchLane ? { lane: deps.batchLane } : {}),
   });
   // With no meaning server the rewrites would be paid for and never searched: they are off.
   const asked = deps.search ?? PLAIN_SEARCH;
@@ -927,6 +941,32 @@ async function runTakenInner(
           task: { id: taskId, brainId: brainOfTask, worker, round },
         }),
       );
+      lastFailure = answer.ok ? null : failureOf(answer);
+      if (!answer.ok) {
+        if (answer.why === "cap") throw stopWith(new StopRun("budget", answer.reason, answer.cap));
+        if (answer.why === "no_route" || answer.why === "no_price") {
+          throw stopWith(new StopRun("refused", answer.reason));
+        }
+        if (answer.why === "task_not_running") throw stopWith(new StopRun("ended", answer.reason));
+        if (answer.why === "held_back" && answer.level3 && waitWhenHeld) {
+          throw stopWith(new StopRun("held", answer.reason));
+        }
+      }
+      counted(!answer.ok);
+      return answer;
+    },
+    async askInBatch(input) {
+      await ready();
+      if (job === null) throw new Error(`the card of ${worker} names no job: it calls no model`);
+      const round = await track(roundOfTask());
+      const answer = await track(
+        model.askInBatch({
+          ...input,
+          job,
+          task: { id: taskId, brainId: brainOfTask, worker, round },
+        }),
+      );
+      if ("queued" in answer) return answer;
       lastFailure = answer.ok ? null : failureOf(answer);
       if (!answer.ok) {
         if (answer.why === "cap") throw stopWith(new StopRun("budget", answer.reason, answer.cap));

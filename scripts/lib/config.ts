@@ -81,6 +81,9 @@ const priceSchema = z.strictObject({
   usd_cache_read_long: z.number().nonnegative().optional(),
   usd_cache_write_long: z.number().nonnegative().optional(),
   usd_cache_write_1h_long: z.number().nonnegative().optional(),
+  // The batch door (contract list 4, CA4): its price as a share of this row's prices, 50 = half. Left out: no batch
+  // price, and the model's calls go the normal way.
+  batch_percent: z.number().positive().max(100).optional(),
 });
 
 const exactKeys = <K extends string, V extends z.ZodType>(keys: readonly K[], value: V) =>

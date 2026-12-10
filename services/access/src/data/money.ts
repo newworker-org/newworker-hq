@@ -91,7 +91,8 @@ export type MonthWindow = { from: Date; to: Date };
 const PRICE_COLUMNS = `model, to_char(valid_from, 'YYYY-MM-DD') as valid_from,
   usd_in::text, usd_out::text, usd_cache_read::text, usd_cache_write::text,
   usd_cache_write_1h::text, long_from_tokens, usd_in_long::text, usd_out_long::text,
-  usd_cache_read_long::text, usd_cache_write_long::text, usd_cache_write_1h_long::text`;
+  usd_cache_read_long::text, usd_cache_write_long::text, usd_cache_write_1h_long::text,
+  batch_percent::text`;
 
 /** The price row of a model that is valid on this day: the latest valid_from on or before it. */
 export async function priceOn(tx: Tx, model: string, day: string): Promise<PriceRow | null> {
@@ -510,6 +511,13 @@ export const STUCK_AFTER = "60 seconds";
  */
 export const QUIET_AFTER = "15 minutes";
 
+/**
+ * A request out at the batch door keeps its hold this long from when it was sent (or made, if not yet sent): the
+ * provider ends every batch within 24 hours (events.md, "Alive"; CA4). Until then the sweep leaves its task's holds
+ * alone, whatever its runner does. Its step, written when the batch ends, takes its hold back.
+ */
+export const BATCH_HOLD_LASTS = "24 hours";
+
 export type ReleasedHold = { task: string; held: string; state: string };
 
 /**
@@ -520,7 +528,8 @@ export type ReleasedHold = { task: string; held: string; state: string };
  *   - the task is running and had a beat, which stopped (pnpm model:try, killed mid-call)
  *   - the task is not running, was made more than QUIET_AFTER ago, and has had no step since
  * Never released: the hold of a billed call whose step could not be written (markUnrecorded):
- * events.md says it stays counted. Nor a running task with no lease and no beat: that is a
+ * events.md says it stays counted. Nor, for BATCH_HOLD_LASTS, the holds of a task with a request out at the batch
+ * door (model_batch, 0046): its runner may be gone, but the provider still has the request. Nor a running task with no lease and no beat: that is a
  * runner that holds its task and does not beat, with a call on its way.
  *
  * It runs at the start of every call, in moneyPlan, before the first cap check reads the holds.
@@ -536,6 +545,9 @@ export async function releaseDeadHolds(tx: Tx): Promise<ReleasedHold[]> {
          from task t
         where t.held_usd > 0
           and not exists (select 1 from audit a where a.action = $1 and a.object = 'task:' || t.id::text)
+          and not exists (select 1 from model_batch m
+                           where m.task_id = t.id and m.state in ('gathering', 'sending', 'open')
+                             and coalesce(m.sent_at, m.created_at) > now() - $4::interval)
           and not exists (select 1 from worker_beat b
                            where b.task_id = t.id and b.at > now() - $2::interval)
           and (   (t.state = 'running' and t.lease_until < now())
@@ -547,7 +559,7 @@ export async function releaseDeadHolds(tx: Tx): Promise<ReleasedHold[]> {
         for update of t skip locked)
      update task t set held_usd = 0 from dead where t.id = dead.id
      returning t.id::text as task, dead.held_usd::text as held, dead.state`,
-    [UNRECORDED, STUCK_AFTER, QUIET_AFTER],
+    [UNRECORDED, STUCK_AFTER, QUIET_AFTER, BATCH_HOLD_LASTS],
   );
   for (const row of rows) {
     await writeAudit(tx, null, HOLD_RELEASED, `task:${row.task}`, {

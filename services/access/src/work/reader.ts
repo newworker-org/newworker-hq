@@ -8,9 +8,10 @@
 
 import { z } from "zod";
 import type { AllowedType, PassageRow, WorkerClaim } from "../data/index.js";
+import type { Answer } from "../model/index.js";
 import type { LoopCard } from "./card.js";
 import { BAD_REPLY, type CallFailure } from "./fail.js";
-import { newFence } from "./grader-rules.js";
+import { fenceFrom, newFence } from "./grader-rules.js";
 import { cardText, endDateOf, firstDateExcept, linkProblem, type Side } from "./reader-ends.js";
 import {
   batches,
@@ -30,6 +31,7 @@ import {
 import { unitProblem } from "./reader-units.js";
 import { type Asked, askForText } from "./reply.js";
 import type { GiveUp, Handler, HandlerResult, LoopTask, Tools } from "./run.js";
+import { byBatchDoor } from "./search-setting.js";
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /**
@@ -50,6 +52,8 @@ export const EFFORT = "low" as const;
  * of later batches on their way unwritten; they are asked again when the task is taken again.
  */
 export const READ_AT_ONCE = 4;
+/** CA4: how long a run whose batches are out at the batch door waits before it asks again. */
+export const BATCH_WAIT_SECONDS = 120;
 
 type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
 /** A promise that never rejects: what it ended with, kept until it is read. */
@@ -512,20 +516,64 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
   let lasting: CallFailure | null = null;
   const instructions = cardText(card.instructions, ends, inRound);
   const targetOf = (i: number) => `record:${recordId} batch ${i + 1}/${parts.length}`;
+  const inputOf = (i: number, user: string, note: string) => ({
+    target: targetOf(i),
+    system: [
+      { type: "text" as const, text: instructions, cache_control: { type: "ephemeral" as const } },
+    ],
+    messages: [{ role: "user" as const, content: `${user}${note}` }],
+    maxTokens: MAX_TOKENS,
+    effort: EFFORT,
+  });
+  const userOf = (batch: PassageRow[]) =>
+    `${requestText(rec.title, sections, batch, undefined, types)}${inRound ? roundBlock(roundQuestions) : ""}`;
+  // The batch door builds a request again to put its reply's placeholders back, so its fences are made from the task
+  // and the batch, the same at every take (fenceFrom): never a word the source can know.
+  const doorUserOf = (i: number, batch: PassageRow[]) => {
+    const seed = `${task.id}:${targetOf(i)}`;
+    return `${requestText(rec.title, sections, batch, fenceFrom(seed), types)}${inRound ? roundBlock(roundQuestions, fenceFrom(`${seed}:round`)) : ""}`;
+  };
+  // CA4: a big drop's first calls go through the batch door. Every unread batch is asked there in one take; while any
+  // is out, the run comes back later and asks again (the money wrapper finds each request's row and never sends it a
+  // second time). When all are back, they are read below in order, as on the normal lane. A second try (the one form,
+  // a cut reply) goes the normal way.
+  const fromDoor = new Map<number, Answer>();
+  if (byBatchDoor(tools.search, { brainSlug: rec.brain_slug, dropFiles: rec.drop_files })) {
+    let out = 0;
+    for (const [i, batch] of parts.entries()) {
+      if (done.has(targetOf(i))) continue;
+      const got = await tools.askInBatch(inputOf(i, doorUserOf(i, batch), ""));
+      if ("queued" in got) out += 1;
+      else fromDoor.set(i, got);
+    }
+    if (out > 0) {
+      return {
+        handover: `${out} of ${parts.length} batches are out at the batch door; asked again in ${BATCH_WAIT_SECONDS} s`,
+        later: { seconds: BATCH_WAIT_SECONDS },
+      };
+    }
+  }
   /** One call for a batch, with the note of a second try when there is one. Several first calls may be on their way. */
   const askOnce = (i: number, user: string, note: string) => {
     const target = targetOf(i);
-    return askForText(
-      tools,
-      {
-        target,
-        system: [{ type: "text", text: instructions, cache_control: { type: "ephemeral" } }],
-        messages: [{ role: "user", content: `${user}${note}` }],
-        maxTokens: MAX_TOKENS,
-        effort: EFFORT,
-      },
-      { target },
-    );
+    const back = note === "" ? fromDoor.get(i) : undefined;
+    if (back !== undefined) fromDoor.delete(i);
+    // The batch door's answer stands for the first call; a cut reply's second call goes the normal way.
+    const via: Pick<Tools, "ask" | "step"> =
+      back === undefined
+        ? tools
+        : {
+            step: (input) => tools.step(input),
+            ask: (() => {
+              let first = true;
+              return async (input) => {
+                if (!first) return tools.ask(input);
+                first = false;
+                return back;
+              };
+            })(),
+          };
+    return askForText(via, inputOf(i, user, note), { target });
   };
   // Thread L: the first call of up to READ_AT_ONCE batches is on its way at once. Each reply is read, asked for once
   // more when it is not the one form (task G3) and written one batch after another, in order, as when the batches
@@ -537,7 +585,7 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
     for (; next < parts.length && next <= upTo; next += 1) {
       const batch = parts[next];
       if (!batch || done.has(targetOf(next))) continue;
-      const user = `${requestText(rec.title, sections, batch, undefined, types)}${inRound ? roundBlock(roundQuestions) : ""}`;
+      const user = userOf(batch);
       asked.set(next, { user, first: settle(askOnce(next, user, "")) });
     }
   };

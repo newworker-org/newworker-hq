@@ -25,6 +25,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createData } from "../data/index.js";
 import { atOnce, readAtOnce } from "../model/at-once.js";
+import { type BatchLane, createBatchLane } from "../model/batch.js";
 import { readMonthZone } from "../model/month-zone.js";
 import { offProvider } from "../model/off.js";
 import { realProvider } from "../model/real.js";
@@ -139,6 +140,7 @@ export async function workRun(
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
   let keep: KeepCall | null = null;
+  let lane: BatchLane | null = null;
   try {
     const data = createData(pool);
     await data.checkLogin();
@@ -152,6 +154,21 @@ export async function workRun(
     if (tight !== null) say(tight);
     const files = loopFiles(env, say);
     keep = loopKeep(env, say);
+    // CA4: the batch door, one lane for every task of this process. Only the Reader of a drop larger than
+    // batch_lane_from_files, in a Brain on batch_brains, uses it (config/search.yaml; HQ_BATCH_LANE_FROM_FILES and
+    // HQ_BATCH_BRAINS win). Off as shipped: the list is empty, and no lane is made.
+    const search = readSearchConfig();
+    const door = modelOff ? undefined : provider.batches;
+    lane =
+      door === undefined || search.batchLaneFromFiles === null || search.batchBrains.length === 0
+        ? null
+        : createBatchLane({ data, door, clock: nodeClock, log: say });
+    if (lane !== null) {
+      lane.start();
+      say(
+        `The batch door is on for drops of more than ${search.batchLaneFromFiles} files in ${search.batchBrains.length} Brain(s).`,
+      );
+    }
     const deps = {
       data,
       provider,
@@ -160,7 +177,8 @@ export async function workRun(
       log: say,
       handlers: options.handlers ?? createHandlers(data),
       meaning: meaningFromEnv(env),
-      search: readSearchConfig(),
+      search,
+      ...(lane !== null ? { batchLane: lane } : {}),
       tapNextTurn: readAskConfig().tapNextTurn,
       monthZone: readMonthZone(),
       // A card that lists search_web gets the searcher: config/web-search.yaml, HQ_SERPER_KEY, STORAGE_DIR.
@@ -184,6 +202,10 @@ export async function workRun(
     say(`${ticks} tick(s).`);
     return 0;
   } finally {
+    // Requests still waiting leave now, so nothing held stays unsent; what is out is found again by the next runner.
+    await lane
+      ?.stop()
+      .catch((cause: unknown) => say(`the batch lane did not stop cleanly: ${String(cause)}`));
     keep?.stop();
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);

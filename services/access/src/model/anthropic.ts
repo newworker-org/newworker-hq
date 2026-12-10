@@ -19,7 +19,7 @@
 // status and the type in the provider's own error body, when the body was the provider's.
 
 import Anthropic from "@anthropic-ai/sdk";
-import type { ModelProvider, ModelRequest } from "./provider.js";
+import type { BatchResultLine, ModelProvider, ModelRequest } from "./provider.js";
 
 export const ANTHROPIC_ADDRESS = "https://api.anthropic.com";
 
@@ -248,6 +248,45 @@ export function anthropicProvider(options: AnthropicOptions): ModelProvider {
       } catch (cause) {
         throw clean(cause, key);
       }
+    },
+    // The batch door (CA4). No retry: a create sent twice would be two batches, paid twice.
+    batches: {
+      async create(requests) {
+        try {
+          const made = await client.messages.batches.create(
+            { requests },
+            { ...withBetas, maxRetries: 0, timeout: options.callTimeoutMs ?? CALL_TIMEOUT_MS },
+          );
+          return { id: made.id };
+        } catch (cause) {
+          throw clean(cause, key);
+        }
+      },
+      async get(id) {
+        try {
+          const got = await client.messages.batches.retrieve(id, undefined, {
+            ...withBetas,
+            maxRetries: 0,
+          });
+          return { id: got.id, ended: got.processing_status === "ended" };
+        } catch (cause) {
+          throw clean(cause, key);
+        }
+      },
+      async results(id) {
+        try {
+          const lines: BatchResultLine[] = [];
+          const stream = await client.messages.batches.results(id, undefined, {
+            ...withBetas,
+            maxRetries: 0,
+            timeout: options.callTimeoutMs ?? CALL_TIMEOUT_MS,
+          });
+          for await (const line of stream) lines.push(line);
+          return lines;
+        } catch (cause) {
+          throw clean(cause, key);
+        }
+      },
     },
   };
 }

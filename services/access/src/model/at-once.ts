@@ -108,6 +108,9 @@ export function atOnce(
     countTokens: (request: ModelRequest) => through(() => provider.countTokens(request)),
     create: (request: ModelRequest, signal?: AbortSignal) =>
       through(() => provider.create(request, signal)),
+    // The batch door is not counted here: a batch is one request that holds many calls, and the provider limits it
+    // apart from the normal calls.
+    ...(provider.batches === undefined ? {} : { batches: provider.batches }),
     state: () => ({ places, going, waiting: waiting.length }),
   };
 }
