@@ -91,13 +91,13 @@ export function BarSample({
           <Tabs
             items={
               overflow
-                ? [...TABS_BRAIN, ...EXTRA_TABS]
+                ? [...(place === "house" ? TABS_HOUSE : TABS_BRAIN), ...EXTRA_TABS]
                 : place === "house"
                   ? TABS_HOUSE.slice(0, seat === "ours" ? 4 : 3)
                   : TABS_BRAIN
             }
             value={place === "house" ? "#bugun" : "#harita"}
-            fit={overflow ? TABS_BRAIN.length - 2 : undefined}
+            fit={overflow ? (place === "house" ? TABS_HOUSE : TABS_BRAIN).length - 1 : undefined}
             label="Yerin sekmeleri"
           />
         )}
