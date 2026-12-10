@@ -162,14 +162,14 @@ describe("the one fixed form", () => {
 
 describe("the list", () => {
   it("says there is nothing when it is empty", async () => {
-    open("/today", withQueue({ [FIRST]: [200, page([])] }));
+    open("/today?hepsi=1", withQueue({ [FIRST]: [200, page([])] }));
     await headingIs("Sizi bekleyen iş yok.");
   });
 
   it("counts what is loaded and adds a plus while more wait", async () => {
     const items = Array.from({ length: 50 }, (_, i) => line(i));
     open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({ [FIRST]: [200, page(items, items[49]?.created_at, items[49]?.id)] }),
     );
     await headingIs("50+ iş sizi bekliyor.");
@@ -178,7 +178,7 @@ describe("the list", () => {
   it("shows the service's exact total, with no plus, when the reply has it", async () => {
     const items = Array.from({ length: 50 }, (_, i) => line(i));
     open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({ [FIRST]: [200, page(items, items[49]?.created_at, items[49]?.id, 1234)] }),
     );
     await headingIs("1.234 iş sizi bekliyor.");
@@ -192,7 +192,7 @@ describe("the list", () => {
       .replace("state=open&limit=50&before", "state=open&before")
       .replace(/&limit=50&/, "&");
     const { user, calls } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page(one, one[49]?.created_at, one[49]?.id)],
         [`GET /api/queue?state=open&before=${encodeURIComponent(one[49]?.created_at ?? "")}&before_id=${one[49]?.id}&limit=50`]:
@@ -225,7 +225,7 @@ describe("the list", () => {
         page(items, p < 19 ? (last?.created_at ?? null) : null, p < 19 ? (last?.id ?? null) : null),
       ];
     }
-    const { user } = open("/today", withQueue(replies));
+    const { user } = open("/today?hepsi=1", withQueue(replies));
     await headingIs("50+ iş sizi bekliyor.");
     for (let p = 1; p < 20; p++) {
       const more = await screen.findByRole("button", { name: "Daha fazla" });
@@ -256,7 +256,7 @@ describe("the heading is the service's number", () => {
   it("falls after a decision: the number read again, not a tally of this visit", async () => {
     let decided = false;
     const { user } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: () =>
           json(200, decided ? page(three.slice(1), null, null, 11) : page(three, null, null, 12)),
@@ -279,7 +279,7 @@ describe("the heading is the service's number", () => {
     let decided = false;
     const CLASH = "GET /api/queue?state=open&kind=clash&limit=50";
     const { user } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: () =>
           json(200, decided ? page(three.slice(1), null, null, 4) : page(three, null, null, 5)),
@@ -319,7 +319,7 @@ describe("the heading is the service's number", () => {
       });
     let done = false;
     const { user } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: () =>
           json(
@@ -377,7 +377,11 @@ describe("the address", () => {
     );
     await user.click(screen.getByRole("button", { name: "Kontrol örneği" }));
     await waitFor(() =>
-      expect(router.state.location.search).toEqual({ tur: "score", beyin: "ornek-lojistik" }),
+      expect(router.state.location.search).toEqual({
+        hepsi: 1,
+        tur: "score",
+        beyin: "ornek-lojistik",
+      }),
     );
   });
 
@@ -413,7 +417,7 @@ describe("deciding in place", () => {
   const two = [line(1), line(2)];
 
   it("point opens, a click pins, Esc lets go", async () => {
-    const { user } = open("/today", withQueue({ [FIRST]: [200, page(two)] }));
+    const { user } = open("/today?hepsi=1", withQueue({ [FIRST]: [200, page(two)] }));
     await screen.findByText("Örnek iş 1");
     const head = within(row(guid(1001))).getByRole("button", { name: /Örnek iş 1/ });
     expect(head.getAttribute("aria-expanded")).toBe("false");
@@ -433,7 +437,7 @@ describe("deciding in place", () => {
   });
 
   it("Tab reaches each line and each button of the open one", async () => {
-    const { user } = open("/today", withQueue({ [FIRST]: [200, page(two)] }));
+    const { user } = open("/today?hepsi=1", withQueue({ [FIRST]: [200, page(two)] }));
     await screen.findByText("Örnek iş 1");
     await user.tab();
     await user.tab();
@@ -471,7 +475,7 @@ describe("deciding in place", () => {
       marks: 0,
     };
     const { user, calls } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page(two)],
         [`GET /api/brains/ornek-lojistik/claims/${guid(5001)}`]: [200, { claim }],
@@ -494,7 +498,7 @@ describe("deciding in place", () => {
 
   it("409 already_decided removes the line and says why; 403 keeps the line and says why", async () => {
     const { user } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page(two)],
         [decideCall(guid(1001))]: [409, { error: "already_decided" }],
@@ -514,7 +518,7 @@ describe("deciding in place", () => {
   it("an archived Brain keeps the line with its sentence, and a change set opens its card with the same two buttons", async () => {
     const cs = line(3, { points_at: { type: "change_set", id: guid(77) } });
     const { user } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page([line(1), cs])],
         [decideCall(guid(1001))]: [409, { error: "brain_archived" }],
@@ -560,7 +564,7 @@ describe("a clash group", () => {
     const decided = group(2, []).group;
     let done = false;
     const { user, calls } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page([...lines, line(60)])],
         [GROUP_CALL]: () =>
@@ -623,7 +627,7 @@ describe("a clash group", () => {
     const lines = clashLines(50);
     const more = clashLines(120);
     const { user } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page(lines)],
         [GROUP_CALL]: [200, group(120, more.slice(0, 10))],
@@ -677,7 +681,7 @@ describe("one decision, one call; nothing stays pinned; focus moves on", () => {
 
   it("a double click and a held Enter send one POST", async () => {
     const { user, calls } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({ [FIRST]: [200, page(two)], [decideCall(guid(1001))]: okay(0) }),
     );
     await user.click(await screen.findByRole("button", { name: /Örnek iş 1/ }));
@@ -693,7 +697,7 @@ describe("one decision, one call; nothing stays pinned; focus moves on", () => {
 
   it("after a decision nothing is pinned or greyed, and focus goes to the next line, then the heading", async () => {
     const { user } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page(two)],
         [decideCall(guid(1001))]: okay(0),
@@ -719,7 +723,7 @@ describe("one decision, one call; nothing stays pinned; focus moves on", () => {
   });
 
   it("Esc returns the focus to the line that was open", async () => {
-    const { user } = open("/today", withQueue({ [FIRST]: [200, page(two)] }));
+    const { user } = open("/today?hepsi=1", withQueue({ [FIRST]: [200, page(two)] }));
     const head = await screen.findByRole("button", { name: /Örnek iş 1/ });
     await user.click(head);
     (screen.getByRole("button", { name: "Onayla" }) as HTMLElement).focus();
@@ -732,7 +736,7 @@ describe("one decision, one call; nothing stays pinned; focus moves on", () => {
     let reads = 0;
     const three = [line(1), line(2), line(3)];
     const { user } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: () => json(200, page(++reads === 1 ? three : [three[0], three[2], line(0)])),
         [decideCall(guid(1001))]: okay(0),
@@ -772,7 +776,7 @@ describe("clash groups, the second round", () => {
   it("a group someone else decided stays one line and says so; its closed lines never unfold", async () => {
     const all = lines(50);
     open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page([...all, line(60)])],
         [GROUP]: [
@@ -792,7 +796,7 @@ describe("clash groups, the second round", () => {
   it("the heading counts a folded group by its open count, not by what is loaded", async () => {
     const all = lines(50);
     open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page([...all, line(60)], at(60), guid(1060))],
         [GROUP]: [200, clashGroupReply.parse({ group: view(300), items: all.slice(0, 10) })],
@@ -805,7 +809,7 @@ describe("clash groups, the second round", () => {
     const all = lines(3);
     let decided = false;
     const { user } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page(all)],
         [GROUP]: () =>
@@ -835,7 +839,7 @@ describe("clash groups, the second round", () => {
     const all = lines(5);
     let decided = false;
     const { user } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page(all)],
         [GROUP]: () =>
@@ -864,7 +868,7 @@ describe("clash groups, the second round", () => {
     const slow = later();
     let decided = false;
     const { user, calls } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page(all)],
         [GROUP]: () =>
@@ -893,7 +897,7 @@ describe("clash groups, the second round", () => {
     // Five lines: the first three are the group's examples (read at once), the others are read on demand.
     const all = lines(5);
     const { user, calls } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page(all)],
         [GROUP]: [200, { group: view(5), items: all }],
@@ -968,7 +972,7 @@ describe("Daha fazla reads on until something new shows", () => {
     const b = grouped(50);
     const c = grouped(100);
     const { user, calls } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         ...pages([a, b, c], [line(500)]),
         [GROUP]: [200, { group: view, items: a.slice(0, 10) }],
@@ -983,7 +987,7 @@ describe("Daha fazla reads on until something new shows", () => {
   it("when six reads find nothing new it says so plainly", async () => {
     const all = Array.from({ length: 9 }, (_, i) => grouped(i * 50));
     const { user } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         ...pages(all, [line(900)]),
         [GROUP]: [200, { group: view, items: all[0]?.slice(0, 10) }],
@@ -1049,7 +1053,7 @@ describe("every row says what it is about", () => {
 
   it("a row is the fact's short line with the kind beside it, not the area", async () => {
     const { user } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page([fact(1), fact(2, "Kontrol örneği", { kind: "score" })])],
       }),
@@ -1067,7 +1071,10 @@ describe("every row says what it is about", () => {
       ...Array.from({ length: 40 }, (_, i) => fact(i)),
       ...Array.from({ length: 10 }, (_, i) => fact(100 + i, "Kontrol örneği", { kind: "score" })),
     ];
-    const { user } = open("/today", withQueue({ [FIRST]: [200, page(items, null, null, 50)] }));
+    const { user } = open(
+      "/today?hepsi=1",
+      withQueue({ [FIRST]: [200, page(items, null, null, 50)] }),
+    );
     const head = await screen.findByRole("button", { name: /Riskli alan: İnsanlar/ });
     expect(head.textContent).toContain("40");
     expect(document.querySelectorAll("[data-item]").length).toBe(0);
@@ -1086,7 +1093,7 @@ describe("every row says what it is about", () => {
     const peopleOnly = Array.from({ length: 50 }, (_, i) => fact(i));
     const last = (l: typeof items) => l[49] as { created_at: string; id: string };
     open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({ [FIRST]: [200, page(items, last(items).created_at, last(items).id, 66)] }),
     );
     const people = await screen.findByRole("button", { name: /Riskli alan: İnsanlar/ });
@@ -1110,7 +1117,7 @@ describe("every row says what it is about", () => {
   it("10,000 open items: one keyed page of 50 is read, and it stands in a few heads", async () => {
     const items = Array.from({ length: 50 }, (_, i) => fact(i, `Alan ${i % 3}`));
     const { calls } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page(items, items[49]?.created_at, items[49]?.id, 10_000)],
       }),
@@ -1121,7 +1128,10 @@ describe("every row says what it is about", () => {
   });
 
   it("a pinned open row has its own height: the panel is in the flow, not over the next row", async () => {
-    const { user } = open("/today", withQueue({ [FIRST]: [200, page([fact(1), fact(2)])] }));
+    const { user } = open(
+      "/today?hepsi=1",
+      withQueue({ [FIRST]: [200, page([fact(1), fact(2)])] }),
+    );
     await user.click(await screen.findByRole("button", { name: /Örnek bilgi 1/ }));
     const panel = document.getElementById(`item-${guid(1001)}`) as HTMLElement;
     expect(panel).toBeTruthy();
@@ -1138,7 +1148,7 @@ describe("every row says what it is about", () => {
 
   it("a match names both things with their sources and asks in Turkish", async () => {
     const { user, calls } = open(
-      "/today",
+      "/today?hepsi=1",
       withQueue({
         [FIRST]: [200, page([match])],
         [`POST /api/queue/${match.id}/decide`]: [
