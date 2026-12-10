@@ -72,6 +72,31 @@ describe("the gate of calls at the provider at once (thread M)", () => {
     expect(gate.state()).toEqual({ places: 3, going: 0, waiting: 0 });
   });
 
+  it("refusals that come together cut once: seven of one burst take one quarter off, and a later one cuts again", async () => {
+    const h = held();
+    const gate = atOnce(h.provider, 16, () => 0);
+    const calls = Array.from({ length: 16 }, () => gate.create(REQUEST));
+    await h.tick();
+    const refused = calls.slice(0, 7).map((c) => expect(c).rejects.toBe(REFUSAL));
+    for (let i = 0; i < 7; i++) await h.end(REFUSAL);
+    await Promise.all(refused);
+    expect(gate.state().places).toBe(12);
+    // The nine still out were sent before the cut too: a refusal of one of them cuts nothing more.
+    const late = expect(calls[7]).rejects.toBe(REFUSAL);
+    await h.end(REFUSAL);
+    await late;
+    expect(gate.state().places).toBe(12);
+    for (let i = 0; i < 8; i++) await h.end();
+    await Promise.all(calls.slice(8));
+    // A call sent after the cut that is refused cuts again.
+    const after = gate.create(REQUEST);
+    await h.tick();
+    const again = expect(after).rejects.toBe(REFUSAL);
+    await h.end(REFUSAL);
+    await again;
+    expect(gate.state().places).toBe(9);
+  });
+
   it("throws a refusal to whoever asked, takes a quarter off, and gives a place back a quiet minute later", async () => {
     const h = held();
     let now = 0;

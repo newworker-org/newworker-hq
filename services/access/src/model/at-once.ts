@@ -8,7 +8,9 @@
 // retried: a refused call is still thrown to whoever asked (provider.ts).
 //
 // When the provider still says "too many at once" (another process shares the key), the gate takes a quarter off its
-// own number, and gives one place back for each quiet minute, up to the number it was given.
+// own number, and gives one place back for each quiet minute, up to the number it was given. Refusals that come
+// together count once: only a call that was sent after the last cut can cut again, so seven refusals of one burst
+// take one quarter off, not seven.
 
 import type { ModelProvider, ModelRequest } from "../platform/types.js";
 
@@ -51,6 +53,8 @@ export function atOnce(
   let going = 0;
   let lastRefusal = Number.NEGATIVE_INFINITY;
   let lastGiven = Number.NEGATIVE_INFINITY;
+  /** How many times the places were cut. A call remembers the count it was sent under. */
+  let cuts = 0;
   const waiting: (() => void)[] = [];
 
   const giveBack = () => {
@@ -74,27 +78,29 @@ export function atOnce(
     }
     return new Promise((resolve) => waiting.push(resolve));
   };
-  const leave = (error?: unknown) => {
+  const leave = (sentUnder: number, error?: unknown) => {
     going -= 1;
-    if (error !== undefined && tooManyAtOnce(error)) {
+    if (error !== undefined && tooManyAtOnce(error)) lastRefusal = now();
+    if (error !== undefined && tooManyAtOnce(error) && sentUnder === cuts) {
       const fewer = Math.max(1, Math.floor(places * 0.75));
       if (fewer < places)
         say(
           `The provider says too many requests at once: ${fewer} at once from now, not ${places}.`,
         );
       places = fewer;
-      lastRefusal = now();
+      cuts += 1;
     }
     next();
   };
   const through = async <T>(call: () => Promise<T>): Promise<T> => {
     await enter();
+    const sentUnder = cuts;
     try {
       const result = await call();
-      leave();
+      leave(sentUnder);
       return result;
     } catch (error) {
-      leave(error);
+      leave(sentUnder, error);
       throw error;
     }
   };
