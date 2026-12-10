@@ -103,9 +103,10 @@ export function Dialog({
 }
 
 /** The scrim drawn in a box (the bench), behind a dialog body. */
-export function Scrim({ children }: { children: ReactNode }) {
+export function Scrim({ children, behind }: { children: ReactNode; behind?: ReactNode }) {
   return (
     <div className="relative grid place-items-center p-6">
+      {behind && <div className="absolute inset-0 overflow-hidden p-3">{behind}</div>}
       <i aria-hidden="true" className="absolute inset-0 bg-night opacity-60" />
       <div className="relative">{children}</div>
     </div>

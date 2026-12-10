@@ -305,6 +305,16 @@ const WIN = (kind: Win["kind"], extra: Partial<Win> = {}): Win => ({
   ...extra,
 });
 
+/** A sample page behind the scrim, so the dimming shows. */
+const BEHIND = (
+  <div className="grid gap-2 text-grey-6">
+    <p className="text-head text-paper">Örnek Lojistik · Ayarlar</p>
+    <p>Beynin adı, rengi ve erişimi burada değişir.</p>
+    <p>Örnek Lojistik'in 212 dosyası ve 4.327 bilgisi var.</p>
+    <p>Tehlikeli işler sayfanın en altındadır.</p>
+  </div>
+);
+
 const DIALOGS: Record<
   string,
   { title: string; lines: string[]; typeName?: string; act: string; danger: boolean; error: string }
@@ -784,7 +794,7 @@ export const PARTS: PartDef[] = [
       return (
         <Closable>
           {(close) => (
-            <Scrim>
+            <Scrim behind={BEHIND}>
               <DialogBody
                 {...d}
                 onCancel={close}
