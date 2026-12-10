@@ -110,17 +110,21 @@ export async function keepRunning(
   if (!container.running) {
     // The loop needs the Internet: the database (Neon), the model and web search are reached
     // by address. Its files and its keep call go to the two intercepted addresses instead.
+    // Thread J: with its own R2 key the loop keeps its files in R2 itself (r2-keys.ts), so the file gate is neither
+    // named nor set up: its intercept did not connect on production (10 Dec 2026).
+    const settings = loopEnv(env);
+    const ownKey = "R2_ACCESS_KEY_ID" in settings;
     container.start({
       env: {
-        ...loopEnv(env),
-        HQ_FILES_URL: `http://${FILES_HOST}`,
+        ...settings,
+        ...(ownKey ? {} : { HQ_FILES_URL: `http://${FILES_HOST}` }),
         HQ_WORK_KEEP_URL: `http://${KEEP_HOST}`,
       },
       enableInternet: true,
     });
     const doors = gates();
     try {
-      await container.interceptOutboundHttp(FILES_HOST, doors.files);
+      if (!ownKey) await container.interceptOutboundHttp(FILES_HOST, doors.files);
       await container.interceptOutboundHttp(KEEP_HOST, doors.keep);
     } catch (cause) {
       // Without its two doors the loop cannot keep a file, and a later call would only see it

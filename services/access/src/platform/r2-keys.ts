@@ -35,7 +35,8 @@ export type KeySettings = {
 export function keySettings(env: NodeJS.ProcessEnv): KeySettings | null {
   const names = ["R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"] as const;
   const got = names.map((n) => env[n]?.trim() ?? "");
-  if (got.every((v) => v === "")) return null;
+  // R2_BUCKET alone (wrangler.jsonc sets it as a var) is not a key: with no endpoint and no key, no key store.
+  if (got[0] === "" && got[2] === "" && got[3] === "") return null;
   const missing = names.filter((_, i) => got[i] === "");
   if (missing.length > 0)
     throw new Error(`R2 for the loop's files: ${missing.join(", ")} not set.`);
