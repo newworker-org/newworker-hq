@@ -12,6 +12,7 @@ import { Dialog as Base } from "@base-ui/react/dialog";
 import type { LucideIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Icon } from "../../shell/icons.js";
+import { Alive } from "../../upload/Alive.js";
 import { LAYER } from "../layers.js";
 import { Button } from "./Button.js";
 import { type Colour, Swatch } from "./Swatch.js";
@@ -206,7 +207,7 @@ export function FlowFigures({
           <dt className="order-last text-grey-5">{item.label}</dt>
           <dd className="flex items-center gap-2 text-title font-medium">
             {item.n}
-            {item.tone === "needs" && <LiveSign still />}
+            {item.tone === "needs" && <NeedsSign />}
           </dd>
         </div>
       ))}
@@ -215,18 +216,17 @@ export function FlowFigures({
 }
 
 /**
- * The live sign: a square that blinks while the job moves (the live blink, the one loop design/README.md
- * allows), and stands still on what needs the person. In paper for now: the yellow square has a fixed
- * list of users in look.test, and this part joins it only by the build lead's word.
+ * The live sign: the one yellow square (upload/Alive), blinking while the job moves (the live blink,
+ * the one loop design/README.md allows). Yellow means "alive or needs you"; in this part it is drawn
+ * here and nowhere else (Muhammed's yes, 10 Dec; parts.test.tsx holds it).
  */
-function LiveSign({ still = false }: { still?: boolean }) {
-  return (
-    <i
-      aria-hidden="true"
-      data-live=""
-      className={`block size-[9px] flex-none bg-paper ${still ? "" : "live-blink"}`}
-    />
-  );
+function LiveSign() {
+  return <Alive className="live-blink" />;
+}
+
+/** What needs the person, on a figure: the same square, still. */
+function NeedsSign() {
+  return <Alive />;
 }
 
 const NOW_TONE: Record<FlowNow["tone"], string> = {

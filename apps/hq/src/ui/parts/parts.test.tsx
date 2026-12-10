@@ -5,7 +5,15 @@ import { LAYER, LAYERS } from "../layers.js";
 import { Button } from "./Button.js";
 import { DialogBody } from "./Dialog.js";
 import { Field } from "./Field.js";
-import { Flow, FlowPanel, type FlowProps, FlowTile, stuckLine, waitLine } from "./Flow.js";
+import {
+  Flow,
+  FlowFigures,
+  FlowPanel,
+  type FlowProps,
+  FlowTile,
+  stuckLine,
+  waitLine,
+} from "./Flow.js";
 import { STATES } from "./state.js";
 import { toasts } from "./Toast.js";
 import { MAX_WINDOWS, type Win, windows } from "./Window.js";
@@ -263,6 +271,38 @@ describe("the flow window", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     await vi.waitFor(() => expect(fold).toHaveBeenCalledTimes(1));
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows yellow only as the live sign while the job moves, or still on what needs the person", () => {
+    const yellow = (el: Element) => [...el.querySelectorAll(".bg-yellow")];
+    for (const state of ["step", "stuck", "failed", "result"] as const) {
+      const one = render(<FlowPanel {...base} at={1} state={state} contained />);
+      expect(yellow(one.container), state).toEqual([]);
+      one.unmount();
+    }
+    const run = render(
+      <FlowPanel
+        {...base}
+        plan={[{ name: "Okundu", line: "metin okunur", on: true }]}
+        now={{ tone: "live", line: "Okunuyor" }}
+        at={1}
+        state="running"
+        contained
+      />,
+    );
+    const signs = yellow(run.container);
+    expect(signs.length).toBe(3);
+    for (const sign of signs) expect(sign.classList.contains("live-blink")).toBe(true);
+    run.unmount();
+    const done = render(
+      <FlowPanel {...base} at={2} state="result" contained>
+        <FlowFigures items={[{ n: "4", label: "sizi bekliyor", tone: "needs" }]} />
+      </FlowPanel>,
+    );
+
+    const still = yellow(done.container);
+    expect(still.length).toBe(1);
+    expect(still[0]?.classList.contains("live-blink")).toBe(false);
   });
 
   it("folds into a tile that opens it again, and shows a stuck job's minutes", () => {
