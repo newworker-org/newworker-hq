@@ -316,10 +316,7 @@ export function FlowPanel({
           className={`flex min-w-0 flex-1 items-center gap-4 truncate ${bad ? "text-risk" : "text-grey-6"}`}
         >
           {sum.map((part, i) => (
-            <span
-              key={part}
-              className={i === 0 ? `font-medium ${bad ? "" : "text-paper"}` : ""}
-            >
+            <span key={part} className={i === 0 ? `font-medium ${bad ? "" : "text-paper"}` : ""}>
               {part}
             </span>
           ))}
