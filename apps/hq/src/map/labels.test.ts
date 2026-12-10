@@ -28,11 +28,11 @@ describe("fitLabels", () => {
     if (b) expect(apart(a as Box, b)).toBe(true);
   });
 
-  it("hides the fourth of four labels on one point, never stacks it", () => {
+  it("shows all four area names on one point, moved along the edge, never stacked (part 13)", () => {
     const w = { kind: "area" as const, x: 400, y: 200, w: 80, side: 0 };
     const out = fitLabels([w, w, w, w], room, []);
     const shown = out.filter((b): b is Box => b !== null);
-    expect(shown.length).toBe(3);
+    expect(shown.length).toBe(4);
     for (let i = 0; i < shown.length; i++)
       for (let j = i + 1; j < shown.length; j++)
         expect(apart(shown[i] as Box, shown[j] as Box)).toBe(true);
@@ -92,16 +92,16 @@ describe("fitLabels", () => {
     expect(fitLabels(wants, room, [], 1).filter(Boolean).length).toBe(1);
   });
 
-  it("keeps an area label off a hub dot: it moves, or hides", () => {
+  it("keeps an area label off a hub dot: it moves, and still shows", () => {
     const w = { kind: "area" as const, x: 400, y: 200, w: 80, side: 0 };
     const dot = { x: 400, y: 200, r: 6, hard: true };
     const [b] = fitLabels([w], room, [dot]);
+    expect(b).not.toBeNull();
     if (b) {
       const nx = Math.min(Math.max(dot.x, b.x), b.x + b.w);
       const ny = Math.min(Math.max(dot.y, b.y), b.y + b.h);
       expect((nx - dot.x) ** 2 + (ny - dot.y) ** 2).toBeGreaterThanOrEqual((dot.r + 2) ** 2);
     }
-    expect(b === null || (b as Box).y !== 200 - 7).toBe(true);
   });
 });
 
@@ -179,5 +179,18 @@ describe("no label on a dot (M5)", () => {
     // A thing label in the same field still keeps off the dots: it hides rather than lie on one.
     const [t] = fitLabels([{ kind: "thing", x: 400, y: 240, w: 60, side: 10 }], room, ring);
     if (t) for (const d of ring) expect(onDot(t, d)).toBe(false);
+  });
+});
+
+describe("fitLabels, area names always (part 13)", () => {
+  it("shows an area name even where every place is on a hub, rather than drop it", () => {
+    const w = { kind: "area" as const, x: 400, y: 200, w: 80, side: 0 };
+    const dots = Array.from({ length: 60 }, (_, i) => ({
+      x: 150 + (i % 12) * 50,
+      y: 60 + Math.floor(i / 12) * 50,
+      r: 30,
+      hard: true,
+    }));
+    expect(fitLabels([w], room, dots)[0]).not.toBeNull();
   });
 });

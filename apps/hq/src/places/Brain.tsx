@@ -20,6 +20,7 @@ import { Empty, Unready } from "../ui/states.js";
 import { Alive } from "../upload/Alive.js";
 import { fromDrop } from "../upload/collect.js";
 import { EklePanel } from "../upload/EklePanel.js";
+import { closeEkle, openEkle, useEkleOpen } from "../upload/ekleWindow.js";
 import { useUpload } from "../upload/useUpload.js";
 
 export function NotFound() {
@@ -62,8 +63,14 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   const map = asked.data;
   const upload = useUpload(brain.slug);
   const working = useWait(brain.slug).running;
-  // Back in a Brain with a drop in hand: the panel shows again.
-  const [panel, setPanel] = useState(upload.items.length > 0 || upload.planned !== null);
+  // The Ekle window. Closed or folded, a drop that runs goes on. Back on the page (the strip's job tile
+  // leads here) with a pick still to decide on or a drop still running, it opens again.
+  const [panel, setPanel] = useEkleOpen(brain.slug);
+  const pending = useRef(upload.planned !== null || upload.moving || upload.stalled);
+  useEffect(() => {
+    if (pending.current) openEkle(brain.slug);
+    return () => closeEkle(brain.slug);
+  }, [brain.slug]);
   const [over, setOver] = useState(false);
   const [stirring, setStirring] = useState(false);
   const queries = useQueryClient();
@@ -145,12 +152,14 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
             {upload.moving && working && <Alive className="live-blink ml-2" />}
           </button>
         )}
-        {panel && (
+        {canAdd && (
           <EklePanel
             upload={upload}
             name={brain.name}
             slug={brain.slug}
+            open={panel}
             onClose={() => setPanel(false)}
+            onFold={() => setPanel(false)}
           />
         )}
         {over && (

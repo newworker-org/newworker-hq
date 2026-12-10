@@ -106,6 +106,8 @@ describe("the strip", () => {
     expect(list.getByRole("link", { name: "25 iş daha" })).toBeTruthy();
     const first = list.getByRole("link", { name: "Araştırma · Örnek İş 0: Takıldı · 14 dk" });
     expect(first.querySelector(".text-risk")?.textContent).toBe("14");
+    // A flow window folds into the tile that names its job.
+    expect(first.closest("li")?.getAttribute("data-job-id")).toBe(jobs[0]?.id);
   });
 
   it("with no jobs draws no job list", async () => {

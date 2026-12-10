@@ -5,7 +5,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  ALL_HOURS_CRON,
   AWAKE,
+  AWAKE_CRON,
   type HouseFacts,
   houseAlarms,
   LOOP_WORKERS,
@@ -17,7 +19,7 @@ import { createHandlers } from "../src/work/handlers.js";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 
-// Wednesday 10 Dec 2026, 09:00 UTC (12:00 Istanbul): awake. Sunday 13 Dec, 09:00 UTC: asleep.
+// Thursday 10 Dec 2026, 09:00 UTC (12:00 Istanbul): awake. Sunday 13 Dec, 09:00 UTC: asleep.
 const AWAKE_AT = new Date("2026-12-10T09:00:00Z");
 const SUNDAY = new Date("2026-12-13T09:00:00Z");
 const NO_DUE = { loop: 0, loopNoCard: 0, reader: 0 };
@@ -101,13 +103,16 @@ describe("alarm 1", () => {
     expect(shouldBeAwake(SUNDAY)).toBe(false);
   });
 
-  it("the awake hours are the Cron Triggers of hq-work and hq-record, production and staging", () => {
-    const cron = `*/5 ${AWAKE.fromHour}-${AWAKE.toHour} * * ${AWAKE.days[0]}-${AWAKE.days[AWAKE.days.length - 1]}`;
+  it("the judged hours are staging's Cron Triggers, and production's run all hours while testing", () => {
+    expect(AWAKE.days).toEqual([1, 2, 3, 4, 5]);
+    expect(AWAKE_CRON).toBe("*/5 5-16 * * MON-FRI");
     for (const file of ["infra/work/wrangler.jsonc", "infra/record/wrangler.jsonc"]) {
       const text = readFileSync(join(ROOT, file), "utf8");
       const crons = [...text.matchAll(/"crons":\s*\[([^\]]*)\]/g)].map((m) => m[1]?.trim());
-      expect(crons.length, file).toBeGreaterThanOrEqual(2);
-      for (const c of crons) expect(c, file).toBe(`"${cron}"`);
+      // Production first, then staging. The judged hours must lie inside both.
+      expect(crons, file).toEqual([`"${ALL_HOURS_CRON}"`, `"${AWAKE_CRON}"`]);
+      // Cloudflare counts 1 as Sunday: no days by number.
+      expect(text, file).not.toMatch(/"crons":[^\n]*\* \d-\d"/);
     }
   });
 

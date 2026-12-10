@@ -104,6 +104,15 @@ export const API_ERROR_CODES = [
   "too_many_requests",
   // Contract yes of 10 Dec, line 23 (migration 0040): a note to, or an end of, a job that has already ended.
   "job_ended",
+  // Contract line C3 (migration 0043): refusals of an act on a fact, and of its Geri al.
+  "own_fact",
+  "in_queue",
+  "not_live",
+  "no_change",
+  "not_undoable",
+  // Contract line CA3 (10 Dec): "Tekrar dene" on a job that is not stuck, or whose open steps a runner holds.
+  "not_stuck",
+  "held",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -689,6 +698,8 @@ export const claimSheet = z.object({
     source: sourceRef.nullable(),
     check_verdict: z.enum(["holds", "broken", "not_sure"]).nullable(),
     marks: count,
+    /** C3: true when the asker wrote this fact, so Onayla is not offered (it would answer 409 own_fact; Yanlış stays open to the writer). Optional. */
+    mine: z.boolean().optional(),
   }),
 });
 export const recordSheet = z.object({
@@ -787,6 +798,19 @@ export const teamLine = z.object({
   queued: count.optional(),
 });
 export const teamsReply = z.object({ teams: z.array(teamLine) });
+/**
+ * Contract line CA1: one team of a Brain (GET /api/brains/:slug/teams). `starts` is the team's starts_on, as
+ * config/teams.yaml writes it: the jobs the team can start. `open_jobs`: this Brain's open jobs whose first task's
+ * worker is one of the team's steps.
+ */
+export const brainTeamLine = z.object({
+  key: z.string(),
+  mark: z.string().length(2),
+  name: z.string(),
+  starts: z.array(z.string()),
+  open_jobs: count,
+});
+export const brainTeamsReply = z.object({ teams: z.array(brainTeamLine) });
 export const taskLine = z.object({
   id,
   worker: z.string(),
@@ -902,13 +926,19 @@ export const queueWait = z.object({
   person: count,
   person_since: moment.nullable(),
 });
-export const queuesReply = z.object({ queues: z.array(queueWait) });
+export const queuesReply = z.object({
+  queues: z.array(queueWait),
+  /** Contract line CA2: how many open jobs are stuck, by the rule "Tekrar dene" uses. Optional. */
+  stuck: count.optional(),
+});
 export const jobNoteBody = z.object({ body: z.string().trim().min(1).max(JOB_NOTE_MAX) });
 export const jobNoteReply = z.object({ note: jobNoteView });
 /** POST /api/jobs/:id/end: how many of its steps it stopped. */
 export const jobEndReply = z.object({
   job: z.object({ id, state: z.literal("stopped"), stopped: count }),
 });
+/** Contract line CA3. POST /api/jobs/:id/retry ("Tekrar dene"): how many of its steps went back in line. */
+export const jobRetryReply = z.object({ job: z.object({ id, put_back: count }) });
 export const traceStep = z.object({
   n: z.number().int().min(1),
   station: z.string(),

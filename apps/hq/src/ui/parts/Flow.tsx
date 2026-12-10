@@ -10,7 +10,7 @@
 
 import { Dialog as Base } from "@base-ui/react/dialog";
 import type { LucideIcon } from "lucide-react";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { Icon } from "../../shell/icons.js";
 import { Alive } from "../../upload/Alive.js";
 import { LAYER } from "../layers.js";
@@ -95,7 +95,8 @@ export const folds = (state: FlowState) =>
   state === "running" || state === "waiting" || state === "stuck";
 
 function Steps({ steps, at, state }: { steps: FlowStep[]; at: number; state: FlowState }) {
-  const moving = state === "running" || state === "waiting";
+  // Only a job that moves blinks; one that waits says what for, in the middle.
+  const moving = state === "running";
   return (
     <ol aria-label="Adımlar" className="grid content-start py-6">
       {steps.map((step, i) => {
@@ -264,7 +265,7 @@ export function FlowPanel({
       aria-label={title}
       className={`${contained ? "relative h-[704px]" : "h-[min(704px,calc(100vh-144px))]"} grid w-[min(1160px,calc(100vw-144px))] grid-rows-[56px_minmax(0,1fr)_72px] border border-grey-3 bg-night`}
     >
-      <header className="flex items-center gap-3 border-b border-grey-2 pr-3 pl-5">
+      <div className="flex items-center gap-3 border-b border-grey-2 pr-3 pl-5">
         {glyph && <Glyph glyph={glyph} />}
         <h2 className="text-head font-medium">{title}</h2>
         {team && <span className="text-grey-5">{team}</span>}
@@ -284,12 +285,12 @@ export function FlowPanel({
           keys="Esc"
           onPress={folds(state) && onFold ? onFold : onClose}
         />
-      </header>
+      </div>
       <div className="grid min-h-0 grid-cols-[216px_minmax(0,1fr)_328px]">
         <div className="min-h-0 overflow-y-auto border-r border-grey-2">
           <Steps steps={steps} at={at} state={state} />
         </div>
-        <div className="grid min-h-0 content-start gap-4 overflow-y-auto px-10 py-8">
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-10 py-8">
           <h3 className="text-title font-medium">{question}</h3>
           {sub && <p className="text-grey-6">{sub}</p>}
           {now && (
@@ -303,7 +304,8 @@ export function FlowPanel({
             </p>
           )}
           {children && (
-            <div className="mt-2 grid content-start justify-items-start gap-4">{children}</div>
+            // A column, so one child may take the rest of the height (Ekle's drop target, with flex-1).
+            <div className="mt-2 flex flex-1 flex-col items-start gap-4">{children}</div>
           )}
         </div>
         <aside className="min-h-0 overflow-y-auto border-l border-grey-2 p-6">
@@ -357,7 +359,12 @@ function foldTarget(job?: string): Element | null {
 /** Shrinks the box into the tile in 320 (--nw-panel), then calls done. No motion when asked for none. */
 function shrinkInto(box: HTMLElement | null, job: string | undefined, done: () => void) {
   const to = foldTarget(job)?.getBoundingClientRect();
-  if (!box || !to || matchMedia("(prefers-reduced-motion: reduce)").matches || !box.animate)
+  if (
+    !box ||
+    !to ||
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
+    !box.animate
+  )
     return done();
   const from = box.getBoundingClientRect();
   const dx = to.left + to.width / 2 - (from.left + from.width / 2);
@@ -397,9 +404,12 @@ export function Flow({
   job,
   onClose,
   onFold,
+  initialFocus,
   ...panel
 }: Omit<FlowProps, "contained" | "onClose" | "onFold"> & {
   open: boolean;
+  /** Where focus lands when the window opens (a name field); else the window's first control. */
+  initialFocus?: RefObject<HTMLElement | null>;
   /** The job's id once it started: the fold finds its tile by it. */
   job?: string;
   onClose: () => void;
@@ -463,6 +473,7 @@ export function Flow({
           className={`fixed inset-0 bg-night opacity-75 transition-opacity data-[ending-style]:opacity-0 ${LAYER.dialog}`}
         />
         <Base.Popup
+          initialFocus={initialFocus ?? true}
           finalFocus={() =>
             folded.current ? ((foldTarget(job) as HTMLElement | null) ?? true) : true
           }

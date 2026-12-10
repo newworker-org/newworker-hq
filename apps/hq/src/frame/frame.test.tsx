@@ -70,7 +70,7 @@ describe("the kind of frame", () => {
 describe("the tabs follow the scope", () => {
   it("the HQ: the mark, the word HQ and the picker's arrow, then Bugün, Beyinler, Geçmiş; no Brain name, no card, no phase", async () => {
     open("/today", replies);
-    await headingIs("Sizi bekleyen iş yok.");
+    await headingIs("Bugün");
     expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş"]);
     expect(banner().getByRole("link", { name: "Bugün" }).getAttribute("aria-current")).toBe("page");
     expect(banner().getByRole("link", { name: "HQ" }).getAttribute("href")).toBe("/today");
@@ -108,7 +108,7 @@ describe("the tabs follow the scope", () => {
     await user.click(name);
     expect(screen.getAllByRole("option")[0]?.textContent).toBe("HQ");
     await user.click(screen.getByRole("option", { name: "HQ" }));
-    await headingIs("Sizi bekleyen iş yok.");
+    await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
   });
 
@@ -122,13 +122,13 @@ describe("the tabs follow the scope", () => {
     await user.click(banner().getByRole("link", { name: "Harita" }));
     await headingIs("Örnek Şirket");
     await user.click(banner().getByRole("link", { name: "HQ" }));
-    await headingIs("Sizi bekleyen iş yok.");
+    await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
     expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş"]);
     await user.click(banner().getByRole("link", { name: "Geçmiş" }));
     await headingIs("Geçmiş");
     await user.click(banner().getByRole("link", { name: "HQ, ana sayfa" }));
-    await headingIs("Sizi bekleyen iş yok.");
+    await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
   });
 
@@ -140,7 +140,7 @@ describe("the tabs follow the scope", () => {
       ),
     );
     await user.click(banner().getByRole("link", { name: "HQ" }));
-    await headingIs("Sizi bekleyen iş yok.");
+    await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
   });
 
@@ -244,7 +244,7 @@ describe("the tabs follow the scope", () => {
     const { user, router } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
     await user.click(banner().getByRole("link", { name: "HQ, ana sayfa" }));
-    await headingIs("Sizi bekleyen iş yok.");
+    await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
     await user.click(banner().getByRole("link", { name: "Beyinler" }));
     await headingIs("Beyinler");

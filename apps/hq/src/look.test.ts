@@ -407,7 +407,7 @@ describe("the source", () => {
       "frame/BrainBar.tsx:27",
       "frame/Picker.tsx:80",
       "shell/FrameRail.tsx:158",
-      "shell/FrameRail.tsx:340",
+      "shell/FrameRail.tsx:345",
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",
@@ -419,10 +419,7 @@ describe("the source", () => {
   it("shades no token by opacity, except the dialog scrim", () => {
     const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
     expect(linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped)).toEqual([
-      "places/NewBrain.tsx:106",
-      // The same dialog backdrop, in the research start window.
-      "research/StartWindow.tsx:477",
-      // And in "Paylaş", the share dialog (S4D).
+      // "Paylaş", the share dialog (S4D).
       "share-out/ShareDialog.tsx:220",
     ]);
   });

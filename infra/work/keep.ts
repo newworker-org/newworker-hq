@@ -6,7 +6,7 @@
 // Durable Object last heard from anyone (developers.cloudflare.com/containers/api/
 // durable-object-container/, read 2026-12-08). The loop inside takes its work from the
 // database, so nobody calls it. Instead three things call the one Durable Object "main": the
-// Cron Trigger in working hours (wrangler.jsonc), the access Worker after a person changes
+// Cron Trigger (wrangler.jsonc: all hours while testing), the access Worker after a person changes
 // something (task G7E), and the loop itself while a task runs (the keep door). Each call starts
 // the container when it is not running, and keeps it up for WORK_AWAKE_MINUTES more.
 //

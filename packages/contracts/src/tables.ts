@@ -550,8 +550,15 @@ export function claimProblems(c: ClaimProof): string[] {
   if (c.trust === "confirmed" && confirmer === null) {
     problems.push("A confirmed claim needs the person who confirmed it.");
   }
-  if (confirmer !== null && c.created_by !== undefined && confirmer === c.created_by) {
-    problems.push("The person who wrote a claim cannot confirm it.");
+  // 0047: a person may confirm a fact they wrote (the database asks for their own press, claim_act with a session);
+  // a fact an agent wrote is never confirmed by its writer.
+  if (
+    confirmer !== null &&
+    c.created_by !== undefined &&
+    confirmer === c.created_by &&
+    (c.worker ?? null) !== null
+  ) {
+    problems.push("A claim an agent wrote is never confirmed by its writer.");
   }
   if (c.state === "rejected" && verdict === "broken" && !c.retired_reason) {
     problems.push('A claim rejected after the verdict "broken" says why.');
@@ -899,6 +906,8 @@ export const claimAct = z.object({
   before_retired_reason: z.string().nullable(),
   by_person: uuid,
   at: timestamp,
+  /** 0047: the sign-in session the press came through. A confirm by the fact's own writer needs it, open and theirs. */
+  session_id: uuid.nullable(),
 });
 
 /** 0043 (C3). A person took an act back. At most one per act. Only added. */

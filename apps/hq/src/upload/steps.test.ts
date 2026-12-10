@@ -95,7 +95,7 @@ describe("whereIs while nobody works on the Brain", () => {
   it("leaves the rest alone: needs you, read, refused", () => {
     expect(whereIs(item("needs_you"), false, idle("cap"))).toMatchObject({
       needsYou: true,
-      note: "seni bekliyor",
+      note: "sizi bekliyor",
     });
     expect(whereIs(item("read"), false, idle("cap")).done).toBe(4);
     expect(whereIs({ ...item(), phase: "waiting" }, false, idle("cap")).note).toBe("Sırada.");

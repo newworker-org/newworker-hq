@@ -1,21 +1,34 @@
-// "Yeni araştırma" and "Araştır": the window that starts one research round (api.md, C5).
+// "Yeni araştırma", "Araştır" and İş ver: one research round, started in the flow window (api.md, C5).
 // A new company is two calls (the Brain, then the round); if the second is refused the window keeps
-// the Brain and its next press sends only the round.
+// the Brain and its next press sends only the round. Every way in goes through startRound, so a
+// round started from Beyinler and one started from İş ver are the same job.
 
 import { Dialog } from "@base-ui/react/dialog";
 import { researchBody } from "@hq/contracts";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type FormEvent, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Search } from "lucide-react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { z } from "zod";
 import { api, failureCode } from "../api/client.js";
-import { brainsQuery, cardQuery, monthQuery, roundsQuery } from "../api/queries.js";
+import { brainsQuery, cardQuery, jobsQuery, monthQuery, roundsQuery } from "../api/queries.js";
 import { useVerb } from "../shell/keyboard.js";
 import { button, Note } from "../ui/bits.js";
 import { fixed } from "../ui/money.js";
+import { Button } from "../ui/parts/Button.js";
+import { Flow, FlowFigures, type FlowState, type PlanNode } from "../ui/parts/Flow.js";
 import { Alive } from "../upload/Alive.js";
 import { webAddress } from "./address.js";
 import { CardRows, type Row } from "./CardRows.js";
-import { isOpen, Rounds } from "./Rounds.js";
+import { isOpen, type Round, Rounds } from "./Rounds.js";
 import {
   DEPTH_ORDER,
   DEPTHS,
@@ -29,37 +42,148 @@ import {
 const field = "grid gap-2 border-b border-grey-2 px-pad py-3";
 const input = "w-full placeholder:text-grey-5";
 const fold = (text: string) => text.trim().toLocaleLowerCase("tr-TR");
+const n = (value: number) => value.toLocaleString("tr-TR");
+/** Dollars as Turkish writes them: "12,00". */
+const usd = (value: number) => fixed(value, 2).replace(".", ",");
+/** The jobs İş ver can start here. While there is one, the window opens straight on its ask. */
+const JOBS = ["research_round"] as const;
+
+/** The flow window's words, beside the start window's own (words.ts). */
+export const say = {
+  give: (name: string) => `İş ver · ${name}`,
+  team: "Araştırma ekibi",
+  job: "Araştırma turu",
+  jobLine: "Şirketi açık kaynaklardan araştırır.",
+  which: "Hangi iş başlasın?",
+  ask: "Ne araştırılsın?",
+  stepJob: "İş",
+  stepAsk: "İstek",
+  stepWork: "Araştırma",
+  stepEnd: "Sonuç",
+  back: "Geri",
+  started: "Araştırma başladı",
+  ended: "Araştırma bitti",
+  failed: "Araştırma durdu",
+  open: "Beyni aç",
+  done: "Tamam",
+  report: "Raporu aç",
+  map: "Haritada gör",
+  learned: (brain: string, claims: number, gaps: number) =>
+    `${brain} Beyni ${n(claims)} yeni bilgi öğrendi. ${n(gaps)} soru açık kaldı.`,
+  road: [
+    ["Ara", "açık kaynaklar taranır"],
+    ["Oku", "sayfalar okunur"],
+    ["Yaz", "her bilgi alıntısıyla yazılır"],
+    ["Denetle", "alıntısı tutmayan silinir"],
+  ] as const,
+  gate: "siz onaylamadan dışarı çıkmaz",
+  draft: "Taslak rapor",
+  draftLine: "onayınızla yayına girer",
+  fold: "Sola al",
+  questions: (q: number) => `${n(q)} soru`,
+  cap: (cap: string) => `en çok ${cap} $`,
+  room: (room: string) => `bu ay kalan ${room} $`,
+  planBrain: "Beyin",
+  planBrainLine: "şirketin adıyla açılır",
+  planCard: "Kart",
+  planCardLine: (count: number) => `${n(count)} alan Bizden olarak girer`,
+  planRoundLine: (word: string, q: number, cap: number) => `${word} · ${q} soru · en çok ${cap} $`,
+  planDeck: "Sunum",
+  planDeckLine: "tur bitince hazırlanır",
+  answered: "soru yanıtlandı",
+  pages: "sayfa okundu",
+  claims: "yeni bilgi",
+  gaps: "açık soru",
+} as const;
 
 /** Who the window is for: a company still to be made, or a Brain that exists. */
 export type Target = { slug: string; name: string } | null;
-export type Started = { slug: string; isNew: boolean; word: string; questions: number };
+export type Started = {
+  slug: string;
+  isNew: boolean;
+  word: string;
+  questions: number;
+  /** The round's first task: the job's id. */
+  task: string;
+};
 
 type Wrong = { name?: string; address?: string; rows: Map<number, string> };
+type Body = z.infer<typeof researchBody>;
 
-function Form({
+/**
+ * The one start of a research round, whoever asks. The rounds are read fresh right before the send,
+ * never from the cache: another tab or person may have started one since the list was drawn (a Brain
+ * made by this press has none). "open" when a round already runs: nothing was sent, or the answer
+ * named a round the fresh read already listed. (A round opened between the read and the send is still
+ * reported as new; only the 202 itself could tell.)
+ */
+export async function startRound(
+  queries: QueryClient,
+  slug: string,
+  body: Body,
+  madeNow: boolean,
+): Promise<{ task: string } | "open"> {
+  const before = madeNow ? [] : (await api.rounds(slug)).rounds;
+  if (before.some(isOpen)) {
+    // Not sent. The list shows the open round.
+    queries.setQueryData(roundsQuery(slug).queryKey, { rounds: before });
+    return "open";
+  }
+  const { task_id } = await api.startResearch(slug, body);
+  void queries.invalidateQueries({ queryKey: roundsQuery(slug).queryKey });
+  if (before.some((r) => r.task_id === task_id)) return "open";
+  void queries.invalidateQueries({ queryKey: ["brains", slug, "card"] });
+  // A round is a job: the strip asks again at once, so its tile is there to fold into.
+  void queries.invalidateQueries({ queryKey: ["jobs"] });
+  return { task: task_id };
+}
+
+/** Where the window stands: picking the job, asking for the round, or the round started. */
+type Phase = "job" | "ask" | "run";
+
+/** A round's state as the flow window draws it. */
+function flowOf(round: Round | undefined): FlowState {
+  if (!round || round.state === "queued" || round.state === "running") return "running";
+  if (round.state === "waiting" || round.state === "person") return "waiting";
+  if (round.state === "done") return "result";
+  return "failed";
+}
+
+function Window({
   brain,
-  sending,
-  onMade,
+  pickTeam,
+  onClose,
   onStarted,
+  onOpen,
 }: {
   brain: Target;
-  sending: RefObject<boolean>;
-  onMade: (slug: string) => void;
+  pickTeam: boolean;
+  onClose: (made: string | null) => void;
   onStarted: (done: Started) => void;
+  onOpen?: (slug: string) => void;
 }) {
   const id = useId();
   const queries = useQueryClient();
   const form = useRef<HTMLFormElement>(null);
   const nameBox = useRef<HTMLInputElement>(null);
   const addressBox = useRef<HTMLInputElement>(null);
+  // True from the press on Başlat until the answer. A ref, because two presses can land before the
+  // page has drawn the first one. No way out meanwhile: a Brain made cannot be taken back.
+  const sending = useRef(false);
+  // A Brain made here outlives the window: closing then goes to it, where Araştır starts the round.
   const made = useRef<Target>(null);
   const [madeName, setMadeName] = useState<Target>(null);
   const target = brain ?? madeName;
 
+  const pickJob = pickTeam && brain !== null && JOBS.length > 1;
+  const [phase, setPhase] = useState<Phase>(pickJob ? "job" : "ask");
+  const [started, setStarted] = useState<Started | null>(null);
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const touched = useRef(false);
   const [depth, setDepth] = useState<Depth>("standard");
+  // The depth the round was started with: once it runs, the window shows that one, not the radio's.
+  const [ranAt, setRanAt] = useState<Depth | null>(null);
   const [note, setNote] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
   const [deck, setDeck] = useState(false);
@@ -68,16 +192,25 @@ function Form({
   const [busy, setBusy] = useState(false);
 
   const month = useQuery(monthQuery).data;
-  // The Brain's rounds, asked again when the window opens.
+  // The Brain's rounds, asked again when the window opens, and every 10 s while the round started
+  // here is open. A failed read stops it, so an error never asks every 10 s.
   const read = useQuery({
     ...roundsQuery(target?.slug ?? ""),
     enabled: target !== null,
     refetchOnMount: "always",
+    refetchInterval: (q) =>
+      phase === "run" &&
+      q.state.status !== "error" &&
+      flowOf(q.state.data?.rounds.find((r) => r.task_id === started?.task)) !== "result" &&
+      flowOf(q.state.data?.rounds.find((r) => r.task_id === started?.task)) !== "failed"
+        ? 10_000
+        : false,
   });
   const asked = read.data?.rounds;
   const running = asked?.some(isOpen) ?? false;
   const again = asked !== undefined && asked.length > 0 && !running;
   const newest = asked?.[0];
+  const round = started ? asked?.find((r) => r.task_id === started.task) : undefined;
   // "Bir tur zaten sürüyor." belongs to the open round: once it ends, the sentence goes with it.
   useEffect(() => {
     if (!running) setRefused((was) => (was === words.alreadyRunning ? null : was));
@@ -206,31 +339,28 @@ function Form({
         const { brain: fresh } = await api.newBrain({ name: typed, kind: "company" });
         made.current = { slug: fresh.slug, name: fresh.name };
         setMadeName(made.current);
-        onMade(fresh.slug);
         slug = fresh.slug;
         void queries.invalidateQueries({ queryKey: brainsQuery.queryKey });
       }
       step = "round";
-      // The rounds read fresh right before the send, never from the cache: another tab or person may
-      // have started one since the list was drawn. A Brain made by this press has none.
-      const before = madeNow ? [] : (await api.rounds(slug)).rounds;
-      if (before.some(isOpen)) {
-        // Not sent. The list shows the open round; the note and rows stay as typed for later.
-        queries.setQueryData(roundsQuery(slug).queryKey, { rounds: before });
+      const result = await startRound(queries, slug, body.data, madeNow);
+      if (result === "open") {
+        // The note and rows stay as typed for later.
         setRefused(words.alreadyRunning);
         return;
       }
-      const { task_id } = await api.startResearch(slug, body.data);
-      // The answer names a round the fresh read already listed: nothing new began. (A round opened
-      // between the read and the send is still reported as new; only the 202 itself could tell.)
-      if (before.some((r) => r.task_id === task_id)) {
-        void queries.invalidateQueries({ queryKey: roundsQuery(slug).queryKey });
-        setRefused(words.alreadyRunning);
-        return;
-      }
-      void queries.invalidateQueries({ queryKey: roundsQuery(slug).queryKey });
-      void queries.invalidateQueries({ queryKey: ["brains", slug, "card"] });
-      onStarted({ slug, isNew, word: DEPTHS[depth].word, questions: DEPTHS[depth].questions });
+      const done: Started = {
+        slug,
+        isNew,
+        word: DEPTHS[depth].word,
+        questions: DEPTHS[depth].questions,
+        task: result.task,
+      };
+      made.current = null;
+      setRanAt(depth);
+      setStarted(done);
+      setPhase("run");
+      onStarted(done);
     } catch (error) {
       const code = failureCode(error);
       if (step === "brain" && code === "slug_taken") {
@@ -249,255 +379,423 @@ function Form({
     }
   }
 
+  // Enter in a one-line field sends, as the form's own button did.
+  function enter(event: KeyboardEvent<HTMLFormElement>) {
+    const box = event.target;
+    if (event.key !== "Enter" || !(box instanceof HTMLInputElement) || box.type === "checkbox")
+      return;
+    event.preventDefault();
+    form.current?.requestSubmit();
+  }
+
+  const close = () => {
+    if (sending.current) return;
+    onClose(made.current?.slug ?? null);
+  };
+
+  const plain = !noCap && !nothingFits && !running;
+  const off = pickJob ? 1 : 0;
+  const flow: FlowState = phase === "run" ? flowOf(round) : "step";
+  const ended = flow === "result" || flow === "failed";
+  const shown: Depth = phase === "run" && ranAt ? ranAt : depth;
+  const capText = usd(DEPTHS[shown].cap);
+  const filled =
+    rows.filter((r) => r.label.trim() && r.value.trim()).length +
+    (touched.current && address.trim() && address !== known ? 1 : 0);
+
+  const plan: PlanNode[] = [
+    ...(!target ? [{ name: say.planBrain, line: say.planBrainLine, past: phase === "run" }] : []),
+    ...(filled > 0
+      ? [{ name: say.planCard, line: say.planCardLine(filled), past: phase === "run" }]
+      : []),
+    {
+      name: say.job,
+      line: say.planRoundLine(DEPTHS[shown].word, DEPTHS[shown].questions, DEPTHS[shown].cap),
+      value: round ? `${n(round.questions_answered)}/${n(round.questions_asked)}` : undefined,
+      on: phase === "run" && !ended,
+      past: flow === "result",
+      stuck: flow === "failed",
+    },
+    // What the money buys: the round's four steps, the gate, and the draft it ends on.
+    ...say.road.map(([step, line], i) => ({
+      name: step,
+      line,
+      past: flow === "result",
+      gate: i === say.road.length - 1 ? say.gate : undefined,
+    })),
+    ...(deckOn ? [{ name: say.planDeck, line: say.planDeckLine }] : []),
+    // The road ends on the draft: the Brain it lands in is named in the window's head.
+    { name: say.draft, line: say.draftLine, end: true, past: flow === "result" },
+  ];
+
+  const steps = [
+    ...(off
+      ? [{ name: say.stepJob, chose: phase === "job" ? undefined : `${say.team} · ${say.job}` }]
+      : []),
+    {
+      name: say.stepAsk,
+      chose: phase === "run" ? `${DEPTHS[shown].word} · ${say.cap(capText)}` : undefined,
+    },
+    { name: say.stepWork, chose: round ? words.state[round.state] : undefined },
+    { name: say.stepEnd },
+  ];
+
+  const title =
+    phase === "job" && brain
+      ? say.give(brain.name)
+      : phase === "run" || !again
+        ? target
+          ? words.headBrain(target.name)
+          : words.headNew
+        : words.headAgain(target?.name ?? "");
+  const openIt = () => {
+    if (started && onOpen) onOpen(started.slug);
+    else onClose(null);
+  };
+  // The job's result, once the round's close has written the Brain's report (api.md, C6).
+  // The strip's list may be older than the end: it is asked again once, when the round ends.
+  useEffect(() => {
+    if (flow === "result") void queries.invalidateQueries({ queryKey: jobsQuery.queryKey });
+  }, [flow, queries]);
+  const report =
+    useQuery({ ...jobsQuery, enabled: flow === "result" }).data?.jobs.find(
+      (j) => j.id === started?.task,
+    )?.result?.kind === "report";
+  const navigate = useNavigate();
+  const leave = (where: "report" | "map") => {
+    if (!started) return;
+    const slug = started.slug;
+    // From Beyinler, onOpen already goes to the Brain, whose first page is its Map.
+    if (onOpen) {
+      onOpen(slug);
+      if (where === "map") return;
+    } else onClose(null);
+    void navigate(
+      where === "report"
+        ? { to: "/brains/$slug/reports", params: { slug } }
+        : { to: "/brains/$slug", params: { slug } },
+    );
+  };
+  const figures = round
+    ? [
+        { n: `${n(round.questions_answered)}/${n(round.questions_asked)}`, label: say.answered },
+        { n: n(round.pages_read), label: say.pages },
+        { n: n(round.new_claims), label: say.claims },
+        { n: n(round.gaps_left), label: say.gaps },
+      ]
+    : null;
+  const label = <Dialog.Title aria-label={title} className="sr-only" />;
+
+  const common = {
+    open: true,
+    title,
+    glyph: Search,
+    team: say.team,
+    steps,
+    plan,
+    job: started?.task,
+    onClose: close,
+    onFold: close,
+  };
+
+  if (phase === "job")
+    return (
+      <Flow {...common} at={0} state="step" question={say.which} sum={[]} actions={null}>
+        {label}
+        <div className="grid w-full gap-3 border border-grey-3 p-4">
+          <p className="font-medium">{say.team}</p>
+          <p className="text-grey-6">{say.jobLine}</p>
+          <Button label={say.job} icon="go" onPress={() => setPhase("ask")} />
+        </div>
+      </Flow>
+    );
+
+  if (phase === "run" && started)
+    return (
+      <Flow
+        {...common}
+        at={off + (ended && flow === "result" ? 2 : 1)}
+        state={flow}
+        question={flow === "result" ? say.ended : flow === "failed" ? say.failed : say.started}
+        sub={
+          flow === "result" && round
+            ? say.learned(target?.name ?? "", round.new_claims, round.gaps_left)
+            : `${started.word}, ${say.questions(started.questions)}.`
+        }
+        now={
+          round && !ended
+            ? { tone: flow === "waiting" ? "wait" : "live", line: words.state[round.state] }
+            : round && flow === "failed"
+              ? { tone: "failed", line: words.state[round.state] }
+              : undefined
+        }
+        sum={[say.questions(started.questions), say.cap(capText)]}
+        actions={(foldIt) =>
+          !ended ? (
+            // While it runs the one way out is to fold it: the job goes on in its tile.
+            foldIt ? (
+              <Button kind="main" label={say.fold} icon="shrink" onPress={foldIt} />
+            ) : null
+          ) : flow === "result" ? (
+            <>
+              {report && <Button kind="main" label={say.report} onPress={() => leave("report")} />}
+              <Button
+                kind={report ? undefined : "main"}
+                label={say.map}
+                onPress={() => leave("map")}
+              />
+            </>
+          ) : (
+            <Button kind="main" label={onOpen ? say.open : say.done} onPress={openIt} />
+          )
+        }
+      >
+        {label}
+        {figures && <FlowFigures items={figures} />}
+      </Flow>
+    );
+
   const noteLeft = note.length >= NOTE_COUNT_FROM;
   return (
-    <form ref={form} onSubmit={submit} autoComplete="off" noValidate>
-      <div className="flex h-row items-center justify-between border-b border-grey-2 pl-pad">
-        <Dialog.Title className="lbl text-grey-6">
-          {again
-            ? words.headAgain(target?.name ?? "")
-            : target
-              ? words.headBrain(target.name)
-              : words.headNew}
-        </Dialog.Title>
-        <Dialog.Close
-          aria-label={words.close}
-          className="grid h-[29px] w-row cursor-pointer place-items-center border-l border-grey-2 text-grey-6 -outline-offset-2 hover:bg-grey-2"
-        >
-          <svg viewBox="0 0 10 10" aria-hidden="true" className="size-2.5">
-            <path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" fill="none" />
-          </svg>
-        </Dialog.Close>
-      </div>
-
-      {target && asked !== undefined && <Rounds rounds={asked} />}
-      {again && <p className="border-b border-grey-2 px-pad py-3 text-grey-6">{words.againNote}</p>}
-      {running ? (
-        <div className="grid gap-2 px-pad py-3">
-          {refused !== null && <p role="alert">{refused}</p>}
-          <p>{words.running}</p>
-        </div>
-      ) : (
+    <Flow
+      {...common}
+      at={off}
+      state="step"
+      question={say.ask}
+      sum={
+        noCap
+          ? []
+          : [
+              say.questions(DEPTHS[shown].questions),
+              say.cap(capText),
+              ...(room === null ? [] : [say.room(usd(room))]),
+            ]
+      }
+      actions={
         <>
-          {!target && (
+          {off > 0 && <Button label={say.back} icon="back" onPress={() => setPhase("job")} />}
+          {plain && (
+            <Button
+              kind="main"
+              label={busy ? words.starting : again ? words.again : words.start}
+              loading={busy}
+              onPress={() => form.current?.requestSubmit()}
+            />
+          )}
+        </>
+      }
+    >
+      {label}
+      <form
+        ref={form}
+        onSubmit={submit}
+        onKeyDown={enter}
+        autoComplete="off"
+        noValidate
+        className="w-full border-t border-grey-2"
+      >
+        {target && asked !== undefined && <Rounds rounds={asked} />}
+        {again && (
+          <p className="border-b border-grey-2 px-pad py-3 text-grey-6">{words.againNote}</p>
+        )}
+        {running ? (
+          <div className="grid gap-2 px-pad py-3">
+            {refused !== null && <p role="alert">{refused}</p>}
+            <p>{words.running}</p>
+          </div>
+        ) : (
+          <>
+            {!target && (
+              <div className={field}>
+                <label htmlFor={`${id}name`} className="lbl text-grey-6">
+                  {words.name}
+                </label>
+                <input
+                  ref={nameBox}
+                  id={`${id}name`}
+                  value={name}
+                  maxLength={120}
+                  spellCheck={false}
+                  aria-invalid={wrong.name !== undefined}
+                  aria-describedby={wrong.name === undefined ? undefined : `${id}nameline`}
+                  className={`${input} text-head leading-[1.3] font-medium`}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (wrong.name) setWrong({ ...wrong, name: undefined });
+                  }}
+                />
+                {wrong.name !== undefined && (
+                  <p id={`${id}nameline`} role="alert">
+                    {wrong.name}
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className={field}>
-              <label htmlFor={`${id}name`} className="lbl text-grey-6">
-                {words.name}
+              <label htmlFor={`${id}address`} className="lbl text-grey-6">
+                {words.address}
               </label>
               <input
-                ref={nameBox}
-                id={`${id}name`}
-                value={name}
-                maxLength={120}
+                ref={addressBox}
+                id={`${id}address`}
+                value={address}
+                maxLength={300}
+                inputMode="url"
                 spellCheck={false}
-                aria-invalid={wrong.name !== undefined}
-                aria-describedby={wrong.name === undefined ? undefined : `${id}nameline`}
-                className={`${input} text-head leading-[1.3] font-medium`}
+                placeholder={words.addressHint}
+                aria-invalid={wrong.address !== undefined}
+                aria-describedby={wrong.address === undefined ? undefined : `${id}addressline`}
+                className={input}
                 onChange={(e) => {
-                  setName(e.target.value);
-                  if (wrong.name) setWrong({ ...wrong, name: undefined });
+                  touched.current = true;
+                  setAddress(e.target.value);
+                  if (wrong.address) setWrong({ ...wrong, address: undefined });
                 }}
               />
-              {wrong.name !== undefined && (
-                <p id={`${id}nameline`} role="alert">
-                  {wrong.name}
+              {wrong.address !== undefined && (
+                <p id={`${id}addressline`} role="alert">
+                  {wrong.address}
                 </p>
               )}
             </div>
-          )}
 
-          <div className={field}>
-            <label htmlFor={`${id}address`} className="lbl text-grey-6">
-              {words.address}
-            </label>
-            <input
-              ref={addressBox}
-              id={`${id}address`}
-              value={address}
-              maxLength={300}
-              inputMode="url"
-              spellCheck={false}
-              placeholder={words.addressHint}
-              aria-invalid={wrong.address !== undefined}
-              aria-describedby={wrong.address === undefined ? undefined : `${id}addressline`}
-              className={input}
-              onChange={(e) => {
-                touched.current = true;
-                setAddress(e.target.value);
-                if (wrong.address) setWrong({ ...wrong, address: undefined });
-              }}
-            />
-            {wrong.address !== undefined && (
-              <p id={`${id}addressline`} role="alert">
-                {wrong.address}
-              </p>
-            )}
-          </div>
-
-          <fieldset className="border-b border-grey-2">
-            {/* Floated, so the legend stands as the other fields' labels do, in the field's padding. */}
-            <legend className="lbl float-left w-full px-pad pt-3 text-grey-6">{words.depth}</legend>
-            <div className="clear-both grid grid-cols-3">
-              {DEPTH_ORDER.map((d, i) => {
-                const off = !fits(d);
-                return (
-                  <label
-                    key={d}
-                    className={`grid cursor-pointer content-start gap-1 border-y-2 border-transparent px-pad py-3 -outline-offset-2 outline-paper has-checked:border-b-paper has-checked:bg-grey-3 has-focus-visible:outline-2 has-disabled:cursor-default has-disabled:text-grey-5 ${i > 0 ? "border-l border-l-grey-2" : ""}`}
-                  >
-                    <input
-                      type="radio"
-                      name="depth"
-                      value={d}
-                      checked={depth === d}
-                      disabled={off}
-                      className="sr-only"
-                      onChange={() => {
-                        picked.current = true;
-                        setDepth(d);
-                        if (d === "light") setDeck(false);
-                      }}
-                    />
-                    <span className="font-medium">{DEPTHS[d].word}</span>
-                    <span className="num text-grey-6">
-                      {words.depthLine(DEPTHS[d].questions, DEPTHS[d].cap)}
-                    </span>
-                    {off && <span className="text-grey-5">{words.noRoom}</span>}
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
-
-          <div className={field}>
-            <label htmlFor={`${id}note`} className="lbl text-grey-6">
-              {words.note}
-            </label>
-            <textarea
-              id={`${id}note`}
-              value={note}
-              rows={4}
-              maxLength={NOTE_MAX}
-              placeholder={words.noteHint}
-              className={`${input} resize-none`}
-              onChange={(e) => setNote(e.target.value)}
-            />
-            {noteLeft && (
-              <p className="num text-grey-6">
-                {note.length.toLocaleString("tr-TR")} / {NOTE_MAX.toLocaleString("tr-TR")}
-              </p>
-            )}
-          </div>
-
-          <div className={field}>
-            <span id={`${id}rows`} className="lbl text-grey-6">
-              {words.fields}
-            </span>
-            <CardRows rows={rows} lines={lines} onChange={setRows} />
-          </div>
-
-          <div className={`${field} grid-cols-[auto_1fr] items-center gap-x-3`}>
-            <label className="flex cursor-pointer items-center gap-2 has-disabled:cursor-default has-disabled:text-grey-5">
-              <input
-                type="checkbox"
-                checked={deckOn}
-                disabled={depth === "light"}
-                onChange={(e) => {
-                  picked.current = true;
-                  setDeck(e.target.checked);
-                }}
-                className="size-3.5 accent-paper"
-              />
-              {words.deck}
-            </label>
-            {depth === "light" && <span className="text-grey-6">{words.deckNeeds}</span>}
-          </div>
-
-          <div className="grid gap-3 p-pad">
-            {noCap ? (
-              <p>{words.noCap}</p>
-            ) : (
-              <>
-                <p className="num text-grey-6">
-                  {words.cap(fixed(DEPTHS[depth].cap, 2), room === null ? null : fixed(room, 2))}
-                </p>
-                {nothingFits ? (
-                  <p>{words.refused.budget_reached}</p>
-                ) : (
-                  <>
-                    {refused !== null && <p role="alert">{refused}</p>}
-                    <button
-                      type="submit"
-                      aria-disabled={busy}
-                      className="flex h-9 w-full cursor-pointer items-center bg-paper px-pad font-medium text-night"
+            <fieldset className="border-b border-grey-2">
+              {/* Floated, so the legend stands as the other fields' labels do, in the field's padding. */}
+              <legend className="lbl float-left w-full px-pad pt-3 text-grey-6">
+                {words.depth}
+              </legend>
+              <div className="clear-both grid grid-cols-3">
+                {DEPTH_ORDER.map((d, i) => {
+                  const full = !fits(d);
+                  return (
+                    <label
+                      key={d}
+                      className={`grid cursor-pointer content-start gap-1 border-y-2 border-transparent px-pad py-3 -outline-offset-2 outline-paper has-checked:border-b-paper has-checked:bg-grey-3 has-focus-visible:outline-2 has-disabled:cursor-default has-disabled:text-grey-5 ${i > 0 ? "border-l border-l-grey-2" : ""}`}
                     >
-                      {busy ? words.starting : again ? words.again : words.start}
-                    </button>
-                  </>
-                )}
-              </>
-            )}
-          </div>
-        </>
-      )}
-    </form>
-  );
-}
+                      <input
+                        type="radio"
+                        name="depth"
+                        value={d}
+                        checked={depth === d}
+                        disabled={full}
+                        className="sr-only"
+                        onChange={() => {
+                          picked.current = true;
+                          setDepth(d);
+                          if (d === "light") setDeck(false);
+                        }}
+                      />
+                      <span className="font-medium">{DEPTHS[d].word}</span>
+                      <span className="num text-grey-6">
+                        {words.depthLine(DEPTHS[d].questions, DEPTHS[d].cap)}
+                      </span>
+                      {full && <span className="text-grey-5">{words.noRoom}</span>}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
 
-/** The dialog. `brain` is null for a new company. The form inside is drawn only while it is open. */
-export function StartWindow({
-  open,
-  brain,
-  onClose,
-  onStarted,
-}: {
-  open: boolean;
-  brain: Target;
-  /** `made` is the slug of a Brain this window made whose round did not start, or null. */
-  onClose: (made: string | null) => void;
-  onStarted: (done: Started) => void;
-}) {
-  // True from the press on Başlat until the answer. A ref, because two presses can land before the
-  // page has drawn the first one. No way out meanwhile: a Brain made cannot be taken back.
-  const sending = useRef(false);
-  // A Brain made here outlives the window: closing then goes to it, where Araştır starts the round.
-  const made = useRef<string | null>(null);
-  return (
-    <Dialog.Root
-      open={open}
-      onOpenChange={(next) => {
-        if (!next && !sending.current) {
-          const slug = made.current;
-          made.current = null;
-          onClose(slug);
-        }
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-10 bg-night/60" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-10 max-h-[calc(100dvh-16px)] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto border border-grey-2 bg-night outline-none">
-          <Form
-            brain={brain}
-            sending={sending}
-            onMade={(slug) => {
-              made.current = slug;
-            }}
-            onStarted={(done) => {
-              made.current = null;
-              onStarted(done);
-            }}
-          />
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+            <div className={field}>
+              <label htmlFor={`${id}note`} className="lbl text-grey-6">
+                {words.note}
+              </label>
+              <textarea
+                id={`${id}note`}
+                value={note}
+                rows={4}
+                maxLength={NOTE_MAX}
+                placeholder={words.noteHint}
+                className={`${input} resize-none`}
+                onChange={(e) => setNote(e.target.value)}
+              />
+              {noteLeft && (
+                <p className="num text-grey-6">
+                  {note.length.toLocaleString("tr-TR")} / {NOTE_MAX.toLocaleString("tr-TR")}
+                </p>
+              )}
+            </div>
+
+            <div className={field}>
+              <span id={`${id}rows`} className="lbl text-grey-6">
+                {words.fields}
+              </span>
+              <CardRows rows={rows} lines={lines} onChange={setRows} />
+            </div>
+
+            <div className={`${field} grid-cols-[auto_1fr] items-center gap-x-3`}>
+              <label className="flex cursor-pointer items-center gap-2 has-disabled:cursor-default has-disabled:text-grey-5">
+                <input
+                  type="checkbox"
+                  checked={deckOn}
+                  disabled={depth === "light"}
+                  onChange={(e) => {
+                    picked.current = true;
+                    setDeck(e.target.checked);
+                  }}
+                  className="size-3.5 accent-paper"
+                />
+                {words.deck}
+              </label>
+              {depth === "light" && <span className="text-grey-6">{words.deckNeeds}</span>}
+            </div>
+
+            <div className="grid gap-3 p-pad">
+              {noCap ? (
+                <p>{words.noCap}</p>
+              ) : (
+                <>
+                  <p className="num text-grey-6">
+                    {words.cap(capText, room === null ? null : usd(room))}
+                  </p>
+                  {nothingFits ? (
+                    <p>{words.refused.budget_reached}</p>
+                  ) : (
+                    refused !== null && <p role="alert">{refused}</p>
+                  )}
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </form>
+    </Flow>
   );
 }
 
 /**
- * What a new company's Brain page says once when it opens: the start was pressed on Beyinler, which
- * is left at once, so its own live note is never heard. Keyed by slug, taken on first read.
+ * The flow window for one research round. `brain` is null for a new company. `pickTeam` opens it on
+ * the job to start (İş ver). Drawn only while it is open, so it opens empty each time.
  */
-const toSay = new Map<string, string>();
+export function StartWindow({
+  open,
+  brain,
+  pickTeam = false,
+  onClose,
+  onStarted,
+  onOpen,
+}: {
+  open: boolean;
+  brain: Target;
+  pickTeam?: boolean;
+  /** `made` is the slug of a Brain this window made whose round did not start, or null. */
+  onClose: (made: string | null) => void;
+  onStarted: (done: Started) => void;
+  /** "Beyni aç" once the round started; without it the button is "Tamam" and the window closes. */
+  onOpen?: (slug: string) => void;
+}) {
+  if (!open) return null;
+  return (
+    <Window
+      brain={brain}
+      pickTeam={pickTeam}
+      onClose={onClose}
+      onStarted={onStarted}
+      onOpen={onOpen}
+    />
+  );
+}
 
 /** "Yeni araştırma" on Beyinler: a new company. `startOpen` is the address /brains?arastir=1. */
 export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
@@ -509,7 +807,9 @@ export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
   }, [startOpen]);
   const close = (made: string | null) => {
     setOpen(false);
-    if (made !== null) void navigate({ to: "/brains/$slug", params: { slug: made } });
+    // Opened by the address, the window's own address is replaced, so Back does not open it again.
+    if (made !== null)
+      void navigate({ to: "/brains/$slug", params: { slug: made }, replace: startOpen });
     else if (startOpen) void navigate({ to: "/brains", search: {}, replace: true });
   };
   return (
@@ -524,22 +824,24 @@ export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
         open={open}
         brain={null}
         onClose={close}
-        onStarted={(done) => {
-          setSaid(words.started(done.word, done.questions));
-          toSay.set(done.slug, words.started(done.word, done.questions));
+        // Said here, where it was pressed: the window stays on the started job, so the note is heard
+        // before "Beyni aç". The Brain's page does not say it again.
+        onStarted={(done) => setSaid(words.started(done.word, done.questions))}
+        onOpen={(slug) => {
           setOpen(false);
-          void navigate({ to: "/brains/$slug", params: { slug: done.slug } });
+          void navigate({ to: "/brains/$slug", params: { slug }, replace: startOpen });
         }}
       />
     </>
   );
 }
 
-/** "Araştır" on a company Brain's page, and the key `b`. */
+/** "Araştır" on a company Brain's page, and İş ver (the key `b`), which opens on the job to start. */
 export function BrainResearch({ brain }: { brain: { slug: string; name: string } }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"job" | "ask" | null>(null);
   const [said, setSaid] = useState("");
-  useVerb("send-agent", () => setOpen(true));
+  // While the window is open, the key does nothing: it would wipe what is typed or sent.
+  useVerb("send-agent", () => setOpen((now) => now ?? "job"));
   // Asked again every 10 s only while the newest round is open; this component lives on the Brain's page.
   // A failed read stops it (a reconnect asks again), so an error never asks every 10 s.
   const rounds = useQuery({
@@ -548,16 +850,9 @@ export function BrainResearch({ brain }: { brain: { slug: string; name: string }
       q.state.status !== "error" && q.state.data?.rounds.some(isOpen) ? 10_000 : false,
   }).data?.rounds;
   const alive = rounds?.[0] !== undefined && isOpen(rounds[0]);
-  // Set after the note is drawn, so a reader of the live region hears it.
-  useEffect(() => {
-    const text = toSay.get(brain.slug);
-    if (text === undefined) return;
-    toSay.delete(brain.slug);
-    setSaid(text);
-  }, [brain.slug]);
   return (
     <>
-      <button type="button" className={button()} onClick={() => setOpen(true)}>
+      <button type="button" className={button()} onClick={() => setOpen("ask")}>
         {words.openBrain}
         {alive && <Alive className="live-blink ml-2" />}
       </button>
@@ -565,13 +860,13 @@ export function BrainResearch({ brain }: { brain: { slug: string; name: string }
         <Note live>{said}</Note>
       </span>
       <StartWindow
-        open={open}
+        // A new key for each way in: the window opens empty, on its own first step.
+        key={open ?? "shut"}
+        open={open !== null}
         brain={brain}
-        onClose={() => setOpen(false)}
-        onStarted={(done) => {
-          setSaid(words.started(done.word, done.questions));
-          setOpen(false);
-        }}
+        pickTeam={open === "job"}
+        onClose={() => setOpen(null)}
+        onStarted={(done) => setSaid(words.started(done.word, done.questions))}
       />
     </>
   );

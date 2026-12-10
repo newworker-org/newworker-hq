@@ -28,7 +28,11 @@ import { ACCESS_HEADER, verifiedEmail } from "./access-token.js";
 export const SESSION_HOURS = 12;
 const SESSION_MS = SESSION_HOURS * 60 * 60 * 1000;
 
-export type SignedIn = { Variables: { person: Person } };
+/**
+ * Who is asking, and the session the request came through. A confirm of one's own fact names the session (0047): the
+ * database takes it only from an open session of that same person, so only a person's own press on the screen does it.
+ */
+export type SignedIn = { Variables: { person: Person; session: string } };
 
 /**
  * In production the cookie is "__Host-" named: the browser then takes it only when it is Secure,
@@ -73,7 +77,7 @@ export function signIn(platform: Platform, data: Data): MiddlewareHandler<Signed
       return null;
     }
     const fresh = crypto.randomToken();
-    await data.startSession({
+    const sessionId = await data.startSession({
       personId: person.id,
       tokenSha256: await crypto.sha256Hex(fresh),
       now,
@@ -82,7 +86,7 @@ export function signIn(platform: Platform, data: Data): MiddlewareHandler<Signed
       agent: c.req.header("user-agent")?.slice(0, 300) ?? null,
     });
     setCookie(c, cookie, fresh, { ...cookieOptions(settings), maxAge: SESSION_MS / 1000 });
-    return person;
+    return { person, sessionId };
   }
 
   return async (c, next) => {
@@ -96,31 +100,35 @@ export function signIn(platform: Platform, data: Data): MiddlewareHandler<Signed
       const email = normalEmail(given);
       if (hash) {
         const held = await data.sessionPerson(hash, now);
-        if (mayEnter(held) && held.email === email) {
-          c.set("person", held);
+        if (held && mayEnter(held.person) && held.person.email === email) {
+          c.set("person", held.person);
+          c.set("session", held.sessionId);
           return next();
         }
         // Someone else's session, or one that may no longer be used: it ends here.
         if (held) await data.endSession(hash, now);
       }
-      const person = await startFor(c, email, now);
-      if (!person) return refuse(c, 403, "not_on_the_list");
-      c.set("person", person);
+      const started = await startFor(c, email, now);
+      if (!started) return refuse(c, 403, "not_on_the_list");
+      c.set("person", started.person);
+      c.set("session", started.sessionId);
       return next();
     }
 
     if (hash) {
       const held = await data.sessionPerson(hash, now);
-      if (mayEnter(held)) {
-        c.set("person", held);
+      if (held && mayEnter(held.person)) {
+        c.set("person", held.person);
+        c.set("session", held.sessionId);
         return next();
       }
       deleteCookie(c, cookie, cookieOptions(settings));
     }
     if (!settings.devSignInEmail) return refuse(c, 401, "not_signed_in");
-    const person = await startFor(c, settings.devSignInEmail, now);
-    if (!person) return refuse(c, 403, "not_on_the_list");
-    c.set("person", person);
+    const started = await startFor(c, settings.devSignInEmail, now);
+    if (!started) return refuse(c, 403, "not_on_the_list");
+    c.set("person", started.person);
+    c.set("session", started.sessionId);
     return next();
   };
 }

@@ -172,8 +172,8 @@ describe("Bir tur daha", () => {
       queries,
     );
     expect(await screen.findByDisplayValue("https://ornek.com.tr")).toBeTruthy();
-    await user.click(await screen.findByRole("button", { name: "Bir tur daha" }));
     expect(screen.getByLabelText(/Talimat/)).toHaveProperty("value", "");
+    await user.click(await screen.findByRole("button", { name: "Bir tur daha" }));
     await waitFor(() =>
       expect(calls.filter((c) => c.call === RESEARCH).map((c) => c.body)).toEqual([
         { depth: "standard" },

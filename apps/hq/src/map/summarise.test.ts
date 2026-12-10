@@ -28,7 +28,7 @@ describe("summarise", () => {
       expect(rest[0]?.rest).toBe(250 - HUBS_PER_AREA);
       expect(rest[0]?.id).toBe(`rest:${s.code}`);
       expect(rest[0]?.kind).toBe("rest");
-      expect(rest[0]?.name).toBe(`${250 - HUBS_PER_AREA} alt grup daha`);
+      expect(rest[0]?.name).toBe(`+${250 - HUBS_PER_AREA} konu`);
       expect(new Set(got.filter((t) => !t.rest).map((t) => t.id))).toEqual(
         new Set(top.map((t) => t.id)),
       );

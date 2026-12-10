@@ -39,8 +39,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((checked_by_worker IS NULL) OR (checked_by_worker IS DISTINCT FROM worker)))",
     // mirrored by claimProblems(): confirmed needs a person and a time
     "CHECK ((((confirmed_by IS NULL) = (confirmed_at IS NULL)) AND ((trust <> 'confirmed'::text) OR (confirmed_by IS NOT NULL))))",
-    // mirrored by claimProblems(): the confirmer is never the person that wrote the claim
-    "CHECK (((confirmed_by IS NULL) OR (confirmed_by IS DISTINCT FROM created_by)))",
+    // 0047 took out "the confirmer is never the writer": the trigger claim_confirmer_not_writer holds it now
     // mirrored by claimProblems(): a claim rejected after the verdict "broken" says why
     "CHECK (((state <> 'rejected'::text) OR (check_verdict IS DISTINCT FROM 'broken'::text) OR (COALESCE(retired_reason, ''::text) <> ''::text)))",
     // mirrored by claimProblems(): a key has its kind and its value, or neither

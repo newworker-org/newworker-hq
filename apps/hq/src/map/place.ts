@@ -147,9 +147,69 @@ function hash(text: string): number {
 type Body = { area: number; r: number; target: number; p: Vec };
 
 /** Rule 3: each area's cone. Its size follows its count; no two cones come closer than the gap. */
-function cones(counts: number[]): { dir: Vec; half: number }[] {
+/** The axes in a circle: each next one the nearest left, from the first. Same input, same circle. */
+function circleOf(dirs: Vec[]): Vec[] {
+  const left = dirs.slice(1);
+  const out = dirs.slice(0, 1);
+  while (left.length) {
+    const last = out[out.length - 1] as Vec;
+    let best = 0;
+    for (let k = 1; k < left.length; k++)
+      if (angle(last, left[k] as Vec) < angle(last, left[best] as Vec) - 1e-9) best = k;
+    out.push(left.splice(best, 1)[0] as Vec);
+  }
+  return out;
+}
+
+/**
+ * The order of the areas round the sphere (part 13 of designs/work-area.md): the largest area
+ * first, then always the area with the most links to those already placed, put by turns on the
+ * right and the left of the chain. Ties break by the section's code. Returns each area's place in
+ * the chain, so the same data always gives the same order.
+ */
+export function areaOrder(sizes: number[], codes: string[], links: number[][]): number[] {
+  const n = sizes.length;
+  if (n === 0) return [];
+  const byCode = (a: number, b: number) =>
+    (codes[a] as string) < (codes[b] as string)
+      ? -1
+      : (codes[a] as string) > (codes[b] as string)
+        ? 1
+        : 0;
+  const first = [...sizes.keys()].sort(
+    (a, b) => (sizes[b] as number) - (sizes[a] as number) || byCode(a, b),
+  )[0] as number;
+  const chain = [first];
+  const placed = new Set(chain);
+  let right = true;
+  while (chain.length < n) {
+    let best = -1;
+    let bestLinks = -1;
+    for (const a of [...sizes.keys()].sort(byCode)) {
+      if (placed.has(a)) continue;
+      let k = 0;
+      for (const b of placed) k += links[a]?.[b] ?? 0;
+      if (k > bestLinks) {
+        best = a;
+        bestLinks = k;
+      }
+    }
+    if (right) chain.push(best);
+    else chain.unshift(best);
+    right = !right;
+    placed.add(best);
+  }
+  const at = new Array<number>(n).fill(0);
+  chain.forEach((a, i) => {
+    at[a] = i;
+  });
+  return at;
+}
+
+function cones(counts: number[], slot: number[]): { dir: Vec; half: number }[] {
   const total = counts.reduce((s, c) => s + c, 0) || 1;
-  const dirs = axes(counts.length);
+  const circle = circleOf(axes(counts.length));
+  const dirs = counts.map((_, i) => circle[slot[i] ?? i] as Vec);
   const half = counts.map((c) => Math.acos(1 - 2 * Math.max(c / total, 0.03) * 0.6));
   for (let round = 0; round < 50; round++) {
     let fixed = true;
@@ -455,7 +515,23 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
   const claimsPer = sections.map((s) =>
     things.filter((t) => t.section_code === s.code).reduce((sum, t) => sum + t.claims, 0),
   );
-  const cone = cones(sections.map((_, i) => (claimsPer[i] as number) + (holesPer[i] as number)));
+  const sizes = sections.map((_, i) => (claimsPer[i] as number) + (holesPer[i] as number));
+  const areaLinks = sections.map(() => sections.map(() => 0));
+  for (const t of ties) {
+    const a = areaOf.get(things[t.a]?.section_code ?? "") ?? 0;
+    const b = areaOf.get(things[t.b]?.section_code ?? "") ?? 0;
+    if (a === b) continue;
+    (areaLinks[a] as number[])[b] = ((areaLinks[a] as number[])[b] ?? 0) + t.n;
+    (areaLinks[b] as number[])[a] = ((areaLinks[b] as number[])[a] ?? 0) + t.n;
+  }
+  const cone = cones(
+    sizes,
+    areaOrder(
+      sizes,
+      sections.map((s) => s.code),
+      areaLinks,
+    ),
+  );
 
   // Rule 5: each area's holes are dealt to its things in turn, biggest thing first.
   const holesOf: (typeof holes)[] = things.map(() => []);
