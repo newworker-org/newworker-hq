@@ -850,7 +850,7 @@ describe("the round", () => {
   it("an archived Brain and a group with no edition get nothing", async () => {
     const b = await newBrain();
     for (let i = 0; i < config.firstAt; i++) await newFact(b);
-    await owner("update brain set state = 'archived' where id = $1", [b]);
+    await owner("update brain set life = 'archived' where id = $1", [b]);
     await round();
     expect(await tasksOf(b)).toHaveLength(0);
   }, 30_000);
@@ -874,7 +874,7 @@ describe("POST reports", () => {
     expect(task?.input).toMatchObject({ scope: "brain", key: "", edition: 1 });
     expect((await post(slug, { scope: "nope" })).status).toBe(400);
     expect((await post(unique("ornek-yok"), { scope: "brain" })).status).toBe(404);
-    await owner("update brain set state = 'archived' where id = $1", [b]);
+    await owner("update brain set life = 'archived' where id = $1", [b]);
     const archived = await post(slug, { scope: "brain" });
     expect(archived.status).toBe(409);
     expect(archived.json).toEqual({ error: "brain_archived" });

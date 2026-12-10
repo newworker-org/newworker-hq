@@ -60,7 +60,14 @@ export async function queueClose(tx: Tx, brainId: string, rootId: string): Promi
 
 export type CloseState = {
   /** Null: no such Brain. */
-  brain: { name: string; kind: string; state: string; pack: string | null; hold: boolean } | null;
+  brain: {
+    name: string;
+    kind: string;
+    state: string;
+    life: string;
+    pack: string | null;
+    hold: boolean;
+  } | null;
   /** The root's state. Null: the root is not a round root of this Brain. */
   root: string | null;
   /** The round's tasks other than the root that are queued, running or waiting. */
@@ -79,9 +86,12 @@ export async function closeState(
     name: string;
     kind: string;
     state: string;
+    life: string;
     pack: string | null;
     hold: boolean;
-  }>("select name, kind, state, pack, hold_level3 as hold from brain where id = $1", [brainId]);
+  }>("select name, kind, state, life, pack, hold_level3 as hold from brain where id = $1", [
+    brainId,
+  ]);
   const roots = await tx.query<{ state: string }>(
     "select state from task where id = $1 and brain_id = $2 and worker = $3 and kind = $4",
     [rootId, brainId, ROUND_WORKER, ROUND_KIND],

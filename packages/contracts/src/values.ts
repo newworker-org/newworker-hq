@@ -4,14 +4,24 @@
 export const PERSON_ROLES = ["founder", "engineer", "guest"] as const;
 
 export const BRAIN_KINDS = ["own", "company", "sector"] as const;
-export const BRAIN_STATES = [
-  "ours",
-  "target",
-  "prospect",
-  "customer",
-  "sector",
-  "archived",
-] as const;
+export const BRAIN_STATES = ["ours", "target", "prospect", "customer", "sector"] as const;
+/**
+ * 0033: whether a Brain works. "archived" left BRAIN_STATES for this list. The moves the database allows:
+ * active <-> paused, active or paused -> archived, archived -> active, archived <-> to_be_deleted.
+ * Our own Brain is only ever active or paused.
+ */
+export const BRAIN_LIVES = ["active", "paused", "archived", "to_be_deleted"] as const;
+export type BrainLife = (typeof BRAIN_LIVES)[number];
+/** 0033: a closed Brain is read only and a share link reads nothing of it (api.md: 409 brain_archived). */
+export const isClosedLife = (life: BrainLife): boolean =>
+  life === "archived" || life === "to_be_deleted";
+/** 0033: the moves of a Brain's life, as the trigger `brain_life_move` allows them. */
+export const BRAIN_LIFE_MOVES: Record<BrainLife, readonly BrainLife[]> = {
+  active: ["paused", "archived"],
+  paused: ["active", "archived"],
+  archived: ["active", "to_be_deleted"],
+  to_be_deleted: ["archived"],
+};
 /** 0015: where a company stands with us. Our own Brain has none (null). */
 export const PHASES = ["P0", "P1", "P2", "P3", "P4", "P5"] as const;
 /** 0015: the phase the old state gives, as the migration filled it and as a new Brain starts. */
@@ -21,7 +31,6 @@ export const PHASE_OF_STATE = {
   prospect: "P1",
   customer: "P3",
   sector: "P0",
-  archived: null,
 } as const;
 
 export const RECORD_KINDS = [
@@ -543,6 +552,7 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "brain.kind": BRAIN_KINDS,
   "brain.state": BRAIN_STATES,
   "brain.phase": PHASES,
+  "brain.life": BRAIN_LIVES,
   "section.brain_kind": BRAIN_KINDS,
   "record.kind": RECORD_KINDS,
   "record.origin": RECORD_ORIGINS,

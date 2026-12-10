@@ -964,7 +964,7 @@ describe("the close's take", () => {
         ...data,
         takeTask: async (input) => {
           const taken = await data.takeTask(input);
-          await owner("update brain set state = 'archived' where id = $1", [brain]);
+          await owner("update brain set life = 'archived' where id = $1", [brain]);
           return taken;
         },
       },

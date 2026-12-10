@@ -17,6 +17,7 @@
 -- Probes 286 and up came with migrations 0019 to 0023 (contract PR 2) and stand together in part 6h, one sub-heading for each part.
 -- Probes 458 and up came with migrations 0024 to 0027 (contract PR 3) and stand together in part 6i, one sub-heading for each change.
 -- Probes 477 and up came with migrations 0028 to 0030 (contract PR 4, C13) and stand together in part 6j.
+-- Probes 503 and up came with migration 0033 (a Brain's life) and stand at the end of part 6j.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -90,8 +91,9 @@ end $$;
 insert into brain (id, kind, slug, name, summary) values
   ('00000000-0000-0000-0000-00000000000a', 'company', 'ornek-a', 'Örnek A', 'Örnek A: a summary for us'),
   ('00000000-0000-0000-0000-00000000000b', 'company', 'ornek-b', 'Örnek B', 'Örnek B: a summary for us');
-insert into brain (id, kind, slug, name, state) values
-  ('00000000-0000-0000-0000-00000000000c', 'company', 'ornek-c', 'Örnek C', 'archived');
+insert into brain (id, kind, slug, name) values
+  ('00000000-0000-0000-0000-00000000000c', 'company', 'ornek-c', 'Örnek C');
+update brain set life = 'archived' where id = '00000000-0000-0000-0000-00000000000c';  -- 0033: archived is a life, not a state
 insert into section (brain_kind, code, name, color, us_only, pos, sensitivity_floor) values
   ('company', 'B', 'Business', '#C097E6', false, 1, 1),
   ('company', 'P', 'People',   '#FFFFFF', false, 2, 3),
@@ -3059,6 +3061,37 @@ select pg_temp.must_fail('p501 a result is not weighed against itself', '23514',
 select pg_temp.same('p502 the erase right reads and deletes them, a result that points at another one included, in one statement',
   pg_temp.maint_works('x', 'measure_result', 3), 'x: ok');
 rollback to savepoint probe_m1;
+
+-- 6j-0033. a Brain's life (contract yes line 18): active, paused, archived, to_be_deleted; only the allowed moves
+savepoint probe_l1;
+select pg_temp.must_fail('p503 archived is no longer a state', '23514', 'hq_app', '',
+  $q$update brain set state = 'archived' where id = '00000000-0000-0000-0000-00000000000b'$q$);
+select pg_temp.must_fail('p504 an active Brain cannot go straight to be deleted', '23514', 'hq_app', '',
+  $q$update brain set life = 'to_be_deleted', delete_after = current_date + 14 where id = '00000000-0000-0000-0000-00000000000b'$q$);
+select pg_temp.must_fail('p505 to be deleted needs its erase day', '23514', 'hq_app', '',
+  $q$update brain set life = 'to_be_deleted' where id = '00000000-0000-0000-0000-00000000000c'$q$);
+select pg_temp.must_fail('p506 a new Brain cannot start archived', '23514', 'hq_app', '',
+  $q$insert into brain (kind, slug, name, life) values ('company', 'ornek-l1', 'Örnek L1', 'archived')$q$);
+select pg_temp.must_fail('p507 the record service cannot move a Brain''s life', '42501', 'hq_ingest', '',
+  $q$update brain set life = 'paused' where id = '00000000-0000-0000-0000-00000000000b'$q$);
+select pg_temp.same('p508 the access service pauses, resumes, archives, marks for deletion and takes it back',
+  pg_temp.peek('hq_app', '', $q$with a as (update brain set life = 'paused' where id = '00000000-0000-0000-0000-00000000000b' returning 1)
+    select count(*)::text from a$q$), '1');
+update brain set life = 'paused' where id = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.same('p509 a share link still reads a paused Brain',
+  pg_temp.peek('hq_share', '', 'select share_brain()::text', 'good-token'), '00000000-0000-0000-0000-00000000000a');
+update brain set life = 'archived' where id = '00000000-0000-0000-0000-00000000000a';
+update brain set life = 'to_be_deleted', delete_after = current_date + 14 where id = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.same('p510 a share link reads nothing of a Brain to be deleted',
+  pg_temp.peek('hq_share', '', 'select share_brain()::text', 'good-token'), '<null>');
+update brain set life = 'archived', delete_after = null where id = '00000000-0000-0000-0000-00000000000a';
+update brain set life = 'active' where id = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.same('p511 the way back: to be deleted, archived, active', (select life from brain where id = '00000000-0000-0000-0000-00000000000a'), 'active');
+insert into brain (kind, slug, name, state) select 'own', 'ornek-biz-l1', 'Örnek Biz', 'ours'
+ where not exists (select 1 from brain where kind = 'own');
+select pg_temp.must_fail('p512 our own Brain is never archived', '23514', 'hq_app', '',
+  $q$update brain set life = 'archived' where kind = 'own'$q$);
+rollback to savepoint probe_l1;
 
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with

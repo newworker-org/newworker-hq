@@ -1,6 +1,11 @@
-// Archive a Brain (api.md C12): its state becomes archived, its phase is kept, its queued and
-// waiting tasks stop. A running task is left to end as it ends; the loop stops what it leaves.
+// A Brain's life (migration 0033; api.md C12 and "A Brain's life"): archive, unarchive, pause, resume.
+// Archive: life becomes archived, the phase and state are kept, its queued and waiting tasks stop.
+// A running task is left to end as it ends; the loop stops what it leaves.
+// Pause: life becomes paused; the loop takes none of its tasks, which stay queued. Resume undoes it.
+// The database refuses a move that is not allowed (trigger brain_life_move); these checks come first,
+// so the answer is a plain word and not an error.
 
+import { BRAIN_LIFE_MOVES, type BrainLife } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
 import type { Tx } from "./tx.js";
 
@@ -9,17 +14,23 @@ export const ARCHIVED_HANDOVER = "brain archived";
 
 export type ArchiveResult = "not_found" | "own" | { stopped: number };
 
-/** One piece of work: lock the Brain, set it archived, stop its waiting work, one audit line. */
-export async function archiveBrain(tx: Tx, slug: string, personId: string): Promise<ArchiveResult> {
-  const rows = await tx.query<{ id: string; kind: string; state: string }>(
-    "select id::text, kind, state from brain where slug = $1 for update",
+type LockedBrain = { id: string; kind: string; life: BrainLife };
+
+async function lockBrain(tx: Tx, slug: string): Promise<LockedBrain | null> {
+  const rows = await tx.query<LockedBrain>(
+    "select id::text, kind, life from brain where slug = $1 for update",
     [slug],
   );
-  const brain = rows[0];
+  return rows[0] ?? null;
+}
+
+/** One piece of work: lock the Brain, set it archived, stop its waiting work, one audit line. */
+export async function archiveBrain(tx: Tx, slug: string, personId: string): Promise<ArchiveResult> {
+  const brain = await lockBrain(tx, slug);
   if (!brain) return "not_found";
   if (brain.kind === "own") return "own";
-  if (brain.state === "archived") return { stopped: 0 };
-  await tx.query("update brain set state = 'archived' where id = $1", [brain.id]);
+  if (brain.life === "archived" || brain.life === "to_be_deleted") return { stopped: 0 };
+  await tx.query("update brain set life = 'archived' where id = $1", [brain.id]);
   const stopped = await tx.query<{ n: number }>(
     `with s as (
        update task set state = 'stopped', handover = $2, lease_until = null
@@ -32,4 +43,34 @@ export async function archiveBrain(tx: Tx, slug: string, personId: string): Prom
   const n = stopped[0]?.n ?? 0;
   await writeAudit(tx, personId, "brain.archive", `brain:${brain.id}`, { stopped: n });
   return { stopped: n };
+}
+
+/** The three plain moves besides the archive: pause, resume, unarchive. */
+export type LifeMove = "pause" | "resume" | "unarchive";
+const MOVE: Record<LifeMove, { from: BrainLife; to: BrainLife; action: string }> = {
+  pause: { from: "active", to: "paused", action: "brain.pause" },
+  resume: { from: "paused", to: "active", action: "brain.resume" },
+  unarchive: { from: "archived", to: "active", action: "brain.unarchive" },
+};
+
+/**
+ * "not_found"; "not_allowed" when the Brain's life is neither the move's start nor its end (for example
+ * pause on an archived Brain); "own" for unarchive on our own Brain (it is never archived). A Brain already
+ * where the move ends answers "same" and writes nothing. Otherwise the move and one audit line.
+ * The tasks of a paused Brain stay as they are: queued ones wait, a running one ends as it ends.
+ */
+export async function moveLife(
+  tx: Tx,
+  slug: string,
+  move: LifeMove,
+  personId: string,
+): Promise<"not_found" | "not_allowed" | "same" | "moved"> {
+  const brain = await lockBrain(tx, slug);
+  if (!brain) return "not_found";
+  const { from, to, action } = MOVE[move];
+  if (brain.life === to) return "same";
+  if (brain.life !== from || !BRAIN_LIFE_MOVES[from].includes(to)) return "not_allowed";
+  await tx.query("update brain set life = $2 where id = $1", [brain.id, to]);
+  await writeAudit(tx, personId, action, `brain:${brain.id}`, { from, to });
+  return "moved";
 }

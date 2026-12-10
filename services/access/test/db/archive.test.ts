@@ -130,7 +130,8 @@ describe("archive a Brain", () => {
     const r = await archive(b.slug);
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     const card = archiveReply.parse(r.json).brain;
-    expect(card.state).toBe("archived");
+    expect(card.life).toBe("archived");
+    expect(card.state).toBe("prospect");
     expect(card.phase).toBe("P1");
     expect(card.name).toBe("Örnek Zeytin A.Ş.");
 
@@ -215,5 +216,51 @@ describe("archive a Brain", () => {
     } finally {
       await none.end();
     }
+  });
+});
+
+// 0033: a Brain's life. Pause, resume and unarchive, each one audit line; a move that is not allowed is 409.
+describe("a Brain's life", () => {
+  const move = (slug: string, to: "pause" | "resume" | "unarchive") =>
+    h.call(`/api/brains/${slug}/${to}`, { method: "POST" });
+  const lifeOf = async (id: string) =>
+    (await asOwner<{ life: string }>("select life from brain where id = $1", [id]))[0]?.life;
+  const lines = (id: string) =>
+    asOwner<{ action: string }>(
+      "select action from audit where object = $1 and action like 'brain.%' order by id",
+      [`brain:${id}`],
+    );
+
+  it("pauses: the tasks stay queued, the loop takes none, resume brings it back", async () => {
+    const b = await brainWithTasks("Örnek Zeytin A.Ş.");
+    const r = await move(b.slug, "pause");
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect(archiveReply.parse(r.json).brain.life).toBe("paused");
+    expect(await tasksOf(b.id)).toContainEqual({
+      state: "queued",
+      handover: null,
+      lease: false,
+      n: 3,
+    });
+    expect((await move(b.slug, "pause")).status).toBe(200); // again: the same card, no second line
+    expect((await move(b.slug, "resume")).status).toBe(200);
+    expect(await lifeOf(b.id)).toBe("active");
+    expect((await lines(b.id)).map((l) => l.action)).toEqual(["brain.pause", "brain.resume"]);
+  });
+
+  it("archives a paused Brain, refuses to pause an archived one, and unarchives it", async () => {
+    const b = await brainWithTasks("Örnek Fındık A.Ş.");
+    expect((await move(b.slug, "pause")).status).toBe(200);
+    expect((await archive(b.slug)).status).toBe(200);
+    const refused = await move(b.slug, "pause");
+    expect(refused.status).toBe(409);
+    expect(apiError.parse(refused.json).error).toBe("not_allowed");
+    expect((await move(b.slug, "resume")).status).toBe(409);
+    const back = await move(b.slug, "unarchive");
+    expect(back.status).toBe(200);
+    const card = archiveReply.parse(back.json).brain;
+    expect(card.life).toBe("active");
+    expect(card.state).toBe("prospect");
+    expect(card.phase).toBe("P1");
   });
 });

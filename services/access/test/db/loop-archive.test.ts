@@ -17,9 +17,12 @@ afterAll(() => pool.end());
 
 async function brain(state = "target") {
   const r = await asOwner<{ id: string }>(
-    "insert into brain (kind, slug, name, state) values ('company', $1, 'Örnek Zeytin A.Ş.', $2) returning id::text",
+    "insert into brain (kind, slug, name, state) values ('company', $1, 'Örnek Zeytin A.Ş.', (case when $2::text = 'archived' then 'target' else $2::text end)) returning id::text",
     [unique("ornek-zeytin"), state],
   );
+  // 0033: archived is a life, not a state: such a Brain is made as a target, then archived.
+  if (state === "archived")
+    await asOwner("update brain set life = 'archived' where id = $1", [r[0]?.id]);
   return r[0]?.id as string;
 }
 
@@ -73,7 +76,7 @@ function stopsIn(
         tx.query<{ id: string }>(
           `update task set state = 'stopped', handover = 'brain archived', lease_until = null
             where id in (select t.id from task t join brain b on b.id = t.brain_id
-                          where b.state = 'archived' and t.state in ('queued', 'waiting')
+                          where b.life in ('archived', 'to_be_deleted') and t.state in ('queued', 'waiting')
                             and b.id = any($2::uuid[])
                           limit $1 for update of t skip locked)
             returning id::text`,
@@ -205,15 +208,21 @@ describe("an archived Brain in the loop (T6)", () => {
       (
         await asOwner<{ id: string }>(
           `insert into brain (kind, slug, name, state)
-           select 'company', $1 || '-' || i, 'Örnek Şirket ' || i, $2 from generate_series(1, $3) i
+           select 'company', $1 || '-' || i, 'Örnek Şirket ' || i, (case when $2::text = 'archived' then 'target' else $2::text end) from generate_series(1, $3) i
            returning id::text`,
           [unique("ornek-olcek"), state, n],
         )
       ).map((r) => r.id);
+    const newBrainsIn = async (n: number, state: string) => {
+      const ids = await newBrains(n, state);
+      if (state === "archived")
+        await asOwner("update brain set life = 'archived' where id = any($1::uuid[])", [ids]);
+      return ids;
+    };
     let gone: string[] = [];
     let live: string[] = [];
     try {
-      gone = await newBrains(20, "archived");
+      gone = await newBrainsIn(20, "archived");
       // 100 Brains, not 1,000: every list of Brains in this shared database reads them all while this file runs.
       live = await newBrains(100, "target");
       await plant(gone, 10_000);
@@ -240,7 +249,7 @@ describe("an archived Brain in the loop (T6)", () => {
             where t.worker = any($1::text[]) and t.state = 'queued' and t.wake_at <= now()
               and exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current')
               and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
-              ${withArchive ? "and not exists (select 1 from brain b where b.id = t.brain_id and b.state = 'archived')" : ""}
+              ${withArchive ? "and not exists (select 1 from brain b where b.id = t.brain_id and b.life <> 'active')" : ""}
             order by t.wake_at, t.created_at limit 1 for update of t skip locked`,
           [[w]],
         );

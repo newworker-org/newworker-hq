@@ -1,6 +1,7 @@
 // The sheet of one bilgi: the words, when it was true, how far it is trusted, and the exact
 // source lines it stands on. The one main action is Düzelt (the fix by hand). GET claims/:id (C3).
 
+import { isClosedLife } from "@hq/contracts";
 import { useEffect, useRef, useState } from "react";
 import { brainQuery, claimQuery, useAsked } from "../api/queries.js";
 import { KIND_WORDS } from "../ask/format.js";
@@ -25,7 +26,8 @@ export function FactSheet({
 }) {
   const panel = usePanel();
   const asked = useAsked(claimQuery(slug, id));
-  const archived = useAsked(brainQuery(slug)).data?.brain.state === "archived";
+  const shown = useAsked(brainQuery(slug)).data;
+  const archived = shown !== undefined && isClosedLife(shown.brain.life);
   const [fixing, setFixing] = useState(false);
   const [telling, setTelling] = useState(false);
   const claim = asked.data?.claim;

@@ -62,7 +62,7 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
     }
 
     const state = await data.close.state(brainId, rootId, task.id);
-    if (!state.brain || state.brain.state === "archived" || state.brain.kind !== "company") {
+    if (!state.brain || state.brain.life !== "active" || state.brain.kind !== "company") {
       return { handover: "the Brain is archived or not a company Brain; nothing was closed" };
     }
     if (state.root === null) throw new Error("the round's root is not in this Brain");

@@ -1,7 +1,14 @@
 // Phases: the ticks on a company Brain's gate and the moves of its phase (migrations 0015 and 0019).
 // Ticks and moves are rows of phase_event, only added. The phase itself is brain.phase.
 
-import { PHASE_GATES, PHASES, type Phase, type PhaseGateItem } from "@hq/contracts";
+import {
+  type BrainLife,
+  isClosedLife,
+  PHASE_GATES,
+  PHASES,
+  type Phase,
+  type PhaseGateItem,
+} from "@hq/contracts";
 import { inBrain, type Tx } from "./tx.js";
 
 type Who = { id: string; name: string };
@@ -114,8 +121,8 @@ export async function phaseView(tx: Tx, slug: string): Promise<PhaseView | null>
 }
 
 async function brainOf(tx: Tx, slug: string, lock = false) {
-  const rows = await tx.query<{ id: string; kind: string; state: string; phase: Phase | null }>(
-    `select id::text, kind, state, phase from brain where slug = $1${lock ? " for update" : ""}`,
+  const rows = await tx.query<{ id: string; kind: string; life: BrainLife; phase: Phase | null }>(
+    `select id::text, kind, life, phase from brain where slug = $1${lock ? " for update" : ""}`,
     [slug],
   );
   return rows[0] ?? null;
@@ -132,7 +139,7 @@ export async function tickItem(
 ): Promise<TickResult> {
   const found = await brainOf(tx, slug, true);
   if (found === null || found.kind === "own") return "not_found";
-  if (found.state === "archived") return "archived";
+  if (isClosedLife(found.life)) return "archived";
   if (found.phase === null) return "not_found";
   const def = PHASE_GATE_ITEMS_OF.find((i) => i.id === input.item);
   if (def === undefined) throw new Error(`unknown phase item ${input.item}`);
@@ -164,7 +171,7 @@ export async function movePhase(
 ): Promise<MoveResult> {
   const found = await brainOf(tx, slug, true);
   if (found === null || found.kind === "own") return "not_found";
-  if (found.state === "archived") return "archived";
+  if (isClosedLife(found.life)) return "archived";
   if (found.phase === null) return "not_found";
   const from = found.phase;
   if (input.to === from) return "same";
@@ -203,11 +210,11 @@ export async function systemTick(
 ): Promise<boolean> {
   const def = PHASE_GATE_ITEMS_OF.find((i) => i.id === item);
   if (def === undefined || !def.auto) throw new Error(`${item} is not an item the system ticks`);
-  const found = await tx.query<{ state: string }>(
-    "select state from brain where id = $1 for update",
+  const found = await tx.query<{ life: BrainLife }>(
+    "select life from brain where id = $1 for update",
     [brainId],
   );
-  if (found[0] === undefined || found[0].state === "archived") return false;
+  if (found[0] === undefined || isClosedLife(found[0].life)) return false;
   return inBrain(tx, brainId, async () => {
     const before = (await latestOf(tx, brainId, [item])).get(item);
     if (before?.kind === "tick") return false;

@@ -4,6 +4,7 @@
 // foot "Tüm Beyinler" and "Yeni Beyin". Arrow keys move, Enter goes, Esc leaves. Real Brains from the API.
 
 import type { BrainCard, Phase } from "@hq/contracts";
+import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -26,7 +27,7 @@ export function pickerRows(brains: readonly BrainCard[], text: string): Row[] {
     asked === "" ||
     foldName(b.name).includes(asked) ||
     (b.kind === "own" && "newworker".includes(asked));
-  const live = brains.filter((b) => b.state !== "archived" && fits(b));
+  const live = brains.filter((b) => !isClosedLife(b.life) && fits(b));
   const rows: Row[] = [];
   for (const own of live.filter((b) => b.kind === "own")) {
     rows.push({ type: "brain", id: own.id, brain: own });
