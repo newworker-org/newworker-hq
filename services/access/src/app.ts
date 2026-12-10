@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { isSameOrigin } from "./auth/same-origin.js";
 import { createData } from "./data/index.js";
 import type { Platform } from "./platform/types.js";
+import { wakeStep } from "./platform/wake.js";
 import { apiRoutes } from "./routes/api.js";
 import { pageRoute } from "./routes/page.js";
 import { guestHeaders } from "./share/headers.js";
@@ -18,6 +19,11 @@ export function buildApp(platform: Platform) {
 
   // Every reply under /api/p/ (the guest door) is not indexed, not cached and sends no Referer.
   app.use("/api/p/*", guestHeaders);
+
+  // The press wake (task G7E): a change the HQ took wakes the worker loop, and the file reader when it made a file task.
+  // After the answer is made, and never in its way: on the Worker the wake runs on after the reply (waitUntil).
+  // First of the /api/ steps, so a change refused by any later step wakes nobody.
+  app.use("/api/*", wakeStep(platform));
 
   // A call that changes something must come from the HQ page itself (see auth/same-origin.ts).
   // The refusal comes before the sign-in check (docs/contracts/api.md).

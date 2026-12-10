@@ -15,6 +15,8 @@ import { defineConfig } from "vitest/config";
 // than a third of it in a whole run of test/db/ carries its own limit, about three times its
 // slowest run there (rounded up to 10 s or 15 s), so a loaded machine does not fail it.
 export const OWN_DATABASE = [
+  // Task G7E: the wake timer's question reads every task, and a test sets every open task done.
+  "test/db/wake-due.test.ts",
   "test/db/model.test.ts",
   // Split out of model.test.ts (task 3.3), for the same reasons.
   "test/db/model-loop.test.ts",
