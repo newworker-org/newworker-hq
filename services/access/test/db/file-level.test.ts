@@ -589,7 +589,7 @@ describe("a dropped file's level (SL1a)", () => {
     timeout: 60_000,
   }, async () => {
     // Passages 1..20,000 on pages of 100; the first 200 carry a span; facts on passages 1..5,000.
-    const bigFile = async (brain: string) => {
+    const bigFile = async (brain: string, passages = 20_000, factPages = 50) => {
       const rec = (
         await owner<{ id: string }>(
           `insert into record (brain_id, kind, origin, title, path, state, sensitivity)
@@ -602,8 +602,8 @@ describe("a dropped file's level (SL1a)", () => {
            select $1, $2, 1 + (g - 1) / 100, ((g - 1) % 100) * 100, ((g - 1) % 100) * 100 + 40,
                   'Örnek satır ' || g, 3,
                   case when g <= 200 then '[{"kind": "phone", "start": 0, "end": 5}]'::jsonb end
-             from generate_series(1, 20000) g`,
-        [rec, brain],
+             from generate_series(1, $3::int) g`,
+        [rec, brain, passages],
       );
       await owner(
         `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, worker,
@@ -611,8 +611,8 @@ describe("a dropped file's level (SL1a)", () => {
                               checked_by_version, checked_at, date_basis)
            select $1, 'fact', 'B', 'Örnek', p.body, 'worker', $2, p.id, 'ornek-reader', 1, p.body, 'checked',
                   'live', 'holds', 'ornek-checker', 1, now(), 'stated'
-             from passage p where p.record_id = $2 and p.page <= 50`,
-        [brain, rec],
+             from passage p where p.record_id = $2 and p.page <= $3`,
+        [brain, rec, factPages],
       );
       return rec;
     };
@@ -621,6 +621,9 @@ describe("a dropped file's level (SL1a)", () => {
     // A neighbour of the same size in another Brain, so a walk of a whole table costs rows that are not the file's.
     const neighbour = await newBrain();
     const nearRec = await bigFile(neighbour);
+    // A quarter of the file (5,000 passages, 1,300 facts) in a third Brain: the full write is timed against it below.
+    const quarterBrain = await newBrain();
+    const quarterRec = await bigFile(quarterBrain, 5_000, 13);
     await owner("analyze passage");
     await owner("analyze claim");
 
@@ -649,8 +652,13 @@ describe("a dropped file's level (SL1a)", () => {
     const sent: string[] = [];
     let work: { relname: string; read: number; written: number }[] = [];
     const counting: DbPool = {
+      // A connection of its own, opened for this write and closed after it: the "xact" counts of a backend can still
+      // hold the pending counts of its earlier transactions (they are sent on at most once a second), so a pooled
+      // connection would count the quarter's write or the read above as well.
       connect: async () => {
-        const client = await pool.connect();
+        const own = new pg.Client({ connectionString: ACCESS_URL });
+        await own.connect();
+        const client = { query: own.query.bind(own), release: () => void own.end() };
         return {
           query: async (sql: string, v?: unknown[]) => {
             if (sql === "commit")
@@ -664,19 +672,32 @@ describe("a dropped file's level (SL1a)", () => {
             sent.push(sql);
             return client.query(sql, v);
           },
-          release: (d?: boolean) => client.release(d),
+          release: () => client.release(),
         } as DbClient;
       },
     };
+    // The quarter first, on the same pool, untimed against any machine: only the ratio below is asserted.
+    const quarterStarted = Date.now();
+    expect(await data.fileLevel.write(quarterBrain, quarterRec, 2, "model", 0.9)).toBe(true);
+    const quarterMs = Date.now() - quarterStarted;
     const started = Date.now();
     expect(await createData(counting).fileLevel.write(brain, rec, 2, "model", 0.9)).toBe(true);
     const ms = Date.now() - started;
     const of = (t: string) => work.find((w) => w.relname === t) ?? { read: 0, written: 0 };
     const total = work.reduce((n, w) => n + w.read, 0);
     const seen = JSON.stringify(work.filter((w) => w.read + w.written > 0));
-    console.log(`file level 2: ${ms} ms, ${sent.length} statements, ${total} rows read; ${seen}`);
+    console.log(
+      `file level 2: ${ms} ms (a quarter: ${quarterMs} ms), ${sent.length} statements, ${total} rows read; ${seen}`,
+    );
     // The same statements whatever the size of the file: begin, the role, the Brain, the record's lock, the one
-    // update, the Brain cleared, commit. A loop over passages or pages in code fails here.
+    // update, the Brain cleared, commit. A loop over passages or pages in code fails here. A harmless change to the
+    // statements of src/data/tx.ts changes this number too: then the number changes with it, not the rule.
+    // GROWTH, not time: four times the rows must take about four times as long. Rows read from a trigger's
+    // transition tables are not in pg_stat_xact_user_tables, so a nested loop over them (0028's first version:
+    // 5,000 x 5,000 rescans) shows only here, as about sixteen times. The machine's speed falls on both alike.
+    expect(ms, `full ${ms} ms against a quarter's ${quarterMs} ms`).toBeLessThan(
+      8 * Math.max(quarterMs, 100),
+    );
     expect(sent, JSON.stringify(sent)).toHaveLength(7);
     // Each passage of the file is written once, and none of the neighbour's. A fact is written at most twice: once
     // when its passage moves (passage_level_changed), once when its record moves (record_level_changed). That is
@@ -699,7 +720,6 @@ describe("a dropped file's level (SL1a)", () => {
         [nearRec],
       ),
     ).toEqual([{ s: 3, n: "20000" }]);
-    expect(neighbour).not.toBe(brain);
 
     const counts = await owner<{ s: number; n: string }>(
       "select sensitivity as s, count(*)::text as n from claim where record_id = $1 group by 1 order by 1",
