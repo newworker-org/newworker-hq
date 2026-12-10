@@ -247,7 +247,12 @@ export function BrainMapView({ map: whole, view, end }: Props) {
     }
     let frame = 0;
     const step = () => {
-      const h = card.current?.offsetHeight || 240;
+      // The card's whole height, the part a short room hides by scrolling included, so the
+      // card moves up before it starts to scroll.
+      const shown = card.current?.querySelector("section");
+      const body = shown?.querySelector(":scope > div");
+      const h =
+        (shown?.offsetHeight || 240) + (body ? body.scrollHeight - body.clientHeight : 0);
       const p = handle.cardAt(selected, 320, h);
       setCardPos((was) =>
         p && was && Math.abs(was.x - p.x) < 0.5 && Math.abs(was.y - p.y) < 0.5 ? was : p,
