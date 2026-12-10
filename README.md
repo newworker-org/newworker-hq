@@ -109,6 +109,11 @@ tables and `packages/contracts`, the access service's own database tests (signed
 something the Brain seal must refuse), a database that held rows before migration 0002, and the
 three accounts above, signed in for real. It fails when `DATABASE_URL` logs in as a superuser.
 
+CI runs the same steps as five parts side by side: `bash scripts/check.sh lint` (lint, types,
+build), `unit-ts`, `unit-py`, `db-1` and `db-2` (the database step in two halves, each on its own
+server). On a pull request a part is skipped when no changed file can reach it
+(`scripts/lib/ci-parts.ts`); on main every part runs. You can name one or more parts on a laptop too.
+
 Parts of it, when you want one:
 
 | Command | What it does |

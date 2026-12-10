@@ -53,6 +53,87 @@ const PROBE_IDS = Array.from(
   (_, i) => `p${String(i + 1).padStart(2, "0")}`,
 ).sort();
 
+// Which part of this step to run. No flag: all of it, as "pnpm check" on a laptop does. CI runs
+// the step as two halves side by side, each with a database server of its own:
+//   --half 1  everything below, with the first half of the access service's database tests
+//   --half 2  the second half of those tests, and the record service's database tests
+// Together the two halves run every check and every test of the whole step, once.
+const halfFlag = process.argv.indexOf("--half");
+const half = halfFlag === -1 ? undefined : process.argv[halfFlag + 1];
+assert.ok(
+  half === undefined || half === "1" || half === "2",
+  "usage: tsx scripts/check-db.ts [--half 1|--half 2]",
+);
+
+// The access service's tests that need a database. With a shard ("1/2"), only that part of
+// its test files: CI runs the two halves of the database step side by side (.github/workflows/ci.yml).
+async function accessTests(shard: string | undefined): Promise<void> {
+  // The access service's tests that need a database, on one of their own, made the way
+  // "pnpm with-db" makes one: migrated, seeded, with the three logins.
+  const forAccess = await createScratchDatabase(databaseUrl());
+  try {
+    await migrate(forAccess.url);
+    await seed(forAccess.url);
+    await ensureLogins(forAccess.url);
+    const access = await run(
+      "pnpm",
+      ["--filter", "@hq/access", "test:db", ...(shard ? [`--shard=${shard}`] : [])],
+      {
+        ...outerEnv,
+        DATABASE_URL: forAccess.url,
+        ...loginUrls(forAccess.url),
+      },
+    );
+    assert.equal(access, 0, "the access service's database tests failed");
+    // The drift check of 0012 over every Brain those tests left behind: stored rows equal the rule.
+    const drift = await run("pnpm", ["--silent", "db:seen-drift"], {
+      ...outerEnv,
+      DATABASE_URL: forAccess.url,
+      ...loginUrls(forAccess.url),
+    });
+    assert.equal(
+      drift,
+      0,
+      "pnpm db:seen-drift found drift after the access service's database tests",
+    );
+  } finally {
+    await forAccess.drop();
+  }
+  ok("the access service's database tests pass, signed in as hq_access");
+  ok("no drift in record_seen in any Brain the access service's tests left (pnpm db:seen-drift)");
+}
+
+async function recordTests(): Promise<void> {
+  // The record service's tests that need a database: the runner, on one of its own.
+  const forRecord = await createScratchDatabase(databaseUrl());
+  try {
+    await migrate(forRecord.url);
+    await seed(forRecord.url);
+    await ensureLogins(forRecord.url);
+    const record = await run(
+      "uv",
+      ["run", "--locked", "pytest", "-q", "tests_db"],
+      {
+        ...outerEnv,
+        DATABASE_URL: forRecord.url,
+        ...loginUrls(forRecord.url),
+      },
+      join(REPO_ROOT, "services", "record"),
+    );
+    assert.equal(record, 0, "the record service's database tests failed");
+  } finally {
+    await forRecord.drop();
+  }
+  ok("the record service's database tests pass, signed in as hq_record");
+}
+
+if (half === "2") {
+  await accessTests("2/2");
+  await recordTests();
+  console.log("\ncheck-db: half 2 passed");
+  process.exit(0);
+}
+
 const scratch = await createScratchDatabase(databaseUrl());
 try {
   // 1. migrations
@@ -247,57 +328,12 @@ try {
   assert.equal(drift, 0, "the drift test failed");
   ok("schemas in packages/contracts match the database");
 
-  // The access service's tests that need a database, on one of their own, made the way
-  // "pnpm with-db" makes one: migrated, seeded, with the three logins.
-  const forAccess = await createScratchDatabase(databaseUrl());
-  try {
-    await migrate(forAccess.url);
-    await seed(forAccess.url);
-    await ensureLogins(forAccess.url);
-    const access = await run("pnpm", ["--filter", "@hq/access", "test:db"], {
-      ...outerEnv,
-      DATABASE_URL: forAccess.url,
-      ...loginUrls(forAccess.url),
-    });
-    assert.equal(access, 0, "the access service's database tests failed");
-    // The drift check of 0012 over every Brain those tests left behind: stored rows equal the rule.
-    const drift = await run("pnpm", ["--silent", "db:seen-drift"], {
-      ...outerEnv,
-      DATABASE_URL: forAccess.url,
-      ...loginUrls(forAccess.url),
-    });
-    assert.equal(
-      drift,
-      0,
-      "pnpm db:seen-drift found drift after the access service's database tests",
-    );
-  } finally {
-    await forAccess.drop();
+  if (half === undefined) {
+    await accessTests(undefined);
+    await recordTests();
+  } else {
+    await accessTests("1/2");
   }
-  ok("the access service's database tests pass, signed in as hq_access");
-  ok("no drift in record_seen in any Brain the access service's tests left (pnpm db:seen-drift)");
-
-  // The record service's tests that need a database: the runner, on one of its own.
-  const forRecord = await createScratchDatabase(databaseUrl());
-  try {
-    await migrate(forRecord.url);
-    await seed(forRecord.url);
-    await ensureLogins(forRecord.url);
-    const record = await run(
-      "uv",
-      ["run", "--locked", "pytest", "-q", "tests_db"],
-      {
-        ...outerEnv,
-        DATABASE_URL: forRecord.url,
-        ...loginUrls(forRecord.url),
-      },
-      join(REPO_ROOT, "services", "record"),
-    );
-    assert.equal(record, 0, "the record service's database tests failed");
-  } finally {
-    await forRecord.drop();
-  }
-  ok("the record service's database tests pass, signed in as hq_record");
 
   // 5. leak probes. One file of plain SQL, run in one go. It rolls itself back.
   const probeSql = readFileSync(join(REPO_ROOT, "db", "probes", "seal.sql"), "utf8");

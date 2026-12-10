@@ -1,4 +1,7 @@
-# Runs "pnpm check" on every pull request and on main. The same script runs on a laptop.
+# Runs "pnpm check" on every pull request and on main, split into parts that run side by side:
+# lint, types and build; the TypeScript tests; the Python tests; the database step in two halves.
+# On a pull request a part is skipped when no changed file can reach it (scripts/lib/ci-parts.ts).
+# On main every part always runs. On a laptop "pnpm check" still runs all of it, in one go.
 name: ci
 
 on:
@@ -15,9 +18,117 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  # Which parts a pull request must run, from the files it changes (scripts/lib/ci-parts.ts).
+  # On main every part always runs.
+  parts:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      unit-ts: ${{ steps.parts.outputs.unit-ts || 'true' }}
+      unit-py: ${{ steps.parts.outputs.unit-py || 'true' }}
+      db: ${{ steps.parts.outputs.db || 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          sparse-checkout: scripts/lib/ci-parts.ts
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@v7
+        if: github.event_name == 'pull_request'
+        with:
+          node-version-file: .nvmrc
+
+      - id: parts
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename' > changed.txt
+          # Renamed files: the old path counts too.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" \
+            --jq '.[] | select(.previous_filename != null) | .previous_filename' >> changed.txt
+          echo "$(wc -l < changed.txt) changed file(s)"
+          node scripts/lib/ci-parts.ts < changed.txt | tee -a "$GITHUB_OUTPUT"
+
+  # Steps 1 to 4 and 7 of scripts/check.sh: lint, format, types, build. Always runs.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6 # takes the pnpm version from package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/record/uv.lock
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: uv sync --locked --project services/record
+
+      - run: bash scripts/check.sh lint
+
+  # Step 5: the TypeScript tests.
+  unit-ts:
+    needs: parts
+    if: needs.parts.outputs.unit-ts == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6 # takes the pnpm version from package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: bash scripts/check.sh unit-ts
+
+  # Step 6: the Python tests.
+  unit-py:
+    needs: parts
+    if: needs.parts.outputs.unit-py == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/record/uv.lock
+
+      - run: uv sync --locked --project services/record
+
+      - run: bash scripts/check.sh unit-py
+
+  # Step 8, the database step, in two halves side by side, each with a Postgres of its own
+  # (scripts/check-db.ts, --half). Together they run every database check and test once.
+  db:
+    needs: parts
+    if: needs.parts.outputs.db == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
 
     services:
       postgres:
@@ -61,7 +172,27 @@ jobs:
       # The plain account "hq" and its database, made by the server's own account.
       - run: psql postgres://postgres:postgres@localhost:54329/postgres -v ON_ERROR_STOP=1 -f infra/db-init.sql
 
-      - run: pnpm check
+      - run: bash scripts/check.sh db-${{ matrix.half }}
+
+  # One answer for the whole check: green when every part that ran passed, and a part the pull
+  # request could not touch was skipped. Red when any part failed or was cancelled.
+  check:
+    needs: [parts, lint, unit-ts, unit-py, db, record-image]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "parts: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in
+              success | skipped) ;;
+              *) echo "a part of the check ended: $r"; exit 1 ;;
+            esac
+          done
+          echo "check: every part passed"
 
   # The file reader's image, built as the deploy builds it: wrangler hands the Dockerfile to
   # docker on its standard input, so only the root .dockerignore decides what the build sees.
