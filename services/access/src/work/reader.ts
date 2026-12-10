@@ -28,7 +28,7 @@ import {
   wordCount,
 } from "./reader-text.js";
 import { unitProblem } from "./reader-units.js";
-import { askForText } from "./reply.js";
+import { type Asked, askForText } from "./reply.js";
 import type { GiveUp, Handler, HandlerResult, LoopTask, Tools } from "./run.js";
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -43,14 +43,14 @@ export const EFFORT = "low" as const;
 /**
  * Thread L: how many batches of one source are asked at once. Their replies are still written one batch after
  * another, in order, so the facts are the same as when they were asked one by one; only the waiting overlaps.
- * Each call takes its own hold under the money wrapper's locks, so the caps hold as before. One difference: a cap
- * stops the task at once (the money wrapper's rule), so the replies of batches still on their way then are not
- * written; they are asked again when the run goes on. At most READ_AT_ONCE - 1 calls are paid twice that way.
+ * Each call takes its own hold under the money wrapper's locks, so the caps hold as before. Two differences, both at
+ * the end of a run: a cap stops the task at once (the money wrapper's rule), and the holds of the calls on their way
+ * meet it a little sooner (each holds its worst case), so a source too long for its cap stops up to READ_AT_ONCE - 1
+ * batches earlier than before, with those replies paid and not written. And a wait that can pass leaves the replies
+ * of later batches on their way unwritten; they are asked again when the task is taken again.
  */
 export const READ_AT_ONCE = 4;
 
-/** One batch's call: the reply read, or why there is none (null: not the one form, twice). */
-type BatchAnswer = { parsed: Extract<Parsed, { ok: true }> } | { failure: CallFailure | null };
 type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
 /** A promise that never rejects: what it ended with, kept until it is read. */
 const settle = <T>(p: Promise<T>): Promise<Settled<T>> =>
@@ -512,51 +512,33 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
   let lasting: CallFailure | null = null;
   const instructions = cardText(card.instructions, ends, inRound);
   const targetOf = (i: number) => `record:${recordId} batch ${i + 1}/${parts.length}`;
-  /**
-   * One batch's model call: the reply read once, and asked for once more when it is not the one form (task G3).
-   * Writes only its own steps, so several can be on their way at once.
-   */
-  const askBatch = async (i: number, batch: PassageRow[]): Promise<BatchAnswer> => {
+  /** One call for a batch, with the note of a second try when there is one. Several first calls may be on their way. */
+  const askOnce = (i: number, user: string, note: string) => {
     const target = targetOf(i);
-    const user = `${requestText(rec.title, sections, batch, undefined, types)}${inRound ? roundBlock(roundQuestions) : ""}`;
-    let note = "";
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
-      const got = await askForText(
-        tools,
-        {
-          target,
-          system: [{ type: "text", text: instructions, cache_control: { type: "ephemeral" } }],
-          messages: [{ role: "user", content: `${user}${note}` }],
-          maxTokens: MAX_TOKENS,
-          effort: EFFORT,
-        },
-        { target },
-      );
-      // A refused call or a cut reply already has its step; the batch stays unread.
-      if (!got.ok) return { failure: got.why === "refused" ? got.failure : BAD_REPLY };
-      const result = parseReply(got.text);
-      if (result.ok) return { parsed: result };
-      await tools.step({
-        verb: "failed",
+    return askForText(
+      tools,
+      {
         target,
-        kind: "action",
-        state: "failed",
-        error: `not the one form: ${result.why}${attempt === 1 ? "; asking once more" : ""}`,
-      });
-      note = `\n\nYour last answer to this same request was not the one form: ${result.reason}. Answer again with one JSON object and nothing else.`;
-    }
-    return { failure: null };
+        system: [{ type: "text", text: instructions, cache_control: { type: "ephemeral" } }],
+        messages: [{ role: "user", content: `${user}${note}` }],
+        maxTokens: MAX_TOKENS,
+        effort: EFFORT,
+      },
+      { target },
+    );
   };
-  // Thread L: up to READ_AT_ONCE batches are asked at once; their replies are written one batch after another, in
-  // order, exactly as when they were asked one by one. A batch asked and not yet written is held as settled, so a
-  // run that ends early (a stop) leaves no promise without a reader.
-  const asked = new Map<number, Promise<Settled<BatchAnswer>>>();
+  // Thread L: the first call of up to READ_AT_ONCE batches is on its way at once. Each reply is read, asked for once
+  // more when it is not the one form (task G3) and written one batch after another, in order, as when the batches
+  // were asked one by one: the second try and every step after the call are made in that order. A first call asked
+  // and not yet read is held as settled, so a run that ends early (a stop) leaves no promise without a reader.
+  const asked = new Map<number, { user: string; first: Promise<Settled<Asked>> }>();
   let next = 0;
   const askAhead = (upTo: number) => {
     for (; next < parts.length && next <= upTo; next += 1) {
       const batch = parts[next];
       if (!batch || done.has(targetOf(next))) continue;
-      asked.set(next, settle(askBatch(next, batch)));
+      const user = `${requestText(rec.title, sections, batch, undefined, types)}${inRound ? roundBlock(roundQuestions) : ""}`;
+      asked.set(next, { user, first: settle(askOnce(next, user, "")) });
     }
   };
   for (const [i, batch] of parts.entries()) {
@@ -565,20 +547,47 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
       read += 1;
       continue;
     }
-    // After a wait that can pass, nothing more is asked: the batches already on their way are still written.
-    if (!waitFor) askAhead(i + READ_AT_ONCE - 1);
+    askAhead(i + READ_AT_ONCE - 1);
     const pending = asked.get(i);
     if (!pending) break;
     asked.delete(i);
-    const answer = unsettle(await pending);
-    if (!("parsed" in answer)) {
-      // As when the batches were asked one by one: the first wait that can pass, the last failure that cannot.
-      if (answer.failure?.passing) waitFor ??= answer.failure;
-      else if (answer.failure) lasting = answer.failure;
-      else lasting ??= BAD_REPLY;
+    // The reply is read once, and asked for once more when it is not the one form (task G3).
+    let parsed: Extract<Parsed, { ok: true }> | null = null;
+    let got = unsettle(await pending.first);
+    for (let attempt = 1; ; attempt += 1) {
+      // A refused call or a cut reply already has its step; the batch stays unread.
+      if (!got.ok) {
+        const failure = got.why === "refused" ? got.failure : BAD_REPLY;
+        if (failure.passing) waitFor = failure;
+        else lasting = failure;
+        break;
+      }
+      const result = parseReply(got.text);
+      if (result.ok) {
+        parsed = result;
+        break;
+      }
+      await tools.step({
+        verb: "failed",
+        target,
+        kind: "action",
+        state: "failed",
+        error: `not the one form: ${result.why}${attempt === 1 ? "; asking once more" : ""}`,
+      });
+      if (attempt === 2) break;
+      got = await askOnce(
+        i,
+        pending.user,
+        `\n\nYour last answer to this same request was not the one form: ${result.reason}. Answer again with one JSON object and nothing else.`,
+      );
+    }
+    // A wait that can pass ends the asking at once, as before: replies of later batches on their way are not
+    // written (they are asked again when the task is taken again; at most READ_AT_ONCE - 1 calls paid twice).
+    if (waitFor) break;
+    if (!parsed) {
+      lasting ??= BAD_REPLY;
       continue;
     }
-    const parsed = answer.parsed;
     const claims: WorkerClaim[] = [];
     /** Task R19a: what the Reader noted for each fact, by its place in the reply. Written after the Checker holds. */
     const noted = new Map<number, Side & { claimAt: number; ref: unknown }>();
@@ -788,7 +797,7 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
     return { handover, raise };
   }
   // Task R2 (run 6, finding 2): a run that read fewer batches than it has is never done.
-  if (waitFor) return { handover, later: { seconds: 60, wait: "model_down" } };
+  if (waitFor) return { handover, later: { seconds: 60, wait: "model_down", failure: waitFor } };
   const why = lasting ?? BAD_REPLY;
   await brain.reading.finish(recordId, "failed");
   return {

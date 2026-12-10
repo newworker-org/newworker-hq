@@ -220,6 +220,43 @@ describe("the Reader's speed (task L)", () => {
     expect(new Set(facts.map((f) => f.name)).size).toBe(FIRMS);
   }, 120_000);
 
+  it("three batches whose first replies are not the one form at once: each asked again in turn, all read (review)", async () => {
+    // Before, three failed steps in a row stopped the run ("errors in a row"). The second tries are asked in batch
+    // order, one after another, each after its own failed step, so an answered call comes between: all read.
+    const fake = new Timed(clock);
+    fake.usage = { input_tokens: 2000, output_tokens: 3000 };
+    const firstOf = new Set<string>();
+    fake.script = (request) => {
+      const text = String((request.messages[0] as { content: string }).content);
+      const key = text.split("=== DATA")[1]?.slice(30, 200) ?? "";
+      const batch = /--- passage 1[^\n]*---\n(Örnek Firma \d+ \d+ yılında (\d+))/.exec(text)?.[2];
+      if (!text.includes("not the one form") && !firstOf.has(key) && Number(batch) < 300) {
+        firstOf.add(key);
+        return "hiç JSON değil";
+      }
+      return answerFor(request);
+    };
+    const rec = await newRecord();
+    const t = await asOwner<{ id: string }>(
+      `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state)
+       values ($1, 'reader', 'research', 'hand', jsonb_build_object('record_id', $2::text), 5, 'queued') returning id`,
+      [brain, rec],
+    );
+    const done = await tick(
+      { data, provider: fake, clock, log: () => {}, handlers: { reader }, settleMs: 2_000 },
+      t[0]?.id,
+    );
+    expect(done).toMatchObject({ state: "done" });
+    expect(firstOf.size).toBe(3);
+    expect(fake.sent).toHaveLength(11);
+    const n = await asOwner<{ n: number }>(
+      "select count(*)::int as n from claim where record_id = $1",
+      [rec],
+      true,
+    );
+    expect(n[0]?.n).toBe(PASSAGES * SENTENCES + 9);
+  }, 120_000);
+
   it("goes to the database about ten times a fact, not about twenty-five (thread L)", async () => {
     const r = await read(0);
     expect(r.claims).toHaveLength(PASSAGES * SENTENCES + 9);

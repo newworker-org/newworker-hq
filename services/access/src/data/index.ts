@@ -1536,7 +1536,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     /**
      * Thread L: the Reader's thing look-ups and writes for one batch in one piece of work, held to the task's lease
-     * once: `names` are locked first, in a fixed order, so `run` may find and make any of them. Run again from its
+     * once: `names` are locked first, in a fixed order, so `run` may find and make any of them; then the task's row. Run again from its
      * start on a deadlock or a serialization failure (workAgain), so `run` must change nothing outside the database.
      */
     thingsInOne: <T>(
@@ -1546,10 +1546,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       run: (t: ThingsInOne) => Promise<T>,
     ) =>
       workAgain(pool, async (tx) => {
+        // The names first: waiting for another Reader's names must not hold this task's row, which its own model
+        // calls lock to take their holds.
+        await lockThingNames(tx, brainId, names);
         if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
           throw new Error("the task is no longer this runner's: no thing was written");
         }
-        await lockThingNames(tx, brainId, names);
         return run({
           find: (name, kind) => findThing(tx, brainId, name, kind),
           make: (input) => findOrMakeThing(tx, brainId, input),

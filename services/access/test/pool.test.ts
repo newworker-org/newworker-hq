@@ -90,18 +90,19 @@ describe("the loop's own waits (review L1, finding 5)", () => {
     expect(model.most).toBe(1);
   });
 
-  it("sizes the database pool at two connections a task and refuses more tasks than the database allows", () => {
+  it("sizes the database pool at five connections a task and refuses more tasks than the database allows", () => {
     expect(poolSizeFor(1)).toBe(10);
-    expect(poolSizeFor(3)).toBe(10);
-    expect(poolSizeFor(8)).toBe(20);
-    expect(slotsDoNotFit(8, 20)).toBeNull();
-    expect(slotsDoNotFit(8, 19)).toMatch(
-      /HQ_WORK_SLOTS=8 needs 20 database connections.*allows this login 19/,
+    // Thread L: five a task (two, and three more calls of a Reader on their way), and four.
+    expect(poolSizeFor(3)).toBe(19);
+    expect(poolSizeFor(8)).toBe(44);
+    expect(slotsDoNotFit(8, 44)).toBeNull();
+    expect(slotsDoNotFit(8, 43)).toMatch(
+      /HQ_WORK_SLOTS=8 needs 44 database connections.*allows this login 43/,
     );
     // Second look at L1, finding 2: what other clients hold now only warns.
-    expect(slotsTight(8, 20)).toBeNull();
+    expect(slotsTight(8, 44)).toBeNull();
     expect(slotsTight(8, 12)).toMatch(
-      /needs up to 20 .*only 12 are free now: the other services share/,
+      /needs up to 44 .*only 12 are free now: the other services share/,
     );
   });
 });
