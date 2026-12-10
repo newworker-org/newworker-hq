@@ -12,18 +12,17 @@ export DATABASE_URL="${DATABASE_URL:-postgres://hq:hq@localhost:54329/hq}"
 #   scripts/check.sh lint      steps 1 to 4 and 7: lint, format, types, build
 #   scripts/check.sh unit-ts   step 5: TypeScript tests
 #   scripts/check.sh unit-py   step 6: Python tests
-#   scripts/check.sh db-1      step 8, first half
-#   scripts/check.sh db-2      step 8, second half
-# The five parts together are the whole check, each step once.
+#   scripts/check.sh db-1      step 8, part 1 of 4 (and db-2, db-3, db-4)
+# The seven parts together are the whole check, each step once.
 parts=("$@")
 if [ ${#parts[@]} -eq 0 ]; then
   parts=(all)
 fi
 for part in "${parts[@]}"; do
   case "$part" in
-    all | lint | unit-ts | unit-py | db-1 | db-2) ;;
+    all | lint | unit-ts | unit-py | db-1 | db-2 | db-3 | db-4) ;;
     *)
-      echo "usage: scripts/check.sh [lint|unit-ts|unit-py|db-1|db-2 ...]" >&2
+      echo "usage: scripts/check.sh [lint|unit-ts|unit-py|db-1|db-2|db-3|db-4 ...]" >&2
       exit 2
       ;;
   esac
@@ -90,14 +89,14 @@ if wants all; then
   step "8/8 database: migrations, seed, drift test, access and record service tests, leak probes, old rows, the three logins"
   pnpm exec tsx scripts/check-db.ts
 else
-  if wants db-1; then
-    step "8/8 database, half 1: migrations, seed, drift test, the first half of the access service's database tests, leak probes, old rows, the three logins"
-    pnpm exec tsx scripts/check-db.ts --half 1
-  fi
-  if wants db-2; then
-    step "8/8 database, half 2: the second half of the access service's database tests, the record service's database tests"
-    pnpm exec tsx scripts/check-db.ts --half 2
-  fi
+  # The database step in DB_PARTS parts (scripts/check-db.ts --part). CI runs one a job.
+  DB_PARTS=4
+  for n in $(seq 1 "$DB_PARTS"); do
+    if wants "db-$n"; then
+      step "8/8 database, part $n of $DB_PARTS (part 1 also: migrations, seed, drift, leak probes, old rows, logins; the last also: the record service's database tests)"
+      pnpm exec tsx scripts/check-db.ts --part "$n/$DB_PARTS"
+    fi
+  done
 fi
 
 if wants all; then

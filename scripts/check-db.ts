@@ -54,19 +54,22 @@ const PROBE_IDS = Array.from(
 ).sort();
 
 // Which part of this step to run. No flag: all of it, as "pnpm check" on a laptop does. CI runs
-// the step as two halves side by side, each with a database server of its own:
-//   --half 1  everything below, with the first half of the access service's database tests
-//   --half 2  the second half of those tests, and the record service's database tests
-// Together the two halves run every check and every test of the whole step, once.
-const halfFlag = process.argv.indexOf("--half");
-const half = halfFlag === -1 ? undefined : process.argv[halfFlag + 1];
+// the step as parts side by side, each with a database server of its own (--part N/M):
+//   part 1      everything below, with the first share of the access service's database tests
+//   part 2..M-1 one share of those tests each
+//   part M      the last share of those tests, and the record service's database tests
+// Together the M parts run every check and every test of the whole step, once.
+const partFlag = process.argv.indexOf("--part");
+const partArg = partFlag === -1 ? undefined : process.argv[partFlag + 1];
+const partMatch = partArg?.match(/^([1-9]\d*)\/([1-9]\d*)$/);
 assert.ok(
-  half === undefined || half === "1" || half === "2",
-  "usage: tsx scripts/check-db.ts [--half 1|--half 2]",
+  partArg === undefined || (partMatch && Number(partMatch[1]) <= Number(partMatch[2])),
+  "usage: tsx scripts/check-db.ts [--part N/M]",
 );
+const part = partMatch ? { n: Number(partMatch[1]), of: Number(partMatch[2]) } : undefined;
 
 // The access service's tests that need a database. With a shard ("1/2"), only that part of
-// its test files: CI runs the two halves of the database step side by side (.github/workflows/ci.yml).
+// its test files: CI runs the parts of the database step side by side (.github/workflows/ci.yml).
 async function accessTests(shard: string | undefined): Promise<void> {
   // The access service's tests that need a database, on one of their own, made the way
   // "pnpm with-db" makes one: migrated, seeded, with the three logins.
@@ -127,10 +130,10 @@ async function recordTests(): Promise<void> {
   ok("the record service's database tests pass, signed in as hq_record");
 }
 
-if (half === "2") {
-  await accessTests("2/2");
-  await recordTests();
-  console.log("\ncheck-db: half 2 passed");
+if (part && part.n > 1) {
+  await accessTests(`${part.n}/${part.of}`);
+  if (part.n === part.of) await recordTests();
+  console.log(`\ncheck-db: part ${part.n} of ${part.of} passed`);
   process.exit(0);
 }
 
@@ -328,11 +331,12 @@ try {
   assert.equal(drift, 0, "the drift test failed");
   ok("schemas in packages/contracts match the database");
 
-  if (half === undefined) {
+  if (part === undefined) {
     await accessTests(undefined);
     await recordTests();
   } else {
-    await accessTests("1/2");
+    await accessTests(`1/${part.of}`);
+    if (part.of === 1) await recordTests();
   }
 
   // 5. leak probes. One file of plain SQL, run in one go. It rolls itself back.

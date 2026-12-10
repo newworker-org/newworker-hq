@@ -1,5 +1,5 @@
 # Runs "pnpm check" on every pull request and on main, split into parts that run side by side:
-# lint, types and build; the TypeScript tests; the Python tests; the database step in two halves.
+# lint, types and build; the TypeScript tests; the Python tests; the database step in four parts.
 # On a pull request a part is skipped when no changed file can reach it (scripts/lib/ci-parts.ts).
 # On main every part always runs. On a laptop "pnpm check" still runs all of it, in one go.
 name: ci
@@ -46,6 +46,7 @@ jobs:
 
       - id: parts
         if: github.event_name == 'pull_request'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -54,8 +55,14 @@ jobs:
           # Renamed files: the old path counts too.
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" \
             --jq '.[] | select(.previous_filename != null) | .previous_filename' >> changed.txt
-          echo "$(wc -l < changed.txt) changed file(s)"
-          node scripts/lib/ci-parts.ts < changed.txt | tee -a "$GITHUB_OUTPUT"
+          count="$(wc -l < changed.txt)"
+          echo "$count changed file(s)"
+          # GitHub lists at most 3,000 files of a pull request. A longer list may be cut: run all.
+          if [ "$count" -ge 3000 ]; then
+            printf 'unit-ts=true\nunit-py=true\ndb=true\n' | tee -a "$GITHUB_OUTPUT"
+          else
+            node scripts/lib/ci-parts.ts < changed.txt | tee -a "$GITHUB_OUTPUT"
+          fi
 
   # Steps 1 to 4 and 7 of scripts/check.sh: lint, format, types, build. Always runs.
   lint:
@@ -120,8 +127,9 @@ jobs:
 
       - run: bash scripts/check.sh unit-py
 
-  # Step 8, the database step, in two halves side by side, each with a Postgres of its own
-  # (scripts/check-db.ts, --half). Together they run every database check and test once.
+  # Step 8, the database step, in four parts side by side, each with a Postgres of its own
+  # (scripts/check-db.ts --part N/4; DB_PARTS in scripts/check.sh). Together they run every
+  # database check and test once. Two parts were not enough: one half took 7 minutes.
   db:
     needs: parts
     if: needs.parts.outputs.db == 'true'
@@ -130,7 +138,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        half: [1, 2]
+        part: [1, 2, 3, 4]
 
     services:
       postgres:
@@ -174,7 +182,7 @@ jobs:
       # The plain account "hq" and its database, made by the server's own account.
       - run: psql postgres://postgres:postgres@localhost:54329/postgres -v ON_ERROR_STOP=1 -f infra/db-init.sql
 
-      - run: bash scripts/check.sh db-${{ matrix.half }}
+      - run: bash scripts/check.sh db-${{ matrix.part }}
 
   # One answer for the whole check: green when every part that ran passed, and a part the pull
   # request could not touch was skipped. Red when any part failed or was cancelled.
