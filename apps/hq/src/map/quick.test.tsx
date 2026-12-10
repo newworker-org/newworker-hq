@@ -3,7 +3,7 @@
 // an open clash points at it); Onayla only on one's own fact, and it opens the sheet at "Bu onay ne
 // değiştirir" without sending anything; Ayrıntı opens the sheet.
 
-import { claimSheet, thingSheet } from "@hq/contracts";
+import { claimSheet, replaceReply, thingSheet } from "@hq/contracts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { brain } from "../test/fixtures.js";
@@ -171,6 +171,78 @@ describe("the quick card", () => {
     expect(within(block).getByText("Örnek Kimya hakkında bilgi 0.")).toBeTruthy();
     expect(within(block).getByRole("button", { name: "Onayla" })).toBeTruthy();
     expect(page.calls.some((c) => c.call.startsWith("POST"))).toBe(false);
+  });
+
+  it("Onayla on one's own fact reaches the new sheet, not a sheet of the same fact about to go", async () => {
+    // After Düzelt the panel shows fact 1 as the one that replaced fact 0. The card then asks for
+    // fact 1 plainly: a new entry, whose sheet must take the wish.
+    const page = openMap({
+      [`${base}/claims/${uuid(5001)}`]: [200, claimOf(1, { mine: true, replaces: uuid(5000) })],
+      [`POST /api/brains/${SLUG}/claims/${uuid(5000)}/replace`]: [
+        201,
+        replaceReply.parse({
+          claim: {
+            id: uuid(5001),
+            kind: "fact",
+            short: "Yeni",
+            trust: "draft",
+            replaces: uuid(5000),
+          },
+        }),
+      ],
+    });
+    await waitFor(() => expect(drawn.events).not.toBeNull());
+    drawn.events?.select(dots[0] as number);
+    let card = await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 0." });
+    await page.user.click(within(card).getByRole("button", { name: "Düzelt" }));
+    const side = await screen.findByRole("complementary", { name: "Yan panel" });
+    const box = await within(side).findByRole("textbox", { name: /^Bilgi/ });
+    await page.user.clear(box);
+    await page.user.type(box, "Örnek Kimya hakkında bilgi 1.");
+    await page.user.click(within(side).getByRole("button", { name: "Kaydet" }));
+    await within(side).findByText("Elle düzeltildi");
+    drawn.events?.select(dots[1] as number);
+    card = await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 1." });
+    await page.user.click(await within(card).findByRole("button", { name: "Onayla" }));
+    expect(await within(side).findByRole("region", { name: "Bu onay ne değiştirir" })).toBeTruthy();
+    expect(page.calls.some((c) => c.call.startsWith("POST") && c.call.includes("/acts"))).toBe(
+      false,
+    );
+  });
+
+  it("Düzelt reaches the new sheet, not a sheet of the same fact about to go", async () => {
+    const page = openMap({
+      [`${base}/claims/${uuid(5001)}`]: [200, claimOf(1, { mine: true, replaces: uuid(5000) })],
+      [`POST /api/brains/${SLUG}/claims/${uuid(5000)}/replace`]: [
+        201,
+        replaceReply.parse({
+          claim: {
+            id: uuid(5001),
+            kind: "fact",
+            short: "Yeni",
+            trust: "draft",
+            replaces: uuid(5000),
+          },
+        }),
+      ],
+    });
+    await waitFor(() => expect(drawn.events).not.toBeNull());
+    drawn.events?.select(dots[0] as number);
+    let card = await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 0." });
+    await page.user.click(within(card).getByRole("button", { name: "Düzelt" }));
+    const side = await screen.findByRole("complementary", { name: "Yan panel" });
+    const box = await within(side).findByRole("textbox", { name: /^Bilgi/ });
+    await page.user.clear(box);
+    await page.user.type(box, "Örnek Kimya hakkında bilgi 1.");
+    await page.user.click(within(side).getByRole("button", { name: "Kaydet" }));
+    await within(side).findByText("Elle düzeltildi");
+    drawn.events?.select(dots[1] as number);
+    card = await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 1." });
+    await page.user.click(within(card).getByRole("button", { name: "Düzelt" }));
+    expect(await within(side).findByRole("button", { name: "Kaydet" })).toBeTruthy();
+    expect(page.calls.some((c) => c.call.startsWith("POST") && c.call.includes("/acts"))).toBe(
+      false,
+    );
   });
 
   it("Düzelt opens the fact's sheet with its fix form already open (W5.1)", async () => {

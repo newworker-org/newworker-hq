@@ -1838,6 +1838,82 @@ describe("a fact's acts (W5.3)", () => {
       expect(await within(change()).findByText("Eskisine dayanan bir şey yok.")).toBeTruthy();
     });
 
+    it("Esc and Vazgeç let go of the step with the focus back on Düzelt, the panel still open", async () => {
+      const page = await openFact(server(own(), {}, self));
+      const panel = side();
+      await page.user.click(within(panel).getByRole("button", { name: "Onayla" }));
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          within(change()).getByRole("button", { name: "Onayla" }),
+        ),
+      );
+      await page.user.keyboard("{Escape}");
+      expect(within(panel).queryByRole("region", { name: "Bu onay ne değiştirir" })).toBeNull();
+      expect(panel.getAttribute("aria-hidden")).toBe("false");
+      await waitFor(() =>
+        expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Düzelt" })),
+      );
+      await page.user.click(within(panel).getByRole("button", { name: "Onayla" }));
+      await page.user.click(within(change()).getByRole("button", { name: "Vazgeç" }));
+      await waitFor(() =>
+        expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Düzelt" })),
+      );
+      expect(posts(page)).toBe(0);
+    });
+
+    it("a clash read later lets go of the step for good", async () => {
+      const slow = later();
+      const page = await openFact(
+        server(
+          own(),
+          { [`GET /api/queue?state=open&brain=${SLUG}&kind=clash&limit=50`]: slow.reply },
+          self,
+        ),
+      );
+      const panel = side();
+      await page.user.click(within(panel).getByRole("button", { name: "Onayla" }));
+      expect(change()).toBeTruthy();
+      slow.answer(200, {
+        items: [
+          {
+            id: uuid(9407),
+            kind: "clash",
+            title: "Örnek çelişki",
+            state: "open",
+            created_at: "2026-12-09T10:00:00+03:00",
+            brain: { slug: SLUG, name: "Örnek Danışmanlık" },
+            points_at: { type: "claim", id: FACT },
+          },
+        ],
+        next: null,
+      });
+      expect(await within(panel).findByRole("button", { name: "Çelişkiyi çöz" })).toBeTruthy();
+      expect(within(panel).queryByRole("region", { name: "Bu onay ne değiştirir" })).toBeNull();
+      expect(within(panel).queryByRole("button", { name: "Onayla" })).toBeNull();
+      expect(posts(page)).toBe(0);
+    });
+
+    it("a quick double press on the step's Onayla sends one act", async () => {
+      const page = await openFact(server(own(), {}, self));
+      await page.user.click(within(side()).getByRole("button", { name: "Onayla" }));
+      await page.user.dblClick(within(change()).getByRole("button", { name: "Onayla" }));
+      await within(side()).findByRole("status");
+      expect(posts(page)).toBe(1);
+    });
+
+    it("says so in one line when the replaced fact cannot be read", async () => {
+      const page = await openFact(
+        server(
+          own({ replaces: OLD }),
+          { [`${base}/claims/${OLD}`]: [404, { error: "not_found" }] },
+          self,
+        ),
+      );
+      await page.user.click(within(side()).getByRole("button", { name: "Onayla" }));
+      expect(await within(change()).findByText("Eski bilgi okunamadı.")).toBeTruthy();
+      expect(within(change()).getByText(BODY)).toBeTruthy();
+    });
+
     it("a 409 own_fact says its own words in the step", async () => {
       const page = await openFact(
         server(own(), { [POST_ACT]: [409, { error: "own_fact" }] }, self),

@@ -1,7 +1,8 @@
 // A wish to open a fact's sheet with its fix form already open: the quick card's Düzelt on the Map
 // (designs/work-area.md 12, point 1). The side panel opens a fact by its id alone, so the wish waits
 // here for the sheet of that fact, which takes it once. Asking again for the fact already shown starts
-// its form too.
+// its form too. A sheet hears of a wish at once but takes it only after the screen has settled, so a
+// sheet of the same fact that is about to be replaced by a new one never takes it.
 
 import type { Panel } from "../shell/panel.js";
 
@@ -18,6 +19,11 @@ export function openFixing(panel: Pick<Panel, "open">, slug: string, id: string)
 /** True once for a fact someone asked to fix: the wish is taken. */
 export function takeFixing(id: string): boolean {
   return wanted.delete(id);
+}
+
+/** Whether a wish waits for this fact (Düzelt or Onayla), without taking it. */
+export function hasWish(id: string): boolean {
+  return wanted.has(id) || confirmWanted.has(id);
 }
 
 /** Hears a new wish (the fact may already be on screen). */

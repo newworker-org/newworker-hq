@@ -54,15 +54,21 @@ export function useActs(slug: string, id: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<ClaimActView | null>(null);
+  /** The code of the last refusal, so the sheet can act on it (in_queue lets go of the Onayla step). */
+  const [code, setCode] = useState<string | null>(null);
+  // One call at a time, held in a ref: two quick presses come before `busy` has drawn.
+  const sending = useRef(false);
   const fresh = () =>
     Promise.all([
       client.invalidateQueries({ queryKey: ["brains", slug] }),
       client.invalidateQueries({ queryKey: ["queue"] }),
     ]);
   const send = async (body: ClaimActBody): Promise<boolean> => {
-    if (busy) return false;
+    if (sending.current) return false;
+    sending.current = true;
     setBusy(true);
     setError(null);
+    setCode(null);
     try {
       const reply = await ask(claimActReply, `${at(slug, id)}/acts`, { method: "POST", body });
       setDone(reply.act);
@@ -70,19 +76,23 @@ export function useActs(slug: string, id: string) {
       return true;
     } catch (failed) {
       setError(refusal(failed, body.act));
+      if (failed instanceof ApiFailure) setCode(failed.code);
       if (failed instanceof ApiFailure && failed.status === 409) {
         // The refusal says its own words (by its code); the reads say what changed.
         await fresh();
       }
       return false;
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
   const undo = async (act: string): Promise<boolean> => {
-    if (busy) return false;
+    if (sending.current) return false;
+    sending.current = true;
     setBusy(true);
     setError(null);
+    setCode(null);
     try {
       await ask(claimActReply, `${at(slug, id)}/acts/${encodeURIComponent(act)}/undo`, {
         method: "POST",
@@ -95,6 +105,7 @@ export function useActs(slug: string, id: string) {
       await fresh();
       return false;
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
@@ -103,9 +114,13 @@ export function useActs(slug: string, id: string) {
     undo,
     busy,
     error,
+    code,
     done,
     clearDone: () => setDone(null),
-    clearError: () => setError(null),
+    clearError: () => {
+      setError(null);
+      setCode(null);
+    },
   };
 }
 
@@ -435,7 +450,8 @@ export function ConfirmOwn({
   useEffect(() => {
     box.current?.querySelector<HTMLElement>("button")?.focus();
   }, []);
-  const old = useQuery({ ...claimQuery(slug, older ?? ""), enabled: older !== null }).data?.claim;
+  const oldRead = useQuery({ ...claimQuery(slug, older ?? ""), enabled: older !== null });
+  const old = oldRead.data?.claim;
   const oldRests = useQuery({ ...restsQuery(slug, older ?? ""), enabled: older !== null }).data;
   const parts = oldRests === undefined ? null : fixParts(oldRests);
   return (
@@ -456,6 +472,9 @@ export function ConfirmOwn({
       ) : (
         <div className="grid gap-2">
           <p className="text-name text-grey-6">{W.replacesWhat}</p>
+          {old === undefined && oldRead.isError && (
+            <p className="text-name text-grey-6">{W.oldUnread}</p>
+          )}
           {old !== undefined && (
             <div className="grid gap-0.5">
               <span className="lbl text-grey-5">{W.oldOne}</span>

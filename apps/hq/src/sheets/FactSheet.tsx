@@ -45,7 +45,7 @@ import { Block, MarkedText, Trust, trustWhy } from "./blocks.js";
 import { ClashWindow } from "./ClashWindow.js";
 import { useClash } from "./clash.js";
 import { FixForm } from "./FixForm.js";
-import { onFixing, takeConfirming, takeFixing } from "./intent.js";
+import { hasWish, onFixing, takeConfirming, takeFixing } from "./intent.js";
 import { Cut, label, tidy, Waiting } from "./parts.js";
 import { findQuote } from "./quote.js";
 import { RunBar } from "./RunBar.js";
@@ -72,7 +72,7 @@ export function FactSheet({
   const asked = useAsked(claimQuery(slug, id));
   const shown = useAsked(brainQuery(slug)).data;
   const archived = shown !== undefined && isClosedLife(shown.brain.life);
-  const [fixing, setFixing] = useState(() => takeFixing(id) || fixFirst === true);
+  const [fixing, setFixing] = useState(fixFirst === true);
   // A form opened by a wish (not by a press here) waits for the read: a fact that cannot be fixed
   // drops it. A form the person opened stays, whatever the next read says, so what they typed stays.
   const wished = useRef(fixing);
@@ -80,30 +80,36 @@ export function FactSheet({
   const [acting, setActing] = useState<ActMode | null>(null);
   // Onayla on one's own fact first shows what it changes; the quick card may ask for that at once.
   const [confirming, setConfirming] = useState(false);
-  const [wishedConfirm] = useState(() => takeConfirming(id));
-  const confirmWish = useRef(wishedConfirm);
+  const confirmWish = useRef(false);
   const ownStep = useRef(false);
+  // A wish from the quick card (intent.ts) is taken after the screen settles, by the sheet that stays:
+  // on mount, and on each new wish heard while this sheet is shown.
+  const [heard, setHeard] = useState(0);
   const [middle, setMiddle] = useState<Middle>(null);
   const closeMiddle = useCallback(() => setMiddle(null), []);
   const fixes = useRef(false);
   const readyRef = useRef(false);
   const claim = asked.data?.claim;
-  // The quick card asked for this very fact while its sheet was already on screen.
+  // The quick card asked for this fact: maybe this very sheet, maybe a new one about to replace it.
   useEffect(
     () =>
       onFixing(() => {
-        if (takeConfirming(id)) {
-          if (readyRef.current) setConfirming(ownStep.current);
-          else confirmWish.current = true;
-        }
-        if (!takeFixing(id)) return;
-        // A fact already read that cannot be fixed (a draft waiting, an archived Brain) keeps its sheet as it is.
-        if (fixes.current === false && readyRef.current) return;
-        wished.current = true;
-        setFixing(true);
+        if (hasWish(id)) setHeard((n) => n + 1);
       }),
     [id],
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each wish heard is taken once, after the screen settles
+  useEffect(() => {
+    if (takeConfirming(id)) {
+      if (readyRef.current) setConfirming(ownStep.current);
+      else confirmWish.current = true;
+    }
+    if (!takeFixing(id)) return;
+    // A fact already read that cannot be fixed (a draft waiting, an archived Brain) keeps its sheet as it is.
+    if (fixes.current === false && readyRef.current) return;
+    wished.current = true;
+    setFixing(true);
+  }, [id, heard]);
   // Focus goes back to Düzelt, the button that opened the form, when the form is let go of by
   // Vazgeç, Esc or Kaydet (a fix opens the new bilgi, whose own Düzelt takes it). Without this
   // the focus would fall to the page and the next Esc would close the whole panel.
@@ -113,12 +119,6 @@ export function FactSheet({
   const tellButton = useRef<HTMLButtonElement>(null);
   const refocusTell = useRef(false);
   const ready = claim !== undefined;
-  useEffect(() => {
-    if (ready && !fixing && acting === null && refocus.current) {
-      refocus.current = false;
-      fixButton.current?.focus();
-    }
-  }, [ready, fixing, acting]);
   useEffect(() => {
     if (ready && !telling && refocusTell.current) {
       refocusTell.current = false;
@@ -145,9 +145,14 @@ export function FactSheet({
   // "Bu onay ne değiştirir" opens only on one's own live fact not yet confirmed, and stands only
   // while Onayla could land: a clash or a Bekleyen item read later takes it away.
   const own =
-    ready && claim?.mine === true && canFix && claim?.trust !== "confirmed" && clash === null;
+    ready &&
+    claim?.mine === true &&
+    canFix &&
+    claim?.trust !== "confirmed" &&
+    clash === null &&
+    item === null;
   ownStep.current = own;
-  const ownConfirm = confirming && own && item === null;
+  const ownConfirm = confirming && own;
   const editing = fixing || telling || acting !== null || ownConfirm;
   // The person's acts (C3) and what rests on the fact (C4), read once the fact is.
   const actor = useActs(slug, id);
@@ -160,6 +165,17 @@ export function FactSheet({
     confirmWish.current = false;
     setConfirming(own);
   }, [ready, own]);
+  // Once the step cannot stand (a clash or a Bekleyen item read later, a refusal in_queue), it is let
+  // go of for good: it never comes back unasked.
+  useEffect(() => {
+    if (confirming && ready && (!own || actor.code === "in_queue")) setConfirming(false);
+  }, [confirming, ready, own, actor.code]);
+  useEffect(() => {
+    if (ready && !fixing && acting === null && !ownConfirm && refocus.current) {
+      refocus.current = false;
+      fixButton.current?.focus();
+    }
+  }, [ready, fixing, acting, ownConfirm]);
   useEffect(() => {
     if (!ready || !wished.current) return;
     wished.current = false;
@@ -746,6 +762,7 @@ export function FactSheet({
           }}
           onCancel={() => {
             actor.clearError();
+            refocus.current = true;
             setConfirming(false);
           }}
         />

@@ -254,6 +254,7 @@ export const ACT_WORDS = {
   noTopicLine: "Bir konuya bağlı değil.",
   replacesWhat: "Şu bilginin yerine geçer:",
   oldOne: "Eskisi",
+  oldUnread: "Eski bilgi okunamadı.",
   newOne: "Yenisi",
   onOld: (parts: string) => `Eskisine dayananlar: ${parts}.`,
   nothingOnOld: "Eskisine dayanan bir şey yok.",
