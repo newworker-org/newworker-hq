@@ -76,7 +76,10 @@ describe("no sign-in", () => {
   });
 
   it("GET /api/health needs none", async () => {
-    expect((await h.call("/api/health")).status).toBe(200);
+    // In production it judges alarm 1 on the shared test database, so it may say 503 with codes: never 401.
+    const reply = await h.call("/api/health");
+    expect([200, 503]).toContain(reply.status);
+    expect(reply.json).toMatchObject({ ok: reply.status === 200 });
   });
 
   it("a good session cookie without a token is 401: Cloudflare is asked every time", async () => {

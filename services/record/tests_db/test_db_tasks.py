@@ -222,3 +222,38 @@ async def test_a_runner_that_stops_gives_its_task_back_and_the_take_counts(h: Ha
     assert (row["state"], row["attempts"], row["lease_until"]) == ("queued", 1, None)
     assert (await record_row(record))["state"] == "received"
     assert await beat_of(task_id) is None
+
+
+@in_db
+async def test_the_reader_writes_its_house_beat_and_when_it_took_a_task(h: Harness) -> None:
+    await h.data.house_beat(took=True)
+    took = (await owner("select took_at from house_beat where part = 'reader'"))[0]["took_at"]
+    assert took is not None
+    await h.data.house_beat(took=False)
+    rows = await owner(
+        "select took_at, at > now() - interval '5 seconds' as fresh"
+        " from house_beat where part = 'reader'"
+    )
+    assert rows[0]["fresh"] is True
+    assert rows[0]["took_at"] >= took
+
+
+@in_db
+async def test_a_running_reader_beats_also_while_idle(h: Harness) -> None:
+    await owner("update house_beat set at = now() - interval '1 hour' where part = 'reader'")
+    runner = h.runner(child=fake("sleeps"))
+    stop = asyncio.Event()
+    loop = asyncio.create_task(runner.run_forever(stop))
+    fresh = False
+    for _ in range(100):
+        rows = await owner(
+            "select at > now() - interval '5 seconds' as fresh"
+            " from house_beat where part = 'reader'"
+        )
+        if rows and rows[0]["fresh"]:
+            fresh = True
+            break
+        await asyncio.sleep(0.05)
+    stop.set()
+    await asyncio.wait_for(loop, 10)
+    assert fresh
