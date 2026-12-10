@@ -13,6 +13,7 @@ import { useView } from "../frame/View.js";
 import { BrainMapView } from "../map/BrainMapView.js";
 import type { MapView } from "../map/types.js";
 import { BrainResearch } from "../research/StartWindow.js";
+import { useVerb } from "../shell/keyboard.js";
 import { useWait } from "../shell/wait.js";
 import { button, H1, middle, Page, useTitle } from "../ui/bits.js";
 import { Empty, Unready } from "../ui/states.js";
@@ -67,6 +68,8 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   const [stirring, setStirring] = useState(false);
   const queries = useQueryClient();
   const canAdd = !isClosedLife(brain.life);
+  // Ekle on the left strip, and its key, open the same panel as the button.
+  useVerb("add", () => setPanel(true), canAdd);
   // Only a company Brain is researched, and only in Biz.
   const canResearch = canAdd && brain.kind === "company" && view === "our";
 

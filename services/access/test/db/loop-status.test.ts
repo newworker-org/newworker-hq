@@ -130,6 +130,13 @@ describe("loop status", () => {
               ($1, 4, $2, $3, 'tool', 'asked', null, 'ok', now() + interval '1 hour' - interval '15 seconds', 'ornek-model', 3100, 1100)`,
       [child, brain, fw],
     );
+    // Thread M: the child's first step that wrote facts, 35 s after the file's task was made.
+    await asOwner(
+      `insert into run_step (task_id, n, brain_id, worker, kind, verb, target, state, at, claims)
+       values ($1, 5, $2, $3, 'action', 'wrote', null, 'ok', now() + interval '1 hour' - interval '25 seconds', 7),
+              ($1, 6, $2, $3, 'action', 'wrote', null, 'ok', now() + interval '1 hour' - interval '22 seconds', 3)`,
+      [child, brain, fw],
+    );
     const s = await data.loopStatus();
     const file = s.files6h.find((f) => f.tasks.some((t) => t.worker === fw));
     expect(file?.tasks.map((t) => [t.worker, t.depth, t.state])).toEqual([
@@ -140,6 +147,7 @@ describe("loop status", () => {
     expect(p?.waitSeconds).toBeGreaterThanOrEqual(9);
     expect(p?.workSeconds).toBe(5);
     expect(c?.workSeconds).toBe(20);
+    expect(file?.firstFactsSeconds).toBe(35);
     expect(c?.sinceFileSeconds ?? 0).toBeGreaterThanOrEqual(49);
     expect([p?.modelCalls, p?.modelSeconds, p?.tokensOut]).toEqual([0, null, null]);
     expect([c?.modelCalls, c?.modelSeconds, c?.tokensOut]).toEqual([2, 7, 2000]);

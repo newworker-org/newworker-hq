@@ -395,14 +395,16 @@ describe("the source", () => {
     // Frame round 3 adds three: our own Brain's square (in the picker and, inside our Brain, after "HQ /"; one
     // drawing, frame/Picker.tsx BrainSquare), and the
     // yellow corner of the company card drawing (the approved drawing, call 3). B1a adds the small
-    // square on a team's mark in the rail while one of its agents works (alive).
+    // square on a team's mark in the rail while one of its agents works (alive). W1.3 adds the square of a
+    // job tile on the left strip that waits for the person (needs you; the design thread's word).
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
       "ask/Working.tsx:232",
       // Change sets (B10D): the one square on a set that needs the person or is alive (changes/ChangeCard.tsx Mark).
       "changes/ChangeCard.tsx:38",
       "frame/BrainBar.tsx:27",
       "frame/Picker.tsx:80",
-      "shell/FrameRail.tsx:154",
+      "shell/FrameRail.tsx:158",
+      "shell/FrameRail.tsx:340",
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",

@@ -15,6 +15,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { comboOf, PLACES, typingIn, VERBS } from "./keys.js";
 import { usePanel } from "./panel.js";
@@ -36,6 +37,10 @@ type Keyboard = {
   handle(verb: string, run: Handler): () => void;
   /** The verbs a screen has given a handler right now (read when asked; never state). */
   handledNow(): ReadonlySet<string>;
+  /** Tells `run` each time a verb gains or loses its handler. Returns the way to stop. */
+  watch(run: Handler): () => void;
+  /** Does what a screen gave the verb, as its key would. False when no screen gave it one. */
+  run(verb: string): boolean;
   /** A pinned block says how to let go of it. Esc lets go of the newest pin first. */
   pin(letGo: Handler): () => void;
 };
@@ -52,6 +57,7 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
   const gitButton = useRef<HTMLButtonElement>(null);
   const handlers = useRef(new Map<string, Handler>());
   const pins = useRef<Handler[]>([]);
+  const watchers = useRef(new Set<Handler>());
   const panel = usePanel();
   const navigate = useNavigate();
   const path = useLocation({ select: (location) => location.pathname });
@@ -183,10 +189,22 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
       },
       gitButton,
       handledNow: () => new Set(handlers.current.keys()),
+      run: (verb) => {
+        const run = handlers.current.get(verb);
+        run?.();
+        return run !== undefined;
+      },
+      watch: (run) => {
+        watchers.current.add(run);
+        return () => void watchers.current.delete(run);
+      },
       handle: (verb, run) => {
         handlers.current.set(verb, run);
+        for (const w of watchers.current) w();
         return () => {
-          if (handlers.current.get(verb) === run) handlers.current.delete(verb);
+          if (handlers.current.get(verb) !== run) return;
+          handlers.current.delete(verb);
+          for (const w of watchers.current) w();
         };
       },
     }),
@@ -199,6 +217,16 @@ export function useKeyboard(): Keyboard {
   const keyboard = useContext(KeyboardContext);
   if (keyboard === null) throw new Error("useKeyboard needs a KeyboardProvider above it");
   return keyboard;
+}
+
+/** Whether a screen on show has given `verb` a handler: a starter on the strip is drawn only then. */
+export function useHandled(verb: string): boolean {
+  const { watch, handledNow } = useKeyboard();
+  return useSyncExternalStore(
+    watch,
+    () => handledNow().has(verb),
+    () => false,
+  );
 }
 
 /** Gives a verb its job while the screen that calls this is shown. */

@@ -45,7 +45,9 @@ describe("the loop's bundle", () => {
         { ACCESS_DATABASE_URL: "postgres://ornek:ornek@127.0.0.1:1/ornek" },
         "--once",
       );
-      expect(out.stdout).toContain('HQ_WORK_SLOTS must be a whole number from 1 to 8; it is "99".');
+      expect(out.stdout).toContain(
+        'HQ_WORK_SLOTS must be a whole number from 1 to 32; it is "99".',
+      );
       expect(out.status).toBe(2);
     } finally {
       rmSync(join(app, ".env"));

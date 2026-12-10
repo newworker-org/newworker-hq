@@ -257,11 +257,12 @@ describe("the Reader's speed (task L)", () => {
     expect(n[0]?.n).toBe(PASSAGES * SENTENCES + 9);
   }, 120_000);
 
-  it("goes to the database about ten times a fact, not about twenty-five (thread L)", async () => {
+  it("goes to the database under three times a fact, not about twenty-five (threads L and M)", async () => {
     const r = await read(0);
     expect(r.claims).toHaveLength(PASSAGES * SENTENCES + 9);
     // Before thread L: 9,010 statements for these 369 claims. A lease check and a transaction of their own for each
-    // look-up made most of them; now a batch's look-ups share one.
-    expect(r.statements / r.claims.length).toBeLessThan(12);
+    // look-up made most of them; thread L gave a batch's look-ups one (3,785). Thread M: the Brain named once a
+    // batch, the names locked and read in one statement each, the claims written in one (810).
+    expect(r.statements / r.claims.length).toBeLessThan(3);
   }, 120_000);
 });

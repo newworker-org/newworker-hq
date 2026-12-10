@@ -795,12 +795,13 @@ export function loopTests() {
         return rows[0]?.id ?? "";
       }
 
-      it("reads its bounds from the environment: empty is 3, 1 to 8, anything else is refused", () => {
+      it("reads its bounds from the environment: empty is 3, 1 to 32, anything else is refused", () => {
         expect(readSlots({})).toEqual({ slots: 3 });
         expect(readSlots({ HQ_WORK_SLOTS: " " })).toEqual({ slots: 3 });
         expect(readSlots({ HQ_WORK_SLOTS: "1" })).toEqual({ slots: 1 });
         expect(readSlots({ HQ_WORK_SLOTS: "8" })).toEqual({ slots: 8 });
-        for (const bad of ["0", "9", "-1", "2.5", "3x", "üç"]) {
+        expect(readSlots({ HQ_WORK_SLOTS: "32" })).toEqual({ slots: 32 });
+        for (const bad of ["0", "33", "-1", "2.5", "3x", "üç"]) {
           expect(readSlots({ HQ_WORK_SLOTS: bad })).toHaveProperty("why");
         }
         const run = (slots: number) =>
@@ -812,8 +813,8 @@ export function loopTests() {
             idleMs: 1,
           });
         return Promise.all([
-          expect(run(0)).rejects.toThrow(/1 to 8/),
-          expect(run(9)).rejects.toThrow(/1 to 8/),
+          expect(run(0)).rejects.toThrow(/1 to 32/),
+          expect(run(33)).rejects.toThrow(/1 to 32/),
         ]);
       });
 

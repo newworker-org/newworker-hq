@@ -708,7 +708,8 @@ describe("a dropped file's level (SL1a)", () => {
     expect(ms, `full ${ms} ms against a quarter's ${quarterMs} ms`).toBeLessThan(
       8 * Math.max(quarterMs, 100),
     );
-    expect(sent, JSON.stringify(sent)).toHaveLength(7);
+    // Thread M: eight, with the Brain's lock for the Sorter's writes (lockSorterWrites) before the record's.
+    expect(sent, JSON.stringify(sent)).toHaveLength(8);
     // Each passage of the file is written once, and none of the neighbour's. A fact is written at most twice: once
     // when its passage moves (passage_level_changed), once when its record moves (record_level_changed). That is
     // 4,800 + 5,000 = 9,800 today (Dec 2026).

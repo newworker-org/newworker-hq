@@ -2,7 +2,7 @@
 // pnpm work:run --once         one tick
 // pnpm work:run --until-idle   ticks until nothing is due and nothing runs
 //
-// It runs up to HQ_WORK_SLOTS tasks at once (default 3, 1 to 8; src/work/pool.ts, task L1). Each task keeps its own
+// It runs up to HQ_WORK_SLOTS tasks at once (default 3, 1 to 32; src/work/pool.ts, task L1). Each task keeps its own
 // lease; its model calls go one after another, except the Reader's (up to four batches at once, thread L); the caps
 // hold as with two loops at once. The database pool holds about five connections a task (poolSizeFor), and the loop refuses to start when the database leaves this login less room.
 // When the provider asks to wait, this process goes back to one task at a time for a while; that cool-down lives in
@@ -24,6 +24,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createData } from "../data/index.js";
+import { atOnce, readAtOnce } from "../model/at-once.js";
 import { readMonthZone } from "../model/month-zone.js";
 import { offProvider } from "../model/off.js";
 import { realProvider } from "../model/real.js";
@@ -111,11 +112,20 @@ export async function workRun(
       `No model key (${settings.missing}): only workers that call no model run (change-apply, matcher). The others' tasks wait, with a note.`,
     );
   }
+  const most = readAtOnce(env);
+  if ("why" in most) {
+    say(most.why);
+    return 2;
+  }
+  // Thread M: the tasks may be many; the calls at the provider at one moment are at most this (model/at-once.ts).
   const provider = modelOff
     ? offProvider("model_down")
-    : options.provider
-      ? options.provider(key)
-      : realProvider(key);
+    : atOnce(
+        options.provider ? options.provider(key) : realProvider(key),
+        most.atOnce,
+        Date.now,
+        say,
+      );
   // Room for every task at once (its work and its beat), the tick between them and the rest (review L1, finding 5).
   const pool = nodePool(url, say, { max: poolSizeFor(slots.slots) });
   const stop = new AbortController();

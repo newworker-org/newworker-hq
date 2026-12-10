@@ -31,6 +31,7 @@ import {
   extendReply,
   filesReply,
   groupsReply,
+  jobsReply,
   LIVE_CURSOR,
   type linkBody,
   linkReply,
@@ -447,6 +448,8 @@ export const api = {
       body: { hold_level3: on },
     });
   },
+  // The left strip's jobs: my open jobs and every open job that waits for a person (api.md, "Jobs").
+  jobs: () => ask(jobsReply, "/jobs"),
   // Bekleyen (C7) and the clash groups. `which` keys are the contract's query names.
   queue: (which: QueueFilter = {}) => {
     const q = new URLSearchParams({ state: "open" });
