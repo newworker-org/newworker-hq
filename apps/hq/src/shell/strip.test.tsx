@@ -323,10 +323,121 @@ describe("the bottom strip: the system's pulse, the teams of the view, this plac
     ).toBeTruthy();
   });
 
-  it("inside a customer's Brain: no team (no read of its own teams yet), and no system-wide wait", async () => {
-    await show("/brains/ornek-danismanlik", pulse([research]) as never);
-    await within(strip()).findByRole("button", { name: /iş sürüyor/ });
-    expect(within(strip()).queryByRole("list", { name: "Ekipler" })).toBeNull();
-    expect(within(strip()).queryByRole("button", { name: /sırada/ })).toBeNull();
+  it("inside a customer's Brain: that Brain's own teams and its own wait (CA1, CA2)", async () => {
+    await show("/brains/ornek-danismanlik", {
+      ...pulse([research]),
+      "GET /api/brains/ornek-danismanlik/teams": [
+        200,
+        {
+          teams: [
+            { key: "beyin", mark: "BE", name: "Beyin ekibi", starts: ["upload"], open_jobs: 2 },
+          ],
+        },
+      ],
+      "GET /api/queues?brain=ornek-danismanlik": [
+        200,
+        {
+          queues: [
+            {
+              worker: "reader",
+              queued: 3,
+              queued_since: ago(5),
+              money: 0,
+              money_since: null,
+              person: 0,
+              person_since: null,
+            },
+          ],
+          stuck: 0,
+        },
+      ],
+    } as never);
+    const list = await within(strip()).findByRole("list", { name: "Ekipler" });
+    expect(within(list).getByText("Beyin ekibi")).toBeTruthy();
+    // Two open jobs, but none of its steps runs here now: the sign is grey, as "0 iş sürüyor" says.
+    expect(within(list).getByTitle("Boşta")).toBeTruthy();
+    // Never our own team list inside a customer's Brain.
+    expect(within(list).queryByText(/Araştırma/)).toBeNull();
+    const queued = await within(strip()).findByRole("button", { name: /sırada/ });
+    expect(queued.textContent).toBe("3sırada · en eski 5 dk");
+    expect(strip().textContent).not.toMatch(/takıldı/);
+  });
+
+  it("says what is stuck in the risk colour; Sorunlar lists my stuck job with Tekrar dene and its cost (CA2, CA3)", async () => {
+    const stuckJob = {
+      id: "00000000-0000-4000-8000-000000000777",
+      worker: "research-plan",
+      kind: "research",
+      brain: { slug: "ornek-lojistik", name: "Örnek Lojistik" },
+      started_by: { id: sample.me.person.id, name: "Örnek Kişi" },
+      state: "running",
+      wait: null,
+      at: {
+        step_id: "00000000-0000-4000-8000-000000000778",
+        worker: "fetcher",
+        state: "running",
+        since: ago(40),
+        done: 1,
+        total: 3,
+      },
+      stop_reason: null,
+      ended_by: null,
+      started_at: ago(60),
+      ended_at: null,
+      cost_usd: 0,
+    };
+    const replies = pulse([research]) as Record<string, unknown>;
+    replies["GET /api/queues"] = [
+      200,
+      { ...((replies["GET /api/queues"] as [number, object])[1] as object), stuck: 2 },
+    ];
+    replies["GET /api/jobs"] = [200, { jobs: [stuckJob] }];
+    // The last step came before the job stopped moving: the stuck job is the newest news.
+    replies["GET /api/live"] = [
+      200,
+      {
+        steps: [
+          sample.step(1, {
+            worker: "research-plan",
+            at: ago(50),
+            brain_slug: "ornek-lojistik",
+            brain_name: "Örnek Lojistik",
+          }),
+        ],
+        cursor: "3",
+        reset: false,
+      },
+    ];
+    replies[`POST /api/jobs/${stuckJob.id}/retry`] = [
+      200,
+      { job: { id: stuckJob.id, put_back: 1 } },
+    ];
+    const { user } = await show("/brains", replies as never);
+    const stuck = await within(strip()).findByRole("button", { name: /takıldı/ });
+    expect(stuck.textContent).toBe("2takıldı");
+    expect(stuck.className).toContain("text-risk");
+    // My stuck job is the newest news on the strip's line, never "Henüz bir satır yok.".
+    expect(
+      await within(strip()).findByText("Araştırma · Örnek Lojistik takıldı · 40 dk"),
+    ).toBeTruthy();
+    expect(within(strip()).queryByText("Henüz bir satır yok.")).toBeNull();
+    await user.click(stuck);
+    // Opened by a press, the deck takes its room: the page above moves up, nothing is half hidden.
+    expect(document.getElementById("alt-serit-liste")?.className).toContain("relative");
+    expect(await screen.findByRole("tab", { name: /Sorunlar/, selected: true })).toBeTruthy();
+    const list = await screen.findByRole("list", { name: "Takılan işler" });
+    expect(list.textContent).toContain("Araştırma · Örnek Lojistik");
+    expect(list.textContent).toContain("Takıldı · 40 dk");
+    expect(
+      screen.getByText(
+        "Tekrar denerseniz adım baştan çalışır. Yarıda kalan kısmın ücreti geri gelmez.",
+      ),
+    ).toBeTruthy();
+    // The strip counts every stuck job here; the one that is not mine is counted, not listed.
+    expect(
+      screen.getByText(/1 iş daha takıldı; bu liste yalnız sizin işlerinizi gösterir/),
+    ).toBeTruthy();
+    await user.click(within(list).getByRole("button", { name: "Tekrar dene" }));
+    expect(await within(list).findByText("Sıraya kondu")).toBeTruthy();
   });
 });

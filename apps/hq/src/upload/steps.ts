@@ -6,6 +6,17 @@ import { atRest, type Item, type Why } from "./useUpload.js";
 
 export const STEPS = ["Geldi", "Okundu", "Ayrıldı", "Anlaşıldı"] as const;
 
+/** What each step does to a file, under its name on the flow window's road. */
+export const STEP_LINE = [
+  "olduğu gibi saklanır",
+  "metin ve tablolar okunur",
+  "bilgilere ayrılır, her biri kaynağıyla",
+  "Beyindekiyle karşılaştırılır",
+] as const;
+
+/** The gate under the fourth step: a person decides here. */
+export const STEP_GATE = "emin olunmayan size sorulur";
+
 export type Where = {
   /** How many steps are done, 0 to 4. */
   done: number;
