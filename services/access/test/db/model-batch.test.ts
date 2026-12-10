@@ -1,4 +1,4 @@
-// CA4: the batch door (src/model/batch.ts, src/data/batch.ts, model_batch in 0046), signed in as hq_access, with a
+// CA4: the batch door (src/model/batch.ts, src/data/batch.ts, model_batch in 0048), signed in as hq_access, with a
 // fake provider and a fake batch door. Nothing here reaches the network, and no call is paid.
 //
 // It writes priced steps and owns a route and a price of its own, so it runs in a database of its own

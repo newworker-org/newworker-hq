@@ -384,7 +384,7 @@ export const RUN_STEP_VERBS = [
 
 export const WORKER_BEAT_STATES = ["working", "waiting", "idle"] as const;
 /**
- * A request sent by the batch door (0046, contract list 4, CA4). The first three are still out; the rest are its end:
+ * A request sent by the batch door (0048, contract list 4, CA4). The first three are still out; the rest are its end:
  * the provider's four result types, "maybe_billed" (the send's answer was lost, or no result came for it) and
  * "not_sent" (it never left).
  */

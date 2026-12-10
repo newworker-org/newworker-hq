@@ -1602,7 +1602,7 @@ export async function requestHash(request: ModelRequest): Promise<string> {
   return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** The states of a batch request still out (model_batch, 0046). */
+/** The states of a batch request still out (model_batch, 0048). */
 const OUT = new Set(["gathering", "sending", "open"]);
 
 /** The request of an ask, before masking. The batch door builds it again to put a reply's placeholders back. */

@@ -205,7 +205,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((ended_at >= started_at))",
     "CHECK ((jsonb_typeof(counts) = 'object'::text))",
   ],
-  // 0046 (CA4). mirrored by modelBatch in tables.ts and written by src/data/batch.ts in the access service: a target
+  // 0048 (CA4). mirrored by modelBatch in tables.ts and written by src/data/batch.ts in the access service: a target
   // and a model, money never below zero, a hash of 64 hex letters, a provider id of safe letters; across columns: a
   // send key from "sending" on, a provider id and a send time once open, an end time once ended, told only once ended
   model_batch: [
@@ -217,7 +217,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((request_sha256 ~ '^[0-9a-f]{64}$'::text))",
     "CHECK ((swept_up_to >= 0))",
   ],
-  // 0046. mirrored by modelPrice.batch_percent in tables.ts and batchPriceOf in the access service: above 0, at most 100
+  // 0048. mirrored by modelPrice.batch_percent in tables.ts and batchPriceOf in the access service: above 0, at most 100
   model_price: [
     "CHECK (((batch_percent IS NULL) OR ((batch_percent > (0)::numeric) AND (batch_percent <= (100)::numeric))))",
   ],

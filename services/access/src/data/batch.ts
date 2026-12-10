@@ -1,4 +1,4 @@
-// The batch door's rows (model_batch, 0046; contract list 4, CA4). Only the money wrapper (src/model/) calls these.
+// The batch door's rows (model_batch, 0048; contract list 4, CA4). Only the money wrapper (src/model/) calls these.
 //
 // One row for each request sent by batch, written before it is sent, so a runner that starts again finds it and
 // never sends it twice. Its hold stays in task.held_usd, as for every call (Money rule 3); the row keeps how much it

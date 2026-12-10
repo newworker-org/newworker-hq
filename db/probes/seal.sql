@@ -3860,7 +3860,7 @@ select pg_temp.same('p609 a fact confirmed by one person never has its writer ch
   'x: ok');
 rollback to savepoint probe_c3;
 
--- ---------- 0046: the batch door's rows (contract list 4, CA4) ----------
+-- ---------- 0048: the batch door's rows (contract list 4, CA4) ----------
 -- model_batch holds ids, a hash and money, no Brain text: only the access service reads and writes it, nothing
 -- deletes a row, and each row has its shape (coalesce in the check: a null must fail it, never pass it).
 savepoint probe_ca4;

@@ -1207,7 +1207,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The sweep of holds whose runner is gone. moneyPlan runs it too, at the start of each call. */
     releaseDeadHolds: () => work(pool, (tx) => releaseDeadHolds(tx)),
     /**
-     * The batch door's rows (model_batch, 0046; src/data/batch.ts). Only the money wrapper calls these. Work after a
+     * The batch door's rows (model_batch, 0048; src/data/batch.ts). Only the money wrapper calls these. Work after a
      * request was held or sent waits for its connection as long as it takes, as for a step.
      */
     modelBatch: {

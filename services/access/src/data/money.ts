@@ -529,7 +529,7 @@ export type ReleasedHold = { task: string; held: string; state: string };
  *   - the task is not running, was made more than QUIET_AFTER ago, and has had no step since
  * Never released: the hold of a billed call whose step could not be written (markUnrecorded):
  * events.md says it stays counted. Nor, for BATCH_HOLD_LASTS, the holds of a task with a request out at the batch
- * door (model_batch, 0046): its runner may be gone, but the provider still has the request. Nor a running task with no lease and no beat: that is a
+ * door (model_batch, 0048): its runner may be gone, but the provider still has the request. Nor a running task with no lease and no beat: that is a
  * runner that holds its task and does not beat, with a call on its way.
  *
  * It runs at the start of every call, in moneyPlan, before the first cap check reads the holds.

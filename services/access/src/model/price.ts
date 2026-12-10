@@ -28,7 +28,7 @@ export type PriceRow = {
   usd_cache_write_long: string | null;
   usd_cache_write_1h_long: string | null;
   /**
-   * The batch door's price as a share of every price above, "50" = half (0046, CA4). Null or left out: the model
+   * The batch door's price as a share of every price above, "50" = half (0048, CA4). Null or left out: the model
    * has no batch price, and its calls go the normal way.
    */
   batch_percent?: string | null;

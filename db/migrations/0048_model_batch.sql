@@ -1,5 +1,5 @@
 set local hq.all_brains = 'on';
--- 0046 (contract list 4, CA4, Muhammed's yes of 10 Dec 2026): the batch lane for big drops.
+-- 0048 (contract list 4, CA4, Muhammed's yes of 10 Dec 2026): the batch lane for big drops.
 --
 -- A drop of more files than a setting sends its Reader calls through the provider's batch door, at half price.
 -- A batch is out for up to 24 hours. So:

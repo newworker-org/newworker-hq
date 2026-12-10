@@ -1349,11 +1349,11 @@ export const modelPrice = z.object({
   usd_cache_write_long: numeric.nullable(),
   usd_cache_write_1h_long: numeric.nullable(),
   source: text.nullable(),
-  // 0046: the batch door's price as a share of the row's prices (50 = half). Null: no batch price.
+  // 0048: the batch door's price as a share of the row's prices (50 = half). Null: no batch price.
   batch_percent: numeric.nullable(),
 });
 
-// 0046 (CA4): one request sent by the batch door. Its id is the call's id (run_step.call_id, the provider's
+// 0048 (CA4): one request sent by the batch door. Its id is the call's id (run_step.call_id, the provider's
 // custom_id). Ids, a hash and money only: no Brain text. Only the access service reads and writes it.
 export const modelBatch = z.object({
   id: uuid,
