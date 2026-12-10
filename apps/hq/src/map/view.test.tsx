@@ -1,7 +1,7 @@
 // The Map's page: the groups panel, the size chart and the dot card. jsdom has no WebGL, so the
 // drawing part (BrainMap.ts) is replaced by a stand-in that records what the page asks of it.
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { open } from "../test/open.js";
 import type { MapEvents } from "./BrainMap.js";
@@ -27,6 +27,8 @@ vi.mock("./BrainMap.js", () => ({
       },
       setFilter: (area: number) => drawn.calls.push(`filter ${area}`),
       fit: () => drawn.calls.push("fit"),
+      focus: () => drawn.calls.push("focus"),
+      zoom: (by: number) => drawn.calls.push(`zoom ${by}`),
       setTurn: (now: boolean) => {
         turning = now;
         on.turn(now);
@@ -188,15 +190,45 @@ describe("the dot card", () => {
   });
 });
 
-describe("the row of tools", () => {
-  it("holds the turn, show all, Araştır and EKLE, in that order", async () => {
+describe("the Map's tools, top right", () => {
+  const names = (row: HTMLElement) =>
+    within(row)
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+
+  beforeEach(() => localStorage.clear());
+
+  it("are one group of icons: Durdur, Sığdır, Yakınlaş, Uzaklaş; the page's actions stand after it", async () => {
     await openMap();
     const row = await screen.findByRole("group", { name: "Harita araçları" });
-    expect(
-      within(row)
-        .getAllByRole("button")
-        .map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim()),
-    ).toEqual(["Dönüşü durdur", "Tümünü göster", "Araştır", "Ekle"]);
+    await waitFor(() => expect(names(row)).toEqual(["Durdur", "Sığdır", "Yakınlaş", "Uzaklaş"]));
+    expect(screen.getByRole("button", { name: "Ekle" })).toBeTruthy();
+  });
+
+  it("remember Durdur in this browser", async () => {
+    const { user } = await openMap();
+    const row = await screen.findByRole("group", { name: "Harita araçları" });
+    await user.click(await within(row).findByRole("button", { name: "Durdur" }));
+    expect(within(row).getByRole("button", { name: "Döndür" })).toBeTruthy();
+    expect(localStorage.getItem("hq.map.turn")).toBe("off");
+    cleanup();
+    drawn.calls = [];
+    await openMap();
+    const again = await screen.findByRole("group", { name: "Harita araçları" });
+    expect(await within(again).findByRole("button", { name: "Döndür" })).toBeTruthy();
+  });
+
+  it("say Odakla while a dot is selected, and come closer or step back", async () => {
+    const { user } = await openMap();
+    const row = await screen.findByRole("group", { name: "Harita araçları" });
+    await user.click(within(row).getByRole("button", { name: "Sığdır" }));
+    expect(drawn.calls).toContain("fit");
+    drawn.events?.select(thing("Örnek Kimya").dot);
+    await user.click(await within(row).findByRole("button", { name: "Odakla" }));
+    expect(drawn.calls).toContain("focus");
+    await user.click(within(row).getByRole("button", { name: "Yakınlaş" }));
+    await user.click(within(row).getByRole("button", { name: "Uzaklaş" }));
+    expect(drawn.calls).toEqual(expect.arrayContaining(["zoom 0.8", "zoom 1.25"]));
   });
 });
 
