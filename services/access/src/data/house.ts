@@ -5,8 +5,8 @@
 // works out which alarms hold now, and keeps the `alarm` log in step: a new alarm opens a row, one still there is seen
 // again, one gone is closed. Everything is worked out by the database's clock, in one transaction.
 //
-// It reads task, worker_card, brain.hold_level3, house_beat and alarm: none holds a Brain's knowledge, so no Brain is
-// named. What it gives back is codes only: no Brain, no name, no text (what leaves the house carries no content).
+// It reads task, worker_card, worker_switch, worker_beat, brain.hold_level3, house_beat and alarm: none holds a Brain's
+// knowledge, so no Brain is named. What it gives back is codes only: no Brain, no name, no text (what leaves the house carries no content).
 // SQL takes parameters only.
 
 import { RECORD_SERVICE_WORKERS } from "@hq/contracts";
@@ -54,10 +54,17 @@ export type HouseFacts = {
   /** The newest of the loop's house beat and the beats of its running tasks (worker_beat, every 5 seconds). */
   loopBeatSeconds: number | null;
   loopTookSeconds: number | null;
-  /** A task of the loop wrote its worker beat in the last minute: the loop is busy, due work may wait for a slot. */
+  /**
+   * Every slot is taken: a task of the loop wrote its worker beat in the last minute while the loop itself did not tick
+   * for a minute (it ticks every few seconds, and naps only while it waits for a free slot). Due work then waits.
+   */
   loopBusy: boolean;
   readerBeatSeconds: number | null;
   readerTookSeconds: number | null;
+  /**
+   * A file task wrote its worker beat in the last minute. The three reader runners share one row, so while one reads,
+   * a stuck second runner is not seen (a known limit).
+   */
   readerBusy: boolean;
   /**
    * Queued tasks, due for SILENT_MINUTES or more, whose worker is not paused, of a Brain (if any) that does not hold
@@ -111,7 +118,8 @@ export async function houseFacts(tx: Tx): Promise<HouseFacts> {
             floor(extract(epoch from now() - greatest((select at from house where part = 'loop'),
                                                       (select at from beats where loop_beat))))::int as loop_beat,
             (select floor(extract(epoch from now() - took_at))::int from house where part = 'loop') as loop_took,
-            coalesce((select at > now() - interval '1 minute' from beats where loop_beat), false) as loop_busy,
+            coalesce((select at > now() - interval '1 minute' from beats where loop_beat), false)
+              and coalesce((select at < now() - interval '1 minute' from house where part = 'loop'), true) as loop_busy,
             (select floor(extract(epoch from now() - at))::int from house where part = 'reader') as reader_beat,
             (select floor(extract(epoch from now() - took_at))::int from house where part = 'reader') as reader_took,
             coalesce((select at > now() - interval '1 minute' from beats where not loop_beat), false) as reader_busy,

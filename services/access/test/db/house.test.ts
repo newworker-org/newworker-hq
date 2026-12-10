@@ -92,11 +92,14 @@ describe("the alarm log", () => {
   });
 
   it("two checks at once open one row", async () => {
-    await Promise.all([1, 2, 3].map(() => asApp((tx) => keepAlarmLog(tx, ["reader_silent"]))));
-    expect((await openRows("reader_silent")).length).toBe(1);
-    await asOwner(
-      "update alarm set closed_at = greatest(now(), last_seen_at) where code = 'reader_silent' and closed_at is null",
-    );
+    try {
+      await Promise.all([1, 2, 3].map(() => asApp((tx) => keepAlarmLog(tx, ["reader_silent"]))));
+      expect((await openRows("reader_silent")).length).toBe(1);
+    } finally {
+      await asOwner(
+        "update alarm set closed_at = greatest(now(), last_seen_at) where code = 'reader_silent' and closed_at is null",
+      );
+    }
   });
 
   it("the health check outside production reads the database and judges nothing", async () => {
