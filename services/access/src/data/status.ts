@@ -48,6 +48,22 @@ export type LoopStatus = {
   files: { states: { state: string; count: number }[]; oldestQueuedSeconds: number | null };
   /** Research rounds (root tasks): counts by state and the oldest open one's age. */
   rounds: { states: { state: string; count: number }[]; oldestOpenSeconds: number | null };
+  /**
+   * Thread J3: the last files read in the last 6 hours (at most 5), each with the tasks that came after it, step by
+   * step: for each task its worker, depth (0 the file reader's task, 1 its follow-up, ...), state, seconds from made to
+   * its first step (waiting), seconds from its first step to its last (working), and seconds from the file's own task
+   * being made to this task's last step. Counts and seconds only.
+   */
+  files6h: {
+    tasks: {
+      worker: string;
+      depth: number;
+      state: string;
+      waitSeconds: number | null;
+      workSeconds: number | null;
+      sinceFileSeconds: number | null;
+    }[];
+  }[];
 };
 
 /**
@@ -193,6 +209,53 @@ export async function loopStatus(tx: Tx): Promise<LoopStatus> {
        from task where worker = $1 and kind = $2 and parent_id is null and state = any($3::text[])`,
     [RESEARCH_ROOT.worker, RESEARCH_ROOT.kind, OPEN_STATES],
   );
+  // J3: each recent file's chain of tasks (parent_id), at most 4 deep and 40 tasks a file.
+  const chain = await tx.query<{
+    root: string;
+    worker: string;
+    depth: number;
+    state: string;
+    wait: number | null;
+    work: number | null;
+    since: number | null;
+  }>(
+    `with recursive roots as (
+       select id, created_at from task
+        where worker = $1 and parent_id is null and not (input ? 'part')
+          and created_at > now() - interval '6 hours'
+        order by created_at desc limit 5
+     ), tree as (
+       select r.id as root, r.created_at as root_at, r.id, 0 as depth from roots r
+       union all
+       select tr.root, tr.root_at, t.id, tr.depth + 1 from tree tr join task t on t.parent_id = tr.id
+        where tr.depth < 4 and not (t.worker = $1 and t.input ? 'part')
+     )
+     select tr.root::text as root, t.worker, tr.depth, t.state,
+            floor(extract(epoch from s.first_at - t.created_at))::int as wait,
+            floor(extract(epoch from s.last_at - s.first_at))::int as work,
+            floor(extract(epoch from s.last_at - tr.root_at))::int as since
+       from tree tr join task t on t.id = tr.id
+       left join lateral (select min(x.at) as first_at, max(x.at) as last_at
+                            from run_step x where x.task_id = t.id) s on true
+      order by tr.root_at desc, tr.root, tr.depth, t.created_at
+      limit 200`,
+    [FILE_READER_WORKER],
+  );
+  const files6h = new Map<string, LoopStatus["files6h"][number]["tasks"]>();
+  for (const c of chain) {
+    const list = files6h.get(c.root) ?? [];
+    if (list.length < 40) {
+      list.push({
+        worker: c.worker,
+        depth: c.depth,
+        state: c.state,
+        waitSeconds: secs(c.wait),
+        workSeconds: secs(c.work),
+        sinceFileSeconds: secs(c.since),
+      });
+    }
+    files6h.set(c.root, list);
+  }
   const q = queued[0];
   const run = running[0];
   return {
@@ -221,5 +284,6 @@ export async function loopStatus(tx: Tx): Promise<LoopStatus> {
     })),
     files: { states: files, oldestQueuedSeconds: secs(filesOldest[0]?.oldest) },
     rounds: { states: rounds, oldestOpenSeconds: secs(roundsOldest[0]?.oldest) },
+    files6h: [...files6h.values()].map((tasks) => ({ tasks })),
   };
 }

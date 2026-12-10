@@ -98,6 +98,44 @@ describe("loop status", () => {
     expect(s.failed.length).toBeLessThanOrEqual(5);
   });
 
+  it("times a recent file's tasks step by step (J3)", async () => {
+    const fw = unique("ornek-f");
+    // An hour ahead, so this file is the newest even with other test files writing parser tasks.
+    const root = (
+      await asOwner<{ id: string }>(
+        `insert into task (brain_id, worker, kind, trigger, state, created_at)
+         values ($1, 'parser', 'intake', 'hand', 'done', now() + interval '1 hour' - interval '1 minute') returning id::text`,
+        [brain],
+      )
+    )[0]?.id;
+    const child = (
+      await asOwner<{ id: string }>(
+        `insert into task (brain_id, worker, kind, trigger, state, parent_id, created_at)
+         values ($1, $2, 'intake', 'event', 'done', $3, now() + interval '1 hour' - interval '40 seconds') returning id::text`,
+        [brain, fw, root],
+      )
+    )[0]?.id;
+    await asOwner(
+      `insert into run_step (task_id, n, brain_id, worker, kind, verb, target, state, at)
+       values ($1, 1, $3, 'parser', 'tool', 'read', $4, 'ok', now() + interval '1 hour' - interval '50 seconds'),
+              ($1, 2, $3, 'parser', 'action', 'queued', $4, 'ok', now() + interval '1 hour' - interval '45 seconds'),
+              ($2, 1, $3, $5, 'note', 'ran', null, 'ok', now() + interval '1 hour' - interval '30 seconds'),
+              ($2, 2, $3, $5, 'note', 'ran', null, 'ok', now() + interval '1 hour' - interval '10 seconds')`,
+      [root, child, brain, secrets[1], fw],
+    );
+    const s = await data.loopStatus();
+    const file = s.files6h.find((f) => f.tasks.some((t) => t.worker === fw));
+    expect(file?.tasks.map((t) => [t.worker, t.depth, t.state])).toEqual([
+      ["parser", 0, "done"],
+      [fw, 1, "done"],
+    ]);
+    const [p, c] = file?.tasks ?? [];
+    expect(p?.waitSeconds).toBeGreaterThanOrEqual(9);
+    expect(p?.workSeconds).toBe(5);
+    expect(c?.workSeconds).toBe(20);
+    expect(c?.sinceFileSeconds ?? 0).toBeGreaterThanOrEqual(49);
+  });
+
   it("reads the file reader's queue and the rounds' states", async () => {
     await asOwner(
       `insert into task (brain_id, worker, kind, trigger, state, created_at)

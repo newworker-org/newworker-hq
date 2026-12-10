@@ -18,7 +18,7 @@ import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Literal, TypeGuard
 
 import asyncpg
@@ -305,6 +305,80 @@ class Data:
                           took_at = coalesce(excluded.took_at, public.house_beat.took_at)""",
                 took,
             )
+
+    # ---------- follow-ups that were not started (thread J, 10 Dec 2026) ----------
+
+    async def read_parents(
+        self, *, before: datetime, hours: int, limit: int, brain_id: str | None = None
+    ) -> list[tuple[Task, str]]:
+        """Tasks of the file reader that ended done, made before `before` and in the last
+        `hours` hours, newest first, with their record's id: the parents a follow-up may hang on.
+        A part's task is never one (its follow-up hangs on the parser task that split the file).
+        Reads the task table only, which is not sealed; the record is looked at in its own Brain
+        (`start_missing_follow_ups`). `brain_id` narrows it to one Brain (tests)."""
+        if hours < 1 or limit < 1:
+            raise ValueError("hours and limit are whole numbers above 0")
+        if brain_id is not None and not is_uuid(brain_id):
+            raise ValueError("a Brain id must be a uuid")
+        async with self._work() as conn:
+            rows = await conn.fetch(
+                """select id::text as id, brain_id::text as brain_id, worker,
+                          input ->> 'record_id' as record_id
+                     from public.task
+                    where worker in ('parser', 'fetcher') and state = 'done'
+                      and brain_id is not null and not (input ? 'part')
+                      and jsonb_typeof(input -> 'record_id') = 'string'
+                      and created_at < $1
+                      and created_at > now() - make_interval(hours => $2)
+                      and ($4::uuid is null or brain_id = $4::uuid)
+                    order by created_at desc, id
+                    limit $3""",
+                before,
+                hours,
+                limit,
+                brain_id,
+            )
+        return [
+            (Task(r["id"], r["brain_id"], r["worker"], {}, 0), r["record_id"])
+            for r in rows
+            if is_uuid(r["record_id"])
+        ]
+
+    async def start_missing_follow_ups(
+        self, parent: Task, record_id: str, follow_ups: Sequence[str]
+    ) -> tuple[tuple[str, ...], bool]:
+        """Starts the follow-ups a read file should have and does not: the same rule and the
+        same insert as at the end of a read (`_start_follow_up`), so the database decides and a
+        follow-up that is there already is skipped ("on conflict do nothing"). Only for a record
+        that is `parsed` and not passages-only, as at the end of a read. It gives no money: the
+        access service's loop funds them under the month's cap.
+
+        Returns the workers started, and whether the parent is settled: its record will never
+        get a follow-up (not parsed, or passages only), or the database allowed every worker
+        (each one's follow-up is there now). A worker with no current card leaves it unsettled."""
+        brain = _brain_of(parent)
+        if not is_uuid(record_id) or not follow_ups:
+            return (), True
+        started: list[str] = []
+        settled = True
+        async with self._work(brain) as conn:
+            row = await conn.fetchrow(
+                """select state, meta ->> 'passages_only' as passages_only
+                     from public.record where brain_id = $1 and id = $2::uuid""",
+                brain,
+                record_id,
+            )
+            if row is None or row["state"] != "parsed" or row["passages_only"] == "yes":
+                return (), True
+            for worker in follow_ups:
+                if not await conn.fetchval(
+                    "select public.follow_up_allowed($1, $2)", parent.id, worker
+                ):
+                    settled = False
+                    continue
+                if await _start_follow_up(conn, parent, brain, record_id, worker):
+                    started.append(worker)
+        return tuple(started), settled
 
     async def end_beat(self, task: Task) -> None:
         """Removes the task's beat, on every way a run ends. It is left only when another

@@ -16,6 +16,7 @@ const empty: LoopStatus = {
   failed: [],
   files: { states: [], oldestQueuedSeconds: null },
   rounds: { states: [], oldestOpenSeconds: null },
+  files6h: [],
 };
 
 describe("loop status lines", () => {
@@ -131,6 +132,37 @@ describe("loop status lines", () => {
     expect(safeTarget("round pass 2 PICK")).toBe("round pass 2 PICK");
     expect(safeTarget("Örnek arama sorgusu")).toBeNull();
     expect(errorWords("Örnek hata")).toBe("other");
+  });
+
+  it("prints each recent file's tasks step by step, in seconds (J3)", () => {
+    const text = statusLines({
+      ...empty,
+      files6h: [
+        {
+          tasks: [
+            {
+              worker: "parser",
+              depth: 0,
+              state: "done",
+              waitSeconds: 4,
+              workSeconds: 12,
+              sinceFileSeconds: 16,
+            },
+            {
+              worker: "sorter",
+              depth: 1,
+              state: "queued",
+              waitSeconds: null,
+              workSeconds: null,
+              sinceFileSeconds: null,
+            },
+          ],
+        },
+      ],
+    }).join("\n");
+    expect(text).toContain("  file 1");
+    expect(text).toContain("    parser: done, waited 4 s, worked 12 s, 16 s after the file");
+    expect(text).toContain("      sorter: queued, waited -, worked -, - after the file");
   });
 
   it("writes ages in plain words", () => {
