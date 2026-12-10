@@ -169,6 +169,10 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   mark: [
     "CHECK (\nCASE\n    WHEN (kind = 'keep'::text) THEN ((answer_id IS NOT NULL) AND (claim_id IS NULL) AND (reason IS NULL))\n    ELSE ((reason IS NOT NULL) AND ((answer_id IS NOT NULL) OR (claim_id IS NOT NULL)))\nEND)",
   ],
+  // 0043 (C3). mirrored by claimActBody in api.ts: each act's shape, and what it keeps from before it
+  claim_act: [
+    "CHECK (COALESCE(\nCASE act\n    WHEN 'confirm'::text THEN ((reason IS NULL) AND (true_to IS NULL) AND (from_thing IS NULL) AND (to_thing IS NULL) AND (before_trust = ANY (ARRAY['draft'::text, 'checked'::text])) AND (before_state IS NULL))\n    WHEN 'wrong'::text THEN ((reason IS NOT NULL) AND (from_thing IS NULL) AND (to_thing IS NULL) AND (before_trust IS NULL) AND (before_state = 'live'::text) AND ((reason = 'no_longer_true'::text) = (true_to IS NOT NULL)))\n    WHEN 'close'::text THEN ((reason IS NULL) AND (true_to IS NOT NULL) AND (from_thing IS NULL) AND (to_thing IS NULL) AND (before_trust IS NULL) AND (before_state = 'live'::text))\n    WHEN 'move'::text THEN ((reason IS NULL) AND (true_to IS NULL) AND (to_thing IS NOT NULL) AND (to_thing IS DISTINCT FROM from_thing) AND (before_trust IS NULL) AND (before_state = 'live'::text))\n    ELSE NULL::boolean\nEND, false))",
+  ],
   // 0013. mirrored by askBackChoice: n 0 to 5, a short label, a thing for 1 to 5 and none for 0 ("hepsi")
   ask_back_choice: [
     "CHECK (((n >= 0) AND (n <= 5)))",

@@ -648,3 +648,10 @@ No other account gains anything from saying it. Three things to know about the o
 ## Changing this contract
 
 Open a task on `docs/board.md` named "contract change", say what and why in three lines, and wait for the coordinator. A new numbered migration is added, old ones are never edited.
+
+## A person's acts on a fact (contract line C3, 10 Dec 2026; migration 0043)
+
+- **`claim_act`**: one row per act on a fact, only ever added: `confirm` (Onayla), `wrong` with `reason` `misread`, `source_wrong` or `no_longer_true` (Yanlış), `close` with `true_to` (Eski), `move` with `from_thing` and `to_thing` (Başka konuya taşı). It keeps the values it changed as they were before it (`before_trust`, `before_state`, `before_true_to`, `before_date_basis`, `before_retired_reason`, and `from_thing`), so Geri al can put them back. The check `claim_act_shape` holds each act's shape.
+- **A fact's writer is never its approver.** The claim's own check (`claim_confirmer_not_writer`, 0006) refuses `confirmed_by = created_by`, and the trigger `claim_act_not_writer` refuses a `confirm` act by the person who wrote the fact.
+- **`claim_act_undo`**: one row per undone act, keyed by the act, so an act is undone at most once. Which act may be undone (the newest on its fact, while the fact still holds what it wrote) is decided by the access service under the fact's lock.
+- Both are sealed by their Brain as `mark` and `mark_undo` are (0013): the access service reads and adds in the Brain it named, never changes or deletes; the erase right reads and deletes; the record service and a share link get nothing. Probes p592 to p597.
