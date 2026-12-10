@@ -2,7 +2,6 @@
 // data/guest.ts. The token and the code are made by the route and arrive here only as hashes: nothing in this file
 // can write them down, log them or audit them.
 
-import { SHARE_LINK_EXTEND_DAYS } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import { writeAudit } from "./audit.js";
 import { inBrain, type Tx, work } from "./tx.js";
@@ -137,6 +136,3 @@ export async function extendLink(
   );
   return rows[0] === undefined ? "not_found" : "already_decided";
 }
-
-/** The days a link is extended by, for the screen's words. */
-export const EXTEND_DAYS = SHARE_LINK_EXTEND_DAYS;

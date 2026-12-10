@@ -451,6 +451,4 @@ export function createSearcher(deps: SearcherDeps) {
 
   return { search, queueAddresses };
 }
-
-export type Searcher = ReturnType<typeof createSearcher>;
 export { SerperError };

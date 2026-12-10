@@ -27,9 +27,6 @@ const MAX_EXPANSION = 100;
 /** ...and never more than this many bytes in all (a ZIP of the 2 GiB limit, times a few). */
 const MAX_TOTAL = 16 * 1024 * 1024 * 1024;
 
-/** Why a member is not opened, in words. */
-export type NotOpened = { name: string; why: string };
-
 const EOCD = 0x06054b50;
 const EOCD64 = 0x06064b50;
 const LOCATOR64 = 0x07064b50;

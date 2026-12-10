@@ -3,7 +3,7 @@
 // worker loop (a later task) reads the rest. Pure: the file is read by the platform.
 
 import { z } from "zod";
-import type { Cards, WorkerCard } from "../platform/types.js";
+import type { WorkerCard } from "../platform/types.js";
 
 /** A worker's name: small letters, digits and dashes. Also a file name, so nothing else. */
 export const WORKER_NAME = /^[a-z][a-z0-9-]{0,47}$/;
@@ -44,6 +44,3 @@ export function readCard(worker: string, parsed: unknown): WorkerCard {
     keepMessages: card.data.keep_messages ?? false,
   };
 }
-
-/** No cards at all: every worker has no cap of its own and keeps no messages. */
-export const noCards: Cards = { get: async () => null };

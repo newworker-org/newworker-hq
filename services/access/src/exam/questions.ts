@@ -86,8 +86,6 @@ const file = z
     questions: z.array(question).min(1),
   })
   .strict();
-
-export type ExamQuestionInput = z.infer<typeof question>;
 export type ExamFile = z.infer<typeof file>;
 
 /** The file's text as questions, or the reasons it is not a question file. */

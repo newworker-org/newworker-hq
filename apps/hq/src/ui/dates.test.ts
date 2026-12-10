@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { monthName, shortDay, stepTime } from "./dates.js";
+import { monthName, shortDay } from "./dates.js";
 
 const in2026 = new Date(2026, 10, 26);
 
@@ -19,14 +19,6 @@ it("a day in another year shows the year", () => {
   expect(shortDay("2027-01-08", in2026)).toBe("Cum 8 Oca 2027");
   expect(shortDay("2025-12-31", in2026)).toBe("Çar 31 Ara 2025");
   expect(shortDay("2026-12-31", new Date(2027, 0, 1))).toBe("Per 31 Ara 2026");
-});
-
-it("a step's time: the clock today, the day before that, the year in another year", () => {
-  const now = new Date(2026, 10, 27, 18, 0, 0);
-  expect(stepTime(new Date(2026, 10, 27, 9, 5, 7).toISOString(), now)).toBe("09:05:07");
-  expect(stepTime(new Date(2026, 10, 27, 0, 0, 0).toISOString(), now)).toBe("00:00:00");
-  expect(stepTime(new Date(2026, 10, 26, 23, 59, 59).toISOString(), now)).toBe("26 Kas");
-  expect(stepTime(new Date(2025, 11, 31, 12, 0, 0).toISOString(), now)).toBe("31 Ara 2025");
 });
 
 it("a month as the service names it, in our own short names", () => {

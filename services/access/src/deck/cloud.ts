@@ -12,8 +12,6 @@
 // Uygunluk are ours only and never drawn. An area's count says how many dots it gets, never where
 // it goes.
 
-export const CLOUD_W = 1920;
-export const CLOUD_H = 1440;
 /** The knot where the cloud turns around: the Brain itself. */
 export const CLOUD_HUB = { x: 900, y: 715 } as const;
 
@@ -354,11 +352,6 @@ function hubRings(ring: [number, number, number][], color: string): string {
         `<circle cx="${f(x)}" cy="${f(y)}" r="${f(rad + 5)}" fill="${color}" fill-opacity=".16"/><circle cx="${f(x)}" cy="${f(y)}" r="${f(rad)}" fill="${color}"/><circle cx="${f(x)}" cy="${f(y)}" r="${f(rad * 0.36)}" fill="#131312"/>`,
     )
     .join("");
-}
-
-/** The whole cloud as one SVG document fragment, 1920 x 1440. */
-export function cloudSvg(areas: readonly AreaCount[], options: CloudOptions): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CLOUD_W} ${CLOUD_H}" width="${CLOUD_W}" height="${CLOUD_H}">${cloudInner(areas, options)}</svg>`;
 }
 
 /**

@@ -65,4 +65,3 @@ export function createPlantData(pool: DbPool) {
       ),
   };
 }
-export type PlantData = ReturnType<typeof createPlantData>;

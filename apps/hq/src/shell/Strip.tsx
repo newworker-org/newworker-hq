@@ -29,8 +29,6 @@ import { useZone } from "./zone.js";
 export { hour, RUNNING_MS };
 /** How long the pointer rests before the strip grows (frame.md C13). */
 export const POINT_MS = 400;
-/** The lines shown when the strip has grown. */
-export const GROWN_LINES = 7;
 
 /** How long a failure stands in the strip before it is taken as seen (M8 of the walk of 7 Dec 2026). */
 export const SEEN_MS = 8000;

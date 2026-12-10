@@ -187,8 +187,6 @@ const PRODUCT_END = [
   "Panel",
 ];
 
-export const STEM_COUNT = STEMS.length;
-
 /** How many different words one kind has. */
 export function poolSize(kind: Kind): number {
   if (kind === "person") return STEMS.length * SURNAME_END.length;

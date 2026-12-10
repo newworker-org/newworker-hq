@@ -1,8 +1,8 @@
 // Task T7: the grader (src/work/grader.ts), queueGrade, and GET grades, with the fake model.
 // Nothing here reaches the network. Made-up names only.
 //
-// A grader task writes priced steps, and the month's cap is owned by model.test.ts, so like rounds.ts this
-// is not a test file of its own: model.test.ts calls graderTests().
+// A grader task writes priced steps, and the month's cap is shared, so like rounds.ts this
+// is not a test file of its own: model-loop.test.ts calls graderTests().
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

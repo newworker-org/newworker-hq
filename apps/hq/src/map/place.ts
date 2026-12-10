@@ -722,9 +722,3 @@ export function forView(map: MapReply, view: "our" | "their"): MapReply {
     },
   };
 }
-
-/** The health line: "N bilgi · N bağ · N boşluk". The frame (task 3) shows it in the Brain bar. */
-export function healthLine(map: MapReply): string {
-  const f = (n: number) => n.toLocaleString("tr-TR");
-  return `${f(map.total.claims)} bilgi · ${f(map.total.ties)} bağ · ${f(map.total.holes)} boşluk`;
-}
