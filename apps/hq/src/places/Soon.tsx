@@ -25,12 +25,17 @@ export function Soon({ name }: { name: string }) {
 export const Teams = () => (BUILT.teams ? <Soon name="Ekipler" /> : <NotFound />);
 export const Rules = () => (BUILT.rules ? <Soon name="Kurallar" /> : <NotFound />);
 
-/** A tab of one Brain that has no page yet: /brains/<slug>/<today | teams | live | rules>. */
+/** A tab of one Brain that has no page yet: /brains/<slug>/<today | teams | live | rules | settings>. */
 export function BrainSoon() {
   const { slug, tab } = useParams({ from: "/brains/$slug/$tab" });
   if (!(BRAIN_PLACES as readonly string[]).includes(tab)) return <NotFound />;
   if (tab === "today") return <Bekleyen key={slug} brain={slug} />;
-  const built = { teams: BUILT.teams, rules: BUILT.rules, live: BUILT.brainHistory };
-  if (!built[tab as "teams" | "rules" | "live"]) return <NotFound />;
+  const built = {
+    teams: BUILT.teams,
+    rules: BUILT.rules,
+    live: BUILT.brainHistory,
+    settings: BUILT.settings,
+  };
+  if (!built[tab as Exclude<BrainPlaceKey, "today">]) return <NotFound />;
   return <Soon name={PLACE_NAME[tab as BrainPlaceKey]} />;
 }

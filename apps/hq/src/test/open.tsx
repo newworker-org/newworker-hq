@@ -22,7 +22,11 @@ export const signedIn: Replies = {
   "GET /api/live?after=0": [200, { steps: [], cursor: "0", reset: false }],
   "GET /api/brains": [200, { brains: sample.brains }],
   "GET /api/brains/ornek-danismanlik": [200, sample.brain],
+  "GET /api/brains/ornek-sirket": [200, { ...sample.brain, brain: sample.own }],
 };
+
+/** Our own Brain's Map: a Brain like any other since the two levels (designs/work-area.md part 11a). */
+export const OWN = "/brains/ornek-sirket";
 
 const respond = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status });

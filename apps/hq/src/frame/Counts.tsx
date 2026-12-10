@@ -1,11 +1,10 @@
 // The counts readout in the bar: bilgi, bağ, boşluk and what waits, for the scope. No money. One number
 // for one thing (A3):
 //   bilgi, bağ, boşluk  the Map of the scope's Brain (GET /api/brains/:slug/map, total), in the Onlar view
-//                       without the parts that are ours alone (map/place.ts forView). In the newworker
-//                       scope they are our own Brain's, and they stand only on the Harita tab: on any
-//                       other page they would read as that page's numbers.
-//   bekliyor            the open Bekleyen items (GET /api/queue), never what teams hold: all Brains in
-//                       the newworker scope, one Brain's inside it. "50+" when the first page is full and
+//                       without the parts that are ours alone (map/place.ts forView). Only inside a
+//                       Brain: the HQ has no Map of its own.
+//   bekliyor            the open Bekleyen items (GET /api/queue), never what teams hold: all Brains at
+//                       the HQ, one Brain's inside it. "50+" when the first page is full and
 //                       more wait. Left out on Bugün, whose heading says it.
 
 import { useQuery } from "@tanstack/react-query";
@@ -15,10 +14,10 @@ import { forView } from "../map/place.js";
 import type { MapReply } from "../map/types.js";
 import type { Scope, View } from "./scope.js";
 
-/** "of" names whose count it is when that is not the scope on screen (M9): bekliyor in the newworker scope is every Brain's. */
+/** "of" names whose count it is when that is not the scope on screen (M9): bekliyor at the HQ is every Brain's. */
 export type CountPart = { key: string; n: number | string; word: string; of?: string };
 
-/** Our own scope's waiting count is the queue of all Brains, and says so. */
+/** The HQ's waiting count is the queue of all Brains, and says so. */
 export const ALL_BRAINS = "tüm Beyinlerde";
 
 const f = (n: number) => n.toLocaleString("tr-TR");
@@ -56,13 +55,12 @@ export function waitingCount(reply: {
 }
 
 const isToday = (path: string) => path === "/today" || /^\/brains\/[^/]+\/today$/.test(path);
-const isMap = (path: string) => path === "/" || path === "/map";
 
-export function useCountParts(scope: Scope, view: View, ownSlug: string | null): CountPart[] {
+export function useCountParts(scope: Scope, view: View): CountPart[] {
   const path = useLocation({ select: (l) => l.pathname });
-  const slug = scope.type === "brain" ? scope.slug : ownSlug;
-  const showMap = scope.type === "brain" || isMap(path);
-  const map = useQuery({ ...mapQuery(slug ?? "-"), enabled: slug !== null && showMap }).data;
+  const slug = scope.type === "brain" ? scope.slug : null;
+  const showMap = slug !== null;
+  const map = useQuery({ ...mapQuery(slug ?? "-"), enabled: showMap }).data;
   const queue = useQuery({
     ...queueQuery(scope.type === "brain" ? { brain: scope.slug } : {}),
     enabled: !isToday(path),

@@ -392,7 +392,8 @@ describe("the source", () => {
     // The approved Ask look (preview 2): yellow only for alive or needs-you (the working sign's moving point), never on a finished
     // answer, so the proof line and the on-state of Sakla and İşaretle are no longer yellow. Listed
     // by line, so one more yellow anywhere, in any file or folder, fails here.
-    // Frame round 3 adds three: our own Brain's live square (now only in the picker, B1a), and the
+    // Frame round 3 adds three: our own Brain's square (in the picker and, inside our Brain, after "HQ /"; one
+    // drawing, frame/Picker.tsx BrainSquare), and the
     // yellow corner of the company card drawing (the approved drawing, call 3). B1a adds the small
     // square on a team's mark in the rail while one of its agents works (alive).
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
@@ -400,7 +401,7 @@ describe("the source", () => {
       // Change sets (B10D): the one square on a set that needs the person or is alive (changes/ChangeCard.tsx Mark).
       "changes/ChangeCard.tsx:38",
       "frame/BrainBar.tsx:23",
-      "frame/Picker.tsx:213",
+      "frame/Picker.tsx:67",
       "shell/FrameRail.tsx:154",
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.

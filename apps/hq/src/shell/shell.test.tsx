@@ -10,6 +10,7 @@ import {
   headingIs,
   jump,
   later,
+  OWN,
   open,
   redirect,
   signedIn,
@@ -147,9 +148,10 @@ describe("signing out from the menu", () => {
 
 describe("the frame", () => {
   const places = [
-    ["/", "Örnek Şirket", "Harita · HQ", "Harita"],
-    ["/?x=1", "Örnek Şirket", "Harita · HQ", "Harita"],
-    ["/map", "Örnek Şirket", "Harita · HQ", "Harita"],
+    // "/" is the HQ's Bugün; "/map", the old address of our own Brain's Map, forwards to it.
+    ["/", "Bugün", "Bugün · HQ", "Bugün"],
+    ["/?x=1", "Bugün", "Bugün · HQ", "Bugün"],
+    ["/map", "Örnek Şirket", "newworker · HQ", "Harita"],
     ["/today", "Bugün", "Bugün · HQ", "Bugün"],
     ["/brains", "Beyinler", "Beyinler · HQ", "Beyinler"],
     ["/brains/", "Beyinler", "Beyinler · HQ", "Beyinler"],
@@ -171,13 +173,13 @@ describe("the frame", () => {
       expect(marked.map((a) => a.textContent || a.getAttribute("aria-label"))).toContain(name);
       // The mark leads to Bugün, and is the current place only there.
       const mark = bar.getByRole("link", { name: "HQ, ana sayfa" });
-      expect(mark.getAttribute("aria-current") === "page").toBe(address === "/today");
+      expect(mark.getAttribute("aria-current") === "page").toBe(title === "Bugün");
       expect(screen.getByRole("main")).toBeTruthy();
       expect(document.title).toBe(tab);
     },
   );
 
-  it("the bar's row of places is newworker's four (Ekipler and Kurallar are not built), at 44 px; search and the person on the right", async () => {
+  it("the bar's row of places is the HQ's three (Ölçüm is not built), at 44 px; search and the person on the right", async () => {
     open("/brains");
     const banner = await screen.findByRole("banner");
     expect(banner.firstElementChild?.className).toContain("h-bar");
@@ -185,8 +187,6 @@ describe("the frame", () => {
     expect(nav.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Bugün", "/today"],
       ["Beyinler", "/brains"],
-      ["Harita", "/map"],
-      ["Rapor", "/report"],
       ["Geçmiş", "/live"],
     ]);
     // No ask field, no Sor and no key button in the top bar: search (Git) and the account mark.
@@ -266,9 +266,9 @@ describe("the frame", () => {
 
 const f = (n: number) => n.toLocaleString("tr-TR");
 
-describe("Home", () => {
-  it("is our own Brain, with the Map's counts in the bar", async () => {
-    open("/");
+describe("our own Brain", () => {
+  it("is a Brain like any other, with the Map's counts in the bar", async () => {
+    open(OWN);
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Örnek Şirket"),
     );
@@ -283,15 +283,15 @@ describe("Home", () => {
     expect(document.body.textContent).not.toMatch(/claims?|gaps?|No cloud/);
   });
 
-  it("says so when our own Brain is not there", async () => {
+  it("its old address /map says so when our own Brain is not there", async () => {
     const others = sample.brains.filter((b) => b.kind !== "own");
-    open("/", { ...signedIn, "GET /api/brains": [200, { brains: others }] });
+    open("/map", { ...signedIn, "GET /api/brains": [200, { brains: others }] });
     expect(await screen.findByText("Kendi Beynimiz henüz burada değil.")).toBeTruthy();
     await headingIs("Harita");
   });
 
-  it("has its heading while it waits, and Try again asks again", async () => {
-    const { user, replies, count } = open("/", { ...signedIn, "GET /api/brains": [500, "no"] });
+  it("its old address /map has its heading while it waits, and Try again asks again", async () => {
+    const { user, replies, count } = open("/map", { ...signedIn, "GET /api/brains": [500, "no"] });
     expect(await screen.findByText("HQ yanıt vermedi.")).toBeTruthy();
     await headingIs("Harita");
     replies["GET /api/brains"] = [200, { brains: sample.brains }];

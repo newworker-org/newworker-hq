@@ -5,7 +5,7 @@ import { render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILT } from "../frame/built.js";
 import * as sample from "../test/fixtures.js";
-import { headingIs, open, signedIn } from "../test/open.js";
+import { headingIs, OWN, open, signedIn } from "../test/open.js";
 import { Deck, problemWord, STATE_WORD } from "./Deck.js";
 import type { LiveStep } from "./liveFeed.js";
 import { HELD_WAIT_NOTE, isWaitNote, WAIT_FRESH_MS, waitOf } from "./wait.js";
@@ -299,7 +299,7 @@ describe("the rail", () => {
 
   it("34 open tasks with nothing running: '34 açık iş', never çalışıyor, no corner", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 15, 0, 0) });
-    open("/", feed());
+    open(OWN, feed());
     await headingIs("Örnek Şirket");
     expect(
       await screen.findByRole("link", { name: "Araştırma, 1 bekliyor, 34 açık iş" }),
@@ -310,7 +310,7 @@ describe("the rail", () => {
 
   it("a fresh step lights the corner", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 14, 0, 10) });
-    open("/", feed(sample.step(3, { at: new Date(2026, 10, 27, 14, 0, 8).toISOString() })));
+    open(OWN, feed(sample.step(3, { at: new Date(2026, 10, 27, 14, 0, 8).toISOString() })));
     await headingIs("Örnek Şirket");
     await screen.findByRole("link", { name: "Araştırma, 1 bekliyor, 34 açık iş" });
     expect(document.querySelector("[data-working]")).toBeTruthy();
