@@ -268,10 +268,10 @@ describe("at scale", () => {
     // pg_sleep of its own, is the statement count above (24 now, fewer than 25).
     const own = Math.max(...decided.map((d) => d.took - d.floor));
     expect(own).toBeLessThan(2500);
-    // NAMED GAP (T9b): the whole decide of 3,000 in 3 s (brief B8) was an assertion here. About 2 s of it is the
-    // triggers on claim (tally_claims_changed, claim_level), which a builder may not change, so it went red on a busy
-    // runner and would stay green if the service got slower on a quiet one. It is printed above, and it returns as
-    // an assertion, expect(Math.min(...decided.map((d) => d.took))).toBeLessThan(3000), when the contract item on
-    // the claim triggers (T9b's PR, "For the contract list") lands.
+    // WHOLE DECIDE (brief B8, back since contract PR 4): the fastest of the three whole decides of 3,000 under 3 s.
+    // Migration 0028 made the triggers on claim cheaper (claim_level only on the columns a level reads,
+    // tally_claim_keys inlined, tally_claims_changed counting only rows whose counted columns changed), so the floor
+    // above is no longer most of it.
+    expect(Math.min(...decided.map((d) => d.took))).toBeLessThan(3000);
   }, 120_000);
 });
