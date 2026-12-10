@@ -40,6 +40,9 @@ import {
   CLAIM_TRUST,
   CLASH_DECISIONS,
   CLASH_GROUP_STATES,
+  DANGER_ACT_ACTIONS,
+  DANGER_ACTIONS,
+  DANGER_SNAPSHOT_KEY_MAX,
   DATA_COLORS,
   DOC_DATE_BASES,
   DOC_KINDS,
@@ -1010,6 +1013,74 @@ export const packageLift = z.object({
   created_at: timestamp,
 });
 
+// ---------- 0041. The danger zone (S3-16) ----------
+/** The numbers a danger screen showed, such as { records: 12, facts: 340 }. Numbers only, never below zero. */
+export const dangerCounts = z.record(z.string(), z.number().nonnegative());
+
+/**
+ * One Yok et action a founder asked for on one Brain. A second founder confirms it, or any founder cancels it, once.
+ * `snapshot_key` names the copy made first. The database refuses a confirm by the asker, and any person who is not a
+ * founder (dangerRequestProblems says the rules that span columns).
+ */
+export const dangerRequest = z.object({
+  id: uuid,
+  brain_id: uuid,
+  action: z.enum(DANGER_ACTIONS),
+  asked_by: uuid,
+  confirmed_by: uuid.nullable(),
+  confirmed_at: timestamp.nullable(),
+  cancelled_by: uuid.nullable(),
+  cancelled_at: timestamp.nullable(),
+  counts: dangerCounts,
+  snapshot_key: text.min(1).max(DANGER_SNAPSHOT_KEY_MAX).nullable(),
+  created_at: timestamp,
+});
+
+/** The checks of danger_request that span columns, in plain words. */
+export function dangerRequestProblems(
+  r: Pick<
+    z.infer<typeof dangerRequest>,
+    "asked_by" | "confirmed_by" | "confirmed_at" | "cancelled_by" | "cancelled_at"
+  >,
+): string[] {
+  const problems: string[] = [];
+  if ((r.confirmed_by === null) !== (r.confirmed_at === null)) {
+    problems.push("a confirm names who gave it and when");
+  }
+  if ((r.cancelled_by === null) !== (r.cancelled_at === null)) {
+    problems.push("a cancel names who gave it and when");
+  }
+  if (r.confirmed_by !== null && r.cancelled_by !== null) {
+    problems.push("a request is confirmed or cancelled, never both");
+  }
+  if (r.confirmed_by !== null && r.confirmed_by === r.asked_by) {
+    problems.push("a founder never confirms their own request");
+  }
+  return problems;
+}
+
+/**
+ * A line of the log of danger acts, with no content: which Brain (a bare id, no key: the line outlives the Brain),
+ * which act, who did it and who confirmed it, when, and the numbers. Kept until `keep_until` (three years).
+ */
+export const dangerAct = z.object({
+  id: uuid,
+  brain_id: uuid,
+  action: z.enum(DANGER_ACT_ACTIONS),
+  done_by: uuid,
+  confirmed_by: uuid.nullable(),
+  at: timestamp,
+  counts: dangerCounts,
+  keep_until: dateOnly,
+});
+
+/** 0041: the cost and time of a step an erase took away. No Brain, no task, no content: its month keeps the money. */
+export const spendKept = z.object({
+  id: bigint,
+  at: timestamp,
+  cost_usd: numeric.pipe(z.number().positive()),
+});
+
 /** One question's mark in one run. Empty until a person gives it. */
 export const examMark = z.object({
   id: uuid,
@@ -1474,6 +1545,9 @@ export const tables = {
   measure_result: measureResult,
   package: brainPackage,
   package_lift: packageLift,
+  danger_request: dangerRequest,
+  danger_act: dangerAct,
+  spend_kept: spendKept,
   exam_mark: examMark,
   brain_section: brainSection,
   house_beat: houseBeat,
@@ -1487,6 +1561,8 @@ export type Session = z.infer<typeof session>;
 export type Brain = z.infer<typeof brain>;
 export type Section = z.infer<typeof section>;
 export type BrainSection = z.infer<typeof brainSection>;
+export type DangerRequest = z.infer<typeof dangerRequest>;
+export type DangerAct = z.infer<typeof dangerAct>;
 export type Question = z.infer<typeof question>;
 export type SectionSummary = z.infer<typeof sectionSummary>;
 /** A source. Named SourceRecord because Record is a TypeScript built-in. */

@@ -1,9 +1,15 @@
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BUDGET_SCOPES, ROUTING_JOBS, STORAGE_ALLOWANCE_BYTES } from "@hq/contracts";
+import {
+  BRAIN_STATES,
+  BUDGET_SCOPES,
+  DANGER_ACT_KEEP_YEARS,
+  ROUTING_JOBS,
+  STORAGE_ALLOWANCE_BYTES,
+} from "@hq/contracts";
 import { describe, expect, it } from "vitest";
-import { CONFIG_DIR, loadConfig } from "./config.js";
+import { CONFIG_DIR, loadConfig, loadDanger } from "./config.js";
 
 const of = <T extends { brain_kind: string }>(rows: T[], kind: string) =>
   rows.filter((r) => r.brain_kind === kind);
@@ -89,6 +95,27 @@ describe("the files in config/", () => {
     });
   });
 
+  it("has the waits before an erase (ruling P43): 1 day for public facts alone, 14 with files or for a customer", () => {
+    const d = loadDanger();
+    expect(d).toEqual(config.danger);
+    expect(d.wait_days).toEqual({
+      prospect_public_only: 1,
+      prospect_with_files: 14,
+      customer: 14,
+      target: 1,
+      sector: 14,
+    });
+    // a target holds only public facts, so it waits as a prospect with no files does
+    expect(d.wait_days.target).toBe(d.wait_days.prospect_public_only);
+    // our own Brain is never deleted: it has no wait
+    expect(Object.keys(d.wait_days)).not.toContain("ours");
+    // every other state has a wait (a prospect has two, by whether it holds files)
+    for (const state of BRAIN_STATES.filter((s) => s !== "ours" && s !== "prospect")) {
+      expect(Object.keys(d.wait_days), state).toContain(state);
+    }
+    expect(d.act_record_keep_years).toBe(DANGER_ACT_KEEP_YEARS);
+  });
+
   it("has packages, each marked as placeholder or not, and the default storage the code falls back to", () => {
     const p = config.packages;
     expect(p.default_storage_bytes).toBe(STORAGE_ALLOWANCE_BYTES);
@@ -129,6 +156,19 @@ describe("the loader refuses a broken file", () => {
     const other = copy();
     edit(other, "packages.yaml", (t) => t.replace("    placeholder: true\n", ""));
     expect(() => loadConfig(other)).toThrow(/packages\.yaml/);
+  });
+
+  it("a wait for our own Brain, a wait of 0 days, or a log kept other than three years", () => {
+    for (const change of [
+      (t: string) => t.replace("  sector: 14\n", "  sector: 14\n  ours: 14\n"),
+      (t: string) => t.replace("  target: 1\n", "  target: 0\n"),
+      (t: string) => t.replace("act_record_keep_years: 3", "act_record_keep_years: 1"),
+    ]) {
+      const dir = copy();
+      edit(dir, "danger.yaml", change);
+      expect(() => loadDanger(dir)).toThrow(/danger\.yaml/);
+      expect(() => loadConfig(dir)).toThrow(/danger\.yaml/);
+    }
   });
 
   it("a type in an area that does not exist", () => {

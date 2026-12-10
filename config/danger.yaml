@@ -1,0 +1,24 @@
+# The danger zone (migration 0041): how long a Brain waits, archived, before the hand erase may run, and how long a
+# line of the log of danger acts is kept. Ruling P43, 10 Dec 2026.
+#
+# wait_days: days from the day a founder marks the Brain for deletion (Kalıcı sil) to the first day the erase may
+# run (brain.delete_after). The database refuses fewer than 1. Any founder may cancel during the wait.
+#   prospect_public_only  a prospect's Brain that holds only public facts (no uploaded file): 1 day.
+#   prospect_with_files   a prospect's Brain that holds an uploaded file: 14 days.
+#   customer              a customer's Brain: 14 days (a second founder also confirms).
+#   target                a target's Brain follows prospect_public_only: we hold only public facts about it.
+#   sector                a sector Brain: 14 days. It is our own work that many company Brains read from, so it is
+#                         as costly to lose as a customer's, and the long wait is the safe side.
+# Our own Brain (state "ours") has no wait: it can never be deleted, so it has no line here.
+#
+# act_record_keep_years: a line of the log of danger acts is kept this many years (KVKK: the record of a deletion is
+# kept three years). It must equal DANGER_ACT_KEEP_YEARS in packages/contracts and the default of danger_act.keep_until.
+
+wait_days:
+  prospect_public_only: 1
+  prospect_with_files: 14
+  customer: 14
+  target: 1
+  sector: 14
+
+act_record_keep_years: 3

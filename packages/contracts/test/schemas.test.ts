@@ -12,7 +12,12 @@ import {
   CLAIM_TRUST_SHAREABLE,
   claim,
   claimProblems,
+  DANGER_ACT_ACTIONS,
+  DANGER_ACTIONS,
   DECISIONS_OF,
+  dangerAct,
+  dangerRequest,
+  dangerRequestProblems,
   examMark,
   examMarkProblems,
   examQuestion,
@@ -556,5 +561,78 @@ describe("the lists of 0020", () => {
     expect(PAGE_RANGE_PAGES).toBe(50);
     expect(PII_KINDS).toEqual(["tc_kimlik", "iban", "phone", "email", "plate", "card"]); // contract PR 3, change 16: card
     expect(REPORT_SCOPES).toContain("batch");
+  });
+});
+
+describe("the danger zone (0041)", () => {
+  const request = {
+    id: id(1),
+    brain_id: id(2),
+    action: "erase",
+    asked_by: id(91),
+    confirmed_by: null,
+    confirmed_at: null,
+    cancelled_by: null,
+    cancelled_at: null,
+    counts: { records: 12, facts: 340 },
+    snapshot_key: null,
+    created_at: "2026-12-10T10:00:00Z",
+  };
+
+  it("has the four Yok et actions, and every one is also a line of the log, with the erase's own line", () => {
+    expect(DANGER_ACTIONS).toEqual(["flush", "rebuild", "restore", "erase"]);
+    for (const a of DANGER_ACTIONS) expect(DANGER_ACT_ACTIONS).toContain(a);
+    expect(DANGER_ACT_ACTIONS).toContain("erased");
+    expect(new Set(DANGER_ACT_ACTIONS).size).toBe(DANGER_ACT_ACTIONS.length);
+  });
+
+  it("takes a request with numbers only, and refuses text, a number below zero or an unknown action", () => {
+    expect(dangerRequest.safeParse(request).success).toBe(true);
+    expect(dangerRequest.safeParse({ ...request, counts: { records: "12" } }).success).toBe(false);
+    expect(dangerRequest.safeParse({ ...request, counts: { records: -1 } }).success).toBe(false);
+    expect(dangerRequest.safeParse({ ...request, action: "archive" }).success).toBe(false);
+    expect(dangerRequest.safeParse({ ...request, snapshot_key: "" }).success).toBe(false);
+  });
+
+  it("says what the database refuses across columns: a self-confirm, a half confirm, a confirm and a cancel", () => {
+    expect(dangerRequestProblems(request)).toEqual([]);
+    const at = new Date("2026-12-10T11:00:00Z");
+    expect(dangerRequestProblems({ ...request, confirmed_by: id(92), confirmed_at: at })).toEqual(
+      [],
+    );
+    expect(dangerRequestProblems({ ...request, confirmed_by: id(91), confirmed_at: at })).toEqual([
+      "a founder never confirms their own request",
+    ]);
+    expect(dangerRequestProblems({ ...request, confirmed_by: id(92) })).toEqual([
+      "a confirm names who gave it and when",
+    ]);
+    expect(
+      dangerRequestProblems({
+        ...request,
+        confirmed_by: id(92),
+        confirmed_at: at,
+        cancelled_by: id(91),
+        cancelled_at: at,
+      }),
+    ).toEqual(["a request is confirmed or cancelled, never both"]);
+  });
+
+  it("takes a line of the log with no content: no name, no reason, only ids, an action, times and numbers", () => {
+    const line = {
+      id: id(3),
+      brain_id: id(2),
+      action: "erased",
+      done_by: id(91),
+      confirmed_by: null,
+      at: "2026-12-10T10:00:00Z",
+      counts: { records: 12 },
+      keep_until: "2029-12-10",
+    };
+    expect(dangerAct.safeParse(line).success).toBe(true);
+    expect(Object.keys(dangerAct.shape).sort()).toEqual(
+      ["action", "at", "brain_id", "confirmed_by", "counts", "done_by", "id", "keep_until"].sort(),
+    );
+    expect(dangerAct.safeParse({ ...line, action: "delete" }).success).toBe(false);
+    expect(dangerAct.safeParse({ ...line, counts: { note: "x" } }).success).toBe(false);
   });
 });

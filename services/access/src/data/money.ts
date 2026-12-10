@@ -107,7 +107,8 @@ export async function priceOn(tx: Tx, model: string, day: string): Promise<Price
 /** Dollars spent by all steps written in [from, to), as exact text. */
 export async function spentBetween(tx: Tx, from: Date, to: Date): Promise<string> {
   const rows = await tx.query<{ usd: string }>(
-    "select coalesce(sum(cost_usd), 0)::text as usd from run_step where at >= $1 and at < $2",
+    `select ((select coalesce(sum(cost_usd), 0) from run_step where at >= $1 and at < $2)
+           + (select coalesce(sum(cost_usd), 0) from spend_kept where at >= $1 and at < $2))::text as usd`,
     [from, to],
   );
   return rows[0]?.usd ?? "0";
@@ -115,7 +116,7 @@ export async function spentBetween(tx: Tx, from: Date, to: Date): Promise<string
 
 /**
  * The month's money as the top bar shows it (api.md, GET /api/month): the cost of the steps
- * written in the month's window, and the month's cap. Only run_step.cost_usd: never what tasks
+ * written in the month's window (with spend_kept, 0041), and the month's cap. Only steps' cost: never what tasks
  * hold or have put in task.spent_usd (events.md, "Money", rule 7). Exact decimal text.
  */
 export async function monthMoney(
@@ -136,7 +137,9 @@ export async function monthMoney(
  * action UNRECORDED. Only parameter numbers go into the text, never a value.
  */
 function monthMoneySql(from: number, to: number, unrecorded: number): string {
+  // spend_kept: the cost of steps an erase took away (0041); their month keeps it.
   return `((select coalesce(sum(cost_usd), 0) from run_step where at >= $${from} and at < $${to})
+        + (select coalesce(sum(cost_usd), 0) from spend_kept where at >= $${from} and at < $${to})
         + (select coalesce(sum(greatest(t.held_usd - coalesce(
                     (select sum(coalesce(a.detail->>'kept_usd', a.detail->>'held_usd')::numeric)
                        from audit a

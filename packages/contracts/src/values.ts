@@ -597,6 +597,31 @@ export type ExamMarkValue = (typeof EXAM_MARKS)[number];
 export type ExamMarkWhy = (typeof EXAM_MARK_WHY)[number];
 export type MarkKind = (typeof MARK_KINDS)[number];
 export type FlagReason = (typeof FLAG_REASONS)[number];
+// ---------- 0041. The danger zone (S3-16) ----------
+/** A Yok et action a founder asks for: Boşalt, Yeniden kur, Geri yükle, Kalıcı sil. */
+export const DANGER_ACTIONS = ["flush", "rebuild", "restore", "erase"] as const;
+export type DangerAction = (typeof DANGER_ACTIONS)[number];
+/**
+ * A line of the log of danger acts: the four above, the Durdur and Kopyala acts, the start and the cancel of the
+ * wait, and "erased", which only the erase right (hq_maint) writes, when the Brain is gone.
+ */
+export const DANGER_ACT_ACTIONS = [
+  ...DANGER_ACTIONS,
+  "archive",
+  "unarchive",
+  "pause",
+  "resume",
+  "to_be_deleted",
+  "cancel_delete",
+  "export",
+  "copy",
+  "erased",
+] as const;
+export type DangerActAction = (typeof DANGER_ACT_ACTIONS)[number];
+/** A line of the log is kept this many years (its `keep_until`, set by the database). */
+export const DANGER_ACT_KEEP_YEARS = 3;
+/** Where the copy made before a Yok et action is kept: at most this many letters. */
+export const DANGER_SNAPSHOT_KEY_MAX = 500;
 
 /**
  * Every "column in (...)" check in the database, as "table.column".
@@ -628,6 +653,8 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "brain_section.color": DATA_COLORS,
   "house_beat.part": HOUSE_PARTS,
   "alarm.code": ALARM_CODES,
+  "danger_request.action": DANGER_ACTIONS,
+  "danger_act.action": DANGER_ACT_ACTIONS,
   "change_set.kind": CHANGE_SET_KINDS,
   "change_set.state": CHANGE_SET_STATES,
   "change_set_line.action": CHANGE_LINE_ACTIONS,
