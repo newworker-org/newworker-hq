@@ -347,7 +347,9 @@ describe("no worker tool reads the exam's questions", () => {
     // that belong to the exam and its samples is read as text, so a function named anything at all
     // that touches exam_question, exam_run, exam_mark or the true answers is found.
     const dir = join(SRC, "data");
-    const own = new Set(["exam.ts", "exam-samples.ts", "exam-score.ts"]);
+    // results.ts writes measure_result, which names the exam run it counts (exam_run_id). Like the
+    // exam's own files it is not built into createData: the last line holds that for all of them.
+    const own = new Set(["exam.ts", "exam-samples.ts", "exam-score.ts", "results.ts"]);
     const hits = files(dir)
       .filter((f) => !own.has(f.slice(dir.length + 1)))
       .filter((f) =>
@@ -359,6 +361,6 @@ describe("no worker tool reads the exam's questions", () => {
         ),
       );
     expect(hits).toEqual([]);
-    expect(readFileSync(join(dir, "index.ts"), "utf8")).not.toMatch(/from "\.\/exam/);
+    expect(readFileSync(join(dir, "index.ts"), "utf8")).not.toMatch(/from "\.\/(exam|results)/);
   });
 });
