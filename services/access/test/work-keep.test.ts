@@ -52,6 +52,29 @@ describe("loopFiles", () => {
     expect(said.join("\n")).not.toContain(dir);
   });
 
+  it("with the four R2 settings the loop's own key wins over the gate, and its log line names no key (thread J)", async () => {
+    const said: string[] = [];
+    const f = fakeFetch(200);
+    const env = {
+      HQ_FILES_URL: "http://files.hq-work.internal",
+      R2_ENDPOINT: "https://0123456789abcdef0123456789abcdef.eu.r2.cloudflarestorage.com",
+      R2_BUCKET: "hq-files",
+      R2_ACCESS_KEY_ID: "a".repeat(32),
+      R2_SECRET_ACCESS_KEY: "b".repeat(64),
+    };
+    const store = loopFiles(env, (l) => said.push(l), f.fn);
+    await store.put(KEY, stream("Örnek"), 6);
+    expect(f.urls).toEqual([`PUT ${env.R2_ENDPOINT}/hq-files/${KEY}`]);
+    expect(said).toEqual(["Files: kept in R2 with the loop's own key."]);
+    // R2_BUCKET alone (a var of wrangler.jsonc) is no key: the gate, as before.
+    const g = fakeFetch();
+    loopFiles({ HQ_FILES_URL: env.HQ_FILES_URL, R2_BUCKET: "hq-files" }, () => {}, g.fn);
+    // Some of a key is refused, not quietly dropped.
+    expect(() => loopFiles({ ...env, R2_SECRET_ACCESS_KEY: "" }, () => {})).toThrow(
+      "R2_SECRET_ACCESS_KEY",
+    );
+  });
+
   it("refuses a gate address that is not .internal", () => {
     expect(() => loopFiles({ HQ_FILES_URL: "https://example.com" }, () => {})).toThrow(
       "file gate's address",

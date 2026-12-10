@@ -666,6 +666,21 @@ describe("the worker loop's secrets", () => {
     "postgresql://hq_access:ornek%2Faccess%20pass@ep-ornek-123456.eu-central-1.aws.neon.tech/neondb" +
     "?sslmode=verify-full&sslrootcert=%2Fetc%2Fssl%2Fcerts%2Fca-certificates.crt";
 
+  it("carry the R2 key and its EU address when GitHub gives both values (thread J), and refuse a malformed one", () => {
+    const keys = {
+      CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+      R2_ACCESS_KEY_ID: "a".repeat(32),
+      R2_SECRET_ACCESS_KEY: "b".repeat(64),
+    };
+    expect(workSecrets({ ...ENV, ...keys })).toMatchObject({
+      R2_ENDPOINT: "https://0123456789abcdef0123456789abcdef.eu.r2.cloudflarestorage.com",
+      R2_ACCESS_KEY_ID: "a".repeat(32),
+      R2_SECRET_ACCESS_KEY: "b".repeat(64),
+    });
+    expect(() => workSecrets({ ...ENV, ...keys, R2_SECRET_ACCESS_KEY: "" })).toThrow(DeployError);
+    expect(() => workSecrets({ ...ENV, ...keys, R2_ACCESS_KEY_ID: "Örnek" })).toThrow(DeployError);
+  });
+
   it("are the address as hq_access and the Claude key, without a serper key when none is given", () => {
     expect(workSecrets(ENV)).toEqual({
       ACCESS_DATABASE_URL: URL_OUT,

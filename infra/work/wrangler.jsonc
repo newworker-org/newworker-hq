@@ -61,7 +61,7 @@
 
   // The loop's settings that are not secret. The Worker passes only the names in
   // keep.ts LOOP_SETTINGS.
-  "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "15" },
+  "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "15", "R2_BUCKET": "hq-files" },
 
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
 
@@ -92,7 +92,7 @@
       "r2_buckets": [
         { "binding": "FILES", "bucket_name": "hq-files-staging", "jurisdiction": "eu" }
       ],
-      "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "15" },
+      "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "15", "R2_BUCKET": "hq-files-staging" },
       "observability": { "enabled": true, "logs": { "invocation_logs": false } }
     }
   }
