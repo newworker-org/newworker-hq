@@ -503,8 +503,9 @@ character that is not plain ASCII, stops the deploy and names `HQ_SERPER_KEY`, n
    now if you chose that, and run the workflow once more (or wait: the loop reads it when it
    next starts).
 2. To see it: **Workers & Pages**, then `hq-work`, then **Logs**. Each start writes "work loop:
-   started". It runs on weekdays from 08:00 to 20:00 Istanbul time, at any hour for 15 minutes
-   after someone changes something in the HQ, and for as long as a task is running. The timer
+   started". It runs on weekdays from 08:00 to about 20:10 Istanbul time, and for as long as
+   a task is running. At night and at weekends it sleeps: a task started then waits for 08:00,
+   until the press wake (task G7E) is built. The timer
    (`*/5 5-16 * * 1-5`) and the 15 minutes (`WORK_AWAKE_MINUTES`) are in
    `infra/work/wrangler.jsonc`.
 
