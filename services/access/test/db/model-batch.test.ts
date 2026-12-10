@@ -272,9 +272,13 @@ describe("the batch door (CA4)", () => {
     expect(steps).toMatchObject([{ state: "ok", cost_usd: "0.001" }]);
     expect(steps[0]?.call_id).toBe((await rowsOf(taskId))[0]?.id);
     expect(await taskMoney(taskId)).toEqual({ held_usd: "0", spent_usd: "0.001" });
-    // Asked again before its batch's read step: the same answer, no second step, no second send.
+    // Handed once, then told: the task has nothing waiting at the door, and a reply it could not use is not handed
+    // again on every take. Asked again, it is a new request.
+    expect((await rowsOf(taskId))[0]?.told_at).not.toBeNull();
+    expect(await data.modelBatch.anyFor(taskId)).toBe(false);
     const twice = await model().askInBatch(askOf(taskId, text));
-    expect(!queued(twice) && twice.ok).toBe(true);
+    expect(queued(twice)).toBe(true);
+    expect(await rowsOf(taskId)).toHaveLength(2);
     expect(await stepsOf(taskId)).toHaveLength(1);
     expect(door.made).toHaveLength(1);
     // A second look at the ended batch settles nothing twice.
@@ -563,6 +567,28 @@ describe("the batch door (CA4)", () => {
     const stopped = await model().askInBatch(asked);
     expect(!queued(stopped) && !stopped.ok && stopped.why).toBe("task_not_running");
     expect((await rowsOf(taskId))[0]?.told_at).toBeNull();
+  });
+
+  it("a reply that came back while its Brain holds level 3 back waits untold, and is read when the switch is lifted", async () => {
+    const taskId = await newTask();
+    const asked = { ...askOf(taskId, "Örnek."), level: 3 as const };
+    expect(queued(await model().askInBatch(asked))).toBe(true);
+    await lane.flush();
+    door.ended = true;
+    await lane.poll();
+    await owner("update brain set hold_level3 = true where id = $1", [brain]);
+    try {
+      expect(queued(await model().askInBatch(asked))).toBe(true);
+      expect((await rowsOf(taskId))[0]).toMatchObject({ state: "succeeded", told_at: null });
+    } finally {
+      await owner("update brain set hold_level3 = false where id = $1", [brain]);
+    }
+    const answer = await model().askInBatch(asked);
+    expect(!queued(answer) && answer.ok).toBe(true);
+    expect(await rowsOf(taskId)).toHaveLength(1);
+    expect(door.made).toHaveLength(1);
+    expect(fake.sent).toHaveLength(0);
+    expect(await stepsOf(taskId)).toMatchObject([{ state: "ok", cost_usd: "0.001" }]);
   });
 
   it("a request over a cap is not held or sent", async () => {

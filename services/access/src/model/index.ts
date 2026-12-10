@@ -685,12 +685,11 @@ export function createModel(deps: ModelDeps) {
     }
     const written = await data.modelBatch.stepOfRequest(row);
     if (written === null) throw new Error(`request ${row.id} ended with no step`);
-    if (gate.hold_level3 && levelOf(input.level) >= 3) {
-      if (!(await data.modelBatch.markTold(row.id))) return null;
-      const reason = HELD_BACK_LEVEL3;
-      log(`batch request for task ${row.task_id} held back: ${reason}`);
-      const step = await writeHeldBack(input.task, input.target ?? null, reason);
-      return { ok: false, why: "held_back", reason, step, level3: true };
+    // The Brain holds level 3 back now: a reply that came back is kept at the provider, untold, and the task waits.
+    // When the switch is lifted, the task reads it, so nothing is sent and paid again.
+    if (row.state === "succeeded" && gate.hold_level3 && levelOf(input.level) >= 3) {
+      log(`batch request for task ${row.task_id} waits: ${HELD_BACK_LEVEL3}`);
+      return { queued: true, callId: row.id };
     }
     const failed = async (words: string, billed: boolean): Promise<Answer | null> => {
       if (!(await data.modelBatch.markTold(row.id))) return null;
@@ -748,7 +747,9 @@ export function createModel(deps: ModelDeps) {
       }
       return { queued: true, callId: row.id };
     }
-    // A reply read is not marked told: a run taken again before it wrote what it read gets it again, free.
+    // A reply is handed to its task once and marked told: a reply the task cannot use (not the form it wants) is not
+    // handed again on every take, each followed by a paid second try.
+    if (!(await data.modelBatch.markTold(row.id))) return null;
     return {
       ok: true,
       message: unmaskReply(reply, back),
