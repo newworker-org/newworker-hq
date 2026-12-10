@@ -53,6 +53,11 @@ export type MapHandle = {
    * Tazelik step (look.ts freshness), or null for today's colours by area.
    */
   setLook(layers: Layers, fresh: number[] | null): void;
+  /**
+   * Where a card w by h may stand beside a dot, in the Map's own pixels: on the side with fewer
+   * lit dots, clear of the tools at the top, inside the Map's box. Null when the dot is not in sight.
+   */
+  cardAt(dot: number, w: number, h: number): { x: number; y: number } | null;
   /** Room kept free on the left for the groups panel, in CSS pixels. */
   setPadLeft(px: number): void;
   destroy(): void;
@@ -502,7 +507,8 @@ export function createBrainMap(
     const thingOf = D.dots.thing;
     if (V.sel >= 0) {
       const S = V.sel;
-      const h = D.dots.level[S] === 1 ? (thingOf[S] ?? -1) : -1;
+      // A hub or a small dot lights its whole topic (a small dot is one of the topic's facts).
+      const h = (D.dots.level[S] ?? 0) >= 1 ? (thingOf[S] ?? -1) : -1;
       st.fill(0);
       if (h >= 0) for (let i = 0; i < D.dots.n; i++) if (thingOf[i] === h) st[i] = 1;
       for (let q = adj.off[S] ?? 0; q < (adj.off[S + 1] ?? 0); q++) st[adj.nb[q] ?? 0] = 1;
@@ -868,6 +874,37 @@ export function createBrainMap(
     },
     get turning() {
       return V.turn;
+    },
+    cardAt(dot: number, w: number, h: number) {
+      if (!D) return null;
+      const o = project(at(dot));
+      if (!o) return null;
+      const r = room();
+      // The tools group stands in the top 56 px; a card starts below it.
+      const top = 60;
+      const y = Math.min(Math.max(o.y - h / 2, top), Math.max(top, r.bottom - h));
+      const fit = (x: number) => Math.min(Math.max(x, r.left), Math.max(r.left, r.right - w));
+      const sides = [fit(o.x + 18), fit(o.x - 18 - w)];
+      const st = stOf();
+      const lit: { x: number; y: number }[] = [];
+      for (let i = 0; i < D.dots.n; i++) {
+        if ((st[i] ?? 0) < 0.5 || hidden(i)) continue;
+        const p = project(at(i));
+        if (p) lit.push(p);
+      }
+      const score = (x: number) => {
+        let n = 0;
+        for (const p of lit) if (p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h) n++;
+        // Never over the pressed dot itself.
+        if (o.x >= x - 6 && o.x <= x + w + 6 && o.y >= y - 6 && o.y <= y + h + 6) n += 10_000;
+        return n;
+      };
+      const [right, left] = sides as [number, number];
+      const sr = score(right);
+      const sl = score(left);
+      // Fewer lit dots wins; a tie goes to the side with more room.
+      const x = sr < sl ? right : sl < sr ? left : r.right - o.x >= o.x - r.left ? right : left;
+      return { x, y };
     },
     setLook(next: Layers, nextFresh: number[] | null) {
       layers = { ...next };

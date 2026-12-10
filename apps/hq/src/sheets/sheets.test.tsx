@@ -132,7 +132,7 @@ async function openThing(replies: Replies, user?: ReturnType<typeof open>) {
   await waitFor(() => expect(drawn.events).not.toBeNull());
   drawn.events?.select(kimya.dot);
   const card = await screen.findByRole("region", { name: "Örnek Kimya" });
-  await page.user.click(within(card).getByRole("button", { name: "Aç" }));
+  await page.user.click(within(card).getByRole("button", { name: "Ayrıntı" }));
   return page;
 }
 const side = () => screen.getByRole("complementary", { name: "Yan panel" });

@@ -244,7 +244,7 @@ describe("the screens", () => {
     await waitFor(() => expect(drawn.events).not.toBeNull());
     drawn.events?.select(kimya.dot);
     const card = await screen.findByRole("region", { name: "Örnek Kimya" });
-    await page.user.click(within(card).getByRole("button", { name: "Aç" }));
+    await page.user.click(within(card).getByRole("button", { name: "Ayrıntı" }));
     const panel = screen.getByRole("complementary", { name: "Yan panel" });
     await page.user.click(await within(panel).findByRole("button", { name: /Örnek bilgi 1/ }));
     await within(panel).findByText("Örnek Kimya, sözleşmeyi yenileyecek.");
