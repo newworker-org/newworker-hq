@@ -167,6 +167,7 @@ export function Deck({
   queues,
   teams,
   stuck = [],
+  stuckTotal,
   tab: shownTab,
   onTab,
 }: {
@@ -182,6 +183,8 @@ export function Deck({
   teams?: readonly StripTeam[] | undefined;
   /** My stuck jobs (Stuck.tsx), at the top of Sorunlar with "Tekrar dene". */
   stuck?: readonly { job: JobLine; minutes: number }[];
+  /** How many jobs the service counts stuck here (GET /api/queues `stuck`), mine and others'. */
+  stuckTotal?: number | undefined;
   /** The tab, when the strip chooses it (a press on a count opens its list). */
   tab?: DeckTab;
   onTab?: (tab: DeckTab) => void;
@@ -206,7 +209,7 @@ export function Deck({
   const count: Record<DeckTab, number | null> = {
     now: working.length,
     queued: waiting.reduce((sum, w) => sum + w.n, 0),
-    stops: stuck.length > 0 ? stuck.length : null,
+    stops: Math.max(stuck.length, stuckTotal ?? 0) || null,
     teams: teams?.length ?? null,
   };
   const move = (event: KeyboardEvent) => {
@@ -292,9 +295,9 @@ export function Deck({
               ? empty(waitingWords("offline"))
               : empty("Şu an çalışan bir iş yok.", reason ? waitingWords(reason) : undefined)))}
         {tab === "stops" &&
-          (stuck.length > 0 || stops.length > 0 ? (
+          (stuck.length > 0 || (stuckTotal ?? 0) > 0 || stops.length > 0 ? (
             <>
-              <StuckList stuck={stuck} />
+              <StuckList stuck={stuck} total={stuckTotal} />
               {rows(stops, true)}
             </>
           ) : (

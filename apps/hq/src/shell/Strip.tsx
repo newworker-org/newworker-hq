@@ -15,7 +15,8 @@
 //           (its bilgi, bağ and boşluk and what waits are in the bar). Open clashes are left out: the only
 //           count of them is a page of GET /api/queue, a second queue read on every page.
 // New lines pop in (--nw-fast). Pointing grows the strip upward over the page into the deck
-// (Deck.tsx: Şimdi, Sırada, Sorunlar; --nw-panel), and never moves the page. Click pins it
+// (Deck.tsx: Şimdi, Sırada, Sorunlar; --nw-panel), and never moves the page. A press on a count opens
+// the deck and the page moves up with it (the design thread's word on PR 294). Click pins it
 // (Sabit: it takes its room, 240 px, and the page shrinks); the choice is kept in this browser. Esc
 // lets go. Under 760 px the deck is a sheet from the bar to the strip. The feed asks only while the
 // tab is in view (liveFeed.tsx).
@@ -50,9 +51,9 @@ import { useJobs } from "./jobs.js";
 import { useKeyboard } from "./keyboard.js";
 import { type LiveStep, useLiveState } from "./liveFeed.js";
 import { glide } from "./room.js";
-import { stuckJobs } from "./Stuck.js";
+import { stuckJobs, stuckNews } from "./Stuck.js";
 import { stepLine } from "./stepLine.js";
-import { type StripTeam, stripTeams, teamLabel } from "./teams.js";
+import { type StripTeam, stripTeams, TEAM_WORKERS, teamLabel } from "./teams.js";
 import { isWaitNote, useWait } from "./wait.js";
 import { waitingWords } from "./waitWords.js";
 import { useZone } from "./zone.js";
@@ -295,10 +296,15 @@ function useStripTeams(
   if (!ours) {
     if (!theirs) return { shown: [], rest: [] };
     return stripTeams(
+      // Yellow means alive: a team is working only while a step of its workers runs here now. An open
+      // job that waits its turn or is stuck leaves the sign grey, so it never says more than "N iş sürüyor".
       theirs.map((t) => ({
         key: t.key,
         name: t.name,
-        working: t.open_jobs,
+        working:
+          t.open_jobs > 0
+            ? working.filter((s) => TEAM_WORKERS[t.key]?.includes(s.worker) ?? false).length
+            : 0,
         waiting_for_person: 0,
       })),
       working,
@@ -344,6 +350,17 @@ export function Strip() {
   const wait = useWait(only, scope);
   const { running, reason } = wait;
   const grown = pinned || pointed || opened;
+  // Opened by a press, or kept Sabit, the deck takes its room and the page above moves up with it
+  // (the Map's foot: Ask field, area bar, key): nothing is left half hidden. Only a pointer resting on
+  // the strip lies over the page for a moment, and leaves it as it was.
+  const takes = pinned || opened;
+  // My job that stopped moving is news: it takes the line unless a step came after it stopped.
+  const firstStuck = stuck[0];
+  const stuckLine =
+    firstStuck !== undefined &&
+    (newest === undefined || Date.parse(newest.at) < pulse.now - firstStuck.minutes * 60_000)
+      ? stuckNews(firstStuck.job, firstStuck.minutes)
+      : undefined;
   const openTab = (next: DeckTab) => {
     const closing = grown && tab === next;
     setTab(next);
@@ -372,13 +389,13 @@ export function Strip() {
   // --nw-panel, not in one frame (room.ts).
   const deck = useRef<HTMLDivElement>(null);
   const spacer = useRef<HTMLDivElement>(null);
-  const was = useRef(pinned);
+  const was = useRef(takes);
   useLayoutEffect(() => {
     const before = was.current;
-    was.current = pinned;
-    if (before === pinned || matchMedia?.("(max-width: 759px)").matches) return;
-    glide(spacer.current, pinned ? "take" : "give", deck.current?.offsetHeight ?? 0, "y");
-  }, [pinned]);
+    was.current = takes;
+    if (before === takes || matchMedia?.("(max-width: 759px)").matches) return;
+    glide(spacer.current, takes ? "take" : "give", deck.current?.offsetHeight ?? 0, "y");
+  }, [takes]);
   useEffect(() => () => clearTimeout(rest.current), []);
 
   return (
@@ -403,7 +420,7 @@ export function Strip() {
         id={DECK_ID}
         data-grown={grown}
         className={`flex flex-col overflow-hidden border-grey-2 bg-night transition-[max-height] duration-(--nw-panel) ease-(--nw-ease) motion-reduce:transition-none max-rail:fixed max-rail:inset-x-0 max-rail:top-(--bar-h) max-rail:bottom-row max-rail:z-20 ${
-          pinned
+          takes
             ? "relative"
             : "absolute right-0 bottom-full left-0 z-20 group-data-[panel=open]/frame:right-panel"
         } ${grown ? "max-h-[calc(8*var(--spacing-row)+1px)] border-t max-rail:max-h-none" : "max-h-0"}`}
@@ -416,13 +433,14 @@ export function Strip() {
             queues={pulse.queues}
             teams={teams.rest.length > 0 ? [...teams.shown, ...teams.rest] : undefined}
             stuck={stuck}
+            stuckTotal={pulse.stuck}
             tab={tab}
             onTab={setTab}
           />
         </div>
       </div>
       <div
-        className={`flex h-row flex-none items-center gap-3 px-gutter ${pinned ? "border-t border-grey-2" : ""}`}
+        className={`flex h-row flex-none items-center gap-3 px-gutter ${takes ? "border-t border-grey-2" : ""}`}
       >
         <button
           type="button"
@@ -473,6 +491,10 @@ export function Strip() {
             <span className="text-grey-6">{waitingWords("offline")}</span>
           ) : !running && reason ? (
             <span className="text-grey-6">{waitingWords(reason)}</span>
+          ) : stuckLine ? (
+            <span key={stuckLine} data-newest="" className="min-w-0 truncate text-risk">
+              {stuckLine}
+            </span>
           ) : newest ? (
             // A new line pops in: the key is its number, so each one is a new box.
             <span

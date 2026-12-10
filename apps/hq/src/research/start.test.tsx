@@ -425,20 +425,27 @@ describe("where it opens", () => {
     await user.keyboard("b");
     const list = await screen.findByRole("list", { name: "Ekipler" });
     const rows = within(list).getAllByRole("listitem");
+    // A team with nothing a screen can start is left out: the question is which job starts.
     expect(rows.map((r) => r.querySelector("p")?.textContent)).toEqual([
       "Beyin ekibi",
-      "Toplantı",
       "Araştırma",
     ]);
     expect(rows[0]?.textContent).toContain("2 açık iş");
     expect(within(rows[0] as HTMLElement).getByRole("button", { name: "Dosya ekle" })).toBeTruthy();
-    // A starter no screen can start is not drawn.
-    expect(within(rows[1] as HTMLElement).queryByRole("button")).toBeNull();
     // Ours stands apart: the dashed edge, and the row says whose team it is.
-    const ours = rows[2] as HTMLElement;
+    const ours = rows[1] as HTMLElement;
     expect(ours.hasAttribute("data-ours")).toBe(true);
     expect(ours.className).toContain("border-dashed");
     expect(ours.textContent).toContain("newworker ekibi");
+    // While choosing, the left column holds only step 1, and "Ne olacak" draws the first starter's road.
+    const plan = document.querySelector("[data-plan]") as HTMLElement;
+    expect(plan.textContent).toContain("Geldi");
+    expect(plan.textContent).toContain("Anlaşıldı");
+    expect(screen.queryByText("Sonuç")).toBeNull();
+    // The pointer on "Araştırma turu" draws the research road instead.
+    await user.hover(within(ours).getByRole("button", { name: "Araştırma turu" }));
+    expect(plan.textContent).not.toContain("Geldi");
+    expect(plan.textContent).toContain("Taslak");
   });
 
   it("is not on our own Brain, a sector Brain or an archived Brain", async () => {

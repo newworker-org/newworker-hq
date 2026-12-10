@@ -12,12 +12,12 @@ import { type JobLine, jobName, minutesStill, tileState } from "./jobs.js";
 
 /** What "Tekrar dene" costs, said once above the list. */
 export const RETRY_NOTE =
-  "Tekrar dene: o an çalışan bir model çağrısı varsa ücreti ödenmiş olur; adım baştan çalışır.";
+  "Tekrar denerseniz adım baştan çalışır. Yarıda kalan kısmın ücreti geri gelmez.";
 
 /** What a refused press says, by the service's code. */
 export const RETRY_REFUSED: Partial<Record<FailureCode, string>> = {
   not_stuck: "Bu iş takılı değil ya da az önce yeniden denendi.",
-  held: "Şu an bu adımı bir çalışan yazıyor; biraz sonra deneyin.",
+  held: "Bu adım şu an yazılıyor ya da deneme hakkı bitti.",
   job_ended: "Bu iş bitmiş.",
 };
 
@@ -27,18 +27,22 @@ export function stuckJobs(
   now: number,
   scope: string | undefined,
 ): { job: JobLine; minutes: number }[] {
-  return jobs
-    .filter((job) => tileState(job, now) === "stuck")
-    .filter((job) => scope === undefined || job.brain?.slug === scope)
-    .map((job) => ({ job, minutes: minutesStill(job, now) ?? 0 }))
-    .sort((a, b) => b.minutes - a.minutes);
+  return (
+    jobs
+      // An upload is stopped by its files, never by "Tekrar dene" (the service answers job_ended).
+      .filter((job) => job.kind !== "upload" && tileState(job, now) === "stuck")
+      .filter((job) => scope === undefined || job.brain?.slug === scope)
+      .map((job) => ({ job, minutes: minutesStill(job, now) ?? 0 }))
+      .sort((a, b) => b.minutes - a.minutes)
+  );
 }
 
 function StuckRow({ job, minutes }: { job: JobLine; minutes: number }) {
   const client = useQueryClient();
   const retry = useMutation({
     mutationFn: () => api.retryJob(job.id),
-    onSuccess: () => {
+    // Asked again after a refusal too: the job may have moved or ended meanwhile.
+    onSettled: () => {
       void client.invalidateQueries({ queryKey: ["jobs"] });
       void client.invalidateQueries({ queryKey: ["queues"] });
     },
@@ -64,16 +68,38 @@ function StuckRow({ job, minutes }: { job: JobLine; minutes: number }) {
   );
 }
 
-export function StuckList({ stuck }: { stuck: readonly { job: JobLine; minutes: number }[] }) {
-  if (stuck.length === 0) return null;
+/** "Araştırma takıldı · 42 dk": the strip's news line while one of my jobs is stuck. */
+export const stuckNews = (job: JobLine, minutes: number) =>
+  `${jobName(job)} takıldı · ${minutes} dk`;
+
+/**
+ * My stuck jobs with "Tekrar dene". `total` is how many the service counts stuck here (CA2); the ones
+ * beyond mine are someone else's and are only counted, so the strip's number and this list agree.
+ */
+export function StuckList({
+  stuck,
+  total,
+}: {
+  stuck: readonly { job: JobLine; minutes: number }[];
+  total?: number | undefined;
+}) {
+  const others = Math.max(0, (total ?? 0) - stuck.length);
+  if (stuck.length === 0 && others === 0) return null;
   return (
     <div>
-      <p className="px-gutter py-1 text-grey-5">{RETRY_NOTE}</p>
-      <ol aria-label="Takılan işler" className="grid">
-        {stuck.map(({ job, minutes }) => (
-          <StuckRow key={job.id} job={job} minutes={minutes} />
-        ))}
-      </ol>
+      {stuck.length > 0 && <p className="px-gutter py-1 text-grey-5">{RETRY_NOTE}</p>}
+      {stuck.length > 0 && (
+        <ol aria-label="Takılan işler" className="grid">
+          {stuck.map(({ job, minutes }) => (
+            <StuckRow key={job.id} job={job} minutes={minutes} />
+          ))}
+        </ol>
+      )}
+      {others > 0 && (
+        <p className="border-b border-grey-2 px-gutter py-1 text-grey-5">
+          {others} iş daha takıldı; bu liste yalnız sizin işlerinizi gösterir.
+        </p>
+      )}
     </div>
   );
 }
