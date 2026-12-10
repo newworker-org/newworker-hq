@@ -278,8 +278,9 @@ describe("the rail", () => {
   });
 
   it("Sabit takes its room (220 px), is kept in this browser, and the chevron lets it go", async () => {
-    const { user } = open(OWN, signedIn);
-    await headingIs("Örnek Şirket");
+    const { user } = open("/live", signedIn);
+    // At the HQ: no Brain, so the bar has no Sabitle of its own.
+    await headingIs("Geçmiş");
     await user.click(screen.getByRole("button", { name: "Genişlet" }));
     expect(screen.getByRole("button", { name: "Sabitle" }).className).not.toMatch(/\b(num|lbl)\b/);
     await user.click(screen.getByRole("button", { name: "Sabitle" }));
@@ -300,8 +301,9 @@ describe("the rail", () => {
   });
 
   it("pinned, it gives the page its room: the frame says so (and index.css makes it 220 px); slim, it says nothing", async () => {
-    const { user } = open(OWN, signedIn);
-    await headingIs("Örnek Şirket");
+    const { user } = open("/live", signedIn);
+    // At the HQ: no Brain, so the bar has no Sabitle of its own.
+    await headingIs("Geçmiş");
     const frame = () => document.querySelector("[data-panel]") as HTMLElement;
     expect(frame().hasAttribute("data-rail-pinned")).toBe(false);
     await user.click(screen.getByRole("button", { name: "Genişlet" }));

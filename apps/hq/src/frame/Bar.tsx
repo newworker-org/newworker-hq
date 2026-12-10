@@ -145,11 +145,7 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
         <div className="contents max-rail:order-last max-rail:flex max-rail:h-9 max-rail:w-full max-rail:items-center max-rail:gap-3">
           {brain && scope.type === "brain" && (
             <div className="flex h-bar flex-none items-center max-rail:h-9">
-              <BrainBits
-                brain={brain}
-                their={view === "their"}
-                pin={kind === "own" ? undefined : <PinButton brain={brain} />}
-              />
+              <BrainBits brain={brain} their={view === "their"} pin={<PinButton brain={brain} />} />
             </div>
           )}
           <div className="flex h-bar min-w-0 flex-1 justify-start bar:justify-center max-rail:h-9">
@@ -189,7 +185,7 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
           {brain && scope.type === "brain" && (
             <div className="flex items-center gap-3 px-4 pb-3">
               <BrainBits brain={brain} their={view === "their"} menu />
-              {kind !== "own" && <PinButton brain={brain} />}
+              <PinButton brain={brain} />
             </div>
           )}
           {/* From 760 px the rail is a column of its own. */}

@@ -131,6 +131,18 @@ describe("the tabs follow the scope", () => {
     expect(router.state.location.pathname).toBe("/today");
   });
 
+  it("from deep inside a Brain (a report) one press on HQ lands on the HQ's Bugün", async () => {
+    const { user, router } = open("/brains/ornek-tekstil/reports", replies);
+    await waitFor(() =>
+      expect(banner().getByRole("link", { name: "Raporlar" }).getAttribute("aria-current")).toBe(
+        "page",
+      ),
+    );
+    await user.click(banner().getByRole("link", { name: "HQ" }));
+    await headingIs("Sizi bekleyen iş yok.");
+    expect(router.state.location.pathname).toBe("/today");
+  });
+
   it.each([
     ["/", "/today"],
     ["/map", OWN],
