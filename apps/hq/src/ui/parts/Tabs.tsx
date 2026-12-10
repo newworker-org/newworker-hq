@@ -61,6 +61,7 @@ export function Tabs({
       </Base.Root>
       {rest.length > 0 && (
         <Menu
+          small
           label="Daha"
           items={rest.map((item) => ({
             label: item.label,

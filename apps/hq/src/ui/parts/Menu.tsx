@@ -45,8 +45,11 @@ export function Menu({
   label,
   items,
   dots = false,
+  small = false,
   force,
 }: {
+  /** S 24: in bars, rows and tab rows. */
+  small?: boolean;
   /** The trigger's word ("Daha"), or the name read out for "…". */
   label: string;
   items: MenuItem[];
@@ -68,7 +71,7 @@ export function Menu({
         {...stateAttrs("rest", force)}
         aria-label={dots ? label : undefined}
         onPointerDown={press.onPointerDown}
-        className={`${trigger} ${dots ? "w-8 justify-center border-transparent px-0" : ""}`}
+        className={`${trigger} ${small ? "h-6" : ""} ${dots ? `${small ? "w-6" : "w-8"} justify-center border-transparent px-0` : ""}`}
       >
         {dots ? "…" : label}
         {!dots && <Icon name="down" size={14} />}

@@ -94,7 +94,8 @@ function SampleButton({
         keys={kind === "icon" ? "Esc" : undefined}
         force={force}
         loading={loading}
-        done={done ?? (kind === "icon" ? undefined : "Kaydedildi")}
+        done={done}
+        reserve={kind === "icon" ? undefined : "Kaydedildi"}
         onPress={() => {
           if (dangerous) return setAsking(true);
           setLoading(true);

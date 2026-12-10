@@ -41,6 +41,8 @@ export type ButtonProps = {
   error?: string;
   /** The result word, shown in place of the label for 2 s ("Kaydedildi"). */
   done?: string;
+  /** The result word it may show later: the button is as wide as it from the start. */
+  reserve?: string;
   force?: State;
   type?: "button" | "submit";
   className?: string;
@@ -57,6 +59,7 @@ export function Button({
   waitLine = "Sunucu bekleniyor",
   error,
   done,
+  reserve,
   force,
   type = "button",
   className = "",
@@ -108,12 +111,12 @@ export function Button({
             {icon && <Icon name={icon} />}
             {label}
           </span>
-          {done !== undefined || shownDone ? (
+          {reserve !== undefined || shownDone ? (
             <span
               aria-live="polite"
               className={`col-start-1 row-start-1 ${shownDone ? "" : "invisible"} ${kind === "main" ? "text-grey-3" : "text-grey-5"}`}
             >
-              {shownDone ?? done}
+              {shownDone ?? reserve}
             </span>
           ) : null}
         </>

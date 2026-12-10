@@ -45,7 +45,7 @@ export function Sheet({
     >
       <header className="relative flex h-12 flex-none items-center gap-2 border-b border-grey-2 px-3">
         {onBack && (
-          <Button kind="icon" size="S" icon="back" label="Geri" keys="Alt+←" onPress={onBack} />
+          <Button kind="icon" size="S" icon="back" label="Geri" onPress={onBack} />
         )}
         <div className="min-w-0 flex-1">
           <p className="lbl text-grey-5">{kind}</p>
