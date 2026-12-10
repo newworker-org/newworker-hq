@@ -104,7 +104,7 @@ describe("the strip", () => {
     const list = within(await screen.findByRole("list", { name: "İşlerim" }));
     expect(list.getAllByRole("link")).toHaveLength(6);
     expect(list.getByRole("link", { name: "25 iş daha" })).toBeTruthy();
-    const first = list.getByRole("link", { name: "Örnek İş 0: Takıldı · 14 dk" });
+    const first = list.getByRole("link", { name: "Araştırma · Örnek İş 0: Takıldı · 14 dk" });
     expect(first.querySelector(".text-risk")?.textContent).toBe("14");
   });
 

@@ -595,7 +595,7 @@ export function BrainMapView({ map: whole, view, end }: Props) {
                 setOpen(i);
                 setFilter(i);
               }}
-              className={`group flex h-6 w-full cursor-pointer flex-wrap items-baseline overflow-hidden border-t-[3px] pt-2 text-left text-num leading-4 text-grey-5 transition-colors data-[dim]:border-grey-3 ${pick(AREA_BORDER, a.colour)}`}
+              className={`group flex h-7 w-full cursor-pointer flex-wrap items-baseline overflow-hidden border-t-[3px] pt-2 text-left text-num leading-4 text-grey-5 transition-colors data-[dim]:border-grey-3 ${pick(AREA_BORDER, a.colour)}`}
             >
               {/* Whole or absent (M7): an empty first item holds the shown line, so a figure with no
                   room wraps away to the hidden second line instead of standing there cut. */}

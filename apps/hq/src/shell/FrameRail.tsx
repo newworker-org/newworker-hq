@@ -1,8 +1,9 @@
 // The rail (left): the person's own quick reach, the same inside every Brain. Slim at 48 px: the
 // teams by their two-letter mark, then the person's pins by a mark shape for each kind. When the
 // pointer rests on it (200 ms) it opens to 220 px with each name, what the team is doing now and
-// what waits: it slides over the page and moves nothing, and leaves 300 ms after the pointer does.
-// Sabit keeps it at 220 px and the page gives it room (320 ms); the choice is kept in this browser.
+// what waits. Open, it pushes the page (the design thread: nothing may sit half hidden under it), and
+// it leaves 300 ms after the pointer does. Sabit (the pin icon) keeps it at 220 px; the choice is kept in
+// this browser. On top: the starters (Sor, Ekle, İş ver) and my jobs (shell/jobs.ts).
 // Keyboard (focus by keyboard inside opens it and keeps it open; a press that left focus behind does not) and touch (the chevron) reach it too. Under 760 px there is no
 // rail column: the same list is in the menu of the bar (RailList is used there as well).
 
@@ -12,7 +13,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { meQuery, teamsQuery } from "../api/queries.js";
 import { BUILT } from "../frame/built.js";
 import { Icon } from "./icons.js";
-import { jobTiles, type Tile, useJobs } from "./jobs.js";
+import { jobName, jobTiles, type Tile, useJobs } from "./jobs.js";
 import { useHandled, useKeyboard } from "./keyboard.js";
 import { usePanel } from "./panel.js";
 import { type Pin, type PinKind, usePins } from "./pins.js";
@@ -214,13 +215,13 @@ export function Starters({ wide }: { wide: boolean }) {
     } else panel.open("conversation", { text: "" });
   };
   const starters = [
-    { id: "ask", word: "Sor", label: "Sor", mark: ",", run: ask, shown: true },
+    { id: "ask", word: "Sor", label: "Sor", icon: "ask" as const, run: ask, shown: true },
     {
       id: "add",
       word: "Ekle",
       // The page keeps its own "Ekle" button; this one says where it adds, so the two never share a name.
       label: "Beyne ekle",
-      mark: "+",
+      icon: "plus" as const,
       run: () => keyboard.run("add"),
       shown: canAdd,
     },
@@ -228,7 +229,7 @@ export function Starters({ wide }: { wide: boolean }) {
       id: "send-agent",
       word: "İş ver",
       label: "İş ver",
-      mark: "→",
+      icon: "go" as const,
       run: () => keyboard.run("send-agent"),
       shown: canSend,
     },
@@ -241,11 +242,12 @@ export function Starters({ wide }: { wide: boolean }) {
             type="button"
             data-starter={s.id}
             aria-label={s.label}
+            title={wide ? undefined : s.word}
             onClick={s.run}
             className={row}
           >
-            <span aria-hidden="true" className={`${box} num font-medium`}>
-              {s.mark}
+            <span aria-hidden="true" className={`${box} text-paper`}>
+              <Icon name={s.icon} />
             </span>
             <span className={`min-w-0 flex-1 truncate font-medium ${wide ? "" : "sr-only"}`}>
               {s.word}
@@ -257,11 +259,32 @@ export function Starters({ wide }: { wide: boolean }) {
   );
 }
 
+/** The slim square of a running or finished job shows its kind; stuck and waiting show their state. */
+const KIND_ICON: Record<Tile["job"]["kind"], Parameters<typeof Icon>[0]["name"]> = {
+  research: "find",
+  move: "go",
+  manual: "check",
+  intake: "copy",
+  ask: "ask",
+  test: "flag",
+  summary: "info",
+  check: "check",
+  match: "copy",
+  exam: "flag",
+  upload: "plus",
+};
+
 /** What a job tile says under its name: stuck minutes first, then who it waits for, then progress. */
 export function tileLine(tile: Tile): string {
   if (tile.state === "stuck") return `Takıldı · ${tile.minutes ?? 0} dk`;
-  if (tile.state === "person") return "Seni bekliyor";
-  if (tile.state === "done") return tile.job.state === "done" ? "Bitti" : "Durdu";
+  if (tile.state === "person") return "Sizi bekliyor";
+  if (tile.state === "done")
+    return tile.job.state === "done"
+      ? "Bitti"
+      : tile.job.state === "failed"
+        ? "Hata verdi"
+        : "Durdu";
+  if (tile.job.state === "queued") return "Sırada";
   const at = tile.job.at;
   return at && at.total > 0 ? `Çalışıyor · ${at.done}/${at.total}` : "Çalışıyor";
 }
@@ -290,12 +313,20 @@ export function MyJobs({ wide }: { wide: boolean }) {
     >
       {tiles.map((tile) => {
         const line = tileLine(tile);
-        const name = tile.job.brain?.name ?? tile.job.worker;
+        const name = jobName(tile.job);
+        const { brain, result } = tile.job;
+        // A finished upload opens its drop; anything else opens its Brain (a report or output has no
+        // page of its own yet), or Geçmiş when it has no Brain.
+        const to =
+          brain && result?.kind === "batch"
+            ? { to: "/brains/$slug/uploads/$batch", params: { slug: brain.slug, batch: result.id } }
+            : brain
+              ? { to: "/brains/$slug", params: { slug: brain.slug } }
+              : { to: "/live" };
         return (
-          <li key={tile.job.id} data-job={tile.state}>
+          <li key={tile.job.id} data-job={tile.state} data-kind={tile.job.kind}>
             <Link
-              to={tile.job.brain ? "/brains/$slug" : "/live"}
-              params={tile.job.brain ? { slug: tile.job.brain.slug } : undefined}
+              {...(to as { to: "/live" })}
               aria-label={`${name}: ${line}`}
               onClick={() =>
                 tile.state === "done" && setOpened((was) => new Set(was).add(tile.job.id))
@@ -306,11 +337,11 @@ export function MyJobs({ wide }: { wide: boolean }) {
                 {tile.state === "stuck" ? (
                   <b className="num text-lbl font-medium text-risk">{tile.minutes}</b>
                 ) : tile.state === "person" ? (
-                  <i className="block size-2.5 bg-paper" />
-                ) : tile.state === "running" ? (
-                  <i className="block size-2.5 border border-grey-6" />
+                  <i className="block size-2.5 bg-yellow" />
                 ) : (
-                  <i className="block h-0.5 w-3.5 bg-grey-4" />
+                  <span className={tile.state === "done" ? "text-grey-4" : "text-grey-6"}>
+                    <Icon name={KIND_ICON[tile.job.kind]} />
+                  </span>
                 )}
               </span>
               <span className={`min-w-0 flex-1 ${wide ? "" : "sr-only"}`}>
@@ -425,7 +456,7 @@ export function FrameRail({ children }: { children?: ReactNode }) {
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) later(false, LEAVE_MS);
       }}
-      className={`relative z-20 hidden flex-none transition-[width] duration-(--nw-panel) ease-(--nw-ease) motion-reduce:transition-none rail:block ${pinned ? "w-[220px]" : "w-12"}`}
+      className={`relative z-20 hidden flex-none transition-[width] duration-(--nw-panel) ease-(--nw-ease) motion-reduce:transition-none rail:block ${wide ? "w-[220px]" : "w-12"}`}
     >
       {/* The panel is as wide as the rail's state; a peek is wider than its place and lies over the page. */}
       <div
@@ -460,11 +491,13 @@ export function FrameRail({ children }: { children?: ReactNode }) {
           {wide && (
             <button
               type="button"
+              aria-label={pinned ? "Sabit" : "Sabitle"}
+              title={pinned ? "Açık kalıyor" : "Açık tut"}
               aria-pressed={pinned}
               onClick={() => writePinned(!pinned)}
-              className="h-8 cursor-pointer px-2 text-grey-5 hover:bg-grey-2 hover:text-paper aria-pressed:text-paper"
+              className="grid size-8 cursor-pointer place-items-center text-grey-5 hover:bg-grey-2 hover:text-paper aria-pressed:text-paper"
             >
-              {pinned ? "Sabit" : "Sabitle"}
+              <Icon name="pin" filled={pinned} />
             </button>
           )}
         </div>

@@ -34,8 +34,32 @@ export function minutesStill(job: JobLine, now: number): number | null {
 export function tileState(job: JobLine, now: number): TileState {
   if (job.state === "person") return "person";
   if (job.state === "done" || job.state === "failed" || job.state === "stopped") return "done";
+  // Queued is waiting its turn, not stuck.
+  if (job.state === "queued") return "running";
   const still = minutesStill(job, now);
   return still !== null && still >= STUCK_MINUTES ? "stuck" : "running";
+}
+
+/** What a job is, in a word, by its kind. */
+export const KIND_WORD: Record<JobLine["kind"], string> = {
+  research: "Araştırma",
+  move: "Aşama",
+  manual: "Elle iş",
+  intake: "Okuma",
+  ask: "Soru",
+  test: "Deneme",
+  summary: "Özet",
+  check: "Kontrol",
+  match: "Eşleştirme",
+  exam: "Sınav",
+  upload: "Ekle",
+};
+
+/** Line 1 of a tile: the job, then its Brain ("Araştırma · Örnek Tekstil", "Ekle · 3 dosya · Örnek Gıda"). */
+export function jobName(job: JobLine): string {
+  const what =
+    job.kind === "upload" && job.upload ? `Ekle · ${job.upload.files} dosya` : KIND_WORD[job.kind];
+  return job.brain ? `${what} · ${job.brain.name}` : what;
 }
 
 export type Tile = { job: JobLine; state: TileState; minutes: number | null };
@@ -48,11 +72,12 @@ export function jobTiles(
   me?: string,
 ): { tiles: Tile[]; more: number } {
   const all = jobs
-    // Mine, and any job that waits for a person. Work an agent started by itself enters only then.
-    .filter(
-      (job) =>
-        job.state === "person" ||
-        (job.started_by !== null && (me === undefined || job.started_by.id === me)),
+    // Mine; and work an agent started by itself, only when it waits for a person. Someone else's job
+    // waiting for them is theirs.
+    .filter((job) =>
+      job.started_by === null
+        ? job.state === "person"
+        : me === undefined || job.started_by.id === me,
     )
     .map((job) => ({ job, state: tileState(job, now), minutes: minutesStill(job, now) }))
     // A finished tile leaves once opened, or after a day.
@@ -64,6 +89,9 @@ export function jobTiles(
     .sort(
       (a, b) =>
         ORDER[a.state] - ORDER[b.state] ||
+        // The longest stuck first.
+        (b.minutes ?? 0) * Number(b.state === "stuck") -
+          (a.minutes ?? 0) * Number(a.state === "stuck") ||
         Date.parse(b.job.started_at) - Date.parse(a.job.started_at),
     );
   return { tiles: all.slice(0, MAX_TILES), more: Math.max(0, all.length - MAX_TILES) };
