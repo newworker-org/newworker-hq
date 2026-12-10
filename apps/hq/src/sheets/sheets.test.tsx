@@ -10,6 +10,7 @@ import { place } from "../map/place.js";
 import { sampleMap } from "../map/sample.js";
 import { brain } from "../test/fixtures.js";
 import { later, open, type Replies, signedIn } from "../test/open.js";
+import { runs } from "./run.js";
 
 const drawn = vi.hoisted(() => ({ events: null as MapEvents | null }));
 vi.mock("../map/BrainMap.js", () => ({
@@ -191,7 +192,7 @@ describe("Aç and the thing sheet", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(within(side()).getByText(BODY)).toBeTruthy();
     // Geri: the bilgi, then the thing
-    await page.user.click(within(side()).getByRole("button", { name: /Örnek Kimya/ }));
+    await page.user.click(within(side()).getByRole("button", { name: /^Geri: / }));
     expect(await within(panel).findByText("Örnek bilgi 1")).toBeTruthy();
   });
 
@@ -1138,6 +1139,45 @@ describe("the report links of the thing sheet", () => {
     expect(within(side()).getByText(/Şirket ·/)).toBeTruthy();
   });
 
+  it("never says less than the topic's card: three numbers, the whole lead and the ties before the facts", async () => {
+    const long = `${"Örnek Kimya'nın dört deposu var ve hepsi Marmara'da. ".repeat(6)}Son cümle burada.`;
+    await openThing({
+      [`${base}/things/${kimya.id}`]: [
+        200,
+        thing([ref(1), ref(2)], {
+          report: { ...view, body: { ...view.body, lead: { text: long, claims: [] } } },
+          ties: [
+            {
+              claim_id: TIE,
+              relation: "tedarikçisi",
+              other: { id: uuid(4243), name: "Örnek Gıda" },
+            },
+          ],
+          open_questions: [
+            { question_code: "M1", label: "Örnek soru bir?" },
+            { question_code: "M2", label: "Örnek soru iki?" },
+          ],
+        }),
+      ],
+    });
+    const panel = side();
+    const numbers = (await within(panel).findByText(/\d bilgi$/)).closest("p") as HTMLElement;
+    expect(numbers.textContent).toContain("1 bağ");
+    expect(numbers.textContent).toContain("2 açık soru");
+    // The whole lead, its last words too: nothing is cut behind a "more".
+    expect(within(panel).getByText(/Son cümle burada\.$/)).toBeTruthy();
+    // The ties come before the facts and the queue.
+    const tie = within(panel).getByRole("button", { name: /Örnek Gıda/ });
+    const queue = within(panel).getByRole("button", { name: "Taslakları sırayla bak · 2" });
+    const firstFact = within(panel).getByRole("button", { name: /Örnek bilgi 1/ });
+    expect(tie.compareDocumentPosition(queue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      queue.compareDocumentPosition(firstFact) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Each fact's square says its trust on hover.
+    expect(firstFact.querySelector("[title]")?.getAttribute("title")).toBe("Onaysız");
+  });
+
   it("without a report: Rapor sayfası goes to the same page", async () => {
     await openThing({ [`${base}/things/${kimya.id}`]: [200, thing([])] });
     const link = await within(side()).findByRole("link", { name: "Rapor sayfası" });
@@ -1267,5 +1307,106 @@ describe("the sheet in its new order (W5.1)", () => {
     await page.user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(within(side()).getByText("Örnek Kimya bilgisi 2.")).toBeTruthy();
+  });
+});
+
+describe("Sırayla bak (W5.2)", () => {
+  // Ten drafts and two checked facts of one topic: the queue walks the drafts only, in the sheet's order.
+  const rows = [
+    ...Array.from({ length: 10 }, (_, i) => ({ ...ref(i + 1), id: uuid(9100 + i + 1) })),
+    { ...ref(11, "fact", "Örnek denetlenmiş 11", "checked"), id: uuid(9111) },
+    { ...ref(12, "fact", "Örnek denetlenmiş 12", "checked"), id: uuid(9112) },
+  ];
+  const fact = (n: number) =>
+    claim({
+      id: uuid(9100 + n),
+      trust: n > 10 ? "checked" : "draft",
+      body: `Örnek Kimya taslağı ${n}.`,
+      about: { id: kimya.id, name: "Örnek Kimya" },
+    });
+  async function openQueue() {
+    const replies: Replies = {
+      [`${base}/things/${kimya.id}`]: [200, thing(rows)],
+      [`${base}/records/${RECORD}`]: [200, record],
+    };
+    for (let n = 1; n <= 12; n++) replies[`${base}/claims/${uuid(9100 + n)}`] = [200, fact(n)];
+    const page = await openThing(replies);
+    const start = await within(side()).findByRole("button", {
+      name: "Taslakları sırayla bak · 10",
+    });
+    start.focus();
+    await page.user.keyboard("{Enter}");
+    await within(side()).findByText("Örnek Kimya taslağı 1.");
+    return page;
+  }
+  afterEach(() => runs.reset());
+
+  it("walks ten drafts with the keyboard alone, shows the place, and returns to the topic past the last", async () => {
+    const page = await openQueue();
+    expect(within(side()).getByRole("navigation", { name: "Sırayla bak: 1 / 10" })).toBeTruthy();
+    expect(within(side()).getByText("Sıra 1 / 10")).toBeTruthy();
+    for (let n = 2; n <= 10; n++) {
+      await page.user.keyboard("{ArrowRight}");
+      expect(await within(side()).findByText(`Örnek Kimya taslağı ${n}.`)).toBeTruthy();
+      expect(within(side()).getByText(`Sıra ${n} / 10`)).toBeTruthy();
+    }
+    await page.user.keyboard("{ArrowLeft}");
+    expect(await within(side()).findByText("Sıra 9 / 10")).toBeTruthy();
+    await page.user.keyboard("{ArrowRight}{ArrowRight}");
+    // Past the last draft: back on the topic's sheet, and the checked facts were never in the queue.
+    expect(
+      await within(side()).findByRole("button", { name: "Taslakları sırayla bak · 10" }),
+    ).toBeTruthy();
+    expect(runs.get()).toBeNull();
+  });
+
+  it("Esc leaves the queue for the topic's sheet and keeps the side panel open", async () => {
+    const page = await openQueue();
+    await page.user.keyboard("{ArrowRight}");
+    await within(side()).findByText("Sıra 2 / 10");
+    await page.user.keyboard("{Escape}");
+    expect(
+      await within(side()).findByRole("button", { name: "Taslakları sırayla bak · 10" }),
+    ).toBeTruthy();
+    expect(runs.get()).toBeNull();
+  });
+
+  it("Sıradan çık does the same", async () => {
+    const page = await openQueue();
+    await page.user.click(within(side()).getByRole("button", { name: "Sıradan çık" }));
+    expect(
+      await within(side()).findByRole("button", { name: "Taslakları sırayla bak · 10" }),
+    ).toBeTruthy();
+  });
+
+  it("Kapat ends the queue: Esc and the arrows then leave the closed panel closed", async () => {
+    const page = await openQueue();
+    await page.user.click(within(side()).getByRole("button", { name: "Paneli kapat" }));
+    expect(runs.get()).toBeNull();
+    (document.activeElement as HTMLElement | null)?.blur();
+    await page.user.keyboard("{Escape}{ArrowRight}");
+    const aside = document.querySelector('aside[aria-label="Yan panel"]');
+    expect(aside?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("back to the topic by the back line ends the queue: a draft opened from the list is a plain visit", async () => {
+    const page = await openQueue();
+    await page.user.keyboard("{ArrowRight}");
+    await within(side()).findByText("Sıra 2 / 10");
+    // The back line first holds the first draft (a plain visit now: no place shown), then the topic.
+    await page.user.click(within(side()).getByRole("button", { name: /^Geri: / }));
+    await within(side()).findByText("Örnek Kimya taslağı 1.");
+    expect(within(side()).queryByText(/^Sıra \d/)).toBeNull();
+    await page.user.click(within(side()).getByRole("button", { name: /^Geri: / }));
+    await page.user.click(await within(side()).findByRole("button", { name: /Örnek bilgi 4/ }));
+    await within(side()).findByText("Örnek Kimya taslağı 4.");
+    expect(runs.get()).toBeNull();
+    expect(within(side()).queryByText(/^Sıra \d/)).toBeNull();
+  });
+
+  it("a topic with no draft offers no queue", async () => {
+    await openThing({ [`${base}/things/${kimya.id}`]: [200, thing(rows.slice(10))] });
+    await within(side()).findByText("Örnek denetlenmiş 11");
+    expect(within(side()).queryByRole("button", { name: /sırayla bak/ })).toBeNull();
   });
 });
