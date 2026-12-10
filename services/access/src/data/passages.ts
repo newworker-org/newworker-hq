@@ -422,8 +422,13 @@ async function indexMeaning(
   efSearch: number = INDEX_EF_SEARCH,
 ): Promise<string[][]> {
   // For this transaction only (like the Brain). Strict order: the mix reads ranks.
+  // The literal '[0]'::halfvec is read while the statement is parsed, so pgvector's library is loaded before
+  // set_config runs. Without it, on a connection that has not loaded the library yet, hnsw.* is only a placeholder
+  // here, and when the library loads later in the transaction the server took the local value as the setting's
+  // default for the rest of the connection (seen in CI, 10 Dec 2026: "strict_order", source default, on the next
+  // piece of work). Test 6 of test/db/meaning-index.test.ts holds this.
   await tx.query(
-    `select set_config('hnsw.iterative_scan', 'strict_order', true),
+    `select '[0]'::halfvec is not null as loaded, set_config('hnsw.iterative_scan', 'strict_order', true),
             set_config('hnsw.ef_search', $1, true), set_config('hnsw.max_scan_tuples', $2, true)`,
     [String(Math.min(INDEX_EF_SEARCH_MAX, Math.max(efSearch, depth))), String(maxScanTuples)],
   );
