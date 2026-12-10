@@ -120,7 +120,7 @@ describe("Brains", () => {
     expect(dan[7]).toBe("—");
   });
 
-  it("writes our own row with the same columns and counts its waiting in the totals", async () => {
+  it("writes our own row with the same columns, and leaves it out of the counts as the status line does", async () => {
     open("/brains", {
       ...signedIn,
       "GET /api/brains": [
@@ -138,8 +138,9 @@ describe("Brains", () => {
     expect(own[1]).toBe("Kendi Beynimiz");
     expect(own[4]).toBe("5");
     expect(own[7]).toBe("2 karar");
-    // Two Brains wait for me: ours and Enerji.
-    expect(screen.getByRole("button", { name: "Beni bekleyen · 2" })).toBeTruthy();
+    // Ours waits too, but the button counts the companies, as the status line and "N / M" do.
+    expect(screen.getByRole("button", { name: "Beni bekleyen · 1" })).toBeTruthy();
+    expect(screen.getByText(/1 tanesi kararınızı bekliyor/)).toBeTruthy();
   });
 
   it("counts the Brains in each phase and says how many decisions wait", async () => {

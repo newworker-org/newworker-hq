@@ -381,7 +381,7 @@ export function Brains() {
               by={by}
               setBy={setBy}
               sectors={sectorsOf(others)}
-              waitingBrains={everyone.filter((b) => waitingOf(b) > 0).length}
+              waitingBrains={others.filter((b) => waitingOf(b) > 0).length}
               showWaiting={showWaiting}
             />
             {shown.length === 0 ? (
