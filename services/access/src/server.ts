@@ -18,6 +18,7 @@ import { readModelSettings, readSettings, SettingsError } from "./settings.js";
 import { readStuckMinutes, readTeams } from "./teams-file.js";
 import { askRunnerFromEnv } from "./work/ask-runner.js";
 import { readResearchConfig } from "./work/research-config.js";
+import { readThingsConfig } from "./work/things-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
 
@@ -62,6 +63,9 @@ const platform = nodePlatform({
 
 // The plan line (task R3.2): how many questions each depth asks, from config/research.yaml.
 platform.research = readResearchConfig();
+
+// Which things get a ball on the Map (page 8 part 3, T8-4), from config/things.yaml.
+platform.things = readThingsConfig();
 
 // Kurallar (plan 4, K.1): the house values of config/, given as plain rules.
 platform.houseRules = readHouseRules();

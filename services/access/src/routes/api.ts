@@ -56,11 +56,13 @@ import {
   seenBody,
   seenReply,
   signOutReply,
+  sinceYesterdayReply,
   slug as slugShape,
   startersReply,
   stepsReply,
   storageLevel,
   storageReply,
+  suggestionsReply,
   TEAM_KEY,
   taskStarted,
   teamJobsReply,
@@ -94,7 +96,7 @@ import { withTurnRetry } from "../data/turn-retry.js";
 import { settledOf, viewOf } from "../data/uploads.js";
 import { identify } from "../identity/door.js";
 import { identitySearch } from "../identity/search.js";
-import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
+import { brainMonthOf, MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import { usdToAtto } from "../model/price.js";
 import { underNeverLoadNames } from "../never-load.js";
 import { type Platform, WrongLength } from "../platform/types.js";
@@ -105,6 +107,7 @@ import { type TeamStep, teamOfBrain } from "../teams.js";
 import { readLoopCard } from "../work/card.js";
 import { archiveRoutes } from "./archive.js";
 import { changeRoutes } from "./changes.js";
+import { historyRoutes } from "./history.js";
 import { jobRoutes, jobView } from "./jobs.js";
 import { linkRoutes } from "./links.js";
 import { lookRoutes, lookStep } from "./looks.js";
@@ -347,15 +350,24 @@ export function apiRoutes(
     c.json(todayReply.parse(await data.stepsToday(platform.clock.now()))),
   );
 
+  // Contract list 7, line 1: Dünden beri. The Geçmiş lines since yesterday 00:00 Istanbul, per Brain. No money.
+  api.get("/live/since-yesterday", async (c) =>
+    c.json(sinceYesterdayReply.parse(await data.sinceYesterday(platform.clock.now()))),
+  );
+
   // The month's money for the top bar, in the window the money wrapper counts its caps in.
   api.get("/month", async (c) => {
-    const window = monthWindow(platform.clock.now());
+    const now = platform.clock.now();
+    const window = monthWindow(now);
     const { spentUsd, capUsd } = await data.monthMoney(window);
+    // Contract list 7, line 3: today's spend, only for a role that sees money.
+    const money = moneyOf(c);
     return c.json(
       monthReply.parse({
         month: window.from.toISOString().slice(0, 7),
         spent_usd: Number(spentUsd),
         cap_usd: capUsd === null ? null : Number(capUsd),
+        today_usd: money ? Number(await data.spentToday(now)) : null,
       }),
     );
   });
@@ -625,7 +637,11 @@ export function apiRoutes(
     const slug = slugOf(c);
     const query = mapQuery.safeParse(c.req.query());
     if (!query.success) return c.json({ error: "bad_request" }, 400);
-    const map = slug === null ? null : await data.brainMap(slug, query.data.per_area, hideOf(c));
+    // Only subgroups get a ball (config/things.yaml, page 8 part 3). No file loaded: every thing, as before T8-4.
+    const map =
+      slug === null
+        ? null
+        : await data.brainMap(slug, query.data.per_area, hideOf(c), platform.things?.subgroupAt);
     if (map === null) return notFound(c);
     return c.json(mapReply.parse(map));
   });
@@ -648,6 +664,7 @@ export function apiRoutes(
   api.route("/", sheetRoutes(platform, data));
   api.route("/", reportRoutes(platform, data));
   api.route("/", changeRoutes(platform, data));
+  api.route("/", historyRoutes(data));
   api.route("/", linkRoutes(platform, data));
   // ---------- Phases (api.md, "Phases"; migration 0019) ----------
   api.get("/brains/:slug/phase", async (c) => {
@@ -1328,6 +1345,20 @@ export function apiRoutes(
         questions: read.questions,
       }),
     );
+  });
+
+  // Contract list 7, line 2: Önerilen. Founders and engineers only (each line carries a cost); read only.
+  api.get("/suggestions", async (c) => {
+    if (!moneyOf(c)) return c.json({ error: "not_allowed" }, 403);
+    const config = platform.research;
+    if (!config) return c.json({ error: "research_down" }, 503);
+    const now = platform.clock.now();
+    const lines = await data.suggestions({
+      now,
+      month: brainMonthOf(now, platform.monthZone ?? "UTC"),
+      settings: config.suggestions,
+    });
+    return c.json(suggestionsReply.parse({ lines }));
   });
 
   api.get("/brains/:slug/research", async (c) => {

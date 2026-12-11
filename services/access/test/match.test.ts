@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   fold,
+  legalForm,
   type MatchInput,
   type MatchThing,
   nameIndex,
@@ -377,5 +378,63 @@ describe("planning matches", () => {
     const b = thing("Örnek Ayşe");
     const c = thing("Örnek Ayşe");
     expect(planMatches(input([a, b, c]))).toEqual(planMatches(input([c, a, b])));
+  });
+});
+
+describe("subgroups and legal forms (page 8 part 3, T8-4)", () => {
+  it('never asks "Aynı mı?" between two candidates; asks once one side is a subgroup', () => {
+    const a = thing("Örnek Oğuz Denizci", "role", { signs: 1 });
+    const b = thing("Örnek Oğuz Denizci", "role", { signs: 1 });
+    expect(planMatches(input([a, b], { subgroupAt: 2 }))).toEqual([]);
+    const c = thing("Örnek Oğuz Denizci", "role", { signs: 2 });
+    expect(planMatches(input([a, c], { subgroupAt: 2 }))).toMatchObject([
+      { kind: "suggest", why: "the names are alike and there is no key" },
+    ]);
+  });
+  it("counts a side's own signs, as the Map does: a thing merged into it adds none", () => {
+    const a = thing("Örnek Depo", "org", { signs: 1 });
+    const into = thing("Örnek Depo Merkez", "org", { signs: 1, mergedInto: a.id });
+    const b = thing("Örnek Depo", "org", { signs: 1 });
+    expect(planMatches(input([a, into, b], { subgroupAt: 2 }))).toEqual([]);
+  });
+  it("an anchored thing (a hard key, or made by a person) is a subgroup at one sign", () => {
+    const a = thing("Örnek Liman", "org", { signs: 1, anchored: true });
+    const b = thing("Örnek Liman", "org", { signs: 1 });
+    expect(planMatches(input([a, b], { subgroupAt: 2 }))).toMatchObject([{ kind: "suggest" }]);
+  });
+  it("line 0 or none given: every thing is a subgroup, as before", () => {
+    const a = thing("Örnek Veli", "role", { signs: 0 });
+    const b = thing("Örnek Veli", "role", { signs: 0 });
+    expect(planMatches(input([a, b]))).toMatchObject([{ kind: "suggest" }]);
+  });
+  it("reads the legal form a name ends with", () => {
+    expect(legalForm("Örnek Gıda A.Ş.")).toBe("A.Ş.");
+    expect(legalForm("ÖRNEK GIDA ANONİM ŞİRKETİ")).toBe("A.Ş.");
+    expect(legalForm("Örnek Gıda Ltd. Şti.")).toBe("Ltd.");
+    expect(legalForm("Örnek Gıda Limited Şirketi")).toBe("Ltd.");
+    expect(legalForm("Örnek Gıda GmbH")).toBe("GmbH");
+    expect(legalForm("Örnek Gıda")).toBeNull();
+    expect(legalForm("Örnek Basınç")).toBeNull();
+  });
+  it("A.Ş. and Ltd. never merge without a person, even on one tax number", () => {
+    const a = thing("Örnek Gıda A.Ş.", "org", { signs: 3 });
+    const b = thing("Örnek Gıda Ltd. Şti.", "org", { signs: 3 });
+    const plan = planMatches(
+      input([a, b], {
+        keys: [key(a, "tax_no", "1234567890"), key(b, "tax_no", "1234567890")],
+        subgroupAt: 2,
+      }),
+    );
+    expect(plan).toMatchObject([
+      { kind: "suggest", why: "the legal forms differ (A.Ş. and Ltd.)" },
+    ]);
+  });
+  it("one form against no form still merges on a tax number", () => {
+    const a = thing("Örnek Gıda A.Ş.", "org");
+    const b = thing("Örnek Gıda", "org");
+    const plan = planMatches(
+      input([a, b], { keys: [key(a, "tax_no", "1234567890"), key(b, "tax_no", "1234567890")] }),
+    );
+    expect(plan).toMatchObject([{ kind: "merge" }]);
   });
 });

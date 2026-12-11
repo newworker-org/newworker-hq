@@ -24,6 +24,8 @@ const reply = {
   },
   storage_bytes: 1_000_000_000,
   month: "2026-11-01",
+  spent_usd: 3,
+  share: 0.2,
   lifts: [
     {
       id: "00000000-0000-0000-0000-000000000721",
@@ -54,6 +56,9 @@ describe("packageForRole", () => {
     });
     expect(got.lifts.map((l) => l.amount_usd)).toEqual([null]);
     expect(got.lifts[0]?.reason).toBe("Örnek ek araştırma");
+    // Contract list 7, line 13: the month's spend and its share are money too.
+    expect(got.spent_usd).toBeNull();
+    expect(got.share).toBeNull();
     expect(packageForRole({ ...reply, package: null }, "guest").package).toBeNull();
   });
 });

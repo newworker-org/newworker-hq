@@ -28,6 +28,8 @@ function app(at: string, money: { spentUsd: string; capUsd: string | null }) {
       asked.push(month);
       return money;
     },
+    // Contract list 7, line 3: today's spend, since 00:00 Istanbul.
+    spentToday: async () => "1.250000",
   } as unknown as Data;
   const platform = testPlatform({
     settings: devSettings(EMAIL),
@@ -48,7 +50,7 @@ describe("GET /api/month, the parts without a database", () => {
     const at = "2026-11-27T09:00:00.000Z";
     const { json, asked } = await month(at, { spentUsd: "37.590000", capUsd: "150" });
     expect(asked).toEqual([monthWindow(new Date(at))]);
-    expect(json).toEqual({ month: "2026-11", spent_usd: 37.59, cap_usd: 150 });
+    expect(json).toEqual({ month: "2026-11", spent_usd: 37.59, cap_usd: 150, today_usd: 1.25 });
   });
 
   it("the month is the UTC one: 1 December 01:30 in Istanbul still counts in November", async () => {
@@ -70,6 +72,11 @@ describe("GET /api/month, the parts without a database", () => {
       spentUsd: "0.000007",
       capUsd: null,
     });
-    expect(json).toEqual({ month: "2026-11", spent_usd: 0.000007, cap_usd: null });
+    expect(json).toEqual({
+      month: "2026-11",
+      spent_usd: 0.000007,
+      cap_usd: null,
+      today_usd: 1.25,
+    });
   });
 });

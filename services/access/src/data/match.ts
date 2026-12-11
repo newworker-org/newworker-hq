@@ -16,22 +16,45 @@ type ThingRow = {
   aliases: string[];
   merged_into: string | null;
   created_ms: string;
+  signs: number;
+  anchored: boolean;
 };
 
-/** What the rules need from one Brain: things, checked keys, a first claim per thing, old matches. */
+/**
+ * What the rules need from one Brain: things with their signs, checked keys, a first claim per thing, old matches.
+ * subgroupAt: the line of this Brain's slug (config/things.yaml); left out, every thing is a subgroup.
+ */
 export async function loadForMatch(
   tx: Tx,
   brainId: string,
   sharedLocalParts: ReadonlySet<string>,
+  subgroupAt: (slug: string) => number = () => 0,
 ): Promise<MatchInput> {
   return inBrain(tx, brainId, async () => {
+    // Signs as the Map counts them (data/brains.ts): live claims about it and live links to it, each once. Anchored:
+    // made by a person, or a hard key on a live claim about it.
     const things = await tx.query<ThingRow>(
-      `select id::text, kind, name, aliases, merged_into::text,
-              (extract(epoch from created_at) * 1000)::bigint::text as created_ms
-         from thing
-        where brain_id = $1 and kind in ('role', 'org', 'company', 'project', 'build')`,
+      `with signs as (
+         select x.id, count(distinct x.cid)::int as n, bool_or(x.keyed) as keyed
+           from (select c.about_id as id, c.id as cid, c.key_kind is not null as keyed from claim c
+                  where c.brain_id = $1 and c.state = 'live' and c.about_id is not null
+                 union all
+                 select c.to_id, c.id, false from claim c
+                  where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation'
+                    and c.to_id is not null) x
+          group by x.id
+       )
+       select t.id::text, t.kind, t.name, t.aliases, t.merged_into::text,
+              (extract(epoch from t.created_at) * 1000)::bigint::text as created_ms,
+              coalesce(g.n, 0) as signs,
+              (t.made_by is not null or coalesce(g.keyed, false)) as anchored
+         from thing t left join signs g on g.id = t.id
+        where t.brain_id = $1 and t.kind in ('role', 'org', 'company', 'project', 'build')`,
       [brainId],
     );
+    const slug = await tx.query<{ slug: string }>("select slug from brain where id = $1", [
+      brainId,
+    ]);
     // A key counts only on a live fact that is Checked or Confirmed. Its passage must name one
     // thing of its own kind (person, company or project): every thing a live or proposed fact of
     // that passage is about or points to is counted. Names with no fact are not seen here.
@@ -84,6 +107,8 @@ export async function loadForMatch(
         aliases: t.aliases,
         mergedInto: t.merged_into,
         createdMs: Number(t.created_ms),
+        signs: t.signs,
+        anchored: t.anchored,
       })),
       keys: keys.map((k) => ({
         claimId: k.id,
@@ -93,6 +118,7 @@ export async function loadForMatch(
         namedInPassage: Number(k.named),
       })),
       firstClaim: Object.fromEntries(first.map((f) => [f.about_id, f.id])),
+      subgroupAt: slug[0] ? subgroupAt(slug[0].slug) : 0,
       existing: existing.map((e) => ({
         id: e.id,
         aId: e.a_id,

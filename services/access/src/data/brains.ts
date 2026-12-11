@@ -30,7 +30,7 @@ const gateItems = (phase: Phase | null): string[] =>
 
 type SectionCount = ReturnType<typeof sectionCount.parse>;
 
-type BrainRow = {
+export type BrainRow = {
   id: string;
   kind: BrainKind;
   slug: string;
@@ -43,10 +43,35 @@ type BrainRow = {
   created_at: Date;
   phase: Phase | null;
   hold_level3: boolean;
+  /** Contract list 7, line 16: the first day the hand erase may run; only on a Brain marked for deletion. */
+  delete_after: string | null;
 };
 
-const BRAIN_COLUMNS = `id, kind, slug, name, state, life, sector,
-  to_char(next_meeting, 'YYYY-MM-DD') as next_meeting, summary, created_at, phase, hold_level3`;
+export const BRAIN_COLUMNS = `id, kind, slug, name, state, life, sector,
+  to_char(next_meeting, 'YYYY-MM-DD') as next_meeting, summary, created_at, phase, hold_level3,
+  to_char(delete_after, 'YYYY-MM-DD') as delete_after`;
+
+/**
+ * Contract list 7, line 16. Who asked for a Brain's deletion and when: its newest erase request (danger_request,
+ * action `erase`) that was not cancelled. Only for a Brain marked for deletion; null otherwise. danger_request is
+ * sealed: the caller names the Brain (inBrain).
+ */
+async function deleteAsked(
+  tx: Tx,
+  row: BrainRow,
+): Promise<{ by: { id: string; name: string }; at: string } | null> {
+  if (row.life !== "to_be_deleted") return null;
+  const rows = await tx.query<{ by_id: string; by_name: string; at: string }>(
+    `select d.asked_by::text as by_id, p.name as by_name, to_json(d.created_at)#>>'{}' as at
+       from danger_request d join person p on p.id = d.asked_by
+      where d.brain_id = $1 and d.action = 'erase' and d.cancelled_at is null
+      order by d.created_at desc, d.id desc
+      limit 1`,
+    [row.id],
+  );
+  const r = rows[0];
+  return r ? { by: { id: r.by_id, name: r.by_name }, at: r.at } : null;
+}
 
 /**
  * The open questions of a Brain's kind: those no live claim of the Brain answers. $1 is the Brain,
@@ -152,6 +177,7 @@ function card(row: BrainRow, counts: Counts): BrainCard {
     claims: counts.claims,
     gaps: counts.gaps,
     hold_level3: row.hold_level3,
+    delete_after: row.delete_after,
     ...(counts.holes === undefined ? {} : { holes: counts.holes }),
     // The newest claim's moment, of any state, or the Brain's own when it has none.
     updated_at: (counts.newest ?? row.created_at).toISOString(),
@@ -222,11 +248,12 @@ export async function brainCards(tx: Tx): Promise<BrainCard[]> {
   const brains = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain`);
   const cards: BrainCard[] = [];
   for (const row of brains) {
-    const [counts, extras] = await inBrain(tx, row.id, async () => [
+    const [counts, extras, asked] = await inBrain(tx, row.id, async () => [
       await claimCounts(tx, row.id, row.kind),
       await listExtras(tx, row),
+      await deleteAsked(tx, row),
     ]);
-    cards.push(brainCard.parse({ ...card(row, counts), ...extras }));
+    cards.push(brainCard.parse({ ...card(row, counts), ...extras, delete_asked: asked }));
   }
   return cards.sort(brainOrder);
 }
@@ -245,12 +272,15 @@ export async function brainPage(
   const row = rows[0];
   if (!row) return null;
   return inBrain(tx, row.id, async () => ({
-    brain: card(
-      row,
-      hide.length === 0
-        ? await claimCounts(tx, row.id, row.kind)
-        : await seenCounts(tx, row.id, row.kind, hide),
-    ),
+    brain: {
+      ...card(
+        row,
+        hide.length === 0
+          ? await claimCounts(tx, row.id, row.kind)
+          : await seenCounts(tx, row.id, row.kind, hide),
+      ),
+      delete_asked: await deleteAsked(tx, row),
+    },
     summary: row.summary,
     sections: (await sectionCounts(tx, row.id, row.kind)).filter((s) => !hide.includes(s.code)),
   }));
@@ -365,6 +395,7 @@ export async function brainMap(
   kind: BrainKind,
   perArea: number,
   hide: readonly string[] = [],
+  subgroupAt = 0,
 ): Promise<Omit<MapReply, "brain">> {
   // C1.2: "hide" names areas left out (a customer's answer): their things, holes and facts, and ties through them.
   const holes = (
@@ -376,19 +407,37 @@ export async function brainMap(
   ).filter((h) => !hide.includes(h.section_code));
   const counted = (await sectionCounts(tx, brainId, kind)).filter((s) => !hide.includes(s.code));
   const codes = counted.map((s) => s.code);
-  // Every thing that is not merged, with its live claims, ranked in its section: most claims,
+  // Every thing that is not merged, with its live claims, ranked in its section: subgroups first, then most claims,
   // then name, then id. Used by the three reads below; it holds no values, they are parameters.
-  const ranked = `ranked as (
+  // A subgroup (page 8 part 3, T8-4): $5 signs or more (a sign is a live claim about it or a live link to it), a hard
+  // key on a live claim about it, or made by a person (claims in hidden areas are no sign). Only a subgroup is listed ("shown"); every other thing counts
+  // in its area's rest, and a tie is drawn only between two shown things. $5 = 0: every thing is a subgroup.
+  const ranked = `signs as (
+      select x.id, count(distinct x.cid)::int as n
+        from (select c.about_id as id, c.id as cid from claim c
+               where c.brain_id = $1 and c.state = 'live' and c.about_id is not null
+                 and c.section_code <> all($4::text[])
+              union all
+              select c.to_id, c.id from claim c
+               where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation' and c.to_id is not null
+                 and c.section_code <> all($4::text[])) x
+       group by x.id
+    ), scored as (
       select t.id, t.name, t.section_code, t.kind, count(c.id)::int as claims,
              max(c.created_at) as latest,
              (count(c.id) filter (where c.trust in ('checked', 'confirmed')))::int as checked,
-             row_number() over (partition by t.section_code
-                                order by count(c.id) desc, t.name, t.id) as rk
+             (t.made_by is not null or coalesce(bool_or(c.key_kind is not null), false)
+              or coalesce(max(g.n), 0) >= $5) as subgroup
         from thing t
         left join claim c on c.brain_id = t.brain_id and c.about_id = t.id and c.state = 'live'
                          and c.section_code <> all($4::text[])
+        left join signs g on g.id = t.id
        where t.brain_id = $1 and t.merged_into is null and t.section_code = any($2::text[])
        group by t.id
+    ), ranked as (
+      select *, subgroup and row_number() over (partition by section_code
+                                                order by subgroup desc, claims desc, name, id) <= $3 as shown
+        from scored
     )`;
   const things = await tx.query<{
     id: string;
@@ -401,9 +450,9 @@ export async function brainMap(
   }>(
     `with ${ranked}
      select id::text, name, section_code, kind, claims, latest, checked
-       from ranked where rk <= $3
+       from ranked where shown
       order by claims desc, name, id`,
-    [brainId, codes, perArea, hide],
+    [brainId, codes, perArea, hide, subgroupAt],
   );
   const totals = await tx.query<{
     section_code: string;
@@ -413,10 +462,10 @@ export async function brainMap(
   }>(
     `with ${ranked}
      select section_code, count(*)::int as things,
-            (count(*) filter (where rk > $3))::int as rest_things,
-            (coalesce(sum(claims) filter (where rk > $3), 0))::int as rest_claims
+            (count(*) filter (where not shown))::int as rest_things,
+            (coalesce(sum(claims) filter (where not shown), 0))::int as rest_claims
        from ranked group by section_code`,
-    [brainId, codes, perArea, hide],
+    [brainId, codes, perArea, hide, subgroupAt],
   );
   const tied = await tx.query<{
     a: string;
@@ -426,7 +475,7 @@ export async function brainMap(
   }>(
     `with ${ranked},
      pairs as (
-       select x.rk <= $3 as lx, y.rk <= $3 as ly,
+       select x.shown as lx, y.shown as ly,
               x.id as xi, y.id as yi, x.section_code as xs, y.section_code as ys
          from claim c
          join ranked x on x.id = c.about_id
@@ -448,7 +497,7 @@ export async function brainMap(
      select a, b, section_code, count(*)::int as n
        from shaped group by a, b, section_code
       order by a, b nulls last, section_code`,
-    [brainId, codes, perArea, hide],
+    [brainId, codes, perArea, hide, subgroupAt],
   );
   const bySection = new Map(totals.map((r) => [r.section_code, r]));
   const sections = counted.map((s) => {
@@ -491,13 +540,17 @@ export async function brainMapOf(
   slug: string,
   perArea: number,
   hide: readonly string[] = [],
+  /** The subgroup line of a Brain by its slug (config/things.yaml). 0, or none given: every thing is shown. */
+  subgroupAt: (slug: string) => number = () => 0,
 ): Promise<MapReply | null> {
   const rows = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain where slug = $1`, [
     slug,
   ]);
   const row = rows[0];
   if (!row) return null;
-  const map = await inBrain(tx, row.id, () => brainMap(tx, row.id, row.kind, perArea, hide));
+  const map = await inBrain(tx, row.id, () =>
+    brainMap(tx, row.id, row.kind, perArea, hide, subgroupAt(row.slug)),
+  );
   return { brain: { slug: row.slug, name: row.name, kind: row.kind, phase: row.phase }, ...map };
 }
 
