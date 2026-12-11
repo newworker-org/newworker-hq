@@ -59,8 +59,11 @@ function line(n: number): HistoryEntry {
         kind: "decision",
         act: "approve",
         person: kisi,
-        target: "Örnek tedarikçi adı birleşsin mi?",
+        // T8-5c: "Aynı" on an "Aynı mı?" card, a merge that Geri al takes back.
+        target: "Bu iki şirket aynı şirket mi?",
         source: "queue_item",
+        source_id: id(7200 + n),
+        detail: { item_kind: "match", state: "done" },
       };
     case 2:
       return {
@@ -198,6 +201,8 @@ function reply(url: URL): { status: number; body: unknown } {
       },
     });
   }
+  if (/^\/api\/brains\/[^/]+\/merges\/[^/]+\/undo$/.test(p))
+    return ok({ undone: true, match_id: id(0xe3) });
   const set = p.match(/^\/api\/brains\/[^/]+\/changes\/([^/]+)$/);
   if (set) {
     return ok({
@@ -338,6 +343,14 @@ async function run() {
       await page.getByText("Düzeltme uygulandı").first().click();
       await wait(page, 700);
       await shot("11-fix-opened");
+      // T8-5c: a merge made with "Aynı", opened, then Geri al pressed.
+      await go("many", "/brains/ornek-sirket/live");
+      await page.getByText("Aynı sayıldı, birleştirildi: Bu iki şirket aynı şirket mi?").first().click();
+      await wait(page, 700);
+      await shot("12-merge-opened");
+      await page.getByRole("button", { name: "Geri al" }).first().click();
+      await wait(page, 900);
+      await shot("13-merge-undone");
       await go("many", "/live?sayfa=2");
       await shot("06-page-2");
       await go("many", "/live?ne=setting,decision&ara=Örnek");

@@ -6,8 +6,10 @@
 // thing and undo is exact. The level of the thing it was merged into is worked out by the
 // database (migration 0007), never here.
 
+import { type BrainLife, isClosedLife } from "@hq/contracts";
 import type { MatchAction, MatchInput } from "../work/match.js";
 import type { CountInput } from "../work/things-count.js";
+import { writeHistory } from "./history.js";
 import { inBrain, type Tx } from "./tx.js";
 
 type ThingRow = {
@@ -556,5 +558,71 @@ export async function suggestFromList(
       room -= 1;
     }
     return out;
+  });
+}
+
+export type MergeUndo =
+  | { ok: { match_id: string } }
+  | { refused: "not_found" | "brain_archived" | "not_undoable" };
+
+/**
+ * POST merges/:item_id/undo (contract list 1, line 42; T8-5c): Geri al on a merge a person made with "Aynı" on an
+ * "Aynı mı?" card. The card names the match row; undoMerge takes the thing that went in back out and refuses the pair.
+ * Only while the two are still merged as the row says (a later merge into either of them, or one undone already, is
+ * "not_undoable"). Geçmiş gets the "undo" line, with the card as its source, so the decision line shows it taken back.
+ */
+export async function undoMergeOfItem(
+  tx: Tx,
+  slug: string,
+  itemId: string,
+  personId: string,
+): Promise<MergeUndo> {
+  const brain = (
+    await tx.query<{ id: string; life: BrainLife }>(
+      "select id::text, life from brain where slug = $1",
+      [slug],
+    )
+  )[0];
+  if (!brain) return { refused: "not_found" };
+  return inBrain(tx, brain.id, async () => {
+    const card = (
+      await tx.query<{
+        match_id: string | null;
+        title: string;
+        state: string;
+        decision: string | null;
+      }>(
+        `select payload->>'match_id' as match_id, title, state, decision from queue_item
+          where brain_id = $1 and id = $2 and kind = 'match'`,
+        [brain.id, itemId],
+      )
+    )[0];
+    if (!card?.match_id || !/^[0-9a-f-]{36}$/.test(card.match_id)) return { refused: "not_found" };
+    if (isClosedLife(brain.life)) return { refused: "brain_archived" };
+    if (card.state !== "done" || card.decision !== "approve") return { refused: "not_undoable" };
+    // Still merged as the row says: one of the two points straight at the other.
+    const merged = await tx.query<{ id: string }>(
+      `select m.id::text from thing_match m
+         join thing a on a.brain_id = m.brain_id and a.id = m.a_id
+         join thing b on b.brain_id = m.brain_id and b.id = m.b_id
+        where m.brain_id = $1 and m.id = $2 and m.state = 'merged'
+          and (a.merged_into = b.id or b.merged_into = a.id)
+        for update of m`,
+      [brain.id, card.match_id],
+    );
+    if (!merged[0]) return { refused: "not_undoable" };
+    if (!(await undoMerge(tx, brain.id, card.match_id, personId)))
+      return { refused: "not_undoable" };
+    await writeHistory(tx, {
+      brainId: brain.id,
+      kind: "undo",
+      act: "merge",
+      personId,
+      target: card.title,
+      source: "queue_item",
+      sourceId: itemId,
+      detail: { match_id: card.match_id },
+    });
+    return { ok: { match_id: card.match_id } };
   });
 }

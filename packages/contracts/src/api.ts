@@ -2414,6 +2414,15 @@ export const historyReply = z.object({
 /** GET .../history/jobs/:job_id: the steps a job's entry folds, oldest first. */
 export const historyStepsReply = z.object({ steps: z.array(historyEntry) });
 
+/**
+ * POST /api/brains/:slug/merges/:item_id/undo (contract list 1, line 42; task T8-5c): Geri al on a merge a person made
+ * on an "Aynı mı?" card. item_id is the card (the Geçmiş line's source_id). The thing that went in comes out as it
+ * was, the pair is refused (never merged or suggested again), and Geçmiş gets an "undo" line (act "merge") with the
+ * card as its source.
+ */
+export const mergeUndoReply = z.object({ undone: z.literal(true), match_id: id });
+export type MergeUndoReply = z.infer<typeof mergeUndoReply>;
+
 // ---------- the link step's reply (0055; page 8 part 4; docs/contracts/worker.md, "The link step") ----------
 
 /**

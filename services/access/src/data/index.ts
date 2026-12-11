@@ -178,6 +178,7 @@ import {
   readForCount,
   suggestFromList,
   undoMerge,
+  undoMergeOfItem,
 } from "./match.js";
 import {
   type MeaningKind,
@@ -2043,6 +2044,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** T8-5: a person's yes to the merge list, all pairs or none; each undone exactly by undoMerge. */
     mergeByList: (brainId: string, pairs: { keep: string; into: string }[], personId: string) =>
       work(pool, (tx) => mergeByList(tx, brainId, pairs, personId)),
+    /** POST merges/:item_id/undo (contract list 1, line 42; T8-5c). */
+    undoMergeOfItem: (slug: string, itemId: string, personId: string) =>
+      workAgain(pool, (tx) => undoMergeOfItem(tx, slug, itemId, personId)),
     suggestFromList: (brainId: string, pairs: { keep: string; into: string }[], limit: number) =>
       work(pool, (tx) => suggestFromList(tx, brainId, pairs, limit)),
     /** A Matcher task that waits to be taken, for pnpm engine:match. Answers its id. */
