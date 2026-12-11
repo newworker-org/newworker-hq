@@ -5017,6 +5017,35 @@ select pg_temp.same('p678 a number is one per Brain and never changes, nor does 
   'x: ok x: ok 1 1');
 rollback to savepoint probe_report_number;
 
+-- ---------- 0065: when a report's PDF was kept (plan 4, task P.3). Probes p698 to p700. ----------
+savepoint probe_report_printed;
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into report (id, brain_id, scope, scope_key, edition, room, body, sensitivity, written_by) values
+  ('00000000-0000-0000-0000-0000000065a1', '00000000-0000-0000-0000-00000000000a', 'brain', '', 71, false, '{}', 1, 'reporter'),
+  ('00000000-0000-0000-0000-0000000065a2', '00000000-0000-0000-0000-00000000000a', 'brain', '', 72, false, '{}', 1, 'reporter'),
+  ('00000000-0000-0000-0000-0000000065a3', '00000000-0000-0000-0000-00000000000a', 'group', 'B', 71, false, '{}', 1, 'reporter');
+update report set frozen = true where id in ('00000000-0000-0000-0000-0000000065a1', '00000000-0000-0000-0000-0000000065a3');
+select pg_temp.same('p698 a report is never written already printed; it starts not printed',
+  pg_temp.must_fail('x', '23514', current_user, '',
+    $q$insert into report (brain_id, scope, edition, body, sensitivity, written_by, printed_at) values ('00000000-0000-0000-0000-00000000000a', 'brain', 73, '{}', 1, 'reporter', now())$q$) || ' ' ||
+  (select count(*)::text from report where id::text like '%65a_' and printed_at is null),
+  'x: ok 3');
+select pg_temp.same('p699 the data module marks a frozen whole-Brain report printed, once',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a1' returning 1) select count(*)::text from u$q$),
+  '1');
+-- peek undoes its own write: mark 65a1 for real, so p700 tries to change a set mark.
+update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a1';
+select pg_temp.same('p700 printed_at never changes once set, is never cleared, and is never set on a report not frozen or not of the whole Brain, even by the owner',
+  pg_temp.all_fail('x', '23514', current_user, '',
+    array[$q$update report set printed_at = now() + interval '1 day' where id = '00000000-0000-0000-0000-0000000065a1'$q$,
+          $q$update report set printed_at = null where id = '00000000-0000-0000-0000-0000000065a1'$q$,
+          $q$update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a2'$q$,
+          $q$update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a3'$q$]),
+  'x: ok');
+rollback to savepoint probe_report_printed;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.

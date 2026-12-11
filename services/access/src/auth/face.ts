@@ -230,8 +230,8 @@ const reportList: Scrub = (body) => {
     reports: body.reports
       .filter((r) => isObj(r) && THEIR_KINDS.has(r.kind as string))
       .map((r) => {
-        const { id, number, kind, written_at, title, frozen, pdf } = r as Obj;
-        return { id, number, kind, written_at, title, frozen, pdf };
+        const { id, number, kind, written_at, title, frozen, pdf, printing } = r as Obj;
+        return { id, number, kind, written_at, title, frozen, pdf, printing };
       }),
   };
 };
@@ -240,7 +240,7 @@ const reportList: Scrub = (body) => {
  * One report: only a whole-Brain one that is not ours (an `our_view` id answers 404, as a hidden thing does). A line
  * that rests on a fact of an area only we see drops out, as on Geçmiş; such a lead keeps its place as HIDDEN_LEAD.
  */
-const reportOne: Scrub = (body, h) => {
+export const reportOne: Scrub = (body, h) => {
   const report = body.report;
   if (!isObj(report) || report.scope !== "brain" || !THEIR_KINDS.has(report.kind as string)) {
     return null;
@@ -270,7 +270,7 @@ const pack: Scrub = (body) => ({
 });
 
 /** The paths a customer may read, each with its scrub. The first group is the Brain's slug, the second an id. */
-const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
+const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole; file?: true }[] = [
   { path: /^\/me$/, scrub: me },
   { path: /^\/brains\/([^/]+)$/, scrub: brainPage },
   { path: /^\/brains\/([^/]+)\/map$/, scrub: map },
@@ -298,6 +298,9 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
   // Asking for a report (POST) and the group pages stay ours.
   { path: /^\/brains\/([^/]+)\/reports$/, scrub: reportList },
   { path: /^\/brains\/([^/]+)\/reports\/([^/]+)$/, scrub: reportOne },
+  // P.3: its PDF. A file, not JSON: the route itself gives only a report the line above lets through, and only the
+  // file printed from what they read (work/print.ts). Nothing is read back here.
+  { path: /^\/brains\/([^/]+)\/reports\/([^/]+)\/pdf$/, scrub: plain, file: true },
 ];
 
 /**
@@ -382,6 +385,7 @@ export function face(data: Data): MiddlewareHandler<SignedIn> {
     await next();
     // Only a refusal passes unread: it carries a code, nothing of the Brain.
     if (c.res.status >= 400 || c.res.status === 204 || c.res.status === 304) return;
+    if (entry.file) return;
     const body: Json = await c.res.json();
     const out = isObj(body) ? entry.scrub(body, hidden) : null;
     if (out === null) {
