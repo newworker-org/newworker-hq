@@ -1,0 +1,74 @@
+// A research round on the Brain's Map while it runs (design 1, parts 10.2, 10.3, 10.6, 10.7): "Okunan siteler" on the
+// left, in place of Gruplar, with the top line beside it; why it waits, or that the first fact is coming, in the
+// middle; the live foot at the bottom, in place of Büyüklük. The Map's own view (map/BrainMapView.tsx) mounts it and gives
+// it the left column's box, so the Map keeps its room. A press on a site lights that site's topics on the Map.
+
+import { type Ref, useEffect, useState } from "react";
+import { Foot, Middle } from "./Foot.js";
+import { Sites } from "./Sites.js";
+import { TopLine } from "./TopLine.js";
+import { type LiveState, useLiveRound } from "./useLiveRound.js";
+
+/** The topics a site's facts are about, from the round's events (ids only). */
+export function topicsOf(events: LiveState["events"], host: string): string[] {
+  const out = new Set<string>();
+  for (const e of events)
+    if (e.host === host && (e.kind === "fact" || e.kind === "link") && e.topic_id)
+      out.add(e.topic_id);
+  return [...out];
+}
+
+/** The time now, moved on once a minute: "Takıldı · 12 dk" counts up while nothing else comes. */
+function useMinute(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+export function LiveRound({
+  state,
+  left,
+  onLight,
+}: {
+  state: LiveState;
+  /** The left column's box: the Map keeps this much room free on its left. */
+  left: Ref<HTMLDivElement>;
+  /** A site pressed (its topics' ids), or null to let go. */
+  onLight: (topicIds: string[] | null) => void;
+}) {
+  const now = useMinute();
+  const [lit, setLit] = useState<string | null>(null);
+  const reply = state.reply;
+  if (!reply) return null;
+  const { round, sites } = reply;
+  return (
+    <>
+      <div className="pointer-events-none absolute top-4 right-gutter bottom-14 left-gutter z-10 flex items-start gap-2 [&>*]:pointer-events-auto">
+        <div ref={left} data-live-left="" className="flex max-h-full w-[264px] flex-none flex-col">
+          {sites.length > 0 && (
+            <Sites
+              sites={sites}
+              lit={lit}
+              onLight={(host) => {
+                setLit(host);
+                onLight(host === null ? null : topicsOf(state.events, host));
+              }}
+            />
+          )}
+        </div>
+        <TopLine round={round} note={null} />
+      </div>
+      <div className="pointer-events-none absolute inset-x-0 top-1/2 z-10 flex -translate-y-1/2 justify-center [&>*]:pointer-events-auto">
+        <Middle round={round} now={now} />
+      </div>
+      <div className="absolute inset-x-0 bottom-0 z-10">
+        <Foot round={round} />
+      </div>
+    </>
+  );
+}
+
+export { useLiveRound };

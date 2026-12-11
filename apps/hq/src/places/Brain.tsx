@@ -3,15 +3,17 @@
 
 import type { BrainCard } from "@hq/contracts";
 import { isClosedLife } from "@hq/contracts";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useParams } from "@tanstack/react-router";
 import { type DragEvent, useEffect, useRef, useState } from "react";
-import { brainQuery, brainsQuery, useAsked, useBrainMap } from "../api/queries.js";
+import { brainQuery, brainsQuery, roundsQuery, useAsked, useBrainMap } from "../api/queries.js";
 import { AskBar } from "../frame/AskBar.js";
 import { frameKind } from "../frame/kind.js";
 import { useView } from "../frame/View.js";
 import { BrainMapView } from "../map/BrainMapView.js";
 import type { MapView } from "../map/types.js";
+import { useLiveRound } from "../research/live/useLiveRound.js";
+import { isOpen } from "../research/Rounds.js";
 import { BrainResearch } from "../research/StartWindow.js";
 import { useVerb } from "../shell/keyboard.js";
 import { useWait } from "../shell/wait.js";
@@ -79,6 +81,10 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   useVerb("add", () => setPanel(true), canAdd);
   // Only a company Brain is researched, and only in Biz.
   const canResearch = canAdd && brain.kind === "company" && view === "our";
+  // The newest open round, from the list BrainResearch keeps asked (the same query): while it runs, the Map shows it.
+  const rounds = useQuery({ ...roundsQuery(brain.slug), enabled: canResearch }).data?.rounds;
+  const openRound = canResearch ? (rounds?.find(isOpen)?.task_id ?? null) : null;
+  const live = useLiveRound(brain.slug, openRound);
 
   // New bilgi has landed: ask for the Map again, and let it answer once (no loop).
   const seen = useRef(upload.claims);
@@ -128,6 +134,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
             <BrainMapView
               map={map}
               view={view}
+              live={openRound ? live : undefined}
               end={
                 <>
                   {canResearch && <BrainResearch brain={brain} />}

@@ -41,6 +41,11 @@ export type MapHandle = {
   load(placed: Placed, names: (dot: number) => { name: string; sub: string }): void;
   select(dot: number, fly?: boolean): void;
   setFilter(area: number): void;
+  /**
+   * Light only these topics (indexes of placed.things) and their facts, as setFilter lights one area: a site
+   * pressed in "Okunan siteler" (design 1, part 10.3). Null lets go. A selection or setFilter ends it.
+   */
+  setLit(things: readonly number[] | null): void;
   /** Show the whole Brain again (Sığdır). */
   fit(): void;
   /** Come to the selected dot again (Odakla). */
@@ -203,6 +208,8 @@ export function createBrainMap(
     sel: -1,
     hov: -1,
     filt: -1,
+    /** The topics lit by setLit, or null. */
+    lit: null as Set<number> | null,
     padL: 0,
     mx: 0,
     my: 0,
@@ -342,6 +349,7 @@ export function createBrainMap(
     V.sel = -1;
     V.hov = -1;
     V.filt = -1;
+    V.lit = null;
     applyLook();
     fit();
     V.dist = V.dT * 1.25;
@@ -550,8 +558,10 @@ export function createBrainMap(
         for (let e = 0; e < rel.length; e++) ls[e * 2] = ls[e * 2 + 1] = lit[e] ?? 0;
       }
       st[S] = 2;
-    } else if (V.filt >= 0) {
-      for (let i = 0; i < D.dots.n; i++) st[i] = D.dots.area[i] === V.filt || i === 0 ? 1 : 0;
+    } else if (V.filt >= 0 || V.lit) {
+      const lit = V.lit;
+      for (let i = 0; i < D.dots.n; i++)
+        st[i] = i === 0 || (lit ? lit.has(thingOf[i] ?? -1) : D.dots.area[i] === V.filt) ? 1 : 0;
       rel.forEach((r, e) => {
         ls[e * 2] = ls[e * 2 + 1] = st[r[0]] && st[r[1]] ? 1 : 0;
       });
@@ -573,15 +583,28 @@ export function createBrainMap(
   function select(i: number, fly = false) {
     if (i !== V.sel) panned = -1;
     V.sel = i;
-    if (i >= 0) V.filt = -1;
+    if (i >= 0) {
+      V.filt = -1;
+      V.lit = null;
+    }
     paint();
     if (i >= 0 && fly) flyTo(i);
     on.select(i);
   }
 
+  function setLit(things: readonly number[] | null) {
+    V.lit = things ? new Set(things) : null;
+    if (things) {
+      V.sel = -1;
+      V.filt = -1;
+    }
+    paint();
+  }
+
   function setFilter(a: number) {
     V.sel = -1;
     V.filt = a;
+    V.lit = null;
     paint();
     if (a >= 0 && D) {
       let c: Vec = [0, 0, 0];
@@ -840,7 +863,7 @@ export function createBrainMap(
         reduced,
         held: ptr.size > 0,
         over: V.over,
-        selected: V.sel >= 0 || V.filt >= 0,
+        selected: V.sel >= 0 || V.filt >= 0 || V.lit !== null,
       })
     )
       rot = spin(rot, dt);
@@ -892,6 +915,7 @@ export function createBrainMap(
     load,
     select,
     setFilter,
+    setLit,
     fit() {
       V.gx = 0;
       V.gy = 0;

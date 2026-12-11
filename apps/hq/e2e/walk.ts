@@ -14,6 +14,8 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
+import { sampleMap } from "../src/map/sample.js";
+import { LIVE_ROOT, type LiveSample, liveSample } from "../src/research/live/samples.js";
 import * as sample from "../src/test/fixtures.js";
 import * as w from "../src/test/fixtures-work.js";
 import { findChromium } from "./bench-chromium.js";
@@ -72,6 +74,42 @@ const emptyMap = {
   total: { claims: 0, ties: 0, holes: 7 },
 };
 
+/** The research round the Map shows as it runs (R2.2), or null for none. */
+let live: LiveSample | null = null;
+const liveRound = () => ({
+  task_id: LIVE_ROOT,
+  depth: "standard",
+  state: live === "queued" || live === "stuck" ? "queued" : "running",
+  started_at: new Date(now - 14 * 60_000).toISOString(),
+  questions_asked: 9,
+  questions_answered: 4,
+  pages_read: 23,
+  new_claims: 31,
+  gaps_left: 5,
+  make_deck: false,
+  cost_usd: 1.8,
+});
+
+/** The round's reply, with facts about the sample Map's own topics, so a pressed site lights some of them. */
+function liveReply(kind: LiveSample) {
+  const reply = liveSample(kind, now);
+  const hosts = reply.sites.map((s) => s.host);
+  const topics = sampleMap.things.slice(0, 40);
+  reply.events = topics.map((t, i) => ({
+    seq: String(i + 1),
+    at: new Date(now - (40 - i) * 10_000).toISOString(),
+    kind: "fact" as const,
+    claim_id: null,
+    topic_id: t.id,
+    to_topic_id: null,
+    area: t.section_code,
+    question: null,
+    host: hosts[i % Math.max(1, hosts.length)] ?? null,
+    name: null,
+  }));
+  return reply;
+}
+
 /** The answer to one /api call, by its address. */
 function reply(url: URL, method: string): { status: number; body: unknown } {
   const p = url.pathname;
@@ -118,7 +156,9 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   }
   if (p === `/api/brains/${SLUG}/teams`) return ok(w.brainTeams);
   if (p === `/api/brains/${SLUG}/phase`) return ok(phaseRead);
-  if (p === `/api/brains/${SLUG}/research`) return ok({ rounds: [] });
+  if (p === `/api/brains/${SLUG}/research`) return ok({ rounds: live ? [liveRound()] : [] });
+  if (live && p === `/api/brains/${SLUG}/research/${LIVE_ROOT}/live`)
+    return ok(liveReply(live));
   if (/^\/api\/brains\/[^/]+\/clash-groups\/[^/]+$/.test(p)) return ok(w.clashGroup(now));
   if (/^\/api\/brains\/[^/]+\/claims\/[^/]+\/acts$/.test(p)) return ok(w.acts);
   if (/^\/api\/brains\/[^/]+\/claims\/[^/]+\/rests$/.test(p)) return ok(w.rests);
@@ -172,6 +212,51 @@ async function toFact(page: Page) {
 }
 
 let base = "";
+/** One picture of the Map while a round runs, in each state plan 1 (R2.2) asks for. */
+const LIVE_STATES: State[] = (
+  [
+    ["queued", "sirada"],
+    ["first", "ilk-dakika"],
+    ["mid", "tur-ortasi"],
+    ["cap80", "sinir-80"],
+    ["cap", "sinirda"],
+    ["stuck", "takildi"],
+    ["nomoney", "parasiz-rol"],
+    ["many", "120-site"],
+  ] as const
+).map(([kind, word], i) => ({
+  name: `30-canli-tur-${String(i + 1).padStart(2, "0")}-${word}`,
+  run: async ({ page, shot }) => {
+    live = kind;
+    // The live squares blink; still, so each picture shows them lit.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    try {
+      await page.goto(`${base}/brains/${SLUG}`);
+      await wait(page, 3500);
+      await shot(`30-canli-tur-${String(i + 1).padStart(2, "0")}-${word}`);
+      if (kind === "mid") {
+        // A site pressed: its facts lit on the Map.
+        await page
+          .getByRole("button", { name: /ornek-haber\.com\.tr/ })
+          .first()
+          .click({ timeout: 5000 });
+        await wait(page, 900);
+        await shot(`30-canli-tur-${String(i + 1).padStart(2, "0")}-${word}-site-secili`);
+      }
+      if (kind === "many") {
+        await page
+          .getByRole("button", { name: /site daha$/ })
+          .first()
+          .click({ timeout: 5000 });
+        await wait(page, 600);
+        await shot(`30-canli-tur-${String(i + 1).padStart(2, "0")}-${word}-hepsi`);
+      }
+    } finally {
+      live = null;
+      await page.emulateMedia({ reducedMotion: null });
+    }
+  },
+}));
 const STATES: State[] = [
   {
     name: "01-bugun",
@@ -391,6 +476,7 @@ const STATES: State[] = [
       await shot("16-yol");
     },
   },
+  ...LIVE_STATES,
 ];
 
 async function openPage(browser: Browser, width: number, height: number) {
