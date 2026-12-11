@@ -39,7 +39,11 @@ export type Subject = {
 };
 
 export type DraftView = {
-  record: { title: string; date: string | null } | null;
+  /**
+   * `date` the page's or the file's day; `page_date` the day a web page states for itself only (R4.1's "before since"
+   * rule reads only that); `kind` the record's kind.
+   */
+  record: { title: string; date: string | null; page_date?: string | null; kind?: string } | null;
   /** R4.1: the Brain's subject. Missing or null: none is told (a sector Brain, or a caller from before R4.1). */
   subject?: Subject | null;
   /** The record's passages in order, so the nearest heading can be found above a passage. */
@@ -53,8 +57,14 @@ export type DraftView = {
  */
 export async function draftsOf(tx: Tx, brainId: string, recordId: string): Promise<DraftView> {
   return inBrain(tx, brainId, async () => {
-    const record = await tx.query<{ title: string; date: string | null }>(
-      `select title, coalesce(doc_date, (file_date at time zone 'UTC')::date)::text as date from record
+    const record = await tx.query<{
+      title: string;
+      date: string | null;
+      page_date: string | null;
+      kind: string;
+    }>(
+      `select title, coalesce(doc_date, (file_date at time zone 'UTC')::date)::text as date,
+              doc_date::text as page_date, kind from record
         where brain_id = $1 and id = $2 and removed_at is null`,
       [brainId, recordId],
     );

@@ -1020,8 +1020,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     roundOpenTasks: (rootId: string) => work(pool, (tx) => roundOpenTasks(tx, rootId)),
     stopRoundQueued: (rootId: string, why: string) =>
       work(pool, (tx) => stopRoundQueued(tx, rootId, why)),
-    roundCounts: (brainId: string, rootId: string, recordIds: string[]) =>
-      work(pool, (tx) => roundCounts(tx, brainId, rootId, recordIds)),
+    roundCounts: (
+      brainId: string,
+      rootId: string,
+      recordIds: string[],
+      windows?: Readonly<Record<string, number>>,
+    ) => work(pool, (tx) => roundCounts(tx, brainId, rootId, recordIds, windows)),
     /** R4.1: the Denetle line of a round's pass. */
     roundCheck: (brainId: string, rootId: string, recordIds: string[]) =>
       work(pool, (tx) => roundCheck(tx, brainId, rootId, recordIds)),

@@ -18,7 +18,11 @@ export type RoundTools = {
   brain(): Promise<{ name: string; card: unknown } | null>;
   /** The text of a record of this Brain, as its passages hold it (the note), in order. Empty when there is none. */
   textOf(recordId: string): Promise<string>;
-  candidates(input: { limit: number; gapMaxLevel: number }): Promise<Candidate[]>;
+  candidates(input: {
+    limit: number;
+    gapMaxLevel: number;
+    windows?: Readonly<Record<string, number>>;
+  }): Promise<Candidate[]>;
   /** The gaps the round's own Readers wrote and nothing closes. */
   ownGaps(input: { limit: number; gapMaxLevel: number }): Promise<Candidate[]>;
   /**
@@ -59,7 +63,7 @@ export type RoundTools = {
   openTasks(): Promise<number>;
   /** The round's still queued tasks are stopped, with a reason. */
   stopQueued(why: string): Promise<number>;
-  counts(recordIds: string[]): Promise<RoundCounts>;
+  counts(recordIds: string[], windows?: Readonly<Record<string, number>>): Promise<RoundCounts>;
   /** R4.1: what the second reader did to the facts of these page records, and what the round's checks cost. */
   check(recordIds: string[]): Promise<RoundCheck>;
   /** The round's cap and what its tasks have spent or hold. */
@@ -143,9 +147,9 @@ export function roundTools(args: {
       await ready();
       return data.stopRoundQueued(taskId, why);
     },
-    async counts(recordIds) {
+    async counts(recordIds, windows) {
       await ready();
-      return data.roundCounts(args.brainId(), taskId, recordIds);
+      return data.roundCounts(args.brainId(), taskId, recordIds, windows);
     },
     async check(recordIds) {
       await ready();

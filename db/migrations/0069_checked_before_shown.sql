@@ -7,28 +7,20 @@ set local hq.all_brains = 'on';
 -- and check_verdict empty, then 'checked' with the verdict 'holds', or 'rejected' with the verdict 'broken'. The
 -- verdict is kept on the fact. So no column is added here: only the guard that the state is obeyed.
 --
---   claim_shown_ok   whether one fact of a Brain may be shown: it is seen by the writer, of that Brain, and not a
---                    worker's page fact still unchecked. A fact the writer cannot see is never shown.
+--   unchecked        a worker's fact read from a page, with its quote, whose trust is still 'draft'. A worker's
+--                    fact with no quote (rows from before 0006) is not the second reader's to check: it passes.
 --   report_claim     a link of a report to an unchecked fact is refused (23514). A fact the writer cannot see is
 --                    left to the link's own key to the fact (same Brain), which refuses it with its own error. A drop's report (scope 'batch', the
 --                    upload review) is left as it is: it lists what came in with a file, checked or not.
 --   output_claim     a deck's link to an unchecked fact is refused (23514).
 --   brain.card       a card that adds an unchecked fact to a field's facts (a group's field or the voice) is refused
---                    (23514). Only a fact the new card adds is read: a card written before this file keeps what it had.
+--                    (23514), on a new Brain row too. Only a fact the new card adds is read: a card written before this
+--                    file keeps what it had.
 --
 -- A person's own fact (origin 'hand'), a meeting's and an import's are not the second reader's to check: they pass.
--- The triggers ask the claim table in their own words, not through claim_shown_ok: a SQL function called from a
+-- The triggers ask the claim table in their own words, not through a SQL function: a SQL function called from a
 -- trigger keeps its first plan for the rest of the transaction, row rules of the first role included.
 -- No row changes here; the runner asks the line all the same, because the file names sealed tables.
-
-create function claim_shown_ok(of_brain uuid, of_claim uuid) returns boolean language sql stable
-  set search_path = pg_catalog, public, pg_temp as $$
-  select exists (
-    select from public.claim c
-     where c.brain_id = of_brain and c.id = of_claim
-       and not (c.origin = 'worker' and c.passage_id is not null and c.trust = 'draft'))
-$$;
-grant execute on function claim_shown_ok(uuid, uuid) to hq_app;
 
 -- ---------- reports ----------
 create function report_claim_checked() returns trigger language plpgsql
@@ -39,7 +31,7 @@ begin
   end if;
   if exists (select from public.claim c
               where c.brain_id = new.brain_id and c.id = new.claim_id
-                and c.origin = 'worker' and c.passage_id is not null and c.trust = 'draft') then
+                and c.origin = 'worker' and c.passage_id is not null and c.quote is not null and c.trust = 'draft') then
     raise exception 'report %: fact % is not checked yet (denetlenmedi), so no report may link it', new.report_id, new.claim_id
       using errcode = '23514';
   end if;
@@ -54,7 +46,7 @@ create function output_claim_checked() returns trigger language plpgsql
 begin
   if exists (select from public.claim c
               where c.brain_id = new.brain_id and c.id = new.claim_id
-                and c.origin = 'worker' and c.passage_id is not null and c.trust = 'draft') then
+                and c.origin = 'worker' and c.passage_id is not null and c.quote is not null and c.trust = 'draft') then
     raise exception 'output %: fact % is not checked yet (denetlenmedi), so no deck may link it', new.output_id, new.claim_id
       using errcode = '23514';
   end if;
@@ -81,17 +73,17 @@ create function card_facts_checked() returns trigger language plpgsql
 declare
   bad int;
 begin
-  if new.card is null or new.card is not distinct from old.card then
+  if new.card is null or (tg_op = 'UPDATE' and new.card is not distinct from old.card) then
     return new;
   end if;
   select count(*) into bad
     from (select public.card_fact_ids(new.card) as id
           except
-          select public.card_fact_ids(coalesce(old.card, '{}'::jsonb))) added
+          select public.card_fact_ids(case when tg_op = 'UPDATE' then coalesce(old.card, '{}'::jsonb) else '{}'::jsonb end)) added
    where case when added.id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
               then not exists (select from public.claim c
                                 where c.brain_id = new.id and c.id = added.id::uuid
-                                  and not (c.origin = 'worker' and c.passage_id is not null and c.trust = 'draft'))
+                                  and not (c.origin = 'worker' and c.passage_id is not null and c.quote is not null and c.trust = 'draft'))
               else true end;
   if bad > 0 then
     raise exception 'brain %: the card adds % fact(s) not checked yet (denetlenmedi), or not of this Brain', new.id, bad
@@ -99,5 +91,5 @@ begin
   end if;
   return new;
 end $$;
-create trigger card_facts_checked before update of card on brain
+create trigger card_facts_checked before insert or update of card on brain
   for each row execute function card_facts_checked();

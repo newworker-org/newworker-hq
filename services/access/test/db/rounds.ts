@@ -2476,6 +2476,25 @@ export function roundTests() {
         );
       });
 
+      it("a question only an unchecked or too old fact answers is asked again in the next round, and counted as left", async () => {
+        const { id: brain } = await newBrain();
+        const keys = async () =>
+          (
+            await data.roundCandidates(brain, {
+              limit: 500,
+              gapMaxLevel: 2,
+              windows: config.questionWindows,
+            })
+          ).map((c) => c.key);
+        const page = await pageOf(brain, "2026-06-01");
+        await factOf(brain, page, { checked: false });
+        expect(await keys()).toContain("I3");
+        await factOf(brain, await pageOf(brain, "2012-01-01"), { checked: true });
+        expect(await keys()).toContain("I3");
+        await factOf(brain, page, { checked: true });
+        expect(await keys()).not.toContain("I3");
+      });
+
       it("a question with a time window is not answered by a fact dated before it, by its own date or its page's", async () => {
         expect(config.questionWindows.I3).toBe(3);
         const { id: brain } = await newBrain();
