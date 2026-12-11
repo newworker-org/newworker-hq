@@ -6,6 +6,7 @@
 
 import type { JWTVerifyGetKey } from "jose";
 import type { IdentityConfig } from "../identity/config.js";
+import type { HouseRules } from "../rules/house.js";
 import type { WebSearchConfig } from "../search/config-text.js";
 import type { Settings } from "../settings.js";
 import type { Team } from "../teams.js";
@@ -215,6 +216,11 @@ export interface Platform {
   wake?: Wake;
   /** config/research.yaml (the plan line, R3.2). Missing: GET /api/research/plan answers 503 research_down. */
   research?: ResearchConfig;
+  /**
+   * Kurallar's house values (config/rules.yaml, budgets.yaml, packages.yaml, danger.yaml; src/rules/house.ts). Read
+   * from disk on Node; bundled into the Worker as text. Missing: the two rules calls answer 503 rules_not_loaded.
+   */
+  houseRules?: HouseRules;
   /**
    * "Bu mu?" (task R3.1): config/identity.yaml, and the one search's engine when a serper key is set here
    * (config/web-search.yaml, HQ_SERPER_KEY). Missing: POST /api/identity answers 503 identity_down. With no key it reads
