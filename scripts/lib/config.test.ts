@@ -74,6 +74,32 @@ describe("the files in config/", () => {
     }
   });
 
+  it("has the 14 link words of page 8 and one code-only word, P9's replaced_by; link goes where report goes", () => {
+    const words = config.relations;
+    expect(words.filter((r) => !r.code_only).map((r) => r.label)).toEqual([
+      "yönetir",
+      "çalışır",
+      "sunar",
+      "üretilir",
+      "müşterisi",
+      "tedarikçisi",
+      "parçası",
+      "sahibi",
+      "kullanır",
+      "kurar",
+      "yerine geçer",
+      "rakibi",
+      "uyar",
+      "ortağı",
+    ]);
+    expect(words.filter((r) => r.code_only).map((r) => [r.key, r.words.length])).toEqual([
+      ["replaced_by", 0],
+    ]);
+    for (const r of words) expect(r.pack).toBe("core");
+    const route = (job: string) => config.routes.find((x) => x.job === job)?.model;
+    expect(route("link")).toBe(route("report"));
+  });
+
   it("routes the reporter's job, report, to a model", () => {
     expect(config.routes.find((r) => r.job === "report")?.model).toBe("claude-sonnet-5-5");
   });
@@ -134,6 +160,24 @@ describe("the loader refuses a broken file", () => {
   };
   const edit = (dir: string, file: string, change: (text: string) => string) =>
     writeFileSync(join(dir, file), change(readFileSync(join(dir, file), "utf8")));
+
+  it("a link word twice, a plain word under two keys, a word with no plain words, a code-only word with some", () => {
+    const words = (d: string) => () => loadConfig(d);
+    let dir = copy();
+    edit(dir, "relations.yaml", (t) => `${t}  - key: manages\n    label: x\n    words: [x]\n`);
+    expect(words(dir)).toThrow(/relations\.yaml, keys: "manages" appears twice/);
+    dir = copy();
+    edit(dir, "relations.yaml", (t) => `${t}  - key: ornek\n    label: x\n    words: [uses]\n`);
+    expect(words(dir)).toThrow(/relations\.yaml, words: "uses" appears twice/);
+    dir = copy();
+    edit(dir, "relations.yaml", (t) => `${t}  - key: ornek\n    label: x\n    words: []\n`);
+    expect(words(dir)).toThrow(/ornek needs its plain words/);
+    dir = copy();
+    edit(dir, "relations.yaml", (t) =>
+      t.replace("words: []\n    code_only: true", "words: [x]\n    code_only: true"),
+    );
+    expect(words(dir)).toThrow(/replaced_by is code only/);
+  });
 
   it("a job without a model", () => {
     const dir = copy();

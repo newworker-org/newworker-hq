@@ -287,7 +287,14 @@ import {
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import * as shareLinks from "./share-links.js";
 import * as sheets from "./sheets.js";
-import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
+import {
+  keepOrigin,
+  queueSort,
+  sortCandidates,
+  sortPage,
+  sortPassages,
+  writeSort,
+} from "./sorting.js";
 import { loopStatus } from "./status.js";
 import { roomFor, storageUsed } from "./storage.js";
 import { setPaused, workerKnown } from "./switches.js";
@@ -1913,6 +1920,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     // ---------- the Sorter (src/data/sorting.ts) ----------
     sorting: {
+      /** Task R1.2: the passages of web pages, to tell whether two are one origin (read only). */
+      passages: (brainId: string, recordIds: string[]) =>
+        work(pool, (tx) => sortPassages(tx, brainId, recordIds)),
+      /** Task R1.2: keeps that a page repeats the text of an origin's first page; whether it was written. */
+      keepOrigin: (brainId: string, recordId: string, rootId: string) =>
+        work(pool, (tx) => keepOrigin(tx, brainId, recordId, rootId)),
       /** One page of a record's new facts and the older facts to judge them against, in one piece of work. */
       read: (
         brainId: string,
