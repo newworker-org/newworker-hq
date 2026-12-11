@@ -188,6 +188,28 @@ describe("archive a Brain", () => {
     expect(history[0]?.n).toBe(5);
   });
 
+  it("mid-wait (S2.3): the card a stopped task waited on closes with it", async () => {
+    const b = await brainWithTasks("Örnek Zeytin A.Ş.");
+    const card = (
+      await asOwner<{ id: string }>(
+        `insert into queue_item (brain_id, kind, title, payload)
+         values ($1, 'spend', 'Örnek sınır', '{"cap": "run"}'::jsonb) returning id::text`,
+        [b.id],
+      )
+    )[0]?.id as string;
+    await asOwner(
+      `insert into task (brain_id, worker, kind, trigger, state, wait_reason, wait_since, wait_until, wait_item)
+       values ($1, 'reader', 'research', 'hand', 'person', 'cap', now(), now() + interval '3 days', $2)`,
+      [b.id, card],
+    );
+    expect((await archive(b.slug)).status).toBe(200);
+    const after = await asOwner<{ state: string; decision: string }>(
+      "select state, decision from queue_item where id = $1",
+      [card],
+    );
+    expect(after[0]).toEqual({ state: "dismissed", decision: "archived" });
+  });
+
   it("after the archive a write answers 409 brain_archived", async () => {
     const b = await brainWithTasks("Örnek Zeytin A.Ş.");
     expect((await archive(b.slug)).status).toBe(200);

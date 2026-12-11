@@ -41,7 +41,14 @@ export async function archiveBrain(tx: Tx, slug: string, personId: string): Prom
        update task set state = 'stopped', handover = $2, lease_until = null, stop_reason = 'brain',
                        wait_reason = null, wait_since = null, wait_until = null, wait_item = null
        where brain_id = $1 and state in ('queued', 'waiting', 'person')
-       returning id, brain_id, worker
+       returning id, brain_id, worker, (select o.wait_item from task o where o.id = task.id) as wait_item
+     ),
+     -- S2.3: the cards the stopped tasks waited on close, as a wait that ran out closes its card (endExpiredWaits):
+     -- no step waits on them now, so an answer after an unarchive would put nothing back.
+     c as (
+       update queue_item q set state = 'dismissed', decision = 'archived', decided_at = now()
+        where q.id in (select wait_item from s where wait_item is not null) and q.state = 'open'
+       returning 1
      ),
      -- S2.3: one log line for each task stopped (a hand-over line), as the round of waits that ran out writes.
      l as (
