@@ -68,7 +68,7 @@ describe("GET /api/brains/:slug/package", () => {
       storage_bytes: STORAGE_ALLOWANCE_BYTES,
       month: "2026-11-01",
       lifts: [],
-      spent_usd: 0,
+      spent_usd: null,
       share: null,
     });
   });

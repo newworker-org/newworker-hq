@@ -263,6 +263,16 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     `CHECK (((jsonb_typeof(counts) = 'object'::text) AND (NOT jsonb_path_exists(counts, '$.*?(@.type() != "number" || @ < 0)'::jsonpath))))`,
     "CHECK ((confirmed_by <> done_by))",
   ],
+  // 0057. mirrored by historyLine in tables.ts: an act of 1 to 60 letters, a target of at most 500, a cost from 0, an
+  // object for detail, a person or an agent (never both), and a step names its task and its number (only a step does).
+  history_line: [
+    "CHECK (((char_length(act) >= 1) AND (char_length(act) <= 60)))",
+    "CHECK ((char_length(target) <= 500))",
+    "CHECK (((cost_usd >= (0)::numeric) AND (cost_usd < 'Infinity'::numeric)))",
+    "CHECK ((jsonb_typeof(detail) = 'object'::text))",
+    "CHECK (((person_id IS NULL) OR (worker IS NULL)))",
+    "CHECK (((source = 'run_step'::text) = ((step_n IS NOT NULL) AND (task_id IS NOT NULL))))",
+  ],
   // 0052. a removal names who removed and when, both or neither
   member: ["CHECK (((removed_at IS NULL) = (removed_by IS NULL)))"],
   // 0056. mirrored by look in tables.ts; a line is one hour: it starts on the hour and its newest read is in it
@@ -361,6 +371,11 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   brain_section: [
     "CHECK (((char_length(definition) >= 1) AND (char_length(definition) <= 2000)))",
     "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 60)))",
+  ],
+  // 0058. mirrored by brainRule in tables.ts: a dotted lower-case key of at most 80, a number or a text of 1 to 40
+  brain_rule: [
+    "CHECK (((jsonb_typeof(value) = 'number'::text) OR ((jsonb_typeof(value) = 'string'::text) AND ((char_length((value #>> '{}'::text[])) >= 1) AND (char_length((value #>> '{}'::text[])) <= 40)))))",
+    "CHECK (((key ~ '^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$'::text) AND (char_length(key) <= 80)))",
   ],
   // 0012. mirrored by recordSeen.level (1 to 4) and recordSeen.areas (never empty)
   record_seen: ["CHECK (((level >= 1) AND (level <= 4)))", "CHECK ((cardinality(areas) > 0))"],
