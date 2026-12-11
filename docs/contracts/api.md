@@ -372,7 +372,7 @@ database's door `danger_clear(request_id)` in the same piece of work. The door c
 Brain's lock, deletes the Brain's knowledge (facts, links, things, passages, records, uploads, Ask, marks, the live
 parts of reports and outputs, Queue cards about knowledge), keeps its shell (name, sections, rules, types, package,
 people, reports, share links, tests, tasks, Geçmiş, copies, money cards) and writes the `flush` line itself, with what it
-removed. The kept files it answers are removed from the store after the commit; one that fails is logged by count. The
+removed. The kept files it answers are removed from the store after the commit; only keys under the Brain's own folder are removed, and a failure is logged by count. The
 copy holds the rows and only the keys and fingerprints of kept files, not the files, and the screen says so.
 
 ## Phase 5: contract PR 2 (migrations 0019 to 0023)

@@ -122,7 +122,18 @@ begin
     into n_fact, n_link from public.claim c where c.brain_id = req.brain_id;
 
   -- What hangs on a fact, then the facts. Both acts.
-  delete from public.gold_case where brain_id = req.brain_id and (req.action = 'flush' or claim_id is not null);
+  -- The cards that go: those of a fact, and on Boşalt every card but money. A job waiting on one of
+  -- them for a person is stopped (stop_reason 'brain'), and a gold case made from one goes, so no
+  -- link to a removed card is left.
+  update public.task t set state = 'stopped', stop_reason = 'brain',
+         wait_reason = null, wait_since = null, wait_until = null, wait_item = null
+   where t.brain_id = req.brain_id and t.state = 'person' and t.wait_item in (
+         select q.id from public.queue_item q where q.brain_id = req.brain_id
+            and (q.claim_id is not null or (req.action = 'flush' and q.kind not in ('spend', 'allowance'))));
+  delete from public.gold_case g where g.brain_id = req.brain_id
+     and (req.action = 'flush' or g.claim_id is not null
+          or g.queue_item_id in (select q.id from public.queue_item q where q.brain_id = req.brain_id
+                                    and q.claim_id is not null));
   delete from public.mark_undo u where u.brain_id = req.brain_id
      and (req.action = 'flush' or exists (select from public.mark m where m.brain_id = u.brain_id and m.id = u.mark_id
                                                 and m.claim_id is not null));

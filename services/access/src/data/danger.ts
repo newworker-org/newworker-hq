@@ -113,6 +113,14 @@ const ERASE: DangerRun = {
  * kept files it answers are removed from the store after the commit. The copy made first holds the rows; it does not
  * hold the files (data/copies.ts: their keys and fingerprints only).
  */
+/** A failure after the act whose message holds counts only, so the route may log it as it is. */
+export class CountedFailure extends Error {
+  override name = "CountedFailure";
+}
+
+/** Only a key under the Brain's own folder is removed: a key of another Brain is never touched. */
+const ownKey = (brainId: string, key: string) => key.startsWith(`brains/${brainId}/`);
+
 const FLUSH: DangerRun = {
   from: ["active", "paused"],
   logsItself: true,
@@ -126,8 +134,12 @@ const FLUSH: DangerRun = {
       // Every file is tried; one that fails is left (the route logs it, ids only) and the rest still go.
       after: async ({ files }) => {
         let failed = 0;
-        for (const key of keys) await files.remove(key).catch(() => failed++);
-        if (failed > 0) throw new Error(`${failed} of ${keys.length} kept files were not removed.`);
+        for (const key of keys) {
+          if (!ownKey(ctx.brainId, key)) failed++;
+          else await files.remove(key).catch(() => failed++);
+        }
+        if (failed > 0)
+          throw new CountedFailure(`${failed} of ${keys.length} kept files were not removed.`);
       },
     };
   },

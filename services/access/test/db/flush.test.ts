@@ -174,6 +174,37 @@ describe("Boşalt", () => {
     expect((await actsOf(p.id)).map((x) => x.action)).toEqual(["flush", "flush"]);
   });
 
+  it("stops a job that waits for a person on a card it removes, instead of failing", async () => {
+    const p = await brain("prospect");
+    const card = (
+      await asOwner<{ id: string }>(
+        "insert into queue_item (brain_id, kind, title) values ($1::uuid, 'question', 'Örnek soru') returning id::text",
+        [p.id],
+        true,
+      )
+    )[0]?.id as string;
+    const job = (
+      await asOwner<{ id: string }>(
+        `insert into task (brain_id, worker, kind, trigger, input, state, wait_reason, wait_since, wait_until, wait_item)
+         values ($1::uuid, 'reader', 'research', 'hand', '{}', 'person', 'question', now(), now() + interval '7 days', $2::uuid)
+         returning id::text`,
+        [p.id, card],
+        true,
+      )
+    )[0]?.id as string;
+    const got = await flush(a, p.slug, p.name);
+    expect(got.status, JSON.stringify(got.json)).toBe(200);
+    expect(
+      (
+        await asOwner<{ state: string; stop_reason: string | null; wait_item: string | null }>(
+          "select state, stop_reason, wait_item::text from task where id = $1::uuid",
+          [job],
+          true,
+        )
+      )[0],
+    ).toEqual({ state: "stopped", stop_reason: "brain", wait_item: null });
+  });
+
   it("on a customer's Brain waits for a second founder, then empties it", async () => {
     const c = await brain("customer");
     const asked = dangerRequestReply.parse((await flush(a, c.slug, c.name)).json);
