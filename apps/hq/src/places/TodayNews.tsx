@@ -25,10 +25,12 @@ const n = (v: number) => v.toLocaleString("tr-TR");
 
 /** A line of "Dünden beri" in Geçmiş's own words: the reply carries only what the sentence needs. */
 export function newsSentence(line: NewsLine): string {
-  // A section's line carries only its letter here, never its name: a bare letter is not shown.
+  // A section's line names it by target_name (the name the Brain gives it now); its bare letter is never shown.
   if (line.kind === "setting") {
-    if (line.act === "section_reset") return "Bir alan türün ayarına döndü";
-    if (line.act === "section_edit") return "Bir alan değişti";
+    const named = line.target_name?.trim();
+    const section = named ? `${named} alanı` : "Bir alan";
+    if (line.act === "section_reset") return `${section} türün ayarına döndü`;
+    if (line.act === "section_edit") return `${section} değişti`;
     // A Brain's own rule (rules.ts): set, or taken back to the house's.
     if (line.act === "rule_reset") return "Bir kural geri alındı";
     return "Bir kural değişti";
