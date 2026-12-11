@@ -7,15 +7,16 @@
 
 import type { jobView } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import type { z } from "zod";
 import { api } from "../api/client.js";
 import { jobQuery, meQuery, useAsked } from "../api/queries.js";
 import { jobName, minutesStill, tileState } from "../shell/jobs.js";
+import { RetryButton, stuckJobs } from "../shell/Stuck.js";
 import { STEP_VERB_WORDS } from "../shell/stepLine.js";
 import { H1, useTitle } from "../ui/bits.js";
-import { stepCost } from "../ui/money.js";
+import { fixed } from "../ui/money.js";
 import { Button } from "../ui/parts/Button.js";
 import { Dialog } from "../ui/parts/Dialog.js";
 import { Field } from "../ui/parts/Field.js";
@@ -25,6 +26,7 @@ import { workerWord } from "../ui/words.js";
 import { NeedsMark } from "../waiting/Item.js";
 import { age } from "../waiting/words.js";
 import { NotFound } from "./Brain.js";
+import { LineCard } from "./Today.js";
 
 export type Job = z.infer<typeof jobView>;
 type Step = Job["steps"][number];
@@ -41,6 +43,19 @@ export function when(moment: string, now: Date = new Date()): string {
   return `${day} ${hm}`;
 }
 
+/** Dollars in the Turkish form, as R3 writes them: "0,21 $"; under a cent its own digits, "0,0042 $". */
+export function dollars(usd: number): string {
+  if (!(usd > 0)) return "";
+  const text = usd >= 0.01 ? fixed(usd, 2) : fixed(usd, 6).replace(/0+$/, "");
+  return `${text.replace(".", ",")} $`;
+}
+
+/** Only the day, gün.ay.yıl, even today. */
+export function day(moment: string): string {
+  const at = new Date(moment);
+  return `${String(at.getDate()).padStart(2, "0")}.${String(at.getMonth() + 1).padStart(2, "0")}.${at.getFullYear()}`;
+}
+
 /** The reason a job waits for the person, in a word. */
 export const WAIT_WORD: Record<NonNullable<Job["wait"]>["reason"], string> = {
   approve: "onay",
@@ -52,6 +67,10 @@ export const WAIT_WORD: Record<NonNullable<Job["wait"]>["reason"], string> = {
 export function stuckFor(job: Job, now: number): number | null {
   return tileState(job, now) === "stuck" ? minutesStill(job, now) : null;
 }
+
+/** Stuck by the deck's rule: an upload is stopped by its files, never by Tekrar dene (shell/Stuck.tsx). */
+const retryable = (job: Job, now: number) =>
+  job.kind !== "upload" && stuckJobs([job], now, undefined).length > 0;
 
 /** Where the whole job stands, in a few words. `me` is the person reading. */
 export function jobWord(job: Job, now: number, me?: string): string {
@@ -88,24 +107,36 @@ export function startedBy(job: Job, me?: string): string {
   return job.started_by.id === me ? "siz başlattınız" : `${job.started_by.name} başlattı`;
 }
 
-/** A step's state, in a word. */
-export const STEP_WORD: Record<Step["state"], string> = {
-  queued: "Sırada",
-  running: "Çalışıyor",
-  done: "Bitti",
-  failed: "Hata verdi",
-  stopped: "Durdu",
-  waiting: "Sırada",
-  person: "Sizi bekliyor",
-};
+/** A step's state, in a word. A step not started in an ended job never will be: "Başlamadı". */
+export function stepWord(step: Step, jobOpen = true, stuck = false): string {
+  if (stuck) return "Takıldı";
+  switch (step.state) {
+    case "queued":
+    case "waiting":
+      return jobOpen ? "Sırada" : "Başlamadı";
+    case "running":
+      return "Çalışıyor";
+    case "person":
+      return "Sizi bekliyor";
+    case "done":
+      return "Bitti";
+    case "failed":
+      return "Hata verdi";
+    case "stopped":
+      return "Durdu";
+  }
+}
 
-/** One sentence on what the step did last: "okundu · 14:32". */
-export function stepSentence(step: Step): string {
+/** One sentence on the step: what it did last; a stopped step says it was stopped, and when. */
+export function stepSentence(step: Step, jobOpen = true): string {
   if (step.state === "person" && step.wait_reason)
     return `Sizi bekliyor: ${WAIT_WORD[step.wait_reason]}`;
-  if (!step.last)
-    return step.state === "queued" || step.state === "waiting" ? "Henüz başlamadı" : "";
-  return `${STEP_VERB_WORDS[step.last.verb] ?? "işlem yapıldı"} · ${when(step.last.at)}`;
+  if (step.state === "queued" || step.state === "waiting")
+    return jobOpen ? "Henüz başlamadı" : "Başlamadı";
+  if (step.state === "stopped")
+    return step.ended_at ? `durduruldu · ${when(step.ended_at)}` : "durduruldu";
+  if (!step.last) return "";
+  return STEP_VERB_WORDS[step.last.verb] ?? "işlem yapıldı";
 }
 
 /** The steps and the notes in one line, by time: a note sits after the steps that started before it. */
@@ -133,32 +164,82 @@ function Block({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** A finished job's result, first. */
+/** What an upload's drop came to, from its counts: "3 dosya · 3 okundu · 2 sizi bekliyor". */
+export function uploadLine(upload: NonNullable<Job["upload"]>): string {
+  const parts = [`${upload.files} dosya`, `${upload.at_rest} okundu`];
+  if (upload.needs_you > 0) parts.push(`${upload.needs_you} sizi bekliyor`);
+  if (upload.problems > 0) parts.push(`${upload.problems} sorunlu`);
+  return parts.join(" · ");
+}
+
+/** A finished job's result, first: what came out, and one button that opens it. */
 function Result({ job }: { job: Job }) {
   const { result, brain } = job;
   if (!result || !brain) return null;
+  const [line, open, href] =
+    result.kind === "batch"
+      ? [
+          job.upload ? uploadLine(job.upload) : "Dosyalar okundu",
+          "Dosyaları aç",
+          `/brains/${brain.slug}/uploads/${result.id}`,
+        ]
+      : result.kind === "report"
+        ? ["Rapor hazır", "Raporu aç", `/brains/${brain.slug}/reports?baski=${result.id}`]
+        : ["Çıktı hazır", null, null];
   return (
     <Block label="Sonuç">
-      <p className="lbl text-grey-5">Sonuç</p>
-      {result.kind === "batch" ? (
-        <Link
-          to="/brains/$slug/uploads/$batch"
-          params={{ slug: brain.slug, batch: result.id }}
-          className="underline"
-        >
-          Yüklenen dosyalar
-        </Link>
-      ) : result.kind === "report" ? (
-        <Link
-          to="/brains/$slug/reports"
-          params={{ slug: brain.slug }}
-          search={{ baski: result.id }}
-          className="underline"
-        >
-          Rapor
-        </Link>
-      ) : (
-        <p>Çıktı hazır.</p>
+      <p className="text-head font-medium">{line}</p>
+      {open && href && (
+        <div>
+          <Button kind="main" label={open} href={href} />
+        </div>
+      )}
+    </Block>
+  );
+}
+
+/** The kind of Bekleyen item each reason waits on, to read it among the Brain's open items. */
+const ITEM_KIND = { approve: undefined, question: "question", cap: "spend" } as const;
+
+/** The waiting card is the decision itself: the same card as on Bugün, decided here. */
+function WaitCard({ job }: { job: Job }) {
+  const queries = useQueryClient();
+  const wait = job.wait;
+  const slug = job.brain?.slug;
+  const read = useQuery({
+    queryKey: ["queue", "list", { job: job.id, item: wait?.item_id }],
+    queryFn: () =>
+      api.queue({ brain: slug as string, kind: ITEM_KIND[wait?.reason ?? "approve"], limit: 50 }),
+    enabled: Boolean(wait?.item_id && slug),
+  });
+  if (!wait) return null;
+  const line = read.data?.items.find((l) => l.id === wait.item_id);
+  const until = `Cevap gelmezse iş ${day(wait.until)} günü durur.`;
+  if (line)
+    return (
+      <Block label="Sizi bekliyor">
+        <ul className="grid max-w-[640px]">
+          <LineCard
+            line={line}
+            leaving={false}
+            onGone={() => void queries.invalidateQueries({ queryKey: ["jobs"] })}
+          />
+        </ul>
+        <p className="num text-grey-5">{until}</p>
+      </Block>
+    );
+  return (
+    <Block label="Sizi bekliyor">
+      <p className="flex items-center gap-2">
+        <NeedsMark />
+        <span className="lbl">{WAIT_WORD[wait.reason]}</span>
+        <span className="num text-grey-5">· {age(wait.since)}</span>
+      </p>
+      <p className="num text-grey-5">{until}</p>
+      {!read.isFetching && wait.item_id && slug && (
+        <div>
+          <Button label="Bugün'de aç" href={`/brains/${slug}/today?is=${wait.item_id}`} />
+        </div>
       )}
     </Block>
   );
@@ -166,81 +247,42 @@ function Result({ job }: { job: Job }) {
 
 /** What the person must do now: answer a wait, or put a stuck job back in line. */
 function NeedsYou({ job, now }: { job: Job; now: number }) {
-  const queries = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<string | undefined>(undefined);
-  if (job.state === "person" && job.wait) {
-    const { wait, brain } = job;
-    return (
-      <Block label="Sizi bekliyor">
-        <p className="flex items-center gap-2">
-          <NeedsMark />
-          <span className="lbl">{WAIT_WORD[wait.reason]}</span>
-          <span className="num text-grey-5">
-            · {age(wait.since)} · son gün {when(wait.until).split(" ")[0]}
-          </span>
-        </p>
-        {wait.item_id && brain && (
-          <div>
-            <Link
-              to="/brains/$slug/$tab"
-              params={{ slug: brain.slug, tab: "today" }}
-              search={{ is: wait.item_id }}
-              className="inline-flex h-8 items-center bg-paper px-3 text-night"
-            >
-              Karar ver
-            </Link>
-          </div>
-        )}
-      </Block>
-    );
-  }
+  if (job.state === "person" && job.wait) return <WaitCard job={job} />;
   const stuck = stuckFor(job, now);
   if (stuck === null) return null;
   return (
     <Block label="Takıldı">
       <p className="flex items-center gap-2">
         <i aria-hidden="true" className="block size-[9px] flex-none bg-risk" />
-        {`${stuck} dakikadır ilerlemiyor.`}
+        <span className="text-risk">{`${stuck} dakikadır ilerlemiyor.`}</span>
       </p>
-      <div>
-        <Button
-          kind="main"
-          label="Tekrar dene"
-          loading={busy}
-          error={failed}
-          onPress={() => {
-            setBusy(true);
-            setFailed(undefined);
-            api
-              .retryJob(job.id)
-              .then(() => queries.invalidateQueries({ queryKey: ["jobs"] }))
-              .catch(() => setFailed("Olmadı. Yeniden deneyin."))
-              .finally(() => setBusy(false));
-          }}
-        />
-      </div>
+      {retryable(job, now) && (
+        <div>
+          <RetryButton job={job} />
+        </div>
+      )}
     </Block>
   );
 }
 
-function StepRow({ step }: { step: Step }) {
-  const cost = step.cost_usd === null ? "" : stepCost(step.cost_usd);
+function StepRow({ step, jobOpen, stuck }: { step: Step; jobOpen: boolean; stuck: boolean }) {
+  const cost = step.cost_usd === null ? "" : dollars(step.cost_usd);
+  const notYet = step.state === "queued" || step.state === "waiting";
+  const alive = !stuck && (step.state === "running" || step.state === "person");
   return (
     <li
-      data-step={step.state}
-      className="grid h-8 grid-cols-[180px_120px_140px_1fr_80px] items-center gap-4 border-b border-grey-2 px-3"
+      data-step={stuck ? "stuck" : step.state}
+      className="grid h-8 grid-cols-[200px_140px_160px_minmax(0,1fr)_96px] items-center gap-4 border-b border-grey-2 px-3"
     >
       <span className="flex items-center gap-2 truncate">
-        {(step.state === "running" || step.state === "person") && (
-          <i aria-hidden="true" className="block size-[7px] flex-none bg-yellow" />
-        )}
+        {alive && <i aria-hidden="true" className="block size-[7px] flex-none bg-yellow" />}
+        {stuck && <i aria-hidden="true" className="block size-[7px] flex-none bg-risk" />}
         {workerWord(step.worker)}
       </span>
-      <span className="text-grey-6">{STEP_WORD[step.state]}</span>
-      <span className="num text-grey-5">{when(step.started_at)}</span>
-      <span className="truncate text-grey-6">{stepSentence(step)}</span>
-      <span className="num text-right text-grey-5">{cost}</span>
+      <span className={stuck ? "text-risk" : "text-grey-6"}>{stepWord(step, jobOpen, stuck)}</span>
+      <span className="num text-grey-5">{notYet ? "" : when(step.started_at)}</span>
+      <span className="truncate text-grey-6">{stepSentence(step, jobOpen)}</span>
+      <span className="num text-right text-grey-5">{notYet ? "" : cost}</span>
     </li>
   );
 }
@@ -337,16 +379,22 @@ function JobOf({ job }: { job: Job }) {
   const name = jobName(job);
   useTitle(name);
   const open = OPEN.has(job.state);
-  const cost = job.cost_usd === null ? "" : stepCost(job.cost_usd);
+  const cost = job.cost_usd === null ? "" : dollars(job.cost_usd);
   const rows = lineOf(job.steps, job.notes);
+  const stuckStep = stuckFor(job, now) === null ? null : (job.at?.step_id ?? null);
+  const head = [
+    job.ended_at ? when(job.ended_at) : null,
+    startedBy(job, me),
+    `${job.ended_at ? "başladı " : ""}${when(job.started_at)}`,
+    cost || null,
+  ].filter(Boolean);
   return (
-    <div className="mx-auto grid w-full max-w-[960px] content-start gap-gutter p-gutter">
+    <div className="grid w-full content-start gap-gutter p-gutter">
       <div className="grid gap-1">
         <H1 className="text-title leading-[1.1] font-medium">{name}</H1>
         <p className="num text-grey-5">
           <span className="text-grey-6">{jobWord(job, now, me)}</span>
-          {` · ${startedBy(job, me)} · ${when(job.started_at)}`}
-          {cost && ` · ${cost}`}
+          {` · ${head.join(" · ")}`}
         </p>
       </div>
       {job.state === "done" && <Result job={job} />}
@@ -355,7 +403,12 @@ function JobOf({ job }: { job: Job }) {
         <ol className="border-t border-grey-2">
           {rows.map((row) =>
             row.type === "step" ? (
-              <StepRow key={row.step.id} step={row.step} />
+              <StepRow
+                key={row.step.id}
+                step={row.step}
+                jobOpen={open}
+                stuck={row.step.id === stuckStep}
+              />
             ) : (
               <NoteRow key={row.note.id} note={row.note} />
             ),

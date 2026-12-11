@@ -2,12 +2,12 @@
 // Tekrar dene, the note box and İşi bitir while it is open, and a finished job's result first. fetch
 // answers with invented replies (Örnek names), each parsed through the contract's own shape.
 
-import { jobEndReply, jobNoteReply, jobReply } from "@hq/contracts";
+import { jobEndReply, jobNoteReply, jobReply, queueLine, queueReply } from "@hq/contracts";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { me } from "../test/fixtures.js";
 import { open, type Replies, signedIn } from "../test/open.js";
-import { jobWord, lineOf, stepSentence, when } from "./Job.js";
+import { day, dollars, jobWord, lineOf, stepSentence, when } from "./Job.js";
 
 const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const JOB = guid(1);
@@ -79,12 +79,40 @@ describe("the job page", () => {
     expect(screen.queryByRole("button", { name: /Durdur/ })).toBeNull();
   });
 
-  it("a job that waits for me shows its card on top, with the reason and a way to decide", async () => {
-    for (const [reason, word] of [
-      ["approve", "onay"],
-      ["question", "soru"],
-      ["cap", "sınır"],
+  it("a job that waits for me shows the decision itself on top, the same card as on Bugün", async () => {
+    const item = (kind: string, rest: object) =>
+      queueLine.parse({
+        id: guid(700),
+        kind,
+        title: `Örnek bekleyen ${kind}`,
+        state: "open",
+        created_at: ago(30),
+        brain: LOJ,
+        points_at: null,
+        ...rest,
+      });
+    for (const [reason, word, kind, query, buttons] of [
+      ["approve", "onay", "approve", "", ["Onayla", "Reddet"]],
+      ["question", "soru", "question", "&kind=question", ["2025", "2024"]],
+      ["cap", "sınır", "spend", "&kind=spend", ["Sınırı yükselt", "İşi bitir"]],
     ] as const) {
+      const line = item(kind, {
+        ...(kind === "question"
+          ? {
+              question: {
+                question: "Hangi yıl?",
+                choices: [
+                  { key: "y2025", label: "2025" },
+                  { key: "y2024", label: "2024" },
+                ],
+                pick: "y2025",
+                why: "Örnek neden.",
+                chosen: null,
+              },
+            }
+          : {}),
+        ...(kind === "spend" ? { cap: { cap: "job", raisable: true, waiting: 1 } } : {}),
+      });
       page(
         job({
           state: "person",
@@ -97,13 +125,50 @@ describe("the job page", () => {
           },
           steps: [step(1), step(3, { state: "person", wait_reason: reason, ended_at: null })],
         }),
+        {
+          [`GET /api/queue?state=open&brain=ornek-lojistik${query}&limit=50`]: [
+            200,
+            queueReply.parse({ items: [line], next: null, next_id: null }),
+          ],
+        },
       );
       const card = await screen.findByRole("region", { name: "Sizi bekliyor" });
-      expect(within(card).getByText(word)).toBeTruthy();
-      const decide = within(card).getByRole("link", { name: "Karar ver" });
-      expect(decide.getAttribute("href")).toBe(`/brains/ornek-lojistik/today?is=${guid(700)}`);
+      expect(
+        await within(card).findByText(
+          word === "onay" ? "Onay" : word === "soru" ? "Soru" : "Sınır",
+        ),
+      ).toBeTruthy();
+      const decide = await within(card).findByRole("group", { name: "Karar" });
+      expect(
+        within(decide)
+          .getAllByRole("button")
+          .map((b) => b.textContent),
+      ).toEqual([...buttons]);
       cleanup();
     }
+  });
+
+  it("a waiting card whose item is not among the open ones opens it on Bugün", async () => {
+    page(
+      job({
+        state: "person",
+        wait: {
+          step_id: guid(103),
+          reason: "approve",
+          since: ago(30),
+          until: ago(-60),
+          item_id: guid(700),
+        },
+      }),
+      {
+        "GET /api/queue?state=open&brain=ornek-lojistik&limit=50": [
+          200,
+          queueReply.parse({ items: [], next: null, next_id: null }),
+        ],
+      },
+    );
+    const open = await screen.findByRole("link", { name: "Bugün'de aç" });
+    expect(open.getAttribute("href")).toBe(`/brains/ornek-lojistik/today?is=${guid(700)}`);
   });
 
   it("a stuck job says how long and puts itself back in line with Tekrar dene", async () => {
@@ -182,6 +247,7 @@ describe("the job page", () => {
     expect(steps().length).toBe(2);
     expect(screen.queryByRole("button", { name: "Not ekle" })).toBeNull();
     expect(screen.queryByRole("button", { name: "İşi bitir" })).toBeNull();
+    expect(screen.getByText(/durduruldu · /)).toBeTruthy();
   });
 
   it("a finished upload shows its result first, a link to its drop", async () => {
@@ -198,7 +264,8 @@ describe("the job page", () => {
     const result = await screen.findByRole("region", { name: "Sonuç" });
     const steps = screen.getByRole("region", { name: "Adımlar" });
     expect(result.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(result).getByRole("link").getAttribute("href")).toBe(
+    expect(within(result).getByText("3 dosya · 3 okundu")).toBeTruthy();
+    expect(within(result).getByRole("link", { name: "Dosyaları aç" }).getAttribute("href")).toBe(
       `/brains/ornek-lojistik/uploads/${guid(600)}`,
     );
   });
@@ -249,6 +316,16 @@ describe("the job page's words", () => {
     );
   });
 
+  it("write dollars in the Turkish form", () => {
+    expect(dollars(0.21)).toBe("0,21 $");
+    expect(dollars(0.0042)).toBe("0,0042 $");
+    expect(dollars(0)).toBe("");
+  });
+
+  it("give a last day as a day, even when it is today", () => {
+    expect(day(new Date(2026, 11, 11, 14, 32).toISOString())).toBe("11.12.2026");
+  });
+
   it("give a date as gün.ay.yıl, and only the hour today", () => {
     const now = new Date(2026, 11, 11, 15, 0);
     expect(when(new Date(2026, 11, 11, 9, 5).toISOString(), now)).toBe("09:05");
@@ -262,6 +339,7 @@ describe("the job page's words", () => {
       "Sizi bekliyor: soru",
     );
     expect(stepSentence({ ...s, state: "queued", last: null })).toBe("Henüz başlamadı");
+    expect(stepSentence({ ...s, state: "queued", last: null }, false)).toBe("Başlamadı");
   });
 
   it("put a note after every step that started before it", () => {

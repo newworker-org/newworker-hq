@@ -91,8 +91,8 @@ const cardLook = (leaving: boolean) =>
 
 type Middle = { kind: "clash" } | { kind: "source"; id: string } | null;
 
-/** One waiting line: its sentence and what it takes today. A clash takes only Karşılaştır. */
-function LineCard({
+/** One waiting line: its sentence and what it takes today. A clash takes only Karşılaştır. The job page shows it too. */
+export function LineCard({
   line,
   leaving,
   onGone,

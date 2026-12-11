@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { button } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
+import { Dialog } from "../ui/parts/Dialog.js";
 import { Field } from "../ui/parts/Field.js";
 import { type Draft, readDraft, writeDraft } from "./draft.js";
 import { takeRefocus } from "./hold.js";
@@ -56,8 +57,13 @@ export function DecideForm({
   /** A spend item (A1.1): whether a new cap lifts it, and how many steps wait on it. */
   cap?: { raisable: boolean; waiting: number };
 }) {
-  if (kind === "question" && question)
-    return <ChoiceRow question={question} busy={busy} message={message} onSend={onSend} />;
+  // A question with no choices to show takes no decision here (the service would refuse one without a choice).
+  if (kind === "question")
+    return question ? (
+      <ChoiceRow question={question} busy={busy} message={message} onSend={onSend} />
+    ) : (
+      <Refused message={message} />
+    );
   if (kind === "spend") return <CapRow cap={cap} busy={busy} message={message} onSend={onSend} />;
   return (
     <FixedForm
@@ -114,7 +120,7 @@ function ChoiceRow({
   );
 }
 
-/** The new cap is a whole number of dollars above nothing; the service refuses one not above the old cap. */
+/** The new cap is a number of dollars above nothing; the service refuses one not above the old cap. */
 export const capOf = (typed: string): number | null => {
   const n = Number(typed.trim().replace(",", "."));
   return Number.isFinite(n) && n > 0 ? n : null;
@@ -129,6 +135,7 @@ function CapRow({
 }: SendProps & { cap?: { raisable: boolean; waiting: number } }) {
   const needsNumber = cap?.raisable === true && cap.waiting > 0;
   const [asking, setAsking] = useState(false);
+  const [ending, setEnding] = useState(false);
   const [typed, setTyped] = useState("");
   const [wrong, setWrong] = useState<string | undefined>(undefined);
   const raise = () => {
@@ -148,18 +155,24 @@ function CapRow({
           loading={busy}
           onPress={() => (needsNumber ? setAsking((a) => !a) : raise())}
         />
-        <Button
-          size="S"
-          label="Bitir"
-          loading={busy}
-          onPress={() => onSend({ decision: "dismiss" }, "dismiss", "Bitir")}
-        />
+        <Button size="S" label="İşi bitir" loading={busy} onPress={() => setEnding(true)} />
       </fieldset>
+      <Dialog
+        open={ending}
+        onOpenChange={setEnding}
+        title="İşi bitir?"
+        lines={["İş, çalışan adımın sonunda durur.", "Şimdiye kadar yapılan saklanır."]}
+        act="İşi bitir"
+        danger
+        onAct={() => {
+          setEnding(false);
+          onSend({ decision: "dismiss" }, "dismiss", "İşi bitir");
+        }}
+      />
       {asking && (
         <div className="grid grid-cols-[1fr_auto] items-end gap-2">
           <Field
-            label="Yeni sınır (USD)"
-            example="Örnek: 5"
+            label="Yeni sınır ($)"
             value={typed}
             onChange={setTyped}
             onSend={raise}

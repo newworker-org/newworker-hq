@@ -335,7 +335,7 @@ describe("Bugün at the HQ", () => {
     });
   });
 
-  it("a cap is raised in place with the new number, or ended with Bitir", async () => {
+  it("a cap is raised in place with the new number, or the job ended with İşi bitir, asked once", async () => {
     HOLD.ms = 0;
     const decide = `POST /api/queue/${guid(1003)}/decide`;
     const end = `POST /api/queue/${guid(1005)}/decide`;
@@ -349,14 +349,18 @@ describe("Bugün at the HQ", () => {
     await waitFor(() => expect(card(3)).not.toBeNull());
     const here = within(card(3) as HTMLElement);
     await user.click(here.getByRole("button", { name: "Sınırı yükselt" }));
-    await user.type(here.getByLabelText("Yeni sınır (USD)"), "7,5");
+    await user.type(here.getByLabelText("Yeni sınır ($)"), "7,5");
     await user.click(here.getByRole("button", { name: "Gönder" }));
     await waitFor(() => expect(calls.some((c) => c.call === decide)).toBe(true));
     expect(calls.find((c) => c.call === decide)?.body).toEqual({
       decision: "approve",
       cap_usd: 7.5,
     });
-    await user.click(within(card(5) as HTMLElement).getByRole("button", { name: "Bitir" }));
+    await user.click(within(card(5) as HTMLElement).getByRole("button", { name: "İşi bitir" }));
+    expect(calls.some((c) => c.call === end)).toBe(false);
+    const kept = await screen.findByText("Şimdiye kadar yapılan saklanır.");
+    const dialog = kept.closest("[data-part='dialog']") as HTMLElement;
+    await user.click(within(dialog).getByRole("button", { name: "İşi bitir" }));
     await waitFor(() => expect(calls.some((c) => c.call === end)).toBe(true));
     expect(calls.find((c) => c.call === end)?.body).toEqual({ decision: "dismiss" });
   });
