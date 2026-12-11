@@ -1360,6 +1360,8 @@ export function BrainResearch({ brain }: { brain: { slug: string; name: string }
   const navigate = useNavigate();
   // While the window is open, the key does nothing: it would wipe what is typed or sent.
   useVerb("send-agent", () => setOpen((now) => now ?? "job"));
+  // "Yeni araştırma turu" on the company card opens the same window as "Araştır".
+  useVerb("research", () => setOpen((now) => now ?? "ask"));
   // Asked again every 10 s only while the newest round is open; this component lives on the Brain's page.
   // A failed read stops it (a reconnect asks again), so an error never asks every 10 s.
   const rounds = useQuery({

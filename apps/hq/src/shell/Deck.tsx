@@ -72,7 +72,8 @@ export function TeamMark({ team }: { team: Pick<StripTeam, "state"> }) {
   return (
     <span title={TEAM_STATE_WORD[team.state]} className="flex flex-none">
       {team.state === "idle" ? (
-        <i aria-hidden="true" className="block size-square flex-none border border-grey-5" />
+        // A filled grey square, never a hollow one: a hollow square reads as a box to tick.
+        <i aria-hidden="true" data-idle="" className="block size-square flex-none bg-grey-4" />
       ) : (
         <NeedsMark />
       )}

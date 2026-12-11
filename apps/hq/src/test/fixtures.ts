@@ -41,26 +41,26 @@ export const brains: BrainCard[] = [
   own,
   card(11, "ornek-arsiv", "Örnek Arşiv", { life: "archived" }),
   card(12, "ornek-danismanlik", "Örnek Danışmanlık", {
-    sector: "Consulting",
+    sector: "Danışmanlık",
     next_meeting: "2026-12-03",
     claims: 11,
   }),
   card(13, "ornek-enerji", "Örnek Enerji", {
     state: "prospect",
-    sector: "Energy",
+    sector: "Enerji",
     next_meeting: "2026-11-30",
     claims: 17,
     gaps: 5,
   }),
   card(14, "ornek-lojistik", "Örnek Lojistik", {
     state: "customer",
-    sector: "Logistics",
+    sector: "Lojistik",
     next_meeting: "2026-12-08",
     claims: 23,
     gaps: 1,
   }),
   card(15, "ornek-sektor", "Örnek Sektör", { kind: "sector", state: "sector", claims: 4 }),
-  card(16, "ornek-yapi", "Örnek Yapı", { sector: "Construction", claims: 9, gaps: 11 }),
+  card(16, "ornek-yapi", "Örnek Yapı", { sector: "İnşaat", claims: 9, gaps: 11 }),
 ];
 
 const section = (code: string, name: string, color: string, pos: number, claims = 0) => ({
@@ -86,7 +86,7 @@ export const brain: z.input<typeof brainReply> = {
   ],
 };
 
-export const created = card(17, "ornek-sigorta", "Örnek Sigorta", { sector: "Insurance" });
+export const created = card(17, "ornek-sigorta", "Örnek Sigorta", { sector: "Sigorta" });
 
 /** The month for the top bar, as the preview has it. */
 export const month: z.input<typeof monthReply> = {
