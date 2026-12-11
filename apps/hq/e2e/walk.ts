@@ -449,7 +449,7 @@ const POP_STATES: State[] = (
     ["throw", "denetle-atti", 3, 120, true],
     ["end", "son", 2, 0, true],
     // A burst over today's full Map, hundreds of topics: the pops still find their places.
-    ["burst", "buyuk-harita", 2, 900, false],
+    ["burst", "buyuk-harita", 2, 900, true],
   ] as const
 ).map(([kind, word, poll, after, fresh], i) => {
   const name = `31-bilgi-akisi-${String(i + 1).padStart(2, "0")}-${word}`;
@@ -457,14 +457,15 @@ const POP_STATES: State[] = (
     name,
     run: async ({ page, shot }: Ctx) => {
       live = "mid";
-      newBrain = fresh;
+      big = word === "buyuk-harita";
+      newBrain = fresh && !big;
       pops = kind;
       livePolls = 0;
       const swap = (route: import("playwright-core").Route) =>
         route.fulfill({
           status: 200,
           contentType: "text/javascript",
-          body: `export const sampleMap = ${JSON.stringify(newMap(31))};`,
+          body: `export const sampleMap = ${JSON.stringify(big ? bigMap(500) : newMap(31))};`,
         });
       const isSample = (url: URL) => url.pathname === "/src/map/sample.ts";
       if (fresh) await page.route(isSample, swap);
@@ -502,6 +503,7 @@ const POP_STATES: State[] = (
         live = null;
         newBrain = false;
         pops = null;
+        big = false;
         if (fresh) await page.unroute(isSample, swap);
       }
     },
