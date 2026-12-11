@@ -7,6 +7,7 @@
 // database (migration 0007), never here.
 
 import type { MatchAction, MatchInput } from "../work/match.js";
+import type { CountInput } from "../work/things-count.js";
 import { inBrain, type Tx } from "./tx.js";
 
 type ThingRow = {
@@ -31,24 +32,31 @@ export async function loadForMatch(
   subgroupAt: (slug: string) => number = () => 0,
 ): Promise<MatchInput> {
   return inBrain(tx, brainId, async () => {
-    // Signs as the Map counts them (data/brains.ts): live claims about it and live links to it, each once. Anchored:
-    // made by a person, or a hard key on a live claim about it.
+    // Signs as the Map counts them (data/brains.ts): live claims about it and live links to it, each once, with those
+    // of every thing merged into it (any chain, any kind) counted once on the thing it went into; a merged thing
+    // itself has none. Anchored: one of them made by a person, or a hard key on a live claim about one of them.
     const things = await tx.query<ThingRow>(
-      `with signs as (
-         select x.id, count(distinct x.cid)::int as n, bool_or(x.keyed) as keyed
-           from (select c.about_id as id, c.id as cid, c.key_kind is not null as keyed from claim c
-                  where c.brain_id = $1 and c.state = 'live' and c.about_id is not null
+      `with recursive tree (id, root, made_by) as (
+         select t.id, t.id, t.made_by from thing t where t.brain_id = $1 and t.merged_into is null
+         union all
+         select t.id, tr.root, t.made_by from thing t join tree tr on t.merged_into = tr.id where t.brain_id = $1
+       ), signs as (
+         select x.root as id, count(distinct x.cid)::int as n, bool_or(x.keyed) as keyed
+           from (select tr.root, c.id as cid, c.key_kind is not null as keyed
+                   from claim c join tree tr on tr.id = c.about_id
+                  where c.brain_id = $1 and c.state = 'live'
                  union all
-                 select c.to_id, c.id, false from claim c
-                  where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation'
-                    and c.to_id is not null) x
-          group by x.id
+                 select tr.root, c.id, false from claim c join tree tr on tr.id = c.to_id
+                  where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation') x
+          group by x.root
+       ), made as (
+         select root, bool_or(made_by is not null) as made from tree group by root
        )
        select t.id::text, t.kind, t.name, t.aliases, t.merged_into::text,
               (extract(epoch from t.created_at) * 1000)::bigint::text as created_ms,
-              coalesce(g.n, 0) as signs,
-              (t.made_by is not null or coalesce(g.keyed, false)) as anchored
-         from thing t left join signs g on g.id = t.id
+              case when t.merged_into is null then coalesce(g.n, 0) else 0 end as signs,
+              (t.merged_into is null and (coalesce(m.made, false) or coalesce(g.keyed, false))) as anchored
+         from thing t left join signs g on g.id = t.id left join made m on m.root = t.id
         where t.brain_id = $1 and t.kind in ('role', 'org', 'company', 'project', 'build')`,
       [brainId],
     );
@@ -326,4 +334,144 @@ export async function queueMatchTask(tx: Tx, brainId: string): Promise<string> {
   const id = rows[0]?.id;
   if (!id) throw new Error("the task was not written");
   return id;
+}
+
+/**
+ * T8-5: what the count and the merge list need from one Brain (src/work/things-count.ts). Read only. Signs as the Map
+ * counts them (data/brains.ts): live claims about a thing and live links to it, each once.
+ */
+export async function readForCount(tx: Tx, brainId: string): Promise<CountInput> {
+  return inBrain(tx, brainId, async () => {
+    const own = await tx.query<{ name: string }>("select name from brain where id = $1", [brainId]);
+    const things = await tx.query<{
+      id: string;
+      name: string;
+      kind: string;
+      signs: number;
+      anchored: boolean;
+      created_ms: string;
+      members: string[];
+      names: string[];
+    }>(
+      `with recursive tree (id, root, made_by) as (
+         select t.id, t.id, t.made_by from thing t where t.brain_id = $1 and t.merged_into is null
+         union all
+         select t.id, tr.root, t.made_by from thing t join tree tr on t.merged_into = tr.id where t.brain_id = $1
+       ), signs as (
+         -- as the Map counts them (data/brains.ts): a merged thing's facts and links count on the thing it went into
+         select x.id, count(distinct x.cid)::int as n, bool_or(x.keyed) as keyed
+           from (select tr.root as id, c.id as cid, c.key_kind is not null as keyed
+                   from claim c join tree tr on tr.id = c.about_id
+                  where c.brain_id = $1 and c.state = 'live'
+                 union all
+                 select tr.root, c.id, false from claim c join tree tr on tr.id = c.to_id
+                  where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation') x
+          group by x.id
+       )
+       select t.id::text, t.name, t.kind, coalesce(g.n, 0) as signs,
+              (exists (select 1 from tree m where m.root = t.id and m.made_by is not null)
+               or coalesce(g.keyed, false)) as anchored,
+              -- the order decideMatch keeps (created_at, id), as a rank: the older stays
+              (row_number() over (order by t.created_at, t.id))::text as created_ms,
+              (select array_agg(m.id::text order by m.id) from tree m where m.root = t.id) as members,
+              (select array_agg(n order by n) from tree m join thing u on u.id = m.id,
+                      unnest(array[u.name] || u.aliases) n where m.root = t.id) as names
+         from thing t left join signs g on g.id = t.id
+        where t.brain_id = $1 and t.merged_into is null
+        order by t.created_at, t.id`,
+      [brainId],
+    );
+    const titles = await tx.query<{ title: string }>(
+      "select distinct title from record where brain_id = $1",
+      [brainId],
+    );
+    const refused = await tx.query<{ a: string; b: string }>(
+      "select a_id::text as a, b_id::text as b from thing_match where brain_id = $1 and state = 'refused'",
+      [brainId],
+    );
+    return {
+      own: own[0]?.name ?? "",
+      things: things.map((t) => ({
+        id: t.id,
+        name: t.name,
+        kind: t.kind,
+        signs: t.signs,
+        anchored: t.anchored,
+        createdMs: Number(t.created_ms),
+        members: t.members ?? [t.id],
+        names: t.names ?? [t.name],
+      })),
+      titles: titles.map((r) => r.title),
+      refused,
+    };
+  });
+}
+
+export type ListMerge = {
+  keep: string;
+  into: string;
+  /** merged: done now. Else why not: already (merged before), refused (a person refused the pair), gone (a thing is
+   * no longer there, or one already leads to the other). */
+  outcome: "merged" | "already" | "refused" | "gone";
+  matchId: string | null;
+};
+
+/**
+ * T8-5: a person's yes to the merge list. Each pair is merged as a person merges a "Aynı mı?" card (decideMatch): a
+ * match row in state merged with their name, and merged_into on the newer thing, so "Geri al" (undoMerge) is exact. A
+ * pair that already has a row uses it; a refused pair is never merged. All pairs or none.
+ */
+export async function mergeByList(
+  tx: Tx,
+  brainId: string,
+  pairs: { keep: string; into: string }[],
+  personId: string,
+): Promise<ListMerge[]> {
+  return inBrain(tx, brainId, async () => {
+    const out: ListMerge[] = [];
+    for (const p of pairs) {
+      const found = await tx.query<{ id: string; state: string }>(
+        `select id::text, state from thing_match
+          where brain_id = $1 and least(a_id, b_id) = least($2::uuid, $3::uuid)
+            and greatest(a_id, b_id) = greatest($2::uuid, $3::uuid)`,
+        [brainId, p.keep, p.into],
+      );
+      let row = found[0];
+      if (row?.state === "merged") {
+        out.push({ ...p, outcome: "already", matchId: row.id });
+        continue;
+      }
+      if (row?.state === "refused") {
+        out.push({ ...p, outcome: "refused", matchId: row.id });
+        continue;
+      }
+      if (!row) {
+        const made = await tx.query<{ id: string }>(
+          `insert into thing_match (brain_id, a_id, b_id, basis, state, by_worker)
+           select $1, a.id, b.id, 'suggested', 'suggested', 'engine:things'
+             from thing a, thing b
+            where a.brain_id = $1 and a.id = $2 and a.merged_into is null
+              and b.brain_id = $1 and b.id = $3 and b.merged_into is null
+           returning id::text`,
+          [brainId, p.keep, p.into],
+        );
+        if (!made[0]) {
+          out.push({ ...p, outcome: "gone", matchId: null });
+          continue;
+        }
+        row = { id: made[0].id, state: "suggested" };
+      }
+      const merged = await decideMatch(tx, brainId, row.id, personId, true);
+      // A "Aynı mı?" card that waited for this pair is done. A card a person already closed stays as they left it.
+      if (merged) {
+        await tx.query(
+          `update queue_item set state = 'done', decision = 'merged from the merge list'
+            where brain_id = $1 and kind = 'match' and state = 'open' and payload->>'match_id' = $2`,
+          [brainId, row.id],
+        );
+      }
+      out.push({ ...p, outcome: merged ? "merged" : "gone", matchId: row.id });
+    }
+    return out;
+  });
 }

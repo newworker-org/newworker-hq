@@ -8,6 +8,13 @@
 # loop      back to an earlier step, at most `limit` times (a number, or one for each research depth).
 # branch    on to another team when `when` holds.
 # gate      a person decides here: one item in Bekleyen; `item` is one of the Queue item kinds of the contract.
+#           The runner adds a gate whatever this file says when a step's work leaves the house, holds a fact about a
+#           person or about money, a clash the Checker cannot settle, a cap to raise or a new card version.
+# when      a named condition, one of a fixed list in code (src/work/team-runner.ts, CONDITIONS): report_asked,
+#           gaps_left, deck_ticked. Any other name is refused when the file is read. A `next` on a condition that
+#           does not hold ends the job at that step.
+# runner    true: the team runner moves the team's jobs by this file (next, loop, gate). Left out: its steps start
+#           each other by events, as each card's starts_on says.
 # starts_on what starts a task of the team.
 # line      one line on what the team does, in plain Turkish (contract list 6, A2-R1).
 # brains    the Brains that have the team (ruling P34: each Brain owns its teams): `all`, or a list of Brain slugs.
@@ -50,6 +57,8 @@ teams:
     name: Toplantı
     line: Bir toplantı notundan bilgi çıkarır; onayınızdan sonra Beyne girer.
     starts_on: [transcript_pasted, transcript_uploaded]
+    # A3.1: moved from step to step by this file (src/work/team-runner.ts), not by events.
+    runner: true
     steps:
       - {id: debrief, worker: debriefer, planned: true}
       - {id: check, worker: checker}

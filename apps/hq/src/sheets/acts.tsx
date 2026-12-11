@@ -102,6 +102,7 @@ export function useActs(slug: string, id: string) {
       return true;
     } catch (failed) {
       setError(failed instanceof ApiFailure && failed.status === 409 ? W.cannotUndo : W.failed);
+      if (failed instanceof ApiFailure) setCode(failed.code);
       await fresh();
       return false;
     } finally {
