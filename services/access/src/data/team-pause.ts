@@ -1,5 +1,5 @@
-// Duraklat per team per Brain (A1.3, migration 0053; data.md, team_pause). One row a paused team in a Brain; the row
-// goes when it resumes. Written here and nowhere else, through POST /api/brains/:slug/teams/:team/pause and /resume.
+// Duraklat per team per Brain (A1.3, migration 0053; data.md, brain.team_pauses). One key a paused team on its Brain's
+// row; the key goes when it resumes. On the brain row, so the same walls hold it as hold_level3 and life. Written here and nowhere else, through POST /api/brains/:slug/teams/:team/pause and /resume.
 // The loop's take, the funding of follow-ups, the house check and the record service's take read it with
 // `teamFree` (the database's team_held), as they read worker_switch: a task is held when a team is paused in its
 // Brain whose first step is the worker of its job's first task. A step already running finishes; its follow-ups are made and wait.
@@ -11,11 +11,13 @@ import type { Tx } from "./tx.js";
  * The SQL that holds a task of a paused team, for the task row named `alias` (a fixed name in this code, never a
  * value): true when the task may be taken. The same test as the database's team_held (0053), which the record
  * service asks: a team paused in the task's Brain whose first step is the worker of the job's first task. Written out
- * here so the planner sees it; a Brain with nothing paused costs one empty read of team_pause's key.
+ * here so the planner sees it; a Brain with nothing paused stops at `team_pauses <> '{}'` on its own row.
  */
 export function teamFree(alias: "t" | "task" | "q"): string {
-  return `not exists (select 1 from team_pause p join task r on r.id = ${alias}.root_id
-                       where p.brain_id = ${alias}.brain_id and p.first_worker = r.worker)`;
+  return `not exists (select 1 from brain pb join task r on r.id = ${alias}.root_id
+                        cross join lateral jsonb_each(pb.team_pauses) pe
+                       where pb.id = ${alias}.brain_id and pb.team_pauses <> '{}'::jsonb
+                         and pe.value ->> 'first' = r.worker)`;
 }
 
 export type TeamPauseRow = {
@@ -34,11 +36,12 @@ export async function pausesOfBrain(tx: Tx, brainId: string): Promise<TeamPauseR
     by_name: string;
     at: string;
   }>(
-    `select p.team, p.reason, p.paused_by::text as by_id, pe.name as by_name,
-            to_json(p.paused_at)#>>'{}' as at
-       from team_pause p join person pe on pe.id = p.paused_by
-      where p.brain_id = $1
-      order by p.team`,
+    `select e.key as team, e.value ->> 'reason' as reason, e.value ->> 'by' as by_id,
+            coalesce(pe.name, '') as by_name, e.value ->> 'at' as at
+       from brain b cross join lateral jsonb_each(b.team_pauses) e
+       left join person pe on pe.id::text = e.value ->> 'by'
+      where b.id = $1
+      order by e.key`,
     [brainId],
   );
   return rows.map((r) => ({
@@ -59,10 +62,11 @@ export async function pauseTeam(
   input: { brainId: string; team: string; firstWorker: string; reason: string; personId: string },
 ): Promise<TeamPauseRow> {
   const rows = await tx.query<{ at: string }>(
-    `insert into team_pause (brain_id, team, first_worker, reason, paused_by) values ($1, $2, $3, $4, $5)
-     on conflict (brain_id, team) do update
-       set first_worker = excluded.first_worker, reason = excluded.reason, paused_by = excluded.paused_by, paused_at = now()
-     returning to_json(paused_at)#>>'{}' as at`,
+    `update brain
+        set team_pauses = team_pauses || jsonb_build_object($2::text, jsonb_build_object(
+              'first', $3::text, 'reason', $4::text, 'by', $5::text, 'at', to_json(now())#>>'{}'))
+      where id = $1
+      returning team_pauses -> $2::text ->> 'at' as at`,
     [input.brainId, input.team, input.firstWorker, input.reason, input.personId],
   );
   await writeAudit(tx, input.personId, "team.pause", `brain:${input.brainId}`, {
@@ -86,7 +90,7 @@ export async function resumeTeam(
   input: { brainId: string; team: string; personId: string },
 ): Promise<boolean> {
   const rows = await tx.query<{ team: string }>(
-    "delete from team_pause where brain_id = $1 and team = $2 returning team",
+    "update brain set team_pauses = team_pauses - $2::text where id = $1 and team_pauses ? $2::text returning id as team",
     [input.brainId, input.team],
   );
   if (rows.length === 0) return false;

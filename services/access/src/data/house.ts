@@ -5,7 +5,7 @@
 // works out which alarms hold now, and keeps the `alarm` log in step: a new alarm opens a row, one still there is seen
 // again, one gone is closed. Everything is worked out by the database's clock, in one transaction.
 //
-// It reads task, worker_card, worker_switch, team_pause (A1.3), worker_beat, brain.hold_level3, house_beat and alarm: none holds a Brain's
+// It reads task, worker_card, worker_switch, brain.team_pauses (A1.3), worker_beat, brain.hold_level3, house_beat and alarm: none holds a Brain's
 // knowledge, so no Brain is named. What it gives back is codes only: no Brain, no name, no text (what leaves the house carries no content).
 // SQL takes parameters only.
 

@@ -10,7 +10,7 @@ a dropped file is kept, and then goes on through the same parser step. Every way
 on the record: parsed, skipped or failed, with `meta.reason`.
 
 A paused worker (its switch off in `worker_switch`) takes no task, nor does a team paused in
-the task's Brain (`team_pause`, 0053). When a file is read into
+the task's Brain (`brain.team_pauses`, 0053). When a file is read into
 text (`record.parsed`), the runner starts a waiting task for each worker whose card starts on
 that event, as far as the database allows (cards.py, and data.md "Follow-up tasks from the
 record service"). Such a task has no money: the access service's worker loop gives it its

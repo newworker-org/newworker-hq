@@ -176,6 +176,17 @@ export const brain = z.object({
   copy_ends_on: dateOnly.nullable(),
   // 0049: how many days a step of this Brain waits for a person before it turns "Durdu" (wait_expired).
   person_wait_days: int.min(PERSON_WAIT_DAYS_MIN).max(PERSON_WAIT_DAYS_MAX),
+  // 0053 (A1.3): the teams paused in this Brain ("Duraklat"), by team key: the team's first step, the one line of
+  // reason, who paused it and when. A team that runs has no key. The database checks only that it is an object.
+  team_pauses: z.record(
+    z.string().regex(TEAM_KEY),
+    z.object({
+      first: z.string().regex(TEAM_FIRST_WORKER),
+      reason: z.string().min(1).max(TEAM_PAUSE_REASON_MAX),
+      by: uuid,
+      at: z.string(),
+    }),
+  ),
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */
@@ -1334,16 +1345,6 @@ export const workerSwitch = z.object({
   paused: bool,
 });
 
-/** 0053 (A1.3). A team paused in one Brain ("Duraklat"); the row goes when it resumes. Not a knowledge table. */
-export const teamPause = z.object({
-  brain_id: uuid,
-  team: z.string().regex(TEAM_KEY),
-  first_worker: z.string().regex(TEAM_FIRST_WORKER),
-  reason: z.string().min(1).max(TEAM_PAUSE_REASON_MAX),
-  paused_by: uuid,
-  paused_at: timestamp,
-});
-
 export const modelRoute = z.object({
   // One of ROUTING_JOBS. The database takes any text.
   job: text,
@@ -1641,7 +1642,6 @@ export const tables = {
   worker_beat: workerBeat,
   worker_card: workerCard,
   worker_switch: workerSwitch,
-  team_pause: teamPause,
   model_route: modelRoute,
   model_price: modelPrice,
   model_batch: modelBatch,
@@ -1718,7 +1718,6 @@ export type RunStep = z.infer<typeof runStep>;
 export type WorkerBeat = z.infer<typeof workerBeat>;
 export type WorkerCard = z.infer<typeof workerCard>;
 export type WorkerSwitch = z.infer<typeof workerSwitch>;
-export type TeamPause = z.infer<typeof teamPause>;
 export type ModelRoute = z.infer<typeof modelRoute>;
 export type ModelPrice = z.infer<typeof modelPrice>;
 export type ModelBatch = z.infer<typeof modelBatch>;

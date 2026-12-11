@@ -1376,8 +1376,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         // "Duraklatıldı" and a job's why reads "paused".
         const held = await tx.query<{ id: string; worker: string; brainId: string }>(
           `select x.id::text, x.worker, x.brain_id::text as "brainId"
-             from (select p.brain_id, p.first_worker from team_pause p join brain b on b.id = p.brain_id
-                    where b.life = 'active' order by p.paused_at limit 50) p
+             from (select b.id as brain_id, e.value ->> 'first' as first_worker
+                     from brain b cross join lateral jsonb_each(b.team_pauses) e
+                    where b.life = 'active' and b.team_pauses <> '{}'::jsonb
+                    order by e.value ->> 'at' limit 50) p
              cross join lateral (
                select t.id, t.worker, t.brain_id from task t join task r on r.id = t.root_id
                 where t.brain_id = p.brain_id and r.worker = p.first_worker

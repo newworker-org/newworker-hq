@@ -4,7 +4,7 @@
 // teams and workers that live in this file only (code steps, no model). Own database (vitest.config.ts): the house
 // check and the loop's paused notes read every pause. Örnek data only.
 
-import { brainTeamsReply, teamPauseReply } from "@hq/contracts";
+import { brain, brainTeamsReply, teamPauseReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
@@ -214,11 +214,15 @@ describe("the routes (A1.3)", () => {
       reason: "Örnek: tek satır",
       by: { id: me, name: "Örnek Kurucu" },
     });
-    const row = await asOwner<{ first_worker: string; reason: string }>(
-      "select first_worker, reason from team_pause where brain_id = $1 and team = $2",
+    const row = await asOwner<{ first: string; reason: string; by: string }>(
+      `select team_pauses -> $2::text ->> 'first' as first, team_pauses -> $2::text ->> 'reason' as reason,
+              team_pauses -> $2::text ->> 'by' as by
+         from brain where id = $1`,
       [a.id, TEAM],
     );
-    expect(row[0]).toEqual({ first_worker: FIRST, reason: "Örnek: tek satır" });
+    expect(row[0]).toEqual({ first: FIRST, reason: "Örnek: tek satır", by: me });
+    const whole = await asOwner<Record<string, unknown>>("select * from brain where id = $1", [a.id]);
+    expect(brain.safeParse(whole[0]).success).toBe(true);
 
     const teams = await h.call(`/api/brains/${a.slug}/teams`);
     expect(teams.status).toBe(200);
@@ -247,20 +251,21 @@ describe("the routes (A1.3)", () => {
     expect((await post(a.slug, "ornek-yok", "pause", body)).status).toBe(404);
     expect((await post(a.slug, "Not_A_Key", "pause", body)).status).toBe(404);
     expect((await post("ornek-yok-boyle-bir-beyin", TEAM, "pause", body)).status).toBe(404);
-    const rows = await asOwner("select 1 from team_pause where brain_id = $1", [a.id]);
-    expect(rows).toHaveLength(0);
+    const rows = await asOwner<{ p: unknown }>("select team_pauses as p from brain where id = $1", [a.id]);
+    expect(rows[0]?.p).toEqual({});
   });
 
   it("a team gone from the file can still be resumed, so its pause never sticks", async () => {
     const a = await newBrain();
     await asOwner(
-      `insert into team_pause (brain_id, team, first_worker, reason, paused_by)
-       values ($1, 'ornek-eski-ekip', $2, 'Örnek', $3)`,
+      `update brain set team_pauses = jsonb_build_object('ornek-eski-ekip',
+         jsonb_build_object('first', $2::text, 'reason', 'Örnek', 'by', $3::text, 'at', now()))
+        where id = $1`,
       [a.id, FIRST, me],
     );
     expect((await post(a.slug, "ornek-eski-ekip", "resume")).status).toBe(200);
-    const rows = await asOwner("select 1 from team_pause where brain_id = $1", [a.id]);
-    expect(rows).toHaveLength(0);
+    const rows = await asOwner<{ p: unknown }>("select team_pauses as p from brain where id = $1", [a.id]);
+    expect(rows[0]?.p).toEqual({});
     expect((await post("ornek-yok-boyle-bir-beyin", TEAM, "resume")).status).toBe(404);
   });
 });

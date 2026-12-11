@@ -11,6 +11,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import asyncpg
+import pytest
 from db_support import (
     RECORD_URL,
     Harness,
@@ -478,15 +480,11 @@ async def test_a_team_paused_in_one_brain_holds_its_steps_there_only(h: Harness)
            returning id::text""",
         f"{unique()}@example.com",
     )
-    for team, first in (("beyin", "parser"), ("arastirma", "research-plan")):
-        await owner(
-            """insert into team_pause (brain_id, team, first_worker, reason, paused_by)
-               values ($1, $2, $3, 'Örnek', $4)""",
-            a,
-            team,
-            first,
-            person["id"],
-        )
+    pauses = {
+        team: {"first": first, "reason": "Örnek", "by": person["id"], "at": "2026-12-11T10:00:00Z"}
+        for team, first in (("beyin", "parser"), ("arastirma", "research-plan"))
+    }
+    await owner("update brain set team_pauses = $2::jsonb where id = $1", a, json.dumps(pauses))
     try:
         taken: list[Task] = []
         while (t := await h.data.take_task(30, workers=("parser", "fetcher"))) is not None:
@@ -499,7 +497,15 @@ async def test_a_team_paused_in_one_brain_holds_its_steps_there_only(h: Harness)
         for t in taken:
             assert await h.data.end_task(t, "done", "Örnek")
     finally:
-        await owner("delete from team_pause where brain_id = $1", a)
+        await owner("update brain set team_pauses = '{}'::jsonb where id = $1", a)
+    # The record service sees no pause and cannot write one: it only asks team_held.
+    for statement in (
+        "select team_pauses from brain",
+        "update brain set team_pauses = '{}'::jsonb",
+    ):
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            async with h.data._work(a) as conn:
+                await conn.execute(statement)
     again = await h.data.take_task(30, workers=("parser",))
     assert again is not None and again.id == due_a
     assert await h.data.end_task(again, "done", "Örnek")
