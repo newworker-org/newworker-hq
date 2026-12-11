@@ -7,7 +7,7 @@ import { type ReasonCode, UPLOAD_ABORT_DAYS } from "@hq/contracts";
 import type { Data, FundRound } from "../data/index.js";
 import { reportDedupe, type ScopeKey } from "../data/reports.js";
 import { findOwner, HEAD_CHARS, TAIL_CHARS } from "../load/owner.js";
-import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
+import { brainMonthOf, MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import type { Clock, FileStore } from "../platform/types.js";
 import { type ReportConfig, readReportConfig } from "./report-config.js";
 import { type ReviewConfig, readReviewConfig } from "./review-config.js";
@@ -235,6 +235,39 @@ export async function expiredWaitsRound(deps: {
   } catch (cause) {
     deps.log(
       `the round of waits that ran out failed, the next one tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+    return 0;
+  }
+}
+
+const monthLast = new WeakMap<object, number>();
+
+/**
+ * S2.2. The new month (midnight in config/packages.yaml's month_time_zone): the steps that wait on a Brain's month or a
+ * team's month, on a card written before the month began, go on (data/cap-waits.ts). Like the round of waits that ran
+ * out: at most once in WAITS_EVERY_MS, and a failure is logged and tried again on the next one. A step that waits on
+ * its own cap or its round's still waits for its person.
+ */
+export async function newMonthRound(deps: {
+  data: Pick<Data, "jobs">;
+  clock: Clock;
+  log: (line: string) => void;
+  monthZone?: string;
+}): Promise<number> {
+  const now = deps.clock.now();
+  if (now.getTime() - (monthLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) < WAITS_EVERY_MS)
+    return 0;
+  monthLast.set(deps.data, now.getTime());
+  try {
+    const back = await deps.data.jobs.liftForNewMonth(
+      brainMonthOf(now, deps.monthZone ?? "UTC").from,
+    );
+    if (back.length > 0)
+      deps.log(`a new month: ${back.length} steps that waited on a Brain's limit go on`);
+    return back.length;
+  } catch (cause) {
+    deps.log(
+      `the new-month round failed, the next one tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
     );
     return 0;
   }

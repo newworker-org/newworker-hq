@@ -4,6 +4,7 @@
 import { STORAGE_ALLOWANCE_BYTES } from "@hq/contracts";
 import { brainMonthOf } from "../model/brain-month.js";
 import { writeAudit } from "./audit.js";
+import { liftCapWaits } from "./cap-waits.js";
 import { brainMonthSpend } from "./money.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -154,6 +155,8 @@ export async function setPackage(
       package: id,
       closed: open?.id ?? null,
     });
+    // S2.2: the steps that wait on the Brain's month or a team's month go on with the new package.
+    await liftCapWaits(tx, { brainId, why: "package" });
     return { id };
   });
 }
@@ -180,6 +183,8 @@ export async function addLift(
       month: row.month,
       amount_usd: row.amount_usd,
     });
+    // S2.2: the steps that wait on the Brain's month or a team's month go on.
+    await liftCapWaits(tx, { brainId, why: "lift" });
     return row;
   });
 }
