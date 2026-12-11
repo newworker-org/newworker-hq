@@ -45,6 +45,7 @@ The tables are in `db/migrations/`. Those files are the contract. This page says
 | Page range | `record_part` | One range of at most 50 pages of a long file, read by its own task and joined into the record's one text (migration 0022) |
 | Count | `tally` | One count of a Brain or of a batch (`facts:live`, `files`, `spot:right` ...). Kept by the database as work lands (migration 0021) |
 | Clash group | `clash_group` | The clashes between one pair of files, decided once (migration 0020) |
+| Member | `member` | A customer's person in their one Brain, as Sahip (`owner`) or Üye (`member`). Removed, never deleted (migration 0052) |
 | Phase tick, move | `phase_event` | A tick on a phase gate, a tick taken back, or a move of a company Brain's phase. Only added (migration 0019) |
 
 ## The engine's words (migration 0006)
@@ -646,6 +647,7 @@ set local role hq_app;                                -- or hq_ingest, or hq_sha
 select set_config('hq.brain', $1, true);              -- the Brain's id. hq_app and hq_ingest
 select set_config('hq.share_token_sha256', $1, true); -- the SHA-256 of the link's token, never the token. hq_share
 select set_config('hq.share_code_sha256', $1, true);  -- the SHA-256 of the code the visitor typed. hq_share, since 0017
+select set_config('hq.session', $1, true);            -- a customer's sign-in session, first, before any Brain. hq_app, since 0052
 -- the work
 commit;
 ```
@@ -670,6 +672,22 @@ No other account gains anything from saying it. Three things to know about the o
 - **Dumps.** The owner makes them, with `pg_dump --enable-row-security` and `hq.all_brains` switched on for that connection. A plain `pg_dump` is refused. With row security enabled and the setting left out, the dump holds no knowledge and does not say so. The dump job itself is phase 7.
 - **Restores.** Restore the whole dump into an empty database, as the owner. Loading only the rows into a database that is already migrated is refused by PostgreSQL. Make the `vector` extension first, as the server's own account (the owner cannot, and the dump's own line then passes). Then run `pnpm db:logins`: the line that stops temporary tables is kept with the database, not with its tables, so a restored database comes back without it, and the script says it again.
 - **Erasing.** The rights `hq_maint` can read and delete rows of the knowledge tables (the sealed list above), and write a line to `audit`. Erasing a conversation means erasing its marks and undos, then its answers (their choices go with them), then the conversation, because of the keys. Erasing a whole Brain is possible since 0041: see "The danger zone and the erase".
+
+## Who belongs to which Brain (migration 0052; contract list 1, lines 30 and 38)
+
+A customer's people reach their own Brain and no other. The Brain comes from the members table, never from the address.
+
+- **`person.role`** gains `customer`: a customer's person. Not one of us: no money (`seesMoney`), and never through our door (`mayEnter`); their own door is C2.
+- **`member`**: `brain_id` (a company Brain), `person_id` (a `customer`), `role` (`owner` Sahip, `member` Üye: `MEMBER_ROLES`), `added_by`, `added_at`, `removed_at` and `removed_by` (both or neither). One open row per person: one e-mail, one Brain. A removal stays; a membership keeps its Brain and its person. A removal ends every session of that person in the same statement, whoever removes them. The erase of a Brain takes its members.
+- **`hq.session`**: a customer's work names its sign-in session (`session`, 0002) with `set_config('hq.session', $1, true)` at the start of the transaction. From then on, in that transaction:
+  - `member_brain()` is the Brain of that session's open membership: the session open and not past its end by the database's clock, its person a `customer` not switched off, the membership not removed. Anything else gives none, and a value that is not a session id counts as named and gives none.
+  - `current_brain()` gives `hq.brain` only when it is that Brain. Every knowledge rule asks it, so another Brain named reads and writes nothing.
+  - Every table with `brain_id`, and `brain` by its id, has a restrictive rule for `hq_app` (`<table>_member_wall`): only that Brain's rows, read or written. `share_link` and `share_open` give nothing. `person` gives the asker and the people of their Brain; `session` the asker's own; `audit` nothing to read. A session adds no member, person, session or Brain, changes no member or person, and extends no link (`share_extend`).
+- **Not sealed by `hq.brain`, on purpose.** `member` names the Brain, so it is read before a Brain is named. Its rules hold `hq_app`; the owner is not held (`member_brain()` reads it as its owner). `person`, `session` and `audit` stay unsealed; their new rules act only when a session is named.
+- **In the access service** (`data/tx.ts`): `createData(memberPool(pool, sessionId))` is a customer's whole reach. Each piece of work names the session first, takes the Brain from `member_brain()`, does no work when there is none (`NoMembership`), and refuses any other Brain before it names it (`NotYourBrain`).
+  - A row a session writes may point only at a row of its own Brain: every key of one column to a table with a Brain (`task.parent_id`, `queue_item.claim_id`, `worker_beat.task_id` …) has a rule `<table>_<column>_member_ref` asking `member_owns()`, because the database checks such a key as the owner, past every rule.
+  - The house's tables give nothing: `model_batch`, `worker_beat`, `budget`, `model_route`, `model_price`, `spend_kept`, `alarm`, `house_beat`. `worker_card` and `worker_switch` are read only. The Brain's own row is read only; an audit line names the asker; a session may only end its own sessions. A Brain archived or to be deleted names no Brain to its members.
+- **What it does not stop:** a statement that never names the session (the service's own rule above), and the settings anyone may read (`section`, `question`, `thing_type`). Sahip and Üye are the same to the database. Probes p621 to p638.
 
 ## Changing this contract
 

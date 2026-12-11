@@ -13,6 +13,7 @@ import type {
   BrainIdentity,
   BrainState,
   ClaimActBody,
+  MemberRole,
   Person,
   PersonRole,
   Phase,
@@ -200,9 +201,11 @@ import {
   timeLifted,
 } from "./passages.js";
 import {
+  addMember,
   addPerson,
   endSession,
   personByEmail,
+  removeMember,
   sessionPerson,
   startSession,
   switchOffPerson,
@@ -512,6 +515,35 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           });
         }
         return result;
+      }),
+
+    /** 0052: a customer's person joins one company Brain. Our side only; a customer's session is refused. */
+    addMember: (input: {
+      brainId: string;
+      personId: string;
+      role: MemberRole;
+      addedBy: string | null;
+      now: Date;
+    }) =>
+      work(pool, async (tx) => {
+        const added = await addMember(tx, input);
+        await writeAudit(tx, input.addedBy, "member.add", `member:${added.id}`, {
+          brain_id: added.brain_id,
+          role: added.role,
+        });
+        return added;
+      }),
+
+    /** 0052: a person leaves their Brain and loses every session at once. */
+    removeMember: (input: { personId: string; removedBy: string; now: Date }) =>
+      work(pool, async (tx) => {
+        const removed = await removeMember(tx, input);
+        if (removed) {
+          await writeAudit(tx, input.removedBy, "member.remove", `member:${removed.id}`, {
+            brain_id: removed.brain_id,
+          });
+        }
+        return removed;
       }),
 
     startSession: (input: NewSession) => work(pool, (tx) => startSession(tx, input)),

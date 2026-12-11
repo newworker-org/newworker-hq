@@ -27,7 +27,6 @@ import {
   waitingOf,
 } from "./brains/filters.js";
 import { gateWord, groupName, groups, noPhase, OWNER_WORD, track } from "./brains/track.js";
-import { NewBrain } from "./NewBrain.js";
 
 const tr = (n: number) => n.toLocaleString("tr-TR");
 const dash = "—";
@@ -407,8 +406,7 @@ export function Brains() {
       title="Beyinler"
       action={
         <div className="flex items-center gap-2">
-          <NewResearch startOpen={search.arastir === 1} />
-          <NewBrain startOpen={search.yeni === 1} />
+          <NewResearch startOpen={search.yeni === 1 || search.arastir === 1} />
         </div>
       }
     >

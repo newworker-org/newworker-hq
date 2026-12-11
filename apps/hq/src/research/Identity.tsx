@@ -132,12 +132,15 @@ export function Identity({
   at,
   onConfirm,
   onOpen,
+  onBack,
   children,
 }: {
   common: Omit<Parameters<typeof Flow>[0], "at" | "state" | "question" | "sum" | "actions">;
   at: number;
   onConfirm: (done: Confirmed) => void;
   onOpen: (slug: string) => void;
+  /** Geri before anything was found: the step before (the kind, R3.3). */
+  onBack?: () => void;
   children: ReactNode;
 }) {
   const [name, setName] = useState("");
@@ -213,12 +216,15 @@ export function Identity({
   const question = reply?.found === "some" && !chosen ? who.pick : who.question;
 
   const actions = !reply ? (
-    <Button
-      kind="main"
-      label={busy ? who.finding : who.find}
-      loading={busy}
-      onPress={() => void find()}
-    />
+    <>
+      {onBack && <Button label={who.back} icon="back" onPress={onBack} />}
+      <Button
+        kind="main"
+        label={busy ? who.finding : who.find}
+        loading={busy}
+        onPress={() => void find()}
+      />
+    </>
   ) : chosen?.brain ? (
     <>
       <Button label={who.back} icon="back" onPress={back} />
