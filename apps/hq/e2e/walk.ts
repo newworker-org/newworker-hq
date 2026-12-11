@@ -256,6 +256,16 @@ const STATES: State[] = [
     },
   },
   {
+    // The "?" beside Güven: the word's meaning in plain lines.
+    name: "08-fact-meaning",
+    run: async ({ page, shot }) => {
+      await toFact(page);
+      await press(page, "Güven ne demek?");
+      await wait(page, 400);
+      await shot("08-fact-meaning");
+    },
+  },
+  {
     name: "09-fact-foot",
     run: async ({ page, shot }) => {
       await toFact(page);
