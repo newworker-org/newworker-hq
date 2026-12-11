@@ -96,7 +96,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
         : ("person" as const)
       : null;
   // A round waiting for a person on a card (not its cap) offers Cevapla: that card, opened in Bugün.
-  const item = job?.state === "person" && halt === "person" ? job.wait?.item_id : null;
+  const item = halt === "person" ? job?.wait?.item_id : null;
   const answer = item ? `/brains/${brain.slug}/today?is=${item}` : null;
   const live = { ...polled, halt, answer };
 

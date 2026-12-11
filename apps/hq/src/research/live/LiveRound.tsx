@@ -61,7 +61,7 @@ export function LiveRound({
         </div>
       </div>
       <div className="pointer-events-none absolute inset-x-0 top-1/2 z-10 flex -translate-y-1/2 justify-center [&>*]:pointer-events-auto">
-        <Middle round={round} now={now} />
+        <Middle round={round} now={now} halt={state.halt} />
       </div>
       <div className="absolute inset-x-0 bottom-0 z-10">
         <Foot round={round} halt={state.halt} now={now} />
