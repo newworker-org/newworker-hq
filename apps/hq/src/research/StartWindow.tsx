@@ -94,6 +94,8 @@ export const say = {
   ask: "Ne araştırılsın?",
   stepJob: "İş",
   stepKind: "Tür",
+  sectorKind: "Sektör Beyni",
+  sectorEmpty: "boş açılır",
   kindQuestion: "Ne için bir Beyin?",
   next: "Devam",
   make: "Oluştur",
@@ -701,10 +703,26 @@ function Window({
     }
   };
 
+  // A sector Brain is made empty: no research road, no team, two steps.
+  const sectorWay =
+    kind === "sector"
+      ? {
+          team: undefined,
+          steps: [{ name: say.stepKind }, { name: say.stepEnd }],
+          plan: [
+            {
+              name: say.planBrain,
+              line: sector.trim() ? `${say.sectorKind} · ${sector.trim()}` : say.sectorKind,
+            },
+            { name: name.trim() || words.headNew, line: say.sectorEmpty, end: true },
+          ],
+        }
+      : {};
   if (phase === "kind")
     return (
       <Flow
         {...common}
+        {...sectorWay}
         at={0}
         state="step"
         question={say.kindQuestion}

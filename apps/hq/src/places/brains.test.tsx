@@ -485,6 +485,10 @@ describe("Yeni Beyin, the one door (R3.3)", () => {
   it("makes a sector Brain, asks for the list again, and lands on it", async () => {
     const { user, calls, count } = open("/brains", made);
     const dialog = await sector(user);
+    // No research road for a sector Brain: it opens empty.
+    expect(dialog.getByText("Sektör Beyni · Sigorta")).toBeTruthy();
+    expect(dialog.getByText("boş açılır")).toBeTruthy();
+    expect(dialog.queryByText("Ara ve oku")).toBeNull();
     await user.click(dialog.getByRole("button", { name: "Oluştur" }));
     await waitFor(() => expect(h1()).toBe("Örnek Sigorta"));
     expect(screen.queryByRole("dialog")).toBeNull();
