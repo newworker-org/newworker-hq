@@ -186,6 +186,31 @@ describe("PUT and DELETE /api/brains/:slug/rules/:key: the Brain's own rules (00
     ]);
   });
 
+  it("setting newworker's own value takes the Brain's back instead of keeping a copy", async () => {
+    const b = await brain("customer");
+    const key = "keep.copy_days";
+    await founder.call(`/api/brains/${b.slug}/rules/${key}`, {
+      method: "PUT",
+      body: { value: 60 },
+    });
+    const same = await founder.call(`/api/brains/${b.slug}/rules/${key}`, {
+      method: "PUT",
+      body: { value: 35 },
+    });
+    expect(same.status).toBe(200);
+    expect(own(same.json)).toEqual([]);
+    // Taking back a rule the Brain never changed is no change and no audit line.
+    const none = await founder.call(`/api/brains/${b.slug}/rules/upkeep.asleep_days`, {
+      method: "DELETE",
+    });
+    expect(none.status).toBe(200);
+    const audit = await asOwner<{ action: string }>(
+      "select action from audit where object = $1 and action like 'brain_rule.%' order by id",
+      [`brain:${b.id}`],
+    );
+    expect(audit.map((a) => a.action)).toEqual(["brain_rule.set", "brain_rule.reset"]);
+  });
+
   it("refuses a wrong value, a key that cannot change, an unknown Brain and a closed one", async () => {
     const b = await brain("customer");
     const put = (key: string, body: unknown, slug = b.slug) =>

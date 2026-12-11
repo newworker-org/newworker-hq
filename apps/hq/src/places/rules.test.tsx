@@ -99,7 +99,8 @@ describe("Kurallar", () => {
       .map((li) => li.textContent ?? "");
     expect(items[0]).toContain("12 öneri");
     // Its own value is no more built than the house's: both marks. The day is Istanbul's (01:30 on 11.12).
-    expect(items[0]).toContain("bu Beyne özel · Örnek Kurucu · 11.12.2026 · henüz uygulanmıyor");
+    expect(items[0]).toContain("henüz uygulanmıyor");
+    expect(items[0]).toContain("bu Beyne özel · Örnek Kurucu · 11.12.2026");
     expect(items[1]).toContain("henüz uygulanmıyor");
     // The head counts this Brain's own rules.
     expect(screen.getByText("1 kural bu Beyne özel.")).toBeTruthy();
@@ -120,9 +121,17 @@ describe("Kurallar", () => {
         lines: b.lines.map((l) => (l.own === null ? l : { ...l, text: l.own.house, own: null })),
       })),
     });
+    let taken = false;
     const { user, calls } = open(
       `/brains/${SLUG}/rules`,
-      replies({ [`DELETE /api/brains/${SLUG}/rules/upkeep.proposals_a_morning`]: [200, back] }),
+      replies({
+        // After the take-back, the read is newworker's.
+        [`GET /api/brains/${SLUG}/rules`]: () => Response.json(taken ? back : ours),
+        [`DELETE /api/brains/${SLUG}/rules/upkeep.proposals_a_morning`]: () => {
+          taken = true;
+          return Response.json(back);
+        },
+      }),
     );
     const bakim = await screen.findByRole("region", { name: "Bakım" });
     await user.click(within(bakim).getByRole("button", { name: "Geri al" }));

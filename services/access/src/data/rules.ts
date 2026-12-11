@@ -33,6 +33,8 @@ export async function setOwnRule(
   value: number | string,
 ): Promise<void> {
   await inBrain(tx, brainId, async () => {
+    // Two first changes of one key at once: the second waits, so its audit line reads the first's value.
+    await tx.query("select pg_advisory_xact_lock(hashtext($1), hashtext($2))", [brainId, key]);
     const before = await tx.query<{ value: unknown }>(
       "select value from brain_rule where brain_id = $1 and key = $2 for update",
       [brainId, key],

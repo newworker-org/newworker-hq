@@ -246,6 +246,8 @@ describe("a Brain's own rules", () => {
       own: [{ key: "keep.copy_days", value: 60, by: "Örnek Kurucu", at }],
     });
     expect(ownLines(r).length).toBe(1);
+    // It names us, never one of our people.
+    expect(ownLines(r)[0]?.own?.by).toBe("newworker");
     const all = JSON.stringify(r);
     expect(all).not.toMatch(MONEY);
     for (const name of modelNames()) expect(all).not.toContain(name);

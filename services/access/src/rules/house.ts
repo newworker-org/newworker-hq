@@ -175,6 +175,12 @@ export const OWN_KEYS = {
   "upkeep.shelf_months.founding_year": z.number().int().min(0).max(600),
 } as const;
 export type OwnKey = keyof typeof OWN_KEYS;
+/** The house's value of a key that a Brain can change (rules.yaml). */
+export function houseValue(house: HouseRules, key: OwnKey): unknown {
+  let at: Record<string, unknown> = house.rules as unknown as Record<string, unknown>;
+  for (const part of key.split(".")) at = at[part] as Record<string, unknown>;
+  return at.value;
+}
 export const isOwnKey = (key: string): key is OwnKey => Object.hasOwn(OWN_KEYS, key);
 
 /** The house rules with this Brain's own values written in, and the keys that took one. */
@@ -408,7 +414,13 @@ export function rulesRead(houseRules: HouseRules, at: RulesFor): RulesReply {
     for (const block of blocks) {
       for (const l of block.lines) {
         const mine = took.get(l.key);
-        if (mine) l.own = { by: mine.by, at: mine.at, house: houseText.get(l.key) ?? l.text };
+        // The customer's read names us, not one of our people.
+        if (mine)
+          l.own = {
+            by: at.view === "theirs" ? "newworker" : mine.by,
+            at: mine.at,
+            house: houseText.get(l.key) ?? l.text,
+          };
       }
     }
   }

@@ -10,7 +10,7 @@ import { moneyOf } from "../auth/face.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import type { Platform } from "../platform/types.js";
-import { type HouseRules, isOwnKey, OWN_KEYS, rulesRead } from "../rules/house.js";
+import { type HouseRules, houseValue, isOwnKey, OWN_KEYS, rulesRead } from "../rules/house.js";
 
 export function rulesRoutes(platform: Platform, data: Data) {
   const api = new Hono<SignedIn>();
@@ -100,7 +100,10 @@ export function rulesRoutes(platform: Platform, data: Data) {
     const body = ownRuleBody.safeParse(await c.req.json().catch(() => undefined));
     const value = body.success ? OWN_KEYS[may.key].safeParse(body.data.value) : null;
     if (value === null || !value.success) return c.json({ error: "bad_request" }, 400);
-    await data.setOwnRule(may.brain.id, c.get("person").id, may.key, value.data);
+    // The house's own value is no difference: it takes the Brain's back instead of storing a copy.
+    if (value.data === houseValue(may.house, may.key))
+      await data.resetOwnRule(may.brain.id, c.get("person").id, may.key);
+    else await data.setOwnRule(may.brain.id, c.get("person").id, may.key, value.data);
     return c.json(await readOf(c, may.house, may.brain));
   });
 

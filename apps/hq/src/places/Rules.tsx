@@ -33,14 +33,12 @@ const day = (iso: string) => {
   return `${d}.${m}.${y}`;
 };
 
-/** What stands at the right of a line: this Brain's own mark, and "henüz uygulanmıyor" while the rule is not built. */
-export const lineNote = (line: Line): string =>
-  [
-    line.own === null ? null : `bu Beyne özel · ${line.own.by} · ${day(line.own.at)}`,
-    line.live ? null : "henüz uygulanmıyor",
-  ]
-    .filter((x) => x !== null)
-    .join(" · ");
+/** What stands at the right of a line: "henüz uygulanmıyor" while the rule is not built. */
+export const lineNote = (line: Line): string => (line.live ? "" : "henüz uygulanmıyor");
+
+/** Who changed a line for this Brain, and when: beside newworker's own sentence, on the second line. */
+export const ownNote = (own: NonNullable<Line["own"]>): string =>
+  `bu Beyne özel · ${own.by} · ${day(own.at)}`;
 
 /** The line under the heading: how many rules this Brain set for itself, or nothing. */
 export const ownCount = (rules: RulesReply): string | null => {
@@ -57,23 +55,36 @@ export const inOrder = (lines: readonly Line[]): Line[] => [
 /** Who may take a line back: our founders and engineers, in our read of a Brain that works. */
 type Undo = { slug: string } | null;
 
-function TakeBack({ slug, line }: { slug: string; line: Line }) {
+function OwnLine({ line, own, undo }: { line: Line; own: NonNullable<Line["own"]>; undo: Undo }) {
   const queries = useQueryClient();
   const back = useMutation({
-    mutationFn: () => api.resetRule(slug, line.key),
-    onSuccess: (fresh) => {
-      queries.setQueryData(["brains", slug, "rules", "ours"], fresh);
-      void queries.invalidateQueries({ queryKey: ["brains", slug, "rules", "theirs"] });
-    },
+    mutationFn: (slug: string) => api.resetRule(slug, line.key),
+    // Read again rather than keep this reply: two quick presses can answer out of order.
+    onSettled: (_r, _e, slug) => queries.invalidateQueries({ queryKey: ["brains", slug, "rules"] }),
   });
   return (
-    <Button
-      size="S"
-      label="Geri al"
-      onPress={() => back.mutate()}
-      loading={back.isPending}
-      error={back.isError ? "Geri alınamadı. Yeniden dene." : undefined}
-    />
+    <>
+      <div className="flex items-center gap-6 pb-1">
+        <span className="text-grey-5">newworker'ın kuralı: {own.house}</span>
+        <span className="ml-auto flex flex-none items-center gap-3 text-grey-5">
+          {ownNote(own)}
+          {undo !== null && (
+            <Button
+              size="S"
+              label="Geri al"
+              onPress={() => back.mutate(undo.slug)}
+              loading={back.isPending}
+              className={back.isError ? "border-risk" : ""}
+            />
+          )}
+        </span>
+      </div>
+      {back.isError && (
+        <p role="alert" className="pb-1 text-right text-grey-6">
+          Geri alınamadı. Yeniden dene.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -84,16 +95,7 @@ function RuleLine({ line, undo }: { line: Line; undo: Undo }) {
         <span className="text-grey-6">{line.text}</span>
         <span className="ml-auto flex-none text-grey-5">{lineNote(line)}</span>
       </div>
-      {line.own !== null && (
-        <div className="flex items-center gap-6 pb-1">
-          <span className="text-grey-5">newworker'ın kuralı: {line.own.house}</span>
-          {undo !== null && (
-            <span className="ml-auto flex-none">
-              <TakeBack slug={undo.slug} line={line} />
-            </span>
-          )}
-        </div>
-      )}
+      {line.own !== null && <OwnLine line={line} own={line.own} undo={undo} />}
     </li>
   );
 }
