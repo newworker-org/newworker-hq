@@ -244,3 +244,73 @@ describe("Ayarlar", () => {
     expect(out[10]?.pos).toBe(1);
   });
 });
+
+describe("Kişiler (C2.3): the founder's invitation", () => {
+  const INVITE = `POST /api/brains/${SLUG}/invitations`;
+  const made = (mail: "sent" | "not_sent") =>
+    [
+      201,
+      {
+        invitation: {
+          id: "00000000-0000-4000-8000-000000000063",
+          email: "ornek-ayse@ornek.example",
+          role: "owner",
+          expires_at: "2026-12-18T09:00:00+03:00",
+        },
+        mail,
+      },
+    ] as const;
+
+  async function sendTo(user: ReturnType<typeof open>["user"], role?: "Üye") {
+    const people = await screen.findByRole("region", { name: "Kişiler" });
+    await user.type(within(people).getByLabelText("E-posta"), "ornek-ayse@ornek.example");
+    if (role) await user.click(within(people).getByRole("button", { name: role }));
+    await user.click(within(people).getByRole("button", { name: "Davet et" }));
+    return people;
+  }
+
+  it("sends the e-mail and the role, then says the mail went", async () => {
+    const { user, calls } = open(
+      `/brains/${SLUG}/settings`,
+      replies(plain, { [INVITE]: made("sent") }),
+    );
+    const people = await sendTo(user, "Üye");
+    expect(await within(people).findByText("Davet gönderildi.")).toBeTruthy();
+    expect(calls.filter((c) => c.call === INVITE).map((c) => c.body)).toEqual([
+      { email: "ornek-ayse@ornek.example", role: "member" },
+    ]);
+  });
+
+  it("says plainly when the invitation is made but the mail did not go", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      replies(plain, { [INVITE]: made("not_sent") }),
+    );
+    const people = await sendTo(user);
+    expect(await within(people).findByText("Davet hazır ama e-posta gitmedi.")).toBeTruthy();
+  });
+
+  it.each([
+    [
+      { error: "already_member" },
+      "Bu adres zaten bir Beynin kişisi. Bir adres yalnızca bir Beyne girer.",
+    ],
+    [
+      { error: "no_seat", seats: 5 },
+      "Paketteki 5 kişilik yer dolu. Yeni biri için paketi büyütün.",
+    ],
+  ])("a refusal %j is one plain line", async (body, said) => {
+    const { user } = open(`/brains/${SLUG}/settings`, replies(plain, { [INVITE]: [409, body] }));
+    const people = await sendTo(user);
+    expect((await within(people).findByRole("alert")).textContent).toBe(said);
+  });
+
+  it("is not on a Brain that is not a company's", async () => {
+    open("/brains/ornek-sirket/settings", {
+      ...replies(),
+      "GET /api/brains/ornek-sirket/sections": [200, plain],
+    });
+    await screen.findByRole("region", { name: "Kimlik" });
+    expect(screen.queryByRole("region", { name: "Kişiler" })).toBeNull();
+  });
+});

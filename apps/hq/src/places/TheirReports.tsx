@@ -98,7 +98,7 @@ function TheirReport({ slug, id }: { slug: string; id: string }) {
     );
   return (
     <div className="grid gap-4 pt-2">
-      <p className="max-w-[62ch] text-[18px] leading-[1.62] text-paper">{report.body.lead.text}</p>
+      <p className="max-w-[62ch] leading-normal text-paper">{report.body.lead.text}</p>
       {part(WORDS.sections.notable, report.body.notable)}
       {part(WORDS.sections.people, report.body.people)}
       {part(WORDS.sections.changed, report.body.changed)}
