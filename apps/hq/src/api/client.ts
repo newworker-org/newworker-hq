@@ -12,6 +12,9 @@ import {
   batchRead,
   batchReply,
   brainReply,
+  type brainSectionBody,
+  brainSectionReply,
+  brainSectionsReply,
   brainsReply,
   brainTeamsReply,
   cardReply,
@@ -129,7 +132,7 @@ export async function ask<T>(
   shape: z.ZodType<T>,
   path: string,
   send?: {
-    method: "POST" | "PUT";
+    method: "POST" | "PUT" | "PATCH";
     body?: unknown;
     form?: FormData;
     /** The raw bytes of a part: fetch sets the Content-Length from the blob. */
@@ -315,6 +318,24 @@ export const api = {
   storage: async (slug: string) => {
     brainSlug(slug);
     return ask(storageReply, `/brains/${slug}/storage`);
+  },
+  // A Brain's own sections (api.md, "A Brain's sections"; 0039): read, change one, take one back to the kind's.
+  sections: async (slug: string) => {
+    brainSlug(slug);
+    return ask(brainSectionsReply, `/brains/${slug}/sections`);
+  },
+  setSection: async (slug: string, code: string, body: z.input<typeof brainSectionBody>) => {
+    brainSlug(slug);
+    return ask(brainSectionReply, `/brains/${slug}/sections/${sectionCode(code)}`, {
+      method: "PATCH",
+      body,
+    });
+  },
+  resetSection: async (slug: string, code: string) => {
+    brainSlug(slug);
+    return ask(brainSectionReply, `/brains/${slug}/sections/${sectionCode(code)}/reset`, {
+      method: "POST",
+    });
   },
   // Reports (C4) and the Brain's groups. `key` is empty for the whole Brain.
   reports: async (slug: string, scope: "brain" | "group" | "thing", key = "") => {
@@ -620,6 +641,12 @@ export const api = {
 /** A slug without the contract's shape names no Brain, and is never put in an address. */
 export function brainSlug(slug: string): void {
   if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
+}
+
+/** A section letter goes into an address only when it is one capital. */
+function sectionCode(code: string): string {
+  if (!/^[A-Z]$/.test(code)) throw new ApiFailure("not_found", null);
+  return code;
 }
 
 /** A cursor goes into an address only when it has the shape of one the service sends. */

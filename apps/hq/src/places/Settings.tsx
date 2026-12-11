@@ -1,0 +1,295 @@
+// Ayarlar inside a Brain (designs/3-brain-settings.md part 4; build plan 6, task S1.1): one reading column of
+// blocks. Kimlik shows what the Brain is. Alanlar shows the Brain's sections (GET /api/brains/:slug/sections):
+// each with its letter, colour, name and definition; the ones this Brain changed come first, with "Değişti",
+// and "Geri al" takes one back to its kind's. Founders and engineers change them; anyone else reads.
+//
+// Not drawn yet: subgroups (task S6.1), Ekipler and Erişim (they wait for reads from plans 2 and 5), Paket ve
+// para (S1.2) and Tehlike bölgesi (S1.3). A Brain with nothing changed is a short page.
+
+import type { BrainCard, BrainSectionLine, DataColor, SectionColor } from "@hq/contracts";
+import { DATA_COLORS, isClosedLife } from "@hq/contracts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
+import { api, type FailureCode, failureCode } from "../api/client.js";
+import { brainQuery, meQuery, sectionsQuery, useAsked } from "../api/queries.js";
+import { frameKind, PHASE_WORD } from "../frame/kind.js";
+import { H1, useTitle } from "../ui/bits.js";
+import { Button } from "../ui/parts/Button.js";
+import { Field } from "../ui/parts/Field.js";
+import { Menu } from "../ui/parts/Menu.js";
+import { Row, RowsLoading } from "../ui/parts/Row.js";
+import { Unready } from "../ui/states.js";
+import { NotFound } from "./Brain.js";
+
+/** The colour words on screen, one per data colour. */
+export const COLOUR_WORD: Record<DataColor, string> = {
+  "data-1": "Mavi",
+  "data-2": "Turuncu",
+  "data-3": "Mor",
+  "data-4": "Beyaz",
+  "data-5": "Yeşil",
+  "data-6": "Pembe",
+};
+
+/** A section's colour square. Written out whole so Tailwind sees the classes. */
+const SQUARE: Record<SectionColor, string> = {
+  "data-1": "bg-data-1",
+  "data-2": "bg-data-2",
+  "data-3": "bg-data-3",
+  "data-4": "bg-data-4",
+  "data-5": "bg-data-5",
+  "data-6": "bg-data-6",
+  "grey-4": "bg-grey-4",
+  "grey-5": "bg-grey-5",
+};
+
+const KIND_WORD: Record<BrainCard["state"], string> = {
+  ours: "Kendi şirketimiz",
+  customer: "Müşteri",
+  prospect: "Aday",
+  target: "Hedef",
+  sector: "Sektör",
+};
+
+/** True when the Brain changed any of the section's three. */
+export const changed = (s: BrainSectionLine) => s.own.name || s.own.color || s.own.definition;
+
+/** The changed sections first, each set in screen order. */
+export function inOrder(sections: readonly BrainSectionLine[]): BrainSectionLine[] {
+  const byPos = [...sections].sort((a, b) => a.pos - b.pos);
+  return [...byPos.filter(changed), ...byPos.filter((s) => !changed(s))];
+}
+
+/** What a refused change says: what went wrong and what to do. */
+export function refusal(code: FailureCode): string {
+  if (code === "brain_archived") return "Bu Beyin arşivde. Değiştirmek için önce arşivden çıkarın.";
+  if (code === "not_allowed") return "Alanları yalnız kurucular ve mühendisler değiştirebilir.";
+  if (code === "bad_request") return "Bu değer kaydedilemez. Adı 60, tanımı 2.000 harfte tutun.";
+  return "Kaydedilemedi. Yeniden deneyin.";
+}
+
+function Square({ colour }: { colour: SectionColor }) {
+  return <i aria-hidden="true" className={`block size-square flex-none ${SQUARE[colour]}`} />;
+}
+
+function Block({ title, aside, children }: { title: string; aside?: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="grid gap-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-head font-medium">{title}</h2>
+        {aside && <p className="text-name text-grey-5">{aside}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Kimlik: what the Brain is, from its card. Read only here. */
+function Identity({ brain }: { brain: BrainCard }) {
+  const lines: [string, string][] = [
+    ["Ad", brain.name],
+    ["Tür", KIND_WORD[brain.state]],
+    ...(brain.sector ? [["Sektör", brain.sector] as [string, string]] : []),
+    ...(brain.phase ? [["Aşama", PHASE_WORD[brain.phase]] as [string, string]] : []),
+  ];
+  return (
+    <Block title="Kimlik">
+      <dl className="grid grid-cols-[160px_1fr] gap-x-6 gap-y-2">
+        {lines.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-grey-5">{label}</dt>
+            <dd className="text-paper">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Block>
+  );
+}
+
+/** One section unfolded: its definition, and for an editor the three fields, Kaydet and Geri al. */
+function SectionDetail({
+  slug,
+  section,
+  mayEdit,
+}: {
+  slug: string;
+  section: BrainSectionLine;
+  mayEdit: boolean;
+}) {
+  const queries = useQueryClient();
+  const [name, setName] = useState(section.name);
+  const [colour, setColour] = useState(section.color);
+  const [definition, setDefinition] = useState(section.definition ?? "");
+  const [busy, setBusy] = useState<"save" | "reset" | null>(null);
+  const [error, setError] = useState<string | undefined>();
+  const [saved, setSaved] = useState(false);
+
+  if (!mayEdit)
+    return (
+      <p className="line-clamp-3 max-w-[62ch] text-grey-6">
+        {section.definition ?? "Bu alanın tanımı henüz yazılmadı."}
+      </p>
+    );
+
+  const body: { name?: string; color?: DataColor; definition?: string | null } = {};
+  if (name.trim() !== section.name) body.name = name.trim();
+  if (colour !== section.color) body.color = colour as DataColor;
+  if (definition.trim() !== (section.definition ?? "")) body.definition = definition.trim() || null;
+  const dirty = Object.keys(body).length > 0;
+
+  const take = (reply: { sections_version: number; section: BrainSectionLine }) => {
+    queries.setQueryData(sectionsQuery(slug).queryKey, (now) =>
+      now
+        ? {
+            sections_version: reply.sections_version,
+            sections: now.sections.map((s) => (s.code === reply.section.code ? reply.section : s)),
+          }
+        : now,
+    );
+    setName(reply.section.name);
+    setColour(reply.section.color);
+    setDefinition(reply.section.definition ?? "");
+  };
+  const run = async (which: "save" | "reset") => {
+    if (busy) return;
+    if (which === "save" && name.trim() === "") {
+      setError("Ad boş kalamaz. Bir ad yazın, ya da Geri al ile eski adına dönün.");
+      return;
+    }
+    setBusy(which);
+    setError(undefined);
+    setSaved(false);
+    try {
+      take(
+        which === "save"
+          ? await api.setSection(slug, section.code, body)
+          : await api.resetSection(slug, section.code),
+      );
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } catch (e) {
+      setError(refusal(failureCode(e)));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="grid gap-4 pt-2">
+      <div className="grid grid-cols-[1fr_auto] items-end gap-3">
+        <Field label="Ad" value={name} onChange={setName} saved={saved && !dirty} />
+        {section.us_only ? (
+          <p className="flex h-8 items-center gap-2 text-grey-5">
+            <Square colour={section.color} />
+            Yalnız bizde, gri kalır
+          </p>
+        ) : (
+          <div className="grid gap-1.5">
+            <span className="text-name text-grey-5">Renk</span>
+            <div className="flex items-center gap-2">
+              <Square colour={colour} />
+              <Menu
+                label={COLOUR_WORD[colour as DataColor] ?? "Renk"}
+                items={DATA_COLORS.map((c) => ({
+                  label: COLOUR_WORD[c],
+                  current: c === colour,
+                  onPick: () => setColour(c),
+                }))}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+      <Field
+        kind="many"
+        label="Tanım"
+        example={section.default.definition ?? "Bu alana ne girer? İki satırda yazın."}
+        value={definition}
+        onChange={setDefinition}
+      />
+      {error && (
+        <p role="alert" className="text-grey-6">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-3">
+        <Button
+          label="Kaydet"
+          loading={busy === "save"}
+          onPress={() => dirty && void run("save")}
+        />
+        {changed(section) && (
+          <Button
+            label={`Geri al: ${section.default.name}`}
+            loading={busy === "reset"}
+            onPress={() => void run("reset")}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Alanlar: the Brain's sections, the changed ones first. */
+function Areas({ slug, mayEdit }: { slug: string; mayEdit: boolean }) {
+  const asked = useAsked(sectionsQuery(slug));
+  const sections = asked.data?.sections;
+  const n = sections?.filter(changed).length ?? 0;
+  return (
+    <Block title="Alanlar" aside={n > 0 ? `${n} alan değişti` : undefined}>
+      {sections === undefined ? (
+        asked.code === null ? (
+          <RowsLoading n={8} />
+        ) : (
+          <Unready asked={asked} />
+        )
+      ) : (
+        <div className="border-t border-grey-2">
+          {inOrder(sections).map((s) => (
+            <Row
+              key={s.code}
+              cells={[
+                <span key="name" className="flex items-center gap-3">
+                  <Square colour={s.color} />
+                  <span className="w-4 text-grey-5">{s.code}</span>
+                  <span>{s.name}</span>
+                </span>,
+                changed(s) ? "Değişti" : "",
+              ]}
+              detail={<SectionDetail slug={slug} section={s} mayEdit={mayEdit} />}
+            />
+          ))}
+        </div>
+      )}
+    </Block>
+  );
+}
+
+function SettingsOf({ brain }: { brain: BrainCard }) {
+  useTitle(`Ayarlar · ${frameKind(brain) === "own" ? "newworker" : brain.name}`);
+  const role = useQuery(meQuery).data?.person.role;
+  const mayEdit = (role === "founder" || role === "engineer") && !isClosedLife(brain.life);
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto grid w-full max-w-[720px] content-start gap-10 px-gutter py-6">
+        <H1 className="sr-only">Ayarlar</H1>
+        <Identity brain={brain} />
+        <Areas slug={brain.slug} mayEdit={mayEdit} />
+      </div>
+    </div>
+  );
+}
+
+/** /brains/<slug>/settings */
+export function Settings({ slug }: { slug: string }) {
+  const asked = useAsked(brainQuery(slug));
+  if (asked.data === undefined) {
+    if (asked.code === "not_found") return <NotFound />;
+    return (
+      <div className="p-gutter">
+        <Unready asked={asked} />
+      </div>
+    );
+  }
+  return <SettingsOf key={slug} brain={asked.data.brain} />;
+}
