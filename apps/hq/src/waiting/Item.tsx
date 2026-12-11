@@ -257,19 +257,6 @@ export function ItemBody({
       {changeSet && slug !== null && line.points_at !== null && (
         <ChangeCard slug={slug} id={line.points_at.id} />
       )}
-      {line.kind === "allowance" && line.allowance?.level === 100 && slug !== null && (
-        // The whole month is used: the one move left is to look at the package (a lift is made there).
-        <div>
-          <Link
-            to="/brains/$slug/$tab"
-            params={{ slug, tab: "settings" }}
-            hash="bu-ay"
-            className={button(true)}
-          >
-            Paket ve para'yı aç
-          </Link>
-        </div>
-      )}
       {inGroup && holding ? (
         <HoldStrip holdKey={key} hold={hold} />
       ) : !checked ? (
@@ -288,6 +275,19 @@ export function ItemBody({
           onSend={start}
           question={line.question}
           cap={line.cap}
+          lead={
+            line.kind === "allowance" && line.allowance?.level === 100 && slug !== null ? (
+              // The whole month is used: the move left is to look at the package (a lift is made there).
+              <Link
+                to="/brains/$slug/$tab"
+                params={{ slug, tab: "settings" }}
+                hash="bu-ay"
+                className={button(true)}
+              >
+                Paket ve para'yı aç
+              </Link>
+            ) : undefined
+          }
         />
       )}
     </div>

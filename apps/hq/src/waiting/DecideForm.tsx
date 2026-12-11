@@ -10,7 +10,7 @@ import {
   REJECT_REASONS,
   type RejectReason,
 } from "@hq/contracts";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { button } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
@@ -37,6 +37,7 @@ export function DecideForm({
   draftKey,
   question,
   cap,
+  lead,
 }: {
   kind: QueueItemKind;
   /** A waiting fact: kind approve with a claim and no change set. */
@@ -56,6 +57,8 @@ export function DecideForm({
   question?: { choices: { key: string; label: string }[]; pick: string };
   /** A spend item (A1.1): whether a new cap lifts it, and how many steps wait on it. */
   cap?: { raisable: boolean; waiting: number };
+  /** A move that stands first in the row of buttons (a link, such as "Paket ve para'yı aç" on a full month). */
+  lead?: ReactNode;
 }) {
   // A question with no choices to show takes no decision here (the service would refuse one without a choice).
   if (kind === "question")
@@ -75,6 +78,7 @@ export function DecideForm({
       files={files}
       words={words}
       draftKey={draftKey}
+      lead={lead}
     />
   );
 }
@@ -196,12 +200,14 @@ function FixedForm({
   files,
   words,
   draftKey,
+  lead,
 }: SendProps & {
   kind: QueueItemKind;
   fact: boolean;
   files?: { old: string; new: string };
   words?: Record<string, string>;
   draftKey?: string;
+  lead?: ReactNode;
 }) {
   const takes: readonly string[] = DECISIONS_OF[kind];
   // What was typed before (a reload, a sign-in, Geri al) is still there.
@@ -283,6 +289,7 @@ function FixedForm({
         </p>
       )}
       <fieldset ref={row} aria-label="Karar" className="flex min-w-0 flex-wrap gap-2">
+        {lead}
         {takes.map((decision) => (
           <button
             key={decision}
