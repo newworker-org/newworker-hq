@@ -292,6 +292,7 @@ import {
 import * as reports from "./reports.js";
 import { listRounds, startRound } from "./research.js";
 import * as review from "./review.js";
+import { liveRound } from "./round-live.js";
 import {
   type ListedRow,
   type PlannedQueries,
@@ -982,6 +983,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => startRound(tx, slug, input)),
     /** GET research: the Brain's newest rounds. Null: no Brain with this slug. */
     listRounds: (slug: string) => work(pool, (tx) => listRounds(tx, slug)),
+    /** R2.1: one round of the Brain as it runs, with its events after the cursor (src/data/round-live.ts). */
+    liveRound: (input: Parameters<typeof liveRound>[1]) => work(pool, (tx) => liveRound(tx, input)),
     /** The round a task belongs to (its root, its Brain, its cap), or null. */
     roundOf: (taskId: string) => work(pool, (tx) => roundOf(tx, taskId)),
     /** The round's money, spent plus held, over the root and every task below it. */
@@ -2065,7 +2068,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
           throw new Error("the task is no longer this runner's: no thing was written");
         }
-        return findOrMakeThing(tx, brainId, input);
+        return findOrMakeThing(tx, brainId, { ...input, madeBy: by.taskId });
       }),
 
     /**
@@ -2115,7 +2118,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
               const locked = lockedKeys.has(thingLockKey(brainId, input.name));
               const kinds = [...new Set([...(input.alsoKinds ?? []), input.kind])];
               const found = locked ? await look(input.name, kinds) : undefined;
-              const id = await findOrMakeThing(tx, brainId, { ...input, locked, found });
+              const id = await findOrMakeThing(tx, brainId, {
+                ...input,
+                locked,
+                found,
+                madeBy: by.taskId,
+              });
               // A new thing, or a type given: read the name again before its next look-up.
               // T8-3: every spelling of the name that folds as it does.
               if (found === null || (found && input.typeKey)) {

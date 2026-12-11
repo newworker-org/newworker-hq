@@ -6,6 +6,7 @@
 import { coreWords, partyKey } from "../load/owner.js";
 import { CAPITALS, foldSql, LATIN_FROM, LATIN_TO, latinSql, SMALLS } from "../work/fold.js";
 import { NOT_PACKED } from "../work/name-fold.js";
+import { noteRoundEvents } from "./round-events.js";
 import { lockSorterWrites } from "./sorting.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -161,6 +162,16 @@ export async function writeVerdicts(
                 by.worker,
               ],
             );
+          }
+          // R2.1 (0068): under a research round, a fact passed or thrown out is an event of the round.
+          if (v.verdict === "holds" || v.verdict === "broken") {
+            await noteRoundEvents(tx, brainId, by.taskId, [
+              {
+                kind: v.verdict === "holds" ? "passed" : "thrown",
+                claimId: row.id,
+                recordId: row.record_id,
+              },
+            ]);
           }
           results.push({ claimId: v.claimId, ok: true });
         }

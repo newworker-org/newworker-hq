@@ -53,6 +53,7 @@ import {
   researchBody,
   researchPlanReply,
   researchReply,
+  roundLiveReply,
   seenBody,
   seenReply,
   signOutReply,
@@ -92,6 +93,7 @@ import { type SignedIn, signIn, signOut } from "../auth/sign-in.js";
 import { ChangeRefusal } from "../data/changes.js";
 import type { Data, LiveRow } from "../data/index.js";
 import { trustedDate } from "../data/records.js";
+import { isRoundCursor } from "../data/round-live.js";
 import { TASK_FILTERS, taskLines } from "../data/teams.js";
 import { withTurnRetry } from "../data/turn-retry.js";
 import { settledOf, viewOf } from "../data/uploads.js";
@@ -1414,6 +1416,74 @@ export function apiRoutes(
           make_deck: r.makeDeck,
           cost_usd: money ? Number(r.costUsd) : null,
         })),
+      }),
+    );
+  });
+
+  // R2.1 (contract list 5, L1 to L7): one round as it runs, asked every 2 s by the Brain's Map page. Not in FACE: a
+  // customer's session never sees a round. Money only to a role that sees money.
+  api.get("/brains/:slug/research/:id/live", async (c) => {
+    const slug = slugOf(c);
+    const rootId = c.req.param("id");
+    if (slug === null || !ID.safeParse(rootId).success) return notFound(c);
+    const after = one(c, "after");
+    if (after === null || (after !== undefined && !isRoundCursor(after))) {
+      return c.json({ error: "bad_request" }, 400);
+    }
+    const depths = platform.research?.depths;
+    const read = await data.liveRound({
+      slug,
+      rootId,
+      after: after ?? null,
+      now: platform.clock.now(),
+      passesOf: (d) => (depths && d in depths ? depths[d as keyof typeof depths].passes : 0),
+    });
+    if (read === null) return notFound(c);
+    const money = moneyOf(c);
+    const iso = (d: Date | null) => (d === null ? null : d.toISOString());
+    return c.json(
+      roundLiveReply.parse({
+        round: {
+          task_id: read.taskId,
+          depth: read.depth,
+          state: read.state,
+          started_at: read.startedAt.toISOString(),
+          step: read.step,
+          pass: read.pass,
+          passes: read.passes,
+          waits: read.waits && {
+            reason: read.waits.reason,
+            ahead: read.waits.ahead,
+            next_start: iso(read.waits.nextStart),
+            since: read.waits.since.toISOString(),
+            stuck: read.waits.stuck,
+          },
+          now: read.now,
+          counts: read.counts,
+          cost_usd: money ? Number(read.costUsd) : null,
+          cap_usd: money ? Number(read.capUsd) : null,
+        },
+        sites: read.sites.map((s) => ({
+          host: s.host,
+          pages: s.pages,
+          facts: s.facts,
+          state: s.state,
+          last_read_at: iso(s.lastReadAt),
+        })),
+        events: read.events.map((e) => ({
+          seq: e.seq,
+          at: e.at.toISOString(),
+          kind: e.kind,
+          claim_id: e.claimId,
+          topic_id: e.topicId,
+          to_topic_id: e.toTopicId,
+          area: e.area,
+          question: e.question,
+          host: e.host,
+          name: e.name,
+        })),
+        cursor: read.cursor,
+        reset: read.reset,
       }),
     );
   });

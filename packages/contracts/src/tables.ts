@@ -89,6 +89,7 @@ import {
   REJECT_REASONS,
   REPORT_KINDS,
   REPORT_SCOPES,
+  ROUND_EVENT_KINDS,
   RUN_STEP_KINDS,
   RUN_STEP_STATES,
   SECTION_COLORS,
@@ -1244,6 +1245,35 @@ export const erasedId = z.object({
   erased_at: timestamp,
 });
 
+// ---------- 0068. A research round's events (plan 1, task R2.1) ----------
+/** A host as a round's event keeps it: small letters, digits, dots and dashes, at most 253. */
+export const EVENT_HOST = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
+
+/**
+ * One thing a research round did, in the order written: ids, a kind, a host and a time, never a name or a text. A topic
+ * names its thing; every other kind names its fact (a link is a fact of kind relation).
+ */
+export const roundEvent = z
+  .object({
+    seq: bigint,
+    brain_id: uuid,
+    root_id: uuid,
+    task_id: uuid,
+    at: timestamp,
+    /** The writing transaction (xid8, as text): the live read sends a row once it has ended. */
+    tx: bigint,
+    kind: z.enum(ROUND_EVENT_KINDS),
+    claim_id: uuid.nullable(),
+    thing_id: uuid.nullable(),
+    record_id: uuid.nullable(),
+    host: text.max(253).regex(EVENT_HOST).nullable(),
+  })
+  .refine((e) =>
+    e.kind === "topic"
+      ? e.thing_id !== null && e.claim_id === null
+      : e.claim_id !== null && e.thing_id === null,
+  );
+
 /**
  * 0057: one Geçmiş line for every act. Written once, never changed, and kept after the step logs are removed. An empty
  * brain_id is a house line. A step names its task and its number; no key points at the act's row, the task or the job.
@@ -1892,6 +1922,7 @@ export const tables = {
   danger_act: dangerAct,
   brain_copy: brainCopy,
   erased_id: erasedId,
+  round_event: roundEvent,
   history_line: historyLine,
   member,
   look,
@@ -1917,6 +1948,7 @@ export type BrainRule = z.infer<typeof brainRule>;
 export type DangerRequest = z.infer<typeof dangerRequest>;
 export type DangerAct = z.infer<typeof dangerAct>;
 export type BrainCopy = z.infer<typeof brainCopy>;
+export type RoundEvent = z.infer<typeof roundEvent>;
 export type HistoryLine = z.infer<typeof historyLine>;
 export type Member = z.infer<typeof member>;
 export type Look = z.infer<typeof look>;
