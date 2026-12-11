@@ -337,8 +337,8 @@ describe("config/teams.yaml", () => {
 
   it("refuses an unknown worker that is not planned", () =>
     refused(
-      (t) => t.replace("worker: debriefer, planned: true", "worker: debriefer"),
-      /"debriefer", which has no card/,
+      (t) => t.replace("worker: deck, planned: true", "worker: deck"),
+      /"deck", which has no card/,
     ));
 
   it("refuses a planned mark on a worker that has a card", () =>
