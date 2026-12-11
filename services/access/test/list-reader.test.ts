@@ -148,7 +148,7 @@ describe("the list reader on hostile and odd pages", () => {
         rowsOf(page, SITE);
         return performance.now() - started;
       });
-      return runs.sort((a, b) => a - b)[1];
+      return runs.sort((a, b) => a - b)[1] ?? 0;
     };
     const small = timed(nested(250_000));
     const big = timed(nested(1_000_000));
