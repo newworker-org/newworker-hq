@@ -297,7 +297,12 @@ function ActBlock({
       </p>
       {act.price_usd !== null && (
         <p data-price="" className="num text-grey-6">
-          Tahmini maliyet: {act.price_usd.toFixed(2)} USD
+          Okunmuş kaynakları yeniden okumak en çok{" "}
+          {act.price_usd.toLocaleString("tr-TR", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}{" "}
+          $ tutar. Bu tutar ayın para sınırından düşer.
         </p>
       )}
       {act.wait_days !== null && (
@@ -440,11 +445,13 @@ export function DestroyLevel({ brain }: { brain: BrainCard }) {
     setNews(
       request.state === "done" && request.action === "erase"
         ? WAIT_NEWS
-        : request.state === "done"
-          ? `${word} yapıldı. Yedeği Kopyala'da.`
-          : request.state === "waiting"
-            ? `${word} isteği ikinci bir kurucunun onayını bekliyor.`
-            : `${word} isteği kapandı; hiçbir şey değişmedi.`,
+        : request.state === "done" && request.action === "rebuild"
+          ? "Bilgiler silindi; dosyalar yeniden okunuyor. Yedeği Kopyala'da."
+          : request.state === "done"
+            ? `${word} yapıldı. Yedeği Kopyala'da.`
+            : request.state === "waiting"
+              ? `${word} isteği ikinci bir kurucunun onayını bekliyor.`
+              : `${word} isteği kapandı; hiçbir şey değişmedi.`,
     );
     queries.setQueryData(brainQuery(brain.slug).queryKey, (now) =>
       now ? { ...now, brain: { ...now.brain, ...next } } : now,

@@ -44,6 +44,8 @@ export type DangerRun = {
   from: readonly BrainLife[];
   /** The act. Throws to roll everything back (the request stays as it was). May give work for after the commit. */
   run: (tx: Tx, ctx: DangerContext) => Promise<{ after?: After } | undefined>;
+  /** Work of the act still open on the Brain (Yeniden kur: a Reader job queued or running): the act waits for it. */
+  busy?: (tx: Tx, brainId: string) => Promise<boolean>;
   /** What the act costs to run, in USD, for the screen (Yeniden kur). Null: nothing. */
   price?: (tx: Tx, brainId: string) => Promise<number | null>;
   /** The days a Brain waits after the act (Kalıcı sil), for the screen. Null: no wait. */
@@ -107,12 +109,6 @@ const ERASE: DangerRun = {
   },
 };
 
-/**
- * Boşalt (plan 6, task S4.2): through the door danger_clear (migration 0067), which checks everything again under the
- * Brain's lock, deletes the Brain's knowledge and keeps its shell, and writes the line in the log of danger acts. The
- * kept files it answers are removed from the store after the commit. The copy made first holds the rows; it does not
- * hold the files (data/copies.ts: their keys and fingerprints only).
- */
 /** A failure after the act whose message holds counts only, so the route may log it as it is. */
 export class CountedFailure extends Error {
   override name = "CountedFailure";
@@ -121,6 +117,12 @@ export class CountedFailure extends Error {
 /** Only a key under the Brain's own folder is removed: a key of another Brain is never touched. */
 const ownKey = (brainId: string, key: string) => key.startsWith(`brains/${brainId}/`);
 
+/**
+ * Boşalt (plan 6, task S4.2): through the door danger_clear (migration 0067), which checks everything again under the
+ * Brain's lock, deletes the Brain's knowledge and keeps its shell, and writes the line in the log of danger acts. The
+ * kept files it answers are removed from the store after the commit. The copy made first holds the rows; it does not
+ * hold the files (data/copies.ts: their keys and fingerprints only).
+ */
 const FLUSH: DangerRun = {
   from: ["active", "paused"],
   logsItself: true,
@@ -145,8 +147,71 @@ const FLUSH: DangerRun = {
   },
 };
 
-/** The acts that are built. Yeniden kur comes next (S4.2, priced first). */
-export const DANGER_RUNS: Partial<Record<DangerAction, DangerRun>> = { flush: FLUSH, erase: ERASE };
+/**
+ * The files Yeniden kur reads again: every record of the Brain that is kept and was read into passages. Each is one
+ * Reader task, so the most it can cost is the files times the Reader's budget (its current card, worker_card).
+ */
+async function filesToRead(tx: Tx, brainId: string) {
+  const rows = await tx.query<{ files: number; usd: string | null }>(
+    `select (select count(*)::int from record r
+              where r.brain_id = $1 and r.removed_at is null
+                and exists (select 1 from passage p where p.brain_id = r.brain_id and p.record_id = r.id)) as files,
+            (select card->'budget'->>'usd' from worker_card where worker = 'reader' and status = 'current') as usd`,
+    [brainId],
+  );
+  return { files: rows[0]?.files ?? 0, usd: rows[0]?.usd ?? null };
+}
+
+/**
+ * Yeniden kur (plan 6, task S4.2), priced first: the most it can cost is the files to read times the Reader's
+ * budget (null when the Reader has no card: then it is not offered as priced and is refused). Through the same door,
+ * it deletes the facts and what hangs on them; files, passages and things stay. Then every read file gets one Reader
+ * task, queued as a hand task with the card's budget, the way pnpm engine:read queues one.
+ */
+export async function rebuildPrice(tx: Tx, brainId: string): Promise<number | null> {
+  const { files, usd } = await filesToRead(tx, brainId);
+  if (usd === null) return null;
+  // Rounded up to the cent, so the price shown is never below what the jobs may spend.
+  return Math.ceil(files * Number(usd) * 100 - 1e-9) / 100;
+}
+
+/** A Reader job of the Brain that has not ended: a rebuild now would read a file twice, or keep old facts. */
+async function readerBusy(tx: Tx, brainId: string): Promise<boolean> {
+  const rows = await tx.query(
+    `select 1 from task where brain_id = $1 and worker = 'reader'
+        and state in ('queued', 'running', 'waiting', 'person') limit 1`,
+    [brainId],
+  );
+  return rows.length > 0;
+}
+
+const REBUILD: DangerRun = {
+  from: ["active", "paused"],
+  logsItself: true,
+  busy: readerBusy,
+  price: rebuildPrice,
+  run: async (tx, ctx) => {
+    const { usd } = await filesToRead(tx, ctx.brainId);
+    if (usd === null) throw new Error("The Reader has no current card: nothing can be read again.");
+    await tx.query("select 1 from danger_clear($1::uuid)", [ctx.requestId]);
+    await tx.query(
+      `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state)
+       select $1, 'reader', 'research', 'hand', jsonb_build_object('record_id', r.id::text), $2::numeric, 'queued'
+         from record r
+        where r.brain_id = $1 and r.removed_at is null
+          and exists (select 1 from passage p where p.brain_id = r.brain_id and p.record_id = r.id)`,
+      [ctx.brainId, usd],
+    );
+    return undefined;
+  },
+};
+
+/** The acts that are built, in the screen's order. */
+export const DANGER_RUNS: Partial<Record<DangerAction, DangerRun>> = {
+  flush: FLUSH,
+  rebuild: REBUILD,
+  erase: ERASE,
+};
 
 /** The Brain's name as it was typed is its name: the same letters, in Turkish case rules, spaces at the ends aside. */
 export function sameName(typed: string, name: string): boolean {
@@ -304,7 +369,9 @@ export type DangerRefusal =
   | "not_found"
   | "copy_failed"
   /** The Brain became a customer's while the copy was made: it now needs a second founder. */
-  | "second_needed";
+  | "second_needed"
+  /** A priced act would now cost more than the price the asker was shown (more files, or a higher budget). */
+  | "price_changed";
 
 /** The act ran, or waits for a second founder. */
 export type DangerDone = { request: RequestView; after: After | null };
@@ -325,6 +392,8 @@ async function runNow(
     /** An existing request (a confirm), or null to add it now. */
     requestId: string | null;
     waits: WaitDays | null;
+    /** A priced act's most: the price the asker was shown. Null for an act with no price. */
+    ceiling: number | null;
   },
 ): Promise<DangerDone | DangerRefusal> {
   let copy: CopyMade;
@@ -348,13 +417,16 @@ async function runNow(
       if (!now[0] || !input.act.from.includes(now[0].life)) return "life" as const;
       if (input.confirmedBy === null && now[0].state === "customer")
         return "second_needed" as const;
+      // Read again under the lock: the price may have grown, or a Reader job started, while the copy was made.
+      const shown = await ready(tx, brain.id, input.act, input.ceiling);
+      if (typeof shown === "string") return shown;
       const numbers = await dangerNumbers(tx, brain.id);
       let requestId = input.requestId;
       if (requestId === null) {
         const added = await tx.query<{ id: string }>(
           `insert into danger_request (brain_id, action, asked_by, counts) values ($1, $2, $3, $4)
            returning id::text`,
-          [brain.id, input.action, input.askedBy, JSON.stringify(numbers)],
+          [brain.id, input.action, input.askedBy, keptCounts(numbers, shown.price)],
         );
         requestId = added[0]?.id ?? "";
       } else {
@@ -456,6 +528,31 @@ export async function dangerDayCards(tx: Tx, today: string): Promise<number> {
 }
 
 /**
+ * Before any copy: an act with open work waits for it, and a priced act (Yeniden kur) runs only when its price is
+ * known and not above `ceiling`, the price the asker was shown (null: no price yet, at the ask). Gives the price.
+ */
+async function ready(
+  tx: Tx,
+  brainId: string,
+  act: DangerRun,
+  ceiling: number | null,
+): Promise<DangerRefusal | { price: number | null }> {
+  if (act.busy && (await act.busy(tx, brainId))) return "waiting";
+  if (!act.price) return { price: null };
+  const price = await act.price(tx, brainId);
+  if (price === null) return "not_built";
+  if (ceiling !== null && price > ceiling) return "price_changed";
+  return { price };
+}
+
+const readyNow = (pool: DbPool, brainId: string, act: DangerRun, ceiling: number | null) =>
+  work(pool, (tx) => inBrain(tx, brainId, () => ready(tx, brainId, act, ceiling)));
+
+/** The numbers a request keeps: what would go, and the price shown when the act is priced. */
+const keptCounts = (numbers: DangerNumbers, price: number | null) =>
+  JSON.stringify(price === null ? numbers : { ...numbers, price_usd: price });
+
+/**
  * POST danger: a founder asks for an act. Refused before anything is written: an act that is not built, our own
  * Brain, a life the act does not start from, a name that is not the Brain's, a request that already waits. A
  * customer's Brain then waits for a second founder (one Geçmiş line); any other runs now.
@@ -471,8 +568,10 @@ export async function askDanger(
   if (brain.kind === "own") return "own";
   if (!act.from.includes(brain.life)) return "life";
   if (!sameName(input.typedName, brain.name)) return "wrong_name";
-  // An act that waits needs the house's wait days: refused before any copy is made.
+  // An act that waits needs the house's wait days, a priced act its price: refused before any copy is made.
   if (act.wait && (input.waits ?? null) === null) return "not_built";
+  const shown = await readyNow(pool, brain.id, act, null);
+  if (typeof shown === "string") return shown;
   if (!needsSecond(brain)) {
     const open = await work(pool, (tx) => inBrain(tx, brain.id, () => waitingOf(tx, brain.id)));
     if (open.length > 0) return "waiting";
@@ -483,6 +582,7 @@ export async function askDanger(
       confirmedBy: null,
       requestId: null,
       waits: input.waits ?? null,
+      ceiling: shown.price,
     });
   }
   return work(pool, (tx) =>
@@ -494,7 +594,7 @@ export async function askDanger(
       const added = await tx.query<{ id: string }>(
         `insert into danger_request (brain_id, action, asked_by, counts) values ($1, $2, $3, $4)
          returning id::text`,
-        [brain.id, input.action, input.personId, JSON.stringify(numbers)],
+        [brain.id, input.action, input.personId, keptCounts(numbers, shown.price)],
       );
       const id = added[0]?.id ?? "";
       await writeHistory(tx, {
@@ -530,6 +630,11 @@ export async function confirmDanger(
   const act = DANGER_RUNS[row.action];
   if (!act) return "not_built";
   if (act.wait && (input.waits ?? null) === null) return "not_built";
+  // A priced act runs at most at the price the asker was shown, which the request keeps.
+  const asked = act.price ? (row.counts.price_usd ?? null) : null;
+  if (act.price && asked === null) return "price_changed";
+  const shown = await readyNow(pool, brain.id, act, asked);
+  if (typeof shown === "string") return shown;
   if (brain.kind === "own") return "own";
   if (!act.from.includes(brain.life)) return "life";
   return runNow(pool, copies, brain, {
@@ -539,6 +644,7 @@ export async function confirmDanger(
     confirmedBy: input.personId,
     requestId: row.id,
     waits: input.waits ?? null,
+    ceiling: asked,
   });
 }
 

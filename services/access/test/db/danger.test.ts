@@ -128,7 +128,9 @@ describe("GET danger", () => {
     const got = await a.call(`/api/brains/${p.slug}/danger`);
     expect(got.status).toBe(200);
     const reply = dangerReply.parse(got.json);
-    expect(reply).toEqual({
+    // Yeniden kur is priced from the Reader's card (test/db/rebuild.test.ts holds it); here the other two.
+    expect(reply.acts.map((x) => x.action)).toEqual(["flush", "rebuild", "erase"]);
+    expect({ ...reply, acts: reply.acts.filter((x) => x.action !== "rebuild") }).toEqual({
       acts: [
         {
           action: "flush",

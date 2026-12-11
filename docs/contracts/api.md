@@ -377,6 +377,13 @@ people, reports, share links, tests, tasks, Geçmiş, copies, money cards) and w
 removed. The kept files it answers are removed from the store after the commit; only keys under the Brain's own folder are removed, and a failure is logged by count. The
 copy holds the rows and only the keys and fingerprints of kept files, not the files, and the screen says so.
 
+**Yeniden kur (`rebuild`, plan 6, S4.2).** From an active or paused Brain, priced first: `DangerAct.price_usd` is the
+most it can cost, the files to read (records kept and read into passages) times the Reader's budget on its current card,
+rounded to the cent; null when the Reader has no card, and then the act is refused (`409 not_allowed`) before any copy.
+After its copy the same door deletes the facts and what hangs on them; files, passages and things stay. In the same
+piece of work each of those files gets one Reader task (`hand`, queued, the card's budget), as `pnpm engine:read`
+queues one. The reading runs inside the month's cap like any other work.
+
 ## Phase 5: contract PR 2 (migrations 0019 to 0023)
 
 Contract PR 2, written by task G5 and approved by esad on 6 Dec 2026. The shapes are in `packages/contracts/src/api.ts`. The tables and rules are in `data.md`, `intake.md`, `worker.md` and `events.md`. Where a call belongs to a job that is not built yet, the call is fixed here so that job builds to it and needs no contract change of its own.
