@@ -150,12 +150,12 @@ export const planTitle = (state: FlowState) =>
 export function Plan({ nodes, title = "Ne olacak" }: { nodes: PlanNode[]; title?: string }) {
   return (
     <div data-plan="" className="grid content-start">
-      <p className="lbl mb-4 text-grey-5">{title}</p>
+      <p className="lbl mb-3 text-grey-5">{title}</p>
       {nodes.map((node, i) => (
         <div key={node.name} className="grid">
           <div
             data-node={node.stuck ? "stuck" : node.on ? "on" : node.past ? "past" : "later"}
-            className={`flex items-center gap-2 border bg-grey-1 px-3 py-2.5 transition-colors ${
+            className={`flex items-center gap-2 border bg-grey-1 px-3 py-1.5 transition-colors ${
               node.stuck ? "border-risk" : node.on ? "border-paper" : "border-grey-3"
             } ${node.end ? "m-1 outline outline-offset-[3px] outline-grey-3" : ""}`}
           >
@@ -173,7 +173,7 @@ export function Plan({ nodes, title = "Ne olacak" }: { nodes: PlanNode[]; title?
             )}
           </div>
           {node.gate && (
-            <p className="mt-2 ml-[22px] flex items-center gap-2 text-lbl text-grey-5">
+            <p className="mt-1.5 ml-[22px] flex items-center gap-2 text-lbl text-grey-5">
               <i aria-hidden="true" className="block h-px w-5 bg-grey-4" />
               <i aria-hidden="true" className="block size-[9px] bg-paper" />
               <i aria-hidden="true" className="block h-px w-5 bg-grey-4" />
@@ -181,7 +181,7 @@ export function Plan({ nodes, title = "Ne olacak" }: { nodes: PlanNode[]; title?
             </p>
           )}
           {i < nodes.length - 1 && (
-            <i aria-hidden="true" className="ml-[22px] block h-5 border-l border-grey-4" />
+            <i aria-hidden="true" className="ml-[22px] block h-3 border-l border-grey-4" />
           )}
         </div>
       ))}

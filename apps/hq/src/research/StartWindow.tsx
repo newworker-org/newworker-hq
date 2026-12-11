@@ -26,6 +26,7 @@ import {
   cardQuery,
   jobsQuery,
   monthQuery,
+  researchPlanQuery,
   roundsQuery,
 } from "../api/queries.js";
 import { useView } from "../frame/View.js";
@@ -39,6 +40,7 @@ import { Alive } from "../upload/Alive.js";
 import { STEP_GATE, STEP_LINE, STEPS as UPLOAD_STEPS } from "../upload/steps.js";
 import { webAddress } from "./address.js";
 import { CardRows, type Row } from "./CardRows.js";
+import { type Confirmed, Identity, who } from "./Identity.js";
 import { isOpen, type Round, Rounds, roundStuck } from "./Rounds.js";
 import {
   DEPTH_ORDER,
@@ -56,6 +58,8 @@ const fold = (text: string) => text.trim().toLocaleLowerCase("tr-TR");
 const n = (value: number) => value.toLocaleString("tr-TR");
 /** Dollars as Turkish writes them: "12,00". */
 const usd = (value: number) => fixed(value, 2).replace(".", ",");
+/** A cap as every line says it, in the one form the footer uses: "12,00". */
+const capWord = (value: number) => usd(value);
 /**
  * What a Brain's own team can start from İş ver, by its starts_on (config/teams.yaml): only what a
  * screen can start today. A starter with no screen is not drawn (a control that does nothing).
@@ -102,12 +106,26 @@ export const say = {
   map: "Haritada gör",
   learned: (brain: string, claims: number, gaps: number) =>
     `${brain} Beyni ${n(claims)} yeni bilgi öğrendi. ${n(gaps)} soru açık kaldı.`,
-  road: [
-    ["Ara", "açık kaynaklar taranır"],
-    ["Oku", "sayfalar okunur"],
-    ["Yaz", "her bilgi alıntısıyla yazılır"],
-    ["Denetle", "alıntısı tutmayan silinir"],
-  ] as const,
+  /** The round's road, by depth: every depth reads open questions a second time (passes 2 and up); Derin adds the team proposals and the critic. */
+  road: {
+    light: [
+      ["Ara ve oku", "açık kaynaklar taranır, açık kalanlar ikinci kez"],
+      ["Yaz", "her bilgi alıntısıyla yazılır"],
+      ["Denetle", "alıntısı tutmayan silinir"],
+    ],
+    standard: [
+      ["Ara ve oku", "açık kaynaklar taranır, açık kalanlar ikinci kez"],
+      ["Yaz", "her bilgi alıntısıyla yazılır"],
+      ["Denetle", "alıntısı tutmayan silinir"],
+    ],
+    deep: [
+      ["Ara ve oku", "açık kaynaklar taranır, açık kalanlar ikinci kez"],
+      ["Yaz", "her bilgi alıntısıyla yazılır"],
+      ["Ekip önerileri", "işe uyan ekipler önerilir"],
+      ["Eleştirmen", "zayıf yerler işaretlenir"],
+      ["Denetle", "alıntısı tutmayan silinir"],
+    ],
+  } as const,
   gate: "siz onaylamadan dışarı çıkmaz",
   draft: "Taslak rapor",
   draftLine: "onayınızla yayına girer",
@@ -119,7 +137,7 @@ export const say = {
   planBrainLine: "şirketin adıyla açılır",
   planCard: "Kart",
   planCardLine: (count: number) => `${n(count)} alan Bizden olarak girer`,
-  planRoundLine: (word: string, q: number, cap: number) => `${word} · ${q} soru · en çok ${cap} $`,
+  planRoundLine: (word: string, q: number, cap: string) => `${word} · ${q} soru · en çok ${cap} $`,
   planDeck: "Sunum",
   planDeckLine: "tur bitince hazırlanır",
   answered: "soru yanıtlandı",
@@ -170,8 +188,11 @@ export async function startRound(
   return { task: task_id };
 }
 
-/** Where the window stands: picking the job, asking for the round, or the round started. */
-type Phase = "job" | "ask" | "run";
+/**
+ * Where the window stands: picking the job, "Bu mu?" for a new company, asking for the round, or the round
+ * started.
+ */
+type Phase = "job" | "who" | "ask" | "run";
 
 /** A round's state as the flow window draws it. */
 function flowOf(round: Round | undefined): FlowState {
@@ -212,7 +233,11 @@ function Window({
   const [view] = useView(brain?.slug ?? null);
   const ownTeams = useQuery({ ...brainTeamsQuery(brain?.slug ?? ""), enabled: pickJob }).data
     ?.teams;
-  const [phase, setPhase] = useState<Phase>(pickJob ? "job" : "ask");
+  const [phase, setPhase] = useState<Phase>(pickJob ? "job" : brain ? "ask" : "who");
+  // What the person confirmed at "Bu mu?": the new Brain's name and identity (R3.1).
+  const [identity, setIdentity] = useState<Confirmed | null>(null);
+  // The name field again after "Bu mu?", when the name it gave is already a Brain's.
+  const [rename, setRename] = useState(false);
   const [started, setStarted] = useState<Started | null>(null);
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
@@ -289,10 +314,21 @@ function Window({
     if (known !== null && !touched.current) setAddress(known);
   }, [known]);
 
+  // The plan line (R3.2): what each depth asks and may spend, and the questions in the round's order, all read from
+  // config through the service. A Brain made by this window keeps the new company's plan.
+  const planRead = useQuery(researchPlanQuery(brain?.slug ?? null));
+  const plans = planRead.data;
+  const capOf = (d: Depth) => plans?.depths[d].cap_usd ?? 0;
+  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
+  const [planOpen, setPlanOpen] = useState(false);
+  const listed = plans?.questions.slice(0, plans.depths[depth].questions) ?? [];
+  const ticked = listed.filter((q) => !unticked.has(q.key));
+  const areas = new Set(ticked.map((q) => q.area)).size;
+
   const room =
     month && month.cap_usd !== null ? Math.max(0, month.cap_usd - month.spent_usd) : null;
   const noCap = month !== undefined && month.cap_usd === null;
-  const fits = (d: Depth) => room === null || room >= DEPTHS[d].cap;
+  const fits = (d: Depth) => room === null || plans === undefined || room >= capOf(d);
   const nothingFits = month !== undefined && !DEPTH_ORDER.some(fits);
   // The depth chosen may not fit the month: the deepest shallower one that does is taken, else any.
   useEffect(() => {
@@ -351,6 +387,14 @@ function Window({
       return;
     }
     if (noCap || nothingFits) return;
+    if (!plans) {
+      setRefused(words.planDown);
+      return;
+    }
+    if (ticked.length === 0) {
+      setRefused(words.noneTicked);
+      return;
+    }
 
     const cardBody: Record<string, string> = {};
     if (where && where !== known) cardBody[WEB_LABEL] = where;
@@ -360,6 +404,8 @@ function Window({
       ...(note.trim() ? { note: note.trim() } : {}),
       ...(Object.keys(cardBody).length > 0 ? { card: cardBody } : {}),
       ...(deckOn ? { make_deck: true } : {}),
+      // Always the list the person saw: the round asks these and no other.
+      only: ticked.map((q) => q.key),
     });
     if (!body.success) {
       setRefused(words.refused.bad_request);
@@ -375,7 +421,11 @@ function Window({
       const isNew = !brain;
       const madeNow = slug === undefined;
       if (slug === undefined) {
-        const { brain: fresh } = await api.newBrain({ name: typed, kind: "company" });
+        const { brain: fresh } = await api.newBrain({
+          name: typed,
+          kind: "company",
+          ...(identity ? { identity: identity.identity } : {}),
+        });
         made.current = { slug: fresh.slug, name: fresh.name };
         setMadeName(made.current);
         slug = fresh.slug;
@@ -392,7 +442,7 @@ function Window({
         slug,
         isNew,
         word: DEPTHS[depth].word,
-        questions: DEPTHS[depth].questions,
+        questions: ticked.length,
         task: result.task,
       };
       made.current = null;
@@ -403,6 +453,8 @@ function Window({
     } catch (error) {
       const code = failureCode(error);
       if (step === "brain" && code === "slug_taken") {
+        // Two companies may share a name: the name comes back to be changed, the identity stays.
+        setRename(true);
         setWrong({ rows: new Map(), name: words.taken });
         focusWrong.current = true;
       } else {
@@ -433,14 +485,19 @@ function Window({
   };
 
   const plain = !noCap && !nothingFits && !running;
-  const off = pickJob ? 1 : 0;
+  // Steps before the request: the job (İş ver), and "Bu mu?" for a new company.
+  const off = (pickJob ? 1 : 0) + (brain ? 0 : 1);
   const flow: FlowState = phase === "run" ? flowOf(round) : "step";
   const ended = flow === "result" || flow === "failed";
   const shown: Depth = phase === "run" && ranAt ? ranAt : depth;
-  const capText = usd(DEPTHS[shown].cap);
+  const capText = usd(capOf(shown));
+  // While it runs, the count is the one it was started with.
+  const askedNow = phase === "run" && started ? started.questions : ticked.length;
+  // The address "Bu mu?" confirmed is the Brain's identity, not a field the person added.
+  const fromIdentity = identity !== null && address === `https://${identity.identity.domain}`;
   const filled =
     rows.filter((r) => r.label.trim() && r.value.trim()).length +
-    (touched.current && address.trim() && address !== known ? 1 : 0);
+    (touched.current && address.trim() && address !== known && !fromIdentity ? 1 : 0);
 
   const plan: PlanNode[] = [
     ...(!target ? [{ name: say.planBrain, line: say.planBrainLine, past: phase === "run" }] : []),
@@ -449,18 +506,18 @@ function Window({
       : []),
     {
       name: say.job,
-      line: say.planRoundLine(DEPTHS[shown].word, DEPTHS[shown].questions, DEPTHS[shown].cap),
+      line: say.planRoundLine(DEPTHS[shown].word, askedNow, capWord(capOf(shown))),
       value: round ? `${n(round.questions_answered)}/${n(round.questions_asked)}` : undefined,
       on: phase === "run" && !ended,
       past: flow === "result",
       stuck: flow === "failed",
     },
     // What the money buys: the round's four steps, the gate, and the draft it ends on.
-    ...say.road.map(([step, line], i) => ({
+    ...say.road[shown].map(([step, line], i, road) => ({
       name: step,
       line,
       past: flow === "result",
-      gate: i === say.road.length - 1 ? say.gate : undefined,
+      gate: i === road.length - 1 ? say.gate : undefined,
     })),
     ...(deckOn ? [{ name: say.planDeck, line: say.planDeckLine }] : []),
     // The road ends on the draft: the Brain it lands in is named in the window's head.
@@ -468,9 +525,19 @@ function Window({
   ];
 
   const steps = [
-    ...(off
+    ...(pickJob
       ? [{ name: say.stepJob, chose: phase === "job" ? undefined : `${say.team} · ${say.job}` }]
       : []),
+    ...(brain
+      ? []
+      : [
+          {
+            name: who.step,
+            chose: identity
+              ? who.chose(identity.identity.domain, identity.identity.unit)
+              : undefined,
+          },
+        ]),
     // While the job is being chosen only step 1 shows: the rest are the chosen job's own steps.
     ...(phase === "job"
       ? []
@@ -557,6 +624,33 @@ function Window({
       </JobPick>
     );
 
+  // A Brain that already has the site opens; nothing is made.
+  const openBrain = (slug: string) => {
+    if (onOpen) onOpen(slug);
+    else {
+      onClose(null);
+      void navigate({ to: "/brains/$slug", params: { slug } });
+    }
+  };
+
+  if (phase === "who")
+    return (
+      <Identity
+        common={common}
+        at={0}
+        onConfirm={(done) => {
+          setIdentity(done);
+          setName(done.name);
+          touched.current = true;
+          setAddress(`https://${done.identity.domain}`);
+          setPhase("ask");
+        }}
+        onOpen={openBrain}
+      >
+        {label}
+      </Identity>
+    );
+
   if (phase === "run" && started)
     return (
       <Flow
@@ -613,14 +707,17 @@ function Window({
         noCap
           ? []
           : [
-              say.questions(DEPTHS[shown].questions),
+              say.questions(askedNow),
               say.cap(capText),
               ...(room === null ? [] : [say.room(usd(room))]),
             ]
       }
       actions={
         <>
-          {off > 0 && <Button label={say.back} icon="back" onPress={() => setPhase("job")} />}
+          {pickJob && <Button label={say.back} icon="back" onPress={() => setPhase("job")} />}
+          {!brain && !madeName && (
+            <Button label={say.back} icon="back" onPress={() => setPhase("who")} />
+          )}
           {plain && (
             <Button
               kind="main"
@@ -652,7 +749,7 @@ function Window({
           </div>
         ) : (
           <>
-            {!target && (
+            {!target && (!identity || rename) && (
               <div className={field}>
                 <label htmlFor={`${id}name`} className="lbl text-grey-6">
                   {words.name}
@@ -679,33 +776,35 @@ function Window({
               </div>
             )}
 
-            <div className={field}>
-              <label htmlFor={`${id}address`} className="lbl text-grey-6">
-                {words.address}
-              </label>
-              <input
-                ref={addressBox}
-                id={`${id}address`}
-                value={address}
-                maxLength={300}
-                inputMode="url"
-                spellCheck={false}
-                placeholder={words.addressHint}
-                aria-invalid={wrong.address !== undefined}
-                aria-describedby={wrong.address === undefined ? undefined : `${id}addressline`}
-                className={input}
-                onChange={(e) => {
-                  touched.current = true;
-                  setAddress(e.target.value);
-                  if (wrong.address) setWrong({ ...wrong, address: undefined });
-                }}
-              />
-              {wrong.address !== undefined && (
-                <p id={`${id}addressline`} role="alert">
-                  {wrong.address}
-                </p>
-              )}
-            </div>
+            {!identity && (
+              <div className={field}>
+                <label htmlFor={`${id}address`} className="lbl text-grey-6">
+                  {words.address}
+                </label>
+                <input
+                  ref={addressBox}
+                  id={`${id}address`}
+                  value={address}
+                  maxLength={300}
+                  inputMode="url"
+                  spellCheck={false}
+                  placeholder={words.addressHint}
+                  aria-invalid={wrong.address !== undefined}
+                  aria-describedby={wrong.address === undefined ? undefined : `${id}addressline`}
+                  className={input}
+                  onChange={(e) => {
+                    touched.current = true;
+                    setAddress(e.target.value);
+                    if (wrong.address) setWrong({ ...wrong, address: undefined });
+                  }}
+                />
+                {wrong.address !== undefined && (
+                  <p id={`${id}addressline`} role="alert">
+                    {wrong.address}
+                  </p>
+                )}
+              </div>
+            )}
 
             <fieldset className="border-b border-grey-2">
               {/* Floated, so the legend stands as the other fields' labels do, in the field's padding. */}
@@ -730,19 +829,78 @@ function Window({
                         onChange={() => {
                           picked.current = true;
                           setDepth(d);
+                          // Another depth lists other questions: what was unticked on one is not carried, unseen, to the next.
+                          setUnticked(new Set());
                           if (d === "light") setDeck(false);
                         }}
                       />
                       <span className="font-medium">{DEPTHS[d].word}</span>
-                      <span className="num text-grey-6">
-                        {words.depthLine(DEPTHS[d].questions, DEPTHS[d].cap)}
-                      </span>
+                      <span className="text-grey-6">{DEPTHS[d].gives}</span>
                       {full && <span className="text-grey-5">{words.noRoom}</span>}
                     </label>
                   );
                 })}
               </div>
             </fieldset>
+
+            {/* The plan line (R3.2): one line, opened to untick questions. */}
+            <div className={field}>
+              {plans === undefined ? (
+                <p className="text-grey-6">
+                  {planRead.isError ? words.refused.other : words.planLoading}
+                </p>
+              ) : (
+                <>
+                  <span className="grid justify-start">
+                    <Button
+                      label={words.planLine(ticked.length, areas, capWord(capOf(depth)))}
+                      icon="down"
+                      expanded={planOpen}
+                      onPress={() => setPlanOpen(!planOpen)}
+                    />
+                  </span>
+                  <p className="num text-grey-6">
+                    {words.perPass(
+                      plans.depths[depth].passes,
+                      usd(capOf(depth) / plans.depths[depth].passes),
+                    )}
+                  </p>
+                  {planOpen && (
+                    <ul aria-label={words.questionsHead} className="grid gap-1 pt-1">
+                      {listed.map((q) => (
+                        <li key={q.key}>
+                          <span className="flex items-baseline gap-2">
+                            <Button
+                              kind="icon"
+                              size="S"
+                              icon={unticked.has(q.key) ? "plus" : "check"}
+                              label={q.text}
+                              pressed={!unticked.has(q.key)}
+                              onPress={() => {
+                                const next = new Set(unticked);
+                                if (next.has(q.key)) next.delete(q.key);
+                                else next.add(q.key);
+                                setUnticked(next);
+                                setRefused(null);
+                              }}
+                            />
+                            <span className="num w-8 flex-none text-grey-5">
+                              {q.key.startsWith("gap-") ? "" : q.key}
+                            </span>
+                            <span
+                              className={`min-w-0 flex-1 ${unticked.has(q.key) ? "text-grey-5" : ""}`}
+                            >
+                              {q.text}
+                            </span>
+                            <span className="flex-none text-grey-5">{q.area_name}</span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </div>
 
             <div className={field}>
               <label htmlFor={`${id}note`} className="lbl text-grey-6">
@@ -772,36 +930,33 @@ function Window({
             </div>
 
             <div className={`${field} grid-cols-[auto_1fr] items-center gap-x-3`}>
-              <label className="flex cursor-pointer items-center gap-2 has-disabled:cursor-default has-disabled:text-grey-5">
-                <input
-                  type="checkbox"
-                  checked={deckOn}
-                  disabled={depth === "light"}
-                  onChange={(e) => {
-                    picked.current = true;
-                    setDeck(e.target.checked);
-                  }}
-                  className="size-3.5 accent-paper"
-                />
-                {words.deck}
-              </label>
-              {depth === "light" && <span className="text-grey-6">{words.deckNeeds}</span>}
+              {depth === "light" ? (
+                <span className="col-span-2 text-grey-6">{words.deckNeeds}</span>
+              ) : (
+                <span className="flex items-center gap-2">
+                  <Button
+                    kind="icon"
+                    size="S"
+                    icon={deckOn ? "check" : "plus"}
+                    label={words.deck}
+                    pressed={deckOn}
+                    onPress={() => {
+                      picked.current = true;
+                      setDeck(!deckOn);
+                    }}
+                  />
+                  <span aria-hidden="true">{words.deck}</span>
+                </span>
+              )}
             </div>
 
             <div className="grid gap-3 p-pad">
               {noCap ? (
                 <p>{words.noCap}</p>
+              ) : nothingFits ? (
+                <p>{words.refused.budget_reached}</p>
               ) : (
-                <>
-                  <p className="num text-grey-6">
-                    {words.cap(capText, room === null ? null : usd(room))}
-                  </p>
-                  {nothingFits ? (
-                    <p>{words.refused.budget_reached}</p>
-                  ) : (
-                    refused !== null && <p role="alert">{refused}</p>
-                  )}
-                </>
+                refused !== null && <p role="alert">{refused}</p>
               )}
             </div>
           </>
