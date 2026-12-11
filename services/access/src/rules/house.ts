@@ -6,8 +6,8 @@
 // read (view "theirs") has no Sınırlar and no money.
 
 import {
+  BRAIN_STATES,
   type BrainState,
-  CLAIM_KEY_KINDS,
   RULE_LINE_MAX,
   type RuleBlock,
   type RulesReply,
@@ -105,12 +105,21 @@ export function houseRulesFromText(files: HouseFiles): HouseRules {
   for (const key of Object.keys(rules.gates)) {
     if (!(key in GATE_WORDS)) throw new Error(`config/rules.yaml: gates.${key} has no sentence`);
   }
-  return {
+  const house: HouseRules = {
     rules,
     budgets: read("budgets.yaml", files.budgets, budgetsFile).budgets,
     storageBytes: read("packages.yaml", files.packages, packagesFile).default_storage_bytes,
     danger: read("danger.yaml", files.danger, dangerFile),
   };
+  // Every read once now, so a value that makes a line too long stops the service at start, not a request later.
+  for (const state of [null, ...BRAIN_STATES]) {
+    rulesRead(house, {
+      brain: state === null ? null : { slug: "x", state },
+      view: "ours",
+      pack: null,
+    });
+  }
+  return house;
 }
 
 // ---------- The words ----------
@@ -140,19 +149,14 @@ export type RulesFor = {
   view: "ours" | "theirs";
   /** The Brain's open package, or null (the house numbers hold). */
   pack: PackageLimits | null;
+  /** False for a role that does not see money: no line with a sum of money. Left out: true. */
+  money?: boolean;
 };
 
 type Line = RulesReply["blocks"][number]["lines"][number];
 const line = (key: string, text: string, isLive = true): Line => {
   if (text.length > RULE_LINE_MAX) throw new Error(`rule ${key} is longer than ${RULE_LINE_MAX}`);
   return { key, text, live: isLive, own: null };
-};
-
-const KEY_WORDS: Record<(typeof CLAIM_KEY_KINDS)[number], string> = {
-  tax_no: "vergi numarası",
-  registry_no: "sicil numarası",
-  email: "e-posta",
-  contract_no: "sözleşme numarası",
 };
 
 function keepLines(house: HouseRules, brain: RulesFor["brain"]): Line[] {
@@ -204,7 +208,7 @@ function keepLines(house: HouseRules, brain: RulesFor["brain"]): Line[] {
     ...waits,
     line(
       "keep.erase_record_years",
-      `Silme kaydı ${house.danger.act_record_keep_years} yıl saklanır ve içinde bilgi tutulmaz.`,
+      `Silme kaydı ${house.danger.act_record_keep_years} yıl saklanır; silinen bilgiyi içermez.`,
     ),
   ];
 }
@@ -214,7 +218,10 @@ function seeLines(house: HouseRules): Line[] {
   return [
     line("see.level_1", "1. düzey: herkese açık bilgi."),
     line("see.level_2", "2. düzey: şirket içi bilgi."),
-    line("see.level_3", "3. düzey: kişisel veri. Kişiler hakkındaki her bilgi en az 3. düzeydir."),
+    line(
+      "see.level_3",
+      "3. düzey: kişisel veri; kişiler hakkındaki her bilgi en az bu düzeydedir.",
+    ),
     line("see.level_4", "4. düzey: gizli bilgi."),
     line(
       "see.ours_level",
@@ -257,7 +264,7 @@ function upkeepLines(house: HouseRules): Line[] {
     line("upkeep.contract_end", "Bir sözleşme bilgisi bitiş gününe kadar geçerlidir."),
     line(
       "upkeep.hard_keys",
-      `Aynı şeyi bulan anahtarlar: ${CLAIM_KEY_KINDS.map((k) => KEY_WORDS[k]).join(", ")}.`,
+      "Aynı vergi, sicil ya da sözleşme numarası veya e-posta, aynı şirket ya da kişi demektir.",
     ),
     line(
       "upkeep.proposals_a_morning",
@@ -266,7 +273,7 @@ function upkeepLines(house: HouseRules): Line[] {
     ),
     line(
       "upkeep.night_hour",
-      `Gece bakımı İstanbul saatiyle ${upkeep.night_hour.value} başlar.`,
+      `Gece bakımının başlama saati, İstanbul saatiyle ${upkeep.night_hour.value}.`,
       upkeep.night_hour.live,
     ),
     line(
@@ -281,21 +288,27 @@ function limitLines(
   house: HouseRules,
   brain: RulesFor["brain"],
   pack: PackageLimits | null,
+  money: boolean,
 ): Line[] {
   const b = house.budgets;
-  const lines: Line[] = [
-    line("limits.house_month_usd", `Evin bütün harcaması ayda en fazla ${usd(b.month)}.`),
-    line(
-      "limits.run_light_usd",
-      `Hafif bir araştırma turu en fazla ${usd(b["run:light"])} harcar.`,
-    ),
-    line(
-      "limits.run_standard_usd",
-      `Standart bir araştırma turu en fazla ${usd(b["run:standard"])} harcar.`,
-    ),
-    line("limits.run_deep_usd", `Derin bir araştırma turu en fazla ${usd(b["run:deep"])} harcar.`),
-    line("limits.ask_usd", `Bir soru en fazla ${usd(b.ask)} harcar, fazlası sıraya girer.`),
-  ];
+  const lines: Line[] = !money
+    ? []
+    : [
+        line("limits.house_month_usd", `Evin bütün harcaması ayda en fazla ${usd(b.month)}.`),
+        line(
+          "limits.run_light_usd",
+          `Hafif bir araştırma turu en fazla ${usd(b["run:light"])} harcar.`,
+        ),
+        line(
+          "limits.run_standard_usd",
+          `Standart bir araştırma turu en fazla ${usd(b["run:standard"])} harcar.`,
+        ),
+        line(
+          "limits.run_deep_usd",
+          `Derin bir araştırma turu en fazla ${usd(b["run:deep"])} harcar.`,
+        ),
+        line("limits.ask_usd", `Bir soru en fazla ${usd(b.ask)} harcar, fazlası sıraya girer.`),
+      ];
   if (brain === null || pack === null) {
     lines.push(
       line(
@@ -336,6 +349,9 @@ export function rulesRead(house: HouseRules, at: RulesFor): RulesReply {
     { key: "bakim", lines: upkeepLines(house) },
   ];
   if (at.view === "ours")
-    blocks.push({ key: "sinirlar", lines: limitLines(house, at.brain, at.pack) });
+    blocks.push({
+      key: "sinirlar",
+      lines: limitLines(house, at.brain, at.pack, at.money ?? true),
+    });
   return { brain: at.brain?.slug ?? null, view: at.view, blocks };
 }

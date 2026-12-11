@@ -170,6 +170,18 @@ describe("the customer's read (leak test)", () => {
     }
   });
 
+  it("our read for a role that does not see money keeps Sınırlar without any sum of money", () => {
+    const read = rulesRead(house, {
+      brain: { slug: "o", state: "customer" },
+      view: "ours",
+      pack: { ...PACK, month_usd: null, per_team_usd: null, ask_reserve_usd: null },
+      money: false,
+    });
+    expect(read.blocks.map((b) => b.key)).toContain("sinirlar");
+    expect(JSON.stringify(read)).not.toMatch(MONEY);
+    expect(texts(read)).toContain("Bu Beyinde en fazla 10 kişi çalışabilir.");
+  });
+
   it("our read of the same Brain does show its money", () => {
     const ours = JSON.stringify(
       rulesRead(house, { brain: { slug: "o", state: "customer" }, view: "ours", pack: PACK }),

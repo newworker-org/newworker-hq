@@ -21,7 +21,10 @@ export function rulesRoutes(platform: Platform, data: Data) {
   api.get("/rules", (c) => {
     const house = platform.houseRules;
     if (!house) return notLoaded(c);
-    return c.json(rulesReply.parse(rulesRead(house, { brain: null, view: viewOf(c), pack: null })));
+    const money = seesMoney(c.get("person").role);
+    return c.json(
+      rulesReply.parse(rulesRead(house, { brain: null, view: viewOf(c), pack: null, money })),
+    );
   });
 
   api.get("/brains/:slug/rules", async (c) => {
@@ -43,6 +46,7 @@ export function rulesRoutes(platform: Platform, data: Data) {
         rulesRead(house, {
           brain: { slug: brain.slug, state: brain.state },
           view,
+          money,
           pack:
             pack === null
               ? null
