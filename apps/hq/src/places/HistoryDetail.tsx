@@ -4,15 +4,19 @@
 // "undo" line, so after a success the history is asked again.
 
 import type { HistoryEntry } from "@hq/contracts";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
+import { isClosedLife } from "@hq/contracts";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Fragment, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
+import { brainQuery, changeQuery, claimQuery } from "../api/queries.js";
 import { refreshAfterChange } from "../changes/after.js";
-import { useActs } from "../sheets/acts.js";
-import { ACT_WORDS } from "../sheets/words.js";
+import { canUndo, refusalWord } from "../changes/words.js";
+import { actsQuery, useActs } from "../sheets/acts.js";
+import { usePanel } from "../shell/panel.js";
 import { costWord, hhmm } from "../shell/stepLine.js";
 import { Button } from "../ui/parts/Button.js";
 import { type Colour, Swatch } from "../ui/parts/Swatch.js";
+import { readDates } from "../ui/read-dates.js";
 import { workerWord } from "../ui/words.js";
 import { dayWord, KIND_WORDS } from "./historyWords.js";
 
@@ -23,9 +27,8 @@ const W = {
   undo: "Geri al",
   undoing: "Geri alınıyor",
   done: "Geri alındı.",
-  already: "Bu zaten geri alınmış.",
-  late: "Geri alma süresi doldu.",
   failed: "Geri alınamadı. Yeniden deneyin.",
+  openFact: "Bilgiyi aç",
   before: "Önce",
   after: "Sonra",
   none: "Yok",
@@ -51,8 +54,9 @@ function ColourValue({ v }: { v: unknown }) {
     return <span>{v === null || v === undefined ? "Türün rengi" : shown(v)}</span>;
   return (
     <span className="inline-flex items-center gap-2">
-      <Swatch colour={n as Colour} />
-      Renk {n}
+      <span role="img" aria-label={`Renk ${n}`} className="inline-flex">
+        <Swatch colour={n as Colour} />
+      </span>
     </span>
   );
 }
@@ -113,84 +117,182 @@ function UndoLine({ line }: { line: string }) {
   );
 }
 
-function ChangeUndo({ slug, id }: { slug: string; id: string }) {
+/** One fact of a set, in its own words, as a press that opens its sheet. */
+function FactPress({ slug, id }: { slug: string; id: string }) {
+  const panel = usePanel();
+  const read = useQuery(claimQuery(slug, id));
+  return (
+    <li>
+      <Button
+        kind="quiet"
+        size="S"
+        label={read.data ? readDates(read.data.claim.short) : W.openFact}
+        onPress={() => panel.open("fact", { slug, id })}
+      />
+    </li>
+  );
+}
+
+/** What a change line holds: the facts it touched (the set's first lines) and Geri al, as the set's own state allows. */
+function ChangeBlock({ slug, id, may }: { slug: string; id: string; may: boolean }) {
   const queries = useQueryClient();
+  const read = useQuery(changeQuery(slug, id));
+  const sent = useRef(false);
   const undo = useMutation({
     mutationFn: () => api.undoChange(slug, id),
     onSuccess: () => {
       refreshAfterChange(queries, slug);
       void queries.invalidateQueries({ queryKey: ["history"] });
     },
-    onError: () => void queries.invalidateQueries({ queryKey: ["history"] }),
+    onError: () => {
+      sent.current = false;
+      void queries.invalidateQueries({ queryKey: ["history"] });
+      void queries.invalidateQueries({ queryKey: ["changes", slug] });
+    },
   });
-  const code = undo.isError ? failureCode(undo.error) : null;
-  const error =
-    code === null
-      ? null
-      : code === "too_late"
-        ? W.late
-        : code === "already_decided"
-          ? W.already
-          : W.failed;
-  if (undo.isSuccess)
-    return (
-      <p role="status" className="text-grey-6">
-        {W.done}
-      </p>
-    );
+  const set = read.data?.set;
+  const examples = read.data?.examples ?? [];
+  const more = set === undefined ? 0 : set.lines - examples.length;
+  const error = undo.isError ? refusalWord(failureCode(undo.error)) : null;
+  const going = undo.isSuccess || set?.state === "undoing";
   return (
-    <div className="grid justify-start gap-1">
-      <Button size="S" label={W.undo} loading={undo.isPending} onPress={() => undo.mutate()} />
+    <>
+      {examples.length > 0 && (
+        <div className="grid gap-1">
+          <ul className="flex flex-wrap gap-2">
+            {examples.map((l) => (
+              <FactPress key={l.n} slug={slug} id={l.claim_id} />
+            ))}
+          </ul>
+          {more > 0 && (
+            <span className="num text-grey-5">{`ve ${more.toLocaleString("tr")} bilgi daha`}</span>
+          )}
+        </div>
+      )}
+      {going ? (
+        <p role="status" className="text-grey-6">
+          {W.undoing}
+        </p>
+      ) : (
+        may &&
+        set !== undefined &&
+        canUndo(set) && (
+          <div className="grid justify-start gap-1">
+            <Button
+              size="S"
+              label={W.undo}
+              loading={undo.isPending}
+              onPress={() => {
+                if (sent.current) return;
+                sent.current = true;
+                undo.mutate();
+              }}
+            />
+          </div>
+        )
+      )}
       {error !== null && <UndoLine line={error} />}
-    </div>
+    </>
   );
 }
 
-function FactUndo({ slug, claim, act }: { slug: string; claim: string; act: string }) {
+const FACT_REFUSAL: Record<string, string> = {
+  not_undoable: "Bu artık geri alınamaz.",
+  brain_archived: "Bu Beyin arşivde.",
+  not_found: "Bu bilgi bulunamadı.",
+};
+
+/** What a fact line holds: its words as a press, and Geri al only when the fact's own list says this act may be taken back. */
+function FactBlock({
+  slug,
+  claim,
+  act,
+  words,
+  may,
+}: {
+  slug: string;
+  claim: string;
+  act: string;
+  words: string | null;
+  may: boolean;
+}) {
+  const panel = usePanel();
   const queries = useQueryClient();
   const acts = useActs(slug, claim);
+  const list = useQuery({ ...actsQuery(slug, claim), enabled: may });
+  const brain = useQuery({ ...brainQuery(slug), enabled: may });
+  const sent = useRef(false);
   const [done, setDone] = useState(false);
-  if (done)
-    return (
-      <p role="status" className="text-grey-6">
-        {W.done}
-      </p>
-    );
+  const mine = list.data?.find((a) => a.id === act);
+  const archived = brain.data !== undefined && isClosedLife(brain.data.brain.life);
+  const offer = may && !done && mine?.undoable === true && mine.undone === null && !archived;
   const error =
-    acts.error === null ? null : acts.error === ACT_WORDS.cannotUndo ? W.already : W.failed;
+    acts.error === null
+      ? null
+      : (FACT_REFUSAL[acts.code ?? ""] ?? (acts.code === null ? acts.error : W.failed));
   return (
-    <div className="grid justify-start gap-1">
-      <Button
-        size="S"
-        label={W.undo}
-        loading={acts.busy}
-        onPress={() =>
-          void acts.undo(act).then((ok) => {
-            if (ok) setDone(true);
-            void queries.invalidateQueries({ queryKey: ["history"] });
-          })
-        }
-      />
+    <>
+      <div className="grid justify-start gap-1">
+        {words !== null && <p className="break-words text-grey-6">{words}</p>}
+        <Button
+          kind="quiet"
+          size="S"
+          label={W.openFact}
+          onPress={() => panel.open("fact", { slug, id: claim })}
+        />
+      </div>
+      {done && (
+        <p role="status" className="text-grey-6">
+          {W.done}
+        </p>
+      )}
+      {offer && (
+        <div className="grid justify-start gap-1">
+          <Button
+            size="S"
+            label={W.undo}
+            loading={acts.busy}
+            onPress={() => {
+              if (sent.current) return;
+              sent.current = true;
+              void acts.undo(act).then((ok) => {
+                sent.current = false;
+                if (ok) setDone(true);
+                void queries.invalidateQueries({ queryKey: ["history"] });
+              });
+            }}
+          />
+        </div>
+      )}
       {error !== null && <UndoLine line={error} />}
-    </div>
+    </>
   );
 }
 
-/** Whether the line is one a person may take back, and the Brain to do it in. */
-function undoable(
+/** Which kind of line may be taken back, and the Brain to do it in. The server has the last word (it refuses). */
+function backOf(
   e: HistoryEntry,
   slug: string | null,
   role: string | undefined,
   undone: ReadonlySet<string>,
 ) {
-  if (role === undefined || !UNDO_ROLES.includes(role)) return null;
   const brain = e.brain?.slug ?? slug;
-  if (brain === null || e.source_id === null || undone.has(e.source_id)) return null;
-  if (e.kind === "change" && e.source === "change_set") return { brain, kind: "change" as const };
+  if (brain === null || e.source_id === null) return null;
+  const may = role !== undefined && UNDO_ROLES.includes(role) && !undone.has(e.source_id);
+  if (e.kind === "change" && e.source === "change_set")
+    return { brain, kind: "change" as const, may };
   if (e.kind === "fact" && e.source === "claim_act" && typeof e.detail.claim_id === "string")
-    return { brain, kind: "fact" as const, claim: e.detail.claim_id };
+    return { brain, kind: "fact" as const, claim: e.detail.claim_id, may };
   return null;
 }
+
+/** The "Tür" word: a change line says what the row says. */
+const CHANGE_TYPE: Record<string, string> = {
+  fix: "Düzeltme",
+  remove_file: "Dosya kaldırma",
+  replace_file: "Dosya değiştirme",
+  resort_file: "Dosya yeniden ayırma",
+};
 
 export function LineDetail({
   e,
@@ -206,7 +308,7 @@ export function LineDetail({
 }) {
   const { before, after, lines, model } = e.detail;
   const sources = e.kind === "decision" ? sourcesOf(e.detail) : [];
-  const back = undoable(e, slug, role, undone);
+  const back = backOf(e, slug, role, undone);
   return (
     <div className="grid gap-3">
       <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-1 text-grey-6">
@@ -219,7 +321,9 @@ export function LineDetail({
         <dt className="text-grey-5">Nerede</dt>
         <dd>{e.brain?.name ?? "HQ"}</dd>
         <dt className="text-grey-5">Tür</dt>
-        <dd>{KIND_WORDS[e.kind]}</dd>
+        <dd>
+          {e.kind === "change" ? (CHANGE_TYPE[e.act] ?? KIND_WORDS[e.kind]) : KIND_WORDS[e.kind]}
+        </dd>
         {e.kind === "change" && typeof lines === "number" && (
           <>
             <dt className="text-grey-5">{W.lines}</dt>
@@ -255,9 +359,17 @@ export function LineDetail({
           </ul>
         </div>
       )}
-      {back?.kind === "change" && <ChangeUndo slug={back.brain} id={e.source_id as string} />}
+      {back?.kind === "change" && (
+        <ChangeBlock slug={back.brain} id={e.source_id as string} may={back.may} />
+      )}
       {back?.kind === "fact" && (
-        <FactUndo slug={back.brain} claim={back.claim} act={e.source_id as string} />
+        <FactBlock
+          slug={back.brain}
+          claim={back.claim}
+          act={e.source_id as string}
+          words={e.target}
+          may={back.may}
+        />
       )}
     </div>
   );

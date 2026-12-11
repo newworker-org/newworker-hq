@@ -4,7 +4,7 @@ import type { HistoryEntry } from "@hq/contracts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
-import { headingIs, OWN, open, signedIn } from "../test/open.js";
+import { headingIs, OWN, open, type Replies, signedIn } from "../test/open.js";
 
 const entry = (over: Partial<HistoryEntry>): HistoryEntry => ({
   id: "00000000-0000-0000-0000-0000000000e1",
@@ -215,34 +215,172 @@ describe("Geçmiş", () => {
       fireEvent.click(e as HTMLElement);
       return screen.findByText("Ne zaman");
     };
+    const setUrl = `GET /api/brains/${SLUG}/changes/${SET}`;
+    const FACT_A = "00000000-0000-0000-0000-0000000000a9";
+    const claimUrl = (id: string) => `GET /api/brains/${SLUG}/claims/${id}`;
+    const claimBody = (id: string, short: string) => ({
+      claim: {
+        id,
+        kind: "fact",
+        short,
+        body: short,
+        state: "live",
+        trust: "draft",
+        section_code: "M",
+        true_from: null,
+        true_to: null,
+        quote: null,
+        passage: null,
+        source: null,
+        check_verdict: null,
+        marks: 0,
+      },
+    });
+    const setReply = (state = "applied", lines = 12, examples = 2) => ({
+      set: {
+        id: SET,
+        kind: "fix",
+        state,
+        record_id: null,
+        new_record_id: null,
+        lines,
+        made_at: "2026-11-20T10:00:00.000Z",
+        decided_at: "2026-11-20T10:05:00.000Z",
+        applied_at: "2026-11-20T10:06:00.000Z",
+        undo_until: "2026-12-20T10:06:00.000Z",
+        undone_at: null,
+        note: null,
+      },
+      by_action: { retire: 0, replace: lines },
+      examples: Array.from({ length: examples }, (_, i) => ({
+        n: i + 1,
+        claim_id: `00000000-0000-0000-0000-0000000000b${i + 1}`,
+        action: "replace",
+        new_claim_id: null,
+        before_state: "live",
+        state: "applied",
+      })),
+    });
+    const examplesOf = (n: number) =>
+      Object.fromEntries(
+        Array.from({ length: n }, (_, i) => [
+          claimUrl(`00000000-0000-0000-0000-0000000000b${i + 1}`),
+          [200, claimBody(`00000000-0000-0000-0000-0000000000b${i + 1}`, `Örnek bilgi ${i + 1}`)],
+        ]),
+      );
+    const actsUrl = `GET /api/brains/${SLUG}/claims/${CLAIM}/acts`;
+    const actsReply = (undoable: boolean) => ({
+      acts: [
+        {
+          id: ACT,
+          act: "confirm",
+          reason: null,
+          true_to: null,
+          from_thing: null,
+          to_thing: null,
+          by: null,
+          at: "2026-11-27T13:00:00.000Z",
+          undone: null,
+          undoable,
+        },
+      ],
+    });
+    const changeReplies = (): Replies => ({
+      ...signedIn,
+      [HISTORY]: [200, page([change])],
+      [setUrl]: [200, setReply()],
+      ...examplesOf(2),
+    });
+
     const undoChange = `POST /api/brains/${SLUG}/changes/${SET}/undo`;
     const undoFact = `POST /api/brains/${SLUG}/claims/${CLAIM}/acts/${ACT}/undo`;
 
-    it("Geri al on a change line undoes the set once and asks the history again", async () => {
+    it("Geri al on a change line undoes the set once, says it is going, and asks the history again", async () => {
       const { count: asked } = open(`${OWN}/live`, {
-        ...signedIn,
-        [HISTORY]: [200, page([change])],
+        ...changeReplies(),
         [undoChange]: [202, { task_id: "00000000-0000-0000-0000-0000000000c9" }],
       });
       await waitFor(() => expect(lines()).toHaveLength(1));
       await opened(lines()[0] as HTMLElement);
       expect(screen.getByText("Dokunulan bilgi")).toBeTruthy();
       const before = asked(HISTORY);
-      fireEvent.click(screen.getByRole("button", { name: "Geri al" }));
+      const press = await screen.findByRole("button", { name: "Geri al" });
+      fireEvent.click(press);
+      fireEvent.click(press);
       await waitFor(() => expect(asked(undoChange)).toBe(1));
+      expect(await screen.findByText("Geri alınıyor")).toBeTruthy();
+      expect(screen.queryByText("Geri alındı.")).toBeNull();
       await waitFor(() => expect(asked(HISTORY)).toBeGreaterThan(before));
+      expect(asked(undoChange)).toBe(1);
     });
 
-    it("Geri al on a fact line takes back that act", async () => {
-      const { count: asked } = open(`${OWN}/live`, {
-        ...signedIn,
-        [HISTORY]: [200, page([fact])],
-        [undoFact]: [200, { act: {} }],
+    it("a set that is already undoing, or past its days, offers no Geri al", async () => {
+      open(`${OWN}/live`, { ...changeReplies(), [setUrl]: [200, setReply("undoing")] });
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      await opened(lines()[0] as HTMLElement);
+      expect(await screen.findByText("Geri alınıyor")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+    });
+
+    it("a fix line lists its facts, each a press that opens the fact, and says how many more", async () => {
+      open(`${OWN}/live`, {
+        ...changeReplies(),
+        [setUrl]: [200, setReply("applied", 5, 2)],
+        [claimUrl("00000000-0000-0000-0000-0000000000b1")]: [
+          200,
+          claimBody("00000000-0000-0000-0000-0000000000b1", "Örnek bilgi 1"),
+        ],
       });
       await waitFor(() => expect(lines()).toHaveLength(1));
       await opened(lines()[0] as HTMLElement);
-      fireEvent.click(screen.getByRole("button", { name: "Geri al" }));
+      expect(await screen.findByText("ve 3 bilgi daha")).toBeTruthy();
+      const one = await screen.findByRole("button", { name: "Örnek bilgi 1" });
+      expect(screen.getByText("Düzeltme")).toBeTruthy();
+      fireEvent.click(one);
+      // The fact sheet shows the fact's words besides the press that opened it.
+      await waitFor(() =>
+        expect(screen.getAllByText("Örnek bilgi 1").length).toBeGreaterThanOrEqual(2),
+      );
+    });
+
+    it("Geri al on a fact line takes back that act, once, when the fact says it may be", async () => {
+      const { count: asked } = open(`${OWN}/live`, {
+        ...signedIn,
+        [HISTORY]: [200, page([fact])],
+        [actsUrl]: [200, actsReply(true)],
+        [undoFact]: [200, { act: actsReply(false).acts[0] }],
+      });
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      await opened(lines()[0] as HTMLElement);
+      const press = await screen.findByRole("button", { name: "Geri al" });
+      fireEvent.click(press);
+      fireEvent.click(press);
       await waitFor(() => expect(asked(undoFact)).toBe(1));
+    });
+
+    it("a fact line shows its words and a press that opens the fact", async () => {
+      const { count: asked } = open(`${OWN}/live`, {
+        ...signedIn,
+        [HISTORY]: [200, page([fact])],
+        [actsUrl]: [200, actsReply(false)],
+        [claimUrl(CLAIM)]: [200, claimBody(CLAIM, "Örnek bilgi")],
+      });
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      await opened(lines()[0] as HTMLElement);
+      fireEvent.click(await screen.findByRole("button", { name: "Bilgiyi aç" }));
+      await waitFor(() => expect(asked(claimUrl(CLAIM))).toBeGreaterThanOrEqual(1));
+    });
+
+    it("no Geri al on a fact line when the server says this act is not undoable", async () => {
+      open(`${OWN}/live`, {
+        ...signedIn,
+        [HISTORY]: [200, page([fact])],
+        [actsUrl]: [200, actsReply(false)],
+      });
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      await opened(lines()[0] as HTMLElement);
+      await screen.findByRole("button", { name: "Bilgiyi aç" });
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull());
     });
 
     it("no Geri al for a step, a house line, a guest, or an act shown as taken back", async () => {
@@ -287,21 +425,34 @@ describe("Geçmiş", () => {
       // One head row, then a row for each field that changed; a colour is its square and a word.
       expect(screen.getAllByText("Önce").length).toBe(1);
       expect(screen.getByText("Örnek ad")).toBeTruthy();
-      expect(screen.getByText("Renk 3")).toBeTruthy();
+      expect(screen.getByLabelText("Renk 3")).toBeTruthy();
       expect(screen.getByText("Türün rengi")).toBeTruthy();
       expect(screen.getByText("Örnek tanım")).toBeTruthy();
     });
 
-    it("a refusal shows its line", async () => {
+    it("a refusal shows its own true line", async () => {
       open(`${OWN}/live`, {
-        ...signedIn,
-        [HISTORY]: [200, page([change])],
-        [undoChange]: [409, { error: "already_decided" }],
+        ...changeReplies(),
+        [undoChange]: [409, { error: "too_late" }],
       });
       await waitFor(() => expect(lines()).toHaveLength(1));
       await opened(lines()[0] as HTMLElement);
-      fireEvent.click(screen.getByRole("button", { name: "Geri al" }));
-      expect(await screen.findByText("Bu zaten geri alınmış.")).toBeTruthy();
+      fireEvent.click(await screen.findByRole("button", { name: "Geri al" }));
+      expect(await screen.findByText("Geri alma süresi doldu.")).toBeTruthy();
+    });
+
+    it("a fact undo refused as not undoable says it cannot be taken back, not that it was", async () => {
+      open(`${OWN}/live`, {
+        ...signedIn,
+        [HISTORY]: [200, page([fact])],
+        [actsUrl]: [200, actsReply(true)],
+        [undoFact]: [409, { error: "not_undoable" }],
+      });
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      await opened(lines()[0] as HTMLElement);
+      fireEvent.click(await screen.findByRole("button", { name: "Geri al" }));
+      expect(await screen.findByText("Bu artık geri alınamaz.")).toBeTruthy();
+      expect(screen.queryByText("Bu zaten geri alınmış.")).toBeNull();
     });
 
     it("cost shows only when the reply carries it", async () => {
