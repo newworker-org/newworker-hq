@@ -4270,7 +4270,7 @@ select pg_temp.same('p635 a session reads and writes none of the house''s tables
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
     $q$insert into worker_switch (worker, paused) values ('reader', true)$q$),
   '0 true x: ok x: ok x: ok');
--- 0062: the house reserve is read with the caller's own rights, by hq_app only, never in a customer's session.
+-- 0061: the house reserve is read with the caller's own rights, by hq_app only, never in a customer's session.
 select pg_temp.same('p674 house_reserve runs with the caller''s rights (never as its owner), only hq_app may run it, and a customer''s session is refused',
   (select p.prosecdef::text || ' ' || has_function_privilege('hq_app', p.oid, 'execute')::text || ' '
           || has_function_privilege('hq_ingest', p.oid, 'execute')::text || ' '

@@ -284,7 +284,7 @@ async function teamSpend(
 
 /**
  * S2.1. What is left of every Brain's Ask reserve this month, summed (Spend.houseReserveUsd): one call of
- * house_reserve (0062), which runs with this transaction's own rights and names each Brain in turn through the seal.
+ * house_reserve (0061), which runs with this transaction's own rights and names each Brain in turn through the seal.
  * A customer's session may not call it (the database refuses it): there no reserve is read, and the call counts the
  * whole house month.
  */
