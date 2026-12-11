@@ -5197,6 +5197,9 @@ insert into claim_tie (brain_id, from_id, to_id, tie) values
   ('00000000-0000-0000-0000-0000000c2500', '00000000-0000-0000-0000-0000000c2504', '00000000-0000-0000-0000-0000000c2505', 'clashes');
 insert into report (id, brain_id, scope, scope_key, edition, room, body, sensitivity, written_by) values
   ('00000000-0000-0000-0000-0000000c2506', '00000000-0000-0000-0000-0000000c2500', 'brain', '', 1, false, '{"lines":[]}', 3, 'reporter');
+-- 0069: a report links only a fact the second reader passed.
+update claim set trust = 'checked', check_verdict = 'holds', checked_by_worker = 'checker', checked_by_version = 1, checked_at = now()
+ where id = '00000000-0000-0000-0000-0000000c2504';
 insert into report_claim (report_id, brain_id, claim_id, used) values
   ('00000000-0000-0000-0000-0000000c2506', '00000000-0000-0000-0000-0000000c2500', '00000000-0000-0000-0000-0000000c2504', true);
 update report set frozen = true where id = '00000000-0000-0000-0000-0000000c2506';
