@@ -37,6 +37,8 @@ import {
   extendReply,
   filesReply,
   groupsReply,
+  historyReply,
+  historyStepsReply,
   identityReply,
   jobEndReply,
   jobNoteReply,
@@ -649,6 +651,17 @@ export const api = {
       ...(opts.keepalive ? { keepalive: true } : {}),
     });
   },
+  // Geçmiş (plan 4, G.2): one Brain's log, or the HQ's (slug null), with the view's filters.
+  history: async (slug: string | null, view: HistoryView) => {
+    if (slug !== null) brainSlug(slug);
+    const base = slug === null ? "/history" : `/brains/${slug}/history`;
+    return ask(historyReply, `${base}?${historySearch(view)}`);
+  },
+  historySteps: async (slug: string | null, job: string) => {
+    if (slug !== null) brainSlug(slug);
+    const base = slug === null ? "/history" : `/brains/${slug}/history`;
+    return ask(historyStepsReply, `${base}/jobs/${anId(job)}`);
+  },
   // Change sets and the file actions (B10): the Düzeltici's proposals, approve, dismiss, undo, Kaldır.
   changes: async (
     slug: string,
@@ -733,4 +746,27 @@ export function anId(id: string): string {
     throw new ApiFailure("not_found", null);
   }
   return id;
+}
+
+/** One view of Geçmiş: the filters and the page, as the address keeps them. */
+export type HistoryView = {
+  kinds?: readonly string[];
+  who?: string;
+  from?: string;
+  to?: string;
+  q?: string;
+  page?: number;
+};
+
+/** The view as the service's query: only what is set, in a fixed order. */
+export function historySearch(view: HistoryView, csv = false): string {
+  const q = new URLSearchParams();
+  if (view.kinds && view.kinds.length > 0) q.set("kinds", view.kinds.join(","));
+  if (view.who) q.set("who", view.who);
+  if (view.from) q.set("from", view.from);
+  if (view.to) q.set("to", view.to);
+  if (view.q) q.set("q", view.q);
+  if (csv) q.set("format", "csv");
+  else if (view.page && view.page > 1) q.set("page", String(view.page));
+  return q.toString();
 }
