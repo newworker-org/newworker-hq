@@ -61,6 +61,46 @@ const typeSchema = z.strictObject({
 const typesFileSchema = z.strictObject({ types: z.array(typeSchema).min(1) });
 const PACK_NAME = /^[a-z][a-z0-9_]*$/;
 
+// A link word (migration 0055): every Brain starts with these, pack "core" (config/relations.yaml).
+const relationSchema = z.strictObject({
+  key: z.string().regex(/^[a-z][a-z_]*$/, "lower-case letters and _, starting with a letter"),
+  label: z.string().min(1),
+  // The plain English words the link step writes that mean it: lower case, trimmed, each once in the file.
+  words: z.array(
+    z
+      .string()
+      .min(1)
+      .refine((w) => w === w.trim().toLowerCase(), "lower case, no space at either end"),
+  ),
+  code_only: z.boolean().default(false),
+});
+const relationsFileSchema = z.strictObject({ relations: z.array(relationSchema).min(1) });
+export type RelationRow = z.infer<typeof relationSchema> & { pack: string };
+
+/** config/relations.yaml: each key and each plain word once; a word the link step may write has plain words. */
+export function loadRelations(dir: string = CONFIG_DIR): RelationRow[] {
+  const { relations } = readYaml(dir, "relations.yaml", relationsFileSchema);
+  unique(
+    relations.map((r) => r.key),
+    "config/relations.yaml, keys",
+  );
+  unique(
+    relations.flatMap((r) => r.words),
+    "config/relations.yaml, words",
+  );
+  for (const r of relations) {
+    if (!r.code_only && r.words.length === 0) {
+      throw new Error(`config/relations.yaml: ${r.key} needs its plain words (or code_only: true)`);
+    }
+    if (r.code_only && r.words.length > 0) {
+      throw new Error(
+        `config/relations.yaml: ${r.key} is code only, so the link step has no words for it`,
+      );
+    }
+  }
+  return relations.map((r) => ({ ...r, pack: "core" }));
+}
+
 const byKind = <T extends z.ZodType>(item: T) =>
   z.strictObject({ company: z.array(item).min(1), own: z.array(item).min(1) });
 
@@ -193,6 +233,8 @@ export type Config = {
   routes: { job: string; model: string }[];
   prices: Price[];
   types: TypeRow[];
+  /** config/relations.yaml: the link words every Brain starts with (0055). */
+  relations: RelationRow[];
   budgets: { scope: string; usd: number }[];
   teams: Team[];
   /** config/teams.yaml's stuck_minutes: the file must name it (the service reads it at start). */
@@ -309,6 +351,7 @@ export function loadConfig(
     routes: Object.entries(models.routes).map(([job, model]) => ({ job, model })),
     prices: models.prices,
     types,
+    relations: loadRelations(dir),
     budgets: Object.entries(budgets.budgets).map(([scope, usd]) => ({ scope, usd })),
     // The workers config/teams.yaml names must have a card in workers/ or be marked planned.
     teams: readTeams(join(dir, "teams.yaml"), workersDir),

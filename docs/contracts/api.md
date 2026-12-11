@@ -499,6 +499,17 @@ A package is what a customer signed: a work allowance a month, an allowance per 
 
 Not built yet: the money wrapper does not read the package's month, per-team allowance, Ask reserve or lifts. Tasks wait at a limit from task S3-13 on. Seats, teams and rounds are stored and shown, not enforced.
 
+## Kurallar (contract yes line 17; plan 4, task K.1)
+
+The rules a Brain works under, in plain Turkish, in five blocks: `saklama` (what is kept, and how long), `kim` (the four levels and who sees up to which), `onay` (what always needs a person, ruling 4), `bakim` (upkeep), `sinirlar` (caps and the package; ours only). The access service builds them from `config/rules.yaml`, `budgets.yaml`, `packages.yaml` and `danger.yaml`; the screen never reads config. A change to a value there changes the read with no code change.
+
+| Call | Who | Answer |
+|---|---|---|
+| `GET rules` | anyone signed in | The house rules: every kind of Brain's wait before deletion, the house caps |
+| `GET brains/:slug/rules` | anyone signed in | One Brain: its own wait, its package's limits (money null for a role that does not see money). `?gorunum=onlar` gives what the customer's person reads; a customer's person always gets that |
+
+The shape is `rulesReply` in `packages/contracts`. A line is one sentence of at most 90 characters, with a key, `live` (false: ruled, not yet built) and `own` (who changed it for this Brain, and when; null until the Brain's own table lands). The customer's read (`view: "theirs"`) has no `sinirlar`, no money and no model name. `503 rules_not_loaded` when the service started without the house values.
+
 ## Later phases
 
 Anything not listed above gets its calls when its task starts. They are added to this page first.

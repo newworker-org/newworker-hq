@@ -23,6 +23,7 @@ import {
   examQuestion,
   FILE_CHANGE_KINDS,
   isNormalKey,
+  linkerReply,
   MAX_FILE_BYTES,
   MAX_UPLOAD_BYTES,
   PAGE_RANGE_PAGES,
@@ -37,6 +38,7 @@ import {
   ROUTING_JOBS,
   RUN_STEP_VERBS,
   recordProblems,
+  relationKindProblems,
   SEEN_MAX_HASHES,
   SORT_REASONS,
   TALLY_ROWS_MAX,
@@ -273,9 +275,10 @@ describe("claim dates and levels", () => {
 });
 
 describe("lists from the events contract", () => {
-  it("has the 19 verbs and the 14 routing jobs, each once", () => {
+  it("has the 19 verbs and the 15 routing jobs, each once", () => {
     expect(new Set(RUN_STEP_VERBS).size).toBe(19);
-    expect(new Set(ROUTING_JOBS).size).toBe(14);
+    expect(new Set(ROUTING_JOBS).size).toBe(15);
+    expect(ROUTING_JOBS).toContain("link"); // 0055: the link step
     expect(ROUTING_JOBS).toContain("search"); // contract PR 2: the search job
     expect(ROUTING_JOBS).toContain("fix"); // contract PR 3, change 10: the Düzeltici's job
   });
@@ -661,5 +664,58 @@ describe("the danger zone (0041)", () => {
     );
     expect(dangerAct.safeParse({ ...line, action: "delete" }).success).toBe(false);
     expect(dangerAct.safeParse({ ...line, counts: { note: "x" } }).success).toBe(false);
+  });
+});
+
+describe("links (0055)", () => {
+  const shared = {
+    brain_id: null,
+    pack: "core",
+    key: "manages",
+    code_only: false,
+    proposed_by: null,
+    approved_by: null,
+  };
+  const own = {
+    ...shared,
+    brain_id: "00000000-0000-0000-0000-00000000000a",
+    pack: null,
+    proposed_by: "linker",
+  };
+  it("a link word has a Brain or a pack; a code-only word is shared; only a Brain's own names who heard it", () => {
+    expect(relationKindProblems(shared)).toEqual([]);
+    expect(relationKindProblems(own)).toEqual([]);
+    expect(relationKindProblems({ ...own, pack: "core" })).toHaveLength(1);
+    expect(relationKindProblems({ ...shared, pack: null })).toHaveLength(1);
+    expect(relationKindProblems({ ...own, code_only: true })).toHaveLength(1);
+    expect(relationKindProblems({ ...shared, proposed_by: "linker" })).toHaveLength(1);
+    expect(relationKindProblems({ ...own, key: " runs on" })).toHaveLength(1);
+  });
+  it("the link step's reply: names and links with quotes; an empty piece is two empty lists", () => {
+    const one = {
+      a: "Örnek A.Ş.",
+      rel: "runs on",
+      b: "PostgreSQL 18",
+      quote: "Örnek A.Ş. runs on PostgreSQL 18.",
+    };
+    expect(
+      linkerReply.safeParse({
+        things: [
+          { name: "Örnek A.Ş.", kind: "company" },
+          { name: "PostgreSQL 18", kind: "system" },
+        ],
+        links: [one],
+      }).success,
+    ).toBe(true);
+    // every thing has one of the Reader's nine kinds: a bare name or another kind is refused
+    expect(linkerReply.safeParse({ things: ["Örnek A.Ş."], links: [] }).success).toBe(false);
+    expect(
+      linkerReply.safeParse({ things: [{ name: "Örnek A.Ş.", kind: "firm" }], links: [] }).success,
+    ).toBe(false);
+    expect(linkerReply.safeParse({ things: [], links: [] }).success).toBe(true);
+    expect(linkerReply.safeParse({ things: [], links: [{ ...one, quote: "" }] }).success).toBe(
+      false,
+    );
+    expect(linkerReply.safeParse({ links: [one] }).success).toBe(false);
   });
 });

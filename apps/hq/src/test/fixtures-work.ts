@@ -176,7 +176,7 @@ export function work(now: number) {
       title: "Araştırma ne kadar derine insin?",
       brain: other,
       created_at: ago(25),
-      points_at: { type: "task", id: step(3) },
+      points_at: { type: "task", id: IDS.jobQuestion },
       question: {
         question: "Araştırma ne kadar derine insin?",
         choices: [
@@ -192,7 +192,7 @@ export function work(now: number) {
       kind: "spend",
       title: "Okuma bu ayın sınırına geldi.",
       created_at: ago(15),
-      points_at: { type: "task", id: step(4) },
+      points_at: { type: "task", id: IDS.jobStuck },
       cap: { cap: "brain_month", raisable: true, waiting: 7 },
     }),
   ];
@@ -318,7 +318,28 @@ export const thing: z.input<typeof thingSheet> = {
     { question_code: "B3", label: "Yıllık taşıma bütçesi ne kadar?" },
     { question_code: "B7", label: "Kararı kim veriyor?" },
   ],
-  report: null,
+  // Its latest report: the lead is two sentences, each citing the bilgi it rests on.
+  report: {
+    id: uuid(9801),
+    scope: "thing",
+    scope_key: IDS.thing,
+    edition: 2,
+    room: false,
+    frozen: false,
+    written_at: "2026-12-10T07:00:00.000Z",
+    written_by: "reporter",
+    body: {
+      lead: {
+        text: "Örnek Kimya, 2021'den beri Örnek Lojistik'in müşterisi ve yılda 18.000 ton taşıtıyor. Sözleşmenin yenileme tarihi iki belgede farklı yazıyor.",
+        claims: [uuid(5011), uuid(5003), IDS.fact, IDS.older],
+      },
+      notable: [],
+      people: [],
+      changed: [],
+      gaps: [],
+      next: [],
+    },
+  },
 };
 
 /** Each fact's file, for the source window. */
@@ -437,7 +458,7 @@ export const pins = [
   },
 ];
 
-/** The newer fact's Geçmişi: the checker's word stands; one person confirmed the older file's date once, then took it back. */
+/** The newer fact's Geçmişi: the checker's word stands; one person confirmed it once, then took it back. */
 export const acts = {
   acts: [
     {

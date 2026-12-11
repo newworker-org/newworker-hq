@@ -351,7 +351,7 @@ describe("record_seen: the rule for who sees a passage, stored and kept by the d
     const to = await thing("B");
     await owner(
       `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, about_id, to_id, relation)
-       values ($1, 'relation', 'B', 'Örnek', 'Örnek bağ.', 'hand', $2, $3, $4, 'funds')`,
+       values ($1, 'relation', 'B', 'Örnek', 'Örnek bağ.', 'hand', $2, $3, $4, 'partner_of')`,
       [brain, s.record, from, to],
     );
     expect(await row(s.record)).toBe("1 B");

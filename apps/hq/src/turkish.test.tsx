@@ -15,12 +15,14 @@ import { englishIn } from "./test/english.js";
 import * as sample from "./test/fixtures.js";
 import { open, type Replies, signedIn } from "./test/open.js";
 
-const drawn = vi.hoisted(() => ({ events: null as MapEvents | null }));
+const drawn = vi.hoisted(() => ({ events: null as MapEvents | null, ready: false }));
 vi.mock("./map/BrainMap.js", () => ({
   createBrainMap: (_c: unknown, _w: unknown, _o: unknown, on: MapEvents) => {
     drawn.events = on;
     return {
-      load: () => {},
+      load: () => {
+        drawn.ready = true;
+      },
       select: (dot: number) => on.select(dot),
       setFilter: () => {},
       fit: () => {},
@@ -39,6 +41,7 @@ vi.mock("./map/BrainMap.js", () => ({
 
 beforeEach(() => {
   drawn.events = null;
+  drawn.ready = false;
 });
 
 /**
@@ -243,7 +246,7 @@ describe("the screens", () => {
     };
     const page = open(`/brains/${slug}`, replies);
     await screen.findByRole("list", { name: "Gruplar" });
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     drawn.events?.select(kimya.dot);
     const card = await screen.findByRole("region", { name: "Örnek Kimya" });
     await page.user.click(within(card).getByRole("button", { name: "Ayrıntı" }));

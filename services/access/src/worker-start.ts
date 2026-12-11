@@ -27,6 +27,7 @@ import {
   type R2BucketBinding,
   workerPlatform,
 } from "./platform/worker.js";
+import type { HouseRules } from "./rules/house.js";
 import { readSerperKey, type WebSearchConfig } from "./search/config-text.js";
 import { readSettings, SettingsError } from "./settings.js";
 import type { Team } from "./teams.js";
@@ -87,6 +88,7 @@ async function start(
   stuckMinutes?: number,
   identity?: WorkerIdentity,
   research?: ResearchConfig,
+  houseRules?: HouseRules,
 ): Promise<Started> {
   let settings: ReturnType<typeof readSettings>;
   try {
@@ -133,6 +135,7 @@ async function start(
       search: serperKey === null ? null : { web: identity.web, serperKey },
     };
   }
+  if (houseRules) platform.houseRules = houseRules;
   const data = createData(platform.db);
   try {
     const login = await data.checkLogin();
@@ -193,6 +196,8 @@ export function accessWorker(
     identity?: WorkerIdentity;
     /** config/research.yaml, read by src/worker.ts as text (the plan line, R3.2). */
     research?: ResearchConfig;
+    /** Kurallar's house values, read by src/worker.ts as text. */
+    houseRules?: HouseRules;
   } = {},
 ) {
   const log = options.log ?? ((line: string) => console.log(line));
@@ -212,6 +217,7 @@ export function accessWorker(
       options.stuckMinutes,
       options.identity,
       options.research,
+      options.houseRules,
     );
     try {
       return await starting;
