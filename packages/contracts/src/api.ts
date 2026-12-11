@@ -803,12 +803,50 @@ export const teamsReply = z.object({ teams: z.array(teamLine) });
  * config/teams.yaml writes it: the jobs the team can start. `open_jobs`: this Brain's open jobs whose first task's
  * worker is one of the team's steps.
  */
+/**
+ * Contract list 6, A2-R1: one step of a team's flow, as config/teams.yaml writes it, for the team page's Akış.
+ * `next` null: the next step in the list (the last has none). `planned`: its worker has no card yet. `service`:
+ * the record service does it. `limit` is one number, or one for each research depth.
+ */
+export const teamStepView = z.object({
+  id: z.string(),
+  worker: z.string(),
+  planned: z.boolean(),
+  service: z.literal("record").nullable(),
+  next: z.object({ to: z.string(), when: z.string().nullable() }).nullable(),
+  loop: z
+    .object({
+      to: z.string(),
+      when: z.string(),
+      limit: z.union([
+        z.number().int().positive(),
+        z.object({
+          light: z.number().int().positive(),
+          standard: z.number().int().positive(),
+          deep: z.number().int().positive(),
+        }),
+      ]),
+    })
+    .nullable(),
+  branch: z.object({ team: z.string(), when: z.string() }).nullable(),
+  gate: z.object({ item: z.string(), label: z.string() }).nullable(),
+});
 export const brainTeamLine = z.object({
   key: z.string(),
   mark: z.string().length(2),
   name: z.string(),
   starts: z.array(z.string()),
   open_jobs: count,
+  /** A2-R1, optional: the team's one line on what it does (config/teams.yaml `line`); null when the file has none. */
+  line: z.string().nullable().optional(),
+  /** A2-R1, optional: the team's steps in file order. */
+  steps: z.array(teamStepView).optional(),
+  /** A2-R1, optional: how many of this team's jobs in this Brain wait for a person now. */
+  waiting: count.optional(),
+  /** A2-R1, optional: the job that has waited for a person longest, and since when; null when none waits. */
+  oldest_waiting: z.object({ job_id: id, since: moment }).nullable().optional(),
+  /** A2-R1, optional: when this team's newest job in this Brain started; null when it has none. */
+  last_job_at: moment.nullable().optional(),
 });
 export const brainTeamsReply = z.object({ teams: z.array(brainTeamLine) });
 export const taskLine = z.object({
@@ -946,6 +984,16 @@ export const jobReply = z.object({ job: jobView });
 /** GET /api/jobs: a job without its steps and notes. */
 export const jobLine = jobView.omit({ steps: true, more: true, notes: true });
 export const jobsReply = z.object({ jobs: z.array(jobLine) });
+/**
+ * Contract list 6, A2-R2: GET /api/brains/:slug/teams/:key/jobs, one team's jobs in one Brain (by the worker of each
+ * job's first task), finished ones too, newest first. `next` and `next_id`: the `before` and `before_id` of the
+ * next page (a job made in the same moment as the last one is on the next page), null at the end.
+ */
+export const teamJobsReply = z.object({
+  jobs: z.array(jobLine),
+  next: moment.nullable(),
+  next_id: id.nullable(),
+});
 /** GET /api/queues: per worker, what waits and since when (only workers with something waiting). */
 export const queueWait = z.object({
   worker: z.string(),
@@ -1032,6 +1080,22 @@ export const cardVersion = z.object({
   card: z.record(z.string(), z.unknown()),
 });
 export const cardsReply = z.object({ cards: z.array(cardVersion) });
+/**
+ * Contract list 6, A2-R3: GET /api/workers/:worker/card, the agent card of a step in plain fields, from the current
+ * card: what it does, what it reads and writes, its cost cap per task (null for a role that does not see money), and
+ * the tools it may use (its skills).
+ */
+export const agentCardReply = z.object({
+  card: z.object({
+    worker: z.string(),
+    name: z.string(),
+    does: z.string(),
+    reads: z.array(z.string()),
+    writes: z.array(z.string()),
+    cap_usd: money,
+    tools: z.array(z.string()),
+  }),
+});
 export const newCardBody = z.object({ card: z.record(z.string(), z.unknown()) });
 export const testBody = z.object({ card_n: z.number().int().min(1) });
 export const pausedReply = z.object({ paused: z.boolean() });

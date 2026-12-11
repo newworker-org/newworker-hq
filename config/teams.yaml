@@ -9,6 +9,7 @@
 # branch    on to another team when `when` holds.
 # gate      a person decides here: one item in Bekleyen; `item` is one of the Queue item kinds of the contract.
 # starts_on what starts a task of the team.
+# line      one line on what the team does, in plain Turkish (contract list 6, A2-R1).
 # brains    the Brains that have the team (ruling P34: each Brain owns its teams): `all`, or a list of Brain slugs.
 #           Left out: our own Brain only. GET /api/brains/:slug/teams lists a Brain's teams by it.
 #
@@ -25,6 +26,7 @@ teams:
   - key: arastirma
     mark: AR
     name: Araştırma
+    line: Bir şirketi açık kaynaklardan araştırır, bilgileri kaynağıyla yazar.
     starts_on: [research_round]
     steps:
       - {id: plan, worker: research-plan}
@@ -45,6 +47,7 @@ teams:
   - key: toplanti
     mark: TO
     name: Toplantı
+    line: Bir toplantı notundan bilgi çıkarır; onayınızdan sonra Beyne girer.
     starts_on: [transcript_pasted, transcript_uploaded]
     steps:
       - {id: debrief, worker: debriefer, planned: true}
@@ -56,6 +59,7 @@ teams:
   - key: sunum
     mark: SU
     name: Sunum
+    line: Araştırmadan ya da elden bir sunum hazırlar.
     starts_on: [arastirma_branch, hand]
     steps:
       - {id: deck, worker: deck, planned: true}
@@ -67,6 +71,7 @@ teams:
   - key: beyin
     mark: BE
     name: Beyin ekibi
+    line: Eklenen dosyaları okur, sıralar ve Beyni düzenli tutar.
     starts_on: [upload]
     brains: all
     steps:

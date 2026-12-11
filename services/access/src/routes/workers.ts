@@ -1,9 +1,10 @@
 // POST /api/workers/:worker/pause and /resume (api.md, "Teams and their window (C6)"): the worker's
 // switch, for every Brain. The shapes are in packages/contracts (api.ts, pausedReply).
 
-import { pausedReply } from "@hq/contracts";
+import { agentCardReply, pausedReply } from "@hq/contracts";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { seesMoney } from "../auth/money-role.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import type { Platform } from "../platform/types.js";
@@ -39,5 +40,39 @@ export function workerRoutes(platform: Platform, data: Data) {
     });
   }
 
+  // A2-R3 (contract list 6): the agent card of a step, from its current card, in plain fields.
+  api.get("/workers/:worker/card", async (c) => {
+    const worker = c.req.param("worker");
+    if (!WORKER_NAME.test(worker)) return c.json({ error: "not_found" }, 404);
+    const current = await data.currentCard(worker);
+    if (!current) return c.json({ error: "not_found" }, 404);
+    const card = cardFields(current.card);
+    if (!card) return c.json({ error: "not_found" }, 404);
+    const money = seesMoney(c.get("person").role);
+    return c.json(
+      agentCardReply.parse({ card: { worker, ...card, cap_usd: money ? card.cap_usd : null } }),
+    );
+  });
+
   return api;
+}
+
+const strings = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
+/** The plain fields of a stored card (workers/<worker>.yaml as JSON). Null when the card lacks its name or line. */
+export function cardFields(card: unknown) {
+  if (typeof card !== "object" || card === null) return null;
+  const c = card as Record<string, unknown>;
+  if (typeof c.name !== "string" || typeof c.does !== "string") return null;
+  const budget = c.budget as Record<string, unknown> | undefined;
+  const usd = typeof budget?.usd === "number" && budget.usd >= 0 ? budget.usd : null;
+  return {
+    name: c.name,
+    does: c.does,
+    reads: strings(c.reads),
+    writes: strings(c.writes),
+    cap_usd: usd,
+    tools: strings(c.tools),
+  };
 }

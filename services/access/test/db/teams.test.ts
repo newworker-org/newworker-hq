@@ -472,30 +472,30 @@ describe("GET /api/brains/:slug/teams (CA1)", () => {
         return brainTeamsReply.parse(r.json).teams;
       };
       expect(await of(customer.slug)).toEqual([
-        {
+        expect.objectContaining({
           key: `${KEY}-y`,
           mark: "OY",
           name: "Örnek ekip her yerde",
           starts: ["upload"],
           open_jobs: 1,
-        },
-        {
+        }),
+        expect.objectContaining({
           key: `${KEY}-z`,
           mark: "OZ",
           name: "Satış ekibi",
           starts: ["hand", "meeting"],
           open_jobs: 2,
-        },
+        }),
       ]);
       // Another Brain: only the crew every Brain has.
       expect(await of(other.slug)).toEqual([
-        {
+        expect.objectContaining({
           key: `${KEY}-y`,
           mark: "OY",
           name: "Örnek ekip her yerde",
           starts: ["upload"],
           open_jobs: 1,
-        },
+        }),
       ]);
       // Our own Brain: our team (left without `brains`) and the crew, not the customer's team.
       expect((await of(own.slug)).map((t) => [t.key, t.open_jobs])).toEqual([
