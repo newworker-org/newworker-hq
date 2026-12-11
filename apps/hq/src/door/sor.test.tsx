@@ -180,6 +180,8 @@ describe("their Sor (C2.4)", () => {
     expect(document.querySelector("[data-brain]")).toBeNull();
     await app.user.type(field, `${QUESTION}{Enter}`);
     expect((await screen.findAllByText(SENTENCE)).length).toBeGreaterThan(0);
+    // Their fold line names no count of steps (their Ayrıntılar shows only their own).
+    expect(screen.queryByText(/adımda buldu/)).toBeNull();
     // One count, in their words; Ayrıntılar beside Kopyala, and no "…" with our marks behind it.
     expect(screen.getAllByRole("button", { name: /^1 dosya$/ }).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Daha fazla" })).toBeNull();

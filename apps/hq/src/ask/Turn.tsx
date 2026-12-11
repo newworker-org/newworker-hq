@@ -172,7 +172,8 @@ function Status({ turn, id }: { turn: TurnData; id: string }) {
         className="inline-flex cursor-pointer items-center gap-2.5 self-start py-1 text-name text-grey-6 tabular-nums hover:text-paper"
       >
         {/* The sign folds to one line. Only the steps that really ran are counted; no yellow. */}
-        <span>{foldLine(answer, steps, total)}</span>
+        {/* A customer's Ayrıntılar shows only their own steps, so their line names no count (C2.4 pictures). */}
+        <span>{foldLine(answer, ask.theirs ? [] : steps, total)}</span>
         <Icon
           name="chevron"
           size={13}
