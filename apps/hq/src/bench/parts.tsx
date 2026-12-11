@@ -593,7 +593,7 @@ export const PARTS: PartDef[] = [
       ["person", "Sizi bekliyor"],
       ["visitor", "Ziyaretçi"],
     ],
-    states: ["rest", "hover", "pressed", "focus", "loading"],
+    states: ["rest", "loading"],
     draw: (kind, state) => (
       <TeamCard
         team={{
@@ -602,7 +602,6 @@ export const PARTS: PartDef[] = [
           state: kind === "visitor" ? "idle" : (kind as "working" | "idle" | "person"),
         }}
         visitor={kind === "visitor"}
-        href="#"
         force={asState(state)}
       />
     ),

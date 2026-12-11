@@ -6,7 +6,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, type Replies, signedIn } from "../test/open.js";
-import { visitorCards } from "./Teams.js";
+import { teamCard, visitorCards } from "./Teams.js";
 
 const team = (key: string, mark: string, name: string, open_jobs = 0) => ({
   key,
@@ -36,6 +36,23 @@ const many = (n: number) =>
     ),
   });
 
+/** A step of `worker` running in `slug` now: the strip and the cards call its team Çalışıyor. */
+const live = (slug: string, name: string, worker: string, seq = 1) => {
+  const steps = [
+    sample.step(seq, {
+      task_id: `00000000-0000-4000-8000-${String(900 + seq).padStart(12, "0")}`,
+      worker,
+      brain_slug: slug,
+      brain_name: name,
+      at: new Date().toISOString(),
+    }),
+  ];
+  return {
+    "GET /api/live": [200, { steps, cursor: "1", reset: false }],
+    "GET /api/live?after=1": [200, { steps: [], cursor: "1", reset: false }],
+  } as Replies;
+};
+
 const replies = (more: Replies = {}): Replies => ({
   ...signedIn,
   "GET /api/brains/ornek-sirket/teams": [200, OURS],
@@ -53,7 +70,7 @@ const names = () => cards().map((c) => c.getAttribute("aria-label"));
 
 describe("Ekipler", () => {
   it("our own Brain: one card per team from the read, mark, name and state in a word; no count", async () => {
-    open("/brains/ornek-sirket/teams", replies());
+    open("/brains/ornek-sirket/teams", replies(live("ornek-sirket", "Örnek Şirket", "reader")));
     await headingIs("Ekipler");
     await waitFor(() => expect(cards()).toHaveLength(4));
     expect(names()).toEqual(["Araştırma", "Toplantı", "Sunum", "Beyin ekibi"]);
@@ -63,7 +80,7 @@ describe("Ekipler", () => {
     expect(within(cards()[1] as HTMLElement).getByText("Boşta")).toBeTruthy();
     // No counts and nothing that blinks (his word): the card shows no number.
     expect(first.textContent).not.toMatch(/\d/);
-    expect(document.querySelector(".live-blink")).toBeNull();
+    for (const card of cards()) expect(card.querySelector(".live-blink")).toBeNull();
     // No visitors on our own Brain, and no "Yeni ekip iste" until its item kind exists.
     expect(document.querySelector("[data-visitor]")).toBeNull();
     expect(screen.queryByText(/Yeni ekip iste/)).toBeNull();
@@ -102,7 +119,9 @@ describe("Ekipler", () => {
     await headingIs("Ekipler");
     await waitFor(() => expect(cards()).toHaveLength(n));
     expect(document.querySelector("[data-visitor]")).toBeNull();
-    expect(screen.getAllByText("Çalışıyor")).toHaveLength(Math.ceil(n / 3));
+    // Their teams' steps are not known to the screen yet: an open job reads Sırada, never yellow.
+    expect(screen.getAllByText("Sırada")).toHaveLength(Math.ceil(n / 3));
+    expect(screen.queryByText("Çalışıyor")).toBeNull();
   });
 
   it("the HQ's old address /teams lands on our own Brain's Ekipler", async () => {
@@ -120,14 +139,38 @@ describe("Ekipler", () => {
   });
 });
 
-describe("visitorCards", () => {
-  it("are ours minus what the Brain has itself; Araştırma works only while a round is open here", () => {
+describe("the state words", () => {
+  const AR = { key: "arastirma", mark: "AR", name: "Araştırma", open_jobs: 1 };
+  it("Çalışıyor only while a step of the team runs here now; an open job that does not run is Sırada", () => {
+    expect(teamCard(AR, new Set(["reader"])).state).toBe("working");
+    expect(teamCard(AR, new Set()).state).toBe("queued");
+    expect(teamCard({ ...AR, open_jobs: 0 }, new Set(["reader"])).state).toBe("idle");
+  });
+
+  it("visitors are ours minus what the Brain has itself; Araştırma moves only with a round here", () => {
     const own = [{ key: "beyin", mark: "BE", name: "Beyin ekibi", open_jobs: 0 }];
-    expect(visitorCards(OURS.teams, own, true).map((t) => [t.key, t.state])).toEqual([
+    const states = (running: string[], open: boolean) =>
+      visitorCards(OURS.teams, own, new Set(running), open).map((t) => [t.key, t.state]);
+    expect(states(["research-plan"], true)).toEqual([
       ["arastirma", "working"],
       ["toplanti", "idle"],
       ["sunum", "idle"],
     ]);
-    expect(visitorCards(OURS.teams, own, false)[0]?.state).toBe("idle");
+    expect(states([], true)[0]?.[1]).toBe("queued");
+    expect(states(["research-plan"], false)[0]?.[1]).toBe("idle");
+  });
+});
+
+describe("Ekipler, when our teams cannot be read", () => {
+  it("a public Brain says so in one line, with Tekrar dene, instead of leaving the visitors out", async () => {
+    open(
+      "/brains/ornek-danismanlik/teams",
+      replies({ "GET /api/brains/ornek-sirket/teams": [500, { error: "server" }] }),
+    );
+    await headingIs("Ekipler");
+    expect(
+      await screen.findByText("newworker ekipleri okunamadı.", {}, { timeout: 4000 }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Tekrar dene" })).toBeTruthy();
   });
 });

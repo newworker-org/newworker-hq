@@ -11,7 +11,7 @@ const list = () => within(screen.getByRole("navigation", { name: "Ekipler ve sab
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 describe("the rail", () => {
-  // The teams' squares are drawn only once the teams' page is built (frame/built.ts).
+  // The rail's team squares have their own switch, BUILT.railTeams (frame/built.ts), off in the app; on here.
   beforeEach(() => {
     localStorage.clear();
     BUILT.railTeams = true;
@@ -337,7 +337,7 @@ describe("the rail", () => {
     expect(list().getByRole("link", { name: "Örnek soru" }).getAttribute("href")).toBe("/ask");
   });
 
-  it("with the teams' page not built, no team square is drawn and the pins are still listed", async () => {
+  it("with the rail's team squares off, no team square is drawn and the pins are still listed", async () => {
     BUILT.railTeams = false;
     localStorage.setItem(
       "hq.pins",

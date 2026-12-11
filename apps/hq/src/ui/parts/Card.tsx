@@ -316,9 +316,10 @@ export function WaitingCard({
 }
 
 /** A team's state, in one word (designs/4-agent-area.md, step 4c). */
-export type TeamState = "working" | "idle" | "paused" | "person";
+export type TeamState = "working" | "queued" | "idle" | "paused" | "person";
 export const TEAM_STATE_WORD: Record<TeamState, string> = {
   working: "Çalışıyor",
+  queued: "Sırada",
   idle: "Boşta",
   paused: "Duraklatıldı",
   person: "Sizi bekliyor",
@@ -334,8 +335,10 @@ export type TeamCardData = {
 };
 
 /**
- * A team card on Ekipler, 320 × 160: its mark, name, one line, its state in a word. No counts and
- * nothing that blinks (his word, 1829). A visitor (our team on a public Brain) has a dashed edge.
+ * A team card on Ekipler, 320 wide: its mark, name, one line, its state in a word; 160 high once it has
+ * its line, short without one (no empty band). No counts and nothing that blinks (his word, 1829). A
+ * visitor (our team on a public Brain) has a dashed edge. Yellow only while a step of the team runs
+ * now, or when it waits for the person: the same rule as the strip.
  * Without `href` there is no page to open yet, and the card is not a link.
  */
 export function TeamCard({
@@ -376,7 +379,7 @@ export function TeamCard({
       )}
     </>
   );
-  const edge = `flex h-[160px] w-[320px] flex-col gap-2 p-3 ${visitor ? "border-dashed border-grey-3" : ""}`;
+  const edge = `flex w-[320px] flex-col gap-2 p-3 ${team.line || busy ? "h-[160px]" : ""} ${visitor ? "border-dashed border-grey-3" : ""}`;
   if (href === undefined)
     return (
       <article
