@@ -59,7 +59,7 @@ const n = (value: number) => value.toLocaleString("tr-TR");
 /** Dollars as Turkish writes them: "12,00". */
 const usd = (value: number) => fixed(value, 2).replace(".", ",");
 /** A cap as a line says it: "12" for whole dollars, "12,50" otherwise. */
-const capWord = (value: number) => (Number.isInteger(value) ? n(value) : usd(value));
+const capWord = (value: number) => usd(value);
 /**
  * What a Brain's own team can start from İş ver, by its starts_on (config/teams.yaml): only what a
  * screen can start today. A starter with no screen is not drawn (a control that does nothing).
@@ -106,12 +106,26 @@ export const say = {
   map: "Haritada gör",
   learned: (brain: string, claims: number, gaps: number) =>
     `${brain} Beyni ${n(claims)} yeni bilgi öğrendi. ${n(gaps)} soru açık kaldı.`,
-  road: [
-    ["Ara", "açık kaynaklar taranır"],
-    ["Oku", "sayfalar okunur"],
-    ["Yaz", "her bilgi alıntısıyla yazılır"],
-    ["Denetle", "alıntısı tutmayan silinir"],
-  ] as const,
+  /** The round's road, by depth: Hafif reads and checks, Standart reads a second time, Derin adds the team proposals and the critic. */
+  road: {
+    light: [
+      ["Ara ve oku", "açık kaynaklar taranır, sayfalar okunur"],
+      ["Yaz", "her bilgi alıntısıyla yazılır"],
+      ["Denetle", "alıntısı tutmayan silinir"],
+    ],
+    standard: [
+      ["Ara ve oku", "açık kaynaklar taranır, açık kalanlar ikinci kez"],
+      ["Yaz", "her bilgi alıntısıyla yazılır"],
+      ["Denetle", "alıntısı tutmayan silinir"],
+    ],
+    deep: [
+      ["Ara ve oku", "açık kaynaklar taranır, açık kalanlar ikinci kez"],
+      ["Yaz", "her bilgi alıntısıyla yazılır"],
+      ["Ekip önerileri", "işe uyan ekipler önerilir"],
+      ["Eleştirmen", "zayıf yerler işaretlenir"],
+      ["Denetle", "alıntısı tutmayan silinir"],
+    ],
+  } as const,
   gate: "siz onaylamadan dışarı çıkmaz",
   draft: "Taslak rapor",
   draftLine: "onayınızla yayına girer",
@@ -475,9 +489,11 @@ function Window({
   const capText = usd(capOf(shown));
   // While it runs, the count is the one it was started with.
   const askedNow = phase === "run" && started ? started.questions : ticked.length;
+  // The address "Bu mu?" confirmed is the Brain's identity, not a field the person added.
+  const fromIdentity = identity !== null && address === `https://${identity.identity.domain}`;
   const filled =
     rows.filter((r) => r.label.trim() && r.value.trim()).length +
-    (touched.current && address.trim() && address !== known ? 1 : 0);
+    (touched.current && address.trim() && address !== known && !fromIdentity ? 1 : 0);
 
   const plan: PlanNode[] = [
     ...(!target ? [{ name: say.planBrain, line: say.planBrainLine, past: phase === "run" }] : []),
@@ -493,11 +509,11 @@ function Window({
       stuck: flow === "failed",
     },
     // What the money buys: the round's four steps, the gate, and the draft it ends on.
-    ...say.road.map(([step, line], i) => ({
+    ...say.road[shown].map(([step, line], i, road) => ({
       name: step,
       line,
       past: flow === "result",
-      gate: i === say.road.length - 1 ? say.gate : undefined,
+      gate: i === road.length - 1 ? say.gate : undefined,
     })),
     ...(deckOn ? [{ name: say.planDeck, line: say.planDeckLine }] : []),
     // The road ends on the draft: the Brain it lands in is named in the window's head.
@@ -908,20 +924,24 @@ function Window({
             </div>
 
             <div className={`${field} grid-cols-[auto_1fr] items-center gap-x-3`}>
-              <label className="flex cursor-pointer items-center gap-2 has-disabled:cursor-default has-disabled:text-grey-5">
-                <input
-                  type="checkbox"
-                  checked={deckOn}
-                  disabled={depth === "light"}
-                  onChange={(e) => {
-                    picked.current = true;
-                    setDeck(e.target.checked);
-                  }}
-                  className="size-3.5 accent-paper"
-                />
-                {words.deck}
-              </label>
-              {depth === "light" && <span className="text-grey-6">{words.deckNeeds}</span>}
+              {depth === "light" ? (
+                <span className="col-span-2 text-grey-6">{words.deckNeeds}</span>
+              ) : (
+                <span className="flex items-center gap-2">
+                  <Button
+                    kind="icon"
+                    size="S"
+                    icon={deckOn ? "check" : "plus"}
+                    label={words.deck}
+                    pressed={deckOn}
+                    onPress={() => {
+                      picked.current = true;
+                      setDeck(!deckOn);
+                    }}
+                  />
+                  <span aria-hidden="true">{words.deck}</span>
+                </span>
+              )}
             </div>
 
             <div className="grid gap-3 p-pad">
@@ -929,9 +949,6 @@ function Window({
                 <p>{words.noCap}</p>
               ) : (
                 <>
-                  <p className="num text-grey-6">
-                    {words.cap(capText, room === null ? null : usd(room))}
-                  </p>
                   {nothingFits ? (
                     <p>{words.refused.budget_reached}</p>
                   ) : (

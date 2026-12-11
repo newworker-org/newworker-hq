@@ -163,6 +163,32 @@ const AREAS: [string, string][] = [
   ["H", "Sorunlar"],
   ["F", "Uygunluk"],
 ];
+const QUESTION_TEXTS = [
+  "Şirketin tam unvanı ve kuruluş yılı ne?",
+  "Başlıca müşteri grupları kimler?",
+  "Kaç tesisi ya da ofisi var, nerede?",
+  "Hangi tedarikçilerle çalışıyor?",
+  "Şirketin ortakları kimler?",
+  "Son iki yılın cirosu ne?",
+  "Son bir yılda hangi şikâyetler öne çıktı?",
+  "Hangi belgelere ve izinlere sahip?",
+  "Hangi markaları ve ürünleri var?",
+  "En yakın rakipleri kimler?",
+  "Üretim ya da hizmet nasıl yürüyor?",
+  "Hangi kurumlarla ortaklığı var?",
+  "Yönetimde kimler var?",
+  "Kâr ve borç durumu nasıl?",
+  "Hangi işlerde gecikme yaşıyor?",
+  "Hangi kurallara uymak zorunda?",
+  "Şirket hangi sektörde ve hangi işte?",
+  "Pazar payı ne kadar?",
+  "Hangi yazılımları ve araçları kullanıyor?",
+  "Hangi derneklerin üyesi?",
+  "Kaç kişi çalışıyor?",
+  "Hangi teşvikleri ve destekleri aldı?",
+  "Hangi davalar ya da cezalar var?",
+  "Verileri nasıl koruyor?",
+];
 export const researchPlan = {
   depths: {
     light: { questions: 6, passes: 2, cap_usd: 3 },
@@ -175,7 +201,7 @@ export const researchPlan = {
       key: `${area}${Math.floor(i / 8) + 1}`,
       area,
       area_name,
-      text: `Örnek soru ${i + 1}?`,
+      text: QUESTION_TEXTS[i] as string,
     };
   }),
 };

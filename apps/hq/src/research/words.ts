@@ -10,9 +10,9 @@ export type Depth = z.infer<typeof researchDepth>;
  * spend are not here: the screen reads them from config through GET /api/research/plan (task R3.2).
  */
 export const DEPTHS: Record<Depth, { word: string; gives: string }> = {
-  light: { word: "Hafif", gives: "kimlik, listeler, iz" },
+  light: { word: "Hafif", gives: "kimlik, açık listeler, dijital iz" },
   standard: { word: "Standart", gives: "+ sorular, ikinci okuma" },
-  deep: { word: "Derin", gives: "+ ekip tasarımı, eleştirmen" },
+  deep: { word: "Derin", gives: "+ ekip önerileri, eleştirmen" },
 };
 export const DEPTH_ORDER = ["light", "standard", "deep"] as const;
 
@@ -60,8 +60,6 @@ export const words = {
   twice: "Bu alan iki kez yazıldı.",
   confirmed: "Onaylı alan: değişmez.",
   noCap: "Aylık sınır tanımlı değil; tur başlamaz.",
-  cap: (cap: string, room: string | null) =>
-    `Bu tur en çok ${cap} $ harcar. Bu ay kalan: ${room === null ? "…" : `${room} $`}.`,
   headAgain: (name: string) => `Bir tur daha · ${name}`,
   again: "Bir tur daha",
   againNote: "Yeni tur açık sorulardan başlar; okunmuş sayfalar yeniden okunmaz.",
