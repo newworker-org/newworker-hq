@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLAIM_CHANGE_KINDS } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
+import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { WrittenStep } from "../../src/data/index.js";
 import { createData, type Data } from "../../src/data/index.js";
@@ -571,6 +572,136 @@ export function sorterTests() {
       expect(Object.keys(counts).sort()).toEqual([...CLAIM_CHANGE_KINDS].sort());
       expect(await changeCounts(s.brain, batch)).toEqual(counts);
     }, 10_000);
+
+    it("two outlets of one release do not confirm each other; a page of its own text does (R1.2)", async () => {
+      const brain = await newBrain();
+      const yapi = await newThing(brain, "Örnek Yapı");
+      // One press release, three paragraphs; each site cuts it into passages at other places and adds its own words.
+      const release = [
+        "Örnek Yapı bugün yaptığı açıklamada yeni lojistik merkezinin Kocaeli Gebze bölgesinde açıldığını duyurdu ve merkezin toplam kapalı alanının otuz bin metrekare olduğunu belirtti.",
+        "Şirketin genel müdürü Örnek Kişi merkezin bölgedeki müşterilere aynı gün teslimat imkanı sunacağını ve yüz yeni çalışanın işe alınacağını söyledi.",
+        "Açıklamada ayrıca Örnek Yapı müşteri sayısının yüz kişiye ulaştığı ve önümüzdeki yıl iki yeni şube açılmasının planlandığı ifade edildi.",
+      ];
+      const page = async (address: string, passages: string[]): Promise<Src> => {
+        const rec = (
+          await asOwner<{ id: string }>(
+            `insert into record (brain_id, kind, origin, title, url, address, sensitivity, state)
+             values ($1, 'web', 'crawl', 'Örnek haber', $2, $2, 1, 'parsed') returning id`,
+            [brain, address],
+            true,
+          )
+        )[0]?.id as string;
+        let first = "";
+        for (const [i, body] of passages.entries()) {
+          const id = (
+            await asOwner<{ id: string }>(
+              "insert into passage (brain_id, record_id, page, start_char, body, sensitivity) values ($1, $2, null, $3, $4, 1) returning id",
+              [brain, rec, i * 1000, body],
+              true,
+            )
+          )[0]?.id as string;
+          if (first === "") first = id;
+        }
+        return { rec, passage: first };
+      };
+      const a = await page("https://ornek-haber.example/ekonomi/ornek-yapi", [
+        "Örnek Haber ana sayfa ekonomi spor hava durumu",
+        `${release[0]} ${release[1]}`,
+        release[2] as string,
+      ]);
+      const b = await page("https://ornek-gazete.example/2026/12/ornek-yapi-lojistik", [
+        release[0] as string,
+        `${release[1]} ${release[2]}`,
+        "Örnek Gazete okur yorumları ve ilgili haberler burada yer alır",
+      ]);
+      const c = await page("https://ornek-ajans.example/roportaj", [
+        "Örnek Ajans ile konuşan Örnek Kişi şirketin bu yılki büyümesini anlattı ve müşteri sayısının yüz kişiyi bulduğunu, hedefin ise gelecek yıl iki katına çıkmak olduğunu söyledi. Görüşmede sektördeki rekabet, enerji maliyetleri ve yeni yatırımlar da konuşuldu; şirketin ihracat payını artırmayı amaçladığı belirtildi.",
+      ]);
+      await plant(brain, a, {
+        thing: yapi,
+        section: "N",
+        body: "Örnek Yapı müşteri sayısı yüz kişidir [same]",
+      });
+      const onB = await plant(brain, b, {
+        thing: yapi,
+        section: "N",
+        body: "Örnek Yapı müşteri sayısı yüz kişidir",
+      });
+      const onC = await plant(brain, c, {
+        thing: yapi,
+        section: "N",
+        body: "Örnek Yapı müşteri sayısı yüz kişidir",
+      });
+      const { name, handler } = await newSorter();
+      // A dry run reads the origin and writes nothing.
+      const dry = await newSort(name, brain, b.rec, { dryRun: true });
+      expect(await tick(deps(name, handler), dry)).toMatchObject({ state: "done" });
+      const sameAs = async (rec: string) =>
+        (
+          await asOwner<{ s: string | null }>(
+            "select same_text_as::text as s from record where id = $1",
+            [rec],
+            true,
+          )
+        )[0]?.s ?? null;
+      expect(await sameAs(b.rec)).toBeNull();
+      for (const src of [b, c]) {
+        const task = await newSort(name, brain, src.rec);
+        expect(await tick(deps(name, handler), task)).toMatchObject({ state: "done" });
+      }
+      // The release on a second site is one origin with the first: kept, and its fact is not a confirmation.
+      expect(await sameAs(b.rec)).toBe(a.rec);
+      expect(await kindOf(onB)).not.toBe("confirms");
+      // A page in its own words is a second source: it confirms.
+      expect(await sameAs(c.rec)).toBeNull();
+      expect(await kindOf(onC)).toBe("confirms");
+    }, 15_000);
+
+    it("two pages that name each other at the same moment: the second waits for the first and is refused (R1.2)", async () => {
+      const brain = await newBrain();
+      const pages = await asOwner<{ id: string }>(
+        `insert into record (brain_id, kind, origin, title, url, address, sensitivity)
+         select $1, 'web', 'crawl', 'Örnek', a, a, 1
+           from unnest(array['https://ornek-bir.example/x', 'https://ornek-iki.example/y']) a
+         returning id::text`,
+        [brain],
+        true,
+      );
+      const [x, y] = pages.map((p) => p.id) as [string, string];
+      const open = async () => {
+        const c = new pg.Client({ connectionString: ACCESS_URL });
+        await c.connect();
+        await c.query("begin");
+        await c.query("set local role hq_app");
+        await c.query("select set_config('hq.brain', $1, true)", [brain]);
+        return c;
+      };
+      const one = await open();
+      const two = await open();
+      try {
+        await one.query("update record set same_text_as = $2 where id = $1", [x, y]);
+        const second = two.query("update record set same_text_as = $2 where id = $1", [y, x]).then(
+          () => "taken",
+          (e: { code?: string }) => e.code,
+        );
+        await new Promise((r) => setTimeout(r, 200));
+        await one.query("commit");
+        expect(await second).toBe("23514");
+      } finally {
+        await two.query("rollback").catch(() => {});
+        await one.end();
+        await two.end();
+      }
+      const kept = await asOwner<{ id: string; s: string | null }>(
+        "select id::text, same_text_as::text as s from record where brain_id = $1 order by url",
+        [brain],
+        true,
+      );
+      expect(kept).toEqual([
+        { id: x, s: y },
+        { id: y, s: null },
+      ]);
+    });
 
     it("a rerun with another answer neither throws nor rewrites a kind, and the counts do not move", async () => {
       const batch = randomUUID();

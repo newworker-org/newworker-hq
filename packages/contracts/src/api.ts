@@ -2219,3 +2219,76 @@ export const claimRests = z.object({
 });
 export type ClaimRests = z.infer<typeof claimRests>;
 export const claimRestsReply = z.object({ rests: claimRests });
+
+// ---------- the link step's reply (0055; page 8 part 4; docs/contracts/worker.md, "The link step") ----------
+
+/**
+ * One link the link step ("Bağlayıcı", worker `linker`, job `link`) read in one piece of a source. Its names as the
+ * text writes them, its relation in a few plain English words (code maps them to a key of the Brain's
+ * relation_kind list; a word that fits none is kept as said, as the Brain's own word), and the text's own words that
+ * show it, at most 40 words. Code keeps a link only when the quote is in the piece and names an end (the other end in
+ * the quote, or in the piece or its heading line), never a thing to itself.
+ */
+export const linkerLink = z.object({
+  a: z.string().min(1),
+  rel: z.string().min(1),
+  b: z.string().min(1),
+  quote: z.string().min(1),
+});
+export type LinkerLink = z.infer<typeof linkerLink>;
+/** The Reader's nine kinds of a named thing (workers/reader.yaml); the link step names each thing with one. */
+export const LINK_THING_KINDS = [
+  "person",
+  "company",
+  "product",
+  "brand",
+  "project",
+  "system",
+  "place",
+  "unit",
+  "document",
+] as const;
+/**
+ * One named thing of the piece, with its kind. An end the Brain has no thing for is made with this kind, as a
+ * candidate (one sign: the link; not a ball until two signs, page 8 part 3); a person at the person level.
+ */
+export const linkerThing = z.object({
+  name: z.string().min(1),
+  kind: z.enum(LINK_THING_KINDS),
+});
+export type LinkerThing = z.infer<typeof linkerThing>;
+/** The whole reply: every named thing of the piece once, with its kind, then the links. A piece with none: both empty. */
+export const linkerReply = z.object({
+  things: z.array(linkerThing),
+  links: z.array(linkerLink),
+});
+export type LinkerReply = z.infer<typeof linkerReply>;
+
+// ---------- Contract list 1, item 17 (approved 10 Dec 2026): Kurallar, the house rules and a Brain's own ----------
+/** The five blocks of Kurallar, in their order (plan 4, the pick). `sinirlar` is ours only. */
+export const RULE_BLOCKS = ["saklama", "kim", "onay", "bakim", "sinirlar"] as const;
+export type RuleBlock = (typeof RULE_BLOCKS)[number];
+/** A rule line is one sentence, at most this long (plan 4: a line never past 90 characters). */
+export const RULE_LINE_MAX = 90;
+/**
+ * One rule in plain Turkish. `live` is false for a rule that is ruled but not yet built. `own` is set when this Brain
+ * differs from the house on it: who changed it and when (null until the Brain's own table lands, and on the house read).
+ */
+export const ruleLine = z.object({
+  key: z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$/),
+  text: z.string().min(1).max(RULE_LINE_MAX),
+  live: z.boolean(),
+  own: z.object({ by: z.string().min(1), at: moment }).nullable(),
+});
+/**
+ * GET rules (the house) and GET brains/:slug/rules (one Brain; `?gorunum=onlar` gives what its customer's person
+ * reads). `view` "theirs": no `sinirlar`, no money, no model name (a test holds it).
+ */
+export const rulesReply = z.object({
+  brain: z.string().nullable(),
+  view: z.enum(["ours", "theirs"]),
+  blocks: z
+    .array(z.object({ key: z.enum(RULE_BLOCKS), lines: z.array(ruleLine) }))
+    .max(RULE_BLOCKS.length),
+});
+export type RulesReply = z.infer<typeof rulesReply>;

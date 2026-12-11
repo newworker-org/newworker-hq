@@ -21,6 +21,7 @@
 -- Probes 543 and up came with migration 0040 (the job and the wait for a person) and stand together in part 6k.
 -- Probes 558 to 587 came with migration 0041 (the danger zone and the erase) and stand together in part 6m.
 -- Probes 621 to 638 came with migration 0052 (who belongs to which Brain) and stand together before part 7.
+-- Probes 648 to 654 came with migration 0055 (links and who made a thing) and stand after 0054's.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -4326,6 +4327,165 @@ select pg_temp.same('p642 only the record service may ask team_held and only the
   'hq_ingest hq_app true false true false');
 rollback to savepoint probe_team_pause;
 
+-- ---------- 0054: one source per address, one origin for one text (contract list 3 line 6, task R1.2) ----------
+-- A web page read from the web is one record per address in its Brain; a page that repeats another's text names the
+-- first page of that origin, in its own Brain, once.
+savepoint probe_source;
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+insert into record (id, brain_id, kind, origin, title, url, address, sensitivity) values
+  ('00000000-0000-0000-0000-0000000e5401', current_brain(), 'web', 'crawl', 'Örnek release', 'https://ornek-haber.example/a', 'https://ornek-haber.example/a', 1),
+  ('00000000-0000-0000-0000-0000000e5402', current_brain(), 'web', 'crawl', 'Örnek release', 'https://ornek-gazete.example/b', 'https://ornek-gazete.example/b', 1),
+  ('00000000-0000-0000-0000-0000000e5403', current_brain(), 'web', 'crawl', 'Örnek third', 'https://ornek-ajans.example/c', 'https://ornek-ajans.example/c', 1);
+update record set same_text_as = '00000000-0000-0000-0000-0000000e5401' where id = '00000000-0000-0000-0000-0000000e5402';
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000b', true) as _;
+insert into record (id, brain_id, kind, origin, title, url, address, sensitivity) values
+  ('00000000-0000-0000-0000-0000000e5404', current_brain(), 'web', 'crawl', 'Örnek B', 'https://ornek-haber.example/a', 'https://ornek-haber.example/a', 1);
+select set_config('hq.brain', '', true) as _;
+reset role;
+select pg_temp.same('p643 two saves of one address in one Brain are one source; another Brain keeps its own',
+  pg_temp.must_fail('x', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into record (brain_id, kind, origin, title, url, address, sensitivity) values ('00000000-0000-0000-0000-00000000000a', 'web', 'crawl', 'x', 'https://ornek-haber.example/a', 'https://ornek-haber.example/a', 1)$q$) || ' ' ||
+  (select case when count(*) = 1 then 'x: ok' else 'x: no key' end from pg_indexes
+    where indexname = 'record_one_address' and indexdef like '%UNIQUE%(brain_id, address)%'),
+  'x: ok x: ok');
+select pg_temp.same('p644 an address keys only a web page read from the web, and is never changed or cleared',
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into record (brain_id, kind, origin, title, url, address, sensitivity) values ('00000000-0000-0000-0000-00000000000a', 'web', 'lookup', 'x', 'https://ornek.example/q', 'https://ornek.example/q', 1)$q$,
+    $q$insert into record (brain_id, kind, origin, title, address, sensitivity) values ('00000000-0000-0000-0000-00000000000a', 'note', 'typed', 'x', 'https://ornek.example/n', 2)$q$,
+    $q$update record set address = 'https://ornek-haber.example/z' where id = '00000000-0000-0000-0000-0000000e5401'$q$,
+    $q$update record set address = null where id = '00000000-0000-0000-0000-0000000e5401'$q$,
+    $q$update record set address = 'https://ornek.example/p' where id = '00000000-0000-0000-0000-0000000000a1'$q$]),
+  'x: ok');
+select pg_temp.same('p645 a page names the first page of its origin once, in its own Brain; never itself, a chain, a file or another Brain''s page',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5401' where id = '00000000-0000-0000-0000-0000000e5403'$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5403' where id = '00000000-0000-0000-0000-0000000e5402'$q$,
+    $q$update record set same_text_as = null where id = '00000000-0000-0000-0000-0000000e5402'$q$,
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5402' where id = '00000000-0000-0000-0000-0000000e5403'$q$,
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5403' where id = '00000000-0000-0000-0000-0000000e5401'$q$,
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5403' where id = '00000000-0000-0000-0000-0000000e5403'$q$,
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000000a2' where id = '00000000-0000-0000-0000-0000000e5403'$q$,
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5401' where id = '00000000-0000-0000-0000-0000000000a2'$q$,
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5404' where id = '00000000-0000-0000-0000-0000000e5403'$q$]) || ' ' ||
+  (select case when count(*) = 1 then 'x: ok' else 'x: no key' end from pg_constraint where conname = 'record_same_text_same_brain' and contype = 'f'),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p646 a share link never reads a page''s address or origin, and the record service never writes them',
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array['select address from record', 'select same_text_as from record'], 'good-token') || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update record set address = 'https://ornek.example/i' where id = '00000000-0000-0000-0000-0000000000a1'$q$,
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5401' where id = '00000000-0000-0000-0000-0000000e5403'$q$]),
+  'x: ok x: ok');
+select pg_temp.same('p647 erasing the first page of an origin clears the page that named it (a plain clear is refused: p645)',
+  pg_temp.must_work('x', 'hq_maint', '00000000-0000-0000-0000-00000000000a',
+    $q$delete from record where id = '00000000-0000-0000-0000-0000000e5401'$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_maint', '00000000-0000-0000-0000-00000000000a',
+    $q$delete from record where id = '00000000-0000-0000-0000-0000000e5401'; select 1 / (select count(*)::int from record where id = '00000000-0000-0000-0000-0000000e5402' and same_text_as is null)$q$),
+  'x: ok x: ok');
+rollback to savepoint probe_source;
+
+-- ---------- 0055: links and who made a thing (page 8, task T8-2) ----------
+-- A thing made by hand names its person, once. A link names a word of its Brain's list: the shared words (the seed's
+-- 15 from config/relations.yaml) and the Brain's own. A Brain sees and writes only its own words.
+savepoint probe_links;
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+insert into thing (id, brain_id, kind, name, section_code, made_by) values
+  ('00000000-0000-0000-0000-0000000e5501', current_brain(), 'org', 'Örnek Elle Firma', 'B', '00000000-0000-0000-0000-000000000091');
+insert into relation_kind (brain_id, key, label, words, proposed_by) values
+  (current_brain(), 'runs on', 'runs on', array['runs on'], 'linker');
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000b', true) as _;
+insert into relation_kind (brain_id, key, label, words, proposed_by) values
+  (current_brain(), 'is hosted by', 'is hosted by', array['is hosted by'], 'linker');
+select set_config('hq.brain', '', true) as _;
+reset role;
+select pg_temp.same('p648 a thing made by hand names its person; who made it is never changed or cleared, and a share link never reads it',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into thing (brain_id, kind, name, section_code, made_by) values ('00000000-0000-0000-0000-00000000000a', 'org', 'Örnek X', 'B', '00000000-0000-0000-0000-000000000092')$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update thing set made_by = null where id = '00000000-0000-0000-0000-0000000e5501'$q$,
+    $q$update thing set made_by = '00000000-0000-0000-0000-000000000092' where id = '00000000-0000-0000-0000-0000000e5501'$q$,
+    $q$update thing set made_by = '00000000-0000-0000-0000-000000000091' where id = '00000000-0000-0000-0000-0000000000e1'$q$]) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update thing set name = 'Örnek Elle Firma A.Ş.' where id = '00000000-0000-0000-0000-0000000e5501'$q$) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array['select made_by from thing'], 'good-token'),
+  'x: ok x: ok x: ok x: ok');
+select pg_temp.same('p649 a link whose word is not on its Brain''s list is refused; a shared word and the Brain''s own word are taken',
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, about_id, to_id, relation) values (current_brain(), 'relation', 'B', 'x', 'x', 'hand', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000e5501', 'funds')$q$,
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, about_id, to_id, relation) values (current_brain(), 'relation', 'B', 'x', 'x', 'hand', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000e5501', 'yönetir')$q$,
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, about_id, to_id, relation) values (current_brain(), 'relation', 'B', 'x', 'x', 'hand', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000e5501', 'is hosted by')$q$]) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, about_id, to_id, relation) values (current_brain(), 'relation', 'B', 'x', 'x', 'hand', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000e5501', 'manages')$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, about_id, to_id, relation) values (current_brain(), 'relation', 'B', 'x', 'x', 'hand', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000e5501', 'runs on')$q$),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p650 a Brain reads, adds and changes only its own link words; it never deletes one, and never takes a key of core',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from relation_kind where brain_id is not null') || ' ' ||
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', $q$select count(*)::text from relation_kind where key = 'is hosted by'$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update relation_kind set label = 'üzerinde çalışır'$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into relation_kind (brain_id, key, label) values ('00000000-0000-0000-0000-00000000000b', 'x', 'x')$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into relation_kind (pack, key, label) values ('core', 'x', 'x')$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$delete from relation_kind where brain_id = current_brain()$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into relation_kind (brain_id, key, label) values (current_brain(), 'manages', 'yönetir')$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update relation_kind set key = 'runs_on' where brain_id = current_brain()$q$,
+    $q$insert into relation_kind (brain_id, key, label) values (current_brain(), ' x', 'x')$q$,
+    $q$insert into relation_kind (brain_id, key, label, words) values (current_brain(), 'x', 'x', array[''])$q$]),
+  '1 0 x: ok x: ok x: ok x: ok x: ok x: ok');
+select pg_temp.same('p651 the shared words are the seed''s 15; the code-only word is never the link step''s and never a Brain''s own',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000b', $q$select count(*) || ' ' || count(*) filter (where code_only) || ' ' || string_agg(key, ',' order by key) filter (where code_only) from relation_kind where brain_id is null and pack = 'core'$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, about_id, to_id, relation, worker, worker_version, record_id, passage_id, quote) values (current_brain(), 'relation', 'B', 'x', 'x', 'worker', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000e5501', 'replaced_by', 'linker', 1, '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', 'x')$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, about_id, to_id, relation, worker, worker_version, record_id, passage_id, quote) values (current_brain(), 'relation', 'B', 'x', 'x', 'worker', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000e5501', 'replaced_by', 'ornek-links', 1, '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', 'x')$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into relation_kind (brain_id, key, label, code_only) values (current_brain(), 'x', 'x', true)$q$),
+  '15 1 replaced_by x: ok x: ok x: ok');
+select pg_temp.same('p652 the record service and a share link get nothing of the link words; the erase right reads them and deletes only a Brain''s own',
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array['select count(*) from relation_kind',
+    $q$insert into relation_kind (brain_id, key, label) values ('00000000-0000-0000-0000-00000000000a', 'x', 'x')$q$]) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array['select count(*) from relation_kind'], 'good-token') || ' ' ||
+  pg_temp.must_work('x', 'hq_maint', '', 'delete from relation_kind', 2),
+  'x: ok x: ok x: ok');
+-- A link stored before 0055 with a word that is not on the list stays as it is: changing its state is taken.
+alter table claim disable trigger claim_relation_listed;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into claim (id, brain_id, kind, section_code, short, body, origin, about_id, to_id, relation) values
+  ('00000000-0000-0000-0000-0000000e5502', '00000000-0000-0000-0000-00000000000a', 'relation', 'B', 'x', 'x', 'hand',
+   '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000e5501', 'funds');
+select set_config('hq.all_brains', 'off', true) as _;
+alter table claim enable trigger claim_relation_listed;
+select pg_temp.same('p653 a stored link with an older word is never refused for a change of something else, only for a change of its word',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update claim set state = 'superseded', retired_reason = 'Örnek' where id = '00000000-0000-0000-0000-0000000e5502'$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update claim set relation = 'bids_with' where id = '00000000-0000-0000-0000-0000000e5502'$q$) || ' ' ||
+  (select case when count(*) = 3 then 'x: ok' else 'x: ' || count(*) || ' triggers' end from pg_trigger
+    where tgname in ('claim_relation_listed', 'relation_kind_fixed', 'thing_made_by_rule') and tgenabled = 'O'),
+  'x: ok x: ok x: ok');
+select set_config('hq.all_brains', 'on', true) as _;
+insert into thing_type (pack, key, label, plural, area, base) values ('ornekpaket', 'ornek_tur', 'Örnek', 'Örnekler', 'B', 'org');
+insert into relation_kind (pack, key, label, words) values ('ornekpaket', 'runs on', 'üzerinde çalışır', array['ornek runs on']),
+  ('ornekpaket', 'ornek_bag', 'Örnek bağ', array['ornek bag']);
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p654 a pack change never takes a Brain''s link words from under it; a link prefers the shared word to a Brain''s own',
+  pg_temp.must_fail('x', 'HQ003', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update brain set pack = 'ornekpaket' where id = '00000000-0000-0000-0000-00000000000a'$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000b',
+    $q$update brain set pack = 'ornekpaket' where id = '00000000-0000-0000-0000-00000000000b'$q$) || ' ' ||
+  (select case when prosrc like '%order by r.brain_id is null desc%' then 'x: ok' else 'x: no order' end from pg_proc where proname = 'claim_relation_listed'),
+  'x: ok x: ok x: ok');
+rollback to savepoint probe_links;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -4345,7 +4505,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, job_note, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, job_note, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -4375,7 +4535,7 @@ select pg_temp.same('p79 nothing announces steps on a channel',
 select pg_temp.same('p80 every key that holds two rows in one Brain is in place',
   (select string_agg(conname, ', ' order by conname) from pg_constraint
     where connamespace = 'public'::regnamespace and contype = 'f' and (conname like '%same_brain' or conname = 'claim_passage_of_record')),
-  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, change_set_instruction_same_brain, change_set_line_claim_same_brain, change_set_line_new_claim_same_brain, change_set_line_set_same_brain, change_set_new_record_same_brain, change_set_record_same_brain, change_set_task_same_brain, claim_about_same_brain, claim_act_claim_same_brain, claim_act_from_same_brain, claim_act_to_same_brain, claim_act_undo_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, gold_case_claim_same_brain, gold_case_passage_same_brain, gold_case_record_same_brain, grade_grader_task_same_brain, grade_output_same_brain, grade_report_same_brain, grade_task_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, job_note_task_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, measure_result_compared_same_brain, measure_result_exam_run_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, record_removed_by_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_listed_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain, upload_replaces_same_brain');
+  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, change_set_instruction_same_brain, change_set_line_claim_same_brain, change_set_line_new_claim_same_brain, change_set_line_set_same_brain, change_set_new_record_same_brain, change_set_record_same_brain, change_set_task_same_brain, claim_about_same_brain, claim_act_claim_same_brain, claim_act_from_same_brain, claim_act_to_same_brain, claim_act_undo_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, gold_case_claim_same_brain, gold_case_passage_same_brain, gold_case_record_same_brain, grade_grader_task_same_brain, grade_output_same_brain, grade_report_same_brain, grade_task_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, job_note_task_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, measure_result_compared_same_brain, measure_result_exam_run_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, record_removed_by_same_brain, record_same_text_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_listed_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain, upload_replaces_same_brain');
 select pg_temp.same('p81 every rule that lets a share link read knowledge asks for its Brain and for level 2 or lower',
   (select string_agg(tablename, ', ' order by tablename) from pg_policies
     where schemaname = 'public' and roles = array['hq_share'::name] and cmd = 'SELECT'
