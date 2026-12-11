@@ -1,0 +1,241 @@
+// Contract list 7 on Bugün and the band (WL7.1): "Dünden beri", "Önerilen", a clash card's two sides, a cap card's
+// dollars, and today's spend at the strip's right. fetch answers with invented replies (Örnek names), each parsed
+// through the contract's own shapes. A person who may not see money sees none of it.
+
+import {
+  monthReply,
+  queueLine,
+  queueReply,
+  sinceYesterdayReply,
+  suggestionsReply,
+} from "@hq/contracts";
+import { screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import * as sample from "../test/fixtures.js";
+import { headingIs, open, type Replies, signedIn } from "../test/open.js";
+import { capDollars } from "../waiting/DecideForm.js";
+import { costLine, newsTime } from "./TodayNews.js";
+
+const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const LOJ = { slug: "ornek-lojistik", name: "Örnek Lojistik" };
+const now = Date.now();
+const ago = (minutes: number) =>
+  new Date(now - minutes * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
+const QUEUE = "GET /api/queue?state=open&limit=50";
+const SINCE = "GET /api/live/since-yesterday";
+const SUGGEST = "GET /api/suggestions";
+
+const line = (n: number, rest: object = {}) =>
+  queueLine.parse({
+    id: guid(1000 + n),
+    kind: "approve",
+    title: `Örnek iş ${n}`,
+    state: "open",
+    created_at: ago(n),
+    brain: LOJ,
+    points_at: { type: "record", id: guid(5000 + n) },
+    ...rest,
+  });
+const queue = (items: unknown[]) =>
+  [200, queueReply.parse({ items, next: null, next_id: null })] as const;
+
+const since = sinceYesterdayReply.parse({
+  from: ago(60 * 30),
+  brains: [
+    {
+      brain: { id: guid(1), ...LOJ },
+      lines: 12,
+      kinds: { step: 10, decision: 2 },
+      newest: [
+        {
+          at: ago(5),
+          kind: "decision",
+          act: "approve",
+          person: { id: guid(9), name: "Örnek Kurucu" },
+          worker: null,
+          target: "Örnek Lojistik teslim süresi",
+          result: "ok",
+        },
+      ],
+    },
+    {
+      brain: null,
+      lines: 1,
+      kinds: { night: 1 },
+      newest: [
+        {
+          at: ago(10),
+          kind: "night",
+          act: "care",
+          person: null,
+          worker: "bakim",
+          target: null,
+          result: "ok",
+        },
+      ],
+    },
+  ],
+});
+
+const suggestions = suggestionsReply.parse({
+  lines: [
+    {
+      kind: "round",
+      brain: { id: guid(2), slug: "ornek-sigorta", name: "Örnek Sigorta" },
+      title: "Araştırma turu (standart)",
+      depth: "standard",
+      open_questions: 7,
+      fields: null,
+      files: null,
+      cost_usd: 12,
+      cost_kind: "at_most",
+    },
+    {
+      kind: "reread",
+      brain: { id: guid(1), ...LOJ },
+      title: "14 dosyayı yeniden oku",
+      depth: null,
+      open_questions: 0,
+      fields: null,
+      files: 14,
+      cost_usd: 0.9,
+      cost_kind: "about",
+    },
+  ],
+});
+
+const replies = (more: Replies = {}): Replies => ({
+  ...signedIn,
+  "GET /api/month": [200, monthReply.parse({ ...sample.month, today_usd: 3.2 })],
+  [QUEUE]: queue([]),
+  [SINCE]: [200, since],
+  [SUGGEST]: [200, suggestions],
+  ...more,
+});
+
+describe("Bugün, contract list 7", () => {
+  it("Dünden beri: one line per Brain with its newest sentence, its count, and a press to its Geçmiş", async () => {
+    open("/today", replies());
+    const list = await screen.findByRole("list", { name: "Dünden beri" });
+    const rows = within(list).getAllByRole("link");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain("Örnek Lojistik");
+    expect(rows[0]?.textContent).toContain("Karar verildi: Örnek Lojistik teslim süresi");
+    expect(rows[0]?.textContent).toContain("12 satır");
+    expect(rows[0]?.getAttribute("href")).toBe("/brains/ornek-lojistik/live");
+    // The house's own lines open the HQ's Geçmiş.
+    expect(rows[1]?.textContent).toContain("HQ");
+    expect(rows[1]?.getAttribute("href")).toBe("/live");
+  });
+
+  it("Önerilen: each card its Brain, cost and one button; nothing is asked to start by the page", async () => {
+    const { calls, user } = open("/today", replies());
+    const list = await screen.findByRole("list", { name: "Önerilen" });
+    const round = within(list).getByText("Araştırma turu (standart)").closest("li") as HTMLElement;
+    expect(within(round).getByText("en fazla 12 $")).toBeTruthy();
+    expect(within(round).getByText("7 açık soru")).toBeTruthy();
+    const reread = within(list).getByText("14 dosyayı yeniden oku").closest("li") as HTMLElement;
+    expect(within(reread).getByText("yaklaşık 0,90 $")).toBeTruthy();
+    expect(within(reread).getByRole("link", { name: "Beyni aç" }).getAttribute("href")).toBe(
+      "/brains/ornek-lojistik",
+    );
+    // The press opens the İş ver window; it posts nothing.
+    await user.click(within(round).getByRole("button", { name: "Başlat" }));
+    await screen.findByRole("dialog");
+    expect(calls.some((c) => c.call.startsWith("POST"))).toBe(false);
+  });
+
+  it("a clash card shows its two sides, the words and the source of each", async () => {
+    const clash = line(3, {
+      kind: "clash",
+      points_at: { type: "claim", id: guid(5003) },
+      sides: [
+        {
+          body: "Teslim süresi 72 saat.",
+          source: "Örnek Ek protokol 1",
+          at: "2026-12-10T09:00:00Z",
+        },
+        { body: "Teslim süresi 48 saat.", source: null, at: "2026-11-02T09:00:00Z" },
+      ],
+    });
+    open("/today", replies({ [QUEUE]: queue([clash]) }));
+    const sides = await waitFor(() => {
+      const el = document.querySelector("[data-clash-sides]");
+      if (!el) throw new Error("no sides yet");
+      return el as HTMLElement;
+    });
+    expect(within(sides).getByRole("region", { name: "Yeni" }).textContent).toContain(
+      "Teslim süresi 72 saat.",
+    );
+    expect(sides.textContent).toContain("Örnek Ek protokol 1 · 10.12.2026");
+    expect(within(sides).getByRole("region", { name: "Eski" }).textContent).toContain(
+      "Kaynak yok · 02.11.2026",
+    );
+  });
+
+  it("a cap card says the cap and the spend in dollars", async () => {
+    const spend = line(4, {
+      kind: "spend",
+      points_at: null,
+      cap: { cap: "job", raisable: true, waiting: 1, cap_usd: 12, spent_usd: 9.4 },
+    });
+    open("/today", replies({ [QUEUE]: queue([spend]) }));
+    expect(await screen.findByText("12 $ sınır · 9,40 $ harcandı")).toBeTruthy();
+  });
+
+  it("the strip says what today cost, at the HQ", async () => {
+    open("/today", replies());
+    await waitFor(() =>
+      expect(document.querySelector("[data-today-spend]")?.textContent).toBe("Bugün 3,20 $"),
+    );
+  });
+
+  it("a person who may not see money sees no dollars: no spend, no cap dollars, no Önerilen", async () => {
+    const spend = line(4, {
+      kind: "spend",
+      points_at: null,
+      cap: { cap: "job", raisable: true, waiting: 1, cap_usd: null, spent_usd: null },
+    });
+    open(
+      "/today",
+      replies({
+        "GET /api/me": [200, { ...sample.me, person: { ...sample.me.person, role: "guest" } }],
+        "GET /api/month": [200, monthReply.parse({ ...sample.month, today_usd: null })],
+        [QUEUE]: queue([spend]),
+        [SUGGEST]: [403, { error: "not_allowed" }],
+      }),
+    );
+    await headingIs("Bugün");
+    await screen.findByRole("list", { name: "Dünden beri" });
+    await new Promise((done) => setTimeout(done, 200));
+    expect(document.querySelector("[data-today-spend]")).toBeNull();
+    expect(document.querySelector("[data-cap-dollars]")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Önerilen" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/\d \$/);
+  });
+});
+
+describe("the words of list 7", () => {
+  it("cost: 'en fazla' for a cap, 'yaklaşık' for a guess, nothing when unknown", () => {
+    const base = suggestions.lines[0] as (typeof suggestions.lines)[number];
+    expect(costLine(base)).toBe("en fazla 12 $");
+    expect(costLine({ ...base, cost_usd: 0.9, cost_kind: "about" })).toBe("yaklaşık 0,90 $");
+    expect(costLine({ ...base, cost_usd: null, cost_kind: null })).toBeNull();
+  });
+
+  it("cap dollars: both, the cap alone, or nothing", () => {
+    const cap = { raisable: true, waiting: 1 };
+    expect(capDollars({ ...cap, cap_usd: 12, spent_usd: 9.4 })).toBe(
+      "12 $ sınır · 9,40 $ harcandı",
+    );
+    expect(capDollars({ ...cap, cap_usd: 12, spent_usd: null })).toBe("12 $ sınır");
+    expect(capDollars({ ...cap, cap_usd: null, spent_usd: null })).toBeNull();
+    expect(capDollars(cap)).toBeNull();
+  });
+
+  it("time: hh:mm today, 'dün hh:mm' yesterday", () => {
+    const today = new Date(2026, 11, 11, 15, 0);
+    expect(newsTime(new Date(2026, 11, 11, 9, 5).toISOString(), today)).toBe("09:05");
+    expect(newsTime(new Date(2026, 11, 10, 18, 40).toISOString(), today)).toBe("dün 18:40");
+  });
+});

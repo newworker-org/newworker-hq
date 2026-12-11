@@ -42,3 +42,11 @@ export function cap(usd: number): string {
   const cents = fixed(usd, 2);
   return cents.endsWith(".00") ? `$${cents.slice(0, -3)}` : `$${cents}`;
 }
+
+/** Dollars as Turkish writes them on the screen: "400 $", "12,50 $", "1.200 $". Rounded like spent. */
+export function dollars(usd: number): string {
+  const cents = fixed(usd, 2);
+  const [whole = "0", tail = "00"] = cents.split(".");
+  const w = Number(whole).toLocaleString("tr-TR");
+  return tail === "00" ? `${w} $` : `${w},${tail} $`;
+}

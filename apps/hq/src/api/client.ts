@@ -85,10 +85,12 @@ import {
   rulesReply,
   seenReply,
   signOutReply,
+  sinceYesterdayReply,
   slug as slugShape,
   startersReply,
   stepsReply,
   storageReply,
+  suggestionsReply,
   taskStarted,
   teamJobsReply,
   teamsReply,
@@ -275,6 +277,10 @@ export const api = {
   live: (after: string | null) =>
     ask(liveReply, after !== null && LIVE_CURSOR.test(after) ? `/live?after=${after}` : "/live"),
   month: () => ask(monthReply, "/month"),
+  // Contract list 7, line 1: "Dünden beri", per Brain the Geçmiş lines since yesterday 00:00 Istanbul. No money.
+  sinceYesterday: () => ask(sinceYesterdayReply, "/live/since-yesterday"),
+  // Contract list 7, line 2: "Önerilen", the next jobs and their cost. Founders and engineers only (403 otherwise).
+  suggestions: () => ask(suggestionsReply, "/suggestions"),
   // Research rounds (C5): start one, and read the newest twenty.
   startResearch: async (slug: string, body: StartResearch) => {
     if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
