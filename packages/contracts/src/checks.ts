@@ -274,6 +274,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
     // 0022. mirrored by record.summary: one line of 240 characters at most
     "CHECK ((char_length(summary) <= 240))",
+    // 0054: a page never repeats itself.
+    "CHECK ((same_text_as <> id))",
     // 0023. a removed file has both its time and its change set, or neither
     "CHECK (((removed_at IS NULL) = (removed_by IS NULL)))",
   ],
