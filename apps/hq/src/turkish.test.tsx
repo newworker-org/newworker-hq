@@ -95,6 +95,7 @@ describe("the screens", () => {
     const { user } = open("/brains?yeni=1", { ...signedIn, "POST /api/brains": [500, "no"] });
     const dialog = within(await screen.findByRole("dialog"));
     noEnglish("/brains?yeni=1");
+    await user.click(dialog.getByText("Sektör Beyni"));
     await user.type(dialog.getByRole("textbox", { name: "Ad" }), "Örnek Sigorta");
     await user.click(dialog.getByRole("button", { name: "Oluştur" }));
     await dialog.findByRole("alert");

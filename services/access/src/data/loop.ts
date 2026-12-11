@@ -7,6 +7,7 @@
 
 import { writeAudit } from "./audit.js";
 import { LockWaitEnded, lockTimedOut, MONTH_LOCK, type MonthWindow, monthSpend } from "./money.js";
+import { teamFree } from "./team-pause.js";
 import { inBrain, type Tx } from "./tx.js";
 
 /** A task whose lease ran out this many times is failed, not taken again (as the record runner does). */
@@ -68,6 +69,7 @@ export async function takeTask(
             or (t.state = 'running' and t.lease_until < now()))
           and exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current')
           and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
+          and ${teamFree("t")}
           and not exists (select 1 from brain b where b.id = t.brain_id and b.life <> 'active')
           and not ($4::boolean and exists (
                 select 1 from brain b where b.id = t.brain_id and b.hold_level3

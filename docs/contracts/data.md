@@ -45,6 +45,7 @@ The tables are in `db/migrations/`. Those files are the contract. This page says
 | Page range | `record_part` | One range of at most 50 pages of a long file, read by its own task and joined into the record's one text (migration 0022) |
 | Count | `tally` | One count of a Brain or of a batch (`facts:live`, `files`, `spot:right` ...). Kept by the database as work lands (migration 0021) |
 | Clash group | `clash_group` | The clashes between one pair of files, decided once (migration 0020) |
+| Member | `member` | A customer's person in their one Brain, as Sahip (`owner`) or Üye (`member`). Removed, never deleted (migration 0052) |
 | Phase tick, move | `phase_event` | A tick on a phase gate, a tick taken back, or a move of a company Brain's phase. Only added (migration 0019) |
 
 ## The engine's words (migration 0006)
@@ -411,6 +412,12 @@ Contract line C6, his yes of 10 Dec 2026, 9:51 PM ("Yes to all six", ledger W30)
 - **An upload job.** A drop had no task above its files: each file's parser task is a first task of its own. The parser tasks cannot go under one parent (`task_one_follow_up` allows one `event` task per parent and worker, and the record service takes a parser task's parent for the file's first parser task). So when the access service makes a new `batch` row (`POST batches`, or the first file of a drop that has none), it writes in the same piece of work one first task: `worker = 'upload'`, `kind = 'upload'` (a new value of `task.kind`), `trigger = 'hand'`, `asked_by` the person, `state = 'done'`, `input = { batch_id }`, `dedupe = 'upload:<batch id>'`. A check holds that an upload task has no parent, no money, is `done` or `stopped` (so the loop never takes it) and names its drop once. Where it stands is read from the drop's counts (`api.md`, "Jobs"). Drops made before 0042 have none. A person's upload jobs are read through `task_upload (asked_by, created_at desc) where kind = 'upload'`. Probes p588, p589.
 - **A job's result.** `task.result_kind` (`batch`, `report`, `output`: `JOB_RESULT_KINDS`) and `task.result_id`, both or neither, only on a first task. The id has no key of its own. Only the access service writes them; the record service's column rights leave them out. An upload task's result is its drop from its first write. A research round's first task, and its close's own task, get `report` and the whole-Brain edition's id when the close queues that edition's grade (`queueCloseGrade`). Other jobs get theirs when their builder writes it; until then null. Probes p590, p591.
 
+
+## A team paused in one Brain (migration 0053, A1.3)
+
+- **`brain.team_pauses`** (jsonb, not null, default `{}`, checked to be an object) holds the teams paused in that Brain ("Duraklat"), by team key (`TEAM_KEY`, as `config/teams.yaml` writes it): `{ "<team>": { first, reason, by, at } }`. `first` is the team's first step when it was paused (pausing again refreshes it), `reason` the one line the person gave (1 to 200 characters), `by` the person's id, `at` when. Resuming takes the key away. It lives on the Brain's own row, like `hold_level3` and `life`, so no new table carries a `brain_id` (p72 and p583 stay as they were) and the same walls hold it as the rest of the row. `hq_app` may update this column only (a column grant). The record service reads `brain` by a list of columns and gets nothing new.
+- **What it holds.** A task is held while a team is paused in the task's Brain whose first step is the worker of the job's first task (`root_id`): research-plan for Araştırma, parser for the Beyin team. Only the first step: a worker that is a later step of several teams (checker, grader) also starts jobs of its own, and those are no one team's. The function `team_held(brain, root)` answers it for the record service (security definer, so it needs no right on a research job's first task); `team_paused(brain, root)` answers the same for the access service with its own rights (security invoker, so the walls of a session hold). A task of another Brain answers no. To the planner each is one filter, so a take's plan stays as it was. The loop's take, the funding of follow-ups, the house check (a paused team's queued steps keep nothing up; one already running does) and the record service's take all read it beside `worker_switch`. A step already running finishes; its follow-ups are made and wait. Other Brains go on. The old one-agent switch (`worker_switch`) stays for engineers, with no screen; either holds a task.
+- **What it says.** The loop's paused note (`run_step` note, reason `paused`) is written on the oldest due task of each paused team in its Brain, so a job's `why` reads `paused`. Each change writes one audit line, `team.pause` (with the team and the reason) or `team.resume` (with the team), object `brain:<id>`.
 ## The danger zone and the erase (migration 0041; sitting 3, task S3-16)
 
 The owner's yes: contract lines 19 and 20 of 10 Dec 2026. Ruling P43 sets the waits.
@@ -569,6 +576,7 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `house_beat` (0036) | reads and writes the `reader` row only | reads both rows, writes the `loop` row only |
 | `alarm` (0036) | nothing | reads, opens, sees again and closes alarms. A closed alarm never changes; none is deleted |
 | `worker_switch`, `worker_card` | reads the switch and the `current` card of its own two workers, so it can honour a pause. Not who wrote a card. Changes neither | everything |
+| `brain.team_pauses` (0053) | nothing. Its take asks `team_held(brain_id, root_id)` (yes or no, read as the owner) | reads, pauses (adds or refreshes a key), resumes (takes the key away) |
 | `queue_item` | adds `sort` items that are open and undecided, for the Brain it named or for none. An item may name a record of that Brain, and no claim | everything |
 | share links | nothing | reads and writes; makes the code's hash and the link's report; extends a link only through `share_extend()`, and has update on `revoked_at`, `sections`, `allow_flags`, `allow_answers` and `report_id` only: never `expires_at`, `tries`, `locked_at`, the hashes, `brain_id`, `id` or the creation (a guest reads and counts only through the share functions) |
 | `model_batch` (0048) | nothing. It cannot read it | reads, adds and moves a request to its end. Never deletes. Only the money wrapper writes it |
@@ -646,6 +654,7 @@ set local role hq_app;                                -- or hq_ingest, or hq_sha
 select set_config('hq.brain', $1, true);              -- the Brain's id. hq_app and hq_ingest
 select set_config('hq.share_token_sha256', $1, true); -- the SHA-256 of the link's token, never the token. hq_share
 select set_config('hq.share_code_sha256', $1, true);  -- the SHA-256 of the code the visitor typed. hq_share, since 0017
+select set_config('hq.session', $1, true);            -- a customer's sign-in session, first, before any Brain. hq_app, since 0052
 -- the work
 commit;
 ```
@@ -670,6 +679,22 @@ No other account gains anything from saying it. Three things to know about the o
 - **Dumps.** The owner makes them, with `pg_dump --enable-row-security` and `hq.all_brains` switched on for that connection. A plain `pg_dump` is refused. With row security enabled and the setting left out, the dump holds no knowledge and does not say so. The dump job itself is phase 7.
 - **Restores.** Restore the whole dump into an empty database, as the owner. Loading only the rows into a database that is already migrated is refused by PostgreSQL. Make the `vector` extension first, as the server's own account (the owner cannot, and the dump's own line then passes). Then run `pnpm db:logins`: the line that stops temporary tables is kept with the database, not with its tables, so a restored database comes back without it, and the script says it again.
 - **Erasing.** The rights `hq_maint` can read and delete rows of the knowledge tables (the sealed list above), and write a line to `audit`. Erasing a conversation means erasing its marks and undos, then its answers (their choices go with them), then the conversation, because of the keys. Erasing a whole Brain is possible since 0041: see "The danger zone and the erase".
+
+## Who belongs to which Brain (migration 0052; contract list 1, lines 30 and 38)
+
+A customer's people reach their own Brain and no other. The Brain comes from the members table, never from the address.
+
+- **`person.role`** gains `customer`: a customer's person. Not one of us: no money (`seesMoney`), and never through our door (`mayEnter`); their own door is C2.
+- **`member`**: `brain_id` (a company Brain), `person_id` (a `customer`), `role` (`owner` Sahip, `member` Üye: `MEMBER_ROLES`), `added_by`, `added_at`, `removed_at` and `removed_by` (both or neither). One open row per person: one e-mail, one Brain. A removal stays; a membership keeps its Brain and its person. A removal ends every session of that person in the same statement, whoever removes them. The erase of a Brain takes its members.
+- **`hq.session`**: a customer's work names its sign-in session (`session`, 0002) with `set_config('hq.session', $1, true)` at the start of the transaction. From then on, in that transaction:
+  - `member_brain()` is the Brain of that session's open membership: the session open and not past its end by the database's clock, its person a `customer` not switched off, the membership not removed. Anything else gives none, and a value that is not a session id counts as named and gives none.
+  - `current_brain()` gives `hq.brain` only when it is that Brain. Every knowledge rule asks it, so another Brain named reads and writes nothing.
+  - Every table with `brain_id`, and `brain` by its id, has a restrictive rule for `hq_app` (`<table>_member_wall`): only that Brain's rows, read or written. `share_link` and `share_open` give nothing. `person` gives the asker and the people of their Brain; `session` the asker's own; `audit` nothing to read. A session adds no member, person, session or Brain, changes no member or person, and extends no link (`share_extend`).
+- **Not sealed by `hq.brain`, on purpose.** `member` names the Brain, so it is read before a Brain is named. Its rules hold `hq_app`; the owner is not held (`member_brain()` reads it as its owner). `person`, `session` and `audit` stay unsealed; their new rules act only when a session is named.
+- **In the access service** (`data/tx.ts`): `createData(memberPool(pool, sessionId))` is a customer's whole reach. Each piece of work names the session first, takes the Brain from `member_brain()`, does no work when there is none (`NoMembership`), and refuses any other Brain before it names it (`NotYourBrain`).
+  - A row a session writes may point only at a row of its own Brain: every key of one column to a table with a Brain (`task.parent_id`, `queue_item.claim_id`, `worker_beat.task_id` …) has a rule `<table>_<column>_member_ref` asking `member_owns()`, because the database checks such a key as the owner, past every rule.
+  - The house's tables give nothing: `model_batch`, `worker_beat`, `budget`, `model_route`, `model_price`, `spend_kept`, `alarm`, `house_beat`. `worker_card` and `worker_switch` are read only. The Brain's own row is read only; an audit line names the asker; a session may only end its own sessions. A Brain archived or to be deleted names no Brain to its members.
+- **What it does not stop:** a statement that never names the session (the service's own rule above), and the settings anyone may read (`section`, `question`, `thing_type`). Sahip and Üye are the same to the database. Probes p621 to p638.
 
 ## Changing this contract
 

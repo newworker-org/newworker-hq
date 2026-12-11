@@ -52,11 +52,16 @@ function cookieOptions(settings: Settings) {
 }
 
 /**
- * Who may come in: a person who is not switched off and is not a guest (docs/contracts/api.md:
- * a guest reads only through a share link).
+ * Who may come in through our door: a person who is not switched off, not a guest (docs/contracts/api.md:
+ * a guest reads only through a share link) and not a customer's person (0052: their own door is C2).
  */
 export function mayEnter(person: Person | null): person is Person {
-  return person !== null && person.disabled_at === null && person.role !== "guest";
+  return (
+    person !== null &&
+    person.disabled_at === null &&
+    person.role !== "guest" &&
+    person.role !== "customer"
+  );
 }
 
 const refuse = (c: Context, status: 401 | 403, error: "not_signed_in" | "not_on_the_list") =>

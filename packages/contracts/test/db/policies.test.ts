@@ -80,6 +80,7 @@ describe("what the row rules say, against values.ts", () => {
         `${table}_app {hq_app}`,
         `${table}_maint {hq_maint}`,
         `${table}_maint_erase {hq_maint}`,
+        `${table}_member_wall {hq_app}`, // 0052: a customer's session reads and writes only its own Brain
         `${table}_owner {${owner}}`,
       ]);
     }
@@ -94,6 +95,7 @@ describe("what the row rules say, against values.ts", () => {
       "record_seen_app {hq_app}",
       "record_seen_maint {hq_maint}",
       "record_seen_maint_erase {hq_maint}",
+      "record_seen_member_wall {hq_app}", // 0052
       `record_seen_owner {${owner}}`,
     ]);
     const kinds = (
@@ -105,6 +107,7 @@ describe("what the row rules say, against values.ts", () => {
       "record_seen_app SELECT",
       "record_seen_maint SELECT",
       "record_seen_maint_erase DELETE",
+      "record_seen_member_wall ALL",
       "record_seen_owner ALL",
     ]);
     const grants = (
@@ -138,6 +141,7 @@ describe("what the row rules say, against values.ts", () => {
         `${table}_app {hq_app}`,
         `${table}_maint {hq_maint}`,
         `${table}_maint_erase {hq_maint}`,
+        `${table}_member_wall {hq_app}`, // 0052: a customer's session reads and writes only its own Brain
         `${table}_owner {${owner}}`,
       ]);
       const grants = (

@@ -6,12 +6,16 @@ import {
   agentCardReply,
   answerReply,
   apiError,
+  archiveReply,
   type askBody,
   askReply,
   batchesReply,
   batchRead,
   batchReply,
   brainReply,
+  type brainSectionBody,
+  brainSectionReply,
+  brainSectionsReply,
   brainsReply,
   brainTeamsReply,
   cardReply,
@@ -40,6 +44,8 @@ import {
   jobRetryReply,
   jobsReply,
   LIVE_CURSOR,
+  type liftBody,
+  liftReply,
   type linkBody,
   linkReply,
   liveReply,
@@ -54,6 +60,7 @@ import {
   type newBrain,
   newBrainReply,
   OPAQUE_CURSOR,
+  packageReply,
   partReply,
   partsMissing,
   phaseReply,
@@ -130,7 +137,7 @@ export async function ask<T>(
   shape: z.ZodType<T>,
   path: string,
   send?: {
-    method: "POST" | "PUT";
+    method: "POST" | "PUT" | "PATCH";
     body?: unknown;
     form?: FormData;
     /** The raw bytes of a part: fetch sets the Content-Length from the blob. */
@@ -325,6 +332,38 @@ export const api = {
   storage: async (slug: string) => {
     brainSlug(slug);
     return ask(storageReply, `/brains/${slug}/storage`);
+  },
+  // A Brain's own sections (api.md, "A Brain's sections"; 0039): read, change one, take one back to the kind's.
+  sections: async (slug: string) => {
+    brainSlug(slug);
+    return ask(brainSectionsReply, `/brains/${slug}/sections`);
+  },
+  setSection: async (slug: string, code: string, body: z.input<typeof brainSectionBody>) => {
+    brainSlug(slug);
+    return ask(brainSectionReply, `/brains/${slug}/sections/${sectionCode(code)}`, {
+      method: "PATCH",
+      body,
+    });
+  },
+  resetSection: async (slug: string, code: string) => {
+    brainSlug(slug);
+    return ask(brainSectionReply, `/brains/${slug}/sections/${sectionCode(code)}/reset`, {
+      method: "POST",
+    });
+  },
+  // A Brain's life (api.md, "Archive a Brain (C12)"; 0037): Duraklat, Sürdür, Arşivle, Arşivden çıkar.
+  life: async (slug: string, move: "pause" | "resume" | "archive" | "unarchive") => {
+    brainSlug(slug);
+    return ask(archiveReply, `/brains/${slug}/${move}`, { method: "POST" });
+  },
+  // A Brain's package and this month's lifts (api.md, "A Brain's package"; 0038). A lift is for founders only.
+  package: async (slug: string) => {
+    brainSlug(slug);
+    return ask(packageReply, `/brains/${slug}/package`);
+  },
+  lift: async (slug: string, body: z.input<typeof liftBody>) => {
+    brainSlug(slug);
+    return ask(liftReply, `/brains/${slug}/package/lifts`, { method: "POST", body });
   },
   // Reports (C4) and the Brain's groups. `key` is empty for the whole Brain.
   reports: async (slug: string, scope: "brain" | "group" | "thing", key = "") => {
@@ -630,6 +669,12 @@ export const api = {
 /** A slug without the contract's shape names no Brain, and is never put in an address. */
 export function brainSlug(slug: string): void {
   if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
+}
+
+/** A section letter goes into an address only when it is one capital. */
+function sectionCode(code: string): string {
+  if (!/^[A-Z]$/.test(code)) throw new ApiFailure("not_found", null);
+  return code;
 }
 
 /** A cursor goes into an address only when it has the shape of one the service sends. */

@@ -13,6 +13,7 @@ import type {
   BrainIdentity,
   BrainState,
   ClaimActBody,
+  MemberRole,
   Person,
   PersonRole,
   Phase,
@@ -200,9 +201,11 @@ import {
   timeLifted,
 } from "./passages.js";
 import {
+  addMember,
   addPerson,
   endSession,
   personByEmail,
+  removeMember,
   sessionPerson,
   startSession,
   switchOffPerson,
@@ -287,6 +290,7 @@ import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
 import { loopStatus } from "./status.js";
 import { roomFor, storageUsed } from "./storage.js";
 import { setPaused, workerKnown } from "./switches.js";
+import { pausesOfBrain, pauseTeam, resumeTeam } from "./team-pause.js";
 import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
 import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work, workAgain } from "./tx.js";
@@ -512,6 +516,35 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           });
         }
         return result;
+      }),
+
+    /** 0052: a customer's person joins one company Brain. Our side only; a customer's session is refused. */
+    addMember: (input: {
+      brainId: string;
+      personId: string;
+      role: MemberRole;
+      addedBy: string | null;
+      now: Date;
+    }) =>
+      work(pool, async (tx) => {
+        const added = await addMember(tx, input);
+        await writeAudit(tx, input.addedBy, "member.add", `member:${added.id}`, {
+          brain_id: added.brain_id,
+          role: added.role,
+        });
+        return added;
+      }),
+
+    /** 0052: a person leaves their Brain and loses every session at once. */
+    removeMember: (input: { personId: string; removedBy: string; now: Date }) =>
+      work(pool, async (tx) => {
+        const removed = await removeMember(tx, input);
+        if (removed) {
+          await writeAudit(tx, input.removedBy, "member.remove", `member:${removed.id}`, {
+            brain_id: removed.brain_id,
+          });
+        }
+        return removed;
       }),
 
     startSession: (input: NewSession) => work(pool, (tx) => startSession(tx, input)),
@@ -1019,6 +1052,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
             brain: { slug: brain.slug, kind: brain.kind },
             open: await openJobsOfBrain(tx, brain.id),
             stats: await jobStatsOfBrain(tx, brain.id),
+            paused: await pausesOfBrain(tx, brain.id),
           };
         }),
       /** A2-R2: one team's jobs in one Brain, newest first. Null: no such Brain. */
@@ -1046,6 +1080,27 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         workAgain(pool, (tx) => setPaused(tx, worker, paused, personId)),
       /** True when the worker has a card. */
       known: (worker: string) => work(pool, (tx) => workerKnown(tx, worker)),
+    },
+
+    // ---------- Duraklat per team per Brain (src/data/team-pause.ts; A1.3, migration 0053) ----------
+    teamPause: {
+      /** POST /api/brains/:slug/teams/:team/pause. Null: no Brain of that slug. */
+      pause: (
+        slug: string,
+        input: { team: string; firstWorker: string; reason: string; personId: string },
+      ) =>
+        workAgain(pool, async (tx) => {
+          const brain = await brainBySlug(tx, slug);
+          if (!brain) return null;
+          return pauseTeam(tx, { ...input, brainId: brain.id });
+        }),
+      /** POST /api/brains/:slug/teams/:team/resume. Null: no Brain of that slug; false: it was not paused. */
+      resume: (slug: string, input: { team: string; personId: string }) =>
+        workAgain(pool, async (tx) => {
+          const brain = await brainBySlug(tx, slug);
+          if (!brain) return null;
+          return resumeTeam(tx, { ...input, brainId: brain.id });
+        }),
     },
 
     // ---------- archive a Brain (src/data/archive.ts; api.md C12) ----------
@@ -1382,6 +1437,21 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           const r = rows[0];
           if (r) due.push({ id: r.id, worker, brainId: r.brainId });
         }
+        // A1.3: for each team paused in a Brain (at most 50), its oldest due task there, so the screen can say
+        // "Duraklatıldı" and a job's why reads "paused".
+        const held = await tx.query<{ id: string; worker: string; brainId: string }>(
+          `select x.id::text, x.worker, x.brain_id::text as "brainId"
+             from (select b.id as brain_id, e.value ->> 'first' as first_worker
+                     from brain b cross join lateral jsonb_each(b.team_pauses) e
+                    where b.life = 'active' and b.team_pauses <> '{}'::jsonb
+                    order by e.value ->> 'at' limit 50) p
+             cross join lateral (
+               select t.id, t.worker, t.brain_id from task t join task r on r.id = t.root_id
+                where t.brain_id = p.brain_id and r.worker = p.first_worker
+                  and t.state = 'queued' and t.wake_at <= now()
+                order by t.wake_at limit 1) x`,
+        );
+        due.push(...held);
         return due;
       }),
     keepLease: (task: { id: string; attempts: number }, seconds: number) =>

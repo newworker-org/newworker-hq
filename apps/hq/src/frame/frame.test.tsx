@@ -87,7 +87,7 @@ describe("the tabs follow the scope", () => {
   it("our own Brain is a Brain like any other: HQ / newworker, and its own Bugün, Harita, Raporlar", async () => {
     const { user, router } = open(OWN, replies);
     await headingIs("Örnek Şirket");
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Ayarlar"]);
     expect(banner().getByRole("link", { name: "Harita" }).getAttribute("aria-current")).toBe(
       "page",
     );
@@ -118,7 +118,7 @@ describe("the tabs follow the scope", () => {
     await user.click(banner().getByRole("link", { name: "Bugün" }));
     await headingIs("Sizi bekleyen iş yok.");
     expect(router.state.location.pathname).toBe(`${OWN}/today`);
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Ayarlar"]);
     await user.click(banner().getByRole("link", { name: "Harita" }));
     await headingIs("Örnek Şirket");
     await user.click(banner().getByRole("link", { name: "HQ" }));
@@ -179,7 +179,7 @@ describe("the tabs follow the scope", () => {
   it("a customer's Brain in Biz: Bugün, Harita, Raporlar, Ekipler; in Onlar: Bugün, Beyin, Ekipler", async () => {
     const { user, router } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Ayarlar"]);
     expect(banner().getByRole("button", { name: "Biz" }).getAttribute("aria-pressed")).toBe("true");
     expect(bar().querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
     expect(screen.getByRole("button", { name: /Beyin seç/ })).toBeTruthy();
@@ -203,7 +203,7 @@ describe("the tabs follow the scope", () => {
     // Back to Biz, where the Brain's Bugün is the same place: the bar stays on it.
     await user.click(banner().getByRole("button", { name: "Biz" }));
     expect(router.state.location.pathname).toBe("/brains/ornek-tekstil/today");
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Ayarlar"]);
   });
 
   it("the phase word of P3 does not read as a loading message, and P0 is Aday", async () => {
@@ -224,7 +224,7 @@ describe("the tabs follow the scope", () => {
   it("a public Brain: Bugün, Harita and Raporlar, the phase, the chip (no link made in this visit: no time left), no copy, no Biz / Onlar, no money", async () => {
     open("/brains/ornek-kimya", replies);
     await headingIs("Örnek Kimya");
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Ayarlar"]);
     const phase = bar().querySelector("[data-phase]") as HTMLElement;
     expect(phase.textContent).toBe("Görüşüldü");
     expect(phase.querySelectorAll("i.border-data-1")).toHaveLength(2);
