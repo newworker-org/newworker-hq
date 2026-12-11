@@ -8,6 +8,10 @@ import { ASKER, factText, makeFact, makePlanted, shapesOf } from "../../src/load
 import { nodePool } from "../../src/platform/node.js";
 import { ACCESS_URL, unique } from "./support.js";
 
+// Twenty searches in one test, or a whole question set in two Brains, beside the other files of the run: more than the
+// default 5 s on a loaded runner (CI, 11 Dec, twice). The test fixes no speed; the limit only ends a hung one.
+const LIMIT = 60_000;
+
 describe("the load test measures soundly (L1)", () => {
   const pool = nodePool(ACCESS_URL, () => {});
   const data: LoadTestData = createLoadTestData(pool);
@@ -46,17 +50,21 @@ describe("the load test measures soundly (L1)", () => {
     expect(Array.from({ length: 50 }, (_, i) => makeFact(other, i))).not.toEqual(a);
   });
 
-  it("the asker can get every planted fact for its own question", async () => {
-    // Without moveOutOfP, planted 15 of this seed sits under a thing of area P: level 3, hidden.
-    for (const [i, p] of loaded.planted.entries()) {
-      const got = await data.find(loaded.bigId, ASKER, p.search, o.cutMs);
-      expect(got.over).toBe(false);
-      expect(
-        got.facts.map((f) => f.id),
-        `planted ${i + 1}`,
-      ).toContain(loaded.plantedIds[i]);
-    }
-  });
+  it(
+    "the asker can get every planted fact for its own question",
+    async () => {
+      // Without moveOutOfP, planted 15 of this seed sits under a thing of area P: level 3, hidden.
+      for (const [i, p] of loaded.planted.entries()) {
+        const got = await data.find(loaded.bigId, ASKER, p.search, o.cutMs);
+        expect(got.over).toBe(false);
+        expect(
+          got.facts.map((f) => f.id),
+          `planted ${i + 1}`,
+        ).toContain(loaded.plantedIds[i]);
+      }
+    },
+    LIMIT,
+  );
 
   it("the planted facts exist in the big Brain and in no other", async () => {
     expect(await data.countOf(loaded.bigId, loaded.plantedIds)).toBe(20);
@@ -64,17 +72,21 @@ describe("the load test measures soundly (L1)", () => {
     expect(await data.countFacts(loaded.bigId)).toBe(2020);
   });
 
-  it("the small Brain's search never returns a fact of the big one", async () => {
-    const small = await timeBrain(data, loaded.smallId, loaded.questions, o);
-    expect(small.some((t) => t.ids.length > 0)).toBe(true);
-    const seal = await sealCheck(data, loaded, small);
-    expect(seal).toMatchObject({ smallNotSmall: 0, smallInBig: 0, bigPlantedInSmall: 0 });
-    // The wall is real: asked in the big Brain, the same ids are not "its own" from the small one.
-    const big = await timeBrain(data, loaded.bigId, loaded.questions, o);
-    const bigIds = big.flatMap((t) => t.ids);
-    expect(bigIds.length).toBeGreaterThan(0);
-    expect(await data.countOf(loaded.smallId, bigIds)).toBe(0);
-  });
+  it(
+    "the small Brain's search never returns a fact of the big one",
+    async () => {
+      const small = await timeBrain(data, loaded.smallId, loaded.questions, o);
+      expect(small.some((t) => t.ids.length > 0)).toBe(true);
+      const seal = await sealCheck(data, loaded, small);
+      expect(seal).toMatchObject({ smallNotSmall: 0, smallInBig: 0, bigPlantedInSmall: 0 });
+      // The wall is real: asked in the big Brain, the same ids are not "its own" from the small one.
+      const big = await timeBrain(data, loaded.bigId, loaded.questions, o);
+      const bigIds = big.flatMap((t) => t.ids);
+      expect(bigIds.length).toBeGreaterThan(0);
+      expect(await data.countOf(loaded.smallId, bigIds)).toBe(0);
+    },
+    LIMIT,
+  );
 
   it("the timer reports 'over' on a forced short cut", async () => {
     const q = loaded.questions[0];
