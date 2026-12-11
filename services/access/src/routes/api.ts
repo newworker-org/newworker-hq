@@ -111,6 +111,7 @@ import { packageRoutes } from "./package.js";
 import { privacyRoutes } from "./privacy.js";
 import { queueRoutes } from "./queue.js";
 import { reportRoutes } from "./reports.js";
+import { rulesRoutes } from "./rules.js";
 import { sectionRoutes } from "./sections.js";
 import { shareRoutes } from "./share.js";
 import { sheetRoutes } from "./sheets.js";
@@ -538,6 +539,7 @@ export function apiRoutes(
   api.route("/", jobRoutes(platform, data));
   api.route("/", archiveRoutes(platform, data));
   api.route("/", packageRoutes(platform, data));
+  api.route("/", rulesRoutes(platform, data));
 
   // ---------- Phase 2: Ask and the frame (api.md; migration 0013) ----------
   // A slug or an id that cannot name a row answers 404, like one that names nothing.

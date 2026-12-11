@@ -226,6 +226,9 @@ const FACE: readonly { path: RegExp; scrub: Scrub }[] = [
   { path: /^\/brains\/([^/]+)\/teams$/, scrub: plain },
   { path: /^\/brains\/([^/]+)\/teams\/([^/]+)\/jobs$/, scrub: jobs },
   { path: /^\/brains\/([^/]+)\/package$/, scrub: pack },
+  // K.1: Kurallar. The route itself gives a customer the customer's read (no Sınırlar, no money, no model name).
+  { path: /^\/rules$/, scrub: plain },
+  { path: /^\/brains\/([^/]+)\/rules$/, scrub: plain },
 ];
 
 const isMemberRole = (v: string): v is MemberRole =>
