@@ -999,11 +999,13 @@ export function findAllSpans(text: string): Found[] {
  * a passage's `pii`; the mask passes Infinity, because a value left unmasked leaves the machine.
  * `passes` is for tests: how many passes before the whole text is one value.
  */
-/** An id written as a UUID: 8-4-4-4-12 hex digits, no hex digit touching either end. The digit
+/** An id written as a UUID: 8-4-4-4-12 hex digits with a version digit 1 to 8 and a variant
+ * digit 8, 9, a or b (what gen_random_uuid() makes), no hex digit touching either end. The markers
+ * matter: a card written 4-4-4-4 fits a plain 8-4-4-4-12 shape, and must stay found. The digit
  * groups inside it can pass a card or T.C. check by chance (about 1 in 1,500 random ids), so
  * nothing inside one is a personal value. */
 const UUID =
-  /(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}(?![0-9A-Fa-f])/gu;
+  /(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[1-8][0-9A-Fa-f]{3}-[89ABab][0-9A-Fa-f]{3}-[0-9A-Fa-f]{12}(?![0-9A-Fa-f])/gu;
 
 export function findIdentifiers(text: string, limit = MAX_SPANS, passes = MAX_PASSES): Found[] {
   // Values that touch are found too: see "Values that touch" above.

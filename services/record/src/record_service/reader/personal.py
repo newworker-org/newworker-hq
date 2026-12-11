@@ -766,11 +766,13 @@ def _joined(group: list[Span]) -> Span:
     return Span(longest.kind, min(s.start for s in group), max(s.end for s in group))
 
 
-# An id written as a UUID: 8-4-4-4-12 hex digits, no hex digit touching either end. The digit
+# An id written as a UUID: 8-4-4-4-12 hex digits with a version digit 1 to 8 and a variant
+# digit 8, 9, a or b (what gen_random_uuid() makes), no hex digit touching either end. The markers
+# matter: a card written 4-4-4-4 fits a plain 8-4-4-4-12 shape, and must stay found. The digit
 # groups inside it can pass a card or T.C. check by chance (about 1 in 1,500 random ids), so
 # nothing inside one is a personal value.
 _UUID = re.compile(
-    r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}(?![0-9A-Fa-f])"
+    r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[1-8][0-9A-Fa-f]{3}-[89ABab][0-9A-Fa-f]{3}-[0-9A-Fa-f]{12}(?![0-9A-Fa-f])"
 )
 
 
