@@ -31,6 +31,7 @@ const REFUSED: Record<DangerRefusal, [number, string]> = {
   not_found: [404, "not_found"],
   copy_failed: [503, "copy_failed"],
   second_needed: [409, "not_allowed"],
+  price_changed: [409, "not_allowed"],
 };
 
 export function dangerRoutes(platform: Platform, data: Data) {
