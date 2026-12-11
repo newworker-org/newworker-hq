@@ -173,7 +173,9 @@ export async function afterTeamStep(
     });
     if (item === null)
       return { state: "lost", why: "the task is no longer this runner's", followUps: [] };
-    await step(deps, task, card, "gate", `queue_item:${item}`, { ...gate });
+    // The log line names the gate, never its draft: run_step is not sealed (the card's view stays on the item only).
+    const { view: _view, ...logged } = gate;
+    await step(deps, task, card, "gate", `queue_item:${item}`, { ...logged });
     return { state: "person", why: result.handover, followUps: [] };
   }
   return goOn(deps, task, own, card, place, move.onward, result.handover, dryRun);
@@ -227,6 +229,8 @@ function viewOf(
     back_to: place.team.steps
       .slice(0, at + 1)
       .map((s) => ({ id: s.id, label: cutText(s.worker, 80) })),
+    // Düzelt only when a step after the gate reads the edited draft.
+    fix: move.onward.to !== null,
   };
 }
 
@@ -351,7 +355,8 @@ export async function resumeAtGate(
     }
   };
   // The line of the gate itself, if the run that asked died before it was written.
-  await once("gate", { ...kept });
+  const { view: _view, ...logged } = kept;
+  await once("gate", { ...logged });
   if (!kept.onward) {
     const why = "The gate's item does not say where the work goes after it.";
     await step(deps, task, card, "gate_lost", target, {}, "skipped", why);

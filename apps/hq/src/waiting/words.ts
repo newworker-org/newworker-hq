@@ -37,6 +37,8 @@ export const GATE_WORD = {
   note: "Not (o adım bunu okur)",
   rejectNote: "Not (isteğe bağlı)",
   send: "Gönder",
+  tooLong: (n: number) =>
+    `Düzeltilmiş taslak en çok 2.000 karakter olabilir; şu an ${n.toLocaleString("tr-TR")}. Kısaltın.`,
 } as const;
 
 /** A score of 0 to 1 as the card shows it: "80 / 100". */

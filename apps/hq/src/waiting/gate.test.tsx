@@ -117,4 +117,40 @@ describe("a team's gate: four answers (A3.2)", () => {
     // The reasons are said of a piece of work on a gate.
     expect(screen.getByRole("radio", { name: "Yanlış kişi ya da konu" })).toBeTruthy();
   });
+
+  it("offers no Düzelt where no step after the gate reads it, and never cuts a long draft in silence", async () => {
+    const sent: { body: DecideBody; decision: string }[] = [];
+    render(
+      <DecideForm
+        kind="approve"
+        fact={false}
+        busy={false}
+        message={null}
+        gate={{ ...GATE, fix: false }}
+        onSend={(body, decision) => sent.push({ body, decision })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Düzelt" })).toBeNull();
+    cleanup();
+    const long = "Örnek uzun taslak. ".repeat(150);
+    render(
+      <DecideForm
+        kind="approve"
+        fact={false}
+        busy={false}
+        message={null}
+        gate={{ ...GATE, after: long }}
+        onSend={(body, decision) => sent.push({ body, decision })}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Düzelt" }));
+    expect(
+      (screen.getByRole("textbox", { name: "Taslağı düzeltin" }) as HTMLTextAreaElement).value,
+    ).toBe(long);
+    expect(screen.getByRole("status").textContent).toContain("en çok 2.000 karakter");
+    expect((screen.getByRole("button", { name: "Gönder" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
 });

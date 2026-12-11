@@ -78,6 +78,12 @@ export async function decideGate(
     );
 
   if (body.decision === "fix") {
+    // A gate with no step after it has no one to read the edit: Düzelt would change nothing.
+    if (gate.view.fix === false || gate.onward.to === null) {
+      throw new GateRefusal(
+        "no step after this gate reads an edit; send it back with a note instead",
+      );
+    }
     await keep({ fixed: true });
     await note(body.draft ?? "");
   } else if (body.decision === "send_back") {

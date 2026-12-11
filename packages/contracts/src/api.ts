@@ -1397,6 +1397,11 @@ export const gateView = z.object({
   back_to: z
     .array(z.object({ id: z.string().regex(TEAM_STEP_ID), label: z.string().min(1).max(80) }))
     .max(20),
+  /**
+   * Whether Düzelt is offered: only when a step after the gate reads the edited draft (a job note). A gate on the team's
+   * last step has none, so Düzelt would change nothing: Geri gönder with a note does it. Left out: offered.
+   */
+  fix: z.boolean().optional(),
 });
 export type GateView = z.infer<typeof gateView>;
 
