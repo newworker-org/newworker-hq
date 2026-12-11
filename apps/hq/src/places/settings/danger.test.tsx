@@ -87,6 +87,17 @@ describe("Tehlike bölgesi", () => {
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Sürdür"));
   });
 
+  it("comes open from a danger card on Bugün (#tehlike)", async () => {
+    open(`/brains/${SLUG}/settings#tehlike`, replies("active"));
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    await waitFor(() =>
+      expect(
+        within(zone).getByRole("button", { name: "Kapat" }).getAttribute("aria-expanded"),
+      ).toBe("true"),
+    );
+    expect(within(zone).getByRole("button", { name: "Duraklat" })).toBeTruthy();
+  });
+
   it("Arşivle asks first in a dialog; Vazgeç sends nothing, Arşivle sends one POST", async () => {
     const { user, calls } = open(
       `/brains/${SLUG}/settings`,

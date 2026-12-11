@@ -564,10 +564,12 @@ describe("the lists of 0020", () => {
     expect(new Set(CHANGE_KINDS).size).toBe(11);
   });
 
-  it("names only known kinds of item in DECISIONS_OF, and every kind has its decisions", () => {
+  it("names only known kinds of item in DECISIONS_OF, and every kind but a danger request has its decisions", () => {
     expect(Object.keys(DECISIONS_OF).sort()).toEqual([...QUEUE_ITEM_KINDS].sort());
-    for (const words of Object.values(DECISIONS_OF)) {
-      expect(words.length).toBeGreaterThan(0);
+    // 0072: a danger request is decided only by the danger routes (Onayla, Reddet), never by the decide call.
+    expect(DECISIONS_OF.danger).toEqual([]);
+    for (const [kind, words] of Object.entries(DECISIONS_OF)) {
+      if (kind !== "danger") expect(words.length).toBeGreaterThan(0);
       expect(new Set(words).size).toBe(words.length);
     }
   });

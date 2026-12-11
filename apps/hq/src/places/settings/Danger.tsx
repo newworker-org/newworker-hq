@@ -196,6 +196,8 @@ export function CopyLevel({ slug }: { slug: string }) {
 
 /** The mark a danger card on Bugün opens Ayarlar with: the danger block, its Yok et level open. */
 export const DANGER_HASH = "tehlike";
+/** How long the danger block is kept in view while the page above it is still being read. */
+const SETTLE_MS = 2000;
 
 /** The acts, in the screen's words. */
 export const ACT_WORD: Record<DangerAction, string> = {
@@ -575,7 +577,25 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
   useEffect(() => {
     if (hash !== DANGER_HASH) return;
     setOpen(true);
-    self.current?.scrollIntoView({ block: "start" });
+    // The blocks above are read on their own and grow as they come: the block is kept in view while the page
+    // settles (at most SETTLE_MS), and left alone once the person moves the page themselves.
+    // The block's own section (its heading with it), and the column of blocks it sits in, which is what grows.
+    const block = self.current?.closest("section") ?? self.current;
+    const bring = () => block?.scrollIntoView?.({ block: "start" });
+    bring();
+    const grows = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(bring);
+    if (block?.parentElement) grows?.observe(block.parentElement);
+    const stop = () => {
+      grows?.disconnect();
+      for (const kind of ["wheel", "touchstart", "keydown"]) window.removeEventListener(kind, stop);
+    };
+    for (const kind of ["wheel", "touchstart", "keydown"])
+      window.addEventListener(kind, stop, { passive: true });
+    const done = setTimeout(stop, SETTLE_MS);
+    return () => {
+      clearTimeout(done);
+      stop();
+    };
   }, [hash]);
   useEffect(() => {
     // Runs when the life changes; `life` is read so the effect follows it.
