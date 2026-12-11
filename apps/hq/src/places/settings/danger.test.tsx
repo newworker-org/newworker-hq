@@ -300,19 +300,19 @@ describe("Yok et", () => {
     expect(block.textContent).toContain(
       "12 kaynak · 9 dosya · 340 bilgi · 41 konu · 18 bağ · 3,2 MB",
     );
+    // Closed until the name is typed: grey, read out as unavailable, and a press does nothing.
     const run = within(block).getByRole("button", { name: "Boşalt" });
-    expect(run.dataset.kind).toBe("quiet");
+    expect([run.dataset.kind, run.getAttribute("aria-disabled")]).toEqual(["quiet", "true"]);
     await user.click(run);
-    expect((await within(block).findByRole("alert")).textContent).toBe(
-      "Önce Beynin adını aynen yazın.",
-    );
+    expect(within(block).queryByRole("alert")).toBeNull();
     const box = within(block).getByRole("textbox");
     await user.type(box, `${brainName()}x`);
     await user.click(run);
     expect(calls.filter((c) => c.call.startsWith("POST"))).toEqual([]);
     await user.clear(box);
     await user.type(box, brainName().toLocaleLowerCase("tr-TR"));
-    expect(within(block).getByRole("button", { name: "Boşalt" }).dataset.kind).toBe("danger");
+    const ready = within(block).getByRole("button", { name: "Boşalt" });
+    expect([ready.dataset.kind, ready.getAttribute("aria-disabled")]).toEqual(["danger", null]);
     await user.click(within(block).getByRole("button", { name: "Boşalt" }));
     expect(await within(level).findByText("Boşalt yapıldı. Yedeği Kopyala'da.")).toBeTruthy();
     expect(calls.filter((c) => c.call.startsWith("POST"))).toEqual([
@@ -410,6 +410,28 @@ describe("Yok et", () => {
     await user.click(within(zone).getByRole("button", { name: "Aç" }));
     await within(zone).findByRole("region", { name: "Durdur" });
     expect(within(zone).queryByRole("region", { name: "Yok et" })).toBeNull();
+  });
+});
+
+// Plan 6, task S4.2: Boşalt is closed on an archived Brain, and says why.
+describe("Boşalt", () => {
+  it("on an archived Brain says to take it out of the archive first", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      dangerReplies({
+        acts: [{ ...flushAct(), closed: "life" }],
+        second_founder: false,
+        waiting: [],
+      }),
+    );
+    const level = await openDestroy(user);
+    await user.click(within(level).getByRole("button", { name: "Aç" }));
+    expect(
+      await within(level).findByText(
+        "Boşalt yalnız çalışan veya duraklatılmış bir Beyinde açılır. Önce arşivden çıkarın.",
+      ),
+    ).toBeTruthy();
+    expect(within(level).queryByRole("textbox")).toBeNull();
   });
 });
 
