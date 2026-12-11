@@ -113,7 +113,11 @@ export async function printRound(deps: {
             tried += 1;
             try {
               const pdf = await inTime(
-                print(reportPage(p.report, made, b.name), reportFooter(p.report, made, b.name), limit),
+                print(
+                  reportPage(p.report, made, b.name),
+                  reportFooter(p.report, made, b.name),
+                  limit,
+                ),
                 limit + 5_000,
               );
               await keep(files, p.key, pdf);

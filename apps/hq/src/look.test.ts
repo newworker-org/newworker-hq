@@ -417,9 +417,9 @@ describe("the source", () => {
       // Bekleyen (B8B): the mark of a line that waits for a person, the one square (waiting/Item.tsx NeedsMark).
       "waiting/Item.tsx:37",
       // Ekipler (A2.1): the square of a team card that is Çalışıyor (alive) or Sizi bekliyor (needs you).
-      "ui/parts/Card.tsx:425",
+      "ui/parts/Card.tsx:422",
       // Ekipler (A2.2): the number of a team's jobs that wait for the person (needs you; designs/4-agent-area.md 4c).
-      "ui/parts/Card.tsx:443",
+      "ui/parts/Card.tsx:440",
     ]);
   });
 

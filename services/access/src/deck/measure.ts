@@ -77,15 +77,24 @@ export async function withChromium<T>(use: (browser: Browser) => Promise<T>): Pr
  * The PDF of a page that sets its own @page size (the report's: A4), with `footer` at the foot of every page. Past
  * `limitMs` the browser is closed, so a print that hangs leaves no Chromium behind, and the print fails.
  */
-export async function printPdf(html: string, footer?: string, limitMs?: number): Promise<Uint8Array> {
+export async function printPdf(
+  html: string,
+  footer?: string,
+  limitMs?: number,
+): Promise<Uint8Array> {
   return withChromium(async (browser) => {
     const timer =
-      limitMs === undefined ? undefined : setTimeout(() => void browser.close().catch(() => {}), limitMs);
+      limitMs === undefined
+        ? undefined
+        : setTimeout(() => void browser.close().catch(() => {}), limitMs);
     try {
       // Chromium fills the footer's page numbers with its own script, so scripts stay on in the browser. The report's
       // page itself runs none and asks for nothing: its own policy (report-page.ts) allows no script and no address.
       const page = await browser.newPage();
-      await page.setContent(html, { waitUntil: "load", ...(limitMs === undefined ? {} : { timeout: limitMs }) });
+      await page.setContent(html, {
+        waitUntil: "load",
+        ...(limitMs === undefined ? {} : { timeout: limitMs }),
+      });
       await page.evaluate("document.fonts.ready");
       return new Uint8Array(
         await page.pdf({
@@ -93,7 +102,11 @@ export async function printPdf(html: string, footer?: string, limitMs?: number):
           printBackground: true,
           ...(footer === undefined
             ? {}
-            : { displayHeaderFooter: true, headerTemplate: "<span></span>", footerTemplate: footer }),
+            : {
+                displayHeaderFooter: true,
+                headerTemplate: "<span></span>",
+                footerTemplate: footer,
+              }),
         }),
       );
     } finally {
