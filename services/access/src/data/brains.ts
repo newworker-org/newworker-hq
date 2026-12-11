@@ -386,8 +386,8 @@ export async function brainOfDomain(
 
 /**
  * The Map of the Brain named first (inBrain): areas, things, ties and holes. Ids, names and counts
- * only, never a claim's text or a question's body. A thing merged into another is left out, with
- * its claims and its ties. Only live claims count.
+ * only, never a claim's text or a question's body. A thing merged into another is not listed: its claims and
+ * ties count on the thing it went into (T8-5). Only live claims count.
  */
 export async function brainMap(
   tx: Tx,
@@ -409,28 +409,37 @@ export async function brainMap(
   const codes = counted.map((s) => s.code);
   // Every thing that is not merged, with its live claims, ranked in its section: subgroups first, then most claims,
   // then name, then id. Used by the three reads below; it holds no values, they are parameters.
+  // T8-5: a thing merged into another stands for it. Its facts and links count on the thing it went into (the "root"),
+  // through any chain of merges; "Geri al" (undoMerge) clears merged_into, so they come back on their own thing.
   // A subgroup (page 8 part 3, T8-4): $5 signs or more (a sign is a live claim about it or a live link to it), a hard
-  // key on a live claim about it, or made by a person (claims in hidden areas are no sign). Only a subgroup is listed ("shown"); every other thing counts
-  // in its area's rest, and a tie is drawn only between two shown things. $5 = 0: every thing is a subgroup.
-  const ranked = `signs as (
+  // key on a live claim about it, or made by a person (claims in hidden areas are no sign). Only a subgroup is listed
+  // ("shown"); every other thing counts in its area's rest, and a tie is drawn only between two shown things.
+  // $5 = 0: every thing is a subgroup.
+  const ranked = `tree (id, root, made_by) as (
+      select t.id, t.id, t.made_by from thing t where t.brain_id = $1 and t.merged_into is null
+      union all
+      select t.id, tr.root, t.made_by from thing t join tree tr on t.merged_into = tr.id where t.brain_id = $1
+    ), facts as (
+      select tr.root as id, c.id as cid, c.created_at, c.trust, c.key_kind
+        from claim c join tree tr on tr.id = c.about_id
+       where c.brain_id = $1 and c.state = 'live' and c.section_code <> all($4::text[])
+    ), signs as (
       select x.id, count(distinct x.cid)::int as n
-        from (select c.about_id as id, c.id as cid from claim c
-               where c.brain_id = $1 and c.state = 'live' and c.about_id is not null
-                 and c.section_code <> all($4::text[])
+        from (select id, cid from facts
               union all
-              select c.to_id, c.id from claim c
-               where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation' and c.to_id is not null
+              select tr.root, c.id from claim c join tree tr on tr.id = c.to_id
+               where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation'
                  and c.section_code <> all($4::text[])) x
        group by x.id
     ), scored as (
-      select t.id, t.name, t.section_code, t.kind, count(c.id)::int as claims,
-             max(c.created_at) as latest,
-             (count(c.id) filter (where c.trust in ('checked', 'confirmed')))::int as checked,
-             (t.made_by is not null or coalesce(bool_or(c.key_kind is not null), false)
+      select t.id, t.name, t.section_code, t.kind, count(f.cid)::int as claims,
+             max(f.created_at) as latest,
+             (count(f.cid) filter (where f.trust in ('checked', 'confirmed')))::int as checked,
+             (exists (select 1 from tree m where m.root = t.id and m.made_by is not null)
+              or coalesce(bool_or(f.key_kind is not null), false)
               or coalesce(max(g.n), 0) >= $5) as subgroup
         from thing t
-        left join claim c on c.brain_id = t.brain_id and c.about_id = t.id and c.state = 'live'
-                         and c.section_code <> all($4::text[])
+        left join facts f on f.id = t.id
         left join signs g on g.id = t.id
        where t.brain_id = $1 and t.merged_into is null and t.section_code = any($2::text[])
        group by t.id
@@ -448,7 +457,7 @@ export async function brainMap(
     latest: Date | null;
     checked: number;
   }>(
-    `with ${ranked}
+    `with recursive ${ranked}
      select id::text, name, section_code, kind, claims, latest, checked
        from ranked where shown
       order by claims desc, name, id`,
@@ -460,7 +469,7 @@ export async function brainMap(
     rest_things: number;
     rest_claims: number;
   }>(
-    `with ${ranked}
+    `with recursive ${ranked}
      select section_code, count(*)::int as things,
             (count(*) filter (where not shown))::int as rest_things,
             (coalesce(sum(claims) filter (where not shown), 0))::int as rest_claims
@@ -473,14 +482,16 @@ export async function brainMap(
     section_code: string | null;
     n: number;
   }>(
-    `with ${ranked},
+    `with recursive ${ranked},
      pairs as (
        select x.shown as lx, y.shown as ly,
               x.id as xi, y.id as yi, x.section_code as xs, y.section_code as ys
          from claim c
-         join ranked x on x.id = c.about_id
-         join ranked y on y.id = c.to_id
-        where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation' and c.about_id <> c.to_id
+         join tree tx on tx.id = c.about_id
+         join tree ty on ty.id = c.to_id
+         join ranked x on x.id = tx.root
+         join ranked y on y.id = ty.root
+        where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation' and tx.root <> ty.root
           and c.section_code <> all($4::text[])
      ), shaped as (
        select case when lx and ly then least(xi, yi)::text
