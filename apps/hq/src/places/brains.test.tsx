@@ -419,13 +419,14 @@ describe("one Brain", () => {
   it("an address that cannot be a slug is not found, and the HQ is not asked", async () => {
     const { calls } = open("/brains/a%2Fb");
     await headingIs("Sayfa bulunamadı");
-    // Only what the frame asks on every page: who is there, the strip's feed, wait and numbers, and the
-    // rail's jobs. Nothing about a Brain.
+    // Only what the frame asks on every page: who is there, the strip's feed, wait and numbers (today's spend
+    // among them, list 7), and the rail's jobs. Nothing about a Brain.
     expect(calls.map((c) => c.call).sort()).toEqual([
       "GET /api/brains",
       "GET /api/jobs",
       "GET /api/live",
       "GET /api/me",
+      "GET /api/month",
       "GET /api/queue?state=open",
       "GET /api/queues",
       "GET /api/teams",

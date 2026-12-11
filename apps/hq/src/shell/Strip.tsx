@@ -30,11 +30,13 @@ import {
   brainsQuery,
   brainTeamsQuery,
   meQuery,
+  monthQuery,
   queuesQuery,
   teamsQuery,
 } from "../api/queries.js";
 import { scopeSlug } from "../frame/scope.js";
 import { useView } from "../frame/View.js";
+import { dollars, MONEY_ROLES } from "../ui/money.js";
 import { workerWord } from "../ui/words.js";
 import { age } from "../waiting/words.js";
 import {
@@ -225,6 +227,16 @@ function Teams({
 /** The right: this place's numbers, each from its read; a number whose read has not answered is left out. */
 function Numbers({ scope }: { scope: string | undefined }) {
   const brains = useQuery(brainsQuery).data?.brains;
+  // Contract list 7, line 3: what today cost, the house's, so at the HQ only. The service sends null to a role
+  // that may not see money, and then nothing is drawn.
+  // Asked only of a money role, and again each minute so the figure keeps up with the day.
+  const role = useQuery(meQuery).data?.person.role;
+  const money = role !== undefined && MONEY_ROLES.includes(role);
+  const today = useQuery({
+    ...monthQuery,
+    enabled: scope === undefined && money,
+    refetchInterval: 60_000,
+  }).data?.today_usd;
   const parts: { key: string; n: number | string; word: string }[] = [];
   if (scope === undefined) {
     if (brains) {
@@ -242,7 +254,8 @@ function Numbers({ scope }: { scope: string | undefined }) {
     const files = brains?.find((b) => b.slug === scope)?.files;
     if (files !== undefined) parts.push({ key: "dosya", n: files, word: "dosya" });
   }
-  if (parts.length === 0) return null;
+  const spend = scope === undefined && typeof today === "number" ? today : null;
+  if (parts.length === 0 && spend === null) return null;
   return (
     <p data-numbers="" className="flex-none whitespace-nowrap text-grey-5 max-desk:hidden">
       {parts.map((p, i) => (
@@ -252,6 +265,12 @@ function Numbers({ scope }: { scope: string | undefined }) {
           {p.word}
         </span>
       ))}
+      {spend !== null && parts.length > 0 && " · "}
+      {spend !== null && (
+        <span data-today-spend="">
+          Bugün <b className="num font-medium text-paper">{dollars(spend)}</b>
+        </span>
+      )}
     </p>
   );
 }

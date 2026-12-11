@@ -391,11 +391,13 @@ describe("subgroups and legal forms (page 8 part 3, T8-4)", () => {
       { kind: "suggest", why: "the names are alike and there is no key" },
     ]);
   });
-  it("counts a side's own signs, as the Map does: a thing merged into it adds none", () => {
+  it("counts the signs of the things merged into a side, as the Map does (T8-5)", () => {
     const a = thing("Örnek Depo", "org", { signs: 1 });
     const into = thing("Örnek Depo Merkez", "org", { signs: 1, mergedInto: a.id });
     const b = thing("Örnek Depo", "org", { signs: 1 });
-    expect(planMatches(input([a, into, b], { subgroupAt: 2 }))).toEqual([]);
+    expect(planMatches(input([a, into, b], { subgroupAt: 2 }))).toMatchObject([
+      { kind: "suggest", a: a.id, b: b.id },
+    ]);
   });
   it("an anchored thing (a hard key, or made by a person) is a subgroup at one sign", () => {
     const a = thing("Örnek Liman", "org", { signs: 1, anchored: true });

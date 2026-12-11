@@ -6,11 +6,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { api, failureCode } from "../api/client.js";
-import { claimQuery, doorQuery } from "../api/queries.js";
+import { claimQuery, doorQuery, meQuery } from "../api/queries.js";
 import { ChangeCard } from "../changes/ChangeCard.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
+import { MONEY_ROLES } from "../ui/money.js";
 import { readDates } from "../ui/read-dates.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
 import { Compare, useClashFiles, useOrientedLine } from "./Compare.js";
@@ -200,6 +201,8 @@ export function ItemBody({
   const hold = useHold(key);
   const checked = useLeftChecked(key, line);
   const fact = isFactItem(line);
+  const role = useQuery(meQuery).data?.person.role;
+  const mayRaise = role !== undefined && MONEY_ROLES.includes(role);
   const match = parts(line).match;
   const changeSet = line.points_at?.type === "change_set";
   const clash = line.kind === "clash" && line.points_at?.type === "claim";
@@ -275,6 +278,7 @@ export function ItemBody({
           onSend={start}
           question={line.question}
           cap={line.cap}
+          mayRaise={mayRaise}
           lead={
             line.kind === "allowance" && line.allowance?.level === 100 && slug !== null ? (
               // The whole month is used: the move left is to look at the package (a lift is made there).
