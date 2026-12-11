@@ -1381,7 +1381,13 @@ export function BrainResearch({ brain }: { brain: { slug: string; name: string }
   const jobs = useJobs();
   const now = Date.now();
   const stuck = rounds?.some((r) => roundStuck(r, jobs, now)) ?? false;
-  const alive = !stuck && (rounds?.some((r) => r.state === "running") ?? false);
+  // A running round whose job waits for a person (a cap stopped a step) stands still: no live square.
+  const alive =
+    !stuck &&
+    (rounds?.some(
+      (r) => r.state === "running" && jobs?.find((j) => j.id === r.task_id)?.state !== "person",
+    ) ??
+      false);
   return (
     <>
       <button type="button" className={button()} onClick={() => setOpen("ask")}>

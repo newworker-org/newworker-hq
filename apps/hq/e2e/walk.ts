@@ -78,10 +78,20 @@ const emptyMap = {
 let live: LiveSample | null = null;
 /** Whether the round is a new Brain's first (its Map holds only what the round wrote). */
 let newBrain = false;
+/** The live round's job waits for a person with reason cap: a step the cap stopped below 100%, or a role with no money. */
+let halted = false;
+/** The live round's root waits for a person (a gate): it stands still. */
+let rootPerson = false;
 const liveRound = () => ({
   task_id: LIVE_ROOT,
   depth: "standard",
-  state: live === "queued" || live === "stuck" ? "queued" : live === "cap" ? "waiting" : "running",
+  state: rootPerson
+    ? "person"
+    : live === "queued" || live === "stuck"
+      ? "queued"
+      : live === "cap"
+        ? "waiting"
+        : "running",
   started_at: new Date(now - 14 * 60_000).toISOString(),
   questions_asked: 9,
   questions_answered: 4,
@@ -187,7 +197,19 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
       cursor: "1",
       reset: false,
     });
-  if (p === "/api/jobs") return ok({ jobs: made.jobs });
+  if (p === "/api/jobs") {
+    const first = made.jobs[0];
+    if (!halted || !first) return ok({ jobs: made.jobs });
+    const since = new Date(now - 4 * 60_000).toISOString();
+    const until = new Date(now + 2 * 86_400_000).toISOString();
+    const round = {
+      ...first,
+      id: LIVE_ROOT,
+      state: "person" as const,
+      wait: { step_id: LIVE_ROOT, reason: "cap" as const, since, until, item_id: null },
+    };
+    return ok({ jobs: [round, ...made.jobs] });
+  }
   const job = p.match(/^\/api\/jobs\/([^/]+)$/);
   if (job) {
     const line = made.jobs.find((j) => j.id === job[1]);
@@ -220,7 +242,15 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   if (p === `/api/brains/${SLUG}/teams`) return ok(w.brainTeams);
   if (p === `/api/brains/${SLUG}/phase`) return ok(phaseRead);
   if (p === `/api/brains/${SLUG}/research`) return ok({ rounds: live ? [liveRound()] : [] });
-  if (live && p === `/api/brains/${SLUG}/research/${LIVE_ROOT}/live`) return ok(liveReply(live));
+  if (live && p === `/api/brains/${SLUG}/research/${LIVE_ROOT}/live`) {
+    const r = liveReply(live);
+    // A round standing still reads no site: no task of it runs (round-live.ts).
+    const still = rootPerson || halted;
+    const sites = still
+      ? r.sites.map((x) => (x.state === "reading" ? { ...x, state: "done" as const } : x))
+      : r.sites;
+    return ok({ ...r, sites, round: rootPerson ? { ...r.round, state: "person" } : r.round });
+  }
   if (/^\/api\/brains\/[^/]+\/clash-groups\/[^/]+$/.test(p)) return ok(w.clashGroup(now));
   if (/^\/api\/brains\/[^/]+\/claims\/[^/]+\/acts$/.test(p)) return ok(w.acts);
   if (/^\/api\/brains\/[^/]+\/claims\/[^/]+\/rests$/.test(p)) return ok(w.rests);
@@ -284,7 +314,11 @@ const LIVE_STATES: State[] = (
     ["cap", "sinirda", true],
     ["stuck", "takildi", true],
     ["nomoney", "parasiz-rol", false],
+    // A step the cap stopped, seen by a role with no money: the round's job says so (GET /api/jobs).
+    ["nomoney", "parasiz-rol-sinirda", false],
     ["many", "120-site", false],
+    // The round's root waits for a person: it stands still, Durdur stays.
+    ["mid", "sizi-bekliyor", false],
     // A second round over today's full Map: the one case where a full Map is true while a round runs.
     ["mid", "ikinci-tur", false],
   ] as const
@@ -295,6 +329,8 @@ const LIVE_STATES: State[] = (
     run: async ({ page, shot }: Ctx) => {
       live = kind;
       newBrain = fresh;
+      halted = word === "parasiz-rol-sinirda";
+      rootPerson = word === "sizi-bekliyor";
       // A first round draws on a new Brain's Map: only what the round wrote so far.
       const swap = (route: import("playwright-core").Route) =>
         route.fulfill({
@@ -333,6 +369,8 @@ const LIVE_STATES: State[] = (
       } finally {
         live = null;
         newBrain = false;
+        halted = false;
+        rootPerson = false;
         if (fresh) await page.unroute(isSample, swap);
         await page.emulateMedia({ reducedMotion: null });
       }
