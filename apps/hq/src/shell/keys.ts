@@ -55,6 +55,11 @@ export const PLACES = [
   { id: "ask", name: "Konuşma", to: "/ask", key: "s" },
 ] as const;
 
+/** `g` and then a letter that goes to a place of the Brain on screen (P.2: G then R, Raporlar). */
+export const BRAIN_PLACE_KEYS = [
+  { id: "reports", name: "Raporlar", place: "reports", key: "r" },
+] as const;
+
 /** The key a keydown makes: "s", "Shift+r", "?", ".". Capital letters become Shift+letter. */
 export function comboOf(event: Pick<KeyboardEvent, "key" | "shiftKey">): string {
   const { key } = event;

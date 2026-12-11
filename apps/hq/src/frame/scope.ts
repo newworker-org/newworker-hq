@@ -3,7 +3,7 @@
 //             then Ölçüm once it has a page. The mark and the word HQ open Bugün.
 //   a Brain   every Brain, ours too, at /brains/<slug>: its own Bugün, Harita, Raporlar, then Ekipler,
 //             Geçmiş, Kurallar, Ayarlar as their pages ship.
-//   Onlar     a customer's Brain seen through the customer's eyes: Bugün, Beyin (the Map), then
+//   Onlar     a customer's Brain seen through the customer's eyes: Bugün, Beyin (the Map), Raporlar, then
 //             Ekipler, Geçmiş, Kurallar.
 // A place with no page is not drawn: frame/built.ts says which are built (the routes stay, so a typed
 // address still answers; nothing links to them).
@@ -15,7 +15,8 @@ export type View = "our" | "their";
 
 export type Scope = { type: "hq" } | { type: "brain"; slug: string; kind: FrameKind };
 
-export type Tab = { name: string; to: string };
+/** A tab, and the count it shows in grey after its name ("Raporlar 12"). */
+export type Tab = { name: string; to: string; count?: number };
 
 /** The places a Brain's tabs can open besides its Map: each is "/brains/<slug>/<one of these>". */
 export const BRAIN_PLACES = ["today", "teams", "live", "rules", "settings"] as const;
@@ -38,8 +39,16 @@ export function scopeSlug(path: string, _ownSlug?: string | null): string | null
   return SLUG.exec(path)?.[1] ?? null;
 }
 
-/** The tabs of a scope. "view" matters only for a customer's Brain. A place not built is left out. */
-export function tabsFor(scope: Scope, view: View, built: typeof BUILT = BUILT): Tab[] {
+/**
+ * The tabs of a scope. "view" matters only for a customer's Brain. A place not built is left out. `reports` is the
+ * count of Raporlar once it has come (P.2): for Onlar it is what the customer sees.
+ */
+export function tabsFor(
+  scope: Scope,
+  view: View,
+  built: typeof BUILT = BUILT,
+  counts: { reports?: number } = {},
+): Tab[] {
   if (scope.type === "hq") {
     return [
       { name: "Bugün", to: "/today" },
@@ -53,10 +62,17 @@ export function tabsFor(scope: Scope, view: View, built: typeof BUILT = BUILT): 
   const teams = built.teams ? [{ name: "Ekipler", to: at("teams") }] : [];
   const history = built.brainHistory ? [{ name: "Geçmiş", to: at("live") }] : [];
   const rules = built.rules ? [{ name: "Kurallar", to: at("rules") }] : [];
+  const reports: Tab = {
+    name: "Raporlar",
+    to: `/brains/${scope.slug}/reports`,
+    ...(counts.reports === undefined ? {} : { count: counts.reports }),
+  };
   if (view === "their" && scope.kind === "customer") {
     return [
       { name: "Bugün", to: at("today") },
       { name: "Beyin", to: map },
+      // Plan 4's pick: their guest edition and first report, never Bizim görüşümüz.
+      reports,
       ...teams,
       ...history,
       ...rules,
@@ -65,7 +81,7 @@ export function tabsFor(scope: Scope, view: View, built: typeof BUILT = BUILT): 
   return [
     { name: "Bugün", to: at("today") },
     { name: "Harita", to: map },
-    { name: "Raporlar", to: `/brains/${scope.slug}/reports` },
+    reports,
     ...teams,
     ...history,
     ...rules,

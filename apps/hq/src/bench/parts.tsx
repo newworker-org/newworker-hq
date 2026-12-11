@@ -4,7 +4,14 @@
 
 import { type ReactNode, useState } from "react";
 import { Button, type ButtonKind, type Size } from "../ui/parts/Button.js";
-import { BrainCard, cardGrid, ReportCard, TeamCard, WaitingCard } from "../ui/parts/Card.js";
+import {
+  BrainCard,
+  cardGrid,
+  ReportCard,
+  type ReportKind,
+  TeamCard,
+  WaitingCard,
+} from "../ui/parts/Card.js";
 import { Chip, Count } from "../ui/parts/Chip.js";
 import { CommandBar, CommandPanel } from "../ui/parts/CommandBar.js";
 import { Dialog, DialogBody, Scrim } from "../ui/parts/Dialog.js";
@@ -194,20 +201,20 @@ function BrainCardSample({ kind, state }: { kind: string; state: string }) {
   );
 }
 
-const REPORTS: Record<string, [string, 1 | 2 | 3 | 4]> = {
-  ilk: ["İlk araştırma raporu: Örnek Lojistik", 1],
-  donem: ["Dönem raporu: Örnek Lojistik depoları", 2],
-  karsilastirma: ["Örnek Sigorta ile karşılaştırma", 3],
-  ozet: ["Kısa özet: Örnek Lojistik satış", 4],
+const REPORTS: Record<string, [string, ReportKind]> = {
+  misafir: ["Örnek Lojistik: depolar ve filo, ilk bakış", "guest"],
+  ilk: ["İlk araştırma raporu: Örnek Lojistik", "first"],
+  gorus: ["Örnek Lojistik depoları üzerine görüşümüz", "our_view"],
 };
 
 function ReportSample({ kind, state }: { kind: string; state: string }) {
   const [selected, setSelected] = useState(false);
-  const [title, k] = REPORTS[kind] ?? (REPORTS.ilk as [string, 1]);
+  const [title, k] = REPORTS[kind] ?? (REPORTS.ilk as [string, ReportKind]);
   return (
     <ReportCard
       id="R-0001"
-      date="10 Ara"
+      date="10.12.2026"
+      pdf="#"
       title={title}
       kind={k}
       fresh={state === "new"}
@@ -575,10 +582,9 @@ export const PARTS: PartDef[] = [
     id: "card.report",
     name: "Kart · Rapor",
     kinds: [
-      ["ilk", "İlk araştırma"],
-      ["donem", "Dönem"],
-      ["karsilastirma", "Karşılaştırma"],
-      ["ozet", "Özet"],
+      ["misafir", "Misafir sürümü"],
+      ["ilk", "İlk rapor"],
+      ["gorus", "Bizim görüşümüz"],
     ],
     states: ["rest", "hover", "pressed", "focus", "loading", "new"],
     press: (_kind, state) => state === "rest",

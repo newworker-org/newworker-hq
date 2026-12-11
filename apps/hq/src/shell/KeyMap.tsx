@@ -1,9 +1,11 @@
 // "?" opens the key map: every verb and its key, on one screen. Esc closes it.
 
+import { useLocation } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef } from "react";
+import { scopeSlug } from "../frame/scope.js";
 import { Kbd } from "../ui/bits.js";
 import { useKeyboard } from "./keyboard.js";
-import { FRAME_KEYS, PLACES, VERBS, type Verb } from "./keys.js";
+import { BRAIN_PLACE_KEYS, FRAME_KEYS, PLACES, VERBS, type Verb } from "./keys.js";
 
 function Rows({ verbs }: { verbs: readonly Verb[] }) {
   return (
@@ -25,6 +27,8 @@ const head = "lbl flex h-row items-center border-b border-grey-2 text-grey-5";
 
 export function KeyMap() {
   const { keyMapOpen, closeKeyMap, handledNow } = useKeyboard();
+  // A Brain's own places (g r) are listed only inside a Brain, where they go somewhere.
+  const inBrain = useLocation({ select: (l) => scopeSlug(l.pathname) !== null });
   const box = useRef<HTMLDivElement>(null);
   const before = useRef<HTMLElement | null>(null);
 
@@ -92,7 +96,7 @@ export function KeyMap() {
                 <Kbd>{k.key}</Kbd>
               </li>
             ))}
-            {PLACES.map((p) => (
+            {[...PLACES, ...(inBrain ? BRAIN_PLACE_KEYS : [])].map((p) => (
               <li
                 key={p.id}
                 className="flex h-row items-center justify-between gap-3 border-t border-grey-2"

@@ -256,7 +256,7 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
   );
 }
 
-function GroupList({
+export function GroupList({
   slug,
   groups,
 }: {

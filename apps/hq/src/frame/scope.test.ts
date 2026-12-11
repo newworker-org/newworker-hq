@@ -46,11 +46,12 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
     expect(names(brain("customer"), "their")).toEqual([
       "Bugün",
       "Beyin",
+      "Raporlar",
       "Ekipler",
       "Geçmiş",
       "Kurallar",
     ]);
-    expect(names(brain("customer"), "their", off)).toEqual(["Bugün", "Beyin"]);
+    expect(names(brain("customer"), "their", off)).toEqual(["Bugün", "Beyin", "Raporlar"]);
   });
 
   it("with every place built: Ölçüm at the HQ; Ekipler, Geçmiş, Kurallar, Ayarlar in a Brain", () => {
@@ -68,6 +69,7 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
     expect(names(brain("customer"), "their", all)).toEqual([
       "Bugün",
       "Beyin",
+      "Raporlar",
       "Ekipler",
       "Geçmiş",
       "Kurallar",
