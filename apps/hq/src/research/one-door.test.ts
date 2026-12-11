@@ -16,14 +16,22 @@ const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 
 
 describe("one door", () => {
   it("has one POST brains in the client, and one caller of it", () => {
-    const posts = code.filter((f) =>
-      /["'`]\/brains["'`]\s*,\s*\{\s*method:\s*["']POST/.test(f.text),
+    // Any file outside the client that names the brains address and a POST, in any order or form.
+    const posts = code.filter(
+      (f) => /["'`](\/api)?\/brains["'`?]/.test(f.text) && /["'`]POST["'`]/.test(f.text),
     );
     expect(posts.map((f) => f.file)).toEqual(["api/client.ts"]);
+    // The client's call, taken from api in any form: api.newBrain, api["newBrain"], { newBrain } = api.
     const callers = code
-      .map((f) => ({ file: f.file, n: count(f.text, /\bapi\.newBrain\b/g) }))
-      .filter((f) => f.n > 0);
-    expect(callers).toEqual([{ file: "research/StartWindow.tsx", n: 1 }]);
+      .filter((f) => f.file !== "api/client.ts")
+      .map((f) => ({
+        file: f.file,
+        n: count(f.text, /\bnewBrain\b(?!\s*[,}]?\s*from\s+["']@hq\/contracts)/g),
+      }))
+      .filter((f) => f.n > 0 && /\bapi\b/.test(code.find((c) => c.file === f.file)?.text ?? ""));
+    expect(callers.map((f) => f.file)).toEqual(["research/StartWindow.tsx"]);
+    const start = code.find((f) => f.file === "research/StartWindow.tsx")?.text ?? "";
+    expect(count(start, /\bapi\.newBrain\b|\bapi\[["']newBrain["']\]/g)).toBe(1);
   });
 
   it("has no second window that makes a Brain", () => {

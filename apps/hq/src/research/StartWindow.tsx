@@ -1,4 +1,4 @@
-// "Yeni araştırma", "Araştır" and İş ver: one research round, started in the flow window (api.md, C5).
+// "Yeni Beyin" (the one door), "Araştır" and İş ver: one research round, started in the flow window (api.md, C5).
 // A new company is two calls (the Brain, then the round); if the second is refused the window keeps
 // the Brain and its next press sends only the round. Every way in goes through startRound, so a
 // round started from Beyinler and one started from İş ver are the same job.
@@ -243,6 +243,15 @@ function Window({
   // True from the press on Başlat until the answer. A ref, because two presses can land before the
   // page has drawn the first one. No way out meanwhile: a Brain made cannot be taken back.
   const sending = useRef(false);
+  // Gone from the screen (the person walked away): an answer that comes later moves nobody.
+  const onScreen = useRef(true);
+  useEffect(
+    () => () => {
+      onScreen.current = false;
+    },
+    [],
+  );
+  const [sectorRefused, setSectorRefused] = useState<string | null>(null);
   // A Brain made here outlives the window: closing then goes to it, where Araştır starts the round.
   const made = useRef<Target>(null);
   const [madeName, setMadeName] = useState<Target>(null);
@@ -623,7 +632,7 @@ function Window({
       ]
     : null;
   const label = <Dialog.Title aria-label={title} className="sr-only" />;
-  // After Başlat the window folds into its job's tile once, by itself (R3.3); the tile opens it again.
+  // After Başlat the window folds into its job's tile once, by itself (R3.3); the tile then leads to the Brain.
   const foldNow = useRef<(() => void) | null>(null);
   const foldedOnce = useRef(false);
   useEffect(() => {
@@ -661,7 +670,8 @@ function Window({
 
   // A sector Brain: made empty, and the person lands on it. Research is for companies.
   async function makeSector() {
-    if (sending.current) return;
+    if (sending.current || kind !== "sector") return;
+    setSectorRefused(null);
     const typed = name.trim();
     const body = newBrain.safeParse({
       name: typed,
@@ -678,16 +688,23 @@ function Window({
       const { brain: fresh } = await makeBrain(body.data);
       void queries.invalidateQueries({ queryKey: brainsQuery.queryKey });
       sending.current = false;
-      onClose(fresh.slug);
+      if (onScreen.current) onClose(fresh.slug);
     } catch (error) {
       const code = failureCode(error);
-      setKindLine(
-        code === "slug_taken"
-          ? words.taken
-          : code in words.refused
+      void queries.invalidateQueries({ queryKey: brainsQuery.queryKey });
+      if (code === "slug_taken") setKindLine(words.taken);
+      // Made, but the answer could not be read: the Brain is there, on Beyinler. No second create.
+      else if (code === "bad_reply") {
+        sending.current = false;
+        if (onScreen.current) onClose(null);
+      }
+      // The sign-in screen takes over; nothing to say here.
+      else if (code !== "not_signed_in")
+        setSectorRefused(
+          code in words.refused
             ? words.refused[code as keyof typeof words.refused]
             : words.refused.other,
-      );
+        );
     } finally {
       sending.current = false;
       setBusy(false);
@@ -748,14 +765,14 @@ function Window({
           className="w-full border-t border-grey-2"
           onSubmit={(event) => {
             event.preventDefault();
-            void makeSector();
+            if (kind === "sector") void makeSector();
+            else setPhase("who");
           }}
           // Enter in a field makes it, as the window's own button does.
           onKeyDown={(event) => {
             if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
-            if (event.target.type === "radio") return;
             event.preventDefault();
-            void makeSector();
+            if (kind === "sector" && event.target.type !== "radio") void makeSector();
           }}
         >
           <fieldset className="grid grid-cols-2 border-b border-grey-2">
@@ -770,9 +787,11 @@ function Window({
                   name="kind"
                   value={k.value}
                   checked={kind === k.value}
+                  disabled={busy}
                   onChange={() => {
                     setKind(k.value);
                     setKindLine(null);
+                    setSectorRefused(null);
                   }}
                   className="sr-only"
                 />
@@ -819,6 +838,11 @@ function Window({
                   onChange={(e) => setSector(e.target.value)}
                 />
               </div>
+              {sectorRefused !== null && (
+                <div className="p-pad">
+                  <p role="alert">{sectorRefused}</p>
+                </div>
+              )}
             </>
           )}
         </form>

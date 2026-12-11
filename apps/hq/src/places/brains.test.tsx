@@ -1,5 +1,5 @@
 import type { BrainCard } from "@hq/contracts";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import {
@@ -521,6 +521,32 @@ describe("Yeni Beyin, the one door (R3.3)", () => {
     expect((await dialog.findByRole("alert")).textContent).toBe("Bu ad kullanılıyor.");
     await user.type(dialog.getByRole("textbox", { name: "Ad" }), " 2");
     expect(dialog.queryByRole("alert")).toBeNull();
+  });
+
+  it("a person who has walked away is not pulled to the new Brain", async () => {
+    const slow = later();
+    const { user, router } = open("/brains", { ...made, "POST /api/brains": slow.reply });
+    const dialog = await sector(user);
+    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
+    await act(() => router.navigate({ to: "/live" }));
+    await act(async () => slow.answer(201, { brain: sample.created }));
+    expect(router.state.location.pathname).toBe("/live");
+  });
+
+  it("a Brain made whose answer cannot be read is not made twice; a refusal stays off the name", async () => {
+    const { user, calls } = open("/brains", { ...made, "POST /api/brains": [201, { nope: 1 }] });
+    const dialog = await sector(user);
+    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(posts(calls)).toHaveLength(1);
+    cleanup();
+    const again = open("/brains", { ...made, "POST /api/brains": [500, "no"] });
+    const second = await sector(again.user);
+    await again.user.click(second.getByRole("button", { name: "Oluştur" }));
+    expect((await second.findByRole("alert")).textContent).toBe("HQ yanıt vermedi.");
+    expect(second.getByRole("textbox", { name: "Ad" }).getAttribute("aria-invalid")).not.toBe(
+      "true",
+    );
   });
 
   it("while it is on its way: one create only, and no way out", async () => {
