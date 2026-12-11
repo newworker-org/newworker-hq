@@ -16,7 +16,6 @@ import { Button } from "../../ui/parts/Button.js";
 import { Alive } from "../../upload/Alive.js";
 import { Rolling } from "./Rolling.js";
 import {
-  clock,
   DOING,
   doingTail,
   minutesSince,
@@ -48,18 +47,25 @@ export function moneyWords(cost: number, cap: number): string {
   return `${dollars(cost).replace(/ \$$/, "")} / ${dollars(cap)}`;
 }
 
+/** At the cap the round spends no more: nothing is alive, the steps show where it stopped, in grey. */
+export const atCap = (round: RoundLive) =>
+  round.cost_usd !== null &&
+  round.cap_usd !== null &&
+  moneyLook(round.cost_usd, round.cap_usd) === "cap";
+
 function Steps({ round }: { round: RoundLive }) {
   const at = round.step === null ? -1 : STEP_ORDER.indexOf(round.step);
+  const stopped = atCap(round);
   return (
     <ol aria-label="Adımlar" className="flex items-center gap-3">
       {STEP_ORDER.map((s, i) => {
-        const state = i < at ? "done" : i === at ? "now" : "later";
+        const state = i < at ? "done" : i === at ? (stopped ? "stopped" : "now") : "later";
         return (
           <li
             key={s}
             data-step={state}
             aria-current={state === "now" ? "step" : undefined}
-            className="flex items-center gap-1.5 text-num data-[step=done]:text-grey-6 data-[step=later]:text-grey-5 data-[step=now]:text-paper"
+            className="flex items-center gap-1.5 text-num data-[step=done]:text-grey-6 data-[step=later]:text-grey-5 data-[step=now]:text-paper data-[step=stopped]:text-grey-6"
           >
             {state === "done" && <Check aria-hidden="true" size={12} strokeWidth={1.6} />}
             {state === "now" && <Alive className="live-blink" />}
@@ -117,27 +123,41 @@ function Money({ cost, cap }: { cost: number; cap: number }) {
   );
 }
 
-export function Foot({ round }: { round: RoundLive }) {
+export function Foot({ round, now = Date.now() }: { round: RoundLive; now?: number }) {
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const open = ["queued", "running", "waiting", "person"].includes(round.state);
+  // Not started yet: no steps, no figures, no money (never a silent zero, 10.7); the middle says why it waits.
+  const w = round.waits;
   return (
     <div
       data-live-foot=""
+      data-waiting={w ? "" : undefined}
       className="flex h-10 items-center gap-6 border-t border-grey-3 bg-night px-gutter"
     >
-      <Steps round={round} />
-      <div className="flex flex-1 justify-center">
-        <Figures counts={round.counts} />
-      </div>
-      {round.cost_usd !== null && round.cap_usd !== null && (
-        <Money cost={round.cost_usd} cap={round.cap_usd} />
+      {w ? (
+        <p
+          data-live-wait={w.stuck ? "stuck" : "queued"}
+          className={`flex flex-1 justify-center text-num ${w.stuck ? "text-risk" : "text-paper"}`}
+        >
+          {w.stuck ? words.stuck(minutesSince(w.since, now)) : words.queuedAhead(w.ahead ?? 0)}
+        </p>
+      ) : (
+        <>
+          <Steps round={round} />
+          <div className="flex flex-1 justify-center">
+            <Figures counts={round.counts} />
+          </div>
+          {round.cost_usd !== null && round.cap_usd !== null && (
+            <Money cost={round.cost_usd} cap={round.cap_usd} />
+          )}
+        </>
       )}
       {open && (
         <Button
           kind="quiet"
           size="S"
-          label={words.stop}
+          label={w ? words.leaveQueue : words.stop}
           loading={stopping}
           error={error}
           onPress={() => {
@@ -171,8 +191,11 @@ export function Middle({ round, now }: { round: RoundLive; now: number }) {
         <p className={`text-head font-medium ${stuck ? "text-risk" : "text-paper"}`}>
           {stuck ? words.stuck(minutesSince(w.since, now)) : words.queued}
         </p>
-        <p className="mt-1 text-name text-grey-6">{waitLine(w)}</p>
-        <p className="num mt-1 text-grey-5">{clock(w.since)}</p>
+        <p className="mt-1 text-name text-grey-6">{stuck ? words.stuckWhy : waitLine(w)}</p>
+        {!stuck && w.next_start && new Date(w.next_start).getTime() > now && (
+          <p className="num mt-1 text-grey-6">{words.startsAt(w.next_start)}</p>
+        )}
+        <p className="num mt-1 text-grey-5">{words.waitingSince(w.since)}</p>
         {stuck && (
           <div className="mt-3">
             <Button

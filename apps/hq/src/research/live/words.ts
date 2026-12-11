@@ -61,6 +61,13 @@ export const words = {
   stopped: "Durduruldu",
   queued: "Sırada",
   stuck: (min: number) => `Takıldı · ${n(min)} dk`,
+  queuedAhead: (k: number) => `Sırada · önünde ${n(k)} iş var`,
+  leaveQueue: "Sıradan çıkar",
+  startsAt: (iso: string) => `Tahmini başlangıç ${clock(iso)}`,
+  waitingSince: (iso: string) => `Bekleme başladı: ${clock(iso)}`,
+  stuckWhy: "Normalde 5 dakikada başlar. Tekrar dene sırayı yeniden başlatır.",
+  capStopped: "Sınıra ulaştı · tur durdu",
+  showFirst: (k: number) => `İlk ${n(k)}'yi göster`,
   retry: "Tekrar dene",
   page: (p: number) => `${n(p)}. sayfa`,
   thrown: (k: number) => `Denetçi ${n(k)} bilgiyi attı`,
@@ -75,7 +82,7 @@ export const clock = (iso: string) =>
 export function waitLine(w: NonNullable<RoundLive["waits"]>): string {
   switch (w.reason) {
     case "worker":
-      return `İşçi 5 dakikada bir başlar${w.next_start ? ` · en geç ${clock(w.next_start)}` : ""}`;
+      return "İşçinin bir sonraki başlangıcını bekliyor";
     case "queue":
       return `Önünde ${n(w.ahead ?? 0)} iş var`;
     case "cap":

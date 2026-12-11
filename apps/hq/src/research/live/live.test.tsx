@@ -42,6 +42,27 @@ describe("the live foot (10.6)", () => {
     expect(cap.querySelector("progress")?.getAttribute("value")).toBe("100");
   });
 
+  it("while a round waits, says why in the middle: no steps, no zeros, no money; the button takes it off the queue", () => {
+    const queued = render(<Foot round={liveSample("queued").round} />).container;
+    expect(queued.textContent).toContain("Sırada · önünde 2 iş var");
+    expect(queued.textContent).not.toMatch(/\b0\b|\$|Liste/);
+    expect(screen.getByRole("button", { name: "Sıradan çıkar" })).toBeTruthy();
+    const now = Date.now();
+    const stuck = render(<Foot round={liveSample("stuck", now).round} now={now} />).container;
+    expect(stuck.textContent).toContain("Takıldı · 12 dk");
+    expect(stuck.innerHTML).not.toMatch(/yellow|live-blink/);
+  });
+
+  it("at the cap nothing is alive: the step stops in grey and the top line says the round stopped", () => {
+    const round = liveSample("cap").round;
+    const foot = render(<Foot round={round} />).container;
+    expect(foot.querySelector('[data-step="stopped"]')?.textContent).toContain("Denetle");
+    expect(foot.querySelector(".live-blink")).toBeNull();
+    const top = render(<TopLine round={round} note={null} />).container;
+    expect(top.textContent).toContain("Sınıra ulaştı · tur durdu");
+    expect(top.querySelector(".live-blink")).toBeNull();
+  });
+
   it("shows no money to a role that sees none: no bar, no 0,00 $", () => {
     const { container } = render(<Foot round={liveSample("nomoney").round} />);
     expect(container.querySelector("[data-live-money]")).toBeNull();
@@ -81,7 +102,10 @@ describe("Okunan siteler (10.3)", () => {
     expect(container.querySelectorAll("[data-row]").length).toBe(SITES_SHOWN + 1);
     const more = screen.getByRole("button", { name: `${sites.length - SITES_SHOWN} site daha` });
     act(() => more.click());
-    expect(container.querySelectorAll("[data-row]").length).toBe(sites.length);
+    // Every site, then the row that folds the list back.
+    expect(container.querySelectorAll("[data-row]").length).toBe(sites.length + 1);
+    act(() => screen.getByRole("button", { name: "İlk 12'yi göster" }).click());
+    expect(container.querySelectorAll("[data-row]").length).toBe(SITES_SHOWN + 1);
   });
 
   it("lights a pressed site's topics on the Map and lets go on a second press", () => {
@@ -149,12 +173,12 @@ describe("the top line (10.2)", () => {
   });
 });
 
-describe("when the feed stops", () => {
-  function Screen({ fetch }: { fetch: (after: string | null) => Promise<LiveReply> }) {
-    const state = useLiveRound("ornek", "root", fetch);
-    return <LiveRound state={state} left={{ current: null }} onLight={() => {}} />;
-  }
+function Screen({ fetch }: { fetch: (after: string | null) => Promise<LiveReply> }) {
+  const state = useLiveRound("ornek", "root", fetch);
+  return <LiveRound state={state} left={{ current: null }} onLight={() => {}} />;
+}
 
+describe("when the feed stops", () => {
   it("moves nothing for 10 s but the live blink: no number rolls, no line changes", async () => {
     vi.useFakeTimers();
     let first = true;

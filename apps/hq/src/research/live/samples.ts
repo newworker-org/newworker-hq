@@ -122,13 +122,21 @@ export function liveSample(kind: LiveSample, now = Date.now()): LiveReply {
     case "cap80":
       return { ...base, round: { ...r, cost_usd: 10.2 } };
     case "cap":
-      return { ...base, round: { ...r, step: "check", now: null, cost_usd: 12 } };
+      // At the cap the runner holds the round: it waits, spends nothing more, and no site is read now.
+      return {
+        ...base,
+        round: { ...r, state: "waiting", step: "check", now: null, cost_usd: 12 },
+        sites: base.sites.map((x) =>
+          x.state === "reading" ? { ...x, state: "done" as const } : x,
+        ),
+      };
     case "nomoney":
       return { ...base, round: { ...r, cost_usd: null, cap_usd: null } };
     case "many":
       return {
         ...base,
-        round: { ...r, counts: { sites: 120, pages: 410, facts: 960, links: 37 } },
+        // A round this size costs more than six sites: near the 80% line.
+        round: { ...r, counts: { sites: 120, pages: 410, facts: 960, links: 37 }, cost_usd: 9.4 },
         sites: Array.from({ length: 120 }, (_, i) => ({
           host: i === 0 ? "ornekhavayolu.com.tr" : `ornek-kaynak-${i}.com.tr`,
           pages: 1 + (i % 5),

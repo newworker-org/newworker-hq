@@ -38,7 +38,7 @@ export function Sites({
     <section
       aria-label={words.sitesHead}
       data-live-sites=""
-      className="flex max-h-full w-[264px] flex-col border border-grey-3 bg-grey-1"
+      className="pointer-events-auto flex max-h-full min-h-0 w-[264px] flex-col border border-grey-3 bg-grey-1"
     >
       <h2 className="flex h-8 flex-none items-center justify-between border-b border-grey-2 px-3 text-name font-medium text-paper">
         {words.sitesHead}
@@ -73,6 +73,17 @@ export function Sites({
             cells={[
               <span key="m" className="text-grey-6">
                 {words.more(more)}
+              </span>,
+              "",
+            ]}
+          />
+        )}
+        {all && sites.length > SITES_SHOWN && (
+          <Row
+            onPress={() => setAll(false)}
+            cells={[
+              <span key="m" className="text-grey-6">
+                {words.showFirst(SITES_SHOWN)}
               </span>,
               "",
             ]}

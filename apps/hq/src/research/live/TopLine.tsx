@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Alive } from "../../upload/Alive.js";
+import { atCap } from "./Foot.js";
 import { DOING, doingTail, type RoundLive, words } from "./words.js";
 
 export const CHANGE_MS = 600;
@@ -34,6 +35,9 @@ type Line = { key: string; verb: string; host: string | null; address: string; t
 
 export function lineOf(round: RoundLive, note: string | null): Line | null {
   if (note) return { key: `note:${note}`, verb: note, host: null, address: "", tail: "" };
+  // At the cap the round has stopped spending: say so, with no live square (TopLine).
+  if (atCap(round))
+    return { key: "cap", verb: words.capStopped, host: null, address: "", tail: "" };
   if (round.step === null) return null;
   const verb = DOING[round.step];
   if ((round.step === "read" || round.step === "write") && round.now) {
@@ -83,7 +87,7 @@ export function TopLine({ round, note }: { round: RoundLive; note: string | null
       aria-live="polite"
       className="flex h-10 max-w-[560px] items-center gap-2 overflow-hidden border border-grey-3 bg-night px-3"
     >
-      <Alive className="live-blink" />
+      {line.key !== "cap" && <Alive className="live-blink" />}
       <div key={line.key} className="live-swap flex min-w-0 items-center gap-2">
         <span className="flex-none text-num text-grey-6">{line.verb}</span>
         {line.host && (

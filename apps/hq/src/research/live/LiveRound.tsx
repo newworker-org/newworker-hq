@@ -46,8 +46,12 @@ export function LiveRound({
   const { round, sites } = reply;
   return (
     <>
-      <div className="pointer-events-none absolute top-4 right-gutter bottom-14 left-gutter z-10 flex items-start gap-2 [&>*]:pointer-events-auto">
-        <div ref={left} data-live-left="" className="flex max-h-full w-[264px] flex-none flex-col">
+      <div className="pointer-events-none absolute top-4 right-gutter bottom-14 left-gutter z-10 flex items-start gap-2">
+        <div
+          ref={left}
+          data-live-left=""
+          className="pointer-events-none flex h-full w-[264px] flex-none flex-col"
+        >
           {sites.length > 0 && (
             <Sites
               sites={sites}
@@ -59,13 +63,15 @@ export function LiveRound({
             />
           )}
         </div>
-        <TopLine round={round} note={null} />
+        <div className="pointer-events-auto min-w-0">
+          <TopLine round={round} note={null} />
+        </div>
       </div>
       <div className="pointer-events-none absolute inset-x-0 top-1/2 z-10 flex -translate-y-1/2 justify-center [&>*]:pointer-events-auto">
         <Middle round={round} now={now} />
       </div>
       <div className="absolute inset-x-0 bottom-0 z-10">
-        <Foot round={round} />
+        <Foot round={round} now={now} />
       </div>
     </>
   );
