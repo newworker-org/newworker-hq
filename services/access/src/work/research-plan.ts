@@ -29,10 +29,18 @@ import { resultLine, type SearchResult } from "../search/types.js";
 import type { LoopCard } from "./card.js";
 import { readCloseConfig } from "./close-config.js";
 import { newFence } from "./grader-rules.js";
+import { LIST_DONE, listOnlyIds, listStep } from "./list-reader.js";
 import { askForText } from "./reply.js";
 import type { ResearchConfig } from "./research-config.js";
-import type { Handler, HandlerResult, LoopTask, Tools, WebTools } from "./run.js";
-import { givenHost } from "./site-rules.js";
+import {
+  type Handler,
+  type HandlerResult,
+  type LoopTask,
+  StopRun,
+  type Tools,
+  type WebTools,
+} from "./run.js";
+import { givenHost, givenSite } from "./site-rules.js";
 
 /** The longest a question is told to the model, in characters. */
 const QUESTION_CHARS = 300;
@@ -499,9 +507,12 @@ export function researchPlan(
         const queued = await web.queueAddresses(every);
         const idOf = new Map<string, string>();
         for (const q of queued.queued) idOf.set(q.url, q.recordId);
-        // An address a cut-off take of this round queued already is still this pass's.
+        // An address a cut-off take of this round queued already is still this pass's. A list page the list step read
+        // into passages only is not: no Reader reads it, so it never counts as this pass's read.
+        const listOnly = listOnlyIds(steps);
         for (const k of queued.knownRecords) {
-          if (k.foundBy === task.id) idOf.set(keptKey(k.url) ?? k.url, k.recordId);
+          if (k.foundBy === task.id && !listOnly.has(k.recordId))
+            idOf.set(keptKey(k.url) ?? k.url, k.recordId);
         }
         const used = new Set<string>();
         for (const [key, urls] of picks) {
@@ -525,6 +536,54 @@ export function researchPlan(
       return later(
         `Pass ${pass}: ${planned.length} questions, ${count} pages queued. Looking again later.`,
       );
+    }
+
+    // ---------- the list step (task R1.1): before the first pass, the given site's public lists, by code ----------
+    const listSite = stored.success ? givenSite(stored.data, site) : null;
+    if (
+      pending === null &&
+      lastPass === null &&
+      config.lists.on &&
+      listSite !== null &&
+      listSite.path === null
+    ) {
+      const listed = await listStep(
+        {
+          steps,
+          pages: async (ids) =>
+            (await round.records(ids)).map((r) => ({
+              id: r.id,
+              url: r.url,
+              finalUrl: r.final_url,
+              state: r.state,
+            })),
+          pageOf: (id) => web.pageOf(id, config.lists.pageBytes),
+          queue: async (urls, passagesOnly) => {
+            const q = await web.queueAddresses(urls, { passagesOnly });
+            return [...q.queued.map((x) => x.recordId), ...q.knownRecords.map((x) => x.recordId)];
+          },
+          keepListed: (listId, rows) => round.keepListed(listId, rows),
+          step: (input) => tools.step(input),
+          now: () => tools.now(),
+        },
+        listSite.host,
+        config.lists,
+        config.settleMaxMinutes * 60_000,
+      ).catch(async (cause: unknown) => {
+        // The loop's own stops pass through. Any other fault of the list step (a page it cannot read, a write that
+        // fails) ends the step with one failed note, and the round goes on to its first pass: it never blocks it.
+        if (cause instanceof StopRun || tools.signal.aborted) throw cause;
+        await tools.step({
+          verb: "ran",
+          target: LIST_DONE,
+          kind: "note",
+          state: "failed",
+          message: { lists: [] },
+          error: `the list step failed: ${cause instanceof Error ? cause.name : "error"}`,
+        });
+        return { kind: "done" as const, lists: [] };
+      });
+      if (listed.kind === "wait") return later(listed.handover);
     }
 
     // ---------- what to do with this take ----------
