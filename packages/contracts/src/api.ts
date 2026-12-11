@@ -21,6 +21,7 @@ import {
   CLAIM_WRONG_REASONS,
   CLASH_DECISIONS,
   CLASH_GROUP_STATES,
+  COPY_WHY,
   DECISIONS_OF,
   FILE_FILTERS,
   FLAG_REASONS,
@@ -129,6 +130,9 @@ export const API_ERROR_CODES = [
   // R3.2: GET /api/research/plan when config/research.yaml is not given to this service.
   "research_down",
   "domain_taken",
+  // U2.1: a Brain's copy could not be made (no copy store, or the store failed). Nothing was kept, and no danger act
+  // that needed it started ("Yedek alınamadı; işlem başlamadı.").
+  "copy_failed",
   // C2.2 (0063): a founder's invitation refused (only a founder is told these; the Sahip's door answers 201).
   "already_member",
   "not_a_customer",
@@ -1739,6 +1743,23 @@ export const sharedClaimReply = z.object({
 
 // C12. Archive a Brain.
 export const archiveReply = z.object({ brain: brainCard });
+
+// Plan 3, task U2.1 (migration 0064): a Brain's copies, for the danger zone's Kopyala level. Founders only, never a
+// customer (not in FACE). No name, no content: when, why, who made it, the size, the rows, until when it is kept.
+export const copyLine = z.object({
+  id: z.guid(),
+  made_at: moment,
+  why: z.enum(COPY_WHY),
+  made_by: z.object({ id: z.guid(), name: z.string() }).nullable(),
+  bytes: z.number().int().nonnegative(),
+  rows: z.number().int().nonnegative(),
+  kept_until: day,
+});
+export type CopyLine = z.infer<typeof copyLine>;
+/** GET /api/brains/:slug/copies. `store`: false when this service has no copy store (no copy can be made). */
+export const copiesReply = z.object({ copies: z.array(copyLine).max(50), store: z.boolean() });
+/** POST /api/brains/:slug/copies: "Şimdi yedek al". */
+export const copyMadeReply = z.object({ copy: copyLine });
 
 // ---------- Phase 5: contract PR 2 (migrations 0019 to 0023) ----------
 // docs/contracts/api.md, "Phase 5: contract PR 2". A list read has a limit and a key, never an offset.

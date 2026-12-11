@@ -19,7 +19,7 @@ import type {
   Phase,
 } from "@hq/contracts";
 import { type BrainLife, isClosedLife } from "@hq/contracts";
-import type { DbPool } from "../platform/types.js";
+import type { DbPool, FileStore } from "../platform/types.js";
 import type { Mark } from "../replace/types.js";
 import type { MatchAction, MatchInput } from "../work/match.js";
 import type { AskerView } from "./answer.js";
@@ -98,6 +98,7 @@ import {
   queueCloseReport,
   writeCloseCard,
 } from "./close.js";
+import { copiesOf, makeCopy } from "./copies.js";
 import {
   askCode,
   brainPeople,
@@ -1282,6 +1283,22 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** POST /api/brains/:slug/pause, /resume, /unarchive (migration 0037). */
     moveLife: (slug: string, move: LifeMove, personId: string) =>
       workAgain(pool, (tx) => moveLife(tx, slug, move, personId)),
+
+    // ---------- a Brain's copies (src/data/copies.ts; plan 3, task U2.1; 0064) ----------
+    copies: {
+      /** The Brain a copy call names: its id, kind and life. Null: no such Brain. */
+      brain: (slug: string) =>
+        work(pool, async (tx) => {
+          const b = await brainBySlug(tx, slug);
+          return b ? { id: b.id, kind: b.kind, life: b.life, name: b.name } : null;
+        }),
+      /** Makes one copy into the copy store (throws CopyFailed). */
+      make: (store: FileStore, input: Parameters<typeof makeCopy>[2]) =>
+        makeCopy(pool, store, input),
+      /** The Brain's copies still kept, newest first. */
+      list: (brainId: string, limit: number) =>
+        work(pool, (tx) => inBrain(tx, brainId, () => copiesOf(tx, brainId, limit))),
+    },
 
     // ---------- Bekleyen and the clash groups (src/data/queue.ts) ----------
     queue: {

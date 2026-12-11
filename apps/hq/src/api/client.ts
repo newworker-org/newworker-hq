@@ -32,6 +32,8 @@ import {
   clashGroupReply,
   clashItemsReply,
   conversationsReply,
+  copiesReply,
+  copyMadeReply,
   countsReply,
   type decideBody,
   decideReply,
@@ -438,6 +440,15 @@ export const api = {
   life: async (slug: string, move: "pause" | "resume" | "archive" | "unarchive") => {
     brainSlug(slug);
     return ask(archiveReply, `/brains/${slug}/${move}`, { method: "POST" });
+  },
+  // A Brain's copies (api.md, "A Brain's copies"; plan 3, U2.1): the list, and "Şimdi yedek al". Founders only.
+  copies: async (slug: string) => {
+    brainSlug(slug);
+    return ask(copiesReply, `/brains/${slug}/copies`);
+  },
+  makeCopy: async (slug: string) => {
+    brainSlug(slug);
+    return ask(copyMadeReply, `/brains/${slug}/copies`, { method: "POST" });
   },
   // Kurallar (api.md, "Kurallar"): the house (slug null) or one Brain. "theirs": what the customer's person reads.
   rules: async (slug: string | null, view: "ours" | "theirs") => {
