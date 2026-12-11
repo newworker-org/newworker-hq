@@ -132,6 +132,7 @@ import {
   askPerson,
   endExpiredWaits,
   endJob,
+  gateOfTask,
   jobStatsOfBrain,
   notesOfJob,
   notesOfStep,
@@ -153,6 +154,7 @@ import { type NewLink, writeLink } from "./links-write.js";
 import { liveSteps } from "./live.js";
 import { looksOf, noteLook } from "./looks.js";
 import {
+  chainOfTask,
   dueHeldTask,
   dueModelTask,
   endCapRun,
@@ -1101,6 +1103,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       ask: (input: Parameters<typeof askPerson>[1]) => work(pool, (tx) => askPerson(tx, input)),
       /** A1.1: the answers a step has had (its questions, approvals and caps), oldest first. */
       answers: (taskId: string) => work(pool, (tx) => answersOf(tx, taskId)),
+      /** A3.1: the newest team gate a step asked at, answered or not. */
+      gateOf: (taskId: string) => work(pool, (tx) => gateOfTask(tx, taskId)),
       /** The notes of a job, oldest first, for its next step. */
       notes: (rootId: string, brainId: string | null) =>
         work(pool, (tx) => notesOfJob(tx, rootId, brainId)),
@@ -1563,6 +1567,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     endCapRun: (task: { id: string; attempts: number }, handover: string, stop: boolean) =>
       work(pool, (tx) => endCapRun(tx, task, handover, stop)),
     stepsOfTask: (taskId: string) => work(pool, (tx) => stepsOfTask(tx, taskId)),
+    /** A3.1: the workers of the job's chain up to this task, its first task first. */
+    chainOfTask: (taskId: string) => work(pool, (tx) => chainOfTask(tx, taskId)),
     /** Ends a run that comes back later: queued again with wake_at, its first take given back. False: not running any more. */
     endLater: (
       task: { id: string; attempts: number },
