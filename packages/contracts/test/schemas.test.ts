@@ -132,6 +132,7 @@ describe("row schemas", () => {
       legal_outside: null,
       unit: null,
       since: null,
+      team_pauses: {}, // 0053
     });
     expect(row.created_at).toBeInstanceOf(Date);
     expect(brainProblems({ kind: "own", phase: "P0" })).toHaveLength(1);

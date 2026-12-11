@@ -4274,7 +4274,57 @@ select pg_temp.same('p638 a session changes no Brain row, writes an audit line o
     $q$with a as (insert into audit (person_id, action, object) values ('00000000-0000-0000-0000-0000000c1001', 'probe.c1', 'x') returning 1) select count(*) from a$q$) || ' ' ||
   coalesce(pg_temp.c1_read('00000000-0000-0000-0000-0000000c1109', '00000000-0000-0000-0000-00000000000c', $q$select public.member_brain()::text$q$), 'none'),
   '0 x: ok 1 none');
+-- 0053 (A1.3): a team's pause is on the Brain's row, so these walls hold it. Örnek B has a pause to miss.
+update brain set team_pauses = jsonb_build_object('ornek', jsonb_build_object('first', 'parser'))
+ where id = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.same('p639 a person of Örnek A reads no team pause of Örnek B, and pauses or resumes no team, in B or in her own Brain',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$select count(*) from brain where team_pauses <> '{}'::jsonb$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b',
+    $q$select count(*) from brain where id = '00000000-0000-0000-0000-00000000000b'$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update brain set team_pauses = '{}'::jsonb where id = '00000000-0000-0000-0000-00000000000b' returning 1) select count(*) from u$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update brain set team_pauses = '{"ornek": {"first": "parser"}}'::jsonb where id = '00000000-0000-0000-0000-00000000000a' returning 1) select count(*) from u$q$),
+  '0 0 0 0');
 rollback to savepoint probe_c1;
+
+-- ---------- 6x. a team paused in one Brain, since 0053 (A1.3) ----------
+-- brain.team_pauses lives on the Brain's row, so it has the walls of hold_level3: the access service reads and
+-- writes it, upkeep reads it, no other role sees it. The record service only asks team_held, about a task of the
+-- Brain it names; a task of another Brain answers no.
+savepoint probe_team_pause;
+select pg_temp.same('p640 of the hq_ roles, only the access service writes a Brain''s team pauses, and upkeep alone reads them besides; the same as hold_level3',
+  (select string_agg(r.rolname || ' ' || concat_ws(' ',
+            case when has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'SELECT') then 'select' end,
+            case when has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'UPDATE') then 'update' end), ', ' order by r.rolname)
+     from pg_roles r
+    where r.rolname like 'hq\_%'
+      and has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'SELECT, UPDATE')
+      and (has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'SELECT') = has_column_privilege(r.oid, 'public.brain', 'hold_level3', 'SELECT'))
+      and (has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'UPDATE') = has_column_privilege(r.oid, 'public.brain', 'hold_level3', 'UPDATE'))),
+  'hq_app select update, hq_maint select');
+select pg_temp.same('p641 a share link and the record service can neither read nor write a team pause',
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array[
+    'select team_pauses from brain',
+    $q$update brain set team_pauses = '{}'::jsonb$q$], 'good-token') || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+    'select team_pauses from brain',
+    $q$update brain set team_pauses = '{}'::jsonb$q$]),
+  'x: ok x: ok');
+update brain set team_pauses = jsonb_build_object('ornek', jsonb_build_object('first', 'parser'))
+ where id in ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000b');
+select pg_temp.same('p642 only the record service may ask team_held and only the access service team_paused; each answers only about a task of the Brain it names',
+  (select string_agg(rolname, ', ' order by rolname) from pg_roles
+    where rolname like 'hq\_%' and has_function_privilege(oid, 'public.team_held(uuid, uuid)', 'execute'))
+  || ' ' || (select string_agg(rolname, ', ' order by rolname) from pg_roles
+    where rolname like 'hq\_%' and has_function_privilege(oid, 'public.team_paused(uuid, uuid)', 'execute'))
+  || ' ' || team_held('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000071')::text
+  || ' ' || team_held('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000071')::text
+  || ' ' || team_paused('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000071')::text
+  || ' ' || team_paused('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000071')::text,
+  'hq_ingest hq_app true false true false');
+rollback to savepoint probe_team_pause;
 
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
