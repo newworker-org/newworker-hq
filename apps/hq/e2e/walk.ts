@@ -52,7 +52,8 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   if (p === "/api/brains")
     return ok({ brains: [...sample.brains.slice(0, 4), cust, ...sample.brains.slice(5)] });
   if (p === `/api/brains/${SLUG}`) return ok({ ...sample.brain, brain: cust });
-  if (p.startsWith("/api/live")) return ok({ steps: [], cursor: "0", reset: false });
+  if (p.startsWith("/api/live"))
+    return ok({ steps: w.liveSteps(Date.now()), cursor: "1", reset: false });
   if (p === "/api/jobs") return ok({ jobs: made.jobs });
   const job = p.match(/^\/api\/jobs\/([^/]+)$/);
   if (job) {

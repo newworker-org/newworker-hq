@@ -6,7 +6,7 @@
 
 import type { brainTeamsReply, claimSheet, jobLine, queueLine, thingSheet } from "@hq/contracts";
 import type { z } from "zod";
-import { brains, me } from "./fixtures.js";
+import { brains, me, step } from "./fixtures.js";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -485,3 +485,26 @@ export const rests = {
     fix: { answers: 2, reports: 1, outputs: 0, card_fields: 1, facts: 0, items: 1 },
   },
 };
+
+/**
+ * What /api/live sends at `now`: the running round's reader read its third file a few seconds ago, so
+ * the band says "1 iş sürüyor" as the strip's tile says "Çalışıyor · 3/8". The stuck upload wrote nothing.
+ */
+export function liveSteps(now: number) {
+  const at = new Date(now - 4_000).toISOString();
+  return [
+    step(1, {
+      task_id: IDS.jobRunning,
+      brain_id: brains[4]?.id ?? null,
+      brain_slug: WORK_BRAIN.slug,
+      brain_name: WORK_BRAIN.name,
+      worker: "reader",
+      kind: "action",
+      verb: "read",
+      target: "Örnek Kimya hakkında.html",
+      claims: 3,
+      cost_usd: 0.01,
+      at,
+    }),
+  ];
+}
