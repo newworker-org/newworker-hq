@@ -61,8 +61,9 @@ export type Spend = {
   /**
    * S2.1. What is left of Ask's reserve in every Brain this month, summed: each Brain's reserve (the package in force
    * today) less what its Ask spent and holds in the Brain's month, never below 0. Work other than Ask stops at the
-   * house month less this, so every Brain's Ask still answers when the house month is nearly gone. "0" when it was
-   * not asked for (Ask's own calls, and reads with no Brain month).
+   * house month less this, so every Brain's Ask still answers when the house month is nearly gone. For an Ask call it
+   * is every other Brain's: one Brain's Ask never spends another Brain's reserve. "0" with no Brain month read, or in
+   * a customer's session.
    */
   houseReserveUsd: string;
 };
@@ -96,8 +97,9 @@ export type CapInput = {
   ask?: boolean;
 };
 
-/** The worker that answers Ask. Its calls may use the Brain's Ask reserve (model/index.ts, ASK_WORKER). */
-const ASK_WORKER = "answerer";
+/** The worker that answers Ask (src/work/ask-runner.ts). Its calls may use the Brain's Ask reserve. One name for the
+ * wrapper (model/index.ts takes it from here) and for the house reserve. */
+export const ASK_WORKER = "answerer";
 
 /**
  * A Brain's calendar month (ruling P42): [from, to) in the month's time zone, its first day as
@@ -226,9 +228,9 @@ export async function spendOf(
   // The house reserves first: reading them names other Brains, one at a time, for this transaction. brainSpend then
   // names the task's own Brain, as the rest of the call's work expects.
   const houseReserveUsd =
-    brainMonth === undefined || caps.ask === true || row?.cap == null
+    brainMonth === undefined || row?.cap == null
       ? "0"
-      : await houseReserve(tx, brainMonth);
+      : await houseReserve(tx, brainMonth, caps.ask === true ? taskId : null);
   const brain = brainMonth === undefined ? null : await brainSpend(tx, taskId, brainMonth);
   return {
     task: row?.task ?? "0",
@@ -288,11 +290,13 @@ async function teamSpend(
  * A customer's session may not call it (the database refuses it): there no reserve is read, and the call counts the
  * whole house month.
  */
-async function houseReserve(tx: Tx, month: BrainMonth): Promise<string> {
+async function houseReserve(tx: Tx, month: BrainMonth, askTask: string | null): Promise<string> {
   if (memberBrainOf(tx) !== null) return "0";
+  // An Ask call leaves its own Brain out: its own reserve is its to spend.
   const rows = await tx.query<{ usd: string }>(
-    "select house_reserve($1, $2, $3::date, $4)::text as usd",
-    [month.from, month.to, month.today, ASK_WORKER],
+    `select house_reserve($1, $2, $3::date, $4,
+                          (select t.brain_id from task t where t.id = $5::uuid), $6)::text as usd`,
+    [month.from, month.to, month.today, ASK_WORKER, askTask, UNRECORDED],
   );
   return rows[0]?.usd ?? "0";
 }

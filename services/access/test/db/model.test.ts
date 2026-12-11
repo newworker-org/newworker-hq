@@ -1300,6 +1300,35 @@ describe("caps in order: the Brain's limits wait, the house month stops (S2.1)",
     await retire(brain);
   });
 
+  it("one Brain's Ask never spends another Brain's reserve of the house month", async () => {
+    const a = await packaged("1", "0.0001");
+    const b = await packaged("1", "0.0004");
+    const window = monthWindow(h.clock.now());
+    const spent = await asOwner<{ usd: string }>(
+      `select (select coalesce(sum(cost_usd), 0) from run_step where at >= $1 and at < $2)
+            + (select coalesce(sum(cost_usd), 0) from spend_kept where at >= $1 and at < $2)
+            + (select coalesce(sum(held_usd), 0) from task) as usd`,
+      [window.from, window.to],
+    );
+    // 0.0005 left in the house month: 0.0004 of it is B's Ask reserve, so A's Ask has 0.0001, less than one call.
+    await monthCap(String(Number(spent[0]?.usd ?? 0) + 0.0005));
+    try {
+      fake.count = 10;
+      fake.usage = { input_tokens: 61, output_tokens: 0 };
+      const askA = await newTask({ brainId: a, worker: ASK_WORKER });
+      const refused = await zoned().ask(inBrain(a, ASK_WORKER, askA));
+      expect(refused).toMatchObject({ ok: false, why: "cap", cap: "month" });
+      expect(refused.ok ? "" : refused.reason).toMatch(/less the other Brains' Ask reserves/);
+      const askB = await newTask({ brainId: b, worker: ASK_WORKER });
+      const asked = await zoned().ask(inBrain(b, ASK_WORKER, askB));
+      expect(asked.ok ? "ok" : asked.reason).toBe("ok");
+    } finally {
+      await monthCap("1000");
+      await retire(a);
+      await retire(b);
+    }
+  });
+
   it("the house month: other work stops short of every Brain's Ask reserve and does not wait; Ask goes on", async () => {
     const brain = await packaged("1", "0.0004");
     const window = monthWindow(h.clock.now());

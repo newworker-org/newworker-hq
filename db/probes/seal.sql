@@ -4277,8 +4277,8 @@ select pg_temp.same('p674 house_reserve runs with the caller''s rights (never as
           || has_function_privilege('hq_share', p.oid, 'execute')::text
      from pg_proc p where p.proname = 'house_reserve' and p.pronamespace = 'public'::regnamespace) || ' ' ||
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
-    $q$select house_reserve(now() - interval '1 day', now(), current_date, 'answerer')$q$) || ' ' ||
-  pg_temp.c1_read('', '', $q$select house_reserve(now() - interval '1 day', now(), current_date, 'answerer') >= 0$q$),
+    $q$select house_reserve(now() - interval '1 day', now(), current_date, 'answerer', null, 'task.unrecorded')$q$) || ' ' ||
+  pg_temp.c1_read('', '', $q$select house_reserve(now() - interval '1 day', now(), current_date, 'answerer', null, 'task.unrecorded') >= 0$q$),
   'false true false false x: ok true');
 select pg_temp.same('p636 a row a session writes in its own Brain points at no row of another Brain: a step of B''s job, B''s fact on a queue item',
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',

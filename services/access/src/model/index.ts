@@ -326,7 +326,9 @@ export function monthWindow(at: Date): MonthWindow {
 export { brainMonthOf } from "./brain-month.js";
 
 /** The worker that answers Ask (src/work/ask-runner.ts). Its calls may use the Brain's Ask reserve. */
-export const ASK_WORKER = "answerer";
+import { ASK_WORKER } from "../data/money.js";
+
+export { ASK_WORKER };
 
 /** What Ask says when the Brain's month and its reserve are both used up (ruling P41). */
 export const ASK_RESERVE_WORDS = "Bu ay soru hakkı doldu";
@@ -1038,8 +1040,9 @@ export function createModel(deps: ModelDeps) {
               },
         );
       }
-      // The house month (S2.1): Ask may spend all of it; every other worker stops short of what is left of every
-      // Brain's Ask reserve, so each Brain's Ask still answers. It never waits: no one lifts it from a card.
+      // The house month (S2.1): every worker stops short of what is left of every Brain's Ask reserve, so each Brain's
+      // Ask still answers; Ask's own call counts only the other Brains' (its own is its to spend). It never waits: no one
+      // lifts it from a card.
       const house = usdToAtto(spend.monthCapUsd, "down");
       const houseReserve = usdToAtto(spend.houseReserveUsd, "up");
       caps.push(
@@ -1052,7 +1055,10 @@ export function createModel(deps: ModelDeps) {
             }
           : {
               cap: "month",
-              name: "the month's cap, less every Brain's Ask reserve,",
+              name:
+                task.worker === ASK_WORKER
+                  ? "the month's cap, less the other Brains' Ask reserves,"
+                  : "the month's cap, less every Brain's Ask reserve,",
               limit: house > houseReserve ? house - houseReserve : 0n,
               spent: usdToAtto(spend.month, "up"),
             },

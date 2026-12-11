@@ -4,7 +4,12 @@
 -- Work other than Ask stops at the house month less this, so every Brain's Ask still answers when the house month is
 -- nearly gone (S3-12). Each reserve is the Ask reserve of the Brain's package in force on `today`, less what that
 -- Brain's Ask (worker `ask_worker`) spent in the Brain's month [month_from, month_to) and holds now, never below 0.
--- Only Brains that may work (life active or paused) count.
+-- Holds count as the house month counts them: a hold kept for a billed call with no step (audit action `unrecorded`,
+-- its kept_usd) counts only in the month of its audit line. Only Brains that may work (life active or paused) count.
+-- `skip` leaves one Brain out: an Ask call asks for the reserves of every other Brain, so one Brain's Ask never spends
+-- another Brain's reserve; other work asks with skip null.
+-- The months mix on purpose: the house month is the UTC month (its cap), a Brain's Ask reserve lives in its Brain's
+-- month (Istanbul). In the hours the two differ the reserve is read for the Brain's month, the cautious side.
 --
 -- house_reserve runs with the caller's own rights (security invoker, as team_paused in 0053): no new owner-run
 -- function, so probe p634 stands. `package` is sealed, so it names each Brain in turn for this transaction only
@@ -15,7 +20,8 @@
 -- The runner asks for this line in any file that names a sealed table; this file changes no row.
 set local hq.all_brains = 'on';
 
-create function house_reserve(month_from timestamptz, month_to timestamptz, today date, ask_worker text)
+create function house_reserve(month_from timestamptz, month_to timestamptz, today date, ask_worker text, skip uuid,
+                              unrecorded text)
   returns numeric language plpgsql volatile security invoker
   set search_path = pg_catalog, public, pg_temp as $$
 declare
@@ -31,10 +37,15 @@ begin
     select x.id,
            (select coalesce(sum(s.cost_usd), 0) from public.run_step s
              where s.brain_id = x.id and s.worker = ask_worker and s.at >= month_from and s.at < month_to)
-           + (select coalesce(sum(t.held_usd), 0) from public.task t
+           + (select coalesce(sum(greatest(t.held_usd - coalesce(
+                       (select sum(coalesce(a.detail->>'kept_usd', a.detail->>'held_usd')::numeric)
+                          from public.audit a
+                         where a.action = unrecorded and a.object = 'task:' || t.id::text
+                           and not (a.at >= month_from and a.at < month_to)), 0), 0)), 0)
+                from public.task t
                where t.brain_id = x.id and t.worker = ask_worker and t.held_usd > 0) as spent
       from public.brain x
-     where x.life in ('active', 'paused')
+     where x.life in ('active', 'paused') and x.id is distinct from skip
      order by x.id
   loop
     perform set_config('hq.brain', b.id::text, true);
@@ -49,5 +60,5 @@ begin
   perform set_config('hq.brain', before, true);
   return total;
 end $$;
-revoke execute on function house_reserve(timestamptz, timestamptz, date, text) from public;
-grant execute on function house_reserve(timestamptz, timestamptz, date, text) to hq_app;
+revoke execute on function house_reserve(timestamptz, timestamptz, date, text, uuid, text) from public;
+grant execute on function house_reserve(timestamptz, timestamptz, date, text, uuid, text) to hq_app;
