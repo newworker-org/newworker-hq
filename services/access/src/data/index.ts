@@ -68,6 +68,7 @@ import {
   brainPage,
   makeBrain,
 } from "./brains.js";
+import { liftCapWaits } from "./cap-waits.js";
 import { currentCard, syncCards } from "./cards.js";
 import * as changeSets from "./changes.js";
 import {
@@ -1175,6 +1176,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       trace: (id: string) => work(pool, (tx) => readTaskTrace(tx, id)),
       /** The loop's sweep of waits that ran out. */
       endExpiredWaits: () => work(pool, (tx) => endExpiredWaits(tx)),
+      /** S2.2. The loop's new-month round: the steps that wait on a Brain's limit of a month before `monthFirst` go on. */
+      liftForNewMonth: (monthFirst: string) =>
+        work(pool, (tx) => liftCapWaits(tx, { brainId: null, why: "month", monthFirst })),
     },
 
     // ---------- the worker switch (src/data/switches.ts; api.md C6) ----------

@@ -14,6 +14,7 @@ import { SourceWindow } from "../sheets/SourceSheet.js";
 import { type PanelKind, usePanel } from "../shell/panel.js";
 import { button, H1, useTitle } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
+import { readDates } from "../ui/read-dates.js";
 import { Failed, Loading } from "../ui/states.js";
 import { Bekleyen } from "../waiting/Bekleyen.js";
 import { HoldStrip } from "../waiting/HoldStrip.js";
@@ -21,6 +22,8 @@ import { useHeldKeys } from "../waiting/hold.js";
 import { ItemBody, LEAVE_MS, NeedsMark, useDecisionOutcome } from "../waiting/Item.js";
 import type { ClashGroupData, QueueLine } from "../waiting/types.js";
 import { age, heading, KIND_WORD, parts, W } from "../waiting/words.js";
+import { dayWord } from "./historyWords.js";
+import { SinceYesterday, Suggestions } from "./TodayNews.js";
 
 /** How many cards each reason shows before "N daha". */
 export const CARDS = 4;
@@ -96,6 +99,30 @@ function Sentence({ line }: { line: QueueLine }) {
   );
 }
 
+/**
+ * A clash's two sides on its card (contract list 7, line 4), as the clash window draws them: the new fact first,
+ * then the older one, each its words and the file or page it rests on. Left out when the line carries none.
+ */
+function ClashSides({ sides }: { sides: NonNullable<QueueLine["sides"]> }) {
+  return (
+    <div data-clash-sides="" className="grid gap-3">
+      {sides.map((side, i) => (
+        <section
+          key={i === 0 ? "new" : "old"}
+          aria-label={i === 0 ? W.newName : W.oldName}
+          className="grid min-w-0 gap-1"
+        >
+          <span className="lbl text-grey-5">{i === 0 ? W.newName : W.oldName}</span>
+          <p className="line-clamp-2 leading-normal">{readDates(side.body)}</p>
+          <p className="num truncate text-grey-5">
+            {side.source ?? W.noSource} · {dayWord(side.at)}
+          </p>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 const cardLook = (leaving: boolean) =>
   `flex min-w-0 flex-col gap-3 border border-grey-2 bg-night p-3 transition-transform ${leaving ? "-translate-x-6 text-grey-5" : ""}`;
 
@@ -123,6 +150,7 @@ export function LineCard({
     <li data-card={line.id} className={cardLook(leaving)}>
       <Head line={line} quiet={holding} />
       <Sentence line={line} />
+      {clash && line.sides && !holding && <ClashSides sides={line.sides} />}
       {holding && middle === null ? (
         <HoldStrip holdKey={key} hold={hold} />
       ) : clash ? (
@@ -327,6 +355,7 @@ function Cards() {
         </p>
       </div>
       <Notices />
+      <SinceYesterday />
       {read.isError && !read.data ? (
         <Failed
           what="Liste okunamadı."
@@ -385,6 +414,7 @@ function Cards() {
           )}
         </div>
       )}
+      <Suggestions />
     </div>
   );
 }

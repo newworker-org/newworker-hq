@@ -13,7 +13,7 @@ import type { Tx } from "./tx.js";
 /** The handover of a task the archive stopped. Fixed words, no Brain words. */
 export const ARCHIVED_HANDOVER = "brain archived";
 
-export type ArchiveResult = "not_found" | "own" | { stopped: number };
+export type ArchiveResult = "not_found" | "own" | { stopped: number; brainId: string };
 
 type LockedBrain = { id: string; kind: string; life: BrainLife };
 
@@ -30,13 +30,24 @@ export async function archiveBrain(tx: Tx, slug: string, personId: string): Prom
   const brain = await lockBrain(tx, slug);
   if (!brain) return "not_found";
   if (brain.kind === "own") return "own";
-  if (brain.life === "archived" || brain.life === "to_be_deleted") return { stopped: 0 };
+  if (brain.life === "archived" || brain.life === "to_be_deleted")
+    return { stopped: 0, brainId: brain.id };
   await tx.query("update brain set life = 'archived' where id = $1", [brain.id]);
   const stopped = await tx.query<{ n: number }>(
     `with s as (
        update task set state = 'stopped', handover = $2, lease_until = null, stop_reason = 'brain',
                        wait_reason = null, wait_since = null, wait_until = null, wait_item = null
        where brain_id = $1 and state in ('queued', 'waiting', 'person')
+       returning id, brain_id, worker
+     ),
+     -- S2.3: the cards the stopped tasks waited on close, as a wait that ran out closes its card (endExpiredWaits):
+     -- no step waits on them now, so an answer after an unarchive would put nothing back. (Every part of the statement
+     -- reads the tasks as they were before it.)
+     c as (
+       update queue_item q set state = 'dismissed', decision = 'archived', decided_at = now()
+        where q.id in (select t.wait_item from task t
+                        where t.brain_id = $1 and t.state = 'person' and t.wait_item is not null)
+          and q.state = 'open'
        returning 1
      )
      select count(*)::int as n from s`,
@@ -53,7 +64,7 @@ export async function archiveBrain(tx: Tx, slug: string, personId: string): Prom
     sourceId: brain.id,
     detail: { from: brain.life, to: "archived", stopped: n },
   });
-  return { stopped: n };
+  return { stopped: n, brainId: brain.id };
 }
 
 /** The three plain moves besides the archive: pause, resume, unarchive. */
