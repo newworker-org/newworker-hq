@@ -18,6 +18,8 @@ export type RecordInfo = {
   drop_files?: number | null;
   /** CA4: the slug of the record's Brain. The batch door is on only for a Brain on the list (batch_brains). */
   brain_slug?: string | null;
+  /** T8-3: the name of the record's Brain: the Reader is told it always means the Brain itself. */
+  brain_name?: string | null;
 };
 
 /** A record of this Brain: its title and its own date. Null when the Brain has no such record. */
@@ -32,7 +34,8 @@ export async function recordInfo(
               coalesce((select b.files from batch b where b.brain_id = r.brain_id and b.id = r.batch_id),
                        (select t.n::int from tally_sum t
                          where t.brain_id = r.brain_id and t.batch_id = r.batch_id and t.key = 'files')) as drop_files,
-              (select x.slug from brain x where x.id = r.brain_id) as brain_slug
+              (select x.slug from brain x where x.id = r.brain_id) as brain_slug,
+              (select x.name from brain x where x.id = r.brain_id) as brain_name
          from record r where r.brain_id = $1 and r.id = $2`,
       [brainId, recordId],
     );
@@ -40,20 +43,29 @@ export async function recordInfo(
   });
 }
 
-/** The area codes of this Brain's kind of Brain, with their names. */
+/**
+ * The area codes of this Brain's kind of Brain, with their names and what belongs in each: the Brain's own name and
+ * definition where it wrote one (brain_section, migration 0039), else the kind's. S3-04 (T8-3): the Reader reads them.
+ */
 export async function sectionsOfBrain(
   tx: Tx,
   brainId: string,
-): Promise<{ code: string; name: string }[]> {
-  return tx.query<{ code: string; name: string }>(
-    `select s.code, s.name from section s join brain b on b.kind = s.brain_kind
-      where b.id = $1 order by s.pos`,
-    [brainId],
+): Promise<{ code: string; name: string; definition: string | null }[]> {
+  return inBrain(tx, brainId, () =>
+    tx.query<{ code: string; name: string; definition: string | null }>(
+      `select s.code, coalesce(o.name, s.name) as name, coalesce(o.definition, s.definition) as definition
+         from section s join brain b on b.kind = s.brain_kind
+         left join brain_section o on o.brain_id = b.id and o.code = s.code
+        where b.id = $1 order by s.pos`,
+      [brainId],
+    ),
   );
 }
 
 export type KeptClaim = {
   kind: string;
+  /** T8-3: its area: the link step gives a link the area the Reader's facts of its passage took. */
+  section_code: string;
   passage_id: string | null;
   about_id: string | null;
   quote: string | null;
@@ -126,7 +138,7 @@ export async function keptOfRecord(
 ): Promise<KeptClaim[]> {
   return inBrain(tx, brainId, () =>
     tx.query<KeptClaim>(
-      `select kind, passage_id::text, about_id::text, quote, body from claim
+      `select kind, section_code, passage_id::text, about_id::text, quote, body from claim
         where brain_id = $1 and record_id = $2 and origin = 'worker' and worker = 'reader'
           and state in ('proposed', 'live')`,
       [brainId, recordId],
@@ -134,7 +146,32 @@ export async function keptOfRecord(
   );
 }
 
-/** A thing of this Brain by its exact name and kind. Never a merged one. Null when none. */
+// T8-3: one name, however it is written. Spaces trimmed and made single, A to Z and the Turkish capitals made small,
+// and the four i's (i, ı, I, İ) one letter, so "newworker", "NewWorker" and "Newworker " are one thing. Code and the
+// database fold the same way, letter for letter (no locale: a server's lower() would differ from Node's).
+const FOLD_FROM = "ABCDEFGHIJKLMNOPQRSTUVWXYZİıŞĞÜÖÇ";
+const FOLD_TO = "abcdefghijklmnopqrstuvwxyziişğüöç";
+const SPACE = /[ \t\n\r\f\v]+/g;
+
+/** A name in its folded form (T8-3). */
+export function foldName(name: string): string {
+  let out = "";
+  // Only spaces are trimmed, as btrim(…, ' ') does in SQL: String.trim would also take a no-break space.
+  for (const ch of name.replace(SPACE, " ").replace(/^ +| +$/g, "")) {
+    const at = FOLD_FROM.indexOf(ch);
+    out += at < 0 ? ch : (FOLD_TO[at] as string);
+  }
+  return out;
+}
+
+/** The same fold in SQL, for a column (a fixed text: no value is joined in). */
+const foldSql = (column: string) =>
+  `translate(btrim(regexp_replace(${column}, '[ \t\n\r\f\v]+', ' ', 'g'), ' '), '${FOLD_FROM}', '${FOLD_TO}')`;
+
+/**
+ * A thing of this Brain by its name, folded (foldName), and kind. Never a merged one. Null when none. T8-3: the
+ * Reader asks across kinds (every kind but a person's for a thing that is not a person), so one name is one thing.
+ */
 export async function findThing(
   tx: Tx,
   brainId: string,
@@ -144,17 +181,18 @@ export async function findThing(
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<{ id: string }>(
       `select id::text from thing
-        where brain_id = $1 and name = $2 and kind = any($3::text[]) and merged_into is null
+        where brain_id = $1 and ${foldSql("name")} = $2 and kind = any($3::text[]) and merged_into is null
         order by created_at, id limit 1`,
-      [brainId, name, Array.isArray(kind) ? kind : [kind]],
+      [brainId, foldName(name), Array.isArray(kind) ? kind : [kind]],
     );
     return rows[0]?.id ?? null;
   });
 }
 
 /**
- * Thread M: every thing of this Brain that bears one of these exact names and is not merged, in findThing's order
- * (created_at, id), with its kind. findThing(name, kinds) is the first of a name's list whose kind is one of kinds.
+ * Thread M: every thing of this Brain whose name folds as one of these names does (T8-3) and is not merged, in
+ * findThing's order (created_at, id), with its kind, listed under each asked name it matches. findThing(name, kinds)
+ * is the first of a name's list whose kind is one of kinds.
  */
 export async function thingsNamed(
   tx: Tx,
@@ -164,20 +202,23 @@ export async function thingsNamed(
   const out = new Map<string, { id: string; kind: string }[]>(names.map((n) => [n, []]));
   if (names.length === 0) return out;
   const rows = await inBrain(tx, brainId, () =>
-    tx.query<{ id: string; name: string; kind: string }>(
-      `select id::text, name, kind from thing
-        where brain_id = $1 and name = any($2::text[]) and merged_into is null
+    tx.query<{ id: string; folded: string; kind: string }>(
+      `select id::text, ${foldSql("name")} as folded, kind from thing
+        where brain_id = $1 and ${foldSql("name")} = any($2::text[]) and merged_into is null
         order by created_at, id`,
-      [brainId, [...new Set(names)]],
+      [brainId, [...new Set(names.map(foldName))]],
     ),
   );
-  for (const r of rows) out.get(r.name)?.push({ id: r.id, kind: r.kind });
+  for (const r of rows) {
+    for (const n of out.keys())
+      if (foldName(n) === r.folded) out.get(n)?.push({ id: r.id, kind: r.kind });
+  }
   return out;
 }
 
-/** The name as the lock of findOrMakeThing keys it: trimmed, single spaces, Turkish lower case. */
+/** The name as the lock of findOrMakeThing keys it: folded (foldName), so every spelling of a name shares it. */
 function thingLockName(name: string): string {
-  return name.trim().replace(/\s+/g, " ").toLocaleLowerCase("tr");
+  return foldName(name);
 }
 
 /** The key of a name's lock in findOrMakeThing: the Brain and the name's normal form. */
@@ -202,7 +243,7 @@ export async function lockThingNames(tx: Tx, brainId: string, names: string[]): 
 }
 
 /**
- * The thing by its exact name, or a new one. The Reader never merges. With a type (task B5, a key the
+ * The thing by its name (folded, T8-3), or a new one. The Reader never merges. With a type (task B5, a key the
  * Brain may use) the thing is looked for under its own kind and under the type's kind, a thing found with
  * no type gets it, and a new one is written with it: the database then sets its area and kind from the type
  * (migration 0016). A thing that already has a type keeps it.

@@ -17,7 +17,7 @@ import {
 } from "@hq/contracts";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { seesMoney } from "../auth/money-role.js";
+import { moneyOf } from "../auth/face.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import { type JobRow, uploadState, uploadView } from "../data/jobs.js";
@@ -217,7 +217,7 @@ export function jobRoutes(platform: Pick<Platform, "stuckMinutes" | "teams">, da
 
   // The left strip: the person's open jobs and every job that waits for a person, newest first, at most 20.
   api.get("/jobs", async (c) => {
-    const money = seesMoney(c.get("person").role);
+    const money = moneyOf(c);
     const jobs = await data.jobs.open(c.get("person").id);
     return c.json(
       jobsReply.parse({
@@ -251,7 +251,7 @@ export function jobRoutes(platform: Pick<Platform, "stuckMinutes" | "teams">, da
     if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
     const job = await data.jobs.read(id);
     if (!job) return c.json({ error: "not_found" }, 404);
-    return c.json(jobReply.parse({ job: jobView(job, seesMoney(c.get("person").role)) }));
+    return c.json(jobReply.parse({ job: jobView(job, moneyOf(c)) }));
   });
 
   // GET /api/tasks/:id (api.md): one task and its trace, in order, with the stops and their reason. Money for us only.
@@ -260,7 +260,7 @@ export function jobRoutes(platform: Pick<Platform, "stuckMinutes" | "teams">, da
     if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
     const task = await data.jobs.trace(id);
     if (!task) return c.json({ error: "not_found" }, 404);
-    const money = seesMoney(c.get("person").role);
+    const money = moneyOf(c);
     return c.json(
       taskTrace.parse({
         task: {
