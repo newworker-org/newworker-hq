@@ -61,6 +61,7 @@ import {
   stepsReply,
   storageLevel,
   storageReply,
+  suggestionsReply,
   TEAM_KEY,
   taskStarted,
   teamJobsReply,
@@ -94,7 +95,7 @@ import { withTurnRetry } from "../data/turn-retry.js";
 import { settledOf, viewOf } from "../data/uploads.js";
 import { identify } from "../identity/door.js";
 import { identitySearch } from "../identity/search.js";
-import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
+import { brainMonthOf, MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import { usdToAtto } from "../model/price.js";
 import { underNeverLoadNames } from "../never-load.js";
 import { type Platform, WrongLength } from "../platform/types.js";
@@ -1292,6 +1293,20 @@ export function apiRoutes(
         questions: read.questions,
       }),
     );
+  });
+
+  // Contract list 7, line 2: Önerilen. Founders and engineers only (each line carries a cost); read only.
+  api.get("/suggestions", async (c) => {
+    if (!moneyOf(c)) return c.json({ error: "not_allowed" }, 403);
+    const config = platform.research;
+    if (!config) return c.json({ error: "research_down" }, 503);
+    const now = platform.clock.now();
+    const lines = await data.suggestions({
+      now,
+      month: brainMonthOf(now, platform.monthZone ?? "UTC"),
+      settings: config.suggestions,
+    });
+    return c.json(suggestionsReply.parse({ lines }));
   });
 
   api.get("/brains/:slug/research", async (c) => {

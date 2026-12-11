@@ -917,6 +917,28 @@ export const researchPlanReply = z.object({
     .max(100),
 });
 export type ResearchPlanReply = z.infer<typeof researchPlanReply>;
+/**
+ * Contract list 7, line 2, GET /api/suggestions (Önerilen): at most a few next steps, read only, for founders and
+ * engineers (each carries a cost). `kind`: round (a research round of `depth`), card (a round of `depth` to fill the
+ * company card's unknown fields, `fields` of them), reread (`files` files that could not be read). `cost_usd` is the
+ * depth's cap for a round or a card (`cost_kind` "at_most": the screen says "en fazla 12 $"), or for a reread the files
+ * times the Brain's mean read step (`cost_kind` "about"); null when the Brain has no read step yet.
+ */
+export const SUGGESTION_KINDS = ["round", "card", "reread"] as const;
+export const suggestionLine = z.object({
+  kind: z.enum(SUGGESTION_KINDS),
+  brain: z.object({ id, slug, name: z.string() }),
+  title: z.string(),
+  depth: researchDepth.nullable(),
+  open_questions: count,
+  fields: count.nullable(),
+  files: count.nullable(),
+  cost_usd: z.number().nonnegative().nullable(),
+  cost_kind: z.enum(["at_most", "about"]).nullable(),
+});
+export type SuggestionLine = z.infer<typeof suggestionLine>;
+export const suggestionsReply = z.object({ lines: z.array(suggestionLine).max(10) });
+export type SuggestionsReply = z.infer<typeof suggestionsReply>;
 export const taskStarted = z.object({ task_id: id });
 /** Contract PR 4 (C13, W5C): POST research answers 202 and says whether a round of the Brain was already open. */
 export const researchStarted = taskStarted.extend({ already_open: z.boolean().optional() });
