@@ -71,7 +71,7 @@ export async function knownAddresses(
     const rows = await tx.query<{ id: string; url: string; found_by: string | null }>(
       `select id::text, url, meta->>'found_by_task' as found_by from record
         where brain_id = $1 and kind = 'web'
-          and rtrim(split_part(url, '#', 1), '/') = any($2::text[])`,
+          and (address = any($2::text[]) or rtrim(split_part(url, '#', 1), '/') = any($2::text[]))`,
       [brainId, urls],
     );
     const found = new Map<string, { recordId: string; foundBy: string | null }>();
@@ -140,9 +140,12 @@ export async function queueFetches(
       }
       // Seen in this batch too: a second spelling of one address is the same page.
       have.set(key, { recordId: "", foundBy: input.foundBy });
+      // Task R1.2 (migration 0054): the page is keyed by its address, one record per address in the Brain. The lock
+      // above already keeps two batches apart; the key holds it for any writer, and a save that meets it is known.
       const records = await tx.query<{ id: string }>(
-        `insert into record (brain_id, kind, origin, title, url, sensitivity, state, meta)
-         values ($1, 'web', 'crawl', $2, $3, 1, 'received', $4::jsonb)
+        `insert into record (brain_id, kind, origin, title, url, address, sensitivity, state, meta)
+         values ($1, 'web', 'crawl', $2, $3, $3, 1, 'received', $4::jsonb)
+         on conflict (brain_id, address) where address is not null do nothing
          returning id`,
         [
           input.brainId,
@@ -156,7 +159,18 @@ export async function queueFetches(
         ],
       );
       const recordId = records[0]?.id;
-      if (!recordId) throw new Error("the placeholder record was not written");
+      if (!recordId) {
+        const kept = await tx.query<{ id: string; found_by: string | null }>(
+          `select id::text, meta->>'found_by_task' as found_by from record
+            where brain_id = $1 and address = $2`,
+          [input.brainId, key],
+        );
+        const k = kept[0];
+        if (!k) throw new Error("the placeholder record was not written");
+        known.push(url);
+        knownRecords.push({ url, recordId: k.id, foundBy: k.found_by });
+        continue;
+      }
       // Ids only in a task's input (data.md, rule 8). One fetcher task a record.
       const tasks = input.rootId
         ? await tx.query<{ id: string }>(

@@ -4274,7 +4274,116 @@ select pg_temp.same('p638 a session changes no Brain row, writes an audit line o
     $q$with a as (insert into audit (person_id, action, object) values ('00000000-0000-0000-0000-0000000c1001', 'probe.c1', 'x') returning 1) select count(*) from a$q$) || ' ' ||
   coalesce(pg_temp.c1_read('00000000-0000-0000-0000-0000000c1109', '00000000-0000-0000-0000-00000000000c', $q$select public.member_brain()::text$q$), 'none'),
   '0 x: ok 1 none');
+-- 0053 (A1.3): a team's pause is on the Brain's row, so these walls hold it. Örnek B has a pause to miss.
+update brain set team_pauses = jsonb_build_object('ornek', jsonb_build_object('first', 'parser'))
+ where id = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.same('p639 a person of Örnek A reads no team pause of Örnek B, and pauses or resumes no team, in B or in her own Brain',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$select count(*) from brain where team_pauses <> '{}'::jsonb$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b',
+    $q$select count(*) from brain where id = '00000000-0000-0000-0000-00000000000b'$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update brain set team_pauses = '{}'::jsonb where id = '00000000-0000-0000-0000-00000000000b' returning 1) select count(*) from u$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update brain set team_pauses = '{"ornek": {"first": "parser"}}'::jsonb where id = '00000000-0000-0000-0000-00000000000a' returning 1) select count(*) from u$q$),
+  '0 0 0 0');
 rollback to savepoint probe_c1;
+
+-- ---------- 6x. a team paused in one Brain, since 0053 (A1.3) ----------
+-- brain.team_pauses lives on the Brain's row, so it has the walls of hold_level3: the access service reads and
+-- writes it, upkeep reads it, no other role sees it. The record service only asks team_held, about a task of the
+-- Brain it names; a task of another Brain answers no.
+savepoint probe_team_pause;
+select pg_temp.same('p640 of the hq_ roles, only the access service writes a Brain''s team pauses, and upkeep alone reads them besides; the same as hold_level3',
+  (select string_agg(r.rolname || ' ' || concat_ws(' ',
+            case when has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'SELECT') then 'select' end,
+            case when has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'UPDATE') then 'update' end), ', ' order by r.rolname)
+     from pg_roles r
+    where r.rolname like 'hq\_%'
+      and has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'SELECT, UPDATE')
+      and (has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'SELECT') = has_column_privilege(r.oid, 'public.brain', 'hold_level3', 'SELECT'))
+      and (has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'UPDATE') = has_column_privilege(r.oid, 'public.brain', 'hold_level3', 'UPDATE'))),
+  'hq_app select update, hq_maint select');
+select pg_temp.same('p641 a share link and the record service can neither read nor write a team pause',
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array[
+    'select team_pauses from brain',
+    $q$update brain set team_pauses = '{}'::jsonb$q$], 'good-token') || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+    'select team_pauses from brain',
+    $q$update brain set team_pauses = '{}'::jsonb$q$]),
+  'x: ok x: ok');
+update brain set team_pauses = jsonb_build_object('ornek', jsonb_build_object('first', 'parser'))
+ where id in ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000b');
+select pg_temp.same('p642 only the record service may ask team_held and only the access service team_paused; each answers only about a task of the Brain it names',
+  (select string_agg(rolname, ', ' order by rolname) from pg_roles
+    where rolname like 'hq\_%' and has_function_privilege(oid, 'public.team_held(uuid, uuid)', 'execute'))
+  || ' ' || (select string_agg(rolname, ', ' order by rolname) from pg_roles
+    where rolname like 'hq\_%' and has_function_privilege(oid, 'public.team_paused(uuid, uuid)', 'execute'))
+  || ' ' || team_held('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000071')::text
+  || ' ' || team_held('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000071')::text
+  || ' ' || team_paused('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000071')::text
+  || ' ' || team_paused('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000071')::text,
+  'hq_ingest hq_app true false true false');
+rollback to savepoint probe_team_pause;
+
+-- ---------- 0054: one source per address, one origin for one text (contract list 3 line 6, task R1.2) ----------
+-- A web page read from the web is one record per address in its Brain; a page that repeats another's text names the
+-- first page of that origin, in its own Brain, once.
+savepoint probe_source;
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+insert into record (id, brain_id, kind, origin, title, url, address, sensitivity) values
+  ('00000000-0000-0000-0000-0000000e5401', current_brain(), 'web', 'crawl', 'Örnek release', 'https://ornek-haber.example/a', 'https://ornek-haber.example/a', 1),
+  ('00000000-0000-0000-0000-0000000e5402', current_brain(), 'web', 'crawl', 'Örnek release', 'https://ornek-gazete.example/b', 'https://ornek-gazete.example/b', 1),
+  ('00000000-0000-0000-0000-0000000e5403', current_brain(), 'web', 'crawl', 'Örnek third', 'https://ornek-ajans.example/c', 'https://ornek-ajans.example/c', 1);
+update record set same_text_as = '00000000-0000-0000-0000-0000000e5401' where id = '00000000-0000-0000-0000-0000000e5402';
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000b', true) as _;
+insert into record (id, brain_id, kind, origin, title, url, address, sensitivity) values
+  ('00000000-0000-0000-0000-0000000e5404', current_brain(), 'web', 'crawl', 'Örnek B', 'https://ornek-haber.example/a', 'https://ornek-haber.example/a', 1);
+select set_config('hq.brain', '', true) as _;
+reset role;
+select pg_temp.same('p643 two saves of one address in one Brain are one source; another Brain keeps its own',
+  pg_temp.must_fail('x', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into record (brain_id, kind, origin, title, url, address, sensitivity) values ('00000000-0000-0000-0000-00000000000a', 'web', 'crawl', 'x', 'https://ornek-haber.example/a', 'https://ornek-haber.example/a', 1)$q$) || ' ' ||
+  (select case when count(*) = 1 then 'x: ok' else 'x: no key' end from pg_indexes
+    where indexname = 'record_one_address' and indexdef like '%UNIQUE%(brain_id, address)%'),
+  'x: ok x: ok');
+select pg_temp.same('p644 an address keys only a web page read from the web, and is never changed or cleared',
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into record (brain_id, kind, origin, title, url, address, sensitivity) values ('00000000-0000-0000-0000-00000000000a', 'web', 'lookup', 'x', 'https://ornek.example/q', 'https://ornek.example/q', 1)$q$,
+    $q$insert into record (brain_id, kind, origin, title, address, sensitivity) values ('00000000-0000-0000-0000-00000000000a', 'note', 'typed', 'x', 'https://ornek.example/n', 2)$q$,
+    $q$update record set address = 'https://ornek-haber.example/z' where id = '00000000-0000-0000-0000-0000000e5401'$q$,
+    $q$update record set address = null where id = '00000000-0000-0000-0000-0000000e5401'$q$,
+    $q$update record set address = 'https://ornek.example/p' where id = '00000000-0000-0000-0000-0000000000a1'$q$]),
+  'x: ok');
+select pg_temp.same('p645 a page names the first page of its origin once, in its own Brain; never itself, a chain, a file or another Brain''s page',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5401' where id = '00000000-0000-0000-0000-0000000e5403'$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5403' where id = '00000000-0000-0000-0000-0000000e5402'$q$,
+    $q$update record set same_text_as = null where id = '00000000-0000-0000-0000-0000000e5402'$q$,
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5402' where id = '00000000-0000-0000-0000-0000000e5403'$q$,
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5403' where id = '00000000-0000-0000-0000-0000000e5401'$q$,
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5403' where id = '00000000-0000-0000-0000-0000000e5403'$q$,
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000000a2' where id = '00000000-0000-0000-0000-0000000e5403'$q$,
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5401' where id = '00000000-0000-0000-0000-0000000000a2'$q$,
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5404' where id = '00000000-0000-0000-0000-0000000e5403'$q$]) || ' ' ||
+  (select case when count(*) = 1 then 'x: ok' else 'x: no key' end from pg_constraint where conname = 'record_same_text_same_brain' and contype = 'f'),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p646 a share link never reads a page''s address or origin, and the record service never writes them',
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array['select address from record', 'select same_text_as from record'], 'good-token') || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update record set address = 'https://ornek.example/i' where id = '00000000-0000-0000-0000-0000000000a1'$q$,
+    $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5401' where id = '00000000-0000-0000-0000-0000000e5403'$q$]),
+  'x: ok x: ok');
+select pg_temp.same('p647 erasing the first page of an origin clears the page that named it (a plain clear is refused: p645)',
+  pg_temp.must_work('x', 'hq_maint', '00000000-0000-0000-0000-00000000000a',
+    $q$delete from record where id = '00000000-0000-0000-0000-0000000e5401'$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_maint', '00000000-0000-0000-0000-00000000000a',
+    $q$delete from record where id = '00000000-0000-0000-0000-0000000e5401'; select 1 / (select count(*)::int from record where id = '00000000-0000-0000-0000-0000000e5402' and same_text_as is null)$q$),
+  'x: ok x: ok');
+rollback to savepoint probe_source;
 
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
@@ -4325,7 +4434,7 @@ select pg_temp.same('p79 nothing announces steps on a channel',
 select pg_temp.same('p80 every key that holds two rows in one Brain is in place',
   (select string_agg(conname, ', ' order by conname) from pg_constraint
     where connamespace = 'public'::regnamespace and contype = 'f' and (conname like '%same_brain' or conname = 'claim_passage_of_record')),
-  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, change_set_instruction_same_brain, change_set_line_claim_same_brain, change_set_line_new_claim_same_brain, change_set_line_set_same_brain, change_set_new_record_same_brain, change_set_record_same_brain, change_set_task_same_brain, claim_about_same_brain, claim_act_claim_same_brain, claim_act_from_same_brain, claim_act_to_same_brain, claim_act_undo_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, gold_case_claim_same_brain, gold_case_passage_same_brain, gold_case_record_same_brain, grade_grader_task_same_brain, grade_output_same_brain, grade_report_same_brain, grade_task_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, job_note_task_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, measure_result_compared_same_brain, measure_result_exam_run_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, record_removed_by_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_listed_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain, upload_replaces_same_brain');
+  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, change_set_instruction_same_brain, change_set_line_claim_same_brain, change_set_line_new_claim_same_brain, change_set_line_set_same_brain, change_set_new_record_same_brain, change_set_record_same_brain, change_set_task_same_brain, claim_about_same_brain, claim_act_claim_same_brain, claim_act_from_same_brain, claim_act_to_same_brain, claim_act_undo_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, gold_case_claim_same_brain, gold_case_passage_same_brain, gold_case_record_same_brain, grade_grader_task_same_brain, grade_output_same_brain, grade_report_same_brain, grade_task_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, job_note_task_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, measure_result_compared_same_brain, measure_result_exam_run_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, record_removed_by_same_brain, record_same_text_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_listed_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain, upload_replaces_same_brain');
 select pg_temp.same('p81 every rule that lets a share link read knowledge asks for its Brain and for level 2 or lower',
   (select string_agg(tablename, ', ' order by tablename) from pg_policies
     where schemaname = 'public' and roles = array['hq_share'::name] and cmd = 'SELECT'

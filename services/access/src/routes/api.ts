@@ -61,8 +61,11 @@ import {
   stepsReply,
   storageLevel,
   storageReply,
+  TEAM_KEY,
   taskStarted,
   teamJobsReply,
+  teamPauseBody,
+  teamPauseReply,
   teamsReply,
   teamTasksReply,
   tickBody,
@@ -386,6 +389,9 @@ export function apiRoutes(
     const found = await data.jobs.ofBrain(slug);
     if (!found) return c.json({ error: "not_found" }, 404);
     const byWorker = new Map(found.open.map((r) => [r.worker, r.n]));
+    const pausedOf = new Map(
+      found.paused.map((p) => [p.team, { reason: p.reason, by: p.by, at: p.at }]),
+    );
     const stats = new Map(found.stats.map((r) => [r.worker, r]));
     return c.json(
       brainTeamsReply.parse({
@@ -421,6 +427,8 @@ export function apiRoutes(
                   ? { job_id: oldest.oldest_job, since: oldest.oldest_since }
                   : null,
               last_job_at: last ?? null,
+              // A1.3 (0053).
+              paused: pausedOf.get(t.key) ?? null,
             };
           }),
       }),
@@ -465,6 +473,47 @@ export function apiRoutes(
       }),
     );
   });
+
+  // A1.3 (0053): Duraklat per team per Brain. The team takes no new step of its jobs in this Brain; a step already
+  // running finishes. Pausing asks one line of reason; each change writes one audit line. Only a team this Brain has
+  // may be paused; any team key may be resumed, so a pause outlives no change to config/teams.yaml.
+  for (const [path, paused] of [
+    ["pause", true],
+    ["resume", false],
+  ] as const) {
+    api.post(`/brains/:slug/teams/:team/${path}`, small, async (c) => {
+      if (!platform.teams) return c.json({ error: "teams_not_loaded" }, 503);
+      const slug = c.req.param("slug");
+      const key = c.req.param("team");
+      if (!slugShape.safeParse(slug).success || !TEAM_KEY.test(key)) {
+        return c.json({ error: "not_found" }, 404);
+      }
+      const personId = c.get("person").id;
+      if (!paused) {
+        const done = await data.teamPause.resume(slug, { team: key, personId });
+        if (done === null) return c.json({ error: "not_found" }, 404);
+        return c.json(teamPauseReply.parse({ paused: null }));
+      }
+      const brain = await data.brainBySlug(slug);
+      const team = platform.teams.find((t) => t.key === key);
+      const first = team?.steps[0]?.worker;
+      if (!brain || !team || !first || !teamOfBrain(team, brain)) {
+        return c.json({ error: "not_found" }, 404);
+      }
+      const body = teamPauseBody.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return c.json({ error: "bad_request" }, 400);
+      const row = await data.teamPause.pause(slug, {
+        team: team.key,
+        firstWorker: first,
+        reason: body.data.reason,
+        personId,
+      });
+      if (!row) return c.json({ error: "not_found" }, 404);
+      return c.json(
+        teamPauseReply.parse({ paused: { reason: row.reason, by: row.by, at: row.at } }),
+      );
+    });
+  }
 
   api.get("/teams/:team/tasks", async (c) => {
     if (!platform.teams) return c.json({ error: "teams_not_loaded" }, 503);
