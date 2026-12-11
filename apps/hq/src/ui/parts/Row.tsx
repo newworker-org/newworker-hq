@@ -13,6 +13,7 @@ export function Row({
   detail,
   force,
   open: startOpen = false,
+  columns,
 }: {
   /** One line: who, did what, on what, where, when, result, cost (ours only). */
   cells: ReactNode[];
@@ -20,6 +21,8 @@ export function Row({
   detail?: ReactNode;
   force?: State | "open";
   open?: boolean;
+  /** Fixed columns (a `grid-cols-[…]` class) for a row that lines up with rows that do not open (a job's steps). */
+  columns?: string;
 }) {
   const [open, setOpen] = useState(startOpen || force === "open");
   const id = useId();
@@ -40,18 +43,22 @@ export function Row({
             event.stopPropagation();
           }
         }}
-        className={`relative flex h-8 w-full cursor-pointer items-center gap-6 px-3 text-left text-grey-6 hov:bg-grey-1 hov:text-paper prs:bg-grey-3 data-[st=selected]:bg-grey-2 data-[st=selected]:text-paper ${look.motion} ${look.focus} -outline-offset-2`}
+        className={`relative ${columns ? `grid ${columns} gap-4` : "flex gap-6"} h-8 w-full cursor-pointer items-center px-3 text-left text-grey-6 hov:bg-grey-1 hov:text-paper prs:bg-grey-3 data-[st=selected]:bg-grey-2 data-[st=selected]:text-paper ${look.motion} ${look.focus} -outline-offset-2`}
       >
         <i
           aria-hidden="true"
           className="absolute top-0 bottom-0 left-0 hidden w-0.5 bg-paper in-data-[st=selected]:block"
         />
-        {cells.map((cell, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: cells are fixed columns.
-          <span key={i} className={i === cells.length - 1 ? "ml-auto num text-grey-5" : "truncate"}>
-            {cell}
-          </span>
-        ))}
+        {cells.map((cell, i) => {
+          const last = i === cells.length - 1;
+          const kind = last ? `num text-grey-5 ${columns ? "text-right" : "ml-auto"}` : "truncate";
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: cells are fixed columns.
+            <span key={i} className={kind}>
+              {cell}
+            </span>
+          );
+        })}
       </button>
       {detail && open && (
         <div id={id} className="rise-in px-3 pt-1 pb-3 pl-6">

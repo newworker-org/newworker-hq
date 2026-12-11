@@ -76,20 +76,48 @@ export const KIND_WORD: Record<JobLine["kind"], string> = {
   upload: "Ekle",
 };
 
-/** Line 1 of a tile: the job, then its Brain ("Araştırma · Örnek Tekstil", "Ekle · 3 dosya · Örnek Gıda"). */
+/**
+ * What a job is about, when the read says (contract list 7, line 8): a research round's company, a meeting's or a
+ * file's title. Null for a drop (its files are named apart) and when the read names nothing, or a customer's face
+ * dropped a subject of ours.
+ */
+export function subjectWord(job: JobLine): string | null {
+  const s = job.subject;
+  if (!s || s.kind === "drop") return null;
+  const name = s.name?.trim();
+  return name ? name : null;
+}
+
+/** A drop's files: from its counts, else from its subject ("Ekle · 3 dosya"). */
+function dropWord(job: JobLine): string | null {
+  if (job.kind !== "upload") return null;
+  const files = job.upload?.files ?? (job.subject?.kind === "drop" ? job.subject.files : null);
+  return files == null ? null : `Ekle · ${files} dosya`;
+}
+
+/**
+ * Line 1 of a tile: the job, then what it is about, then its Brain: "Araştırma · Örnek Kimya" (a round's company is its
+ * Brain), "Özet · Örnek görüşme · Örnek Gıda", "Ekle · 3 dosya · Örnek Gıda".
+ */
 export function jobName(job: JobLine): string {
-  const what =
-    job.kind === "upload" && job.upload ? `Ekle · ${job.upload.files} dosya` : KIND_WORD[job.kind];
-  return job.brain ? `${what} · ${job.brain.name}` : what;
+  const what = dropWord(job) ?? KIND_WORD[job.kind];
+  const about = subjectWord(job);
+  // A round's company is its Brain, said better; a meeting or a file keeps its Brain beside it.
+  const parts = [what, about, job.subject?.kind === "company" && about ? null : job.brain?.name];
+  return parts.filter(Boolean).join(" · ");
 }
 
 /**
  * A tile's name. Inside the job's own Brain the Brain's name adds nothing: the tile names what differs
- * (a research round's depth). Elsewhere it is jobName.
+ * (a research round's depth, a meeting's or a file's title). Elsewhere it is jobName.
  */
 export function tileName(job: JobLine, scope: string | null, depth?: string): string {
   if (scope === null || job.brain?.slug !== scope) return jobName(job);
-  if (job.kind === "upload" && job.upload) return `Ekle · ${job.upload.files} dosya`;
+  const drop = dropWord(job);
+  if (drop) return drop;
+  // A round's company is the Brain itself: its depth says more.
+  const about = job.subject?.kind === "company" ? null : subjectWord(job);
+  if (about) return `${KIND_WORD[job.kind]} · ${about}`;
   return depth ? `${KIND_WORD[job.kind]} · ${depth}` : KIND_WORD[job.kind];
 }
 
