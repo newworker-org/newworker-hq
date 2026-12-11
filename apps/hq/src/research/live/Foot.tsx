@@ -47,15 +47,28 @@ export function moneyWords(cost: number, cap: number): string {
   return `${dollars(cost).replace(/ \$$/, "")} / ${dollars(cap)}`;
 }
 
-/** At the cap the round spends no more: nothing is alive, the steps show where it stopped, in grey. */
-export const atCap = (round: RoundLive) =>
-  round.cost_usd !== null &&
-  round.cap_usd !== null &&
-  moneyLook(round.cost_usd, round.cap_usd) === "cap";
+/**
+ * Why a started round stands still, if it does: "cap" when a cap stopped a step (the round's job waits for a person
+ * with reason cap, from GET /api/jobs, which every role reads) or its money reached the cap; "person" when it waits
+ * for a person for another reason. Nothing is alive then: the steps show where it stopped, in grey.
+ */
+export type Halt = "cap" | "person" | null;
+export function haltOf(round: RoundLive, halt: Halt = null): Halt {
+  if (round.waits) return null;
+  if (
+    halt === "cap" ||
+    (round.cost_usd !== null &&
+      round.cap_usd !== null &&
+      moneyLook(round.cost_usd, round.cap_usd) === "cap")
+  )
+    return "cap";
+  if (halt === "person" || round.state === "person") return "person";
+  return null;
+}
 
-function Steps({ round }: { round: RoundLive }) {
+function Steps({ round, halt }: { round: RoundLive; halt: Halt }) {
   const at = round.step === null ? -1 : STEP_ORDER.indexOf(round.step);
-  const stopped = atCap(round);
+  const stopped = haltOf(round, halt) !== null;
   return (
     <ol aria-label="Adımlar" className="flex items-center gap-3">
       {STEP_ORDER.map((s, i) => {
@@ -123,7 +136,15 @@ function Money({ cost, cap }: { cost: number; cap: number }) {
   );
 }
 
-export function Foot({ round, now = Date.now() }: { round: RoundLive; now?: number }) {
+export function Foot({
+  round,
+  halt = null,
+  now = Date.now(),
+}: {
+  round: RoundLive;
+  halt?: Halt;
+  now?: number;
+}) {
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const open = ["queued", "running", "waiting", "person"].includes(round.state);
@@ -140,11 +161,15 @@ export function Foot({ round, now = Date.now() }: { round: RoundLive; now?: numb
           data-live-wait={w.stuck ? "stuck" : "queued"}
           className={`flex flex-1 justify-center text-num ${w.stuck ? "text-risk" : "text-paper"}`}
         >
-          {w.stuck ? words.stuck(minutesSince(w.since, now)) : words.queuedAhead(w.ahead ?? 0)}
+          {w.stuck
+            ? words.stuck(minutesSince(w.since, now))
+            : w.reason === "queue"
+              ? words.queuedAhead(w.ahead ?? 0)
+              : waitLine(w)}
         </p>
       ) : (
         <>
-          <Steps round={round} />
+          <Steps round={round} halt={halt} />
           <div className="flex flex-1 justify-center">
             <Figures counts={round.counts} />
           </div>
@@ -154,7 +179,7 @@ export function Foot({ round, now = Date.now() }: { round: RoundLive; now?: numb
         </>
       )}
       {/* At the cap the round has stopped: Durdur has nothing left to stop. */}
-      {open && !atCap(round) && (
+      {open && haltOf(round, halt) !== "cap" && (
         <Button
           kind="quiet"
           size="S"
@@ -181,6 +206,7 @@ export function Foot({ round, now = Date.now() }: { round: RoundLive; now?: numb
 /** The middle of the Map while nothing is written: why it waits, that it is stuck, or what it does now. */
 export function Middle({ round, now }: { round: RoundLive; now: number }) {
   const [asked, setAsked] = useState(false);
+  const [failed, setFailed] = useState<string | undefined>();
   if (round.waits) {
     const w = round.waits;
     const stuck = w.stuck;
@@ -204,9 +230,17 @@ export function Middle({ round, now }: { round: RoundLive; now: number }) {
               size="S"
               label={words.retry}
               loading={asked}
+              error={failed}
               onPress={() => {
                 setAsked(true);
-                api.retryJob(round.task_id).finally(() => setAsked(false));
+                setFailed(undefined);
+                api.retryJob(round.task_id).then(
+                  () => setAsked(false),
+                  () => {
+                    setAsked(false);
+                    setFailed("Başlatılamadı. Bir daha deneyin.");
+                  },
+                );
               }}
             />
           </div>

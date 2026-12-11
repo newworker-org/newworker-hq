@@ -13,6 +13,8 @@ import { DEPTHS, words } from "./words.js";
 export type Round = z.infer<typeof researchRound>;
 const OPEN = new Set(["queued", "running", "waiting"]);
 export const isOpen = (round: Round) => OPEN.has(round.state);
+/** A round that has not ended: open, or waiting for a person (its cap, a gate). The live Map stays on it. */
+export const notEnded = (round: Round) => isOpen(round) || round.state === "person";
 
 /** Whether an open round's job stopped moving past the stuck limit (the rule of "Tekrar dene"). */
 export const roundStuck = (round: Round, jobs: readonly JobLine[] | undefined, now: number) => {

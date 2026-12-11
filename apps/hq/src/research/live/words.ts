@@ -67,6 +67,7 @@ export const words = {
   waitingSince: (iso: string) => `Bekleme başladı: ${clock(iso)}`,
   stuckWhy: "Normalde 5 dakikada başlar. Tekrar dene sırayı yeniden başlatır.",
   capStopped: "Sınıra ulaştı · tur durdu",
+  personStopped: "Sizi bekliyor · tur durdu",
   showFirst: (k: number) => `İlk ${n(k)}'yi göster`,
   retry: "Tekrar dene",
   page: (p: number) => `${n(p)}. sayfa`,
@@ -86,7 +87,7 @@ export function waitLine(w: NonNullable<RoundLive["waits"]>): string {
     case "queue":
       return `Önünde ${n(w.ahead ?? 0)} iş var`;
     case "cap":
-      return "Aylık sınır doldu";
+      return "Harcama sınırı doldu";
     case "person":
       return "Sizi bekliyor";
     case "model":
