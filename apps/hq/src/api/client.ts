@@ -141,9 +141,16 @@ export function setViewAs(slug: string | null): void {
 /** The header the service reads for "Onlar", and the role it asks for: Üye, the narrower of the two. */
 export const VIEW_HEADER = "x-hq-view";
 
-/** True when a call made from the page at "page" (its address) is made as Onlar. */
-export function viewedAs(page: string): boolean {
-  if (viewAs === null) return false;
+/**
+ * The frame's own calls, which list every Brain or the whole house (the strip, the picker, the rail, Live). They stay
+ * ours in Onlar: the frame around the page is ours, the page is theirs.
+ */
+const FRAME_CALL =
+  /^\/(me|brains|live|live\/today|month|teams|queues|queue|jobs|research\/plan)(\?.*)?$/;
+
+/** True when a call to "path" made from the page at "page" (its address) is made as Onlar. */
+export function viewedAs(page: string, path: string): boolean {
+  if (viewAs === null || FRAME_CALL.test(path) || path.startsWith("/queues?")) return false;
   const at = `/brains/${viewAs}`;
   return page === at || page.startsWith(`${at}/`);
 }
@@ -180,7 +187,7 @@ export async function ask<T>(
       ...(send?.keepalive ? { keepalive: true } : {}),
       headers: {
         accept: "application/json",
-        ...(viewedAs(window.location.pathname) ? { [VIEW_HEADER]: "member" } : {}),
+        ...(viewedAs(window.location.pathname, path) ? { [VIEW_HEADER]: "member" } : {}),
         // A form sets its own content type, with the boundary.
         ...(send?.body === undefined ? {} : { "content-type": "application/json" }),
       },

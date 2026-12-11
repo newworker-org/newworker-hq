@@ -507,7 +507,8 @@ For Sahip and Üye no answer carries USD, an area marked `us_only` (H and F), a 
 - **What each answer leaves out:** the areas marked `us_only`, the things and facts in them, the ties and holes that reach them, and the questions of those areas. The reads themselves leave them out, so every count, rank and page cursor is of what they see (the card's `claims`, `gaps`, `holes` and `updated_at` too). Also: the phase (`null`); the card's `next_step`, `health`, `waiting` and `hold_level3`; the Brain's `summary` (`null`); the thing sheet's `report` (`null`); the fact sheet's `mine`; the Map facts' `waiting` and `clash` flags; a job's `result` (`null`); the package's `paper` (`null`) and its lifts (none); every money field (`null`, as for any role that does not see money).
 - **Sources:** a source we made (`crawl`, `typed`, `lookup`) and a source that feeds a fact of an area only we see are not theirs to open. A fact's `source` that names one is `null`.
 - A thing, a fact or a source only we see answers `404 not_found`, as one that is not there.
-- The screen's Onlar sends the header, as Üye, the narrower role, on every call made while the page is inside that Brain. Leaving the Brain goes back to Biz.
+- The screen's Onlar sends the header, as Üye, the narrower role, on the calls of the page while it is inside that Brain; the frame's own lists (`/me`, `/brains`, `/live`, `/teams`, `/queues`, `/queue`, `/jobs`, `/month`, `/research/plan`) stay ours. Leaving the Brain goes back to Biz.
+- A file of theirs that feeds a fact of H or F is closed to them as a whole, and the facts it feeds show without their source: the narrower rule (hide only those passages) waits for the customer's door (C2).
 
 ## Later phases
 

@@ -156,21 +156,32 @@ it("the sheet calls refuse a bad slug or id without calling fetch", async () => 
   expect(calls).toEqual([]);
 });
 
-it("Onlar (C1.2): every call made from inside the Brain shown as its customer's carries the view header", async () => {
+it("Onlar (C1.2): the calls of the page inside the Brain shown as its customer's carry the view header; the frame's do not", async () => {
   setViewAs("ornek-yapi");
   try {
-    expect(viewedAs("/brains/ornek-yapi")).toBe(true);
-    expect(viewedAs("/brains/ornek-yapi/teams")).toBe(true);
-    expect(viewedAs("/brains/ornek-yapi-2")).toBe(false);
-    expect(viewedAs("/today")).toBe(false);
+    expect(viewedAs("/brains/ornek-yapi", "/brains/ornek-yapi/map")).toBe(true);
+    expect(viewedAs("/brains/ornek-yapi/teams", "/jobs/x")).toBe(true);
+    expect(viewedAs("/brains/ornek-yapi-2", "/brains/ornek-yapi-2")).toBe(false);
+    expect(viewedAs("/today", "/brains/ornek-yapi")).toBe(false);
+    // The frame's own lists stay ours.
+    for (const frame of [
+      "/me",
+      "/brains",
+      "/live",
+      "/teams",
+      "/queues?brain=ornek-yapi",
+      "/jobs",
+    ]) {
+      expect(viewedAs("/brains/ornek-yapi", frame), frame).toBe(false);
+    }
     window.history.pushState({}, "", "/brains/ornek-yapi");
-    const { fetch } = answerWith({ "GET /api/me": [200, sample.me] });
-    await api.me();
+    const { fetch } = answerWith({ "GET /api/brains/ornek-yapi": [200, sample.brain] });
+    await api.brain("ornek-yapi");
     const headers = fetch.mock.calls[0]?.[1]?.headers as Record<string, string>;
     expect(headers[VIEW_HEADER]).toBe("member");
   } finally {
     setViewAs(null);
     window.history.pushState({}, "", "/");
   }
-  expect(viewedAs("/brains/ornek-yapi")).toBe(false);
+  expect(viewedAs("/brains/ornek-yapi", "/brains/ornek-yapi")).toBe(false);
 });

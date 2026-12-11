@@ -1,7 +1,7 @@
 // Biz or Onlar for the Brain on screen. The bar's switch and the Brain's page read the same one.
 // It is kept for one Brain at a time: another Brain opens in Biz.
-// Onlar is a true view as (task C1.2): while the page is inside that Brain, every call goes to the service as its
-// customer's Üye. Everything the screen holds is asked again on each switch, and leaving the Brain goes back to Biz.
+// Onlar is a true view as (task C1.2): while the page is inside that Brain, its calls go to the service as its
+// customer's Üye (the frame's own lists stay ours: api/client.ts). Everything the screen holds is asked again on each switch, and leaving the Brain goes back to Biz.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
@@ -27,13 +27,16 @@ export function ViewProvider({ children }: { children: ReactNode }) {
   const queries = useQueryClient();
   const choose = useCallback(
     (slug: string, view: View) => {
-      setViewAs(view === "their" ? slug : null);
       setChosen({ slug, view });
-      // The same questions now get other answers: ask again everything the screen holds.
-      void queries.resetQueries();
+      // The same questions now get other answers: ask everything again, keeping what shows until the answer comes
+      // (a reset would empty the sign-in's own question and take the frame, and this switch, away).
+      setViewAs(view === "their" ? slug : null);
+      void queries.invalidateQueries();
     },
     [queries],
   );
+  // The calls follow what is chosen, and go back to ours when the frame goes.
+  useEffect(() => () => setViewAs(null), []);
   // Onlar lasts while the page is inside its Brain: another place is ours again.
   const page = useLocation().pathname;
   useEffect(() => {
