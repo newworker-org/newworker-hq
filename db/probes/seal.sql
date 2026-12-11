@@ -4174,17 +4174,17 @@ select pg_temp.same('p629 a row a session writes in its own Brain points at no r
     $q$with r as (insert into queue_item (brain_id, kind, title, task_id) values ('00000000-0000-0000-0000-00000000000a', 'proposal', 'Örnek', '00000000-0000-0000-0000-0000000c1201') returning 1) select count(*) from r$q$),
   'x: ok x: ok x: ok 1');
 select pg_temp.same('p630 every key of one column from a table with rules to a table with a Brain has its rule for a session; a session only ends its sessions',
-  (select string_agg(cl.relname || '.' || a.attname, ', ' order by 1) from pg_constraint c
+  coalesce((select string_agg(cl.relname || '.' || a.attname, ', ' order by 1) from pg_constraint c
      join pg_class cl on cl.oid = c.conrelid join pg_class rc on rc.oid = c.confrelid
      join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
     where c.contype = 'f' and array_length(c.conkey, 1) = 1 and cl.relnamespace = 'public'::regnamespace
       and a.attname <> 'brain_id'
       and (rc.relname = 'brain' or exists (select from pg_attribute b where b.attrelid = rc.oid and b.attname = 'brain_id' and not b.attisdropped))
       and not exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = cl.relname
-                        and p.policyname = cl.relname || '_' || a.attname || '_member_ref')) || '|' ||
-  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '',
-    $q$with u as (update session set ended_at = null where id = '00000000-0000-0000-0000-0000000c1104' returning 1) select count(*) from u$q$),
-  null);
+                        and p.policyname = cl.relname || '_' || a.attname || '_member_ref')), '') || '|' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
+    $q$update session set ended_at = null where id = '00000000-0000-0000-0000-0000000c1104'$q$),
+  '|x: ok');
 select pg_temp.same('p631 a session changes no Brain row, writes an audit line only in its own name, and a member of an archived Brain reaches nothing',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$with u as (update brain set name = 'Örnek X' returning 1) select count(*) from u$q$) || ' ' ||
