@@ -22,6 +22,9 @@ export function packageForRole(reply: PackageNow, role: PersonRole) {
         ? null
         : { ...reply.package, month_usd: null, per_team_usd: null, ask_reserve_usd: null },
     lifts: reply.lifts.map((l) => ({ ...l, amount_usd: null })),
+    // Contract list 7, line 13: the spend and its share are money too.
+    spent_usd: null,
+    share: null,
   };
 }
 
