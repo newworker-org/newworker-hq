@@ -291,6 +291,12 @@ export async function startFollowUps(
     taskInput: Record<string, string>;
     month: MonthWindow;
     lockWaitMs: number;
+    /**
+     * A3.1: the team runner names the one worker to start (its team file's next step), in place of the cards whose
+     * starts_on names the event; the event is then only the audit's word. A worker already in the chain may start
+     * again: the runner has counted the file's loop limit.
+     */
+    worker?: string;
   },
 ): Promise<FollowUpRound | { kind: "bad_input"; why: string }> {
   // Ids only, and each one in the parent's Brain: the next task must be able to read it.
@@ -330,15 +336,17 @@ export async function startFollowUps(
      select w.worker, w.card -> 'budget' ->> 'usd' as usd, not (w.card ? 'job') as no_model,
             exists (select 1 from chain c where c.worker = w.worker) as chain
        from worker_card w
-      where w.status = 'current' and w.worker <> $1
-        and jsonb_typeof(w.card -> 'starts_on') = 'array' and (w.card -> 'starts_on') ? $2
+      where w.status = 'current'
+        and (($4::text is null and w.worker <> $1
+              and jsonb_typeof(w.card -> 'starts_on') = 'array' and (w.card -> 'starts_on') ? $2)
+             or w.worker = $4::text)
         and not exists (select 1 from worker_switch s where s.worker = w.worker and s.paused)
       order by w.worker`,
-    [input.parent.worker, input.event, input.parent.id],
+    [input.parent.worker, input.event, input.parent.id, input.worker ?? null],
   );
   const round: FollowUpRound = { started: [], notStarted: [] };
   for (const c of cards) {
-    if (c.chain) {
+    if (c.chain && input.worker === undefined) {
       round.notStarted.push({ worker: c.worker, why: "chain" });
       continue;
     }
@@ -439,6 +447,23 @@ export async function dueHeldTask(
       where b.hold_level3`,
     [workers],
   );
+}
+
+/**
+ * A3.1: the workers of the chain of tasks that led to this one, the job's first task first and this one last: the
+ * team runner finds the team by the first, and counts a step's runs for its loop limit.
+ */
+export async function chainOfTask(tx: Tx, taskId: string): Promise<string[]> {
+  const rows = await tx.query<{ worker: string }>(
+    `with recursive chain (id, worker, parent_id, depth) as (
+       select id, worker, parent_id, 0 from task where id = $1::uuid
+       union all
+       select t.id, t.worker, t.parent_id, c.depth + 1 from task t join chain c on t.id = c.parent_id
+        where c.depth < 200)
+     select worker from chain order by depth desc`,
+    [taskId],
+  );
+  return rows.map((r) => r.worker);
 }
 
 /** The worker and Brain of one task, or null when there is no such task. */

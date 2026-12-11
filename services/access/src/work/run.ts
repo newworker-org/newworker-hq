@@ -69,6 +69,7 @@ import type { Cards, Clock, FileStore, ModelProvider } from "../platform/types.j
 import { toolPricesOf, type WebSearchConfig } from "../search/config-text.js";
 import { createSearcher, type QueueAnswer, type SearchAnswer } from "../search/index.js";
 import type { SearchOptions } from "../search/types.js";
+import type { Team } from "../teams.js";
 import { startBeat } from "./beat.js";
 import { type LoopCard, readLoopCard } from "./card.js";
 import {
@@ -97,6 +98,8 @@ import { type ReadingTools, readingTools } from "./reading-tools.js";
 import { type RoundTools, roundTools } from "./round-tools.js";
 import { PLAIN_SEARCH, type SearchConfig } from "./search-setting.js";
 import { tapRoundInTick } from "./tap-round.js";
+import type { Depth, FloorReason, StepSays } from "./team-runner.js";
+import { afterTeamStep, resumeAtGate, teamPlace } from "./team-step.js";
 
 /** The lease a take starts with, before the card says how long the run may take. */
 export const TAKE_LEASE_SECONDS = 60;
@@ -328,6 +331,15 @@ export type HandlerResult = {
    * (tools.answers), and repeats nothing it already wrote.
    */
   wait?: PersonAsk;
+  /**
+   * A3.1: for a step of a runner team (config/teams.yaml, `runner: true`), what it made, for the file's named
+   * conditions (team-runner.ts, CONDITIONS). Other steps' words here are not read.
+   */
+  says?: StepSays;
+  /** A3.1: the floor reasons its work holds (a fact about a person or money, ...): the runner stops at a gate. */
+  floor?: FloorReason[];
+  /** A3.1: the job's depth, for a loop whose limit differs by depth. Left out: standard. */
+  depth?: Depth;
 };
 
 /** A worker's code. Registered under the worker's name. */
@@ -362,6 +374,11 @@ export type LoopDeps = {
   /** S2.1. The teams by their first step, worker -> team key (teamFirstsOf over config/teams.yaml). Left out: no team cap. */
   teamFirsts?: Readonly<Record<string, string>>;
   handlers: Record<string, Handler>;
+  /**
+   * A3.1: the teams of config/teams.yaml. A step of a job whose team has `runner: true` goes on by the file (the team
+   * runner), not by its events. Left out: no team is run by its file.
+   */
+  teams?: readonly Team[];
   /**
    * There is no model key (pnpm work:run, src/model/off.ts): only the workers whose card calls no model are taken, and
    * the others' tasks wait, with a note that says why (src/work/loop.ts, waitNotes).
@@ -789,6 +806,17 @@ async function runTakenInner(
       task: task.id,
       followUps: [],
     };
+  }
+  // A3.1: a step of a runner team. Taken again after its gate was answered, it goes on from the gate and its work
+  // does not run again.
+  const place = await teamPlace(deps, task);
+  if (place !== null) {
+    const resumed = await resumeAtGate(deps, task, own, card, place);
+    if (resumed !== null) {
+      if (resumed.state === "lost")
+        return { state: "lost", why: resumed.why, task: taskId, followUps: [] };
+      return { ...resumed, state: resumed.state, task: taskId };
+    }
   }
 
   let stop: StopRun | null = null;
@@ -1619,7 +1647,13 @@ async function runTakenInner(
       return await endFailed(handover, { reason: failure.code, why: failure.words }, [], false);
     }
     if (result.failed !== undefined) {
-      return await endFailed(handover, result.failed, result.raise ?? [], true);
+      // A3.1: a runner step's events start nothing, ended done or failed.
+      return await endFailed(
+        handover,
+        result.failed,
+        place !== null ? [] : (result.raise ?? []),
+        true,
+      );
     }
     // A1.1: the step asks a person and waits. Its events first, so no follow-up is lost.
     if (result.wait !== undefined) {
@@ -1630,7 +1664,8 @@ async function runTakenInner(
         await data.endRun(own, "failed", why);
         return { state: "failed", why, task: task.id, followUps: [] };
       }
-      const followUps = task.dryRun ? [] : await raise(deps, task, frozen(result.raise ?? []));
+      const followUps =
+        task.dryRun || place !== null ? [] : await raise(deps, task, frozen(result.raise ?? []));
       const asked = await data.jobs.ask({
         taskId,
         attempts: own.attempts,
@@ -1673,6 +1708,17 @@ async function runTakenInner(
         };
       }
       return { state: "done", why: handover, task: task.id, followUps: [] };
+    }
+    // A3.1: a step of a runner team goes on by its team's file; its events start nothing.
+    if (place !== null) {
+      if ((result.raise ?? []).length > 0) {
+        log(
+          `task ${task.id}: a step of team ${place.team.key} goes on by its file; its events start nothing`,
+        );
+      }
+      const end = await afterTeamStep(deps, task, own, card, place, result, task.dryRun);
+      if (end.state === "lost") return { state: "lost", why: end.why, task: taskId, followUps: [] };
+      return { ...end, state: end.state, task: taskId };
     }
     const followUps = task.dryRun ? [] : await raise(deps, task, frozen(result.raise ?? []));
     if (!(await data.endRun(own, "done", handover))) {
