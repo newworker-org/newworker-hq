@@ -20,7 +20,7 @@
 -- Probes 513 to 522 came with migration 0037 (a Brain's life) and stand at the end of part 6j.
 -- Probes 543 and up came with migration 0040 (the job and the wait for a person) and stand together in part 6k.
 -- Probes 558 to 587 came with migration 0041 (the danger zone and the erase) and stand together in part 6m.
--- Probes 618 to 623 came with migration 0055 (links and who made a thing) and stand after the listed thing's.
+-- Probes 618 to 624 came with migration 0055 (links and who made a thing) and stand after the listed thing's.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -4025,6 +4025,18 @@ select pg_temp.same('p623 a stored link with an older word is never refused for 
     $q$update claim set relation = 'bids_with' where id = '00000000-0000-0000-0000-0000000e5502'$q$) || ' ' ||
   (select case when count(*) = 3 then 'x: ok' else 'x: ' || count(*) || ' triggers' end from pg_trigger
     where tgname in ('claim_relation_listed', 'relation_kind_fixed', 'thing_made_by_rule') and tgenabled = 'O'),
+  'x: ok x: ok x: ok');
+select set_config('hq.all_brains', 'on', true) as _;
+insert into thing_type (pack, key, label, plural, area, base) values ('ornekpaket', 'ornek_tur', 'Örnek', 'Örnekler', 'B', 'org');
+insert into relation_kind (pack, key, label, words) values ('ornekpaket', 'runs on', 'üzerinde çalışır', array['ornek runs on']),
+  ('ornekpaket', 'ornek_bag', 'Örnek bağ', array['ornek bag']);
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p624 a pack change never takes a Brain''s link words from under it; a link prefers the shared word to a Brain''s own',
+  pg_temp.must_fail('x', 'HQ003', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update brain set pack = 'ornekpaket' where id = '00000000-0000-0000-0000-00000000000a'$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000b',
+    $q$update brain set pack = 'ornekpaket' where id = '00000000-0000-0000-0000-00000000000b'$q$) || ' ' ||
+  (select case when prosrc like '%order by r.brain_id is null desc%' then 'x: ok' else 'x: no order' end from pg_proc where proname = 'claim_relation_listed'),
   'x: ok x: ok x: ok');
 rollback to savepoint probe_links;
 

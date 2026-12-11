@@ -162,6 +162,17 @@ export async function seed(
       );
       // The link words every Brain starts with (0055). relation_kind is sealed, so this runs with hq.all_brains on
       // (said above). A shared word's key and use never change: the database refuses it, and the seed with it.
+      // A shared word never takes a key a Brain already owns (a taught word): the seed stops and names them.
+      const taken = await client.query<{ key: string; n: number }>(
+        `select key, count(*)::int as n from relation_kind where brain_id is not null and key = any($1::text[])
+          group by key order by key`,
+        [config.relations.map((r) => r.key)],
+      );
+      if (taken.rows.length > 0) {
+        throw new Error(
+          `config/relations.yaml: ${taken.rows.map((r) => `"${r.key}" (owned by ${r.n} Brain(s))`).join(", ")} is a Brain's own word already. The seed was undone. Pick another key.`,
+        );
+      }
       for (const r of config.relations) {
         await client.query(
           `insert into relation_kind (pack, key, label, words, code_only) values ($1, $2, $3, $4, $5)

@@ -74,8 +74,9 @@ end $$;
 grant select, insert, update on relation_kind to hq_app;
 grant select, delete on relation_kind to hq_maint;
 
--- A word's key, its Brain and its pack never change once written; a Brain's own word may not take a key of core or
--- of its pack. Runs as the writer, inside its Brain.
+-- A word's key, its Brain and its pack never change once written; a new word of a Brain may not take a key of core or
+-- of its pack (checked when it is added only, so a word kept before a shared word took its key can still be approved:
+-- the seed refuses such a shared word anyway, and the check below prefers the shared row). Runs as the writer.
 create function relation_kind_fixed() returns trigger language plpgsql
   set search_path = pg_catalog, public, pg_temp as $$
 begin
@@ -83,7 +84,7 @@ begin
                           is distinct from (new.key, new.brain_id, new.pack, new.code_only) then
     raise exception 'a link word''s key, owner and use never change' using errcode = '23514';
   end if;
-  if new.brain_id is not null and exists (
+  if tg_op = 'INSERT' and new.brain_id is not null and exists (
        select from public.relation_kind r
         where r.brain_id is null and r.key = new.key
           and (r.pack = 'core' or r.pack = (select b.pack from public.brain b where b.id = new.brain_id))) then
@@ -114,6 +115,7 @@ begin
      and (r.brain_id = new.brain_id
           or (r.brain_id is null
               and (r.pack = 'core' or r.pack = (select b.pack from public.brain b where b.id = new.brain_id))))
+   order by r.brain_id is null desc
    limit 1;
   if not found then
     raise exception 'the link word "%" is not on this Brain''s list', new.relation using errcode = '23514';
@@ -127,5 +129,38 @@ end $$;
 revoke execute on function claim_relation_listed() from public;
 create trigger claim_relation_listed before insert or update of kind, relation, brain_id on claim
   for each row execute function claim_relation_listed();
+
+-- ---------- 4. a pack change never takes a Brain's link words from under it ----------
+-- The rule 0016 holds for types, for link words: a Brain's pack changes only if no word the Brain owns takes a key of
+-- the new pack, and no live link of the Brain names a word only the old pack gave. Runs as its owner (it reads the
+-- Brain's own rows whoever changes the pack), switching hq.all_brains on for its reads only, as thing_type_fixed does.
+create function brain_pack_keeps_links() returns trigger language plpgsql security definer
+  set search_path = pg_catalog, public, pg_temp as $$
+declare
+  before text := coalesce(current_setting('hq.all_brains', true), '');
+  clash  text;
+begin
+  if new.pack is not distinct from old.pack then return new; end if;
+  perform set_config('hq.all_brains', 'on', true);
+  select string_agg(o.key, ', ') into clash from public.relation_kind o
+   where o.brain_id = new.id
+     and exists (select from public.relation_kind p where p.brain_id is null and p.pack = new.pack and p.key = o.key);
+  if clash is null then
+    select string_agg(distinct c.relation, ', ') into clash from public.claim c
+     where c.brain_id = new.id and c.kind = 'relation' and c.state = 'live'
+       and exists (select from public.relation_kind p where p.brain_id is null and p.pack = old.pack and p.key = c.relation)
+       and not exists (select from public.relation_kind q where q.key = c.relation
+                         and (q.brain_id = new.id or (q.brain_id is null and (q.pack = 'core' or q.pack = new.pack))));
+  end if;
+  perform set_config('hq.all_brains', before, true);
+  if clash is not null then
+    raise exception 'the pack cannot change: link words % would leave this Brain''s list or clash with it', clash
+      using errcode = 'HQ003';
+  end if;
+  return new;
+end $$;
+revoke execute on function brain_pack_keeps_links() from public;
+create trigger brain_pack_keeps_links before update of pack on brain
+  for each row execute function brain_pack_keeps_links();
 
 comment on column claim.relation is 'only for kind relation: a key of relation_kind for this Brain (0055)';
