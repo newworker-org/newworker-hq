@@ -111,13 +111,17 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
       // Its own process group, so the renderer, GPU and crashpad helpers can be stopped with it.
       { stdio: "ignore", detached: true },
     );
+    // Chrome writes this file when its debug port is up. Beside 85 other test files on a shared CI machine it took
+    // more than 15 s twice on 11 Dec, and the empty port became "http://127.0.0.1:/json" (ECONNREFUSED on port 80).
+    // So wait up to 45 s (the hook's own limit is 60 s), and say what failed if it never comes.
     let port = "";
-    for (let i = 0; i < 100 && !port; i++) {
+    for (let i = 0; i < 300 && !port; i++) {
       await sleep(150);
       try {
         port = readFileSync(join(dir, "DevToolsActivePort"), "utf8").split("\n")[0] ?? "";
       } catch {}
     }
+    if (!port) throw new Error("Chrome did not open its debug port within 45 s");
     const list = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()) as {
       type: string;
       webSocketDebuggerUrl: string;

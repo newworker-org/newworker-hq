@@ -89,6 +89,23 @@ export function tabsFor(
   ];
 }
 
+/**
+ * C2.3: a customer's own frame (door/, under /c). One Brain, the one of their membership: no HQ, no picker. Bugün,
+ * Beyin (the Map), Ekipler (their teams), Geçmiş (their side), Kurallar, Raporlar (plan 4's pick). The addresses are
+ * the HQ's own, under the door's /c (door/routes.tsx), so the places are the HQ's own places. Built places only.
+ */
+export function customerTabs(slug: string, built: typeof BUILT = BUILT): Tab[] {
+  const at = (key: BrainPlaceKey) => `/brains/${slug}/${key}`;
+  return [
+    { name: "Bugün", to: at("today") },
+    { name: "Beyin", to: `/brains/${slug}` },
+    ...(built.teams ? [{ name: "Ekipler", to: at("teams") }] : []),
+    ...(built.brainHistory ? [{ name: "Geçmiş", to: at("live") }] : []),
+    ...(built.rules ? [{ name: "Kurallar", to: at("rules") }] : []),
+    { name: "Raporlar", to: `/brains/${slug}/reports` },
+  ];
+}
+
 /** The tab an address is on, or -1. The Ask page is a part of Beyinler: asking happens in a Brain. */
 export function activeTab(tabs: readonly Tab[], path: string): number {
   const clean = path.length > 1 ? path.replace(/\/+$/, "") : path;

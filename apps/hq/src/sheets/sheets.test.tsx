@@ -3,14 +3,24 @@
 // ("Örnek" names), each one parsed through the contract's own shape first.
 
 import { claimSheet, recordSheet, replaceBody, replaceReply, thingSheet } from "@hq/contracts";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeQueryClient } from "../api/queries.js";
 import type { MapEvents } from "../map/BrainMap.js";
 import { place } from "../map/place.js";
 import { sampleMap } from "../map/sample.js";
+import { NoTalkProvider, PanelProvider } from "../shell/panel.js";
 import { brain } from "../test/fixtures.js";
-import { later, open, type Replies, signedIn } from "../test/open.js";
+import { answerWith, later, open, type Replies, signedIn } from "../test/open.js";
 import { runs } from "./run.js";
+import { ThingSheet } from "./ThingSheet.js";
 
 const drawn = vi.hoisted(() => ({ events: null as MapEvents | null, ready: false }));
 vi.mock("../map/BrainMap.js", () => ({
@@ -2023,6 +2033,34 @@ describe("the thing sheet, deeper (WM3): summary, key facts with the holes, open
           document.body.textContent,
       ).toContain("Örnek Kimya: Yıllık taşıma bütçesi ne kadar?"),
     );
+  });
+
+  it("in the customer's frame (no conversation) a hole has no Sor", async () => {
+    answerWith({ ...signedIn, [`${base}/things/${kimya.id}`]: [200, sheet()] });
+    const root = createRootRoute({
+      component: () => (
+        <PanelProvider>
+          <NoTalkProvider>
+            <ThingSheet slug={SLUG} id={kimya.id} />
+          </NoTalkProvider>
+        </PanelProvider>
+      ),
+    });
+    const router = createRouter({
+      routeTree: root,
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    const key = await screen.findByRole("region", { name: "Temel bilgiler" });
+    const hole = within(key)
+      .getAllByRole("listitem")
+      .find((r) => r.hasAttribute("data-hole")) as HTMLElement;
+    expect(hole.textContent).toContain("Yıllık taşıma bütçesi ne kadar?");
+    expect(within(hole).queryByRole("button", { name: "Sor" })).toBeNull();
   });
 
   it("counts the open work, each count a press: drafts start the queue", async () => {

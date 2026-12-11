@@ -4,7 +4,7 @@
 // and "Geri al" takes one back to its kind's. Founders and engineers change them; anyone else reads.
 //
 // Paket ve para and Tehlike bölgesi are their own files (settings/). Not drawn yet: subgroups (task S6.1),
-// Ekipler and Erişim (they wait for reads from plans 2 and 5). A Brain with nothing changed is a short page.
+// Ekipler and Erişim (they wait for reads from plans 2 and 5). Kişiler (C2.3): a founder's invitation, nothing listed. A Brain with nothing changed is a short page.
 
 import type { BrainCard, BrainSectionLine, DataColor, SectionColor } from "@hq/contracts";
 import { DATA_COLORS, isClosedLife } from "@hq/contracts";
@@ -23,6 +23,7 @@ import { Unready } from "../ui/states.js";
 import { NotFound } from "./Brain.js";
 import { DangerBlock, seesZone } from "./settings/Danger.js";
 import { dayText, PackageBlock } from "./settings/Package.js";
+import { PeopleBlock } from "./settings/People.js";
 
 /** The colour words on screen, one per data colour. */
 export const COLOUR_WORD: Record<DataColor, string> = {
@@ -354,6 +355,12 @@ function SettingsOf({ brain }: { brain: BrainCard }) {
         <Block title="Paket ve para">
           <PackageBlock slug={brain.slug} founder={role === "founder" && !closed} />
         </Block>
+        {/* C2.3: a founder's invitation, in a company Brain that is open (settings/People.tsx). */}
+        {role === "founder" && brain.kind === "company" && !closed && (
+          <Block title="Kişiler">
+            <PeopleBlock slug={brain.slug} />
+          </Block>
+        )}
         {seesZone(role) && (
           <Block title="Tehlike bölgesi">
             <DangerBlock brain={brain} role={role} />

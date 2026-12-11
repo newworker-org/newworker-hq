@@ -133,6 +133,10 @@ export async function seenDrift(tx: Tx, brainId: string): Promise<SeenDrift> {
 }
 
 /** Every Brain, by slug: the drift check runs over each. The brain table is not sealed (data.md). */
-export async function brainsForDrift(tx: Tx): Promise<{ id: string; slug: string }[]> {
-  return tx.query<{ id: string; slug: string }>("select id::text, slug from brain order by slug");
+export async function brainsForDrift(
+  tx: Tx,
+): Promise<{ id: string; slug: string; name: string }[]> {
+  return tx.query<{ id: string; slug: string; name: string }>(
+    "select id::text, slug, name from brain order by slug",
+  );
 }

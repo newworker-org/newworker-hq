@@ -155,28 +155,6 @@ describe("the code", () => {
   });
 });
 
-describe("their first screen", () => {
-  it("names their Brain and lets them out", async () => {
-    serve({
-      "GET /api/c/session": { status: 200, body: IN },
-      "POST /api/c/sign-out": { status: 200, body: { ok: true } },
-    });
-    const go = vi.fn();
-    render(<DoorPage path="/c/bugun" go={go} />);
-    expect(await screen.findByRole("heading", { name: W.brain("Örnek Yapı") })).toBeTruthy();
-    expect(screen.getByText(W.member)).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: W.signOut }));
-    await waitFor(() => expect(go).toHaveBeenCalledWith("/c/giris"));
-  });
-
-  it("a session that ended (a removed person) goes back to the sign-in with one line", async () => {
-    serve({ "GET /api/c/session": { status: 401, body: { error: "not_signed_in" } } });
-    render(<DoorPage path="/c/bugun" go={vi.fn()} />);
-    expect(await screen.findByText(W.ended)).toBeTruthy();
-    expect(screen.getByLabelText(W.email)).toBeTruthy();
-  });
-});
-
 describe("a clock time, as it is read", () => {
   it("takes the ending of its last word", () => {
     expect(fromTime("14:05")).toBe("14:05'ten");

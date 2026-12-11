@@ -139,6 +139,13 @@ export const API_ERROR_CODES = [
   "wrong_name",
   // S4.1: a founder confirms their own danger request; nobody confirms their own act.
   "own_request",
+  // C2.2 (0063): a founder's invitation refused (only a founder is told these; the Sahip's door answers 201).
+  "already_member",
+  "not_a_customer",
+  "brain_closed",
+  "already_invited",
+  // C2.3 (plan 5, lead's yes of 11 Dec): every seat of the package is taken; `seats` comes with it. Both doors.
+  "no_seat",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -812,7 +819,8 @@ export const reportsReply = z.object({
 export const reportReply = z.object({ report: reportView });
 /**
  * P.1: one line of Raporlar, every whole-Brain report of a Brain. `title` is the report's lead line (at most
- * REPORT_TITLE_MAX characters). `pdf` is the address of its printed file once P.3 prints it, else null.
+ * REPORT_TITLE_MAX characters). `pdf` (P.3, 0065) is the address of its printed file once the worker loop kept it
+ * (`printed_at` set), else null; `printing` is true while a frozen report waits for its file ("PDF hazırlanıyor").
  */
 export const reportListLine = z.object({
   id,
@@ -822,6 +830,7 @@ export const reportListLine = z.object({
   title: z.string().max(REPORT_TITLE_MAX),
   frozen: z.boolean(),
   pdf: z.string().nullable(),
+  printing: z.boolean(),
 });
 export type ReportListLine = z.infer<typeof reportListLine>;
 /** How a Brain was made, which names its first report: by a research round, or from a customer's files. */
@@ -1854,6 +1863,8 @@ export const dangerActView = z.object({
   action: z.enum(DANGER_ACTIONS),
   numbers: dangerNumbers,
   price_usd: z.number().nonnegative().nullable(),
+  /** Plan 6, S4.3: the days the Brain waits after the act (Kalıcı sil), else null. */
+  wait_days: z.number().int().positive().nullable(),
   /** Why it cannot run on this Brain now ("own": our own Brain, "life": not from this life), or null. */
   closed: z.enum(["own", "life"]).nullable(),
 });
@@ -2776,3 +2787,26 @@ export const customerSignOutReply = z.object({ ok: z.literal(true) });
  * us, a guest, a member of a Brain, nobody yet). It never says whether a mail went out: that would tell.
  */
 export const customerInviteReply = z.object({ ok: z.literal(true) });
+/** POST /api/brains/:slug/invitations and POST /api/c/invitations past the package's seats (C2.3): 409. */
+export const noSeatReply = z.object({
+  error: z.literal("no_seat"),
+  seats: z.number().int().nonnegative(),
+});
+/**
+ * C2.3: a Brain's people as its Sahip (GET /api/c/people) and a founder (GET /api/brains/:slug/people) see them: its
+ * open members ("joined"), then its open invitations ("invited", with their end). A held invitation (0066) is a line
+ * like any other, and nothing says whether a mail went. `seats` is the package's number, or null (no limit).
+ */
+export const brainPersonLine = z.object({
+  name: z.string().nullable(),
+  email: z.string(),
+  role: z.enum(MEMBER_ROLES),
+  state: z.enum(["joined", "invited"]),
+  expires_at: moment.nullable(),
+});
+export type BrainPersonLine = z.infer<typeof brainPersonLine>;
+export const brainPeopleReply = z.object({
+  seats: z.number().int().nonnegative().nullable(),
+  people: z.array(brainPersonLine),
+});
+export type BrainPeopleReply = z.infer<typeof brainPeopleReply>;

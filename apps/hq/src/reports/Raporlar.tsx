@@ -22,8 +22,12 @@ import { Unready } from "../ui/states.js";
 import { Alive } from "../upload/Alive.js";
 import { dotDay, kindName, type Made } from "./kinds.js";
 import { OneReport } from "./OneReport.js";
+import { savePdf } from "./pdf.js";
 import { refusalWord } from "./ReportPage.js";
 import { GIVE_UP_MS, POLL_MS, WORDS } from "./words.js";
+
+/** The loop prints once a minute: asking every half minute shows the file soon after. */
+const PRINT_POLL_MS = 30_000;
 
 /** The window of one report: its number and kind in the head, Tam sayfa to its own page. */
 export function openReport(input: {
@@ -58,7 +62,13 @@ export function Raporlar({ slug }: { slug: string }) {
   const queries = useQueryClient();
   const list = useAsked({
     ...reportListQuery(slug, view),
-    refetchInterval: writing === null ? false : POLL_MS,
+    // Asked again while a report is being written, and while a finished one waits for its PDF.
+    refetchInterval: (query) =>
+      writing !== null
+        ? POLL_MS
+        : query.state.data?.reports.some((r) => r.printing)
+          ? PRINT_POLL_MS
+          : false,
   });
   useTitle(brain.data ? `${WORDS.list} · ${brain.data.brain.name}` : WORDS.list);
 
@@ -148,6 +158,12 @@ export function Raporlar({ slug }: { slug: string }) {
               title={line.title === "" ? kindName(line.kind, made) : line.title}
               kind={line.kind}
               pdf={line.pdf}
+              printing={line.printing}
+              onPdf={
+                line.pdf === null
+                  ? undefined
+                  : () => void savePdf(line.pdf as string, WORDS.number(line.number))
+              }
               href={`/brains/${slug}/reports/${line.id}`}
               selected={open.some((w) => w.id === `report:${line.id}`)}
               onOpen={(at) => {
