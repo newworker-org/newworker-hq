@@ -151,7 +151,57 @@ export type RulesFor = {
   pack: PackageLimits | null;
   /** False for a role that does not see money: no line with a sum of money. Left out: true. */
   money?: boolean;
+  /** The Brain's own values (brain_rule, 0058). A key it may not set, or a value out of shape, is left out. */
+  own?: readonly OwnRule[];
 };
+
+/** One row of brain_rule as the read needs it: `by` is the person's name. */
+export type OwnRule = { key: string; value: unknown; by: string; at: string };
+
+const hour = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+/**
+ * The rules a Brain may set for itself, and the value each takes. Kurallar's limits come from the package, the
+ * levels and the gates never change per Brain (a Brain may add a gate later, never remove one).
+ */
+export const OWN_KEYS = {
+  "keep.step_log_days": z.number().int().min(1).max(3650),
+  "keep.copies_weekly": z.number().int().min(1).max(100),
+  "keep.copy_days": z.number().int().min(1).max(3650),
+  "upkeep.proposals_a_morning": z.number().int().min(1).max(1000),
+  "upkeep.asleep_days": z.number().int().min(1).max(3650),
+  "upkeep.night_hour": hour,
+  "upkeep.shelf_months.price": z.number().int().min(0).max(600),
+  "upkeep.shelf_months.job_holder": z.number().int().min(0).max(600),
+  "upkeep.shelf_months.founding_year": z.number().int().min(0).max(600),
+} as const;
+export type OwnKey = keyof typeof OWN_KEYS;
+/** The house's value of a key that a Brain can change (rules.yaml). */
+export function houseValue(house: HouseRules, key: OwnKey): unknown {
+  let at: Record<string, unknown> = house.rules as unknown as Record<string, unknown>;
+  for (const part of key.split(".")) at = at[part] as Record<string, unknown>;
+  return at.value;
+}
+export const isOwnKey = (key: string): key is OwnKey => Object.hasOwn(OWN_KEYS, key);
+
+/** The house rules with this Brain's own values written in, and the keys that took one. */
+function withOwn(
+  house: HouseRules,
+  own: readonly OwnRule[],
+): { house: HouseRules; took: Map<string, OwnRule> } {
+  const rules = structuredClone(house.rules);
+  const took = new Map<string, OwnRule>();
+  for (const row of own) {
+    if (!isOwnKey(row.key)) continue;
+    const value = OWN_KEYS[row.key].safeParse(row.value);
+    if (!value.success) continue;
+    // The key names its place in rules.yaml: keep.copy_days is rules.keep.copy_days.value.
+    let at: Record<string, unknown> = rules as unknown as Record<string, unknown>;
+    for (const part of row.key.split(".")) at = at[part] as Record<string, unknown>;
+    at.value = value.data;
+    took.set(row.key, row);
+  }
+  return { house: { ...house, rules }, took };
+}
 
 type Line = RulesReply["blocks"][number]["lines"][number];
 const line = (key: string, text: string, isLive = true): Line => {
@@ -344,7 +394,8 @@ function limitLines(
 }
 
 /** Kurallar for the house or one Brain, for us or for the customer's person. */
-export function rulesRead(house: HouseRules, at: RulesFor): RulesReply {
+export function rulesRead(houseRules: HouseRules, at: RulesFor): RulesReply {
+  const { house, took } = withOwn(houseRules, at.own ?? []);
   const blocks: { key: RuleBlock; lines: Line[] }[] = [
     { key: "saklama", lines: keepLines(house, at.brain) },
     { key: "kim", lines: seeLines(house) },
@@ -356,5 +407,22 @@ export function rulesRead(house: HouseRules, at: RulesFor): RulesReply {
       key: "sinirlar",
       lines: limitLines(house, at.brain, at.pack, at.money ?? true),
     });
+  if (took.size > 0) {
+    // The house's own sentence beside each changed line, so a reader sees what changed.
+    const plain = rulesRead(houseRules, { ...at, own: [] });
+    const houseText = new Map(plain.blocks.flatMap((b) => b.lines.map((l) => [l.key, l.text])));
+    for (const block of blocks) {
+      for (const l of block.lines) {
+        const mine = took.get(l.key);
+        // The customer's read names us, not one of our people.
+        if (mine)
+          l.own = {
+            by: at.view === "theirs" ? "newworker" : mine.by,
+            at: mine.at,
+            house: houseText.get(l.key) ?? l.text,
+          };
+      }
+    }
+  }
   return { brain: at.brain?.slug ?? null, view: at.view, blocks };
 }
