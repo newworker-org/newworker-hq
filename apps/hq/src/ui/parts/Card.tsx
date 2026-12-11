@@ -29,8 +29,11 @@ function Shell({
   className,
   children,
   onOpen,
+  visitor,
 }: {
   onOpen?: () => void;
+  /** Our team on a public Brain (TeamCard). */
+  visitor?: boolean;
   kind: string;
   href: string;
   label: string;
@@ -50,6 +53,8 @@ function Shell({
     <article
       data-part={`card.${kind}`}
       data-point={grown || undefined}
+      data-visitor={visitor || undefined}
+      aria-label={label}
       {...stateAttrs(state, forced)}
       onPointerDown={press.onPointerDown}
       onPointerEnter={() => {
@@ -332,13 +337,21 @@ export type TeamCardData = {
   line?: string;
   /** Left out until the read can tell it. */
   state?: TeamState;
+  /** When its newest job started, in words ("Son iş 14:32"). Left out when it has none. */
+  last?: string;
+  /** How many of its jobs wait for the person, and where the longest-waiting one opens. */
+  waiting?: { n: number; href: string };
+  /** Its steps by name, in order: shown while the card is pointed at. */
+  flow?: readonly string[];
 };
 
 /**
- * A team card on Ekipler, 320 wide: its mark, name, one line, its state in a word; 160 high once it has
- * its line, short without one (no empty band). No counts and nothing that blinks (his word, 1829). A
- * visitor (our team on a public Brain) has a dashed edge. Yellow only while a step of the team runs
- * now, or when it waits for the person: the same rule as the strip.
+ * A team card on Ekipler, 320 wide: its mark, name, one line, its state in a word and its last job's
+ * time; 160 high once it has its line, short without one (no empty band). Nothing that blinks (his
+ * word, 1829). The one number is what waits for the person, in yellow, and it opens the job that has
+ * waited longest (designs/4-agent-area.md, step 4c). Pointed at, a card with a link shows its flow
+ * as a line of steps. A visitor (our team on a public Brain) has a dashed edge. Yellow only while a
+ * step of the team runs now, or when it waits for the person: the same rule as the strip.
  * Without `href` there is no page to open yet, and the card is not a link.
  */
 export function TeamCard({
@@ -351,10 +364,12 @@ export function TeamCard({
   team: TeamCardData;
   href?: string;
   visitor?: boolean;
-  force?: State;
+  force?: State | "point";
   onOpen?: () => void;
 }) {
   const busy = force === "loading";
+  // The flow shows on point, and only a card that opens can be pointed at.
+  const flow = href !== undefined && team.flow && team.flow.length > 0 ? team.flow : undefined;
   const body = busy ? (
     <Blocks rows={["w-8", "w-40", "w-56"]} />
   ) : (
@@ -366,27 +381,61 @@ export function TeamCard({
         {team.mark}
       </span>
       <p className="text-head font-medium">{team.name}</p>
-      {team.line && <p className="line-clamp-2 text-grey-6">{team.line}</p>}
-      {team.state && (
-        <p data-state={team.state} className="mt-auto flex items-center gap-2 text-grey-5">
-          {(team.state === "working" || team.state === "person") && (
-            <i aria-hidden="true" className="block size-[7px] flex-none bg-yellow" />
-          )}
-          <span className={team.state === "person" ? "text-paper" : undefined}>
-            {TEAM_STATE_WORD[team.state]}
-          </span>
+      {team.line && (
+        <p className={`line-clamp-2 text-grey-6 ${flow ? "in-data-[point]:hidden" : ""}`.trim()}>
+          {team.line}
         </p>
+      )}
+      {flow && (
+        <ol
+          aria-label={`${team.name} akışı`}
+          data-flow=""
+          className="hidden flex-wrap gap-x-2 text-grey-6 in-data-[point]:flex"
+        >
+          {flow.map((name, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a step's place in the flow is its key.
+            <li key={i} className="flex items-center gap-2 whitespace-nowrap">
+              {i > 0 && <i aria-hidden="true" className="block h-px w-2 bg-grey-4" />}
+              {name}
+            </li>
+          ))}
+        </ol>
+      )}
+      {(team.state || team.last || team.waiting) && (
+        <div className="mt-auto flex items-center gap-2 text-grey-5">
+          {team.state && (
+            <p data-state={team.state} className="flex items-center gap-2">
+              {(team.state === "working" || team.state === "person") && (
+                <i aria-hidden="true" className="block size-[7px] flex-none bg-yellow" />
+              )}
+              <span className={team.state === "person" ? "text-paper" : undefined}>
+                {TEAM_STATE_WORD[team.state]}
+              </span>
+            </p>
+          )}
+          {team.last && <p className="num">{team.last}</p>}
+          {team.waiting && team.waiting.n > 0 && (
+            <a
+              href={team.waiting.href}
+              data-waiting=""
+              aria-label={`${team.waiting.n.toLocaleString("tr")} iş sizi bekliyor`}
+              className={`num relative z-10 ml-auto flex h-5 min-w-5 items-center justify-center bg-yellow px-1 font-medium text-night ${look.focus}`}
+            >
+              {team.waiting.n.toLocaleString("tr")}
+            </a>
+          )}
+        </div>
       )}
     </>
   );
-  const edge = `flex w-[320px] flex-col gap-2 p-3 ${team.line || busy ? "h-[160px]" : ""} ${visitor ? "border-dashed border-grey-3" : ""}`;
+  const edge = `flex w-[320px] flex-col gap-2 p-3 ${team.line || busy ? "h-[160px] data-[point]:h-auto data-[point]:min-h-[160px]" : ""} ${visitor ? "border-dashed border-grey-3" : ""}`;
   if (href === undefined)
     return (
       <article
         data-part="card.team"
         data-visitor={visitor || undefined}
         aria-label={team.name}
-        {...stateAttrs(busy ? "loading" : "rest", force)}
+        {...stateAttrs(busy ? "loading" : "rest", force === "point" ? undefined : force)}
         className={`relative flex-none border border-grey-2 bg-night text-paper ${edge}`}
       >
         {body}
@@ -401,6 +450,8 @@ export function TeamCard({
       state={busy ? "loading" : "rest"}
       force={force}
       onOpen={onOpen}
+      point={flow !== undefined}
+      visitor={visitor}
       className={edge}
     >
       {body}

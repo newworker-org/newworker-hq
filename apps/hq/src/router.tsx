@@ -12,12 +12,14 @@ import {
 import type { ReactNode } from "react";
 import { AskPage } from "./ask/AskPage.js";
 import { Bench } from "./bench/Bench.js";
+import { BUILT } from "./frame/built.js";
 import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
 import { JobPage } from "./places/Job.js";
 import { Live } from "./places/Live.js";
 import { BrainSoon, Rules, Teams } from "./places/Soon.js";
 import { Today } from "./places/Today.js";
+import { TeamPage } from "./places/team/Team.js";
 import { BrainReport, GroupReport, OwnReport, ThingReport } from "./reports/Places.js";
 import { Review } from "./review/Review.js";
 import { Gate } from "./shell/Gate.js";
@@ -81,6 +83,23 @@ const review = createRoute({
     search.sekme === "dosyalar" ? { sekme: "dosyalar" } : {},
 });
 
+// One team in a Brain: /brains/<slug>/teams/<key>, the tab in ?sekme=akis and the open step in ?adim=<id>.
+const STEP_ID = /^[a-z][a-z0-9_-]{0,39}$/;
+const team = createRoute({
+  getParentRoute: () => root,
+  path: "brains/$slug/teams/$key",
+  component: () => (BUILT.teams ? <TeamPage /> : <NotFound />),
+  validateSearch: (search: Record<string, unknown>): { sekme?: "akis"; adim?: string } =>
+    search.sekme === "akis"
+      ? {
+          sekme: "akis",
+          ...(typeof search.adim === "string" && STEP_ID.test(search.adim)
+            ? { adim: search.adim }
+            : {}),
+        }
+      : {},
+});
+
 // "/brains?yeni=1" opens the New Brain dialog (the picker's "Yeni Beyin").
 const brains = createRoute({
   getParentRoute: () => root,
@@ -116,6 +135,7 @@ const routeTree = root.addChildren([
   reportAt("brains/$slug/reports/thing/$id", ThingReport),
   reportAt("report", OwnReport),
   brainTab,
+  team,
   review,
   // One job: its steps, its notes, what it waits on (designs/4-agent-area.md, step 4c).
   at("jobs/$id", JobPage),
