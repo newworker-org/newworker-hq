@@ -135,7 +135,15 @@ export function LineCard({
           />
         </div>
       ) : null}
-      {!clash && (
+      {line.kind === "clash" && !clash && !holding && (
+        // A clash with no fact to compare here is never decided blind: it opens in the whole list.
+        <div>
+          <Link to="/today" search={{ hepsi: 1, is: line.id }} className={button(true)}>
+            Karşılaştır
+          </Link>
+        </div>
+      )}
+      {line.kind !== "clash" && (
         // A held card's form is shut by its class, not taken away: what was typed stays.
         <div className={holding ? "hidden" : ""}>
           <ItemBody line={line} withFact={false} />
