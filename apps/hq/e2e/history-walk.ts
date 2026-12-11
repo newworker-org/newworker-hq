@@ -70,9 +70,19 @@ function line(n: number): HistoryEntry {
         person: kisi,
         target: `${(base.brain ?? brains[0])?.name}: depo sayısı 4`,
         source: "claim_act",
+        source_id: id(7000 + n),
+        detail: { claim_id: id(8000 + n) },
       };
     case 3:
-      return { ...base, kind: "change", act: "fix", person: kisi, source: "change_set" };
+      return {
+        ...base,
+        kind: "change",
+        act: "fix",
+        person: kisi,
+        source: "change_set",
+        source_id: id(7500 + n),
+        detail: { lines: 3 },
+      };
     case 4:
       return {
         ...base,
@@ -103,7 +113,15 @@ function line(n: number): HistoryEntry {
         person: kisi,
         target: "B",
         source: "brain_section",
-        detail: { code: "B", before: { name: "Satış" }, after: { name: "Satış ve teklif" } },
+        detail: {
+          code: "B",
+          before: { name: "Satış", color: null, definition: "Satılan her şey." },
+          after: {
+            name: "Satış ve teklif",
+            color: "data-2",
+            definition: "Satılan ve teklif edilen her şey.",
+          },
+        },
       };
     default:
       return {
@@ -235,6 +253,15 @@ async function run() {
       await page.locator("[data-history-line] [data-row]").first().click();
       await wait(page, 900);
       await shot("05-job-opened");
+      // G.3: an act on a fact and a fix, opened: who, when, and Geri al.
+      await go("many");
+      await page.locator("[data-history-line] [data-row]").nth(2).click();
+      await wait(page, 700);
+      await shot("10-fact-opened");
+      await go("many");
+      await page.locator("[data-history-line] [data-row]").nth(3).click();
+      await wait(page, 700);
+      await shot("11-fix-opened");
       await go("many", "/live?sayfa=2");
       await shot("06-page-2");
       await go("many", "/live?ne=setting,decision&ara=Örnek");

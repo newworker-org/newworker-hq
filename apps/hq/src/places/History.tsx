@@ -16,7 +16,6 @@ import { Chip } from "../ui/parts/Chip.js";
 import { Field } from "../ui/parts/Field.js";
 import { Menu } from "../ui/parts/Menu.js";
 import { ListEmpty, listKeys, Row, RowsLoading } from "../ui/parts/Row.js";
-import { look } from "../ui/parts/state.js";
 import { Failed, failureLine } from "../ui/states.js";
 import { workerWord } from "../ui/words.js";
 import { LineDetail, whoWord } from "./HistoryDetail.js";

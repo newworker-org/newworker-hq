@@ -5,13 +5,14 @@
 
 import type { HistoryEntry } from "@hq/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { api, failureCode } from "../api/client.js";
 import { refreshAfterChange } from "../changes/after.js";
 import { useActs } from "../sheets/acts.js";
 import { ACT_WORDS } from "../sheets/words.js";
 import { costWord, hhmm } from "../shell/stepLine.js";
 import { Button } from "../ui/parts/Button.js";
+import { type Colour, Swatch } from "../ui/parts/Swatch.js";
 import { workerWord } from "../ui/words.js";
 import { dayWord, KIND_WORDS } from "./historyWords.js";
 
@@ -43,7 +44,20 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 const shown = (v: unknown): string =>
   typeof v === "string" && v !== "" ? v : typeof v === "number" ? String(v) : W.none;
 
-/** Before and after of a setting: one block for each of name, colour and definition that differs. */
+/** A colour as the screen draws it: its square and a word; none is the kind's own colour. */
+function ColourValue({ v }: { v: unknown }) {
+  const n = typeof v === "string" ? Number(v.match(/^data-([1-6])$/)?.[1]) : Number.NaN;
+  if (!Number.isInteger(n))
+    return <span>{v === null || v === undefined ? "Türün rengi" : shown(v)}</span>;
+  return (
+    <span className="inline-flex items-center gap-2">
+      <Swatch colour={n as Colour} />
+      Renk {n}
+    </span>
+  );
+}
+
+/** Before and after of a setting: one row for each of name, colour and definition that differs, beside who and when. */
 function BeforeAfter({
   before,
   after,
@@ -53,18 +67,21 @@ function BeforeAfter({
 }) {
   const fields = Object.keys(FIELD).filter((k) => shown(before[k]) !== shown(after[k]));
   if (fields.length === 0) return null;
+  const value = (k: string, v: unknown) => (k === "color" ? <ColourValue v={v} /> : shown(v));
   return (
-    <div data-before-after="" className="grid gap-2">
+    <div
+      data-before-after=""
+      className="grid grid-cols-[96px_minmax(0,360px)_minmax(0,360px)] gap-x-4 gap-y-1 text-grey-6"
+    >
+      <span />
+      <span className="text-grey-5">{W.before}</span>
+      <span className="text-grey-5">{W.after}</span>
       {fields.map((k) => (
-        <div key={k} className="grid gap-1">
+        <Fragment key={k}>
           <span className="text-grey-5">{FIELD[k]}</span>
-          <div className="grid grid-cols-2 gap-x-4">
-            <span className="text-grey-5">{W.before}</span>
-            <span className="text-grey-5">{W.after}</span>
-            <span className="break-words">{shown(before[k])}</span>
-            <span className="break-words text-paper">{shown(after[k])}</span>
-          </div>
-        </div>
+          <span className="break-words">{value(k, before[k])}</span>
+          <span className="break-words text-paper">{value(k, after[k])}</span>
+        </Fragment>
       ))}
     </div>
   );

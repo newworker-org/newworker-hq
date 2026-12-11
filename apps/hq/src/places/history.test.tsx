@@ -278,14 +278,17 @@ describe("Geçmiş", () => {
       const setting = entry({
         detail: {
           before: { name: null, color: null, definition: null },
-          after: { name: "Örnek ad", color: "#123456", definition: "Örnek tanım" },
+          after: { name: "Örnek ad", color: "data-3", definition: "Örnek tanım" },
         },
       });
       open(`${OWN}/live`, { ...signedIn, [HISTORY]: [200, page([setting])] });
       await waitFor(() => expect(lines()).toHaveLength(1));
       await opened(lines()[0] as HTMLElement);
-      expect(screen.getAllByText("Önce").length).toBe(3);
+      // One head row, then a row for each field that changed; a colour is its square and a word.
+      expect(screen.getAllByText("Önce").length).toBe(1);
       expect(screen.getByText("Örnek ad")).toBeTruthy();
+      expect(screen.getByText("Renk 3")).toBeTruthy();
+      expect(screen.getByText("Türün rengi")).toBeTruthy();
       expect(screen.getByText("Örnek tanım")).toBeTruthy();
     });
 
