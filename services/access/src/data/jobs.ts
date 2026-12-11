@@ -7,10 +7,21 @@
 // ("Tekrar dene"). What the loop does: put a step to wait for a person, put it back after the answer, end a wait that
 // ran out.
 
-import { JOB_NOTES_MAX, JOB_STEPS_MAX, PERSON_WAIT_DAYS, UPLOAD_JOB_DAYS } from "@hq/contracts";
+import {
+  JOB_NOTES_MAX,
+  JOB_STEPS_MAX,
+  type QuestionPayload,
+  questionPayload,
+  UPLOAD_JOB_DAYS,
+} from "@hq/contracts";
 import { writeAudit } from "./audit.js";
 import { MAX_TAKES } from "./loop.js";
 import { inBrain, type Tx } from "./tx.js";
+import { waitDaysOf } from "./wait-days.js";
+
+/** A1.2: a wait note of the loop (src/work/loop.ts, waitNotes and pausedNotes): it says why a step waits, not work. */
+const WAIT_NOTE =
+  "r.kind = 'note' and r.verb = 'skipped' and r.state = 'skipped' and r.reason is not null";
 
 /** The states a step is still open in: it may run again or is running. */
 const OPEN = "('queued', 'running', 'waiting', 'person')";
@@ -32,6 +43,13 @@ export type JobStepRow = {
   last_verb: string | null;
   last_at: string | null;
   cost_usd: string;
+  /** A1.2: when a queued step is due (task.wake_at). */
+  wake_at: string | null;
+  /** A1.2: the newest of the loop's wait notes on the step (run_step note, verb "skipped"): its reason and when. */
+  wait_note: string | null;
+  wait_note_at: string | null;
+  /** A1.2: the step's newest log line that is not a wait note: when it last did something. */
+  did_at: string | null;
 };
 
 export type JobRow = {
@@ -175,10 +193,15 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
             to_json(t.created_at)#>>'{}' as started_at,
             case when t.state in ('done', 'failed', 'stopped')
                  then to_json(coalesce(s.last_at, t.created_at))#>>'{}' end as ended_at,
-            s.last_verb, to_json(s.last_at)#>>'{}' as last_at, coalesce(s.cost, 0)::text as cost_usd
+            s.last_verb, to_json(s.last_at)#>>'{}' as last_at, coalesce(s.cost, 0)::text as cost_usd,
+            case when t.state = 'queued' then to_json(t.wake_at)#>>'{}' end as wake_at,
+            s.wait_note, to_json(s.wait_note_at)#>>'{}' as wait_note_at, to_json(s.did_at)#>>'{}' as did_at
        from task t
        left join lateral (
-         select (array_agg(r.verb order by r.n desc))[1] as last_verb, max(r.at) as last_at, sum(r.cost_usd) as cost
+         select (array_agg(r.verb order by r.n desc))[1] as last_verb, max(r.at) as last_at, sum(r.cost_usd) as cost,
+                (array_agg(r.reason order by r.n desc) filter (where ${WAIT_NOTE}))[1] as wait_note,
+                max(r.at) filter (where ${WAIT_NOTE}) as wait_note_at,
+                max(r.at) filter (where not (${WAIT_NOTE})) as did_at
            from run_step r where r.task_id = t.id) s on true
       where t.root_id = $1
       order by t.created_at, t.id
@@ -324,6 +347,31 @@ export async function addJobNote(
   return { id: note.id, by: { id: personId, name: names[0]?.name ?? "" }, body, at: note.at };
 }
 
+/**
+ * A1.2: the notes of the job a task belongs to, oldest first, for the loop to put on top of the step's input. The job
+ * and its Brain come from the task's own row (task_root); the notes are read in that Brain. Empty with no Brain. With
+ * `madeBefore`, only the notes written before the task was made: a call at the batch door is built again in a later
+ * run, and must be the same then, so a note written while it is out reaches the next step, not that call.
+ */
+export async function notesOfStep(tx: Tx, taskId: string, madeBefore = false): Promise<string[]> {
+  const rows = await tx.query<{ root_id: string; brain_id: string | null; made: string }>(
+    "select root_id::text, brain_id::text, to_json(created_at)#>>'{}' as made from task where id = $1",
+    [taskId],
+  );
+  const row = rows[0];
+  if (!row || row.brain_id === null) return [];
+  const brainId = row.brain_id;
+  const notes = await inBrain(tx, brainId, () =>
+    tx.query<{ body: string }>(
+      `select body from job_note
+        where brain_id = $1 and job_id = $2 and ($4::timestamptz is null or created_at <= $4::timestamptz)
+        order by created_at, id limit $3`,
+      [brainId, row.root_id, JOB_NOTES_MAX, madeBefore ? row.made : null],
+    ),
+  );
+  return notes.map((n) => n.body);
+}
+
 /** The notes of a job, oldest first, for its next step (the loop puts them on top). Empty with no Brain. */
 export async function notesOfJob(
   tx: Tx,
@@ -427,7 +475,8 @@ export async function retryJob(
  * The loop puts a step it holds to wait for a person: "Sizi bekliyor", with its reason and, when there is one, the
  * Bekleyen item that asks. The lease goes: a waiting step is never taken. It names the attempt it holds, as every
  * write of the loop does (data/loop.ts). The take is given back when it was the only one, as endLater does, so a
- * step that waits many times is never failed for it. False when the step is no longer the runner's.
+ * step that waits many times is never failed for it. The wait lasts `days`, or its Brain's person_wait_days (0049).
+ * False when the step is no longer the runner's.
  */
 export async function waitForPerson(
   tx: Tx,
@@ -442,12 +491,90 @@ export async function waitForPerson(
   const rows = await tx.query<{ id: string }>(
     `update task set state = 'person', lease_until = null, wait_reason = $3, wait_since = now(),
                      attempts = case when attempts = 1 then 0 else attempts end,
-                     wait_until = now() + make_interval(days => $4), wait_item = $5
+                     wait_until = now() + make_interval(days => coalesce($4::int, ${waitDaysOf("task")})),
+                     wait_item = $5
       where id = $1 and attempts = $2 and state = 'running'
       returning id::text`,
-    [input.taskId, input.attempts, input.reason, input.days ?? PERSON_WAIT_DAYS, input.itemId],
+    [input.taskId, input.attempts, input.reason, input.days ?? null, input.itemId],
   );
   return rows.length === 1;
+}
+
+/**
+ * A1.1. What a step asks a person: a question (R10: the choices, the agent's pick, its reason) or an approval of what it
+ * made, in its own words. Never more than this: no money, no settings, nothing a person must type.
+ */
+export type PersonAsk =
+  | { reason: "question"; question: Omit<QuestionPayload, "chosen"> }
+  | { reason: "approve"; title: string; what: string };
+
+/** A1.1. Marks a step's own approval item, so its answer is told back to that step (answersOf). */
+export const STEP_ASK = "step_ask";
+
+/**
+ * A1.1. A step the loop holds asks a person and waits: one Bekleyen item (kind `question` or `approve`) in the task's
+ * Brain, naming the task, and the step in "Sizi bekliyor" on it, in one piece of work. Null, and nothing written,
+ * when the step is no longer the runner's. A question of the wrong shape is thrown (questionPayload).
+ */
+export async function askPerson(
+  tx: Tx,
+  input: { taskId: string; attempts: number; ask: PersonAsk },
+): Promise<string | null> {
+  const tasks = await tx.query<{ brain_id: string | null; worker: string }>(
+    "select brain_id::text, worker from task where id = $1 and attempts = $2 and state = 'running' for update",
+    [input.taskId, input.attempts],
+  );
+  const task = tasks[0];
+  if (!task) return null;
+  const ask = input.ask;
+  const [kind, title, payload] =
+    ask.reason === "question"
+      ? (["question", ask.question.question, questionPayload.parse(ask.question)] as const)
+      : (["approve", ask.title, { [STEP_ASK]: true, what: ask.what }] as const);
+  const items = await tx.query<{ id: string }>(
+    `insert into queue_item (brain_id, kind, title, payload, task_id, worker)
+     values ($1, $2, $3, $4::jsonb, $5, $6) returning id::text`,
+    [task.brain_id, kind, title.slice(0, 200), JSON.stringify(payload), input.taskId, task.worker],
+  );
+  const itemId = items[0]?.id;
+  if (!itemId) throw new Error("the question was not written");
+  if (
+    !(await waitForPerson(tx, {
+      taskId: input.taskId,
+      attempts: input.attempts,
+      reason: ask.reason,
+      itemId,
+    }))
+  ) {
+    throw new Error("the step was taken over while it asked");
+  }
+  return itemId;
+}
+
+/** A1.1. A person's answer to something a step asked, as the step reads it when it goes on. */
+export type PersonAnswer = {
+  item_id: string;
+  kind: "question" | "approve" | "spend";
+  decision: string;
+  /** On a question: the key of the choice the person picked. */
+  chosen: string | null;
+  at: string;
+};
+
+/**
+ * A1.1. The answers a step has had: its own questions and approvals, and the caps raised or not on its "spend" items,
+ * decided, oldest first. Read when the step goes on, with the rest of the Brain, so it acts on what is true now.
+ */
+export async function answersOf(tx: Tx, taskId: string): Promise<PersonAnswer[]> {
+  return tx.query<PersonAnswer>(
+    `select id::text as item_id, kind, decision, payload->>'chosen' as chosen,
+            to_json(decided_at)#>>'{}' as at
+       from queue_item
+      where task_id = $1 and state <> 'open' and decision is not null
+        and (kind in ('question', 'spend') or (kind = 'approve' and payload ? $2))
+      order by decided_at, id`,
+    [taskId, STEP_ASK],
+  );
 }
 
 /**
@@ -467,16 +594,53 @@ export async function answeredItem(tx: Tx, itemId: string): Promise<string[]> {
 }
 
 /**
- * The loop's upkeep: a wait nobody answered by its wait_until ends the step, "Durdu" with the reason wait_expired.
- * Its job's other open steps go on as they are. Returns how many it ended.
+ * A1.1. "Bitir" on a cap: each step that waited on this "spend" item stops, with the reason cap, and keeps what it
+ * made. Returns the steps stopped.
+ */
+export async function capNotRaised(tx: Tx, itemId: string): Promise<string[]> {
+  const rows = await tx.query<{ id: string }>(
+    `update task set state = 'stopped', stop_reason = 'cap',
+                     handover = 'Stopped: the cap was reached and a person chose to end here.',
+                     wait_reason = null, wait_since = null, wait_until = null, wait_item = null
+      where wait_item = $1 and state = 'person'
+      returning id::text`,
+    [itemId],
+  );
+  return rows.map((r) => r.id);
+}
+
+/**
+ * The loop's upkeep: a wait nobody answered by its wait_until ends the step, "Durdu" with the reason wait_expired, and
+ * says so: its handover and one log line (note, verb wait_expired) give the days it waited. The item it waited on is
+ * closed (dismissed, decision expired) once no other step still waits on it. Its job's other open steps go on as they
+ * are. Returns how many it ended.
  */
 export async function endExpiredWaits(tx: Tx): Promise<number> {
   const rows = await tx.query<{ id: string }>(
-    `update task set state = 'stopped', stop_reason = 'wait_expired',
-                     wait_reason = null, wait_since = null, wait_until = null, wait_item = null
-      where id in (select id from task where state = 'person' and wait_until <= now()
-                    order by wait_until, id limit 500 for update skip locked)
-      returning id::text`,
+    `with due as (
+       select id, wait_item, wait_since, wait_until from task
+        where state = 'person' and wait_until <= now()
+        order by wait_until, id limit 500 for update skip locked),
+     gone as (
+       update task t set state = 'stopped', stop_reason = 'wait_expired',
+                         handover = 'Stopped: nobody answered in '
+                                    || round(extract(epoch from due.wait_until - due.wait_since) / 86400)::int
+                                    || ' days.',
+                         wait_reason = null, wait_since = null, wait_until = null, wait_item = null
+         from due where t.id = due.id
+       returning t.id, t.brain_id, t.worker, t.handover, due.wait_item),
+     closed as (
+       update queue_item q set state = 'dismissed', decision = 'expired', decided_at = now()
+        where q.id in (select wait_item from gone where wait_item is not null) and q.state = 'open'
+          and not exists (select 1 from task o
+                           where o.wait_item = q.id and o.state = 'person'
+                             and o.id not in (select id from gone))
+       returning q.id)
+     insert into run_step (task_id, n, brain_id, worker, kind, verb, state, error, at)
+     select g.id, (select coalesce(max(r.n), 0) + 1 from run_step r where r.task_id = g.id), g.brain_id, g.worker,
+            'note', 'wait_expired', 'skipped', g.handover, clock_timestamp()
+       from gone g
+     returning task_id::text as id`,
   );
   return rows.length;
 }
@@ -583,4 +747,131 @@ export async function queueWaits(tx: Tx, brainId: string | null = null): Promise
       order by worker`,
     [brainId],
   );
+}
+
+/**
+ * Contract list 6, A2-R1. Per worker of a job's first task in one Brain: how many of its jobs wait for a person now,
+ * the one that has waited longest and since when, and when its newest job started. A team sums its workers'.
+ */
+export type WorkerJobStats = {
+  worker: string;
+  waiting: number;
+  oldest_job: string | null;
+  oldest_since: string | null;
+  last_at: string | null;
+};
+
+export async function jobStatsOfBrain(tx: Tx, brainId: string): Promise<WorkerJobStats[]> {
+  return tx.query<WorkerJobStats>(
+    `with waits as (
+       select r.worker, count(distinct w.root_id)::int as waiting,
+              (array_agg(w.root_id::text order by w.wait_since, w.id))[1] as oldest_job,
+              to_json(min(w.wait_since))#>>'{}' as oldest_since
+         from task w join task r on r.id = w.root_id
+        where w.state = 'person' and w.brain_id = $1
+        group by r.worker),
+     lasts as (
+       select worker, to_json(max(created_at))#>>'{}' as last_at
+         from task where brain_id = $1 and parent_id is null
+        group by worker)
+     select coalesce(w.worker, l.worker) as worker, coalesce(w.waiting, 0) as waiting, w.oldest_job,
+            w.oldest_since, l.last_at
+       from waits w full join lasts l on l.worker = w.worker
+      order by 1`,
+    [brainId],
+  );
+}
+
+/** Contract list 6, A2-R2: the most jobs one page of a team's jobs returns. */
+export const TEAM_JOBS_MAX = 50;
+
+/**
+ * Contract list 6, A2-R2. One team's jobs in one Brain, by the worker of their first task, finished ones too, newest
+ * first, before (`before`, `beforeId`) when given; each read as readJob reads it. `next`, `next_id` start the next page.
+ */
+export async function teamJobsOfBrain(
+  tx: Tx,
+  brainId: string,
+  workers: string[],
+  page: { before: string | null; beforeId: string | null; limit: number },
+): Promise<{ jobs: JobRow[]; next: string | null; next_id: string | null }> {
+  const limit = Math.min(Math.max(page.limit, 1), TEAM_JOBS_MAX);
+  const roots = await tx.query<{ id: string; at: string }>(
+    `select id::text, to_json(created_at)#>>'{}' as at from task
+      where brain_id = $1 and parent_id is null and worker = any($2::text[])
+        and ($3::timestamptz is null or created_at < $3::timestamptz
+             or ($4::uuid is not null and created_at = $3::timestamptz and id < $4::uuid))
+      order by created_at desc, id desc
+      limit $5`,
+    [brainId, workers, page.before, page.beforeId, limit + 1],
+  );
+  const jobs: JobRow[] = [];
+  for (const r of roots.slice(0, limit)) {
+    const job = await readJob(tx, r.id);
+    if (job) jobs.push(job);
+  }
+  // The cursor is the last row's moment as the database wrote it (microseconds kept) and its id, so a job made in
+  // the same moment as the last one of a page is on the next page, never lost.
+  const last = roots.length > limit ? roots[limit - 1] : undefined;
+  return { jobs, next: last?.at ?? null, next_id: last?.id ?? null };
+}
+
+/** GET /api/tasks/:id: at most this many trace lines of one task. */
+export const TRACE_STEPS_MAX = 500;
+
+export type TaskTraceRow = {
+  id: string;
+  worker: string;
+  kind: string;
+  state: string;
+  handover: string | null;
+  brain: { slug: string; name: string } | null;
+  steps: {
+    n: number;
+    worker: string;
+    verb: string;
+    state: string;
+    target: string | null;
+    ms: number | null;
+    claims: number;
+    cost_usd: string;
+    at: string;
+    reason: string | null;
+  }[];
+};
+
+/** GET /api/tasks/:id (api.md): one task and its log lines (run_step), in order. Null: no such task. */
+export async function readTaskTrace(tx: Tx, id: string): Promise<TaskTraceRow | null> {
+  const tasks = await tx.query<{
+    id: string;
+    worker: string;
+    kind: string;
+    state: string;
+    handover: string | null;
+    slug: string | null;
+    brain_name: string | null;
+  }>(
+    `select t.id::text, t.worker, t.kind, t.state, t.handover, b.slug, b.name as brain_name
+       from task t left join brain b on b.id = t.brain_id
+      where t.id = $1`,
+    [id],
+  );
+  const task = tasks[0];
+  if (!task) return null;
+  const steps = await tx.query<TaskTraceRow["steps"][number]>(
+    `select n, worker, verb, state, target, ms, claims, cost_usd::text, to_json(at)#>>'{}' as at, reason
+       from run_step where task_id = $1
+      order by n
+      limit $2`,
+    [id, TRACE_STEPS_MAX],
+  );
+  return {
+    id: task.id,
+    worker: task.worker,
+    kind: task.kind,
+    state: task.state,
+    handover: task.handover,
+    brain: task.slug && task.brain_name ? { slug: task.slug, name: task.brain_name } : null,
+    steps,
+  };
 }

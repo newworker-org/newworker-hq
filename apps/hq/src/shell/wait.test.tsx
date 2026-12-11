@@ -272,10 +272,10 @@ describe("the strip", () => {
 
 describe("the rail", () => {
   beforeEach(() => {
-    BUILT.teams = true;
+    BUILT.railTeams = true;
   });
   afterEach(() => {
-    BUILT.teams = false;
+    BUILT.railTeams = false;
     vi.useRealTimers();
   });
   const teams = {

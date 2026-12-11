@@ -34,6 +34,8 @@ export const OWN_DATABASE = [
   "test/db/file-actions.test.ts",
   "test/db/loop-upkeep.test.ts",
   "test/db/loop-wait.test.ts",
+  // A1.1: the life of a job, with its own route, price and the month's cap.
+  "test/db/job-life.test.ts",
   "test/db/match.test.ts",
   "test/db/phases.test.ts",
   "test/db/reports.test.ts",

@@ -127,7 +127,7 @@ export function errorClass(error: string | null, handover: string | null): strin
 
 /** A step's target, only when it has one of the loop's own fixed shapes (never a query, a name or an address). */
 const SAFE_TARGET =
-  /^(round pass \d{1,3}( (PLAN|PICK|NEXT|reads|waiting))?|close|model:wait|model:retry|a web search held back)$/;
+  /^(round pass \d{1,3}( (PLAN|PICK|NEXT|reads|waiting))?|round list( queued)?|close|model:wait|model:retry|a web search held back)$/;
 export const safeTarget = (t: string | null): string | null =>
   t !== null && SAFE_TARGET.test(t) ? t : null;
 

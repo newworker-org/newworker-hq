@@ -5,6 +5,7 @@ import { z } from "zod";
 import { brain, brainSection, person, piiSpan, reportBody, runStep, section } from "./tables.js";
 import {
   ASK_BACK_MAX_CHOICES,
+  BRAIN_UNITS,
   CHANGE_LINE_ACTIONS,
   CHANGE_LINE_STATES,
   CHANGE_SET_EXAMPLES,
@@ -113,6 +114,9 @@ export const API_ERROR_CODES = [
   // Contract line CA3 (10 Dec): "Tekrar dene" on a job that is not stuck, or whose open steps a runner holds.
   "not_stuck",
   "held",
+  // "Bu mu?" (task R3.1, 0051): the door is not built here; another Brain has this domain.
+  "identity_down",
+  "domain_taken",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -193,19 +197,119 @@ export const NEW_BRAIN_STATES = {
   sector: ["sector"],
 } as const;
 
+/** A web host as a Brain's identity keeps it (0051): small letters, no scheme, no "www.". */
+export const domain = z
+  .string()
+  .max(253)
+  .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/)
+  .refine((d) => !d.startsWith("www."), { message: "a domain has no www." });
+
+/**
+ * The identity a person confirmed at "Bu mu?" (0051, task R3.1), sent with a new company Brain. `legal_read_at` is the
+ * address the legal name was read on; `legal_outside` the host of a page outside the site that writes the same name.
+ */
+export const brainIdentity = z
+  .object({
+    domain,
+    legal_name: z.string().trim().min(1).max(300).nullable(),
+    legal_read_at: z
+      .string()
+      .max(600)
+      .regex(/^https?:\/\//)
+      .nullable(),
+    legal_outside: domain.nullable(),
+    unit: z.enum(BRAIN_UNITS),
+    since: day.nullable(),
+  })
+  .refine((i) => (i.legal_name === null) === (i.legal_read_at === null), {
+    message: "a legal name says where it was read",
+    path: ["legal_read_at"],
+  })
+  .refine((i) => i.legal_outside === null || i.legal_name !== null, {
+    message: "only a legal name is confirmed outside",
+    path: ["legal_outside"],
+  });
+export type BrainIdentity = z.infer<typeof brainIdentity>;
+
 export const newBrain = z
   .object({
     name: z.string().trim().min(1).max(120),
     kind: z.enum(["company", "sector"]),
     state: brain.shape.state.optional(),
     sector: z.string().trim().min(1).max(80).optional(),
+    // 0051: a company Brain made through "Bu mu?" carries the identity the person confirmed.
+    identity: brainIdentity.optional(),
   })
   .refine(
     (b) =>
       b.state === undefined || (NEW_BRAIN_STATES[b.kind] as readonly string[]).includes(b.state),
     { message: "this kind of Brain cannot start in that state", path: ["state"] },
-  );
+  )
+  .refine((b) => b.identity === undefined || b.kind === "company", {
+    message: "only a company Brain has an identity",
+    path: ["identity"],
+  });
 export const newBrainReply = z.object({ brain: brainCard });
+
+/**
+ * "Bu mu?" (task R3.1): a name, a site, or both. The service reads the site (and at most three found by the name),
+ * runs at most one web search, and calls no model.
+ */
+export const identityBody = z
+  .object({
+    name: z.string().trim().max(120).optional(),
+    site: z.string().trim().max(300).optional(),
+  })
+  .refine((b) => (b.name ?? "") !== "" || (b.site ?? "") !== "", {
+    message: "a name or a site",
+    path: ["name"],
+  });
+
+/** One company "Bu mu?" shows. Text read from the web is data, cut to length. */
+export const identityCandidate = z.object({
+  domain,
+  /** The address that was read: https://<domain>/ or where it led. */
+  address: z.string().max(600),
+  /** The site's title. */
+  title: z.string().max(200).nullable(),
+  /** The name the site gives itself (og:site_name, the organisation's name), else null. */
+  name: z.string().max(200).nullable(),
+  /** The sector, from config/identity.yaml's words, else null. */
+  sector: z.string().max(80).nullable(),
+  /** The letter mark: one capital letter. Never a picture from the site. */
+  letter: z.string().min(1).max(2),
+  /** The legal name with where it was read and the host outside the site that writes it too (null: none). */
+  legal: z
+    .object({
+      name: z.string().max(300),
+      read_at: z.string().max(600),
+      outside: domain.nullable(),
+    })
+    .nullable(),
+  /** The newest date the site shows: a dated line, or the copyright year (how "year"). */
+  fresh: z.object({ date: day, how: z.enum(["date", "year"]) }).nullable(),
+  /** "this company since", as read on the site (a founding year is its 1 January), else null. */
+  since: day.nullable(),
+  /** The site reads as a brand, a franchisor or a group: "Hangi birim?" is asked. */
+  units: z.boolean(),
+  /** The name typed is on the site (title, name, legal name or domain). */
+  named: z.boolean(),
+  /** A Brain already has this domain. */
+  brain: z.object({ slug, name: z.string() }).nullable(),
+});
+export type IdentityCandidate = z.infer<typeof identityCandidate>;
+
+/**
+ * "one": the site given carries the name (or no name was given). "some": up to three to pick from. "none": bulunamadı.
+ * `searched`: a web search was made (it costs `search_usd`, null for a role that may not see money).
+ */
+export const identityReply = z.object({
+  found: z.enum(["one", "some", "none"]),
+  candidates: z.array(identityCandidate).max(3),
+  searched: z.boolean(),
+  search_usd: z.number().nonnegative().nullable(),
+});
+export type IdentityReply = z.infer<typeof identityReply>;
 
 /**
  * One run_step row as JSON: without the kept request and reply and without the call's id, plus
@@ -803,12 +907,50 @@ export const teamsReply = z.object({ teams: z.array(teamLine) });
  * config/teams.yaml writes it: the jobs the team can start. `open_jobs`: this Brain's open jobs whose first task's
  * worker is one of the team's steps.
  */
+/**
+ * Contract list 6, A2-R1: one step of a team's flow, as config/teams.yaml writes it, for the team page's Akış.
+ * `next` null: the next step in the list (the last has none). `planned`: its worker has no card yet. `service`:
+ * the record service does it. `limit` is one number, or one for each research depth.
+ */
+export const teamStepView = z.object({
+  id: z.string(),
+  worker: z.string(),
+  planned: z.boolean(),
+  service: z.literal("record").nullable(),
+  next: z.object({ to: z.string(), when: z.string().nullable() }).nullable(),
+  loop: z
+    .object({
+      to: z.string(),
+      when: z.string(),
+      limit: z.union([
+        z.number().int().positive(),
+        z.object({
+          light: z.number().int().positive(),
+          standard: z.number().int().positive(),
+          deep: z.number().int().positive(),
+        }),
+      ]),
+    })
+    .nullable(),
+  branch: z.object({ team: z.string(), when: z.string() }).nullable(),
+  gate: z.object({ item: z.string(), label: z.string() }).nullable(),
+});
 export const brainTeamLine = z.object({
   key: z.string(),
   mark: z.string().length(2),
   name: z.string(),
   starts: z.array(z.string()),
   open_jobs: count,
+  /** A2-R1, optional: the team's one line on what it does (config/teams.yaml `line`); null when the file has none. */
+  line: z.string().nullable().optional(),
+  /** A2-R1, optional: the team's steps in file order. */
+  steps: z.array(teamStepView).optional(),
+  /** A2-R1, optional: how many of this team's jobs in this Brain wait for a person now. */
+  waiting: count.optional(),
+  /** A2-R1, optional: the job that has waited for a person longest, and since when; null when none waits. */
+  oldest_waiting: z.object({ job_id: id, since: moment }).nullable().optional(),
+  /** A2-R1, optional: when this team's newest job in this Brain started; null when it has none. */
+  last_job_at: moment.nullable().optional(),
 });
 export const brainTeamsReply = z.object({ teams: z.array(brainTeamLine) });
 export const taskLine = z.object({
@@ -841,6 +983,34 @@ export const jobWait = z.object({
   since: moment,
   until: moment,
   item_id: id.nullable(),
+});
+/**
+ * A1.2: why an open job does not run now, in one word, and since when. `person`: a step waits for a person (`wait`
+ * says on what). `money`: a follow-up waits for its money (task state `waiting`, never a person). The loop's own wait
+ * notes on the step (run_step note, verb `skipped`): `model_down` no model, `cap` the money cap, `no_room` the month
+ * has no room, `held_back` the Brain holds level 3 back, `paused` its worker or team is paused. `later`: the step asked
+ * to come back later (until `until`). `turn`: it is due and waits its turn in line.
+ */
+export const JOB_WHY_REASONS = [
+  "person",
+  "money",
+  "model_down",
+  "cap",
+  "no_room",
+  "held_back",
+  "paused",
+  "later",
+  "turn",
+] as const;
+/**
+ * A1.2: the step an open job waits on (the one that has waited longest), why, since when it waits (its wait began, or
+ * its last log line that was not a wait note) and, for `person` and `later`, until when.
+ */
+export const jobWhy = z.object({
+  step_id: id,
+  reason: z.enum(JOB_WHY_REASONS),
+  since: moment,
+  until: moment.nullable(),
 });
 export const jobStep = z.object({
   id,
@@ -897,6 +1067,8 @@ export const jobView = z.object({
   state: z.enum(JOB_STATES),
   /** The oldest step that waits for a person, when one does. */
   wait: jobWait.nullable(),
+  /** A1.2, optional: why the job waits and since when, while it is open and no step of it runs; null otherwise. */
+  why: jobWhy.nullable().optional(),
   /** Where it stands now; null once it ended. */
   at: jobAt.nullable(),
   stop_reason: z.enum(TASK_STOP_REASONS).nullable(),
@@ -916,6 +1088,16 @@ export const jobReply = z.object({ job: jobView });
 /** GET /api/jobs: a job without its steps and notes. */
 export const jobLine = jobView.omit({ steps: true, more: true, notes: true });
 export const jobsReply = z.object({ jobs: z.array(jobLine) });
+/**
+ * Contract list 6, A2-R2: GET /api/brains/:slug/teams/:key/jobs, one team's jobs in one Brain (by the worker of each
+ * job's first task), finished ones too, newest first. `next` and `next_id`: the `before` and `before_id` of the
+ * next page (a job made in the same moment as the last one is on the next page), null at the end.
+ */
+export const teamJobsReply = z.object({
+  jobs: z.array(jobLine),
+  next: moment.nullable(),
+  next_id: id.nullable(),
+});
 /** GET /api/queues: per worker, what waits and since when (only workers with something waiting). */
 export const queueWait = z.object({
   worker: z.string(),
@@ -1002,6 +1184,22 @@ export const cardVersion = z.object({
   card: z.record(z.string(), z.unknown()),
 });
 export const cardsReply = z.object({ cards: z.array(cardVersion) });
+/**
+ * Contract list 6, A2-R3: GET /api/workers/:worker/card, the agent card of a step in plain fields, from the current
+ * card: what it does, what it reads and writes, its cost cap per task (null for a role that does not see money), and
+ * the tools it may use (its skills).
+ */
+export const agentCardReply = z.object({
+  card: z.object({
+    worker: z.string(),
+    name: z.string(),
+    does: z.string(),
+    reads: z.array(z.string()),
+    writes: z.array(z.string()),
+    cap_usd: money,
+    tools: z.array(z.string()),
+  }),
+});
 export const newCardBody = z.object({ card: z.record(z.string(), z.unknown()) });
 export const testBody = z.object({ card_n: z.number().int().min(1) });
 export const pausedReply = z.object({ paused: z.boolean() });
@@ -1059,7 +1257,64 @@ export const queueLine = z.object({
       b: z.object({ name: z.string(), source: z.string().nullable() }),
     })
     .optional(),
+  /** A1.1 (0049): on a `question` item, what the step asks (questionPayload). Left out on other kinds. */
+  question: z
+    .object({
+      question: z.string(),
+      choices: z.array(z.object({ key: z.string(), label: z.string() })),
+      pick: z.string(),
+      why: z.string(),
+      chosen: z.string().nullable(),
+    })
+    .optional(),
+  /**
+   * A1.1: on a `spend` item, the cap that stopped the work, whether a new number lifts it (RAISABLE_CAPS) and how many
+   * steps wait on it. No dollars here. Left out on other kinds.
+   */
+  cap: z.object({ cap: z.string().nullable(), raisable: z.boolean(), waiting: count }).optional(),
 });
+/** A1.1 (0049, R10): a choice's key: lower-case letters, digits and "_", 1 to 32. */
+export const QUESTION_CHOICE_KEY = /^[a-z0-9_]{1,32}$/;
+/** A1.1: the highest new cap a "spend" card takes, in dollars. */
+export const SPEND_CAP_MAX_USD = 10_000;
+const questionChoice = z.object({
+  key: z.string().regex(QUESTION_CHOICE_KEY),
+  label: z.string().trim().min(1).max(200),
+});
+/**
+ * A1.1 (0049; R10, contract list 3 line 17): what a step asks a person, the payload of a `question` item. One shape: the
+ * question, two to six choices (keys differ), the agent's pick among them and its reason. `chosen` is written once, by
+ * the person's answer.
+ */
+export const questionPayload = z
+  .object({
+    question: z.string().trim().min(1).max(500),
+    choices: z.array(questionChoice).min(2).max(6),
+    pick: z.string().regex(QUESTION_CHOICE_KEY),
+    why: z.string().trim().min(1).max(500),
+    chosen: z.string().regex(QUESTION_CHOICE_KEY).optional(),
+  })
+  .superRefine((q, ctx) => {
+    const keys = q.choices.map((c) => c.key);
+    if (new Set(keys).size !== keys.length) {
+      ctx.addIssue({ code: "custom", path: ["choices"], message: "two choices share a key" });
+    }
+    if (!keys.includes(q.pick)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["pick"],
+        message: "the pick is not one of the choices",
+      });
+    }
+    if (q.chosen !== undefined && !keys.includes(q.chosen)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["chosen"],
+        message: "the choice is not one of the choices",
+      });
+    }
+  });
+export type QuestionPayload = z.infer<typeof questionPayload>;
 /** Contract PR 4 (C13, R4): the payload of "Bu site bu şirketin mi?", an approve item on a record. */
 export const siteItemPayload = z.object({ site: z.string().min(1).max(253) });
 /** Contract PR 4 (C13, W6 need 6): the payload of a room report's approve item. */
@@ -1099,6 +1354,13 @@ export const decideBody = z.object({
       short: z.string().trim().min(1).max(48).optional(),
     })
     .optional(),
+  /** A1.1 (0049): on a `question` item, the key of the choice the person picks (questionPayload.choices). */
+  choice: z.string().regex(QUESTION_CHOICE_KEY).optional(),
+  /**
+   * A1.1: on `approve` of a `spend` item ("Sınırı yükselt"), the new cap in dollars. Needed when steps wait on the cap
+   * (RAISABLE_CAPS), above the cap that stopped them; refused anywhere else.
+   */
+  cap_usd: z.number().positive().finite().max(SPEND_CAP_MAX_USD).optional(),
 });
 /**
  * The decide body for one kind of item (api.md C7). `fact` is true for a waiting fact (kind `approve` with a claim: the
@@ -1126,6 +1388,15 @@ export const decideBodyFor = (kind: QueueItemKind, fact = kind === "approve") =>
     }
     if (!needs && body.fix !== undefined) {
       ctx.addIssue({ code: "custom", path: ["fix"], message: "a fix is not taken here" });
+    }
+    if (kind === "question" && body.choice === undefined) {
+      ctx.addIssue({ code: "custom", path: ["choice"], message: "a choice is needed" });
+    }
+    if (kind !== "question" && body.choice !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["choice"], message: "a choice is not taken here" });
+    }
+    if (body.cap_usd !== undefined && !(kind === "spend" && body.decision === "approve")) {
+      ctx.addIssue({ code: "custom", path: ["cap_usd"], message: "a new cap is not taken here" });
     }
   });
 export const decideReply = z.object({ item: queueLine });

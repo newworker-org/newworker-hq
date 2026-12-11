@@ -196,8 +196,10 @@ async function listsOf(
   // Off for this transaction only.
   await tx.query("select set_config('jit', 'off', true)");
   const seen = `t.brain_id = $1 and t.sensitivity <= $2 and t.section_code = any($3::text[])`;
+  // hit is MATERIALIZED: the name match runs once. A new Brain's things are not in the table's statistics yet,
+  // so the planner guesses one row and may otherwise run the whole match again for every thing of the Brain.
   const group = await tx.query<{ id: string }>(
-    `with recursive hit as (
+    `with recursive hit as materialized (
          select t.id from thing t
           where ${seen}
             and exists (select 1 from unnest($4::text[]) as n(name)

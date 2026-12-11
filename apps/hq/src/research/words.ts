@@ -86,5 +86,7 @@ export const words = {
     not_found: "Bu Beyin bulunamadı.",
     offline: "Çevrimdışısınız.",
     other: "HQ yanıt vermedi.",
+    domain_taken: "Bu sitenin Beyni zaten var.",
+    slug_taken: "Bu adla bir Beyin zaten var.",
   },
 } as const;

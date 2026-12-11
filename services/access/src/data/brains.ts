@@ -4,6 +4,7 @@
 
 import {
   type BrainCard,
+  type BrainIdentity,
   type BrainKind,
   type BrainLife,
   type BrainState,
@@ -259,18 +260,66 @@ export async function makeBrain(
     state: BrainState;
     sector: string | null;
     madeBy: string;
+    /** 0051: the identity confirmed at "Bu mu?" (company Brains only). */
+    identity?: BrainIdentity;
   },
-): Promise<BrainCard | "slug_taken"> {
+): Promise<BrainCard | "slug_taken" | { domain_taken: { slug: string; name: string } }> {
+  const id = input.identity;
+  // The domain is the Brain's identity: a Brain that has it already is named, and nothing is made.
+  if (id) {
+    const had = await brainOfDomain(tx, id.domain);
+    if (had) return { domain_taken: had };
+  }
   const rows = await tx.query<BrainRow>(
-    `insert into brain (kind, slug, name, state, sector, phase) values ($1, $2, $3, $4, $5, $6)
-     on conflict (slug) do nothing
+    `insert into brain (kind, slug, name, state, sector, phase,
+                        domain, identity_state, identity_at, identity_by,
+                        legal_name, legal_read_at, legal_outside, unit, since)
+     values ($1, $2, $3, $4, $5, $6,
+             $7, case when $7::text is null then 'none' else 'confirmed' end,
+             case when $7::text is null then null else now() end,
+             case when $7::text is null then null else $8::uuid end,
+             $9, $10, $11, $12, $13::date)
+     on conflict do nothing
      returning ${BRAIN_COLUMNS}`,
-    [input.kind, input.slug, input.name, input.state, input.sector, PHASE_OF_STATE[input.state]],
+    [
+      input.kind,
+      input.slug,
+      input.name,
+      input.state,
+      input.sector,
+      PHASE_OF_STATE[input.state],
+      id?.domain ?? null,
+      input.madeBy,
+      id?.legal_name ?? null,
+      id?.legal_read_at ?? null,
+      id?.legal_outside ?? null,
+      id?.unit ?? null,
+      id?.since ?? null,
+    ],
   );
   const row = rows[0];
-  if (!row) return "slug_taken";
-  await writeAudit(tx, input.madeBy, "brain.create", `brain:${row.id}`, { slug: row.slug });
+  if (!row) {
+    // Two presses at once on one domain: the other one made it.
+    const had = id ? await brainOfDomain(tx, id.domain) : null;
+    return had ? { domain_taken: had } : "slug_taken";
+  }
+  await writeAudit(tx, input.madeBy, "brain.create", `brain:${row.id}`, {
+    slug: row.slug,
+    ...(id ? { domain: id.domain } : {}),
+  });
   return card(row, { claims: 0, gaps: 0, newest: null });
+}
+
+/** The Brain whose identity is this domain (0051), or null. Names only: `brain` is not sealed. */
+export async function brainOfDomain(
+  tx: Tx,
+  domain: string,
+): Promise<{ slug: string; name: string } | null> {
+  const rows = await tx.query<{ slug: string; name: string }>(
+    "select slug, name from brain where domain = $1",
+    [domain],
+  );
+  return rows[0] ?? null;
 }
 
 // ---------- Phase 3: the Map and the frame (migration 0015) ----------

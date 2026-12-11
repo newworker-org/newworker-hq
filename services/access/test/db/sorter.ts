@@ -1706,7 +1706,8 @@ export function sorterTests() {
       );
       // Thread M: 26, one more a page: the Brain's lock for the Sorter's writes (lockSorterWrites).
       expect(perPage).toBeLessThanOrEqual(26); // was 21: the clash group is its own statement (data.md), two more a page at most; 23 until B10A, then two more: the write locks its items, then its facts
-      expect(smallPer).toBeLessThanOrEqual(26);
+      // A1.2: one more a run, not a page: the job's notes are read once a run, in its Brain (data/jobs.ts, notesOfStep).
+      expect(smallPer).toBeLessThanOrEqual(27);
       expect(Math.abs(perPage - smallPer)).toBeLessThanOrEqual(6); // was 4: a page with clashes sends the group statement
 
       // A second run writes 0 rows.

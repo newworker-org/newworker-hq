@@ -14,7 +14,7 @@
 
 import { createHash, createHmac } from "node:crypto";
 import { isPlainKey } from "../storage-keys.js";
-import type { FileStore } from "./types.js";
+import { type FileStore, firstBytes } from "./types.js";
 
 const ALGORITHM = "AWS4-HMAC-SHA256";
 /** R2's own region name. Its S3 page says "auto". */
@@ -248,6 +248,17 @@ export function keyStore(
       plain(key);
       const res = await call("DELETE", key, [204, 200, 404]);
       await res.body?.cancel();
+    },
+    async read(key, maxBytes) {
+      plain(key);
+      const res = await call("GET", key, [200, 206, 404], {
+        headers: { range: `bytes=0-${maxBytes - 1}` },
+      });
+      if (res.status === 404) {
+        await res.body?.cancel();
+        return null;
+      }
+      return res.body === null ? new Uint8Array(0) : firstBytes(res.body, maxBytes);
     },
   };
 }

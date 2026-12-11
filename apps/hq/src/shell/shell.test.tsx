@@ -196,7 +196,7 @@ describe("the frame", () => {
     expect(within(banner).getByRole("button", { name: "Örnek Kişi" })).toBeTruthy();
   });
 
-  it.each(["/teams", "/rules"])(
+  it.each(["/rules"])(
     "%s is not built: the not-found page in Turkish, a link to Bugün, no tab",
     async (address) => {
       open(address);
@@ -208,10 +208,7 @@ describe("the frame", () => {
     },
   );
 
-  it.each([
-    ["/teams", "teams", "Ekipler"],
-    ["/rules", "rules", "Kurallar"],
-  ] as const)(
+  it.each([["/rules", "rules", "Kurallar"]] as const)(
     "%s works again when the list turns it on: heading, title, the sentence",
     async (address, flag, name) => {
       BUILT[flag] = true;

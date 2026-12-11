@@ -31,6 +31,7 @@ import { type ResearchConfig, readResearchConfig } from "../../src/work/research
 import { researchPlan } from "../../src/work/research-plan.js";
 import { readReviewConfig } from "../../src/work/review-config.js";
 import { type Handler, type LoopDeps, tick } from "../../src/work/run.js";
+import { OFFICES, SITE, site } from "../support/list-site.js";
 import { FakeModel, fakeCards, reply } from "../support/model.js";
 import { devSettings, noFiles, TestClock } from "../support/platform.js";
 import { addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
@@ -476,7 +477,9 @@ export function roundTests() {
       // A named run an earlier test left open would keep the loop from taking a task that calls a model.
       if ((await data.openRun()) !== null)
         await data.stopRun({ personId: null, lockWaitMs: 5_000 });
-      config = { ...readResearchConfig(), settleCheckSeconds: 60 };
+      // The list step (R1.1) is off for every test but its own: a given site would read its lists first.
+      const read = readResearchConfig();
+      config = { ...read, settleCheckSeconds: 60, lists: { ...read.lists, on: false } };
       const search = readWebSearchConfig();
       webConfig = {
         ...search,
@@ -685,7 +688,8 @@ export function roundTests() {
         const state = await owner<{ state: string }>("select state from task where id = $1", [
           callee,
         ]);
-        expect(state[0]?.state).toBe("stopped");
+        // A1.1: the round's cap is one a person raises: the task waits for them on the round's one card.
+        expect(state[0]?.state).toBe("person");
         const items = await owner(
           `select 1 from queue_item where brain_id = $1 and kind = 'spend' and payload->>'round' = $2`,
           [brain, `research:${root}`],
@@ -774,7 +778,7 @@ export function roundTests() {
         expect(failed.kind === "ran" && failed.why).toContain("search_web");
       });
 
-      it("a search that the round's cap refuses stops the run as over budget", async () => {
+      it("a search that the round's cap refuses ends the run waiting for a person (A1.1)", async () => {
         const { id: brain } = await newBrain();
         const yes = unique("ornek-web");
         await worker(yes, ["search_web"]);
@@ -785,11 +789,11 @@ export function roundTests() {
           return { handover: "must not get here" };
         };
         const done = await take({ [yes]: handler }, t);
-        expect(done.kind === "ran" && done.state).toBe("stopped");
+        expect(done.kind === "ran" && done.state).toBe("person");
         expect(fake.sent).toHaveLength(0);
       });
 
-      it("a root stopped by the round's cap during a search names that cap, and its queued and waiting tasks are stopped", async () => {
+      it("a root that meets the round's cap during a search waits for a person (A1.1); its queued and waiting tasks are left as they are", async () => {
         const { id: brain } = await newBrain();
         const root = await newRound(brain, { budget: "0.0025" });
         // The round's money is nearly all spent by a task below the root: the root's own is not.
@@ -805,16 +809,19 @@ export function roundTests() {
         };
         await wake(root);
         const done = await take({ "research-plan": searching }, root);
-        expect(done.kind === "ran" && done.state).toBe("stopped");
-        expect((await taskRow(root))?.state).toBe("stopped");
-        const kids = await owner<{ id: string; state: string; handover: string | null }>(
-          "select id::text, state, handover from task where id = any($1::uuid[])",
+        expect(done.kind === "ran" && done.state).toBe("person");
+        expect((await taskRow(root))?.state).toBe("person");
+        const item = await owner<{ cap: string }>(
+          "select payload->>'cap' as cap from queue_item where task_id = $1 and kind = 'spend'",
+          [root],
+        );
+        expect(item).toEqual([{ cap: "round" }]);
+        // Nothing else stops: a raised cap lets the round go on; "Bitir" on the card stops them (job-life.test.ts).
+        const kids = await owner<{ id: string; state: string }>(
+          "select id::text, state from task where id = any($1::uuid[]) order by state",
           [[queued, waiting]],
         );
-        for (const k of kids) {
-          expect(k.state).toBe("stopped");
-          expect(k.handover).toBe("the round's cap was reached");
-        }
+        expect(kids.map((k) => k.state)).toEqual(["queued", "waiting"]);
         expect(fake.sent).toHaveLength(0);
       });
 
@@ -880,7 +887,12 @@ export function roundTests() {
           });
         await owner("update task set state = 'running' where id = $1", [t]);
         expect(await call()).toMatchObject({ ok: false, why: "cap" });
-        await owner("update task set state = 'running' where id = $1", [t]);
+        // A1.1: the refusal put it to wait for a person; running again, with no wait.
+        await owner(
+          `update task set state = 'running', wait_reason = null, wait_since = null, wait_until = null,
+                           wait_item = null where id = $1`,
+          [t],
+        );
         expect(await call(null)).toMatchObject({ ok: true });
       });
     });
@@ -1398,6 +1410,88 @@ export function roundTests() {
           expect(t).toContain(GIVEN);
           expect(t).not.toContain(NONE);
         }
+      });
+
+      it("reads the given site's public list by code before the first pass: 200 / 200 satır, listed things with no fact (R1.1)", async () => {
+        const { id: brain } = await newBrain();
+        await owner("update brain set card = $2::jsonb where id = $1", [
+          brain,
+          JSON.stringify({
+            title: null,
+            tags: [],
+            groups: [
+              {
+                key: "who",
+                fields: [{ label: "Web sitesi", value: "ornek-franchise.example", state: "ours" }],
+              },
+            ],
+            voice: null,
+            for_us: [],
+          }),
+        ]);
+        const root = await newRound(brain);
+        const kept = new Map<string, Uint8Array>();
+        const listFiles: FileStore = {
+          ...noFiles,
+          read: async (key, most) => kept.get(key)?.slice(0, most) ?? null,
+        };
+        const plan = researchPlan({ ...config, lists: { ...config.lists, on: true } });
+        const more = { web: { config: webConfig, serperKey: null, files: listFiles } };
+        let listed: Record<string, unknown> | null = null;
+        for (let i = 0; i < 10 && listed === null; i += 1) {
+          await wake(root);
+          await take({ "research-plan": plan }, root, more);
+          listed =
+            (await stepsOf(root)).find((s) => s.verb === "ran" && s.target === "round list")
+              ?.message ?? null;
+          // The fetcher: each page the round queued is kept as the invented site answers it.
+          const fetchers = await owner<{ id: string; record_id: string; url: string }>(
+            `select t.id::text, r.id::text as record_id, r.url from task t
+               join record r on r.id = (t.input ->> 'record_id')::uuid
+              where t.parent_id = $1 and t.worker = 'fetcher' and t.state = 'queued'`,
+            [root],
+          );
+          for (const f of fetchers) {
+            const html = site(f.url);
+            const key = `brains/${brain}/raw/${f.record_id.replace(/-/g, "")}`;
+            if (html !== null) kept.set(key, new TextEncoder().encode(html));
+            await owner("update record set state = $2, storage_key = $3 where id = $1", [
+              f.record_id,
+              html === null ? "failed" : "parsed",
+              html === null ? null : key,
+            ]);
+            await owner("update task set state = 'done' where id = $1", [f.id]);
+          }
+        }
+        expect(listed).toMatchObject({
+          lists: [{ rows_read: 200, rows_claimed: 200, new_things: 200, line: "200 / 200 satır" }],
+        });
+        const things = await owner<{ n: number; facts: number; kinds: string }>(
+          `select count(*)::int as n,
+                  (select count(*)::int from claim c join thing t on t.id = c.about_id
+                    where t.brain_id = $1 and t.listed_from is not null) as facts,
+                  string_agg(distinct kind || ' ' || section_code, ', ') as kinds
+             from thing where brain_id = $1 and listed_from is not null`,
+          [brain],
+        );
+        // A listed thing is never a checked fact: it has no fact at all.
+        expect(things[0]).toEqual({ n: 200, facts: 0, kinds: "place N" });
+        // The list's pages were read into passages only (no Reader, no model money); the site's first page as any page.
+        const marks = await owner<{ url: string | null; only: string | null }>(
+          "select url, meta ->> 'passages_only' as only from record where brain_id = $1 and kind = 'web' order by url",
+          [brain],
+        );
+        expect(marks.find((m) => m.url === SITE)?.only).toBeNull();
+        const listPages = marks.filter((m) => (m.url ?? "").startsWith(`${SITE}/ofislerimiz`));
+        expect(listPages.length).toBeGreaterThan(10);
+        expect(listPages.every((m) => m.only === "yes")).toBe(true);
+        // Written once: the same rows again add nothing.
+        const listId = ((listed?.lists ?? []) as { record_id: string }[])[0]?.record_id ?? "";
+        expect(
+          await data.roundKeepListed(brain, listId, [
+            { name: OFFICES[0]?.name ?? "", kind: "place", sectionCode: "N", typeKey: null },
+          ]),
+        ).toBe(0);
       });
 
       it("NEXT gives no query: the round ends, and says so", async () => {

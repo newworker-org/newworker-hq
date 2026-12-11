@@ -21,6 +21,7 @@ import {
   BRAIN_LIVES,
   BRAIN_STATES,
   BRAIN_TYPE_STATES,
+  BRAIN_UNITS,
   CHANGE_LINE_ACTIONS,
   CHANGE_LINE_STATES,
   CHANGE_SET_KINDS,
@@ -55,6 +56,7 @@ import {
   FLAG_REASONS,
   GOLD_CASE_STATES,
   HOUSE_PARTS,
+  IDENTITY_STATES,
   JOB_RESULT_KINDS,
   MARK_KINDS,
   MEASURE_DECISIONS,
@@ -64,6 +66,8 @@ import {
   MODEL_BATCH_STATES,
   OUTPUT_STATES,
   PERSON_ROLES,
+  PERSON_WAIT_DAYS_MAX,
+  PERSON_WAIT_DAYS_MIN,
   PHASE_EVENT_KINDS,
   PHASES,
   PII_KINDS,
@@ -169,6 +173,19 @@ export const brain = z.object({
   delete_after: dateOnly.nullable(),
   copy_of: uuid.nullable(),
   copy_ends_on: dateOnly.nullable(),
+  // 0049: how many days a step of this Brain waits for a person before it turns "Durdu" (wait_expired).
+  person_wait_days: int.min(PERSON_WAIT_DAYS_MIN).max(PERSON_WAIT_DAYS_MAX),
+  // 0051 (task R3.1): the identity a person confirmed at "Bu mu?": the domain, the legal name with where it was read and
+  // the outside host that confirms it, the unit, and "this company since". Written once, with the Brain.
+  domain: text.nullable(),
+  identity_state: z.enum(IDENTITY_STATES),
+  identity_at: timestamp.nullable(),
+  identity_by: uuid.nullable(),
+  legal_name: text.nullable(),
+  legal_read_at: text.nullable(),
+  legal_outside: text.nullable(),
+  unit: z.enum(BRAIN_UNITS).nullable(),
+  since: dateOnly.nullable(),
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */
@@ -348,6 +365,8 @@ export const thing = z.object({
   // 0016: the thing's type (a key of its Brain's own types, its pack or core). When set, the database sets
   // section_code to the type's area and kind to the type's base; a value written for them is ignored.
   type_key: text.nullable(),
+  // 0050: the web page of a public list this thing is a row of (a "listed" thing: no fact, no quote). Set once.
+  listed_from: uuid.nullable(),
 });
 
 /**
