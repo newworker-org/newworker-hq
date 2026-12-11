@@ -4702,6 +4702,47 @@ select pg_temp.same('p673 the owner without hq.all_brains sees none of them',
   pg_temp.peek(current_user, '', 'select count(*)::text from brain_rule'), '0');
 rollback to savepoint probe_brain_rule;
 
+-- ---------- 0062: a report's number and kind (plan 4, task P.1). Probes p675 to p678. ----------
+savepoint probe_report_number;
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into report (id, brain_id, scope, scope_key, edition, room, body, sensitivity, written_by, number, kind) values
+  ('00000000-0000-0000-0000-0000000064a1', '00000000-0000-0000-0000-00000000000a', 'brain', '', 64, false, '{}', 1, 'reporter', 9999, null),
+  ('00000000-0000-0000-0000-0000000064a2', '00000000-0000-0000-0000-00000000000a', 'brain', '', 65, false, '{}', 1, 'reporter', 1, null),
+  ('00000000-0000-0000-0000-0000000064a3', '00000000-0000-0000-0000-00000000000a', 'brain', '', 64, true, '{"people":[]}', 1, 'reporter', null, null),
+  ('00000000-0000-0000-0000-0000000064b1', '00000000-0000-0000-0000-00000000000b', 'brain', '', 64, false, '{}', 1, 'reporter', null, null),
+  ('00000000-0000-0000-0000-0000000064a4', '00000000-0000-0000-0000-00000000000a', 'group', 'B', 64, false, '{}', 1, 'reporter', 7, null);
+select pg_temp.same('p675 the database numbers a Brain''s whole-Brain reports 1, 2, 3 in the order they are written, ignores a number the writer sends, and numbers no group report',
+  (select string_agg(coalesce((r.number - (select coalesce(max(x.number), 0) from report x where x.brain_id = r.brain_id and x.id::text not like '%64__'))::text, 'none'), ',' order by r.id)
+     from report r where r.id::text like '%64a_') || ' ' ||
+  ((select number from report where id = '00000000-0000-0000-0000-0000000064b1')
+    = (select max(number) from report where brain_id = '00000000-0000-0000-0000-00000000000b'))::text,
+  '1,2,3,none true');
+select pg_temp.same('p676 the kind is worked out when none is sent: a room edition is the guest edition, a later report is our view, a group report has none; the Brain''s first report of its own is the first, and only one is',
+  (select string_agg(coalesce(kind, 'none'), ',' order by id) from report where id::text like '%64a_') || ' ' ||
+  (select count(*)::text from report where brain_id = '00000000-0000-0000-0000-00000000000a' and kind = 'first'),
+  'first,our_view,guest,none 1');
+select pg_temp.same('p677 the kind takes only the three values, the guest edition is always the room edition, and a Brain has one first report',
+  pg_temp.all_fail('x', '23514', current_user, '',
+  array[$q$insert into report (brain_id, scope, edition, body, sensitivity, written_by, kind) values ('00000000-0000-0000-0000-00000000000a', 'brain', 66, '{}', 1, 'reporter', 'other')$q$,
+        $q$insert into report (brain_id, scope, edition, body, sensitivity, written_by, kind) values ('00000000-0000-0000-0000-00000000000a', 'brain', 66, '{}', 1, 'reporter', 'guest')$q$,
+        $q$insert into report (brain_id, scope, edition, room, body, sensitivity, written_by, kind) values ('00000000-0000-0000-0000-00000000000a', 'brain', 66, true, '{"people":[]}', 1, 'reporter', 'first')$q$,
+        $q$insert into report (brain_id, scope, scope_key, edition, body, sensitivity, written_by, kind) values ('00000000-0000-0000-0000-00000000000a', 'group', 'B', 66, '{}', 1, 'reporter', 'our_view')$q$])
+  || ' ' || pg_temp.must_fail('x', '23505', current_user, '',
+     $q$insert into report (brain_id, scope, edition, body, sensitivity, written_by, kind) values ('00000000-0000-0000-0000-00000000000a', 'brain', 66, '{}', 1, 'reporter', 'first')$q$),
+  'x: ok x: ok');
+select pg_temp.same('p678 a number is one per Brain and never changes, nor does a kind, even by the owner',
+  pg_temp.all_fail('x', '23514', current_user, '',
+    array[$q$update report set number = 1 where id = '00000000-0000-0000-0000-0000000064a1'$q$,
+          $q$update report set number = number + 100 where id = '00000000-0000-0000-0000-0000000064a2'$q$,
+          $q$update report set kind = 'our_view' where id = '00000000-0000-0000-0000-0000000064a1'$q$]) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    array[$q$update report set kind = 'guest' where id = '00000000-0000-0000-0000-0000000064a1'$q$]) || ' ' ||
+  (select count(*)::text from pg_constraint where conname = 'report_number_per_brain' and contype = 'u') || ' ' ||
+  (select count(*)::text from pg_indexes where indexname = 'report_one_first' and indexdef like '%UNIQUE%'),
+  'x: ok x: ok 1 1');
+rollback to savepoint probe_report_number;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.

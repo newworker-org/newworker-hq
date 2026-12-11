@@ -61,6 +61,11 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((NOT room) OR (scope = 'brain'::text)))",
     "CHECK (((NOT room) OR COALESCE(((body -> 'people'::text) = '[]'::jsonb), false)))",
     "CHECK ((written_by <> ''::text))",
+    // 0062. mirrored by report in tables.ts: a number from 1, a number and a kind only on a whole-Brain report, and
+    // the guest edition is the room edition
+    "CHECK ((number >= 1))",
+    "CHECK ((((scope = 'brain'::text) = (number IS NOT NULL)) AND ((scope = 'brain'::text) = (kind IS NOT NULL))))",
+    "CHECK (((kind IS NULL) OR ((kind = 'guest'::text) = room)))",
   ],
   // 0017. mirrored by output in tables.ts (OUTPUT_KINDS is one word, so PostgreSQL prints it as an equality): level 1 to 4,
   // the first version is 1, an approved or sent output names its person
