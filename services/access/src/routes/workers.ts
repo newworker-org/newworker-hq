@@ -5,6 +5,7 @@ import { agentCardReply, pausedReply } from "@hq/contracts";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { moneyOf } from "../auth/face.js";
+import { mayMake } from "../auth/roles.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import type { Platform } from "../platform/types.js";
@@ -25,11 +26,12 @@ export function workerRoutes(platform: Platform, data: Data) {
     ),
   );
 
-  for (const [path, paused] of [
-    ["pause", true],
-    ["resume", false],
+  for (const [path, paused, action] of [
+    ["pause", true, "pauseWorker"],
+    ["resume", false, "resumeWorker"],
   ] as const) {
     api.post(`/workers/:worker/${path}`, small, async (c) => {
+      if (!mayMake(c.get("person").role, action)) return c.json({ error: "not_allowed" }, 403);
       const worker = c.req.param("worker");
       if (!WORKER_NAME.test(worker)) return c.json({ error: "not_found" }, 404);
       if (!serviceSteps.has(worker) && !(await data.switches.known(worker))) {

@@ -17,6 +17,7 @@ import {
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
+import { mayMake } from "../auth/roles.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import { FIX_LIMITS } from "../fix-limits.js";
@@ -140,6 +141,7 @@ export function changeRoutes(_platform: Platform, data: Data) {
   });
 
   api.post("/brains/:slug/files/:id/remove", async (c) => {
+    if (!mayMake(c.get("person").role, "removeFile")) return c.json({ error: "not_allowed" }, 403);
     const at = pathOf(c);
     if (at === null) return notFound(c);
     const done = await data.changes.remove(at.slug, at.id, c.get("person").id);
