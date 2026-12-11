@@ -1,11 +1,20 @@
 // A Brain's copy (plan 3, task U2.1; migration 0064). One copy is one folder in the copy store (the bucket hq-copies on
 // the Worker, COPIES_DIR on a laptop), never in the store of kept files:
-//   brains/<brain id>/<copy id>/<table>.jsonl.gz   the Brain's rows of one table, one JSON object a line, gzip
+//   brains/<brain id>/<copy id>/<table>.jsonl.gz   the Brain's rows of one table, one JSON object a line, gzip; a big
+//                                                 table goes on in <table>.2.jsonl.gz, <table>.3.jsonl.gz, ... so no
+//                                                 more than one part is ever held in memory (PART_BYTES)
 //   brains/<brain id>/<copy id>/cover.json         the cover sheet: Brain, time, why, the database's shape, the rows per
 //                                                 table, each file with its size and SHA-256, and the kept files the
 //                                                 Brain points at (their keys and fingerprints; never the files again)
-// and one row in brain_copy, written in the same piece of work as the reading, so the files, the rows and the time
-// on the cover are one moment. A copy that fails leaves no row, and the files it wrote are removed (best effort; the
+// and one row in brain_copy, written in the same piece of work as the reading. The piece of work is at "read committed"
+// (data.md: the data modules never use another level), so each table is read as it is when its turn comes, not all at
+// one instant: the worker loop may add rows meanwhile. So the tables are read children first, each before the tables
+// it points at (copyOrder): a row added after its table was read is simply not in the copy, and every row that is in
+// the copy finds the rows it points at, which were read later. Two things can still break that: a delete during the
+// copy, and the few tables whose references go round in a circle (a record and its change set, for one). So the copy
+// is close to one moment, not exactly one, and the restore (U2.2) must accept a row whose target is missing. Columns
+// the database builds itself (generated) are left out.
+// A copy that fails leaves no row, and the files it wrote are removed (best effort; the
 // bucket's lock may keep a written file for its 35 days, which is harmless: no row points at it).
 //
 // The tables whose rows the database builds by itself from others (passage_word, record_seen, tally, tally_delta)
@@ -82,8 +91,11 @@ export const NOT_COPIED = ["brain_copy", "erased_id"] as const;
 /** The cover sheet's own name inside a copy's folder. */
 export const COVER = "cover.json";
 
-/** Rows read from the database at a time, per table. */
-const ROWS_AT_ONCE = 2000;
+/** Rows read from the database at a time, per table (a passage with its meaning is some 20 KB as text). */
+const ROWS_AT_ONCE = 500;
+
+/** A part file closes once this many bytes of lines went into it, so a big table never sits whole in memory. */
+export const PART_BYTES = 16 * 1024 * 1024;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -153,7 +165,8 @@ function joined(chunks: Uint8Array[]): Uint8Array {
  */
 export async function packLines(
   next: () => Promise<string[] | null>,
-): Promise<{ body: Uint8Array; rows: number }> {
+  budget = Number.POSITIVE_INFINITY,
+): Promise<{ body: Uint8Array; rows: number; more: boolean }> {
   const zip = new CompressionStream("gzip");
   const writer = zip.writable.getWriter();
   const chunks: Uint8Array[] = [];
@@ -167,13 +180,21 @@ export async function packLines(
   })();
   const encoder = new TextEncoder();
   let rows = 0;
+  let size = 0;
+  let more = false;
   try {
     for (;;) {
       const batch = await next();
       if (batch === null) break;
       if (batch.length === 0) continue;
-      await writer.write(encoder.encode(`${batch.join("\n")}\n`));
+      const bytes = encoder.encode(`${batch.join("\n")}\n`);
+      await writer.write(bytes);
       rows += batch.length;
+      size += bytes.byteLength;
+      if (size >= budget) {
+        more = true;
+        break;
+      }
     }
     await writer.close();
   } catch (cause) {
@@ -182,7 +203,7 @@ export async function packLines(
     throw cause;
   }
   await reading;
-  return { body: joined(chunks), rows };
+  return { body: joined(chunks), rows, more };
 }
 
 /** Unpacks one packed file back into its lines (tests, and later the restore). */
@@ -198,19 +219,91 @@ export async function unpackLines(body: Uint8Array): Promise<string[]> {
 const streamOf = (bytes: Uint8Array) =>
   new Blob([bytes as Uint8Array<ArrayBuffer>]).stream() as ReadableStream<Uint8Array>;
 
-/** The rows of one table of the named Brain, through a cursor, a batch at a time. */
-async function packTable(tx: Tx, table: string, brainId: string) {
+/**
+ * The order the tables are read in: each table before every table it points at (children first; see the head of
+ * this file). Cycles, and a table pointing at itself, are broken in the list's own order.
+ */
+export async function copyOrder(tx: Tx, tables: readonly string[]): Promise<string[]> {
+  const edges = await tx.query<{ child: string; parent: string }>(
+    `select distinct c.relname as child, p.relname as parent
+       from pg_constraint k
+       join pg_class c on c.oid = k.conrelid
+       join pg_class p on p.oid = k.confrelid
+       join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
+      where k.contype = 'f' and c.relname = any($1::text[]) and p.relname = any($1::text[])
+        and c.relname <> p.relname`,
+    [[...tables]],
+  );
+  const pointedAtBy = new Map<string, Set<string>>(tables.map((t) => [t, new Set()]));
+  for (const e of edges) pointedAtBy.get(e.parent)?.add(e.child);
+  const order: string[] = [];
+  const done = new Set<string>();
+  const busy = new Set<string>();
+  // A table goes in once every table pointing at it is in.
+  const visit = (t: string) => {
+    if (done.has(t) || busy.has(t)) return;
+    busy.add(t);
+    for (const child of pointedAtBy.get(t) ?? []) visit(child);
+    busy.delete(t);
+    done.add(t);
+    order.push(t);
+  };
+  for (const t of tables) visit(t);
+  return order;
+}
+
+/** The columns of a table that the database builds itself (generated), left out of a copy. */
+async function generatedOf(tx: Tx, table: string): Promise<string[]> {
+  const rows = await tx.query<{ name: string }>(
+    `select a.attname as name from pg_attribute a
+      where a.attrelid = to_regclass('public.' || $1) and a.attgenerated <> '' and not a.attisdropped`,
+    [table],
+  );
+  return rows.map((r) => r.name);
+}
+
+/**
+ * The rows of one table of the named Brain, through a cursor, a batch at a time, in parts of about `partBytes`:
+ * `put` is called once per part, and only that part is held.
+ */
+async function packTable(
+  tx: Tx,
+  table: string,
+  brainId: string,
+  partBytes: number,
+  put: (part: number, body: Uint8Array, rows: number) => Promise<void>,
+): Promise<number> {
   if (!/^[a-z_]+$/.test(table)) throw new Error("A copy reads only its own tables.");
+  const generated = await generatedOf(tx, table);
   await tx.query(
     `declare copy_rows no scroll cursor for
-       select to_jsonb(x)::text as j from public.${table} x where x.brain_id = $1`,
-    [brainId],
+       select (to_jsonb(x) - $2::text[])::text as j from public.${table} x where x.brain_id = $1`,
+    [brainId, generated],
   );
   try {
-    return await packLines(async () => {
-      const rows = await tx.query<{ j: string }>(`fetch forward ${ROWS_AT_ONCE} from copy_rows`);
-      return rows.length === 0 ? null : rows.map((r) => r.j);
-    });
+    let rows = 0;
+    let part = 1;
+    let left: string[] = [];
+    let ended = false;
+    const next = async () => {
+      if (left.length > 0) {
+        const batch = left;
+        left = [];
+        return batch;
+      }
+      if (ended) return null;
+      const got = await tx.query<{ j: string }>(`fetch forward ${ROWS_AT_ONCE} from copy_rows`);
+      if (got.length < ROWS_AT_ONCE) ended = true;
+      return got.length === 0 ? null : got.map((r) => r.j);
+    };
+    for (;;) {
+      const packed = await packLines(next, partBytes);
+      // The first part is always written, empty or not; a later part only when it holds rows.
+      if (part === 1 || packed.rows > 0) await put(part, packed.body, packed.rows);
+      rows += packed.rows;
+      if (!packed.more) return rows;
+      part += 1;
+    }
   } finally {
     await tx.query("close copy_rows");
   }
@@ -225,7 +318,14 @@ async function packTable(tx: Tx, table: string, brainId: string) {
 export async function makeCopy(
   pool: DbPool,
   store: FileStore,
-  input: { brainId: string; why: CopyWhy; personId: string | null; copyId?: string },
+  input: {
+    brainId: string;
+    why: CopyWhy;
+    personId: string | null;
+    copyId?: string;
+    /** Tests only: a smaller part, to see a table go into several files. */
+    partBytes?: number;
+  },
 ): Promise<CopyMade> {
   const copyId = input.copyId ?? crypto.randomUUID();
   const key = copyKey(input.brainId, copyId);
@@ -248,11 +348,11 @@ export async function makeCopy(
         if (!first?.brain) throw new Error("There is no such Brain.");
         const files: CoverFile[] = [];
         const counts: Record<string, number> = {};
-        const add = async (table: string, body: Uint8Array, rows: number) => {
-          const name = `${table}.jsonl.gz`;
+        const add = async (table: string, part: number, body: Uint8Array, rows: number) => {
+          const name = part === 1 ? `${table}.jsonl.gz` : `${table}.${part}.jsonl.gz`;
           await put(name, body);
           files.push({ name, rows, bytes: body.byteLength, sha256: await sha256Hex(body) });
-          counts[table] = rows;
+          counts[table] = (counts[table] ?? 0) + rows;
         };
         const brainRow = await packLines(
           (() => {
@@ -264,14 +364,23 @@ export async function makeCopy(
             };
           })(),
         );
-        await add("brain", brainRow.body, brainRow.rows);
-        for (const table of COPY_TABLES) {
-          const packed = await packTable(tx, table, input.brainId);
-          await add(table, packed.body, packed.rows);
+        await add("brain", 1, brainRow.body, brainRow.rows);
+        for (const table of await copyOrder(tx, COPY_TABLES)) {
+          await packTable(
+            tx,
+            table,
+            input.brainId,
+            input.partBytes ?? PART_BYTES,
+            (part, body, rows) => add(table, part, body, rows),
+          );
         }
         const kept = await tx.query<{ key: string; sha256: string | null; bytes: string | null }>(
           `select storage_key as key, sha256, bytes::text as bytes from record
-            where brain_id = $1 and storage_key is not null order by storage_key`,
+            where brain_id = $1 and storage_key is not null
+           union all
+           select text_key, null, null from record
+            where brain_id = $1 and text_key is not null
+           order by 1`,
           [input.brainId],
         );
         const cover: Cover = {

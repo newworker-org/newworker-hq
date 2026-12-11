@@ -186,6 +186,8 @@ describe("Kopyala", () => {
     const list = await within(level).findByRole("list", { name: "Yedekler" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     expect(list.textContent).toContain("Elle · 840 KB");
+    expect(list.textContent).toContain("Kaydedildi");
+    await waitFor(() => expect(list.textContent).not.toContain("Kaydedildi"), { timeout: 3000 });
     expect(calls.filter((c) => c.call.startsWith("POST")).map((c) => c.call)).toEqual([
       `POST /api/brains/${SLUG}/copies`,
     ]);

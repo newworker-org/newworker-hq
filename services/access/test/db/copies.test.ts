@@ -12,6 +12,7 @@ import {
   type Cover,
   DERIVED_TABLES,
   NOT_COPIED,
+  packLines,
   sha256Hex,
   unpackLines,
 } from "../../src/data/copies.js";
@@ -174,6 +175,56 @@ describe("a copy of a fixture Brain", () => {
       true,
     );
     expect(lines).toEqual([{ kind: "danger", act: "copy" }]);
+  });
+
+  it("goes into parts, leaves out built columns, and reads a table before what it points at", async () => {
+    const b = await fixtureBrain();
+    const made = await h.data.copies.make(store, {
+      brainId: b.id,
+      why: "hand",
+      personId: founderId,
+      partBytes: 1,
+    });
+    const folder = join(root, made.key);
+    const cover = JSON.parse(readFileSync(join(folder, "cover.json"), "utf8")) as Cover;
+    // a part closes after every batch here: the three facts come in one batch, so one part; every row is there
+    const claimParts = cover.files.filter((f) => /^claim(\.\d+)?\.jsonl\.gz$/.test(f.name));
+    expect(claimParts.reduce((n, f) => n + f.rows, 0)).toBe(3);
+    expect(cover.counts.claim).toBe(3);
+    // no file of rows was written twice, and every one on the cover is in the folder
+    expect(new Set(cover.files.map((f) => f.name)).size).toBe(cover.files.length);
+    expect(readdirSync(folder).sort()).toEqual(
+      cover.files
+        .map((f) => f.name)
+        .concat("cover.json")
+        .sort(),
+    );
+    // the columns the database builds itself are left out
+    const passage = JSON.parse(
+      (await unpackLines(new Uint8Array(readFileSync(join(folder, "passage.jsonl.gz")))))[0] ??
+        "{}",
+    ) as Record<string, unknown>;
+    expect(passage).toHaveProperty("body");
+    expect(passage).not.toHaveProperty("words");
+    expect(passage).not.toHaveProperty("words_plain");
+    // children first: a passage before its record and its record part
+    const order = cover.files.map((f) => f.name.replace(/(\.\d+)?\.jsonl\.gz$/, ""));
+    expect(order.indexOf("passage")).toBeLessThan(order.indexOf("record_part"));
+    expect(order.indexOf("passage")).toBeLessThan(order.indexOf("record"));
+  });
+
+  it("puts a table bigger than a part into several files, every row once", async () => {
+    const pieces: string[][] = [["a", "b"], ["c"], ["d", "e"]];
+    let i = 0;
+    const next = async () => pieces[i++] ?? null;
+    const parts: string[][] = [];
+    for (;;) {
+      const packed = await packLines(next, 2);
+      parts.push(await unpackLines(packed.body));
+      if (!packed.more) break;
+    }
+    expect(parts.flat()).toEqual(["a", "b", "c", "d", "e"]);
+    expect(parts.length).toBeGreaterThan(1);
   });
 
   it("holds none of another Brain's rows", async () => {

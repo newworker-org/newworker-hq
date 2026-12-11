@@ -89,8 +89,11 @@ export const copyText = (c: Pick<CopyLine, "made_at" | "why" | "bytes">) => {
   return `${day(c.made_at)} ${hm} · ${WHY_WORD[c.why]} · ${sizeWords(c.bytes)}`;
 };
 
-/** The line a copy that failed leaves on the screen. A danger act whose copy fails says more (S4.1). */
-export const COPY_FAILED = "Yedek alınamadı.";
+/** The line a copy that failed leaves on the screen, with a way on. A danger act whose copy fails says more (S4.1). */
+export const COPY_FAILED = "Yedek alınamadı. Birazdan yeniden deneyin.";
+
+/** How long a new copy's row shows the done mark (design/README.md: "Kaydedildi", grey-5, 2 s, in place). */
+const DONE_MS = 2000;
 
 /** Kopyala: the copies still kept, and "Şimdi yedek al". Founders only. */
 export function CopyLevel({ slug }: { slug: string }) {
@@ -98,12 +101,19 @@ export function CopyLevel({ slug }: { slug: string }) {
   const copies = useQuery(copiesQuery(slug));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
+  const [fresh, setFresh] = useState<string | null>(null);
+  useEffect(() => {
+    if (!fresh) return;
+    const t = setTimeout(() => setFresh(null), DONE_MS);
+    return () => clearTimeout(t);
+  }, [fresh]);
   const make = async () => {
     if (busy) return;
     setBusy(true);
     setError(undefined);
     try {
       const { copy } = await api.makeCopy(slug);
+      setFresh(copy.id);
       queries.setQueryData(copiesQuery(slug).queryKey, (now) =>
         now ? { ...now, copies: [copy, ...now.copies.filter((c) => c.id !== copy.id)] } : now,
       );
@@ -122,8 +132,17 @@ export function CopyLevel({ slug }: { slug: string }) {
           <h3 className="text-grey-7">Kopyala</h3>
           <p className="text-grey-5">Her yedek 35 gün saklanır ve bu sürede silinemez.</p>
         </div>
-        <Button label="Şimdi yedek al" loading={busy} onPress={() => void make()} />
+        <Button
+          label={busy ? "Yedek alınıyor…" : "Şimdi yedek al"}
+          loading={busy}
+          onPress={() => void make()}
+        />
       </div>
+      {error && (
+        <p role="alert" className="text-grey-6">
+          {error}
+        </p>
+      )}
       {copies.isPending ? (
         <p className="text-grey-5">Yedekler okunuyor.</p>
       ) : copies.isError ? (
@@ -139,15 +158,12 @@ export function CopyLevel({ slug }: { slug: string }) {
               className="rise-in flex items-baseline justify-between gap-3 border-b border-grey-2 py-2"
             >
               <span className="num text-grey-7">{copyText(c)}</span>
-              <span className="text-grey-5">{c.made_by?.name ?? "Gece işi"}</span>
+              <span className="text-grey-5">
+                {fresh === c.id ? "Kaydedildi" : (c.made_by?.name ?? "Gece işi")}
+              </span>
             </li>
           ))}
         </ul>
-      )}
-      {error && (
-        <p role="alert" className="text-grey-6">
-          {error}
-        </p>
       )}
     </section>
   );
