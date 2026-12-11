@@ -216,6 +216,52 @@ const jobs: Scrub = (body, h) => {
   return { ...out, jobs: kept.map((j) => (isObj(j) ? { ...j, result: null } : j)) };
 };
 
+/**
+ * Raporlar (P.1): the route already leaves out "Bizim görüşümüz" and every report above their level; this holds it
+ * again, and keeps only number, kind, date, title and PDF of each. The read of one scope's editions is ours: 404.
+ */
+const THEIR_KINDS = new Set(["guest", "first"]);
+/** The words of a lead that rests on a fact only we see, as a customer gets it (api.md, "A customer's face"). */
+export const HIDDEN_LEAD = "—";
+const reportList: Scrub = (body) => {
+  if (!Array.isArray(body.reports)) return null;
+  return {
+    made: body.made,
+    reports: body.reports
+      .filter((r) => isObj(r) && THEIR_KINDS.has(r.kind as string))
+      .map((r) => {
+        const { id, number, kind, written_at, title, frozen, pdf } = r as Obj;
+        return { id, number, kind, written_at, title, frozen, pdf };
+      }),
+  };
+};
+
+/**
+ * One report: only a whole-Brain one that is not ours (an `our_view` id answers 404, as a hidden thing does). A line
+ * that rests on a fact of an area only we see drops out, as on Geçmiş; such a lead keeps its place as HIDDEN_LEAD.
+ */
+const reportOne: Scrub = (body, h) => {
+  const report = body.report;
+  if (!isObj(report) || report.scope !== "brain" || !THEIR_KINDS.has(report.kind as string)) {
+    return null;
+  }
+  const rests = (line: Json) =>
+    isObj(line) && Array.isArray(line.claims) && line.claims.some((x) => h.ids.has(x as string));
+  const reportBody = isObj(report.body) ? report.body : {};
+  const kept: Obj = {};
+  for (const [key, lines] of Object.entries(reportBody)) {
+    // The lead is one line and the contract needs words in it: when it rests on a fact only we see, its words become
+    // HIDDEN_LEAD ("—") and its facts go. The screen draws nothing for it.
+    kept[key] = Array.isArray(lines)
+      ? lines.filter((l) => !rests(l))
+      : rests(lines)
+        ? { text: HIDDEN_LEAD, claims: [] }
+        : lines;
+  }
+  // Who of us wrote it is ours: they read "newworker", as on Kurallar.
+  return clean({ report: { ...report, written_by: "newworker", body: kept } }, h) as Obj;
+};
+
 /** The package: its money is null already (moneyOf); our paper and our lifts are ours. */
 const pack: Scrub = (body) => ({
   ...body,
@@ -248,6 +294,10 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
   // fact of an area only we see drops out (its detail names the fact).
   { path: /^\/brains\/([^/]+)\/history$/, scrub: plain },
   { path: /^\/brains\/([^/]+)\/history\/jobs\/([^/]+)$/, scrub: plain },
+  // Raporlar (P.1): the guest edition and the first report, never "Bizim görüşümüz" nor a report above their level.
+  // Asking for a report (POST) and the group pages stay ours.
+  { path: /^\/brains\/([^/]+)\/reports$/, scrub: reportList },
+  { path: /^\/brains\/([^/]+)\/reports\/([^/]+)$/, scrub: reportOne },
 ];
 
 /**

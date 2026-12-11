@@ -14,6 +14,8 @@ import {
   packageReply,
   recordPagesReply,
   recordSheet,
+  reportListReply,
+  reportReply,
   teamJobsReply,
   thingClaimsReply,
   thingSheet,
@@ -45,8 +47,18 @@ let a: Made;
 let b: Made;
 let founderId: string;
 /** Ids in Brain A: what they see, and what only we see. */
-const seen = { thing: "", claim: "", record: "", claim2: "", fromNote: "" };
-const ourOnly = { thing: "", claim: "", f: "", record: "", tie: "", note: "" };
+const seen = {
+  thing: "",
+  claim: "",
+  record: "",
+  claim2: "",
+  fromNote: "",
+  guest: "",
+  guest2: "",
+  first: "",
+  group: "",
+};
+const ourOnly = { thing: "", claim: "", f: "", record: "", tie: "", note: "", ourView: "" };
 const hiddenIds = () => [
   ourOnly.thing,
   ourOnly.claim,
@@ -54,6 +66,7 @@ const hiddenIds = () => [
   ourOnly.record,
   ourOnly.tie,
   ourOnly.note,
+  ourOnly.ourView,
 ];
 
 async function brain(name: string): Promise<Made> {
@@ -151,7 +164,17 @@ function banned(text: string): string[] {
 
 /** Each route's path with its parameters filled, once per id the test knows (an id may be any of them). */
 function fills(path: string): string[] {
-  const ids = [seen.thing, seen.claim, seen.record, seen.fromNote, ...hiddenIds()];
+  const ids = [
+    seen.thing,
+    seen.claim,
+    seen.record,
+    seen.fromNote,
+    seen.guest,
+    seen.guest2,
+    seen.first,
+    seen.group,
+    ...hiddenIds(),
+  ];
   let out = [path.replace(/^\/api/, "")];
   const named: Record<string, string> = {
     slug: a.slug,
@@ -267,6 +290,57 @@ beforeAll(async () => {
      values ($1, 'relation', $2, $3, 'part_of', 'H', $4, $4, 'hand', 'us') returning id::text`,
     [a.id, seen.thing, ourOnly.thing, `Örnek ${SECRET} bağ`],
   );
+  // Raporlar (P.1): the guest edition, the first report (one line rests on our H fact, one on theirs) and
+  // "Bizim görüşümüz", in that order; and a report of a group, which only opens from inside a report.
+  const line = (text: string, claims: string[]) => ({ text, claims });
+  const report = async (
+    room: boolean,
+    body: object,
+    claims: string[],
+    edition: number,
+    scope = "brain",
+  ) =>
+    one(
+      `with r as (insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, written_by)
+                  values ($1, $4, case when $4 = 'brain' then '' else 'B' end, $6, $2, $3::jsonb, 1, 'reporter')
+                  returning id),
+            l as (insert into report_claim (report_id, brain_id, claim_id, used)
+                  select r.id, $1, x, true from r, unnest($5::uuid[]) as x)
+       select id::text from r`,
+      [a.id, room, JSON.stringify(body), scope, claims, edition],
+    );
+  const empty = { notable: [], people: [], changed: [], gaps: [], next: [] };
+  seen.guest = await report(true, { ...empty, lead: line("Örnek misafir özeti", []) }, [], 1);
+  seen.first = await report(
+    false,
+    {
+      ...empty,
+      // The lead rests on our H fact: a customer gets an empty title and a lead of "—".
+      lead: line(`Örnek ${SECRET} ilk rapor`, [seen.claim, ourOnly.claim]),
+      notable: [
+        line("Örnek görünen satır", [seen.claim]),
+        line(`Örnek ${SECRET} satır`, [ourOnly.claim]),
+      ],
+    },
+    [seen.claim, ourOnly.claim],
+    1,
+  );
+  ourOnly.ourView = await report(
+    false,
+    { ...empty, lead: line(`Örnek ${SECRET} görüş`, []) },
+    [],
+    2,
+  );
+  // A later guest edition: after our view, so a customer's numbers would show a gap if they were ours.
+  seen.guest2 = await report(true, { ...empty, lead: line("Örnek yeni misafir özeti", []) }, [], 2);
+  seen.group = await report(
+    false,
+    { ...empty, lead: line(`Örnek ${SECRET} grup`, []) },
+    [],
+    1,
+    "group",
+  );
+
   // Money: a package with USD, and a job of their team that cost something.
   const put = await h.call(`/api/brains/${a.slug}/package`, {
     method: "PUT",
@@ -376,6 +450,61 @@ describe("what they see is still there, in the contract's shapes", () => {
     const pack = packageReply.parse(await get(`/brains/${a.slug}/package`));
     expect(pack.package?.month_usd).toBeNull();
     expect(meReply.parse(await get("/me")).own_brain).toBeNull();
+  });
+
+  it("Raporlar: the guest edition and the first report, never Bizim görüşümüz, and no line on a fact only we see", async () => {
+    for (const asker of [uye, sahip, usAs("member")]) {
+      const list = await asker(`/brains/${a.slug}/reports`);
+      expect(list.status).toBe(200);
+      const reports = reportListReply.parse(JSON.parse(list.text)).reports;
+      // Counted only over what they see: our view between them leaves no gap.
+      expect(reports.map((r) => [r.number, r.kind])).toEqual([
+        [3, "guest"],
+        [2, "first"],
+        [1, "guest"],
+      ]);
+      expect(Object.keys(reports[0] ?? {}).sort()).toEqual(
+        ["frozen", "id", "kind", "number", "pdf", "title", "written_at"].sort(),
+      );
+      const first = reportReply.parse(
+        JSON.parse((await asker(`/brains/${a.slug}/reports/${seen.first}`)).text),
+      ).report;
+      expect(first.body.notable.map((l) => l.text)).toEqual(["Örnek görünen satır"]);
+      expect(first.body.lead).toEqual({ text: "—", claims: [] });
+      expect(first.written_by).toBe("newworker");
+      expect(reports.map((r) => r.title)).toEqual([
+        "Örnek yeni misafir özeti",
+        "",
+        "Örnek misafir özeti",
+      ]);
+      const later = reportReply.parse(
+        JSON.parse((await asker(`/brains/${a.slug}/reports/${seen.guest2}`)).text),
+      ).report;
+      expect(later.number).toBe(3);
+      expect(first.kind).toBe("first");
+      for (const path of [
+        `/brains/${a.slug}/reports/${ourOnly.ourView}`,
+        `/brains/${a.slug}/reports/${seen.group}`,
+        `/brains/${a.slug}/reports?scope=brain`,
+        `/brains/${a.slug}/reports?scope=group&key=B`,
+      ]) {
+        expect((await asker(path)).status, path).toBe(404);
+      }
+      expect((await asker(`/brains/${a.slug}/reports`, "POST")).status).toBe(403);
+      expect((await asker(`/brains/${a.slug}/groups`)).status).toBe(403);
+    }
+    // Our side sees all three, newest first, and every line.
+    const ours = reportListReply.parse(JSON.parse((await us(`/brains/${a.slug}/reports`)).text));
+    expect(ours.reports.map((r) => [r.number, r.kind])).toEqual([
+      [4, "guest"],
+      [3, "our_view"],
+      [2, "first"],
+      [1, "guest"],
+    ]);
+    const first = reportReply.parse(
+      JSON.parse((await us(`/brains/${a.slug}/reports/${seen.first}`)).text),
+    ).report;
+    expect(first.body.notable.length).toBe(2);
   });
 
   it("a thing or a fact only we see answers 404, as one that is not there", async () => {

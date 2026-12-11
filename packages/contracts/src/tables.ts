@@ -86,6 +86,7 @@ import {
   RECORD_SORTED_BY,
   RECORD_STATES,
   REJECT_REASONS,
+  REPORT_KINDS,
   REPORT_SCOPES,
   RUN_STEP_KINDS,
   RUN_STEP_STATES,
@@ -1607,6 +1608,10 @@ export const report = z.object({
   frozen: bool,
   written_by: text.min(1),
   written_at: timestamp,
+  /** 0062. 1, 2, 3 … per Brain (shown R-0001), given by the database; only on a whole-Brain report. */
+  number: int.min(1).nullable(),
+  /** 0062. REPORT_KINDS; only on a whole-Brain report. */
+  kind: z.enum(REPORT_KINDS).nullable(),
 });
 
 /** Every claim the writer saw, cited (used) or not. The report's level is the highest of them. */
