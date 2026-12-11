@@ -83,14 +83,14 @@ let halted = false;
 /** The live round's root waits for a person (a gate): it stands still. */
 let rootPerson = false;
 /** R2.3: after the first read, new facts come: one ("fly"), a burst of 60 ("burst"), or one that Denetle throws out. */
-let pops: "fly" | "burst" | "throw" | null = null;
+let pops: "fly" | "burst" | "throw" | "end" | null = null;
 let livePolls = 0;
 /** The fake id of the n-th new fact (never a real one). */
 const popId = (n: number) => `00000000-0000-4000-8000-${String(900000000000 + n)}`;
 /** The facts and checks that came after the page opened, by how many reads it made. */
 function popEvents(base: ReturnType<typeof liveReply>["events"], polls: number) {
   if (!pops || polls < 2) return [];
-  const topics = (newBrain ? newMap(31) : sampleMap).things;
+  const topics = (big ? bigMap(500) : newBrain ? newMap(31) : sampleMap).things;
   const hosts = ["orneklojistik.com.tr", "ornek-haber.com.tr", "ornek-ekonomi.com"];
   const count = pops === "burst" ? 60 : pops === "throw" ? 3 : 1;
   const top = base.length;
@@ -144,6 +144,21 @@ const liveRound = () => ({
  * The Map of a new Brain whose first round runs: only what the round wrote so far, `facts` bilgi over the first
  * topics of three areas (design review 1 of R2.2, point 2). The other samples draw today's full Map: a second round.
  */
+/** A Map of n topics, the sample's spread over its areas with fake ids: the 500-topic case of R2.3. */
+function bigMap(n: number) {
+  const base = sampleMap.things;
+  const things = Array.from({ length: n }, (_, i) => {
+    const t = base[i % base.length] as (typeof base)[number];
+    return {
+      ...t,
+      id: `00000000-0000-4000-a000-${String(i).padStart(12, "0")}`,
+      name: `${t.name} ${Math.floor(i / base.length) + 1}`,
+    };
+  });
+  return { ...sampleMap, things, ties: [], rest_ties: [] };
+}
+let big = false;
+
 function newMap(facts: number) {
   const codes = sampleMap.sections.slice(0, 3).map((x) => x.code);
   const kept = sampleMap.things.filter((t) => codes.includes(t.section_code)).slice(0, 9);
@@ -429,17 +444,20 @@ const LIVE_STATES: State[] = (
 /** R2.3: facts that pop and glide, caught in the air, in a burst, and as Denetle throws one out. */
 const POP_STATES: State[] = (
   [
-    ["fly", "havada", 2, 520],
-    ["burst", "yagmur", 2, 900],
-    ["throw", "denetle-atti", 3, 120],
+    ["fly", "havada", 2, 520, true],
+    ["burst", "yagmur", 2, 900, true],
+    ["throw", "denetle-atti", 3, 120, true],
+    ["end", "son", 2, 0, true],
+    // A burst over today's full Map, hundreds of topics: the pops still find their places.
+    ["burst", "buyuk-harita", 2, 900, false],
   ] as const
-).map(([kind, word, poll, after], i) => {
+).map(([kind, word, poll, after, fresh], i) => {
   const name = `31-bilgi-akisi-${String(i + 1).padStart(2, "0")}-${word}`;
   return {
     name,
     run: async ({ page, shot }: Ctx) => {
       live = "mid";
-      newBrain = true;
+      newBrain = fresh;
       pops = kind;
       livePolls = 0;
       const swap = (route: import("playwright-core").Route) =>
@@ -449,7 +467,7 @@ const POP_STATES: State[] = (
           body: `export const sampleMap = ${JSON.stringify(newMap(31))};`,
         });
       const isSample = (url: URL) => url.pathname === "/src/map/sample.ts";
-      await page.route(isSample, swap);
+      if (fresh) await page.route(isSample, swap);
       try {
         await page.goto(`${base}/brains/${SLUG}`);
         // The live squares hold lit, as in the other pictures; the pops still move.
@@ -458,6 +476,23 @@ const POP_STATES: State[] = (
         });
         for (let n = 0; n < 100 && livePolls < poll; n++) await wait(page, 50);
         await wait(page, after);
+        if (kind === "end") {
+          // The round ends: the round list says done at its next read (every 10 s), and the screen gives its place back.
+          live = null;
+          await page.waitForSelector("[data-live-leaving]", { timeout: 25_000 });
+          // Held halfway through its 320 ms, so the picture shows the give-back.
+          await page.evaluate(() => {
+            for (const a of document.getAnimations()) {
+              a.pause();
+              a.currentTime = 160;
+            }
+          });
+          await shot(name);
+          await page.waitForSelector("[data-live-leaving]", { state: "detached", timeout: 5_000 });
+          await wait(page, 400);
+          await shot(`${name}-gruplar`);
+          return;
+        }
         await shot(name);
         if (kind === "burst") {
           await wait(page, 1500);
@@ -467,7 +502,7 @@ const POP_STATES: State[] = (
         live = null;
         newBrain = false;
         pops = null;
-        await page.unroute(isSample, swap);
+        if (fresh) await page.unroute(isSample, swap);
       }
     },
   };

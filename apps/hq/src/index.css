@@ -326,6 +326,21 @@
   }
 }
 
+/* The live research screen's end (design 1, part 10.8): its sites list and foot give the place back in 320, once. */
+@keyframes nw-give-back {
+  to {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+@utility live-give-back {
+  animation: nw-give-back var(--nw-panel) var(--nw-ease) 1 both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    opacity: 0;
+  }
+}
+
 /* The bench's "Yavaş": every motion five times slower, to judge it by eye (section 11.6). The
    numbers are the three token speeds above, times five. Only /bench puts this class on. */
 @utility slow-motion {

@@ -105,6 +105,9 @@ function mapFactsQuery(slug: string, id: string, wanted: readonly string[]) {
 }
 
 /** Who a dot is, for the tip and the card. */
+/** How long the live screen takes to give its place back when the round ends (--nw-panel). */
+export const GIVE_BACK_MS = 320;
+
 /** A --nw-* colour token's value, as the drawing reads it. */
 function cssToken(name: string): string {
   if (typeof document === "undefined") return "";
@@ -333,6 +336,25 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
   // The groups panel keeps its room on the left at desk width.
   // The live sites list (R2.2) takes the same room while a round runs.
   const liveOn = live?.reply != null;
+  // The round ended (10.8): every motion stops and the live screen gives its place back in 320 ms, then Gruplar.
+  const [leaving, setLeaving] = useState<LiveState | null>(null);
+  const lastLive = useRef<LiveState | undefined>(undefined);
+  useEffect(() => {
+    if (liveOn) {
+      lastLive.current = live;
+      setLeaving(null);
+      return;
+    }
+    const last = lastLive.current;
+    lastLive.current = undefined;
+    if (!last) return;
+    setLeaving(last);
+    // It ends with its animation (onAnimationEnd below); this only covers a browser that never runs it.
+    const still =
+      typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const t = setTimeout(() => setLeaving(null), still ? 0 : GIVE_BACK_MS * 6);
+    return () => clearTimeout(t);
+  }, [liveOn, live]);
   useEffect(() => {
     if (!handle) return;
     const width = groups.current?.offsetWidth ?? 0;
@@ -495,7 +517,17 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
         </p>
       )}
 
-      {liveOn && live ? (
+      {leaving && !liveOn ? (
+        <div
+          data-live-leaving=""
+          className="live-give-back pointer-events-none absolute inset-0 z-10"
+          onAnimationEnd={(e) => {
+            if (e.target === e.currentTarget) setLeaving(null);
+          }}
+        >
+          <LiveRound state={leaving} left={groups} lit={null} onLight={() => {}} />
+        </div>
+      ) : liveOn && live ? (
         <LiveRound
           state={live}
           left={groups}
@@ -882,7 +914,7 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
       )}
 
       {/* The size chart under the Map: each area with its count, and Bilinmeyen. The live foot takes its place. */}
-      {!liveOn && (
+      {!liveOn && !leaving && (
         <ul
           aria-label="Büyüklük"
           className="absolute right-gutter bottom-3 left-gutter z-10 flex gap-0.5"
