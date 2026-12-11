@@ -37,7 +37,7 @@ export const words = {
     `${questions} soru · ${areas} alan · en çok ${cap} $`,
   /** The cap covers the checks too, and each pass gets its share. */
   perPass: (passes: number, each: string) =>
-    `${passes} geçiş · geçiş başına ortalama ${each} $, denetim dahil`,
+    `${passes} geçiş · geçiş başına yaklaşık ${each} $, denetim dahil`,
   questionsHead: "Sorular",
   noneTicked: "En az bir soru bırakın.",
   planLoading: "Plan okunuyor",

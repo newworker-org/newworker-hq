@@ -117,7 +117,7 @@ describe("the plan line", () => {
       await screen.findByRole("button", { name: "14 soru · 8 alan · en çok 12,00 $" }),
     ).toBeTruthy();
     // The cap covers the checks, and each pass gets its share.
-    expect(screen.getByText("3 geçiş · geçiş başına ortalama 4,00 $, denetim dahil")).toBeTruthy();
+    expect(screen.getByText("3 geçiş · geçiş başına yaklaşık 4,00 $, denetim dahil")).toBeTruthy();
     await user.click(screen.getByRole("radio", { name: /Hafif/ }));
     expect(screen.getByRole("button", { name: "6 soru · 6 alan · en çok 3,00 $" })).toBeTruthy();
   });
@@ -149,7 +149,7 @@ describe("the plan line", () => {
     expect(
       await screen.findByRole("button", { name: "10 soru · 8 alan · en çok 15,00 $" }),
     ).toBeTruthy();
-    expect(screen.getByText("2 geçiş · geçiş başına ortalama 7,50 $, denetim dahil")).toBeTruthy();
+    expect(screen.getByText("2 geçiş · geçiş başına yaklaşık 7,50 $, denetim dahil")).toBeTruthy();
   });
 
   it("opens to untick questions, and the round is sent only the ticked ones", async () => {
