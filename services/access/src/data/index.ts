@@ -300,6 +300,7 @@ import {
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import * as shareLinks from "./share-links.js";
 import * as sheets from "./sheets.js";
+import { sinceYesterday } from "./since-yesterday.js";
 import {
   keepOrigin,
   lockSorterWrites,
@@ -875,6 +876,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** R3.2: the plan line's caps and questions, for a Brain or for a company not made yet. */
     researchPlan: (slug: string | null, input: Parameters<typeof researchPlanRead>[2]) =>
       work(pool, (tx) => researchPlanRead(tx, slug, input)),
+    /** Contract list 7, line 1 (Dünden beri): the Geçmiş lines since yesterday 00:00 Istanbul, per Brain. */
+    sinceYesterday: (now: Date) => work(pool, (tx) => sinceYesterday(tx, now)),
     /** Contract list 7, line 2 (Önerilen): the next steps the HQ suggests, read only. */
     suggestions: (input: Parameters<typeof suggestions>[1]) =>
       work(pool, (tx) => suggestions(tx, input)),

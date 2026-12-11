@@ -56,6 +56,7 @@ import {
   seenBody,
   seenReply,
   signOutReply,
+  sinceYesterdayReply,
   slug as slugShape,
   startersReply,
   stepsReply,
@@ -346,6 +347,11 @@ export function apiRoutes(
   // "bugün N satır": the day in Europe/Istanbul, and the steps written since it began.
   api.get("/live/today", async (c) =>
     c.json(todayReply.parse(await data.stepsToday(platform.clock.now()))),
+  );
+
+  // Contract list 7, line 1: Dünden beri. The Geçmiş lines since yesterday 00:00 Istanbul, per Brain. No money.
+  api.get("/live/since-yesterday", async (c) =>
+    c.json(sinceYesterdayReply.parse(await data.sinceYesterday(platform.clock.now()))),
   );
 
   // The month's money for the top bar, in the window the money wrapper counts its caps in.

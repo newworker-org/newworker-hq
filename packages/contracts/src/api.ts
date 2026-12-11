@@ -29,6 +29,7 @@ import {
   GRADE_SCORES,
   GRADE_WHY_MAX,
   HEALTH_WORDS,
+  HISTORY_KINDS,
   JOB_RESULT_KINDS,
   MARK_KINDS,
   MAX_FILE_BYTES,
@@ -51,6 +52,7 @@ import {
   RUBRIC_ITEMS_MIN,
   RUBRIC_SAYS_MAX,
   RUBRIC_WEIGHT_MAX,
+  RUN_STEP_STATES,
   SEEN_MAX_HASHES,
   SORT_REASONS,
   STORAGE_LEVELS,
@@ -575,6 +577,32 @@ export const countsReply = z.object({
 });
 /** "bugün N satır": the day in Europe/Istanbul, and the steps written since it began. */
 export const todayReply = z.object({ day, lines: count });
+/**
+ * Contract list 7, line 1, GET /api/live/since-yesterday (Dünden beri): for each Brain with a Geçmiş line since
+ * yesterday 00:00 Istanbul (`from`), and for the house (brain null), how many lines of each kind, and its three newest
+ * lines, newest first. The screen words a line as Geçmiş does (kind, act, who, target). No cost here: no money in it.
+ */
+export const sinceYesterdayLine = z.object({
+  at: moment,
+  kind: z.enum(HISTORY_KINDS),
+  act: z.string(),
+  person: z.object({ id: z.guid(), name: z.string() }).nullable(),
+  worker: z.string().nullable(),
+  target: z.string().nullable(),
+  result: z.enum(RUN_STEP_STATES),
+});
+export const sinceYesterdayReply = z.object({
+  from: moment,
+  brains: z.array(
+    z.object({
+      brain: z.object({ id: z.guid(), slug, name: z.string() }).nullable(),
+      lines: count,
+      kinds: z.partialRecord(z.enum(HISTORY_KINDS), count),
+      newest: z.array(sinceYesterdayLine).max(3),
+    }),
+  ),
+});
+export type SinceYesterdayReply = z.infer<typeof sinceYesterdayReply>;
 
 // ---------- Phase 3: the Map and the frame (migration 0015) ----------
 
