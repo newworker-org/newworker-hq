@@ -20,8 +20,8 @@ import { Bekleyen } from "../waiting/Bekleyen.js";
 import { HoldStrip } from "../waiting/HoldStrip.js";
 import { useHeldKeys } from "../waiting/hold.js";
 import {
-  isBlindClash,
   ItemBody,
+  isBlindClash,
   LEAVE_MS,
   NeedsMark,
   QuietMark,

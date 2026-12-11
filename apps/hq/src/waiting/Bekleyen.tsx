@@ -12,7 +12,7 @@ import { button, H1, middle, useTitle } from "../ui/bits.js";
 import { Failed, Loading } from "../ui/states.js";
 import { ClashGroup } from "./ClashGroup.js";
 import { useHeldKeys } from "./hold.js";
-import { isBlindClash, Item, LEAVE_MS } from "./Item.js";
+import { Item, isBlindClash, LEAVE_MS } from "./Item.js";
 import type { ClashGroupData, QueueLine, QueuePage } from "./types.js";
 import {
   FILTER_WORD,
