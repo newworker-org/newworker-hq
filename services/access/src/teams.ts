@@ -52,6 +52,8 @@ const teamSchema = z.strictObject({
   key: z.string().regex(KEY, "lower-case letters, digits and -, starting with a letter"),
   mark: z.string().regex(/^[A-Z]{2}$/, "two capital letters"),
   name: z.string().min(1),
+  /** Contract list 6, A2-R1: one line on what the team does, in plain Turkish, for its card and page. */
+  line: z.string().min(1).max(160).optional(),
   steps: z.array(stepSchema).min(1),
   starts_on: z.array(z.string().min(1)).min(1),
   /**

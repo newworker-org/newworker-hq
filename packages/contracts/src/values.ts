@@ -12,6 +12,11 @@ export const BRAIN_STATES = ["ours", "target", "prospect", "customer", "sector"]
  */
 export const BRAIN_LIVES = ["active", "paused", "archived", "to_be_deleted"] as const;
 export type BrainLife = (typeof BRAIN_LIVES)[number];
+/** 0051: whether a person confirmed the Brain's identity at "Bu mu?" (task R3.1). */
+export const IDENTITY_STATES = ["none", "confirmed"] as const;
+/** 0051: what a Brain is about when its site is a brand, a franchisor or a group: the company, its network, the group. */
+export const BRAIN_UNITS = ["company", "network", "group"] as const;
+export type BrainUnit = (typeof BRAIN_UNITS)[number];
 /** 0037: a closed Brain is read only and a share link reads nothing of it (api.md: 409 brain_archived). */
 export const isClosedLife = (life: BrainLife): boolean =>
   life === "archived" || life === "to_be_deleted";
@@ -704,6 +709,8 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "brain.state": BRAIN_STATES,
   "brain.phase": PHASES,
   "brain.life": BRAIN_LIVES,
+  "brain.identity_state": IDENTITY_STATES,
+  "brain.unit": BRAIN_UNITS,
   "section.brain_kind": BRAIN_KINDS,
   "record.kind": RECORD_KINDS,
   "record.origin": RECORD_ORIGINS,

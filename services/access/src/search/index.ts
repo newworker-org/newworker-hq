@@ -19,7 +19,7 @@ import type { Clock, FileStore } from "../platform/types.js";
 import { textKey } from "../storage-keys.js";
 import { checkAddress } from "./address.js";
 import { claudeAsk, readClaudeReply } from "./claude.js";
-import type { Engine, WebSearchConfig } from "./config.js";
+import type { Engine, WebSearchConfig } from "./config-text.js";
 import { SerperError, serperSearch, withoutKey } from "./serper.js";
 import { resultLine, type SearchOptions, type SearchResult } from "./types.js";
 

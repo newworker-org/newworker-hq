@@ -18,6 +18,7 @@
 import type { ExecutionContext } from "hono";
 import { buildApp } from "./app.js";
 import { createData } from "./data/index.js";
+import type { IdentityConfig } from "./identity/config.js";
 import type { DbPool } from "./platform/types.js";
 import { bindingWake, type WakeBinding } from "./platform/wake.js";
 import {
@@ -26,6 +27,7 @@ import {
   type R2BucketBinding,
   workerPlatform,
 } from "./platform/worker.js";
+import { readSerperKey, type WebSearchConfig } from "./search/config-text.js";
 import { readSettings, SettingsError } from "./settings.js";
 import type { Team } from "./teams.js";
 
@@ -39,6 +41,9 @@ export type WorkerEnv = {
   RECORD_WAKE?: WakeBinding;
   [name: string]: unknown;
 };
+
+/** "Bu mu?"'s two files, read from their bundled text by src/worker.ts. */
+export type WorkerIdentity = { config: IdentityConfig; web: WebSearchConfig };
 
 /** What Cloudflare passes as the third argument of fetch: work that may go on after the reply. */
 export type ExecutionContextLike = ExecutionContext;
@@ -79,6 +84,7 @@ async function start(
   guestPool?: (hyperdrive: HyperdriveBinding) => DbPool,
   monthZone?: string,
   stuckMinutes?: number,
+  identity?: WorkerIdentity,
 ): Promise<Started> {
   let settings: ReturnType<typeof readSettings>;
   try {
@@ -116,6 +122,14 @@ async function start(
     ...(stuckMinutes ? { stuckMinutes } : {}),
     wake,
   });
+  if (identity) {
+    // "Bu mu?" searches only when the Worker has HQ_SERPER_KEY (a secret); without it, it reads the site given.
+    const serperKey = readSerperKey(textValues(env));
+    platform.identity = {
+      config: identity.config,
+      search: serperKey === null ? null : { web: identity.web, serperKey },
+    };
+  }
   const data = createData(platform.db);
   try {
     const login = await data.checkLogin();
@@ -172,6 +186,8 @@ export function accessWorker(
     monthZone?: string;
     /** config/teams.yaml's stuck_minutes, read by src/worker.ts as text. */
     stuckMinutes?: number;
+    /** config/identity.yaml and config/web-search.yaml, read by src/worker.ts as text ("Bu mu?"). */
+    identity?: WorkerIdentity;
   } = {},
 ) {
   const log = options.log ?? ((line: string) => console.log(line));
@@ -189,6 +205,7 @@ export function accessWorker(
       options.guestPool,
       options.monthZone,
       options.stuckMinutes,
+      options.identity,
     );
     try {
       return await starting;

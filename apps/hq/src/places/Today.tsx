@@ -1,5 +1,5 @@
 // Bugün at the HQ (/today): what waits for the person, across every Brain, as cards, oldest first. At
-// most four, then "N daha", which opens the whole list (Bekleyen) on the same address with ?hepsi=1.
+// most four of each reason (onay, soru, sınır), then "N daha", which opens the whole list (Bekleyen) on the same address with ?hepsi=1.
 // A card is decided in place with the one fixed form, held with "Geri al" first (waiting/hold.ts). A
 // clash opens in the middle (sheets/ClashWindow.tsx), where it is decided; a clash group opens in the
 // whole list, where it is decided once. A press on a card's sentence opens what the item points at.
@@ -22,8 +22,19 @@ import { ItemBody, LEAVE_MS, NeedsMark, useDecisionOutcome } from "../waiting/It
 import type { ClashGroupData, QueueLine } from "../waiting/types.js";
 import { age, heading, KIND_WORD, parts, W } from "../waiting/words.js";
 
-/** How many cards Bugün shows before "N daha". */
+/** How many cards each reason shows before "N daha". */
 export const CARDS = 4;
+
+/** Why a line waits for the person (A2.3): a cap stopped work (sınır), a step asks (soru), else an approval (onay). */
+export type Reason = "approve" | "question" | "cap";
+export const REASONS: readonly Reason[] = ["approve", "question", "cap"];
+export const REASON_TITLE: Record<Reason, string> = {
+  approve: "Onay",
+  question: "Soru",
+  cap: "Sınır",
+};
+export const reasonOf = (line: QueueLine): Reason =>
+  line.kind === "spend" ? "cap" : line.kind === "question" ? "question" : "approve";
 /** How long a notice stays before it is cleared. */
 const NOTICE_MS = 6000;
 
@@ -80,8 +91,8 @@ const cardLook = (leaving: boolean) =>
 
 type Middle = { kind: "clash" } | { kind: "source"; id: string } | null;
 
-/** One waiting line: its sentence and what it takes today. A clash takes only Karşılaştır. */
-function LineCard({
+/** One waiting line: its sentence and what it takes today. A clash takes only Karşılaştır. The job page shows it too. */
+export function LineCard({
   line,
   leaving,
   onGone,
@@ -236,7 +247,12 @@ function Cards() {
     const n = data?.group.open ?? loaded;
     entries.push(n <= 1 ? { type: "line", line: l } : { type: "group", line: l, n, data });
   }
-  const cards = entries.slice(0, CARDS);
+  // Grouped by reason, oldest first in each; each reason shows at most CARDS cards.
+  const sections = REASONS.map((reason) => ({
+    reason,
+    cards: entries.filter((e) => reasonOf(e.line) === reason).slice(0, CARDS),
+  })).filter((s) => s.cards.length > 0);
+  const cards = sections.flatMap((s) => s.cards);
 
   // The service's number, less what left on this visit; a held line is taken off once, as in the list.
   const heldKeys = useHeldKeys();
@@ -304,29 +320,41 @@ function Cards() {
         <Loading />
       ) : cards.length === 0 ? null : (
         <div className="grid gap-gutter">
-          <ul
-            aria-label={W.list}
-            className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-gutter"
-          >
-            {cards.map((c) =>
-              c.type === "line" ? (
-                <LineCard
-                  key={c.line.id}
-                  line={c.line}
-                  leaving={leaving.has(c.line.id)}
-                  onGone={leave}
-                />
-              ) : (
-                <GroupCard
-                  key={c.line.group_id}
-                  line={c.line}
-                  n={c.n}
-                  data={c.data}
-                  leaving={false}
-                />
-              ),
-            )}
-          </ul>
+          {sections.map((section) => (
+            <section
+              key={section.reason}
+              data-reason={section.reason}
+              aria-labelledby={`neden-${section.reason}`}
+              className="grid gap-3"
+            >
+              <h2 id={`neden-${section.reason}`} className="lbl text-grey-5">
+                {REASON_TITLE[section.reason]}
+              </h2>
+              <ul
+                aria-label={`${W.list}: ${REASON_TITLE[section.reason]}`}
+                className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-gutter"
+              >
+                {section.cards.map((c) =>
+                  c.type === "line" ? (
+                    <LineCard
+                      key={c.line.id}
+                      line={c.line}
+                      leaving={leaving.has(c.line.id)}
+                      onGone={leave}
+                    />
+                  ) : (
+                    <GroupCard
+                      key={c.line.group_id}
+                      line={c.line}
+                      n={c.n}
+                      data={c.data}
+                      leaving={false}
+                    />
+                  ),
+                )}
+              </ul>
+            </section>
+          ))}
           {(rest > 0 || more) && (
             <div>
               <Link to="/today" search={{ hepsi: 1 }} className={button()}>

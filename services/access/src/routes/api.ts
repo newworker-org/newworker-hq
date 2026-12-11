@@ -24,6 +24,8 @@ import {
   filesReply,
   gradesQuery,
   gradesReply,
+  identityBody,
+  identityReply,
   isClosedLife,
   LIVE_CURSOR,
   liveReply,
@@ -58,6 +60,7 @@ import {
   storageLevel,
   storageReply,
   taskStarted,
+  teamJobsReply,
   teamsReply,
   teamTasksReply,
   tickBody,
@@ -84,6 +87,8 @@ import { trustedDate } from "../data/records.js";
 import { TASK_FILTERS, taskLines } from "../data/teams.js";
 import { withTurnRetry } from "../data/turn-retry.js";
 import { settledOf, viewOf } from "../data/uploads.js";
+import { identify } from "../identity/door.js";
+import { identitySearch } from "../identity/search.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import { usdToAtto } from "../model/price.js";
 import { underNeverLoadNames } from "../never-load.js";
@@ -91,11 +96,11 @@ import { type Platform, WrongLength } from "../platform/types.js";
 import { slugFromName } from "../slug.js";
 import { startersOf } from "../starters.js";
 import { rawKey, upKey } from "../storage-keys.js";
-import { teamOfBrain } from "../teams.js";
+import { type TeamStep, teamOfBrain } from "../teams.js";
 import { readLoopCard } from "../work/card.js";
 import { archiveRoutes } from "./archive.js";
 import { changeRoutes } from "./changes.js";
-import { jobRoutes } from "./jobs.js";
+import { jobRoutes, jobView } from "./jobs.js";
 import { linkRoutes } from "./links.js";
 import { packageRoutes } from "./package.js";
 import { privacyRoutes } from "./privacy.js";
@@ -132,6 +137,25 @@ function one(c: Context, name: string): string | undefined | null {
 }
 
 /** "before" and "limit" of a list, or null when either is wrong. */
+/** A2-R1: a step of a team's flow as the screen reads it (contract teamStepView). */
+function stepView(s: TeamStep) {
+  return {
+    id: s.id,
+    worker: s.worker,
+    planned: s.planned === true,
+    service: s.service ?? null,
+    next:
+      s.next === undefined
+        ? null
+        : typeof s.next === "string"
+          ? { to: s.next, when: null }
+          : { to: s.next.to, when: s.next.when },
+    loop: s.loop ?? null,
+    branch: s.branch ?? null,
+    gate: s.gate ?? null,
+  };
+}
+
 function pageOf(c: Context): { before: Date | null; limit: number } | null {
   const before = one(c, "before");
   const limit = one(c, "limit");
@@ -226,7 +250,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     const body: unknown = await c.req.json().catch(() => undefined);
     const asked = newBrain.safeParse(body);
     if (!asked.success) return c.json({ error: "bad_request" }, 400);
-    const { name, kind, sector } = asked.data;
+    const { name, kind, sector, identity } = asked.data;
     const slug = slugFromName(name);
     if (!slugShape.safeParse(slug).success) return c.json({ error: "bad_request" }, 400);
     const state: BrainState = asked.data.state ?? (kind === "sector" ? "sector" : "target");
@@ -237,9 +261,50 @@ export function apiRoutes(platform: Platform, data: Data) {
       state,
       sector: sector ?? null,
       madeBy: c.get("person").id,
+      ...(identity ? { identity } : {}),
     });
     if (made === "slug_taken") return c.json({ error: "slug_taken" }, 409);
+    // 0051: the domain is a Brain's identity, and another Brain has it: that one is named.
+    if ("domain_taken" in made)
+      return c.json({ error: "domain_taken", brain: made.domain_taken }, 409);
     return c.json(newBrainReply.parse({ brain: made }), 201);
+  });
+
+  // "Bu mu?" (task R3.1): reads the site given, makes at most one priced web search, calls no model.
+  api.post("/identity", small, async (c) => {
+    const body: unknown = await c.req.json().catch(() => undefined);
+    const asked = identityBody.safeParse(body);
+    if (!asked.success) return c.json({ error: "bad_request" }, 400);
+    const door = platform.identity;
+    if (!door) return c.json({ error: "identity_down" }, 503);
+    const person = c.get("person");
+    const search = door.search
+      ? identitySearch(
+          {
+            data,
+            web: door.search.web,
+            serperKey: door.search.serperKey,
+            capUsd: door.config.searchCapUsd,
+            clock: platform.clock,
+            log: platform.log,
+            ...(door.fetch ? { fetch: door.fetch } : {}),
+          },
+          person.id,
+        )
+      : null;
+    const reply = await identify(asked.data, {
+      config: door.config,
+      fetch: door.fetch ?? ((url, init) => fetch(url, init)),
+      search,
+      brainOfDomain: (domain) => data.brainOfDomain(domain),
+      today: platform.clock.now().toISOString().slice(0, 10),
+    });
+    return c.json(
+      identityReply.parse({
+        ...reply,
+        search_usd: seesMoney(person.role) ? reply.search_usd : null,
+      }),
+    );
   });
 
   // The steps since the cursor, and the range behind it again when a step was saved late there
@@ -305,20 +370,82 @@ export function apiRoutes(platform: Platform, data: Data) {
     const found = await data.jobs.ofBrain(slug);
     if (!found) return c.json({ error: "not_found" }, 404);
     const byWorker = new Map(found.open.map((r) => [r.worker, r.n]));
+    const stats = new Map(found.stats.map((r) => [r.worker, r]));
     return c.json(
       brainTeamsReply.parse({
         teams: platform.teams
           .filter((t) => teamOfBrain(t, found.brain))
-          .map((t) => ({
-            key: t.key,
-            mark: t.mark,
-            name: t.name,
-            starts: t.starts_on,
-            open_jobs: [...new Set(t.steps.map((s) => s.worker))].reduce(
-              (n, w) => n + (byWorker.get(w) ?? 0),
-              0,
-            ),
-          })),
+          .map((t) => {
+            const workers = [...new Set(t.steps.map((s) => s.worker))];
+            const mine = workers.flatMap((w) => {
+              const row = stats.get(w);
+              return row ? [row] : [];
+            });
+            const oldest = mine
+              .filter((r) => r.oldest_job !== null && r.oldest_since !== null)
+              .sort(
+                (a, b) => Date.parse(a.oldest_since ?? "") - Date.parse(b.oldest_since ?? ""),
+              )[0];
+            const last = mine
+              .map((r) => r.last_at)
+              .filter((at): at is string => at !== null)
+              .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+            return {
+              key: t.key,
+              mark: t.mark,
+              name: t.name,
+              starts: t.starts_on,
+              open_jobs: workers.reduce((n, w) => n + (byWorker.get(w) ?? 0), 0),
+              // A2-R1 (contract list 6).
+              line: t.line ?? null,
+              steps: t.steps.map(stepView),
+              waiting: mine.reduce((n, r) => n + r.waiting, 0),
+              oldest_waiting:
+                oldest?.oldest_job && oldest.oldest_since
+                  ? { job_id: oldest.oldest_job, since: oldest.oldest_since }
+                  : null,
+              last_job_at: last ?? null,
+            };
+          }),
+      }),
+    );
+  });
+
+  // A2-R2 (contract list 6): one team's jobs in one Brain, finished ones too, newest first, paged by `before`.
+  api.get("/brains/:slug/teams/:key/jobs", async (c) => {
+    if (!platform.teams) return c.json({ error: "teams_not_loaded" }, 503);
+    const slug = c.req.param("slug");
+    if (!slugShape.safeParse(slug).success) return c.json({ error: "not_found" }, 404);
+    // The cursor is kept as written (microseconds), with the id of the last job for ties (teamJobsReply).
+    const limit = LIMIT.safeParse(one(c, "limit"));
+    const before = one(c, "before");
+    const beforeId = one(c, "before_id");
+    if (
+      !limit.success ||
+      before === null ||
+      beforeId === null ||
+      (before !== undefined && !MOMENT.safeParse(before).success) ||
+      (beforeId !== undefined && (before === undefined || !ID.safeParse(beforeId).success))
+    ) {
+      return c.json({ error: "bad_request" }, 400);
+    }
+    const team = platform.teams.find((t) => t.key === c.req.param("key"));
+    if (!team) return c.json({ error: "not_found" }, 404);
+    const found = await data.jobs.ofTeam(
+      slug,
+      { workers: [...new Set(team.steps.map((s) => s.worker))], has: (b) => teamOfBrain(team, b) },
+      { before: before ?? null, beforeId: beforeId ?? null, limit: limit.data },
+    );
+    if (!found) return c.json({ error: "not_found" }, 404);
+    const money = seesMoney(c.get("person").role);
+    return c.json(
+      teamJobsReply.parse({
+        jobs: found.jobs.map((j) => {
+          const { steps: _s, more: _m, notes: _n, ...line } = jobView(j, money);
+          return line;
+        }),
+        next: found.next,
+        next_id: found.next_id,
       }),
     );
   });

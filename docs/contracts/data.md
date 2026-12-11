@@ -689,3 +689,12 @@ Open a task on `docs/board.md` named "contract change", say what and why in thre
   - The access service's own answer is `409 own_fact` for the agent's fact and for a confirm with no session.
 - **`claim_act_undo`**: one row per undone act, keyed by the act, so an act is undone at most once. Which act may be undone (the newest on its fact, while the fact still holds what it wrote) is decided by the access service under the fact's lock.
 - Both are sealed by their Brain as `mark` and `mark_undo` are (0013): the access service reads and adds in the Brain it named, never changes or deletes; the erase right reads and deletes; the record service and a share link get nothing. Probes p592 to p597, and p604 to p609 for 0047.
+
+## A Brain's identity (task R3.1, 11 Dec 2026; migration 0051)
+
+- **`brain.domain`**: the company's site as a bare host (small letters, no scheme, no `www.`). At most one Brain has a domain (`brain_domain_once`). It is the Brain's identity: "Bu mu?" says a site already has a Brain and opens it.
+- **`brain.identity_state`**: `none` or `confirmed`. A confirmed identity has its `domain`, `unit` (`company`, `network`, `group`: "Hangi birim?"), `identity_at` and `identity_by` (the person who confirmed it). Only a company Brain has one. With `none`, every identity column is null.
+- **`brain.legal_name`**, **`legal_read_at`**, **`legal_outside`**: the legal name, the address it was read on (never one without the other), and the host of a page outside the site that writes the same name (only with a legal name).
+- **`brain.since`**: "bu şirket <tarih>'ten beri". A page dated before it is not a source about the company: the research close leaves its facts out of the card.
+- Written once, when the Brain is made (`POST /api/brains`). No role may change them: `hq_app` has no update right on these columns. The record service and a share link read none of them. `brain` is not sealed, so 0051 needs no `hq.all_brains` line. Probes p618 to p620.
+

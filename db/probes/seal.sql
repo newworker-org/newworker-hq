@@ -3939,6 +3939,48 @@ select pg_temp.same('p617 a share link never reads a thing''s list page, and the
   'x: ok x: ok');
 rollback to savepoint probe_listed;
 
+-- ---------- 0051: a Brain's identity (contract list 1 line 1, list 3 line 1; task R3.1) ----------
+-- Written once, with the Brain, by the access service. Whole or empty; two Brains never share a domain; nothing
+-- changes it afterwards; a share link and the record service never read it.
+savepoint probe_r31;
+select pg_temp.same('p618 a confirmed identity is whole (domain, unit, when, who), its domain is a bare host in small letters, a legal name says where it was read, and two Brains never share a domain',
+  pg_temp.must_work('x', 'hq_app', '',
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, legal_name, legal_read_at, legal_outside, unit, since) values ('company', 'ornek-kimlik', 'Örnek Kimlik', 'ornek-kimlik.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'Örnek Kimlik Anonim Şirketi', 'https://ornek-kimlik.com.tr/kvkk', 'ornek-rehber.com', 'network', '2013-04-01')$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '', array[
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k1', 'Örnek K1', 'ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', null)$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, unit) values ('company', 'ornek-k2', 'Örnek K2', 'ornek.com.tr', 'confirmed', 'company')$q$,
+    $q$insert into brain (kind, slug, name, domain) values ('company', 'ornek-k3', 'Örnek K3', 'ornek.com.tr')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k4', 'Örnek K4', 'Ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k5', 'Örnek K5', 'www.ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k6', 'Örnek K6', 'https://ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit, legal_name) values ('company', 'ornek-k7', 'Örnek K7', 'ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company', 'Örnek A.Ş.')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k8', 'Örnek K8', 'ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'region')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('sector', 'ornek-k9', 'Örnek K9', 'ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$]) || ' ' ||
+  pg_temp.must_fail('x', '23505', 'hq_app', '',
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k10', 'Örnek K10', 'ornek-ikiz.com', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company'), ('company', 'ornek-k11', 'Örnek K11', 'ornek-ikiz.com', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$),
+  'x: ok x: ok x: ok');
+insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values
+  ('company', 'ornek-r31', 'Örnek R31', 'ornek-r31.com', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company');
+select pg_temp.same('p619 a Brain keeps the identity it was made with: the access service cannot change one column of it',
+  pg_temp.all_fail('x', '42501', 'hq_app', '', array[
+    $q$update brain set domain = 'ornek-baska.com' where slug = 'ornek-r31'$q$,
+    $q$update brain set identity_state = 'none' where slug = 'ornek-r31'$q$,
+    $q$update brain set identity_at = now() where slug = 'ornek-r31'$q$,
+    $q$update brain set identity_by = null where slug = 'ornek-r31'$q$,
+    $q$update brain set legal_name = 'Örnek' where slug = 'ornek-r31'$q$,
+    $q$update brain set legal_read_at = 'https://ornek-r31.com' where slug = 'ornek-r31'$q$,
+    $q$update brain set legal_outside = 'ornek.com' where slug = 'ornek-r31'$q$,
+    $q$update brain set unit = 'group' where slug = 'ornek-r31'$q$,
+    $q$update brain set since = '2020-01-01' where slug = 'ornek-r31'$q$]),
+  'x: ok');
+select pg_temp.same('p620 a share link and the record service never read a Brain''s identity',
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array[
+    'select domain from brain', 'select legal_name from brain', 'select since from brain', 'select unit from brain'], 'good-token') || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+    'select domain from brain', 'select legal_name from brain', 'select legal_outside from brain', 'select since from brain']),
+  'x: ok x: ok');
+rollback to savepoint probe_r31;
+
 -- ---------- 0054: one source per address, one origin for one text (contract list 3 line 6, task R1.2) ----------
 -- A web page read from the web is one record per address in its Brain; a page that repeats another's text names the
 -- first page of that origin, in its own Brain, once.
@@ -3956,13 +3998,13 @@ insert into record (id, brain_id, kind, origin, title, url, address, sensitivity
   ('00000000-0000-0000-0000-0000000e5404', current_brain(), 'web', 'crawl', 'Örnek B', 'https://ornek-haber.example/a', 'https://ornek-haber.example/a', 1);
 select set_config('hq.brain', '', true) as _;
 reset role;
-select pg_temp.same('p618 two saves of one address in one Brain are one source; another Brain keeps its own',
+select pg_temp.same('p621 two saves of one address in one Brain are one source; another Brain keeps its own',
   pg_temp.must_fail('x', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into record (brain_id, kind, origin, title, url, address, sensitivity) values ('00000000-0000-0000-0000-00000000000a', 'web', 'crawl', 'x', 'https://ornek-haber.example/a', 'https://ornek-haber.example/a', 1)$q$) || ' ' ||
   (select case when count(*) = 1 then 'x: ok' else 'x: no key' end from pg_indexes
     where indexname = 'record_one_address' and indexdef like '%UNIQUE%(brain_id, address)%'),
   'x: ok x: ok');
-select pg_temp.same('p619 an address keys only a web page read from the web, and is never changed or cleared',
+select pg_temp.same('p622 an address keys only a web page read from the web, and is never changed or cleared',
   pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
     $q$insert into record (brain_id, kind, origin, title, url, address, sensitivity) values ('00000000-0000-0000-0000-00000000000a', 'web', 'lookup', 'x', 'https://ornek.example/q', 'https://ornek.example/q', 1)$q$,
     $q$insert into record (brain_id, kind, origin, title, address, sensitivity) values ('00000000-0000-0000-0000-00000000000a', 'note', 'typed', 'x', 'https://ornek.example/n', 2)$q$,
@@ -3970,7 +4012,7 @@ select pg_temp.same('p619 an address keys only a web page read from the web, and
     $q$update record set address = null where id = '00000000-0000-0000-0000-0000000e5401'$q$,
     $q$update record set address = 'https://ornek.example/p' where id = '00000000-0000-0000-0000-0000000000a1'$q$]),
   'x: ok');
-select pg_temp.same('p620 a page names the first page of its origin once, in its own Brain; never itself, a chain, a file or another Brain''s page',
+select pg_temp.same('p623 a page names the first page of its origin once, in its own Brain; never itself, a chain, a file or another Brain''s page',
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5401' where id = '00000000-0000-0000-0000-0000000e5403'$q$) || ' ' ||
   pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
@@ -3984,13 +4026,13 @@ select pg_temp.same('p620 a page names the first page of its origin once, in its
     $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5404' where id = '00000000-0000-0000-0000-0000000e5403'$q$]) || ' ' ||
   (select case when count(*) = 1 then 'x: ok' else 'x: no key' end from pg_constraint where conname = 'record_same_text_same_brain' and contype = 'f'),
   'x: ok x: ok x: ok');
-select pg_temp.same('p621 a share link never reads a page''s address or origin, and the record service never writes them',
+select pg_temp.same('p624 a share link never reads a page''s address or origin, and the record service never writes them',
   pg_temp.all_fail('x', '42501', 'hq_share', '', array['select address from record', 'select same_text_as from record'], 'good-token') || ' ' ||
   pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
     $q$update record set address = 'https://ornek.example/i' where id = '00000000-0000-0000-0000-0000000000a1'$q$,
     $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5401' where id = '00000000-0000-0000-0000-0000000e5403'$q$]),
   'x: ok x: ok');
-select pg_temp.same('p622 erasing the first page of an origin clears the page that named it (a plain clear is refused: p620)',
+select pg_temp.same('p625 erasing the first page of an origin clears the page that named it (a plain clear is refused: p623)',
   pg_temp.must_work('x', 'hq_maint', '00000000-0000-0000-0000-00000000000a',
     $q$delete from record where id = '00000000-0000-0000-0000-0000000e5401'$q$) || ' ' ||
   pg_temp.must_work('x', 'hq_maint', '00000000-0000-0000-0000-00000000000a',
