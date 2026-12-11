@@ -6,6 +6,7 @@ import {
   agentCardReply,
   answerReply,
   apiError,
+  archiveReply,
   type askBody,
   askReply,
   batchesReply,
@@ -43,6 +44,8 @@ import {
   jobRetryReply,
   jobsReply,
   LIVE_CURSOR,
+  type liftBody,
+  liftReply,
   type linkBody,
   linkReply,
   liveReply,
@@ -57,14 +60,12 @@ import {
   type newBrain,
   newBrainReply,
   OPAQUE_CURSOR,
+  packageReply,
   partReply,
   partsMissing,
   phaseReply,
   pickReply,
   privacyReply,
-  type liftBody,
-  liftReply,
-  packageReply,
   type QueueItemKind,
   queueReply,
   queuesReply,
@@ -339,6 +340,11 @@ export const api = {
     return ask(brainSectionReply, `/brains/${slug}/sections/${sectionCode(code)}/reset`, {
       method: "POST",
     });
+  },
+  // A Brain's life (api.md, "Archive a Brain (C12)"; 0037): Duraklat, Sürdür, Arşivle, Arşivden çıkar.
+  life: async (slug: string, move: "pause" | "resume" | "archive" | "unarchive") => {
+    brainSlug(slug);
+    return ask(archiveReply, `/brains/${slug}/${move}`, { method: "POST" });
   },
   // A Brain's package and this month's lifts (api.md, "A Brain's package"; 0038). A lift is for founders only.
   package: async (slug: string) => {

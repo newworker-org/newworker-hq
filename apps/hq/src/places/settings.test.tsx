@@ -96,8 +96,8 @@ describe("Ayarlar", () => {
     expect(rows()[0]).toContain("Kimlik");
     expect(rows().some((r) => r.includes("Değişti"))).toBe(false);
     expect(screen.queryByText(/alan değişti/)).toBeNull();
-    // Not drawn before their reads: Ekipler, Erişim, Tehlike bölgesi.
-    for (const name of ["Ekipler", "Erişim", "Tehlike bölgesi"])
+    // Not drawn before their reads: Ekipler, Erişim.
+    for (const name of ["Ekipler", "Erişim"])
       expect(screen.queryByRole("region", { name })).toBeNull();
   });
 
