@@ -5,11 +5,13 @@
 // The rule (brief contract-list-7, line 2, as Muhammed was shown it):
 //   - a company Brain with open questions and no round started in quiet_days: a round, deep from deep_from questions;
 //   - a company Brain whose card has fields still unknown (value null, "Bilinmiyor" on screen): a card_depth round;
-//   - a Brain with uploaded files that could not be read: reread them, at files x the Brain's mean read step over
+//   - a Brain with files given to it (upload, share link, import) that could not be read: reread them, at files x the
+//     Brain's mean cost of reading one file (a read task's model steps) over
 //     read_days (model steps of read_workers), or no cost when it has none;
 //   - Brains that wait on nobody first (no open gate step, whoever would owe it: Beyinler's "Sıradaki adım" empty),
 //     then by open questions, then by name;
-//   - a paused, archived or to-be-deleted Brain, or one at its month allowance, gets none.
+//   - a paused, archived or to-be-deleted Brain, or one at its month cap as the money wrapper keeps it (package plus
+//     lifts, less Ask's reserve), gets none.
 // `brain`, `task` and `run_step` are not sealed; `claim`, `record` and `package` are, so each Brain is named in turn.
 
 import { companyCard, type RESEARCH_DEPTHS, type SuggestionLine } from "@hq/contracts";
@@ -43,17 +45,25 @@ async function factsOf(
   const counts = await claimCounts(tx, row.id, row.kind);
   const extras = await listExtras(tx, row);
   const spend = await brainMonthSpend(tx, row.id, input.month);
-  const allowance = spend === null ? null : Number(spend.monthUsd) + Number(spend.liftUsd);
+  // The cap the money wrapper holds the Brain's work to: its allowance less Ask's reserve (model/index.ts).
+  const allowance =
+    spend === null
+      ? null
+      : Math.max(Number(spend.monthUsd) + Number(spend.liftUsd) - Number(spend.askReserveUsd), 0);
   const day = 24 * 60 * 60 * 1000;
   const rows = await tx.query<{ lately: boolean; failed: number; mean: string | null }>(
     `select exists (select 1 from task t
                      where t.brain_id = $1 and t.parent_id is null and t.worker = $2 and t.kind = $3
                        and t.created_at >= $4) as lately,
             (select count(*)::int from record r
-              where r.brain_id = $1 and r.origin = 'upload' and r.state = 'failed') as failed,
-            (select avg(s.cost_usd)::text from run_step s
-              where s.brain_id = $1 and s.worker = any($5::text[]) and s.kind = 'model'
-                and s.at >= $6 and s.at <= $7) as mean`,
+              where r.brain_id = $1 and r.origin in ('upload', 'share_link', 'import')
+                and r.state = 'failed') as failed,
+            -- One file's read: the sum of a read task's model steps, averaged over its tasks.
+            (select avg(f.usd)::text from (
+               select sum(s.cost_usd) as usd from run_step s
+                where s.brain_id = $1 and s.worker = any($5::text[]) and s.kind = 'model'
+                  and s.at >= $6 and s.at <= $7
+                group by s.task_id) f) as mean`,
     [
       row.id,
       ROUND_WORKER,

@@ -181,20 +181,38 @@ describe("line 2: the rule", () => {
       }),
     ]);
     const worker = config.suggestions.readWorkers[0] ?? "";
-    const task = await owner<{ id: string }>(
-      "insert into task (worker, trigger, state, brain_id) values ($2, 'hand', 'done', $1) returning id::text",
-      [b.id, worker],
-    );
-    // 0.4 and 0.6 inside read_days, a note step and an old step outside: the mean is 0.5.
+    const readTask = async () =>
+      (
+        await owner<{ id: string }>(
+          "insert into task (worker, trigger, state, brain_id) values ($2, 'hand', 'done', $1) returning id::text",
+          [b.id, worker],
+        )
+      )[0]?.id;
+    const one = await readTask();
+    const two = await readTask();
+    // One file read in two calls (0.4 + 0.6 = 1.0), another in one call (2.0), inside read_days; a note step and an
+    // old step outside count for nothing. A file's read is 1.5 on average, so two files are about 3.
     await owner(
       `insert into run_step (task_id, n, brain_id, worker, kind, verb, cost_usd, at)
-       values ($1, 1, $2, $3, 'model', 'read', 0.4, now() - interval '1 day'),
-              ($1, 2, $2, $3, 'model', 'read', 0.6, now() - interval '2 days'),
-              ($1, 3, $2, $3, 'note', 'wrote', 0, now() - interval '2 days'),
-              ($1, 4, $2, $3, 'model', 'read', 9, now() - make_interval(days => $4))`,
-      [task[0]?.id, b.id, worker, config.suggestions.readDays + 1],
+       values ($1, 1, $3, $4, 'model', 'read', 0.4, now() - interval '1 day'),
+              ($1, 2, $3, $4, 'model', 'read', 0.6, now() - interval '2 days'),
+              ($1, 3, $3, $4, 'note', 'wrote', 0, now() - interval '2 days'),
+              ($2, 1, $3, $4, 'model', 'read', 2, now() - interval '1 day'),
+              ($2, 2, $3, $4, 'model', 'read', 9, now() - make_interval(days => $5))`,
+      [one, two, b.id, worker, config.suggestions.readDays + 1],
     );
-    expect((await linesOf([b.id]))[0]).toMatchObject({ cost_usd: 1, cost_kind: "about" });
+    // A file from a share link that could not be read counts too.
+    await owner(
+      `insert into record (brain_id, kind, origin, title, sensitivity, state)
+       values ($1, 'file', 'share_link', 'Örnek bozuk 3.pdf', 3, 'failed')`,
+      [b.id],
+    );
+    expect((await linesOf([b.id]))[0]).toMatchObject({
+      title: "3 dosyayı yeniden oku",
+      files: 3,
+      cost_usd: 4.5,
+      cost_kind: "about",
+    });
   });
 
   it("a paused, archived or at-allowance Brain gets none", async () => {
@@ -224,6 +242,22 @@ describe("line 2: the rule", () => {
       [full.id, founder],
     );
     expect((await linesOf([full.id])).map((l) => l.kind)).toEqual(["round"]);
+    // Ask's reserve is kept back: the wrapper stops other work at package plus lifts less the reserve.
+    const reserved = await brain();
+    await owner(
+      "insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on) values ($1, 10, 2, 1000, '2000-01-01')",
+      [reserved.id],
+    );
+    const rt = await owner<{ id: string }>(
+      "insert into task (worker, trigger, state, brain_id) values ('ornek-isci', 'hand', 'done', $1) returning id::text",
+      [reserved.id],
+    );
+    await owner(
+      `insert into run_step (task_id, n, brain_id, worker, kind, verb, cost_usd, at)
+       values ($1, 1, $2, 'ornek-isci', 'model', 'read', 8.5, now())`,
+      [rt[0]?.id, reserved.id],
+    );
+    expect(await linesOf([reserved.id])).toEqual([]);
   });
 
   it("Brains that wait on nobody come first, then by open questions; lines stops the list", async () => {
