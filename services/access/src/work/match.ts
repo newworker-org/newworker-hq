@@ -271,7 +271,9 @@ export function planMatches(input: MatchInput): MatchAction[] {
 
   // A subgroup (page 8 part 3): the signs of a thing and of the things merged into it reach the line, or one of them
   // is anchored (a hard key or made by a person). As the Map counts it since T8-5 (data/brains.ts: facts and links of
-  // a merged thing count on the thing it went into). Line 0: every thing is one.
+  // a merged thing count on the thing it went into). The data module already counts them on the root, once each (a
+  // link between two of them is one sign), and gives a merged thing none; the sum is for input made by hand.
+  // Line 0: every thing is one.
   const line = input.subgroupAt ?? 0;
   const isSubgroup = (r: string) => {
     if (line === 0) return true;

@@ -13,6 +13,10 @@ export type CountThing = {
   /** A hard key on a live fact about it, or made by a person. */
   anchored: boolean;
   createdMs: number;
+  /** Every thing under it: itself and the things merged into it, through any chain. Left out: itself only. */
+  members?: string[];
+  /** The names and aliases of every thing under it. Left out: its own name only. */
+  names?: string[];
 };
 
 export type CountInput = {
@@ -68,13 +72,25 @@ export type MergeGroup = {
 /**
  * The merge list: things whose names fold to the same letters (case, İ/ı, accents, punctuation and spaces), across
  * kinds, except that a person only ever goes with a person (data.md rule 6). Never two names with different legal forms
- * (A.Ş. and Ltd.), and never a pair a person refused. The older thing of each group stays. Same input, same list.
+ * (A.Ş. and Ltd.), and never a pair a person refused, both read across the things merged into each side, as the
+ * engine reads them. The older thing of each group stays. Same input, same list.
  */
 export function mergeList(input: CountInput): MergeGroup[] {
   const refused = new Set(
     input.refused.map((r) => (r.a < r.b ? `${r.a}|${r.b}` : `${r.b}|${r.a}`)),
   );
   const isRefused = (x: string, y: string) => refused.has(x < y ? `${x}|${y}` : `${y}|${x}`);
+  // As the engine reads a pair (work/match.ts, refusedBetween and formsDiffer): across every thing under each side.
+  const membersOf = (t: CountThing) => t.members ?? [t.id];
+  const refusedBetween = (a: CountThing, b: CountThing) =>
+    membersOf(a).some((m) => membersOf(b).some((n) => isRefused(m, n)));
+  const formsOf = (t: CountThing) =>
+    new Set((t.names ?? [t.name]).map(legalForm).filter((f): f is string => f !== null));
+  const formsDiffer = (a: CountThing, b: CountThing) => {
+    const fa = formsOf(a);
+    const fb = formsOf(b);
+    return fa.size > 0 && fb.size > 0 && ![...fa].some((f) => fb.has(f));
+  };
   const groups = new Map<string, CountThing[]>();
   for (const t of input.things) {
     const key = packed(t.name);
@@ -89,7 +105,7 @@ export function mergeList(input: CountInput): MergeGroup[] {
     if (list.length < 2) continue;
     const [keep, ...rest] = [...list].sort(older);
     if (!keep) continue;
-    const into = rest.filter((t) => !isRefused(keep.id, t.id));
+    const into = rest.filter((t) => !refusedBetween(keep, t) && !formsDiffer(keep, t));
     if (into.length > 0) out.push({ keep, into });
   }
   return out.sort(
