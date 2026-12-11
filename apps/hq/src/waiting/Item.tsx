@@ -15,7 +15,7 @@ import { MONEY_ROLES } from "../ui/money.js";
 import { readDates } from "../ui/read-dates.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
 import { Compare, useClashFiles, useOrientedLine } from "./Compare.js";
-import { DAY_WORD, DangerBody, DayLead } from "./DangerCard.js";
+import { DAY_WORD, DangerBody, DayLine, DayLink } from "./DangerCard.js";
 import { type DecideBody, DecideForm } from "./DecideForm.js";
 import { clearDraft } from "./draft.js";
 import { HoldStrip } from "./HoldStrip.js";
@@ -264,6 +264,7 @@ function DecidingBody({
         ))}
       {match && <MatchBody line={line} />}
       {line.question && <QuestionBody question={line.question} title={parts(line).headline} />}
+      {line.kind === "danger_day" && <DayLine line={line} />}
       {changeSet && slug !== null && line.points_at !== null && (
         <ChangeCard slug={slug} id={line.points_at.id} />
       )}
@@ -294,7 +295,7 @@ function DecidingBody({
           mayRaise={mayRaise}
           lead={
             line.kind === "danger_day" ? (
-              <DayLead line={line} />
+              <DayLink line={line} />
             ) : line.kind === "allowance" && line.allowance?.level === 100 && slug !== null ? (
               // The whole month is used: the move left is to look at the package (a lift is made there).
               <Link

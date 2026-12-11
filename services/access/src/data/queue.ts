@@ -407,6 +407,22 @@ export async function openTotal(
   return sum + Number(loose[0]?.n ?? 0);
 }
 
+/** 0072: the open danger cards of requests the person asked for (one Brain, or all): not theirs to decide. */
+async function ownDangerOpen(
+  tx: Tx,
+  brainId: string | null,
+  filter: Pick<QueueFilter, "kind" | "personId">,
+): Promise<number> {
+  if (!filter.personId || (filter.kind !== null && filter.kind !== "danger")) return 0;
+  const rows = await tx.query<{ n: string }>(
+    `select count(*)::text as n from queue_item
+      where kind = 'danger' and state = 'open' and payload->>'asked_by' = $1::text
+        and ($2::uuid is null or brain_id = $2::uuid)`,
+    [filter.personId, brainId],
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
 // ---------- the list ----------
 export type QueueFilter = {
   brainSlug: string | null;
@@ -414,6 +430,8 @@ export type QueueFilter = {
   before: string | null;
   beforeId: string | null;
   limit: number;
+  /** 0072: the person reading. Their own danger request waits on another founder, so it is shown, not counted. */
+  personId?: string | null;
 };
 
 /**
@@ -465,7 +483,7 @@ export async function queueList(
     items: await linesOf(tx, page),
     next: more ? last.created_at : null,
     next_id: more ? last.id : null,
-    total: await openTotal(tx, brainId, filter.kind),
+    total: (await openTotal(tx, brainId, filter.kind)) - (await ownDangerOpen(tx, brainId, filter)),
   };
 }
 

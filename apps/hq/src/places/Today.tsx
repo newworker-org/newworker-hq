@@ -80,10 +80,17 @@ function targetOf(line: QueueLine): { kind: PanelKind; slug: string; id: string 
 }
 
 /** The card's top line: the mark, its kind, its Brain and how long it has waited. */
-function Head({ line, quiet }: { line: QueueLine; quiet: boolean }) {
+function Head({ line, quiet, other }: { line: QueueLine; quiet: boolean; other?: boolean }) {
   return (
     <p className="flex min-w-0 items-center gap-2">
-      {quiet ? <i aria-hidden="true" className="block size-square flex-none" /> : <NeedsMark />}
+      {other ? (
+        // Waits on someone else (the asker's own danger request): a grey square, so the row lines up.
+        <i aria-hidden="true" data-mark="other" className="block size-square flex-none bg-grey-4" />
+      ) : quiet ? (
+        <i aria-hidden="true" className="block size-square flex-none" />
+      ) : (
+        <NeedsMark />
+      )}
       <span className="lbl flex-none">{kindWord(line)}</span>
       <span className="num min-w-0 truncate text-grey-5">{line.brain?.name}</span>
       <span className="num flex-none text-grey-5">· {age(line.created_at)}</span>
@@ -165,7 +172,7 @@ export function LineCard({
   const clash = line.kind === "clash" && line.points_at?.type === "claim" && slug !== null;
   return (
     <li data-card={line.id} className={cardLook(leaving)}>
-      <Head line={line} quiet={holding || askedByMe} />
+      <Head line={line} quiet={holding} other={askedByMe && !holding} />
       <Sentence line={line} />
       {clash && line.sides && !holding && <ClashSides sides={line.sides} />}
       {holding && middle === null ? (

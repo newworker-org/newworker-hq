@@ -1,7 +1,7 @@
 // Plan 6, task S4.1b (0072): the danger acts' cards. A request on a customer's Brain that waits for a second founder
 // is a card on Bugün and in Bekleyen; it is decided only in Ayarlar' Tehlike bölgesi (the Brain's name is typed there),
 // so the card says who asked for what and opens that place. The asker's own card is quiet: it waits for another
-// founder. A Brain whose deletion day came has a card that is only seen (Gördüm), drawn by ItemBody with DAY_LEAD.
+// founder. A Brain whose deletion day came has a card that is only seen (Gördüm), drawn by ItemBody: DayLine above, DayLink on the row of Gördüm.
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -53,15 +53,17 @@ export function DangerBody({ line }: { line: QueueLine }) {
   );
 }
 
-/** What a day card says before its Gördüm: the wait ended, and the erase may run now. */
-export function DayLead({ line }: { line: QueueLine }) {
-  const slug = line.brain?.slug ?? null;
+/** What a day card says: the wait ended, and the erase may run now. */
+export function DayLine({ line }: { line: QueueLine }) {
   return (
-    <div className="grid justify-items-start gap-2">
-      <p className="text-grey-7">
-        {line.brain?.name ?? "Beyin"} için bekleme bitti. Silme adımı artık çalıştırılabilir.
-      </p>
-      {slug !== null && <ZoneLink slug={slug} main={false} />}
-    </div>
+    <p className="text-grey-7">
+      {line.brain?.name ?? "Beyin"} için bekleme bitti. Silme adımı artık çalıştırılabilir.
+    </p>
   );
+}
+
+/** The day card's way to the Brain's Tehlike bölgesi, on the row of its Gördüm. */
+export function DayLink({ line }: { line: QueueLine }) {
+  const slug = line.brain?.slug ?? null;
+  return slug === null ? null : <ZoneLink slug={slug} main={false} />;
 }

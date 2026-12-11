@@ -362,19 +362,24 @@ function ActBlock({
 /** A request waiting for a second founder. The asker sees the wait and Vazgeç; another founder sees Onayla and Reddet. */
 function WaitingCard({
   slug,
+  name,
   request,
   mine,
   onDone,
 }: {
   slug: string;
+  /** The Brain's name: the second founder types it before Onayla opens, as the asker did. */
+  name: string;
   request: DangerRequestView;
   mine: boolean;
   onDone: (request: DangerRequestView, brain: BrainCard) => void;
 }) {
   const [busy, setBusy] = useState<"confirm" | "cancel" | null>(null);
   const [error, setError] = useState<string | undefined>();
+  const [typed, setTyped] = useState("");
+  const matches = sameName(typed, name);
   const decide = async (step: "confirm" | "cancel") => {
-    if (busy) return;
+    if (busy || (step === "confirm" && !matches)) return;
     setBusy(step);
     setError(undefined);
     try {
@@ -407,8 +412,19 @@ function WaitingCard({
           />
         ) : (
           <>
+            <div className="basis-full">
+              <Field
+                label={`Onaylamak için Beynin adını yazın: ${name}`}
+                value={typed}
+                onChange={(next) => {
+                  setTyped(next);
+                  setError(undefined);
+                }}
+              />
+            </div>
             <Button
               kind="main"
+              closed={!matches}
               label="Onayla"
               loading={busy === "confirm"}
               onPress={() => void decide("confirm")}
@@ -484,6 +500,7 @@ export function DestroyLevel({ brain }: { brain: BrainCard }) {
           <WaitingCard
             key={r.id}
             slug={brain.slug}
+            name={brain.name}
             request={r}
             mine={r.asked_by.id === myId}
             onDone={done}

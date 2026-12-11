@@ -444,6 +444,7 @@ describe("Bugün's danger cards (S4.1b)", () => {
     const here = within(card(2) as HTMLElement);
     expect(here.getByText("Boşalt isteğiniz ikinci bir kurucunun onayını bekliyor.")).toBeTruthy();
     expect(card(2)?.querySelector(".bg-yellow")).toBeNull();
+    expect(card(2)?.querySelector('[data-mark="other"]')).not.toBeNull();
   });
 
   it("says a Brain's wait ended and takes only Gördüm", async () => {

@@ -83,6 +83,16 @@ describe("the second founder's card", () => {
       asked_by: { id: aId, name: "Örnek Kurucu" },
     });
     expect(card?.brain?.slug).toBe(c.slug);
+    // Counted for the second founder, shown but not counted for the asker.
+    const totalOf = async (h: ReturnType<typeof harness>) =>
+      queueReply.parse((await h.call(`/api/queue?brain=${c.slug}`)).json).total;
+    expect(await totalOf(b)).toBe(1);
+    expect(await totalOf(a)).toBe(0);
+    expect(
+      queueReply
+        .parse((await a.call(`/api/queue?brain=${c.slug}`)).json)
+        .items.some((l) => l.kind === "danger"),
+    ).toBe(true);
     const decide = await b.call(`/api/queue/${card?.id}/decide`, {
       method: "POST",
       body: { decision: "dismiss" },

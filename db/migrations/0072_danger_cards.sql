@@ -8,6 +8,7 @@
 --             The worker loop's upkeep writes it; a person marks it seen (dismiss). Stopping the wait dismisses it.
 -- queue_danger_once      one card per request.
 -- queue_danger_day_once  one day card per Brain and day.
+-- queue_danger_open      the open danger cards, for the waiting count (a person's own are not counted for them).
 --
 -- No row of a sealed table changes here: queue_item is not sealed. The kind list names the word of a sealed table
 -- (answer), so the file says so first, as 0049 and 0060 do.
@@ -20,3 +21,6 @@ alter table queue_item add constraint queue_item_kind_check check (kind in
 
 create unique index queue_danger_once on queue_item ((payload->>'request_id')) where kind = 'danger';
 create unique index queue_danger_day_once on queue_item (brain_id, (payload->>'day')) where kind = 'danger_day';
+
+-- The open danger cards, few, read by the waiting count: a person's own requests are shown to them, not counted.
+create index queue_danger_open on queue_item (brain_id) where kind = 'danger' and state = 'open';

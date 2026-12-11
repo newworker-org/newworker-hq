@@ -379,7 +379,17 @@ describe("Yok et", () => {
     expect(
       await within(level).findByRole("button", { name: "Boşalt için onay iste" }),
     ).toBeTruthy();
-    await user.click(within(box).getByRole("button", { name: "Onayla" }));
+    // Onayla stays closed until the second founder has typed the Brain's name too.
+    const yes = within(box).getByRole("button", { name: "Onayla" });
+    expect(yes.getAttribute("aria-disabled")).toBe("true");
+    await user.click(yes);
+    expect(calls.some((c) => c.call.startsWith("POST"))).toBe(false);
+    await user.type(
+      within(box).getByLabelText(/^Onaylamak için Beynin adını yazın/),
+      brainOf("active").name,
+    );
+    expect(yes.getAttribute("aria-disabled")).not.toBe("true");
+    await user.click(yes);
     expect(await within(level).findByText("Boşalt yapıldı. Yedeği Kopyala'da.")).toBeTruthy();
     expect(calls.filter((c) => c.call.startsWith("POST")).map((c) => c.call)).toEqual([
       `POST /api/brains/${SLUG}/danger/${request("waiting").id}/confirm`,
