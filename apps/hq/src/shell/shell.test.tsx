@@ -264,17 +264,19 @@ describe("the frame", () => {
 const f = (n: number) => n.toLocaleString("tr-TR");
 
 describe("our own Brain", () => {
-  it("is a Brain like any other, with the Map's counts in the bar", async () => {
+  it("is a Brain like any other, with the Map's counts in the Map's head", async () => {
     open(OWN);
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Örnek Şirket"),
     );
-    // The counts are in the bar (frame/Counts.tsx), from the Map's totals.
+    // The counts are in the Map's head (map/BrainMapView.tsx), from the Map's totals; the bar
+    // no longer repeats them.
     await waitFor(() =>
-      expect(document.querySelector("[data-counts]")?.textContent).toBe(
-        `${f(sampleMap.total.claims)} bilgi · ${f(sampleMap.total.ties)} bağ · ${f(sampleMap.total.holes)} boşluk`,
+      expect(document.querySelector("[data-map-count]")?.textContent).toContain(
+        `${f(sampleMap.total.claims)} bilgi`,
       ),
     );
+    expect(document.querySelector("[data-counts]")?.textContent ?? "").not.toMatch(/bilgi/);
     // Task C3a: the Brain header is Turkish. Page 5a: Home shows our Brain's Map.
     expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/claims?|gaps?|No cloud/);

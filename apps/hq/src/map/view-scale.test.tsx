@@ -75,6 +75,14 @@ describe("a Brain of 3,000 things", { timeout: 30_000 }, () => {
     expect(card.textContent).toContain("3.000 konu");
   });
 
+  it("opens the company card from the mark in the middle", async () => {
+    const { user } = await openMap();
+    drawn.events?.select(0);
+    const card = await screen.findByRole("region", { name: "Örnek" });
+    await user.click(within(card).getByRole("button", { name: "Şirket kartı" }));
+    expect(await screen.findByRole("dialog", { name: "Örnek" })).toBeTruthy();
+  });
+
   it("lists at most 50 buttons in an open area, then one plain line for the rest", async () => {
     const { groups, user } = await openMap();
     await user.click(
