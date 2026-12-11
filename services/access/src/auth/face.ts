@@ -13,6 +13,8 @@
 
 import { MEMBER_ROLES, type MemberRole } from "@hq/contracts";
 import type { Context, MiddlewareHandler } from "hono";
+import type { AskerView } from "../data/answer.js";
+import type { Hidden as HiddenOfBrain } from "../data/face.js";
 import type { Data } from "../data/index.js";
 import { seesMoney } from "./money-role.js";
 import type { SignedIn } from "./sign-in.js";
@@ -28,17 +30,35 @@ export type Viewer =
       role: MemberRole;
       /** The Brain of a real customer's membership; null for "Onlar", where the address names it. */
       slug: string | null;
+      /** The areas left out of their answers (H, F), and the sheets' view without them. Set once the Brain is known. */
+      hide: string[];
+      view: AskerView;
     };
 
 const US: Viewer = { side: "us" };
+
+/** A customer's view before their Brain is known: no area at all. */
+const NOTHING: AskerView = { level: 0, sections: [] };
 
 /** Money (C10) for this request: only our people, and never while they look as a customer. */
 export function moneyOf(c: Context<SignedIn>): boolean {
   return c.get("viewer").side === "us" && seesMoney(c.get("person").role);
 }
 
+/** The areas a read leaves out for this request: none for us, H and F for a customer (data/face.ts). */
+export function hideOf(c: Context<SignedIn>): string[] {
+  const viewer = c.get("viewer");
+  return viewer.side === "us" ? [] : viewer.hide;
+}
+
+/** The sheets' view for this request (data/sheets.ts): null for us (the whole Brain), every other area for a customer. */
+export function viewOf(c: Context<SignedIn>): AskerView | null {
+  const viewer = c.get("viewer");
+  return viewer.side === "us" ? null : viewer.view;
+}
+
 /** What of one Brain only we see (data/face.ts). */
-type Hidden = { codes: ReadonlySet<string>; ids: ReadonlySet<string> };
+type Hidden = Pick<HiddenOfBrain, "codes" | "ids">;
 type Json = unknown;
 type Obj = Record<string, Json>;
 /** A scrubbed answer, or null for 404: the thing asked for is ours only. */
@@ -106,7 +126,8 @@ const brainPage: Scrub = (body, h) => {
   const sections = Array.isArray(body.sections)
     ? body.sections.filter((s) => !(isObj(s) && typeof s.code === "string" && h.codes.has(s.code)))
     : body.sections;
-  return { ...body, brain: card(body.brain), sections };
+  // The summary is our words about them.
+  return { ...body, brain: card(body.brain), summary: null, sections };
 };
 
 /** GET /brains/:slug/map: as the screen's forView ("their") draws it, worked out here, with no phase. */
@@ -153,21 +174,49 @@ const claim: Scrub = (body, h) => {
   return clean({ ...body, claim: rest }, h) as Obj;
 };
 
+/** A topic's facts on the Map: also without our Bekleyen and clash marks (as the card's `waiting`). */
+const OURS_ONLY_FLAGS = new Set(["waiting", "clash"]);
+const mapFacts: Scrub = (body, h) => {
+  const out = clean(body, h) as Obj;
+  const facts = Array.isArray(out.facts) ? out.facts : [];
+  return {
+    ...out,
+    facts: facts.map((f) =>
+      isObj(f) && Array.isArray(f.flags)
+        ? { ...f, flags: f.flags.filter((x) => !OURS_ONLY_FLAGS.has(x as string)) }
+        : f,
+    ),
+  };
+};
+
+/** A team's jobs: no link to a report of ours. */
+const jobs: Scrub = (body, h) => {
+  const out = clean(body, h) as Obj;
+  const list = Array.isArray(out.jobs) ? out.jobs : [];
+  return { ...out, jobs: list.map((j) => (isObj(j) ? { ...j, result: null } : j)) };
+};
+
+/** The package: its money is null already (moneyOf); our paper and our lifts are ours. */
+const pack: Scrub = (body) => ({
+  ...body,
+  package: isObj(body.package) ? { ...body.package, paper: null } : body.package,
+  lifts: [],
+});
+
 /** The paths a customer may read, each with its scrub. The first group is the Brain's slug, the second an id. */
 const FACE: readonly { path: RegExp; scrub: Scrub }[] = [
   { path: /^\/me$/, scrub: me },
   { path: /^\/brains\/([^/]+)$/, scrub: brainPage },
   { path: /^\/brains\/([^/]+)\/map$/, scrub: map },
-  { path: /^\/brains\/([^/]+)\/map\/things\/([^/]+)\/facts$/, scrub: plain },
+  { path: /^\/brains\/([^/]+)\/map\/things\/([^/]+)\/facts$/, scrub: mapFacts },
   { path: /^\/brains\/([^/]+)\/things\/([^/]+)$/, scrub: thing },
   { path: /^\/brains\/([^/]+)\/things\/([^/]+)\/claims$/, scrub: plain },
   { path: /^\/brains\/([^/]+)\/claims\/([^/]+)$/, scrub: claim },
   { path: /^\/brains\/([^/]+)\/records\/([^/]+)$/, scrub: plain },
   { path: /^\/brains\/([^/]+)\/records\/([^/]+)\/pages$/, scrub: plain },
-  { path: /^\/brains\/([^/]+)\/counts$/, scrub: plain },
   { path: /^\/brains\/([^/]+)\/teams$/, scrub: plain },
-  { path: /^\/brains\/([^/]+)\/teams\/([^/]+)\/jobs$/, scrub: plain },
-  { path: /^\/brains\/([^/]+)\/package$/, scrub: plain },
+  { path: /^\/brains\/([^/]+)\/teams\/([^/]+)\/jobs$/, scrub: jobs },
+  { path: /^\/brains\/([^/]+)\/package$/, scrub: pack },
 ];
 
 const isMemberRole = (v: string): v is MemberRole =>
@@ -185,10 +234,10 @@ export function face(data: Data): MiddlewareHandler<SignedIn> {
     if (person.role === "customer") {
       const place = await data.memberPlace(person.id);
       if (place === null) return c.json({ error: "not_allowed" }, 403);
-      viewer = { side: "customer", role: place.role, slug: place.slug };
+      viewer = { side: "customer", role: place.role, slug: place.slug, hide: [], view: NOTHING };
     } else if (asked !== undefined) {
       if (!isMemberRole(asked)) return c.json({ error: "bad_request" }, 400);
-      viewer = { side: "customer", role: asked, slug: null };
+      viewer = { side: "customer", role: asked, slug: null, hide: [], view: NOTHING };
     } else {
       c.set("viewer", US);
       return next();
@@ -201,7 +250,9 @@ export function face(data: Data): MiddlewareHandler<SignedIn> {
     const path = c.req.path.replace(/^\/api(?=\/)/, "");
     const entry = FACE.find((e) => e.path.test(path));
     if (entry === undefined) return refuse();
-    const [, slug, id] = entry.path.exec(path) ?? [];
+    const [, slug, askedId] = entry.path.exec(path) ?? [];
+    // An id may come in capitals (z.guid takes them); the database and the hidden list hold small letters.
+    const id = askedId?.toLowerCase();
 
     let hidden: Hidden = { codes: new Set(), ids: new Set() };
     if (slug !== undefined) {
@@ -211,10 +262,12 @@ export function face(data: Data): MiddlewareHandler<SignedIn> {
       if (found === null) return notFound();
       hidden = found;
       if (id !== undefined && hidden.ids.has(id)) return notFound();
+      c.set("viewer", { ...viewer, hide: [...found.codes], view: found.view });
     }
 
     await next();
-    if (c.res.status !== 200) return;
+    // Only a refusal passes unread: it carries a code, nothing of the Brain.
+    if (c.res.status >= 400) return;
     const body: Json = await c.res.json();
     const out = isObj(body) ? entry.scrub(body, hidden) : null;
     if (out === null) {

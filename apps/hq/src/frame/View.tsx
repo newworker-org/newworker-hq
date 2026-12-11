@@ -1,10 +1,19 @@
 // Biz or Onlar for the Brain on screen. The bar's switch and the Brain's page read the same one.
 // It is kept for one Brain at a time: another Brain opens in Biz.
-// Onlar is a true view as (task C1.2): the reads of that Brain go to the service as its customer's Üye, and what the
-// screen holds of it is asked again on each switch.
+// Onlar is a true view as (task C1.2): while the page is inside that Brain, every call goes to the service as its
+// customer's Üye. Everything the screen holds is asked again on each switch, and leaving the Brain goes back to Biz.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
+import { useLocation } from "@tanstack/react-router";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { setViewAs } from "../api/client.js";
 import type { View } from "./scope.js";
 
@@ -20,11 +29,18 @@ export function ViewProvider({ children }: { children: ReactNode }) {
     (slug: string, view: View) => {
       setViewAs(view === "their" ? slug : null);
       setChosen({ slug, view });
-      // The same questions now get other answers: ask again what the screen holds of this Brain.
-      void queries.resetQueries({ predicate: (q) => q.queryKey.includes(slug) });
+      // The same questions now get other answers: ask again everything the screen holds.
+      void queries.resetQueries();
     },
     [queries],
   );
+  // Onlar lasts while the page is inside its Brain: another place is ours again.
+  const page = useLocation().pathname;
+  useEffect(() => {
+    if (chosen?.view !== "their") return;
+    const at = `/brains/${chosen.slug}`;
+    if (page !== at && !page.startsWith(`${at}/`)) choose(chosen.slug, "our");
+  }, [page, chosen, choose]);
   const value = useMemo(() => ({ chosen, choose }), [chosen, choose]);
   return <ViewContext.Provider value={value}>{children}</ViewContext.Provider>;
 }

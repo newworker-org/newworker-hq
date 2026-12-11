@@ -563,13 +563,16 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     brainCards: () => work(pool, (tx) => brainCards(tx)),
 
-    brainPage: (slug: string): Promise<BrainPage | null> => work(pool, (tx) => brainPage(tx, slug)),
+    /** "hide": areas left out of the answer (C1.2, a customer's). */
+    brainPage: (slug: string, hide: readonly string[] = []): Promise<BrainPage | null> =>
+      work(pool, (tx) => brainPage(tx, slug, hide)),
 
     makeBrain: (input: NewBrainRow) => work(pool, (tx) => makeBrain(tx, input)),
     brainOfDomain: (domain: string) => work(pool, (tx) => brainOfDomain(tx, domain)),
 
     // ---------- Phase 3: the Map and the frame (migration 0015) ----------
-    brainMap: (slug: string, perArea: number) => work(pool, (tx) => brainMapOf(tx, slug, perArea)),
+    brainMap: (slug: string, perArea: number, hide: readonly string[] = []) =>
+      work(pool, (tx) => brainMapOf(tx, slug, perArea, hide)),
     brainCompanyCard: (slug: string) => work(pool, (tx) => brainCardOf(tx, slug)),
     // ---------- The sheets behind a dot, and the fix by hand (C3; data/sheets.ts). Null: not found ----------
     sheets: {

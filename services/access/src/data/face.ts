@@ -17,23 +17,43 @@ export async function memberPlace(
   return rows[0] ?? null;
 }
 
-/** What of one Brain only we see: the codes of its areas marked `us_only` (H and F), and the facts and things in them. */
-export type Hidden = { codes: ReadonlySet<string>; ids: ReadonlySet<string> };
+/**
+ * What of one Brain only we see: the codes of its areas marked `us_only` (H and F), the facts and things in them and
+ * the sources we made (OUR_ORIGINS) or that feed a fact of those areas (their text speaks of our matter);
+ * and what a customer is answered from: every other area, at every level (the sheets' AskerView).
+ */
+export type Hidden = {
+  codes: ReadonlySet<string>;
+  ids: ReadonlySet<string>;
+  view: { level: number; sections: string[] };
+};
+
+/**
+ * Sources we made, never theirs: pages our agents fetched or looked up, and notes we typed. Their own come as an
+ * upload, an import or through a share link.
+ */
+const OUR_ORIGINS = ["crawl", "typed", "lookup"];
 
 /** Inside the Brain, already named (inBrain). */
 export async function hiddenOf(tx: Tx, brainId: string): Promise<Hidden> {
-  const codes = await tx.query<{ code: string }>(
-    `select s.code from section s join brain b on b.kind = s.brain_kind
-      where b.id = $1 and s.us_only`,
+  const areas = await tx.query<{ code: string; us_only: boolean }>(
+    `select s.code, s.us_only from section s join brain b on b.kind = s.brain_kind
+      where b.id = $1 order by s.pos, s.code`,
     [brainId],
   );
-  const list = codes.map((r) => r.code);
-  if (list.length === 0) return { codes: new Set(), ids: new Set() };
+  const list = areas.filter((a) => a.us_only).map((a) => a.code);
+  const view = { level: 4, sections: areas.filter((a) => !a.us_only).map((a) => a.code) };
+  if (list.length === 0) return { codes: new Set(), ids: new Set(), view };
   const ids = await tx.query<{ id: string }>(
     `select id::text from claim where brain_id = $1 and section_code = any($2::text[])
      union all
-     select id::text from thing where brain_id = $1 and section_code = any($2::text[])`,
-    [brainId, list],
+     select id::text from thing where brain_id = $1 and section_code = any($2::text[])
+     union all
+     select id::text from record where brain_id = $1 and origin = any($3::text[])
+     union
+     select record_id::text from claim
+      where brain_id = $1 and section_code = any($2::text[]) and record_id is not null`,
+    [brainId, list, OUR_ORIGINS],
   );
-  return { codes: new Set(list), ids: new Set(ids.map((r) => r.id)) };
+  return { codes: new Set(list), ids: new Set(ids.map((r) => r.id)), view };
 }

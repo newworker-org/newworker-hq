@@ -45,8 +45,16 @@ let a: Made;
 let b: Made;
 let founderId: string;
 /** Ids in Brain A: what they see, and what only we see. */
-const seen = { thing: "", claim: "", record: "" };
-const ourOnly = { thing: "", claim: "", f: "" };
+const seen = { thing: "", claim: "", record: "", claim2: "" };
+const ourOnly = { thing: "", claim: "", f: "", record: "", tie: "", note: "" };
+const hiddenIds = () => [
+  ourOnly.thing,
+  ourOnly.claim,
+  ourOnly.f,
+  ourOnly.record,
+  ourOnly.tie,
+  ourOnly.note,
+];
 
 async function brain(name: string): Promise<Made> {
   const reply = await h.call("/api/brains", {
@@ -118,7 +126,13 @@ function banned(text: string): string[] {
   if (text.includes(SECRET)) found.push("a text only we see");
   if (/"(section_code|code)":"[HF]"/.test(text)) found.push("an H or F area");
   if (/"question_code":"[HF]\d/.test(text)) found.push("a question of H or F");
+  for (const id of hiddenIds()) if (text.includes(id)) found.push(`an id only we see (${id})`);
   const walk = (v: unknown, key: string) => {
+    // A page cursor is base64 of the last row's key: it must not name a row only we see.
+    if (typeof v === "string" && /^[A-Za-z0-9_-]{16,}$/.test(v)) {
+      const inside = Buffer.from(v, "base64url").toString("utf8");
+      for (const id of hiddenIds()) if (inside.includes(id)) found.push(`a cursor naming ${id}`);
+    }
     if (Array.isArray(v)) for (const x of v) walk(x, key);
     else if (typeof v === "object" && v !== null)
       for (const [k, x] of Object.entries(v)) walk(x, k);
@@ -135,7 +149,7 @@ function banned(text: string): string[] {
 
 /** Each route's path with its parameters filled, once per id the test knows (an id may be any of them). */
 function fills(path: string): string[] {
-  const ids = [seen.thing, seen.claim, seen.record, ourOnly.thing, ourOnly.claim, ourOnly.f];
+  const ids = [seen.thing, seen.claim, seen.record, ...hiddenIds()];
   let out = [path.replace(/^\/api/, "")];
   const named: Record<string, string> = {
     slug: a.slug,
@@ -151,7 +165,8 @@ function fills(path: string): string[] {
     const values = named[name] !== undefined ? [named[name] as string] : ids;
     out = out.flatMap((p) => values.map((v) => p.replace(param, v)));
   }
-  return out;
+  // A list that pages: one row a page, so a cursor is made after every row.
+  return out.flatMap((p) => (/\/(claims|facts|pages)$/.test(p) ? [p, `${p}?limit=1`] : [p]));
 }
 
 /** The app's own routes, as Hono lists them: every method and path a request can reach. */
@@ -183,10 +198,18 @@ beforeAll(async () => {
 
   // What they see: a thing in B, a fact on it from a file. What only we see: a thing and a fact in H, a fact in F,
   // and a tie from their thing to ours.
-  seen.record = await one(
+  // Their files come as uploads; a note we typed is ours even when it feeds a fact of theirs.
+  const upload = (title: string) =>
+    one(
+      `insert into record (brain_id, kind, origin, title, state, sensitivity, sorted_by)
+       values ($1, 'note', 'upload', $2, 'parsed', 1, 'hand') returning id::text`,
+      [a.id, title],
+    );
+  seen.record = await upload("Örnek belge");
+  ourOnly.note = await one(
     `insert into record (brain_id, kind, origin, title, state, sensitivity)
-     values ($1, 'note', 'typed', 'Örnek belge', 'parsed', 1) returning id::text`,
-    [a.id],
+     values ($1, 'note', 'typed', $2, 'parsed', 1) returning id::text`,
+    [a.id, `Örnek ${SECRET} araştırma notu`],
   );
   seen.thing = await one(
     "insert into thing (brain_id, name, section_code) values ($1, 'Örnek Proje', 'B') returning id::text",
@@ -201,21 +224,40 @@ beforeAll(async () => {
      values ($1, 'fact', $2, 'B', 'Örnek kısa', 'Örnek görünen cümle.', 'hand', $3, 'us') returning id::text`,
     [a.id, seen.thing, seen.record],
   );
+  // A file that feeds a fact of theirs and a fact of ours: its text speaks of our matter.
+  ourOnly.record = await upload(`Örnek ${SECRET} belge`);
+  await asOwner(
+    `insert into passage (record_id, brain_id, page, start_char, end_char, body, sensitivity)
+     values ($1, $2, 1, 0, 40, $3, 1)`,
+    [ourOnly.record, a.id, `Örnek metin: ${SECRET} sorun burada.`],
+    true,
+  );
+  seen.claim2 = await one(
+    `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, record_id, seen_by)
+     values ($1, 'fact', $2, 'B', 'Örnek ikinci', 'Örnek ikinci cümle.', 'hand', $3, 'us') returning id::text`,
+    [a.id, seen.thing, ourOnly.record],
+  );
+  // A fact of theirs from our note: the fact shows, the note does not.
+  await asOwner(
+    `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, record_id, seen_by)
+     values ($1, 'fact', $2, 'B', 'Örnek üçüncü', 'Örnek üçüncü cümle.', 'hand', $3, 'us')`,
+    [a.id, seen.thing, ourOnly.note],
+    true,
+  );
   ourOnly.claim = await one(
     `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, record_id, seen_by)
      values ($1, 'fact', $2, 'H', $3, $3, 'hand', $4, 'us') returning id::text`,
-    [a.id, seen.thing, `Örnek ${SECRET} H`, seen.record],
+    [a.id, seen.thing, `Örnek ${SECRET} H`, ourOnly.record],
   );
   ourOnly.f = await one(
     `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, seen_by)
      values ($1, 'fact', $2, 'F', $3, $3, 'hand', 'us') returning id::text`,
     [a.id, ourOnly.thing, `Örnek ${SECRET} F`],
   );
-  await asOwner(
+  ourOnly.tie = await one(
     `insert into claim (brain_id, kind, about_id, to_id, relation, section_code, short, body, origin, seen_by)
-     values ($1, 'relation', $2, $3, 'part_of', 'H', $4, $4, 'hand', 'us')`,
+     values ($1, 'relation', $2, $3, 'part_of', 'H', $4, $4, 'hand', 'us') returning id::text`,
     [a.id, seen.thing, ourOnly.thing, `Örnek ${SECRET} bağ`],
-    true,
   );
   // Money: a package with USD, and a job of their team that cost something.
   const put = await h.call(`/api/brains/${a.slug}/package`, {
@@ -269,7 +311,7 @@ describe("every read, as Sahip, as Üye and as Onlar", () => {
     expect(leaks).toEqual([]);
     // Not an empty face: the reads they need answer.
     expect(answered).toBeGreaterThan(20);
-  });
+  }, 60_000);
 
   it("our side still sees what only we see", async () => {
     const map = await us(`/brains/${a.slug}/map`);
@@ -292,18 +334,25 @@ describe("what they see is still there, in the contract's shapes", () => {
 
     const map = mapReply.parse(await get(`/brains/${a.slug}/map`));
     expect(map.things.map((t) => t.id)).toEqual([seen.thing]);
+    // Their thing counts only their facts: the one from their file, the one from the mixed file, the one from our note.
+    expect(map.things[0]?.claims).toBe(3);
     expect(map.ties).toEqual([]);
     expect(map.total.claims).toBe(map.sections.reduce((n, s) => n + s.claims, 0));
+    // The card counts what the Map shows, not the whole Brain.
+    expect(page.brain.claims).toBe(3);
+    expect(page.brain.holes).toBe(map.total.holes);
+    expect(page.summary).toBeNull();
 
     const sheet = thingSheet.parse(await get(`/brains/${a.slug}/things/${seen.thing}`));
-    expect(sheet.claims.map((c) => c.id)).toEqual([seen.claim]);
+    expect(sheet.claims.map((c) => c.id)).toContain(seen.claim);
+    expect(sheet.claims.length).toBe(3);
     expect(sheet.ties).toEqual([]);
     expect(sheet.report).toBeNull();
     thingClaimsReply.parse(await get(`/brains/${a.slug}/things/${seen.thing}/claims`));
     const facts = mapFactsReply.parse(
       await get(`/brains/${a.slug}/map/things/${seen.thing}/facts`),
     );
-    expect(facts.facts.map((f) => f.id)).toEqual([seen.claim]);
+    expect(facts.facts.length).toBe(3);
 
     const fact = claimSheet.parse(await get(`/brains/${a.slug}/claims/${seen.claim}`));
     expect(fact.claim.mine).toBeUndefined();
@@ -325,6 +374,9 @@ describe("what they see is still there, in the contract's shapes", () => {
       `/brains/${a.slug}/claims/${ourOnly.claim}`,
       `/brains/${a.slug}/claims/${ourOnly.f}`,
       `/brains/${a.slug}/map/things/${ourOnly.thing}/facts`,
+      `/brains/${a.slug}/things/${ourOnly.thing.toUpperCase()}/claims`,
+      `/brains/${a.slug}/records/${ourOnly.record}`,
+      `/brains/${a.slug}/records/${ourOnly.note}/pages`,
     ]) {
       expect((await uye(path)).status, path).toBe(404);
       expect((await usAs("member")(path)).status, path).toBe(404);
@@ -333,22 +385,24 @@ describe("what they see is still there, in the contract's shapes", () => {
 });
 
 describe("Onlar is a true view as", () => {
-  it("gives the same bytes as a real Üye on every read a customer may make", async () => {
+  it("gives the same answer as a real Üye on every read, refused or answered", async () => {
     const reads = routes(realApp).filter((r) => r.method === "GET");
     let same = 0;
     for (const route of reads) {
       for (const path of fills(route.path)) {
         if (path === "/me") continue; // the person differs: Örnek Kurucu is not Örnek Müşteri
         const real = await uye(path);
-        if (real.status !== 200) continue;
         const onlar = await usAs("member")(path);
-        expect(onlar.status, path).toBe(200);
-        expect(onlar.text, path).toBe(real.text);
-        same++;
+        // Refused where they are refused, answered with the same bytes where they are answered.
+        expect(onlar.status, path).toBe(real.status);
+        if (real.status === 200) {
+          expect(onlar.text, path).toBe(real.text);
+          same++;
+        }
       }
     }
     expect(same).toBeGreaterThan(10);
-  });
+  }, 60_000);
 
   it("refuses a role that is not Sahip or Üye", async () => {
     expect((await usAs("founder")(`/brains/${a.slug}`)).status).toBe(400);

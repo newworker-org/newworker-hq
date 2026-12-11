@@ -81,7 +81,7 @@ import {
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { face, moneyOf } from "../auth/face.js";
+import { face, hideOf, moneyOf } from "../auth/face.js";
 import { type SignedIn, signIn, signOut } from "../auth/sign-in.js";
 import { ChangeRefusal } from "../data/changes.js";
 import type { Data, LiveRow } from "../data/index.js";
@@ -252,7 +252,7 @@ export function apiRoutes(
   api.get("/brains/:slug", async (c) => {
     const slug = c.req.param("slug");
     if (!slugShape.safeParse(slug).success) return c.json({ error: "not_found" }, 404);
-    const page = await data.brainPage(slug);
+    const page = await data.brainPage(slug, hideOf(c));
     if (!page) return c.json({ error: "not_found" }, 404);
     return c.json(brainReply.parse(page));
   });
@@ -530,7 +530,7 @@ export function apiRoutes(
     const slug = slugOf(c);
     const query = mapQuery.safeParse(c.req.query());
     if (!query.success) return c.json({ error: "bad_request" }, 400);
-    const map = slug === null ? null : await data.brainMap(slug, query.data.per_area);
+    const map = slug === null ? null : await data.brainMap(slug, query.data.per_area, hideOf(c));
     if (map === null) return notFound(c);
     return c.json(mapReply.parse(map));
   });

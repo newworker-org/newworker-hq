@@ -156,20 +156,21 @@ it("the sheet calls refuse a bad slug or id without calling fetch", async () => 
   expect(calls).toEqual([]);
 });
 
-it("Onlar (C1.2): only the reads of the Brain shown as its customer's carry the view header", async () => {
+it("Onlar (C1.2): every call made from inside the Brain shown as its customer's carries the view header", async () => {
   setViewAs("ornek-yapi");
   try {
-    expect(viewedAs("/brains/ornek-yapi", "GET")).toBe(true);
-    expect(viewedAs("/brains/ornek-yapi/map?per_area=8", "GET")).toBe(true);
-    expect(viewedAs("/brains/ornek-yapi-2/map", "GET")).toBe(false);
-    expect(viewedAs("/brains/ornek-yapi/marks", "POST")).toBe(false);
-    expect(viewedAs("/me", "GET")).toBe(false);
-    const { fetch } = answerWith({ "GET /api/brains/ornek-yapi": [200, sample.brain] });
-    await api.brain("ornek-yapi");
+    expect(viewedAs("/brains/ornek-yapi")).toBe(true);
+    expect(viewedAs("/brains/ornek-yapi/teams")).toBe(true);
+    expect(viewedAs("/brains/ornek-yapi-2")).toBe(false);
+    expect(viewedAs("/today")).toBe(false);
+    window.history.pushState({}, "", "/brains/ornek-yapi");
+    const { fetch } = answerWith({ "GET /api/me": [200, sample.me] });
+    await api.me();
     const headers = fetch.mock.calls[0]?.[1]?.headers as Record<string, string>;
     expect(headers[VIEW_HEADER]).toBe("member");
   } finally {
     setViewAs(null);
+    window.history.pushState({}, "", "/");
   }
-  expect(viewedAs("/brains/ornek-yapi", "GET")).toBe(false);
+  expect(viewedAs("/brains/ornek-yapi")).toBe(false);
 });
