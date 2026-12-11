@@ -4697,6 +4697,40 @@ select pg_temp.same('p692 the erase right reads and deletes invitations (their c
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into history_line (brain_id, kind, act, person_id, source, source_id) values ('00000000-0000-0000-0000-00000000000a', 'access', 'invite', '00000000-0000-0000-0000-0000000c1006', 'invitation', '00000000-0000-0000-0000-0000000c2301')$q$),
   'x: ok x: ok x: ok x: ok');
+-- ---------- 0066: a held invitation, one open invitation per address in a Brain (plan 5, C2.3). Probes p693 to p695. ----------
+select pg_temp.same('p693 the Sahip''s invitation of one of us or of another Brain''s member is held by the database: made, and marked; an address already in her own Brain is refused; nobody writes held by hand',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-kurucu@newworker.example', 'member', encode(sha256('probe-c3-ours'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days') returning held) select held::text from r$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bora@ornek-b.example', 'member', encode(sha256('probe-c3-bora'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days') returning held) select held::text from r$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-uc@ornek-a.example', 'member', encode(sha256('probe-c3-uc'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days') returning held) select held::text from r$q$) || ' ' ||
+  pg_temp.c1_fail('x', '23514', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-ali@ornek-a.example', 'member', encode(sha256('probe-c3-ali'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '23514', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at, held) values ('00000000-0000-0000-0000-00000000000a', 'ornek-dort@ornek-a.example', 'member', encode(sha256('probe-c3-dort'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days', true)$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '',
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bora@ornek-b.example', 'member', encode(sha256('probe-c3-bora'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$),
+  'true true false x: ok x: ok x: ok');
+select pg_temp.same('p694 a held invitation is never used and never stops being held',
+  pg_temp.c2_steps(
+    $q$with s as (select set_config('hq.session', '00000000-0000-0000-0000-0000000c1101', true)) insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) select '00000000-0000-0000-0000-00000000000a', 'ornek-bora@ornek-b.example', 'member', encode(sha256('probe-c3-held'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days' from s$q$,
+    array[
+      $q$select held::text from invitation where token_sha256 = encode(sha256('probe-c3-held'::bytea), 'hex')$q$],
+    $q$select pg_temp.must_fail('x', '23514', 'hq_app', '', 'update invitation set used_at = now(), member_id = (select id from member where person_id = ''00000000-0000-0000-0000-0000000c1003'') where token_sha256 = encode(sha256(''probe-c3-held''::bytea), ''hex'')') || ' ' ||
+             pg_temp.must_fail('x', '23514', current_user::text, '', 'update invitation set held = false where token_sha256 = encode(sha256(''probe-c3-held''::bytea), ''hex'')')
+        from (select set_config('hq.session', '', true)) as z$q$),
+  'true x: ok x: ok');
+select pg_temp.same('p695 one open invitation per address in a Brain, real or held: a second is refused; one that only ran out is closed by the next, and the same address may be invited to another Brain',
+  pg_temp.must_fail('x', '23505', 'hq_app', '',
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000b', 'ornek-yeni@ornek-b.example', 'member', encode(sha256('probe-c3-iki'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$) || ' ' ||
+  pg_temp.c2_steps(null,
+    array[
+      $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-gec@ornek-a.example', 'member', encode(sha256('probe-c3-gec'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days') returning 1) select count(*)::text from r$q$,
+      $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000b', 'ornek-gec@ornek-a.example', 'member', encode(sha256('probe-c3-gec-b'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days') returning 1) select count(*)::text from r$q$],
+    $q$select string_agg((revoked_at is not null)::text, ',' order by created_at) from invitation where email = 'ornek-gec@ornek-a.example'$q$),
+  'x: ok 1 1 true,false,false');
+
 rollback to savepoint probe_c1;
 
 -- ---------- 6x. a team paused in one Brain, since 0053 (A1.3) ----------

@@ -1288,6 +1288,8 @@ export const invitation = z.object({
   member_id: uuid.nullable(),
   revoked_at: timestamp.nullable(),
   revoked_by: uuid.nullable(),
+  /** 0066: set by the database for the Sahip's invitation of one of us, a guest or another Brain's member. */
+  held: z.boolean(),
 });
 
 /** 0063: a six-digit sign-in code: only its hash, 10 minutes, once, for one invitation or one membership. */

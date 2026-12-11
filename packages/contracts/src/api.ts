@@ -129,6 +129,13 @@ export const API_ERROR_CODES = [
   // R3.2: GET /api/research/plan when config/research.yaml is not given to this service.
   "research_down",
   "domain_taken",
+  // C2.2 (0063): a founder's invitation refused (only a founder is told these; the Sahip's door answers 201).
+  "already_member",
+  "not_a_customer",
+  "brain_closed",
+  "already_invited",
+  // C2.3 (plan 5, lead's yes of 11 Dec): every seat of the package is taken; `seats` comes with it. Both doors.
+  "no_seat",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -2625,3 +2632,26 @@ export const customerSignOutReply = z.object({ ok: z.literal(true) });
  * us, a guest, a member of a Brain, nobody yet). It never says whether a mail went out: that would tell.
  */
 export const customerInviteReply = z.object({ ok: z.literal(true) });
+/** POST /api/brains/:slug/invitations and POST /api/c/invitations past the package's seats (C2.3): 409. */
+export const noSeatReply = z.object({
+  error: z.literal("no_seat"),
+  seats: z.number().int().nonnegative(),
+});
+/**
+ * C2.3: a Brain's people as its Sahip (GET /api/c/people) and a founder (GET /api/brains/:slug/people) see them: its
+ * open members ("joined"), then its open invitations ("invited", with their end). A held invitation (0066) is a line
+ * like any other, and nothing says whether a mail went. `seats` is the package's number, or null (no limit).
+ */
+export const brainPersonLine = z.object({
+  name: z.string().nullable(),
+  email: z.string(),
+  role: z.enum(MEMBER_ROLES),
+  state: z.enum(["joined", "invited"]),
+  expires_at: moment.nullable(),
+});
+export type BrainPersonLine = z.infer<typeof brainPersonLine>;
+export const brainPeopleReply = z.object({
+  seats: z.number().int().nonnegative().nullable(),
+  people: z.array(brainPersonLine),
+});
+export type BrainPeopleReply = z.infer<typeof brainPeopleReply>;

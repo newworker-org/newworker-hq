@@ -317,6 +317,8 @@ export const DOOR = [
   { method: "POST", path: "/sign-out", who: "anyone" },
   { method: "GET", path: "/session", who: "signed_in" },
   { method: "POST", path: "/invitations", who: "owner" },
+  // C2.3: who is in their Brain or invited, and the seats, for its Sahip.
+  { method: "GET", path: "/people", who: "owner" },
 ] as const;
 
 export type DoorRoute = (typeof DOOR)[number];

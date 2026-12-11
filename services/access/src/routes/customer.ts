@@ -6,6 +6,7 @@
 //   POST /api/c/sign-out             ends this browser's customer session
 //   GET  /api/c/session              where this browser is signed in: the Brain and the role
 //   POST /api/c/invitations          the Brain's Sahip invites an Üye (signed in)
+//   GET  /api/c/people               the Brain's Sahip: its people and open invitations, and the seats (C2.3)
 //   anything else                    a signed-in customer's reads: the service's own routes, built on their session
 //                                    (memberPool), behind our face (auth/face.ts): an allow list of reads, scrubbed
 //
@@ -13,6 +14,7 @@
 // auth/face.ts DOOR (doorPath refuses any other); the catch-all is our own routes behind the face: reads only.
 
 import {
+  brainPeopleReply,
   codeAskBody,
   codeAskReply,
   customerInviteBody,
@@ -48,6 +50,7 @@ import {
   invitationLink,
   invitationRefusal,
   noSeat,
+  peopleOut,
   sendInvitation,
 } from "./invitations.js";
 
@@ -202,6 +205,8 @@ export function customerRoutes(platform: Platform, data: Data) {
       if (cause instanceof NoMembership) return c.json({ error: "no_access" }, 403);
       const hidden = addressRefusal(cause);
       if (hidden !== null) return quiet(hidden);
+      // An open invitation of this address is there already (0066, invitation_one_open): nothing more, the same reply.
+      if ((cause as { code?: unknown } | null)?.code === "23505") return quiet("already_invited");
       const refusal = invitationRefusal(c, cause);
       if (refusal) return refusal;
       throw cause;
@@ -210,6 +215,11 @@ export function customerRoutes(platform: Platform, data: Data) {
     // The seats come before the address is looked at, so this refusal says nothing of who was typed.
     if ("full" in made.made) return noSeat(c, made.made.seats);
     if ("refused" in made.made) return quiet(made.made.refused);
+    // Held (0066): one of us, a guest or another Brain's member. It takes its seat like any other; no mail goes.
+    if (made.made.held) {
+      platform.log("sahip invitation held: no mail");
+      return same();
+    }
     later(
       c,
       sendInvitation(platform, {
@@ -220,6 +230,22 @@ export function customerRoutes(platform: Platform, data: Data) {
       }),
     );
     return same();
+  });
+
+  // C2.3: the Sahip's list of their Brain's people. A held invitation is a line like any other (data/door.ts).
+  api.get(doorPath("GET", "/people"), async (c) => {
+    const who = await customerOf(c, platform, data);
+    if (who === null) return c.json({ error: "not_signed_in" }, 401);
+    const theirs = createData(memberPool(platform.db, who.sessionId));
+    let found: Awaited<ReturnType<Data["peopleAsOwner"]>>;
+    try {
+      found = await theirs.peopleAsOwner(who.person.id, platform.clock.now());
+    } catch (cause) {
+      if (cause instanceof NoMembership) return c.json({ error: "no_access" }, 403);
+      throw cause;
+    }
+    if (found === null) return c.json({ error: "not_allowed" }, 403);
+    return c.json(brainPeopleReply.parse(peopleOut(found)));
   });
 
   // A signed-in customer's reads. Each session gets the service's routes built on its own data (memberPool), kept
