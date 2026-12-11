@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unstable_startWorker } from "wrangler";
 import { type FixedLength, type R2BucketBinding, r2Store } from "../src/platform/worker.js";
 import { rawKey, textKey } from "../src/storage-keys.js";
+import { COPY_CHECK_WANT, type CopyCheck } from "./support/copy-check.js";
 
 const BRAIN = "00000000-0000-4000-8000-00000000000a";
 const RECORD = "00000000-0000-4000-8000-0000000000b1";
@@ -213,6 +214,14 @@ describe("r2Store, on the local R2 that wrangler runs", () => {
       expect(got.kept).toBeNull();
     }
   });
+
+  // Plan 3, task U2.1: the copies' bucket passes the same check as the folder stand-in (test/copies-store.test.ts).
+  it("keeps a copy's packed files whole, gives them back and removes them, as the folder stand-in does", async () => {
+    const got = (await (
+      await worker.fetch("http://local/copies", { method: "POST" })
+    ).json()) as CopyCheck;
+    expect(got).toEqual(COPY_CHECK_WANT(got.key));
+  }, 60_000);
 
   it("refuses a key that is not plain", async () => {
     expect(await put("a/../b", TEXT, BYTES)).toEqual({

@@ -315,7 +315,23 @@ The prospect's page `/p/<token>` asks for the code, then shows the report, the M
 
 **A Brain's life (migration 0037).** `BrainCard.life` is `active`, `paused`, `archived` or `to_be_deleted`. **Contract list 7, line 16:** `BrainCard` gains `delete_after` (a day) and `delete_asked: { by: { id, name }, at }` (both optional) for a Brain whose life is `to_be_deleted`: the first day the hand erase may run (`brain.delete_after`) and the founder who asked for it and when (the Brain's newest `danger_request` of action `erase` not cancelled, read in that Brain). Null otherwise. No code moves a Brain to `to_be_deleted` yet, so both stay null until one does. A closed Brain (archived or to be deleted) is read only, and every write that names it answers `409 brain_archived`. `state` no longer takes `archived`: it says only what the Brain is (ours, target, prospect, customer, sector). The moves the database allows: active and paused both ways, active or paused to archived, archived to active, archived and to be deleted both ways. Our own Brain is only ever active or paused. No call moves a Brain to `to_be_deleted` yet (the danger zone, a later task).
 
-Destroy and Copy out stay out of v1.
+### A Brain's copies (plan 3, task U2.1; migration 0064)
+
+Founders only, and never a customer or "Onlar": neither path is in FACE. A copy is one folder in its own store (the
+bucket `hq-copies` on the Worker, binding `COPIES`; `COPIES_DIR` on a laptop), never beside the kept files: one gzip file
+of JSON lines per table of the Brain, and `cover.json` (Brain id, time, why, the last migration, rows per table, each
+file's size and SHA-256, the kept files' keys and fingerprints; the kept files themselves are never copied). One
+`brain_copy` row and one `danger_act` line `copy` (so one Geçmiş line), numbers only. Kept 35 days.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET copies` | `200 { copies: CopyLine[], store }`, newest first, at most 50, only those still kept. `CopyLine` is `{ id, made_at, why, made_by: { id, name } \| null, bytes, rows, kept_until }`. `store` is false when this service has no copy store | `403 not_allowed` (not a founder; checked first). `404` |
+| `POST copies` ("Şimdi yedek al") | `200 { copy: CopyLine }` with `why = hand` | `403 not_allowed` (not a founder; checked first). `404`. `503 copy_failed` (no copy store, or it failed: nothing is kept, no row, no line) |
+
+A danger act makes its copy first, the same way, with `why` its own act. A copy that fails answers `503 copy_failed`
+and the act does not start ("Yedek alınamadı; işlem başlamadı.").
+
+Destroy stays out of v1.
 
 ## Phase 5: contract PR 2 (migrations 0019 to 0023)
 

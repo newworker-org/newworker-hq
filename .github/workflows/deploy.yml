@@ -138,6 +138,10 @@ jobs:
             echo "The R2 bucket hq-files in the EU jurisdiction is not there, or the token cannot see it. Make it as docs/deploy.md step 8 says, and give the token Workers R2 Storage Edit (step 3), then run this again."
             exit 1
           }
+          pnpm exec wrangler r2 bucket info hq-copies --jurisdiction eu > /dev/null || {
+            echo "The R2 bucket hq-copies in the EU jurisdiction is not there, or the token cannot see it. Make it as docs/deploy.md step 8b says, then run this again."
+            exit 1
+          }
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

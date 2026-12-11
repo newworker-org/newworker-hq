@@ -172,6 +172,15 @@ export function storageDir(env: NodeJS.ProcessEnv): string {
   return isAbsolute(given) ? given : resolve(REPO, given);
 }
 
+/**
+ * COPIES_DIR, or .copies: the copy store on this machine (plan 3, task U2.1), the stand-in for the bucket hq-copies.
+ * A relative path is taken from the repository's root. Never the folder of kept files.
+ */
+export function copiesDir(env: NodeJS.ProcessEnv): string {
+  const given = env.COPIES_DIR?.trim() || "./.copies";
+  return isAbsolute(given) ? given : resolve(REPO, given);
+}
+
 const UPLOAD_ID = /^[0-9a-f]{32}$/;
 const ETAG = /^[0-9a-f]{64}$/;
 
@@ -338,6 +347,8 @@ export function nodePlatform(options: {
   pageFolder: string;
   /** The folder store (STORAGE_DIR). */
   storageFolder: string;
+  /** The copy store's folder (COPIES_DIR). Left out: no copy can be made. */
+  copiesFolder?: string;
   /** config/teams.yaml, read by the caller (readTeams in ../teams-file.ts). */
   teams?: Team[];
   /** config/packages.yaml's month_time_zone, read by the caller (readMonthZone in ../model/month-zone.ts). */
@@ -356,6 +367,7 @@ export function nodePlatform(options: {
     accessKeys: options.settings.access ? remoteAccessKeys(options.settings.access) : null,
     assets: folderAssets(options.pageFolder),
     files: folderStore(options.storageFolder),
+    ...(options.copiesFolder ? { copies: folderStore(options.copiesFolder) } : {}),
     neverLoad: readNeverLoad(),
     log,
     ...(options.teams ? { teams: options.teams } : {}),

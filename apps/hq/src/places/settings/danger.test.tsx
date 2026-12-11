@@ -13,7 +13,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../../test/fixtures.js";
 import { open, type Replies, signedIn } from "../../test/open.js";
-import { type Move, movesFor } from "./Danger.js";
+import { COPY_FAILED, copyText, type Move, movesFor } from "./Danger.js";
 
 const SLUG = "ornek-danismanlik";
 const brainOf = (life: BrainLife) =>
@@ -34,6 +34,7 @@ const replies = (life: BrainLife, role = "founder", more: Replies = {}): Replies
     200,
     { used_bytes: 0, allowance_bytes: 50_000_000_000, level: "ok" },
   ],
+  [`GET /api/brains/${SLUG}/copies`]: [200, { copies: [], store: true }],
   ...more,
 });
 const TO: Record<Move, BrainLife> = {
@@ -147,5 +148,96 @@ describe("Tehlike bölgesi", () => {
     open(`/brains/${SLUG}/settings`, replies("active", "guest"));
     await screen.findByRole("region", { name: "Paket ve para" });
     expect(screen.queryByRole("region", { name: "Tehlike bölgesi" })).toBeNull();
+  });
+});
+
+// Plan 3, task U2.1: the Kopyala level. Founders only; the copies still kept, and "Şimdi yedek al".
+const copy = (n: number, why: string, bytes: number) => ({
+  id: `00000000-0000-4000-8000-0000000000c${n}`,
+  made_at: `2026-12-0${n}T11:0${n}:00.000Z`,
+  why,
+  made_by: n === 3 ? null : { id: "00000000-0000-4000-8000-000000000091", name: "Örnek Kurucu" },
+  bytes,
+  rows: 120 * n,
+  kept_until: `2027-01-0${n}`,
+});
+
+describe("Kopyala", () => {
+  it("one copy is one line: when, why and size", () => {
+    const at = new Date("2026-12-01T11:05:00.000Z");
+    expect(copyText({ made_at: at.toISOString(), why: "flush", bytes: 3_200_000 })).toMatch(
+      /^01\.12\.2026 \d\d:05 · Boşalt öncesi · 3,2 MB$/,
+    );
+  });
+
+  it("a founder with no copy sees so, makes one now, and it is listed first", async () => {
+    const made = copy(4, "hand", 840_000);
+    const { user, calls } = open(
+      `/brains/${SLUG}/settings`,
+      replies("active", "founder", {
+        [`POST /api/brains/${SLUG}/copies`]: [200, { copy: made }],
+      }),
+    );
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    await user.click(within(zone).getByRole("button", { name: "Aç" }));
+    const level = await within(zone).findByRole("region", { name: "Kopyala" });
+    await within(level).findByText("Henüz yedek yok.");
+    await user.click(within(level).getByRole("button", { name: "Şimdi yedek al" }));
+    const list = await within(level).findByRole("list", { name: "Yedekler" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(list.textContent).toContain("Elle · 840 KB");
+    expect(calls.filter((c) => c.call.startsWith("POST")).map((c) => c.call)).toEqual([
+      `POST /api/brains/${SLUG}/copies`,
+    ]);
+  });
+
+  it("lists three copies, newest first, with who made each", async () => {
+    const three = [
+      copy(3, "sunday", 5_100_000_000),
+      copy(2, "flush", 3_200_000),
+      copy(1, "hand", 900),
+    ];
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      replies("archived", "founder", {
+        [`GET /api/brains/${SLUG}/copies`]: [200, { copies: three, store: true }],
+      }),
+    );
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    await user.click(within(zone).getByRole("button", { name: "Aç" }));
+    const list = await within(zone).findByRole("list", { name: "Yedekler" });
+    const rows = within(list)
+      .getAllByRole("listitem")
+      .map((r) => r.textContent);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain("Pazar yedeği · 5,1 GB");
+    expect(rows[0]).toContain("Gece işi");
+    expect(rows[1]).toContain("Boşalt öncesi · 3,2 MB");
+    expect(rows[2]).toContain("Elle · 900 B");
+    expect(rows[2]).toContain("Örnek Kurucu");
+  });
+
+  it("a copy that fails says so in one line, and nothing is listed", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      replies("active", "founder", {
+        [`POST /api/brains/${SLUG}/copies`]: [503, { error: "copy_failed" }],
+      }),
+    );
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    await user.click(within(zone).getByRole("button", { name: "Aç" }));
+    const level = await within(zone).findByRole("region", { name: "Kopyala" });
+    await user.click(within(level).getByRole("button", { name: "Şimdi yedek al" }));
+    expect((await within(level).findByRole("alert")).textContent).toBe(COPY_FAILED);
+    expect(within(level).queryByRole("list")).toBeNull();
+  });
+
+  it("an engineer sees no Kopyala, and nothing asks for the copies", async () => {
+    const { user, calls } = open(`/brains/${SLUG}/settings`, replies("active", "engineer"));
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    await user.click(within(zone).getByRole("button", { name: "Aç" }));
+    await within(zone).findByRole("button", { name: "Duraklat" });
+    expect(within(zone).queryByRole("region", { name: "Kopyala" })).toBeNull();
+    expect(calls.some((c) => c.call.endsWith("/copies"))).toBe(false);
   });
 });

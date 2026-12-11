@@ -43,6 +43,7 @@ import {
   CLAIM_WRONG_REASONS,
   CLASH_DECISIONS,
   CLASH_GROUP_STATES,
+  COPY_WHY,
   DANGER_ACT_ACTIONS,
   DANGER_ACTIONS,
   DANGER_SNAPSHOT_KEY_MAX,
@@ -1212,6 +1213,37 @@ export const dangerAct = z.object({
   keep_until: dateOnly,
 });
 
+// ---------- 0064. A Brain's copy (plan 3, task U2.1) ----------
+/** A key in the copy store: plain parts joined by "/", 1 to 500 letters (brain_copy.key). */
+export const COPY_KEY = /^[A-Za-z0-9._/-]{1,500}$/;
+
+/**
+ * One copy of one Brain: its folder in the copy store (never the store of kept files), why, who made it (empty: the
+ * night job), the rows per table and its size. `kept_until` is the database's: made_at's day (UTC) plus 35.
+ */
+export const brainCopy = z.object({
+  id: uuid,
+  brain_id: uuid,
+  made_at: timestamp,
+  why: z.enum(COPY_WHY),
+  made_by: uuid.nullable(),
+  key: text
+    .regex(COPY_KEY)
+    .refine((k) => !k.split("/").some((p) => p === "." || p === ".."), "plain parts"),
+  counts: dangerCounts,
+  bytes: bigint.pipe(z.number().nonnegative()),
+  kept_until: dateOnly,
+});
+
+/** An id erased from a Brain on purpose, kept apart from the copies so a restore never brings it back. Ids only. */
+export const erasedId = z.object({
+  id: bigint,
+  brain_id: uuid,
+  row_table: text.regex(/^[a-z_]{1,63}$/),
+  row_id: uuid,
+  erased_at: timestamp,
+});
+
 /**
  * 0057: one Geçmiş line for every act. Written once, never changed, and kept after the step logs are removed. An empty
  * brain_id is a house line. A step names its task and its number; no key points at the act's row, the task or the job.
@@ -1854,6 +1886,8 @@ export const tables = {
   package_lift: packageLift,
   danger_request: dangerRequest,
   danger_act: dangerAct,
+  brain_copy: brainCopy,
+  erased_id: erasedId,
   history_line: historyLine,
   member,
   look,
@@ -1878,6 +1912,7 @@ export type BrainSection = z.infer<typeof brainSection>;
 export type BrainRule = z.infer<typeof brainRule>;
 export type DangerRequest = z.infer<typeof dangerRequest>;
 export type DangerAct = z.infer<typeof dangerAct>;
+export type BrainCopy = z.infer<typeof brainCopy>;
 export type HistoryLine = z.infer<typeof historyLine>;
 export type Member = z.infer<typeof member>;
 export type Look = z.infer<typeof look>;
