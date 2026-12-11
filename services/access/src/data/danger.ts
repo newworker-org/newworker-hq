@@ -50,6 +50,8 @@ export type DangerRun = {
   wait?: (tx: Tx, brainId: string, waits: WaitDays | null) => Promise<number | null>;
   /** The word of its line in the log of danger acts, when it is not the action's own (erase: to_be_deleted). */
   logAs?: "to_be_deleted";
+  /** The act writes its own line in the log of danger acts (the door danger_clear does, so it runs once). */
+  logsItself?: true;
 };
 
 /**
@@ -105,8 +107,34 @@ const ERASE: DangerRun = {
   },
 };
 
-/** The acts that are built. S4.2 adds Boşalt and Yeniden kur. */
-export const DANGER_RUNS: Partial<Record<DangerAction, DangerRun>> = { erase: ERASE };
+/**
+ * Boşalt (plan 6, task S4.2): through the door danger_clear (migration 0067), which checks everything again under the
+ * Brain's lock, deletes the Brain's knowledge and keeps its shell, and writes the line in the log of danger acts. The
+ * kept files it answers are removed from the store after the commit. The copy made first holds the rows; it does not
+ * hold the files (data/copies.ts: their keys and fingerprints only).
+ */
+const FLUSH: DangerRun = {
+  from: ["active", "paused"],
+  logsItself: true,
+  run: async (tx, ctx) => {
+    const rows = await tx.query<{ file_keys: string[] }>(
+      "select file_keys from danger_clear($1::uuid)",
+      [ctx.requestId],
+    );
+    const keys = rows[0]?.file_keys ?? [];
+    return {
+      // Every file is tried; one that fails is left (the route logs it, ids only) and the rest still go.
+      after: async ({ files }) => {
+        let failed = 0;
+        for (const key of keys) await files.remove(key).catch(() => failed++);
+        if (failed > 0) throw new Error(`${failed} of ${keys.length} kept files were not removed.`);
+      },
+    };
+  },
+};
+
+/** The acts that are built. Yeniden kur comes next (S4.2, priced first). */
+export const DANGER_RUNS: Partial<Record<DangerAction, DangerRun>> = { flush: FLUSH, erase: ERASE };
 
 /** The Brain's name as it was typed is its name: the same letters, in Turkish case rules, spaces at the ends aside. */
 export function sameName(typed: string, name: string): boolean {
@@ -337,16 +365,17 @@ async function runNow(
         numbers,
         copy,
       });
-      await tx.query(
-        `insert into danger_act (brain_id, action, done_by, confirmed_by, counts) values ($1, $2, $3, $4, $5)`,
-        [
-          brain.id,
-          input.act.logAs ?? input.action,
-          input.askedBy,
-          input.confirmedBy,
-          JSON.stringify(numbers),
-        ],
-      );
+      if (!input.act.logsItself)
+        await tx.query(
+          `insert into danger_act (brain_id, action, done_by, confirmed_by, counts) values ($1, $2, $3, $4, $5)`,
+          [
+            brain.id,
+            input.act.logAs ?? input.action,
+            input.askedBy,
+            input.confirmedBy,
+            JSON.stringify(numbers),
+          ],
+        );
       const row = await requestOf(tx, brain.id, requestId);
       if (!row) throw new Error("The danger request is gone.");
       return { request: requestView(row), after: done?.after ?? null };
