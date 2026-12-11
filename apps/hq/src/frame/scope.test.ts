@@ -4,8 +4,22 @@ import { activeTab, type Scope, scopeSlug, tabsFor } from "./scope.js";
 
 const names = (scope: Scope, view: "our" | "their", built = BUILT) =>
   tabsFor(scope, view, built).map((t) => t.name);
-const off = { teams: false, rules: false, brainHistory: false, settings: false, measure: false };
-const all = { teams: true, rules: true, brainHistory: true, settings: true, measure: true };
+const off = {
+  teams: false,
+  railTeams: false,
+  rules: false,
+  brainHistory: false,
+  settings: false,
+  measure: false,
+};
+const all = {
+  teams: true,
+  railTeams: true,
+  rules: true,
+  brainHistory: true,
+  settings: true,
+  measure: true,
+};
 const brain = (kind: "customer" | "public" | "own"): Scope => ({
   type: "brain",
   slug: "ornek-x",
@@ -14,14 +28,15 @@ const brain = (kind: "customer" | "public" | "own"): Scope => ({
 const HQ: Scope = { type: "hq" };
 
 describe("the two levels: the tabs of the HQ and of a Brain", () => {
-  it("nothing more is built yet: the HQ has Bugün, Beyinler, Geçmiş; a Brain Bugün, Harita, Raporlar", () => {
-    expect(BUILT).toEqual(off);
+  it("built today: the HQ has Bugün, Beyinler, Geçmiş; a Brain Bugün, Harita, Raporlar, Ekipler", () => {
+    expect(BUILT).toEqual({ ...off, teams: true });
     expect(names(HQ, "our")).toEqual(["Bugün", "Beyinler", "Geçmiş"]);
     expect(tabsFor(HQ, "our").map((t) => t.to)).toEqual(["/today", "/brains", "/live"]);
     for (const kind of ["own", "customer", "public"] as const) {
-      expect(names(brain(kind), "our")).toEqual(["Bugün", "Harita", "Raporlar"]);
+      expect(names(brain(kind), "our")).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
     }
-    expect(names(brain("customer"), "their")).toEqual(["Bugün", "Beyin"]);
+    expect(names(brain("customer"), "their")).toEqual(["Bugün", "Beyin", "Ekipler"]);
+    expect(names(brain("customer"), "their", off)).toEqual(["Bugün", "Beyin"]);
   });
 
   it("with every place built: Ölçüm at the HQ; Ekipler, Geçmiş, Kurallar, Ayarlar in a Brain", () => {
@@ -64,13 +79,14 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
       "/brains/ornek-x/today",
       "/brains/ornek-x",
       "/brains/ornek-x/reports",
+      "/brains/ornek-x/teams",
     ]);
     expect(tabsFor(brain("customer"), "their")[0]?.to).toBe("/brains/ornek-x/today");
   });
 
   it("the Onlar view is a customer's only: our own and a public Brain keep their tabs", () => {
-    expect(names(brain("own"), "their")).toEqual(["Bugün", "Harita", "Raporlar"]);
-    expect(names(brain("public"), "their")).toEqual(["Bugün", "Harita", "Raporlar"]);
+    expect(names(brain("own"), "their")).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
+    expect(names(brain("public"), "their")).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
   });
 
   it("the line: Harita on the Map, Raporlar on any report, Beyinler on Ask", () => {

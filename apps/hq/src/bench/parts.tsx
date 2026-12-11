@@ -4,7 +4,7 @@
 
 import { type ReactNode, useState } from "react";
 import { Button, type ButtonKind, type Size } from "../ui/parts/Button.js";
-import { BrainCard, cardGrid, ReportCard, WaitingCard } from "../ui/parts/Card.js";
+import { BrainCard, cardGrid, ReportCard, TeamCard, WaitingCard } from "../ui/parts/Card.js";
 import { Chip, Count } from "../ui/parts/Chip.js";
 import { CommandBar, CommandPanel } from "../ui/parts/CommandBar.js";
 import { Dialog, DialogBody, Scrim } from "../ui/parts/Dialog.js";
@@ -583,6 +583,28 @@ export const PARTS: PartDef[] = [
     states: ["rest", "hover", "pressed", "focus", "loading", "new"],
     press: (_kind, state) => state === "rest",
     draw: (kind, state) => <ReportSample kind={kind} state={state} />,
+  },
+  {
+    id: "card.team",
+    name: "Kart · Ekip",
+    kinds: [
+      ["working", "Çalışıyor"],
+      ["idle", "Boşta"],
+      ["person", "Sizi bekliyor"],
+      ["visitor", "Ziyaretçi"],
+    ],
+    states: ["rest", "loading"],
+    draw: (kind, state) => (
+      <TeamCard
+        team={{
+          mark: kind === "visitor" ? "AR" : "TE",
+          name: kind === "visitor" ? "Araştırma" : "Örnek Teklif ekibi",
+          state: kind === "visitor" ? "idle" : (kind as "working" | "idle" | "person"),
+        }}
+        visitor={kind === "visitor"}
+        force={asState(state)}
+      />
+    ),
   },
   {
     id: "card.waiting",
