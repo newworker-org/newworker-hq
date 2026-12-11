@@ -8,7 +8,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
-import { clashGroupQuery } from "../api/queries.js";
+import { clashGroupQuery, jobsQuery } from "../api/queries.js";
 import { ClashWindow } from "../sheets/ClashWindow.js";
 import { SourceWindow } from "../sheets/SourceSheet.js";
 import { type PanelKind, usePanel } from "../shell/panel.js";
@@ -312,10 +312,7 @@ function Cards() {
   };
 
   return (
-    <div
-      data-middle=""
-      className="mx-auto grid w-full max-w-[1680px] gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter"
-    >
+    <div data-middle="" className="grid w-full gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter">
       <div className="grid gap-2">
         <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">Bugün</H1>
         {read.data && (
@@ -329,6 +326,7 @@ function Cards() {
           {notice}
         </p>
       </div>
+      <Notices />
       {read.isError && !read.data ? (
         <Failed
           what="Liste okunamadı."
@@ -338,20 +336,22 @@ function Cards() {
       ) : !read.data ? (
         <Loading />
       ) : cards.length === 0 ? null : (
-        <div className="grid gap-gutter">
+        // The reasons stand side by side and wrap: a wide screen holds more cards in a row, each the
+        // same width (the working page's rule), and no reason is left alone in a narrow column.
+        <div className="flex flex-wrap items-start gap-gutter">
           {sections.map((section) => (
             <section
               key={section.reason}
               data-reason={section.reason}
               aria-labelledby={`neden-${section.reason}`}
-              className="grid gap-3"
+              className="grid min-w-0 gap-3"
             >
               <h2 id={`neden-${section.reason}`} className="lbl text-grey-5">
                 {REASON_TITLE[section.reason]}
               </h2>
               <ul
                 aria-label={`${W.list}: ${REASON_TITLE[section.reason]}`}
-                className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-gutter"
+                className="flex flex-wrap gap-gutter *:w-[320px] *:max-w-full"
               >
                 {section.cards.map((c) =>
                   c.type === "line" ? (
@@ -375,7 +375,7 @@ function Cards() {
             </section>
           ))}
           {(rest > 0 || more) && (
-            <div>
+            <div className="basis-full">
               <Link to="/today" search={{ hepsi: 1 }} className={button()}>
                 {more
                   ? `${rest.toLocaleString("tr-TR")}+ daha`
@@ -386,6 +386,37 @@ function Cards() {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The notices above the cards: an open drop with files that could not be read, one line per drop,
+ * from the jobs read (GET /api/jobs). A press opens the job. Nothing shows while none has a problem.
+ */
+function Notices() {
+  const jobs = useQuery(jobsQuery).data?.jobs ?? [];
+  const bad = jobs.filter((j) => j.ended_at === null && (j.upload?.problems ?? 0) > 0);
+  if (bad.length === 0) return null;
+  return (
+    <ul aria-label="Uyarılar" className="grid gap-2">
+      {bad.map((j) => (
+        <li key={j.id}>
+          <Link
+            to="/jobs/$id"
+            params={{ id: j.id }}
+            className="flex min-h-10 w-fit max-w-full items-center gap-3 border border-grey-3 px-3 hover:border-grey-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
+          >
+            <i aria-hidden="true" className="block size-square flex-none bg-risk" />
+            <span className="min-w-0 truncate">
+              {j.brain ? `${j.brain.name} · ` : ""}
+              <span className="num">{(j.upload?.problems ?? 0).toLocaleString("tr-TR")}</span> dosya
+              okunamıyor
+            </span>
+            <span className="flex-none text-grey-5 underline">Aç</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 
