@@ -6,14 +6,13 @@
 //   brains/<brain id>/<copy id>/cover.json         the cover sheet: Brain, time, why, the database's shape, the rows per
 //                                                 table, each file with its size and SHA-256, and the kept files the
 //                                                 Brain points at (their keys and fingerprints; never the files again)
-// and one row in brain_copy, written in the same piece of work as the reading. The piece of work is at "read committed"
-// (data.md: the data modules never use another level), so each table is read as it is when its turn comes, not all at
-// one instant: the worker loop may add rows meanwhile. So the tables are read children first, each before the tables
-// it points at (copyOrder): a row added after its table was read is simply not in the copy, and every row that is in
-// the copy finds the rows it points at, which were read later. Two things can still break that: a delete during the
-// copy, and the few tables whose references go round in a circle (a record and its change set, for one). So the copy
-// is close to one moment, not exactly one, and the restore (U2.2) must accept a row whose target is missing. Columns
-// the database builds itself (generated) are left out.
+// and one row in brain_copy. The reading is one moment: it runs in its own piece of work, read only, at "repeatable
+// read" (COPY_MOMENT), so every table is read as it was when the first one was, whatever the worker loop writes
+// meanwhile. That is the one exception to data.md's "Levels" (read committed everywhere): it writes nothing, and it
+// runs as hq_app, never as a share link's account, so neither of the two reasons there applies. test/sql-forms.test.ts
+// lets that one statement through in this file only. The row and the log line are written after, in a second piece of
+// work at read committed. The tables are still read children first (copyOrder), which costs nothing. Columns the
+// database builds itself (generated) are left out.
 // A copy that fails leaves no row, and the files it wrote are removed (best effort; the
 // bucket's lock may keep a written file for its 35 days, which is harmless: no row points at it).
 //
@@ -106,6 +105,9 @@ export const NOT_FILE_KEYS = [
   "report.scope_key",
   "thing.type_key",
 ] as const;
+
+/** The first statement of the copy's reading: one moment, and nothing written (see the head of this file). */
+export const COPY_MOMENT = "set transaction isolation level repeatable read, read only";
 
 /** The cover sheet's own name inside a copy's folder. */
 export const COVER = "cover.json";
@@ -354,8 +356,10 @@ export async function makeCopy(
     await store.put(at, streamOf(body), body.byteLength);
   };
   try {
-    return await work(pool, (tx) =>
-      inBrain(tx, input.brainId, async () => {
+    // One moment, read only: the tables, the files and the cover.
+    const read = await work(pool, async (tx) => {
+      await tx.query(COPY_MOMENT);
+      return inBrain(tx, input.brainId, async () => {
         const head = await tx.query<{ made_at: Date; shape: string | null; brain: string | null }>(
           `select now() as made_at,
                   (select max(name) from public.schema_migrations) as shape,
@@ -426,18 +430,42 @@ export async function makeCopy(
         const coverBytes = new TextEncoder().encode(`${JSON.stringify(cover, null, 1)}\n`);
         await put(COVER, coverBytes);
         const bytes = files.reduce((n, f) => n + f.bytes, coverBytes.byteLength);
-        await tx.query(
+        return { bytes, files: files.length, counts };
+      });
+    });
+    // Then the row and the line, at read committed. made_at is the row's own: kept_until is worked out from it.
+    return await work(pool, (tx) =>
+      inBrain(tx, input.brainId, async () => {
+        const row = await tx.query<{ made_at: Date }>(
           `insert into brain_copy (id, brain_id, why, made_by, key, counts, bytes)
-           values ($1, $2, $3, $4, $5, $6, $7)`,
-          [copyId, input.brainId, input.why, input.personId, key, JSON.stringify(counts), bytes],
+           values ($1, $2, $3, $4, $5, $6, $7) returning made_at`,
+          [
+            copyId,
+            input.brainId,
+            input.why,
+            input.personId,
+            key,
+            JSON.stringify(read.counts),
+            read.bytes,
+          ],
         );
         if (input.personId !== null) {
           await tx.query(
             `insert into danger_act (brain_id, action, done_by, counts) values ($1, 'copy', $2, $3)`,
-            [input.brainId, input.personId, JSON.stringify({ tables: files.length, bytes })],
+            [
+              input.brainId,
+              input.personId,
+              JSON.stringify({ tables: read.files, bytes: read.bytes }),
+            ],
           );
         }
-        return { id: copyId, key, made_at: first.made_at, bytes, counts };
+        return {
+          id: copyId,
+          key,
+          made_at: row[0]?.made_at as Date,
+          bytes: read.bytes,
+          counts: read.counts,
+        };
       }),
     );
   } catch (cause) {
