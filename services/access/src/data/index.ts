@@ -141,6 +141,7 @@ import {
   readTaskTrace,
   retryJob,
   stuckJobs,
+  teamJobsAll,
   teamJobsOfBrain,
   waitForPerson,
 } from "./jobs.js";
@@ -280,6 +281,7 @@ import {
   roundSpend,
   stopRoundQueued,
 } from "./rounds.js";
+import { ownRules, resetOwnRule, setOwnRule } from "./rules.js";
 import {
   lastRunName,
   openRun,
@@ -980,6 +982,15 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The storage in force: the open package's, or STORAGE_ALLOWANCE_BYTES (data/package.ts). */
     storageAllowance: (brainId: string) => work(pool, (tx) => storageAllowance(tx, brainId)),
 
+    // ---------- a Brain's own rules, where it differs from Kurallar (migration 0058) ----------
+    ownRules: (brainId: string) => work(pool, (tx) => ownRules(tx, brainId)),
+    /** One own value set; one audit line with both values. */
+    setOwnRule: (brainId: string, personId: string, key: string, value: number | string) =>
+      work(pool, (tx) => setOwnRule(tx, brainId, personId, key, value)),
+    /** One own value taken back to the house's. False when the Brain had none. */
+    resetOwnRule: (brainId: string, personId: string, key: string) =>
+      work(pool, (tx) => resetOwnRule(tx, brainId, personId, key)),
+
     // ---------- a Brain's package and its lifts (migration 0038) ----------
     /** GET package: the open package, the storage in force, this UTC month and its lifts. */
     packageNow: (brainId: string, now: Date, zone?: string) =>
@@ -1115,6 +1126,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           if (!brain || !team.has({ slug: brain.slug, kind: brain.kind })) return null;
           return teamJobsOfBrain(tx, brain.id, team.workers, page);
         }),
+      /** Contract list 7, line 9: one team's jobs in every Brain the team has, newest first. */
+      ofTeamAll: (
+        workers: string[],
+        brains: Parameters<typeof teamJobsAll>[2],
+        page: { before: string | null; beforeId: string | null; limit: number },
+      ) => work(pool, (tx) => teamJobsAll(tx, workers, brains, page)),
       /** GET /api/tasks/:id: one task and its log lines. Null: no such task. */
       trace: (id: string) => work(pool, (tx) => readTaskTrace(tx, id)),
       /** The loop's sweep of waits that ran out. */
