@@ -67,12 +67,16 @@ describe("scrub", () => {
     text: string;
     spans: { kind: string; start: number; end: number }[];
   };
-  const samples = JSON.parse(
-    readFileSync(
-      join(import.meta.dirname, "..", "..", "..", "eval", "pii", "samples.ornek.json"),
-      "utf8",
-    ),
-  ) as Sample[];
+  // The "Örnek id:" samples are about the model's mask leaving UUIDs alone. The guest-page scrub
+  // does not make that exception: it masks whatever any finder marks, so it fails closed.
+  const samples = (
+    JSON.parse(
+      readFileSync(
+        join(import.meta.dirname, "..", "..", "..", "eval", "pii", "samples.ornek.json"),
+        "utf8",
+      ),
+    ) as Sample[]
+  ).filter((s) => !s.note.startsWith("Örnek id:"));
 
   it("masks every kind the checked list holds", () => {
     const kinds = new Set(samples.flatMap((s) => s.spans.map((p) => p.kind)));
