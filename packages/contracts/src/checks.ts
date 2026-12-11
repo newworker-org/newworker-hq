@@ -265,6 +265,14 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   ],
   // 0052. a removal names who removed and when, both or neither
   member: ["CHECK (((removed_at IS NULL) = (removed_by IS NULL)))"],
+  // 0056. mirrored by look in tables.ts; a line is one hour: it starts on the hour and its newest read is in it
+  look: [
+    "CHECK (((char_length(by_name) >= 1) AND (char_length(by_name) <= 200)))",
+    "CHECK (((char_length(what) >= 1) AND (char_length(what) <= 300)))",
+    "CHECK (((last_at >= at) AND (last_at < (at + '01:00:00'::interval))))",
+    "CHECK ((at = date_trunc('hour'::text, at)))",
+    "CHECK ((n >= 1))",
+  ],
   // 0006. mirrored by examMarkProblems(): a mark names who gave it and when
   exam_mark: [
     "CHECK ((((marked_by IS NULL) = (marked_at IS NULL)) AND ((mark IS NULL) OR (marked_by IS NOT NULL))))",

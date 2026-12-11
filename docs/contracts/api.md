@@ -504,7 +504,7 @@ Not built yet: the money wrapper does not read the package's month, per-team all
 For Sahip and Üye no answer carries USD, an area marked `us_only` (H and F), a phase, our reports on them or exam answers. The service holds this, not the screen (`services/access/src/auth/face.ts`).
 
 - **Who is answered as a customer:** a person with role `customer` (their door is C2; their Brain and role come from `member`, never from the address), and one of us who sends `x-hq-view: owner` or `x-hq-view: member` ("Onlar"). Any other value of the header: `400 bad_request`. Onlar gets the same bytes a real customer of that role gets.
-- **An allow list, closed by default.** A customer reads only: `GET /me` (with `own_brain` null), and in their Brain `GET /brains/:slug`, `/map`, `/map/things/:id/facts`, `/things/:id`, `/things/:id/claims`, `/claims/:id`, `/records/:id`, `/records/:id/pages`, `/teams`, `/teams/:key/jobs`, `/package`, `/rules`; and `GET /rules`. Every other call, and every write, answers `403 not_allowed`. Another Brain's slug answers `404 not_found`.
+- **An allow list, closed by default.** A customer reads only: `GET /me` (with `own_brain` null), and in their Brain `GET /brains/:slug`, `/map`, `/map/things/:id/facts`, `/things/:id`, `/things/:id/claims`, `/claims/:id`, `/records/:id`, `/records/:id/pages`, `/teams`, `/teams/:key/jobs`, `/package`, `/rules`, and for Sahip only `/looks`; and `GET /rules`. Every other call, and every write, answers `403 not_allowed`. Another Brain's slug answers `404 not_found`.
 - **What each answer leaves out:** the areas marked `us_only`, the things and facts in them, the ties and holes that reach them, and the questions of those areas. The reads themselves leave them out, so every count, rank and page cursor is of what they see (the card's `claims`, `gaps`, `holes` and `updated_at` too). Also: the phase (`null`); the card's `next_step`, `health`, `waiting` and `hold_level3`; the Brain's `summary` (`null`); the thing sheet's `report` (`null`); the fact sheet's `mine`; the Map facts' `waiting` and `clash` flags; a job's `result` (`null`); the package's `paper` (`null`) and its lifts (none); every money field (`null`, as for any role that does not see money).
 - **Sources:** a source we made (`crawl`, `typed`, `lookup`) and a source that feeds a fact of an area only we see are not theirs to open. A fact's `source` that names one is `null`.
 - A thing, a fact or a source only we see answers `404 not_found`, as one that is not there.
@@ -521,6 +521,10 @@ The rules a Brain works under, in plain Turkish, in five blocks: `saklama` (what
 | `GET brains/:slug/rules` | anyone signed in | One Brain: its own wait, its package's limits (money null for a role that does not see money). `?gorunum=onlar` gives what the customer's person reads; a customer's person always gets that |
 
 The shape is `rulesReply` in `packages/contracts`. A line is one sentence of at most 90 characters, with a key, `live` (false: ruled, not yet built) and `own` (who changed it for this Brain, and when; null until the Brain's own table lands). The customer's read (`view: "theirs"`) has no `sinirlar`, no money and no model name. `503 rules_not_loaded` when the service started without the house values.
+
+## Our looks (contract list 1, line 35; migration 0056; task C1.3)
+
+- `GET /api/brains/:slug/looks` → `looksReply`: at most 200 lines, newest first: `{ at, last_at, by, what, n }`. For us, and for the Brain's Sahip (`x-hq-view: owner` too). Üye: `403 not_allowed`. data.md, "Our looks", says which reads write a line. A read of ours whose line cannot be written answers `500 look_not_written` instead of what it read.
 
 ## Later phases
 
