@@ -180,14 +180,13 @@ describe("Bir tur daha", () => {
       screen.getByText("Yeni tur açık sorulardan başlar; okunmuş sayfalar yeniden okunmaz."),
     ).toBeTruthy();
     expect(screen.getByRole("radio", { name: /Derin/ })).toHaveProperty("checked", true);
-    expect(screen.getByRole("checkbox", { name: "Sunum da hazırlansın" })).toHaveProperty(
-      "checked",
-      true,
-    );
+    expect(
+      screen.getByRole("button", { name: "Sunum da hazırlansın" }).getAttribute("aria-pressed"),
+    ).toBe("true");
     await user.click(screen.getByRole("button", { name: "Bir tur daha" }));
     await waitFor(() =>
       expect(calls.filter((c) => c.call === RESEARCH).map((c) => c.body)).toEqual([
-        { depth: "deep", make_deck: true },
+        { depth: "deep", make_deck: true, only: sample.planKeys("deep") },
       ]),
     );
   });
@@ -233,7 +232,7 @@ describe("Bir tur daha", () => {
     await user.click(await screen.findByRole("button", { name: "Bir tur daha" }));
     await waitFor(() =>
       expect(calls.filter((c) => c.call === RESEARCH).map((c) => c.body)).toEqual([
-        { depth: "standard" },
+        { depth: "standard", only: sample.planKeys("standard") },
       ]),
     );
   });

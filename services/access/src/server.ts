@@ -16,6 +16,7 @@ import { readSerperKey, readWebSearchConfig } from "./search/config.js";
 import { readModelSettings, readSettings, SettingsError } from "./settings.js";
 import { readStuckMinutes, readTeams } from "./teams-file.js";
 import { askRunnerFromEnv } from "./work/ask-runner.js";
+import { readResearchConfig } from "./work/research-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
 
@@ -57,6 +58,9 @@ const platform = nodePlatform({
   monthZone: readMonthZone(),
   stuckMinutes: readStuckMinutes(),
 });
+
+// The plan line (task R3.2): how many questions each depth asks, from config/research.yaml.
+platform.research = readResearchConfig();
 
 // "Bu mu?" (task R3.1): config/identity.yaml, and its one search when HQ_SERPER_KEY is set here.
 {

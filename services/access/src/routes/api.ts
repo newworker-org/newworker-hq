@@ -49,7 +49,9 @@ import {
   pickBody,
   pickReply,
   REASON_CODES,
+  RESEARCH_DEPTHS,
   researchBody,
+  researchPlanReply,
   researchReply,
   seenBody,
   seenReply,
@@ -195,6 +197,9 @@ function liveStepOf(row: LiveRow) {
     reason: row.reason,
   };
 }
+
+/** The plan line lists at most this many questions (the contract's cap). */
+const PLAN_QUESTIONS_MAX = 100;
 
 export function apiRoutes(platform: Platform, data: Data) {
   const api = new Hono<SignedIn>();
@@ -1193,6 +1198,32 @@ export function apiRoutes(platform: Platform, data: Data) {
   });
 
   // The Brain's newest rounds. The counts are the newest "checked" step's: nothing is counted here.
+  // R3.2, the plan line: each depth's questions and cap (config/research.yaml, the budget rows run:<depth>), and the
+  // questions a round would take, in its order. ?brain=<slug> for a Brain; none for a company not made yet.
+  api.get("/research/plan", async (c) => {
+    const config = platform.research;
+    if (!config) return c.json({ error: "research_down" }, 503);
+    const given = c.req.query("brain");
+    if (given !== undefined && !slugShape.safeParse(given).success) return notFound(c);
+    const most = Math.max(...RESEARCH_DEPTHS.map((d) => config.depths[d].questions));
+    const read = await data.researchPlan(given ?? null, {
+      limit: Math.min(most, PLAN_QUESTIONS_MAX),
+      gapMaxLevel: config.gapMaxLevel,
+    });
+    if (read === null) return notFound(c);
+    const depth = (d: (typeof RESEARCH_DEPTHS)[number]) => ({
+      questions: config.depths[d].questions,
+      passes: config.depths[d].passes,
+      cap_usd: Number(read.caps[d]),
+    });
+    return c.json(
+      researchPlanReply.parse({
+        depths: { light: depth("light"), standard: depth("standard"), deep: depth("deep") },
+        questions: read.questions,
+      }),
+    );
+  });
+
   api.get("/brains/:slug/research", async (c) => {
     const slug = slugOf(c);
     const rounds = slug === null ? null : await data.listRounds(slug);
