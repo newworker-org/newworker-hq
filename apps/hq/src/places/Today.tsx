@@ -120,7 +120,11 @@ export function LineCard({
   const slug = line.brain?.slug ?? null;
   const clash = line.kind === "clash" && line.points_at?.type === "claim" && slug !== null;
   return (
-    <li data-card={line.id} className={cardLook(leaving)}>
+    <li
+      data-card={line.id}
+      // A3.2: a team's gate carries its draft before and after, side by side: it spans two cards and their gutter.
+      className={`${cardLook(leaving)} ${line.gate ? "w-[calc(640px+var(--spacing-gutter))]!" : ""}`}
+    >
       <Head line={line} quiet={holding} />
       <Sentence line={line} />
       {holding && middle === null ? (

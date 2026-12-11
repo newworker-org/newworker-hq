@@ -51,6 +51,18 @@ export const REASON_WORD: Record<RejectReason, string> = {
   not_needed: "Gereksiz",
 };
 
+/**
+ * A3.2: the same five reasons on a team's gate, said of a piece of work (a meeting's summary, a draft) and not of one
+ * fact. The codes are the contract's (REJECT_REASONS); a team case keeps the code.
+ */
+export const GATE_REASON_WORD: Record<RejectReason, string> = {
+  misread: "Yanlış okundu",
+  outdated: "Eskimiş",
+  wrong_thing: "Yanlış kişi ya da konu",
+  keep_private: "Gizli kalmalı",
+  not_needed: "Gerek yok",
+};
+
 /** The choice of the list. "other" is every kind that has no chip of its own. */
 export const KIND_FILTERS = ["all", "clash", "approve", "score", "other"] as const;
 export type KindFilter = (typeof KIND_FILTERS)[number];
