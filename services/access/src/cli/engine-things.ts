@@ -5,6 +5,9 @@
 //                                                    person to read. Remove a group or a line to leave it out.
 // pnpm engine:things <brain> --report <file.md>      the same, and the count and the list written to <file.md> as
 //                                                    a page a person reads before saying yes. Nothing is merged.
+// pnpm engine:things <brain> --numbers               the count and the size of the merge list as numbers only: no
+//                                                    thing's name or kind. For a public log (the deploy workflow:
+//                                                    the repository is public, so its run logs are too).
 // pnpm engine:things <brain> --apply <file> --by <e-mail>
 //                                                    a person's yes: merges every pair left in <file>, as a person
 //                                                    merges an "Aynı mı?" card. Each merge is undone exactly by "Geri
@@ -45,8 +48,10 @@ export async function engineThings(
     return at < 0 ? undefined : (args[at + 1] ?? "");
   };
   const known = new Set(["--list", "--apply", "--by", "--report"]);
+  const numbers = args.slice(1).includes("--numbers");
   const odd = args
     .slice(1)
+    .filter((a) => a !== "--numbers")
     .filter((a, i, all) => (a.startsWith("--") ? !known.has(a) : !known.has(all[i - 1] ?? "")));
   const list = flag("--list");
   const report = flag("--report");
@@ -63,8 +68,15 @@ export async function engineThings(
     bad(report)
   ) {
     say(
-      "Use: pnpm engine:things <brain> [--list <file>] [--report <file.md>] [--apply <file> --by <e-mail>]",
+      "Use: pnpm engine:things <brain> [--list <file>] [--report <file.md>] [--numbers] [--apply <file> --by <e-mail>]",
     );
+    return 2;
+  }
+  if (
+    numbers &&
+    (list !== undefined || report !== undefined || apply !== undefined || by !== undefined)
+  ) {
+    say("--numbers goes alone: it prints numbers only, writes nothing and merges nothing.");
     return 2;
   }
   if (apply !== undefined && (by === undefined || list !== undefined || report !== undefined)) {
@@ -135,6 +147,21 @@ export async function engineThings(
     const input = await data.readForCount(brain);
     const line = readThingsConfig().subgroupAt(which);
     const c = countThings(input, line);
+    if (numbers) {
+      // Numbers only, every line fixed text: no name, kind or other text read from the Brain.
+      const groups = mergeList(input);
+      say(`The subgroup line: ${line} signs (config/things.yaml).`);
+      say(`Things (not merged): ${c.things}`);
+      say(`  subgroups (a ball): ${c.subgroups}`);
+      say(`  candidates (no ball yet): ${c.candidates}`);
+      say(`  with one sign: ${c.oneSign}`);
+      say(`  named as a source's title: ${c.titles.length}`);
+      say(`  named as the Brain itself: ${c.ownBalls.length}`);
+      say(
+        `Merge list: ${groups.length} groups, ${groups.reduce((n, g) => n + g.into.length, 0)} merges. Nothing was merged. The names: pnpm engine:things ${which} --report <file.md>, on a machine of ours.`,
+      );
+      return 0;
+    }
     say(`Brain "${input.own}". The subgroup line: ${line} signs (config/things.yaml).`);
     say(`Things (not merged): ${c.things}`);
     say(`  subgroups (a ball): ${c.subgroups}`);

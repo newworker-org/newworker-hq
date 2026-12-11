@@ -269,11 +269,9 @@ jobs:
           folder="$(mktemp -d)"
           trap 'rm -rf "$folder"' EXIT
           secrets=()
-          if [ -n "$MAIL_API_KEY$MAIL_FROM" ]; then
-            # Only the names GitHub has a value for go in the file (one left out stays as it is in Cloudflare).
-            node -e 'const s={};for(const n of ["MAIL_API_KEY","MAIL_FROM"]){const v=(process.env[n]||"").trim();if(v)s[n]=v}require("node:fs").writeFileSync(process.argv[1], JSON.stringify(s), { mode: 0o600, flag: "wx" })' "$folder/secrets.json"
-            secrets=(--secrets-file "$folder/secrets.json")
-          fi
+          # Writes only the names GitHub has a value for, and no file when there are none.
+          (cd ../.. && pnpm exec tsx scripts/deploy.ts worker-secrets "$folder/secrets.json")
+          if [ -f "$folder/secrets.json" ]; then secrets=(--secrets-file "$folder/secrets.json"); fi
           env -u MAIL_API_KEY -u MAIL_FROM pnpm exec wrangler deploy --config wrangler.deploy.jsonc --env staging "${secrets[@]}"
         env:
           # The mail sender (task C2.1). Optional: without them the Worker holds every mail.

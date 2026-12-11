@@ -11,7 +11,7 @@ import {
   newBrainReply,
 } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FakeMail } from "../../src/mail/index.js";
+import { FakeMail, MailHeld } from "../../src/mail/index.js";
 import type { Mail } from "../../src/mail/types.js";
 import { readSettings } from "../../src/settings.js";
 import { devSettings, TestClock } from "../support/platform.js";
@@ -155,7 +155,7 @@ describe("an invitation", () => {
   it("tells the inviter plainly when the mail did not go out", async () => {
     const failing: Mail = {
       send: async () => {
-        throw Object.assign(new Error("held"), { name: "MailHeld" });
+        throw new MailHeld("no key");
       },
     };
     const noMail = harness(devSettings(founderEmail), {

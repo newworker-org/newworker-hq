@@ -84,6 +84,17 @@ describe("pnpm engine:things (T8-5)", () => {
     expect(count.text).toContain("Nothing was merged.");
     expect(await mergedInto(two)).toBeNull();
 
+    // --numbers (the deploy's public log): the same numbers, and no name or kind read from the Brain.
+    const numbers = await run([b.slug, "--numbers"]);
+    expect(numbers.status).toBe(0);
+    expect(numbers.text).toContain("subgroups (a ball): 3");
+    expect(numbers.text).toContain("named as the Brain itself: 3");
+    expect(numbers.text).toContain("Merge list: 1 groups, 2 merges. Nothing was merged.");
+    expect(numbers.text).not.toMatch(/Örnek|ÖRNEK|company|product/);
+    for (const other of ["--report", "--list", "--apply"])
+      expect((await run([b.slug, "--numbers", other, "x"])).status).toBe(2);
+    expect(await mergedInto(two)).toBeNull();
+
     const dir = mkdtempSync(join(tmpdir(), "things-"));
     const page = join(dir, "list.md");
     expect((await run([b.slug, "--report", page])).status).toBe(0);

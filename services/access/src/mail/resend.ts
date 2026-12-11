@@ -11,7 +11,14 @@ export class MailError extends Error {
   override name = "MailError";
 }
 
-export function resendMail(key: string, from: string, fetcher: typeof fetch = fetch): Mail {
+export const MAIL_TIMEOUT_MS = 10_000;
+
+export function resendMail(
+  key: string,
+  from: string,
+  fetcher: typeof fetch = fetch,
+  timeoutMs = MAIL_TIMEOUT_MS,
+): Mail {
   return {
     async send(to, subject, text) {
       let res: Response;
@@ -20,13 +27,22 @@ export function resendMail(key: string, from: string, fetcher: typeof fetch = fe
           method: "POST",
           headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
           body: JSON.stringify({ from, to: [to], subject, text }),
+          signal: AbortSignal.timeout(timeoutMs),
         });
-      } catch {
-        // The cause may carry the request; say only that the call failed.
-        throw new MailError("The mail service could not be reached.");
+      } catch (cause) {
+        // The cause may carry the request; say only what happened.
+        const timedOut = cause instanceof Error && cause.name === "TimeoutError";
+        throw new MailError(
+          timedOut
+            ? `The mail service did not answer in ${timeoutMs / 1000} seconds.`
+            : "The mail service could not be reached.",
+        );
       }
+      // Never read the answer: it can echo the address. But always let go of it, or a Worker keeps the
+      // connection open (it has few).
+      await res.body?.cancel().catch(() => undefined);
       if (!res.ok) {
-        // Never the key, never the answer's body (it can echo the address).
+        // Never the key, never the answer's body.
         throw new MailError(`The mail service refused the mail: status ${res.status}.`);
       }
     },

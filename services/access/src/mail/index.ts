@@ -4,14 +4,14 @@ import { resendMail } from "./resend.js";
 import type { Mail } from "./types.js";
 
 export { codeMail } from "./code.js";
-export { FakeMail, heldMail } from "./fake.js";
+export { FakeMail, heldMail, MailHeld } from "./fake.js";
 export { invitationMail } from "./invitation.js";
 export { MailError, resendMail } from "./resend.js";
 export type { Mail } from "./types.js";
 
 /**
  * The rule: with a key and a sending address, the real sender. Without either, a sender that
- * sends nothing and logs "mail held: <why>", never an address or a text. The service starts
+ * sends nothing, throws MailHeld and logs "mail held: <why>", never an address or a text. The service starts
  * either way.
  */
 export function mailFromSettings(
