@@ -25,3 +25,18 @@ note_max_chars: 4000
 # lists: lists taken from the site's first page; pages: pages read for all of them, the first page included;
 # waves: rounds of queueing and waiting; page_kb: a kept page is read back up to this size.
 list_reader: { on: true, lists: 2, pages: 40, waves: 5, page_kb: 1024 }
+# Contract list 7, line 2 (Önerilen, GET /api/suggestions): what the HQ suggests next, read only, no model call.
+# The costs are the budget rows run:<depth> (config/budgets.yaml), never numbers here.
+# lines: the most lines shown. quiet_days: a Brain with open questions and no round started in this many days
+# gets a round. deep_from: from this many open questions the round is the deep one, below it the standard one.
+# card_depth: the round that fills the company card's unknown fields. read_days: the mean cost of a read step
+# is taken over this many days; read_workers: the workers whose model steps count as read steps.
+suggestions:
+  lines: 3
+  quiet_days: 7
+  round_depth: standard
+  deep_from: 20
+  deep_depth: deep
+  card_depth: light
+  read_days: 30
+  read_workers: [reader]

@@ -1,7 +1,7 @@
 // config/research.yaml's shape and its reading from text: pure, so the Worker reads the bundled file with it too
 // (GET /api/research/plan). ./research-config.ts reads the file on Node.
 
-import type { RESEARCH_DEPTHS } from "@hq/contracts";
+import { RESEARCH_DEPTHS } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 import type { ListConfig } from "./list-reader.js";
@@ -14,6 +14,8 @@ const depth = z
     reads_per_question: z.number().int().min(1).max(10),
   })
   .strict();
+
+const depthName = z.enum(RESEARCH_DEPTHS);
 
 const shape = z
   .object({
@@ -34,8 +36,32 @@ const shape = z
         page_kb: z.number().int().min(16).max(8192),
       })
       .strict(),
+    suggestions: z
+      .object({
+        lines: z.number().int().min(1).max(10),
+        quiet_days: z.number().int().min(1).max(365),
+        round_depth: depthName,
+        deep_from: z.number().int().min(1).max(1000),
+        deep_depth: depthName,
+        card_depth: depthName,
+        read_days: z.number().int().min(1).max(365),
+        read_workers: z.array(z.string().min(1)).min(1).max(10),
+      })
+      .strict(),
   })
   .strict();
+
+/** Contract list 7, line 2 (Önerilen): its numbers, so they change without code. */
+export type SuggestionSettings = {
+  lines: number;
+  quietDays: number;
+  roundDepth: (typeof RESEARCH_DEPTHS)[number];
+  deepFrom: number;
+  deepDepth: (typeof RESEARCH_DEPTHS)[number];
+  cardDepth: (typeof RESEARCH_DEPTHS)[number];
+  readDays: number;
+  readWorkers: string[];
+};
 
 export type DepthSetting = {
   questions: number;
@@ -55,6 +81,7 @@ export type ResearchConfig = {
   noteMaxChars: number;
   /** Task R1.1: the list step before the first pass. */
   lists: ListConfig;
+  suggestions: SuggestionSettings;
 };
 
 export function parseResearchConfig(text: string, name = "config/research.yaml"): ResearchConfig {
@@ -82,6 +109,16 @@ export function parseResearchConfig(text: string, name = "config/research.yaml")
       pages: c.list_reader.pages,
       waves: c.list_reader.waves,
       pageBytes: c.list_reader.page_kb * 1024,
+    },
+    suggestions: {
+      lines: c.suggestions.lines,
+      quietDays: c.suggestions.quiet_days,
+      roundDepth: c.suggestions.round_depth,
+      deepFrom: c.suggestions.deep_from,
+      deepDepth: c.suggestions.deep_depth,
+      cardDepth: c.suggestions.card_depth,
+      readDays: c.suggestions.read_days,
+      readWorkers: c.suggestions.read_workers,
     },
   };
 }
