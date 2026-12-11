@@ -27,8 +27,8 @@ const LIST = [
 ];
 
 describe("the link step (T8-3)", () => {
-  it("is off everywhere as shipped", () => {
-    expect(readLinksConfig().brains.size).toBe(0);
+  it("is on for our own Brain only", () => {
+    expect([...readLinksConfig().brains]).toEqual(["newworker"]);
     // the effort T8-1 met the gate with: without it the step wrote about three times the tokens
     expect(readLinksConfig().effort).toBe("low");
   });
