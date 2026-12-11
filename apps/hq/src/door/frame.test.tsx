@@ -279,6 +279,7 @@ describe("their Raporlar (P.2 cards)", () => {
                 title: "Örnek Yapı ilk okuma",
                 frozen: false,
                 pdf: null,
+                printing: false,
               },
             ],
           },
