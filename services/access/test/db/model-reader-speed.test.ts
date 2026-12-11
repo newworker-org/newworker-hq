@@ -139,10 +139,23 @@ describe("the Reader's speed (task L)", () => {
   class Timed extends FakeModel {
     going = 0;
     most = 0;
+    /** Calls begun so far. */
+    begun = 0;
+    /** The first this many calls are held until all of them are on their way: they leave together. */
+    together = 0;
     override async create(request: ModelRequest) {
       this.going += 1;
       this.most = Math.max(this.most, this.going);
+      this.begun += 1;
       try {
+        // "Four at once" is what the Reader does, not what the clock allows: on a loaded runner the wrapper's work
+        // before each send put the calls more than their 300 ms apart, and the peak was 3 (CI, 11 Dec). A call of
+        // the first group waits here until the whole group is on its way (a Reader that asks one by one never gets
+        // there: the ceiling ends the wait and the peak stays 1).
+        if (this.begun <= this.together) {
+          for (const end = Date.now() + 15_000; this.going < this.together && Date.now() < end; )
+            await new Promise((resolve) => setTimeout(resolve, 5));
+        }
         return await super.create(request);
       } finally {
         this.going -= 1;
@@ -153,6 +166,7 @@ describe("the Reader's speed (task L)", () => {
   async function read(waitsMs: number) {
     const fake = new Timed(clock);
     fake.waitsMs = waitsMs;
+    fake.together = waitsMs > 0 ? READ_AT_ONCE : 0;
     fake.usage = { input_tokens: 2000, output_tokens: 3000 };
     fake.script = answerFor;
     const rec = await newRecord();

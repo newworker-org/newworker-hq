@@ -633,6 +633,14 @@ describe("a dropped file's level (SL1a)", () => {
          select $1, 'file', 'upload', 'Örnek dosya ' || g || '.pdf', 'Satış', 'read', 3 from generate_series(1, 2000) g`,
       [neighbour],
     );
+    // Nothing may count these tables again by itself during the test. A database counts a table again (autoanalyze)
+    // once a tenth of its rows have changed, and the quarter file's write below changes that many passages, so
+    // whether the count fell before the full write or after it was a matter of the minute. That is the likely cause of
+    // claim rows read 34,161 against the usual 21,391 (the second limit below is 30,000), twice in CI on 11 Dec and
+    // green on the next run; it did not happen in 20 runs on a laptop, so it is a cause held to be likely, not shown.
+    // This database is the file's own: the tables are counted here, by hand, once, and the plan is the same every run.
+    for (const table of ["passage", "claim", "record", "thing", "section", "brain"])
+      await owner(`alter table ${table} set (autovacuum_enabled = false)`);
     await owner("analyze passage");
     await owner("analyze claim");
     await owner("analyze record");
