@@ -1,6 +1,13 @@
 // People and their sessions. Neither table is sealed per Brain: no Brain is named here.
 
-import { type Person, type PersonRole, person } from "@hq/contracts";
+import {
+  type Member,
+  type MemberRole,
+  member,
+  type Person,
+  type PersonRole,
+  person,
+} from "@hq/contracts";
 import { normalEmail } from "../email.js";
 import type { Tx } from "./tx.js";
 
@@ -125,4 +132,40 @@ export async function endSession(tx: Tx, tokenSha256: string, now: Date): Promis
     [tokenSha256, now],
   );
   return rows.length > 0;
+}
+
+// ---------- members of a customer's Brain (0052) ----------
+
+const MEMBER_COLUMNS = "id, brain_id, person_id, role, added_by, added_at, removed_at, removed_by";
+
+/**
+ * Makes a customer's person a member of one company Brain, as Sahip (owner) or Üye (member). One open membership per
+ * person: a second is refused by the database (23505). Only our side adds a member; a customer's session cannot (0052).
+ */
+export async function addMember(
+  tx: Tx,
+  input: { brainId: string; personId: string; role: MemberRole; addedBy: string | null; now: Date },
+): Promise<Member> {
+  const rows = await tx.query(
+    `insert into member (brain_id, person_id, role, added_by, added_at) values ($1, $2, $3, $4, $5)
+     returning ${MEMBER_COLUMNS}`,
+    [input.brainId, input.personId, input.role, input.addedBy, input.now],
+  );
+  return member.parse(rows[0]);
+}
+
+/**
+ * Removes a person from their Brain. The database ends every session of theirs in the same statement, so they lose
+ * everything at once. Null when they had no open membership.
+ */
+export async function removeMember(
+  tx: Tx,
+  input: { personId: string; removedBy: string; now: Date },
+): Promise<Member | null> {
+  const rows = await tx.query(
+    `update member set removed_at = $3, removed_by = $2
+      where person_id = $1 and removed_at is null returning ${MEMBER_COLUMNS}`,
+    [input.personId, input.removedBy, input.now],
+  );
+  return rows[0] ? member.parse(rows[0]) : null;
 }

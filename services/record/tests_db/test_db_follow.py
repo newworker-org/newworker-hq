@@ -11,6 +11,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import asyncpg
+import pytest
 from db_support import (
     RECORD_URL,
     Harness,
@@ -448,3 +450,63 @@ async def test_the_sweep_leaves_a_passages_only_file_and_a_file_not_read_into_te
     assert await runner.sweep_follow_ups(before=_later(), brain_id=brain) == 0
     assert await follow_ups_of(p1) == [] and await follow_ups_of(p2) == []
     assert {p1, p2} <= runner.swept
+
+
+# ---------- a team paused in one Brain (A1.3, migration 0053) ----------
+
+
+@in_db
+async def test_a_team_paused_in_one_brain_holds_its_steps_there_only(h: Harness) -> None:
+    """A team paused in Brain A: the runner takes none of its jobs' steps in A (a parser
+    job, and a fetcher in a research job whose first task the runner cannot even read), and
+    takes them in Brain B. Resumed, A's are taken too."""
+    a, b = await h.brain(), await h.brain()
+    due_a = await h.task(a, await h.drop(a, "a.txt", NOTE))
+    due_b = await h.task(b, await h.drop(b, "b.txt", NOTE + b"b"))
+    plan = await one(
+        """insert into task (brain_id, worker, kind, trigger, state)
+           values ($1, 'research-plan', 'research', 'hand', 'done') returning id::text""",
+        a,
+    )
+    fetch_a = await one(
+        """insert into task (brain_id, worker, kind, trigger, state, parent_id, input)
+           values ($1, 'fetcher', 'intake', 'event', 'queued', $2, '{}'::jsonb)
+           returning id::text""",
+        a,
+        plan["id"],
+    )
+    person = await one(
+        """insert into person (email, name, role) values ($1, 'Örnek Kurucu', 'founder')
+           returning id::text""",
+        f"{unique()}@example.com",
+    )
+    pauses = {
+        team: {"first": first, "reason": "Örnek", "by": person["id"], "at": "2026-12-11T10:00:00Z"}
+        for team, first in (("beyin", "parser"), ("arastirma", "research-plan"))
+    }
+    await owner("update brain set team_pauses = $2::jsonb where id = $1", a, json.dumps(pauses))
+    try:
+        taken: list[Task] = []
+        while (t := await h.data.take_task(30, workers=("parser", "fetcher"))) is not None:
+            taken.append(t)
+        ids = {t.id for t in taken}
+        assert due_b in ids
+        assert due_a not in ids
+        assert fetch_a["id"] not in ids
+        assert (await task_row(due_a))["state"] == "queued"
+        for t in taken:
+            assert await h.data.end_task(t, "done", "Örnek")
+    finally:
+        await owner("update brain set team_pauses = '{}'::jsonb where id = $1", a)
+    # The record service sees no pause and cannot write one: it only asks team_held.
+    for statement in (
+        "select team_pauses from brain",
+        "update brain set team_pauses = '{}'::jsonb",
+    ):
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            async with h.data._work(a) as conn:
+                await conn.execute(statement)
+    again = await h.data.take_task(30, workers=("parser",))
+    assert again is not None and again.id == due_a
+    assert await h.data.end_task(again, "done", "Örnek")
+    await owner("update task set state = 'done' where id = $1", fetch_a["id"])

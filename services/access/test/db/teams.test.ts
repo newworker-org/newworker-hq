@@ -343,6 +343,7 @@ describe("running and queued", () => {
         "Relation Name"?: string;
         "Actual Rows": number;
         "Actual Loops": number;
+        "Parent Relationship"?: string;
         Plans?: Node[];
       };
       const nodes: Node[] = [];
@@ -352,10 +353,11 @@ describe("running and queued", () => {
       };
       walk(plan);
       const grouped = nodes.find((n) => n["Node Type"] === "Aggregate" && n.Plans?.length);
-      const fed = (grouped?.Plans ?? []).reduce(
-        (sum, n) => sum + n["Actual Rows"] * n["Actual Loops"],
-        0,
-      );
+      // An InitPlan is a one-row value worked out once (0052's wall asks whether a customer's session is named), not a
+      // row fed into the grouping.
+      const fed = (grouped?.Plans ?? [])
+        .filter((n) => n["Parent Relationship"] !== "InitPlan")
+        .reduce((sum, n) => sum + n["Actual Rows"] * n["Actual Loops"], 0);
       // The bound is the open tasks that exist now, not a fixed 50: other test files of the shared
       // group leave open tasks and open items of their own, and the planner's choice between a
       // hashed look-up of the open items and one look-up a row (two a row here: the join and the
@@ -472,30 +474,30 @@ describe("GET /api/brains/:slug/teams (CA1)", () => {
         return brainTeamsReply.parse(r.json).teams;
       };
       expect(await of(customer.slug)).toEqual([
-        {
+        expect.objectContaining({
           key: `${KEY}-y`,
           mark: "OY",
           name: "Örnek ekip her yerde",
           starts: ["upload"],
           open_jobs: 1,
-        },
-        {
+        }),
+        expect.objectContaining({
           key: `${KEY}-z`,
           mark: "OZ",
           name: "Satış ekibi",
           starts: ["hand", "meeting"],
           open_jobs: 2,
-        },
+        }),
       ]);
       // Another Brain: only the crew every Brain has.
       expect(await of(other.slug)).toEqual([
-        {
+        expect.objectContaining({
           key: `${KEY}-y`,
           mark: "OY",
           name: "Örnek ekip her yerde",
           starts: ["upload"],
           open_jobs: 1,
-        },
+        }),
       ]);
       // Our own Brain: our team (left without `brains`) and the crew, not the customer's team.
       expect((await of(own.slug)).map((t) => [t.key, t.open_jobs])).toEqual([

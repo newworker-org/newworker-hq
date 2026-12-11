@@ -41,7 +41,13 @@ export type SortFact = {
 };
 
 export type SortPage = {
-  record: { title: string; date: string | null; batchId: string | null } | null;
+  record: {
+    title: string;
+    date: string | null;
+    batchId: string | null;
+    /** Task R1.2: its origin (see PageOrigin). */
+    origin: Omit<PageOrigin, "id">;
+  } | null;
   brainKind: string;
   /** The screen order of the Brain's areas (section.pos). */
   areaOrder: Record<string, number>;
@@ -65,6 +71,10 @@ export type OlderFact = {
   recordId: string;
   title: string;
   date: string | null;
+  /** Task R1.2: the older fact's page is a web page read from the web, and the first page of its origin. */
+  recordWeb: boolean;
+  recordRoot: string;
+  recordHost: string | null;
 };
 
 /** An older fact with the group of new facts it was read for (see `groupOf`). */
@@ -103,10 +113,21 @@ export async function sortPage(
   input: { recordId: string; parentTaskId: string | null; after: string | null; page: number },
 ): Promise<SortPage> {
   return inBrain(tx, brainId, async () => {
-    const rec = await tx.query<{ title: string; date: string | null; batch_id: string | null }>(
+    const rec = await tx.query<{
+      title: string;
+      date: string | null;
+      batch_id: string | null;
+      web: boolean;
+      root: string;
+      named: boolean;
+      host: string | null;
+    }>(
       `select title, coalesce(doc_date, (file_date at time zone 'UTC')::date)::text as date,
-              batch_id::text
-         from record where brain_id = $1 and id = $2`,
+              batch_id::text, (kind = 'web' and origin = 'crawl') as web,
+              coalesce(same_text_as, id)::text as root,
+              exists (select 1 from record c where c.brain_id = r.brain_id and c.same_text_as = r.id) as named,
+              lower(substring(coalesce(r.address, r.url) from '^[A-Za-z]+://([^/:?#]+)')) as host
+         from record r where brain_id = $1 and id = $2`,
       [brainId, input.recordId],
     );
     const kind = await tx.query<{ kind: string }>("select kind from brain where id = $1", [
@@ -161,7 +182,14 @@ export async function sortPage(
     const page = rows.slice(0, input.page);
     const known = await knownMarks(tx, brainId, input.recordId, page);
     return {
-      record: rec[0] ? { title: rec[0].title, date: rec[0].date, batchId: rec[0].batch_id } : null,
+      record: rec[0]
+        ? {
+            title: rec[0].title,
+            date: rec[0].date,
+            batchId: rec[0].batch_id,
+            origin: { web: rec[0].web, root: rec[0].root, named: rec[0].named, host: rec[0].host },
+          }
+        : null,
       brainKind,
       areaOrder: Object.fromEntries(areas.map((a) => [a.code, a.pos])),
       facts: page.map((r) => ({
@@ -241,6 +269,9 @@ type OlderSql = {
   record_id: string | null;
   title: string;
   date: string | null;
+  web: boolean | null;
+  root: string | null;
+  host: string | null;
 };
 
 /** The title of the source of a fact a person typed, which has no file. Words for the model only; never stored. */
@@ -287,6 +318,9 @@ export async function sortCandidates(
            select c.id::text, c.about_id::text, t.name as thing_name, c.section_code, c.body, c.quote,
                   c.true_from::text, c.true_to::text, c.trust, c.state, c.record_id::text,
                   coalesce(r.title, $4::text) as title,
+                  coalesce(r.kind = 'web' and r.origin = 'crawl', false) as web,
+                  coalesce(r.same_text_as, r.id)::text as root,
+                  lower(substring(coalesce(r.address, r.url) from '^[A-Za-z]+://([^/:?#]+)')) as host,
                   coalesce(r.doc_date, (r.file_date at time zone 'UTC')::date,
                            (c.created_at at time zone 'UTC')::date)::text as date
              from claim c
@@ -331,6 +365,9 @@ export async function sortCandidates(
         recordId: r.record_id ?? "",
         title: r.title,
         date: r.date,
+        recordWeb: r.web === true,
+        recordRoot: r.root ?? r.record_id ?? "",
+        recordHost: r.host,
       })),
     };
   });
@@ -603,4 +640,73 @@ export async function queueSort(
   const id = rows[0]?.id;
   if (!id) throw new Error("the task was not written");
   return id;
+}
+
+/** A web page and the first page of its origin (task R1.2, migration 0054). */
+export type PageOrigin = {
+  id: string;
+  /** A web page read from the web: the only kind that has an origin by text. */
+  web: boolean;
+  /** The first page of its origin: what it repeats, or itself. */
+  root: string;
+  /** Another page already names this one as the page it repeats. */
+  named: boolean;
+  /** The host of its address, small letters; null when it has none. */
+  host: string | null;
+};
+
+/** At most this many characters of a page's passages are read to tell its origin. */
+export const ORIGIN_CHARS = 60_000;
+
+/** The passages of these pages, the first ORIGIN_CHARS characters of each, in page order (task R1.2). Read only. */
+export async function sortPassages(
+  tx: Tx,
+  brainId: string,
+  recordIds: string[],
+): Promise<Map<string, string[]>> {
+  return inBrain(tx, brainId, async () => {
+    const bodies = await tx.query<{ record_id: string; body: string }>(
+      `select record_id::text, body from (
+         select p.record_id, p.body,
+                sum(length(p.body)) over (partition by p.record_id
+                                           order by p.page nulls first, p.start_char nulls first, p.id) as upto
+           from passage p
+          where p.brain_id = $1 and p.record_id = any($2::uuid[])) x
+        where x.upto - length(x.body) < $3
+        order by record_id, upto`,
+      [brainId, recordIds, ORIGIN_CHARS],
+    );
+    const passages = new Map<string, string[]>();
+    for (const b of bodies) {
+      const list = passages.get(b.record_id) ?? [];
+      list.push(b.body);
+      passages.set(b.record_id, list);
+    }
+    return passages;
+  });
+}
+
+/**
+ * Keeps that a web page repeats the text of the first page of an origin (record.same_text_as, set once). Nothing is
+ * written when the page has an origin already or another page names it: the database refuses those (0054). Answers
+ * whether it was written.
+ */
+export async function keepOrigin(
+  tx: Tx,
+  brainId: string,
+  recordId: string,
+  rootId: string,
+): Promise<boolean> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ id: string }>(
+      `update record r set same_text_as = $3
+        where r.brain_id = $1 and r.id = $2 and r.same_text_as is null and r.id <> $3
+          and not exists (select 1 from record c where c.brain_id = r.brain_id and c.same_text_as = r.id)
+          and exists (select 1 from record o where o.brain_id = r.brain_id and o.id = $3
+                       and o.kind = 'web' and o.origin = 'crawl' and o.same_text_as is null)
+        returning r.id::text`,
+      [brainId, recordId, rootId],
+    );
+    return rows.length > 0;
+  });
 }

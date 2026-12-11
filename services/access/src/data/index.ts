@@ -9,7 +9,15 @@
 // into hq_share and names the link with set_config('hq.share_token_sha256', $1, true). That is a second pool
 // and a second "work" function of its own, in src/data/guest.ts, used only by src/routes/share.ts.
 
-import type { BrainState, ClaimActBody, Person, PersonRole, Phase } from "@hq/contracts";
+import type {
+  BrainIdentity,
+  BrainState,
+  ClaimActBody,
+  MemberRole,
+  Person,
+  PersonRole,
+  Phase,
+} from "@hq/contracts";
 import { type BrainLife, isClosedLife } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import type { Mark } from "../replace/types.js";
@@ -56,6 +64,7 @@ import {
   brainCardOf,
   brainCards,
   brainMapOf,
+  brainOfDomain,
   brainPage,
   makeBrain,
 } from "./brains.js";
@@ -112,14 +121,17 @@ import {
   askPerson,
   endExpiredWaits,
   endJob,
+  jobStatsOfBrain,
   notesOfJob,
   notesOfStep,
   openJobs,
   openJobsOfBrain,
   queueWaits,
   readJob,
+  readTaskTrace,
   retryJob,
   stuckJobs,
+  teamJobsOfBrain,
   waitForPerson,
 } from "./jobs.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
@@ -189,14 +201,17 @@ import {
   timeLifted,
 } from "./passages.js";
 import {
+  addMember,
   addPerson,
   endSession,
   personByEmail,
+  removeMember,
   sessionPerson,
   startSession,
   switchOffPerson,
 } from "./people.js";
 import { movePhase, phaseView, systemTick, tickItem } from "./phases.js";
+import { researchPlanRead } from "./plan.js";
 import { setHoldLevel3 } from "./privacy.js";
 import {
   clashGroup,
@@ -273,10 +288,18 @@ import {
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import * as shareLinks from "./share-links.js";
 import * as sheets from "./sheets.js";
-import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
+import {
+  keepOrigin,
+  queueSort,
+  sortCandidates,
+  sortPage,
+  sortPassages,
+  writeSort,
+} from "./sorting.js";
 import { loopStatus } from "./status.js";
 import { roomFor, storageUsed } from "./storage.js";
 import { setPaused, workerKnown } from "./switches.js";
+import { pausesOfBrain, pauseTeam, resumeTeam } from "./team-pause.js";
 import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
 import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work, workAgain } from "./tx.js";
@@ -359,6 +382,8 @@ export type NewBrainRow = {
   state: BrainState;
   sector: string | null;
   madeBy: string;
+  /** 0051: the identity confirmed at "Bu mu?". */
+  identity?: BrainIdentity;
 };
 
 /**
@@ -502,6 +527,35 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         return result;
       }),
 
+    /** 0052: a customer's person joins one company Brain. Our side only; a customer's session is refused. */
+    addMember: (input: {
+      brainId: string;
+      personId: string;
+      role: MemberRole;
+      addedBy: string | null;
+      now: Date;
+    }) =>
+      work(pool, async (tx) => {
+        const added = await addMember(tx, input);
+        await writeAudit(tx, input.addedBy, "member.add", `member:${added.id}`, {
+          brain_id: added.brain_id,
+          role: added.role,
+        });
+        return added;
+      }),
+
+    /** 0052: a person leaves their Brain and loses every session at once. */
+    removeMember: (input: { personId: string; removedBy: string; now: Date }) =>
+      work(pool, async (tx) => {
+        const removed = await removeMember(tx, input);
+        if (removed) {
+          await writeAudit(tx, input.removedBy, "member.remove", `member:${removed.id}`, {
+            brain_id: removed.brain_id,
+          });
+        }
+        return removed;
+      }),
+
     startSession: (input: NewSession) => work(pool, (tx) => startSession(tx, input)),
 
     sessionPerson: (tokenSha256: string, now: Date) =>
@@ -515,6 +569,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     brainPage: (slug: string): Promise<BrainPage | null> => work(pool, (tx) => brainPage(tx, slug)),
 
     makeBrain: (input: NewBrainRow) => work(pool, (tx) => makeBrain(tx, input)),
+    brainOfDomain: (domain: string) => work(pool, (tx) => brainOfDomain(tx, domain)),
 
     // ---------- Phase 3: the Map and the frame (migration 0015) ----------
     brainMap: (slug: string, perArea: number) => work(pool, (tx) => brainMapOf(tx, slug, perArea)),
@@ -780,6 +835,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     roundOf: (taskId: string) => work(pool, (tx) => roundOf(tx, taskId)),
     /** The round's money, spent plus held, over the root and every task below it. */
     roundSpend: (rootId: string) => work(pool, (tx) => roundSpend(tx, rootId)),
+    /** R3.2: the plan line's caps and questions, for a Brain or for a company not made yet. */
+    researchPlan: (slug: string | null, input: Parameters<typeof researchPlanRead>[2]) =>
+      work(pool, (tx) => researchPlanRead(tx, slug, input)),
     roundCandidates: (brainId: string, input: Parameters<typeof roundCandidates>[2]) =>
       work(pool, (tx) => roundCandidates(tx, brainId, input)),
     roundOwnGaps: (brainId: string, rootId: string, input: Parameters<typeof roundOwnGaps>[3]) =>
@@ -809,8 +867,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The Brain's id, name and card, for the round's plan. Null: no such Brain. */
     brainForRound: (brainId: string) =>
       work(pool, async (tx) => {
-        const rows = await tx.query<{ name: string; card: unknown }>(
-          "select name, card from brain where id = $1",
+        const rows = await tx.query<{ name: string; card: unknown; since: string | null }>(
+          "select name, card, to_char(since, 'YYYY-MM-DD') as since from brain where id = $1",
           [brainId],
         );
         return rows[0] ?? null;
@@ -1002,8 +1060,24 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           return {
             brain: { slug: brain.slug, kind: brain.kind },
             open: await openJobsOfBrain(tx, brain.id),
+            stats: await jobStatsOfBrain(tx, brain.id),
+            paused: await pausesOfBrain(tx, brain.id),
           };
         }),
+      /** A2-R2: one team's jobs in one Brain, newest first. Null: no such Brain. */
+      ofTeam: (
+        slug: string,
+        team: { workers: string[]; has: (brain: { slug: string; kind: string }) => boolean },
+        page: { before: string | null; beforeId: string | null; limit: number },
+      ) =>
+        work(pool, async (tx) => {
+          const brain = await brainBySlug(tx, slug);
+          // A team this Brain does not have is no team here (teamOfBrain, as the team list judges it).
+          if (!brain || !team.has({ slug: brain.slug, kind: brain.kind })) return null;
+          return teamJobsOfBrain(tx, brain.id, team.workers, page);
+        }),
+      /** GET /api/tasks/:id: one task and its log lines. Null: no such task. */
+      trace: (id: string) => work(pool, (tx) => readTaskTrace(tx, id)),
       /** The loop's sweep of waits that ran out. */
       endExpiredWaits: () => work(pool, (tx) => endExpiredWaits(tx)),
     },
@@ -1015,6 +1089,27 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         workAgain(pool, (tx) => setPaused(tx, worker, paused, personId)),
       /** True when the worker has a card. */
       known: (worker: string) => work(pool, (tx) => workerKnown(tx, worker)),
+    },
+
+    // ---------- Duraklat per team per Brain (src/data/team-pause.ts; A1.3, migration 0053) ----------
+    teamPause: {
+      /** POST /api/brains/:slug/teams/:team/pause. Null: no Brain of that slug. */
+      pause: (
+        slug: string,
+        input: { team: string; firstWorker: string; reason: string; personId: string },
+      ) =>
+        workAgain(pool, async (tx) => {
+          const brain = await brainBySlug(tx, slug);
+          if (!brain) return null;
+          return pauseTeam(tx, { ...input, brainId: brain.id });
+        }),
+      /** POST /api/brains/:slug/teams/:team/resume. Null: no Brain of that slug; false: it was not paused. */
+      resume: (slug: string, input: { team: string; personId: string }) =>
+        workAgain(pool, async (tx) => {
+          const brain = await brainBySlug(tx, slug);
+          if (!brain) return null;
+          return resumeTeam(tx, { ...input, brainId: brain.id });
+        }),
     },
 
     // ---------- archive a Brain (src/data/archive.ts; api.md C12) ----------
@@ -1351,6 +1446,21 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           const r = rows[0];
           if (r) due.push({ id: r.id, worker, brainId: r.brainId });
         }
+        // A1.3: for each team paused in a Brain (at most 50), its oldest due task there, so the screen can say
+        // "Duraklatıldı" and a job's why reads "paused".
+        const held = await tx.query<{ id: string; worker: string; brainId: string }>(
+          `select x.id::text, x.worker, x.brain_id::text as "brainId"
+             from (select b.id as brain_id, e.value ->> 'first' as first_worker
+                     from brain b cross join lateral jsonb_each(b.team_pauses) e
+                    where b.life = 'active' and b.team_pauses <> '{}'::jsonb
+                    order by e.value ->> 'at' limit 50) p
+             cross join lateral (
+               select t.id, t.worker, t.brain_id from task t join task r on r.id = t.root_id
+                where t.brain_id = p.brain_id and r.worker = p.first_worker
+                  and t.state = 'queued' and t.wake_at <= now()
+                order by t.wake_at limit 1) x`,
+        );
+        due.push(...held);
         return due;
       }),
     keepLease: (task: { id: string; attempts: number }, seconds: number) =>
@@ -1811,6 +1921,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     // ---------- the Sorter (src/data/sorting.ts) ----------
     sorting: {
+      /** Task R1.2: the passages of web pages, to tell whether two are one origin (read only). */
+      passages: (brainId: string, recordIds: string[]) =>
+        work(pool, (tx) => sortPassages(tx, brainId, recordIds)),
+      /** Task R1.2: keeps that a page repeats the text of an origin's first page; whether it was written. */
+      keepOrigin: (brainId: string, recordId: string, rootId: string) =>
+        work(pool, (tx) => keepOrigin(tx, brainId, recordId, rootId)),
       /** One page of a record's new facts and the older facts to judge them against, in one piece of work. */
       read: (
         brainId: string,

@@ -65,7 +65,7 @@ import { createMeaning, type MeaningProvider, vectorText } from "../model/meanin
 import { attoToUsd, usdToAtto } from "../model/price.js";
 import type { ModelMessage } from "../model/provider.js";
 import type { Cards, Clock, FileStore, ModelProvider } from "../platform/types.js";
-import { toolPricesOf, type WebSearchConfig } from "../search/config.js";
+import { toolPricesOf, type WebSearchConfig } from "../search/config-text.js";
 import { createSearcher, type QueueAnswer, type SearchAnswer } from "../search/index.js";
 import type { SearchOptions } from "../search/types.js";
 import { startBeat } from "./beat.js";
