@@ -23,6 +23,7 @@ import {
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
+import { viewOf } from "../auth/face.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import type { Platform } from "../platform/types.js";
@@ -47,7 +48,7 @@ export function sheetRoutes(_platform: Platform, data: Data) {
 
   sheets.get("/brains/:slug/things/:id", async (c) => {
     const at = pathOf(c);
-    const found = at === null ? null : await data.sheets.thing(at.slug, at.id);
+    const found = at === null ? null : await data.sheets.thing(at.slug, at.id, viewOf(c));
     if (found === null) return notFound(c);
     return c.json(thingSheet.parse(found));
   });
@@ -58,7 +59,13 @@ export function sheetRoutes(_platform: Platform, data: Data) {
     if (at === null) return notFound(c);
     const asked = thingClaimsQuery.safeParse(c.req.query());
     if (!asked.success) return badRequest(c);
-    const found = await data.sheets.thingClaims(at.slug, at.id, asked.data.after, asked.data.limit);
+    const found = await data.sheets.thingClaims(
+      at.slug,
+      at.id,
+      asked.data.after,
+      asked.data.limit,
+      viewOf(c),
+    );
     if (found === null) return notFound(c);
     if (found === "bad_cursor") return badRequest(c);
     return c.json(thingClaimsReply.parse(found));
@@ -70,7 +77,13 @@ export function sheetRoutes(_platform: Platform, data: Data) {
     if (at === null) return notFound(c);
     const asked = mapFactsQuery.safeParse(c.req.query());
     if (!asked.success) return badRequest(c);
-    const found = await data.sheets.mapFacts(at.slug, at.id, asked.data.after, asked.data.limit);
+    const found = await data.sheets.mapFacts(
+      at.slug,
+      at.id,
+      asked.data.after,
+      asked.data.limit,
+      viewOf(c),
+    );
     if (found === null) return notFound(c);
     if (found === "bad_cursor") return badRequest(c);
     return c.json(mapFactsReply.parse(found));
@@ -81,7 +94,13 @@ export function sheetRoutes(_platform: Platform, data: Data) {
     if (at === null) return notFound(c);
     const asked = recordPagesQuery.safeParse(c.req.query());
     if (!asked.success) return badRequest(c);
-    const found = await data.sheets.recordPages(at.slug, at.id, asked.data.after, asked.data.limit);
+    const found = await data.sheets.recordPages(
+      at.slug,
+      at.id,
+      asked.data.after,
+      asked.data.limit,
+      viewOf(c),
+    );
     if (found === null) return notFound(c);
     if (found === "bad_cursor") return badRequest(c);
     return c.json(recordPagesReply.parse(found));
@@ -90,14 +109,14 @@ export function sheetRoutes(_platform: Platform, data: Data) {
   sheets.get("/brains/:slug/claims/:id", async (c) => {
     const at = pathOf(c);
     const found =
-      at === null ? null : await data.sheets.claim(at.slug, at.id, null, c.get("person").id);
+      at === null ? null : await data.sheets.claim(at.slug, at.id, viewOf(c), c.get("person").id);
     if (found === null) return notFound(c);
     return c.json(claimSheet.parse(found));
   });
 
   sheets.get("/brains/:slug/records/:id", async (c) => {
     const at = pathOf(c);
-    const found = at === null ? null : await data.sheets.record(at.slug, at.id);
+    const found = at === null ? null : await data.sheets.record(at.slug, at.id, viewOf(c));
     if (found === null) return notFound(c);
     return c.json(recordSheet.parse(found));
   });

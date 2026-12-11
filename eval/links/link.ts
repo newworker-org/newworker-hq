@@ -9,13 +9,24 @@
 //             as "we"), and the two ends differ.
 //   score     found X of Y key links (an unordered pair of names), and how many written links match a key link.
 
+import {
+  type CheckRule,
+  checkLink,
+  fold,
+  hasName,
+  type Link,
+  parseLinks,
+  type Refusal,
+  sameName,
+} from "../../services/access/src/work/link-step.js";
+
+export { type CheckRule, checkLink, fold, hasName, type Link, parseLinks, type Refusal, sameName };
+
 export type Half = "tune" | "held";
 
 export type Block = { file: string; n: number; half: Half; text: string };
 
 export type Piece = { file: string; block: number; half: Half; n: number; text: string };
-
-export type Link = { a: string; rel: string; b: string; quote: string };
 
 export type KeyLink = {
   a: string;
@@ -25,19 +36,6 @@ export type KeyLink = {
   quote: string;
   half: Half;
 };
-
-/** Case, the Turkish dotted and dotless i, accents kept apart from letters, and every run of non-letters folded. */
-export function fold(text: string): string {
-  return text
-    .normalize("NFKC")
-    .replace(/İ/g, "i")
-    .replace(/I/g, "ı")
-    .toLowerCase()
-    .replace(/ı/g, "i")
-    .replace(/['’`]\p{L}*/gu, " ")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-}
 
 /** Odd blocks (1, 3, 5 ...) tune, even blocks are held. */
 export const halfOf = (n: number): Half => (n % 2 === 1 ? "tune" : "held");
@@ -153,103 +151,6 @@ export function requestText(
     `=== END DATA ${nonce} ===`,
   ];
   return lines.join("\n");
-}
-
-/** The JSON object of a reply: the text from its first "{" to its last "}" (a reply may wrap it in a code fence). */
-function jsonText(text: string): string {
-  const a = text.indexOf("{");
-  const b = text.lastIndexOf("}");
-  return a >= 0 && b > a ? text.slice(a, b + 1) : text;
-}
-
-/** The reply read item by item: every item with four non-empty strings is kept, the rest counted. */
-export function parseLinks(
-  text: string,
-): { ok: true; links: Link[]; bad: number } | { ok: false; why: string } {
-  let value: unknown;
-  try {
-    value = JSON.parse(jsonText(text));
-  } catch {
-    // One slip (a stray quote mark, a reply cut at its cap) must not lose the piece: every whole link object that
-    // parses on its own is kept. Code still checks each quote against the piece.
-    const items = (text.match(/\{[^{}]*"quote"[^{}]*\}/g) ?? []).flatMap((t) => {
-      try {
-        return [JSON.parse(t) as unknown];
-      } catch {
-        return [];
-      }
-    });
-    if (items.length === 0) return { ok: false, why: "not JSON" };
-    value = { links: items };
-  }
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    !Array.isArray((value as { links?: unknown }).links)
-  ) {
-    return { ok: false, why: 'no "links" list' };
-  }
-  const links: Link[] = [];
-  let bad = 0;
-  for (const item of (value as { links: unknown[] }).links) {
-    const l = item as Record<string, unknown>;
-    const s = (k: string) => (typeof l?.[k] === "string" ? (l[k] as string).trim() : "");
-    const link = { a: s("a"), rel: s("rel"), b: s("b"), quote: s("quote") };
-    if (link.a && link.b && link.rel && link.quote) links.push(link);
-    else bad += 1;
-  }
-  return { ok: true, links, bad };
-}
-
-/** `name` shows in `text` as whole words (both folded). */
-export function hasName(text: string, name: string): boolean {
-  const t = ` ${fold(text)} `;
-  const n = fold(name);
-  // "The front door" is in "a load balancer stands in front of the front door" and in "Front door: ...".
-  const bare = n.replace(/^(the|a|an) /, "");
-  return bare !== "" && (t.includes(` ${n} `) || t.includes(` ${bare} `));
-}
-
-export type Refusal = "quote_not_in_text" | "name_not_in_quote" | "same_thing";
-
-/**
- * "quote": both ends are named in the quote. "piece": one end is named in the quote and the other in the piece: a
- * section's subject often stands only in its heading ("Storage. PostgreSQL with pgvector" under "Hindsight").
- */
-export type CheckRule = "quote" | "piece";
-
-/**
- * What code keeps. The Brain's own company needs not be named: its own papers say "we" in many forms (Turkish puts it
- * in a suffix: "müşterimiz", "kurarız"), so an end that is the Brain's own name is always taken.
- */
-export function checkLink(
-  link: Link,
-  piece: string,
-  own: string,
-  rule: CheckRule = "quote",
-): Refusal | null {
-  const q = fold(link.quote);
-  if (q === "" || !` ${fold(piece)} `.includes(` ${q} `)) return "quote_not_in_text";
-  if (sameName(link.a, link.b)) return "same_thing";
-  const inQuote = (name: string) => hasName(link.quote, name) || sameName(name, own);
-  const a = inQuote(link.a);
-  const b = inQuote(link.b);
-  if (a && b) return null;
-  if (rule === "piece" && (a || b) && hasName(piece, a ? link.b : link.a)) return null;
-  return "name_not_in_quote";
-}
-
-/**
- * Two names are one thing: the same when folded, or one is the other's whole words inside it (at least 3 letters),
- * as the link diagnosis compared them (reports/link-diagnosis/compare.py).
- */
-export function sameName(x: string, y: string): boolean {
-  const a = fold(x);
-  const b = fold(y);
-  if (a === "" || b === "") return false;
-  if (a === b) return true;
-  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-  return short.length >= 3 && ` ${long} `.includes(` ${short} `);
 }
 
 const pairMatches = (l: { a: string; b: string }, k: { a: string; b: string }) =>

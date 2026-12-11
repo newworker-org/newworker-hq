@@ -4288,6 +4288,46 @@ select pg_temp.same('p639 a person of Örnek A reads no team pause of Örnek B, 
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$with u as (update brain set team_pauses = '{"ornek": {"first": "parser"}}'::jsonb where id = '00000000-0000-0000-0000-00000000000a' returning 1) select count(*) from u$q$),
   '0 0 0 0');
+
+
+-- 0056 (task C1.3): the lines of our looks into a customer's Brain. One line of our founder's in each Brain.
+select set_config('hq.all_brains', 'on', true) as _;
+insert into look (brain_id, by_person, by_name, what, at, last_at) values
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1006', 'Örnek Kurucu', 'map', date_trunc('hour', now()), now()),
+  ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000c1006', 'Örnek Kurucu', 'map', date_trunc('hour', now()), now());
+select set_config('hq.all_brains', '', true) as _;
+select pg_temp.same('p655 a session reads the lines of our looks into its own Brain, and none of another''s',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', $q$select count(*) from look$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b', $q$select count(*) from look$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1103', '00000000-0000-0000-0000-00000000000b', $q$select count(*) from look where brain_id = '00000000-0000-0000-0000-00000000000a'$q$),
+  '1 0 0');
+select pg_temp.same('p656 a session adds, counts up and deletes no line of our looks, even in its own Brain',
+  pg_temp.c1_fail('add', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into look (brain_id, by_person, by_name, what, at, last_at)
+       values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1006', 'Örnek Kurucu', 'files', date_trunc('hour', now()), now())$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', $q$with u as (update look set n = n + 1 returning 1) select count(*) from u$q$) || ' ' ||
+  pg_temp.c1_fail('delete', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', $q$delete from look$q$),
+  'add: ok 0 delete: ok');
+select pg_temp.same('p657 the access service reads, adds and counts up lines of looks, never deletes or rewrites one; the erase right reads and deletes; the record service and a share link get nothing',
+  (select string_agg(r || ':' || p, ' ' order by r, p)
+     from (values ('hq_app'), ('hq_ingest'), ('hq_share'), ('hq_maint')) v(r),
+          (values ('select'), ('insert'), ('update'), ('delete'), ('truncate')) w(p)
+    where has_table_privilege(r, 'public.look', p)) || ' | ' ||
+  (select string_agg(a.attname, ', ' order by a.attname) from pg_attribute a
+    where a.attrelid = 'public.look'::regclass and a.attnum > 0 and not a.attisdropped
+      and has_column_privilege('hq_app', 'public.look', a.attname, 'update')),
+  'hq_app:insert hq_app:select hq_maint:delete hq_maint:select | last_at, n');
+-- n starts at 1 here, so its check (n >= 1) would catch a count going back by itself; start it at 3 first.
+select set_config('hq.all_brains', 'on', true) as _;
+update look set n = 3 where brain_id = '00000000-0000-0000-0000-00000000000a';
+select set_config('hq.all_brains', '', true) as _;
+select pg_temp.same('p658 a line of looks only counts up: its count and newest time never go back',
+  pg_temp.all_fail('back', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update look set n = n - 1$q$,
+    $q$update look set last_at = last_at - interval '1 second'$q$
+  ]) || ' ' ||
+  pg_temp.must_work('up', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$update look set n = n + 1$q$),
+  'back: ok up: ok');
 rollback to savepoint probe_c1;
 
 -- ---------- 6x. a team paused in one Brain, since 0053 (A1.3) ----------
@@ -4505,7 +4545,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, job_note, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, job_note, look, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
