@@ -3,7 +3,7 @@
 //
 // - At most four births in a second: at least 250 ms between two. At most six dots in flight.
 // - Facts that come faster wait in line, in the order written.
-// - More than 40 waiting: the rest of the line goes in groups, one dot for up to 10 facts of the same site and topic.
+// - More than 40 waiting: the line goes in groups, one dot for up to 10 facts of the same site and topic.
 //   No fact is skipped: a group lands as that many facts.
 // - Every other event (a topic, a link, a fact passed or thrown out) is let out once every fact written before it has
 //   landed: a link is drawn only when both its ends are in place, and a verdict falls on a fact that stands.
@@ -81,19 +81,11 @@ export class Pace<E extends PaceEvent> {
     return out;
   }
 
-  /** Past 40 waiting, the line's tail goes in groups of one site and topic, up to 10, in the order written. */
+  /** Past 40 waiting, the line goes in groups of one site and topic, up to 10, in the order written: the next dots carry "+N". */
   private group() {
     if (this.waiting <= GROUP_OVER) return;
-    // The first 40 facts stay one by one; what comes after them is folded.
-    let kept = 0;
-    let at = 0;
-    while (at < this.line.length && kept + (this.line[at] as E[]).length <= GROUP_OVER) {
-      kept += (this.line[at] as E[]).length;
-      at++;
-    }
-    const head = this.line.slice(0, at);
     const out: E[][] = [];
-    for (const g of this.line.slice(at)) {
+    for (const g of this.line) {
       const last = out[out.length - 1];
       const e = g[0] as E;
       const l = last?.[0];
@@ -107,7 +99,7 @@ export class Pace<E extends PaceEvent> {
         last.push(...g);
       } else out.push([...g]);
     }
-    this.line = [...head, ...out];
+    this.line = out;
   }
 }
 

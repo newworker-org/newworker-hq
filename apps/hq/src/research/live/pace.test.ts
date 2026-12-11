@@ -119,7 +119,7 @@ describe("the pace of the pops", () => {
     expect(pace.waiting).toBe(0);
   });
 
-  it("folds a burst past 40 into groups of one site and topic, up to 10, and skips nothing", () => {
+  it("folds a line past 40 into groups of one site and topic, up to 10, and skips nothing", () => {
     const pace = new Pace<Ev>();
     const burst = recordedRound().filter((e) => e.at === 180_000 && e.kind === "fact");
     pace.push(burst);
@@ -132,9 +132,9 @@ describe("the pace of the pops", () => {
         pace.land(b.id);
       }
     }
-    expect(groups.slice(0, GROUP_OVER).every((n) => n === 1)).toBe(true);
-    expect(groups.slice(GROUP_OVER).every((n) => n <= GROUP_MOST)).toBe(true);
-    expect(groups.slice(GROUP_OVER).some((n) => n > 1)).toBe(true);
+    // The very next dots carry groups, so a long line drains.
+    expect(groups.slice(0, 4).some((n) => n > 1)).toBe(true);
+    expect(groups.every((n) => n <= GROUP_MOST)).toBe(true);
     expect(groups.reduce((a, b) => a + b, 0)).toBe(burst.length);
   });
 

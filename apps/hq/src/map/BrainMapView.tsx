@@ -104,9 +104,10 @@ function mapFactsQuery(slug: string, id: string, wanted: readonly string[]) {
   };
 }
 
-/** Who a dot is, for the tip and the card. */
 /** How long the live screen takes to give its place back when the round ends (--nw-panel). */
 export const GIVE_BACK_MS = 320;
+/** How long "Tur bitti" stands after the round ends. */
+export const ENDED_MS = 8_000;
 
 /** A --nw-* colour token's value, as the drawing reads it. */
 function cssToken(name: string): string {
@@ -114,6 +115,7 @@ function cssToken(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
+/** Who a dot is, for the tip and the card. */
 export function dotName(map: MapReply, placed: Placed, dot: number): { name: string; sub: string } {
   if (dot === 0) return { name: map.brain.name, sub: "" };
   const hole = placed.dots.hole[dot] ?? -1;
@@ -338,23 +340,32 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
   const liveOn = live?.reply != null;
   // The round ended (10.8): every motion stops and the live screen gives its place back in 320 ms, then Gruplar.
   const [leaving, setLeaving] = useState<LiveState | null>(null);
+  const [ended, setEnded] = useState<number | null>(null);
+  useEffect(() => {
+    if (ended === null) return;
+    const t = setTimeout(() => setEnded(null), ENDED_MS);
+    return () => clearTimeout(t);
+  }, [ended]);
   const lastLive = useRef<LiveState | undefined>(undefined);
+  if (liveOn) lastLive.current = live;
   useEffect(() => {
     if (liveOn) {
-      lastLive.current = live;
       setLeaving(null);
+      setEnded(null);
       return;
     }
     const last = lastLive.current;
     lastLive.current = undefined;
     if (!last) return;
     setLeaving(last);
+    // Until R5.1's report window: one line in the top line's place for 8 s, with the round's result to open.
+    setEnded(last.reply?.round.counts.facts ?? 0);
     // It ends with its animation (onAnimationEnd below); this only covers a browser that never runs it.
     const still =
       typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     const t = setTimeout(() => setLeaving(null), still ? 0 : GIVE_BACK_MS * 6);
     return () => clearTimeout(t);
-  }, [liveOn, live]);
+  }, [liveOn]);
   useEffect(() => {
     if (!handle) return;
     const width = groups.current?.offsetWidth ?? 0;
@@ -517,6 +528,19 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
         </p>
       )}
 
+      {ended !== null && !liveOn && !leaving && (
+        <div className="pointer-events-none absolute top-4 left-gutter z-10 flex gap-2">
+          <div aria-hidden="true" className="w-[232px] flex-none max-[700px]:hidden" />
+          <div
+            data-live-ended=""
+            aria-live="polite"
+            className="rise-in pointer-events-auto flex h-10 items-center gap-3 border border-grey-3 bg-night px-3"
+          >
+            <span className="text-num text-paper">{`Tur bitti · ${ended.toLocaleString("tr-TR")} bilgi`}</span>
+            <Button kind="quiet" size="S" label="Sonucu aç" href={`/brains/${slug}/reports`} />
+          </div>
+        </div>
+      )}
       {leaving && !liveOn ? (
         <div
           data-live-leaving=""

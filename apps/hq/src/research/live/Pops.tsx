@@ -55,11 +55,14 @@ export function Pops({
   events,
   target,
   onThrown,
+  onUnlanded,
 }: {
   events: LiveEvent[];
   target: Target;
   /** How many facts Denetle threw out just now: the top line says it for 4 s. */
   onThrown: (n: number) => void;
+  /** How many new facts have not landed yet: the foot's bilgi count rises as each one lands. */
+  onUnlanded?: (n: number) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const seen = useRef(new Set<string>());
@@ -75,7 +78,16 @@ export function Pops({
   targetRef.current = target;
   const thrownRef = useRef(onThrown);
   thrownRef.current = onThrown;
+  const unlandedRef = useRef(onUnlanded);
+  unlandedRef.current = onUnlanded;
+  const unlanded = useRef(0);
+  const tell = (n: number) => {
+    if (n === unlanded.current) return;
+    unlanded.current = n;
+    unlandedRef.current?.(n);
+  };
   const kick = useRef<() => void>(() => {});
+  const pushedFacts = useRef(0);
 
   // The loop runs while anything is on the layer, and stops when nothing is.
   useEffect(() => {
@@ -88,6 +100,7 @@ export function Pops({
     const YELLOW = token("--nw-yellow");
     const PAPER = token("--nw-paper");
     const REST = token("--nw-grey-5");
+    let landedFacts = 0;
     const box = () => el.parentElement?.getBoundingClientRect() ?? el.getBoundingClientRect();
 
     const birthPoint = (host: string | null) => {
@@ -102,6 +115,7 @@ export function Pops({
     };
 
     const land = (facts: LiveEvent[], now: number) => {
+      landedFacts += facts.length;
       const first = facts[0] as LiveEvent;
       const topic = first.topic_id;
       const slot = perTopic.current.get(topic ?? "") ?? 0;
@@ -250,11 +264,14 @@ export function Pops({
           x = (1 - t) ** 2 * fl.from.x + 2 * (1 - t) * t * mx + t * t * to.x;
           y = (1 - t) ** 2 * fl.from.y + 2 * (1 - t) * t * my + t * t * to.y;
         }
-        ctx.fillStyle = YELLOW;
+        // In the air a fact is drawn as it will land: its area's colour, at 60% while unchecked (10.4).
+        ctx.fillStyle = to.colour;
         ctx.globalAlpha = 0.6;
         ctx.fillRect(x - size / 2, y - size / 2, size, size);
         ctx.globalAlpha = 1;
-        if (fl.facts.length > 1 && age < BIRTH + HOLD + 600) {
+        ctx.strokeStyle = to.colour;
+        ctx.strokeRect(x - size / 2 + 0.5, y - size / 2 + 0.5, size - 1, size - 1);
+        if (fl.facts.length > 1) {
           ctx.fillStyle = PAPER;
           ctx.font = `12px ${token("--nw-sans")}`;
           ctx.fillText(`+${fl.facts.length}`, x + 8, y + 4);
@@ -262,6 +279,7 @@ export function Pops({
         return true;
       });
 
+      tell(Math.max(0, pushedFacts.current - landedFacts));
       const busy =
         flights.current.length > 0 ||
         pace.current.waiting > 0 ||
@@ -285,9 +303,13 @@ export function Pops({
   useEffect(() => {
     if (firstTarget.current === target) return;
     firstTarget.current = target;
-    flats.current = [];
-    lines.current = [];
-    perTopic.current.clear();
+    // Only what has had its yellow and its verdict goes: a fact still waiting for Denetle, or still yellow, stays.
+    const now = performance.now();
+    const settled = (at: number) => now - at >= YELLOW_MS + FADE_MS;
+    flats.current = flats.current.filter(
+      (f) => !settled(f.landed) || (f.passedAt === null && f.thrownAt === null),
+    );
+    lines.current = lines.current.filter((l) => !settled(l.at));
   }, [target]);
 
   // New events: what stood before the page opened is left alone; the rest goes to the pace in the order written.
@@ -299,6 +321,7 @@ export function Pops({
     for (const e of moving) if (e.kind === "topic" && e.topic_id) topicsNew.current.add(e.topic_id);
     const thrown = moving.filter((e) => e.kind === "thrown").length;
     if (thrown > 0) thrownRef.current(thrown);
+    pushedFacts.current += moving.filter((e) => e.kind === "fact").length;
     pace.current.push(moving.filter((e) => e.kind !== "topic"));
     kick.current();
   }, [events]);

@@ -97,7 +97,9 @@ function popEvents(base: ReturnType<typeof liveReply>["events"], polls: number) 
   const at = new Date().toISOString();
   type Kind = "fact" | "thrown" | "passed";
   const fact = (i: number): Omit<(typeof base)[number], "kind"> & { kind: Kind } => {
-    const t = topics[(i * 7) % Math.max(1, topics.length)];
+    // A page gives several facts about one topic: a burst comes in runs of one site and topic.
+    const run = pops === "burst" ? Math.floor(i / 10) : i;
+    const t = topics[(run * 7) % Math.max(1, topics.length)];
     return {
       seq: String(top + i + 1),
       at,
@@ -107,7 +109,7 @@ function popEvents(base: ReturnType<typeof liveReply>["events"], polls: number) 
       to_topic_id: null,
       area: t?.section_code ?? null,
       question: null,
-      host: hosts[i % hosts.length] ?? null,
+      host: hosts[run % hosts.length] ?? null,
       name: null,
     };
   };
@@ -307,7 +309,14 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   if (live && p === `/api/brains/${SLUG}/research/${LIVE_ROOT}/live`) {
     const r = liveReply(live);
     livePolls += 1;
-    r.events = [...r.events, ...popEvents(r.events, livePolls)];
+    const popped = popEvents(r.events, livePolls);
+    r.events = [...r.events, ...popped];
+    // The read counts the new facts at once; the foot shows each as it lands.
+    const added = popped.filter((e) => e.kind === "fact").length;
+    if (added > 0)
+      r.round = { ...r.round, counts: { ...r.round.counts, facts: r.round.counts.facts + added } };
+    // Denetle's turn: the step row marks it.
+    if (pops === "throw" && livePolls >= 3) r.round = { ...r.round, step: "check", now: null };
     // A round standing still reads no site: no task of it runs (round-live.ts).
     const still = rootPerson || halted;
     const sites = still
@@ -445,8 +454,8 @@ const LIVE_STATES: State[] = (
 const POP_STATES: State[] = (
   [
     ["fly", "havada", 2, 520, true],
-    ["burst", "yagmur", 2, 900, true],
-    ["throw", "denetle-atti", 3, 120, true],
+    ["burst", "yagmur", 2, 1600, true],
+    ["throw", "denetle-atti", 3, 0, true],
     ["end", "son", 2, 0, true],
     // A burst over today's full Map, hundreds of topics: the pops still find their places.
     ["burst", "buyuk-harita", 2, 900, true],
@@ -477,6 +486,17 @@ const POP_STATES: State[] = (
         });
         for (let n = 0; n < 100 && livePolls < poll; n++) await wait(page, 50);
         await wait(page, after);
+        if (kind === "throw") {
+          // Held mid-shrink: the canvas's clock and every CSS motion stop where they are.
+          // The canvas's clock runs on for 120 ms more, then stands: the thrown-out dot is caught mid-shrink.
+          await page.evaluate(() => {
+            const real = performance.now.bind(performance);
+            const until = real() + 120;
+            performance.now = () => Math.min(real(), until);
+          });
+          // The top line changes at most once in 600 ms: let it come to Denetle's note.
+          await wait(page, 900);
+        }
         if (kind === "end") {
           // The round ends: the round list says done at its next read (every 10 s), and the screen gives its place back.
           live = null;
@@ -496,7 +516,7 @@ const POP_STATES: State[] = (
         }
         await shot(name);
         if (kind === "burst") {
-          await wait(page, 1500);
+          await wait(page, 3000);
           await shot(`${name}-sonra`);
         }
       } finally {

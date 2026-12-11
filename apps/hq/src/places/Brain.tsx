@@ -107,16 +107,27 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   // While a round runs, ask for the Map again at most once in MAP_EVERY_MS when its facts came: new topics take
   // their place, and the pops that landed are drawn by the Map itself (Pops drops its copies).
   const roundFacts = polled.events.filter((e) => !e.standing && e.kind === "fact").length;
-  const mapAsked = useRef({ facts: 0, at: 0 });
+  const mapAsked = useRef<{ facts: number; at: number; timer?: ReturnType<typeof setTimeout> }>({
+    facts: 0,
+    at: 0,
+  });
+  const factsNow = useRef(roundFacts);
+  factsNow.current = roundFacts;
+  // A new round on this page counts from nothing; leaving the page drops a pending read.
   useEffect(() => {
-    if (roundFacts <= mapAsked.current.facts) return;
+    mapAsked.current = { facts: 0, at: 0 };
+    return () => clearTimeout(mapAsked.current.timer);
+  }, [openRound]);
+  // A throttle: once set, the timer fires even while more facts come; it reads the Map with all of them.
+  useEffect(() => {
+    const asked = mapAsked.current;
+    if (roundFacts <= asked.facts || asked.timer !== undefined) return;
     // Not before the newest pops had their 4 s of yellow on the layer.
-    const wait = Math.max(MAP_AFTER_MS, mapAsked.current.at + MAP_EVERY_MS - Date.now());
-    const t = setTimeout(() => {
-      mapAsked.current = { facts: roundFacts, at: Date.now() };
+    const wait = Math.max(MAP_AFTER_MS, asked.at + MAP_EVERY_MS - Date.now());
+    asked.timer = setTimeout(() => {
+      mapAsked.current = { facts: factsNow.current, at: Date.now() };
       void queries.invalidateQueries({ queryKey: ["brains", brain.slug] });
     }, wait);
-    return () => clearTimeout(t);
   }, [roundFacts, queries, brain.slug]);
 
   // New bilgi has landed: ask for the Map again, and let it answer once (no loop).

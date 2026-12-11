@@ -53,6 +53,8 @@ export function LiveRound({
   const now = useMinute();
   // "Denetçi N bilgiyi attı" stands in the top line for 4 s after Denetle throws facts out.
   const [thrown, setThrown] = useState<{ n: number; at: number } | null>(null);
+  // New facts still in the air: the foot counts each one as it lands (10.5).
+  const [unlanded, setUnlanded] = useState(0);
   useEffect(() => {
     if (!thrown) return;
     const t = setTimeout(() => setThrown(null), THROWN_MS);
@@ -68,6 +70,7 @@ export function LiveRound({
           events={state.events}
           target={target}
           onThrown={(n) => setThrown((was) => ({ n: (was?.n ?? 0) + n, at: Date.now() }))}
+          onUnlanded={setUnlanded}
         />
       )}
       <div className="pointer-events-none absolute top-4 right-gutter bottom-[100px] left-gutter z-10 flex items-start gap-2">
@@ -91,7 +94,18 @@ export function LiveRound({
         <Middle round={round} now={now} halt={state.halt} />
       </div>
       <div className="absolute inset-x-0 bottom-0 z-10">
-        <Foot round={round} halt={state.halt} now={now} />
+        <Foot
+          round={
+            unlanded > 0
+              ? {
+                  ...round,
+                  counts: { ...round.counts, facts: Math.max(0, round.counts.facts - unlanded) },
+                }
+              : round
+          }
+          halt={state.halt}
+          now={now}
+        />
       </div>
     </>
   );
