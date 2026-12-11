@@ -718,6 +718,24 @@ export const DANGER_ACT_ACTIONS = [
   "erased",
 ] as const;
 export type DangerActAction = (typeof DANGER_ACT_ACTIONS)[number];
+// ---------- 0064. A Brain's copy (plan 3, task U2.1) ----------
+/**
+ * Why a copy was made: by a founder's hand, before a danger act, on a Sunday (the night job), before a re-sort or a
+ * batch of more than 50.
+ */
+export const COPY_WHY = [
+  "hand",
+  "flush",
+  "rebuild",
+  "restore",
+  "erase",
+  "sunday",
+  "resort",
+  "batch",
+] as const;
+export type CopyWhy = (typeof COPY_WHY)[number];
+/** Days a copy is kept, and locked against deletion in its bucket (brain_copy.kept_until). */
+export const COPY_KEEP_DAYS = 35;
 
 // ---------- 0057. Geçmiş: one line for every act (plan 4, G.1) ----------
 /**
@@ -803,6 +821,7 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "alarm.code": ALARM_CODES,
   "danger_request.action": DANGER_ACTIONS,
   "danger_act.action": DANGER_ACT_ACTIONS,
+  "brain_copy.why": COPY_WHY,
   "history_line.kind": HISTORY_KINDS,
   "history_line.result": RUN_STEP_STATES,
   "history_line.source": HISTORY_SOURCES,

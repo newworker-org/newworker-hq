@@ -40,6 +40,8 @@ export type WorkerEnv = {
   HYPERDRIVE_GUEST?: HyperdriveBinding;
   ASSETS?: AssetsBinding;
   FILES?: R2BucketBinding;
+  /** The bucket of a Brain's copies (plan 3, task U2.1). Missing: no copy can be made, and the danger acts wait. */
+  COPIES?: R2BucketBinding;
   /** The press wake's two service bindings: hq-work and hq-record (wrangler.jsonc, "services"). */
   WORK_WAKE?: WakeBinding;
   RECORD_WAKE?: WakeBinding;
@@ -112,6 +114,8 @@ async function start(
   if (!files || typeof files.put !== "function") {
     throw new NotStarted("The FILES binding (the R2 bucket) is missing. See wrangler.jsonc.", true);
   }
+  // The copies' bucket (plan 3, U2.1). Missing: GET copies says store false, and no copy or danger act starts.
+  const copies = env.COPIES && typeof env.COPIES.put === "function" ? env.COPIES : undefined;
   const wake = bindingWake({ loop: env.WORK_WAKE, reader: env.RECORD_WAKE }, log);
   const guest = env.HYPERDRIVE_GUEST;
   const guestHyperdrive = guest && typeof guest.connectionString === "string" ? guest : undefined;
@@ -120,6 +124,7 @@ async function start(
     hyperdrive,
     assets,
     files,
+    ...(copies ? { copies } : {}),
     log,
     ...(pool ? { pool: pool(hyperdrive) } : {}),
     ...(guestHyperdrive ? { guestHyperdrive } : {}),
