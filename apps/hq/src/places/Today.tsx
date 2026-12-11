@@ -22,14 +22,6 @@ import { ItemBody, LEAVE_MS, NeedsMark, useDecisionOutcome } from "../waiting/It
 import type { ClashGroupData, QueueLine } from "../waiting/types.js";
 import { age, heading, KIND_WORD, parts, W } from "../waiting/words.js";
 
-/** A reason's cards in a row of their own count, each card 320 wide (written out for the CSS build). */
-const COLUMNS: Record<number, string> = {
-  1: "grid-cols-[repeat(1,320px)]",
-  2: "grid-cols-[repeat(2,320px)]",
-  3: "grid-cols-[repeat(3,320px)]",
-  4: "grid-cols-[repeat(4,320px)]",
-};
-
 /** How many cards each reason shows before "N daha". */
 export const CARDS = 4;
 
@@ -333,14 +325,14 @@ function Cards() {
               key={section.reason}
               data-reason={section.reason}
               aria-labelledby={`neden-${section.reason}`}
-              className="grid min-w-0 gap-3 max-[1400px]:basis-full"
+              className="grid min-w-0 gap-3"
             >
               <h2 id={`neden-${section.reason}`} className="lbl text-grey-5">
                 {REASON_TITLE[section.reason]}
               </h2>
               <ul
                 aria-label={`${W.list}: ${REASON_TITLE[section.reason]}`}
-                className={`grid gap-gutter ${COLUMNS[section.cards.length] ?? COLUMNS[4]} max-[1400px]:grid-cols-[repeat(auto-fill,minmax(280px,1fr))]`}
+                className="flex flex-wrap gap-gutter *:w-[320px] *:max-w-full"
               >
                 {section.cards.map((c) =>
                   c.type === "line" ? (

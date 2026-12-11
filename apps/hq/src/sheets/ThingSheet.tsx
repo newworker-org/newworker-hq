@@ -33,20 +33,26 @@ const stems = (text: string) =>
     text
       .toLocaleLowerCase("tr")
       .split(/[^\p{L}\p{N}.]+/u)
+      .map((w) => w.replace(/\.+$/, ""))
       .filter((w) => w.length >= 4)
       .map((w) => w.slice(0, 5)),
   );
+/** A sentence and a bilgi must share this many stems, the topic's own name left out, to be tied. */
+const MIN_SHARED = 2;
 
 /**
  * The report's lead as its sentences, each with the cited bilgi it shares the most words with. A
- * sentence that shares none with any loaded, cited bilgi stays plain text: nothing is guessed.
+ * sentence that shares fewer than two (the topic's own name not counted) with any loaded, cited
+ * bilgi stays plain text: a cited bilgi past the first page is never stood in for by another.
  */
 export function leadSentences(
   text: string,
   cited: readonly string[],
   rows: readonly ClaimRef[],
+  name = "",
 ): { text: string; claim: ClaimRef | null }[] {
   const pool = rows.filter((r) => cited.includes(r.id));
+  const own = stems(name);
   return text
     .trim()
     .split(/(?<=[.!?])\s+(?=\p{Lu})/u)
@@ -55,8 +61,8 @@ export function leadSentences(
       let best: ClaimRef | null = null;
       let most = 0;
       for (const r of pool) {
-        const shared = [...stems(r.short)].filter((w) => words.has(w)).length;
-        if (shared > most) {
+        const shared = [...stems(r.short)].filter((w) => words.has(w) && !own.has(w)).length;
+        if (shared >= MIN_SHARED && shared > most) {
           most = shared;
           best = r;
         }
@@ -160,14 +166,20 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
   ].slice(0, KEY_FACTS);
   // Open work, each a count that opens its list. Old bilgi is not counted: the rows carry no state.
   const ids = new Set(shownRows.map((c) => c.id));
-  const clashCount = (clashes ?? []).filter((line) =>
+  const mine = (clashes ?? []).filter((line) =>
     [...ids].some((cid) => clashOf(line, cid) !== null),
-  ).length;
+  );
+  const clashCount = mine.length;
+  // The first of them opens on its fact's sheet, where Çelişkiyi çöz decides it.
+  const firstClash = mine[0]?.points_at?.type === "claim" ? mine[0].points_at.id : null;
   const work = [
     {
       word: WORDS.workClashes,
       n: clashCount,
-      open: () => void navigate({ to: "/today", search: { hepsi: 1, tur: "clash", beyin: slug } }),
+      open: () =>
+        firstClash === null
+          ? void navigate({ to: "/today", search: { hepsi: 1, tur: "clash", beyin: slug } })
+          : panel.open("fact", { slug, id: firstClash }),
     },
     {
       word: WORDS.workDrafts,
@@ -247,26 +259,30 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
         <section aria-label={WORDS.summary} className="grid gap-1 border-t border-grey-2 pt-3">
           <h4 className={label}>{WORDS.summary}</h4>
           {/* Each sentence opens the bilgi it rests on. */}
-          <p className="text-name leading-normal break-words text-grey-6">
-            {leadSentences(report.body.lead.text, report.body.lead.claims, shownRows).map(
-              (line, i) => (
-                <span key={line.text}>
-                  {i > 0 && " "}
-                  {line.claim === null ? (
-                    line.text
-                  ) : (
-                    <button
-                      type="button"
-                      title={line.claim.short}
-                      onClick={() => openFact(line.claim as ClaimRef)}
-                      className="cursor-pointer text-left text-paper underline decoration-grey-4 underline-offset-4 hover:decoration-paper"
-                    >
-                      {line.text}
-                    </button>
-                  )}
-                </span>
-              ),
-            )}
+          <p className="text-name leading-normal break-words whitespace-pre-line text-grey-6">
+            {leadSentences(
+              report.body.lead.text,
+              report.body.lead.claims,
+              shownRows,
+              thing.name,
+            ).map((line, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: sentences have no id, and two may read alike
+              <span key={i}>
+                {i > 0 && " "}
+                {line.claim === null ? (
+                  line.text
+                ) : (
+                  <button
+                    type="button"
+                    title={line.claim.short}
+                    onClick={() => openFact(line.claim as ClaimRef)}
+                    className="cursor-pointer text-left text-paper underline decoration-grey-4 underline-offset-4 hover:decoration-paper"
+                  >
+                    {line.text}
+                  </button>
+                )}
+              </span>
+            ))}
           </p>
           <Link
             to="/brains/$slug/reports/thing/$id"

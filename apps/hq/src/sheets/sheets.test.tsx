@@ -2044,6 +2044,60 @@ describe("the thing sheet, deeper (WM3): summary, key facts with the holes, open
     await page.user.click(within(work).getByRole("button", { name: /taslak/ }));
     expect(await within(side()).findByText("Örnek Kimya taslağı 2.")).toBeTruthy();
   });
+
+  it("counts the clashes on the topic's facts, and the press opens the first one's fact", async () => {
+    const clash = (n: number, on: string) => ({
+      id: uuid(8100 + n),
+      kind: "clash",
+      title: `Örnek çelişki ${n}`,
+      state: "open",
+      created_at: "2026-12-09T10:00:00+03:00",
+      brain: { slug: SLUG, name: "Örnek Danışmanlık" },
+      points_at: { type: "claim", id: on },
+      other_claim_ids: [],
+    });
+    const page = await openThing({
+      [`${base}/things/${kimya.id}`]: [200, sheet()],
+      // Two on this topic's facts, one on a fact of another topic: the count is two.
+      [`GET /api/queue?state=open&brain=${SLUG}&kind=clash&limit=50`]: [
+        200,
+        { items: [clash(1, uuid(5001)), clash(2, uuid(5003)), clash(3, uuid(7777))], next: null },
+      ],
+      [`${base}/claims/${uuid(5001)}`]: [
+        200,
+        claim({
+          id: uuid(5001),
+          body: "Örnek Kimya bilgisi, çelişkili.",
+          about: { id: kimya.id, name: "Örnek Kimya" },
+        }),
+      ],
+    });
+    const work = await within(side()).findByRole("region", { name: "Açık işler" });
+    const press = await within(work).findByRole("button", { name: /2 çelişki/ });
+    await page.user.click(press);
+    expect(await within(side()).findByText("Örnek Kimya bilgisi, çelişkili.")).toBeTruthy();
+  });
+});
+
+describe("leadSentences ties a sentence to a bilgi only on two shared words", () => {
+  it("the topic's own name and one stray word are not enough", async () => {
+    const { leadSentences } = await import("./ThingSheet.js");
+    const rows = [
+      {
+        id: uuid(5001),
+        kind: "fact" as const,
+        short: "Örnek Kimya İzmir'de",
+        trust: "draft" as const,
+      },
+    ];
+    const out = leadSentences(
+      "Örnek Kimya büyüyor.\nİzmir'de yeni depo açtı.",
+      [uuid(5001)],
+      rows,
+      "Örnek Kimya",
+    );
+    expect(out.map((l) => l.claim)).toEqual([null, null]);
+  });
 });
 
 describe("a word's meaning on the fact's sheet", () => {
