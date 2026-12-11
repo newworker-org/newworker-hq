@@ -28,7 +28,7 @@ export const GATES: Record<Exclude<Phase, "P5">, GateItem[]> = {
     { id: "p1-veri", text: "Veri belgesi imzalandı", auto: false },
     { id: "p1-hesap", text: "Hesaplar açıldı", auto: true },
   ],
-  P2: [{ id: "p2-paket", text: "İlk paket geldi", auto: true }],
+  P2: [{ id: "p2-paket", text: "İlk paket", auto: true }],
   P3: [
     { id: "p3-yukleme", text: "Yükleme bitti", auto: true },
     { id: "p3-anladik", text: "“Anladığımız şu” sayfası onaylandı", auto: false },
@@ -48,6 +48,25 @@ export const GATES: Record<Exclude<Phase, "P5">, GateItem[]> = {
 /** What a move out of the phase does, in one line, or null. */
 export const MOVE_NOTE: Partial<Record<Phase, string>> = {
   P1: "Paylaşım bağlantısı kapanır, hesaplar açılır.",
+};
+
+/** What each phase is, in one line, for Yol's "Şu an burada". */
+export const PHASE_LINE: Record<Phase, string> = {
+  P0: "Şirket bulundu. Dış Beyni hazırlanıyor; görüşme bekleniyor.",
+  P1: "Görüşme yapıldı. Sipariş formu ve veri belgesi imzası bekleniyor.",
+  P2: "Hesaplar açıldı. Şirketin ilk dosya paketi bekleniyor.",
+  P3: "Dosyalar okunuyor. Anladıklarımız şirkete onaylatılıyor.",
+  P4: "Beyin sınavda. Şirket kabul edince çalışmaya başlar.",
+  P5: "Beyin çalışıyor.",
+};
+
+/** What happens when the Brain enters the phase, for Yol's "Geçince ne olur". P0 is never entered by a move forward. */
+export const ON_ENTER: Record<Exclude<Phase, "P0">, string> = {
+  P1: "Görüşme Geçmiş’e yazılır; sipariş ve veri belgesi imzası istenir.",
+  P2: "Paylaşım bağlantısı kapanır, hesaplar açılır.",
+  P3: "Gelen dosyalar okunup Beyne girer.",
+  P4: "Sınav başlar: 20 soruda en az 12 doğru gerekir.",
+  P5: "Ekipler bu Beyinde iş almaya başlar.",
 };
 
 /** A tick: who made it and when, as it is written beside the item. */

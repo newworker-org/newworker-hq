@@ -196,31 +196,30 @@ describe("the frame", () => {
     expect(within(banner).getByRole("button", { name: "Örnek Kişi" })).toBeTruthy();
   });
 
-  it.each(["/rules"])(
-    "%s is not built: the not-found page in Turkish, a link to Bugün, no tab",
-    async (address) => {
-      open(address);
-      await headingIs("Sayfa bulunamadı");
-      expect(document.title).toBe("Sayfa bulunamadı · HQ");
-      expect(screen.queryByText(/sonraki sette/)).toBeNull();
-      const back = within(screen.getByRole("main")).getByRole("link", { name: "Bugün" });
-      expect(back.getAttribute("href")).toBe("/today");
-    },
-  );
-
-  it.each([["/rules", "rules", "Kurallar"]] as const)(
-    "%s works again when the list turns it on: heading, title, the sentence",
-    async (address, flag, name) => {
-      BUILT[flag] = true;
-      onTestFinished(() => {
-        BUILT[flag] = false;
-      });
-      open(address);
-      await headingIs(name);
-      expect(document.title).toBe(`${name} · HQ`);
-      expect(screen.getByText(`${name} sonraki sette.`)).toBeTruthy();
-    },
-  );
+  it("/rules is the house's Kurallar: it reads GET rules, heading and title, no tab in the house", async () => {
+    const house = {
+      brain: null,
+      view: "ours",
+      blocks: [
+        {
+          key: "saklama",
+          lines: [
+            {
+              key: "keep.files",
+              text: "Yüklenen dosyalar Beyin silinene kadar saklanır.",
+              live: true,
+              own: null,
+            },
+          ],
+        },
+      ],
+    };
+    open("/rules", { ...signedIn, "GET /api/rules": [200, house] });
+    await headingIs("Kurallar");
+    expect(await screen.findByRole("region", { name: "Saklama" })).toBeTruthy();
+    expect(document.title).toBe("Kurallar · HQ");
+    expect(within(screen.getByRole("banner")).queryByRole("link", { name: "Kurallar" })).toBeNull();
+  });
 
   it.each(["/nowhere", "/BRAINS", "/live/extra"])(
     "%s is no place: not found, no current mark, a way back",
@@ -264,17 +263,19 @@ describe("the frame", () => {
 const f = (n: number) => n.toLocaleString("tr-TR");
 
 describe("our own Brain", () => {
-  it("is a Brain like any other, with the Map's counts in the bar", async () => {
+  it("is a Brain like any other, with the Map's counts in the Map's head", async () => {
     open(OWN);
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Örnek Şirket"),
     );
-    // The counts are in the bar (frame/Counts.tsx), from the Map's totals.
+    // The counts are in the Map's head (map/BrainMapView.tsx), from the Map's totals; the bar
+    // no longer repeats them.
     await waitFor(() =>
-      expect(document.querySelector("[data-counts]")?.textContent).toBe(
-        `${f(sampleMap.total.claims)} bilgi · ${f(sampleMap.total.ties)} bağ · ${f(sampleMap.total.holes)} boşluk`,
+      expect(document.querySelector("[data-map-count]")?.textContent).toContain(
+        `${f(sampleMap.total.claims)} bilgi`,
       ),
     );
+    expect(document.querySelector("[data-counts]")?.textContent ?? "").not.toMatch(/bilgi/);
     // Task C3a: the Brain header is Turkish. Page 5a: Home shows our Brain's Map.
     expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/claims?|gaps?|No cloud/);

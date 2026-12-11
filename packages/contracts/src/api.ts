@@ -2263,3 +2263,47 @@ export const linkerReply = z.object({
   links: z.array(linkerLink),
 });
 export type LinkerReply = z.infer<typeof linkerReply>;
+
+// ---------- Contract list 1, item 17 (approved 10 Dec 2026): Kurallar, the house rules and a Brain's own ----------
+/** The five blocks of Kurallar, in their order (plan 4, the pick). `sinirlar` is ours only. */
+export const RULE_BLOCKS = ["saklama", "kim", "onay", "bakim", "sinirlar"] as const;
+export type RuleBlock = (typeof RULE_BLOCKS)[number];
+/** A rule line is one sentence, at most this long (plan 4: a line never past 90 characters). */
+export const RULE_LINE_MAX = 90;
+/**
+ * One rule in plain Turkish. `live` is false for a rule that is ruled but not yet built. `own` is set when this Brain
+ * differs from the house on it: who changed it and when (null until the Brain's own table lands, and on the house read).
+ */
+export const ruleLine = z.object({
+  key: z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$/),
+  text: z.string().min(1).max(RULE_LINE_MAX),
+  live: z.boolean(),
+  own: z.object({ by: z.string().min(1), at: moment }).nullable(),
+});
+/**
+ * GET rules (the house) and GET brains/:slug/rules (one Brain; `?gorunum=onlar` gives what its customer's person
+ * reads). `view` "theirs": no `sinirlar`, no money, no model name (a test holds it).
+ */
+export const rulesReply = z.object({
+  brain: z.string().nullable(),
+  view: z.enum(["ours", "theirs"]),
+  blocks: z
+    .array(z.object({ key: z.enum(RULE_BLOCKS), lines: z.array(ruleLine) }))
+    .max(RULE_BLOCKS.length),
+});
+export type RulesReply = z.infer<typeof rulesReply>;
+// Contract list 1, line 35 (migration 0056; task C1.3): our looks into a customer's Brain, newest first.
+/** The most lines GET /api/brains/:slug/looks gives in one answer. */
+export const LOOKS_MAX = 200;
+export const lookLine = z.object({
+  /** The hour of the look, and the newest read in it. */
+  at: moment,
+  last_at: moment,
+  /** The name the person of ours had when they looked. */
+  by: z.string(),
+  /** The place in the Brain, as its address names it: "map", "things/<id>", "claims/<id>". */
+  what: z.string(),
+  /** How many reads of that place in that hour. */
+  n: z.number().int().min(1),
+});
+export const looksReply = z.object({ looks: z.array(lookLine).max(LOOKS_MAX) });

@@ -87,7 +87,7 @@ describe("the tabs follow the scope", () => {
   it("our own Brain is a Brain like any other: HQ / newworker, and its own Bugün, Harita, Raporlar", async () => {
     const { user, router } = open(OWN, replies);
     await headingIs("Örnek Şirket");
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Ayarlar"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Kurallar", "Ayarlar"]);
     expect(banner().getByRole("link", { name: "Harita" }).getAttribute("aria-current")).toBe(
       "page",
     );
@@ -118,7 +118,7 @@ describe("the tabs follow the scope", () => {
     await user.click(banner().getByRole("link", { name: "Bugün" }));
     await headingIs("Sizi bekleyen iş yok.");
     expect(router.state.location.pathname).toBe(`${OWN}/today`);
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Ayarlar"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Kurallar", "Ayarlar"]);
     await user.click(banner().getByRole("link", { name: "Harita" }));
     await headingIs("Örnek Şirket");
     await user.click(banner().getByRole("link", { name: "HQ" }));
@@ -176,15 +176,15 @@ describe("the tabs follow the scope", () => {
     expect(row.className).not.toContain("max-[759px]");
   });
 
-  it("a customer's Brain in Biz: Bugün, Harita, Raporlar, Ekipler; in Onlar: Bugün, Beyin, Ekipler", async () => {
+  it("a customer's Brain in Biz: Bugün, Harita, Raporlar, Ekipler; in Onlar: Bugün, Beyin, Ekipler, Kurallar", async () => {
     const { user, router } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Ayarlar"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Kurallar", "Ayarlar"]);
     expect(banner().getByRole("button", { name: "Biz" }).getAttribute("aria-pressed")).toBe("true");
     expect(bar().querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
     expect(screen.getByRole("button", { name: /Beyin seç/ })).toBeTruthy();
     await user.click(banner().getByRole("button", { name: "Onlar" }));
-    expect(tabs()).toEqual(["Bugün", "Beyin", "Ekipler"]);
+    expect(tabs()).toEqual(["Bugün", "Beyin", "Ekipler", "Kurallar"]);
     // Only newworker's own people see phases: in Onlar there is none, and the name is a plain name.
     expect(bar().querySelector("[data-phase]")).toBeNull();
     expect(screen.getByRole("banner").textContent).not.toMatch(
@@ -203,7 +203,7 @@ describe("the tabs follow the scope", () => {
     // Back to Biz, where the Brain's Bugün is the same place: the bar stays on it.
     await user.click(banner().getByRole("button", { name: "Biz" }));
     expect(router.state.location.pathname).toBe("/brains/ornek-tekstil/today");
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Ayarlar"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Kurallar", "Ayarlar"]);
   });
 
   it("the phase word of P3 does not read as a loading message, and P0 is Aday", async () => {
@@ -224,7 +224,7 @@ describe("the tabs follow the scope", () => {
   it("a public Brain: Bugün, Harita and Raporlar, the phase, the chip (no link made in this visit: no time left), no copy, no Biz / Onlar, no money", async () => {
     open("/brains/ornek-kimya", replies);
     await headingIs("Örnek Kimya");
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Ayarlar"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Kurallar", "Ayarlar"]);
     const phase = bar().querySelector("[data-phase]") as HTMLElement;
     expect(phase.textContent).toBe("Görüşüldü");
     expect(phase.querySelectorAll("i.border-data-1")).toHaveLength(2);
@@ -261,7 +261,7 @@ describe("the tabs follow the scope", () => {
     expect(await screen.findByRole("combobox", { name: "Beyin ara" })).toBeTruthy();
   });
 
-  it.each(["rules", "live"] as const)(
+  it.each(["live"] as const)(
     "a Brain's %s is not built: no tab, and its typed address is the not-found page with a way to Bugün",
     async (tab) => {
       open(`/brains/ornek-tekstil/${tab}`, replies);
@@ -272,18 +272,18 @@ describe("the tabs follow the scope", () => {
     },
   );
 
-  it.each([
-    ["rules", "rules", "Kurallar"],
-    ["live", "brainHistory", "Geçmiş"],
-  ] as const)("when the list turns %s on, its address works again", async (tab, flag, name) => {
-    BUILT[flag] = true;
-    onTestFinished(() => {
-      BUILT[flag] = false;
-    });
-    open(`/brains/ornek-tekstil/${tab}`, replies);
-    await headingIs(name);
-    expect(screen.getByText(`${name} sonraki sette.`)).toBeTruthy();
-  });
+  it.each([["live", "brainHistory", "Geçmiş"]] as const)(
+    "when the list turns %s on, its address works again",
+    async (tab, flag, name) => {
+      BUILT[flag] = true;
+      onTestFinished(() => {
+        BUILT[flag] = false;
+      });
+      open(`/brains/ornek-tekstil/${tab}`, replies);
+      await headingIs(name);
+      expect(screen.getByText(`${name} sonraki sette.`)).toBeTruthy();
+    },
+  );
 
   it("an unknown tab of a Brain is not found", async () => {
     open("/brains/ornek-tekstil/nothing", replies);
@@ -479,7 +479,11 @@ describe("Yeni Beyin", () => {
 
 describe("the phone menu and the counts in it", () => {
   it("holds the counts and the rail; Esc and a press outside close it", async () => {
-    const { user } = open("/brains/ornek-tekstil", replies);
+    // The bar's count inside a Brain is what waits there (bilgi, bağ, boşluk stand in the Map's head).
+    const { user } = open("/brains/ornek-tekstil", {
+      ...replies,
+      "GET /api/queue?state=open&brain=ornek-tekstil": [200, { items: [], next: null }],
+    });
     await headingIs("Örnek Tekstil");
     const button = () => screen.getByRole("button", { name: "Menü" });
     await user.click(button());
@@ -521,9 +525,11 @@ describe("a customer's Brain: card and pin", () => {
     for (const g of ["Kim", "Biçim", "Ne yapar", "Nasıl çalışır"]) {
       expect(within(win).getByRole("region", { name: g })).toBeTruthy();
     }
-    expect(within(win).getAllByRole("img", { name: "Onaylı" }).length).toBeGreaterThan(0);
-    expect(within(win).getAllByRole("img", { name: "Bizden" }).length).toBeGreaterThan(0);
-    expect(within(win).getAllByRole("img", { name: "Bulundu" }).length).toBeGreaterThan(0);
+    expect(within(win).getAllByText("Onaylı", { exact: true }).length).toBeGreaterThan(0);
+    expect(within(win).getAllByText("Bizden", { exact: true }).length).toBeGreaterThan(0);
+    expect(within(win).getAllByText("Bulundu", { exact: true }).length).toBeGreaterThan(0);
+    // The foot: back to the Map (Yeni araştırma turu shows only where the Brain's page can start one).
+    expect(within(win).getByRole("button", { name: "Haritada gör" })).toBeTruthy();
     expect(within(win).getByText("Kendi sözleriyle")).toBeTruthy();
     expect(win.querySelector("[data-initials]")?.textContent).toBe("ÖT");
     expect(within(win).getByRole("region", { name: "Bizim için" })).toBeTruthy();
