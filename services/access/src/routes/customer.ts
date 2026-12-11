@@ -9,7 +9,8 @@
 //   anything else                    a signed-in customer's reads: the service's own routes, built on their session
 //                                    (memberPool), behind our face (auth/face.ts): an allow list of reads, scrubbed
 //
-// Our session cookie is never read here, and the customer's cookie never by our door.
+// Our session cookie is never read here, and the customer's cookie never by our door. Each route above is named in
+// auth/face.ts DOOR (doorPath refuses any other); the catch-all is our own routes behind the face: reads only.
 
 import {
   codeAskBody,
@@ -34,6 +35,7 @@ import {
   type Found,
   setCustomerCookie,
 } from "../auth/customer.js";
+import { doorPath } from "../auth/face.js";
 import { createData, type Data } from "../data/index.js";
 import { memberPool, NoMembership } from "../data/tx.js";
 import { normalEmail } from "../email.js";
@@ -70,7 +72,7 @@ export function customerRoutes(platform: Platform, data: Data) {
   });
   const readJson = async (c: Context) => c.req.json().catch(() => undefined);
 
-  api.get("/invitations/:token", async (c) => {
+  api.get(doorPath("GET", "/invitations/:token"), async (c) => {
     const token = invitationToken.safeParse(c.req.param("token"));
     if (!token.success) return c.json(invitationReply.parse({ state: "closed", brain: null }));
     const found = await data.invitationState(await platform.crypto.sha256Hex(token.data));
@@ -84,7 +86,7 @@ export function customerRoutes(platform: Platform, data: Data) {
 
   // The same answer, the same work, for every address: a code is drawn and hashed, the database is asked once, and the
   // mail (when there is one) goes after the reply. Only the database knows whether a code was made.
-  api.post("/code", small, async (c) => {
+  api.post(doorPath("POST", "/code"), small, async (c) => {
     const body = codeAskBody.safeParse(await readJson(c));
     const email = body.success ? normalEmail(body.data.email) : null;
     if (!body.success || email === null) return c.json({ error: "bad_request" }, 400);
@@ -111,7 +113,7 @@ export function customerRoutes(platform: Platform, data: Data) {
     return c.json(codeAskReply.parse({ ok: true }));
   });
 
-  api.post("/sign-in", small, async (c) => {
+  api.post(doorPath("POST", "/sign-in"), small, async (c) => {
     const body = customerSignInBody.safeParse(await readJson(c));
     const email = body.success ? normalEmail(body.data.email) : null;
     if (!body.success || email === null) return c.json({ error: "bad_request" }, 400);
@@ -142,7 +144,7 @@ export function customerRoutes(platform: Platform, data: Data) {
   });
 
   // No sign-in needed: a browser can always sign out.
-  api.post("/sign-out", async (c) => {
+  api.post(doorPath("POST", "/sign-out"), async (c) => {
     const hash = await customerTokenHash(c, platform);
     if (hash !== null) await data.endCustomerSession(hash, platform.clock.now());
     dropCustomerCookie(c, platform.settings);
@@ -150,7 +152,7 @@ export function customerRoutes(platform: Platform, data: Data) {
   });
 
   // Where this browser is signed in: its Brain (from the membership, never the address) and role. 401 when nowhere.
-  api.get("/session", async (c) => {
+  api.get(doorPath("GET", "/session"), async (c) => {
     const who = await customerOf(c, platform, data);
     if (who === null) return c.json({ error: "not_signed_in" }, 401);
     const theirs = createData(memberPool(platform.db, who.sessionId));
@@ -168,7 +170,7 @@ export function customerRoutes(platform: Platform, data: Data) {
   });
 
   // The Brain's Sahip invites an Üye. The Brain is their session's; the database takes it only from their Sahip.
-  api.post("/invitations", small, async (c) => {
+  api.post(doorPath("POST", "/invitations"), small, async (c) => {
     const who = await customerOf(c, platform, data);
     if (who === null) return c.json({ error: "not_signed_in" }, 401);
     const body = customerInviteBody.safeParse(await readJson(c));

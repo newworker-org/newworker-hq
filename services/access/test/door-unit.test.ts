@@ -6,10 +6,13 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { customerCookieName } from "../src/auth/customer.js";
+import { DOOR, doorPath } from "../src/auth/face.js";
 import { sessionCookieName } from "../src/auth/sign-in.js";
+import { createData } from "../src/data/index.js";
 import { codeMail } from "../src/mail/index.js";
 import { folderAssets } from "../src/platform/node.js";
 import { wakeFor } from "../src/platform/wake.js";
+import { customerRoutes } from "../src/routes/customer.js";
 import { readSettings } from "../src/settings.js";
 import { redactPath } from "../src/share/path.js";
 import { noDatabase, testPlatform } from "./support/platform.js";
@@ -109,5 +112,32 @@ describe("the customer's page", () => {
       body: JSON.stringify({ email: "ornek@ornek.example" }),
     });
     expect(response.status).toBe(403);
+  });
+});
+
+describe("the customer's door is an allow list too (auth/face.ts DOOR)", () => {
+  it("registers exactly the calls DOOR names, and beside them only the catch-all of reads behind the face", () => {
+    const routes = customerRoutes(testPlatform(), createData(noDatabase)).routes;
+    const named = new Set(
+      routes.filter((r) => r.method !== "ALL").map((r) => `${r.method} ${r.path}`),
+    );
+    expect([...named].sort()).toEqual(DOOR.map((r) => `${r.method} ${r.path}`).sort());
+    expect(routes.filter((r) => r.method === "ALL").map((r) => r.path)).toEqual(["/*"]);
+  });
+
+  it("the only writes are sign-in's own and the Sahip's invitation", () => {
+    expect(DOOR.filter((r) => r.method !== "GET").map((r) => `${r.who} ${r.path}`)).toEqual([
+      "anyone /code",
+      "anyone /sign-in",
+      "anyone /sign-out",
+      "owner /invitations",
+    ]);
+  });
+
+  it("a route DOOR does not name cannot be built", () => {
+    // @ts-expect-error: not a door route
+    expect(() => doorPath("POST", "/brains")).toThrow(/not a route of the customer's door/);
+    // @ts-expect-error: named, but for another method
+    expect(() => doorPath("DELETE", "/session")).toThrow(/not a route of the customer's door/);
   });
 });
