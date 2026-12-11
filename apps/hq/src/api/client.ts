@@ -43,6 +43,8 @@ import {
   jobRetryReply,
   jobsReply,
   LIVE_CURSOR,
+  type liftBody,
+  liftReply,
   type linkBody,
   linkReply,
   liveReply,
@@ -57,6 +59,7 @@ import {
   type newBrain,
   newBrainReply,
   OPAQUE_CURSOR,
+  packageReply,
   partReply,
   partsMissing,
   phaseReply,
@@ -346,6 +349,15 @@ export const api = {
     return ask(brainSectionReply, `/brains/${slug}/sections/${sectionCode(code)}/reset`, {
       method: "POST",
     });
+  },
+  // A Brain's package and this month's lifts (api.md, "A Brain's package"; 0038). A lift is for founders only.
+  package: async (slug: string) => {
+    brainSlug(slug);
+    return ask(packageReply, `/brains/${slug}/package`);
+  },
+  lift: async (slug: string, body: z.input<typeof liftBody>) => {
+    brainSlug(slug);
+    return ask(liftReply, `/brains/${slug}/package/lifts`, { method: "POST", body });
   },
   // Reports (C4) and the Brain's groups. `key` is empty for the whole Brain.
   reports: async (slug: string, scope: "brain" | "group" | "thing", key = "") => {

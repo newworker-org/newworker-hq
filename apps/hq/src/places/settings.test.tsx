@@ -68,6 +68,14 @@ const replies = (sections = plain, more: Replies = {}): Replies => ({
   ...signedIn,
   [`GET /api/brains/${SLUG}`]: [200, { ...sample.brain, brain: customer }],
   [`GET /api/brains/${SLUG}/sections`]: [200, sections],
+  [`GET /api/brains/${SLUG}/package`]: [
+    200,
+    { package: null, storage_bytes: 50_000_000_000, month: "2026-12-01", lifts: [] },
+  ],
+  [`GET /api/brains/${SLUG}/storage`]: [
+    200,
+    { used_bytes: 0, allowance_bytes: 50_000_000_000, level: "ok" },
+  ],
   ...more,
 });
 
@@ -88,8 +96,8 @@ describe("Ayarlar", () => {
     expect(rows()[0]).toContain("Kimlik");
     expect(rows().some((r) => r.includes("Değişti"))).toBe(false);
     expect(screen.queryByText(/alan değişti/)).toBeNull();
-    // Not drawn before their reads: Ekipler, Erişim, Paket ve para, Tehlike bölgesi.
-    for (const name of ["Ekipler", "Erişim", "Paket ve para", "Tehlike bölgesi"])
+    // Not drawn before their reads: Ekipler, Erişim, Tehlike bölgesi.
+    for (const name of ["Ekipler", "Erişim", "Tehlike bölgesi"])
       expect(screen.queryByRole("region", { name })).toBeNull();
   });
 
