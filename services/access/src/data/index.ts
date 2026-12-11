@@ -120,14 +120,17 @@ import {
   askPerson,
   endExpiredWaits,
   endJob,
+  jobStatsOfBrain,
   notesOfJob,
   notesOfStep,
   openJobs,
   openJobsOfBrain,
   queueWaits,
   readJob,
+  readTaskTrace,
   retryJob,
   stuckJobs,
+  teamJobsOfBrain,
   waitForPerson,
 } from "./jobs.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
@@ -1011,8 +1014,23 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           return {
             brain: { slug: brain.slug, kind: brain.kind },
             open: await openJobsOfBrain(tx, brain.id),
+            stats: await jobStatsOfBrain(tx, brain.id),
           };
         }),
+      /** A2-R2: one team's jobs in one Brain, newest first. Null: no such Brain. */
+      ofTeam: (
+        slug: string,
+        team: { workers: string[]; has: (brain: { slug: string; kind: string }) => boolean },
+        page: { before: string | null; beforeId: string | null; limit: number },
+      ) =>
+        work(pool, async (tx) => {
+          const brain = await brainBySlug(tx, slug);
+          // A team this Brain does not have is no team here (teamOfBrain, as the team list judges it).
+          if (!brain || !team.has({ slug: brain.slug, kind: brain.kind })) return null;
+          return teamJobsOfBrain(tx, brain.id, team.workers, page);
+        }),
+      /** GET /api/tasks/:id: one task and its log lines. Null: no such task. */
+      trace: (id: string) => work(pool, (tx) => readTaskTrace(tx, id)),
       /** The loop's sweep of waits that ran out. */
       endExpiredWaits: () => work(pool, (tx) => endExpiredWaits(tx)),
     },
