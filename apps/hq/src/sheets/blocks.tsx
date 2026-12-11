@@ -1,7 +1,8 @@
 // The quiet blocks of a fact's sheet (designs/work-area.md 11b): a named block, Güven's three steps and
-// its one sentence, and a text with the source's exact words marked. Nothing here is pressed.
+// its one sentence, and a text with the source's exact words marked. Only the "?" beside a hard word
+// is pressed: it opens the word's meaning in one or two plain lines (sheets/words.ts, meaning).
 
-import type { ReactNode } from "react";
+import { type ReactNode, useId, useState } from "react";
 import type { Span } from "./pii.js";
 import { markText } from "./quote.js";
 import type { ClaimSheetData, ClaimTrust } from "./types.js";
@@ -9,9 +10,31 @@ import { TRUST_WORD, WORDS } from "./words.js";
 
 /** A block of the sheet: a grey name over a line, then what it holds. */
 export function Block({ name, children }: { name: string; children: ReactNode }) {
+  const meaning = WORDS.meaning[name];
+  const [open, setOpen] = useState(false);
+  const id = useId();
   return (
     <section aria-label={name} className="grid gap-2 border-t border-grey-2 pt-3">
-      <h4 className="lbl text-grey-5">{name}</h4>
+      <div className="flex items-center gap-2">
+        <h4 className="lbl text-grey-5">{name}</h4>
+        {meaning !== undefined && (
+          <button
+            type="button"
+            aria-label={WORDS.meaningOf(name)}
+            aria-expanded={open}
+            aria-controls={id}
+            onClick={() => setOpen((now) => !now)}
+            className="grid size-4 cursor-pointer place-items-center border border-grey-3 text-lbl leading-none text-grey-5 hover:border-grey-5 hover:text-paper aria-expanded:border-paper aria-expanded:text-paper"
+          >
+            ?
+          </button>
+        )}
+      </div>
+      {meaning !== undefined && open && (
+        <p id={id} className="text-name leading-normal text-grey-6">
+          {meaning}
+        </p>
+      )}
       {children}
     </section>
   );

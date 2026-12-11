@@ -365,3 +365,23 @@ describe("Bugün at the HQ", () => {
     expect(calls.find((c) => c.call === end)?.body).toEqual({ decision: "dismiss" });
   });
 });
+
+describe("Bugün's notices", () => {
+  it("names a drop whose files could not be read, and opens its job", async () => {
+    const { work } = await import("../test/fixtures-work.js");
+    const made = work(Date.now());
+    open("/today", queue([], 0, { "GET /api/jobs": [200, { jobs: made.jobs }] }));
+    const notices = await screen.findByRole("list", { name: "Uyarılar" });
+    const link = within(notices).getByRole("link");
+    expect(link.textContent).toContain("Örnek Lojistik · 2 dosya okunamıyor");
+    const stuck = made.jobs.find((j) => (j.upload?.problems ?? 0) > 0);
+    expect(link.getAttribute("href")).toBe(`/jobs/${stuck?.id}`);
+  });
+
+  it("says nothing while every drop reads", async () => {
+    open("/today", queue([], 0, { "GET /api/jobs": [200, { jobs: [] }] }));
+    await headingIs("Bugün");
+    await new Promise((done) => setTimeout(done, 200));
+    expect(screen.queryByRole("list", { name: "Uyarılar" })).toBeNull();
+  });
+});

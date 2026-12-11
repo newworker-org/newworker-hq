@@ -1417,7 +1417,8 @@ describe("Sırayla bak (W5.2)", () => {
 
   it("a topic with no draft offers no queue", async () => {
     await openThing({ [`${base}/things/${kimya.id}`]: [200, thing(rows.slice(10))] });
-    await within(side()).findByText("Örnek denetlenmiş 11");
+    // A checked fact shows twice: among the key facts and in its kind's list.
+    await within(side()).findAllByText("Örnek denetlenmiş 11");
     expect(within(side()).queryByRole("button", { name: /sırayla bak/ })).toBeNull();
   });
 });
@@ -1965,5 +1966,113 @@ describe("a fact's acts (W5.3)", () => {
         "yalnız kendi girişinizle",
       );
     });
+  });
+});
+
+describe("the thing sheet, deeper (WM3): summary, key facts with the holes, open work", () => {
+  const lead = {
+    text: "Örnek Kimya yılda 18.000 ton taşıtıyor. Sözleşmenin yenileme tarihi farklı yazıyor.",
+    claims: [uuid(5001), uuid(5002)],
+  };
+  const sheet = () =>
+    thing(
+      [
+        ref(1, "fact", "Yılda 18.000 ton taşıtıyor", "checked"),
+        ref(2, "fact", "Sözleşme 31.12.2026'da yenilenecek"),
+        ref(3, "fact", "Merkezi İzmir'de", "confirmed"),
+      ],
+      {
+        report: {
+          id: uuid(8001),
+          scope: "thing",
+          scope_key: kimya.id,
+          edition: 1,
+          room: false,
+          frozen: true,
+          written_at: "2026-12-03T10:00:00+03:00",
+          written_by: "reporter",
+          body: { lead, notable: [], people: [], changed: [], gaps: [], next: [] },
+        },
+        open_questions: [{ question_code: "B3", label: "Yıllık taşıma bütçesi ne kadar?" }],
+      },
+    );
+
+  it("each sentence of the summary opens the bilgi it rests on", async () => {
+    await openThing({ [`${base}/things/${kimya.id}`]: [200, sheet()] });
+    const summary = await within(side()).findByRole("region", { name: "Özet" });
+    const first = within(summary).getByRole("button", { name: /18\.000 ton/ });
+    expect(first.getAttribute("title")).toBe("Yılda 18.000 ton taşıtıyor");
+    const second = within(summary).getByRole("button", { name: /Sözleşmenin/ });
+    expect(second.getAttribute("title")).toBe("Sözleşme 31.12.2026'da yenilenecek");
+  });
+
+  it("lists the key facts, confirmed first, then each open question as a hollow row with Sor", async () => {
+    const page = await openThing({ [`${base}/things/${kimya.id}`]: [200, sheet()] });
+    const key = await within(side()).findByRole("region", { name: "Temel bilgiler" });
+    const rows = within(key).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]?.textContent).toContain("Merkezi İzmir'de");
+    expect(rows[1]?.textContent).toContain("Yılda 18.000 ton taşıtıyor");
+    expect(rows[2]?.textContent).toContain("Yıllık taşıma bütçesi ne kadar? · Bilinmiyor");
+    expect(rows[2]?.hasAttribute("data-hole")).toBe(true);
+    await page.user.click(within(rows[2] as HTMLElement).getByRole("button", { name: "Sor" }));
+    // Sor hands the question to the Brain's conversation, as Git does.
+    await waitFor(() =>
+      expect(
+        document.querySelector<HTMLTextAreaElement>("[data-ask-field]")?.value ||
+          document.body.textContent,
+      ).toContain("Örnek Kimya: Yıllık taşıma bütçesi ne kadar?"),
+    );
+  });
+
+  it("counts the open work, each count a press: drafts start the queue", async () => {
+    const page = await openThing({
+      [`${base}/things/${kimya.id}`]: [200, sheet()],
+      [`${base}/claims/${uuid(5002)}`]: [
+        200,
+        claim({
+          id: uuid(5002),
+          body: "Örnek Kimya taslağı 2.",
+          about: { id: kimya.id, name: "Örnek Kimya" },
+        }),
+      ],
+    });
+    const work = await within(side()).findByRole("region", { name: "Açık işler" });
+    expect(work.textContent).toContain("1 taslak");
+    expect(work.textContent).toContain("1 cevapsız soru");
+    expect(work.textContent).not.toContain("çelişki");
+    await page.user.click(within(work).getByRole("button", { name: /taslak/ }));
+    expect(await within(side()).findByText("Örnek Kimya taslağı 2.")).toBeTruthy();
+  });
+});
+
+describe("a word's meaning on the fact's sheet", () => {
+  it("the ? beside Güven opens what the word means, and closes it again", async () => {
+    const { Block } = await import("./blocks.js");
+    const { render } = await import("@testing-library/react");
+    const { default: userEvent } = await import("@testing-library/user-event");
+    const user = userEvent.setup();
+    render(<Block name="Güven">içerik</Block>);
+    const ask = screen.getByRole("button", { name: "Güven ne demek?" });
+    expect(ask.getAttribute("aria-expanded")).toBe("false");
+    await user.click(ask);
+    expect(screen.getByText(/ne kadar dayanabileceğiniz/)).toBeTruthy();
+    await user.click(ask);
+    expect(screen.queryByText(/ne kadar dayanabileceğiniz/)).toBeNull();
+  });
+
+  it("only Güven, Kanıt and Ne zaman have one", async () => {
+    const { Block } = await import("./blocks.js");
+    const { render } = await import("@testing-library/react");
+    render(
+      <>
+        <Block name="Kanıt">a</Block>
+        <Block name="Ne zaman">b</Block>
+        <Block name="Geçmişi">c</Block>
+      </>,
+    );
+    expect(screen.getByRole("button", { name: "Kanıt ne demek?" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ne zaman ne demek?" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Geçmişi ne demek?" })).toBeNull();
   });
 });
