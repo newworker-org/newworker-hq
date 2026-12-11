@@ -1644,7 +1644,13 @@ async function runTakenInner(
       return await endFailed(handover, { reason: failure.code, why: failure.words }, [], false);
     }
     if (result.failed !== undefined) {
-      return await endFailed(handover, result.failed, result.raise ?? [], true);
+      // A3.1: a runner step's events start nothing, ended done or failed.
+      return await endFailed(
+        handover,
+        result.failed,
+        place !== null ? [] : (result.raise ?? []),
+        true,
+      );
     }
     // A1.1: the step asks a person and waits. Its events first, so no follow-up is lost.
     if (result.wait !== undefined) {

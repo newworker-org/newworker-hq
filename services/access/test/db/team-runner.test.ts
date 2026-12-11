@@ -36,7 +36,7 @@ async function newBrain() {
 }
 
 /** A worker that calls no model: it is started with budget 0, outside the month's room. */
-async function newWorker() {
+async function newWorker(startsOn: string[] = ["hand"]) {
   const name = unique("ornek-run");
   await asOwner(
     "insert into worker_card (worker, n, card, status) values ($1, 1, $2::jsonb, 'current')",
@@ -46,7 +46,7 @@ async function newWorker() {
         worker: name,
         budget: { usd: 0, tool_calls: 0, seconds: 60 },
         writes: [],
-        starts_on: ["hand"],
+        starts_on: startsOn,
         keep_messages: false,
       }),
     ],
@@ -55,12 +55,12 @@ async function newWorker() {
 }
 
 /** A runner team of three made-up workers, its steps in the order given; `gate` names the step that has a gate. */
-function fileOf(workers: { id: string; worker: string }[], gate: string | null) {
+function fileOf(workers: { id: string; worker: string; more?: string }[], gate: string | null) {
   const steps = workers
     .map((w) =>
       w.id === gate
         ? `      - {id: ${w.id}, worker: ${w.worker}, gate: {item: approve, label: Örnek onay}}`
-        : `      - {id: ${w.id}, worker: ${w.worker}}`,
+        : `      - {id: ${w.id}, worker: ${w.worker}${w.more ? `, ${w.more}` : ""}}`,
     )
     .join("\n");
   return teamsFromText(`
@@ -281,5 +281,126 @@ teams:
     const root = await rootTask(draft, b.id);
     expect(await run(d, root)).toMatchObject({ state: "done", followUps: [] });
     expect(await verbs(root)).toEqual([]);
+  });
+
+  it("a loop goes back through the real loop while gaps are left, at most its limit, then the job ends", async () => {
+    const b = await newBrain();
+    const [draft, check, grade] = [await newWorker(), await newWorker(), await newWorker()];
+    const teams = fileOf(
+      [
+        { id: "draft", worker: draft },
+        { id: "check", worker: check },
+        { id: "grade", worker: grade, more: "loop: {to: check, when: gaps_left, limit: 1}" },
+      ],
+      null,
+    );
+    const d = deps(teams, handlers([draft, check, grade], { [grade]: { says: { gaps_left: 2 } } }));
+    ran.length = 0;
+    let next: string[] = [await rootTask(draft, b.id)];
+    while (next.length > 0 && ran.length < 10) {
+      const end = await run(d, next[0] as string);
+      expect(end).toMatchObject({ kind: "ran", state: "done" });
+      next = end.kind === "ran" ? end.followUps : [];
+    }
+    expect(ran).toEqual([draft, check, grade, check, grade]);
+  });
+
+  it("a run that died between its gate and the gate's line: after the answer it goes on once, its work not run again", async () => {
+    const b = await newBrain();
+    const [draft, grade] = [await newWorker(), await newWorker()];
+    const teams = fileOf(
+      [
+        { id: "draft", worker: draft },
+        { id: "grade", worker: grade },
+      ],
+      "draft",
+    );
+    const d = deps(teams, handlers([draft, grade]));
+    ran.length = 0;
+    const root = await rootTask(draft, b.id);
+    // What the runner writes in one piece of work with the wait, and nothing after it: the run died there.
+    await asOwner(
+      "update task set state = 'running', attempts = 1, lease_until = now() + interval '1 minute' where id = $1",
+      [root],
+    );
+    const item = await data.jobs.ask({
+      taskId: root,
+      attempts: 1,
+      ask: {
+        reason: "approve",
+        title: "Örnek ekip: onayınız gerekiyor",
+        what: "Örnek onay",
+        gate: {
+          team: "ornek",
+          step: "draft",
+          floor: [],
+          onward: { to: "grade", branch: null, looped: false },
+        },
+      },
+    });
+    expect((await decide(item as string, "approve")).status).toBe(200);
+    const end = await run(d, root);
+    expect(end).toMatchObject({ kind: "ran", state: "done" });
+    expect(await verbs(root)).toEqual([
+      `gate queue_item:${item}`,
+      `gate_passed queue_item:${item}`,
+      "next step:grade",
+    ]);
+    expect(ran).toEqual([]);
+    // Taken once more (a run that died before its end): no second next step, no work run.
+    await asOwner("update task set state = 'queued', wake_at = now() where id = $1", [root]);
+    expect(await run(d, root)).toMatchObject({ state: "done" });
+    expect(await asOwner("select 1 from task where parent_id = $1", [root])).toHaveLength(1);
+    expect(ran).toEqual([]);
+  });
+
+  it("a failed runner step starts nothing by its events", async () => {
+    const b = await newBrain();
+    const [draft, grade] = [await newWorker(), await newWorker()];
+    const event = `ornek.${draft.replaceAll("-", "_")}`;
+    await newWorker([event]);
+    const teams = fileOf(
+      [
+        { id: "draft", worker: draft },
+        { id: "grade", worker: grade },
+      ],
+      null,
+    );
+    const d = deps(
+      teams,
+      handlers([draft, grade], {
+        [draft]: { failed: { reason: "bad_reply", why: "Örnek" }, raise: [{ event, input: {} }] },
+      }),
+    );
+    const root = await rootTask(draft, b.id);
+    expect(await run(d, root)).toMatchObject({ state: "failed", followUps: [] });
+    expect(await asOwner("select 1 from task where parent_id = $1", [root])).toHaveLength(0);
+  });
+
+  it("a next step that cannot start (its worker is switched off) ends the step failed and says so; the job does not end quietly", async () => {
+    const b = await newBrain();
+    const [draft, grade] = [await newWorker(), await newWorker()];
+    await asOwner("insert into worker_switch (worker, paused) values ($1, true)", [grade]);
+    const teams = fileOf(
+      [
+        { id: "draft", worker: draft },
+        { id: "grade", worker: grade },
+      ],
+      null,
+    );
+    const d = deps(teams, handlers([draft, grade]));
+    const root = await rootTask(draft, b.id);
+    expect(await run(d, root)).toMatchObject({ state: "failed" });
+    const steps = await asOwner<{ verb: string; state: string; error: string | null }>(
+      "select verb, state, error from run_step where task_id = $1 order by n",
+      [root],
+    );
+    expect(steps).toEqual([
+      {
+        verb: "next",
+        state: "skipped",
+        error: "The team's next step grade did not start (no_card).",
+      },
+    ]);
   });
 });

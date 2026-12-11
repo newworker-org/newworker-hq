@@ -152,16 +152,18 @@ export function nextMove(team: Team, stepId: string, input: RunnerInput): Move {
 }
 
 /**
- * The runner team a step of a job belongs to, and its step: the team whose first step is the job's first worker and
- * which has this worker as a step. Null when the job is not run by a runner team.
+ * The runner team a step of a job belongs to, and its step: a runner team whose first step is in the job's chain (the
+ * workers from the job's first task to this one; a step before the team's own, such as reading a file, may lead to it)
+ * and which has this worker as a step. Null when no runner team holds the job.
  */
 export function placeOf(
   teams: readonly Team[],
-  rootWorker: string,
+  chain: readonly string[],
   worker: string,
 ): { team: Team; step: TeamStep } | null {
   for (const team of teams) {
-    if (team.runner !== true || team.steps[0]?.worker !== rootWorker) continue;
+    const first = team.steps[0]?.worker;
+    if (team.runner !== true || first === undefined || !chain.includes(first)) continue;
     const step = team.steps.find((s) => s.worker === worker);
     if (step) return { team, step };
   }

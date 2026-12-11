@@ -8,6 +8,7 @@
 // "next" or "team_done", and the answer's "gate_passed" or "gate_refused". The person's answer is its own Geçmiş line
 // (the queue trigger).
 
+import type { ReasonCode } from "@hq/contracts";
 import type { Data } from "../data/index.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import type { Clock } from "../platform/types.js";
@@ -66,9 +67,7 @@ export async function teamPlace(deps: TeamStepDeps, task: Task): Promise<TeamPla
   if (!runnerWorkers(teams).has(task.worker)) return null;
   // A job's first step is its own chain: no read.
   const chain = task.parentId === null ? [task.worker] : await deps.data.chainOfTask(task.id);
-  const root = chain[0];
-  if (root === undefined) return null;
-  const place = placeOf(teams, root, task.worker);
+  const place = placeOf(teams, chain, task.worker);
   if (!place) return null;
   const runs: Record<string, number> = {};
   for (const worker of chain) {
@@ -87,6 +86,7 @@ const step = (
   message: Record<string, unknown>,
   state: "ok" | "skipped" = "ok",
   error: string | null = null,
+  reason: ReasonCode | null = null,
 ) =>
   deps.data.writeStep({
     taskId: task.id,
@@ -107,6 +107,7 @@ const step = (
     error,
     message,
     at: deps.clock.now(),
+    ...(reason ? { reason } : {}),
   });
 
 /** What the gate's approval says: the file's words, then each floor reason in plain words. */
@@ -148,6 +149,14 @@ export async function afterTeamStep(
     ...(result.depth ? { depth: result.depth } : {}),
   });
   if (move.gate !== null && !dryRun) {
+    // The gate and where the work goes after it are kept on the item, written with the wait in one piece of work: a
+    // run that dies after it goes on from the item, never runs the step's work again, never asks twice.
+    const gate: GateKept = {
+      team: place.team.key,
+      step: place.step.id,
+      floor: move.gate.floor,
+      onward: move.onward,
+    };
     const item = await deps.data.jobs.ask({
       taskId: own.id,
       attempts: own.attempts,
@@ -155,22 +164,33 @@ export async function afterTeamStep(
         reason: "approve",
         title: GATE_TITLE(place.team),
         what: gateWhat(move, place, result.handover),
+        gate,
       },
     });
     if (item === null)
       return { state: "lost", why: "the task is no longer this runner's", followUps: [] };
-    await step(deps, task, card, "gate", `queue_item:${item}`, {
-      team: place.team.key,
-      step: place.step.id,
-      floor: move.gate.floor,
-      onward: move.onward,
-    });
+    await step(deps, task, card, "gate", `queue_item:${item}`, { ...gate });
     return { state: "person", why: result.handover, followUps: [] };
   }
   return goOn(deps, task, own, card, place, move.onward, result.handover, dryRun);
 }
 
-/** On from the step: the next step starts, or the job ends here. The step ends done. */
+/** What the runner keeps on a gate's item for after it (payload.team_gate). */
+type GateKept = { team: string; step: string; floor: string[]; onward: Onward };
+
+const LOST: TeamEnd = { state: "lost", why: "the task is no longer this runner's", followUps: [] };
+
+/** Why a next step did not start, as a reason code a screen names. */
+function reasonOf(why: string): ReasonCode {
+  if (why === "month") return "no_room";
+  return "other";
+}
+
+/**
+ * On from the step: the next step starts, or the job ends here, and the step ends done. Safe to repeat: a next step
+ * already started for this step is not started again (task_one_follow_up). A next step that cannot start ends the step
+ * failed with the reason, so the job does not end quietly.
+ */
 async function goOn(
   deps: TeamStepDeps,
   task: Task,
@@ -197,39 +217,47 @@ async function goOn(
       month: monthWindow(deps.clock.now()),
       lockWaitMs: deps.lockWaitMs ?? MONTH_LOCK_WAIT_MS,
     });
-    const why =
-      "kind" in round
-        ? round.kind === "busy"
-          ? "the month's lock was busy"
-          : round.why
-        : round.started.length === 0
-          ? (round.notStarted[0]?.why ?? "it did not start")
-          : null;
-    if ("started" in round) for (const s of round.started) followUps.push(s.task);
-    if (why !== null)
-      deps.log(`task ${task.id}: the team's next step ${next.id} did not start (${why})`);
-    await step(
-      deps,
-      task,
-      card,
-      "next",
-      `step:${next.id}`,
-      { team: place.team.key, step: next.id, looped: onward.looped, task: followUps[0] ?? null },
-      why === null ? "ok" : "skipped",
-      why,
-    );
+    let why: string | null = null;
+    if ("kind" in round) why = round.kind === "busy" ? "busy" : round.why;
+    else {
+      for (const s of round.started) followUps.push(s.task);
+      const not = round.notStarted[0]?.why;
+      if (round.started.length === 0 && not !== "there_already") why = not ?? "no_card";
+    }
+    if (why !== null) {
+      const words = `The team's next step ${next.id} did not start (${why}).`;
+      deps.log(`task ${task.id}: ${words}`);
+      await step(
+        deps,
+        task,
+        card,
+        "next",
+        `step:${next.id}`,
+        { team: place.team.key, step: next.id },
+        "skipped",
+        words,
+        reasonOf(why),
+      );
+      if (!(await deps.data.endRun(own, "failed", `${words} ${handover}`))) return LOST;
+      return { state: "failed", why: words, followUps: [] };
+    }
+    await step(deps, task, card, "next", `step:${next.id}`, {
+      team: place.team.key,
+      step: next.id,
+      looped: onward.looped,
+      task: followUps[0] ?? null,
+    });
   } else if (!dryRun) {
     await step(deps, task, card, "team_done", `team:${place.team.key}`, { team: place.team.key });
   }
-  if (!(await deps.data.endRun(own, "done", handover))) {
-    return { state: "lost", why: "the task is no longer this runner's", followUps: [] };
-  }
+  if (!(await deps.data.endRun(own, "done", handover))) return LOST;
   return { state: "done", why: handover, followUps };
 }
 
 /**
- * Taken again after a gate: when the step has asked at a gate and the person has answered, go on from there without
- * running the step's work again. Null when the step has no gate to go on from (its work runs as usual).
+ * Taken again after a gate: the step's newest gate item, read from the database. Answered: go on from it without
+ * running the step's work again (again after a run that died half way: each line is written once, a next step started
+ * once). Still open: the step goes back to waiting on it. Null when the step asked at no gate: its work runs as usual.
  */
 export async function resumeAtGate(
   deps: TeamStepDeps,
@@ -238,38 +266,49 @@ export async function resumeAtGate(
   card: LoopCard,
   place: TeamPlace,
 ): Promise<TeamEnd | null> {
+  const gate = await deps.data.jobs.gateOf(task.id);
+  if (gate === null) return null;
+  const target = `queue_item:${gate.item_id}`;
+  if (gate.state === "open") {
+    const back = await deps.data.jobs.waitForPerson({
+      taskId: own.id,
+      attempts: own.attempts,
+      reason: "approve",
+      itemId: gate.item_id,
+    });
+    return back ? { state: "person", why: "Waiting at the team's gate.", followUps: [] } : LOST;
+  }
+  const kept = (gate.gate ?? {}) as Partial<GateKept>;
   const steps = await deps.data.stepsOfTask(task.id);
-  const gate = steps.filter((s) => s.verb === "gate").at(-1);
-  if (!gate || steps.some((s) => s.n > gate.n && s.verb.startsWith("gate_"))) return null;
-  const itemId = gate.target?.replace(/^queue_item:/, "") ?? "";
-  const answer = (await deps.data.jobs.answers(task.id)).find((a) => a.item_id === itemId);
-  const message = (gate.message ?? {}) as { onward?: Onward };
-  if (!answer || !message.onward) {
-    const why = "The gate's answer could not be read.";
-    await step(deps, task, card, "gate_lost", gate.target, {}, "skipped", why);
-    if (!(await deps.data.endRun(own, "failed", why))) {
-      return { state: "lost", why: "the task is no longer this runner's", followUps: [] };
+  const once = async (verb: string, message: Record<string, unknown>) => {
+    if (!steps.some((s) => s.verb === verb && s.target === target)) {
+      await step(deps, task, card, verb, target, message);
     }
+  };
+  // The line of the gate itself, if the run that asked died before it was written.
+  await once("gate", { ...kept });
+  if (!kept.onward) {
+    const why = "The gate's item does not say where the work goes after it.";
+    await step(deps, task, card, "gate_lost", target, {}, "skipped", why);
+    if (!(await deps.data.endRun(own, "failed", why))) return LOST;
     return { state: "failed", why, followUps: [] };
   }
-  if (answer.decision === "approve") {
-    await step(deps, task, card, "gate_passed", gate.target, { decision: answer.decision });
+  if (gate.decision === "approve") {
+    await once("gate_passed", { decision: gate.decision });
     return goOn(
       deps,
       task,
       own,
       card,
       place,
-      message.onward,
+      kept.onward,
       "Onaylandı; iş sıradaki adıma geçti.",
       false,
     );
   }
   // A3.1: any other answer ends the job at the gate. A3.2 adds Düzelt, Geri gönder and Reddet with its reason.
   const why = "Bir kişi onaylamadı; iş burada bitti.";
-  await step(deps, task, card, "gate_refused", gate.target, { decision: answer.decision });
-  if (!(await deps.data.endRun(own, "done", why))) {
-    return { state: "lost", why: "the task is no longer this runner's", followUps: [] };
-  }
+  await once("gate_refused", { decision: gate.decision });
+  if (!(await deps.data.endRun(own, "done", why))) return LOST;
   return { state: "done", why, followUps: [] };
 }

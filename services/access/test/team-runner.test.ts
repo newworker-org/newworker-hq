@@ -204,12 +204,16 @@ describe("the floor of gates (A3.1, ruling 4)", () => {
 });
 
 describe("which team holds a step (A3.1)", () => {
-  it("the runner team whose first step is the job's first worker; none for another job", () => {
+  it("a runner team whose first step is in the job's chain, even after a step before it; none for another job", () => {
     const teams = [team()];
-    expect(placeOf(teams, "ornek-draft", "ornek-check")?.step.id).toBe("check");
-    expect(placeOf(teams, "ornek-other", "ornek-check")).toBeNull();
+    expect(placeOf(teams, ["ornek-draft", "ornek-check"], "ornek-check")?.step.id).toBe("check");
+    // A file read first (a step of no team) still leads to the team.
+    expect(
+      placeOf(teams, ["ornek-parse", "ornek-draft", "ornek-check"], "ornek-check")?.step.id,
+    ).toBe("check");
+    expect(placeOf(teams, ["ornek-other", "ornek-check"], "ornek-check")).toBeNull();
     const notRunner = team(FILE.replace("    runner: true\n", ""));
-    expect(placeOf([notRunner], "ornek-draft", "ornek-check")).toBeNull();
+    expect(placeOf([notRunner], ["ornek-draft", "ornek-check"], "ornek-check")).toBeNull();
   });
 });
 
