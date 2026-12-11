@@ -22,6 +22,8 @@ export type DraftRow = {
   thing: string | null;
   /** The thing's id: null when the fact is about the Brain's own subject. */
   about_id: string | null;
+  /** When the Reader wrote it: of two repeats, the first written is kept (R1.3). */
+  created_at: string;
 };
 
 export type DraftView = {
@@ -55,7 +57,8 @@ export async function draftsOf(tx: Tx, brainId: string, recordId: string): Promi
     );
     const drafts = await tx.query<DraftRow>(
       `select c.id::text, c.task_id::text, c.kind, c.short, c.body, c.quote, c.passage_id::text,
-              c.true_from::text, t.name as thing, c.about_id::text
+              c.true_from::text, t.name as thing, c.about_id::text,
+              to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') as created_at
          from claim c left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
         where c.brain_id = $1 and c.record_id = $2 and c.origin = 'worker'
           and not exists (select 1 from record rr where rr.brain_id = $1 and rr.id = $2 and rr.removed_at is not null)
@@ -225,7 +228,9 @@ export type CheckedFact = {
 
 /**
  * Facts of this Brain that a Checker held in another record, about a thing whose packed name is one of `names` (or
- * about the Brain's own subject, with `noThing`). A first, generous lookup: code compares the folded names after.
+ * about the Brain's own subject, with `noThing`), newest first. A first, generous lookup: code compares the folded
+ * names after. The database packs only the Turkish letters: a name with another accent (Café) is missed here, so its
+ * twin goes to the model as any fact (the safe side).
  */
 export async function checkedElsewhere(
   tx: Tx,
@@ -243,7 +248,7 @@ export async function checkedElsewhere(
           and c.trust = 'checked' and c.check_verdict = 'holds' and c.state in ('live', 'proposed')
           and c.quote is not null
           and ((c.about_id is null and $9::boolean) or ${PACKED_NAME} = any($8::text[]))
-        order by c.created_at, c.id
+        order by c.created_at desc, c.id
         limit $10`,
       [brainId, recordId, ...PACKED_PARAMS, names, noThing, TWINS_READ_MAX],
     ),
@@ -263,10 +268,12 @@ export async function companyThings(
   brainId: string,
 ): Promise<{ company: string | null; things: { id: string; name: string }[] }> {
   return inBrain(tx, brainId, async () => {
-    const brain = await tx.query<{ name: string }>("select name from brain where id = $1", [
-      brainId,
-    ]);
-    const company = brain[0]?.name ?? null;
+    const brain = await tx.query<{ name: string; kind: string }>(
+      "select name, kind from brain where id = $1",
+      [brainId],
+    );
+    // A sector Brain is about no one company: it has no parts.
+    const company = brain[0] && brain[0].kind !== "sector" ? brain[0].name : null;
     const packed =
       company !== null && partyKey(company) !== null ? coreWords(company).join("") : "";
     if (packed === "") return { company, things: [] };
@@ -305,7 +312,7 @@ export async function retireRepeats(
           where c.id = $1 and c.brain_id = $2 and c.origin = 'worker'
             and c.trust = 'draft' and c.check_verdict is null and c.state in ('live', 'proposed')
             and exists (select 1 from claim k where k.brain_id = $2 and k.id = $4 and k.id <> c.id
-                         and k.record_id = c.record_id)
+                         and k.record_id = c.record_id and k.state in ('live', 'proposed'))
           returning c.id::text`,
         [r.id, brainId, repeatReason(r.keptId), r.keptId],
       );

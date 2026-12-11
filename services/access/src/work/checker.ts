@@ -267,11 +267,18 @@ export type Folded = {
  * kept; a twin of a fact held in another source with the same quote holds by code. Neither goes to the model. A dry
  * run writes nothing: no move, no repeat retired, no verdict.
  */
+/** Whether code would send the draft to the model: its quote is found once, and a table cell has its header. */
+const readable = (view: DraftView, d: DraftRow): boolean => {
+  const item = itemOf(view, d);
+  return item !== "missing" && item !== "twice" && !(item.in_table && !item.table_header);
+};
+
 export async function foldBeforeCheck(
   tools: Tools,
   recordId: string,
-  drafts: DraftRow[],
+  view: DraftView,
 ): Promise<Folded> {
+  const drafts = view.drafts;
   if (drafts.length === 0) return { drafts, held: [], moved: 0, retired: 0 };
   // (b) A part of the company never lands on the company's own name.
   const { company, things } = await tools.brain.companyThings();
@@ -298,7 +305,15 @@ export async function foldBeforeCheck(
     names.filter((n) => n !== ""),
     after.some((d) => d.thing === null),
   );
-  const twins = findTwins(after, checked);
+  // Of repeats, the one kept is a readable one first (its quote found), then the first written.
+  const good = new Set(after.filter((d) => readable(view, d)).map((d) => d.id));
+  const order = [...after].sort(
+    (x, y) =>
+      Number(good.has(y.id)) - Number(good.has(x.id)) ||
+      x.created_at.localeCompare(y.created_at) ||
+      x.id.localeCompare(y.id),
+  );
+  const twins = findTwins(order, checked);
   const done = await tools.brain.foldTwins({
     repeats: twins.repeats,
     moves: moves.map(({ claimId, from, to }) => ({ claimId, from, to })),
@@ -312,9 +327,10 @@ export async function foldBeforeCheck(
       if (!willMove.has(d.id) || moved.has(d.id)) return d;
       return drafts.find((x) => x.id === d.id) as DraftRow;
     });
-  // A twin whose move was not written was keyed under the part: it is not held by code.
+  // A twin whose move was not written was keyed under the part: it is not held by code. Nor is one code would not
+  // send to the model (its quote not found once, or a table cell with no header): the usual checks by code take it.
   const held = twins.held
-    .filter((h) => !willMove.has(h.id) || moved.has(h.id))
+    .filter((h) => (!willMove.has(h.id) || moved.has(h.id)) && good.has(h.id))
     .map((h) => ({ claimId: h.id, verdict: "holds" as const, reason: "" }));
   return { drafts: left, held, moved: moved.size, retired: retired.size };
 }
@@ -332,7 +348,7 @@ export const checker: Handler = async (task, card, tools) => {
   // One call per writing task: the Reader runs one task per record, so in practice this is one
   // call per MAX_PER_CALL facts of the record. The claims of one task go together.
   // Task R1.3: twins and parts, by code, before the model.
-  const folded = await foldBeforeCheck(tools, recordId, read.drafts);
+  const folded = await foldBeforeCheck(tools, recordId, read);
   const heldIds = new Set(folded.held.map((v) => v.claimId));
   const view: DraftView = { ...read, drafts: folded.drafts.filter((d) => !heldIds.has(d.id)) };
 
@@ -361,7 +377,9 @@ export const checker: Handler = async (task, card, tools) => {
     }
   };
 
+  const holdsBefore = tally.holds;
   await write(folded.held);
+  const heldByCode = tally.holds - holdsBefore;
 
   for (const rows of batches.values()) {
     for (let from = 0; from < rows.length; from += MAX_PER_CALL) {
@@ -458,8 +476,8 @@ export const checker: Handler = async (task, card, tools) => {
       `Checked a record: ${tally.holds} hold, ${tally.broken} broken, ${tally.notSure} not sure, ` +
       `${tally.refused} refused by the database, ${tally.ignored} ignored answers, ` +
       `${tally.left} left unchecked.` +
-      (folded.retired + folded.held.length + folded.moved > 0
-        ? ` Before the model: ${folded.retired} repeats retired, ${folded.held.length} twins held by code, ${folded.moved} moved to a part.`
+      (folded.retired + heldByCode + folded.moved > 0
+        ? ` Before the model: ${folded.retired} repeats retired, ${heldByCode} twins held by code (in the holds above), ${folded.moved} moved to a part.`
         : "") +
       (ended ? ` End dates: ${ended.applied} of ${ended.noted} written.` : ""),
     raise: [{ event: "claims.checked", input: { record_id: recordId } }],

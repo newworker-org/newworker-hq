@@ -101,12 +101,28 @@ export function onCompany(thing: string | null, company: string): boolean {
   return key !== null && partyKey(thing) === key;
 }
 
+/** Whether the statement writes a word that folds to `word` with a capital first letter, as a name is written. */
+function capitalised(body: string, word: string): boolean {
+  return body.split(/[^\p{L}\p{N}]+/u).some((w) => nameText(w) === word && /^\p{Lu}/u.test(w));
+}
+
+/**
+ * Whether a statement names a part: by its own words (its whole name holds them). Own words of one word name it only
+ * when written with a capital ("Enerji'nin", not "enerji tasarrufu"), even after the company's name: one common word
+ * is too often only a word.
+ */
+function names(body: string, words: readonly string[], part: PartNames): boolean {
+  // The whole name holds the own words, so a statement that has the whole name has them too.
+  if (!holdsRun(words, part.own)) return false;
+  return part.own.length >= 2 || capitalised(body, part.own[0] as string);
+}
+
 /**
  * The part a statement names, or null: it names a part by its whole name or by its own words, and it names exactly
- * one part (two parts, or a part inside another's name with both named, stay where they are).
+ * one part (two parts named stay where they are).
  */
 export function partNamed(body: string, parts: readonly PartNames[]): PartNames | null {
   const words = nameWords(body);
-  const named = parts.filter((p) => holdsRun(words, p.whole) || holdsRun(words, p.own));
+  const named = parts.filter((p) => names(body, words, p));
   return named.length === 1 ? (named[0] as PartNames) : null;
 }

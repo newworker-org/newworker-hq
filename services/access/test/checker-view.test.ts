@@ -29,6 +29,7 @@ describe("the quote is found as the Reader finds it (findAll)", () => {
       true_from: null,
       thing: null,
       about_id: null,
+      created_at: "2026-12-11T00:00:00.000000",
       quote: "ışık” projesini istanbul’da başlattı. evet.",
     };
     const item = itemOf(view, d);
@@ -53,6 +54,7 @@ describe("the quote is found as the Reader finds it (findAll)", () => {
       true_from: null,
       thing: null,
       about_id: null,
+      created_at: "2026-12-11T00:00:00.000000",
       quote: "başka bir cümle burada yok",
     };
     expect(itemOf(view, d)).toBe("missing");
@@ -100,6 +102,7 @@ describe("the view", () => {
       true_from: null,
       thing: "Örnek Şirket",
       about_id: null,
+      created_at: "2026-12-11T00:00:00.000000",
     };
     const item = itemOf(view, d);
     if (typeof item === "string") throw new Error("not found");
@@ -140,6 +143,7 @@ describe("a source that is not Markdown (passages as the record service writes t
     true_from: null,
     thing: null,
     about_id: null,
+    created_at: "2026-12-11T00:00:00.000000",
   });
   it("takes the heading and the table's header row from passage.context", () => {
     const text = itemOf(view, d("p1", "Örnek Şirket ofis açtı."));

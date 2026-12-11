@@ -661,7 +661,7 @@ export function checkerTests() {
           ],
           reader,
           [
-            "Şirketin enerji kolu 2023'te 40 MW kurdu.",
+            "Şirketin Enerji kolu 2023'te 40 MW kurdu.",
             "Örnek Yapı Ankara'da ofis açtı.",
             "Ankara'da bir ofis var.",
           ],

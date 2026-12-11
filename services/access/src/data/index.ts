@@ -297,6 +297,7 @@ import * as shareLinks from "./share-links.js";
 import * as sheets from "./sheets.js";
 import {
   keepOrigin,
+  lockSorterWrites,
   queueSort,
   sortCandidates,
   sortPage,
@@ -1686,8 +1687,15 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
           throw new Error("the task is no longer this runner's: no twin was folded");
         }
+        // The Sorter's lock before any row, as writeVerdicts and writeSort take it: never a ring of waits.
+        await lockSorterWrites(tx, brainId);
         const moved = await moveToParts(tx, brainId, input.moves);
-        const retired = await retireRepeats(tx, brainId, input.repeats);
+        // A repeat found under a part's name stands only if the move was written.
+        const failed = new Set(
+          input.moves.map((m) => m.claimId).filter((id) => !moved.includes(id)),
+        );
+        const repeats = input.repeats.filter((r) => !failed.has(r.id) && !failed.has(r.keptId));
+        const retired = await retireRepeats(tx, brainId, repeats);
         await writeStep(tx, {
           ...step,
           claims: 0,

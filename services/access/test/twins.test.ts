@@ -90,12 +90,15 @@ describe("a part of the company (partsOf, partNamed)", () => {
 
   it("a statement naming one part, by its whole name or its own words, finds it", () => {
     expect(partNamed("Örnek Yapı Enerji A.Ş. 40 MW kurdu.", parts)?.id).toBe("enerji");
-    expect(partNamed("Şirketin enerji kolu 40 MW kurdu.", parts)?.id).toBe("enerji");
+    expect(partNamed("Şirketin Enerji kolu 40 MW kurdu.", parts)?.id).toBe("enerji");
+    expect(partNamed("Enerji'nin santrali 40 MW.", parts)?.id).toBe("enerji");
     expect(partNamed("Ankara Şubesi'nde 12 kişi çalışıyor.", parts)?.id).toBe("ankara");
   });
 
   it("no part, or two parts named, stays where it is", () => {
     expect(partNamed("Örnek Yapı 2023'te 40 şube açtı.", parts)).toBeNull();
     expect(partNamed("Enerji ve Ankara şubesi birleşti.", parts)).toBeNull();
+    // One common word in small letters is only a word.
+    expect(partNamed("Örnek Yapı enerji tasarrufu sağladı.", parts)).toBeNull();
   });
 });
