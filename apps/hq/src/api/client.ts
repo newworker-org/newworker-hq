@@ -79,6 +79,7 @@ import {
   removeReply,
   type replaceBody,
   replaceReply,
+  reportListReply,
   reportReply,
   reportsReply,
   type researchBody,
@@ -454,6 +455,11 @@ export const api = {
     brainSlug(slug);
     const tail = key === "" ? "" : `&key=${encodeURIComponent(key)}`;
     return ask(reportsReply, `/brains/${slug}/reports?scope=${scope}${tail}`);
+  },
+  // P.1: every whole-Brain report, newest first (a customer gets theirs only: auth/face.ts). C2.3 reads it.
+  reportList: async (slug: string) => {
+    brainSlug(slug);
+    return ask(reportListReply, `/brains/${slug}/reports`);
   },
   report: async (slug: string, id: string) => {
     brainSlug(slug);

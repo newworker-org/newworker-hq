@@ -4257,7 +4257,7 @@ select pg_temp.same('p634 the tables without a Brain that a session must not rea
       and permissive = 'RESTRICTIVE' and qual like '%hq.session%') || '|' ||
   (select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.prosecdef and has_function_privilege('hq_app', p.oid, 'execute')),
-  -- 0063 adds the two doors of the sign-in code (p675 to p686 hold them).
+  -- 0063 adds the two doors of the sign-in code (p679 to p690 hold them).
   'audit, brain, person, session, share_link, share_open|member_brain, member_owns, member_person, share_extend, sign_in_code_new, sign_in_code_try, tally_compact');
 select pg_temp.same('p635 a session reads and writes none of the house''s tables, and changes no agent card or switch',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
@@ -4475,7 +4475,7 @@ select pg_temp.same('p664 the erase right reads and deletes lines, a Brain''s li
   pg_temp.read_as('hq_maint', '', $q$select count(*)::text from history_line where act = 'probe_gone'$q$) || ' ' ||
   (select count(*) from history_line)::text,
   'x: ok 0 0');
--- ---------- 0063: the customer's door (contract list 1, line 31; plan 5, C2.2). Probes p675 to p688. ----------
+-- ---------- 0063: the customer's door (contract list 1, line 31; plan 5, C2.2). Probes p679 to p692. ----------
 -- Inside the savepoint of 0052, so its people and sessions hold: Ayşe (Sahip of Örnek A), Ali (Üye of A), Bora (Sahip
 -- of B), Cem (removed), Deniz (switched off), Ezgi (Sahip of archived C) and Örnek Kurucu (a founder, session c1108).
 -- Four invitations: an open one in A and in B, one of A that ran out, one of A that was revoked.
@@ -4521,7 +4521,7 @@ begin
   return trim(out);
 end $$;
 
-select pg_temp.same('p675 a founder invites by their own press, in an open session of theirs; no session (an agent, a key), someone else''s, an ended one, or a customer outside their own session is refused',
+select pg_temp.same('p679 a founder invites by their own press, in an open session of theirs; no session (an agent, a key), someone else''s, an ended one, or a customer outside their own session is refused',
   pg_temp.must_work('x', 'hq_app', '',
     $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'owner', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$) || ' ' ||
   pg_temp.must_fail('x', '42501', 'hq_app', '',
@@ -4531,7 +4531,7 @@ select pg_temp.same('p675 a founder invites by their own press, in an open sessi
     $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1104', now() + interval '7 days')$q$,
     $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days')$q$]),
   'x: ok x: ok x: ok');
-select pg_temp.same('p676 one of us is never invited as a customer, nor one who already belongs to a Brain; an invitation is to an open company Brain, lives 30 days at most, starts open, keeps its address in its one form and its token''s hash as 64 small hex letters',
+select pg_temp.same('p680 one of us is never invited as a customer, nor one who already belongs to a Brain; an invitation is to an open company Brain, lives 30 days at most, starts open, keeps its address in its one form and its token''s hash as 64 small hex letters',
   pg_temp.all_fail('x', '23514', 'hq_app', '', array[
     $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000b', 'ornek-ali@ornek-a.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$,
     $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$,
@@ -4544,13 +4544,13 @@ select pg_temp.same('p676 one of us is never invited as a customer, nor one who 
     $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'Ornek-Bir@ornek-a.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$,
     $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'sahip', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$]),
   'x: ok');
-select pg_temp.same('p677 in a customer''s session only the Brain''s Sahip reads its invitations; Üye reads none, and nobody reads another Brain''s',
+select pg_temp.same('p681 in a customer''s session only the Brain''s Sahip reads its invitations; Üye reads none, and nobody reads another Brain''s',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', $q$select count(*) from invitation$q$) || ' ' ||
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1102', '00000000-0000-0000-0000-00000000000a', $q$select count(*) from invitation$q$) || ' ' ||
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b', $q$select count(*) from invitation where brain_id = '00000000-0000-0000-0000-00000000000b'$q$) || ' ' ||
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1103', '00000000-0000-0000-0000-00000000000b', $q$select count(*) from invitation$q$),
   '3 0 0 1');
-select pg_temp.same('p678 Sahip invites an Üye of her Brain in her own name and session; never a Sahip, never into another Brain, never in another''s name; Üye invites nobody; a session changes no invitation',
+select pg_temp.same('p682 Sahip invites an Üye of her Brain in her own name and session; never a Sahip, never into another Brain, never in another''s name; Üye invites nobody; a session changes no invitation',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-iki@ornek-a.example', 'member', encode(sha256('probe-c2-sahip'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days') returning 1) select count(*) from r$q$) || ' ' ||
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
@@ -4564,7 +4564,7 @@ select pg_temp.same('p678 Sahip invites an Üye of her Brain in her own name and
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$with u as (update invitation set revoked_at = now(), revoked_by = '00000000-0000-0000-0000-0000000c1001' returning 1) select count(*) from u$q$),
   '1 x: ok x: ok x: ok x: ok 0');
-select pg_temp.same('p679 a customer''s session reads, asks for and tries no code, reads and writes no lock, and changes no role',
+select pg_temp.same('p683 a customer''s session reads, asks for and tries no code, reads and writes no lock, and changes no role',
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '', $q$select count(*) from sign_in_code$q$) || ' ' ||
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '', $q$select count(*) from sign_in_lock$q$) || ' ' ||
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '', $q$insert into sign_in_lock (email) values ('ornek-ali@ornek-a.example')$q$) || ' ' ||
@@ -4573,7 +4573,7 @@ select pg_temp.same('p679 a customer''s session reads, asks for and tries no cod
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$with u as (update member set role = 'owner' where person_id = '00000000-0000-0000-0000-0000000c1002' returning 1) select count(*) from u$q$),
   'x: ok x: ok x: ok x: ok x: ok 0');
-select pg_temp.same('p680 no role reads or writes a code or a lock by itself: only the two functions reach them, and only the access service runs those',
+select pg_temp.same('p684 no role reads or writes a code or a lock by itself: only the two functions reach them, and only the access service runs those',
   pg_temp.all_fail('x', '42501', 'hq_app', '', array[
     $q$select count(*) from sign_in_code$q$,
     $q$select count(*) from sign_in_lock$q$,
@@ -4586,7 +4586,7 @@ select pg_temp.same('p680 no role reads or writes a code or a lock by itself: on
   pg_temp.must_fail('x', '42501', 'hq_share', '', $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('h'::bytea), 'hex'))$q$, 'good-token') || ' ' ||
   pg_temp.must_fail('x', '42501', 'hq_maint', '', $q$select count(*) from sign_in_code$q$),
   'x: ok x: ok x: ok x: ok');
-select pg_temp.same('p681 a role changes only by a founder''s own press in an open session: not by an agent or a key (none named), not by a customer''s session named',
+select pg_temp.same('p685 a role changes only by a founder''s own press in an open session: not by an agent or a key (none named), not by a customer''s session named',
   pg_temp.must_fail('x', '42501', 'hq_app', '',
     $q$update member set role = 'owner' where person_id = '00000000-0000-0000-0000-0000000c1002'$q$) || ' ' ||
   pg_temp.must_fail('x', '42501', 'hq_app', '',
@@ -4596,7 +4596,7 @@ select pg_temp.same('p681 a role changes only by a founder''s own press in an op
   pg_temp.must_work('x', 'hq_app', '',
     $q$with s as (select set_config('hq.role_by_session', '00000000-0000-0000-0000-0000000c1108', true)) update member set role = 'owner' where person_id = '00000000-0000-0000-0000-0000000c1002' and exists (select from s)$q$),
   'x: ok x: ok x: ok x: ok');
-select pg_temp.same('p682 an invitation is used for the membership it made (its Brain, role and address), and never once it ran out or was revoked',
+select pg_temp.same('p686 an invitation is used for the membership it made (its Brain, role and address), and never once it ran out or was revoked',
   pg_temp.must_work('x', 'hq_app', '',
     $q$update invitation set used_at = now(), member_id = '00000000-0000-0000-0000-0000000c2401' where id = '00000000-0000-0000-0000-0000000c2301'$q$) || ' ' ||
   pg_temp.all_fail('x', '23514', 'hq_app', '', array[
@@ -4606,7 +4606,7 @@ select pg_temp.same('p682 an invitation is used for the membership it made (its 
     $q$update invitation set used_at = now() where id = '00000000-0000-0000-0000-0000000c2301'$q$]),
   'x: ok x: ok');
 update invitation set used_at = now(), member_id = '00000000-0000-0000-0000-0000000c2401' where id = '00000000-0000-0000-0000-0000000c2301';
-select pg_temp.same('p683 a used invitation stays used and a revoked one revoked; an invitation keeps what it was sent with, and the access service changes only its use and its revoke',
+select pg_temp.same('p687 a used invitation stays used and a revoked one revoked; an invitation keeps what it was sent with, and the access service changes only its use and its revoke',
   pg_temp.all_fail('x', '23514', 'hq_app', '', array[
     $q$update invitation set used_at = clock_timestamp() where id = '00000000-0000-0000-0000-0000000c2301'$q$,
     $q$update invitation set used_at = null, member_id = null where id = '00000000-0000-0000-0000-0000000c2301'$q$,
@@ -4618,7 +4618,7 @@ select pg_temp.same('p683 a used invitation stays used and a revoked one revoked
     $q$update invitation set expires_at = now() + interval '20 days' where id = '00000000-0000-0000-0000-0000000c2303'$q$,
     $q$delete from invitation where id = '00000000-0000-0000-0000-0000000c2302'$q$]),
   'x: ok x: ok x: ok');
-select pg_temp.same('p684 a code is made for an open invitation with its own address, or an open membership; the same call makes none for another address, an unknown one, one of us, a switched-off or removed person, an invitation that ran out or was revoked, or a closed Brain',
+select pg_temp.same('p688 a code is made for an open invitation with its own address, or an open membership; the same call makes none for another address, an unknown one, one of us, a switched-off or removed person, an invitation that ran out or was revoked, or a closed Brain',
   pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-yeni@ornek-b.example', encode(sha256('h'::bytea), 'hex'), encode(sha256('probe-c2-b'::bytea), 'hex')) is not null)::text$q$) || ' ' ||
   pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-baska@ornek-b.example', encode(sha256('h'::bytea), 'hex'), encode(sha256('probe-c2-b'::bytea), 'hex')) is not null)::text$q$) || ' ' ||
   pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-ali@ornek-a.example', encode(sha256('h'::bytea), 'hex'), null) is not null)::text$q$) || ' ' ||
@@ -4630,7 +4630,7 @@ select pg_temp.same('p684 a code is made for an open invitation with its own add
   pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-geri@ornek-a.example', encode(sha256('h'::bytea), 'hex'), encode(sha256('probe-c2-geri'::bytea), 'hex')) is not null)::text$q$) || ' ' ||
   pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-ezgi@ornek-c.example', encode(sha256('h'::bytea), 'hex'), null) is not null)::text$q$),
   'true false true false false false false false false false');
-select pg_temp.same('p685 a code works once, only the newest, only in its 10 minutes; once a newer code is used no older one works; only a hash is kept (64 small hex letters, never the code); the database itself refuses a second use and a use after its end',
+select pg_temp.same('p689 a code works once, only the newest, only in its 10 minutes; once a newer code is used no older one works; only a hash is kept (64 small hex letters, never the code); the database itself refuses a second use and a use after its end',
   pg_temp.c2_steps(
     $q$insert into sign_in_code (email, code_sha256, member_id, created_at, expires_at) values ('ornek-ali@ornek-a.example', encode(sha256('h-older'::bytea), 'hex'), (select id from member where person_id = '00000000-0000-0000-0000-0000000c1002'), now() - interval '2 minutes', now() + interval '8 minutes')$q$,
     array[
@@ -4651,7 +4651,7 @@ select pg_temp.same('p685 a code works once, only the newest, only in its 10 min
     $q$insert into sign_in_code (email, code_sha256, member_id, expires_at) values ('ornek-ali@ornek-a.example', '123456', (select id from member where person_id = '00000000-0000-0000-0000-0000000c1002'), now() + interval '10 minutes')$q$,
     $q$select sign_in_code_new('ornek-ali@ornek-a.example', 'h-plain', null)$q$]),
   'true wrong ok wrong wrong wrong wrong false x: ok');
-select pg_temp.same('p686 five wrong codes in a row lock an address for 15 minutes, known or not; while locked even the right code is refused and no code is made; a right code counts the address back to 0',
+select pg_temp.same('p690 five wrong codes in a row lock an address for 15 minutes, known or not; while locked even the right code is refused and no code is made; a right code counts the address back to 0',
   pg_temp.c2_steps(null, array[
       $q$select (sign_in_code_new('ornek-ali@ornek-a.example', encode(sha256('h2'::bytea), 'hex'), null) is not null)::text$q$,
       $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$,
@@ -4677,7 +4677,7 @@ select pg_temp.same('p686 five wrong codes in a row lock an address for 15 minut
       $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('h4'::bytea), 'hex'))$q$,
       $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$]),
   'true wrong wrong wrong wrong locked locked false true:0 | wrong wrong wrong wrong locked | true wrong wrong wrong wrong ok wrong');
-select pg_temp.same('p687 the right code for a door that closed since signs in to nothing: a removed person, a switched-off one, an invitation that ran out; an open invitation''s code is taken',
+select pg_temp.same('p691 the right code for a door that closed since signs in to nothing: a removed person, a switched-off one, an invitation that ran out; an open invitation''s code is taken',
   pg_temp.c2_steps(
     $q$insert into sign_in_code (email, code_sha256, member_id, invitation_id, expires_at) values
         ('ornek-cem@ornek-a.example',   encode(sha256('h-cem'::bytea), 'hex'),   (select id from member where person_id = '00000000-0000-0000-0000-0000000c1004'), null, now() + interval '10 minutes'),
@@ -4690,7 +4690,7 @@ select pg_temp.same('p687 the right code for a door that closed since signs in t
       $q$select answer from sign_in_code_try('ornek-gec@ornek-a.example', encode(sha256('h-gec'::bytea), 'hex'))$q$,
       $q$select answer || ':' || invitation_id from sign_in_code_try('ornek-yeni@ornek-b.example', encode(sha256('h-b'::bytea), 'hex'))$q$]),
   'closed closed closed ok:00000000-0000-0000-0000-0000000c2302');
-select pg_temp.same('p688 the erase right reads and deletes invitations (their codes go with them); the record service and a share link read none; Geçmiş takes an access line in its Brain',
+select pg_temp.same('p692 the erase right reads and deletes invitations (their codes go with them); the record service and a share link read none; Geçmiş takes an access line in its Brain',
   pg_temp.must_work('x', 'hq_maint', '', $q$delete from invitation where id = '00000000-0000-0000-0000-0000000c2302'$q$) || ' ' ||
   pg_temp.must_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', $q$select count(*) from invitation$q$) || ' ' ||
   pg_temp.must_fail('x', '42501', 'hq_share', '', $q$select count(*) from invitation$q$, 'good-token') || ' ' ||
@@ -4925,6 +4925,47 @@ select pg_temp.same('p672 the erase right reads and deletes them',
 select pg_temp.same('p673 the owner without hq.all_brains sees none of them',
   pg_temp.peek(current_user, '', 'select count(*)::text from brain_rule'), '0');
 rollback to savepoint probe_brain_rule;
+
+-- ---------- 0062: a report's number and kind (plan 4, task P.1). Probes p675 to p678. ----------
+savepoint probe_report_number;
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into report (id, brain_id, scope, scope_key, edition, room, body, sensitivity, written_by, number, kind) values
+  ('00000000-0000-0000-0000-0000000064a1', '00000000-0000-0000-0000-00000000000a', 'brain', '', 64, false, '{}', 1, 'reporter', 9999, null),
+  ('00000000-0000-0000-0000-0000000064a2', '00000000-0000-0000-0000-00000000000a', 'brain', '', 65, false, '{}', 1, 'reporter', 1, null),
+  ('00000000-0000-0000-0000-0000000064a3', '00000000-0000-0000-0000-00000000000a', 'brain', '', 64, true, '{"people":[]}', 1, 'reporter', null, null),
+  ('00000000-0000-0000-0000-0000000064b1', '00000000-0000-0000-0000-00000000000b', 'brain', '', 64, false, '{}', 1, 'reporter', null, null),
+  ('00000000-0000-0000-0000-0000000064a4', '00000000-0000-0000-0000-00000000000a', 'group', 'B', 64, false, '{}', 1, 'reporter', 7, null);
+select pg_temp.same('p675 the database numbers a Brain''s whole-Brain reports 1, 2, 3 in the order they are written, ignores a number the writer sends, and numbers no group report',
+  (select string_agg(coalesce((r.number - (select coalesce(max(x.number), 0) from report x where x.brain_id = r.brain_id and x.id::text not like '%64__'))::text, 'none'), ',' order by r.id)
+     from report r where r.id::text like '%64a_') || ' ' ||
+  ((select number from report where id = '00000000-0000-0000-0000-0000000064b1')
+    = (select max(number) from report where brain_id = '00000000-0000-0000-0000-00000000000b'))::text,
+  '1,2,3,none true');
+select pg_temp.same('p676 the kind is worked out when none is sent: a room edition is the guest edition, a later report is our view, a group report has none; the Brain''s first report of its own is the first, and only one is',
+  (select string_agg(coalesce(kind, 'none'), ',' order by id) from report where id::text like '%64a_') || ' ' ||
+  (select count(*)::text from report where brain_id = '00000000-0000-0000-0000-00000000000a' and kind = 'first'),
+  'first,our_view,guest,none 1');
+select pg_temp.same('p677 the kind takes only the three values, the guest edition is always the room edition, and a Brain has one first report',
+  pg_temp.all_fail('x', '23514', current_user, '',
+  array[$q$insert into report (brain_id, scope, edition, body, sensitivity, written_by, kind) values ('00000000-0000-0000-0000-00000000000a', 'brain', 66, '{}', 1, 'reporter', 'other')$q$,
+        $q$insert into report (brain_id, scope, edition, body, sensitivity, written_by, kind) values ('00000000-0000-0000-0000-00000000000a', 'brain', 66, '{}', 1, 'reporter', 'guest')$q$,
+        $q$insert into report (brain_id, scope, edition, room, body, sensitivity, written_by, kind) values ('00000000-0000-0000-0000-00000000000a', 'brain', 66, true, '{"people":[]}', 1, 'reporter', 'first')$q$,
+        $q$insert into report (brain_id, scope, scope_key, edition, body, sensitivity, written_by, kind) values ('00000000-0000-0000-0000-00000000000a', 'group', 'B', 66, '{}', 1, 'reporter', 'our_view')$q$])
+  || ' ' || pg_temp.must_fail('x', '23505', current_user, '',
+     $q$insert into report (brain_id, scope, edition, body, sensitivity, written_by, kind) values ('00000000-0000-0000-0000-00000000000a', 'brain', 66, '{}', 1, 'reporter', 'first')$q$),
+  'x: ok x: ok');
+select pg_temp.same('p678 a number is one per Brain and never changes, nor does a kind, even by the owner',
+  pg_temp.all_fail('x', '23514', current_user, '',
+    array[$q$update report set number = 1 where id = '00000000-0000-0000-0000-0000000064a1'$q$,
+          $q$update report set number = number + 100 where id = '00000000-0000-0000-0000-0000000064a2'$q$,
+          $q$update report set kind = 'our_view' where id = '00000000-0000-0000-0000-0000000064a1'$q$]) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    array[$q$update report set kind = 'guest' where id = '00000000-0000-0000-0000-0000000064a1'$q$]) || ' ' ||
+  (select count(*)::text from pg_constraint where conname = 'report_number_per_brain' and contype = 'u') || ' ' ||
+  (select count(*)::text from pg_indexes where indexname = 'report_one_first' and indexdef like '%UNIQUE%'),
+  'x: ok x: ok 1 1');
+rollback to savepoint probe_report_number;
 
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with

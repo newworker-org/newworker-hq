@@ -8,7 +8,7 @@
 //   /c/brains/<slug>/teams            Ekipler (their teams), and one team at /teams/<key>
 //   /c/brains/<slug>/live             Geçmiş (their side)
 //   /c/brains/<slug>/rules            Kurallar
-//   /c/brains/<slug>/reports          Raporlar
+//   /c/brains/<slug>/reports          Raporlar (places/TheirReports.tsx: the guest edition and the first report)
 //   /c/brains/<slug>/davet            the Sahip's invitations (places/Invite.tsx); an Üye has no such place
 //
 // The slug in the address only draws: the service takes their Brain from their membership, and answers 404 for any
@@ -25,13 +25,12 @@ import {
 import { History, historySearchOf } from "../places/History.js";
 import { Invite } from "../places/Invite.js";
 import { Rules } from "../places/Rules.js";
-import { TheirToday } from "../places/TheirToday.js";
 import { Teams } from "../places/Teams.js";
+import { TheirReports } from "../places/TheirReports.js";
+import { TheirToday } from "../places/TheirToday.js";
 import { TeamPage } from "../places/team/Team.js";
-import { BrainReport } from "../reports/Places.js";
 import { CustomerFrame, TheirMap, TheirNotFound, usePlace } from "./Frame.js";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STEP_ID = /^[a-z][a-z0-9_-]{0,39}$/;
 
 const root = createRootRoute({ component: CustomerFrame, notFoundComponent: TheirNotFound });
@@ -82,9 +81,7 @@ const routeTree = root.addChildren([
   createRoute({
     getParentRoute: () => root,
     path: "brains/$slug/reports",
-    component: BrainReport,
-    validateSearch: (search: Record<string, unknown>): { baski?: string } =>
-      typeof search.baski === "string" && UUID.test(search.baski) ? { baski: search.baski } : {},
+    component: () => <TheirReports slug={useParams({ from: "/brains/$slug/reports" }).slug} />,
   }),
 ]);
 

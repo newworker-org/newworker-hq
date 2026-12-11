@@ -117,9 +117,7 @@ export function CustomerFrame() {
 function OwnBrainOnly({ here, children }: { here: Here; children: ReactNode }) {
   const slug = useParams({ strict: false }).slug;
   if (slug !== undefined && slug !== here.slug) {
-    return (
-      <Navigate to="/brains/$slug/$tab" params={{ slug: here.slug, tab: "today" }} replace />
-    );
+    return <Navigate to="/brains/$slug/$tab" params={{ slug: here.slug, tab: "today" }} replace />;
   }
   return <>{children}</>;
 }
@@ -176,7 +174,11 @@ function Bars({ here }: { here: Here }) {
             />
           </div>
         </div>
-        <i aria-hidden="true" data-brain-line="" className={`block h-0.5 w-full ${LINE_BG[colour]}`} />
+        <i
+          aria-hidden="true"
+          data-brain-line=""
+          className={`block h-0.5 w-full ${LINE_BG[colour]}`}
+        />
       </header>
       <div className="flex min-h-0 flex-1 overflow-clip">
         <main

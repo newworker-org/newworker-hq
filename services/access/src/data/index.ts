@@ -115,7 +115,7 @@ import {
   reasonCounts,
   undoEndDates,
 } from "./end-dates.js";
-import { hiddenOf, memberPlace, OUR_ORIGINS } from "./face.js";
+import { hiddenOf, memberPlace } from "./face.js";
 import * as fileActions from "./file-actions.js";
 import { readForLevel, writeLevel } from "./file-level.js";
 import { staleFileRecords } from "./file-sync.js";
@@ -742,18 +742,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     // ---------- Reports: the reads and the ask (C4; data/reports.ts). Null: not found ----------
     reports: {
       /** "bad": a scope with a key it cannot have (400). Null: no Brain, group or thing (404). */
-      /**
-       * "customer" (C2.3: auth/face.ts, viewOf): only the reports a customer may read (reports.theirReports). The
-       * newest of the others is not shown in their place: the newest they may read stands as `latest` only if it is
-       * the newest edition.
-       */
-      list: (
-        slug: string,
-        scope: string,
-        key: string | undefined,
-        view: AskerView | null = null,
-        customer = false,
-      ) =>
+      list: (slug: string, scope: string, key: string | undefined, view: AskerView | null = null) =>
         work(pool, async (tx) => {
           const brain = await reports.brainOfSlug(tx, slug);
           if (!brain) return null;
@@ -761,30 +750,22 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           const at = await reports.scopeOf(tx, brain.id, scope, key, v);
           if (at === "bad") return "bad" as const;
           if (at === "gone") return null;
-          const found = await reports.reportsOf(tx, brain.id, at, v);
-          if (!customer) return found;
-          const theirs = await reports.theirReports(
-            tx,
-            brain.id,
-            found.editions.map((e) => e.id),
-            v,
-            OUR_ORIGINS,
-          );
-          return {
-            latest: found.latest !== null && theirs.has(found.latest.id) ? found.latest : null,
-            editions: found.editions.filter((e) => theirs.has(e.id)),
-            unreadable: found.unreadable,
-          };
+          return reports.reportsOf(tx, brain.id, at, v);
         }),
-      byId: (slug: string, id: string, view: AskerView | null = null, customer = false) =>
+      /** Raporlar (P.1): `view` is a customer's (no "Bizim görüşümüz"), null for us. Null: no Brain (404). */
+      all: (slug: string, view: AskerView | null = null) =>
         work(pool, async (tx) => {
           const brain = await reports.brainOfSlug(tx, slug);
           if (!brain) return null;
           const v = view ?? (await askedAsOf(tx, brain.id));
-          const found = await reports.reportById(tx, brain.id, id, v);
-          if (found === null || !customer) return found;
-          const theirs = await reports.theirReports(tx, brain.id, [id], v, OUR_ORIGINS);
-          return theirs.has(id) ? found : null;
+          return reports.reportList(tx, brain.id, v, view !== null);
+        }),
+      byId: (slug: string, id: string, view: AskerView | null = null) =>
+        work(pool, async (tx) => {
+          const brain = await reports.brainOfSlug(tx, slug);
+          if (!brain) return null;
+          const v = view ?? (await askedAsOf(tx, brain.id));
+          return reports.reportById(tx, brain.id, id, v, view !== null);
         }),
       ask: (slug: string, input: Parameters<typeof reports.askReport>[2]) =>
         workAgain(pool, (tx) => reports.askReport(tx, slug, input)),

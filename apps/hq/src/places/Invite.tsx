@@ -84,7 +84,12 @@ export function Invite({ slug }: { slug: string }) {
             void send();
           }}
         >
-          <Field label={INVITE.email} value={email} onChange={setEmail} onSend={() => void send()} />
+          <Field
+            label={INVITE.email}
+            value={email}
+            onChange={setEmail}
+            onSend={() => void send()}
+          />
           <div className="flex gap-3">
             <Button kind="main" type="submit" label={INVITE.send} loading={busy} />
           </div>

@@ -6,10 +6,10 @@
 import { HISTORY_KINDS, type HistoryEntry, type HistoryKind } from "@hq/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useView } from "../frame/View.js";
 import { useEffect, useState } from "react";
 import { api, type HistoryView, historySearch } from "../api/client.js";
 import { meQuery, useAsked } from "../api/queries.js";
+import { useView } from "../frame/View.js";
 import { costWord, hhmm } from "../shell/stepLine.js";
 import { Page } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";

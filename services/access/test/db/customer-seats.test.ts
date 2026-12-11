@@ -107,7 +107,8 @@ describe("the seats of the package", () => {
     for (const email of [founderEmail, guest, `${unique("ornek-hic")}@ornek.example`]) {
       replies.push(await sahipInvites(cookie, email));
     }
-    for (const r of replies) expect([r.status, r.text]).toEqual([409, '{"error":"no_seat","seats":1}']);
+    for (const r of replies)
+      expect([r.status, r.text]).toEqual([409, '{"error":"no_seat","seats":1}']);
   });
 
   it("count open invitations, not used, revoked or run out ones: a revoked one frees its seat", async () => {
@@ -131,7 +132,9 @@ describe("the seats of the package", () => {
     const b = await brain(`Örnek Sınırsız ${unique("d")}`, null);
     const cookie = await sahipOf(b.slug);
     for (let i = 0; i < 6; i++) {
-      expect((await sahipInvites(cookie, `${unique(`ornek-${i}`)}@ornek.example`)).status).toBe(201);
+      expect((await sahipInvites(cookie, `${unique(`ornek-${i}`)}@ornek.example`)).status).toBe(
+        201,
+      );
     }
   });
 

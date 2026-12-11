@@ -117,13 +117,24 @@ export function TheirToday({
     );
   }
   const facts = map.data.total.claims;
-  const topics = map.data.sections.reduce((n, s) => n + (s.things ?? 0), 0) || map.data.things.length;
+  const topics =
+    map.data.sections.reduce((n, s) => n + (s.things ?? 0), 0) || map.data.things.length;
   const step =
     facts > 0
       ? { head: TODAY.openHead(facts), line: TODAY.openLine, go: TODAY.openGo, press: openMap }
       : role === "owner"
-        ? { head: TODAY.inviteHead, line: TODAY.inviteLine, go: TODAY.inviteGo, press: () => go("davet") }
-        : { head: TODAY.waitHead, line: TODAY.waitLine, go: TODAY.waitGo, press: () => go("rules") };
+        ? {
+            head: TODAY.inviteHead,
+            line: TODAY.inviteLine,
+            go: TODAY.inviteGo,
+            press: () => go("davet"),
+          }
+        : {
+            head: TODAY.waitHead,
+            line: TODAY.waitLine,
+            go: TODAY.waitGo,
+            press: () => go("rules"),
+          };
   const day = pack?.package ? dayOfPackage(pack.package.starts_on, now) : null;
   const lines: HistoryEntry[] = history?.entries.slice(0, NEWEST) ?? [];
 
@@ -142,7 +153,10 @@ export function TheirToday({
           )}
         </div>
 
-        <section aria-label={TODAY.next} className="grid max-w-[720px] gap-3 border border-grey-2 bg-grey-1 p-6">
+        <section
+          aria-label={TODAY.next}
+          className="grid max-w-[720px] gap-3 border border-grey-2 bg-grey-1 p-6"
+        >
           <h2 className="lbl text-grey-5">{TODAY.next}</h2>
           <p className="text-head font-medium">{step.head}</p>
           <p className="leading-normal text-grey-6">{step.line}</p>
@@ -156,7 +170,12 @@ export function TheirToday({
           <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3">
             <Tile word={TODAY.facts} count={facts} note={TODAY.openMap} onPress={openMap} />
             <Tile word={TODAY.topics} count={topics} note={TODAY.openMap} onPress={openMap} />
-            <Tile word={TODAY.holes} count={map.data.total.holes} note={TODAY.openMap} onPress={openMap} />
+            <Tile
+              word={TODAY.holes}
+              count={map.data.total.holes}
+              note={TODAY.openMap}
+              onPress={openMap}
+            />
             <Tile
               word={TODAY.teams}
               count={teams?.length ?? 0}

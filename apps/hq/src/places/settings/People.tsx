@@ -33,7 +33,8 @@ const looksLikeEmail = (v: string) => /^[^@\s]+@[^@\s]+$/.test(v.trim());
 
 export function refusalOf(err: unknown): string {
   if (!(err instanceof ApiFailure)) return PEOPLE.failed;
-  if (err.said?.error === "no_seat" && err.said.seats !== undefined) return PEOPLE.full(err.said.seats);
+  if (err.said?.error === "no_seat" && err.said.seats !== undefined)
+    return PEOPLE.full(err.said.seats);
   if (err.code === "bad_request") return PEOPLE.badEmail;
   return PEOPLE.refusals[err.said?.error ?? err.code] ?? PEOPLE.failed;
 }
@@ -74,8 +75,18 @@ export function PeopleBlock({ slug }: { slug: string }) {
       <p className="leading-normal text-grey-6">{PEOPLE.help}</p>
       <Field label={PEOPLE.email} value={email} onChange={setEmail} onSend={() => void send()} />
       <fieldset aria-label={PEOPLE.role} className="flex gap-2">
-        <Button size="S" label={PEOPLE.owner} pressed={role === "owner"} onPress={() => setRole("owner")} />
-        <Button size="S" label={PEOPLE.member} pressed={role === "member"} onPress={() => setRole("member")} />
+        <Button
+          size="S"
+          label={PEOPLE.owner}
+          pressed={role === "owner"}
+          onPress={() => setRole("owner")}
+        />
+        <Button
+          size="S"
+          label={PEOPLE.member}
+          pressed={role === "member"}
+          onPress={() => setRole("member")}
+        />
       </fieldset>
       <div className="flex gap-3">
         <Button kind="main" type="submit" label={PEOPLE.send} loading={busy} />

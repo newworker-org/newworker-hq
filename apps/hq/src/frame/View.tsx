@@ -53,7 +53,10 @@ export function ViewProvider({ children }: { children: ReactNode }) {
  * them as their role whatever the page asks (services/access/src/auth/face.ts).
  */
 export function TheirViewProvider({ slug, children }: { slug: string; children: ReactNode }) {
-  const value = useMemo<Value>(() => ({ chosen: { slug, view: "their" }, choose: () => {} }), [slug]);
+  const value = useMemo<Value>(
+    () => ({ chosen: { slug, view: "their" }, choose: () => {} }),
+    [slug],
+  );
   return <ViewContext.Provider value={value}>{children}</ViewContext.Provider>;
 }
 

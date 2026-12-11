@@ -198,6 +198,17 @@ export const ALARM_CODES = [
 ] as const;
 /** 0017. What a report is about: the whole Brain, a group (a type) or one thing. */
 export const REPORT_SCOPES = ["brain", "group", "thing", "batch"] as const;
+/**
+ * 0062. What a whole-Brain report is: the guest edition (the room edition, "Misafir sürümü"), the Brain's first
+ * report of its own ("İlk araştırma raporu" or "İlk okuma raporu") or every later one ("Bizim görüşümüz", never
+ * shown to a customer). A report of a group, a thing or a drop has no kind.
+ */
+export const REPORT_KINDS = ["guest", "first", "our_view"] as const;
+export type ReportKind = (typeof REPORT_KINDS)[number];
+/** P.1. The most reports `GET reports` (the list, no scope) gives: the newest ones. */
+export const REPORT_LIST_MAX = 1000;
+/** P.1. The longest a report's title is: its lead line, cut with "…" past this many characters. */
+export const REPORT_TITLE_MAX = 160;
 /** 0017. What a worker makes that is not a report. Only the deck in v1. */
 export const OUTPUT_KINDS = ["deck"] as const;
 /** 0017. A deck is a draft, approved in the Queue by a person, then sent. */
@@ -778,6 +789,7 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "claim.date_basis": CLAIM_DATE_BASES,
   "thing.kind": THING_KINDS,
   "report.scope": REPORT_SCOPES,
+  "report.kind": REPORT_KINDS,
   "gold_case.reason": REJECT_REASONS,
   "gold_case.state": GOLD_CASE_STATES,
   "measure_result.kind": MEASURE_KINDS,

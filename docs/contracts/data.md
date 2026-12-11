@@ -244,7 +244,9 @@ Screen limits (not contract): at most 8 groups per Brain, most bilgi first, the 
 
 ## Reports and outputs (migration 0017, v1 contract C4 and C9)
 
-**`report`** is a written report of the whole Brain, of a group, of one thing or, since 0022, of one drop. Its columns: `scope` (`brain`, `group`, `thing`, `batch`), `scope_key` (empty for `brain`; a type's key for `group`; a thing's id for `thing`; the batch's id, a uuid, for `batch`: a batch report is never a room edition), `edition` (from 1, one number per scope, key and room), `room`, `body`, `sensitivity` (worked out), `frozen`, `written_by`, `written_at`. Every rewrite is a new edition and old ones stay. `section_summary` stays unused.
+**`report`** is a written report of the whole Brain, of a group, of one thing or, since 0022, of one drop. Its columns: `scope` (`brain`, `group`, `thing`, `batch`), `scope_key` (empty for `brain`; a type's key for `group`; a thing's id for `thing`; the batch's id, a uuid, for `batch`: a batch report is never a room edition), `edition` (from 1, one number per scope, key and room), `room`, `body`, `sensitivity` (worked out), `frozen`, `written_by`, `written_at`, and since 0062 `number` and `kind` (below). Every rewrite is a new edition and old ones stay. `section_summary` stays unused.
+
+**A report's number and kind (0062, plan 4 task P.1).** Only a whole-Brain report (scope `brain`) has them; any other has neither (a check). `number` is 1, 2, 3 … per Brain, shown R-0001: the database gives it in the statement that inserts the report, in the order reports are written, under a lock per Brain held to the end of the transaction, and ignores a number code sends. It is unique per Brain (`report_number_per_brain`) and never reused: a report is deleted only with its Brain. `kind` (`REPORT_KINDS`) is `guest` (the room edition, and only it: a check), `first` (the Brain's first report of its own, at most one per Brain: `report_one_first`) or `our_view` (every later one, never shown to a customer). When code sends no kind, the database works it out: a room edition is `guest`, the first other one `first`, the rest `our_view`. Number and kind never change (`report_guard`). The rows written before 0062 were filled by when they were written. Probes p675 to p678.
 
 `body` is one form, `{ lead, notable[], people[], changed[], gaps[], next[] }`, each line `{ text, claims: uuid[] }` (`reportBody` in `packages/contracts/src/tables.ts`). Code drops a line with no claim before writing.
 
@@ -737,7 +739,7 @@ Card 6 of 10 Dec 2026: we see everything in a customer's Brain, and every look b
   - `sign_in_code_try(email, code_sha256)` answers `ok` (the newest open code matches: it and every other open code of the address are used now, so no older code works after it; the count back to 0), `closed` (it matches, but its invitation or membership closed since: only its holder learns that), `wrong` (counted on the address and on the code) or `locked`, with `locked_until` (the lock's end; set only with `locked`, the same for a known address as for an unknown one).
 - **`member.role`** changes only with `hq.role_by_session` naming an open session of a founder (trigger `member_role_by_press`, `42501`): no agent, no key, no customer. No route changes a role yet.
 - **Geçmiş:** kind `access` (`invite`, `join`, `sign_in`), sources `invitation` and `session`, written by the access service in the same piece of work. A customer's Geçmiş does not show them (not in `CUSTOMER_KINDS`).
-- Probes p675 to p688. p72 lists `invitation` among the tables with `brain_id` that are not sealed; p634 lists the two functions.
+- Probes p679 to p692. p72 lists `invitation` among the tables with `brain_id` that are not sealed; p634 lists the two functions.
 
 ## Changing this contract
 
