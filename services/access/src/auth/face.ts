@@ -227,6 +227,8 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
   { path: /^\/brains\/([^/]+)\/teams\/([^/]+)\/jobs$/, scrub: jobs },
   { path: /^\/brains\/([^/]+)\/package$/, scrub: pack },
   // K.1: Kurallar. The route itself gives a customer the customer's read (no Sınırlar, no money, no model name).
+  // A line their Brain changed says "newworker" as who (K.1b), never our person's name. Changing a rule (PUT, DELETE)
+  // is ours only: this door refuses every call but GET.
   { path: /^\/rules$/, scrub: plain },
   { path: /^\/brains\/([^/]+)\/rules$/, scrub: plain },
   // C1.3: our looks into their Brain, for their owner (Sahip) only.

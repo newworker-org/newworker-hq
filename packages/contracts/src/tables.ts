@@ -258,6 +258,20 @@ export const brainSection = z.object({
   updated_at: timestamp,
 });
 
+/**
+ * 0058. A Brain's own value of one Kurallar rule, where it differs from the house's (config/rules.yaml). The key is
+ * the rule's dotted path; the value a number or a short text. Who set it and when. Sealed.
+ */
+export const brainRule = z.object({
+  brain_id: uuid,
+  // The key's shape and the value's (a number, or a text of 1 to 40) are the checks of 0058, in checks.ts; the
+  // access service reads each key's own shape (OWN_KEYS).
+  key: text.max(80),
+  value: z.unknown().refine((v) => v !== null && v !== undefined),
+  set_by: uuid,
+  set_at: timestamp,
+});
+
 export const question = z.object({
   brain_kind: z.enum(BRAIN_KINDS),
   code: text,
@@ -1795,6 +1809,7 @@ export const tables = {
   spend_kept: spendKept,
   exam_mark: examMark,
   brain_section: brainSection,
+  brain_rule: brainRule,
   house_beat: houseBeat,
   alarm,
 } as const;
@@ -1806,6 +1821,7 @@ export type Session = z.infer<typeof session>;
 export type Brain = z.infer<typeof brain>;
 export type Section = z.infer<typeof section>;
 export type BrainSection = z.infer<typeof brainSection>;
+export type BrainRule = z.infer<typeof brainRule>;
 export type DangerRequest = z.infer<typeof dangerRequest>;
 export type DangerAct = z.infer<typeof dangerAct>;
 export type HistoryLine = z.infer<typeof historyLine>;
