@@ -7,6 +7,7 @@
 
 import type { BrainSectionLine } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
+import { writeHistory } from "./history.js";
 import { inBrain, type Tx } from "./tx.js";
 
 type Row = {
@@ -135,6 +136,19 @@ export async function setBrainSection(
       color: has("color"),
       definition: has("definition"),
     });
+    await writeHistory(tx, {
+      brainId,
+      kind: "setting",
+      act: "section",
+      personId,
+      target: code,
+      source: "brain_section",
+      detail: {
+        code,
+        before: { name: before.b_name, color: before.b_color, definition: before.b_definition },
+        after: { name, color, definition },
+      },
+    });
     const after = await oneLine(tx, brainId, code);
     return { sections_version: await version(tx, brainId), section: line(after as Row) };
   });
@@ -161,6 +175,19 @@ export async function resetBrainSection(
       ]);
     }
     await writeAudit(tx, personId, "brain.section_reset", `brain:${brainId}`, { code });
+    await writeHistory(tx, {
+      brainId,
+      kind: "setting",
+      act: "section_reset",
+      personId,
+      target: code,
+      source: "brain_section",
+      detail: {
+        code,
+        before: { name: before.b_name, color: before.b_color, definition: before.b_definition },
+        after: { name: null, color: null, definition: null },
+      },
+    });
     const after = await oneLine(tx, brainId, code);
     return { sections_version: await version(tx, brainId), section: line(after as Row) };
   });
