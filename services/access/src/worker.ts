@@ -7,9 +7,13 @@
 // against the cards of workers/ when pnpm check loaded config (scripts/lib/config.ts); the Worker
 // has no folder to check against, so it checks the shape and the edges only.
 
+import identityYaml from "../../../config/identity.yaml";
 import packagesYaml from "../../../config/packages.yaml";
 import teamsYaml from "../../../config/teams.yaml";
+import webSearchYaml from "../../../config/web-search.yaml";
+import { identityConfigFromText } from "./identity/config.js";
 import { monthZoneFromText } from "./model/month-zone-text.js";
+import { parseWebSearchConfig } from "./search/config-text.js";
 import { stuckMinutesFromText, teamsFromText } from "./teams.js";
 import { accessWorker } from "./worker-start.js";
 
@@ -17,4 +21,8 @@ export default accessWorker({
   teams: teamsFromText(teamsYaml),
   monthZone: monthZoneFromText(packagesYaml),
   stuckMinutes: stuckMinutesFromText(teamsYaml),
+  identity: {
+    config: identityConfigFromText(identityYaml),
+    web: parseWebSearchConfig(webSearchYaml),
+  },
 });

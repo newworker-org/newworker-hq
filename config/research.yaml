@@ -18,3 +18,8 @@ settle_max_minutes: 20       # a pass is settled after this long, whatever is st
 stop_at_percent: 85          # stop planning once the round has spent or holds this share of its cap
 searches_at_once: 4
 note_max_chars: 4000
+# Task R1.1 (backlog P1-13): before the first pass, the given site's public lists (offices, branches, projects) are read
+# row by row by code, no model. Each row becomes a "listed" thing (migration 0049). A list of people is never read.
+# lists: lists taken from the site's first page; pages: pages read for all of them, the first page included;
+# waves: rounds of queueing and waiting; page_kb: a kept page is read back up to this size.
+list_reader: { on: true, lists: 2, pages: 40, waves: 5, page_kb: 1024 }

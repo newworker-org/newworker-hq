@@ -5,6 +5,8 @@
 // Nothing in this file may import a Node module: src/app.ts imports it.
 
 import type { JWTVerifyGetKey } from "jose";
+import type { IdentityConfig } from "../identity/config.js";
+import type { WebSearchConfig } from "../search/config-text.js";
 import type { Settings } from "../settings.js";
 import type { Team } from "../teams.js";
 import type { Wake } from "./wake.js";
@@ -95,6 +97,34 @@ export interface FileStore {
   size(key: string): Promise<number | null>;
   /** Deletes the object under `key`. One that is not there is not an error. */
   remove(key: string): Promise<void>;
+  /**
+   * Task R1.1: the first `maxBytes` bytes of the object under `key` (all of it when shorter), or null when there is
+   * none. Left out by a store that cannot read back (the file gate): then nothing kept is read.
+   */
+  read?(key: string, maxBytes: number): Promise<Uint8Array | null>;
+}
+
+/** The first `maxBytes` bytes of a body; the rest is never read. */
+export async function firstBytes(
+  body: ReadableStream<Uint8Array>,
+  maxBytes: number,
+): Promise<Uint8Array> {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new Error("Read at least one byte.");
+  const out = new Uint8Array(maxBytes);
+  let at = 0;
+  const reader = body.getReader();
+  try {
+    while (at < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const take = Math.min(value.byteLength, maxBytes - at);
+      out.set(value.subarray(0, take), at);
+      at += take;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  return out.slice(0, at);
 }
 
 /**
@@ -182,4 +212,15 @@ export interface Platform {
    * and the file reader through its service bindings. Missing on Node and in tests: there the loop runs on its own.
    */
   wake?: Wake;
+  /**
+   * "Bu mu?" (task R3.1): config/identity.yaml, and the one search's engine when a serper key is set here
+   * (config/web-search.yaml, HQ_SERPER_KEY). Missing: POST /api/identity answers 503 identity_down. With no key it reads
+   * the site given and makes no search, so a name alone finds nothing.
+   */
+  identity?: {
+    config: IdentityConfig;
+    search: { web: WebSearchConfig; serperKey: string } | null;
+    /** The fetch the site reads use: on Node one that refuses private addresses; in tests one with no network. */
+    fetch?: typeof fetch;
+  };
 }

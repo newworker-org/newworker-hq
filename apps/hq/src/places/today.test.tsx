@@ -1,4 +1,5 @@
-// Bugün at the HQ: at most four cards of what waits, then "N daha" to the whole list. fetch answers
+// Bugün at the HQ: what waits, grouped by reason (onay, soru, sınır), at most four cards of each, then
+// "N daha" to the whole list. fetch answers
 // with invented replies (Örnek names), each parsed through the contract's own shapes.
 
 import {
@@ -259,5 +260,108 @@ describe("Bugün at the HQ", () => {
     await waitFor(() => expect(card(2)?.contains(document.activeElement)).toBe(true));
     expect(document.activeElement?.textContent).toBe("Örnek iş 2");
     expect(calls.filter((c) => c.call === decide).length).toBe(1);
+  });
+
+  const question = (n: number) =>
+    line(n, {
+      kind: "question",
+      title: `Örnek soru ${n}`,
+      points_at: null,
+      question: {
+        question: "Hangi yılın rakamları alınsın?",
+        choices: [
+          { key: "y2025", label: "2025" },
+          { key: "y2024", label: "2024" },
+        ],
+        pick: "y2025",
+        why: "Örnek rapor en çok 2025'i anıyor.",
+        chosen: null,
+      },
+    });
+  const spend = (n: number, waiting = 2) =>
+    line(n, {
+      kind: "spend",
+      title: `Örnek sınır ${n}`,
+      points_at: null,
+      cap: { cap: "job", raisable: true, waiting },
+    });
+
+  it("groups what waits by reason: Onay, Soru, Sınır, each oldest first", async () => {
+    open("/today", queue([line(1), question(2), spend(3), line(4)]));
+    await waitFor(() => expect(cards().length).toBe(4));
+    const sections = Array.from(document.querySelectorAll("[data-reason]"));
+    expect(sections.map((s) => s.querySelector("h2")?.textContent)).toEqual([
+      "Onay",
+      "Soru",
+      "Sınır",
+    ]);
+    const inside = (reason: string) =>
+      Array.from(document.querySelectorAll(`[data-reason="${reason}"] [data-card]`)).map((c) =>
+        c.getAttribute("data-card"),
+      );
+    // Oldest first: line 4 is older than line 1.
+    expect(inside("approve")).toEqual([guid(1004), guid(1001)]);
+    expect(inside("question")).toEqual([guid(1002)]);
+    expect(inside("cap")).toEqual([guid(1003)]);
+  });
+
+  it("a reason with nothing waiting draws no heading", async () => {
+    open("/today", queue([line(1), line(2)]));
+    await waitFor(() => expect(cards().length).toBe(2));
+    expect(
+      Array.from(document.querySelectorAll("[data-reason]")).map((s) =>
+        s.getAttribute("data-reason"),
+      ),
+    ).toEqual(["approve"]);
+  });
+
+  it("a question is decided in place: one button per choice, and the pick is sent", async () => {
+    HOLD.ms = 0;
+    const decide = `POST /api/queue/${guid(1002)}/decide`;
+    const { user, calls } = open(
+      "/today",
+      queue([question(2)], undefined, {
+        [decide]: [200, decideReply.parse({ item: { ...question(2), state: "done" } })],
+      }),
+    );
+    await waitFor(() => expect(card(2)).not.toBeNull());
+    const here = within(card(2) as HTMLElement);
+    expect(here.getByText("Hangi yılın rakamları alınsın?")).toBeTruthy();
+    await user.click(here.getByRole("button", { name: "2024" }));
+    await waitFor(() => expect(calls.some((c) => c.call === decide)).toBe(true));
+    expect(calls.find((c) => c.call === decide)?.body).toEqual({
+      decision: "choose",
+      choice: "y2024",
+    });
+  });
+
+  it("a cap is raised in place with the new number, or the job ended with İşi bitir, asked once", async () => {
+    HOLD.ms = 0;
+    const decide = `POST /api/queue/${guid(1003)}/decide`;
+    const end = `POST /api/queue/${guid(1005)}/decide`;
+    const { user, calls } = open(
+      "/today",
+      queue([spend(3), spend(5)], undefined, {
+        [decide]: [200, decideReply.parse({ item: { ...spend(3), state: "done" } })],
+        [end]: [200, decideReply.parse({ item: { ...spend(5), state: "dismissed" } })],
+      }),
+    );
+    await waitFor(() => expect(card(3)).not.toBeNull());
+    const here = within(card(3) as HTMLElement);
+    await user.click(here.getByRole("button", { name: "Sınırı yükselt" }));
+    await user.type(here.getByLabelText("Yeni sınır ($)"), "7,5");
+    await user.click(here.getByRole("button", { name: "Gönder" }));
+    await waitFor(() => expect(calls.some((c) => c.call === decide)).toBe(true));
+    expect(calls.find((c) => c.call === decide)?.body).toEqual({
+      decision: "approve",
+      cap_usd: 7.5,
+    });
+    await user.click(within(card(5) as HTMLElement).getByRole("button", { name: "İşi bitir" }));
+    expect(calls.some((c) => c.call === end)).toBe(false);
+    const kept = await screen.findByText("Şimdiye kadar yapılan saklanır.");
+    const dialog = kept.closest("[data-part='dialog']") as HTMLElement;
+    await user.click(within(dialog).getByRole("button", { name: "İşi bitir" }));
+    await waitFor(() => expect(calls.some((c) => c.call === end)).toBe(true));
+    expect(calls.find((c) => c.call === end)?.body).toEqual({ decision: "dismiss" });
   });
 });

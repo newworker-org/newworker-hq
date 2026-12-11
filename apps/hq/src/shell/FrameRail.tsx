@@ -318,15 +318,6 @@ export function MyJobs({ wide }: { wide: boolean }) {
       {tiles.map((tile) => {
         const line = tileLine(tile, now);
         const name = nameOf(tile.job);
-        const { brain, result } = tile.job;
-        // A finished upload opens its drop; anything else opens its Brain (a report or output has no
-        // page of its own yet), or Geçmiş when it has no Brain.
-        const to =
-          brain && result?.kind === "batch"
-            ? { to: "/brains/$slug/uploads/$batch", params: { slug: brain.slug, batch: result.id } }
-            : brain
-              ? { to: "/brains/$slug", params: { slug: brain.slug } }
-              : { to: "/live" };
         return (
           <li
             key={tile.job.id}
@@ -335,7 +326,8 @@ export function MyJobs({ wide }: { wide: boolean }) {
             data-job-id={tile.job.id}
           >
             <Link
-              {...(to as { to: "/live" })}
+              to="/jobs/$id"
+              params={{ id: tile.job.id }}
               aria-label={`${name}: ${line}`}
               title={wide ? undefined : `${name} · ${line}`}
               onClick={() =>

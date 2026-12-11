@@ -10,6 +10,7 @@
 // and a second "work" function of its own, in src/data/guest.ts, used only by src/routes/share.ts.
 
 import type {
+  BrainIdentity,
   BrainState,
   ClaimActBody,
   MemberRole,
@@ -63,6 +64,7 @@ import {
   brainCardOf,
   brainCards,
   brainMapOf,
+  brainOfDomain,
   brainPage,
   makeBrain,
 } from "./brains.js";
@@ -119,13 +121,17 @@ import {
   askPerson,
   endExpiredWaits,
   endJob,
+  jobStatsOfBrain,
   notesOfJob,
+  notesOfStep,
   openJobs,
   openJobsOfBrain,
   queueWaits,
   readJob,
+  readTaskTrace,
   retryJob,
   stuckJobs,
+  teamJobsOfBrain,
   waitForPerson,
 } from "./jobs.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
@@ -241,14 +247,17 @@ import * as reports from "./reports.js";
 import { listRounds, startRound } from "./research.js";
 import * as review from "./review.js";
 import {
+  type ListedRow,
   type PlannedQueries,
   roundCandidates,
   roundClosed,
   roundCounts,
+  roundKeepListed,
   roundLookups,
   roundOf,
   roundOpenTasks,
   roundOwnGaps,
+  roundPage,
   roundPlanKeep,
   roundPlanRead,
   roundQuestionsOfTask,
@@ -362,6 +371,8 @@ export type NewBrainRow = {
   state: BrainState;
   sector: string | null;
   madeBy: string;
+  /** 0051: the identity confirmed at "Bu mu?". */
+  identity?: BrainIdentity;
 };
 
 /**
@@ -547,6 +558,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     brainPage: (slug: string): Promise<BrainPage | null> => work(pool, (tx) => brainPage(tx, slug)),
 
     makeBrain: (input: NewBrainRow) => work(pool, (tx) => makeBrain(tx, input)),
+    brainOfDomain: (domain: string) => work(pool, (tx) => brainOfDomain(tx, domain)),
 
     // ---------- Phase 3: the Map and the frame (migration 0015) ----------
     brainMap: (slug: string, perArea: number) => work(pool, (tx) => brainMapOf(tx, slug, perArea)),
@@ -826,6 +838,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => roundPlanRead(tx, brainId, recordId)),
     roundRecords: (brainId: string, ids: string[]) =>
       work(pool, (tx) => roundRecords(tx, brainId, ids)),
+    roundPage: (brainId: string, id: string) => work(pool, (tx) => roundPage(tx, brainId, id)),
+    roundKeepListed: (brainId: string, listRecordId: string, rows: ListedRow[]) =>
+      work(pool, (tx) => roundKeepListed(tx, brainId, listRecordId, rows)),
     roundOpenTasks: (rootId: string) => work(pool, (tx) => roundOpenTasks(tx, rootId)),
     stopRoundQueued: (rootId: string, why: string) =>
       work(pool, (tx) => stopRoundQueued(tx, rootId, why)),
@@ -838,8 +853,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The Brain's id, name and card, for the round's plan. Null: no such Brain. */
     brainForRound: (brainId: string) =>
       work(pool, async (tx) => {
-        const rows = await tx.query<{ name: string; card: unknown }>(
-          "select name, card from brain where id = $1",
+        const rows = await tx.query<{ name: string; card: unknown; since: string | null }>(
+          "select name, card, to_char(since, 'YYYY-MM-DD') as since from brain where id = $1",
           [brainId],
         );
         return rows[0] ?? null;
@@ -995,6 +1010,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** The notes of a job, oldest first, for its next step. */
       notes: (rootId: string, brainId: string | null) =>
         work(pool, (tx) => notesOfJob(tx, rootId, brainId)),
+      /** A1.2: the notes of the job a task belongs to, oldest first: the loop puts them on top of the step's input. */
+      notesOfStep: (taskId: string, madeBefore = false) =>
+        work(pool, (tx) => notesOfStep(tx, taskId, madeBefore)),
       /** GET /api/jobs: the person's open jobs and every job that waits for a person. */
       open: (personId: string) => work(pool, (tx) => openJobs(tx, personId)),
       /**
@@ -1028,8 +1046,23 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           return {
             brain: { slug: brain.slug, kind: brain.kind },
             open: await openJobsOfBrain(tx, brain.id),
+            stats: await jobStatsOfBrain(tx, brain.id),
           };
         }),
+      /** A2-R2: one team's jobs in one Brain, newest first. Null: no such Brain. */
+      ofTeam: (
+        slug: string,
+        team: { workers: string[]; has: (brain: { slug: string; kind: string }) => boolean },
+        page: { before: string | null; beforeId: string | null; limit: number },
+      ) =>
+        work(pool, async (tx) => {
+          const brain = await brainBySlug(tx, slug);
+          // A team this Brain does not have is no team here (teamOfBrain, as the team list judges it).
+          if (!brain || !team.has({ slug: brain.slug, kind: brain.kind })) return null;
+          return teamJobsOfBrain(tx, brain.id, team.workers, page);
+        }),
+      /** GET /api/tasks/:id: one task and its log lines. Null: no such task. */
+      trace: (id: string) => work(pool, (tx) => readTaskTrace(tx, id)),
       /** The loop's sweep of waits that ran out. */
       endExpiredWaits: () => work(pool, (tx) => endExpiredWaits(tx)),
     },

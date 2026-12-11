@@ -8,7 +8,7 @@
 
 import type { Ask } from "../model/index.js";
 import type { ModelReply } from "../model/provider.js";
-import type { WebSearchConfig } from "./config.js";
+import type { WebSearchConfig } from "./config-text.js";
 import type { SearchResult } from "./types.js";
 
 const SYSTEM =

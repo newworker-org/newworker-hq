@@ -26,6 +26,16 @@ export const jobsQuery = queryOptions({
   queryFn: api.jobs,
   refetchInterval: 15_000,
 });
+/** One job and its steps (GET /api/jobs/:id), asked again every 5 s while it is open. */
+export const jobQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["jobs", id],
+    queryFn: () => api.job(id),
+    refetchInterval: (q) => {
+      const state = q.state.data?.job.state;
+      return state === "done" || state === "failed" || state === "stopped" ? false : 5_000;
+    },
+  });
 /** The bottom strip's wait per worker (GET /api/queues), asked again every 15 s like the jobs. */
 export const queuesQuery = queryOptions({
   queryKey: ["queues"],

@@ -19,6 +19,10 @@ import { MAX_TAKES } from "./loop.js";
 import { inBrain, type Tx } from "./tx.js";
 import { waitDaysOf } from "./wait-days.js";
 
+/** A1.2: a wait note of the loop (src/work/loop.ts, waitNotes and pausedNotes): it says why a step waits, not work. */
+const WAIT_NOTE =
+  "r.kind = 'note' and r.verb = 'skipped' and r.state = 'skipped' and r.reason is not null";
+
 /** The states a step is still open in: it may run again or is running. */
 const OPEN = "('queued', 'running', 'waiting', 'person')";
 
@@ -39,6 +43,13 @@ export type JobStepRow = {
   last_verb: string | null;
   last_at: string | null;
   cost_usd: string;
+  /** A1.2: when a queued step is due (task.wake_at). */
+  wake_at: string | null;
+  /** A1.2: the newest of the loop's wait notes on the step (run_step note, verb "skipped"): its reason and when. */
+  wait_note: string | null;
+  wait_note_at: string | null;
+  /** A1.2: the step's newest log line that is not a wait note: when it last did something. */
+  did_at: string | null;
 };
 
 export type JobRow = {
@@ -182,10 +193,15 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
             to_json(t.created_at)#>>'{}' as started_at,
             case when t.state in ('done', 'failed', 'stopped')
                  then to_json(coalesce(s.last_at, t.created_at))#>>'{}' end as ended_at,
-            s.last_verb, to_json(s.last_at)#>>'{}' as last_at, coalesce(s.cost, 0)::text as cost_usd
+            s.last_verb, to_json(s.last_at)#>>'{}' as last_at, coalesce(s.cost, 0)::text as cost_usd,
+            case when t.state = 'queued' then to_json(t.wake_at)#>>'{}' end as wake_at,
+            s.wait_note, to_json(s.wait_note_at)#>>'{}' as wait_note_at, to_json(s.did_at)#>>'{}' as did_at
        from task t
        left join lateral (
-         select (array_agg(r.verb order by r.n desc))[1] as last_verb, max(r.at) as last_at, sum(r.cost_usd) as cost
+         select (array_agg(r.verb order by r.n desc))[1] as last_verb, max(r.at) as last_at, sum(r.cost_usd) as cost,
+                (array_agg(r.reason order by r.n desc) filter (where ${WAIT_NOTE}))[1] as wait_note,
+                max(r.at) filter (where ${WAIT_NOTE}) as wait_note_at,
+                max(r.at) filter (where not (${WAIT_NOTE})) as did_at
            from run_step r where r.task_id = t.id) s on true
       where t.root_id = $1
       order by t.created_at, t.id
@@ -329,6 +345,31 @@ export async function addJobNote(
   // The audit line names the job and no words: the words are the note's.
   await writeAudit(tx, personId, "job.note", `task:${id}`);
   return { id: note.id, by: { id: personId, name: names[0]?.name ?? "" }, body, at: note.at };
+}
+
+/**
+ * A1.2: the notes of the job a task belongs to, oldest first, for the loop to put on top of the step's input. The job
+ * and its Brain come from the task's own row (task_root); the notes are read in that Brain. Empty with no Brain. With
+ * `madeBefore`, only the notes written before the task was made: a call at the batch door is built again in a later
+ * run, and must be the same then, so a note written while it is out reaches the next step, not that call.
+ */
+export async function notesOfStep(tx: Tx, taskId: string, madeBefore = false): Promise<string[]> {
+  const rows = await tx.query<{ root_id: string; brain_id: string | null; made: string }>(
+    "select root_id::text, brain_id::text, to_json(created_at)#>>'{}' as made from task where id = $1",
+    [taskId],
+  );
+  const row = rows[0];
+  if (!row || row.brain_id === null) return [];
+  const brainId = row.brain_id;
+  const notes = await inBrain(tx, brainId, () =>
+    tx.query<{ body: string }>(
+      `select body from job_note
+        where brain_id = $1 and job_id = $2 and ($4::timestamptz is null or created_at <= $4::timestamptz)
+        order by created_at, id limit $3`,
+      [brainId, row.root_id, JOB_NOTES_MAX, madeBefore ? row.made : null],
+    ),
+  );
+  return notes.map((n) => n.body);
 }
 
 /** The notes of a job, oldest first, for its next step (the loop puts them on top). Empty with no Brain. */
@@ -706,4 +747,131 @@ export async function queueWaits(tx: Tx, brainId: string | null = null): Promise
       order by worker`,
     [brainId],
   );
+}
+
+/**
+ * Contract list 6, A2-R1. Per worker of a job's first task in one Brain: how many of its jobs wait for a person now,
+ * the one that has waited longest and since when, and when its newest job started. A team sums its workers'.
+ */
+export type WorkerJobStats = {
+  worker: string;
+  waiting: number;
+  oldest_job: string | null;
+  oldest_since: string | null;
+  last_at: string | null;
+};
+
+export async function jobStatsOfBrain(tx: Tx, brainId: string): Promise<WorkerJobStats[]> {
+  return tx.query<WorkerJobStats>(
+    `with waits as (
+       select r.worker, count(distinct w.root_id)::int as waiting,
+              (array_agg(w.root_id::text order by w.wait_since, w.id))[1] as oldest_job,
+              to_json(min(w.wait_since))#>>'{}' as oldest_since
+         from task w join task r on r.id = w.root_id
+        where w.state = 'person' and w.brain_id = $1
+        group by r.worker),
+     lasts as (
+       select worker, to_json(max(created_at))#>>'{}' as last_at
+         from task where brain_id = $1 and parent_id is null
+        group by worker)
+     select coalesce(w.worker, l.worker) as worker, coalesce(w.waiting, 0) as waiting, w.oldest_job,
+            w.oldest_since, l.last_at
+       from waits w full join lasts l on l.worker = w.worker
+      order by 1`,
+    [brainId],
+  );
+}
+
+/** Contract list 6, A2-R2: the most jobs one page of a team's jobs returns. */
+export const TEAM_JOBS_MAX = 50;
+
+/**
+ * Contract list 6, A2-R2. One team's jobs in one Brain, by the worker of their first task, finished ones too, newest
+ * first, before (`before`, `beforeId`) when given; each read as readJob reads it. `next`, `next_id` start the next page.
+ */
+export async function teamJobsOfBrain(
+  tx: Tx,
+  brainId: string,
+  workers: string[],
+  page: { before: string | null; beforeId: string | null; limit: number },
+): Promise<{ jobs: JobRow[]; next: string | null; next_id: string | null }> {
+  const limit = Math.min(Math.max(page.limit, 1), TEAM_JOBS_MAX);
+  const roots = await tx.query<{ id: string; at: string }>(
+    `select id::text, to_json(created_at)#>>'{}' as at from task
+      where brain_id = $1 and parent_id is null and worker = any($2::text[])
+        and ($3::timestamptz is null or created_at < $3::timestamptz
+             or ($4::uuid is not null and created_at = $3::timestamptz and id < $4::uuid))
+      order by created_at desc, id desc
+      limit $5`,
+    [brainId, workers, page.before, page.beforeId, limit + 1],
+  );
+  const jobs: JobRow[] = [];
+  for (const r of roots.slice(0, limit)) {
+    const job = await readJob(tx, r.id);
+    if (job) jobs.push(job);
+  }
+  // The cursor is the last row's moment as the database wrote it (microseconds kept) and its id, so a job made in
+  // the same moment as the last one of a page is on the next page, never lost.
+  const last = roots.length > limit ? roots[limit - 1] : undefined;
+  return { jobs, next: last?.at ?? null, next_id: last?.id ?? null };
+}
+
+/** GET /api/tasks/:id: at most this many trace lines of one task. */
+export const TRACE_STEPS_MAX = 500;
+
+export type TaskTraceRow = {
+  id: string;
+  worker: string;
+  kind: string;
+  state: string;
+  handover: string | null;
+  brain: { slug: string; name: string } | null;
+  steps: {
+    n: number;
+    worker: string;
+    verb: string;
+    state: string;
+    target: string | null;
+    ms: number | null;
+    claims: number;
+    cost_usd: string;
+    at: string;
+    reason: string | null;
+  }[];
+};
+
+/** GET /api/tasks/:id (api.md): one task and its log lines (run_step), in order. Null: no such task. */
+export async function readTaskTrace(tx: Tx, id: string): Promise<TaskTraceRow | null> {
+  const tasks = await tx.query<{
+    id: string;
+    worker: string;
+    kind: string;
+    state: string;
+    handover: string | null;
+    slug: string | null;
+    brain_name: string | null;
+  }>(
+    `select t.id::text, t.worker, t.kind, t.state, t.handover, b.slug, b.name as brain_name
+       from task t left join brain b on b.id = t.brain_id
+      where t.id = $1`,
+    [id],
+  );
+  const task = tasks[0];
+  if (!task) return null;
+  const steps = await tx.query<TaskTraceRow["steps"][number]>(
+    `select n, worker, verb, state, target, ms, claims, cost_usd::text, to_json(at)#>>'{}' as at, reason
+       from run_step where task_id = $1
+      order by n
+      limit $2`,
+    [id, TRACE_STEPS_MAX],
+  );
+  return {
+    id: task.id,
+    worker: task.worker,
+    kind: task.kind,
+    state: task.state,
+    handover: task.handover,
+    brain: task.slug && task.brain_name ? { slug: task.slug, name: task.brain_name } : null,
+    steps,
+  };
 }

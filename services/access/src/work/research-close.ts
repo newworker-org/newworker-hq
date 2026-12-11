@@ -129,6 +129,7 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
           sources,
           givenSite(storedCard, config),
           new Set(confirmed),
+          brain?.since ?? null,
         );
         const request = closeRequest({
           brainName: brain?.name ?? "",

@@ -32,6 +32,10 @@ import {
   extendReply,
   filesReply,
   groupsReply,
+  identityReply,
+  jobEndReply,
+  jobNoteReply,
+  jobReply,
   jobRetryReply,
   jobsReply,
   LIVE_CURSOR,
@@ -209,6 +213,9 @@ export const api = {
     return ask(brainReply, `/brains/${slug}`);
   },
   newBrain: (body: NewBrain) => ask(newBrainReply, "/brains", { method: "POST", body }),
+  // "Bu mu?": the site and the name read, before any Brain is made (R3.1). No model is called.
+  identity: (body: { name?: string; site?: string }) =>
+    ask(identityReply, "/identity", { method: "POST", body }),
   // The cursor is only ever one the service sent (LIVE_CURSOR). Anything else asks with none.
   live: (after: string | null) =>
     ask(liveReply, after !== null && LIVE_CURSOR.test(after) ? `/live?after=${after}` : "/live"),
@@ -481,6 +488,13 @@ export const api = {
   },
   // "Tekrar dene" on a stuck job (CA3): its held steps go back in line.
   retryJob: (id: string) => ask(jobRetryReply, `/jobs/${anId(id)}/retry`, { method: "POST" }),
+  // One job with its steps and notes (api.md, "Jobs").
+  job: (id: string) => ask(jobReply, `/jobs/${anId(id)}`),
+  // A note on a running job: kept and shown where it was given.
+  noteJob: (id: string, body: string) =>
+    ask(jobNoteReply, `/jobs/${anId(id)}/notes`, { method: "POST", body: { body } }),
+  // "İşi bitir": the job stops at its steps' edge; what it made is kept.
+  endJob: (id: string) => ask(jobEndReply, `/jobs/${anId(id)}/end`, { method: "POST" }),
   // Bekleyen (C7) and the clash groups. `which` keys are the contract's query names.
   queue: (which: QueueFilter = {}) => {
     const q = new URLSearchParams({ state: "open" });

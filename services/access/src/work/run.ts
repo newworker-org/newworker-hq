@@ -63,8 +63,9 @@ import {
 } from "../model/index.js";
 import { createMeaning, type MeaningProvider, vectorText } from "../model/meaning.js";
 import { attoToUsd, usdToAtto } from "../model/price.js";
+import type { ModelMessage } from "../model/provider.js";
 import type { Cards, Clock, FileStore, ModelProvider } from "../platform/types.js";
-import { toolPricesOf, type WebSearchConfig } from "../search/config.js";
+import { toolPricesOf, type WebSearchConfig } from "../search/config-text.js";
 import { createSearcher, type QueueAnswer, type SearchAnswer } from "../search/index.js";
 import type { SearchOptions } from "../search/types.js";
 import { startBeat } from "./beat.js";
@@ -77,6 +78,7 @@ import {
   MODEL_WAIT_WORDS,
   modelWaitSeconds,
 } from "./fail.js";
+import { decodePage } from "./list-reader.js";
 import {
   abortRound,
   archiveRound,
@@ -197,8 +199,16 @@ export type WebTools = {
    * counts toward three errors in a row.
    */
   search(input: { query: string; options?: SearchOptions }): Promise<SearchAnswer>;
-  /** Queues these addresses to read: under the round's root when the task is one (src/data/search.ts). */
-  queueAddresses(addresses: string[]): Promise<QueueAnswer>;
+  /**
+   * Queues these addresses to read: under the round's root when the task is one (src/data/search.ts). `passagesOnly`:
+   * the record service reads them into passages and starts no Reader (task R1.1, the list reader's pages).
+   */
+  queueAddresses(addresses: string[], options?: { passagesOnly?: boolean }): Promise<QueueAnswer>;
+  /**
+   * Task R1.1: a fetched web page of this Brain as kept (its HTML, at most `maxBytes`): undefined while it is not
+   * fetched yet, null when it could not be fetched or read back.
+   */
+  pageOf(recordId: string, maxBytes: number): Promise<string | null | undefined>;
 };
 
 /** The three tools a handler gets. None of them takes a Brain: each is bound to the task's. */
@@ -255,6 +265,12 @@ export type Tools = {
    * taken again after a wait reads it here, and reads the Brain again through the other tools before it goes on.
    */
   answers(): Promise<PersonAnswer[]>;
+  /**
+   * A1.2: the notes people wrote on this step's job ("only 2025 figures"), oldest first, read once a run. The loop
+   * already puts them on top of every model call this run makes (withNotes); a step that calls no model reads them
+   * here.
+   */
+  notes(): Promise<readonly string[]>;
   /**
    * Task R2: why the last model call of this run failed, and whether that can pass; null when the last call answered
    * (or none was made). A handler that left work undone because of it says so in its result (later or failed).
@@ -820,6 +836,21 @@ async function runTakenInner(
     return roundOfRun;
   };
 
+  // A1.2: the job's notes, read once a run (the first call that needs them), so every call of the run carries the same
+  // ones. A call at the batch door carries only the notes written before the step was made: it is built again in a
+  // later run to take its reply, and must be the same then (model/index.ts compares the request's hash). A failed read
+  // is tried again on the next call.
+  const notesRead = new Map<boolean, Promise<readonly string[]>>();
+  const notesOfRun = (madeBefore = false): Promise<readonly string[]> => {
+    let read = notesRead.get(madeBefore);
+    if (!read) {
+      read = data.jobs.notesOfStep(taskId, madeBefore).then((n) => Object.freeze([...n]));
+      read.catch(() => notesRead.delete(madeBefore));
+      notesRead.set(madeBefore, read);
+    }
+    return read;
+  };
+
   /** CA4: one ask at the batch door (send) or a look there (no send); its answer is checked as ask's is. */
   async function atTheDoor(
     input: Omit<Ask, "job" | "task">,
@@ -830,6 +861,7 @@ async function runTakenInner(
     const round = await track(roundOfTask());
     const asked: Ask = {
       ...input,
+      messages: withNotes(input.messages, await track(notesOfRun(true))),
       job,
       task: { id: taskId, brainId: brainOfTask, worker, round, attempts: own.attempts },
     };
@@ -950,7 +982,7 @@ async function runTakenInner(
           counted(!answer.ok);
           return answer;
         },
-        async queueAddresses(addresses) {
+        async queueAddresses(addresses, options) {
           await ready();
           if (task.dryRun) {
             return {
@@ -966,10 +998,26 @@ async function runTakenInner(
               taskId,
               ...(root ? { rootId: root.id } : {}),
               addresses,
+              ...(options?.passagesOnly === true ? { passagesOnly: true } : {}),
             }),
           );
           counted(false);
           return done;
+        },
+        async pageOf(recordId, maxBytes) {
+          await ready();
+          const files = deps.web?.files;
+          const page = await track(data.roundPage(brainId(), recordId));
+          if (page === null || page.state === "received") return page === null ? null : undefined;
+          // Only a raw copy of this Brain's own (brains/<id>/raw/...) is read back, whatever the column says.
+          if (
+            page.storageKey === null ||
+            files?.read === undefined ||
+            !page.storageKey.startsWith(`brains/${brainId()}/raw/`)
+          )
+            return null;
+          const bytes = await track(files.read(page.storageKey, maxBytes));
+          return bytes === null ? null : decodePage(bytes);
         },
       }
     : undefined;
@@ -991,6 +1039,7 @@ async function runTakenInner(
       const answer = await track(
         model.ask({
           ...input,
+          messages: withNotes(input.messages, await track(notesOfRun())),
           job: asked,
           task: { id: taskId, brainId: brainOfTask, worker, round },
         }),
@@ -1275,6 +1324,7 @@ async function runTakenInner(
     },
     stepsBefore: () => data.stepsOfTask(taskId),
     answers: () => data.jobs.answers(taskId),
+    notes: () => notesOfRun(),
     failure: () => lastFailure,
   };
 
@@ -1648,3 +1698,41 @@ export const stopLine = (why: string, answered: number, of: number) =>
   why === RUN_CLOSED_WHY
     ? `stopped, the run was closed: ${answered} of ${of} answered`
     : `stopped at the run's cap: ${answered} of ${of} answered`;
+
+/** A1.2: the words that head a job's notes in a model call. */
+export const NOTES_HEAD =
+  "Notes a person wrote on this job, oldest first, one a line. Follow them where they apply to this step:";
+/** A1.2: at most this many characters of notes go on top of a call; the newest are kept. */
+export const NOTES_CHARS_MAX = 8_000;
+
+/**
+ * A1.2: the job's notes on top of a call's input: one text block before the first message's own content, one note a
+ * line (its own line breaks made spaces, so a note never reads as two, or as the head), numbered, oldest first. When
+ * they are longer than NOTES_CHARS_MAX together, the oldest are left out and one line says how many. With no notes,
+ * the messages as they were. A first message that is not the person's gets a message of its own before it.
+ */
+export function withNotes(messages: ModelMessage[], notes: readonly string[]): ModelMessage[] {
+  if (notes.length === 0) return messages;
+  const lines = notes.map((n, i) => `${i + 1}. ${n.replace(/\s+/g, " ").trim()}`);
+  let kept = lines.length;
+  let chars = 0;
+  while (kept > 0 && chars + (lines[kept - 1] as string).length <= NOTES_CHARS_MAX) {
+    chars += (lines[kept - 1] as string).length + 1;
+    kept -= 1;
+  }
+  const left = kept;
+  const shown = lines.slice(left);
+  const text = [
+    NOTES_HEAD,
+    ...(left > 0 ? [`(${left} older notes are left out.)`] : []),
+    ...shown,
+  ].join("\n");
+  const head = { type: "text" as const, text };
+  const [first, ...rest] = messages;
+  if (!first || first.role !== "user") return [{ role: "user", content: [head] }, ...messages];
+  const content =
+    typeof first.content === "string"
+      ? [head, { type: "text" as const, text: first.content }]
+      : [head, ...first.content];
+  return [{ ...first, content }, ...rest];
+}
