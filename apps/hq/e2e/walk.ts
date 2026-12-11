@@ -92,7 +92,8 @@ function popEvents(base: ReturnType<typeof liveReply>["events"], polls: number) 
   if (!pops || polls < 2) return [];
   const topics = (big ? bigMap(500) : newBrain ? newMap(31) : sampleMap).things;
   const hosts = ["orneklojistik.com.tr", "ornek-haber.com.tr", "ornek-ekonomi.com"];
-  const count = pops === "burst" ? 60 : pops === "throw" ? 3 : 1;
+  const count =
+    pops === "burst" ? 60 : pops === "throw" || pops === "end" ? 2 + Number(pops === "throw") : 1;
   const top = base.length;
   const at = new Date().toISOString();
   type Kind = "fact" | "thrown" | "passed";
@@ -311,8 +312,11 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
     livePolls += 1;
     const popped = popEvents(r.events, livePolls);
     r.events = [...r.events, ...popped];
-    // The read counts the new facts at once; the foot shows each as it lands.
-    const added = popped.filter((e) => e.kind === "fact").length;
+    // The read counts the new facts at once; the foot is never held back (10.5).
+    // Facts Denetle threw out are not counted (api.md): the round's 31, plus what came, less what went.
+    const added =
+      popped.filter((e) => e.kind === "fact").length -
+      popped.filter((e) => e.kind === "thrown").length;
     if (added > 0)
       r.round = { ...r.round, counts: { ...r.round.counts, facts: r.round.counts.facts + added } };
     // Denetle's turn: the step row marks it.
@@ -474,7 +478,8 @@ const POP_STATES: State[] = (
         route.fulfill({
           status: 200,
           contentType: "text/javascript",
-          body: `export const sampleMap = ${JSON.stringify(big ? bigMap(500) : newMap(31))};`,
+          // The end's Map is read after the round: it holds the round's 33 facts, as the end line says.
+          body: `export const sampleMap = ${JSON.stringify(big ? bigMap(500) : newMap(kind === "end" ? 33 : 31))};`,
         });
       const isSample = (url: URL) => url.pathname === "/src/map/sample.ts";
       if (fresh) await page.route(isSample, swap);
