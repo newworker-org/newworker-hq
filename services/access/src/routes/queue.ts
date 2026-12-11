@@ -80,7 +80,7 @@ export function queueRoutes(_platform: Platform, data: Data) {
       limit: q.data.limit,
     });
     if (page === null) return badRequest(c); // an unknown Brain slug
-    const money = seesMoney(c.get("person").role);
+    const money = moneyOf(c);
     return c.json(
       queueReply.parse({ ...page, items: page.items.map((i) => capForRole(i, money)) }),
     );
@@ -97,9 +97,7 @@ export function queueRoutes(_platform: Platform, data: Data) {
     }
     const done = await data.queue.decide(id, c.get("person").id, body.data);
     if ("refused" in done) return refusal(c, done);
-    return c.json(
-      decideReply.parse({ item: capForRole(done.ok, seesMoney(c.get("person").role)) }),
-    );
+    return c.json(decideReply.parse({ item: capForRole(done.ok, moneyOf(c)) }));
   });
 
   api.get("/brains/:slug/clash-groups/:id", async (c) => {

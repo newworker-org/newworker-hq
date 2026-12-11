@@ -353,7 +353,7 @@ export function apiRoutes(
     const window = monthWindow(now);
     const { spentUsd, capUsd } = await data.monthMoney(window);
     // Contract list 7, line 3: today's spend, only for a role that sees money.
-    const money = seesMoney(c.get("person").role);
+    const money = moneyOf(c);
     return c.json(
       monthReply.parse({
         month: window.from.toISOString().slice(0, 7),
