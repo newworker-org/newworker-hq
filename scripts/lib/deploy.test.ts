@@ -21,6 +21,7 @@ import {
   PLACEHOLDER_ID,
   recordDatabaseUrl,
   recordSecrets,
+  workerSecrets,
   workSecrets,
 } from "./deploy.js";
 
@@ -181,6 +182,66 @@ describe("the deploy's first step names each missing secret", () => {
     expect(uses.length).toBeGreaterThanOrEqual(3);
     for (const action of uses) expect(action).toMatch(/^[\w-]+\/[\w-]+@[0-9a-f]{40}$/);
     expect(workflow).toContain("persist-credentials: false");
+  });
+});
+
+describe("the things count step (T8-5)", () => {
+  it("runs only when ticked, numbers only for our own Brain, with no value from the run in its command", () => {
+    const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
+    expect(workflow).toMatch(
+      /\n {6}things_count:\n {8}description: .*\n {8}type: boolean\n {8}default: false\n/,
+    );
+    const at = workflow.indexOf("- name: Our Brain's things count (read only, numbers only)");
+    expect(at).toBeGreaterThan(0);
+    const step = workflow.slice(at, workflow.indexOf("- name:", at + 10));
+    expect(step).toContain(`if: \${{ inputs.things_count }}`);
+    // A report, not a gate: the status after it runs either way.
+    expect(step).toContain("continue-on-error: true");
+    expect(step).toContain("timeout-minutes: 3");
+    expect(step).toContain("run: pnpm exec tsx scripts/deploy.ts things-count\n");
+    // Nothing from the run or the input goes into the command.
+    const run = step.slice(step.indexOf("run:"), step.indexOf("env:"));
+    expect(run).not.toContain("${{");
+    // No page for the run's summary: the repository is public, and so are its run summaries.
+    expect(workflow).not.toContain("GITHUB_STEP_SUMMARY");
+    // Only the two values the hq_access sign-in needs; no Cloudflare token, no model key.
+    expect([...step.matchAll(/secrets\.(\w+)/g)].map((m) => m[1])).toEqual([
+      "DATABASE_URL",
+      "HQ_ACCESS_DB_PASSWORD",
+    ]);
+    expect(workflow).not.toContain("--apply");
+    expect(workflow).not.toContain("engine:things");
+    const script = readFileSync(join(REPO_ROOT, "scripts", "deploy.ts"), "utf8");
+    expect(script).toContain('return engineThings(asAccess(), [OUR_BRAIN, "--numbers"], say);');
+    expect(script).toContain('const OUR_BRAIN = "newworker";');
+    expect(script).not.toContain("--apply");
+    expect(script).not.toContain("--report");
+    expect(script).not.toContain("--list");
+  });
+});
+
+describe("the merge cards step (T8-5)", () => {
+  it("runs only when ticked and never in a status-only run, makes cards for our own Brain, and never merges", () => {
+    const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
+    expect(workflow).toMatch(
+      /\n {6}merge_cards:\n {8}description: .*\n {8}type: boolean\n {8}default: false\n/,
+    );
+    const at = workflow.indexOf("- name: Our Brain's merge list as cards in Bekleyen");
+    expect(at).toBeGreaterThan(0);
+    // After the deploy steps, before the status.
+    expect(at).toBeGreaterThan(workflow.indexOf("- name: Deploy the Worker"));
+    expect(at).toBeLessThan(workflow.indexOf("- name: Status of the worker loop and the queues"));
+    const step = workflow.slice(at, workflow.indexOf("- name:", at + 10));
+    expect(step).toContain(`if: \${{ inputs.merge_cards && !inputs.status_only }}`);
+    expect(step).toContain("continue-on-error: true");
+    expect(step).toContain("run: pnpm exec tsx scripts/deploy.ts things-cards\n");
+    expect(step.slice(step.indexOf("run:"), step.indexOf("env:"))).not.toContain("${{");
+    expect([...step.matchAll(/secrets\.(\w+)/g)].map((m) => m[1])).toEqual([
+      "DATABASE_URL",
+      "HQ_ACCESS_DB_PASSWORD",
+    ]);
+    const script = readFileSync(join(REPO_ROOT, "scripts", "deploy.ts"), "utf8");
+    expect(script).toContain('return engineThings(asAccess(), [OUR_BRAIN, "--suggest"], say);');
   });
 });
 
@@ -829,7 +890,8 @@ describe("the status of the worker loop in the deploy workflow", () => {
     ]) {
       expect(names).toContain(name);
     }
-    // Every other step is checkout, the secret check, setup, the install, the address check or the status.
+    // Every other step is checkout, the secret check, setup, the install, the address check, the things count when
+    // ticked (read only, T8-5) or the status.
     const runs = steps.filter((s) => !skipped.includes(s)).map((s) => s.name);
     expect(
       runs.filter((n) => !/^(actions|pnpm)\/(checkout|action-setup|setup-node)@/.test(n)),
@@ -837,6 +899,7 @@ describe("the status of the worker loop in the deploy workflow", () => {
       "Stop if a secret is missing",
       "pnpm install --frozen-lockfile",
       "Check the database address",
+      "Our Brain's things count (read only, numbers only)",
       "Status of the worker loop and the queues",
     ]);
     for (const name of KEPT) expect(names).not.toContain(name);
@@ -893,6 +956,60 @@ describe("the press wake's order (task G7E)", () => {
     expect(staging).toContain('{ "binding": "RECORD_WAKE", "service": "hq-record-staging" }');
     for (const part of [production, staging]) {
       expect(part).toContain('"triggers": { "crons": ["*/5 * * * *"] }');
+    }
+  });
+});
+
+describe("workerSecrets (the Worker's own secrets, task C2.1)", () => {
+  const KEY = "re_ornek_0123abcd";
+  const FROM = "newworker <davet@ornek.example>";
+  const message = (env: NodeJS.ProcessEnv) => {
+    try {
+      workerSecrets(env);
+    } catch (cause) {
+      return cause instanceof DeployError ? cause.message : "not a DeployError";
+    }
+    return "";
+  };
+
+  it("is empty when GitHub gives nothing, and never an empty string", () => {
+    for (const value of [undefined, "", "  ", "\n"]) {
+      expect(
+        workerSecrets({ MAIL_API_KEY: value, MAIL_FROM: value, HQ_SERPER_KEY: value }),
+      ).toEqual({});
+    }
+  });
+
+  it("carries a good pair and a serper key, trimmed", () => {
+    expect(
+      workerSecrets({
+        MAIL_API_KEY: ` ${KEY}\n`,
+        MAIL_FROM: ` ${FROM} `,
+        HQ_SERPER_KEY: " ornek1 ",
+      }),
+    ).toEqual({ HQ_SERPER_KEY: "ornek1", MAIL_API_KEY: KEY, MAIL_FROM: FROM });
+  });
+
+  it("stops on a key with a space or a non-ASCII sign, naming it and never its value", () => {
+    for (const name of ["MAIL_API_KEY", "HQ_SERPER_KEY"]) {
+      for (const bad of ["ornek key", "örnek-anahtar"]) {
+        const text = message({ [name]: bad, MAIL_FROM: FROM });
+        expect(text).toContain(name);
+        expect(text).not.toContain("ornek key");
+        expect(text).not.toContain("nahtar");
+      }
+    }
+  });
+
+  it("stops when only one of the pair is set, and on a line break in the address", () => {
+    expect(message({ MAIL_API_KEY: KEY })).toContain("MAIL_FROM");
+    expect(message({ MAIL_FROM: FROM })).toContain("MAIL_API_KEY");
+    expect(message({ MAIL_API_KEY: KEY, MAIL_FROM: "a@ornek.example\nBcc: x" })).toContain(
+      "line break",
+    );
+    for (const env of [{ MAIL_API_KEY: KEY }, { MAIL_FROM: FROM }]) {
+      expect(message(env)).not.toContain(KEY);
+      expect(message(env)).not.toContain("davet@");
     }
   });
 });

@@ -5,6 +5,13 @@
 //                                                    person to read. Remove a group or a line to leave it out.
 // pnpm engine:things <brain> --report <file.md>      the same, and the count and the list written to <file.md> as
 //                                                    a page a person reads before saying yes. Nothing is merged.
+// pnpm engine:things <brain> --numbers               the count and the size of the merge list as numbers only: no
+//                                                    thing's name or kind. For a public log (the deploy workflow:
+//                                                    the repository is public, so its run logs are too).
+// pnpm engine:things <brain> --suggest               the merge list as "Aynı mı?" cards in Bekleyen, biggest groups
+//                                                    first, at most 20 open at a time, never a card twice. Nothing is
+//                                                    merged: a person's yes on a card merges the pair.
+//                                                    Prints numbers only, like --numbers.
 // pnpm engine:things <brain> --apply <file> --by <e-mail>
 //                                                    a person's yes: merges every pair left in <file>, as a person
 //                                                    merges an "Aynı mı?" card. Each merge is undone exactly by "Geri
@@ -19,7 +26,13 @@ import { z } from "zod";
 import { createData } from "../data/index.js";
 import { nodePool } from "../platform/node.js";
 import { readThingsConfig } from "../work/things-config.js";
-import { type CountThing, countThings, mergeList } from "../work/things-count.js";
+import {
+  CARDS_AT_A_TIME,
+  type CountThing,
+  cardOrder,
+  countThings,
+  mergeList,
+} from "../work/things-count.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -45,8 +58,11 @@ export async function engineThings(
     return at < 0 ? undefined : (args[at + 1] ?? "");
   };
   const known = new Set(["--list", "--apply", "--by", "--report"]);
+  const numbers = args.slice(1).includes("--numbers");
+  const suggest = args.slice(1).includes("--suggest");
   const odd = args
     .slice(1)
+    .filter((a) => a !== "--numbers" && a !== "--suggest")
     .filter((a, i, all) => (a.startsWith("--") ? !known.has(a) : !known.has(all[i - 1] ?? "")));
   const list = flag("--list");
   const report = flag("--report");
@@ -63,8 +79,19 @@ export async function engineThings(
     bad(report)
   ) {
     say(
-      "Use: pnpm engine:things <brain> [--list <file>] [--report <file.md>] [--apply <file> --by <e-mail>]",
+      "Use: pnpm engine:things <brain> [--list <file>] [--report <file.md>] [--numbers | --suggest] [--apply <file> --by <e-mail>]",
     );
+    return 2;
+  }
+  if (
+    (numbers || suggest) &&
+    (numbers === suggest ||
+      list !== undefined ||
+      report !== undefined ||
+      apply !== undefined ||
+      by !== undefined)
+  ) {
+    say("--numbers and --suggest each go alone. Neither merges anything.");
     return 2;
   }
   if (apply !== undefined && (by === undefined || list !== undefined || report !== undefined)) {
@@ -128,13 +155,39 @@ export async function engineThings(
       say(
         `Merged ${n("merged")} of ${pairs.length}. Merged before: ${n("already")}. Refused by a person before: ${n("refused")}. No longer there: ${n("gone")}.`,
       );
-      say('Each merge is undone exactly with "Geri al" on the thing, or by its match row.');
+      say(
+        "Each merge can be undone exactly by its match row (undoMerge); the HQ has no button for it yet.",
+      );
       return 0;
     }
 
     const input = await data.readForCount(brain);
     const line = readThingsConfig().subgroupAt(which);
     const c = countThings(input, line);
+    if (suggest) {
+      // Numbers only, every line fixed text: the names are on the cards, behind the HQ's sign-in.
+      const r = await data.suggestFromList(brain, cardOrder(mergeList(input)), CARDS_AT_A_TIME);
+      say(
+        `"Aynı mı?" cards made: ${r.made}. Still open from before: ${r.waiting}. Had a card or an answer already: ${r.there}. No longer there: ${r.gone}. Left for a later run: ${r.later}.`,
+      );
+      say("Nothing was merged. A person's yes on a card merges the pair.");
+      return 0;
+    }
+    if (numbers) {
+      // Numbers only, every line fixed text: no name, kind or other text read from the Brain.
+      const groups = mergeList(input);
+      say(`The subgroup line: ${line} signs (config/things.yaml).`);
+      say(`Things (not merged): ${c.things}`);
+      say(`  subgroups (a ball): ${c.subgroups}`);
+      say(`  candidates (no ball yet): ${c.candidates}`);
+      say(`  with one sign: ${c.oneSign}`);
+      say(`  named as a source's title: ${c.titles.length}`);
+      say(`  named as the Brain itself: ${c.ownBalls.length}`);
+      say(
+        `Merge list: ${groups.length} groups, ${groups.reduce((n, g) => n + g.into.length, 0)} merges. Nothing was merged. The names: pnpm engine:things ${which} --report <file.md>, on a machine of ours.`,
+      );
+      return 0;
+    }
     say(`Brain "${input.own}". The subgroup line: ${line} signs (config/things.yaml).`);
     say(`Things (not merged): ${c.things}`);
     say(`  subgroups (a ball): ${c.subgroups}`);
@@ -194,7 +247,7 @@ export async function engineThings(
           : []),
         "## Merge list",
         "",
-        `${groups.length} groups, ${pairs} merges. Same name with case, İ/ı, accents, punctuation and spaces folded; a person only with a person; never A.Ş. with Ltd.; never a pair a person refused. The first line of each group stays; the others go into it. Each merge can be undone exactly with "Geri al".`,
+        `${groups.length} groups, ${pairs} merges. Same name with case, İ/ı, accents, punctuation and spaces folded; a person only with a person; never A.Ş. with Ltd.; never a pair a person refused. The first line of each group stays; the others go into it. Each merge can be undone exactly by its match row (undoMerge); the HQ has no button for it yet.`,
         "",
         ...groups.flatMap((g, i) => [
           `### ${i + 1}. ${g.keep.name}`,

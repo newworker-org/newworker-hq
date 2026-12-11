@@ -9,12 +9,13 @@ import { buildApp } from "./app.js";
 import { createData } from "./data/index.js";
 import { readIdentityConfig } from "./identity/config-file.js";
 import { guardedFetch } from "./identity/guard-node.js";
+import { mailFromSettings } from "./mail/index.js";
 import { readMonthZone } from "./model/month-zone.js";
 import { realProvider } from "./model/real.js";
 import { nodePlatform, storageDir } from "./platform/node.js";
 import { readHouseRules } from "./rules/house-file.js";
 import { readSerperKey, readWebSearchConfig } from "./search/config.js";
-import { readModelSettings, readSettings, SettingsError } from "./settings.js";
+import { readMailSettings, readModelSettings, readSettings, SettingsError } from "./settings.js";
 import { readStuckMinutes, readTeams } from "./teams-file.js";
 import { askRunnerFromEnv } from "./work/ask-runner.js";
 import { readResearchConfig } from "./work/research-config.js";
@@ -69,6 +70,13 @@ platform.things = readThingsConfig();
 
 // Kurallar (plan 4, K.1): the house values of config/, given as plain rules.
 platform.houseRules = readHouseRules();
+
+// The mail sender (task C2.1): the real one with MAIL_API_KEY and MAIL_FROM, else one that holds every mail.
+{
+  const mail = readMailSettings(process.env);
+  platform.mail = mailFromSettings(mail, platform.log);
+  platform.log(mail.missing === null ? "mail: Resend" : `mail: held (${mail.missing})`);
+}
 
 // "Bu mu?" (task R3.1): config/identity.yaml, and its one search when HQ_SERPER_KEY is set here.
 {
