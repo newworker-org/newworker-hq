@@ -67,6 +67,8 @@ export const words = {
   running: "Bir tur sürüyor. Bitince yenisini başlatabilirsiniz.",
   runningStuck: "Bir tur takıldı. O bitmeden yenisi başlamaz.",
   stuck: "Takıldı",
+  waitsForYou: "Bu Beyinde bir tur sizi bekliyor.",
+  answer: "Cevapla",
   alreadyRunning: "Bir tur zaten sürüyor.",
   rounds: "Son turlar",
   noRounds: "Bu Beyinde henüz tur yok.",

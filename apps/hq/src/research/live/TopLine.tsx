@@ -33,6 +33,8 @@ export function SiteMark({ host }: { host: string }) {
   );
 }
 
+const OPEN_STATES: readonly string[] = ["queued", "running", "waiting", "person"];
+
 type Line = { key: string; verb: string; host: string | null; address: string; tail: string };
 
 export function lineOf(round: RoundLive, note: string | null, halt: Halt = null): Line | null {
@@ -88,15 +90,15 @@ export function TopLine({
   note,
   halt = null,
   answer = null,
-  lift = null,
+  canClose = false,
 }: {
   round: RoundLive;
   note: string | null;
   halt?: Halt;
   /** Where the card the round waits on opens (Bugün, its item), while it waits for a person. */
   answer?: string | null;
-  /** Where the card that lifts the round's cap opens, for a role that sees money. */
-  lift?: string | null;
+  /** Only a role that may end a job is offered Turu kapat; the others see the stop and nothing to press. */
+  canClose?: boolean;
 }) {
   const [closing, setClosing] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
@@ -129,30 +131,27 @@ export function TopLine({
         {needsYou && <span className="num flex-none text-num text-grey-6">{words.oneAsk}</span>}
       </div>
       {needsYou && <Button kind="main" size="S" label={words.answer} href={answer} />}
-      {/* A round stopped at its own cap has one move: lift the cap on its card, or close the round (never yellow). */}
-      {line.key === "cap" &&
-        (lift !== null ? (
-          <Button kind="quiet" size="S" label={words.raise} href={lift} />
-        ) : (
-          <Button
-            kind="quiet"
-            size="S"
-            label={words.closeRound}
-            loading={closing}
-            error={failed}
-            onPress={() => {
-              setClosing(true);
-              setFailed(undefined);
-              api.endJob(round.task_id).then(
-                () => setClosing(false),
-                () => {
-                  setClosing(false);
-                  setFailed(words.closeFailed);
-                },
-              );
-            }}
-          />
-        ))}
+      {/* A round stopped at its own cap has one move: close the round (quiet, never yellow). A lift of the round's cap waits for a later contract list. */}
+      {line.key === "cap" && canClose && OPEN_STATES.includes(round.state) && (
+        <Button
+          kind="quiet"
+          size="S"
+          label={words.closeRound}
+          loading={closing}
+          error={failed}
+          onPress={() => {
+            setClosing(true);
+            setFailed(undefined);
+            api.endJob(round.task_id).then(
+              () => setClosing(false),
+              () => {
+                setClosing(false);
+                setFailed(words.closeFailed);
+              },
+            );
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -148,7 +148,7 @@ describe("the size chart", () => {
         const name = item.querySelector("button")?.getAttribute("title") ?? "";
         expect(name).not.toBe("");
         expect(item.textContent).toContain(name);
-        expect(item.className).toContain("min-w-max");
+        expect(item.className).toContain("min-[1100px]:min-w-max");
       }
       expect(items.some((i) => /^0.+/.test(i.textContent ?? ""))).toBe(true);
     } finally {

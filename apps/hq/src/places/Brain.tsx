@@ -110,12 +110,10 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   // A round waiting for a person on a card (not its cap) offers Cevapla: that card, opened in Bugün.
   const item = halt === "person" ? job?.wait?.item_id : null;
   const answer = item ? `/brains/${brain.slug}/today?is=${item}` : null;
-  // A round stopped at its own cap: a person who sees money lifts it on the card it waits on (Bugün); the rest close it.
+  // Closing a round is the end-job route: founders and engineers only.
   const role = useQuery(meQuery).data?.person.role;
-  const lifts = halt === "cap" && role !== undefined && MONEY_ROLES.includes(role);
-  const capItem = lifts ? job?.wait?.item_id : null;
-  const lift = capItem ? `/brains/${brain.slug}/today?is=${capItem}` : null;
-  const live = { ...polled, halt, answer, lift };
+  const canClose = role !== undefined && MONEY_ROLES.includes(role);
+  const live = { ...polled, halt, answer, canClose };
 
   // While a round runs, ask for the Map again at most once in MAP_EVERY_MS when its facts came: new topics take
   // their place, and the pops that landed are drawn by the Map itself (Pops drops its copies).

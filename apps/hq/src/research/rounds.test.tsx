@@ -261,12 +261,13 @@ describe("Bir tur daha", () => {
     expect(screen.getByRole("radio", { name: /Hafif/ })).toHaveProperty("checked", true);
   });
 
-  it("a round waiting for a person is still open: no second start (R2 window)", async () => {
+  it("a round waiting for a person is still open: says so, no second start, no plan that cannot run (R2 window)", async () => {
     window_(list([round(1, "person")]));
-    expect(
-      await screen.findByText("Bir tur sürüyor. Bitince yenisini başlatabilirsiniz."),
-    ).toBeTruthy();
+    expect(await screen.findByText("Bu Beyinde bir tur sizi bekliyor.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Başlat|Bir tur daha/ })).toBeNull();
+    // No silent zeros: no plan column and no "0 soru · en çok 0,00 $".
+    expect(document.querySelector("[data-plan]")).toBeNull();
+    expect(document.querySelector("[data-sum]")?.textContent).not.toMatch(/soru|en çok/);
   });
 
   it("has no main button and no fields while a round is open", async () => {

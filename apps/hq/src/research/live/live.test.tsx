@@ -110,18 +110,15 @@ describe("the live foot (10.6)", () => {
     expect(bare.querySelector("a")).toBeNull();
   });
 
-  it("a round stopped at its cap has one move: Sınırı yükselt to its card, or Turu kapat (RCAP1)", async () => {
+  it("a round stopped at its cap has one move: Turu kapat, quiet, no lift (RCAP1)", async () => {
     const round = liveSample("cap").round;
-    const href = "/brains/ornek/today?is=i1";
-    const lifted = render(<TopLine round={round} note={null} halt="cap" lift={href} />).container;
-    expect(lifted.querySelector(`a[href="${href}"]`)?.textContent).toContain("Sınırı yükselt");
-    expect(lifted.textContent).not.toContain("Turu kapat");
-    // Never yellow at the cap.
-    expect(lifted.innerHTML).not.toMatch(/yellow|bg-yellow/);
-    cleanup();
     const end = vi.spyOn(api, "endJob").mockResolvedValue({ stopped: 1 } as never);
-    render(<TopLine round={round} note={null} halt="cap" />);
-    expect(screen.queryByRole("link", { name: "Sınırı yükselt" })).toBeNull();
+    const none = render(<TopLine round={round} note={null} halt="cap" />).container;
+    expect(none.textContent).not.toContain("Turu kapat");
+    cleanup();
+    const top = render(<TopLine round={round} note={null} halt="cap" canClose />).container;
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(top.innerHTML).not.toMatch(/yellow/);
     await userEvent.setup().click(screen.getByRole("button", { name: "Turu kapat" }));
     expect(end).toHaveBeenCalledWith(round.task_id);
     end.mockRestore();

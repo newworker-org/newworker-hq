@@ -25,8 +25,8 @@ export type LiveState = {
   halt?: Halt;
   /** Where the card the round waits on opens, while it waits for a person; the Brain's page adds it. */
   answer?: string | null;
-  /** Where the card that lifts the round's cap opens, for a role that sees money; the Brain's page adds it. */
-  lift?: string | null;
+  /** Whether this role may close the round (founder or engineer: the end-job route); the Brain's page adds it. */
+  canClose?: boolean;
 };
 
 type Fetch = (after: string | null, stop: AbortSignal) => Promise<LiveReply>;

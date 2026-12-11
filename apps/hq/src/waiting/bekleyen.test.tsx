@@ -438,6 +438,10 @@ describe("a clash with nothing to compare", () => {
     await user.click(await screen.findByRole("button", { name: /Örnek iş 1/ }));
     expect(await screen.findByText(/karar verilemez/)).toBeTruthy();
     for (const name of formWords) expect(screen.queryByRole("button", { name })).toBeNull();
+    // Its square is grey: nothing waits on a decision. With a Brain it has one move, to open it.
+    expect(row(blind.id).querySelector("i.bg-yellow")).toBeNull();
+    expect(row(blind.id).querySelector("i.bg-grey-4")).not.toBeNull();
+    expect(!!screen.queryByRole("link", { name: "Beyni aç" })).toBe(blind.brain !== null);
   });
 });
 

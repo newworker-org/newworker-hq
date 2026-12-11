@@ -306,6 +306,10 @@ function Window({
   const jobsNow = useJobs();
   // An open round that stopped moving: the window says it is stuck, not that it runs.
   const stuckOpen = asked?.some((r) => roundStuck(r, jobsNow, Date.now())) ?? false;
+  // A round that waits for a person: the window says so and leads to the card it waits on.
+  const waitingRound = asked?.find((r) => r.state === "person");
+  const waitItem = jobsNow?.find((j) => j.id === waitingRound?.task_id)?.wait?.item_id;
+  const answerHref = waitItem && target ? `/brains/${target.slug}/today?is=${waitItem}` : null;
   const again = asked !== undefined && asked.length > 0 && !running;
   const newest = asked?.[0];
   const round = started ? asked?.find((r) => r.task_id === started.task) : undefined;
@@ -926,8 +930,10 @@ function Window({
       at={off}
       state="step"
       question={say.ask}
+      // A plan that cannot run is not drawn: while a round is open there is no start, so no plan and no figures.
+      plan={running ? [] : plan}
       sum={
-        noCap
+        noCap || running
           ? []
           : [
               say.questions(askedNow),
@@ -968,7 +974,14 @@ function Window({
         {running ? (
           <div className="grid gap-2 px-pad py-3">
             {refused !== null && <p role="alert">{refused}</p>}
-            <p>{stuckOpen ? words.runningStuck : words.running}</p>
+            <p>
+              {waitingRound ? words.waitsForYou : stuckOpen ? words.runningStuck : words.running}
+            </p>
+            {waitingRound && answerHref !== null && (
+              <div>
+                <Button kind="main" label={words.answer} href={answerHref} />
+              </div>
+            )}
           </div>
         ) : (
           <>

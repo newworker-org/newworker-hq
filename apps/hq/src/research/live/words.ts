@@ -70,7 +70,6 @@ export const words = {
   personStopped: "Sizi bekliyor",
   oneAsk: "· 1 soru",
   answer: "Cevapla",
-  raise: "Sınırı yükselt",
   closeRound: "Turu kapat",
   closeFailed: "Kapatılamadı. Bir daha deneyin.",
   retryFailed: "Başlatılamadı. Bir daha deneyin.",

@@ -86,6 +86,7 @@ export const W = {
   reading: "Okunuyor.",
   clashNoFact:
     "Bu çelişkinin karşılaştırılacak bilgisi yok. Bir tarafı eksik olduğu için karar verilemez.",
+  openBrain: "Beyni aç",
   clashNoBrain: "Bu çelişkinin Beyni bilinmiyor. Bilgiler okunamadığı için karar verilemez.",
   fromTo: "doğru olduğu tarih",
   sourceName: "Kaynak",

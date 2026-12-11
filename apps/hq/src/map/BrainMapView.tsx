@@ -946,7 +946,7 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
           {order.map(({ a, i, n }) => (
             <li
               key={a.code}
-              className={`min-w-max basis-0 max-[700px]:min-w-0 grow-${Math.max(Math.round((n / total) * 100), 6)}`}
+              className={`min-w-0 min-[1100px]:min-w-max basis-0 grow-${Math.max(Math.round((n / total) * 100), 6)}`}
             >
               <button
                 type="button"
@@ -977,7 +977,7 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
             <li
               title="Bilinmeyenler haritada içi boş halkalar."
               data-dim={focus >= 0 ? "" : undefined}
-              className={`group flex h-7 min-w-max basis-0 flex-wrap items-baseline overflow-hidden border-t-[3px] border-dashed max-[700px]:min-w-0 border-grey-4 pt-2 text-num leading-4 text-grey-5 data-[dim]:border-grey-3 grow-${Math.max(Math.round((holes / total) * 100), 9)}`}
+              className={`group flex h-7 min-w-0 min-[1100px]:min-w-max basis-0 flex-wrap items-baseline overflow-hidden border-t-[3px] border-dashed border-grey-4 pt-2 text-num leading-4 text-grey-5 data-[dim]:border-grey-3 grow-${Math.max(Math.round((holes / total) * 100), 9)}`}
             >
               <span aria-hidden="true" data-room="" className="h-4 w-0" />
               <b className="num mr-1.5 whitespace-nowrap font-medium text-paper in-data-[dim]:text-grey-5">

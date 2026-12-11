@@ -597,12 +597,7 @@ const SF1_STATES: State[] = [
       }
     },
   },
-  ...(
-    [
-      ["yukselt", true],
-      ["kapat", false],
-    ] as const
-  ).map(([word, item], i) => ({
+  ...([["kapat", false]] as const).map(([word, item], i) => ({
     // RCAP1: a round stopped at its own cap: Sınırı yükselt (the card in Bugün) or Turu kapat.
     name: `42-sf1-sinirda-${word}`,
     run: async ({ page, shot }: Ctx) => {
