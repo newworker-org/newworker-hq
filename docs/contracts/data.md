@@ -300,6 +300,8 @@ Screen limits (not contract): at most 8 groups per Brain, most bilgi first, the 
 
 ## The Sorter's queue items (contract PR 2, task B3)
 
+**`allowance` items (0060, contract list 7, line 14).** `queue_item.kind` gains `allowance`: payload `{ level, month }` (80 or 100, the month's first day), no claim, no record, no task. The unique index `queue_allowance_once ((payload->>'month'), (payload->>'level'), brain_id) where kind = 'allowance'` keeps one per Brain, month and level. Written only by the access service, after a step's cost (`api.md`, "A Brain's allowance passed").
+
 After the Checker, the Sorter sorts each new fact of one source (`worker.md`). A fact goes live as onaysız (not yet confirmed by a person), or waits as `proposed` with one open `queue_item` for one of these reasons, held in `SORT_REASONS` (`values.ts`): `clash`, `touches_confirmed`, `area_money`, `area_people`, `low_confidence`, `not_compared`. A few live facts become spot checks. The index `queue_open_claim` serves "one open item per fact"; `queue_open_record` serves `needs_you` of a file; `queue_score_batch` serves the spot checks of a batch.
 
 - **`title`** is one fixed text, chosen by the first reason of the fact in the order above: Çelişki, Onaylı bilgiye dokunuyor, Riskli alan: Para ve kurallar, Riskli alan: İnsanlar, Düşük güven. A spot check is titled Kontrol örneği. A fact's words are never in a title.
