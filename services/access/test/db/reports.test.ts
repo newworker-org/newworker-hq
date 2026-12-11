@@ -323,8 +323,12 @@ describe("the reads", () => {
     expect(titleOf("  Örnek\n  başlık  ")).toBe("Örnek başlık");
     expect(titleOf(null)).toBe("");
     const long = titleOf("ö".repeat(REPORT_TITLE_MAX + 5));
-    expect(Array.from(long)).toHaveLength(REPORT_TITLE_MAX);
+    expect(long).toHaveLength(REPORT_TITLE_MAX);
     expect(long.endsWith("…")).toBe(true);
+    // Counted as the contract counts (UTF-16), never cut inside a character.
+    const wide = titleOf("😀".repeat(REPORT_TITLE_MAX));
+    expect(wide.length).toBeLessThanOrEqual(REPORT_TITLE_MAX);
+    expect(wide).toBe(`${"😀".repeat((REPORT_TITLE_MAX - 2) / 2)}…`);
   });
 
   it("an edition at level 3 is left out for level 2 and shown at level 4", async () => {

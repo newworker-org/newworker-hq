@@ -313,7 +313,8 @@ beforeAll(async () => {
     false,
     {
       ...empty,
-      lead: line("Örnek ilk rapor", [seen.claim]),
+      // The lead rests on our H fact: a customer gets an empty title and a lead of "—".
+      lead: line(`Örnek ${SECRET} ilk rapor`, [seen.claim, ourOnly.claim]),
       notable: [
         line("Örnek görünen satır", [seen.claim]),
         line(`Örnek ${SECRET} satır`, [ourOnly.claim]),
@@ -463,6 +464,9 @@ describe("what they see is still there, in the contract's shapes", () => {
         JSON.parse((await asker(`/brains/${a.slug}/reports/${seen.first}`)).text),
       ).report;
       expect(first.body.notable.map((l) => l.text)).toEqual(["Örnek görünen satır"]);
+      expect(first.body.lead).toEqual({ text: "—", claims: [] });
+      expect(first.written_by).toBe("newworker");
+      expect(reports.map((r) => r.title)).toEqual(["", "Örnek misafir özeti"]);
       expect(first.kind).toBe("first");
       for (const path of [
         `/brains/${a.slug}/reports/${ourOnly.ourView}`,

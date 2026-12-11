@@ -227,23 +227,33 @@ export async function reportById(
  * below the asker's level, newest first; for a customer (`theirs`) without "Bizim görüşümüz". Only the lead line of
  * the body is read.
  */
-export const REPORT_LIST_SQL = `select r.id::text, r.number, r.kind, r.written_at, r.frozen, r.body -> 'lead' ->> 'text' as lead
+export const REPORT_LIST_SQL = `select r.id::text, r.number, r.kind, r.written_at, r.frozen,
+              case when $3::boolean and exists (
+                     select from claim c
+                      where c.brain_id = r.brain_id
+                        and c.id::text in (select jsonb_array_elements_text(coalesce(r.body -> 'lead' -> 'claims', '[]')))
+                        and c.section_code in (select s.code from section s join brain b on b.kind = s.brain_kind
+                                                where b.id = r.brain_id and s.us_only))
+                   then null else r.body -> 'lead' ->> 'text' end as lead
          from report r
         where r.brain_id = $1 and r.scope = 'brain' and r.sensitivity <= $2
           and (not $3::boolean or r.kind <> 'our_view')
         order by r.number desc
         limit $4`;
 
-/** A report's title: its lead line on one line, cut with "…" past REPORT_TITLE_MAX characters. */
+/**
+ * A report's title: its lead line on one line, cut with "…" so it holds at most REPORT_TITLE_MAX UTF-16 units (the
+ * contract's count), never inside a character. A customer's title is empty when the lead rests on a fact only we see.
+ */
 export function titleOf(lead: string | null): string {
   const one = (lead ?? "").replace(/\s+/g, " ").trim();
-  const chars = Array.from(one);
-  return chars.length <= REPORT_TITLE_MAX
-    ? one
-    : `${chars
-        .slice(0, REPORT_TITLE_MAX - 1)
-        .join("")
-        .trimEnd()}…`;
+  if (one.length <= REPORT_TITLE_MAX) return one;
+  let cut = "";
+  for (const ch of one) {
+    if (cut.length + ch.length > REPORT_TITLE_MAX - 1) break;
+    cut += ch;
+  }
+  return `${cut.trimEnd()}…`;
 }
 
 /** Raporlar: every whole-Brain report of the Brain the asker may read, newest first (P.1). */

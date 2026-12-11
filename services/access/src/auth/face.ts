@@ -220,6 +220,8 @@ const jobs: Scrub = (body, h) => {
  * again, and keeps only number, kind, date, title and PDF of each. The read of one scope's editions is ours: 404.
  */
 const THEIR_KINDS = new Set(["guest", "first"]);
+/** The words of a lead that rests on a fact only we see, as a customer gets it (api.md, "A customer's face"). */
+export const HIDDEN_LEAD = "—";
 const reportList: Scrub = (body) => {
   if (!Array.isArray(body.reports)) return null;
   return {
@@ -235,7 +237,7 @@ const reportList: Scrub = (body) => {
 
 /**
  * One report: only a whole-Brain one that is not ours (an `our_view` id answers 404, as a hidden thing does). A line
- * that rests on a fact of an area only we see drops out, as on Geçmiş; the lead stays, without those facts.
+ * that rests on a fact of an area only we see drops out, as on Geçmiş; such a lead keeps its place as HIDDEN_LEAD.
  */
 const reportOne: Scrub = (body, h) => {
   const report = body.report;
@@ -247,9 +249,16 @@ const reportOne: Scrub = (body, h) => {
   const reportBody = isObj(report.body) ? report.body : {};
   const kept: Obj = {};
   for (const [key, lines] of Object.entries(reportBody)) {
-    kept[key] = Array.isArray(lines) ? lines.filter((l) => !rests(l)) : lines;
+    // The lead is one line and the contract needs words in it: when it rests on a fact only we see, its words become
+    // HIDDEN_LEAD ("—") and its facts go. The screen draws nothing for it.
+    kept[key] = Array.isArray(lines)
+      ? lines.filter((l) => !rests(l))
+      : rests(lines)
+        ? { text: HIDDEN_LEAD, claims: [] }
+        : lines;
   }
-  return clean({ report: { ...report, body: kept } }, h) as Obj;
+  // Who of us wrote it is ours: they read "newworker", as on Kurallar.
+  return clean({ report: { ...report, written_by: "newworker", body: kept } }, h) as Obj;
 };
 
 /** The package: its money is null already (moneyOf); our paper and our lifts are ours. */
