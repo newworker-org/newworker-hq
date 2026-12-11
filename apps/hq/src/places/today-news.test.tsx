@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, type Replies, signedIn } from "../test/open.js";
 import { capDollars } from "../waiting/DecideForm.js";
-import { costLine, newsTime } from "./TodayNews.js";
+import { costLine, newsSentence, newsTime } from "./TodayNews.js";
 
 const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const LOJ = { slug: "ornek-lojistik", name: "Örnek Lojistik" };
@@ -237,6 +237,20 @@ describe("Bugün, contract list 7", () => {
 });
 
 describe("the words of list 7", () => {
+  it("a section's line never shows its bare letter", () => {
+    const line = {
+      at: "2026-12-10T20:34:00Z",
+      kind: "setting",
+      act: "section_edit",
+      person: null,
+      worker: null,
+      target: "D",
+      result: "ok",
+    } as const;
+    expect(newsSentence(line)).toBe("Bir alan değişti");
+    expect(newsSentence({ ...line, act: "section_reset" })).toBe("Bir alan türün ayarına döndü");
+  });
+
   it("cost: 'en çok' for a cap, 'yaklaşık' for a guess, nothing when unknown", () => {
     const base = suggestions.lines[0] as (typeof suggestions.lines)[number];
     expect(costLine(base)).toBe("en çok 12 $");

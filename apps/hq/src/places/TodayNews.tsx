@@ -25,6 +25,9 @@ const n = (v: number) => v.toLocaleString("tr-TR");
 
 /** A line of "Dünden beri" in Geçmiş's own words: the reply carries only what the sentence needs. */
 export function newsSentence(line: NewsLine): string {
+  // A section's line carries only its letter here, never its name: a bare letter is not shown.
+  if (line.kind === "setting")
+    return line.act === "section_reset" ? "Bir alan türün ayarına döndü" : "Bir alan değişti";
   const entry: HistoryEntry = {
     id: "00000000-0000-4000-8000-000000000000",
     job: false,
