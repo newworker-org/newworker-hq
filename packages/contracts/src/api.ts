@@ -55,6 +55,7 @@ import {
   RUBRIC_ITEMS_MIN,
   RUBRIC_SAYS_MAX,
   RUBRIC_WEIGHT_MAX,
+  RUN_STEP_STATES,
   SEEN_MAX_HASHES,
   SORT_REASONS,
   STORAGE_LEVELS,
@@ -378,6 +379,11 @@ export const monthReply = z.object({
   month: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/),
   spent_usd: z.number().nonnegative(),
   cap_usd: z.number().nonnegative().nullable(),
+  /**
+   * Contract list 7, line 3, optional: dollars spent today (the steps since 00:00 Europe/Istanbul, the day
+   * GET /api/live/today counts). Null for a role that may not see money.
+   */
+  today_usd: z.number().nonnegative().nullable().optional(),
 });
 export type MonthReply = z.infer<typeof monthReply>;
 
@@ -574,6 +580,32 @@ export const countsReply = z.object({
 });
 /** "bugün N satır": the day in Europe/Istanbul, and the steps written since it began. */
 export const todayReply = z.object({ day, lines: count });
+/**
+ * Contract list 7, line 1, GET /api/live/since-yesterday (Dünden beri): for each Brain with a Geçmiş line since
+ * yesterday 00:00 Istanbul (`from`), and for the house (brain null), how many lines of each kind, and its three newest
+ * lines, newest first. The screen words a line as Geçmiş does (kind, act, who, target). No cost here: no money in it.
+ */
+export const sinceYesterdayLine = z.object({
+  at: moment,
+  kind: z.enum(HISTORY_KINDS),
+  act: z.string(),
+  person: z.object({ id: z.guid(), name: z.string() }).nullable(),
+  worker: z.string().nullable(),
+  target: z.string().nullable(),
+  result: z.enum(RUN_STEP_STATES),
+});
+export const sinceYesterdayReply = z.object({
+  from: moment,
+  brains: z.array(
+    z.object({
+      brain: z.object({ id: z.guid(), slug, name: z.string() }).nullable(),
+      lines: count,
+      kinds: z.partialRecord(z.enum(HISTORY_KINDS), count),
+      newest: z.array(sinceYesterdayLine).max(3),
+    }),
+  ),
+});
+export type SinceYesterdayReply = z.infer<typeof sinceYesterdayReply>;
 
 // ---------- Phase 3: the Map and the frame (migration 0015) ----------
 
@@ -916,6 +948,28 @@ export const researchPlanReply = z.object({
     .max(100),
 });
 export type ResearchPlanReply = z.infer<typeof researchPlanReply>;
+/**
+ * Contract list 7, line 2, GET /api/suggestions (Önerilen): at most a few next steps, read only, for founders and
+ * engineers (each carries a cost). `kind`: round (a research round of `depth`), card (a round of `depth` to fill the
+ * company card's unknown fields, `fields` of them), reread (`files` files that could not be read). `cost_usd` is the
+ * depth's cap for a round or a card (`cost_kind` "at_most": the screen says "en fazla 12 $"), or for a reread the files
+ * times the Brain's mean read step (`cost_kind` "about"); null when the Brain has no read step yet.
+ */
+export const SUGGESTION_KINDS = ["round", "card", "reread"] as const;
+export const suggestionLine = z.object({
+  kind: z.enum(SUGGESTION_KINDS),
+  brain: z.object({ id, slug, name: z.string() }),
+  title: z.string(),
+  depth: researchDepth.nullable(),
+  open_questions: count,
+  fields: count.nullable(),
+  files: count.nullable(),
+  cost_usd: z.number().nonnegative().nullable(),
+  cost_kind: z.enum(["at_most", "about"]).nullable(),
+});
+export type SuggestionLine = z.infer<typeof suggestionLine>;
+export const suggestionsReply = z.object({ lines: z.array(suggestionLine).max(10) });
+export type SuggestionsReply = z.infer<typeof suggestionsReply>;
 export const taskStarted = z.object({ task_id: id });
 /** Contract PR 4 (C13, W5C): POST research answers 202 and says whether a round of the Brain was already open. */
 export const researchStarted = taskStarted.extend({ already_open: z.boolean().optional() });
@@ -1366,9 +1420,35 @@ export const queueLine = z.object({
     .optional(),
   /**
    * A1.1: on a `spend` item, the cap that stopped the work, whether a new number lifts it (RAISABLE_CAPS) and how many
-   * steps wait on it. No dollars here. Left out on other kinds.
+   * steps wait on it. Left out on other kinds. Contract list 7, line 5, optional: `cap_usd`, the cap in dollars, and
+   * `spent_usd`, what was spent or held against it when the work stopped, as the money wrapper wrote them on the card;
+   * null when the card holds none, and always null for a role that may not see money.
    */
-  cap: z.object({ cap: z.string().nullable(), raisable: z.boolean(), waiting: count }).optional(),
+  cap: z
+    .object({
+      cap: z.string().nullable(),
+      raisable: z.boolean(),
+      waiting: count,
+      cap_usd: z.number().nonnegative().nullable().optional(),
+      spent_usd: z.number().nonnegative().nullable().optional(),
+    })
+    .optional(),
+  /**
+   * Contract list 7, line 4: on a `clash` item, its two sides: its own (new) fact first, then the first of its older
+   * facts (`other_claim_ids`), each `{ body, source, at }`: the fact's text, the title of the file or page it rests on
+   * (null when none), and when it was written. Left out on other kinds, and when either fact is not found.
+   */
+  sides: z
+    .tuple([
+      z.object({ body: z.string(), source: z.string().nullable(), at: moment }),
+      z.object({ body: z.string(), source: z.string().nullable(), at: moment }),
+    ])
+    .optional(),
+  /**
+   * 0060 (contract list 7, line 14): on an `allowance` item, which share of the Brain's month allowance its spend
+   * passed (80 or 100, in percent) and the month (its first day). No dollars here. Left out on other kinds.
+   */
+  allowance: z.object({ level: z.union([z.literal(80), z.literal(100)]), month: day }).optional(),
 });
 /** A1.1 (0049, R10): a choice's key: lower-case letters, digits and "_", 1 to 32. */
 export const QUESTION_CHOICE_KEY = /^[a-z0-9_]{1,32}$/;

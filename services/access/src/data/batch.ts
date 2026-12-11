@@ -202,6 +202,7 @@ export type BatchStep = Pick<
   | "ms"
   | "error"
   | "at"
+  | "monthZone"
 >;
 
 /**
