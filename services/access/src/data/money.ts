@@ -10,12 +10,12 @@
 // under locks, so calls sent at the same time cannot all pass a cap that only one of them fits
 // under.
 
-import { RAISABLE_CAPS, type ReasonCode } from "@hq/contracts";
+import { ALLOWANCE_LEVELS, RAISABLE_CAPS, type ReasonCode } from "@hq/contracts";
 import type { PriceRow } from "../model/price.js";
 import { writeAudit } from "./audit.js";
 import { type RoundRoot, roundOf, roundSpend } from "./rounds.js";
 import { type OpenRun, openRun, RUN_FULL, RUN_WARNED } from "./runs.js";
-import { memberBrainOf, type Tx } from "./tx.js";
+import { inBrain, memberBrainOf, type Tx } from "./tx.js";
 import { NEVER_WAITS_AT_CAP, waitDaysOf } from "./wait-days.js";
 
 export type TaskForMoney = {
@@ -588,6 +588,11 @@ export async function releaseDeadHolds(tx: Tx): Promise<ReleasedHold[]> {
 /** One step, as the wrapper writes it. The Brain comes from the task row. */
 export type NewStep = {
   taskId: string;
+  /**
+   * 0060 (contract list 7, line 14): the Brain's month the step's cost falls in. Given, a step with a cost checks
+   * whether its Brain's spend passed 80% or 100% of its allowance (markAllowance). Not a column.
+   */
+  brainMonth?: BrainMonth;
   worker: string;
   workerVersion: number | null;
   kind: "model" | "tool" | "action" | "note";
@@ -688,7 +693,42 @@ export async function writeStep(tx: Tx, step: NewStep, hold?: Hold): Promise<Wri
       where id = $1`,
     [step.taskId, step.costUsd, release],
   );
+  if (step.brainMonth && row.brain_id !== null && Number(step.costUsd) > 0) {
+    await markAllowance(tx, row.brain_id, step.brainMonth);
+  }
   return { n: row.n, seq: Number(row.seq), brain_id: row.brain_id };
+}
+
+/** 0060: the title of an allowance item, by level. Plain Turkish, no dollars. */
+const ALLOWANCE_TITLE: Record<(typeof ALLOWANCE_LEVELS)[number], string> = {
+  80: "Bu ayın payının %80'i harcandı",
+  100: "Bu ayın payının tamamı harcandı",
+};
+
+/**
+ * 0060 (contract list 7, line 14). After a step's cost is written: when the Brain's spend this month (brainMonthSpend)
+ * reaches 80% or 100% of its allowance (the package in force plus this month's lifts), one Bekleyen item of kind
+ * `allowance` for each level reached, once per level a month: the unique index `queue_allowance_once` keeps a second
+ * one out, also when two steps land at once. A Brain with no package, or an allowance of 0, gets none. It writes the
+ * item only; the caps stay as they are.
+ */
+export async function markAllowance(tx: Tx, brainId: string, month: BrainMonth): Promise<void> {
+  await inBrain(tx, brainId, async () => {
+    const spend = await brainMonthSpend(tx, brainId, month);
+    if (spend === null) return;
+    const allowance = Number(spend.monthUsd) + Number(spend.liftUsd);
+    if (!(allowance > 0)) return;
+    const share = Number(spend.spentUsd) / allowance;
+    for (const level of ALLOWANCE_LEVELS) {
+      if (share * 100 < level) continue;
+      await tx.query(
+        `insert into queue_item (brain_id, kind, title, payload)
+         values ($1, 'allowance', $2, jsonb_build_object('level', $3::int, 'month', $4::text))
+         on conflict ((payload->>'month'), (payload->>'level'), brain_id) where kind = 'allowance' do nothing`,
+        [brainId, ALLOWANCE_TITLE[level], level, month.firstDay],
+      );
+    }
+  });
 }
 
 /**

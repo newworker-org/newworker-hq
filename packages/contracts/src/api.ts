@@ -1334,6 +1334,11 @@ export const queueLine = z.object({
    * steps wait on it. No dollars here. Left out on other kinds.
    */
   cap: z.object({ cap: z.string().nullable(), raisable: z.boolean(), waiting: count }).optional(),
+  /**
+   * 0060 (contract list 7, line 14): on an `allowance` item, which share of the Brain's month allowance its spend
+   * passed (80 or 100, in percent) and the month (its first day). No dollars here. Left out on other kinds.
+   */
+  allowance: z.object({ level: z.union([z.literal(80), z.literal(100)]), month: day }).optional(),
 });
 /** A1.1 (0049, R10): a choice's key: lower-case letters, digits and "_", 1 to 32. */
 export const QUESTION_CHOICE_KEY = /^[a-z0-9_]{1,32}$/;

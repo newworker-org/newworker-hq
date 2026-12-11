@@ -563,7 +563,11 @@ export function createModel(deps: ModelDeps) {
     let last: unknown;
     for (let attempt = 0; attempt <= retryMs.length; attempt++) {
       try {
-        return await data.writeStep(step, hold);
+        // 0060: the step's Brain month, so its cost may raise an allowance item.
+        return await data.writeStep(
+          { ...step, brainMonth: brainMonthOf(clock.now(), deps.monthZone ?? "UTC") },
+          hold,
+        );
       } catch (cause) {
         last = cause;
         log(

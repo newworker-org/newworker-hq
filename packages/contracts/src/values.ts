@@ -529,6 +529,8 @@ export const QUEUE_ITEM_KINDS = [
   "match",
   // 0049 (A1.1, R10): a step's question to a person ("Sizi bekliyor", soru); its payload is questionPayload (api.ts).
   "question",
+  // 0060 (contract list 7, line 14): a Brain's month spend passed 80% or 100% of its allowance; once per level a month.
+  "allowance",
 ] as const;
 export const QUEUE_ITEM_STATES = ["open", "done", "dismissed"] as const;
 /**
@@ -551,6 +553,8 @@ export const DECISIONS_OF = {
   match: ["approve", "dismiss"],
   // 0049 (A1.1, R10): the person picks one of the question's choices (`choice`). Ending the job is "İşi bitir".
   question: ["choose"],
+  // 0060: a notice; the person marks it seen. Nothing else changes (the money wrapper's caps stay as they are).
+  allowance: ["dismiss"],
 } as const satisfies Record<(typeof QUEUE_ITEM_KINDS)[number], readonly string[]>;
 
 /**
@@ -664,6 +668,8 @@ export type ModelBatchState = (typeof MODEL_BATCH_STATES)[number];
 export type WorkerCardStatus = (typeof WORKER_CARD_STATUSES)[number];
 export type RoutingJob = (typeof ROUTING_JOBS)[number];
 export type BudgetScope = (typeof BUDGET_SCOPES)[number] | `team:${string}`;
+/** 0060 (contract list 7, line 14): the shares of a Brain's month allowance that raise an `allowance` item, in percent. */
+export const ALLOWANCE_LEVELS = [80, 100] as const;
 export type QueueItemKind = (typeof QUEUE_ITEM_KINDS)[number];
 export type QueueItemState = (typeof QUEUE_ITEM_STATES)[number];
 export type ClaimTrust = (typeof CLAIM_TRUST)[number];
