@@ -196,7 +196,7 @@ function keepLines(house: HouseRules, brain: RulesFor["brain"]): Line[] {
     line("keep.files", "Yüklenen dosyalar Beyin silinene kadar saklanır."),
     line(
       "keep.step_log_days",
-      `Adım kayıtları ${keep.step_log_days.value} gün sonra silinir, Geçmiş satırları kalır.`,
+      `İşlerin adım kayıtları ${keep.step_log_days.value} gün sonra silinir; Geçmiş sekmesindeki satırlar kalır.`,
       keep.step_log_days.live,
     ),
     line(
@@ -294,7 +294,10 @@ function limitLines(
   const lines: Line[] = !money
     ? []
     : [
-        line("limits.house_month_usd", `Evin bütün harcaması ayda en fazla ${usd(b.month)}.`),
+        line(
+          "limits.house_month_usd",
+          `newworker'ın bütün harcaması ayda en fazla ${usd(b.month)}.`,
+        ),
         line(
           "limits.run_light_usd",
           `Hafif bir araştırma turu en fazla ${usd(b["run:light"])} harcar.`,

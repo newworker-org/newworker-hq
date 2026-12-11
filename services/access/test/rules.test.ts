@@ -65,7 +65,7 @@ describe("the house rules", () => {
   it("changing a value in config changes the read, with no code change", () => {
     const before = texts(rulesRead(house, { brain: null, view: "ours", pack: null }));
     expect(before).toContain("Bakım her sabah en fazla 20 öneri getirir, kalanı bekler.");
-    expect(before).toContain("Evin bütün harcaması ayda en fazla 150 $.");
+    expect(before).toContain("newworker'ın bütün harcaması ayda en fazla 150 $.");
     expect(before).toContain("Silinmesi istenen bir müşteri Beyni 14 gün bekler, sonra silinir.");
 
     const rules = readHouseRules(
@@ -80,7 +80,7 @@ describe("the house rules", () => {
       configWith("budgets.yaml", (t) => t.replace("month: 150", "month: 175")),
     );
     expect(texts(rulesRead(budgets, { brain: null, view: "ours", pack: null }))).toContain(
-      "Evin bütün harcaması ayda en fazla 175 $.",
+      "newworker'ın bütün harcaması ayda en fazla 175 $.",
     );
     const danger = readHouseRules(
       configWith("danger.yaml", (t) => t.replace("customer: 14", "customer: 21")),
