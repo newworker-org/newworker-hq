@@ -323,6 +323,26 @@ describe("a file in parts", () => {
     expect((await req(me, "POST", `${a.slug}/uploads/${id}/finish`)).status).toBe(201);
   });
 
+  it("archive mid-upload (S2.3): the parts sent are thrown away at once, the upload ends aborted, finish is refused", async () => {
+    const c = await brain();
+    const file = content(17 * MIB, 3);
+    const upload = uploadStartReply.parse((await start(c.slug, randomUUID(), file)).json);
+    if (!("upload" in upload)) throw new Error("not started");
+    const id = upload.upload.id;
+    await sendPart(c.slug, id, 1, file);
+    await sendPart(c.slug, id, 2, file);
+    const r2 = String((await uploadRow(id))?.r2_upload_id);
+    expect(existsSync(join(root, ".parts", r2))).toBe(true);
+    expect((await req(me, "POST", `${c.slug}/archive`)).status).toBe(200);
+    expect(existsSync(join(root, ".parts", r2))).toBe(false);
+    expect((await uploadRow(id))?.state).toBe("aborted");
+    await sendPart(c.slug, id, 3, file);
+    const r = await req(me, "POST", `${c.slug}/uploads/${id}/finish`);
+    expect(r.status).toBe(409);
+    expect(r.json.error).toBe("brain_archived");
+    expect(existsSync(join(root, ".parts", r2))).toBe(false);
+  });
+
   it("refuses a part by its Content-Length before a byte is read", async () => {
     const file = content(17 * MIB, 3);
     const upload = uploadStartReply.parse((await start(a.slug, randomUUID(), file)).json);
