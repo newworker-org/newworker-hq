@@ -55,6 +55,10 @@ import {
   EXAMS,
   FLAG_REASONS,
   GOLD_CASE_STATES,
+  HISTORY_ACT_MAX,
+  HISTORY_KINDS,
+  HISTORY_SOURCES,
+  HISTORY_TARGET_MAX,
   HOUSE_PARTS,
   IDENTITY_STATES,
   JOB_RESULT_KINDS,
@@ -1194,6 +1198,29 @@ export const dangerAct = z.object({
 });
 
 /**
+ * 0057: one Geçmiş line for every act. Written once, never changed, and kept after the step logs are removed. An empty
+ * brain_id is a house line. A step names its task and its number; no key points at the act's row, the task or the job.
+ */
+export const historyLine = z.object({
+  id: uuid,
+  brain_id: uuid.nullable(),
+  at: timestamp,
+  kind: z.enum(HISTORY_KINDS),
+  act: text.min(1).max(HISTORY_ACT_MAX),
+  person_id: uuid.nullable(),
+  worker: text.nullable(),
+  target: text.max(HISTORY_TARGET_MAX).nullable(),
+  result: z.enum(RUN_STEP_STATES),
+  cost_usd: numeric.pipe(z.number().nonnegative()),
+  job_id: uuid.nullable(),
+  task_id: uuid.nullable(),
+  step_n: int.nullable(),
+  source: z.enum(HISTORY_SOURCES),
+  source_id: uuid.nullable(),
+  detail: jsonObject,
+});
+
+/**
  * 0052: who belongs to which customer Brain, as Sahip (owner) or Üye (member). One open row per person. Removed, never
  * deleted. A customer's session names its Brain from here, never from the address.
  */
@@ -1206,6 +1233,21 @@ export const member = z.object({
   added_at: timestamp,
   removed_at: timestamp.nullable(),
   removed_by: uuid.nullable(),
+});
+
+/**
+ * 0056: one of our looks into a customer's Brain: who, when, what. One line per person, place and hour; `n` counts
+ * the reads in it. Only ever added to or counted up. Their owner reads the list (task C1.3).
+ */
+export const look = z.object({
+  id: uuid,
+  brain_id: uuid,
+  by_person: uuid,
+  by_name: z.string().min(1).max(200),
+  what: z.string().min(1).max(300),
+  at: timestamp,
+  last_at: timestamp,
+  n: z.number().int().min(1),
 });
 
 /** 0041: the cost and time of a step an erase took away. No Brain, no task, no content: its month keeps the money. */
@@ -1747,7 +1789,9 @@ export const tables = {
   package_lift: packageLift,
   danger_request: dangerRequest,
   danger_act: dangerAct,
+  history_line: historyLine,
   member,
+  look,
   spend_kept: spendKept,
   exam_mark: examMark,
   brain_section: brainSection,
@@ -1764,7 +1808,9 @@ export type Section = z.infer<typeof section>;
 export type BrainSection = z.infer<typeof brainSection>;
 export type DangerRequest = z.infer<typeof dangerRequest>;
 export type DangerAct = z.infer<typeof dangerAct>;
+export type HistoryLine = z.infer<typeof historyLine>;
 export type Member = z.infer<typeof member>;
+export type Look = z.infer<typeof look>;
 export type Question = z.infer<typeof question>;
 export type SectionSummary = z.infer<typeof sectionSummary>;
 /** A source. Named SourceRecord because Record is a TypeScript built-in. */

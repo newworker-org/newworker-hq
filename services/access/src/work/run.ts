@@ -28,6 +28,7 @@ import type {
   AnswerPacket,
   AnswerWrite,
   AskerView,
+  CheckedFact,
   Data,
   DraftView,
   FactSearch,
@@ -253,6 +254,18 @@ export type Tools = {
     writeVerdicts(verdicts: Verdict[]): Promise<VerdictResult[]>;
     /** Task R19a: the end dates the Reader noted, for the facts this record's Checker holds. A dry run writes none. */
     writeEndDates(recordId: string): Promise<{ noted: number; applied: number }>;
+    /** Task R1.3: facts held in other records about these packed thing names (src/data/checks.ts). Reads only. */
+    checkedElsewhere(recordId: string, names: string[], noThing: boolean): Promise<CheckedFact[]>;
+    /** Task R1.3: the Brain's name and the things whose name holds it (the parts are among them). Reads only. */
+    companyThings(): Promise<{ company: string | null; things: { id: string; name: string }[] }>;
+    /**
+     * Task R1.3: before the check, drafts moved to a part of the company and repeats retired. Answers the ids written.
+     * A dry run writes none and answers none.
+     */
+    foldTwins(input: {
+      repeats: { id: string; keptId: string }[];
+      moves: { claimId: string; from: string | null; to: string }[];
+    }): Promise<{ moved: string[]; retired: string[] }>;
     /** What the Reader reads and makes beyond that (src/work/reading-tools.ts). */
     reading: ReadingTools;
     /** What the Answerer reads and writes (src/data/answer.ts). */
@@ -1090,8 +1103,8 @@ async function runTakenInner(
             kind: c.kind,
             origin: "worker",
             about_id: c.aboutId ?? null,
-            to_id: null,
-            relation: null,
+            to_id: c.toId ?? null,
+            relation: c.relation ?? null,
             passage_id: c.passageId ?? null,
             record_id: c.recordId ?? null,
             true_from: c.trueFrom ?? null,
@@ -1306,6 +1319,44 @@ async function runTakenInner(
           ),
         );
         return done.results;
+      },
+      async checkedElsewhere(recordId, names, noThing) {
+        await ready();
+        if (job !== "check") throw new Error(`the card of ${worker} is not a check card`);
+        return data.checkedElsewhere(brainId(), recordId, names, noThing);
+      },
+      async companyThings() {
+        await ready();
+        if (job !== "check") throw new Error(`the card of ${worker} is not a check card`);
+        return data.companyThings(brainId());
+      },
+      async foldTwins(input) {
+        await ready();
+        if (job !== "check") throw new Error(`the card of ${worker} is not a check card`);
+        if (input.repeats.length === 0 && input.moves.length === 0)
+          return { moved: [], retired: [] };
+        if (task.dryRun) {
+          await track(
+            data.writeStep(
+              stepOf({
+                kind: "action",
+                verb: "twins_folded",
+                state: "skipped",
+                error: `dry run: ${input.moves.length} move(s) and ${input.repeats.length} repeat(s) were not written`,
+              }),
+            ),
+          );
+          return { moved: [], retired: [] };
+        }
+        const done = await track(
+          data.foldTwins(
+            brainId(),
+            { taskId, attempts: own.attempts },
+            input,
+            stepOf({ kind: "action", verb: "twins_folded" }),
+          ),
+        );
+        return done;
       },
       async writeEndDates(recordId) {
         await ready();
