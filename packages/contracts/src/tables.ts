@@ -92,6 +92,9 @@ import {
   TASK_STOP_REASONS,
   TASK_TRIGGERS,
   TASK_WAIT_REASONS,
+  TEAM_FIRST_WORKER,
+  TEAM_KEY,
+  TEAM_PAUSE_REASON_MAX,
   THING_KINDS,
   THING_MATCH_BASES,
   THING_MATCH_STATES,
@@ -150,6 +153,13 @@ export const session = z.object({
 });
 
 // ---------- Brains ----------
+/** 0053 (A1.3): one entry of brain.team_pauses, as src/data/team-pause.ts writes it, under a TEAM_KEY. */
+export const brainTeamPause = z.object({
+  first: z.string().regex(TEAM_FIRST_WORKER),
+  reason: z.string().min(1).max(TEAM_PAUSE_REASON_MAX),
+  by: uuid,
+  at: z.string(),
+});
 export const brain = z.object({
   id: uuid,
   kind: z.enum(BRAIN_KINDS),
@@ -187,6 +197,9 @@ export const brain = z.object({
   legal_outside: text.nullable(),
   unit: z.enum(BRAIN_UNITS).nullable(),
   since: dateOnly.nullable(),
+  // 0053 (A1.3): the teams paused in this Brain ("Duraklat"), by team key; a team that runs has no key. The
+  // database checks only that it is an object; each entry has the shape of brainTeamPause below.
+  team_pauses: jsonObject,
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */
@@ -298,6 +311,11 @@ export const record = z.object({
   // them and a share link does not read them.
   removed_at: timestamp.nullable(),
   removed_by: uuid.nullable(),
+  // 0054. A web page read from the web is keyed by its address in compared form: one record per address in a Brain, set
+  // when written, never changed. same_text_as: the first page of this Brain whose text this page repeats (one origin), set
+  // once by code. The record service has no grant on either and a share link does not read them.
+  address: text.nullable(),
+  same_text_as: uuid.nullable(),
 });
 
 /** One span of personal data in a passage's `body`: the kind and the offsets (start included, end not). */
