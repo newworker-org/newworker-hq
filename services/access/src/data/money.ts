@@ -11,6 +11,7 @@
 // under.
 
 import { ALLOWANCE_LEVELS, RAISABLE_CAPS, type ReasonCode } from "@hq/contracts";
+import { brainMonthOf } from "../model/brain-month.js";
 import type { PriceRow } from "../model/price.js";
 import { writeAudit } from "./audit.js";
 import { type RoundRoot, roundOf, roundSpend } from "./rounds.js";
@@ -589,10 +590,11 @@ export async function releaseDeadHolds(tx: Tx): Promise<ReleasedHold[]> {
 export type NewStep = {
   taskId: string;
   /**
-   * 0060 (contract list 7, line 14): the Brain's month the step's cost falls in. Given, a step with a cost checks
-   * whether its Brain's spend passed 80% or 100% of its allowance (markAllowance). Not a column.
+   * 0060 (contract list 7, line 14): the zone of a Brain's month (config/packages.yaml, month_time_zone). Given, a step
+   * with a cost checks whether its Brain's spend in the month of the step's own time (`at`) passed 80% or 100% of its
+   * allowance (markAllowance). Not a column.
    */
-  brainMonth?: BrainMonth;
+  monthZone?: string;
   worker: string;
   workerVersion: number | null;
   kind: "model" | "tool" | "action" | "note";
@@ -693,8 +695,16 @@ export async function writeStep(tx: Tx, step: NewStep, hold?: Hold): Promise<Wri
       where id = $1`,
     [step.taskId, step.costUsd, release],
   );
-  if (step.brainMonth && row.brain_id !== null && Number(step.costUsd) > 0) {
-    await markAllowance(tx, row.brain_id, step.brainMonth);
+  if (step.monthZone !== undefined && row.brain_id !== null && Number(step.costUsd) > 0) {
+    // A notice must never undo a billed step: a failure here rolls back to the savepoint and the step still commits.
+    await tx.query("savepoint allowance_mark");
+    try {
+      await markAllowance(tx, row.brain_id, brainMonthOf(step.at, step.monthZone));
+      await tx.query("release savepoint allowance_mark");
+    } catch (cause) {
+      await tx.query("rollback to savepoint allowance_mark");
+      console.error(`the allowance notice was not written: ${String(cause)}`);
+    }
   }
   return { n: row.n, seq: Number(row.seq), brain_id: row.brain_id };
 }
@@ -716,11 +726,17 @@ export async function markAllowance(tx: Tx, brainId: string, month: BrainMonth):
   await inBrain(tx, brainId, async () => {
     const spend = await brainMonthSpend(tx, brainId, month);
     if (spend === null) return;
-    const allowance = Number(spend.monthUsd) + Number(spend.liftUsd);
-    if (!(allowance > 0)) return;
-    const share = Number(spend.spentUsd) / allowance;
-    for (const level of ALLOWANCE_LEVELS) {
-      if (share * 100 < level) continue;
+    // Compared in the database's exact decimals: in floating point, 4.52 of 5.65 reads as 79.99...%.
+    const reached = await tx.query<{ level: number }>(
+      `select l.level from unnest($1::int[]) as l(level)
+        where $3::numeric > 0 and $2::numeric * 100 >= l.level * $3::numeric order by l.level`,
+      [
+        ALLOWANCE_LEVELS,
+        spend.spentUsd,
+        (Number(spend.monthUsd) + Number(spend.liftUsd)).toString(),
+      ],
+    );
+    for (const { level } of reached as { level: (typeof ALLOWANCE_LEVELS)[number] }[]) {
       await tx.query(
         `insert into queue_item (brain_id, kind, title, payload)
          values ($1, 'allowance', $2, jsonb_build_object('level', $3::int, 'month', $4::text))

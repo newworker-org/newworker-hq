@@ -5,7 +5,6 @@
 import { queueReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { NewStep } from "../../src/data/money.js";
-import { brainMonthOf } from "../../src/model/brain-month.js";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, unique } from "./support.js";
 
@@ -16,8 +15,6 @@ const owner = <R extends Record<string, unknown> = Record<string, unknown>>(
 
 const email = `${unique("founder")}@example.com`;
 let h: ReturnType<typeof harness>;
-// The test clock's month (27 Nov 2026, UTC).
-const MONTH = brainMonthOf(new Date("2026-11-27T09:00:00Z"), "UTC");
 
 beforeAll(async () => {
   h = harness(devSettings(email));
@@ -46,9 +43,9 @@ async function brainWithPackage(monthUsd: number | null) {
   return { id, slug, task: task[0]?.id ?? "" };
 }
 
-const step = (taskId: string, costUsd: string): NewStep => ({
+const step = (taskId: string, costUsd: string, at = "2026-11-20T10:00:00Z"): NewStep => ({
   taskId,
-  brainMonth: MONTH,
+  monthZone: "UTC",
   worker: "ornek-isci",
   workerVersion: null,
   kind: "model",
@@ -65,7 +62,7 @@ const step = (taskId: string, costUsd: string): NewStep => ({
   ms: null,
   error: null,
   message: null,
-  at: new Date("2026-11-20T10:00:00Z"),
+  at: new Date(at),
 });
 
 const items = (brainId: string) =>
@@ -103,6 +100,36 @@ describe("line 14: the 80% and 100% Bekleyen items", () => {
     expect((await items(b.id)).map((i) => i.level)).toEqual(["80"]);
   });
 
+  it("reaches 80% exactly, in decimals: 4.52 of 5 plus a 0.65 lift", async () => {
+    const b = await brainWithPackage(5);
+    await owner(
+      `insert into package_lift (brain_id, month, amount_usd, reason, created_by)
+       values ($1, '2026-11-01', 0.65, 'Örnek ek', (select id from person where email = $2))`,
+      [b.id, email],
+    );
+    await h.data.writeStep(step(b.task, "4.52"));
+    expect((await items(b.id)).map((i) => i.level)).toEqual(["80"]);
+  });
+
+  it("weighs a step in the month of its own time, not the clock's", async () => {
+    const b = await brainWithPackage(10);
+    // Written late, but it happened in the last second of November: November's item.
+    await h.data.writeStep(step(b.task, "8", "2026-11-30T23:59:59Z"));
+    expect(await items(b.id)).toMatchObject([{ level: "80", month: "2026-11-01" }]);
+  });
+
+  it("never undoes the step when the notice fails", async () => {
+    const b = await brainWithPackage(10);
+    const written = await h.data.writeStep({ ...step(b.task, "9"), monthZone: "Örnek/Yok" });
+    expect(written.n).toBeGreaterThan(0);
+    const steps = await owner<{ n: number }>(
+      "select count(*)::int as n from run_step where task_id = $1",
+      [b.task],
+    );
+    expect(steps[0]?.n).toBe(1);
+    expect(await items(b.id)).toEqual([]);
+  });
+
   it("writes one item per level when two steps land at once", async () => {
     const b = await brainWithPackage(10);
     await Promise.all([h.data.writeStep(step(b.task, "9")), h.data.writeStep(step(b.task, "9"))]);
@@ -114,7 +141,7 @@ describe("line 14: the 80% and 100% Bekleyen items", () => {
     await h.data.writeStep(step(none.task, "50"));
     expect(await items(none.id)).toEqual([]);
     const b = await brainWithPackage(10);
-    const { brainMonth: _m, ...noMonth } = step(b.task, "50");
+    const { monthZone: _z, ...noMonth } = step(b.task, "50");
     await h.data.writeStep(noMonth);
     expect(await items(b.id)).toEqual([]);
   });
