@@ -43,10 +43,35 @@ type BrainRow = {
   created_at: Date;
   phase: Phase | null;
   hold_level3: boolean;
+  /** Contract list 7, line 16: the first day the hand erase may run; only on a Brain marked for deletion. */
+  delete_after: string | null;
 };
 
 const BRAIN_COLUMNS = `id, kind, slug, name, state, life, sector,
-  to_char(next_meeting, 'YYYY-MM-DD') as next_meeting, summary, created_at, phase, hold_level3`;
+  to_char(next_meeting, 'YYYY-MM-DD') as next_meeting, summary, created_at, phase, hold_level3,
+  to_char(delete_after, 'YYYY-MM-DD') as delete_after`;
+
+/**
+ * Contract list 7, line 16. Who asked for a Brain's deletion and when: its newest erase request (danger_request,
+ * action `erase`) that was not cancelled. Only for a Brain marked for deletion; null otherwise. danger_request is
+ * sealed: the caller names the Brain (inBrain).
+ */
+async function deleteAsked(
+  tx: Tx,
+  row: BrainRow,
+): Promise<{ by: { id: string; name: string }; at: string } | null> {
+  if (row.life !== "to_be_deleted") return null;
+  const rows = await tx.query<{ by_id: string; by_name: string; at: string }>(
+    `select d.asked_by::text as by_id, p.name as by_name, to_json(d.created_at)#>>'{}' as at
+       from danger_request d join person p on p.id = d.asked_by
+      where d.brain_id = $1 and d.action = 'erase' and d.cancelled_at is null
+      order by d.created_at desc, d.id desc
+      limit 1`,
+    [row.id],
+  );
+  const r = rows[0];
+  return r ? { by: { id: r.by_id, name: r.by_name }, at: r.at } : null;
+}
 
 /**
  * The open questions of a Brain's kind: those no live claim of the Brain answers. $1 is the Brain,
@@ -152,6 +177,7 @@ function card(row: BrainRow, counts: Counts): BrainCard {
     claims: counts.claims,
     gaps: counts.gaps,
     hold_level3: row.hold_level3,
+    delete_after: row.delete_after,
     ...(counts.holes === undefined ? {} : { holes: counts.holes }),
     // The newest claim's moment, of any state, or the Brain's own when it has none.
     updated_at: (counts.newest ?? row.created_at).toISOString(),
@@ -222,11 +248,12 @@ export async function brainCards(tx: Tx): Promise<BrainCard[]> {
   const brains = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain`);
   const cards: BrainCard[] = [];
   for (const row of brains) {
-    const [counts, extras] = await inBrain(tx, row.id, async () => [
+    const [counts, extras, asked] = await inBrain(tx, row.id, async () => [
       await claimCounts(tx, row.id, row.kind),
       await listExtras(tx, row),
+      await deleteAsked(tx, row),
     ]);
-    cards.push(brainCard.parse({ ...card(row, counts), ...extras }));
+    cards.push(brainCard.parse({ ...card(row, counts), ...extras, delete_asked: asked }));
   }
   return cards.sort(brainOrder);
 }
@@ -245,12 +272,15 @@ export async function brainPage(
   const row = rows[0];
   if (!row) return null;
   return inBrain(tx, row.id, async () => ({
-    brain: card(
-      row,
-      hide.length === 0
-        ? await claimCounts(tx, row.id, row.kind)
-        : await seenCounts(tx, row.id, row.kind, hide),
-    ),
+    brain: {
+      ...card(
+        row,
+        hide.length === 0
+          ? await claimCounts(tx, row.id, row.kind)
+          : await seenCounts(tx, row.id, row.kind, hide),
+      ),
+      delete_asked: await deleteAsked(tx, row),
+    },
     summary: row.summary,
     sections: (await sectionCounts(tx, row.id, row.kind)).filter((s) => !hide.includes(s.code)),
   }));
