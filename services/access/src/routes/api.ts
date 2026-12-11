@@ -105,6 +105,7 @@ import { type TeamStep, teamOfBrain } from "../teams.js";
 import { readLoopCard } from "../work/card.js";
 import { archiveRoutes } from "./archive.js";
 import { changeRoutes } from "./changes.js";
+import { historyRoutes } from "./history.js";
 import { jobRoutes, jobView } from "./jobs.js";
 import { linkRoutes } from "./links.js";
 import { lookRoutes, lookStep } from "./looks.js";
@@ -625,7 +626,11 @@ export function apiRoutes(
     const slug = slugOf(c);
     const query = mapQuery.safeParse(c.req.query());
     if (!query.success) return c.json({ error: "bad_request" }, 400);
-    const map = slug === null ? null : await data.brainMap(slug, query.data.per_area, hideOf(c));
+    // Only subgroups get a ball (config/things.yaml, page 8 part 3). No file loaded: every thing, as before T8-4.
+    const map =
+      slug === null
+        ? null
+        : await data.brainMap(slug, query.data.per_area, hideOf(c), platform.things?.subgroupAt);
     if (map === null) return notFound(c);
     return c.json(mapReply.parse(map));
   });
@@ -648,6 +653,7 @@ export function apiRoutes(
   api.route("/", sheetRoutes(platform, data));
   api.route("/", reportRoutes(platform, data));
   api.route("/", changeRoutes(platform, data));
+  api.route("/", historyRoutes(data));
   api.route("/", linkRoutes(platform, data));
   // ---------- Phases (api.md, "Phases"; migration 0019) ----------
   api.get("/brains/:slug/phase", async (c) => {

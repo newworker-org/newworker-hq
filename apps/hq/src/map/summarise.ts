@@ -14,6 +14,18 @@ const order = (a: MapThing, b: MapThing) =>
   (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) ||
   (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+/**
+ * T8-4 (page 8): the things the read only counts and does not list, "aday" (candidates) on the screen. 0 when the read
+ * sends no count per area.
+ */
+export function candidatesOf(map: MapReply): number {
+  if (!map.sections.every((s) => s.things !== undefined)) return 0;
+  return Math.max(0, map.sections.reduce((n, s) => n + (s.things ?? 0), 0) - map.things.length);
+}
+
+/** What a rest ball stands for, by its name: "aday" for the server's rest (T8-4), "konu" for the client's own cut. */
+export const restWord = (name: string) => (name.endsWith(" aday") ? "aday" : "konu");
+
 /** The id of the ball that stands for the rest of an area. */
 export const restId = (code: string) => `rest:${code}`;
 
@@ -36,7 +48,8 @@ function fromServer(map: MapReply): SummedMap {
     balls.add(restId(code));
     things.push({
       id: restId(code),
-      name: `+${rest.things.toLocaleString("tr-TR")} konu`,
+      // T8-4 (page 8): what the read only counts is mostly candidates, things with too few signs for a ball.
+      name: `+${rest.things.toLocaleString("tr-TR")} aday`,
       section_code: code,
       kind: "rest",
       claims: rest.claims,

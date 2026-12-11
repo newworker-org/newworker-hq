@@ -124,6 +124,7 @@ import {
   readReport,
   writeGrade,
 } from "./grades.js";
+import { type HistoryFilter, historyJobSteps, historyPage } from "./history.js";
 import { dueWork, houseCheck, writeLoopBeat } from "./house.js";
 import {
   addJobNote,
@@ -608,8 +609,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     brainOfDomain: (domain: string) => work(pool, (tx) => brainOfDomain(tx, domain)),
 
     // ---------- Phase 3: the Map and the frame (migration 0015) ----------
-    brainMap: (slug: string, perArea: number, hide: readonly string[] = []) =>
-      work(pool, (tx) => brainMapOf(tx, slug, perArea, hide)),
+    brainMap: (
+      slug: string,
+      perArea: number,
+      hide: readonly string[] = [],
+      subgroupAt?: (slug: string) => number,
+    ) => work(pool, (tx) => brainMapOf(tx, slug, perArea, hide, subgroupAt)),
     brainCompanyCard: (slug: string) => work(pool, (tx) => brainCardOf(tx, slug)),
     // ---------- The sheets behind a dot, and the fix by hand (C3; data/sheets.ts). Null: not found ----------
     sheets: {
@@ -914,6 +919,27 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** One audit line for a whole drop: counts and the batch, never a file name. */
     noteDrop: (brainId: string, detail: Record<string, string | number | null>) =>
       work(pool, (tx) => writeAudit(tx, null, "files.keep", `brain:${brainId}`, detail)),
+
+    // ---------- Geçmiş (src/data/history.ts, 0057). Null: no Brain with this slug ----------
+    history: {
+      /** Every Brain, one by one, and the house's lines, merged newest first. */
+      ofHq: (f: HistoryFilter, page: number, perPage: number) =>
+        work(pool, async (tx) => {
+          const ids = await tx.query<{ id: string }>("select id::text from brain order by id");
+          return historyPage(tx, { brainIds: ids.map((r) => r.id) }, f, page, perPage);
+        }),
+      ofBrain: (slug: string, f: HistoryFilter, page: number, perPage: number) =>
+        work(pool, (tx) =>
+          inBrainOf(tx, slug, (id) => historyPage(tx, { brainId: id }, f, page, perPage)),
+        ),
+      /** A job's steps; brain null: a house job. */
+      jobSteps: (slug: string | null, jobId: string) =>
+        work(pool, async (tx) =>
+          slug === null
+            ? historyJobSteps(tx, null, jobId)
+            : inBrainOf(tx, slug, (id) => historyJobSteps(tx, id, jobId)),
+        ),
+    },
 
     // ---------- Live ----------
     liveSteps: (after: string | null) => work(pool, (tx) => liveSteps(tx, after)),
@@ -1971,12 +1997,14 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       plan: (input: MatchInput) => MatchAction[] | Promise<MatchAction[]>,
       /** The steps of this run, written in the same piece of work: a merge is never missing from the log. */
       steps: (input: MatchInput, applied: AppliedMatch[]) => NewStep[],
+      /** The subgroup line by the Brain's slug (config/things.yaml). Left out: every thing is a subgroup. */
+      subgroupAt?: (slug: string) => number,
     ): Promise<{ input: MatchInput; applied: AppliedMatch[] }> =>
       work(pool, async (tx) => {
         if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
           throw new Error("the task is no longer this runner's: no match was written");
         }
-        const input = await loadForMatch(tx, brainId, sharedLocalParts);
+        const input = await loadForMatch(tx, brainId, sharedLocalParts, subgroupAt);
         const kinds = new Map(input.things.map((t) => [t.id, t.kind]));
         const applied = await applyMatches(
           tx,

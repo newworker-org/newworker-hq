@@ -569,7 +569,7 @@ export function createModel(deps: ModelDeps) {
    * is not run again as if nothing happened, and the hold stays in its held_usd. What was
    * billed is in the log before the first try, so it is kept even if the database is down.
    */
-  async function record(step: NewStep, hold: Hold, billed: string): Promise<WrittenStep> {
+  async function recordStep(step: NewStep, hold: Hold, billed: string): Promise<WrittenStep> {
     let last: unknown;
     for (let attempt = 0; attempt <= retryMs.length; attempt++) {
       try {
@@ -826,6 +826,14 @@ export function createModel(deps: ModelDeps) {
       month,
       ...known,
     });
+    // 0060 (contract list 7, line 14): a step of a Brain with a package in force carries the zone of its month, so its
+    // cost may raise an allowance item. A Brain with none has no allowance to pass: its steps skip the check.
+    const record = (step: NewStep, hold: Hold, billed: string) =>
+      recordStep(
+        plan.spend.brain === null ? step : { ...step, monthZone: deps.monthZone ?? "UTC" },
+        hold,
+        billed,
+      );
     const task = plan.task;
     if (!task) throw new Error(`there is no task ${input.task.id}`);
     // The Brain and the worker are the task's. A caller that names others is a fault: no step.

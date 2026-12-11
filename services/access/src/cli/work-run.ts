@@ -169,7 +169,14 @@ export async function workRun(
           `batch_brains names ${slugs.length} Brain(s); ${brains.length} were found. The others do not batch.`,
         );
       }
-      lane = createBatchLane({ data, door, clock: nodeClock, log: say, brains });
+      lane = createBatchLane({
+        data,
+        door,
+        clock: nodeClock,
+        log: say,
+        brains,
+        monthZone: readMonthZone(),
+      });
       lane.start();
       if (lane.sends) {
         say(
