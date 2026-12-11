@@ -57,6 +57,7 @@ import {
   REPORT_LIST_MAX,
   REPORT_SCOPES,
   REPORT_TITLE_MAX,
+  ROUND_EVENT_KINDS,
   RUBRIC_ITEMS_MAX,
   RUBRIC_ITEMS_MIN,
   RUBRIC_SAYS_MAX,
@@ -1036,6 +1037,83 @@ export const researchRound = z.object({
     .optional(),
 });
 export const researchReply = z.object({ rounds: z.array(researchRound) });
+
+// R2.1 (contract list 5, L1 to L7; migration 0069): one research round as it runs. GET
+// /api/brains/:slug/research/:id/live?after=<cursor>, asked every 2 s by the Brain's Map page. Not in FACE: a
+// customer's session gets 403. Money (cost and cap) only to roles that see money, else null.
+/** L1: the round's steps, in their order (Liste, Ara, Oku, Yaz, Birleştir, Denetle). */
+export const ROUND_STEPS = ["list", "search", "read", "write", "merge", "check"] as const;
+/** L2: what a round that has not started waits for. */
+export const ROUND_WAITS = ["worker", "queue", "cap", "person", "model"] as const;
+/** L4: a site's state: being read, done, blocked (every page failed or was refused), looked and nothing there. */
+export const ROUND_SITE_STATES = ["reading", "done", "blocked", "none"] as const;
+/** Text read from the web (a host, an address) is cut to this many characters in this read. */
+export const ROUND_TEXT_CUT = 80;
+/** The most events one answer holds. */
+export const ROUND_EVENTS_MOST = 200;
+const webText = z.string().max(ROUND_TEXT_CUT);
+export const roundLive = z.object({
+  task_id: id,
+  depth: researchDepth,
+  state: z.enum(TASK_STATES),
+  started_at: moment,
+  /** L1: the step running now; null before the round starts and after it ends. */
+  step: z.enum(ROUND_STEPS).nullable(),
+  /** L1: the pass and how many the depth allows ("tur 2 / 3"); 0 before the first pass. */
+  pass: count,
+  passes: count,
+  /** L2: why a round that has not started waits, and since when. `stuck` past twice the normal wait. */
+  waits: z
+    .object({
+      reason: z.enum(ROUND_WAITS),
+      ahead: count.nullable(),
+      next_start: moment.nullable(),
+      since: moment,
+      stuck: z.boolean(),
+    })
+    .nullable(),
+  /** L3: what is read now (step read or write): host, the address after the host, and which page of that site. */
+  now: z.object({ host: webText, address: webText, page: count }).nullable(),
+  /** L4, L7: counts from the tables, never held back. Facts the second reader threw out are not counted. */
+  counts: z.object({ sites: count, pages: count, facts: count, links: count }),
+  /** L6: the money against the cap. Null for a role that sees no money. */
+  cost_usd: money,
+  cap_usd: money,
+});
+export const roundSite = z.object({
+  host: webText,
+  pages: count,
+  facts: count,
+  state: z.enum(ROUND_SITE_STATES),
+  last_read_at: moment.nullable(),
+});
+/**
+ * L5: one event, in the order written. A fact names its topic, area and question (when it answers one) and its host; a
+ * topic its area and name; a link its two topics; passed and thrown their fact. Ids from the sealed tables, read with
+ * the Brain named; a fact or topic that is gone since is left out.
+ */
+export const roundEventLine = z.object({
+  seq: z.string().regex(/^[0-9]+$/),
+  at: moment,
+  kind: z.enum(ROUND_EVENT_KINDS),
+  claim_id: id.nullable(),
+  topic_id: id.nullable(),
+  to_topic_id: id.nullable(),
+  area: z.string().nullable(),
+  question: z.string().nullable(),
+  host: webText.nullable(),
+  name: webText.nullable(),
+});
+export const roundLiveReply = z.object({
+  round: roundLive,
+  /** L4: newest read first; the one being read on top. */
+  sites: z.array(roundSite),
+  events: z.array(roundEventLine).max(ROUND_EVENTS_MOST),
+  /** Text the screen only sends back. */
+  cursor: z.string(),
+  /** The cursor's event is gone (a restore): the screen draws what stands and goes on from `cursor`. */
+  reset: z.boolean(),
+});
 
 // C6. Teams and their window.
 export const teamLine = z.object({

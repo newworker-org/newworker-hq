@@ -6,10 +6,9 @@
 // them. The round's cap is the root's budget_usd, written from the budget row "run:<depth>" when
 // the round starts, so it never changes under a running round.
 //
-// Tasks are not sealed per Brain yet, and "task" has no plain index on parent_id. So the round's
-// tasks are read through the index task_brain (brain_id, created_at desc): only this Brain's
-// tasks made at or after the root, and a task of another round in the same Brain is never counted
-// because it is not below this root.
+// Tasks are not sealed per Brain yet. Since 0040 every task carries root_id, the id of its job's first task, with the
+// index task_root (root_id, created_at): the live read (./round-live.ts) takes a round's tasks by it. The walks below
+// still go down by parent_id within the root's Brain (task_brain), which gives the same tasks.
 
 import type { BrainKind } from "@hq/contracts";
 import { queryKey } from "./search.js";
