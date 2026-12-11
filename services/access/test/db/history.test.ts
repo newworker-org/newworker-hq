@@ -4,14 +4,26 @@
 
 import { historyLine } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Team } from "../../src/teams.js";
 import { devSettings, TestClock } from "../support/platform.js";
 import { addPerson, asOwner, harness, unique } from "./support.js";
 
 const email = `${unique("founder")}@example.com`;
 let h: ReturnType<typeof harness>;
+/** One made-up team, so a pause has a team to name. */
+const TEAMS = [
+  {
+    key: "ornek-gecmis-ekip",
+    mark: "OG",
+    name: "Örnek Geçmiş ekibi",
+    starts_on: ["hand"],
+    brains: "all",
+    steps: [{ id: "first", worker: unique("ornek-gecmis-ilk") }],
+  } as unknown as Team,
+];
 
 beforeAll(async () => {
-  h = harness(devSettings(email), { clock: new TestClock(Date.now()) });
+  h = harness(devSettings(email), { clock: new TestClock(Date.now()), teams: TEAMS });
   await addPerson(h.data, { email, name: "Örnek Kurucu", role: "founder" });
 });
 afterAll(() => h.end());
@@ -57,17 +69,20 @@ describe("one Geçmiş line for every act", () => {
 
   it("a team paused and resumed in a Brain each write one switch line naming the team", async () => {
     const b = await newBrain();
-    const pause = await post(`/api/brains/${b.slug}/teams/arastirma/pause`, {
+    const pause = await post(`/api/brains/${b.slug}/teams/ornek-gecmis-ekip/pause`, {
       reason: "Örnek: veriler gözden geçiriliyor",
     });
     expect(pause.status, JSON.stringify(pause.json)).toBe(200);
-    expect((await post(`/api/brains/${b.slug}/teams/arastirma/resume`)).status).toBe(200);
+    expect((await post(`/api/brains/${b.slug}/teams/ornek-gecmis-ekip/resume`)).status).toBe(200);
     const lines = await linesOf(b.id);
     expect(lines.map((l) => `${l.kind}:${l.act}:${l.target}`)).toEqual([
-      "switch:team_pause:arastirma",
-      "switch:team_resume:arastirma",
+      "switch:team_pause:ornek-gecmis-ekip",
+      "switch:team_resume:ornek-gecmis-ekip",
     ]);
-    expect(lines[0]?.detail).toEqual({ team: "arastirma", reason: "Örnek: veriler gözden geçiriliyor" });
+    expect(lines[0]?.detail).toEqual({
+      team: "ornek-gecmis-ekip",
+      reason: "Örnek: veriler gözden geçiriliyor",
+    });
   });
 
   it("a section changed and put back each write one setting line with before and after", async () => {

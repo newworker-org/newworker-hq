@@ -4299,7 +4299,19 @@ select pg_temp.same('p638 a session changes no Brain row, writes an audit line o
     $q$with a as (insert into audit (person_id, action, object) values ('00000000-0000-0000-0000-0000000c1001', 'probe.c1', 'x') returning 1) select count(*) from a$q$) || ' ' ||
   coalesce(pg_temp.c1_read('00000000-0000-0000-0000-0000000c1109', '00000000-0000-0000-0000-00000000000c', $q$select public.member_brain()::text$q$), 'none'),
   '0 x: ok 1 none');
-<<<<<<< HEAD
+-- 0053 (A1.3): a team's pause is on the Brain's row, so these walls hold it. Örnek B has a pause to miss.
+update brain set team_pauses = jsonb_build_object('ornek', jsonb_build_object('first', 'parser'))
+ where id = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.same('p639 a person of Örnek A reads no team pause of Örnek B, and pauses or resumes no team, in B or in her own Brain',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$select count(*) from brain where team_pauses <> '{}'::jsonb$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b',
+    $q$select count(*) from brain where id = '00000000-0000-0000-0000-00000000000b'$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update brain set team_pauses = '{}'::jsonb where id = '00000000-0000-0000-0000-00000000000b' returning 1) select count(*) from u$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update brain set team_pauses = '{"ornek": {"first": "parser"}}'::jsonb where id = '00000000-0000-0000-0000-00000000000a' returning 1) select count(*) from u$q$),
+  '0 0 0 0');
 
 -- ---------- 0057: Geçmiş, one line for every act (plan 4, task G.1). Probes p643 to p648; p649 stands after p561. ----------
 -- Inside the savepoint of 0052, so Ayşe's session (Örnek A) still holds. Three lines to read: one of Örnek A, one of
@@ -4398,21 +4410,6 @@ select pg_temp.same('p648 the erase right reads and deletes lines, a Brain''s li
   pg_temp.read_as('hq_maint', '', $q$select count(*)::text from history_line where act = 'probe_gone'$q$) || ' ' ||
   (select count(*) from history_line)::text,
   'x: ok 0 0');
-=======
--- 0053 (A1.3): a team's pause is on the Brain's row, so these walls hold it. Örnek B has a pause to miss.
-update brain set team_pauses = jsonb_build_object('ornek', jsonb_build_object('first', 'parser'))
- where id = '00000000-0000-0000-0000-00000000000b';
-select pg_temp.same('p639 a person of Örnek A reads no team pause of Örnek B, and pauses or resumes no team, in B or in her own Brain',
-  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
-    $q$select count(*) from brain where team_pauses <> '{}'::jsonb$q$) || ' ' ||
-  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b',
-    $q$select count(*) from brain where id = '00000000-0000-0000-0000-00000000000b'$q$) || ' ' ||
-  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
-    $q$with u as (update brain set team_pauses = '{}'::jsonb where id = '00000000-0000-0000-0000-00000000000b' returning 1) select count(*) from u$q$) || ' ' ||
-  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
-    $q$with u as (update brain set team_pauses = '{"ornek": {"first": "parser"}}'::jsonb where id = '00000000-0000-0000-0000-00000000000a' returning 1) select count(*) from u$q$),
-  '0 0 0 0');
->>>>>>> origin/main
 rollback to savepoint probe_c1;
 
 -- ---------- 6x. a team paused in one Brain, since 0053 (A1.3) ----------
