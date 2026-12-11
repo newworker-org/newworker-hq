@@ -195,48 +195,60 @@ export function linkerHandler(config: LinksConfig): Handler {
       });
     };
 
+    const ask = (piece: LinkPiece, target: string) =>
+      askForText(
+        tools,
+        {
+          target,
+          system: [{ type: "text", text: card.instructions, cache_control: { type: "ephemeral" } }],
+          messages: [{ role: "user", content: linkRequest(own, rec.title, piece) }],
+          maxTokens: MAX_TOKENS,
+          effort: config.effort,
+        },
+        { target },
+      );
+    let skipped = 0;
     for (let from = 0; from < pieces.length; from += config.atOnce) {
       const window = pieces
         .map((piece, i) => ({ piece, i }))
         .slice(from, from + config.atOnce)
         .filter(({ i }) => !done.has(targetOf(i)));
       read += Math.min(config.atOnce, pieces.length - from) - window.length;
-      const answers = await Promise.all(
-        window.map(({ piece, i }) =>
-          askForText(
-            tools,
-            {
-              target: targetOf(i),
-              system: [
-                { type: "text", text: card.instructions, cache_control: { type: "ephemeral" } },
-              ],
-              messages: [{ role: "user", content: linkRequest(own, rec.title, piece) }],
-              maxTokens: MAX_TOKENS,
-              effort: config.effort,
-            },
-            { target: targetOf(i) },
-          ),
-        ),
-      );
+      const answers = await Promise.all(window.map(({ piece, i }) => ask(piece, targetOf(i))));
       for (const [n, { piece, i }] of window.entries()) {
         const target = targetOf(i);
-        const got = answers[n];
-        if (!got || !got.ok) {
-          const failure = got && got.why === "refused" ? got.failure : BAD_REPLY;
-          if (failure.passing) waitFor = failure;
-          else lasting = failure;
+        let got = answers[n];
+        // The provider refused or is down: that is no reply to read, and the piece waits for a later run.
+        if (got && !got.ok && got.why === "refused") {
+          if (got.failure.passing) waitFor = got.failure;
+          else lasting = got.failure;
           continue;
         }
-        const parsed = parseLinks(got.text);
-        if (!parsed.ok) {
+        // A reply that cannot be read (empty, cut, or not the one form) is asked once more. Still unreadable: the
+        // piece is skipped and counted, and the start of what came back is kept in the step (data, never an
+        // instruction) so a person can see it. One piece never fails the whole source.
+        let parsed = got?.ok ? parseLinks(got.text) : null;
+        if (!parsed?.ok) {
+          got = await ask(piece, `${target} again`);
+          if (!got.ok && got.why === "refused") {
+            if (got.failure.passing) waitFor = got.failure;
+            else lasting = got.failure;
+            continue;
+          }
+          parsed = got.ok ? parseLinks(got.text) : null;
+        }
+        if (!parsed?.ok) {
+          skipped += 1;
+          read += 1;
+          const why = !got?.ok ? (got?.why ?? "no reply") : parsed ? parsed.why : "no reply";
+          const seen = got?.ok ? got.text.replace(/\s+/g, " ").slice(0, 300) : "";
           await tools.step({
-            verb: "failed",
+            verb: "skipped",
             target,
             kind: "action",
-            state: "failed",
-            error: `not the one form: ${parsed.why}`,
+            state: "skipped",
+            error: `unreadable reply, twice: ${why}${seen ? `; it began: ${seen}` : ""}`,
           });
-          lasting ??= BAD_REPLY;
           continue;
         }
         for (let b = 0; b < parsed.bad; b += 1) plus(refused, "bad_item");
@@ -365,7 +377,7 @@ export function linkerHandler(config: LinksConfig): Handler {
     const why = Object.entries(refused)
       .map(([w, n]) => `${w} ${n}`)
       .join(", ");
-    const handover = `${task.dryRun ? "Dry run: " : ""}links written ${written}, words taught ${taught}, pieces read ${read} of ${pieces.length}${why ? `; refused: ${why}` : ""}`;
+    const handover = `${task.dryRun ? "Dry run: " : ""}links written ${written}, words taught ${taught}, pieces read ${read} of ${pieces.length}${skipped ? `, pieces skipped: ${skipped}` : ""}${why ? `; refused: ${why}` : ""}`;
     // The links are drafts: the Checker checks them as it checks facts.
     const raise: HandlerResult["raise"] =
       written > 0 ? [{ event: "claims.drafted", input: { record_id: recordId } }] : [];

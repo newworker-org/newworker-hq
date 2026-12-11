@@ -1425,6 +1425,26 @@ export function readerTests() {
       const body =
         "Örnek Şirket, Örnek Bulut 7 hizmetini kullanır. Örnek Satış Birimi 79, Örnek Şirket ile aynı binadadır.";
 
+      it("an unreadable reply is asked once more, then its piece is skipped and counted; the source still ends done", async () => {
+        const rec = await newRecord([{ body }]);
+        const before = fake.sent.length;
+        const { id, done } = await link(rec, "Bu parçada bağlantı yok, üzgünüm.", true);
+        expect(done).toMatchObject({ state: "done" });
+        expect(fake.sent.length).toBe(before + 2);
+        const task = await asOwner<{ handover: string }>(
+          "select handover from task where id = $1",
+          [id],
+          true,
+        );
+        expect(task[0]?.handover).toContain("pieces skipped: 1");
+        const steps = await asOwner<{ error: string }>(
+          "select error from run_step where task_id = $1 and error like 'unreadable reply%'",
+          [id],
+        );
+        expect(steps[0]?.error).toContain('it began: "Bu parçada bağlantı yok, üzgünüm."');
+        expect(await links(rec)).toEqual([]);
+      });
+
       it("is off for a Brain config/links.yaml does not name: no call, nothing written", async () => {
         const rec = await newRecord([{ body }]);
         const before = fake.sent.length;
