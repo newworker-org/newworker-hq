@@ -1,0 +1,47 @@
+# House rules: the values of Kurallar that live in no other file (plan 4, thread K; contract list 1 item 17).
+# The access service reads this file with budgets.yaml, packages.yaml and danger.yaml and gives them as plain rules
+# (services/access/src/rules/house.ts). The screen never reads config. Changing a value here changes Kurallar
+# with no code change. A Brain's own difference from a value lives in the database, never here.
+#
+# live: true when the HQ already works this way; false for a rule that is ruled but not yet built (the page says
+# "henüz uygulanmıyor" beside it). Set it to true in the pull request that builds the rule.
+#
+# Sources: designs/3-brain-settings.md "Set per Brain"; designs/4-agent-area.md ruling 4 (the floor of gates);
+# designs/7-upkeep-and-order.md "Set per Brain"; docs/contracts/data.md "Levels".
+
+keep:
+  # A Brain's step logs are removed after this many days (plan 3, U3.3). A Geçmiş line outlives them.
+  step_log_days: { value: 90, live: false }
+  # Weekly copies kept, and how long each copy is kept.
+  copies_weekly: { value: 5, live: false }
+  copy_days: { value: 35, live: false }
+
+# Who sees what. The four levels are fixed in the database (data.md, "Levels"); these are who sits where.
+see:
+  # Every signed-in person of ours reads up to this level. Until levels per person are built, it is 4 for all.
+  ours_level: { value: 4, live: true }
+  # A share link reads only an approved edition, at this level or below.
+  link_level: { value: 2, live: true }
+
+# What always needs a person, in every Brain (ruling 4). A Brain may add gates, never remove these.
+# Each key has one plain sentence in rules/house.ts; an unknown key stops the service at start.
+gates:
+  leaves_house: { live: true }
+  person_fact: { live: false }
+  money_fact: { live: false }
+  open_clash: { live: false }
+  cap_raise: { live: true }
+  new_card_version: { live: false }
+
+upkeep:
+  # Proposals a morning, at most; the rest wait.
+  proposals_a_morning: { value: 20, live: false }
+  # Days with no touch before a Brain goes asleep.
+  asleep_days: { value: 60, live: false }
+  # The night's hour, Istanbul time, as HH:MM.
+  night_hour: { value: "02:00", live: false }
+  # Shelf life of a kind of fact, in months. 0: never goes stale. Until the sector packs, these are the house's.
+  shelf_months:
+    price: { value: 3, live: false }
+    job_holder: { value: 6, live: false }
+    founding_year: { value: 0, live: false }

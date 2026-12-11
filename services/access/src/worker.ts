@@ -7,13 +7,17 @@
 // against the cards of workers/ when pnpm check loaded config (scripts/lib/config.ts); the Worker
 // has no folder to check against, so it checks the shape and the edges only.
 
+import budgetsYaml from "../../../config/budgets.yaml";
+import dangerYaml from "../../../config/danger.yaml";
 import identityYaml from "../../../config/identity.yaml";
 import packagesYaml from "../../../config/packages.yaml";
 import researchYaml from "../../../config/research.yaml";
+import rulesYaml from "../../../config/rules.yaml";
 import teamsYaml from "../../../config/teams.yaml";
 import webSearchYaml from "../../../config/web-search.yaml";
 import { identityConfigFromText } from "./identity/config.js";
 import { monthZoneFromText } from "./model/month-zone-text.js";
+import { houseRulesFromText } from "./rules/house.js";
 import { parseWebSearchConfig } from "./search/config-text.js";
 import { stuckMinutesFromText, teamsFromText } from "./teams.js";
 import { parseResearchConfig } from "./work/research-config-text.js";
@@ -28,4 +32,10 @@ export default accessWorker({
     web: parseWebSearchConfig(webSearchYaml),
   },
   research: parseResearchConfig(researchYaml),
+  houseRules: houseRulesFromText({
+    rules: rulesYaml,
+    budgets: budgetsYaml,
+    packages: packagesYaml,
+    danger: dangerYaml,
+  }),
 });
