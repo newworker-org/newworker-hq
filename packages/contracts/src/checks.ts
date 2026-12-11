@@ -305,6 +305,16 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((kind <> 'own'::text) OR (life = ANY (ARRAY['active'::text, 'paused'::text]))))",
     // 0049. mirrored by brain.person_wait_days: 1 to 90 days
     "CHECK (((person_wait_days >= 1) AND (person_wait_days <= 90)))",
+    // 0051. mirrored by brainIdentity and domain in api.ts: a bare small-letter host, a confirmed identity
+    // whole (else none of it), a legal name with where it was read, only a company Brain
+    "CHECK (((domain ~ '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'::text) AND (domain !~ '^www\\.'::text) AND (length(domain) <= 253)))",
+    "CHECK (\nCASE\n    WHEN (identity_state = 'confirmed'::text) THEN ((domain IS NOT NULL) AND (unit IS NOT NULL) AND (identity_at IS NOT NULL) AND (identity_by IS NOT NULL))\n    ELSE ((domain IS NULL) AND (unit IS NULL) AND (identity_at IS NULL) AND (identity_by IS NULL) AND (legal_name IS NULL) AND (since IS NULL))\nEND)",
+    "CHECK (((identity_state = 'none'::text) OR (kind = 'company'::text)))",
+    "CHECK (((legal_name IS NULL) = (legal_read_at IS NULL)))",
+    "CHECK (((legal_outside IS NULL) OR (legal_name IS NOT NULL)))",
+    "CHECK (((legal_read_at ~ '^https?://'::text) AND (length(legal_read_at) <= 600)))",
+    "CHECK (((length(legal_name) >= 1) AND (length(legal_name) <= 300)))",
+    "CHECK (((length(legal_outside) >= 1) AND (length(legal_outside) <= 253)))",
   ],
   // 0016. mirrored by thingType in tables.ts: every word is filled in
   thing_type: [

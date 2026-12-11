@@ -39,6 +39,7 @@ import { Alive } from "../upload/Alive.js";
 import { STEP_GATE, STEP_LINE, STEPS as UPLOAD_STEPS } from "../upload/steps.js";
 import { webAddress } from "./address.js";
 import { CardRows, type Row } from "./CardRows.js";
+import { type Confirmed, Identity, who } from "./Identity.js";
 import { isOpen, type Round, Rounds, roundStuck } from "./Rounds.js";
 import {
   DEPTH_ORDER,
@@ -170,8 +171,11 @@ export async function startRound(
   return { task: task_id };
 }
 
-/** Where the window stands: picking the job, asking for the round, or the round started. */
-type Phase = "job" | "ask" | "run";
+/**
+ * Where the window stands: picking the job, "Bu mu?" for a new company, asking for the round, or the round
+ * started.
+ */
+type Phase = "job" | "who" | "ask" | "run";
 
 /** A round's state as the flow window draws it. */
 function flowOf(round: Round | undefined): FlowState {
@@ -212,7 +216,11 @@ function Window({
   const [view] = useView(brain?.slug ?? null);
   const ownTeams = useQuery({ ...brainTeamsQuery(brain?.slug ?? ""), enabled: pickJob }).data
     ?.teams;
-  const [phase, setPhase] = useState<Phase>(pickJob ? "job" : "ask");
+  const [phase, setPhase] = useState<Phase>(pickJob ? "job" : brain ? "ask" : "who");
+  // What the person confirmed at "Bu mu?": the new Brain's name and identity (R3.1).
+  const [identity, setIdentity] = useState<Confirmed | null>(null);
+  // The name field again after "Bu mu?", when the name it gave is already a Brain's.
+  const [rename, setRename] = useState(false);
   const [started, setStarted] = useState<Started | null>(null);
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
@@ -375,7 +383,11 @@ function Window({
       const isNew = !brain;
       const madeNow = slug === undefined;
       if (slug === undefined) {
-        const { brain: fresh } = await api.newBrain({ name: typed, kind: "company" });
+        const { brain: fresh } = await api.newBrain({
+          name: typed,
+          kind: "company",
+          ...(identity ? { identity: identity.identity } : {}),
+        });
         made.current = { slug: fresh.slug, name: fresh.name };
         setMadeName(made.current);
         slug = fresh.slug;
@@ -403,6 +415,8 @@ function Window({
     } catch (error) {
       const code = failureCode(error);
       if (step === "brain" && code === "slug_taken") {
+        // Two companies may share a name: the name comes back to be changed, the identity stays.
+        setRename(true);
         setWrong({ rows: new Map(), name: words.taken });
         focusWrong.current = true;
       } else {
@@ -433,7 +447,8 @@ function Window({
   };
 
   const plain = !noCap && !nothingFits && !running;
-  const off = pickJob ? 1 : 0;
+  // Steps before the request: the job (İş ver), and "Bu mu?" for a new company.
+  const off = (pickJob ? 1 : 0) + (brain ? 0 : 1);
   const flow: FlowState = phase === "run" ? flowOf(round) : "step";
   const ended = flow === "result" || flow === "failed";
   const shown: Depth = phase === "run" && ranAt ? ranAt : depth;
@@ -468,9 +483,19 @@ function Window({
   ];
 
   const steps = [
-    ...(off
+    ...(pickJob
       ? [{ name: say.stepJob, chose: phase === "job" ? undefined : `${say.team} · ${say.job}` }]
       : []),
+    ...(brain
+      ? []
+      : [
+          {
+            name: who.step,
+            chose: identity
+              ? who.chose(identity.identity.domain, identity.identity.unit)
+              : undefined,
+          },
+        ]),
     // While the job is being chosen only step 1 shows: the rest are the chosen job's own steps.
     ...(phase === "job"
       ? []
@@ -557,6 +582,33 @@ function Window({
       </JobPick>
     );
 
+  // A Brain that already has the site opens; nothing is made.
+  const openBrain = (slug: string) => {
+    if (onOpen) onOpen(slug);
+    else {
+      onClose(null);
+      void navigate({ to: "/brains/$slug", params: { slug } });
+    }
+  };
+
+  if (phase === "who")
+    return (
+      <Identity
+        common={common}
+        at={0}
+        onConfirm={(done) => {
+          setIdentity(done);
+          setName(done.name);
+          touched.current = true;
+          setAddress(`https://${done.identity.domain}`);
+          setPhase("ask");
+        }}
+        onOpen={openBrain}
+      >
+        {label}
+      </Identity>
+    );
+
   if (phase === "run" && started)
     return (
       <Flow
@@ -620,7 +672,10 @@ function Window({
       }
       actions={
         <>
-          {off > 0 && <Button label={say.back} icon="back" onPress={() => setPhase("job")} />}
+          {pickJob && <Button label={say.back} icon="back" onPress={() => setPhase("job")} />}
+          {!brain && !madeName && (
+            <Button label={say.back} icon="back" onPress={() => setPhase("who")} />
+          )}
           {plain && (
             <Button
               kind="main"
@@ -652,7 +707,7 @@ function Window({
           </div>
         ) : (
           <>
-            {!target && (
+            {!target && (!identity || rename) && (
               <div className={field}>
                 <label htmlFor={`${id}name`} className="lbl text-grey-6">
                   {words.name}
@@ -679,33 +734,35 @@ function Window({
               </div>
             )}
 
-            <div className={field}>
-              <label htmlFor={`${id}address`} className="lbl text-grey-6">
-                {words.address}
-              </label>
-              <input
-                ref={addressBox}
-                id={`${id}address`}
-                value={address}
-                maxLength={300}
-                inputMode="url"
-                spellCheck={false}
-                placeholder={words.addressHint}
-                aria-invalid={wrong.address !== undefined}
-                aria-describedby={wrong.address === undefined ? undefined : `${id}addressline`}
-                className={input}
-                onChange={(e) => {
-                  touched.current = true;
-                  setAddress(e.target.value);
-                  if (wrong.address) setWrong({ ...wrong, address: undefined });
-                }}
-              />
-              {wrong.address !== undefined && (
-                <p id={`${id}addressline`} role="alert">
-                  {wrong.address}
-                </p>
-              )}
-            </div>
+            {!identity && (
+              <div className={field}>
+                <label htmlFor={`${id}address`} className="lbl text-grey-6">
+                  {words.address}
+                </label>
+                <input
+                  ref={addressBox}
+                  id={`${id}address`}
+                  value={address}
+                  maxLength={300}
+                  inputMode="url"
+                  spellCheck={false}
+                  placeholder={words.addressHint}
+                  aria-invalid={wrong.address !== undefined}
+                  aria-describedby={wrong.address === undefined ? undefined : `${id}addressline`}
+                  className={input}
+                  onChange={(e) => {
+                    touched.current = true;
+                    setAddress(e.target.value);
+                    if (wrong.address) setWrong({ ...wrong, address: undefined });
+                  }}
+                />
+                {wrong.address !== undefined && (
+                  <p id={`${id}addressline`} role="alert">
+                    {wrong.address}
+                  </p>
+                )}
+              </div>
+            )}
 
             <fieldset className="border-b border-grey-2">
               {/* Floated, so the legend stands as the other fields' labels do, in the field's padding. */}

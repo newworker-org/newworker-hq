@@ -24,6 +24,8 @@ import {
   filesReply,
   gradesQuery,
   gradesReply,
+  identityBody,
+  identityReply,
   isClosedLife,
   LIVE_CURSOR,
   liveReply,
@@ -85,6 +87,8 @@ import { trustedDate } from "../data/records.js";
 import { TASK_FILTERS, taskLines } from "../data/teams.js";
 import { withTurnRetry } from "../data/turn-retry.js";
 import { settledOf, viewOf } from "../data/uploads.js";
+import { identify } from "../identity/door.js";
+import { identitySearch } from "../identity/search.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import { usdToAtto } from "../model/price.js";
 import { underNeverLoadNames } from "../never-load.js";
@@ -246,7 +250,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     const body: unknown = await c.req.json().catch(() => undefined);
     const asked = newBrain.safeParse(body);
     if (!asked.success) return c.json({ error: "bad_request" }, 400);
-    const { name, kind, sector } = asked.data;
+    const { name, kind, sector, identity } = asked.data;
     const slug = slugFromName(name);
     if (!slugShape.safeParse(slug).success) return c.json({ error: "bad_request" }, 400);
     const state: BrainState = asked.data.state ?? (kind === "sector" ? "sector" : "target");
@@ -257,9 +261,50 @@ export function apiRoutes(platform: Platform, data: Data) {
       state,
       sector: sector ?? null,
       madeBy: c.get("person").id,
+      ...(identity ? { identity } : {}),
     });
     if (made === "slug_taken") return c.json({ error: "slug_taken" }, 409);
+    // 0051: the domain is a Brain's identity, and another Brain has it: that one is named.
+    if ("domain_taken" in made)
+      return c.json({ error: "domain_taken", brain: made.domain_taken }, 409);
     return c.json(newBrainReply.parse({ brain: made }), 201);
+  });
+
+  // "Bu mu?" (task R3.1): reads the site given, makes at most one priced web search, calls no model.
+  api.post("/identity", small, async (c) => {
+    const body: unknown = await c.req.json().catch(() => undefined);
+    const asked = identityBody.safeParse(body);
+    if (!asked.success) return c.json({ error: "bad_request" }, 400);
+    const door = platform.identity;
+    if (!door) return c.json({ error: "identity_down" }, 503);
+    const person = c.get("person");
+    const search = door.search
+      ? identitySearch(
+          {
+            data,
+            web: door.search.web,
+            serperKey: door.search.serperKey,
+            capUsd: door.config.searchCapUsd,
+            clock: platform.clock,
+            log: platform.log,
+            ...(door.fetch ? { fetch: door.fetch } : {}),
+          },
+          person.id,
+        )
+      : null;
+    const reply = await identify(asked.data, {
+      config: door.config,
+      fetch: door.fetch ?? ((url, init) => fetch(url, init)),
+      search,
+      brainOfDomain: (domain) => data.brainOfDomain(domain),
+      today: platform.clock.now().toISOString().slice(0, 10),
+    });
+    return c.json(
+      identityReply.parse({
+        ...reply,
+        search_usd: seesMoney(person.role) ? reply.search_usd : null,
+      }),
+    );
   });
 
   // The steps since the cursor, and the range behind it again when a step was saved late there
