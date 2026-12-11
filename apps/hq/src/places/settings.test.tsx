@@ -125,7 +125,9 @@ describe("Ayarlar", () => {
     await user.type(name, "Örnek Kimlik");
     await user.click(screen.getByRole("button", { name: "Kaydet" }));
     await waitFor(() => expect(rows()[0]).toContain("Örnek Kimlik"));
-    expect(calls.find((c) => c.call.startsWith("PATCH"))?.body).toEqual({ name: "Örnek Kimlik" });
+    const patches = calls.filter((c) => c.call.startsWith("PATCH"));
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.body).toEqual({ name: "Örnek Kimlik" });
     expect(rows()[0]).toContain("Değişti");
     await user.click(screen.getByRole("button", { name: "Geri al: Kimlik" }));
     await waitFor(() => expect(rows()[0]).not.toContain("Değişti"));
@@ -146,6 +148,45 @@ describe("Ayarlar", () => {
     await user.click(screen.getByRole("button", { name: "Kaydet" }));
     expect((await screen.findByRole("alert")).textContent).toContain("arşivden çıkarın");
     expect((name as HTMLInputElement).value).toBe("Kimlik 2");
+  });
+
+  it("an archived Brain says why nothing can be changed, and draws no field", async () => {
+    const { user } = open(`/brains/${SLUG}/settings`, {
+      ...replies(),
+      [`GET /api/brains/${SLUG}`]: [
+        200,
+        { ...sample.brain, brain: { ...customer, life: "archived" } },
+      ],
+    });
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    expect(screen.getByText(/Bu Beyin kapalı/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^BPazar/ }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("a saved row stays where it is while the page is open; Geri al gives the focus back to the row", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      replies(plain, {
+        [`PATCH /api/brains/${SLUG}/sections/N`]: [
+          200,
+          { sections_version: 1, section: line(3, { name: "Örnek Ağ" }) },
+        ],
+        [`POST /api/brains/${SLUG}/sections/N/reset`]: [
+          200,
+          { sections_version: 1, section: line(3) },
+        ],
+      }),
+    );
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    await user.click(screen.getByRole("button", { name: /^NAğ/ }));
+    const name = screen.getByRole("textbox", { name: "Ad" });
+    await user.clear(name);
+    await user.type(name, "Örnek Ağ{Enter}");
+    await waitFor(() => expect(rows()[3]).toContain("Örnek Ağ"));
+    await user.click(screen.getByRole("button", { name: "Geri al: Ağ" }));
+    await waitFor(() => expect(rows()[3]).not.toContain("Değişti"));
+    expect(document.activeElement?.textContent).toContain("Ağ");
   });
 
   it("a section that is ours only keeps its grey: no colour to pick", async () => {
