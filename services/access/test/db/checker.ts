@@ -128,6 +128,7 @@ export function checkerTests() {
       quotes: string[],
       by = reader,
       bodies: string[] = [],
+      more: { aboutId?: string | null; trueFrom?: string | null }[] = [],
     ) {
       const t = (
         await asOwner<{ id: string }>(
@@ -143,10 +144,12 @@ export function checkerTests() {
           kind: "fact" as const,
           section: "B",
           short: `Örnek ${i}`,
-          body: bodies[i] ?? `Örnek ifade ${i}`,
+          // A statement of its own per record: the same statement and quote in two records is a twin (R1.3).
+          body: bodies[i] ?? `Örnek ifade ${i} (${src.rec})`,
           recordId: src.rec,
           passageId: src.passage,
           quote: q,
+          ...(more[i] ?? {}),
         })),
         {
           taskId: t,
@@ -480,6 +483,201 @@ export function checkerTests() {
       });
     });
 
+    describe("twins merged before the check (R1.3)", () => {
+      /** The facts the model was asked about, over every call sent since `from`. */
+      const askedIds = (from = 0) =>
+        fake.sent.slice(from).flatMap((r) => {
+          const text = JSON.stringify(r.messages);
+          const m = /<data>\\n(.*)\\n<\/data>/.exec(text);
+          if (!m) return [];
+          const data = JSON.parse(JSON.parse(`"${m[1]}"`)) as { facts: { id: string }[] };
+          return data.facts.map((f) => f.id);
+        });
+
+      const lines = (n: number, tag: string) =>
+        Array.from({ length: n }, (_, i) => `Örnek satır ${tag} ${i}: Örnek Yapı ${i} şube açtı.`);
+
+      it("16 twins reach the model as 16 fewer facts: 8 repeats retired, 8 twins of held facts held by code", async () => {
+        const name = await newChecker();
+        const brain = (
+          await asOwner<{ id: string }>(
+            "insert into brain (kind, slug, name) values ('company', $1, 'Örnek Yapı A.Ş.') returning id",
+            [unique("ornek-twins")],
+          )
+        )[0]?.id as string;
+        const thing = async (kind: string, n: string) =>
+          (
+            await asOwner<{ id: string }>(
+              "insert into thing (brain_id, kind, name, section_code) values ($1, $2, $3, 'B') returning id",
+              [brain, kind, n],
+              true,
+            )
+          )[0]?.id as string;
+        const own = await thing("company", "Örnek Yapı A.Ş.");
+        const ownUpper = await thing("org", "ÖRNEK YAPI A.Ş.");
+
+        // The first source: 8 facts, held by the model.
+        const firstLines = lines(8, "A");
+        const first = await newRecord(brain, firstLines.join("\n"));
+        const bodies = firstLines.map((_, i) => `Örnek Yapı ${i} şube açtı.`);
+        const held = await draft(
+          brain,
+          first,
+          firstLines,
+          reader,
+          bodies,
+          firstLines.map(() => ({ aboutId: own, trueFrom: "2023-01-01" })),
+        );
+        says(held.map((id) => ({ id, verdict: "holds" })));
+        await tick(deps(name), await newCheck(name, brain, first.rec));
+        expect(askedIds()).toHaveLength(8);
+
+        // The second source: the same 8 lines word for word (twins of held facts, their thing in capitals), 8 facts of
+        // its own, and 8 repeats of those in the same source: 24 drafts, 16 twins.
+        const ownLines = lines(8, "B");
+        const second = await newRecord(brain, [...firstLines, ...ownLines].join("\n"));
+        const sent = fake.sent.length;
+        const twins = await draft(
+          brain,
+          second,
+          firstLines,
+          reader,
+          bodies,
+          firstLines.map(() => ({ aboutId: ownUpper, trueFrom: "2023-01-01" })),
+        );
+        const ownBodies = ownLines.map((_, i) => `Örnek Yapı B${i} şube açtı.`);
+        const kept = await draft(
+          brain,
+          second,
+          ownLines,
+          reader,
+          ownBodies,
+          ownLines.map(() => ({ aboutId: own })),
+        );
+        const repeats = await draft(
+          brain,
+          second,
+          ownLines,
+          reader,
+          ownBodies.map((b) => b.toLocaleUpperCase("tr")),
+          ownLines.map(() => ({ aboutId: ownUpper })),
+        );
+        says([...twins, ...kept, ...repeats].map((id) => ({ id, verdict: "holds" })));
+        const id = await newCheck(name, brain, second.rec);
+        const ran = await tick(deps(name), id);
+        expect(ran).toMatchObject({ state: "done" });
+
+        const asked = askedIds(sent);
+        expect(asked).toHaveLength(24 - 16);
+        expect(new Set(asked)).toEqual(new Set(kept));
+        for (const [i, r] of repeats.entries()) {
+          expect(await claim(r)).toMatchObject({
+            state: "rejected",
+            check_verdict: null,
+            trust: "draft",
+            retired_reason: expect.stringContaining(kept[i] as string),
+          });
+        }
+        for (const t of twins) {
+          expect(await claim(t)).toMatchObject({ trust: "checked", check_verdict: "holds" });
+        }
+        expect((await stepsOf(id)).some((s) => s.verb === "twins_folded" && s.state === "ok")).toBe(
+          true,
+        );
+      });
+
+      it("a twin in another source with a quote of its own is a second reading: it goes to the model", async () => {
+        const name = await newChecker();
+        const a = await newRecord(brainA, "Örnek Ortak 2022'de 3 depo açtı.");
+        const b = await newRecord(brainA, "Kendi sözleriyle: Örnek Ortak üç depo açmış.");
+        const body = `Örnek Ortak 3 depo açtı (${a.rec}).`;
+        const [x] = await draft(brainA, a, ["Örnek Ortak 2022'de 3 depo açtı."], reader, [body]);
+        says([{ id: x, verdict: "holds" }]);
+        await tick(deps(name), await newCheck(name, brainA, a.rec));
+        const sent = fake.sent.length;
+        const [y] = await draft(brainA, b, ["Örnek Ortak üç depo açmış."], reader, [body]);
+        says([{ id: y, verdict: "holds" }]);
+        await tick(deps(name), await newCheck(name, brainA, b.rec));
+        expect(askedIds(sent)).toEqual([y]);
+      });
+
+      it("a fact about a part moves off the company's own name, before the check; a dry run moves nothing", async () => {
+        const name = await newChecker();
+        const brain = (
+          await asOwner<{ id: string }>(
+            "insert into brain (kind, slug, name) values ('company', $1, 'Örnek Yapı A.Ş.') returning id",
+            [unique("ornek-part")],
+          )
+        )[0]?.id as string;
+        const thing = async (kind: string, n: string) =>
+          (
+            await asOwner<{ id: string }>(
+              "insert into thing (brain_id, kind, name, section_code) values ($1, $2, $3, 'B') returning id",
+              [brain, kind, n],
+              true,
+            )
+          )[0]?.id as string;
+        const own = await thing("company", "Örnek Yapı A.Ş.");
+        const part = await thing("company", "Örnek Yapı Enerji A.Ş.");
+        await thing("place", "Ankara");
+        const text = [
+          "Örnek Yapı'nın enerji kolu 2023'te 40 MW kurdu.",
+          "Örnek Yapı Ankara'da ofis açtı.",
+        ].join("\n");
+        const about = async (c: string) =>
+          (
+            await asOwner<{ about_id: string | null }>(
+              "select about_id::text from claim where id = $1",
+              [c],
+              true,
+            )
+          )[0]?.about_id;
+
+        const dry = await newRecord(brain, text);
+        const [d1] = await draft(
+          brain,
+          dry,
+          ["Örnek Yapı'nın enerji kolu 2023'te 40 MW kurdu."],
+          reader,
+          ["Örnek Yapı Enerji 2023'te 40 MW kurdu."],
+          [{ aboutId: own }],
+        );
+        says([{ id: d1, verdict: "holds" }]);
+        const dryId = await newCheck(name, brain, dry.rec, true);
+        await tick(deps(name), dryId);
+        expect(await about(d1 as string)).toBe(own);
+        expect(
+          (await stepsOf(dryId)).some((s) => s.verb === "twins_folded" && s.state === "skipped"),
+        ).toBe(true);
+
+        const src = await newRecord(brain, text);
+        const [m, stay, none] = await draft(
+          brain,
+          src,
+          [
+            "Örnek Yapı'nın enerji kolu 2023'te 40 MW kurdu.",
+            "Örnek Yapı Ankara'da ofis açtı.",
+            "Örnek Yapı Ankara'da ofis açtı.",
+          ],
+          reader,
+          [
+            "Şirketin enerji kolu 2023'te 40 MW kurdu.",
+            "Örnek Yapı Ankara'da ofis açtı.",
+            "Ankara'da bir ofis var.",
+          ],
+          [{ aboutId: own }, { aboutId: own }, { aboutId: null }],
+        );
+        says([m, stay, none].map((id) => ({ id, verdict: "holds" })));
+        const sent = fake.sent.length;
+        await tick(deps(name), await newCheck(name, brain, src.rec));
+        expect(await about(m as string)).toBe(part);
+        expect(await about(stay as string)).toBe(own);
+        expect(await about(none as string)).toBeNull();
+        const facts = JSON.stringify(fake.sent.slice(sent).map((r) => r.messages));
+        expect(facts).toContain("Örnek Yapı Enerji A.Ş.");
+      });
+    });
+
     it("a second run checks nothing twice", async () => {
       const name = await newChecker();
       const src = await newRecord(brainA);
@@ -520,9 +718,14 @@ export function checkerTests() {
     it("a quote that is not in its passage is broken by code, with no model call; one call per Reader batch", async () => {
       const name = await newChecker();
       const src = await newRecord(brainA);
-      const [gone] = await draft(brainA, src, ["Bu cümle belgede hiç yok."]);
-      const [x] = await draft(brainA, src, ["Örnek Ortak sözleşmeyi imzalamadı."]);
-      const [y] = await draft(brainA, src, ["| Örnek Proje | 40 |"]);
+      // Three statements of their own: one statement written three times would be repeats (R1.3).
+      const [gone] = await draft(brainA, src, ["Bu cümle belgede hiç yok."], reader, [
+        "Örnek yok.",
+      ]);
+      const [x] = await draft(brainA, src, ["Örnek Ortak sözleşmeyi imzalamadı."], reader, [
+        "Örnek Ortak imzalamadı.",
+      ]);
+      const [y] = await draft(brainA, src, ["| Örnek Proje | 40 |"], reader, ["Örnek Proje 40."]);
       says([{ id: x, verdict: "holds" }]);
       await tick(deps(name), await newCheck(name, brainA, src.rec));
       expect(await claim(gone as string)).toMatchObject({

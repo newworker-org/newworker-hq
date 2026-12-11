@@ -70,7 +70,16 @@ import {
 } from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
 import * as changeSets from "./changes.js";
-import { checkSummary, draftsOf, queueCheck, writeVerdicts } from "./checks.js";
+import {
+  checkedElsewhere,
+  checkSummary,
+  companyThings,
+  draftsOf,
+  moveToParts,
+  queueCheck,
+  retireRepeats,
+  writeVerdicts,
+} from "./checks.js";
 import * as claimActs from "./claim-acts.js";
 import { claimRests } from "./claim-rests.js";
 import {
@@ -321,7 +330,14 @@ export type { AnswerFilter, MarkInput, PickResult, Viewer } from "./ask.js";
 export type { BatchEnd, BatchRow, BatchStep } from "./batch.js";
 export type { BrainPage } from "./brains.js";
 export type { CardSync } from "./cards.js";
-export type { CheckSummary, DraftRow, DraftView, Verdict, VerdictResult } from "./checks.js";
+export type {
+  CheckedFact,
+  CheckSummary,
+  DraftRow,
+  DraftView,
+  Verdict,
+  VerdictResult,
+} from "./checks.js";
 export type { Funded, FundRound } from "./follow-ups.js";
 export type { PassageRow, WorkerClaim } from "./knowledge.js";
 export type { LiveRow } from "./live.js";
@@ -1651,6 +1667,38 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     // ---------- the Checker (src/data/checks.ts) ----------
     draftsOf: (brainId: string, recordId: string) =>
       work(pool, (tx) => draftsOf(tx, brainId, recordId)),
+    /** Task R1.3: facts held in other records, for the twin finder. Reads only. */
+    checkedElsewhere: (brainId: string, recordId: string, names: string[], noThing: boolean) =>
+      work(pool, (tx) => checkedElsewhere(tx, brainId, recordId, names, noThing)),
+    /** Task R1.3: the Brain's name and the things that may be parts of it. Reads only. */
+    companyThings: (brainId: string) => work(pool, (tx) => companyThings(tx, brainId)),
+    /** Task R1.3: repeats retired and drafts moved to a part, before the check, with the step that says so. */
+    foldTwins: (
+      brainId: string,
+      by: { taskId: string; attempts: number },
+      input: {
+        repeats: Parameters<typeof retireRepeats>[2];
+        moves: Parameters<typeof moveToParts>[2];
+      },
+      step: NewStep,
+    ) =>
+      work(pool, async (tx) => {
+        if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
+          throw new Error("the task is no longer this runner's: no twin was folded");
+        }
+        const moved = await moveToParts(tx, brainId, input.moves);
+        const retired = await retireRepeats(tx, brainId, input.repeats);
+        await writeStep(tx, {
+          ...step,
+          claims: 0,
+          message: { moved, retired },
+          error:
+            moved.length < input.moves.length || retired.length < input.repeats.length
+              ? `${input.moves.length - moved.length} move(s) and ${input.repeats.length - retired.length} repeat(s) were not written: the fact changed meanwhile`
+              : null,
+        });
+        return { moved, retired };
+      }),
     /** The verdicts and the step that says so. Each verdict is its own savepoint. */
     writeVerdicts: (
       brainId: string,

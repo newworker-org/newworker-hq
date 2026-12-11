@@ -9,9 +9,11 @@
 import { z } from "zod";
 import type { DraftRow, DraftView, Verdict } from "../data/checks.js";
 import { BAD_REPLY, type CallFailure } from "./fail.js";
+import { namePacked } from "./name-fold.js";
 import { findAll } from "./quote.js";
 import { askForText } from "./reply.js";
-import type { Handler } from "./run.js";
+import type { Handler, Tools } from "./run.js";
+import { findTwins, onCompany, partNamed, partsOf } from "./twins.js";
 
 /** Characters of the source kept on each side of the quote. Two sides: about 600 in all (call). */
 export const SIDE_CHARS = 300;
@@ -250,18 +252,90 @@ export function parseAnswer(text: string, asked: Set<string>): Parsed | null {
   return out;
 }
 
+export type Folded = {
+  /** The drafts left for the check, with a moved draft's new thing. */
+  drafts: DraftRow[];
+  /** Twins of a fact held in another source with the same quote: they hold by code. */
+  held: Verdict[];
+  moved: number;
+  retired: number;
+};
+
+/**
+ * Task R1.3, before the model, by code. First a draft on the company's own name whose statement names exactly one
+ * part of it moves to that part. Then the twins (twins.ts): a repeat in this source is retired and names the fact
+ * kept; a twin of a fact held in another source with the same quote holds by code. Neither goes to the model. A dry
+ * run writes nothing: no move, no repeat retired, no verdict.
+ */
+export async function foldBeforeCheck(
+  tools: Tools,
+  recordId: string,
+  drafts: DraftRow[],
+): Promise<Folded> {
+  if (drafts.length === 0) return { drafts, held: [], moved: 0, retired: 0 };
+  // (b) A part of the company never lands on the company's own name.
+  const { company, things } = await tools.brain.companyThings();
+  const parts = company === null ? [] : partsOf(company, things);
+  const moves: { claimId: string; from: string | null; to: string; name: string }[] = [];
+  if (company !== null && parts.length > 0) {
+    for (const d of drafts) {
+      if (d.kind === "relation" || !onCompany(d.thing, company)) continue;
+      const part = partNamed(d.body, parts);
+      if (part && part.id !== d.about_id) {
+        moves.push({ claimId: d.id, from: d.about_id, to: part.id, name: part.name });
+      }
+    }
+  }
+  // (a) Twins, on the things after the moves (a moved draft is compared under its part's name).
+  const willMove = new Map(moves.map((m) => [m.claimId, m]));
+  const after = drafts.map((d) => {
+    const m = willMove.get(d.id);
+    return m ? { ...d, thing: m.name, about_id: m.to } : d;
+  });
+  const names = [...new Set(after.flatMap((d) => (d.thing === null ? [] : [namePacked(d.thing)])))];
+  const checked = await tools.brain.checkedElsewhere(
+    recordId,
+    names.filter((n) => n !== ""),
+    after.some((d) => d.thing === null),
+  );
+  const twins = findTwins(after, checked);
+  const done = await tools.brain.foldTwins({
+    repeats: twins.repeats,
+    moves: moves.map(({ claimId, from, to }) => ({ claimId, from, to })),
+  });
+  const moved = new Set(done.moved);
+  const retired = new Set(done.retired);
+  // A draft whose move was not written stays as read; a repeat not retired goes to the model.
+  const left = after
+    .filter((d) => !retired.has(d.id))
+    .map((d) => {
+      if (!willMove.has(d.id) || moved.has(d.id)) return d;
+      return drafts.find((x) => x.id === d.id) as DraftRow;
+    });
+  // A twin whose move was not written was keyed under the part: it is not held by code.
+  const held = twins.held
+    .filter((h) => !willMove.has(h.id) || moved.has(h.id))
+    .map((h) => ({ claimId: h.id, verdict: "holds" as const, reason: "" }));
+  return { drafts: left, held, moved: moved.size, retired: retired.size };
+}
+
 export const checker: Handler = async (task, card, tools) => {
   const recordId = task.input.record_id;
   if (typeof recordId !== "string" || !UUID.test(recordId)) {
     throw new Error("the task names no record (input.record_id)");
   }
-  const view = await tools.brain.drafts(recordId);
+  const read = await tools.brain.drafts(recordId);
   const tally = { holds: 0, broken: 0, notSure: 0, refused: 0, ignored: 0, left: 0 };
   /** Task R2: why facts were left unchecked by a call that failed for good. */
   let lasting: CallFailure | null = null;
 
   // One call per writing task: the Reader runs one task per record, so in practice this is one
   // call per MAX_PER_CALL facts of the record. The claims of one task go together.
+  // Task R1.3: twins and parts, by code, before the model.
+  const folded = await foldBeforeCheck(tools, recordId, read.drafts);
+  const heldIds = new Set(folded.held.map((v) => v.claimId));
+  const view: DraftView = { ...read, drafts: folded.drafts.filter((d) => !heldIds.has(d.id)) };
+
   const batches = new Map<string, DraftRow[]>();
   for (const d of view.drafts) batches.set(d.task_id, [...(batches.get(d.task_id) ?? []), d]);
 
@@ -286,6 +360,8 @@ export const checker: Handler = async (task, card, tools) => {
       }
     }
   };
+
+  await write(folded.held);
 
   for (const rows of batches.values()) {
     for (let from = 0; from < rows.length; from += MAX_PER_CALL) {
@@ -382,6 +458,9 @@ export const checker: Handler = async (task, card, tools) => {
       `Checked a record: ${tally.holds} hold, ${tally.broken} broken, ${tally.notSure} not sure, ` +
       `${tally.refused} refused by the database, ${tally.ignored} ignored answers, ` +
       `${tally.left} left unchecked.` +
+      (folded.retired + folded.held.length + folded.moved > 0
+        ? ` Before the model: ${folded.retired} repeats retired, ${folded.held.length} twins held by code, ${folded.moved} moved to a part.`
+        : "") +
       (ended ? ` End dates: ${ended.applied} of ${ended.noted} written.` : ""),
     raise: [{ event: "claims.checked", input: { record_id: recordId } }],
     // Task R2: facts left unchecked by a call that failed for good: the run is failed with its reason, never done.
