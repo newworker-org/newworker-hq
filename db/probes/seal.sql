@@ -27,7 +27,7 @@
 -- 0056's, and 665 with the erase, after p561.
 -- Probes 675 to 688 came with migration 0063 (the customer's door) inside 0052's savepoint, after 0057's.
 -- Probes 693 to 697 came with migration 0064 (a Brain's copies) inside 0052's savepoint, after 0063's.
--- Probes 698 to 701 came with migration 0070 (nothing unchecked on a card, a report or a deck) before part 7.
+-- Probes 701 to 704 came with migration 0070 (nothing unchecked on a card, a report or a deck) before part 7.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -5018,7 +5018,35 @@ select pg_temp.same('p678 a number is one per Brain and never changes, nor does 
   'x: ok x: ok 1 1');
 rollback to savepoint probe_report_number;
 
--- ---------- 0070 (R4.1): nothing unchecked reaches a card, a report or a deck. Probes p698 to p701. ----------
+-- ---------- 0065: when a report's PDF was kept (plan 4, task P.3). Probes p698 to p700. ----------
+savepoint probe_report_printed;
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into report (id, brain_id, scope, scope_key, edition, room, body, sensitivity, written_by) values
+  ('00000000-0000-0000-0000-0000000065a1', '00000000-0000-0000-0000-00000000000a', 'brain', '', 71, false, '{}', 1, 'reporter'),
+  ('00000000-0000-0000-0000-0000000065a2', '00000000-0000-0000-0000-00000000000a', 'brain', '', 72, false, '{}', 1, 'reporter'),
+  ('00000000-0000-0000-0000-0000000065a3', '00000000-0000-0000-0000-00000000000a', 'group', 'B', 71, false, '{}', 1, 'reporter');
+update report set frozen = true where id in ('00000000-0000-0000-0000-0000000065a1', '00000000-0000-0000-0000-0000000065a3');
+select pg_temp.same('p698 a report is never written already printed; it starts not printed',
+  pg_temp.must_fail('x', '23514', current_user, '',
+    $q$insert into report (brain_id, scope, edition, body, sensitivity, written_by, printed_at) values ('00000000-0000-0000-0000-00000000000a', 'brain', 73, '{}', 1, 'reporter', now())$q$) || ' ' ||
+  (select count(*)::text from report where id::text like '%65a_' and printed_at is null),
+  'x: ok 3');
+select pg_temp.same('p699 the data module marks a frozen whole-Brain report printed, once',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a1' returning 1) select count(*)::text from u$q$),
+  '1');
+-- peek undoes its own write: mark 65a1 for real, so p700 tries to change a set mark.
+update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a1';
+select pg_temp.same('p700 printed_at never changes once set, is never cleared, and is never set on a report not frozen or not of the whole Brain, even by the owner',
+  pg_temp.all_fail('x', '23514', current_user, '',
+    array[$q$update report set printed_at = now() + interval '1 day' where id = '00000000-0000-0000-0000-0000000065a1'$q$,
+          $q$update report set printed_at = null where id = '00000000-0000-0000-0000-0000000065a1'$q$,
+          $q$update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a2'$q$,
+          $q$update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a3'$q$]),
+  'x: ok');
+rollback to savepoint probe_report_printed;
+-- ---------- 0070 (R4.1): nothing unchecked reaches a card, a report or a deck. Probes p701 to p704. ----------
 -- A worker's page fact with trust 'draft' and no verdict is "denetlenmedi". One such fact, one person's own fact (not the
 -- second reader's to check), a report and a deck, in Brain A, as the owner.
 savepoint probe_checked_shown;
@@ -5033,7 +5061,7 @@ insert into report (id, brain_id, scope, scope_key, edition, room, body, sensiti
 insert into output (id, brain_id, kind, title, sensitivity) values
   ('00000000-0000-0000-0000-0000000070b2', '00000000-0000-0000-0000-00000000000a', 'deck', 'Örnek deck 0070', 1);
 select set_config('hq.all_brains', 'off', true) as _;
-select pg_temp.same('p698 a report cannot link a worker''s page fact the second reader has not passed, cited or only seen; a person''s own fact and a checked one it can',
+select pg_temp.same('p701 a report cannot link a worker''s page fact the second reader has not passed, cited or only seen; a person''s own fact and a checked one it can',
   pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
     $q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b1', current_brain(), '00000000-0000-0000-0000-0000000070a1', true)$q$,
     $q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b1', current_brain(), '00000000-0000-0000-0000-0000000070a1', false)$q$]) || ' ' ||
@@ -5042,13 +5070,13 @@ select pg_temp.same('p698 a report cannot link a worker''s page fact the second 
   pg_temp.must_fail('x', '23514', current_user, '',
     $q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b1', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000070a1', true)$q$),
   'x: ok x: ok x: ok');
-select pg_temp.same('p699 a deck cannot link a worker''s page fact the second reader has not passed; a checked one it can',
+select pg_temp.same('p702 a deck cannot link a worker''s page fact the second reader has not passed; a checked one it can',
   pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into output_claim (output_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b2', current_brain(), '00000000-0000-0000-0000-0000000070a1', true)$q$) || ' ' ||
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into output_claim (output_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b2', current_brain(), '00000000-0000-0000-0000-0000000000c1', true)$q$),
   'x: ok x: ok');
-select pg_temp.same('p700 a company card cannot add an unchecked fact, a fact of another Brain or a word that is no id, to a field or to the voice; a checked fact it can',
+select pg_temp.same('p703 a company card cannot add an unchecked fact, a fact of another Brain or a word that is no id, to a field or to the voice; a checked fact it can',
   pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
     $q$update brain set card = '{"groups":[{"key":"who","fields":[{"label":"x","value":"x","state":null,"claims":["00000000-0000-0000-0000-0000000070a1"]}]}]}' where id = '00000000-0000-0000-0000-00000000000a'$q$,
     $q$update brain set card = '{"groups":[],"voice":{"label":"x","value":"x","state":null,"claims":["00000000-0000-0000-0000-0000000070a1"]}}' where id = '00000000-0000-0000-0000-00000000000a'$q$,
@@ -5062,7 +5090,7 @@ select set_config('hq.all_brains', 'on', true) as _;
 update claim set trust = 'checked', check_verdict = 'holds', checked_by_worker = 'checker', checked_by_version = 1, checked_at = now()
  where id = '00000000-0000-0000-0000-0000000070a1';
 select set_config('hq.all_brains', 'off', true) as _;
-select pg_temp.same('p701 once the second reader passed it, the same fact goes on a report, a deck and the card',
+select pg_temp.same('p704 once the second reader passed it, the same fact goes on a report, a deck and the card',
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b1', current_brain(), '00000000-0000-0000-0000-0000000070a1', true)$q$) || ' ' ||
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',

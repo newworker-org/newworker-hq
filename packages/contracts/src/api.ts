@@ -811,7 +811,8 @@ export const reportsReply = z.object({
 export const reportReply = z.object({ report: reportView });
 /**
  * P.1: one line of Raporlar, every whole-Brain report of a Brain. `title` is the report's lead line (at most
- * REPORT_TITLE_MAX characters). `pdf` is the address of its printed file once P.3 prints it, else null.
+ * REPORT_TITLE_MAX characters). `pdf` (P.3, 0065) is the address of its printed file once the worker loop kept it
+ * (`printed_at` set), else null; `printing` is true while a frozen report waits for its file ("PDF hazırlanıyor").
  */
 export const reportListLine = z.object({
   id,
@@ -821,6 +822,7 @@ export const reportListLine = z.object({
   title: z.string().max(REPORT_TITLE_MAX),
   frozen: z.boolean(),
   pdf: z.string().nullable(),
+  printing: z.boolean(),
 });
 export type ReportListLine = z.infer<typeof reportListLine>;
 /** How a Brain was made, which names its first report: by a research round, or from a customer's files. */
@@ -1776,6 +1778,8 @@ export const dangerActView = z.object({
   action: z.enum(DANGER_ACTIONS),
   numbers: dangerNumbers,
   price_usd: z.number().nonnegative().nullable(),
+  /** Plan 6, S4.3: the days the Brain waits after the act (Kalıcı sil), else null. */
+  wait_days: z.number().int().positive().nullable(),
   /** Why it cannot run on this Brain now ("own": our own Brain, "life": not from this life), or null. */
   closed: z.enum(["own", "life"]).nullable(),
 });

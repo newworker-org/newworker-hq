@@ -1644,6 +1644,8 @@ export const report = z.object({
   number: int.min(1).nullable(),
   /** 0062. REPORT_KINDS; only on a whole-Brain report. */
   kind: z.enum(REPORT_KINDS).nullable(),
+  /** 0065 (P.3). When the worker loop kept its PDF; set once, on a frozen whole-Brain report. */
+  printed_at: timestamp.nullable(),
 });
 
 /** Every claim the writer saw, cited (used) or not. The report's level is the highest of them. */

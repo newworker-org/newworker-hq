@@ -197,12 +197,18 @@ export function ReportCard({
   title,
   kind,
   pdf = null,
+  printing = false,
+  onPdf,
   fresh = false,
   force,
   selected = false,
   onOpen,
   href = "#",
 }: {
+  /** Fetches the file (P.3); without it the mark is a plain link to `pdf`. */
+  onPdf?: () => void;
+  /** P.3: a finished report whose file is not kept yet: "PDF hazırlanıyor", in grey, not a link. */
+  printing?: boolean;
   selected?: boolean;
   onOpen?: (from: HTMLElement) => void;
   /** The report's number, "R-0001". */
@@ -240,13 +246,22 @@ export function ReportCard({
             {fresh && <span className="text-paper">Yeni</span>}
           </p>
           <p className="line-clamp-2 text-head">{title}</p>
-          {pdf !== null && (
-            <a
-              href={pdf}
-              className="lbl relative mt-auto self-start text-grey-5 hover:text-paper hover:underline"
-            >
-              {FORMAT}
-            </a>
+          {pdf !== null &&
+            (onPdf ? (
+              <button
+                type="button"
+                onClick={onPdf}
+                className="lbl relative mt-auto self-start text-paper hover:underline"
+              >
+                {FORMAT}
+              </button>
+            ) : (
+              <a href={pdf} className="lbl relative mt-auto self-start text-paper hover:underline">
+                {FORMAT}
+              </a>
+            ))}
+          {pdf === null && printing && (
+            <p className="lbl relative mt-auto self-start text-grey-5">PDF hazırlanıyor</p>
           )}
         </>
       )}
