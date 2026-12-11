@@ -37,6 +37,7 @@ import { folderCards, nodePool } from "../../src/platform/node.js";
 import type { Cards } from "../../src/platform/types.js";
 import { EXAMPLE_ANTHROPIC_KEY } from "../../src/settings.js";
 import { startBeat } from "../../src/work/beat.js";
+import { newMonthRound } from "../../src/work/loop.js";
 import { FakeModel, fakeCards, providerError, reply } from "../support/model.js";
 import { devSettings } from "../support/platform.js";
 import { answerTests } from "./answerer.js";
@@ -1361,6 +1362,203 @@ describe("caps in order: the Brain's limits wait, the house month stops (S2.1)",
       await monthCap("1000");
       await retire(brain);
     }
+  });
+});
+
+describe("a lift, a new package or a new month puts the waiting steps back (S2.2)", () => {
+  const ZONE = "Europe/Istanbul";
+  /** A Brain with a 1 USD month, all of it spent this month: its work waits at 100%. */
+  async function full() {
+    const brain = await newBrain();
+    await asOwner(
+      `insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on)
+       values ($1, 1, 0, 1000000000, '2026-01-01')`,
+      [brain],
+      true,
+    );
+    const old = await newTask({ brainId: brain });
+    await asOwner(
+      `insert into run_step (task_id, n, brain_id, worker, kind, verb, cost_usd, at)
+       values ($1, 1, $2, 'ornek-reader', 'model', 'asked', 1, $3)`,
+      [old, brain, h.clock.now()],
+    );
+    return brain;
+  }
+  function zoned() {
+    return createModel({
+      data: h.data,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+      monthZone: ZONE,
+    });
+  }
+  async function waiter(brain: string, budget = "1") {
+    const t = await newTask({ brainId: brain, budget });
+    fake.count = 10;
+    await zoned().ask(ask(t, { task: { id: t, brainId: brain, worker: "ornek-reader" } }));
+    return t;
+  }
+  async function stateOf(taskId: string) {
+    const rows = await asOwner<{ state: string; wait_reason: string | null }>(
+      "select state, wait_reason from task where id = $1",
+      [taskId],
+    );
+    return rows[0];
+  }
+  async function retire(brain: string) {
+    await asOwner("update brain set life = 'archived' where id = $1", [brain]);
+  }
+
+  it("a 1 USD Brain waits at 100%; a lift for this month puts it back, with one log line; a run's own cap still waits", async () => {
+    const brain = await full();
+    const waits = await waiter(brain);
+    expect(await stateOf(waits)).toEqual({ state: "person", wait_reason: "cap" });
+    const own = await waiter(brain, "0"); // its own cap: a person raises it with a number
+    expect((await queueOf(own))[0]?.payload).toMatchObject({ cap: "run" });
+    const founder = await addPerson(h.data, { role: "founder" });
+    await h.data.addLift(
+      brain,
+      founder.id,
+      { amount_usd: 1, reason: "Örnek: büyük dosya" },
+      h.clock.now(),
+      ZONE,
+    );
+    expect(await stateOf(waits)).toEqual({ state: "queued", wait_reason: null });
+    expect(await stateOf(own)).toEqual({ state: "person", wait_reason: "cap" });
+    const lines = await asOwner<{ verb: string; error: string }>(
+      "select verb, error from run_step where task_id = $1 order by n",
+      [waits],
+    );
+    expect(lines.at(-1)).toEqual({
+      verb: "cap_lifted",
+      error: "Went on: the Brain's limit for this month was lifted.",
+    });
+    const card = await asOwner<{ state: string; decision: string; decided_by: string | null }>(
+      "select state, decision, decided_by::text from queue_item where task_id = $1 and kind = 'spend'",
+      [waits],
+    );
+    expect(card[0]).toEqual({ state: "done", decision: "lifted", decided_by: null });
+    // The Geçmiş: the lift's own line (0057's trigger) and the step's line; no decision line.
+    const history = await asOwner<{ kind: string; act: string }>(
+      "select kind, act from history_line where brain_id = $1 and kind in ('lift', 'decision', 'step') and act in ('package_lift', 'lifted', 'cap_lifted') order by kind",
+      [brain],
+      true,
+    );
+    expect(history).toEqual([
+      { kind: "lift", act: "package_lift" },
+      { kind: "step", act: "cap_lifted" },
+    ]);
+    // The room is there now: the step's next call goes.
+    await asOwner("update task set state = 'running' where id = $1", [waits]);
+    const next = await zoned().ask(
+      ask(waits, { task: { id: waits, brainId: brain, worker: "ornek-reader" } }),
+    );
+    expect(next.ok ? "ok" : next.reason).toBe("ok");
+    await retire(brain);
+  });
+
+  it("a new package puts the waiting steps back", async () => {
+    const brain = await full();
+    const waits = await waiter(brain);
+    const founder = await addPerson(h.data, { role: "founder" });
+    const done = await h.data.setPackage(brain, founder.id, {
+      month_usd: 5,
+      per_team_usd: null,
+      ask_reserve_usd: 0,
+      storage_bytes: 1_000_000_000,
+      seats: null,
+      teams: null,
+      rounds: null,
+      starts_on: "2026-11-27",
+      paper: null,
+    });
+    expect(done).toHaveProperty("id");
+    expect(await stateOf(waits)).toEqual({ state: "queued", wait_reason: null });
+    await retire(brain);
+  });
+
+  it("a lift leaves a team's month waiting; a new package puts it back", async () => {
+    const brain = await newBrain();
+    await asOwner(
+      `insert into package (brain_id, month_usd, ask_reserve_usd, per_team_usd, storage_bytes, starts_on)
+       values ($1, 1, 0, 0.0003, 1000000000, '2026-01-01')`,
+      [brain],
+      true,
+    );
+    const teamed = createModel({
+      data: h.data,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+      monthZone: ZONE,
+      teamFirsts: { "ornek-reader": "ornek-takim" },
+    });
+    fake.count = 10;
+    fake.usage = { input_tokens: 150, output_tokens: 0 }; // $0.0003: the team's month, all of it
+    const one = await newTask({ brainId: brain });
+    await teamed.ask(ask(one, { task: { id: one, brainId: brain, worker: "ornek-reader" } }));
+    const waits = await newTask({ brainId: brain });
+    await teamed.ask(ask(waits, { task: { id: waits, brainId: brain, worker: "ornek-reader" } }));
+    expect((await queueOf(waits))[0]?.payload).toMatchObject({ cap: "team" });
+    const founder = await addPerson(h.data, { role: "founder" });
+    await h.data.addLift(
+      brain,
+      founder.id,
+      { amount_usd: 1, reason: "Örnek" },
+      h.clock.now(),
+      ZONE,
+    );
+    expect(await stateOf(waits)).toEqual({ state: "person", wait_reason: "cap" });
+    await h.data.setPackage(brain, founder.id, {
+      month_usd: 1,
+      per_team_usd: 1,
+      ask_reserve_usd: 0,
+      storage_bytes: 1_000_000_000,
+      seats: null,
+      teams: null,
+      rounds: null,
+      starts_on: "2026-11-27",
+      paper: null,
+    });
+    expect(await stateOf(waits)).toEqual({ state: "queued", wait_reason: null });
+    await retire(brain);
+  });
+
+  it("a new month at midnight in Istanbul puts them back, not before (a fixed clock)", async () => {
+    const brain = await full();
+    const waits = await waiter(brain);
+    const round = () =>
+      newMonthRound({ data: h.data, clock: h.clock, log: (l) => logs.push(l), monthZone: ZONE });
+    expect(await round()).toBe(0); // 27 November: the same month
+    expect(await stateOf(waits)).toEqual({ state: "person", wait_reason: "cap" });
+    const now = h.clock.now().getTime();
+    // 30 November, 20:59 UTC: 23:59 in Istanbul, still November.
+    const before = new Date("2026-11-30T20:59:00Z").getTime() - now;
+    h.clock.move(before);
+    try {
+      expect(await round()).toBe(0);
+      expect(await stateOf(waits)).toEqual({ state: "person", wait_reason: "cap" });
+    } finally {
+      h.clock.move(-before);
+    }
+    // 30 November, 21:30 UTC: 00:30 on 1 December in Istanbul.
+    const turn = new Date("2026-11-30T21:30:00Z").getTime() - now;
+    h.clock.move(turn);
+    try {
+      expect(await round()).toBeGreaterThanOrEqual(1);
+      expect(await stateOf(waits)).toEqual({ state: "queued", wait_reason: null });
+      const last = await asOwner<{ error: string }>(
+        "select error from run_step where task_id = $1 order by n desc limit 1",
+        [waits],
+      );
+      expect(last[0]?.error).toBe("Went on: a new month began.");
+    } finally {
+      h.clock.move(-turn);
+    }
+    await retire(brain);
   });
 });
 
