@@ -323,9 +323,8 @@ of JSON lines per table of the Brain (`<table>.jsonl.gz`, and a big table goes o
 16 MB of lines each), and `cover.json` (Brain id, time, why, the last migration, rows per table, each file's size and
 SHA-256, the kept files' keys and fingerprints, original and read text; the kept files themselves are never copied).
 Columns the database builds itself are left out. One `brain_copy` row and one `danger_act` line `copy` (so one Geçmiş
-line), numbers only. Kept 35 days. The reading is at "read committed" like every piece of work: tables are read
-children first, so a copied row finds what it points at, except across a delete during the copy or a circle of
-references (a record and its change set). A restore must accept such a row.
+line), numbers only. Kept 35 days. The reading is one moment: one read-only piece of work at "repeatable read"
+(data.md, "Levels", the one exception), so a row written while the copy reads is not in it.
 
 | Call | Success | Refusals |
 |---|---|---|

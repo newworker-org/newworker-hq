@@ -270,6 +270,35 @@ describe("a copy of a fixture Brain", () => {
     expect(parts.length).toBeGreaterThan(1);
   });
 
+  it("is one moment: a row written while it reads is not in it, though its table is read later", async () => {
+    const b = await fixtureBrain();
+    let added = false;
+    const meanwhile: FileStore = {
+      ...store,
+      async put(key, body, bytes) {
+        await store.put(key, body, bytes);
+        // The facts are read before the things they are about (children first): add a thing now.
+        if (key.endsWith("/claim.jsonl.gz") && !added) {
+          added = true;
+          await asOwner(
+            "insert into thing (brain_id, kind, name, section_code) values ($1::uuid, 'topic', 'Örnek sonradan', 'B')",
+            [b.id],
+            true,
+          );
+        }
+      },
+    };
+    const made = await h.data.copies.make(meanwhile, {
+      brainId: b.id,
+      why: "hand",
+      personId: founderId,
+    });
+    expect(added).toBe(true);
+    expect(await countOf("thing", b.id)).toBe(2);
+    const cover = JSON.parse(readFileSync(join(root, made.key, "cover.json"), "utf8")) as Cover;
+    expect(cover.counts.thing).toBe(1);
+  });
+
   it("holds none of another Brain's rows", async () => {
     const a = await fixtureBrain();
     const other = await fixtureBrain();

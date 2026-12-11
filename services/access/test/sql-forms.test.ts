@@ -25,7 +25,18 @@ const FORBIDDEN: readonly [RegExp, string][] = [
   // At these levels a revoked share link keeps reading, and a writer can keep an old, lower level.
   [/\brepeatable\s+read\b/i, '"repeatable read"'],
   [/\bserializable\b/i, '"serializable"'],
+  // A piece of work that was made read only is never made to write again.
+  [/\bread\s+write\b/i, '"read write"'],
 ];
+
+/** The copy's statement, word for word (data/copies.ts COPY_MOMENT). */
+const COPY_MOMENT_TEXT = '"set transaction isolation level repeatable read, read only"';
+
+/** A file's text with the one allowed exception taken out: only in data/copies.ts. */
+function allowed(path: string, text: string): string {
+  const copies = join(SRC, "data", "copies.ts");
+  return path === copies ? text.split(COPY_MOMENT_TEXT).join('""') : text;
+}
 
 function problems(text: string): string[] {
   return FORBIDDEN.filter(([pattern]) => pattern.test(text)).map(([, words]) => words);
@@ -55,6 +66,7 @@ describe("the Brain and the role are named for one transaction only", () => {
     "select set_config('hq.share_token_sha256', $1,\n  false)",
     "begin isolation level repeatable read",
     "set transaction isolation level serializable",
+    "set transaction read write",
   ])("the test sees: %s", (sql) => {
     expect(problems(sql)).not.toEqual([]);
   });
@@ -76,8 +88,22 @@ describe("the Brain and the role are named for one transaction only", () => {
 
   it("no source file of the access service uses another form", () => {
     const found = sourceFiles(SRC).flatMap((path) =>
-      problems(readFileSync(path, "utf8")).map((words) => `${path}: ${words}`),
+      problems(allowed(path, readFileSync(path, "utf8"))).map((words) => `${path}: ${words}`),
     );
     expect(found).toEqual([]);
+  });
+
+  // The one exception (data.md, "Levels"): a copy's reading is one moment, read only, in data/copies.ts alone. It
+  // writes nothing and runs as hq_app, never a share link's account, so neither reason for the rule applies.
+  it("lets the copy's one read-only moment through in data/copies.ts, and nowhere else", () => {
+    const copies = join(SRC, "data", "copies.ts");
+    const text = readFileSync(copies, "utf8");
+    expect(text.split(COPY_MOMENT_TEXT).length - 1).toBe(1);
+    expect(problems(COPY_MOMENT_TEXT)).not.toEqual([]);
+    expect(problems(allowed(copies, COPY_MOMENT_TEXT))).toEqual([]);
+    expect(problems(allowed(join(SRC, "data", "index.ts"), COPY_MOMENT_TEXT))).not.toEqual([]);
+    // Without "read only" it is not the exception.
+    const writing = "set transaction isolation level repeatable read";
+    expect(problems(allowed(copies, writing))).not.toEqual([]);
   });
 });
