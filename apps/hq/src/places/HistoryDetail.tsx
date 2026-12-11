@@ -47,16 +47,14 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 const shown = (v: unknown): string =>
   typeof v === "string" && v !== "" ? v : typeof v === "number" ? String(v) : W.none;
 
-/** A colour as the screen draws it: its square and a word; none is the kind's own colour. */
+/** A colour as the screen draws it: its square alone, named for a screen reader; none is the kind's own colour. */
 function ColourValue({ v }: { v: unknown }) {
   const n = typeof v === "string" ? Number(v.match(/^data-([1-6])$/)?.[1]) : Number.NaN;
   if (!Number.isInteger(n))
     return <span>{v === null || v === undefined ? "Türün rengi" : shown(v)}</span>;
   return (
-    <span className="inline-flex items-center gap-2">
-      <span role="img" aria-label={`Renk ${n}`} className="inline-flex">
-        <Swatch colour={n as Colour} />
-      </span>
+    <span role="img" aria-label={`Renk ${n}`} className="inline-flex">
+      <Swatch colour={n as Colour} />
     </span>
   );
 }
@@ -137,6 +135,8 @@ function FactPress({ slug, id }: { slug: string; id: string }) {
 function ChangeBlock({ slug, id, may }: { slug: string; id: string; may: boolean }) {
   const queries = useQueryClient();
   const read = useQuery(changeQuery(slug, id));
+  const brain = useQuery({ ...brainQuery(slug), enabled: may });
+  const archived = brain.data !== undefined && isClosedLife(brain.data.brain.life);
   const sent = useRef(false);
   const undo = useMutation({
     mutationFn: () => api.undoChange(slug, id),
@@ -175,6 +175,7 @@ function ChangeBlock({ slug, id, may }: { slug: string; id: string; may: boolean
         </p>
       ) : (
         may &&
+        !archived &&
         set !== undefined &&
         canUndo(set) && (
           <div className="grid justify-start gap-1">
@@ -232,7 +233,7 @@ function FactBlock({
       : (FACT_REFUSAL[acts.code ?? ""] ?? (acts.code === null ? acts.error : W.failed));
   return (
     <>
-      <div className="grid justify-start gap-1">
+      <div className="grid justify-items-start gap-1">
         {words !== null && <p className="break-words text-grey-6">{words}</p>}
         <Button
           kind="quiet"

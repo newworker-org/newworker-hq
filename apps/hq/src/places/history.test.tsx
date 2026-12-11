@@ -216,7 +216,6 @@ describe("Geçmiş", () => {
       return screen.findByText("Ne zaman");
     };
     const setUrl = `GET /api/brains/${SLUG}/changes/${SET}`;
-    const FACT_A = "00000000-0000-0000-0000-0000000000a9";
     const claimUrl = (id: string) => `GET /api/brains/${SLUG}/claims/${id}`;
     const claimBody = (id: string, short: string) => ({
       claim: {
