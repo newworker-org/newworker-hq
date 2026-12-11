@@ -1479,6 +1479,54 @@ describe("a lift, a new package or a new month puts the waiting steps back (S2.2
     await retire(brain);
   });
 
+  it("a lift leaves a team's month waiting; a new package puts it back", async () => {
+    const brain = await newBrain();
+    await asOwner(
+      `insert into package (brain_id, month_usd, ask_reserve_usd, per_team_usd, storage_bytes, starts_on)
+       values ($1, 1, 0, 0.0003, 1000000000, '2026-01-01')`,
+      [brain],
+      true,
+    );
+    const teamed = createModel({
+      data: h.data,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+      monthZone: ZONE,
+      teamFirsts: { "ornek-reader": "ornek-takim" },
+    });
+    fake.count = 10;
+    fake.usage = { input_tokens: 150, output_tokens: 0 }; // $0.0003: the team's month, all of it
+    const one = await newTask({ brainId: brain });
+    await teamed.ask(ask(one, { task: { id: one, brainId: brain, worker: "ornek-reader" } }));
+    const waits = await newTask({ brainId: brain });
+    await teamed.ask(ask(waits, { task: { id: waits, brainId: brain, worker: "ornek-reader" } }));
+    expect((await queueOf(waits))[0]?.payload).toMatchObject({ cap: "team" });
+    const founder = await addPerson(h.data, { role: "founder" });
+    await h.data.addLift(
+      brain,
+      founder.id,
+      { amount_usd: 1, reason: "Örnek" },
+      h.clock.now(),
+      ZONE,
+    );
+    expect(await stateOf(waits)).toEqual({ state: "person", wait_reason: "cap" });
+    await h.data.setPackage(brain, founder.id, {
+      month_usd: 1,
+      per_team_usd: 1,
+      ask_reserve_usd: 0,
+      storage_bytes: 1_000_000_000,
+      seats: null,
+      teams: null,
+      rounds: null,
+      starts_on: "2026-11-27",
+      paper: null,
+    });
+    expect(await stateOf(waits)).toEqual({ state: "queued", wait_reason: null });
+    await retire(brain);
+  });
+
   it("a new month at midnight in Istanbul puts them back, not before (a fixed clock)", async () => {
     const brain = await full();
     const waits = await waiter(brain);
@@ -1486,8 +1534,17 @@ describe("a lift, a new package or a new month puts the waiting steps back (S2.2
       newMonthRound({ data: h.data, clock: h.clock, log: (l) => logs.push(l), monthZone: ZONE });
     expect(await round()).toBe(0); // 27 November: the same month
     expect(await stateOf(waits)).toEqual({ state: "person", wait_reason: "cap" });
-    // 30 November, 21:30 UTC: 00:30 on 1 December in Istanbul.
     const now = h.clock.now().getTime();
+    // 30 November, 20:59 UTC: 23:59 in Istanbul, still November.
+    const before = new Date("2026-11-30T20:59:00Z").getTime() - now;
+    h.clock.move(before);
+    try {
+      expect(await round()).toBe(0);
+      expect(await stateOf(waits)).toEqual({ state: "person", wait_reason: "cap" });
+    } finally {
+      h.clock.move(-before);
+    }
+    // 30 November, 21:30 UTC: 00:30 on 1 December in Istanbul.
     const turn = new Date("2026-11-30T21:30:00Z").getTime() - now;
     h.clock.move(turn);
     try {

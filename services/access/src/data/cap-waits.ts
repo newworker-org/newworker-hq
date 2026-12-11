@@ -26,22 +26,56 @@ const SAID: Record<CapLift, string> = {
 };
 
 /**
+ * The caps each lift lifts. A lift adds to the Brain's month only: a team's month is its package's per-team number,
+ * which no lift raises, so a lift leaves those steps waiting. A new package or a new month lifts both.
+ */
+const LIFTS: Record<CapLift, readonly string[]> = {
+  lift: ["brain_month"],
+  package: ["brain_month", "team"],
+  month: ["brain_month", "team"],
+};
+
+/**
  * Puts back the steps that wait on a Brain's month or a team's month: in one Brain (`brainId`), or in every Brain
  * (null), and only on cards of a month before `monthFirst` (YYYY-MM-01) when it is given: the new month. A card with
  * no month counts as an old one. Returns the steps put back.
+ *
+ * The locks, in the order every other path takes them, so none waits in a circle and no step is left on a closed card:
+ *   1. each card's own lock (`spend-item:<brain>:<cap>:<team>`, the one refuse takes in data/money.ts). A refusal
+ *      that is putting a step on the card at this moment finishes first, and the next statement sees its step;
+ *      a refusal that comes later finds the card closed and writes a new one;
+ *   2. the waiting tasks' rows, in id order (refuse and a person's decision take a task's row first, too);
+ *   3. the cards' rows.
+ * Each is its own statement, so each sees what the one before it waited for.
  */
 export async function liftCapWaits(
   tx: Tx,
   input: { brainId: string | null; why: CapLift; monthFirst?: string },
 ): Promise<string[]> {
+  const caps = LIFTS[input.why];
+  const found = await tx.query<{ id: string; lock: string }>(
+    `select q.id::text as id,
+            'spend-item:' || q.brain_id::text || ':' || (q.payload->>'cap') || ':' || coalesce(q.payload->>'team', '')
+              as lock
+       from queue_item q
+      where q.kind = 'spend' and q.state = 'open' and q.payload->>'cap' = any($3::text[])
+        and ($1::uuid is null or q.brain_id = $1::uuid)
+        and ($2::text is null or coalesce(q.payload->>'month', '') < $2::text)
+      order by 2`,
+    [input.brainId, input.monthFirst ?? null, caps],
+  );
+  if (found.length === 0) return [];
+  for (const lock of new Set(found.map((c) => c.lock))) {
+    await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [lock]);
+  }
+  const ids = found.map((c) => c.id);
+  await tx.query(
+    `select t.id from task t where t.wait_item = any($1::uuid[]) and t.state = 'person' order by t.id for update`,
+    [ids],
+  );
   const rows = await tx.query<{ id: string }>(
     `with cards as (
-       select q.id from queue_item q
-        where q.kind = 'spend' and q.state = 'open' and q.payload->>'cap' in ('brain_month', 'team')
-          and ($1::uuid is null or q.brain_id = $1::uuid)
-          and ($2::text is null or coalesce(q.payload->>'month', '') < $2::text)
-        order by q.id
-        for update),
+       select q.id from queue_item q where q.id = any($1::uuid[]) and q.state = 'open' order by q.id for update),
      back as (
        update task t set state = 'queued', wake_at = now(),
                          wait_reason = null, wait_since = null, wait_until = null, wait_item = null
@@ -53,10 +87,10 @@ export async function liftCapWaits(
        returning q.id)
      insert into run_step (task_id, n, brain_id, worker, kind, verb, state, error, at)
      select b.id, (select coalesce(max(r.n), 0) + 1 from run_step r where r.task_id = b.id), b.brain_id, b.worker,
-            'note', 'cap_lifted', 'ok', $3, clock_timestamp()
+            'note', 'cap_lifted', 'ok', $2, clock_timestamp()
        from back b
      returning task_id::text as id`,
-    [input.brainId, input.monthFirst ?? null, SAID[input.why]],
+    [ids, SAID[input.why]],
   );
   return rows.map((r) => r.id);
 }

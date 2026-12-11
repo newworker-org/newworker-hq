@@ -155,8 +155,12 @@ export async function setPackage(
       package: id,
       closed: open?.id ?? null,
     });
-    // S2.2: the steps that wait on the Brain's month or a team's month go on with the new package.
-    await liftCapWaits(tx, { brainId, why: "package" });
+    // S2.2: the steps that wait on the Brain's month or a team's month go on with the new package, once it is in
+    // force (the route takes no later start; this keeps a later one from putting steps back for nothing).
+    const inForce = await tx.query<{ now: boolean }>("select $1::date <= current_date as now", [
+      next.starts_on,
+    ]);
+    if (inForce[0]?.now === true) await liftCapWaits(tx, { brainId, why: "package" });
     return { id };
   });
 }
@@ -183,7 +187,7 @@ export async function addLift(
       month: row.month,
       amount_usd: row.amount_usd,
     });
-    // S2.2: the steps that wait on the Brain's month or a team's month go on.
+    // S2.2: the steps that wait on the Brain's month go on. A team's month is not lifted by a lift (cap-waits.ts).
     await liftCapWaits(tx, { brainId, why: "lift" });
     return row;
   });
