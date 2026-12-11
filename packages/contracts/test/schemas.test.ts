@@ -689,8 +689,19 @@ describe("links (0055)", () => {
       quote: "Örnek A.Ş. runs on PostgreSQL 18.",
     };
     expect(
-      linkerReply.safeParse({ things: ["Örnek A.Ş.", "PostgreSQL 18"], links: [one] }).success,
+      linkerReply.safeParse({
+        things: [
+          { name: "Örnek A.Ş.", kind: "company" },
+          { name: "PostgreSQL 18", kind: "system" },
+        ],
+        links: [one],
+      }).success,
     ).toBe(true);
+    // every thing has one of the Reader's nine kinds: a bare name or another kind is refused
+    expect(linkerReply.safeParse({ things: ["Örnek A.Ş."], links: [] }).success).toBe(false);
+    expect(
+      linkerReply.safeParse({ things: [{ name: "Örnek A.Ş.", kind: "firm" }], links: [] }).success,
+    ).toBe(false);
     expect(linkerReply.safeParse({ things: [], links: [] }).success).toBe(true);
     expect(linkerReply.safeParse({ things: [], links: [{ ...one, quote: "" }] }).success).toBe(
       false,

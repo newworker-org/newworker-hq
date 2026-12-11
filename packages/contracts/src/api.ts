@@ -2016,9 +2016,30 @@ export const linkerLink = z.object({
   quote: z.string().min(1),
 });
 export type LinkerLink = z.infer<typeof linkerLink>;
-/** The whole reply: every named thing of the piece once, then the links. A piece with none: both empty. */
+/** The Reader's nine kinds of a named thing (workers/reader.yaml); the link step names each thing with one. */
+export const LINK_THING_KINDS = [
+  "person",
+  "company",
+  "product",
+  "brand",
+  "project",
+  "system",
+  "place",
+  "unit",
+  "document",
+] as const;
+/**
+ * One named thing of the piece, with its kind. An end the Brain has no thing for is made with this kind, as a
+ * candidate (one sign: the link; not a ball until two signs, page 8 part 3); a person at the person level.
+ */
+export const linkerThing = z.object({
+  name: z.string().min(1),
+  kind: z.enum(LINK_THING_KINDS),
+});
+export type LinkerThing = z.infer<typeof linkerThing>;
+/** The whole reply: every named thing of the piece once, with its kind, then the links. A piece with none: both empty. */
 export const linkerReply = z.object({
-  things: z.array(z.string().min(1)),
+  things: z.array(linkerThing),
   links: z.array(linkerLink),
 });
 export type LinkerReply = z.infer<typeof linkerReply>;
