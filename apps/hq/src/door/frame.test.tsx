@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { setApiRoot } from "../api/client.js";
 import { makeQueryClient } from "../api/queries.js";
 import { INVITE } from "../places/Invite.js";
+import { PEOPLE_WORDS } from "../places/PeopleList.js";
 import { TODAY } from "../places/TheirToday.js";
 import * as sample from "../test/fixtures.js";
 import { answerWith, type Replies } from "../test/open.js";
@@ -122,7 +123,7 @@ describe("their frame", () => {
     expect(await screen.findByText(TODAY.waitHead)).toBeTruthy();
     expect(screen.getByRole("button", { name: TODAY.waitGo })).toBeTruthy();
     // The package as a share used, never money.
-    expect(await screen.findByText(/yüzde 0 kullanıldı/)).toBeTruthy();
+    expect(await screen.findByText("Depolama: 0 B / 50 GB · %0 dolu")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/\$|USD|TL/);
   });
 
@@ -139,42 +140,110 @@ describe("their frame", () => {
   });
 });
 
+/** Their Brain's people, as the service keeps them: the Sahip, then each invitation, real or held alike. */
+function crew(seats: number | null, invited: string[] = []) {
+  const reply = () => [
+    200,
+    {
+      seats,
+      people: [
+        {
+          name: "Örnek Ayşe",
+          email: "ornek-ayse@ornek.example",
+          role: "owner",
+          state: "joined",
+          expires_at: null,
+        },
+        ...invited.map((email) => ({
+          name: null,
+          email,
+          role: "member",
+          state: "invited",
+          expires_at: new Date(Date.now() + 7 * 86_400_000 - 60_000).toISOString(),
+        })),
+      ],
+    },
+  ];
+  return {
+    "GET /api/c/people": () => new Response(JSON.stringify(reply()[1]), { status: 200 }),
+    "POST /api/c/invitations": (init?: RequestInit) => {
+      const { email } = JSON.parse(String(init?.body)) as { email: string };
+      if (seats !== null && invited.length + 1 >= seats)
+        return new Response(JSON.stringify({ error: "no_seat", seats }), { status: 409 });
+      // An address of ours or another Brain's member is held: listed like any other (0066).
+      if (!invited.includes(email)) invited.push(email);
+      return new Response(JSON.stringify({ ok: true }), { status: 201 });
+    },
+  } satisfies Replies;
+}
+
 describe("the Sahip's invitations", () => {
-  it("the first step for a Sahip is to invite the team; Davet et opens the place", async () => {
-    const { user, router } = openFrame(`/c/brains/${SLUG}/today`, at("owner"), true);
+  it("the first step for a Sahip is to invite the team, with the seats left; Davet et opens the place", async () => {
+    const { user, router } = openFrame(`/c/brains/${SLUG}/today`, at("owner", crew(5)), true);
     expect(await screen.findByText(TODAY.inviteHead)).toBeTruthy();
+    expect(await screen.findByText(/^4 iş arkadaşınızı daha/)).toBeTruthy();
     // The step's own button and the bar's say the same; the bar's is the one on every page.
     const bar = document.querySelector("header") as HTMLElement;
     await user.click(within(bar).getByRole("button", { name: W.invite }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/brains/${SLUG}/davet`));
     expect(await screen.findByRole("heading", { name: INVITE.title })).toBeTruthy();
-    expect(await screen.findByText(INVITE.seats(3))).toBeTruthy();
+    expect(await screen.findByText("1 / 5 kişi")).toBeTruthy();
+    expect(screen.getByText(INVITE.left(4))).toBeTruthy();
   });
 
-  it("says the same line for every address, and keeps no list", async () => {
-    const { user, calls } = openFrame(
-      `/c/brains/${SLUG}/davet`,
-      at("owner", { "POST /api/c/invitations": [201, { ok: true }] }),
-    );
+  it("lists every invitation alike, says the same line for every address, and never whether a mail went", async () => {
+    const { user, calls } = openFrame(`/c/brains/${SLUG}/davet`, at("owner", crew(5)));
     for (const email of ["ornek-ali@ornek.example", "ornek-kurucu@ornek.example"]) {
       await user.type(await screen.findByLabelText(INVITE.email), email);
       await user.click(screen.getByRole("button", { name: INVITE.send }));
       expect(await screen.findByText(INVITE.sent)).toBeTruthy();
-      expect(document.body.textContent).not.toContain(email);
+      expect(await screen.findByText(email)).toBeTruthy();
     }
+    await screen.findByText("3 / 5 kişi");
+    expect(screen.getAllByText(PEOPLE_WORDS.invited(7))).toHaveLength(2);
+    expect(document.body.textContent).not.toMatch(/e-posta gitti|gönderildi|gitmedi/);
     expect(calls.filter((c) => c.call === "POST /api/c/invitations").map((c) => c.body)).toEqual([
       { email: "ornek-ali@ornek.example" },
       { email: "ornek-kurucu@ornek.example" },
     ]);
   });
 
-  it("a person past the package's seats is refused with one plain line", async () => {
+  it("when every seat is taken, one plain line and no form", async () => {
+    openFrame(
+      `/c/brains/${SLUG}/davet`,
+      at("owner", crew(3, ["ornek-ali@ornek.example", "ornek-veli@ornek.example"])),
+    );
+    expect(await screen.findByText(INVITE.full(3))).toBeTruthy();
+    expect(screen.getByText("3 / 3 kişi")).toBeTruthy();
+    expect(screen.queryByLabelText(INVITE.email)).toBeNull();
+  });
+
+  it("a person past the seats, if the form was open, is refused by the service with one plain line", async () => {
     const { user } = openFrame(
       `/c/brains/${SLUG}/davet`,
-      at("owner", { "POST /api/c/invitations": [409, { error: "no_seat", seats: 3 }] }),
+      at("owner", {
+        ...crew(3, ["ornek-ali@ornek.example"]),
+        "POST /api/c/invitations": [409, { error: "no_seat", seats: 3 }],
+      }),
     );
     await user.type(await screen.findByLabelText(INVITE.email), "ornek-altinci@ornek.example");
     await user.click(screen.getByRole("button", { name: INVITE.send }));
     expect((await screen.findByRole("alert")).textContent).toBe(INVITE.full(3));
+  });
+});
+
+describe("no text field can be opened in their frame", () => {
+  it("has no side handle, and , / ? and g jumps do nothing", async () => {
+    const { user, router } = openFrame(`/c/brains/${SLUG}/rules`, at("member"));
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(6));
+    expect(screen.queryByRole("button", { name: "Yan paneli aç" })).toBeNull();
+    for (const keys of [",", "/", "?", "gb", "gt"]) {
+      await user.keyboard(keys);
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.queryByRole("combobox")).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+    expect(router.state.location.pathname).toBe(`/brains/${SLUG}/rules`);
+    expect(screen.queryByText("Bu adreste bir sayfa yok.")).toBeNull();
   });
 });

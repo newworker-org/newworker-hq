@@ -179,9 +179,19 @@ describe("Kurallar", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Sınırlar" })).toBeNull());
     expect(calls.some((c) => c.call === `GET /api/brains/${SLUG}/rules?gorunum=onlar`)).toBe(true);
     expect(document.body.textContent).not.toContain("$");
-    // The customer's read shows what changed, but not the button that takes it back.
-    expect(screen.getAllByText(/bu Beyne özel/).length).toBeGreaterThan(0);
+    // C2.3 (the lead): a rule that is not built yet is not shown to them; a block left with none goes.
+    expect(document.body.textContent).not.toContain("henüz uygulanmıyor");
+    expect(
+      screen.queryByText("Adım kayıtları 90 gün sonra silinir, Geçmiş satırları kalır."),
+    ).toBeNull();
+    expect(screen.queryByRole("region", { name: "Bakım" })).toBeNull();
+    expect(screen.getByText("Yüklenen dosyalar Beyin silinene kadar saklanır.")).toBeTruthy();
+    expect(screen.queryByText(/bu Beyne özel/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+    // Our view keeps them.
+    await user.click(within(screen.getByRole("banner")).getByRole("button", { name: "Biz" }));
+    expect(await screen.findByRole("region", { name: "Bakım" })).toBeTruthy();
+    expect(screen.getAllByText("henüz uygulanmıyor").length).toBe(3);
   });
 
   it("a Brain with nothing of its own has no count under the heading", async () => {

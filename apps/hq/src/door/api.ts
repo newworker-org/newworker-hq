@@ -2,6 +2,8 @@
 // a token. An invitation's token is read from the address and sent back once, with the code request.
 
 import {
+  type BrainPeopleReply,
+  brainPeopleReply,
   codeAskReply,
   customerInviteReply,
   customerSignInReply,
@@ -117,3 +119,7 @@ export const signOut = async (): Promise<void> => {
 export const invite = async (email: string): Promise<void> => {
   shaped(customerInviteReply, await post("/invitations", { email }));
 };
+
+/** C2.3: who is in the Sahip's Brain or invited, and the package's seats. A held invitation is any invitation. */
+export const people = async (): Promise<BrainPeopleReply> =>
+  shaped(brainPeopleReply, await ask("/people"));

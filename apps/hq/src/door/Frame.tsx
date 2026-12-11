@@ -2,7 +2,7 @@
 // house"; the bench's customer seat). The bar holds their Brain's colour and name, the tabs of their frame
 // (frame/scope.ts, customerTabs) and on the right the Sahip's Davet et and the way out. No mark that opens the house,
 // no picker, no search and no command bar, no Ekle, no Sor field, no strip: nothing of ours.
-// Under the bar the 2 px Brain line in their Brain's colour; then the page box, which scrolls inside itself.
+// Under the bar the same edge as ours (frame/Bar.tsx); then the page box, which scrolls inside itself.
 //
 // Their Brain and role come from their session (GET /api/c/session), which the service reads from their membership.
 
@@ -28,7 +28,7 @@ import { H1, middle, useTitle } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { PageEmpty, PageLoading } from "../ui/parts/PageState.js";
 import { Picker } from "../ui/parts/Picker.js";
-import { colourOf, LINE_BG } from "../ui/parts/Swatch.js";
+import { colourOf } from "../ui/parts/Swatch.js";
 import { Tabs } from "../ui/parts/Tabs.js";
 import { Unready } from "../ui/states.js";
 import { DoorError, type Place, signOut, where } from "./api.js";
@@ -101,7 +101,7 @@ export function CustomerFrame() {
   return (
     <PlaceContext.Provider value={here}>
       <PanelProvider>
-        <KeyboardProvider>
+        <KeyboardProvider quiet>
           <NoLiveProvider>
             <TheirViewProvider slug={here.slug}>
               <Bars here={here} />
@@ -142,7 +142,7 @@ function Bars({ here }: { here: Here }) {
   const inviting = shown === `${BASE}/brains/${here.slug}/davet`;
   return (
     <div className="flex h-full flex-col overflow-clip" data-frame="customer">
-      <header className="flex-none bg-night">
+      <header className="relative z-30 flex-none border-b border-grey-2 bg-night">
         <div className="grid h-bar grid-cols-[1fr_auto_1fr] items-center gap-6 px-3">
           <div className="flex min-w-0 items-center gap-2">
             <Picker
@@ -174,11 +174,6 @@ function Bars({ here }: { here: Here }) {
             />
           </div>
         </div>
-        <i
-          aria-hidden="true"
-          data-brain-line=""
-          className={`block h-0.5 w-full ${LINE_BG[colour]}`}
-        />
       </header>
       <div className="flex min-h-0 flex-1 overflow-clip">
         <main
@@ -189,7 +184,7 @@ function Bars({ here }: { here: Here }) {
             <Outlet />
           </OwnBrainOnly>
         </main>
-        <SidePanel />
+        <SidePanel noTalk />
       </div>
     </div>
   );

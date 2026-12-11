@@ -68,7 +68,11 @@ function Body({ entry }: { entry: PanelEntry }) {
   }
 }
 
-export function SidePanel() {
+/**
+ * `noTalk` (C2.3, the customer's frame): the panel only shows what a press opened (a fact, a topic, a source). No
+ * handle at the edge, and never the conversation: their frame has no text field to ask in.
+ */
+export function SidePanel({ noTalk = false }: { noTalk?: boolean }) {
   const { state, back, close, reopen, open: openPanel } = usePanel();
   const { open, current } = state;
   const [mode, setMode] = useZone("side");
@@ -130,12 +134,12 @@ export function SidePanel() {
   const tucked = mode === "tuck";
   // Tucked and let in from the edge with nothing before it, the panel is Sor: the question, not an empty box.
   const waiting = tucked && peek && !open && current === null;
-  const talk = current?.kind === "conversation" || waiting;
+  const talk = !noTalk && (current?.kind === "conversation" || waiting);
   const before = state.back.at(-1);
   // Sabit and open: a column that takes its room (from 1024 px). Gizli: it never takes room; open or
   // peeking, it lies over the page and slides from its own edge. Closed, it still holds what it
   // showed, out of sight and out of the tab order.
-  const showing = open || (tucked && peek);
+  const showing = (open || (tucked && peek)) && !(noTalk && current?.kind === "conversation");
   const place = showing
     ? tucked
       ? "translate-x-0"
@@ -151,7 +155,7 @@ export function SidePanel() {
       {/* The handle: a thin 4 px column at the right edge of the row while the panel is not showing, so it
           never lies over the page's scrollbar or the pinned deck. A rest of the pointer slides the panel
           over the page (Gizli only); a click opens it, kept (Sabit); a tap on a touch screen only opens it. */}
-      {!showing && (
+      {!showing && !noTalk && (
         <button
           type="button"
           data-handle=""

@@ -12,6 +12,7 @@ import {
   batchesReply,
   batchRead,
   batchReply,
+  brainPeopleReply,
   brainReply,
   type brainSectionBody,
   brainSectionReply,
@@ -285,6 +286,16 @@ export const api = {
   invite: (slug: string, body: { email: string; role: "owner" | "member" }) => {
     brainSlug(slug);
     return ask(inviteReply, `/brains/${slug}/invitations`, { method: "POST", body });
+  },
+  // C2.3: a Brain's people and open invitations, and its seats (founders only).
+  people: (slug: string) => {
+    brainSlug(slug);
+    return ask(brainPeopleReply, `/brains/${slug}/people`);
+  },
+  // C2.3: an invitation whose mail did not go, sent again (a new token; the old one is revoked).
+  inviteAgain: (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(inviteReply, `/brains/${slug}/invitations/${anId(id)}/again`, { method: "POST" });
   },
   signOut: () => ask(signOutReply, "/sign-out", { method: "POST" }),
   brains: () => ask(brainsReply, "/brains"),

@@ -59,7 +59,25 @@ export function viewOf(c: Context<SignedIn>): AskerView | null {
 }
 
 /** What of one Brain only we see (data/face.ts). */
-type Hidden = Pick<HiddenOfBrain, "codes" | "ids">;
+type Hidden = Pick<HiddenOfBrain, "codes" | "ids" | "people">;
+
+/**
+ * C2.3: the fields that name a person ({ id, name }). One of us (anyone who is not a member of their Brain) reads
+ * "newworker", as `written_by` and Kurallar already do: our people's names never reach a customer.
+ */
+const WHO_KEYS = new Set([
+  "by",
+  "asked_by",
+  "started_by",
+  "ended_by",
+  "created_by",
+  "made_by",
+  "person",
+]);
+/** No person: the id of "newworker" in a customer's reply. */
+export const US_ID = "00000000-0000-0000-0000-000000000000";
+const isWho = (v: Json): v is { id: string; name: string } =>
+  isObj(v) && Object.keys(v).length === 2 && typeof v.id === "string" && typeof v.name === "string";
 type Json = unknown;
 type Obj = Record<string, Json>;
 /** A scrubbed answer, or null for 404: the thing asked for is ours only. */
@@ -99,6 +117,10 @@ function clean(v: Json, h: Hidden): Json {
   if (!isObj(v)) return v;
   const out: Obj = {};
   for (const [key, x] of Object.entries(v)) {
+    if (WHO_KEYS.has(key) && isWho(x) && !h.people.has(x.id)) {
+      out[key] = { id: US_ID, name: "newworker" };
+      continue;
+    }
     out[key] = isHidden(x, h) || (typeof x === "string" && h.ids.has(x)) ? null : clean(x, h);
   }
   return out;
@@ -372,7 +394,7 @@ export function face(data: Data): MiddlewareHandler<SignedIn> {
     // An id may come in capitals (z.guid takes them); the database and the hidden list hold small letters.
     const id = askedId?.toLowerCase();
 
-    let hidden: Hidden = { codes: new Set(), ids: new Set() };
+    let hidden: Hidden = { codes: new Set(), ids: new Set(), people: new Set() };
     if (slug !== undefined) {
       // A real customer's Brain is their membership's, never the address's.
       if (viewer.slug !== null && slug !== viewer.slug) return notFound();

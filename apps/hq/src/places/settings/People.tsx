@@ -1,11 +1,14 @@
-// C2.3: Kişiler in a company Brain's Ayarlar, for a founder only: the founder's invitation (POST
-// /api/brains/:slug/invitations), so the first invitation (to the Sahip) can be sent from the HQ. An e-mail, Sahip or
-// Üye, one main button, then one plain line. The seats of the package hold here too: the service refuses past them.
+// C2.3: Kişiler in a company Brain's Ayarlar, for a founder only: who is in or invited and the seats (GET
+// /api/brains/:slug/people), and the founder's invitation (POST /api/brains/:slug/invitations), so the first invitation
+// (to the Sahip) can be sent from the HQ. An e-mail, Sahip or Üye, one main button, then one plain line; when the mail
+// did not go, "Yeniden gönder" sends it again. The seats hold here too: when they are full the form goes.
 
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiFailure, api } from "../../api/client.js";
 import { Button } from "../../ui/parts/Button.js";
 import { Field } from "../../ui/parts/Field.js";
+import { PeopleList, seatsLeft } from "../PeopleList.js";
 
 export const PEOPLE = {
   title: "Kişiler",
@@ -17,6 +20,8 @@ export const PEOPLE = {
   send: "Davet et",
   sent: "Davet gönderildi.",
   notSent: "Davet hazır ama e-posta gitmedi.",
+  again: "Yeniden gönder",
+  left: (n: number) => `${n} kişi daha davet edilebilir.`,
   badEmail: "Bu bir e-posta adresine benzemiyor.",
   refusals: {
     already_member: "Bu adres zaten bir Beynin kişisi. Bir adres yalnızca bir Beyne girer.",
@@ -40,60 +45,93 @@ export function refusalOf(err: unknown): string {
 }
 
 export function PeopleBlock({ slug }: { slug: string }) {
+  const queries = useQueryClient();
+  const key = ["brains", slug, "people"];
+  const list = useQuery({ queryKey: key, queryFn: () => api.people(slug) });
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"owner" | "member">("owner");
   const [busy, setBusy] = useState(false);
+  // The invitation whose mail did not go: "Yeniden gönder" sends it again.
+  const [unsent, setUnsent] = useState<string | null>(null);
   const [line, setLine] = useState<{ text: string; refused: boolean } | null>(null);
 
-  const send = async () => {
+  const answered = (made: Awaited<ReturnType<typeof api.invite>>) => {
+    setUnsent(made.mail === "sent" ? null : made.invitation.id);
+    setLine({ text: made.mail === "sent" ? PEOPLE.sent : PEOPLE.notSent, refused: false });
+  };
+  const run = async (work: () => Promise<void>) => {
     if (busy) return;
+    setBusy(true);
+    setLine(null);
+    try {
+      await work();
+    } catch (err) {
+      setUnsent(null);
+      setLine({ text: refusalOf(err), refused: true });
+    } finally {
+      setBusy(false);
+      void queries.invalidateQueries({ queryKey: key });
+    }
+  };
+  const send = () => {
     if (!looksLikeEmail(email)) {
       setLine({ text: PEOPLE.badEmail, refused: true });
       return;
     }
-    setBusy(true);
-    setLine(null);
-    try {
-      const made = await api.invite(slug, { email: email.trim(), role });
+    void run(async () => {
+      answered(await api.invite(slug, { email: email.trim(), role }));
       setEmail("");
-      setLine({ text: made.mail === "sent" ? PEOPLE.sent : PEOPLE.notSent, refused: false });
-    } catch (err) {
-      setLine({ text: refusalOf(err), refused: true });
-    } finally {
-      setBusy(false);
-    }
+    });
   };
+  const again = (id: string) => void run(async () => answered(await api.inviteAgain(slug, id)));
 
+  const left = list.data ? seatsLeft(list.data) : null;
+  const full = left === 0 && list.data?.seats != null;
   return (
-    <form
-      className="grid max-w-[440px] gap-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void send();
-      }}
-    >
+    <div className="grid max-w-[560px] gap-4">
       <p className="leading-normal text-grey-6">{PEOPLE.help}</p>
-      <Field label={PEOPLE.email} value={email} onChange={setEmail} onSend={() => void send()} />
-      <fieldset aria-label={PEOPLE.role} className="flex gap-2">
-        <Button
-          size="S"
-          label={PEOPLE.owner}
-          pressed={role === "owner"}
-          onPress={() => setRole("owner")}
-        />
-        <Button
-          size="S"
-          label={PEOPLE.member}
-          pressed={role === "member"}
-          onPress={() => setRole("member")}
-        />
-      </fieldset>
-      <div className="flex gap-3">
-        <Button kind="main" type="submit" label={PEOPLE.send} loading={busy} />
+      {list.data && <PeopleList reply={list.data} />}
+      {full ? (
+        <p data-full="" className="leading-normal text-paper">
+          {PEOPLE.full(list.data?.seats ?? 0)}
+        </p>
+      ) : (
+        <form
+          className="grid max-w-[440px] gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send();
+          }}
+        >
+          {left !== null && <p className="text-grey-6">{PEOPLE.left(left)}</p>}
+          <Field label={PEOPLE.email} value={email} onChange={setEmail} onSend={send} />
+          <fieldset aria-label={PEOPLE.role} className="flex gap-2">
+            <Button
+              size="S"
+              label={PEOPLE.owner}
+              pressed={role === "owner"}
+              onPress={() => setRole("owner")}
+            />
+            <Button
+              size="S"
+              label={PEOPLE.member}
+              pressed={role === "member"}
+              onPress={() => setRole("member")}
+            />
+          </fieldset>
+          <div className="flex gap-3">
+            <Button kind="main" type="submit" label={PEOPLE.send} loading={busy} />
+          </div>
+        </form>
+      )}
+      <div className="flex min-h-7 items-center gap-3">
+        <p role={line?.refused ? "alert" : "status"} className="text-name text-grey-6">
+          {line?.text}
+        </p>
+        {unsent !== null && (
+          <Button size="S" label={PEOPLE.again} loading={busy} onPress={() => again(unsent)} />
+        )}
       </div>
-      <p role={line?.refused ? "alert" : "status"} className="min-h-5 text-name text-grey-6">
-        {line?.text}
-      </p>
-    </form>
+    </div>
   );
 }

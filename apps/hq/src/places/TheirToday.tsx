@@ -21,6 +21,9 @@ import { PageLoading } from "../ui/parts/PageState.js";
 import { Tile } from "../ui/parts/Tile.js";
 import { Unready } from "../ui/states.js";
 import { dayWord, historySentence } from "./historyWords.js";
+import { peopleQuery } from "./Invite.js";
+import { seatsLeft } from "./PeopleList.js";
+import { share, sizeWords } from "./settings/Package.js";
 
 /** Days to the proof (design page 5, section 6: set per Brain, default 10). No Brain sets it yet. */
 export const FIRST_DAYS = 10;
@@ -34,8 +37,8 @@ export const TODAY = {
   dayLabel: "İlk on gün: dosyalarınızdan ilk cevaplara.",
   next: "Sıradaki adım",
   inviteHead: "Ekibinizi davet edin",
-  inviteLine:
-    "İki ile beş iş arkadaşınızı e-postayla çağırın. Dosyalarınız okunurken Beyin burada dolmaya başlar.",
+  inviteLine: (left: number | null) =>
+    `${left === null ? "İş arkadaşlarınızı" : `${left} iş arkadaşınızı daha`} e-postayla çağırabilirsiniz. Dosyalarınız okunurken Beyin burada dolmaya başlar.`,
   inviteGo: "Davet et",
   waitHead: "Beyniniz hazırlanıyor",
   waitLine:
@@ -53,26 +56,15 @@ export const TODAY = {
   openMap: "Haritada",
   openTeams: "Ekipler",
   pack: "Paketiniz",
+  // The same words and units as our Ayarlar (settings/Package.tsx): one number on both sides.
   storage: (used: string, all: string, share: number) =>
-    `Depolama: ${used} / ${all} · yüzde ${share} kullanıldı`,
+    `Depolama: ${used} / ${all} · %${share} dolu`,
   seats: (n: number) => `${n} kişilik`,
+  people: (n: number, seats: number) => `Kişiler: ${n} / ${seats}`,
   since: "Son olanlar",
   none: "Henüz bir şey olmadı. İlk dosyalarınız gelince burada görünür.",
   allHistory: "Geçmiş",
 } as const;
-
-/** "1,2 GB", "340 MB": a size as people say it. */
-export function sizeWord(bytes: number): string {
-  const units = ["bayt", "KB", "MB", "GB", "TB"];
-  let n = bytes;
-  let u = 0;
-  while (n >= 1024 && u < units.length - 1) {
-    n /= 1024;
-    u++;
-  }
-  const shown = u === 0 || n >= 10 ? Math.round(n).toString() : n.toFixed(1).replace(".", ",");
-  return `${shown} ${units[u]}`;
-}
 
 /** The day of the package, counted from its first day as day 1 (in the viewer's clock). */
 export function dayOfPackage(startsOn: string, now: Date): number {
@@ -100,6 +92,8 @@ export function TheirToday({
   const pack = useQuery(packageQuery(slug)).data;
   const storage = useQuery(storageQuery(slug)).data;
   const teams = useQuery(brainTeamsQuery(slug)).data?.teams;
+  // Only the Sahip reads who is in (GET /api/c/people); an Üye sees the package's number.
+  const crew = useQuery({ ...peopleQuery, enabled: role === "owner" }).data;
   const history = useQuery({
     queryKey: ["history", slug, "newest"],
     queryFn: () => api.history(slug, {}),
@@ -125,7 +119,7 @@ export function TheirToday({
       : role === "owner"
         ? {
             head: TODAY.inviteHead,
-            line: TODAY.inviteLine,
+            line: TODAY.inviteLine(crew ? seatsLeft(crew) : null),
             go: TODAY.inviteGo,
             press: () => go("davet"),
           }
@@ -214,13 +208,17 @@ export function TheirToday({
               {storage && (
                 <li data-share="">
                   {TODAY.storage(
-                    sizeWord(storage.used_bytes),
-                    sizeWord(storage.allowance_bytes),
-                    Math.min(100, Math.round((storage.used_bytes / storage.allowance_bytes) * 100)),
+                    sizeWords(storage.used_bytes),
+                    sizeWords(storage.allowance_bytes),
+                    share(storage.used_bytes, storage.allowance_bytes),
                   )}
                 </li>
               )}
-              {pack?.package?.seats != null && <li>{TODAY.seats(pack.package.seats)}</li>}
+              {crew && crew.seats !== null ? (
+                <li>{TODAY.people(crew.people.length, crew.seats)}</li>
+              ) : (
+                pack?.package?.seats != null && <li>{TODAY.seats(pack.package.seats)}</li>
+              )}
             </ul>
           </section>
         </div>
