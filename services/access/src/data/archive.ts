@@ -13,7 +13,10 @@ import type { Tx } from "./tx.js";
 /** The handover of a task the archive stopped. Fixed words, no Brain words. */
 export const ARCHIVED_HANDOVER = "brain archived";
 
-export type ArchiveResult = "not_found" | "own" | { stopped: number };
+/** S2.3. A stopped task's log line, so the stop is a Geçmiş line of its own (0057's trigger on run_step). */
+export const ARCHIVED_LINE = "Stopped: the Brain was archived.";
+
+export type ArchiveResult = "not_found" | "own" | { stopped: number; brainId: string };
 
 type LockedBrain = { id: string; kind: string; life: BrainLife };
 
@@ -30,17 +33,26 @@ export async function archiveBrain(tx: Tx, slug: string, personId: string): Prom
   const brain = await lockBrain(tx, slug);
   if (!brain) return "not_found";
   if (brain.kind === "own") return "own";
-  if (brain.life === "archived" || brain.life === "to_be_deleted") return { stopped: 0 };
+  if (brain.life === "archived" || brain.life === "to_be_deleted")
+    return { stopped: 0, brainId: brain.id };
   await tx.query("update brain set life = 'archived' where id = $1", [brain.id]);
   const stopped = await tx.query<{ n: number }>(
     `with s as (
        update task set state = 'stopped', handover = $2, lease_until = null, stop_reason = 'brain',
                        wait_reason = null, wait_since = null, wait_until = null, wait_item = null
        where brain_id = $1 and state in ('queued', 'waiting', 'person')
+       returning id, brain_id, worker
+     ),
+     -- S2.3: one log line for each task stopped (a hand-over line), as the round of waits that ran out writes.
+     l as (
+       insert into run_step (task_id, n, brain_id, worker, kind, verb, state, error, at)
+       select s.id, (select coalesce(max(r.n), 0) + 1 from run_step r where r.task_id = s.id), s.brain_id, s.worker,
+              'note', 'brain_archived', 'skipped', $3, clock_timestamp()
+         from s
        returning 1
      )
      select count(*)::int as n from s`,
-    [brain.id, ARCHIVED_HANDOVER],
+    [brain.id, ARCHIVED_HANDOVER, ARCHIVED_LINE],
   );
   const n = stopped[0]?.n ?? 0;
   await writeAudit(tx, personId, "brain.archive", `brain:${brain.id}`, { stopped: n });
@@ -53,7 +65,7 @@ export async function archiveBrain(tx: Tx, slug: string, personId: string): Prom
     sourceId: brain.id,
     detail: { from: brain.life, to: "archived", stopped: n },
   });
-  return { stopped: n };
+  return { stopped: n, brainId: brain.id };
 }
 
 /** The three plain moves besides the archive: pause, resume, unarchive. */

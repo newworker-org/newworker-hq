@@ -164,6 +164,30 @@ describe("archive a Brain", () => {
     expect(await auditOf(b.id)).toHaveLength(1);
   });
 
+  it("mid-task (S2.3): the running step goes on; each stopped task gets one hand-over line, which is its Geçmiş line", async () => {
+    const b = await brainWithTasks("Örnek Zeytin A.Ş.");
+    expect((await archive(b.slug)).status).toBe(200);
+    const lines = await asOwner<{ verb: string; state: string; error: string; n: number }>(
+      `select s.verb, s.state, s.error, count(*)::int as n from run_step s
+        where s.brain_id = $1 group by 1, 2, 3 order by 1`,
+      [b.id],
+    );
+    expect(lines).toEqual([
+      { verb: "brain_archived", state: "skipped", error: "Stopped: the Brain was archived.", n: 5 },
+    ]);
+    const running = await asOwner<{ n: number }>(
+      "select count(*)::int as n from task where brain_id = $1 and state = 'running'",
+      [b.id],
+    );
+    expect(running[0]?.n).toBe(1);
+    const history = await asOwner<{ n: number }>(
+      "select count(*)::int as n from history_line where brain_id = $1 and act = 'brain_archived'",
+      [b.id],
+      true,
+    );
+    expect(history[0]?.n).toBe(5);
+  });
+
   it("after the archive a write answers 409 brain_archived", async () => {
     const b = await brainWithTasks("Örnek Zeytin A.Ş.");
     expect((await archive(b.slug)).status).toBe(200);

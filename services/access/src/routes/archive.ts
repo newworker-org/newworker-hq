@@ -23,7 +23,39 @@ const mayMove: Record<Move, readonly PersonRole[]> = {
 };
 const mayMakeMove = (role: PersonRole, move: Move): boolean => mayMove[move].includes(role);
 
-export function archiveRoutes(_platform: Platform, data: Data) {
+/** S2.3. The uploads of an archived Brain that are still sending, read this many at a time. */
+const ABORT_AT_ONCE = 100;
+
+/**
+ * S2.3. An archived Brain's uploads that are still sending end at once: their open parts are thrown away and each ends
+ * `aborted` (the loop's abort round reads only active Brains, so nothing else would). A finish asked after the archive
+ * is refused already (routes/api.ts, brain_archived). A part that fails to go is logged; the archive stands.
+ */
+async function abortSending(platform: Platform, data: Data, brainId: string): Promise<number> {
+  let done = 0;
+  for (;;) {
+    const batch = await data.staleUploads(brainId, 0, ABORT_AT_ONCE);
+    const before = done;
+    for (const u of batch) {
+      try {
+        if (u.storage_key !== null && u.r2_upload_id !== null) {
+          await platform.files.abortParts(u.storage_key, u.r2_upload_id);
+          await platform.files.remove(u.storage_key);
+        }
+        await data.abortUpload(brainId, u.id);
+        done += 1;
+      } catch (cause) {
+        platform.log(
+          `archive: abort of upload ${u.id} failed, the loop's round does not reach it: ${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+      }
+    }
+    // A batch that was not full, or one where nothing went: the rest (if any) failed and is logged.
+    if (batch.length < ABORT_AT_ONCE || done === before) return done;
+  }
+}
+
+export function archiveRoutes(platform: Platform, data: Data) {
   const api = new Hono<SignedIn>();
   const small = bodyLimit({
     maxSize: 1024,
@@ -37,6 +69,9 @@ export function archiveRoutes(_platform: Platform, data: Data) {
     const done = await data.archive(slug, c.get("person").id);
     if (done === "not_found") return c.json({ error: "not_found" }, 404);
     if (done === "own") return c.json({ error: "not_allowed" }, 403);
+    // Running calls finish as they are; uploads still sending stop now, after the archive is written, so no finish
+    // can start between the two.
+    await abortSending(platform, data, done.brainId);
     const page = await data.brainPage(slug);
     if (!page) return c.json({ error: "not_found" }, 404);
     return c.json(archiveReply.parse({ brain: page.brain }));
