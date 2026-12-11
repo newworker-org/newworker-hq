@@ -87,7 +87,7 @@ describe("the tabs follow the scope", () => {
   it("our own Brain is a Brain like any other: HQ / newworker, and its own Bugün, Harita, Raporlar", async () => {
     const { user, router } = open(OWN, replies);
     await headingIs("Örnek Şirket");
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
     expect(banner().getByRole("link", { name: "Harita" }).getAttribute("aria-current")).toBe(
       "page",
     );
@@ -118,7 +118,7 @@ describe("the tabs follow the scope", () => {
     await user.click(banner().getByRole("link", { name: "Bugün" }));
     await headingIs("Sizi bekleyen iş yok.");
     expect(router.state.location.pathname).toBe(`${OWN}/today`);
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
     await user.click(banner().getByRole("link", { name: "Harita" }));
     await headingIs("Örnek Şirket");
     await user.click(banner().getByRole("link", { name: "HQ" }));
@@ -154,11 +154,7 @@ describe("the tabs follow the scope", () => {
   });
 
   it("the line under the open tab stands still on the first draw and travels only when the tab changes", async () => {
-    // Ekipler is drawn only once built: the move is checked between two tabs of one scope.
-    BUILT.teams = true;
-    onTestFinished(() => {
-      BUILT.teams = false;
-    });
+    // The move is checked between two tabs of one scope.
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
     const line = () => document.querySelector("[data-line]") as HTMLElement;
@@ -180,15 +176,15 @@ describe("the tabs follow the scope", () => {
     expect(row.className).not.toContain("max-[759px]");
   });
 
-  it("a customer's Brain in Biz: Bugün, Harita, Raporlar; in Onlar: Bugün, Beyin", async () => {
+  it("a customer's Brain in Biz: Bugün, Harita, Raporlar, Ekipler; in Onlar: Bugün, Beyin, Ekipler", async () => {
     const { user, router } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
     expect(banner().getByRole("button", { name: "Biz" }).getAttribute("aria-pressed")).toBe("true");
     expect(bar().querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
     expect(screen.getByRole("button", { name: /Beyin seç/ })).toBeTruthy();
     await user.click(banner().getByRole("button", { name: "Onlar" }));
-    expect(tabs()).toEqual(["Bugün", "Beyin"]);
+    expect(tabs()).toEqual(["Bugün", "Beyin", "Ekipler"]);
     // Only newworker's own people see phases: in Onlar there is none, and the name is a plain name.
     expect(bar().querySelector("[data-phase]")).toBeNull();
     expect(screen.getByRole("banner").textContent).not.toMatch(
@@ -207,7 +203,7 @@ describe("the tabs follow the scope", () => {
     // Back to Biz, where the Brain's Bugün is the same place: the bar stays on it.
     await user.click(banner().getByRole("button", { name: "Biz" }));
     expect(router.state.location.pathname).toBe("/brains/ornek-tekstil/today");
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
   });
 
   it("the phase word of P3 does not read as a loading message, and P0 is Aday", async () => {
@@ -228,7 +224,7 @@ describe("the tabs follow the scope", () => {
   it("a public Brain: Bugün, Harita and Raporlar, the phase, the chip (no link made in this visit: no time left), no copy, no Biz / Onlar, no money", async () => {
     open("/brains/ornek-kimya", replies);
     await headingIs("Örnek Kimya");
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
     const phase = bar().querySelector("[data-phase]") as HTMLElement;
     expect(phase.textContent).toBe("Görüşüldü");
     expect(phase.querySelectorAll("i.border-data-1")).toHaveLength(2);
@@ -265,7 +261,7 @@ describe("the tabs follow the scope", () => {
     expect(await screen.findByRole("combobox", { name: "Beyin ara" })).toBeTruthy();
   });
 
-  it.each(["teams", "rules", "live"] as const)(
+  it.each(["rules", "live"] as const)(
     "a Brain's %s is not built: no tab, and its typed address is the not-found page with a way to Bugün",
     async (tab) => {
       open(`/brains/ornek-tekstil/${tab}`, replies);
@@ -277,7 +273,6 @@ describe("the tabs follow the scope", () => {
   );
 
   it.each([
-    ["teams", "teams", "Ekipler"],
     ["rules", "rules", "Kurallar"],
     ["live", "brainHistory", "Geçmiş"],
   ] as const)("when the list turns %s on, its address works again", async (tab, flag, name) => {
@@ -491,7 +486,7 @@ describe("the phone menu and the counts in it", () => {
     const menu = screen.getByRole("navigation", { name: "Menü" });
     // The counts are in the menu (the bar shows them only from 1100 px), and so are the rail's teams.
     await waitFor(() => expect(menu.querySelector("[data-counts]")).toBeTruthy());
-    // No team square while the teams' page is not built (frame/built.ts).
+    // No team square in the rail: the teams live on the strip and in Ekipler (frame/built.ts).
     expect(within(menu).queryByRole("link", { name: /Araştırma/ })).toBeNull();
     expect(button().getAttribute("aria-expanded")).toBe("true");
     await user.keyboard("{Escape}");

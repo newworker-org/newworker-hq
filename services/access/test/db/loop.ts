@@ -282,20 +282,17 @@ export function loopTests() {
       expect(fake.sent).toHaveLength(0);
     });
 
-    it("stops at the run's budget: nothing is sent, the reason is written", async () => {
+    it("waits for a person at the run's budget (A1.1): nothing is sent, the reason is written", async () => {
       const w = await newWorker();
       const id = await newTask(w, { budget: "0.000000001" });
       const done = await tick(deps({ [w]: echo }), id);
-      expect(done).toMatchObject({ state: "stopped" });
+      expect(done).toMatchObject({ state: "person" });
       expect(fake.sent).toHaveLength(0);
       const row = await taskRow(id);
-      expect(row?.state).toBe("stopped");
-      expect(row?.handover).toMatch(/^Stopped: the run's cap/);
+      expect(row?.state).toBe("person");
+      expect(row?.handover).toMatch(/^Waiting for a person: the run's cap/);
       const steps = await stepsOf(id);
-      expect(steps.map((s) => [s.verb, s.state])).toEqual([
-        ["skipped", "skipped"],
-        ["stopped", "skipped"],
-      ]);
+      expect(steps.map((s) => [s.verb, s.state])).toEqual([["skipped", "skipped"]]);
       const items = await asOwner(
         "select 1 from queue_item where task_id = $1 and kind = 'spend'",
         [id],
@@ -879,7 +876,8 @@ export function loopTests() {
           idleMs: 50,
         });
         const rows = await Promise.all(ids.map(taskRow));
-        expect(rows.map((r) => r?.state).sort()).toEqual(["done", "done", "stopped"]);
+        // A1.1: the round's cap is one a person raises: the third waits for them.
+        expect(rows.map((r) => r?.state).sort()).toEqual(["done", "done", "person"]);
         expect(provider.sent).toHaveLength(2);
         // Run one after another, this passes too, unless the third was refused while both holds were in: the two
         // calls let through were on their way together, and the refusal came while they were.

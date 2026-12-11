@@ -20,6 +20,7 @@ import {
   CLAIM_KINDS_WITHOUT_PASSAGE,
   claimProblems,
   PII_PLACEHOLDER,
+  questionPayload,
   type ReasonCode,
   type RoutingJob,
 } from "@hq/contracts";
@@ -45,6 +46,7 @@ import type {
   WorkerClaim,
   WrittenStep,
 } from "../data/index.js";
+import type { PersonAnswer, PersonAsk } from "../data/jobs.js";
 import type { ExtraPassage } from "../data/links.js";
 import { ROUND_KIND, ROUND_WORKER, type RoundRoot } from "../data/rounds.js";
 import type { PaperLink } from "../links/sentence.js";
@@ -249,6 +251,11 @@ export type Tools = {
   /** The steps the task has already: a run taken again after its lease ran out sees them. */
   stepsBefore(): Promise<Awaited<ReturnType<Data["stepsOfTask"]>>>;
   /**
+   * A1.1: what a person answered to this step (its questions and approvals, and its caps raised), oldest first. A run
+   * taken again after a wait reads it here, and reads the Brain again through the other tools before it goes on.
+   */
+  answers(): Promise<PersonAnswer[]>;
+  /**
    * Task R2: why the last model call of this run failed, and whether that can pass; null when the last call answered
    * (or none was made). A handler that left work undone because of it says so in its result (later or failed).
    */
@@ -285,6 +292,13 @@ export type HandlerResult = {
   failed?: { reason: ReasonCode; why: string };
   /** Events this run raised: each starts a task for every card whose starts_on names it. */
   raise?: { event: string; input: Record<string, string> }[];
+  /**
+   * A1.1: the step asks a person and waits ("Sizi bekliyor", reason question or approve): one Bekleyen item, and the
+   * task waits on it with no lease, for its Brain's days. The events in "raise" are raised first, so no follow-up is
+   * lost. After the answer the loop takes the task again: the handler runs anew, reads the Brain again and the answer
+   * (tools.answers), and repeats nothing it already wrote.
+   */
+  wait?: PersonAsk;
 };
 
 /** A worker's code. Registered under the worker's name. */
@@ -353,7 +367,8 @@ export type LoopDeps = {
 
 export type RunEnd =
   | {
-      state: "done" | "failed" | "stopped";
+      /** "person" (A1.1): the step waits for a person ("Sizi bekliyor"). */
+      state: "done" | "failed" | "stopped" | "person";
       why: string;
       task: string;
       followUps: string[];
@@ -1259,6 +1274,7 @@ async function runTakenInner(
       },
     },
     stepsBefore: () => data.stepsOfTask(taskId),
+    answers: () => data.jobs.answers(taskId),
     failure: () => lastFailure,
   };
 
@@ -1414,6 +1430,27 @@ async function runTakenInner(
     ) {
       return await waitForModel(`Waiting: ${last.words}. The loop takes it again.`, last);
     }
+    // A1.1: a cap a person can raise put the step to wait for them (data/money.ts, refuse). Nothing more stops: the
+    // round's other tasks go on or wait on the same card, and nothing is given up. A worker that holds other work for
+    // its result (a giveUp: the grader, the Reader, the Düzeltici) stops as before, so nothing stays held for days.
+    if (s?.why === "budget") {
+      const holdsWork = typeof (handler as Handler & { giveUp?: GiveUp }).giveUp === "function";
+      const handover = `Waiting for a person: ${s.message}.`;
+      const end = await data.endCapRun(own, handover, holdsWork);
+      if (end === "person") {
+        log(`task ${task.id}: waits for a person to raise the cap`);
+        return { state: "person", why: handover, task: task.id, followUps: [] };
+      }
+      if (end === "lost") {
+        log(`task ${task.id}: answered at once and back in line; this run writes nothing more`);
+        return {
+          state: "lost",
+          why: "the task is no longer this runner's",
+          task: task.id,
+          followUps: [],
+        };
+      }
+    }
     if (s) {
       const why = `Stopped: ${s.message}.`;
       await note(
@@ -1480,6 +1517,32 @@ async function runTakenInner(
     if (result.failed !== undefined) {
       return await endFailed(handover, result.failed, result.raise ?? [], true);
     }
+    // A1.1: the step asks a person and waits. Its events first, so no follow-up is lost.
+    if (result.wait !== undefined) {
+      const shape = askShape(result.wait);
+      if (shape !== null) {
+        const why = `The worker's code failed: it asked a person in a shape the HQ does not take: ${shape}`;
+        await note("failed", "failed", why, card.version, "other");
+        await data.endRun(own, "failed", why);
+        return { state: "failed", why, task: task.id, followUps: [] };
+      }
+      const followUps = task.dryRun ? [] : await raise(deps, task, frozen(result.raise ?? []));
+      const asked = await data.jobs.ask({
+        taskId,
+        attempts: own.attempts,
+        ask: frozen(result.wait),
+      });
+      if (asked === null) {
+        return {
+          state: "lost",
+          why: "the task is no longer this runner's",
+          task: task.id,
+          followUps: [],
+        };
+      }
+      await note("waits", "ok", null, card.version, null, `queue_item:${asked}`);
+      return { state: "person", why: handover, task: task.id, followUps };
+    }
     // A run that comes back later is queued again; it raises no event (no follow-up is made).
     if (result.later !== undefined) {
       const seconds = result.later.seconds;
@@ -1526,6 +1589,23 @@ async function runTakenInner(
       );
     }
   }
+}
+
+/** A1.1: what is wrong with a step's ask, in a few words, or null when the HQ takes it (questionPayload, R10). */
+function askShape(ask: PersonAsk): string | null {
+  if (ask.reason === "question") {
+    const q = questionPayload.safeParse(ask.question);
+    return q.success ? null : q.error.issues.map((i) => i.message).join("; ");
+  }
+  if (ask.reason === "approve") {
+    const ok =
+      typeof ask.title === "string" &&
+      ask.title.trim() !== "" &&
+      typeof ask.what === "string" &&
+      ask.what.trim() !== "";
+    return ok ? null : "an approval needs a title and what it is";
+  }
+  return "a step asks only a question or an approval";
 }
 
 /** Step 7's follow-up tasks. A dry run raises none (call). Answers the new tasks' ids. */

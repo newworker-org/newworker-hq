@@ -1059,7 +1059,64 @@ export const queueLine = z.object({
       b: z.object({ name: z.string(), source: z.string().nullable() }),
     })
     .optional(),
+  /** A1.1 (0049): on a `question` item, what the step asks (questionPayload). Left out on other kinds. */
+  question: z
+    .object({
+      question: z.string(),
+      choices: z.array(z.object({ key: z.string(), label: z.string() })),
+      pick: z.string(),
+      why: z.string(),
+      chosen: z.string().nullable(),
+    })
+    .optional(),
+  /**
+   * A1.1: on a `spend` item, the cap that stopped the work, whether a new number lifts it (RAISABLE_CAPS) and how many
+   * steps wait on it. No dollars here. Left out on other kinds.
+   */
+  cap: z.object({ cap: z.string().nullable(), raisable: z.boolean(), waiting: count }).optional(),
 });
+/** A1.1 (0049, R10): a choice's key: lower-case letters, digits and "_", 1 to 32. */
+export const QUESTION_CHOICE_KEY = /^[a-z0-9_]{1,32}$/;
+/** A1.1: the highest new cap a "spend" card takes, in dollars. */
+export const SPEND_CAP_MAX_USD = 10_000;
+const questionChoice = z.object({
+  key: z.string().regex(QUESTION_CHOICE_KEY),
+  label: z.string().trim().min(1).max(200),
+});
+/**
+ * A1.1 (0049; R10, contract list 3 line 17): what a step asks a person, the payload of a `question` item. One shape: the
+ * question, two to six choices (keys differ), the agent's pick among them and its reason. `chosen` is written once, by
+ * the person's answer.
+ */
+export const questionPayload = z
+  .object({
+    question: z.string().trim().min(1).max(500),
+    choices: z.array(questionChoice).min(2).max(6),
+    pick: z.string().regex(QUESTION_CHOICE_KEY),
+    why: z.string().trim().min(1).max(500),
+    chosen: z.string().regex(QUESTION_CHOICE_KEY).optional(),
+  })
+  .superRefine((q, ctx) => {
+    const keys = q.choices.map((c) => c.key);
+    if (new Set(keys).size !== keys.length) {
+      ctx.addIssue({ code: "custom", path: ["choices"], message: "two choices share a key" });
+    }
+    if (!keys.includes(q.pick)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["pick"],
+        message: "the pick is not one of the choices",
+      });
+    }
+    if (q.chosen !== undefined && !keys.includes(q.chosen)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["chosen"],
+        message: "the choice is not one of the choices",
+      });
+    }
+  });
+export type QuestionPayload = z.infer<typeof questionPayload>;
 /** Contract PR 4 (C13, R4): the payload of "Bu site bu şirketin mi?", an approve item on a record. */
 export const siteItemPayload = z.object({ site: z.string().min(1).max(253) });
 /** Contract PR 4 (C13, W6 need 6): the payload of a room report's approve item. */
@@ -1099,6 +1156,13 @@ export const decideBody = z.object({
       short: z.string().trim().min(1).max(48).optional(),
     })
     .optional(),
+  /** A1.1 (0049): on a `question` item, the key of the choice the person picks (questionPayload.choices). */
+  choice: z.string().regex(QUESTION_CHOICE_KEY).optional(),
+  /**
+   * A1.1: on `approve` of a `spend` item ("Sınırı yükselt"), the new cap in dollars. Needed when steps wait on the cap
+   * (RAISABLE_CAPS), above the cap that stopped them; refused anywhere else.
+   */
+  cap_usd: z.number().positive().finite().max(SPEND_CAP_MAX_USD).optional(),
 });
 /**
  * The decide body for one kind of item (api.md C7). `fact` is true for a waiting fact (kind `approve` with a claim: the
@@ -1126,6 +1190,15 @@ export const decideBodyFor = (kind: QueueItemKind, fact = kind === "approve") =>
     }
     if (!needs && body.fix !== undefined) {
       ctx.addIssue({ code: "custom", path: ["fix"], message: "a fix is not taken here" });
+    }
+    if (kind === "question" && body.choice === undefined) {
+      ctx.addIssue({ code: "custom", path: ["choice"], message: "a choice is needed" });
+    }
+    if (kind !== "question" && body.choice !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["choice"], message: "a choice is not taken here" });
+    }
+    if (body.cap_usd !== undefined && !(kind === "spend" && body.decision === "approve")) {
+      ctx.addIssue({ code: "custom", path: ["cap_usd"], message: "a new cap is not taken here" });
     }
   });
 export const decideReply = z.object({ item: queueLine });
