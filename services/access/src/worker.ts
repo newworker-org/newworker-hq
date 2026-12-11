@@ -9,12 +9,14 @@
 
 import identityYaml from "../../../config/identity.yaml";
 import packagesYaml from "../../../config/packages.yaml";
+import researchYaml from "../../../config/research.yaml";
 import teamsYaml from "../../../config/teams.yaml";
 import webSearchYaml from "../../../config/web-search.yaml";
 import { identityConfigFromText } from "./identity/config.js";
 import { monthZoneFromText } from "./model/month-zone-text.js";
 import { parseWebSearchConfig } from "./search/config-text.js";
 import { stuckMinutesFromText, teamsFromText } from "./teams.js";
+import { parseResearchConfig } from "./work/research-config-text.js";
 import { accessWorker } from "./worker-start.js";
 
 export default accessWorker({
@@ -25,4 +27,5 @@ export default accessWorker({
     config: identityConfigFromText(identityYaml),
     web: parseWebSearchConfig(webSearchYaml),
   },
+  research: parseResearchConfig(researchYaml),
 });

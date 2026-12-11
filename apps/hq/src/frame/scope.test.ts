@@ -28,12 +28,18 @@ const brain = (kind: "customer" | "public" | "own"): Scope => ({
 const HQ: Scope = { type: "hq" };
 
 describe("the two levels: the tabs of the HQ and of a Brain", () => {
-  it("built today: the HQ has Bugün, Beyinler, Geçmiş; a Brain Bugün, Harita, Raporlar, Ekipler", () => {
-    expect(BUILT).toEqual({ ...off, teams: true });
+  it("built today: the HQ has Bugün, Beyinler, Geçmiş; a Brain Bugün, Harita, Raporlar, Ekipler, Ayarlar", () => {
+    expect(BUILT).toEqual({ ...off, teams: true, settings: true });
     expect(names(HQ, "our")).toEqual(["Bugün", "Beyinler", "Geçmiş"]);
     expect(tabsFor(HQ, "our").map((t) => t.to)).toEqual(["/today", "/brains", "/live"]);
     for (const kind of ["own", "customer", "public"] as const) {
-      expect(names(brain(kind), "our")).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
+      expect(names(brain(kind), "our")).toEqual([
+        "Bugün",
+        "Harita",
+        "Raporlar",
+        "Ekipler",
+        "Ayarlar",
+      ]);
     }
     expect(names(brain("customer"), "their")).toEqual(["Bugün", "Beyin", "Ekipler"]);
     expect(names(brain("customer"), "their", off)).toEqual(["Bugün", "Beyin"]);
@@ -80,13 +86,15 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
       "/brains/ornek-x",
       "/brains/ornek-x/reports",
       "/brains/ornek-x/teams",
+      "/brains/ornek-x/settings",
     ]);
     expect(tabsFor(brain("customer"), "their")[0]?.to).toBe("/brains/ornek-x/today");
   });
 
   it("the Onlar view is a customer's only: our own and a public Brain keep their tabs", () => {
-    expect(names(brain("own"), "their")).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
-    expect(names(brain("public"), "their")).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
+    const ours = ["Bugün", "Harita", "Raporlar", "Ekipler", "Ayarlar"];
+    expect(names(brain("own"), "their")).toEqual(ours);
+    expect(names(brain("public"), "their")).toEqual(ours);
   });
 
   it("the line: Harita on the Map, Raporlar on any report, Beyinler on Ask", () => {

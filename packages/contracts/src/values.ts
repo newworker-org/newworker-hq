@@ -1,7 +1,10 @@
 // The allowed values. Most mirror a check in db/migrations/0001_core.sql.
 // The drift test compares those with the database, so a change here without a migration fails.
 
-export const PERSON_ROLES = ["founder", "engineer", "guest"] as const;
+/** 0052 adds "customer": a customer's person. Not one of us: sees no money, never enters through our door. */
+export const PERSON_ROLES = ["founder", "engineer", "guest", "customer"] as const;
+/** 0052. A customer's person in their Brain: Sahip (owner) or Üye (member). */
+export const MEMBER_ROLES = ["owner", "member"] as const;
 
 export const BRAIN_KINDS = ["own", "company", "sector"] as const;
 export const BRAIN_STATES = ["ours", "target", "prospect", "customer", "sector"] as const;
@@ -632,6 +635,7 @@ export const CLAIM_WRONG_REASONS = ["misread", "source_wrong", "no_longer_true"]
 export const ASK_BACK_MAX_CHOICES = 5;
 
 export type PersonRole = (typeof PERSON_ROLES)[number];
+export type MemberRole = (typeof MEMBER_ROLES)[number];
 export type BrainKind = (typeof BRAIN_KINDS)[number];
 export type BrainTypeState = (typeof BRAIN_TYPE_STATES)[number];
 export type BrainState = (typeof BRAIN_STATES)[number];
@@ -734,6 +738,7 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "alarm.code": ALARM_CODES,
   "danger_request.action": DANGER_ACTIONS,
   "danger_act.action": DANGER_ACT_ACTIONS,
+  "member.role": MEMBER_ROLES,
   "change_set.kind": CHANGE_SET_KINDS,
   "change_set.state": CHANGE_SET_STATES,
   "change_set_line.action": CHANGE_LINE_ACTIONS,

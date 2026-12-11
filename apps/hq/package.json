@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "e2e": "tsx e2e/bench.ts"
+    "e2e": "tsx e2e/bench.ts",
+    "e2e:walk": "tsx e2e/walk.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
