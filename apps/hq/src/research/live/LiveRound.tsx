@@ -57,7 +57,7 @@ export function LiveRound({
           {sites.length > 0 && <Sites sites={sites} lit={lit} onLight={onLight} />}
         </div>
         <div className="pointer-events-auto min-w-0">
-          <TopLine round={round} note={null} halt={state.halt} />
+          <TopLine round={round} note={null} halt={state.halt} answer={state.answer ?? null} />
         </div>
       </div>
       <div className="pointer-events-none absolute inset-x-0 top-1/2 z-10 flex -translate-y-1/2 justify-center [&>*]:pointer-events-auto">

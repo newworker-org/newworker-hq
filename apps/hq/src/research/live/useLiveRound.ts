@@ -23,6 +23,8 @@ export type LiveState = {
   caughtUp: boolean;
   /** Why the round stands still, from its job (Foot.tsx haltOf); the Brain's page adds it. */
   halt?: Halt;
+  /** Where the card the round waits on opens, while it waits for a person; the Brain's page adds it. */
+  answer?: string | null;
 };
 
 type Fetch = (after: string | null, stop: AbortSignal) => Promise<LiveReply>;

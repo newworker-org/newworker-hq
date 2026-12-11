@@ -91,15 +91,21 @@ describe("the live foot (10.6)", () => {
     }
   });
 
-  it("stands still while it waits for a person: no live square, Durdur stays", () => {
+  it("waits for a person: steps stop, the top line takes yellow and Cevapla opens the card", () => {
     const round = { ...liveSample("mid").round, state: "person" as const };
     const foot = render(<Foot round={round} />).container;
     expect(foot.querySelector('[data-step="stopped"]')).not.toBeNull();
     expect(foot.querySelector(".live-blink")).toBeNull();
     expect(foot.textContent).toContain("Durdur");
-    const top = render(<TopLine round={round} note={null} />).container;
-    expect(top.textContent).toContain("Sizi bekliyor · tur durdu");
+    const href = "/brains/ornek/today?is=i1";
+    const top = render(<TopLine round={round} note={null} halt="person" answer={href} />).container;
+    expect(top.textContent).toContain("Sizi bekliyor");
+    expect(top.textContent).toContain("1 soru");
     expect(top.querySelector(".live-blink")).toBeNull();
+    expect(top.querySelector(`a[href="${href}"]`)?.textContent).toContain("Cevapla");
+    // With no card to open, it only says it waits.
+    const bare = render(<TopLine round={round} note={null} />).container;
+    expect(bare.querySelector("a")).toBeNull();
   });
 
   it("shows no money to a role that sees none: no bar, no 0,00 $", () => {

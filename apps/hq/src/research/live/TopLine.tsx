@@ -4,6 +4,7 @@
 // picture from the site. A host and an address are text from the web: plain text, never a link.
 
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../../ui/parts/Button.js";
 import { Alive } from "../../upload/Alive.js";
 import { type Halt, haltOf } from "./Foot.js";
 import { DOING, doingTail, type RoundLive, words } from "./words.js";
@@ -85,13 +86,18 @@ export function TopLine({
   round,
   note,
   halt = null,
+  answer = null,
 }: {
   round: RoundLive;
   note: string | null;
   halt?: Halt;
+  /** Where the card the round waits on opens (Bugün, its item), while it waits for a person. */
+  answer?: string | null;
 }) {
   const line = useAtMostEvery(lineOf(round, note, halt));
   if (!line) return null;
+  // Waiting for a person is the one stopped state that needs you: yellow, still, and the move to answer it.
+  const needsYou = line.key === "person" && answer !== null;
   return (
     <div
       data-live-top=""
@@ -99,6 +105,7 @@ export function TopLine({
       className="flex h-10 max-w-[560px] items-center gap-2 overflow-hidden border border-grey-3 bg-night px-3"
     >
       {line.key !== "cap" && line.key !== "person" && <Alive className="live-blink" />}
+      {needsYou && <Alive />}
       <div key={line.key} className="live-swap flex min-w-0 items-center gap-2">
         <span className="flex-none text-num text-grey-6">{line.verb}</span>
         {line.host && (
@@ -113,7 +120,9 @@ export function TopLine({
         {line.tail && (
           <span className="num ml-auto flex-none pl-2 text-num text-grey-6">{line.tail}</span>
         )}
+        {needsYou && <span className="num flex-none text-num text-grey-6">{words.oneAsk}</span>}
       </div>
+      {needsYou && <Button kind="main" size="S" label={words.answer} href={answer} />}
     </div>
   );
 }
