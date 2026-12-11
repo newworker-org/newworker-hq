@@ -90,7 +90,7 @@ uniform float uPx,uD,uDist;varying vec3 vC;varying float vPx;varying float vL;va
 uniform vec3 uDim;
 void main(){vS=st;vH=hole;vQ=shp;vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;
 float per=clamp(uDist/-mv.z,.55,1.9);
-float s=sz*pow(uPx,.62)*1.25*per*uD;float mn=(lv<.5?16.:lv<1.5?6.:1.7)*uD;float mx=(lv<.5?34.:lv<1.5?22.:8.)*uD;s=clamp(s,mn,mx);
+float s=sz*pow(uPx,.62)*1.25*per*uD;float mn=(lv<.5?16.:lv<1.5?6.:1.7)*uD;float mx=(lv<.5?34.:(lv<1.5||(shp>1.5&&sz>5.))?22.:8.)*uD;s=clamp(s,mn,mx);
 if(st>1.5)s*=1.3;gl_PointSize=s;vPx=s;vL=lv;vF=clamp((per-.75)/.5,0.,1.);
 vC=st<.5?uDim:col;if(off>.5){gl_PointSize=0.;gl_Position=vec4(2.,2.,2.,1.);}}`;
 // R4.3: vQ 1 a listed thing's filled square, 2 a person's hollow square (a count); 0 the round dot of before.
@@ -482,7 +482,12 @@ export function createBrainMap(
         labels.push({
           el,
           plate,
-          w: setText(el, t.name, 180),
+          // R4.3: a count over the most is one mark; the label carries its number.
+          w: setText(
+            el,
+            t.over ? `${t.name} · ${(t.people ?? 0).toLocaleString("tr-TR")} kişi` : t.name,
+            220,
+          ),
           dot: t.dot,
           r: t.r * (430 / P.radius),
         });

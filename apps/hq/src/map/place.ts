@@ -44,6 +44,8 @@ export type PlacedThing = {
   holes: number;
   /** R4.3: how many people its newest counting fact counts (drawn as hollow squares), or null. */
   people: number | null;
+  /** R4.3: more people than the Brain's most: one mark, and the label names the number. */
+  over: boolean;
   /** R4.3: read from a public list: its dots are filled squares. */
   listed: boolean;
   /** Ties to other things: how many, and their weight (the sum of n). */
@@ -739,10 +741,14 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
     if (t.listed && !t.rest)
       for (let d = first; d < next; d++) if (dots.hole[d] === -1) dots.shape[d] = 1;
     const squares = squaresOf(t);
-    fill(b.p, b.r * 0.8, squares, hash(t.id) + 0.5, (p) => {
-      const d = add(p, 2, b.area, i, -1, squares === 1 && (t.people ?? 0) > most ? 7 : 3.5);
-      dots.shape[d] = 2;
-    });
+    const over = !t.rest && (t.people ?? 0) > most;
+    // Over the most, one bigger hollow square sits beside the hub, where no bilgi dot covers it; its label says the number.
+    if (over)
+      dots.shape[add([b.p[0] + b.r * 0.3, b.p[1] + b.r * 0.3, b.p[2]], 2, b.area, i, -1, 11)] = 2;
+    else
+      fill(b.p, b.r * 0.8, squares, hash(t.id) + 0.5, (p) => {
+        dots.shape[add(p, 2, b.area, i, -1, 3.5)] = 2;
+      });
     return {
       id: t.id,
       name: t.name,
@@ -752,6 +758,7 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
       rest: t.rest ?? 0,
       holes: empty.filter((h) => !h.answer).length,
       people: t.rest ? null : (t.people ?? null),
+      over,
       listed: !t.rest && t.listed === true,
       ties: degree[i] as number,
       weight: weight[i] as number,

@@ -431,6 +431,14 @@ describe("what the Map knows (R4.3)", () => {
     // The Brain's own most: 20 here.
     expect(squares(place(withPeople(50, 20)))).toBe(1);
     expect(squares(place(withPeople(20, 20)))).toBe(20);
+    // The one mark is bigger than a bilgi dot, and the thing says it is over the most (its label names the number).
+    const over = place(withPeople(500));
+    const mark = [...over.dots.shape.keys()].find((d) => over.dots.shape[d] === 2) ?? -1;
+    expect(over.dots.size[mark]).toBeGreaterThan(3.5);
+    expect(over.things.find((x) => x.id === sampleMap.things[0]?.id)?.over).toBe(true);
+    expect(place(withPeople(50)).things.find((x) => x.id === sampleMap.things[0]?.id)?.over).toBe(
+      false,
+    );
   });
 
   it("a listed thing's dots are filled squares, apart from a checked fact's round dots", () => {
