@@ -17,6 +17,7 @@ import { TRUST_WORD } from "../ui/wordlist.js";
 import { NeedsMark } from "../waiting/Item.js";
 import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
 import type { Placed } from "./place.js";
+import { restWord } from "./summarise.js";
 import type { MapReply, MapView } from "./types.js";
 
 type ThingSheet = Awaited<ReturnType<typeof api.thing>>;
@@ -186,8 +187,9 @@ export function QuickCard({
     title = rest.name;
     body = (
       <p className="text-name text-grey-6">
-        Bu alanda <b className="num font-medium text-paper">{fmt(rest.rest)}</b> konu daha var,
-        toplam <b className="num font-medium text-paper">{fmt(rest.claims)}</b> bilgi.
+        Bu alanda <b className="num font-medium text-paper">{fmt(rest.rest)}</b>{" "}
+        {restWord(rest.name)} daha var, toplam{" "}
+        <b className="num font-medium text-paper">{fmt(rest.claims)}</b> bilgi.
       </p>
     );
     foot = <Button kind="quiet" size="S" label="Alanı göster" onPress={() => onArea(areaIndex)} />;
