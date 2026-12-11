@@ -92,6 +92,7 @@ import {
   storageReply,
   suggestionsReply,
   taskStarted,
+  taskTrace,
   teamJobsReply,
   teamsReply,
   thingClaimsReply,
@@ -605,6 +606,19 @@ export const api = {
     const tail = page ? `?${q}` : "";
     return ask(teamJobsReply, `/brains/${slug}/teams/${key}/jobs${tail}`);
   },
+  // Contract list 7, line 9: one of our teams' jobs in every Brain it works for. Founders and engineers only (403).
+  ourTeamJobs: async (key: string, page?: { before: string; before_id: string }) => {
+    if (!TEAM_KEY.test(key)) throw new ApiFailure("not_found", null);
+    const q = new URLSearchParams();
+    if (page) {
+      q.set("before", page.before);
+      q.set("before_id", anId(page.before_id));
+    }
+    const tail = page ? `?${q}` : "";
+    return ask(teamJobsReply, `/teams/${key}/jobs${tail}`);
+  },
+  // One task and its log lines, the first 500 (A2.2): a step's own log on the job page.
+  taskTrace: (id: string) => ask(taskTrace, `/tasks/${anId(id)}`),
   // A step's agent card in plain fields (contract list 6, A2-R3). The cap comes only to a role that sees money.
   workerCard: (worker: string) => {
     if (!WORKER_KEY.test(worker)) throw new ApiFailure("not_found", null);

@@ -249,6 +249,13 @@ describe("the words of list 7", () => {
     } as const;
     expect(newsSentence(line)).toBe("Bir alan değişti");
     expect(newsSentence({ ...line, act: "section_reset" })).toBe("Bir alan türün ayarına döndü");
+    // With the section's name from the read.
+    expect(newsSentence({ ...line, target_name: "Depo ve sevkiyat" })).toBe(
+      "Depo ve sevkiyat alanı değişti",
+    );
+    expect(newsSentence({ ...line, act: "section_reset", target_name: "Satış" })).toBe(
+      "Satış alanı türün ayarına döndü",
+    );
     // A rule's line is kind setting too, and is not a section's.
     expect(newsSentence({ ...line, act: "rule_set", target: "Örnek kural" })).toBe(
       "Bir kural değişti",

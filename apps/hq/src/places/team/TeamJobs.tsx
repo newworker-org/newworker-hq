@@ -5,7 +5,7 @@
 import type { BrainCard } from "@hq/contracts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { meQuery, teamJobsQuery } from "../../api/queries.js";
+import { meQuery, ourTeamJobsQuery, teamJobsQuery } from "../../api/queries.js";
 import { type JobLine, jobName, tileName } from "../../shell/jobs.js";
 import { Button } from "../../ui/parts/Button.js";
 import { PageEmpty, PageError } from "../../ui/parts/PageState.js";
@@ -27,9 +27,8 @@ function Sign({ job, now }: { job: JobLine; now: number }) {
 }
 
 /**
- * What a job is about. An upload names its files ("Ekle · 3 dosya"); a job of another Brain names that
- * Brain. The read sends no subject of its own yet (the company a round of our Brain researched, a
- * meeting's name): asked of the lead.
+ * What a job is about. An upload names its files ("Ekle · 3 dosya"); a job of another Brain names its subject (the
+ * company a round researched, a meeting's title), else that Brain (shell/jobs.ts, contract list 7, line 8).
  */
 export const about = (job: JobLine, slug: string): string =>
   job.brain && job.brain.slug !== slug ? jobName(job) : tileName(job, slug);
@@ -97,6 +96,46 @@ export function TeamJobs({ brain, team }: { brain: BrainCard; team: TeamLine }) 
           <JobRow key={job.id} job={job} slug={brain.slug} me={me} now={now} />
         ))}
       </ol>
+      {read.hasNextPage && (
+        <Button
+          label={W.more}
+          loading={read.isFetchingNextPage}
+          onPress={() => void read.fetchNextPage()}
+        />
+      )}
+    </section>
+  );
+}
+
+/** The roles that see every Brain's jobs of a team (contract list 7, line 9). */
+const ALL_BRAINS_ROLES: readonly string[] = ["founder", "engineer"];
+
+/**
+ * "Bütün Beyinlerde", under İşler on our own Brain's team page: the team's jobs in every Brain it works for, newest
+ * first, paged (GET /api/teams/:key/jobs). Founders and engineers only: anyone else is not asked, and a refusal
+ * draws nothing.
+ */
+export function AllBrainsJobs({ team }: { team: TeamLine }) {
+  const me = useQuery(meQuery).data?.person;
+  const allowed = me !== undefined && ALL_BRAINS_ROLES.includes(me.role);
+  const read = useInfiniteQuery({ ...ourTeamJobsQuery(team.key), enabled: allowed });
+  const now = Date.now();
+  if (!allowed || read.data === undefined) return null;
+  const jobs = read.data.pages.flatMap((p) => p.jobs);
+  return (
+    <section aria-labelledby="butun-beyinlerde" className="grid justify-items-start gap-3">
+      <h2 id="butun-beyinlerde" className="lbl text-grey-5">
+        {W.allBrains}
+      </h2>
+      {jobs.length === 0 ? (
+        <p className="text-grey-5">{W.noJobsAnywhere}</p>
+      ) : (
+        <ol aria-label={W.allBrains} className="w-full border-t border-grey-2">
+          {jobs.map((job) => (
+            <JobRow key={job.id} job={job} slug="" me={me?.id} now={now} />
+          ))}
+        </ol>
+      )}
       {read.hasNextPage && (
         <Button
           label={W.more}
