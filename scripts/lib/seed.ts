@@ -15,6 +15,8 @@ export type SeedCounts = {
   model_route: number;
   model_price: number;
   thing_type: number;
+  /** The shared link words (config/relations.yaml, 0055). */
+  relation_kind: number;
   budget: number;
   own_brain: number;
   /** Our own Brain's open package: 1. */
@@ -158,12 +160,23 @@ export async function seed(
           `config/packages.yaml: ${config.packages.own}`,
         ],
       );
+      // The link words every Brain starts with (0055). relation_kind is sealed, so this runs with hq.all_brains on
+      // (said above). A shared word's key and use never change: the database refuses it, and the seed with it.
+      for (const r of config.relations) {
+        await client.query(
+          `insert into relation_kind (pack, key, label, words, code_only) values ($1, $2, $3, $4, $5)
+           on conflict (pack, key) where brain_id is null do update
+             set label = excluded.label, words = excluded.words, code_only = excluded.code_only`,
+          [r.pack, r.key, r.label, r.words, r.code_only],
+        );
+      }
       const counts = await client.query<SeedCounts>(`
         select (select count(*)::int from section)      as section,
                (select count(*)::int from question)     as question,
                (select count(*)::int from model_route)  as model_route,
                (select count(*)::int from model_price)  as model_price,
                (select count(*)::int from thing_type)   as thing_type,
+               (select count(*)::int from relation_kind where brain_id is null) as relation_kind,
                (select count(*)::int from budget)       as budget,
                (select count(*)::int from brain where kind = 'own') as own_brain,
                (select count(*)::int from package p join brain b on b.id = p.brain_id

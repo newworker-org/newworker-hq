@@ -1,0 +1,60 @@
+# The link words every Brain starts with (page 8 of the plan, part 4; migration 0055). "pnpm db:seed" loads this into
+# the relation_kind table, pack "core". A link (a claim of kind relation) must name one of these keys, or a word its
+# Brain owns; the database refuses any other.
+#
+# key:       what a link stores. Lower-case letters and "_". It never changes once written.
+# label:     the Turkish word on screen.
+# words:     the plain English words the link step ("Bağlayıcı", workers/linker.yaml) writes that mean it. Code maps
+#            the step's words to a key; a word that fits none is kept as said, as the Brain's own word, and waits for
+#            a person (the Teach card).
+# code_only: written by code, never by the link step, and never offered to it. Leave it out for a normal word.
+# Generic words only. Never a company's name.
+
+relations:
+  - key: manages
+    label: yönetir
+    words: [manages, leads, heads, runs, directs, is head of, is in charge of, oversees, coordinates]
+  - key: works_in
+    label: çalışır
+    words: [works in, works at, works for, is employed by, is a member of, sits in]
+  - key: offers
+    label: sunar
+    words: [offers, sells, provides, delivers, markets, has product, has service]
+  - key: made_at
+    label: üretilir
+    words: [is made at, is made in, is produced at, is produced in, is manufactured at, is built at]
+  - key: customer_of
+    label: müşterisi
+    words: [is customer of, buys from, is client of, is prospect of, orders from]
+  - key: supplies
+    label: tedarikçisi
+    words: [supplies, is supplier of, sells to, provides to, delivers to, is vendor of]
+  - key: part_of
+    label: parçası
+    words: [is part of, belongs to, is unit of, is department of, is branch of, is module of, is in, is a subsidiary of]
+  - key: owns
+    label: sahibi
+    words: [owns, is owner of, holds, controls, has shares in]
+  - key: uses
+    label: kullanır
+    words: [uses, runs on, is built on, is written in, stores in, reads, writes, calls, is hosted on, works with]
+  - key: builds
+    label: kurar
+    words: [builds, develops, creates, sets up, installs, implements, designs, makes]
+  - key: replaces
+    label: yerine geçer
+    words: [replaces, was renamed, is renamed, succeeds, supersedes, is the new name of]
+  - key: rival_of
+    label: rakibi
+    words: [is rival of, competes with, is competitor of]
+  - key: follows
+    label: uyar
+    words: [follows, complies with, is certified to, meets, is governed by, is subject to]
+  - key: partner_of
+    label: ortağı
+    words: [is partner of, partners with, works together with, is in a joint venture with, is funded by, funds]
+  # Task P9: a paper replaced by a newer paper (services/access/src/data/links-write.ts). Code only.
+  - key: replaced_by
+    label: yerini aldı
+    words: []
+    code_only: true

@@ -315,6 +315,14 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((key <> ''::text) AND (label <> ''::text) AND (plural <> ''::text) AND (area <> ''::text)))",
     "CHECK (((state <> 'approved'::text) OR (approved_by IS NOT NULL)))",
   ],
+  // 0055. mirrored by relationKindProblems in tables.ts: a Brain or a pack; words filled in; a code-only word is
+  // shared; only a Brain's own word names who heard it and who kept it
+  relation_kind: [
+    "CHECK (((brain_id IS NULL) <> (pack IS NULL)))",
+    "CHECK (((key <> ''::text) AND (key = btrim(key)) AND (label <> ''::text) AND (pack <> ''::text) AND (array_position(words, NULL::text) IS NULL) AND (array_position(words, ''::text) IS NULL)))",
+    "CHECK (((NOT code_only) OR (brain_id IS NULL)))",
+    "CHECK (((brain_id IS NOT NULL) OR ((proposed_by IS NULL) AND (approved_by IS NULL))))",
+  ],
   thing: [
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
     "CHECK (((sensitivity_stated >= 1) AND (sensitivity_stated <= 4)))",

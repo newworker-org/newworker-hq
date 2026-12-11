@@ -37,7 +37,7 @@ An event is a name in a card's `starts_on`. When a task ends, it may raise one, 
 
 A run that fails or is stopped, and a dry run, raise none. A round's close is not an event: `research-close` is queued by code when a round's root ends `done` (`worker.md`, contract PR 4).
 
-**Jobs.** `report` is a job since v1 (`ROUTING_JOBS`, G1): the `reporter` and the `deck` worker name it, and `config/models.yaml` routes it (`report: claude-sonnet-5-5`). `search` is a job since contract PR 2: a web search goes through the money wrapper under it (`config/web-search.yaml`, `claude.job`), routed to the same small model as `read`. A search's own price stays in that file, per engine, with its date.
+**Jobs.** `report` is a job since v1 (`ROUTING_JOBS`, G1): the `reporter` and the `deck` worker name it, and `config/models.yaml` routes it (`report: claude-sonnet-5-5`). `search` is a job since contract PR 2: a web search goes through the money wrapper under it (`config/web-search.yaml`, `claude.job`), routed to the same small model as `read`. A search's own price stays in that file, per engine, with its date. `link` is a job since 0055 (page 8, T8-2): the link step (`linker`) names it, and `config/models.yaml` routes it to the model `report` names, the one T8-1 met the link gate on.
 
 ## Alive
 

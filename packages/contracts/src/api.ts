@@ -1999,3 +1999,26 @@ export const claimRests = z.object({
 });
 export type ClaimRests = z.infer<typeof claimRests>;
 export const claimRestsReply = z.object({ rests: claimRests });
+
+// ---------- the link step's reply (0055; page 8 part 4; docs/contracts/worker.md, "The link step") ----------
+
+/**
+ * One link the link step ("Bağlayıcı", worker `linker`, job `link`) read in one piece of a source. Its names as the
+ * text writes them, its relation in a few plain English words (code maps them to a key of the Brain's
+ * relation_kind list; a word that fits none is kept as said, as the Brain's own word), and the text's own words that
+ * show it, at most 40 words. Code keeps a link only when the quote is in the piece and names an end (the other end in
+ * the quote, or in the piece or its heading line), never a thing to itself.
+ */
+export const linkerLink = z.object({
+  a: z.string().min(1),
+  rel: z.string().min(1),
+  b: z.string().min(1),
+  quote: z.string().min(1),
+});
+export type LinkerLink = z.infer<typeof linkerLink>;
+/** The whole reply: every named thing of the piece once, then the links. A piece with none: both empty. */
+export const linkerReply = z.object({
+  things: z.array(z.string().min(1)),
+  links: z.array(linkerLink),
+});
+export type LinkerReply = z.infer<typeof linkerReply>;
