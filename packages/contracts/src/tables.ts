@@ -386,6 +386,8 @@ export const thing = z.object({
   type_key: text.nullable(),
   // 0050: the web page of a public list this thing is a row of (a "listed" thing: no fact, no quote). Set once.
   listed_from: uuid.nullable(),
+  // 0055: the person who made it by hand. Null: the engine made it. Set once; a share link never reads it.
+  made_by: uuid.nullable(),
 });
 
 /**
@@ -418,6 +420,40 @@ export const brainType = z.object({
   examples: z.array(uuid),
   created_at: timestamp,
 });
+
+/**
+ * 0055. A link word. A shared word has no Brain and a pack ("core", or a sector's name), seeded from
+ * config/relations.yaml; a Brain's own word has its Brain and no pack, and is sealed. A claim of kind relation names
+ * a key of its Brain's list (its own words, its pack's, core's): the database refuses any other. A code-only word is
+ * written by code, never by the link step, and is always shared. A Brain's own word waits for a person (the Teach card)
+ * until approved_by names one. Key, owner and code_only never change.
+ */
+export const relationKind = z.object({
+  id: uuid,
+  brain_id: uuid.nullable(),
+  pack: text.min(1).nullable(),
+  key: text.min(1),
+  label: text.min(1),
+  words: z.array(text.min(1)),
+  code_only: z.boolean(),
+  proposed_by: text.nullable(),
+  approved_by: uuid.nullable(),
+  created_at: timestamp,
+});
+
+/** Mirrors the checks of relation_kind (0055). An empty list: the row may be written. */
+export function relationKindProblems(
+  r: Pick<RelationKind, "brain_id" | "pack" | "key" | "code_only" | "proposed_by" | "approved_by">,
+): string[] {
+  const out: string[] = [];
+  if ((r.brain_id === null) === (r.pack === null))
+    out.push("a word has a Brain or a pack, never both or neither");
+  if (r.key !== r.key.trim()) out.push("a key has no space at either end");
+  if (r.code_only && r.brain_id !== null) out.push("a code-only word is always shared");
+  if (r.brain_id === null && (r.proposed_by !== null || r.approved_by !== null))
+    out.push("only a Brain's own word names who heard it and who kept it");
+  return out;
+}
 
 export const claim = z.object({
   id: uuid,
@@ -1659,6 +1695,7 @@ export const tables = {
   thing,
   thing_type: thingType,
   brain_type: brainType,
+  relation_kind: relationKind,
   claim,
   claim_tie: claimTie,
   report,
@@ -1737,6 +1774,7 @@ export type PassageWord = z.infer<typeof passageWord>;
 export type Thing = z.infer<typeof thing>;
 export type ThingType = z.infer<typeof thingType>;
 export type BrainType = z.infer<typeof brainType>;
+export type RelationKind = z.infer<typeof relationKind>;
 export type Claim = z.infer<typeof claim>;
 export type Report = z.infer<typeof report>;
 export type ReportClaim = z.infer<typeof reportClaim>;

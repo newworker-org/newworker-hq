@@ -24,6 +24,10 @@ routes:
   search: claude-haiku-5-5
   # The Düzeltici's fix (contract PR 3). The model `check` names today, so nothing changes in cost; its own route lets a fix be routed and capped on its own.
   fix: claude-haiku-5-5
+  # The link step (workers/linker.yaml, migration 0055). The model "report" names: T8-1 met the link gate on it
+  # (50% of the 171 hand links on his files, 12% wrong) where the small model reached 41 to 47%. About 0.70 USD per
+  # 100 pages (plan-thursday/reports/link-gate-T8-1.md, prices read 11 Dec 2026).
+  link: claude-sonnet-5-5
   # Search by meaning. Runs on our own machine (infra/meaning/), not at the provider.
   meaning: bge-m3
 
