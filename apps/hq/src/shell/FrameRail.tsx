@@ -116,7 +116,7 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
   // The yellow corner: a team that needs the person or has work alive now; open tasks alone do not light it.
   const { running } = useWait();
   const navigate = useNavigate();
-  const shown = BUILT.teams ? TEAMS : [];
+  const shown = BUILT.railTeams ? TEAMS : [];
   const item =
     "flex h-10 items-center gap-3 px-2 -outline-offset-2 hover:bg-grey-2 aria-[current=page]:bg-grey-2";
   return (
@@ -477,7 +477,7 @@ export function FrameRail({ children }: { children?: ReactNode }) {
         <Starters wide={wide} />
         <MyJobs wide={wide} />
         <nav
-          aria-label={BUILT.teams ? "Ekipler ve sabitler" : "Sabitler"}
+          aria-label={BUILT.railTeams ? "Ekipler ve sabitler" : "Sabitler"}
           className="min-h-0 flex-1 overflow-y-auto"
         >
           <RailList wide={wide} />

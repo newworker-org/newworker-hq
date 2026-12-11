@@ -11,14 +11,14 @@ const list = () => within(screen.getByRole("navigation", { name: "Ekipler ve sab
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 describe("the rail", () => {
-  // The teams' squares are drawn only once the teams' page is built (frame/built.ts).
+  // The rail's team squares have their own switch, BUILT.railTeams (frame/built.ts), off in the app; on here.
   beforeEach(() => {
     localStorage.clear();
-    BUILT.teams = true;
+    BUILT.railTeams = true;
   });
   afterEach(() => {
     vi.useRealTimers();
-    BUILT.teams = false;
+    BUILT.railTeams = false;
   });
 
   it("is slim at rest and lists the four teams by their two-letter mark, as config/teams.yaml has them", async () => {
@@ -337,8 +337,8 @@ describe("the rail", () => {
     expect(list().getByRole("link", { name: "Örnek soru" }).getAttribute("href")).toBe("/ask");
   });
 
-  it("with the teams' page not built, no team square is drawn and the pins are still listed", async () => {
-    BUILT.teams = false;
+  it("with the rail's team squares off, no team square is drawn and the pins are still listed", async () => {
+    BUILT.railTeams = false;
     localStorage.setItem(
       "hq.pins",
       JSON.stringify([
@@ -358,7 +358,7 @@ describe("the rail", () => {
   });
 
   it("with nothing to list, the slim rail is only Sor and the chevron, and the open one says so in one line", async () => {
-    BUILT.teams = false;
+    BUILT.railTeams = false;
     const { user } = open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     expect(rail().querySelectorAll("nav li")).toHaveLength(0);
