@@ -542,6 +542,9 @@ export function apiRoutes(
     ["resume", false],
   ] as const) {
     api.post(`/brains/:slug/teams/:team/${path}`, small, async (c) => {
+      if (!mayMake(c.get("person").role, paused ? "pauseTeam" : "resumeTeam")) {
+        return c.json({ error: "not_allowed" }, 403);
+      }
       if (!platform.teams) return c.json({ error: "teams_not_loaded" }, 503);
       const slug = c.req.param("slug");
       const key = c.req.param("team");

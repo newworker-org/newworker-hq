@@ -1,4 +1,4 @@
-// ROLES1: who may call the ten write paths that name a role (src/auth/roles.ts), as founder, engineer, guest and
+// ROLES1: who may call the twelve write paths that name a role (src/auth/roles.ts), as founder, engineer, guest and
 // customer, against the real database. Örnek data only.
 //
 // A guest and a customer never get past sign-in (mayEnter), so each person here comes through a door that sets the
@@ -36,6 +36,12 @@ const PATHS: Path[] = [
   { action: "endJob", path: `/jobs/${ID}/end` },
   { action: "retryJob", path: `/jobs/${ID}/retry` },
   { action: "removeFile", path: `/brains/ornek-yok-boyle/files/${ID}/remove` },
+  {
+    action: "pauseTeam",
+    path: "/brains/ornek-yok-boyle/teams/ornek-ekip/pause",
+    body: { reason: "Örnek" },
+  },
+  { action: "resumeTeam", path: "/brains/ornek-yok-boyle/teams/ornek-ekip/resume" },
 ];
 
 const email = `${unique("founder")}@example.com`;
@@ -103,7 +109,7 @@ describe("the table", () => {
   });
 });
 
-describe("ten paths, four roles", () => {
+describe("twelve paths, four roles", () => {
   const cases = PATHS.flatMap((p) => ROLES.map((role) => [p, role] as const));
   it.each(cases)("$0.path as $1", async (p, role) => {
     const res = await post(wholeApp[role], p);
@@ -111,7 +117,10 @@ describe("ten paths, four roles", () => {
   });
   // The route files alone, with no face in front: this is the role check on its own. Not for the routes in api.ts,
   // which cannot be mounted without it.
-  const own = PATHS.filter((p) => !["makeBrain", "startResearch", "movePhase"].includes(p.action));
+  const own = PATHS.filter(
+    (p) =>
+      !["makeBrain", "startResearch", "movePhase", "pauseTeam", "resumeTeam"].includes(p.action),
+  );
   const ownCases = own.flatMap((p) => ROLES.map((role) => [p, role] as const));
   it.each(ownCases)("$0.path as $1, route file alone", async (p, role) => {
     const res = await post(routeFilesOnly[role], p);
