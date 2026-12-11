@@ -52,11 +52,11 @@ export const OWN_DATABASE = [
   // The oldest running task, the oldest queued one and the counts of the last hour are the whole database's: in the
   // shared one another file's older running task stood first and "the lease ran out" was false (CI, 11 Dec).
   "test/db/loop-status.test.ts",
-  // SF2 (the unsteady tests left by FLAKE2): each of these reads or changes a row every other file shares, and in the
-  // shared database another file's work moved it. research-plan-read changes the budget row run:light, so a start in
-  // another file met "budget_reached" (429); identity reads the month's search spend (0.001 against 0); the two
-  // contract-list7 files count every Brain's lines since yesterday and every Brain's allowance, so another file's Brain
-  // changed the counts and "0.25" showed in the text.
+  // SF2 (the unsteady tests left by FLAKE2). research-plan-read raises the budget row run:light, so a start in another
+  // file met "budget_reached" (429), and its own start reads the month's shared sum. identity expects the month's search
+  // spend and got 0: the house month cap counts holds other files leave open (likely cause, not proven). The two
+  // contract-list7 files read whole replies: another file's text once showed "0.25" in since's, and suggestions' reads
+  // depend on the Brains and allowances around them.
   "test/db/research-plan-read.test.ts",
   "test/db/identity.test.ts",
   "test/db/contract-list7-since.test.ts",
