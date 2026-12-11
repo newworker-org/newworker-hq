@@ -13,13 +13,13 @@ const f = (label: string, value: string | null, state: FieldState = "found"): Ca
 export function sampleCard(name: string): CompanyCard {
   return {
     title: `${name} San. ve Tic. A.Ş.`,
-    tags: ["Tekstil", "Üretici", "İhracat", "Aile şirketi"],
+    tags: ["Lojistik", "Karayolu taşıma", "Depolama", "Aile şirketi"],
     groups: [
       {
         key: "who",
         fields: [
           f("Kuruluş", "1987", "confirmed"),
-          f("Adres", "Bursa, 2 tesis", "confirmed"),
+          f("Adres", "Kocaeli, 3 depo", "confirmed"),
           f("Grup", "Örnek Holding"),
           f("Bağlantılar", "ornek.example"),
         ],
@@ -28,32 +28,32 @@ export function sampleCard(name: string): CompanyCard {
         key: "shape",
         fields: [
           f("Çalışan", "400 ile 450", "confirmed"),
-          f("Ülke", "Türkiye, 14 ülkeye satış"),
+          f("Ülke", "Türkiye, 14 ülkeye sefer"),
           f("Ciro", "Orta ölçek", "ours"),
-          f("Büyüme", "İki yeni hat ilanı"),
+          f("Büyüme", "İki yeni depo ilanı"),
         ],
       },
       {
         key: "what",
         fields: [
-          f("Ürün", "Örme kumaş", "confirmed"),
-          f("Müşteri", "Hazır giyim markaları"),
-          f("Sertifika", null),
+          f("Hizmet", "Kimyasal ve dökme yük taşıma", "confirmed"),
+          f("Müşteri", "Kimya ve plastik üreticileri"),
+          f("Sertifika", "ISO 9001, ADR belgesi"),
         ],
       },
       {
         key: "run",
         fields: [
-          f("Bilgi işi", "Sipariş, numune, kalite belgesi", "ours"),
+          f("Bilgi işi", "Sevk irsaliyesi, teslim tutanağı, sözleşme", "ours"),
           f("Belge yükü", "Yüksek", "ours"),
-          f("Araçlar", null),
+          f("Araçlar", "240 araç, filo takip yazılımı"),
           f("Yapay zekâ", "Henüz yok"),
         ],
       },
     ],
-    voice: f("Kendi sözleriyle", "Kumaşı zamanında ve aynı kalitede teslim ederiz.", "found"),
+    voice: f("Kendi sözleriyle", "Yükü zamanında ve eksiksiz teslim ederiz.", "found"),
     for_us: [
-      { label: "Neden biz", value: "Numune ve sipariş yazışması çok" },
+      { label: "Neden biz", value: "Sevk ve teslim yazışması çok" },
       { label: "Kim karar verir", value: "Örnek Kişi, genel müdür" },
     ],
   };

@@ -48,16 +48,15 @@ export function daysSince(moment: string, now: Date): number {
   return Math.max(0, Math.floor((now.getTime() - new Date(moment).getTime()) / DAY));
 }
 
-const AYLAR = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
 const hhmm = (d: Date) =>
   `${String(d.getHours()).padStart(2, "0")}.${String(d.getMinutes()).padStart(2, "0")}`;
 
-/** "bugün 02.00", "dün 13.10", then "27 Kas" (with the year when it is not this one). */
+/** "bugün 02.00", "dün 13.10", then the day as "27.11.2026". */
 export function lastMove(moment: string, now: Date): string {
   const at = new Date(moment);
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   if (at.getTime() >= midnight) return `bugün ${hhmm(at)}`;
   if (at.getTime() >= midnight - DAY) return `dün ${hhmm(at)}`;
-  const year = at.getFullYear() === now.getFullYear() ? "" : ` ${at.getFullYear()}`;
-  return `${at.getDate()} ${AYLAR[at.getMonth()]}${year}`;
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(at.getDate())}.${two(at.getMonth() + 1)}.${at.getFullYear()}`;
 }

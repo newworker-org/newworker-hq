@@ -23,7 +23,13 @@ const SLUG = w.WORK_BRAIN.slug;
 const now = Date.now();
 const made = w.work(now);
 // The customer is in P2; the brains list says what waits in each Brain (Bugün's four lines).
-const cust = { ...(sample.brains[4] as (typeof sample.brains)[number]), phase: "P2", waiting: 3 };
+const cust = {
+  ...(sample.brains[4] as (typeof sample.brains)[number]),
+  phase: "P2",
+  waiting: 3,
+  claims: 3400,
+  gaps: 17,
+};
 const energy = { ...(sample.brains[3] as (typeof sample.brains)[number]), phase: "P0", waiting: 1 };
 
 const phaseRead = {
@@ -42,6 +48,28 @@ const phaseRead = {
     },
   ],
   moves: [],
+};
+
+// The Map of a Brain with no bilgi yet: its sections and their open questions only.
+const emptyMap = {
+  brain: { slug: SLUG, name: cust.name, kind: "company", phase: "P2" },
+  sections: [
+    { code: "M", name: "Pazar", color: "data", pos: 1, us_only: false, claims: 0, holes: 3 },
+    { code: "O", name: "Teklifler", color: "data", pos: 2, us_only: false, claims: 0, holes: 2 },
+    { code: "R", name: "İlişkiler", color: "data", pos: 3, us_only: false, claims: 0, holes: 2 },
+  ],
+  things: [],
+  ties: [],
+  holes: [
+    { section_code: "M", question_code: "M1", label: "Ciro" },
+    { section_code: "M", question_code: "M2", label: "Rakipler" },
+    { section_code: "M", question_code: "M3", label: "Yeni pazar" },
+    { section_code: "O", question_code: "O1", label: "Ödeme şartı" },
+    { section_code: "O", question_code: "O2", label: "Teslim süresi" },
+    { section_code: "R", question_code: "R1", label: "Karar veren" },
+    { section_code: "R", question_code: "R2", label: "Son görüşme" },
+  ],
+  total: { claims: 0, ties: 0, holes: 7 },
 };
 
 /** The answer to one /api call, by its address. */
@@ -295,6 +323,52 @@ const STATES: State[] = [
       await page.getByText("Şirket kartı").first().click({ timeout: 5000 });
       await wait(page, 900);
       await shot("15-company-card");
+    },
+  },
+  {
+    // A new Brain whose first round still runs: no bilgi yet, only the questions. The Map's sample
+    // module is swapped for an empty one, for this page only.
+    name: "17-map-empty",
+    run: async ({ page, shot }) => {
+      await page.route(
+        (url) => url.pathname === "/src/map/sample.ts",
+        (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/javascript",
+            body: `export const sampleMap = ${JSON.stringify(emptyMap)};`,
+          }),
+      );
+      await page.goto(`${base}/brains/${SLUG}`);
+      await wait(page, 3500);
+      await shot("17-map-empty");
+      // The mark in the middle names the company and opens its card. It is found by the pointer:
+      // the canvas says "data-hit" over a dot.
+      const canvas = page.locator("canvas").first();
+      const box = await canvas.boundingBox();
+      const side = await page.getByRole("list", { name: "Gruplar" }).boundingBox();
+      if (box) {
+        const left = side ? side.x + side.width : box.x;
+        const cx = (left + box.x + box.width) / 2;
+        const cy = box.y + box.height / 2;
+        let found = false;
+        for (let dy = -60; dy <= 60 && !found; dy += 6)
+          for (let dx = -60; dx <= 60 && !found; dx += 6) {
+            await page.mouse.move(cx + dx, cy + dy);
+            found = (await canvas.getAttribute("data-hit")) !== null;
+          }
+        if (found) {
+          await wait(page, 400);
+          await shot("17-map-empty-hover");
+          await page.mouse.down();
+          await page.mouse.up();
+          await wait(page, 900);
+          await shot("17-map-empty-press");
+          await page.getByRole("button", { name: "Şirket kartı" }).last().click({ timeout: 5000 });
+          await wait(page, 900);
+          await shot("17-map-empty-card");
+        } else console.log("missed 17-map-empty-press");
+      }
     },
   },
   {

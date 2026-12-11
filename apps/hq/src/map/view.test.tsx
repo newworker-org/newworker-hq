@@ -112,16 +112,16 @@ describe("the head: search and count (part 12.5)", () => {
 });
 
 describe("the size chart", () => {
-  it("shows each area's count and Boşluk", async () => {
+  it("shows each area's count and Bilinmeyen", async () => {
     await openMap();
     const chart = screen.getByRole("list", { name: "Büyüklük" });
     const items = within(chart).getAllByRole("listitem");
     expect(items).toHaveLength(7);
     expect(items.at(-1)?.textContent).toContain(`${sampleMap.holes.length}`);
-    expect(items.at(-1)?.textContent).toContain("Boşluk");
+    expect(items.at(-1)?.textContent).toContain("Bilinmeyen");
   });
 
-  it("counts Boşluk from the kept sum, not from the listed holes (4b)", async () => {
+  it("counts Bilinmeyen from the kept sum, not from the listed holes (4b)", async () => {
     const was = { holes: sampleMap.holes, total: sampleMap.total };
     sampleMap.holes = was.holes.slice(0, 3);
     sampleMap.total = { ...was.total, holes: 9 };
@@ -129,8 +129,8 @@ describe("the size chart", () => {
       await openMap();
       const chart = screen.getByRole("list", { name: "Büyüklük" });
       const last = within(chart).getAllByRole("listitem").at(-1);
-      expect(last?.textContent).toContain("Boşluk");
-      expect(last?.textContent).toMatch(/^9%\d+Boşluk$/);
+      expect(last?.textContent).toContain("Bilinmeyen");
+      expect(last?.textContent).toMatch(/^9%\d+Bilinmeyen$/);
     } finally {
       sampleMap.holes = was.holes;
       sampleMap.total = was.total;

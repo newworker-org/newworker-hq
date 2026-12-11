@@ -1,6 +1,6 @@
 // The Map of one Brain, as the approved frame (round 3) shows it: the 3D Map filling the middle,
 // the groups panel on the left (areas with dropdowns; a thing is a subgroup; it shuts to one
-// square), the size chart under the Map with Boşluk, and the card of the dot you pick (name,
+// square), the size chart under the Map with Bilinmeyen, and the card of the dot you pick (name,
 // area, bilgi count, ties, Sor). The drawing part (BrainMap.ts, three.js) is loaded with import()
 // after the page shows, so the first screen stays light.
 
@@ -108,7 +108,7 @@ export function dotName(map: MapReply, placed: Placed, dot: number): { name: str
   const hole = placed.dots.hole[dot] ?? -1;
   const area = placed.areas[placed.dots.area[dot] ?? -1];
   if (hole >= 0)
-    return { name: placed.holes[hole]?.label ?? "", sub: `${area?.name ?? ""} · Boşluk` };
+    return { name: placed.holes[hole]?.label ?? "", sub: `${area?.name ?? ""} · Bilinmeyen` };
   const thing = placed.things[placed.dots.thing[dot] ?? -1];
   return { name: thing?.name ?? "", sub: area?.name ?? "" };
 }
@@ -806,7 +806,7 @@ export function BrainMapView({ map: whole, view, end }: Props) {
         </ul>
       )}
 
-      {/* The size chart under the Map: each area with its count, and Boşluk. */}
+      {/* The size chart under the Map: each area with its count, and Bilinmeyen. */}
       <ul
         aria-label="Büyüklük"
         className="absolute right-gutter bottom-3 left-gutter z-10 flex gap-0.5"
@@ -841,9 +841,9 @@ export function BrainMapView({ map: whole, view, end }: Props) {
         ))}
         {holes > 0 && (
           <li
-            title="Boşluklar haritada içi boş halkalar."
+            title="Bilinmeyenler haritada içi boş halkalar."
             data-dim={focus >= 0 ? "" : undefined}
-            className={`group flex h-7 min-w-0 basis-0 flex-wrap items-baseline overflow-hidden border-t-[3px] border-dashed border-grey-4 pt-2 text-num leading-4 text-grey-5 data-[dim]:border-grey-3 grow-${Math.max(Math.round((holes / total) * 100), 6)}`}
+            className={`group flex h-7 min-w-0 basis-0 flex-wrap items-baseline overflow-hidden border-t-[3px] border-dashed border-grey-4 pt-2 text-num leading-4 text-grey-5 data-[dim]:border-grey-3 grow-${Math.max(Math.round((holes / total) * 100), 9)}`}
           >
             <span aria-hidden="true" data-room="" className="h-4 w-0" />
             <b className="num mr-1.5 whitespace-nowrap font-medium text-paper in-data-[dim]:text-grey-5">
@@ -852,7 +852,7 @@ export function BrainMapView({ map: whole, view, end }: Props) {
                 %{Math.round((holes / total) * 100)}
               </span>
             </b>
-            <span className="whitespace-nowrap max-[700px]:hidden">Boşluk</span>
+            <span className="whitespace-nowrap max-[700px]:hidden">Bilinmeyen</span>
           </li>
         )}
       </ul>

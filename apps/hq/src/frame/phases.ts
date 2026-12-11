@@ -28,7 +28,7 @@ export const GATES: Record<Exclude<Phase, "P5">, GateItem[]> = {
     { id: "p1-veri", text: "Veri belgesi imzalandı", auto: false },
     { id: "p1-hesap", text: "Hesaplar açıldı", auto: true },
   ],
-  P2: [{ id: "p2-paket", text: "İlk paket geldi", auto: true }],
+  P2: [{ id: "p2-paket", text: "İlk paket", auto: true }],
   P3: [
     { id: "p3-yukleme", text: "Yükleme bitti", auto: true },
     { id: "p3-anladik", text: "“Anladığımız şu” sayfası onaylandı", auto: false },

@@ -362,7 +362,7 @@ function Panel({
 
 /**
  * Yol, the phase's tile in the band (frame/Band.tsx): the six squares and the phase's name, and under
- * them what the gate still asks ("1 istek kaldı · Kabul imzası"). With a source that can tick and move
+ * them what the gate still asks ("1 istek kaldı: Kabul imzası"). With a source that can tick and move
  * the tile is a button that opens the panel in the middle of the screen; without one it is plain, as in
  * the bar before (a control that does nothing is never drawn).
  */
@@ -389,7 +389,7 @@ export function PhaseTile({
               ? brain.phase === "P5"
                 ? "Son aşama"
                 : "İstekler tamam"
-              : `${missing.length} istek kaldı · ${missing[0]?.text}`}
+              : `${missing.length} istek kaldı: ${missing[0]?.text}`}
           </span>
         )}
       </span>
