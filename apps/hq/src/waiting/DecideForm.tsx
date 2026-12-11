@@ -3,9 +3,11 @@
 // asks for one of the five reasons first. The body is checked with decideBodyFor before it is sent.
 
 import {
-  DECISIONS_OF,
   type decideBody,
   decideBodyFor,
+  decisionsOf,
+  GATE_FIX_MAX,
+  type GateView,
   type QueueItemKind,
   REJECT_REASONS,
   type RejectReason,
@@ -16,9 +18,10 @@ import { button } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { Dialog } from "../ui/parts/Dialog.js";
 import { Field } from "../ui/parts/Field.js";
+import { workerWord } from "../ui/words.js";
 import { type Draft, readDraft, writeDraft } from "./draft.js";
 import { takeRefocus } from "./hold.js";
-import { cutTitle, DECISION_WORD, REASON_WORD, W } from "./words.js";
+import { cutTitle, DECISION_WORD, GATE_WORD, REASON_WORD, W } from "./words.js";
 
 export type DecideBody = z.input<typeof decideBody>;
 
@@ -37,6 +40,7 @@ export function DecideForm({
   draftKey,
   question,
   cap,
+  gate,
 }: {
   kind: QueueItemKind;
   /** A waiting fact: kind approve with a claim and no change set. */
@@ -56,7 +60,11 @@ export function DecideForm({
   question?: { choices: { key: string; label: string }[]; pick: string };
   /** A spend item (A1.1): whether a new cap lifts it, and how many steps wait on it. */
   cap?: { raisable: boolean; waiting: number };
+  /** A3.2: a team's gate: its four answers. */
+  gate?: GateView;
 }) {
+  if (kind === "approve" && gate)
+    return <GateForm gate={gate} busy={busy} message={message} onSend={onSend} />;
   // A question with no choices to show takes no decision here (the service would refuse one without a choice).
   if (kind === "question")
     return question ? (
@@ -203,7 +211,7 @@ function FixedForm({
   words?: Record<string, string>;
   draftKey?: string;
 }) {
-  const takes: readonly string[] = DECISIONS_OF[kind];
+  const takes: readonly string[] = decisionsOf(kind);
   // What was typed before (a reload, a sign-in, Geri al) is still there.
   const [start] = useState<Draft | null>(() => (draftKey ? readDraft(draftKey) : null));
   const [asking, setAsking] = useState<string | null>(
@@ -362,6 +370,143 @@ function FixedForm({
           {message}
         </p>
       )}
+    </form>
+  );
+}
+
+type GateAsk = "fix" | "send_back" | "reject" | null;
+
+/**
+ * A3.2: a team's gate. Onayla sends at once. Düzelt opens the draft to edit; Geri gönder asks which step and a note for
+ * it; Reddet asks one of the five reasons, and a note if the person wants. Each sends with Gönder, checked first.
+ */
+function GateForm({ gate, busy, message, onSend }: SendProps & { gate: GateView }) {
+  const [asking, setAsking] = useState<GateAsk>(null);
+  const [draft, setDraft] = useState(gate.after.slice(0, GATE_FIX_MAX));
+  const [to, setTo] = useState<string | null>(
+    gate.back_to.length === 1 ? (gate.back_to[0]?.id ?? null) : null,
+  );
+  const [note, setNote] = useState("");
+  const [reason, setReason] = useState<RejectReason | null>(null);
+  const body = (): DecideBody | null => {
+    if (asking === "fix") return { decision: "fix", draft };
+    if (asking === "send_back") return { decision: "send_back", back_to: to ?? undefined, note };
+    if (asking === "reject")
+      return {
+        decision: "reject",
+        ...(reason ? { reason } : {}),
+        ...(note.trim() !== "" ? { note } : {}),
+      };
+    return null;
+  };
+  const sent = body();
+  const ready = sent !== null && decideBodyFor("approve", false, true).safeParse(sent).success;
+  const send = () => {
+    if (sent && ready && !busy && asking) onSend(sent, asking, DECISION_WORD[asking] ?? asking);
+  };
+  const open = (next: GateAsk) => {
+    setAsking((a) => (a === next ? null : next));
+    setNote("");
+  };
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        send();
+      }}
+    >
+      <fieldset aria-label="Karar" className="flex min-w-0 flex-wrap gap-2">
+        <Button
+          kind="main"
+          size="S"
+          label={DECISION_WORD.approve ?? "Onayla"}
+          loading={busy}
+          onPress={() =>
+            onSend({ decision: "approve" }, "approve", DECISION_WORD.approve ?? "Onayla")
+          }
+        />
+        {(["fix", "send_back", "reject"] as const).map((d) => (
+          <Button
+            key={d}
+            size="S"
+            label={DECISION_WORD[d] ?? d}
+            pressed={asking === d}
+            loading={busy}
+            onPress={() => open(d)}
+          />
+        ))}
+      </fieldset>
+      {asking === "fix" && (
+        <Field
+          kind="many"
+          label={GATE_WORD.edit}
+          value={draft}
+          onChange={(v) => setDraft(v.slice(0, GATE_FIX_MAX))}
+        />
+      )}
+      {asking === "send_back" && (
+        <>
+          <div role="radiogroup" aria-label={GATE_WORD.backTo} className="flex flex-wrap gap-2">
+            {gate.back_to.map((s) => (
+              // biome-ignore lint/a11y/useSemanticElements: a chip, drawn as the buttons are
+              <button
+                key={s.id}
+                type="button"
+                role="radio"
+                aria-checked={to === s.id}
+                className={`${button()} ${to === s.id ? "border-paper bg-grey-2" : ""}`}
+                onClick={() => setTo(s.id)}
+              >
+                {workerWord(s.label)}
+              </button>
+            ))}
+          </div>
+          <Field
+            kind="many"
+            label={GATE_WORD.note}
+            value={note}
+            onChange={(v) => setNote(v.slice(0, 2000))}
+          />
+        </>
+      )}
+      {asking === "reject" && (
+        <>
+          <div role="radiogroup" aria-label={W.reasonName} className="flex flex-wrap gap-2">
+            {REJECT_REASONS.map((code) => (
+              // biome-ignore lint/a11y/useSemanticElements: a chip, drawn as the buttons are
+              <button
+                key={code}
+                type="button"
+                role="radio"
+                aria-checked={reason === code}
+                className={`${button()} ${reason === code ? "border-paper bg-grey-2" : ""}`}
+                onClick={() => setReason(code)}
+              >
+                {REASON_WORD[code]}
+              </button>
+            ))}
+          </div>
+          <Field
+            kind="many"
+            label={GATE_WORD.rejectNote}
+            value={note}
+            onChange={(v) => setNote(v.slice(0, 2000))}
+          />
+        </>
+      )}
+      {asking !== null && (
+        <div>
+          <button
+            type="submit"
+            disabled={!ready || busy}
+            className={`${button(true)} disabled:cursor-default disabled:border-grey-3 disabled:bg-transparent disabled:text-grey-5`}
+          >
+            {GATE_WORD.send}
+          </button>
+        </div>
+      )}
+      <Refused message={message} />
     </form>
   );
 }

@@ -1303,6 +1303,8 @@ export const ANALYSIS_WEEKS_MAX = 52;
 // C7. Bekleyen.
 /** A3.2: the most characters of a gate's draft (before or after) and of the edited draft a person sends. */
 export const GATE_TEXT_MAX = 8000;
+/** A3.2: the most characters of a draft a person edits at a gate (Düzelt): a job note's limit (0040). */
+export const GATE_FIX_MAX = 2000;
 /** A3.2: a step's id in a team file (config/teams.yaml). */
 export const TEAM_STEP_ID = /^[a-z][a-z0-9-]{0,31}$/;
 /**
@@ -1476,8 +1478,11 @@ export const decideBody = z.object({
    * (RAISABLE_CAPS), above the cap that stopped them; refused anywhere else.
    */
   cap_usd: z.number().positive().finite().max(SPEND_CAP_MAX_USD).optional(),
-  /** A3.2: on `fix` of a team's gate (Düzelt), the draft as the person edited it. Needed there; refused anywhere else. */
-  draft: z.string().trim().min(1).max(GATE_TEXT_MAX).optional(),
+  /**
+   * A3.2: on `fix` of a team's gate (Düzelt), the draft as the person edited it, at most 2,000 characters: it is kept as
+   * a job note (sealed), never on the item. Needed there; refused anywhere else.
+   */
+  draft: z.string().trim().min(1).max(GATE_FIX_MAX).optional(),
   /**
    * A3.2: on `send_back` of a team's gate (Geri gönder), the step it goes back to: one the gate names (gate.back_to).
    * Needed there, with a `note` for that step; refused anywhere else.

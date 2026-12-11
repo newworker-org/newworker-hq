@@ -111,6 +111,7 @@ import * as fileActions from "./file-actions.js";
 import { readForLevel, writeLevel } from "./file-level.js";
 import { staleFileRecords } from "./file-sync.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
+import { casesOfTeam } from "./gates.js";
 import {
   cardVersion,
   type GradesPage,
@@ -1069,6 +1070,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       ask: (input: Parameters<typeof askPerson>[1]) => work(pool, (tx) => askPerson(tx, input)),
       /** A1.1: the answers a step has had (its questions, approvals and caps), oldest first. */
       answers: (taskId: string) => work(pool, (tx) => answersOf(tx, taskId)),
+      /** A3.2: a team's open cases in a Brain (rejected at its gate), newest first: what its test run reads. */
+      teamCases: (brainId: string, team: string, limit?: number) =>
+        work(pool, (tx) => casesOfTeam(tx, brainId, team, limit)),
       /** A3.1: the newest team gate a step asked at, answered or not. */
       gateOf: (taskId: string) => work(pool, (tx) => gateOfTask(tx, taskId)),
       /** The notes of a job, oldest first, for its next step. */

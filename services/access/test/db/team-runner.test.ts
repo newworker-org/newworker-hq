@@ -138,7 +138,11 @@ const verbs = async (id: string) =>
   ).map((s) => `${s.verb}${s.target ? ` ${s.target}` : ""}`);
 
 const decide = (item: string, decision: string) =>
-  h.call(`/api/queue/${item}/decide`, { method: "POST", body: { decision } });
+  h.call(`/api/queue/${item}/decide`, {
+    method: "POST",
+    // A3.2: a "no" at a team's gate is Reddet, with a reason.
+    body: decision === "reject" ? { decision, reason: "not_needed" } : { decision },
+  });
 
 describe("a team runs from its file (A3.1)", () => {
   it("two steps swapped and a gate added: the new order, a stop at the gate, on after Onayla, each move in Geçmiş", async () => {
@@ -235,7 +239,7 @@ describe("a team runs from its file (A3.1)", () => {
     const root = await rootTask(draft, b.id);
     expect(await run(d, root)).toMatchObject({ state: "person" });
     const item = (await row(root))?.wait_item as string;
-    expect((await decide(item, "dismiss")).status).toBe(200);
+    expect((await decide(item, "reject")).status).toBe(200);
     expect(await run(d, root)).toMatchObject({ state: "done", followUps: [] });
     expect(await asOwner("select 1 from task where parent_id = $1", [root])).toHaveLength(0);
     expect(await verbs(root)).toContain(`gate_refused queue_item:${item}`);

@@ -99,7 +99,7 @@ import { type RoundTools, roundTools } from "./round-tools.js";
 import { PLAIN_SEARCH, type SearchConfig } from "./search-setting.js";
 import { tapRoundInTick } from "./tap-round.js";
 import type { Depth, FloorReason, StepSays } from "./team-runner.js";
-import { afterTeamStep, resumeAtGate, teamPlace } from "./team-step.js";
+import { afterTeamStep, resumeAtGate, type StepDraft, teamPlace } from "./team-step.js";
 
 /** The lease a take starts with, before the card says how long the run may take. */
 export const TAKE_LEASE_SECONDS = 60;
@@ -340,6 +340,8 @@ export type HandlerResult = {
   floor?: FloorReason[];
   /** A3.1: the job's depth, for a loop whose limit differs by depth. Left out: standard. */
   depth?: Depth;
+  /** A3.2: what the step made, for its gate's card (before and after, sources, score, what it was unsure of). */
+  draft?: StepDraft;
 };
 
 /** A worker's code. Registered under the worker's name. */

@@ -15,7 +15,32 @@ export const DECISION_WORD: Record<string, string> = {
   wrong: "Yanlış",
   // A1.1: a step's question. Its choices are buttons of their own (DecideForm, A2.3).
   choose: "Seç",
+  // A3.2: a team's gate (GateForm). Its "no" is Reddet, with a reason.
+  fix: "Düzelt",
+  send_back: "Geri gönder",
+  reject: "Reddet",
 };
+
+/** A3.2: the fixed words of a team's gate card. Facts only: no word that sells the draft. */
+export const GATE_WORD = {
+  before: "Önce",
+  after: "Sonra",
+  sources: "Kaynaklar",
+  noSources: "Kaynak yok.",
+  score: "Değerlendirme puanı",
+  noScore: "Puan yok.",
+  unsure: "Emin olmadığı",
+  noUnsure: "Belirtilen yok.",
+  why: "Neden onay gerekiyor",
+  edit: "Taslağı düzeltin",
+  backTo: "Hangi adıma",
+  note: "Not (o adım bunu okur)",
+  rejectNote: "Not (isteğe bağlı)",
+  send: "Gönder",
+} as const;
+
+/** A score of 0 to 1 as the card shows it: "80 / 100". */
+export const scoreWords = (score: number) => `${Math.round(score * 100)} / 100`;
 
 /** The five reasons of a "no", in the order of the contract (REJECT_REASONS). */
 export const REASON_WORD: Record<RejectReason, string> = {

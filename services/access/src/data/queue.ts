@@ -24,6 +24,7 @@ import {
 import { z } from "zod";
 import { writeAudit } from "./audit.js";
 import { ChangeRefusal, decideSet } from "./changes.js";
+import { decideGate, GateRefusal, gateOfItem } from "./gates.js";
 import { answeredItem, capNotRaised } from "./jobs.js";
 import { decideMatch } from "./match.js";
 import { stopRoundQueued } from "./rounds.js";
@@ -67,6 +68,7 @@ const LINE = `select q.id::text as id, q.kind, q.title, q.state, ${ISO} as creat
             when q.task_id is not null then q.task_id::text end as at_id,
        case when q.kind in ('clash', 'approve') then q.payload->'other_claim_ids' end as other_ids,
        case when q.kind = 'question' then q.payload end as question,
+       case when q.kind = 'approve' then q.payload end as gate_payload,
        case when q.kind = 'spend' then q.payload->>'cap' end as cap,
        case when q.kind = 'spend' then (select count(*)::int from task w
                                           where w.state = 'person' and w.wait_item = q.id) end as cap_waiting
@@ -86,6 +88,7 @@ type LineRow = {
   at_id: string | null;
   other_ids: unknown;
   question: unknown;
+  gate_payload: Record<string, unknown> | null;
   cap: string | null;
   cap_waiting: number | null;
 };
@@ -244,6 +247,7 @@ function lineOf(r: LineRow, own: Map<string, Set<string>>): QueueLine {
     ...(r.group_id === null ? {} : { group_id: r.group_id }),
     ...(otherIds.length === 0 ? {} : { other_claim_ids: otherIds }),
     ...questionOf(r),
+    ...gateLineOf(r),
     ...(r.kind === "spend"
       ? {
           cap: {
@@ -254,6 +258,13 @@ function lineOf(r: LineRow, own: Map<string, Set<string>>): QueueLine {
         }
       : {}),
   };
+}
+
+/** A3.2: what a team's gate card shows, when the item is a gate whose payload has the shape. */
+function gateLineOf(r: LineRow): Pick<QueueLine, "gate"> {
+  if (r.kind !== "approve" || r.gate_payload === null) return {};
+  const gate = gateOfItem(r.gate_payload);
+  return gate === null ? {} : { gate: gate.view };
 }
 
 /** A1.1: a question item's question, choices, pick, reason and the choice made, when its payload has the shape. */
@@ -388,7 +399,7 @@ type ClaimRow = {
  */
 const CONFIRMS = new Set(["approve", "take_new", "both_true", "right"]);
 /** The decisions that close an item as done; the rest dismiss it. */
-const DONE = new Set(["approve", "keep_old", "take_new", "both_true", "right"]);
+const DONE = new Set(["approve", "keep_old", "take_new", "both_true", "right", "fix", "send_back"]);
 
 const idList = (value: unknown): string[] => {
   const parsed = sortItemPayload.shape.other_claim_ids.safeParse(value ?? []);
@@ -808,7 +819,9 @@ export async function decideItem(
     throw new QueueRefusal("brain_archived");
   const changeSet = typeof item.payload.change_set_id === "string";
   const fact = item.kind === "approve" && item.claim_id !== null && !changeSet;
-  const checked = decideBodyFor(item.kind, fact).safeParse(body);
+  // A3.2: a team's gate takes its four answers (data/gates.ts).
+  const gate = item.kind === "approve" && item.brain_id !== null ? gateOfItem(item.payload) : null;
+  const checked = decideBodyFor(item.kind, fact, gate !== null).safeParse(body);
   if (!checked.success) {
     throw new QueueRefusal("bad_request", checked.error.issues.map((i) => i.message).join("; "));
   }
@@ -823,6 +836,13 @@ export async function decideItem(
       personId,
       body.decision === "approve" ? "approve" : "dismiss",
     );
+  } else if (gate !== null && item.brain_id !== null) {
+    try {
+      await decideGate(tx, { ...item, brain_id: item.brain_id }, gate, personId, body);
+    } catch (cause) {
+      if (cause instanceof GateRefusal) throw new QueueRefusal("bad_request", cause.message);
+      throw cause;
+    }
   } else if (item.brain_id !== null) {
     const brainId = item.brain_id;
     gone = await inBrain(tx, brainId, () => applyDecision(tx, brainId, item, fact, personId, body));

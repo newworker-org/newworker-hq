@@ -13,6 +13,7 @@ import { button } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
 import { readDates } from "../ui/read-dates.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
+import { workerWord } from "../ui/words.js";
 import { Compare, useClashFiles, useOrientedLine } from "./Compare.js";
 import { type DecideBody, DecideForm } from "./DecideForm.js";
 import { clearDraft } from "./draft.js";
@@ -29,7 +30,7 @@ import {
 import { useLeftChecked } from "./left.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { QueueLine } from "./types.js";
-import { age, KIND_WORD, MATCH_WORD, parts, refusal, W } from "./words.js";
+import { age, GATE_WORD, KIND_WORD, MATCH_WORD, parts, refusal, scoreWords, W } from "./words.js";
 
 /** The mark of a line that needs a person: the one yellow square (design/README.md, 2). */
 export function NeedsMark() {
@@ -119,6 +120,68 @@ function QuestionBody({
     <div className="grid gap-1">
       {question.question !== title && <p className="leading-normal">{question.question}</p>}
       <p className="leading-normal text-grey-6">{question.why}</p>
+    </div>
+  );
+}
+
+/**
+ * A3.2: a team's gate, in one fixed form: why it needs a person, the draft before and after the step, its sources, the
+ * grader's score and what the agent was unsure of. Plain facts; nothing sells the draft.
+ */
+function GateBody({ gate }: { gate: NonNullable<QueueLine["gate"]> }) {
+  const why = [gate.label, ...gate.floor].filter((w): w is string => w !== null && w !== "");
+  const list = (items: string[], none: string) =>
+    items.length === 0 ? (
+      <p className="leading-normal text-grey-5">{none}</p>
+    ) : (
+      <ul className="grid gap-1">
+        {items.map((x, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list read once
+          <li key={i} className="leading-normal">
+            {x}
+          </li>
+        ))}
+      </ul>
+    );
+  return (
+    <div data-gate="" className="grid gap-3">
+      <p className="lbl text-grey-5">
+        {gate.team_name} · {workerWord(gate.back_to.find((s) => s.id === gate.step)?.label ?? "")}
+      </p>
+      {why.length > 0 && (
+        <div className="grid gap-1">
+          <p className="lbl text-grey-5">{GATE_WORD.why}</p>
+          {list(why, "")}
+        </div>
+      )}
+      <div className="grid min-w-0 gap-6 desk:grid-cols-2">
+        {gate.before !== null && (
+          <div className="grid min-w-0 content-start gap-1">
+            <p className="lbl text-grey-5">{GATE_WORD.before}</p>
+            <p className="whitespace-pre-wrap leading-normal text-grey-6">{gate.before}</p>
+          </div>
+        )}
+        <div className="grid min-w-0 content-start gap-1">
+          <p className="lbl text-grey-5">{GATE_WORD.after}</p>
+          <p className="whitespace-pre-wrap leading-normal">{gate.after}</p>
+        </div>
+      </div>
+      <div className="grid min-w-0 gap-3">
+        <div className="grid content-start gap-1">
+          <p className="lbl text-grey-5">{GATE_WORD.sources}</p>
+          {list(gate.sources, GATE_WORD.noSources)}
+        </div>
+        <div className="grid content-start gap-1">
+          <p className="lbl text-grey-5">{GATE_WORD.score}</p>
+          <p className="num leading-normal">
+            {gate.score === null ? GATE_WORD.noScore : scoreWords(gate.score)}
+          </p>
+        </div>
+        <div className="grid content-start gap-1">
+          <p className="lbl text-grey-5">{GATE_WORD.unsure}</p>
+          {list(gate.unsure, GATE_WORD.noUnsure)}
+        </div>
+      </div>
     </div>
   );
 }
@@ -254,6 +317,7 @@ export function ItemBody({
         ))}
       {match && <MatchBody line={line} />}
       {line.question && <QuestionBody question={line.question} title={parts(line).headline} />}
+      {line.gate && <GateBody gate={line.gate} />}
       {changeSet && slug !== null && line.points_at !== null && (
         <ChangeCard slug={slug} id={line.points_at.id} />
       )}
@@ -273,6 +337,7 @@ export function ItemBody({
           onSend={start}
           question={line.question}
           cap={line.cap}
+          gate={line.gate}
         />
       )}
     </div>

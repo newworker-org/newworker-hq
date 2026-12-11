@@ -8,7 +8,7 @@
 // "next" or "team_done", and the answer's "gate_passed" or "gate_refused". The person's answer is its own Geçmiş line
 // (the queue trigger).
 
-import type { ReasonCode } from "@hq/contracts";
+import { GATE_TEXT_MAX, type GateView, type ReasonCode } from "@hq/contracts";
 import type { Data } from "../data/index.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import type { Clock } from "../platform/types.js";
@@ -138,6 +138,7 @@ export async function afterTeamStep(
     says?: StepSays;
     floor?: FloorReason[];
     depth?: Depth;
+    draft?: StepDraft;
   },
   dryRun: boolean,
 ): Promise<TeamEnd> {
@@ -154,8 +155,11 @@ export async function afterTeamStep(
     const gate: GateKept = {
       team: place.team.key,
       step: place.step.id,
+      worker: task.worker,
+      card_n: card.version,
       floor: move.gate.floor,
       onward: move.onward,
+      view: viewOf(move, place, result.draft, result.handover),
     };
     const item = await deps.data.jobs.ask({
       taskId: own.id,
@@ -175,8 +179,69 @@ export async function afterTeamStep(
   return goOn(deps, task, own, card, place, move.onward, result.handover, dryRun);
 }
 
-/** What the runner keeps on a gate's item for after it (payload.team_gate). */
-type GateKept = { team: string; step: string; floor: string[]; onward: Onward };
+/**
+ * A3.2: what a step made, for its gate's card: the draft before and after the step, its sources, the grader's score
+ * (0 to 1) and what the agent was unsure of. Left out: the card shows the step's handover as the draft.
+ */
+export type StepDraft = {
+  before?: string;
+  after: string;
+  sources?: string[];
+  score?: number;
+  unsure?: string[];
+};
+
+const cutText = (t: string, n: number) => (t.length > n ? t.slice(0, n) : t);
+
+/** The gate card's fixed form (contract gateView), from the move and what the step made. */
+function viewOf(
+  move: Move,
+  place: TeamPlace,
+  draft: StepDraft | undefined,
+  handover: string,
+): GateView {
+  const at = place.team.steps.findIndex((s) => s.id === place.step.id);
+  const after = cutText(
+    (draft?.after ?? handover).trim() || handover || place.step.id,
+    GATE_TEXT_MAX,
+  );
+  const score = draft?.score;
+  return {
+    team: place.team.key,
+    team_name: cutText(place.team.name, 80),
+    step: place.step.id,
+    label: move.gate?.label ? cutText(move.gate.label, 200) : null,
+    floor: (move.gate?.floor ?? []).map((r) => FLOOR_WORDS[r]),
+    before: draft?.before ? cutText(draft.before, GATE_TEXT_MAX) : null,
+    after,
+    sources: (draft?.sources ?? [])
+      .filter((x) => x.trim() !== "")
+      .slice(0, 20)
+      .map((x) => cutText(x, 300)),
+    score: typeof score === "number" && score >= 0 && score <= 1 ? score : null,
+    unsure: (draft?.unsure ?? [])
+      .filter((x) => x.trim() !== "")
+      .slice(0, 20)
+      .map((x) => cutText(x, 500)),
+    // Back to this step or one before it, never on.
+    back_to: place.team.steps
+      .slice(0, at + 1)
+      .map((s) => ({ id: s.id, label: cutText(s.worker, 80) })),
+  };
+}
+
+/** What the runner keeps on a gate's item for after it (payload.team_gate); the person's answer adds to it. */
+type GateKept = {
+  team: string;
+  step: string;
+  worker: string;
+  card_n: number;
+  floor: string[];
+  onward: Onward;
+  view: GateView;
+  fixed?: boolean;
+  back?: { to: string };
+};
 
 const LOST: TeamEnd = { state: "lost", why: "the task is no longer this runner's", followUps: [] };
 
@@ -293,20 +358,34 @@ export async function resumeAtGate(
     if (!(await deps.data.endRun(own, "failed", why))) return LOST;
     return { state: "failed", why, followUps: [] };
   }
-  if (gate.decision === "approve") {
+  if (gate.decision === "approve" || gate.decision === "fix") {
     await once("gate_passed", { decision: gate.decision });
+    const words =
+      gate.decision === "fix"
+        ? "Düzeltildi; düzeltilmiş taslak sıradaki adıma geçti."
+        : "Onaylandı; iş sıradaki adıma geçti.";
+    return goOn(deps, task, own, card, place, kept.onward, words, false);
+  }
+  // A3.2: Geri gönder: the step the person named starts again, with their note on top of its input (a job note).
+  if (
+    gate.decision === "send_back" &&
+    kept.back &&
+    place.team.steps.some((s) => s.id === kept.back?.to)
+  ) {
+    await once("gate_sent_back", { decision: gate.decision, to: kept.back.to });
+    const back: Onward = { to: kept.back.to, branch: null, looped: true };
     return goOn(
       deps,
       task,
       own,
       card,
       place,
-      kept.onward,
-      "Onaylandı; iş sıradaki adıma geçti.",
+      back,
+      "Geri gönderildi; adım notla yeniden çalışacak.",
       false,
     );
   }
-  // A3.1: any other answer ends the job at the gate. A3.2 adds Düzelt, Geri gönder and Reddet with its reason.
+  // Reddet (its case is written with the answer, data/gates.ts), or any other answer: the job ends at the gate.
   const why = "Bir kişi onaylamadı; iş burada bitti.";
   await once("gate_refused", { decision: gate.decision });
   if (!(await deps.data.endRun(own, "done", why))) return LOST;

@@ -6,6 +6,7 @@ import {
   DECISIONS_OF,
   decideBodyFor,
   decideReply,
+  decisionsOf,
   QUEUE_ITEM_KINDS,
   type QueueItemKind,
   queueLine,
@@ -80,7 +81,7 @@ describe("the one fixed form", () => {
       ? ["Sınırı yükselt", "İşi bitir"]
       : kind === "question"
         ? ["2025", "2024"]
-        : DECISIONS_OF[kind].map((d) => DECISION_WORD[d]);
+        : decisionsOf(kind).map((d) => DECISION_WORD[d]);
 
   it.each(QUEUE_ITEM_KINDS)("a %s item shows exactly its decisions", (kind) => {
     const { unmount } = render(
