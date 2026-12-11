@@ -168,6 +168,42 @@ export async function endRun(
 }
 
 /**
+ * A1.1. Ends a run whose step the money wrapper put to wait for a person (a cap they can raise; data/money.ts, refuse):
+ * the handover, and the take given back when it was the only one, as waitForPerson does. The step stays in "Sizi
+ * bekliyor". False when the step does not wait for a person, or is no longer this runner's.
+ */
+export async function endWaiting(
+  tx: Tx,
+  task: { id: string; attempts: number },
+  handover: string,
+): Promise<boolean> {
+  const rows = await tx.query(
+    `update task set handover = $3, attempts = case when attempts = 1 then 0 else attempts end
+      where id = $1 and attempts = $2 and state = 'person' returning id`,
+    [task.id, task.attempts, handover.slice(0, 1000)],
+  );
+  return rows.length === 1;
+}
+
+/**
+ * A1.1. A step that waits on a cap, turned into a stop with the reason cap: for a worker that holds other work for its
+ * result (a handler with a giveUp, the grader), which must not stay held while nobody answers. Its run then ends as any
+ * stop (endRun keeps "stopped"). False when it does not wait, or is not this runner's.
+ */
+export async function stopCapWait(
+  tx: Tx,
+  task: { id: string; attempts: number },
+): Promise<boolean> {
+  const rows = await tx.query(
+    `update task set state = 'stopped', stop_reason = 'cap',
+                     wait_reason = null, wait_since = null, wait_until = null, wait_item = null
+      where id = $1 and attempts = $2 and state = 'person' and wait_reason = 'cap' returning id`,
+    [task.id, task.attempts],
+  );
+  return rows.length === 1;
+}
+
+/**
  * Ends a run that comes back later (HandlerResult.later): queued again, waking in "seconds", no
  * lease, with its handover. The take is given back when it was the only one, so a task that waits
  * many times is never failed by MAX_TAKES for waiting: attempts goes from 1 to 0. A cycle with

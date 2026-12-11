@@ -7,10 +7,17 @@
 // ("Tekrar dene"). What the loop does: put a step to wait for a person, put it back after the answer, end a wait that
 // ran out.
 
-import { JOB_NOTES_MAX, JOB_STEPS_MAX, PERSON_WAIT_DAYS, UPLOAD_JOB_DAYS } from "@hq/contracts";
+import {
+  JOB_NOTES_MAX,
+  JOB_STEPS_MAX,
+  type QuestionPayload,
+  questionPayload,
+  UPLOAD_JOB_DAYS,
+} from "@hq/contracts";
 import { writeAudit } from "./audit.js";
 import { MAX_TAKES } from "./loop.js";
 import { inBrain, type Tx } from "./tx.js";
+import { waitDaysOf } from "./wait-days.js";
 
 /** The states a step is still open in: it may run again or is running. */
 const OPEN = "('queued', 'running', 'waiting', 'person')";
@@ -427,7 +434,8 @@ export async function retryJob(
  * The loop puts a step it holds to wait for a person: "Sizi bekliyor", with its reason and, when there is one, the
  * Bekleyen item that asks. The lease goes: a waiting step is never taken. It names the attempt it holds, as every
  * write of the loop does (data/loop.ts). The take is given back when it was the only one, as endLater does, so a
- * step that waits many times is never failed for it. False when the step is no longer the runner's.
+ * step that waits many times is never failed for it. The wait lasts `days`, or its Brain's person_wait_days (0051).
+ * False when the step is no longer the runner's.
  */
 export async function waitForPerson(
   tx: Tx,
@@ -442,12 +450,90 @@ export async function waitForPerson(
   const rows = await tx.query<{ id: string }>(
     `update task set state = 'person', lease_until = null, wait_reason = $3, wait_since = now(),
                      attempts = case when attempts = 1 then 0 else attempts end,
-                     wait_until = now() + make_interval(days => $4), wait_item = $5
+                     wait_until = now() + make_interval(days => coalesce($4::int, ${waitDaysOf("task")})),
+                     wait_item = $5
       where id = $1 and attempts = $2 and state = 'running'
       returning id::text`,
-    [input.taskId, input.attempts, input.reason, input.days ?? PERSON_WAIT_DAYS, input.itemId],
+    [input.taskId, input.attempts, input.reason, input.days ?? null, input.itemId],
   );
   return rows.length === 1;
+}
+
+/**
+ * A1.1. What a step asks a person: a question (R10: the choices, the agent's pick, its reason) or an approval of what it
+ * made, in its own words. Never more than this: no money, no settings, nothing a person must type.
+ */
+export type PersonAsk =
+  | { reason: "question"; question: Omit<QuestionPayload, "chosen"> }
+  | { reason: "approve"; title: string; what: string };
+
+/** A1.1. Marks a step's own approval item, so its answer is told back to that step (answersOf). */
+export const STEP_ASK = "step_ask";
+
+/**
+ * A1.1. A step the loop holds asks a person and waits: one Bekleyen item (kind `question` or `approve`) in the task's
+ * Brain, naming the task, and the step in "Sizi bekliyor" on it, in one piece of work. Null, and nothing written,
+ * when the step is no longer the runner's. A question of the wrong shape is thrown (questionPayload).
+ */
+export async function askPerson(
+  tx: Tx,
+  input: { taskId: string; attempts: number; ask: PersonAsk },
+): Promise<string | null> {
+  const tasks = await tx.query<{ brain_id: string | null; worker: string }>(
+    "select brain_id::text, worker from task where id = $1 and attempts = $2 and state = 'running' for update",
+    [input.taskId, input.attempts],
+  );
+  const task = tasks[0];
+  if (!task) return null;
+  const ask = input.ask;
+  const [kind, title, payload] =
+    ask.reason === "question"
+      ? (["question", ask.question.question, questionPayload.parse(ask.question)] as const)
+      : (["approve", ask.title, { [STEP_ASK]: true, what: ask.what }] as const);
+  const items = await tx.query<{ id: string }>(
+    `insert into queue_item (brain_id, kind, title, payload, task_id, worker)
+     values ($1, $2, $3, $4::jsonb, $5, $6) returning id::text`,
+    [task.brain_id, kind, title.slice(0, 200), JSON.stringify(payload), input.taskId, task.worker],
+  );
+  const itemId = items[0]?.id;
+  if (!itemId) throw new Error("the question was not written");
+  if (
+    !(await waitForPerson(tx, {
+      taskId: input.taskId,
+      attempts: input.attempts,
+      reason: ask.reason,
+      itemId,
+    }))
+  ) {
+    throw new Error("the step was taken over while it asked");
+  }
+  return itemId;
+}
+
+/** A1.1. A person's answer to something a step asked, as the step reads it when it goes on. */
+export type PersonAnswer = {
+  item_id: string;
+  kind: "question" | "approve" | "spend";
+  decision: string;
+  /** On a question: the key of the choice the person picked. */
+  chosen: string | null;
+  at: string;
+};
+
+/**
+ * A1.1. The answers a step has had: its own questions and approvals, and the caps raised or not on its "spend" items,
+ * decided, oldest first. Read when the step goes on, with the rest of the Brain, so it acts on what is true now.
+ */
+export async function answersOf(tx: Tx, taskId: string): Promise<PersonAnswer[]> {
+  return tx.query<PersonAnswer>(
+    `select id::text as item_id, kind, decision, payload->>'chosen' as chosen,
+            to_json(decided_at)#>>'{}' as at
+       from queue_item
+      where task_id = $1 and state <> 'open' and decision is not null
+        and (kind in ('question', 'spend') or (kind = 'approve' and payload ? $2))
+      order by decided_at, id`,
+    [taskId, STEP_ASK],
+  );
 }
 
 /**
@@ -467,16 +553,53 @@ export async function answeredItem(tx: Tx, itemId: string): Promise<string[]> {
 }
 
 /**
- * The loop's upkeep: a wait nobody answered by its wait_until ends the step, "Durdu" with the reason wait_expired.
- * Its job's other open steps go on as they are. Returns how many it ended.
+ * A1.1. "Bitir" on a cap: each step that waited on this "spend" item stops, with the reason cap, and keeps what it
+ * made. Returns the steps stopped.
+ */
+export async function capNotRaised(tx: Tx, itemId: string): Promise<string[]> {
+  const rows = await tx.query<{ id: string }>(
+    `update task set state = 'stopped', stop_reason = 'cap',
+                     handover = 'Stopped: the cap was reached and a person chose to end here.',
+                     wait_reason = null, wait_since = null, wait_until = null, wait_item = null
+      where wait_item = $1 and state = 'person'
+      returning id::text`,
+    [itemId],
+  );
+  return rows.map((r) => r.id);
+}
+
+/**
+ * The loop's upkeep: a wait nobody answered by its wait_until ends the step, "Durdu" with the reason wait_expired, and
+ * says so: its handover and one log line (note, verb wait_expired) give the days it waited. The item it waited on is
+ * closed (dismissed, decision expired) once no other step still waits on it. Its job's other open steps go on as they
+ * are. Returns how many it ended.
  */
 export async function endExpiredWaits(tx: Tx): Promise<number> {
   const rows = await tx.query<{ id: string }>(
-    `update task set state = 'stopped', stop_reason = 'wait_expired',
-                     wait_reason = null, wait_since = null, wait_until = null, wait_item = null
-      where id in (select id from task where state = 'person' and wait_until <= now()
-                    order by wait_until, id limit 500 for update skip locked)
-      returning id::text`,
+    `with due as (
+       select id, wait_item, wait_since, wait_until from task
+        where state = 'person' and wait_until <= now()
+        order by wait_until, id limit 500 for update skip locked),
+     gone as (
+       update task t set state = 'stopped', stop_reason = 'wait_expired',
+                         handover = 'Stopped: nobody answered in '
+                                    || round(extract(epoch from due.wait_until - due.wait_since) / 86400)::int
+                                    || ' days.',
+                         wait_reason = null, wait_since = null, wait_until = null, wait_item = null
+         from due where t.id = due.id
+       returning t.id, t.brain_id, t.worker, t.handover, due.wait_item),
+     closed as (
+       update queue_item q set state = 'dismissed', decision = 'expired', decided_at = now()
+        where q.id in (select wait_item from gone where wait_item is not null) and q.state = 'open'
+          and not exists (select 1 from task o
+                           where o.wait_item = q.id and o.state = 'person'
+                             and o.id not in (select id from gone))
+       returning q.id)
+     insert into run_step (task_id, n, brain_id, worker, kind, verb, state, error, at)
+     select g.id, (select coalesce(max(r.n), 0) + 1 from run_step r where r.task_id = g.id), g.brain_id, g.worker,
+            'note', 'wait_expired', 'skipped', g.handover, clock_timestamp()
+       from gone g
+     returning task_id::text as id`,
   );
   return rows.length;
 }

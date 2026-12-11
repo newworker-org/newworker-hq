@@ -108,6 +108,8 @@ import {
 import { dueWork, houseCheck, writeLoopBeat } from "./house.js";
 import {
   addJobNote,
+  answersOf,
+  askPerson,
   endExpiredWaits,
   endJob,
   notesOfJob,
@@ -129,12 +131,14 @@ import {
   dueModelTask,
   endLater,
   endRun,
+  endWaiting,
   type FollowUpRound,
   holdTask,
   keepLease,
   startFollowUps,
   stepsOfTask,
   stillOurs,
+  stopCapWait,
   takeTask,
   taskWorker,
 } from "./loop.js";
@@ -947,6 +951,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** The loop puts a step it holds to wait for a person. */
       waitForPerson: (input: Parameters<typeof waitForPerson>[1]) =>
         work(pool, (tx) => waitForPerson(tx, input)),
+      /** A1.1: a step the loop holds asks a person and waits on the item. Null: no longer the runner's. */
+      ask: (input: Parameters<typeof askPerson>[1]) => work(pool, (tx) => askPerson(tx, input)),
+      /** A1.1: the answers a step has had (its questions, approvals and caps), oldest first. */
+      answers: (taskId: string) => work(pool, (tx) => answersOf(tx, taskId)),
       /** The notes of a job, oldest first, for its next step. */
       notes: (rootId: string, brainId: string | null) =>
         work(pool, (tx) => notesOfJob(tx, rootId, brainId)),
@@ -1342,6 +1350,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       state: "done" | "failed" | "stopped",
       handover: string,
     ) => work(pool, (tx) => endRun(tx, task, state, handover)),
+    /** A1.1: ends a run whose step waits for a person on a cap. False: it does not wait, or is not this runner's. */
+    endWaiting: (task: { id: string; attempts: number }, handover: string) =>
+      work(pool, (tx) => endWaiting(tx, task, handover)),
+    /** A1.1: a step waiting on a cap stops instead (a worker that holds other work). False: it does not wait. */
+    stopCapWait: (task: { id: string; attempts: number }) =>
+      work(pool, (tx) => stopCapWait(tx, task)),
     stepsOfTask: (taskId: string) => work(pool, (tx) => stepsOfTask(tx, taskId)),
     /** Ends a run that comes back later: queued again with wake_at, its first take given back. False: not running any more. */
     endLater: (

@@ -16,13 +16,17 @@ import {
   decideBodyFor,
   isClosedLife,
   type QueueItemKind,
+  questionPayload,
   type queueLine,
+  RAISABLE_CAPS,
   sortItemPayload,
 } from "@hq/contracts";
 import { z } from "zod";
+import { writeAudit } from "./audit.js";
 import { ChangeRefusal, decideSet } from "./changes.js";
-import { answeredItem } from "./jobs.js";
+import { answeredItem, capNotRaised } from "./jobs.js";
 import { decideMatch } from "./match.js";
+import { stopRoundQueued } from "./rounds.js";
 import { inBrain, type Tx } from "./tx.js";
 
 /** A refusal the route answers. Thrown, so a piece of work that wrote something rolls back. */
@@ -61,7 +65,11 @@ const LINE = `select q.id::text as id, q.kind, q.title, q.state, ${ISO} as creat
             when q.kind = 'match' and q.payload->>'match_id' is not null then q.payload->>'match_id'
             when q.record_id is not null then q.record_id::text
             when q.task_id is not null then q.task_id::text end as at_id,
-       case when q.kind in ('clash', 'approve') then q.payload->'other_claim_ids' end as other_ids
+       case when q.kind in ('clash', 'approve') then q.payload->'other_claim_ids' end as other_ids,
+       case when q.kind = 'question' then q.payload end as question,
+       case when q.kind = 'spend' then q.payload->>'cap' end as cap,
+       case when q.kind = 'spend' then (select count(*)::int from task w
+                                          where w.state = 'person' and w.wait_item = q.id) end as cap_waiting
   from queue_item q left join brain b on b.id = q.brain_id`;
 
 type LineRow = {
@@ -77,6 +85,9 @@ type LineRow = {
   at_type: NonNullable<QueueLine["points_at"]>["type"] | null;
   at_id: string | null;
   other_ids: unknown;
+  question: unknown;
+  cap: string | null;
+  cap_waiting: number | null;
 };
 
 /**
@@ -232,6 +243,32 @@ function lineOf(r: LineRow, own: Map<string, Set<string>>): QueueLine {
     points_at: r.at_type === null || r.at_id === null ? null : { type: r.at_type, id: r.at_id },
     ...(r.group_id === null ? {} : { group_id: r.group_id }),
     ...(otherIds.length === 0 ? {} : { other_claim_ids: otherIds }),
+    ...questionOf(r),
+    ...(r.kind === "spend"
+      ? {
+          cap: {
+            cap: r.cap,
+            raisable: r.cap !== null && (RAISABLE_CAPS as readonly string[]).includes(r.cap),
+            waiting: r.cap_waiting ?? 0,
+          },
+        }
+      : {}),
+  };
+}
+
+/** A1.1: a question item's question, choices, pick, reason and the choice made, when its payload has the shape. */
+function questionOf(r: LineRow): Pick<QueueLine, "question"> {
+  if (r.kind !== "question") return {};
+  const q = questionPayload.safeParse(r.question);
+  if (!q.success) return {};
+  return {
+    question: {
+      question: q.data.question,
+      choices: q.data.choices,
+      pick: q.data.pick,
+      why: q.data.why,
+      chosen: q.data.chosen ?? null,
+    },
   };
 }
 
@@ -330,6 +367,7 @@ export async function queueList(
 type ItemRow = {
   id: string;
   brain_id: string | null;
+  task_id: string | null;
   kind: QueueItemKind;
   claim_id: string | null;
   payload: Record<string, unknown>;
@@ -620,6 +658,85 @@ async function applyDecision(
   return gone;
 }
 
+/** A1.1 (0051, R10): the person's choice on a step's question, one of its choices, kept as payload.chosen. */
+async function chooseAnswer(tx: Tx, item: ItemRow, choice: string | undefined): Promise<void> {
+  const q = questionPayload.safeParse(item.payload);
+  if (!q.success || !q.data.choices.some((c) => c.key === choice)) {
+    throw new QueueRefusal("bad_request", "the choice is not one of the question's choices");
+  }
+  await tx.query(
+    "update queue_item set payload = payload || jsonb_build_object('chosen', $2::text) where id = $1::uuid",
+    [item.id, choice],
+  );
+}
+
+/** A1.1. The task whose budget_usd is the cap that stopped a "spend" item's work: the step's own, or its round's root. */
+function capTask(item: ItemRow): string | null {
+  if (item.payload.cap === "run") return item.task_id;
+  const round = item.payload.round;
+  if (item.payload.cap === "round" && typeof round === "string") {
+    const id = round.replace(/^research:/, "");
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id) ? id : null;
+  }
+  return null;
+}
+
+/**
+ * A1.1. A "spend" card. "Sınırı yükselt" (approve with cap_usd): the cap that stopped the work, the step's own or its
+ * round's (RAISABLE_CAPS), becomes the new number, above the old one, with one audit line (job.cap_raised); the steps
+ * that wait on the card then go on (answeredItem). Approve with no number is taken only when no step waits on a cap a
+ * number lifts (as before A1.1: the card only closes). "Bitir" (dismiss): the steps that wait stop with the reason
+ * cap, keep what they made, and a round's tasks not begun stop too.
+ */
+async function decideCap(tx: Tx, item: ItemRow, personId: string, body: DecideBody): Promise<void> {
+  const raisable =
+    typeof item.payload.cap === "string" &&
+    (RAISABLE_CAPS as readonly string[]).includes(item.payload.cap);
+  const waits = await tx.query<{ n: number }>(
+    "select count(*)::int as n from task where wait_item = $1::uuid and state = 'person'",
+    [item.id],
+  );
+  const waiting = waits[0]?.n ?? 0;
+  const target = capTask(item);
+  if (body.decision === "dismiss") {
+    await capNotRaised(tx, item.id);
+    if (item.payload.cap === "round" && target !== null) {
+      await stopRoundQueued(
+        tx,
+        target,
+        "the round's cap was reached and a person chose to end here",
+      );
+    }
+    return;
+  }
+  if (body.cap_usd === undefined) {
+    if (raisable && waiting > 0) throw new QueueRefusal("bad_request", "a new cap is needed");
+    return;
+  }
+  if (!raisable || target === null) {
+    throw new QueueRefusal("bad_request", "this cap is not raised from its card");
+  }
+  const rows = await tx.query<{ old: string; higher: boolean }>(
+    "select budget_usd::text as old, $2::numeric > budget_usd as higher from task where id = $1::uuid for update",
+    [target, String(body.cap_usd)],
+  );
+  const row = rows[0];
+  if (!row) throw new QueueRefusal("not_found");
+  if (!row.higher) {
+    throw new QueueRefusal("bad_request", "the new cap must be above the one that was reached");
+  }
+  await tx.query("update task set budget_usd = $2::numeric where id = $1::uuid", [
+    target,
+    String(body.cap_usd),
+  ]);
+  await writeAudit(tx, personId, "job.cap_raised", `task:${target}`, {
+    item: item.id,
+    cap: String(item.payload.cap),
+    from_usd: row.old,
+    to_usd: String(body.cap_usd),
+  });
+}
+
 /** The item after it is closed, as a line. */
 async function lineById(tx: Tx, id: string): Promise<QueueLine> {
   const rows = await tx.query<LineRow>(`${LINE} where q.id = $1::uuid`, [id]);
@@ -638,7 +755,7 @@ export async function decideItem(
   personId: string,
   body: DecideBody,
 ): Promise<QueueLine> {
-  const ITEM = `select q.id::text, q.brain_id::text, q.kind, q.claim_id::text, q.payload, q.state, q.group_id::text,
+  const ITEM = `select q.id::text, q.brain_id::text, q.task_id::text, q.kind, q.claim_id::text, q.payload, q.state, q.group_id::text,
                        b.life as brain_life
                   from queue_item q left join brain b on b.id = q.brain_id where q.id = $1::uuid`;
   const first = (await tx.query<ItemRow>(ITEM, [id]))[0];
@@ -690,6 +807,9 @@ export async function decideItem(
       [item.brain_id, gone, personId, item.id],
     );
   }
+  // A1.1: a step's question takes one of its choices, kept on the item; a cap is raised or the work ends there.
+  if (item.kind === "question") await chooseAnswer(tx, item, body.choice);
+  if (item.kind === "spend") await decideCap(tx, item, personId, body);
   const closed = await tx.query(
     `update queue_item set state = $2, decision = $3, reason = $4, decided_by = $5::uuid, decided_at = now()
       where id = $1::uuid and state = 'open' returning id`,
