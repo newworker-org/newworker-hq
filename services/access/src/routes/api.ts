@@ -1117,8 +1117,16 @@ export function apiRoutes(
     if (kept.kept) {
       return c.json(uploadFinishReply.parse({ id: kept.recordId, state: kept.state }), 201);
     }
-    // Two finishes at once: the other one won.
+    // Two finishes at once: the other one won. Or the upload was aborted while its parts were joined (S2.3: the
+    // Brain was archived): the joined object is this upload's own, so it goes now.
     const now = await data.readUpload(brain.id, upload.id);
+    if (now?.upload.state === "aborted") {
+      await platform.files.remove(upload.storage_key).catch((cause: unknown) => {
+        platform.log(
+          `finish: removing the joined file of aborted upload ${upload.id} failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+      });
+    }
     return now?.upload.state === "kept"
       ? again(now.upload.record_id)
       : c.json({ error: "upload_closed" }, 409);
