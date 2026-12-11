@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { seesMoney } from "../src/auth/money-role.js";
 import { cutPage, type TeamTaskRow, taskLines } from "../src/data/teams.js";
+import { readTeamFirsts } from "../src/work/team-firsts.js";
 
 const row = (n: number): TeamTaskRow => ({
   id: `00000000-0000-4000-8000-00000000000${n}`,
@@ -68,5 +69,13 @@ describe("cutting a full page at a millisecond", () => {
   it("a page of one millisecond asks for the whole group", () => {
     const cut = cutPage([at(1, 20), at(2, 20), at(3, 20)], 2);
     expect(cut.whole).toEqual(new Date(20));
+  });
+});
+
+describe("the teams by their first step (S2.1)", () => {
+  it("names each team by the worker of its first step", () => {
+    const firsts = readTeamFirsts();
+    expect(firsts["research-plan"]).toBe("arastirma");
+    for (const key of Object.values(firsts)) expect(key).toMatch(/^[a-z]/);
   });
 });

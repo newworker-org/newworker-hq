@@ -167,7 +167,8 @@ export function chainTests() {
         ["draft", "1234567890"],
         ["draft", "1234567890"],
       ]);
-      const [checkTask] = await childOf(readTask?.id ?? "");
+      // The Reader's follow-ups: the Checker and (since T8-3) the link step, in no set order: take the Checker's.
+      const checkTask = (await childOf(readTask?.id ?? "")).find((t) => t.worker === "checker");
       expect(checkTask).toMatchObject({ worker: "checker", state: "queued" });
       expect(Number(checkTask?.budget_usd)).toBeGreaterThan(0);
 
