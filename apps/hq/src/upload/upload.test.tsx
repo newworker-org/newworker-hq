@@ -74,6 +74,9 @@ const server = {
   aborted: [] as string[],
   /** How long a part takes to arrive, in ms. */
   partDelay: 1,
+  /** Holds every part until the test lets it go, and the parts waiting. */
+  holdParts: false,
+  partWaiting: [] as (() => void)[],
   /** Uploads the Brain has closed since the page went away: what GET uploads/:id says. */
   closed: new Map<string, { state: "kept" | "seen"; record_id: string }>(),
   finishGaps: [] as number[][],
@@ -101,6 +104,8 @@ const server = {
 };
 
 let n = 0;
+/** Counts the tests. A part sent in an earlier test that lands in this one is not counted here. */
+let generation = 0;
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const view = (id: string, bytes: number, done: number[], extra: object = {}) => ({
   upload: {
@@ -148,6 +153,8 @@ beforeEach(() => {
     finished: [],
     aborted: [],
     partDelay: 1,
+    holdParts: false,
+    partWaiting: [],
     finishGaps: [],
     holdStart: false,
     startWaiting: [],
@@ -157,6 +164,7 @@ beforeEach(() => {
   });
   server.answer = () => [201, null];
   n = 0;
+  generation += 1;
   uploads.reset();
   localStorage.clear();
   vi.stubGlobal(
@@ -232,9 +240,12 @@ beforeEach(() => {
       if (method === "PUT" && part) {
         const id = part[1] as string;
         const k = Number(part[2]);
+        const sentIn = generation;
         server.active += 1;
         server.peak = Math.max(server.peak, server.active);
+        if (server.holdParts) await new Promise<void>((go) => server.partWaiting.push(go));
         await new Promise((r) => setTimeout(r, server.partDelay));
+        if (sentIn !== generation) return json(200, { n: k, bytes: (init?.body as Blob).size });
         server.active -= 1;
         const left = server.partFails.get(k) ?? 0;
         if (left > 0) {
@@ -1034,17 +1045,26 @@ describe("a drop of many files, and a big file in parts", () => {
   }, 30_000);
 
   it("Durdur on one file leaves the others going", async () => {
-    server.partDelay = 150;
+    // Every part waits for the test, so neither file can finish before Durdur, however slow the machine.
+    server.holdParts = true;
     const user = userEvent.setup();
     mount();
     await pick(user, "Dosya seç", [big("Örnek a.dat", 20 * MIB), big("Örnek b.dat", 20 * MIB)]);
     await waitFor(() => expect(server.started).toHaveLength(2), { timeout: 20_000 });
+    const idOf = (name: string) => uuid(501 + server.started.findIndex((s) => s.name === name));
+    const a = idOf("Örnek a.dat");
+    const b = idOf("Örnek b.dat");
     await user.click(await stopOf("Örnek a.dat"));
-    await waitFor(() => expect(server.finished).toHaveLength(1), { timeout: 20_000 });
-    expect(server.aborted).toHaveLength(1);
-    const stoppedId = server.aborted[0] as string;
-    expect(server.finished).not.toContain(stoppedId);
+    await waitFor(() => expect(server.aborted).toEqual([a]));
     expect(screen.getByText("Durduruldu.")).toBeTruthy();
+    server.holdParts = false;
+    for (const go of server.partWaiting.splice(0)) go();
+    await waitFor(() => expect(server.finished).toEqual([b]), { timeout: 20_000 });
+    // The parts of a that were in flight land, and a is still not finished.
+    await waitFor(() => expect(server.active).toBe(0));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(server.finished).toEqual([b]);
+    expect(server.aborted).toEqual([a]);
   }, 30_000);
 
   it("Durdur on a big file whose upload is still being opened aborts it when the open answers, and sends no part", async () => {
