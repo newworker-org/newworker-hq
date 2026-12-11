@@ -97,6 +97,7 @@ const LIST = reportListReply.parse({
       title: "Örnek Kimya ana müşterimizdir.",
       frozen: true,
       pdf: null,
+      printing: false,
     },
     {
       id: uuid(8003),
@@ -106,6 +107,7 @@ const LIST = reportListReply.parse({
       title: "",
       frozen: true,
       pdf: null,
+      printing: false,
     },
     {
       id: uuid(8004),
@@ -115,6 +117,7 @@ const LIST = reportListReply.parse({
       title: "Örnek misafir özeti",
       frozen: true,
       pdf: null,
+      printing: false,
     },
   ],
 });
@@ -307,7 +310,11 @@ describe("the three pages", () => {
         200,
         {
           ...LIST,
-          reports: LIST.reports.map((r, i) => ({ ...r, pdf: i === 0 ? PDF : null })),
+          reports: LIST.reports.map((r, i) => ({
+            ...r,
+            pdf: i === 0 ? PDF : null,
+            printing: i === 1,
+          })),
         },
       ],
       [`GET /api${PDF}`]: () =>
@@ -317,8 +324,10 @@ describe("the three pages", () => {
     });
     const list = await screen.findByRole("list", { name: "Raporlar" });
     const cards = within(list).getAllByRole("article");
-    // Only a report with a file has the mark.
+    // Only a report with a file has the mark; one being printed says so, in words and not as a button.
     expect(within(cards[1] as HTMLElement).queryByRole("button", { name: "PDF" })).toBeNull();
+    expect(within(cards[1] as HTMLElement).getByText("PDF hazırlanıyor")).toBeTruthy();
+    expect(within(cards[2] as HTMLElement).queryByText(/PDF/)).toBeNull();
     fireEvent.click(within(cards[0] as HTMLElement).getByRole("button", { name: "PDF" }));
     expect(await screen.findByText("PDF hazırlanıyor. Birazdan yeniden deneyin.")).toBeTruthy();
     // No window opened: the mark is not the card.

@@ -4,6 +4,7 @@ export const WORDS = {
   /** Raporlar (plan 4, task P.2). */
   list: "Raporlar",
   pdf: "PDF",
+  pdfPrinting: "PDF hazırlanıyor",
   pdfWaiting: "PDF hazırlanıyor. Birazdan yeniden deneyin.",
   pdfFailed: "PDF alınamadı.",
   none: "Bu Beyinde henüz rapor yok.",

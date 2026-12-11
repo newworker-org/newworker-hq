@@ -3,7 +3,7 @@
 // day; then the lead, the sections, Bilmediklerimiz, and
 // for us the groups, whose older pages open from here. Every line opens its source (Lines).
 
-import { groupsQuery, mapQuery, reportQuery, useAsked } from "../api/queries.js";
+import { groupsQuery, mapQuery, reportListQuery, reportQuery, useAsked } from "../api/queries.js";
 import { useView } from "../frame/View.js";
 import { Cut, Waiting } from "../sheets/parts.js";
 import { Button } from "../ui/parts/Button.js";
@@ -31,6 +31,8 @@ export function OneReport({
   const [view] = useView(slug);
   const theirs = view === "their";
   const asked = useAsked(reportQuery(slug, id, view));
+  // Its line in Raporlar says whether its PDF is kept yet (the list asks again while one is being printed).
+  const mine = useAsked(reportListQuery(slug, view)).data?.reports.find((r) => r.id === id);
   const map = useAsked(mapQuery(slug));
   const groups = useAsked({ ...groupsQuery(slug), enabled: !theirs }).data?.groups;
   const report = asked.data?.report;
@@ -66,18 +68,17 @@ export function OneReport({
       )}
       <p className="num flex items-center gap-3 text-num text-grey-5">
         <span>{dotDay(report.written_at)}</span>
-        {report.frozen && report.scope === "brain" && (
+        {mine?.pdf ? (
           <Button
             kind="quiet"
             size="S"
             label={WORDS.pdf}
             onPress={() =>
-              void savePdf(
-                `/brains/${slug}/reports/${id}/pdf`,
-                number === null ? WORDS.list : WORDS.number(number),
-              )
+              void savePdf(mine.pdf as string, number === null ? WORDS.list : WORDS.number(number))
             }
           />
+        ) : (
+          mine?.printing && <span className="lbl">{WORDS.pdfPrinting}</span>
         )}
       </p>
       {body.lead.text !== HIDDEN_LEAD && (

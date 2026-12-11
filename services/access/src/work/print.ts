@@ -79,15 +79,22 @@ export async function printRound(deps: {
       for (const line of lines) {
         if (!line.frozen) continue;
         const sides: Side[] = THEIR_KINDS.has(line.kind) ? ["our", "their"] : ["our"];
+        // Every side's file is there (kept now or before): the report is marked printed (0065), and its card says PDF.
+        let done = 0;
         for (const side of sides) {
           if (tried >= PRINT_PER_ROUND) break;
           try {
             const p = await printable(deps.data, b.slug, line.id, side);
             if (p === null) {
+              // A side with nothing to print (a customer may not read this report) has no file to wait for.
               deps.log(`print: report ${line.id} of Brain ${b.id} (${side}) has nothing to print`);
+              done += 1;
               continue;
             }
-            if ((await files.size(p.key)) !== null) continue;
+            if ((await files.size(p.key)) !== null) {
+              done += 1;
+              continue;
+            }
             tried += 1;
             const pdf = await inTime(
               print(reportPage(p.report, made, b.name), reportFooter(p.report, made, b.name)),
@@ -95,9 +102,19 @@ export async function printRound(deps: {
             );
             await keep(files, p.key, pdf);
             kept += 1;
+            done += 1;
           } catch (error) {
             deps.log(
               `print: report ${line.id} of Brain ${b.id} (${side}) not printed, tried again later: ${String(error)}`,
+            );
+          }
+        }
+        if (done === sides.length && line.printing) {
+          try {
+            await deps.data.reports.markPrinted(b.id, line.id);
+          } catch (error) {
+            deps.log(
+              `print: report ${line.id} of Brain ${b.id} kept but not marked: ${String(error)}`,
             );
           }
         }

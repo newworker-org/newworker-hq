@@ -197,6 +197,7 @@ export function ReportCard({
   title,
   kind,
   pdf = null,
+  printing = false,
   onPdf,
   fresh = false,
   force,
@@ -206,6 +207,8 @@ export function ReportCard({
 }: {
   /** Fetches the file (P.3); without it the mark is a plain link to `pdf`. */
   onPdf?: () => void;
+  /** P.3: a finished report whose file is not kept yet: "PDF hazırlanıyor", in grey, not a link. */
+  printing?: boolean;
   selected?: boolean;
   onOpen?: (from: HTMLElement) => void;
   /** The report's number, "R-0001". */
@@ -260,6 +263,9 @@ export function ReportCard({
                 {FORMAT}
               </a>
             ))}
+          {pdf === null && printing && (
+            <p className="lbl relative mt-auto self-start text-grey-5">PDF hazırlanıyor</p>
+          )}
         </>
       )}
     </Shell>

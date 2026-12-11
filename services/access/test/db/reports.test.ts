@@ -302,8 +302,9 @@ describe("the reads", () => {
     expect(list[0]).toMatchObject({
       written_at: "2033-01-04T10:00:00.000Z",
       frozen: true,
-      // P.3: a frozen report's PDF address; the loop prints the file (work/print.ts).
-      pdf: `/brains/${b.slug}/reports/${list[0]?.id}/pdf`,
+      // P.3: no PDF address until the loop has printed the file (work/print.ts, 0065 printed_at).
+      pdf: null,
+      printing: true,
     });
     // A research round started in the Brain names its first report "İlk araştırma raporu" on the screen.
     await asOwner(

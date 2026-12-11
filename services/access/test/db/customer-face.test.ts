@@ -475,7 +475,7 @@ describe("what they see is still there, in the contract's shapes", () => {
         [1, "guest"],
       ]);
       expect(Object.keys(reports[0] ?? {}).sort()).toEqual(
-        ["frozen", "id", "kind", "number", "pdf", "title", "written_at"].sort(),
+        ["frozen", "id", "kind", "number", "pdf", "printing", "title", "written_at"].sort(),
       );
       const first = reportReply.parse(
         JSON.parse((await asker(`/brains/${a.slug}/reports/${seen.first}`)).text),
@@ -521,6 +521,10 @@ describe("what they see is still there, in the contract's shapes", () => {
   it("Raporlar's PDFs (P.3): not ready until printed; then theirs from what they read, ours whole, and none of ours for them", async () => {
     const pdf = (id: string) => `/brains/${a.slug}/reports/${id}/pdf`;
     expect((await uye(pdf(seen.first))).status).toBe(409);
+    const before = reportListReply.parse(JSON.parse((await uye(`/brains/${a.slug}/reports`)).text));
+    expect(before.reports.map((r) => [r.pdf, r.printing])).toEqual(
+      before.reports.map(() => [null, true]),
+    );
     // The loop's round, with a printer that keeps the page's own text, so the test can read what was printed.
     const print = async (html: string) => new TextEncoder().encode(html);
     const log: string[] = [];
@@ -549,8 +553,9 @@ describe("what they see is still there, in the contract's shapes", () => {
       expect((await asker(pdf(seen.first.toUpperCase()))).status).toBe(200);
     }
     const list = reportListReply.parse(JSON.parse((await uye(`/brains/${a.slug}/reports`)).text));
-    expect(list.reports.map((r) => r.pdf)).toEqual(
-      list.reports.map((r) => `/brains/${a.slug}/reports/${r.id}/pdf`),
+    // Every side printed: the loop marked printed_at, so the list names the address and stops saying "hazırlanıyor".
+    expect(list.reports.map((r) => [r.pdf, r.printing])).toEqual(
+      list.reports.map((r) => [`/brains/${a.slug}/reports/${r.id}/pdf`, false]),
     );
     // Ours: the whole report, our view too.
     expect((await us(pdf(seen.first))).text).toContain(SECRET);

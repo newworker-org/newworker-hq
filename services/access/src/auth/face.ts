@@ -230,8 +230,8 @@ const reportList: Scrub = (body) => {
     reports: body.reports
       .filter((r) => isObj(r) && THEIR_KINDS.has(r.kind as string))
       .map((r) => {
-        const { id, number, kind, written_at, title, frozen, pdf } = r as Obj;
-        return { id, number, kind, written_at, title, frozen, pdf };
+        const { id, number, kind, written_at, title, frozen, pdf, printing } = r as Obj;
+        return { id, number, kind, written_at, title, frozen, pdf, printing };
       }),
   };
 };

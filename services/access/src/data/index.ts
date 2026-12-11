@@ -776,6 +776,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           const v = view ?? (await askedAsOf(tx, brain.id));
           return reports.reportList(tx, brain.id, v, view !== null, slug);
         }),
+      /** P.3 (0065): the worker loop kept this report's PDFs. */
+      markPrinted: (brainId: string, id: string) =>
+        work(pool, (tx) => reports.markPrinted(tx, brainId, id)),
       byId: (slug: string, id: string, view: AskerView | null = null) =>
         work(pool, async (tx) => {
           const brain = await reports.brainOfSlug(tx, slug);
