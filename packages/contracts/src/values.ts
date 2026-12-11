@@ -441,6 +441,9 @@ export const ROUTING_JOBS = [
   "search",
   // Contract PR 3 (change 10): the Düzeltici's fix, routed and capped on its own. Its model is the one `check` names.
   "fix",
+  // 0055 (page 8, T8-2): the link step ("Bağlayıcı", workers/linker.yaml). Its own route, on the model `report`
+  // names: T8-1 measured the link gate on it (plan-thursday/reports/link-gate-T8-1.md).
+  "link",
 ] as const;
 
 /** The keys of the budget table, in dollars. The database does not check this list. */
