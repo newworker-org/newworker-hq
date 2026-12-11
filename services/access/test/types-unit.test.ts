@@ -4,7 +4,14 @@
 import { describe, expect, it } from "vitest";
 import type { AllowedType } from "../src/data/index.js";
 import { keyOfLabel } from "../src/data/types.js";
-import { lookupKinds, pickGroup, pickType, typeForKind, typeLines } from "../src/work/reader.js";
+import {
+  lookupKinds,
+  noThingName,
+  pickGroup,
+  pickType,
+  typeForKind,
+  typeLines,
+} from "../src/work/reader.js";
 
 const type = (o: Partial<AllowedType> & { key: string }): AllowedType => ({
   label: "Örnek",
@@ -92,6 +99,9 @@ describe("typeForKind and lookupKinds", () => {
     expect(typeForKind(KISI, "role")).toBe(KISI);
     expect(typeForKind(KURUM, "company")).toBe(KURUM);
     expect(typeForKind(null, "role")).toBeNull();
+    // T8-3 review: a person's type on a thing the model calls a company is dropped too, so the thing is written
+    // under the kind it is later looked for under
+    expect(typeForKind(KISI, "company")).toBeNull();
   });
 
   it("looks under the model's kind, the kinds a type may have set, and every base but role", () => {
@@ -100,5 +110,25 @@ describe("typeForKind and lookupKinds", () => {
     expect(kinds).not.toContain("role");
     // a person is looked for as a role, and never as another kind the list holds only for companies
     expect(lookupKinds("role", "person", null, [KISI])).toEqual(["role"]);
+  });
+});
+
+describe("noThingName (T8-3, page 8 pass line 1)", () => {
+  it("is the source's title or a document named in its title", () => {
+    const title = "Fiyat Listesi - Örnek Tekstil Ateş";
+    expect(noThingName("Fiyat Listesi - Örnek Tekstil Ateş", "company", title)).toBe(true);
+    expect(noThingName("Fiyat Listesi", "topic", title)).toBe(true);
+    expect(noThingName("Teklif", "topic", "Teklif Mektubu - Örnek Tekstil Ateş")).toBe(true);
+  });
+
+  it("keeps a real name, even one the title holds", () => {
+    const title = "Fiyat Listesi - Örnek Tekstil Ateş";
+    expect(noThingName("Örnek Tekstil Ateş", "company", title)).toBe(false);
+    expect(noThingName("Örnek Satış Birimi 79", "org", title)).toBe(false);
+    expect(noThingName("Çerçeve Sözleşme 2025", "topic", title)).toBe(false);
+    expect(noThingName("", "org", title)).toBe(false);
+    // no rule on capitals: real things are written in small letters too
+    expect(noThingName("pgvector", "system", title)).toBe(false);
+    expect(noThingName("decision model", "system", title)).toBe(false);
   });
 });

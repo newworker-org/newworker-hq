@@ -2,7 +2,7 @@ import { brainReply, brainsReply, meReply, newBrainReply } from "@hq/contracts";
 import { expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { answerWith, hang, redirect } from "../test/open.js";
-import { ApiFailure, api, TIME_LIMIT_MS } from "./client.js";
+import { ApiFailure, api, setViewAs, TIME_LIMIT_MS, VIEW_HEADER, viewedAs } from "./client.js";
 
 const failure = (call: Promise<unknown>) =>
   call.then(
@@ -154,4 +154,34 @@ it("the sheet calls refuse a bad slug or id without calling fetch", async () => 
     expect(await failure(call())).toMatchObject({ code: "not_found", status: null });
   }
   expect(calls).toEqual([]);
+});
+
+it("Onlar (C1.2): the calls of the page inside the Brain shown as its customer's carry the view header; the frame's do not", async () => {
+  setViewAs("ornek-yapi");
+  try {
+    expect(viewedAs("/brains/ornek-yapi", "/brains/ornek-yapi/map")).toBe(true);
+    expect(viewedAs("/brains/ornek-yapi/teams", "/jobs/x")).toBe(true);
+    expect(viewedAs("/brains/ornek-yapi-2", "/brains/ornek-yapi-2")).toBe(false);
+    expect(viewedAs("/today", "/brains/ornek-yapi")).toBe(false);
+    // The frame's own lists stay ours.
+    for (const frame of [
+      "/me",
+      "/brains",
+      "/live",
+      "/teams",
+      "/queues?brain=ornek-yapi",
+      "/jobs",
+    ]) {
+      expect(viewedAs("/brains/ornek-yapi", frame), frame).toBe(false);
+    }
+    window.history.pushState({}, "", "/brains/ornek-yapi");
+    const { fetch } = answerWith({ "GET /api/brains/ornek-yapi": [200, sample.brain] });
+    await api.brain("ornek-yapi");
+    const headers = fetch.mock.calls[0]?.[1]?.headers as Record<string, string>;
+    expect(headers[VIEW_HEADER]).toBe("member");
+  } finally {
+    setViewAs(null);
+    window.history.pushState({}, "", "/");
+  }
+  expect(viewedAs("/brains/ornek-yapi", "/brains/ornek-yapi")).toBe(false);
 });

@@ -2322,3 +2322,18 @@ export const rulesReply = z.object({
     .max(RULE_BLOCKS.length),
 });
 export type RulesReply = z.infer<typeof rulesReply>;
+// Contract list 1, line 35 (migration 0056; task C1.3): our looks into a customer's Brain, newest first.
+/** The most lines GET /api/brains/:slug/looks gives in one answer. */
+export const LOOKS_MAX = 200;
+export const lookLine = z.object({
+  /** The hour of the look, and the newest read in it. */
+  at: moment,
+  last_at: moment,
+  /** The name the person of ours had when they looked. */
+  by: z.string(),
+  /** The place in the Brain, as its address names it: "map", "things/<id>", "claims/<id>". */
+  what: z.string(),
+  /** How many reads of that place in that hour. */
+  n: z.number().int().min(1),
+});
+export const looksReply = z.object({ looks: z.array(lookLine).max(LOOKS_MAX) });

@@ -261,7 +261,11 @@ export async function brainCards(tx: Tx): Promise<BrainCard[]> {
 export type BrainPage = { brain: BrainCard; summary: string | null; sections: SectionCount[] };
 
 /** One Brain by its slug, with its sections. Null when there is none. */
-export async function brainPage(tx: Tx, slug: string): Promise<BrainPage | null> {
+export async function brainPage(
+  tx: Tx,
+  slug: string,
+  hide: readonly string[] = [],
+): Promise<BrainPage | null> {
   const rows = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain where slug = $1`, [
     slug,
   ]);
@@ -269,12 +273,38 @@ export async function brainPage(tx: Tx, slug: string): Promise<BrainPage | null>
   if (!row) return null;
   return inBrain(tx, row.id, async () => ({
     brain: {
-      ...card(row, await claimCounts(tx, row.id, row.kind)),
+      ...card(
+        row,
+        hide.length === 0
+          ? await claimCounts(tx, row.id, row.kind)
+          : await seenCounts(tx, row.id, row.kind, hide),
+      ),
       delete_asked: await deleteAsked(tx, row),
     },
     summary: row.summary,
-    sections: await sectionCounts(tx, row.id, row.kind),
+    sections: (await sectionCounts(tx, row.id, row.kind)).filter((s) => !hide.includes(s.code)),
   }));
+}
+
+/**
+ * The card's counts without the areas in "hide" (C1.2: what a customer is answered). Counted from the rows, not the
+ * kept tallies, which are kept for the whole Brain. The caller names the Brain.
+ */
+async function seenCounts(
+  tx: Tx,
+  brainId: string,
+  kind: BrainKind,
+  hide: readonly string[],
+): Promise<Counts> {
+  const rows = await tx.query<Counts>(
+    `select (count(*) filter (where c.state = 'live'))::int as claims,
+            (count(*) filter (where c.state = 'live' and c.kind = 'gap'))::int as gaps,
+            max(c.created_at) as newest,
+            (select count(*)::int ${HOLES_FROM} and q.section_code <> all($3::text[])) as holes
+       from claim c where c.brain_id = $1 and c.section_code <> all($3::text[])`,
+    [brainId, kind, hide],
+  );
+  return rows[0] ?? { claims: 0, gaps: 0, newest: null, holes: 0 };
 }
 
 /**
@@ -364,13 +394,17 @@ export async function brainMap(
   brainId: string,
   kind: BrainKind,
   perArea: number,
+  hide: readonly string[] = [],
 ): Promise<Omit<MapReply, "brain">> {
-  const holes = await tx.query<MapReply["holes"][number]>(
-    `select q.section_code, q.code as question_code, q.label ${HOLES_FROM}
+  // C1.2: "hide" names areas left out (a customer's answer): their things, holes and facts, and ties through them.
+  const holes = (
+    await tx.query<MapReply["holes"][number]>(
+      `select q.section_code, q.code as question_code, q.label ${HOLES_FROM}
       order by s.pos, s.code, q.pos, q.code`,
-    [brainId, kind],
-  );
-  const counted = await sectionCounts(tx, brainId, kind);
+      [brainId, kind],
+    )
+  ).filter((h) => !hide.includes(h.section_code));
+  const counted = (await sectionCounts(tx, brainId, kind)).filter((s) => !hide.includes(s.code));
   const codes = counted.map((s) => s.code);
   // Every thing that is not merged, with its live claims, ranked in its section: most claims,
   // then name, then id. Used by the three reads below; it holds no values, they are parameters.
@@ -382,6 +416,7 @@ export async function brainMap(
                                 order by count(c.id) desc, t.name, t.id) as rk
         from thing t
         left join claim c on c.brain_id = t.brain_id and c.about_id = t.id and c.state = 'live'
+                         and c.section_code <> all($4::text[])
        where t.brain_id = $1 and t.merged_into is null and t.section_code = any($2::text[])
        group by t.id
     )`;
@@ -398,7 +433,7 @@ export async function brainMap(
      select id::text, name, section_code, kind, claims, latest, checked
        from ranked where rk <= $3
       order by claims desc, name, id`,
-    [brainId, codes, perArea],
+    [brainId, codes, perArea, hide],
   );
   const totals = await tx.query<{
     section_code: string;
@@ -411,7 +446,7 @@ export async function brainMap(
             (count(*) filter (where rk > $3))::int as rest_things,
             (coalesce(sum(claims) filter (where rk > $3), 0))::int as rest_claims
        from ranked group by section_code`,
-    [brainId, codes, perArea],
+    [brainId, codes, perArea, hide],
   );
   const tied = await tx.query<{
     a: string;
@@ -427,6 +462,7 @@ export async function brainMap(
          join ranked x on x.id = c.about_id
          join ranked y on y.id = c.to_id
         where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation' and c.about_id <> c.to_id
+          and c.section_code <> all($4::text[])
      ), shaped as (
        select case when lx and ly then least(xi, yi)::text
                    when lx then xi::text
@@ -442,7 +478,7 @@ export async function brainMap(
      select a, b, section_code, count(*)::int as n
        from shaped group by a, b, section_code
       order by a, b nulls last, section_code`,
-    [brainId, codes, perArea],
+    [brainId, codes, perArea, hide],
   );
   const bySection = new Map(totals.map((r) => [r.section_code, r]));
   const sections = counted.map((s) => {
@@ -480,13 +516,18 @@ export async function brainMap(
 }
 
 /** The Map of the Brain with this slug, or null when there is none. */
-export async function brainMapOf(tx: Tx, slug: string, perArea: number): Promise<MapReply | null> {
+export async function brainMapOf(
+  tx: Tx,
+  slug: string,
+  perArea: number,
+  hide: readonly string[] = [],
+): Promise<MapReply | null> {
   const rows = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain where slug = $1`, [
     slug,
   ]);
   const row = rows[0];
   if (!row) return null;
-  const map = await inBrain(tx, row.id, () => brainMap(tx, row.id, row.kind, perArea));
+  const map = await inBrain(tx, row.id, () => brainMap(tx, row.id, row.kind, perArea, hide));
   return { brain: { slug: row.slug, name: row.name, kind: row.kind, phase: row.phase }, ...map };
 }
 
