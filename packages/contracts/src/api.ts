@@ -177,6 +177,16 @@ export const brainCard = brain
       .object({ word: z.enum(HEALTH_WORDS), rule: z.string() })
       .nullable()
       .optional(),
+    /**
+     * Contract list 7, line 16, optional: for a Brain marked for deletion (life `to_be_deleted`), the first day the
+     * hand erase may run (`brain.delete_after`) and who asked and when (its newest erase request not cancelled). Null
+     * otherwise. No code marks a Brain for deletion yet, so both are null until then.
+     */
+    delete_after: day.nullable().optional(),
+    delete_asked: z
+      .object({ by: z.object({ id: z.guid(), name: z.string() }), at: moment })
+      .nullable()
+      .optional(),
   });
 export type BrainCard = z.infer<typeof brainCard>;
 
@@ -2062,6 +2072,14 @@ export const brainSectionLine = section
   .extend({
     default: sectionFields,
     own: z.object({ name: z.boolean(), color: z.boolean(), definition: z.boolean() }),
+    /**
+     * Contract list 7, line 15, optional ("Değişti"): when the section last changed and who changed it, from the
+     * newest Geçmiş line (history_line) of an edit or a reset of that letter. Null when it was never changed since.
+     */
+    changed: z
+      .object({ at: moment, by: z.object({ id, name: z.string() }).nullable() })
+      .nullable()
+      .optional(),
   });
 export type BrainSectionLine = z.infer<typeof brainSectionLine>;
 export const brainSectionsReply = z.object({
@@ -2132,6 +2150,13 @@ export const packageReply = z.object({
   storage_bytes: z.number().int().positive(),
   month: day,
   lifts: z.array(liftView),
+  /**
+   * Contract list 7, line 13, optional: the Brain's spend this month (its own calendar month, as the money wrapper
+   * counts it) and that spend's share of the month's allowance (the package in force plus this month's lifts; above 1
+   * when over). `share` is null with no package or an allowance of 0. Both null for a role that may not see money.
+   */
+  spent_usd: z.number().nonnegative().nullable().optional(),
+  share: z.number().nonnegative().nullable().optional(),
 });
 /** PUT package (founders only): the new open package. It starts today (UTC) unless `starts_on` says an earlier day; a later day is refused. */
 export const packageBody = z

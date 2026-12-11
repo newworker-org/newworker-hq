@@ -216,6 +216,19 @@ export async function brainSpend(
   );
   const brainId = of[0]?.brain_id ?? null;
   if (brainId === null) return null;
+  return brainMonthSpend(tx, brainId, month);
+}
+
+/**
+ * One Brain's month (BrainSpend) under the package in force today, or null when it has none: what the money wrapper
+ * weighs a call against (brainSpend) and what GET package shows (contract list 7, line 13). `package` and
+ * `package_lift` are sealed: call it with the Brain already named in this transaction.
+ */
+export async function brainMonthSpend(
+  tx: Tx,
+  brainId: string,
+  month: BrainMonth,
+): Promise<BrainSpend | null> {
   const rows = await tx.query<{
     month: string;
     lift: string;
