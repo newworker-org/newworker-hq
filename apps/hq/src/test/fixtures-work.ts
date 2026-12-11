@@ -176,7 +176,7 @@ export function work(now: number) {
       title: "Araştırma ne kadar derine insin?",
       brain: other,
       created_at: ago(25),
-      points_at: { type: "task", id: step(3) },
+      points_at: { type: "task", id: IDS.jobQuestion },
       question: {
         question: "Araştırma ne kadar derine insin?",
         choices: [
@@ -192,7 +192,7 @@ export function work(now: number) {
       kind: "spend",
       title: "Okuma bu ayın sınırına geldi.",
       created_at: ago(15),
-      points_at: { type: "task", id: step(4) },
+      points_at: { type: "task", id: IDS.jobStuck },
       cap: { cap: "brain_month", raisable: true, waiting: 7 },
     }),
   ];
@@ -458,7 +458,7 @@ export const pins = [
   },
 ];
 
-/** The newer fact's Geçmişi: the checker's word stands; one person confirmed the older file's date once, then took it back. */
+/** The newer fact's Geçmişi: the checker's word stands; one person confirmed it once, then took it back. */
 export const acts = {
   acts: [
     {
