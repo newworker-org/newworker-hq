@@ -7,7 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type CompanyCard, companyCard, RESEARCH_QUESTIONS } from "@hq/contracts";
+import { type CompanyCard, companyCard } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -108,14 +108,15 @@ export function roundTests() {
     /** A root task of a round, directly (POST research is tested on its own). */
     async function newRound(
       brain: string,
-      o: { depth?: "light" | "standard" | "deep"; budget?: string } = {},
+      o: { depth?: "light" | "standard" | "deep"; budget?: string; only?: string[] } = {},
     ) {
       const rows = await owner<{ id: string }>(
         `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state)
          values ($1, 'research-plan', 'research', 'ask',
-                 jsonb_build_object('depth', $2::text, 'note_record_id', null, 'make_deck', false),
+                 jsonb_build_object('depth', $2::text, 'note_record_id', null, 'make_deck', false)
+                   || case when $4::jsonb is null then '{}'::jsonb else jsonb_build_object('only', $4::jsonb) end,
                  $3::numeric, 'queued') returning id::text`,
-        [brain, o.depth ?? "light", o.budget ?? "3"],
+        [brain, o.depth ?? "light", o.budget ?? "3", o.only ? JSON.stringify(o.only) : null],
       );
       return rows[0]?.id ?? "";
     }
@@ -1492,6 +1493,28 @@ export function roundTests() {
             { name: OFFICES[0]?.name ?? "", kind: "place", sectionCode: "N", typeKey: null },
           ]),
         ).toBe(0);
+      it("asks only the ticked questions: the plan sees no other candidate (R3.2)", async () => {
+        const { id: brain } = await newBrain();
+        const codes = (
+          await owner<{ code: string }>(
+            `select q.code from question q join section s on s.brain_kind = q.brain_kind and s.code = q.section_code
+              where q.brain_kind = 'company' and not s.us_only order by s.pos, q.pos limit 3`,
+          )
+        ).map((r) => r.code);
+        const [first, second, third] = codes as [string, string, string];
+        const root = await newRound(brain, { depth: "standard", only: [second, third] });
+        const before = fake.sent.length;
+        await turn(root);
+        const plan = fake.sent
+          .slice(before)
+          .map(lastUser)
+          .find((t) => /^STEP: PLAN/.test(t));
+        expect(plan).toBeDefined();
+        const listed = (plan ?? "").split("Candidates:")[1] ?? "";
+        expect(listed).toContain(second);
+        expect(listed).toContain(third);
+        expect(listed).not.toMatch(new RegExp(`(^|\\W)${first}(\\W|$)`));
+        expect(plan).toContain("Choose at most 2 questions");
       });
 
       it("NEXT gives no query: the round ends, and says so", async () => {
@@ -1942,7 +1965,6 @@ export function roundTests() {
           });
           expect(row[0]?.asked_by).not.toBeNull();
           expect(row[0]?.input).toEqual({ depth, note_record_id: null, make_deck: false });
-          expect(RESEARCH_QUESTIONS[depth]).toBeGreaterThan(0);
           // One round at a time: finish this one so the next depth can start.
           if (depth !== "deep") await owner("update task set state = 'done' where id = $1", [id]);
         }

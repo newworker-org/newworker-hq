@@ -1,9 +1,6 @@
 // The research start window: depths and caps, the address, the body sent, a new company in two calls,
 // one press for two clicks, the cap line, the refusals, and where it opens. fetch is answered from a table.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { RESEARCH_QUESTIONS } from "@hq/contracts";
 import { notifyManager, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -13,7 +10,6 @@ import * as sample from "../test/fixtures.js";
 import { answerWith, later, open, type Replies, signedIn } from "../test/open.js";
 import { webAddress } from "./address.js";
 import { StartWindow } from "./StartWindow.js";
-import { DEPTHS } from "./words.js";
 
 const TASK = "00000000-0000-4000-8000-0000000000aa";
 const BRAIN = "ornek-danismanlik";
@@ -107,28 +103,77 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("the depths", () => {
-  it("shows questions and caps, and the caps equal config/budgets.yaml", async () => {
-    window_(ok, here);
-    for (const text of ["6 soru · en çok 3 $", "14 soru · en çok 12 $", "24 soru · en çok 40 $"]) {
-      expect(await screen.findByText(text)).toBeTruthy();
-    }
+describe("the plan line", () => {
+  const PLAN = "GET /api/research/plan?brain=ornek-danismanlik";
+  it("names each depth by what comes out, and reads its questions and cap from the service", async () => {
+    const { user } = window_(ok, here);
+    expect(await screen.findByText("+ sorular, ikinci okuma")).toBeTruthy();
+    expect(screen.getByText("kimlik, listeler, iz")).toBeTruthy();
+    expect(screen.getByText("+ ekip tasarımı, eleştirmen")).toBeTruthy();
     expect(screen.getByRole("radio", { name: /Standart/ })).toHaveProperty("checked", true);
     expect(screen.getByRole("group", { name: "Derinlik" })).toBeTruthy();
     expect(screen.getByText("Derinlik").className).not.toMatch(/sr-only/);
-    const yaml = readFileSync(join(import.meta.dirname, "../../../../config/budgets.yaml"), "utf8");
-    const cap = (key: string) =>
-      Number(new RegExp(`run:${key}[^\\n]*?(\\d+(\\.\\d+)?)`).exec(yaml)?.[1]);
-    expect({ light: cap("light"), standard: cap("standard"), deep: cap("deep") }).toEqual({
-      light: DEPTHS.light.cap,
-      standard: DEPTHS.standard.cap,
-      deep: DEPTHS.deep.cap,
-    });
-    expect(RESEARCH_QUESTIONS).toEqual({
-      light: DEPTHS.light.questions,
-      standard: DEPTHS.standard.questions,
-      deep: DEPTHS.deep.questions,
-    });
+    expect(
+      await screen.findByRole("button", { name: "14 soru · 8 alan · en çok 12 $" }),
+    ).toBeTruthy();
+    // The cap covers the checks, and each pass gets its share.
+    expect(screen.getByText("3 geçiş · geçiş başına en çok 4,00 $, denetim dahil")).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: /Hafif/ }));
+    expect(screen.getByRole("button", { name: "6 soru · 6 alan · en çok 3 $" })).toBeTruthy();
+  });
+
+  it("follows the config: another cap or count from the read is what the screen says", async () => {
+    const changed = {
+      ...sample.researchPlan,
+      depths: {
+        ...sample.researchPlan.depths,
+        standard: { questions: 10, passes: 2, cap_usd: 15 },
+      },
+    };
+    window_({ ...ok, [PLAN]: [200, changed] }, here);
+    expect(
+      await screen.findByRole("button", { name: "10 soru · 8 alan · en çok 15 $" }),
+    ).toBeTruthy();
+    expect(screen.getByText("2 geçiş · geçiş başına en çok 7,50 $, denetim dahil")).toBeTruthy();
+  });
+
+  it("opens to untick questions, and the round is sent only the ticked ones", async () => {
+    const { user, calls } = window_(ok, here);
+    await user.click(await screen.findByRole("button", { name: "14 soru · 8 alan · en çok 12 $" }));
+    const list = screen.getByRole("list", { name: "Sorular" });
+    const boxes = within(list).getAllByRole("checkbox");
+    expect(boxes).toHaveLength(14);
+    await user.click(within(list).getByRole("checkbox", { name: /Örnek soru 1\?/ }));
+    await user.click(within(list).getByRole("checkbox", { name: /Örnek soru 9\?/ }));
+    // I1 and I2 were the Kimlik questions among the first 14: the area goes with them.
+    expect(screen.getByRole("button", { name: "12 soru · 7 alan · en çok 12 $" })).toBeTruthy();
+    await press(user);
+    await waitFor(() => expect(sent(calls, RESEARCH)).toHaveLength(1));
+    const body = sent(calls, RESEARCH)[0] as { only: string[] };
+    expect(body.only).toHaveLength(12);
+    expect(body.only).not.toContain("I1");
+    expect(body.only).not.toContain("I2");
+    expect(body.only[0]).toBe("B1");
+  });
+
+  it("sends no list when nothing was unticked, and refuses a round with none ticked", async () => {
+    const { user, calls } = window_(ok, here);
+    await user.click(await screen.findByRole("button", { name: /^14 soru/ }));
+    for (const box of within(screen.getByRole("list", { name: "Sorular" })).getAllByRole(
+      "checkbox",
+    ))
+      await user.click(box);
+    await press(user);
+    expect(await screen.findByText("En az bir soru bırakın.")).toBeTruthy();
+    expect(sent(calls, RESEARCH)).toHaveLength(0);
+    await user.click(
+      within(screen.getByRole("list", { name: "Sorular" })).getAllByRole(
+        "checkbox",
+      )[0] as HTMLElement,
+    );
+    await press(user);
+    await waitFor(() => expect(sent(calls, RESEARCH)).toHaveLength(1));
+    expect(sent(calls, RESEARCH)[0]).toEqual({ depth: "standard", only: ["I1"] });
   });
 });
 

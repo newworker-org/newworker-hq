@@ -151,3 +151,31 @@ export const steps: Step[] = [
     cost_usd: 0.42,
   }),
 ];
+
+/** R3.2, GET /api/research/plan: each depth's questions and cap, and 24 questions over 8 areas, in a round's order. */
+const AREAS: [string, string][] = [
+  ["I", "Kimlik"],
+  ["B", "Pazar"],
+  ["D", "Operasyon"],
+  ["N", "Ağ"],
+  ["P", "İnsanlar"],
+  ["Y", "Para ve kurallar"],
+  ["H", "Sorunlar"],
+  ["F", "Uygunluk"],
+];
+export const researchPlan = {
+  depths: {
+    light: { questions: 6, passes: 2, cap_usd: 3 },
+    standard: { questions: 14, passes: 3, cap_usd: 12 },
+    deep: { questions: 24, passes: 4, cap_usd: 40 },
+  },
+  questions: Array.from({ length: 24 }, (_, i) => {
+    const [area, area_name] = AREAS[i % 8] as [string, string];
+    return {
+      key: `${area}${Math.floor(i / 8) + 1}`,
+      area,
+      area_name,
+      text: `Örnek soru ${i + 1}?`,
+    };
+  }),
+};
