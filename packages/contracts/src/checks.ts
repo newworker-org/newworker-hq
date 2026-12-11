@@ -303,6 +303,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((copy_ends_on IS NULL) OR (copy_of IS NOT NULL)))",
     "CHECK ((copy_of IS DISTINCT FROM id))",
     "CHECK (((kind <> 'own'::text) OR (life = ANY (ARRAY['active'::text, 'paused'::text]))))",
+    // 0049. mirrored by brain.person_wait_days: 1 to 90 days
+    "CHECK (((person_wait_days >= 1) AND (person_wait_days <= 90)))",
     // 0051. mirrored by brainIdentity and domain in api.ts: a bare small-letter host, a confirmed identity
     // whole (else none of it), a legal name with where it was read, only a company Brain
     "CHECK (((domain ~ '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'::text) AND (domain !~ '^www\\.'::text) AND (length(domain) <= 253)))",

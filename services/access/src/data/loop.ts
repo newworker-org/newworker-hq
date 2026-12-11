@@ -168,6 +168,42 @@ export async function endRun(
 }
 
 /**
+ * A1.1. Ends a run that the money wrapper stopped at a cap (StopRun "budget"). A step it put to wait for a person (a
+ * cap a number lifts; data/money.ts, refuse) keeps waiting, with the handover and its take given back when it was the
+ * only one, as waitForPerson does: "person". With `stop` (a worker that holds other work for its result, a handler
+ * with a giveUp), the wait becomes a stop with the reason cap: "stopped", and the run ends as any stop. "other": the
+ * wrapper stopped it already, so the run ends as any stop. "lost": a person answered at once and the step went back in
+ * line, or another runner holds it: this run writes nothing more.
+ */
+export async function endCapRun(
+  tx: Tx,
+  task: { id: string; attempts: number },
+  handover: string,
+  stop: boolean,
+): Promise<"person" | "stopped" | "other" | "lost"> {
+  const rows = await tx.query<{ state: "person" | "stopped" }>(
+    `update task set handover = $3,
+                     attempts = case when $4 or attempts <> 1 then attempts else 0 end,
+                     state = case when $4 then 'stopped' else state end,
+                     stop_reason = case when $4 then 'cap' end,
+                     wait_reason = case when $4 then null else wait_reason end,
+                     wait_since = case when $4 then null else wait_since end,
+                     wait_until = case when $4 then null else wait_until end,
+                     wait_item = case when $4 then null else wait_item end
+      where id = $1 and attempts = $2 and state = 'person' and wait_reason = 'cap'
+      returning state`,
+    [task.id, task.attempts, handover.slice(0, 1000), stop],
+  );
+  if (rows[0]) return rows[0].state;
+  const now = await tx.query<{ state: string; attempts: number }>(
+    "select state, attempts from task where id = $1",
+    [task.id],
+  );
+  const row = now[0];
+  return row && row.state === "stopped" && row.attempts === task.attempts ? "other" : "lost";
+}
+
+/**
  * Ends a run that comes back later (HandlerResult.later): queued again, waking in "seconds", no
  * lease, with its handover. The take is given back when it was the only one, so a task that waits
  * many times is never failed by MAX_TAKES for waiting: attempts goes from 1 to 0. A cycle with
