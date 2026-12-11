@@ -20,7 +20,7 @@
 // has a lookup of this round, queues no address twice (the Brain's address list says so), plans a
 // pass once (its plan step is read back) and writes each step of a pass once. A model call cut off before its step may be paid again.
 
-import { companyCard, RESEARCH_QUESTIONS, researchInput } from "@hq/contracts";
+import { companyCard, researchInput } from "@hq/contracts";
 import { z } from "zod";
 import type { Candidate, RoundQuestion } from "../data/rounds.js";
 import { usdToAtto } from "../model/price.js";
@@ -148,6 +148,8 @@ function addTo(lists: Record<string, string[]>, key: string, id: string) {
 }
 
 const plain = (text: string | null | undefined, n: number) => cut(text ?? "", n);
+/** How many candidates are read when the person ticked questions: all of them, so each ticked one is found. */
+const ONLY_LIMIT = 100;
 
 export function researchPlan(
   config: ResearchConfig,
@@ -169,7 +171,9 @@ export function researchPlan(
     const web: WebTools = tools.web;
     const round = tools.brain.round;
     const depth = config.depths[input.depth];
-    const maxQuestions = RESEARCH_QUESTIONS[input.depth];
+    // R3.2: the ticked questions, when the person unticked any on the plan line: the round asks only these.
+    const only = input.only === undefined ? null : new Set(input.only);
+    const maxQuestions = Math.min(depth.questions, only?.size ?? depth.questions);
     const later = (handover: string): HandlerResult => ({
       handover,
       later: { seconds: config.settleCheckSeconds },
@@ -679,10 +683,12 @@ export function researchPlan(
     let planned: Planned[];
     const texts = new Map<string, string>();
     if (lastPass === null) {
-      const candidates = await round.candidates({
-        limit: maxQuestions * config.candidatesPerQuestion,
-        gapMaxLevel: config.gapMaxLevel,
-      });
+      const candidates = (
+        await round.candidates({
+          limit: only === null ? maxQuestions * config.candidatesPerQuestion : ONLY_LIMIT,
+          gapMaxLevel: config.gapMaxLevel,
+        })
+      ).filter((c) => only === null || only.has(c.key));
       if (candidates.length === 0) return done("the Brain has no open question to ask");
       for (const c of candidates) texts.set(c.key, c.text);
       const reply = await askJson(
@@ -714,8 +720,9 @@ export function researchPlan(
       const closed = await round.closed([...asked.values()]);
       const open = [...asked.values()].filter((q) => !closed.has(q.key));
       const room2 = Math.max(0, maxQuestions - asked.size);
+      // With ticked questions, the round's own new gaps wait for a later round.
       const extra =
-        room2 > 0
+        room2 > 0 && only === null
           ? (await round.ownGaps({ limit: room2, gapMaxLevel: config.gapMaxLevel })).filter(
               (c) => !asked.has(c.key),
             )

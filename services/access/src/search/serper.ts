@@ -2,7 +2,7 @@
 // The key is read from HQ_SERPER_KEY by the caller and handed in here. It goes in one header and
 // nowhere else: never in a log line, an error or a step (withoutKey takes it out of any text).
 
-import type { WebSearchConfig } from "./config.js";
+import type { WebSearchConfig } from "./config-text.js";
 import type { SearchResult } from "./types.js";
 
 /** An error of the engine. It has a status and a type only when serper itself answered with an error. */

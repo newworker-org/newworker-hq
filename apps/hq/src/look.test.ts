@@ -406,15 +406,19 @@ describe("the source", () => {
       "changes/ChangeCard.tsx:38",
       "frame/BrainBar.tsx:27",
       "frame/Picker.tsx:80",
+      // The job page (A2.3): the square of a step that runs now (alive) or waits for the person (needs you).
+      "places/Job.tsx:278",
       "shell/FrameRail.tsx:159",
-      "shell/FrameRail.tsx:348",
+      "shell/FrameRail.tsx:340",
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",
       // Bekleyen (B8B): the mark of a line that waits for a person, the one square (waiting/Item.tsx NeedsMark).
       "waiting/Item.tsx:36",
       // Ekipler (A2.1): the square of a team card that is Çalışıyor (alive) or Sizi bekliyor (needs you).
-      "ui/parts/Card.tsx:373",
+      "ui/parts/Card.tsx:390",
+      // Ekipler (A2.2): the number of a team's jobs that wait for the person (needs you; designs/4-agent-area.md 4c).
+      "ui/parts/Card.tsx:408",
     ]);
   });
 

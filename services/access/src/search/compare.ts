@@ -7,7 +7,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 import { keptKey } from "./address.js";
-import type { Engine } from "./config.js";
+import type { Engine } from "./config-text.js";
 import type { SearchResult } from "./types.js";
 
 /** The real path of a file that may not exist yet: its folder's real path and its own name. */

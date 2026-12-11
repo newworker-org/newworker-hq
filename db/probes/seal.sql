@@ -20,6 +20,7 @@
 -- Probes 513 to 522 came with migration 0037 (a Brain's life) and stand at the end of part 6j.
 -- Probes 543 and up came with migration 0040 (the job and the wait for a person) and stand together in part 6k.
 -- Probes 558 to 587 came with migration 0041 (the danger zone and the erase) and stand together in part 6m.
+-- Probes 621 to 638 came with migration 0052 (who belongs to which Brain) and stand together before part 7.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -3939,12 +3940,361 @@ select pg_temp.same('p617 a share link never reads a thing''s list page, and the
   'x: ok x: ok');
 rollback to savepoint probe_listed;
 
+-- ---------- 0051: a Brain's identity (contract list 1 line 1, list 3 line 1; task R3.1) ----------
+-- Written once, with the Brain, by the access service. Whole or empty; two Brains never share a domain; nothing
+-- changes it afterwards; a share link and the record service never read it.
+savepoint probe_r31;
+select pg_temp.same('p618 a confirmed identity is whole (domain, unit, when, who), its domain is a bare host in small letters, a legal name says where it was read, and two Brains never share a domain',
+  pg_temp.must_work('x', 'hq_app', '',
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, legal_name, legal_read_at, legal_outside, unit, since) values ('company', 'ornek-kimlik', 'Örnek Kimlik', 'ornek-kimlik.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'Örnek Kimlik Anonim Şirketi', 'https://ornek-kimlik.com.tr/kvkk', 'ornek-rehber.com', 'network', '2013-04-01')$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '', array[
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k1', 'Örnek K1', 'ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', null)$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, unit) values ('company', 'ornek-k2', 'Örnek K2', 'ornek.com.tr', 'confirmed', 'company')$q$,
+    $q$insert into brain (kind, slug, name, domain) values ('company', 'ornek-k3', 'Örnek K3', 'ornek.com.tr')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k4', 'Örnek K4', 'Ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k5', 'Örnek K5', 'www.ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k6', 'Örnek K6', 'https://ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit, legal_name) values ('company', 'ornek-k7', 'Örnek K7', 'ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company', 'Örnek A.Ş.')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k8', 'Örnek K8', 'ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'region')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('sector', 'ornek-k9', 'Örnek K9', 'ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$]) || ' ' ||
+  pg_temp.must_fail('x', '23505', 'hq_app', '',
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k10', 'Örnek K10', 'ornek-ikiz.com', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company'), ('company', 'ornek-k11', 'Örnek K11', 'ornek-ikiz.com', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$),
+  'x: ok x: ok x: ok');
+insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values
+  ('company', 'ornek-r31', 'Örnek R31', 'ornek-r31.com', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company');
+select pg_temp.same('p619 a Brain keeps the identity it was made with: the access service cannot change one column of it',
+  pg_temp.all_fail('x', '42501', 'hq_app', '', array[
+    $q$update brain set domain = 'ornek-baska.com' where slug = 'ornek-r31'$q$,
+    $q$update brain set identity_state = 'none' where slug = 'ornek-r31'$q$,
+    $q$update brain set identity_at = now() where slug = 'ornek-r31'$q$,
+    $q$update brain set identity_by = null where slug = 'ornek-r31'$q$,
+    $q$update brain set legal_name = 'Örnek' where slug = 'ornek-r31'$q$,
+    $q$update brain set legal_read_at = 'https://ornek-r31.com' where slug = 'ornek-r31'$q$,
+    $q$update brain set legal_outside = 'ornek.com' where slug = 'ornek-r31'$q$,
+    $q$update brain set unit = 'group' where slug = 'ornek-r31'$q$,
+    $q$update brain set since = '2020-01-01' where slug = 'ornek-r31'$q$]),
+  'x: ok');
+select pg_temp.same('p620 a share link and the record service never read a Brain''s identity',
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array[
+    'select domain from brain', 'select legal_name from brain', 'select since from brain', 'select unit from brain'], 'good-token') || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+    'select domain from brain', 'select legal_name from brain', 'select legal_outside from brain', 'select since from brain']),
+  'x: ok x: ok');
+rollback to savepoint probe_r31;
+
+-- ---------- 0052: who belongs to which Brain (contract list 1, lines 30 and 38; plan 5, C1.1) ----------
+-- A customer's session names its Brain from the members table. With hq.session named, a person of Örnek A reaches
+-- nothing of Örnek B, whatever hq.brain says, through any table with a Brain, the brain table, share links, the audit
+-- trail, people and sessions. A session that may no longer be used reaches nothing at all.
+savepoint probe_c1;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into person (id, email, name, role) values
+  ('00000000-0000-0000-0000-0000000c1001', 'ornek-ayse@ornek-a.example',  'Örnek Ayşe',  'customer'),
+  ('00000000-0000-0000-0000-0000000c1002', 'ornek-ali@ornek-a.example',   'Örnek Ali',   'customer'),
+  ('00000000-0000-0000-0000-0000000c1003', 'ornek-bora@ornek-b.example',  'Örnek Bora',  'customer'),
+  ('00000000-0000-0000-0000-0000000c1004', 'ornek-cem@ornek-a.example',   'Örnek Cem',   'customer'),
+  ('00000000-0000-0000-0000-0000000c1005', 'ornek-deniz@ornek-a.example', 'Örnek Deniz', 'customer'),
+  ('00000000-0000-0000-0000-0000000c1006', 'ornek-kurucu@newworker.example', 'Örnek Kurucu', 'founder'),
+  ('00000000-0000-0000-0000-0000000c1007', 'ornek-ezgi@ornek-c.example',  'Örnek Ezgi',  'customer');
+insert into member (brain_id, person_id, role) values
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1001', 'owner'),
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1002', 'member'),
+  ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000c1003', 'owner'),
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1004', 'member'),
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1005', 'member'),
+  ('00000000-0000-0000-0000-00000000000c', '00000000-0000-0000-0000-0000000c1007', 'owner');
+update person set disabled_at = now() where id = '00000000-0000-0000-0000-0000000c1005';
+insert into session (id, token_sha256, person_id, expires_at, ended_at) values
+  ('00000000-0000-0000-0000-0000000c1101', 'probe-c1-ayse',    '00000000-0000-0000-0000-0000000c1001', now() + interval '1 hour', null),
+  ('00000000-0000-0000-0000-0000000c1102', 'probe-c1-ali',     '00000000-0000-0000-0000-0000000c1002', now() + interval '1 hour', null),
+  ('00000000-0000-0000-0000-0000000c1103', 'probe-c1-bora',    '00000000-0000-0000-0000-0000000c1003', now() + interval '1 hour', null),
+  ('00000000-0000-0000-0000-0000000c1104', 'probe-c1-ended',   '00000000-0000-0000-0000-0000000c1001', now() + interval '1 hour', now()),
+  ('00000000-0000-0000-0000-0000000c1105', 'probe-c1-expired', '00000000-0000-0000-0000-0000000c1001', now() - interval '1 minute', null),
+  ('00000000-0000-0000-0000-0000000c1106', 'probe-c1-cem',     '00000000-0000-0000-0000-0000000c1004', now() + interval '1 hour', null),
+  ('00000000-0000-0000-0000-0000000c1107', 'probe-c1-deniz',   '00000000-0000-0000-0000-0000000c1005', now() + interval '1 hour', null),
+  ('00000000-0000-0000-0000-0000000c1108', 'probe-c1-kurucu',  '00000000-0000-0000-0000-0000000c1006', now() + interval '1 hour', null),
+  ('00000000-0000-0000-0000-0000000c1109', 'probe-c1-ezgi',    '00000000-0000-0000-0000-0000000c1007', now() + interval '1 hour', null);
+-- Rows of both Brains in the tables that are not sealed, so the probes below have something to miss.
+insert into task (id, brain_id, worker, kind, trigger, state) values
+  ('00000000-0000-0000-0000-0000000c1201', '00000000-0000-0000-0000-00000000000a', 'reader', 'manual', 'hand', 'done'),
+  ('00000000-0000-0000-0000-0000000c1202', '00000000-0000-0000-0000-00000000000b', 'reader', 'manual', 'hand', 'done');
+insert into queue_item (brain_id, kind, title, task_id) values
+  ('00000000-0000-0000-0000-00000000000a', 'proposal', 'Örnek', '00000000-0000-0000-0000-0000000c1201'),
+  ('00000000-0000-0000-0000-00000000000b', 'proposal', 'Örnek', '00000000-0000-0000-0000-0000000c1202');
+insert into audit (person_id, action, object) values ('00000000-0000-0000-0000-0000000c1006', 'probe.c1', 'brain:b');
+-- Cem leaves Örnek A: every session of his ends in the same statement.
+update member set removed_at = now(), removed_by = '00000000-0000-0000-0000-0000000c1006'
+ where person_id = '00000000-0000-0000-0000-0000000c1004';
+select set_config('hq.all_brains', '', true) as _;
+
+-- What a session sees of each table with a Brain, as hq_app: "table:rows" for each table where a row of of_brain shows.
+-- Empty when none shows. A table hq_app may not read is left out (the grant refuses it already).
+create function pg_temp.c1_sees(sess text, as_brain text, of_brain uuid) returns text language plpgsql as $$
+declare
+  t text;
+  n bigint;
+  seen text := '';
+begin
+  begin
+    set local role hq_app;
+    perform set_config('hq.session', sess, true);
+    perform set_config('hq.brain', as_brain, true);
+    for t in select c.relname from pg_class c join pg_attribute a on a.attrelid = c.oid
+              where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v') and a.attname = 'brain_id'
+                and not a.attisdropped and has_table_privilege('hq_app', c.oid, 'select') order by 1 loop
+      execute format('select count(*) from public.%I where brain_id = $1', t) into n using of_brain;
+      if n > 0 then seen := seen || t || ':' || n || ' '; end if;
+    end loop;
+    execute 'select count(*) from public.brain where id = $1' into n using of_brain;
+    if n > 0 then seen := seen || 'brain:' || n || ' '; end if;
+    raise exception 'undo' using errcode = 'HQOK1';
+  exception when others then
+    reset role;
+    if sqlstate <> 'HQOK1' then return 'error ' || sqlstate || ' ' || sqlerrm; end if;
+  end;
+  return trim(seen);
+end $$;
+
+-- Every row of of_brain in every table hq_app may change, under a session: how many each "update" touched.
+-- A change of a column to itself, on the first column hq_app may update. Empty when none was touched.
+create function pg_temp.c1_changes(sess text, as_brain text, of_brain uuid) returns text language plpgsql as $$
+declare
+  t text;
+  col text;
+  n bigint;
+  touched text := '';
+begin
+  begin
+    set local role hq_app;
+    perform set_config('hq.session', sess, true);
+    perform set_config('hq.brain', as_brain, true);
+    for t, col in select c.relname, (select a2.attname from pg_attribute a2 where a2.attrelid = c.oid and a2.attnum > 0
+                                       and not a2.attisdropped and has_column_privilege('hq_app', c.oid, a2.attname, 'update')
+                                     order by a2.attnum limit 1)
+                    from pg_class c join pg_attribute a on a.attrelid = c.oid
+                   where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and a.attname = 'brain_id'
+                     and not a.attisdropped order by 1 loop
+      continue when col is null;
+      execute format('update public.%I set %I = %I where brain_id = $1', t, col, col) using of_brain;
+      get diagnostics n = row_count;
+      if n > 0 then touched := touched || t || ':' || n || ' '; end if;
+    end loop;
+    raise exception 'undo' using errcode = 'HQOK1';
+  exception when others then
+    reset role;
+    if sqlstate <> 'HQOK1' then return 'error ' || sqlstate || ' ' || sqlerrm; end if;
+  end;
+  return trim(touched);
+end $$;
+
+-- One statement under a session, as hq_app, that must be refused with the named error (or one of "a|b").
+create function pg_temp.c1_fail(label text, state text, sess text, brain text, stmt text) returns text language plpgsql as $$
+begin
+  begin
+    set local role hq_app;
+    perform set_config('hq.session', sess, true);
+    perform set_config('hq.brain', brain, true);
+    execute stmt;
+    raise exception 'allowed' using errcode = 'HQOK2';
+  exception when others then
+    reset role;
+    if sqlstate = 'HQOK2' then return label || ': FAIL, it was allowed'; end if;
+    if sqlstate ~ ('^(' || state || ')$') then return label || ': ok'; end if;
+    return label || ': FAIL, refused for another reason: ' || sqlstate || ' ' || sqlerrm;
+  end;
+end $$;
+
+-- One read under a session, as hq_app: its one value as text.
+create function pg_temp.c1_read(sess text, brain text, stmt text) returns text language plpgsql as $$
+declare
+  got text;
+begin
+  begin
+    set local role hq_app;
+    perform set_config('hq.session', sess, true);
+    perform set_config('hq.brain', brain, true);
+    execute stmt into got;
+    raise exception 'undo' using errcode = 'HQOK1';
+  exception when others then
+    reset role;
+    if sqlstate <> 'HQOK1' then return 'error ' || sqlstate || ' ' || sqlerrm; end if;
+  end;
+  return got;
+end $$;
+
+-- The control: without a session (our side) both Brains show, and Ayşe's own Brain shows to her.
+select pg_temp.same('p621 the probes below have rows to miss: our side sees Örnek B in the tables, and Ayşe sees Örnek A',
+  (pg_temp.c1_sees('', '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000b') ~ 'claim:.*record:.*brain:1')::text || ' ' ||
+  (pg_temp.c1_sees('', '', '00000000-0000-0000-0000-00000000000b') ~ 'queue_item:.*share_link:.*task:.*brain:1')::text || ' ' ||
+  (pg_temp.c1_sees('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a') ~ 'claim:.*member:.*queue_item:.*record:.*task:.*brain:1')::text,
+  'true true true');
+select pg_temp.same('p622 a person of Örnek A reads no row of Örnek B in any table, with Örnek B named, with her own named, or with none',
+  pg_temp.c1_sees('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000b') || '|' ||
+  pg_temp.c1_sees('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000b') || '|' ||
+  pg_temp.c1_sees('00000000-0000-0000-0000-0000000c1102', '', '00000000-0000-0000-0000-00000000000b'),
+  '||');
+select pg_temp.same('p623 with Örnek B named, the session reads no knowledge of Örnek A either: hq.brain must be its own Brain; only the tables that are not sealed show its own rows',
+  regexp_replace(pg_temp.c1_sees('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000a'), ':[0-9]+', '', 'g'),
+  'member queue_item run_step task brain');
+select pg_temp.same('p624 a person of Örnek A changes no row of Örnek B in any table',
+  pg_temp.c1_changes('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000b') || '|' ||
+  pg_temp.c1_changes('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000b'),
+  '|');
+-- A fact or a thing of Örnek B may be refused before the rule: its area is looked up in a Brain the session cannot see (HQ001).
+select pg_temp.same('p625 a person of Örnek A writes nothing into Örnek B: a source, a fact, a thing, a conversation, a task, a queue item',
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b',
+    $q$insert into record (brain_id, kind, origin, title, sensitivity) values ('00000000-0000-0000-0000-00000000000b', 'note', 'hand', 'Örnek', 2)$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501|HQ001', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b',
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, seen_by) values ('00000000-0000-0000-0000-00000000000b', 'fact', 'B', 'Örnek', 'x', 'hand', 'us')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501|HQ001', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into thing (brain_id, kind, name, section_code) values ('00000000-0000-0000-0000-00000000000b', 'other', 'Örnek', 'B')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b',
+    $q$insert into conversation (brain_id, started_by) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000c1001')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into task (brain_id, worker, kind, trigger, state) values ('00000000-0000-0000-0000-00000000000b', 'reader', 'manual', 'hand', 'done')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into queue_item (brain_id, kind, title, task_id) values ('00000000-0000-0000-0000-00000000000b', 'proposal', 'Örnek', '00000000-0000-0000-0000-0000000c1202')$q$),
+  'x: ok x: ok x: ok x: ok x: ok x: ok');
+select pg_temp.same('p626 her own Brain is open to her: she reads its facts and starts a conversation in it',
+  (pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$select count(*) > 0 from claim$q$)) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with r as (insert into conversation (brain_id, started_by) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1001') returning 1) select count(*) from r$q$),
+  'true 1');
+select pg_temp.same('p627 a session that may no longer be used reads nothing of its own Brain: ended, past its end, a removed member, a switched-off person, a founder''s session, not a session id',
+  pg_temp.c1_sees('00000000-0000-0000-0000-0000000c1104', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a') || '|' ||
+  pg_temp.c1_sees('00000000-0000-0000-0000-0000000c1105', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a') || '|' ||
+  pg_temp.c1_sees('00000000-0000-0000-0000-0000000c1106', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a') || '|' ||
+  pg_temp.c1_sees('00000000-0000-0000-0000-0000000c1107', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a') || '|' ||
+  pg_temp.c1_sees('00000000-0000-0000-0000-0000000c1108', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a') || '|' ||
+  pg_temp.c1_sees('not-a-session', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a'),
+  '|||||');
+select pg_temp.same('p628 a removed member lost every session at once: none of Cem''s is open',
+  (select count(*)::text from session where person_id = '00000000-0000-0000-0000-0000000c1004' and ended_at is null), '0');
+select pg_temp.same('p629 a session reads only its asker and the people of its Brain, only its own sessions, no share link and no audit line',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '', $q$select string_agg(name, ', ' order by name) from person$q$) || '|' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '', $q$select string_agg(token_sha256, ', ' order by token_sha256) from session$q$) || '|' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '', $q$select count(*) from share_link$q$) || '|' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '', $q$select count(*) from share_open$q$) || '|' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '', $q$select count(*) from audit$q$),
+  'Örnek Ali, Örnek Ayşe, Örnek Deniz|probe-c1-ayse, probe-c1-ended, probe-c1-expired|0|0|0');
+select pg_temp.same('p630 a session adds no member, person, session, Brain or share link, changes no role and no person, and extends no link',
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into member (brain_id, person_id, role) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1005', 'member')$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update member set role = 'owner' where person_id = '00000000-0000-0000-0000-0000000c1002' returning 1) select count(*) from u$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
+    $q$insert into person (email, name, role) values ('ornek-yeni@ornek-a.example', 'Örnek Yeni', 'customer')$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '',
+    $q$with u as (update person set role = 'founder' returning 1) select count(*) from u$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
+    $q$insert into session (token_sha256, person_id, expires_at) values ('probe-c1-new', '00000000-0000-0000-0000-0000000c1001', now() + interval '1 hour')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
+    $q$insert into brain (kind, slug, name) values ('company', 'ornek-yeni', 'Örnek Yeni')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into share_link (brain_id, token_sha256, sections, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'probe-c1-link', array['B'], now() + interval '1 day')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$select share_extend('00000000-0000-0000-0000-000000000051', '00000000-0000-0000-0000-0000000c1001')$q$),
+  'x: ok 0 x: ok 0 x: ok x: ok x: ok x: ok');
+select pg_temp.same('p631 a member is a customer''s person in a company Brain, once at a time; a removal names who and when, and stays',
+  pg_temp.all_fail('x', '23514', 'hq_app', '', array[
+    $q$insert into member (brain_id, person_id, role) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1006', 'member')$q$,
+    $q$insert into member (brain_id, person_id, role) values ((select id from brain where kind = 'own'), '00000000-0000-0000-0000-0000000c1004', 'member')$q$,
+    $q$insert into member (brain_id, person_id, role, removed_at) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1004', 'member', now())$q$,
+    $q$update member set removed_at = null, removed_by = null where person_id = '00000000-0000-0000-0000-0000000c1004'$q$,
+    $q$update member set brain_id = '00000000-0000-0000-0000-00000000000b' where person_id = '00000000-0000-0000-0000-0000000c1002'$q$,
+    $q$insert into member (brain_id, person_id, role) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1001', 'sahip')$q$]) || ' ' ||
+  pg_temp.must_fail('x', '23505', 'hq_app', '',
+    $q$insert into member (brain_id, person_id, role) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000c1001', 'member')$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '',
+    $q$insert into member (brain_id, person_id, role) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000c1004', 'member')$q$),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p632 the record service, a share link and the upkeep role write no member; a share link reads none',
+  pg_temp.must_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into member (brain_id, person_id, role) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1004', 'member')$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_share', '', $q$select count(*) from member$q$, 'good-token') || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_maint', '',
+    $q$insert into member (brain_id, person_id, role) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1004', 'member')$q$),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p633 every table with brain_id has the wall for a customer''s session, and so do brain, share_open, person, session and audit',
+  (select string_agg(c.relname, ', ' order by c.relname) from pg_class c join pg_attribute a on a.attrelid = c.oid
+    where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and a.attname = 'brain_id' and not a.attisdropped
+      and not exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
+                        and p.permissive = 'RESTRICTIVE' and p.roles = array['hq_app'::name] and p.cmd = 'ALL'
+                        and p.qual like '%hq.session%member_brain()%' and p.with_check like '%hq.session%member_brain()%')),
+  null);
+select pg_temp.same('p634 the tables without a Brain that a session must not reach each have their rule, and hq_app runs only two functions as their owner',
+  (select string_agg(distinct tablename, ', ' order by tablename) from pg_policies
+    where schemaname = 'public' and tablename in ('brain', 'share_link', 'share_open', 'person', 'session', 'audit')
+      and permissive = 'RESTRICTIVE' and qual like '%hq.session%') || '|' ||
+  (select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.prosecdef and has_function_privilege('hq_app', p.oid, 'execute')),
+  'audit, brain, person, session, share_link, share_open|member_brain, member_owns, member_person, share_extend, tally_compact');
+select pg_temp.same('p635 a session reads and writes none of the house''s tables, and changes no agent card or switch',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$select (select count(*) from budget) + (select count(*) from model_route) + (select count(*) from model_price)
+            + (select count(*) from model_batch) + (select count(*) from worker_beat) + (select count(*) from spend_kept)
+            + (select count(*) from alarm) + (select count(*) from house_beat)$q$) || ' ' ||
+  pg_temp.c1_read('', '', $q$select (select count(*) from budget) > 0 and (select count(*) from model_route) > 0$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into worker_beat (worker, task_id, state) values ('reader', '00000000-0000-0000-0000-0000000c1202', 'working')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
+    $q$insert into budget (scope, usd) values ('probe', 1)$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
+    $q$insert into worker_switch (worker, paused) values ('reader', true)$q$),
+  '0 true x: ok x: ok x: ok');
+select pg_temp.same('p636 a row a session writes in its own Brain points at no row of another Brain: a step of B''s job, B''s fact on a queue item',
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into task (brain_id, worker, kind, trigger, state, parent_id) values ('00000000-0000-0000-0000-00000000000a', 'reader', 'manual', 'hand', 'done', '00000000-0000-0000-0000-0000000c1202')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into queue_item (brain_id, kind, title, task_id) values ('00000000-0000-0000-0000-00000000000a', 'proposal', 'Örnek', '00000000-0000-0000-0000-0000000c1202')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$update queue_item set task_id = '00000000-0000-0000-0000-0000000c1202' where brain_id = '00000000-0000-0000-0000-00000000000a' and title = 'Örnek'$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with r as (insert into queue_item (brain_id, kind, title, task_id) values ('00000000-0000-0000-0000-00000000000a', 'proposal', 'Örnek', '00000000-0000-0000-0000-0000000c1201') returning 1) select count(*) from r$q$),
+  'x: ok x: ok x: ok 1');
+select pg_temp.same('p637 every key of one column from a table with rules to a table with a Brain has its rule for a session; a session only ends its sessions',
+  coalesce((select string_agg(cl.relname || '.' || a.attname, ', ' order by 1) from pg_constraint c
+     join pg_class cl on cl.oid = c.conrelid join pg_class rc on rc.oid = c.confrelid
+     join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+    where c.contype = 'f' and array_length(c.conkey, 1) = 1 and cl.relnamespace = 'public'::regnamespace
+      and a.attname <> 'brain_id'
+      and (rc.relname = 'brain' or exists (select from pg_attribute b where b.attrelid = rc.oid and b.attname = 'brain_id' and not b.attisdropped))
+      and not exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = cl.relname
+                        and p.policyname = cl.relname || '_' || a.attname || '_member_ref')), '') || '|' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
+    $q$update session set ended_at = null where id = '00000000-0000-0000-0000-0000000c1104'$q$),
+  '|x: ok');
+select pg_temp.same('p638 a session changes no Brain row, writes an audit line only in its own name, and a member of an archived Brain reaches nothing',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update brain set name = 'Örnek X' returning 1) select count(*) from u$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
+    $q$insert into audit (person_id, action, object) values ('00000000-0000-0000-0000-0000000c1006', 'probe.c1', 'x')$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '',
+    $q$with a as (insert into audit (person_id, action, object) values ('00000000-0000-0000-0000-0000000c1001', 'probe.c1', 'x') returning 1) select count(*) from a$q$) || ' ' ||
+  coalesce(pg_temp.c1_read('00000000-0000-0000-0000-0000000c1109', '00000000-0000-0000-0000-00000000000c', $q$select public.member_brain()::text$q$), 'none'),
+  '0 x: ok 1 none');
+-- 0053 (A1.3): a team's pause is on the Brain's row, so these walls hold it. Örnek B has a pause to miss.
+update brain set team_pauses = jsonb_build_object('ornek', jsonb_build_object('first', 'parser'))
+ where id = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.same('p639 a person of Örnek A reads no team pause of Örnek B, and pauses or resumes no team, in B or in her own Brain',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$select count(*) from brain where team_pauses <> '{}'::jsonb$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b',
+    $q$select count(*) from brain where id = '00000000-0000-0000-0000-00000000000b'$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update brain set team_pauses = '{}'::jsonb where id = '00000000-0000-0000-0000-00000000000b' returning 1) select count(*) from u$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update brain set team_pauses = '{"ornek": {"first": "parser"}}'::jsonb where id = '00000000-0000-0000-0000-00000000000a' returning 1) select count(*) from u$q$),
+  '0 0 0 0');
+rollback to savepoint probe_c1;
+
 -- ---------- 6x. a team paused in one Brain, since 0053 (A1.3) ----------
 -- brain.team_pauses lives on the Brain's row, so it has the walls of hold_level3: the access service reads and
 -- writes it, upkeep reads it, no other role sees it. The record service only asks team_held, about a task of the
 -- Brain it names; a task of another Brain answers no.
 savepoint probe_team_pause;
-select pg_temp.same('p618 of the hq_ roles, only the access service writes a Brain''s team pauses, and upkeep alone reads them besides; the same as hold_level3',
+select pg_temp.same('p640 of the hq_ roles, only the access service writes a Brain''s team pauses, and upkeep alone reads them besides; the same as hold_level3',
   (select string_agg(r.rolname || ' ' || concat_ws(' ',
             case when has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'SELECT') then 'select' end,
             case when has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'UPDATE') then 'update' end), ', ' order by r.rolname)
@@ -3954,7 +4304,7 @@ select pg_temp.same('p618 of the hq_ roles, only the access service writes a Bra
       and (has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'SELECT') = has_column_privilege(r.oid, 'public.brain', 'hold_level3', 'SELECT'))
       and (has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'UPDATE') = has_column_privilege(r.oid, 'public.brain', 'hold_level3', 'UPDATE'))),
   'hq_app select update, hq_maint select');
-select pg_temp.same('p619 a share link and the record service can neither read nor write a team pause',
+select pg_temp.same('p641 a share link and the record service can neither read nor write a team pause',
   pg_temp.all_fail('x', '42501', 'hq_share', '', array[
     'select team_pauses from brain',
     $q$update brain set team_pauses = '{}'::jsonb$q$], 'good-token') || ' ' ||
@@ -3964,7 +4314,7 @@ select pg_temp.same('p619 a share link and the record service can neither read n
   'x: ok x: ok');
 update brain set team_pauses = jsonb_build_object('ornek', jsonb_build_object('first', 'parser'))
  where id in ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000b');
-select pg_temp.same('p620 only the record service may ask team_held, and it answers only about a task of the Brain it names',
+select pg_temp.same('p642 only the record service may ask team_held, and it answers only about a task of the Brain it names',
   (select string_agg(rolname, ', ' order by rolname) from pg_roles
     where rolname like 'hq\_%' and has_function_privilege(oid, 'public.team_held(uuid, uuid)', 'execute'))
   || ' ' || team_held('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000071')::text
@@ -3978,11 +4328,14 @@ rollback to savepoint probe_team_pause;
 --   task, run_step, queue_item   Live and the Queue show every Brain to a founder. Sealing them is task C3.
 --                                The record service is held to its own rows by rules of their own (probes 50 to 63, and 91).
 --   share_link                   Read only by the access service and, through three functions, by a share link.
+--                                Row rules since 0052, not forced: a customer's session reads none.
+--   member                       0052. It names a customer's Brain, so it is read before any Brain is named. Its rules
+--                                hold hq_app; member_brain() reads it as its owner.
 select pg_temp.same('p72 every table with brain_id is sealed, or is on the written list',
   (select string_agg(c.relname, ', ' order by c.relname) from pg_class c join pg_attribute a on a.attrelid = c.oid
     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and a.attname = 'brain_id' and not a.attisdropped
       and not (c.relrowsecurity and c.relforcerowsecurity)),
-  'queue_item, run_step, share_link, task');
+  'member, queue_item, run_step, share_link, task');
 select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
   (select string_agg(c.relname, ', ' order by c.relname) from pg_class c
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity

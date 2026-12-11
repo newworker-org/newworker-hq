@@ -1,16 +1,18 @@
 # Research rounds, task W4 (docs/contracts/api.md, "Research rounds (C5)"; worker.md, "The v1 workers").
 # Read by services/access/src/work/research-config.ts. A key that is not listed here is refused.
 #
-# The number of questions in a round comes from RESEARCH_QUESTIONS in packages/contracts (light 6,
-# standard 14, deep 24), never from this file. The caps are the budget rows run:light, run:standard
-# and run:deep (config/budgets.yaml).
+# questions: the most questions a round of this depth asks (task R3.2: they moved here from
+# packages/contracts). The screen reads them, and the caps, through GET /api/research/plan. The caps
+# are the budget rows run:light, run:standard and run:deep (config/budgets.yaml); a cap covers the
+# whole round, its checks included.
 depths:
+  # questions: the most questions the round asks.
   # passes: how many times a round plans, searches and reads (the first plan is pass 1).
   # queries_per_question: how many searches one question may take in a pass.
   # reads_per_question: how many pages one question may queue in a pass.
-  light:    { passes: 2, queries_per_question: 2, reads_per_question: 2 }
-  standard: { passes: 3, queries_per_question: 3, reads_per_question: 3 }
-  deep:     { passes: 4, queries_per_question: 3, reads_per_question: 4 }
+  light:    { questions: 6, passes: 2, queries_per_question: 2, reads_per_question: 2 }
+  standard: { questions: 14, passes: 3, queries_per_question: 3, reads_per_question: 3 }
+  deep:     { questions: 24, passes: 4, queries_per_question: 3, reads_per_question: 4 }
 candidates_per_question: 2   # the plan sees up to questions x this candidates
 gap_max_level: 2             # gaps above this level never become questions (they would reach a search engine)
 settle_check_seconds: 90     # fallback: how long a round waits before it looks whether its pages are read (60 to 3600). A task of the Brain ending wakes it at once (data/loop.ts endRun)
