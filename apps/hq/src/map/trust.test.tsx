@@ -15,12 +15,16 @@ import { sampleMap } from "./sample.js";
 const drawn = vi.hoisted(() => ({
   events: null as MapEvents | null,
   paint: undefined as Paint | null | undefined,
+  // The page has handed the drawing its dots (load), which also clears any selection.
+  ready: false,
 }));
 vi.mock("./BrainMap.js", () => ({
   createBrainMap: (_c: unknown, _w: unknown, _o: unknown, on: MapEvents) => {
     drawn.events = on;
     return {
-      load: () => {},
+      load: () => {
+        drawn.ready = true;
+      },
       select: (dot: number) => on.select(dot),
       setFilter: () => {},
       fit: () => {},
@@ -103,12 +107,13 @@ beforeEach(() => {
   localStorage.clear();
   drawn.events = null;
   drawn.paint = undefined;
+  drawn.ready = false;
 });
 
 describe("Güven and Kaynak", () => {
   it("are both in the menu, in the order of part 12", async () => {
     const { user } = openMap();
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     await user.click(screen.getByRole("button", { name: "Görünüm" }));
     expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent)).toEqual([
       "Alan",
@@ -123,7 +128,7 @@ describe("Güven and Kaynak", () => {
     sampleMap.things = was.map(({ checked: _, ...t }) => t);
     try {
       const { user } = openMap();
-      await waitFor(() => expect(drawn.events).not.toBeNull());
+      await waitFor(() => expect(drawn.ready).toBe(true));
       await user.click(screen.getByRole("button", { name: "Görünüm" }));
       expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent)).toEqual([
         "Alan",
@@ -136,7 +141,7 @@ describe("Güven and Kaynak", () => {
 
   it("change the key at the foot with the view", async () => {
     const { user } = openMap();
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     expect(screen.queryByRole("list", { name: "Güven" })).toBeNull();
     await pickView(user, "Güven");
     const trust = await screen.findByRole("list", { name: "Güven" });
@@ -157,7 +162,7 @@ describe("Güven and Kaynak", () => {
 
   it("Güven at rest: a topic with none checked and one with all checked are clearly apart", async () => {
     const { user } = openMap();
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     await pickView(user, "Güven");
     await waitFor(() => expect(drawn.paint?.view).toBe("güven"));
     const p = drawn.paint as Paint;
@@ -178,7 +183,7 @@ describe("Güven and Kaynak", () => {
 
   it("Güven with a topic selected: each dot takes its own fact's trust; checked and confirmed share the top", async () => {
     const { user } = openMap();
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     await pickView(user, "Güven");
     drawn.events?.select(kimya.dot);
     await waitFor(() => expect(drawn.paint?.dot.size).toBe(dots.length));
@@ -208,7 +213,7 @@ describe("Güven and Kaynak", () => {
         { facts: facts.slice(half), next: "BBBB2" },
       ],
     });
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     await pickView(user, "Güven");
     drawn.events?.select(kimya.dot);
     // The oldest facts (the sheet's first dots) are on the second page; once all are found it stops.
@@ -221,7 +226,7 @@ describe("Güven and Kaynak", () => {
     const { user, count } = openMap({
       [`${base}/map/things/${kimya.id}/facts`]: [200, { facts: [], next: "BBBB3" }],
     });
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     await pickView(user, "Güven");
     drawn.events?.select(kimya.dot);
     await waitFor(() => expect(count(`${base}/map/things/${kimya.id}/facts`)).toBe(1));
@@ -232,7 +237,7 @@ describe("Güven and Kaynak", () => {
   it("says Okunuyor while a selected topic's facts are read, and Okunamadı when the read fails", async () => {
     const slow = later();
     const { user } = openMap({ [`${base}/map/things/${kimya.id}/facts`]: slow.reply });
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     await pickView(user, "Kaynak");
     drawn.events?.select(kimya.dot);
     await waitFor(() =>
@@ -249,7 +254,7 @@ describe("Güven and Kaynak", () => {
 
   it("Kaynak: grey at rest; a selected topic's dots by source, a fact with no source hollow", async () => {
     const { user } = openMap();
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     await pickView(user, "Kaynak");
     await waitFor(() => expect(drawn.paint?.view).toBe("kaynak"));
     const rest = drawn.paint as Paint;
@@ -272,7 +277,7 @@ describe("Güven and Kaynak", () => {
 
   it("the choice survives a reload", async () => {
     const { user } = openMap();
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     await pickView(user, "Kaynak");
     await waitFor(() => expect(drawn.paint?.view).toBe("kaynak"));
     cleanup();

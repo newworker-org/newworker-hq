@@ -479,7 +479,11 @@ describe("Yeni Beyin", () => {
 
 describe("the phone menu and the counts in it", () => {
   it("holds the counts and the rail; Esc and a press outside close it", async () => {
-    const { user } = open("/brains/ornek-tekstil", replies);
+    // The bar's count inside a Brain is what waits there (bilgi, bağ, boşluk stand in the Map's head).
+    const { user } = open("/brains/ornek-tekstil", {
+      ...replies,
+      "GET /api/queue?state=open&brain=ornek-tekstil": [200, { items: [], next: null }],
+    });
     await headingIs("Örnek Tekstil");
     const button = () => screen.getByRole("button", { name: "Menü" });
     await user.click(button());
@@ -521,9 +525,11 @@ describe("a customer's Brain: card and pin", () => {
     for (const g of ["Kim", "Biçim", "Ne yapar", "Nasıl çalışır"]) {
       expect(within(win).getByRole("region", { name: g })).toBeTruthy();
     }
-    expect(within(win).getAllByRole("img", { name: "Onaylı" }).length).toBeGreaterThan(0);
-    expect(within(win).getAllByRole("img", { name: "Bizden" }).length).toBeGreaterThan(0);
-    expect(within(win).getAllByRole("img", { name: "Bulundu" }).length).toBeGreaterThan(0);
+    expect(within(win).getAllByText("Onaylı", { exact: true }).length).toBeGreaterThan(0);
+    expect(within(win).getAllByText("Bizden", { exact: true }).length).toBeGreaterThan(0);
+    expect(within(win).getAllByText("Bulundu", { exact: true }).length).toBeGreaterThan(0);
+    // The foot: back to the Map (Yeni araştırma turu shows only where the Brain's page can start one).
+    expect(within(win).getByRole("button", { name: "Haritada gör" })).toBeTruthy();
     expect(within(win).getByText("Kendi sözleriyle")).toBeTruthy();
     expect(win.querySelector("[data-initials]")?.textContent).toBe("ÖT");
     expect(within(win).getByRole("region", { name: "Bizim için" })).toBeTruthy();

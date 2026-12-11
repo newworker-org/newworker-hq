@@ -134,6 +134,35 @@ export const TIME_LIMIT_MS = 15_000;
 /** A file of 50 MB on a slow line needs longer than a question does. */
 export const UPLOAD_TIME_LIMIT_MS = 120_000;
 
+/**
+ * "Onlar" (task C1.2): the Brain the screen shows as its customer sees it, or null. While the page is inside that
+ * Brain, every call carries the view header and the service answers as that Brain's Üye would be answered
+ * (services/access/src/auth/face.ts): a read it would not get, and every write, is refused as theirs would be.
+ */
+let viewAs: string | null = null;
+
+/** Set by the Biz / Onlar switch (frame/View.tsx). */
+export function setViewAs(slug: string | null): void {
+  viewAs = slug;
+}
+
+/** The header the service reads for "Onlar", and the role it asks for: Üye, the narrower of the two. */
+export const VIEW_HEADER = "x-hq-view";
+
+/**
+ * The frame's own calls, which list every Brain or the whole house (the strip, the picker, the rail, Live). They stay
+ * ours in Onlar: the frame around the page is ours, the page is theirs.
+ */
+const FRAME_CALL =
+  /^\/(me|brains|live|live\/today|month|teams|queues|queue|jobs|research\/plan)(\?.*)?$/;
+
+/** True when a call to "path" made from the page at "page" (its address) is made as Onlar. */
+export function viewedAs(page: string, path: string): boolean {
+  if (viewAs === null || FRAME_CALL.test(path) || path.startsWith("/queues?")) return false;
+  const at = `/brains/${viewAs}`;
+  return page === at || page.startsWith(`${at}/`);
+}
+
 export async function ask<T>(
   shape: z.ZodType<T>,
   path: string,
@@ -166,6 +195,7 @@ export async function ask<T>(
       ...(send?.keepalive ? { keepalive: true } : {}),
       headers: {
         accept: "application/json",
+        ...(viewedAs(window.location.pathname, path) ? { [VIEW_HEADER]: "member" } : {}),
         // A form sets its own content type, with the boundary.
         ...(send?.body === undefined ? {} : { "content-type": "application/json" }),
       },
