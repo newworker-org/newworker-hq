@@ -287,7 +287,9 @@ export function namedRunTests() {
       await monthCap(month[0]?.usd ?? "0"); // room for 5 cents: less than one worst case
       const answer = await model().ask(ask(await newTask()));
       expect(answer).toMatchObject({ ok: false, why: "cap" });
-      expect(answer.ok ? "" : answer.reason).toMatch(/^the month's cap of .* would be passed/);
+      expect(answer.ok ? "" : answer.reason).toMatch(
+        /^the month's cap(, less every Brain's Ask reserve,)? of .* would be passed/,
+      );
       expect(fake.sent).toHaveLength(0);
       expect((await data.openRun())?.full).toBe(false);
     });
