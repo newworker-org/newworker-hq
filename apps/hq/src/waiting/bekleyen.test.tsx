@@ -73,7 +73,14 @@ const lineTitles = () =>
   );
 
 describe("the one fixed form", () => {
-  const wordsOf = (kind: QueueItemKind) => DECISIONS_OF[kind].map((d) => DECISION_WORD[d]);
+  // A spend item (A1.1, A2.3): its approve raises the cap and its dismiss ends the work. A question: one
+  // button per choice.
+  const wordsOf = (kind: QueueItemKind) =>
+    kind === "spend"
+      ? ["Sınırı yükselt", "İşi bitir"]
+      : kind === "question"
+        ? ["2025", "2024"]
+        : DECISIONS_OF[kind].map((d) => DECISION_WORD[d]);
 
   it.each(QUEUE_ITEM_KINDS)("a %s item shows exactly its decisions", (kind) => {
     const { unmount } = render(
@@ -83,6 +90,13 @@ describe("the one fixed form", () => {
         busy={false}
         message={null}
         onSend={() => {}}
+        question={{
+          choices: [
+            { key: "y2025", label: "2025" },
+            { key: "y2024", label: "2024" },
+          ],
+          pick: "y2025",
+        }}
       />,
     );
     const group = within(screen.getByRole("group", { name: "Karar" }));

@@ -33,6 +33,9 @@ import {
   filesReply,
   groupsReply,
   identityReply,
+  jobEndReply,
+  jobNoteReply,
+  jobReply,
   jobRetryReply,
   jobsReply,
   LIVE_CURSOR,
@@ -485,6 +488,13 @@ export const api = {
   },
   // "Tekrar dene" on a stuck job (CA3): its held steps go back in line.
   retryJob: (id: string) => ask(jobRetryReply, `/jobs/${anId(id)}/retry`, { method: "POST" }),
+  // One job with its steps and notes (api.md, "Jobs").
+  job: (id: string) => ask(jobReply, `/jobs/${anId(id)}`),
+  // A note on a running job: kept and shown where it was given.
+  noteJob: (id: string, body: string) =>
+    ask(jobNoteReply, `/jobs/${anId(id)}/notes`, { method: "POST", body: { body } }),
+  // "İşi bitir": the job stops at its steps' edge; what it made is kept.
+  endJob: (id: string) => ask(jobEndReply, `/jobs/${anId(id)}/end`, { method: "POST" }),
   // Bekleyen (C7) and the clash groups. `which` keys are the contract's query names.
   queue: (which: QueueFilter = {}) => {
     const q = new URLSearchParams({ state: "open" });
