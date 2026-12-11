@@ -137,6 +137,8 @@ function banned(text: string): string[] {
     else if (typeof v === "object" && v !== null)
       for (const [k, x] of Object.entries(v)) walk(x, k);
     else if (v !== null && /usd/i.test(key)) found.push(`money in ${key}`);
+    // Contract list 7, line 13: a month's share of the allowance is money too.
+    else if (v !== null && key === "share") found.push("money in share");
     else if (v !== null && /^(phase|from_phase|to_phase|report)$/.test(key)) found.push(key);
   };
   try {

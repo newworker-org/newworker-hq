@@ -30,7 +30,42 @@ const LINES = `
     left join brain_section bs on bs.brain_id = b.id and bs.code = s.code
    where b.id = $1`;
 
-function line(r: Row): BrainSectionLine {
+type Changed = NonNullable<BrainSectionLine["changed"]>;
+
+/**
+ * Contract list 7, line 15. When each section of the Brain last changed and who changed it: the newest Geçmiş line
+ * (history_line, 0057) of an edit or a reset of that letter, as setBrainSection and resetBrainSection write it (kind
+ * "setting", source "brain_section", target the letter). Sealed: the caller has named the Brain. `code` narrows to one
+ * letter. A letter never changed since Geçmiş began has none.
+ */
+async function changesOf(
+  tx: Tx,
+  brainId: string,
+  code: string | null,
+): Promise<Map<string, Changed>> {
+  const rows = await tx.query<{
+    code: string;
+    at: string;
+    by_id: string | null;
+    by_name: string | null;
+  }>(
+    `select distinct on (h.target) h.target as code, to_json(h.at)#>>'{}' as at,
+            h.person_id::text as by_id, p.name as by_name
+       from history_line h left join person p on p.id = h.person_id
+      where h.brain_id = $1 and h.source = 'brain_section' and h.kind = 'setting'
+        and ($2::text is null or h.target = $2::text)
+      order by h.target, h.at desc, h.id desc`,
+    [brainId, code],
+  );
+  return new Map(
+    rows.map((r) => [
+      r.code,
+      { at: r.at, by: r.by_id === null ? null : { id: r.by_id, name: r.by_name ?? "" } },
+    ]),
+  );
+}
+
+function line(r: Row, changed: Map<string, Changed> = new Map()): BrainSectionLine {
   return {
     code: r.code,
     us_only: r.us_only,
@@ -44,6 +79,7 @@ function line(r: Row): BrainSectionLine {
       color: r.b_color !== null && r.b_color !== r.k_color,
       definition: r.b_definition !== null && r.b_definition !== r.k_definition,
     },
+    changed: changed.get(r.code) ?? null,
   };
 }
 
@@ -67,7 +103,11 @@ async function version(tx: Tx, brainId: string): Promise<number> {
 export async function brainSections(tx: Tx, brainId: string): Promise<SectionsView> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<Row>(`${LINES} order by s.pos, s.code`, [brainId]);
-    return { sections_version: await version(tx, brainId), sections: rows.map(line) };
+    const changed = await changesOf(tx, brainId, null);
+    return {
+      sections_version: await version(tx, brainId),
+      sections: rows.map((r) => line(r, changed)),
+    };
   });
 }
 
@@ -150,7 +190,10 @@ export async function setBrainSection(
       },
     });
     const after = await oneLine(tx, brainId, code);
-    return { sections_version: await version(tx, brainId), section: line(after as Row) };
+    return {
+      sections_version: await version(tx, brainId),
+      section: line(after as Row, await changesOf(tx, brainId, code)),
+    };
   });
 }
 
@@ -189,6 +232,9 @@ export async function resetBrainSection(
       },
     });
     const after = await oneLine(tx, brainId, code);
-    return { sections_version: await version(tx, brainId), section: line(after as Row) };
+    return {
+      sections_version: await version(tx, brainId),
+      section: line(after as Row, await changesOf(tx, brainId, code)),
+    };
   });
 }
