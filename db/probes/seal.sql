@@ -27,6 +27,7 @@
 -- 0056's, and 665 with the erase, after p561.
 -- Probes 675 to 688 came with migration 0063 (the customer's door) inside 0052's savepoint, after 0057's.
 -- Probes 693 to 697 came with migration 0064 (a Brain's copies) inside 0052's savepoint, after 0063's.
+-- Probes 708 to 711 came with migration 0071 (what a fact carries, looked) inside 0052's savepoint, after 0064's.
 -- Probes 704 to 707 came with migration 0069 (nothing unchecked on a card, a report or a deck) before part 7.
 -- Sample names start with "Örnek". No real company appears here.
 --
@@ -4748,6 +4749,49 @@ select pg_temp.same('p697 the erase right reads and deletes copies and erased id
     array['select count(*) from brain_copy', 'select count(*) from erased_id']) || ' ' ||
   pg_temp.all_fail('x', '42501', 'hq_share', '', array['select count(*) from brain_copy', 'select count(*) from erased_id'], 'good-token'),
   'x: ok x: ok x: ok x: ok');
+-- ---------- 0071 (R4.2): what a fact carries; a question looked for and not found, or blocked. Probes p708 to p711. ----------
+-- One looked row in Brain A, as the owner, for the probes that read, repeat or erase one.
+select set_config('hq.all_brains', 'on', true) as _;
+insert into looked (brain_id, task_id, question, state, places) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000071', 'I3', 'blocked', '{portal.ornek.example.com}');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p708 a fact carries its scope, a rule''s state and its time kind from their lists only, and a target is its own kind',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, scope, rule_status, time_kind) values (current_brain(), 'target', 'B', 'Örnek hedef', 'Örnek A 2030 hedefi', 'hand', 'company', 'planned', 'event')$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, scope) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'galaxy')$q$,
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, rule_status) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'maybe')$q$,
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, time_kind) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'old')$q$,
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin) values (current_brain(), 'goal', 'B', 'x', 'x', 'hand')$q$]),
+  'x: ok x: ok');
+select pg_temp.same('p709 the access service adds a looked row only in the Brain it named, of a task of that Brain, with a code and host names only; it never changes or deletes one',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into looked (brain_id, task_id, question, state, places) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'B3', 'blocked', '{portal.ornek.example.com,ornek-haber.example.com}')$q$) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into looked (brain_id, task_id, question, state) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000071', 'B3', 'none')$q$,
+    $q$update looked set state = 'none'$q$,
+    $q$delete from looked$q$,
+    $q$insert into looked (id, brain_id, task_id, question, state) values (gen_random_uuid(), current_brain(), '00000000-0000-0000-0000-000000000071', 'B3', 'none')$q$]) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into looked (brain_id, task_id, question, state) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'B3', 'not public')$q$,
+    $q$insert into looked (brain_id, task_id, question, state) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'Örnek A ne yapar?', 'none')$q$,
+    $q$insert into looked (brain_id, task_id, question, state, places) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'B3', 'none', '{https://ornek.example.com/a/b}')$q$]) || ' ' ||
+  pg_temp.must_fail('x', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into looked (brain_id, task_id, question, state) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'I3', 'none')$q$),
+  'x: ok x: ok x: ok x: ok');
+select pg_temp.same('p710 the Brain named reads its looked row; another Brain and a customer''s session read and add none, also in their own Brain',
+  pg_temp.c1_read('', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from looked') || ' ' ||
+  pg_temp.c1_read('', '00000000-0000-0000-0000-00000000000b', 'select count(*)::text from looked') || ' ' ||
+  pg_temp.must_fail('x', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000b',
+    $q$insert into looked (brain_id, task_id, question, state) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'B3', 'none')$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from looked') || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into looked (brain_id, task_id, question, state) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'K1', 'none')$q$),
+  '1 0 x: ok 0 x: ok');
+select pg_temp.same('p711 the erase right reads and deletes looked rows; the record service and a share link read none',
+  pg_temp.must_work('x', 'hq_maint', '', $q$delete from looked where brain_id = '00000000-0000-0000-0000-00000000000a'$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', 'select count(*) from looked') || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_share', '', 'select count(*) from looked', 'good-token'),
+  'x: ok x: ok x: ok');
 -- ---------- 0066: a held invitation, one open invitation per address in a Brain (plan 5, C2.3). Probes p701 to p703. ----------
 select pg_temp.same('p701 the Sahip''s invitation of one of us or of another Brain''s member is held by the database: made, and marked; an address already in her own Brain is refused; nobody writes held by hand',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',

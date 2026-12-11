@@ -30,8 +30,16 @@ describe("numbers on the card (R4.2)", () => {
 
   it("shows a number with the scope and day of the first fact that has both", () => {
     const out = withScopeAndDate(card(), new Map([[B, { scope: "company", asOf: "2025-05-10" }]]));
-    expect(out.groups[0]?.fields[0]).toMatchObject({ value: "85 şube", scope: "company", as_of: "2025-05-10" });
-    expect(out.voice).toMatchObject({ value: "12 yeni şube", scope: "company", as_of: "2025-05-10" });
+    expect(out.groups[0]?.fields[0]).toMatchObject({
+      value: "85 şube",
+      scope: "company",
+      as_of: "2025-05-10",
+    });
+    expect(out.voice).toMatchObject({
+      value: "12 yeni şube",
+      scope: "company",
+      as_of: "2025-05-10",
+    });
   });
 
   it("hides a number whose facts have no scope or no date", () => {

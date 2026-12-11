@@ -1417,6 +1417,8 @@ export function apiRoutes(
           pages_read: r.pagesRead,
           new_claims: r.newClaims,
           gaps_left: r.gapsLeft,
+          looked_none: r.lookedNone,
+          looked_blocked: r.lookedBlocked,
           make_deck: r.makeDeck,
           cost_usd: money ? Number(r.costUsd) : null,
         })),

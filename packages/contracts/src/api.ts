@@ -1046,6 +1046,12 @@ export const researchRound = z.object({
   pages_read: count,
   new_claims: count,
   gaps_left: count,
+  /**
+   * R4.2 (0071, list 3 line 8): of the questions the round ended without, how many were looked for and not there
+   * ("bakıldı, yok") and how many a place refused ("engellendi"). Zeros until the round ends. Optional.
+   */
+  looked_none: count.optional(),
+  looked_blocked: count.optional(),
   make_deck: z.boolean(),
   cost_usd: money,
   /** Contract PR 4 (C13, W6 need 4): the round's close, when it has one. Optional. */

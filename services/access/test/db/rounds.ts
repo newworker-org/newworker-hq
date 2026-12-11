@@ -2560,12 +2560,18 @@ export function roundTests() {
         );
 
       it("a question whose pages a portal refused is blocked; one read and not found is none; hosts only", async () => {
-        const { id: brain } = await newBrain();
+        const { id: brain, slug } = await newBrain();
         const root = await newRound(brain);
-        const refused = await placeOf(brain, "portal.ornek.example.com", "failed", { http_status: 403 });
-        const robots = await placeOf(brain, "kayit.ornek.example.com", "skipped", { reason: "robots" });
+        const refused = await placeOf(brain, "portal.ornek.example.com", "failed", {
+          http_status: 403,
+        });
+        const robots = await placeOf(brain, "kayit.ornek.example.com", "skipped", {
+          reason: "robots",
+        });
         const read = await placeOf(brain, "ornek-haber.example.com", "parsed", {});
-        const down = await placeOf(brain, "yavas.ornek.example.com", "failed", { reason: "timeout" });
+        const down = await placeOf(brain, "yavas.ornek.example.com", "failed", {
+          reason: "timeout",
+        });
         expect(
           await data.roundLooked(brain, root, [
             { question: "I3", pages: [read, refused] },
@@ -2586,6 +2592,9 @@ export function roundTests() {
           "portal.ornek.example.com",
         ]);
         expect(rows.find((r) => r.question === "S2")?.places).toEqual([]);
+        // The rounds read counts them for the screen: "bakıldı, yok" and "engellendi".
+        const line = (await data.listRounds(slug))?.find((r) => r.taskId === root);
+        expect([line?.lookedNone, line?.lookedBlocked]).toEqual([2, 2]);
         // Written once a round: the same round again adds nothing.
         expect(await data.roundLooked(brain, root, [{ question: "I3", pages: [] }])).toBe(0);
       });
@@ -2594,7 +2603,9 @@ export function roundTests() {
         const { id: brain } = await newBrain();
         const { id: other } = await newBrain();
         const root = await newRound(brain);
-        await expect(data.roundLooked(other, root, [{ question: "I3", pages: [] }])).rejects.toThrow();
+        await expect(
+          data.roundLooked(other, root, [{ question: "I3", pages: [] }]),
+        ).rejects.toThrow();
         expect(await rowsOf(other)).toEqual([]);
       });
     });
