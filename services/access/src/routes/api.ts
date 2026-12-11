@@ -371,14 +371,26 @@ export function apiRoutes(platform: Platform, data: Data) {
     if (!platform.teams) return c.json({ error: "teams_not_loaded" }, 503);
     const slug = c.req.param("slug");
     if (!slugShape.safeParse(slug).success) return c.json({ error: "not_found" }, 404);
-    const page = pageOf(c);
-    if (page === null) return c.json({ error: "bad_request" }, 400);
+    // The cursor is kept as written (microseconds), with the id of the last job for ties (teamJobsReply).
+    const limit = LIMIT.safeParse(one(c, "limit"));
+    const before = one(c, "before");
+    const beforeId = one(c, "before_id");
+    if (
+      !limit.success ||
+      before === null ||
+      beforeId === null ||
+      (before !== undefined && !MOMENT.safeParse(before).success) ||
+      (beforeId !== undefined && (before === undefined || !ID.safeParse(beforeId).success))
+    ) {
+      return c.json({ error: "bad_request" }, 400);
+    }
     const team = platform.teams.find((t) => t.key === c.req.param("key"));
     if (!team) return c.json({ error: "not_found" }, 404);
-    const found = await data.jobs.ofTeam(slug, [...new Set(team.steps.map((s) => s.worker))], {
-      before: page.before?.toISOString() ?? null,
-      limit: page.limit,
-    });
+    const found = await data.jobs.ofTeam(
+      slug,
+      { workers: [...new Set(team.steps.map((s) => s.worker))], has: (b) => teamOfBrain(team, b) },
+      { before: before ?? null, beforeId: beforeId ?? null, limit: limit.data },
+    );
     if (!found) return c.json({ error: "not_found" }, 404);
     const money = seesMoney(c.get("person").role);
     return c.json(
@@ -388,6 +400,7 @@ export function apiRoutes(platform: Platform, data: Data) {
           return line;
         }),
         next: found.next,
+        next_id: found.next_id,
       }),
     );
   });

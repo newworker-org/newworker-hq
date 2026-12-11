@@ -986,9 +986,14 @@ export const jobLine = jobView.omit({ steps: true, more: true, notes: true });
 export const jobsReply = z.object({ jobs: z.array(jobLine) });
 /**
  * Contract list 6, A2-R2: GET /api/brains/:slug/teams/:key/jobs, one team's jobs in one Brain (by the worker of each
- * job's first task), finished ones too, newest first. `next`: the `before` of the next page, null at the end.
+ * job's first task), finished ones too, newest first. `next` and `next_id`: the `before` and `before_id` of the
+ * next page (a job made in the same moment as the last one is on the next page), null at the end.
  */
-export const teamJobsReply = z.object({ jobs: z.array(jobLine), next: moment.nullable() });
+export const teamJobsReply = z.object({
+  jobs: z.array(jobLine),
+  next: moment.nullable(),
+  next_id: id.nullable(),
+});
 /** GET /api/queues: per worker, what waits and since when (only workers with something waiting). */
 export const queueWait = z.object({
   worker: z.string(),

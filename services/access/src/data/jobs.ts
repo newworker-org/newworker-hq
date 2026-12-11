@@ -787,30 +787,33 @@ export const TEAM_JOBS_MAX = 50;
 
 /**
  * Contract list 6, A2-R2. One team's jobs in one Brain, by the worker of their first task, finished ones too, newest
- * first, before `before` when given; each read as readJob reads it. `next` is the start of the next page.
+ * first, before (`before`, `beforeId`) when given; each read as readJob reads it. `next`, `next_id` start the next page.
  */
 export async function teamJobsOfBrain(
   tx: Tx,
   brainId: string,
   workers: string[],
-  page: { before: string | null; limit: number },
-): Promise<{ jobs: JobRow[]; next: string | null }> {
+  page: { before: string | null; beforeId: string | null; limit: number },
+): Promise<{ jobs: JobRow[]; next: string | null; next_id: string | null }> {
   const limit = Math.min(Math.max(page.limit, 1), TEAM_JOBS_MAX);
   const roots = await tx.query<{ id: string; at: string }>(
     `select id::text, to_json(created_at)#>>'{}' as at from task
       where brain_id = $1 and parent_id is null and worker = any($2::text[])
-        and ($3::timestamptz is null or created_at < $3::timestamptz)
+        and ($3::timestamptz is null or created_at < $3::timestamptz
+             or ($4::uuid is not null and created_at = $3::timestamptz and id < $4::uuid))
       order by created_at desc, id desc
-      limit $4`,
-    [brainId, workers, page.before, limit + 1],
+      limit $5`,
+    [brainId, workers, page.before, page.beforeId, limit + 1],
   );
   const jobs: JobRow[] = [];
   for (const r of roots.slice(0, limit)) {
     const job = await readJob(tx, r.id);
     if (job) jobs.push(job);
   }
-  const next = roots.length > limit ? (roots[limit - 1]?.at ?? null) : null;
-  return { jobs, next };
+  // The cursor is the last row's moment as the database wrote it (microseconds kept) and its id, so a job made in
+  // the same moment as the last one of a page is on the next page, never lost.
+  const last = roots.length > limit ? roots[limit - 1] : undefined;
+  return { jobs, next: last?.at ?? null, next_id: last?.id ?? null };
 }
 
 /** GET /api/tasks/:id: at most this many trace lines of one task. */

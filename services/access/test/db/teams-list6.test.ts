@@ -16,6 +16,7 @@ vi.mock("../../src/auth/money-role.js", () => ({
 const PLAN = unique("ornek-plan");
 const READ = unique("ornek-oku");
 const KEY = unique("ornek-ekip");
+const TIE = unique("ornek-ayni");
 const TEAMS: Team[] = [
   {
     key: KEY,
@@ -33,6 +34,22 @@ const TEAMS: Team[] = [
         gate: { item: "approve", label: "Örnek onay" },
       },
     ],
+  },
+  {
+    key: `${KEY}-t`,
+    mark: "OT",
+    name: "Örnek aynı an",
+    starts_on: ["hand"],
+    brains: "all",
+    steps: [{ id: "tie", worker: TIE }],
+  },
+  // Our own Brain's only (no `brains`): a customer's Brain does not have it.
+  {
+    key: `${KEY}-o`,
+    mark: "OO",
+    name: "Örnek bizim",
+    starts_on: ["hand"],
+    steps: [{ id: "tie", worker: TIE }],
   },
 ];
 
@@ -159,6 +176,34 @@ describe("A2-R2: GET /api/brains/:slug/teams/:key/jobs", () => {
     expect(rest.jobs.map((j) => j.id)).toEqual([first]);
     expect(rest.jobs[0]?.cost_usd).toBe(0.25);
     expect(rest.next).toBeNull();
+  });
+
+  it("never loses a job made in the same moment as a page's last, or a microsecond before it", async () => {
+    const made = [
+      await job(TIE, "done", "2004-01-01T10:00:00.123456Z"),
+      await job(TIE, "done", "2004-01-01T10:00:00.123456Z"),
+      await job(TIE, "done", "2004-01-01T10:00:00.123456Z"),
+      await job(TIE, "done", "2004-01-01T10:00:00.1232Z"),
+    ];
+    const seen: string[] = [];
+    let query = "limit=1";
+    for (let i = 0; i < 6; i++) {
+      const r = await as(founder, `/api/brains/${slug}/teams/${KEY}-t/jobs?${query}`);
+      expect(r.status, JSON.stringify(r.json)).toBe(200);
+      const page = teamJobsReply.parse(r.json);
+      seen.push(...page.jobs.map((j) => j.id));
+      if (page.next === null) break;
+      query = `limit=1&before=${encodeURIComponent(page.next)}&before_id=${page.next_id}`;
+    }
+    expect(seen).toHaveLength(4);
+    expect(new Set(seen)).toEqual(new Set(made));
+    // The one a microsecond older comes last.
+    expect(seen[3]).toBe(made[3]);
+  });
+
+  it("a team this Brain does not have is 404, as the team list leaves it out", async () => {
+    const r = await as(founder, `/api/brains/${slug}/teams/${KEY}-o/jobs`);
+    expect(r.status).toBe(404);
   });
 
   it("hides money from a role that does not see it", async () => {

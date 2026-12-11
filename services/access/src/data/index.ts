@@ -1007,11 +1007,16 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           };
         }),
       /** A2-R2: one team's jobs in one Brain, newest first. Null: no such Brain. */
-      ofTeam: (slug: string, workers: string[], page: { before: string | null; limit: number }) =>
+      ofTeam: (
+        slug: string,
+        team: { workers: string[]; has: (brain: { slug: string; kind: string }) => boolean },
+        page: { before: string | null; beforeId: string | null; limit: number },
+      ) =>
         work(pool, async (tx) => {
           const brain = await brainBySlug(tx, slug);
-          if (!brain) return null;
-          return teamJobsOfBrain(tx, brain.id, workers, page);
+          // A team this Brain does not have is no team here (teamOfBrain, as the team list judges it).
+          if (!brain || !team.has({ slug: brain.slug, kind: brain.kind })) return null;
+          return teamJobsOfBrain(tx, brain.id, team.workers, page);
         }),
       /** GET /api/tasks/:id: one task and its log lines. Null: no such task. */
       trace: (id: string) => work(pool, (tx) => readTaskTrace(tx, id)),
