@@ -580,10 +580,45 @@ export async function waitForPerson(
  */
 export type PersonAsk =
   | { reason: "question"; question: Omit<QuestionPayload, "chosen"> }
-  | { reason: "approve"; title: string; what: string };
+  | {
+      reason: "approve";
+      title: string;
+      what: string;
+      /**
+       * A3.1: a team's gate (src/work/team-step.ts): where the work goes once it is passed, kept on the item under
+       * `team_gate`, so the gate and what follows it are written in one piece of work with the wait.
+       */
+      gate?: Record<string, unknown>;
+    };
 
 /** A1.1. Marks a step's own approval item, so its answer is told back to that step (answersOf). */
 export const STEP_ASK = "step_ask";
+/** A3.1. Marks a team's gate on its approval item; the value is what the team runner keeps for after the gate. */
+export const TEAM_GATE = "team_gate";
+
+/**
+ * A3.1. The newest gate a step asked at (its approval item with `team_gate`), whether answered or not: the team runner
+ * goes on from it when the step is taken again. Null: the step asked at no gate.
+ */
+export async function gateOfTask(
+  tx: Tx,
+  taskId: string,
+): Promise<{ item_id: string; state: string; decision: string | null; gate: unknown } | null> {
+  const rows = await tx.query<{
+    item_id: string;
+    state: string;
+    decision: string | null;
+    gate: unknown;
+  }>(
+    `select id::text as item_id, state, decision, payload -> $2 as gate
+       from queue_item
+      where task_id = $1 and kind = 'approve' and payload ? $2
+      order by created_at desc, id desc
+      limit 1`,
+    [taskId, TEAM_GATE],
+  );
+  return rows[0] ?? null;
+}
 
 /**
  * A1.1. A step the loop holds asks a person and waits: one Bekleyen item (kind `question` or `approve`) in the task's
@@ -604,7 +639,11 @@ export async function askPerson(
   const [kind, title, payload] =
     ask.reason === "question"
       ? (["question", ask.question.question, questionPayload.parse(ask.question)] as const)
-      : (["approve", ask.title, { [STEP_ASK]: true, what: ask.what }] as const);
+      : ([
+          "approve",
+          ask.title,
+          { [STEP_ASK]: true, what: ask.what, ...(ask.gate ? { [TEAM_GATE]: ask.gate } : {}) },
+        ] as const);
   const items = await tx.query<{ id: string }>(
     `insert into queue_item (brain_id, kind, title, payload, task_id, worker)
      values ($1, $2, $3, $4::jsonb, $5, $6) returning id::text`,
