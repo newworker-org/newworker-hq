@@ -18,6 +18,7 @@ import { ListEmpty, listKeys, Row, RowsLoading } from "../ui/parts/Row.js";
 import { look } from "../ui/parts/state.js";
 import { Failed, failureLine } from "../ui/states.js";
 import { workerWord } from "../ui/words.js";
+import { LineDetail, whoWord } from "./HistoryDetail.js";
 import { dayHead, dayWord, historySentence, KIND_WORDS } from "./historyWords.js";
 
 /** The roles that see money (events.md, "Money", rule 7). */
@@ -80,9 +81,6 @@ export function byDay(entries: readonly HistoryEntry[], now: Date) {
   return days;
 }
 
-const whoWord = (e: HistoryEntry) =>
-  e.person?.name ?? (e.worker === null ? "Sistem" : workerWord(e.worker));
-
 /** What unfolds under a job: its steps, oldest first. */
 function JobSteps({ slug, job, money }: { slug: string | null; job: string; money: boolean }) {
   const asked = useAsked({
@@ -110,34 +108,20 @@ function JobSteps({ slug, job, money }: { slug: string | null; job: string; mone
   );
 }
 
-/** What unfolds under any other line: who, when, where, in plain words. */
-function LineDetail({ e }: { e: HistoryEntry }) {
-  return (
-    <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-1 text-grey-6">
-      <dt className="text-grey-5">Kim</dt>
-      <dd>{whoWord(e)}</dd>
-      <dt className="text-grey-5">Ne zaman</dt>
-      <dd className="num">
-        {dayWord(e.at)} {hhmm(e.at)}
-      </dd>
-      <dt className="text-grey-5">Nerede</dt>
-      <dd>{e.brain?.name ?? "HQ"}</dd>
-      <dt className="text-grey-5">Tür</dt>
-      <dd>{KIND_WORDS[e.kind]}</dd>
-    </dl>
-  );
-}
-
 function Line({
   e,
   slug,
   hq,
   money,
+  role,
+  undone,
 }: {
   e: HistoryEntry;
   slug: string | null;
   hq: boolean;
   money: boolean;
+  role: string | undefined;
+  undone: ReadonlySet<string>;
 }) {
   const cells = [
     <span key="t" className="num inline-block w-14 text-grey-5">
@@ -170,7 +154,7 @@ function Line({
           e.job ? (
             <JobSteps slug={hq ? (e.brain?.slug ?? null) : where} job={e.id} money={money} />
           ) : (
-            <LineDetail e={e} />
+            <LineDetail e={e} slug={slug} role={role} undone={undone} />
           )
         }
       />
@@ -354,6 +338,12 @@ export function History({ slug }: { slug: string | null }) {
     );
   } else {
     const now = new Date();
+    // An "undo" line names the act it took back by the same source id: those acts show no Geri al.
+    const undone = new Set(
+      reply.entries.flatMap((x) =>
+        x.kind === "undo" && x.source_id !== null ? [x.source_id] : [],
+      ),
+    );
     body = (
       // biome-ignore lint/a11y/noStaticElementInteractions: J and K move between the rows' own buttons.
       <div onKeyDown={listKeys} className="grid gap-6">
@@ -367,7 +357,15 @@ export function History({ slug }: { slug: string | null }) {
             <h2 className="font-medium text-grey-5">{day}</h2>
             <ol className="border-t border-grey-2">
               {entries.map((e) => (
-                <Line key={e.id} e={e} slug={slug} hq={hq} money={money} />
+                <Line
+                  key={e.id}
+                  e={e}
+                  slug={slug}
+                  hq={hq}
+                  money={money}
+                  role={role}
+                  undone={undone}
+                />
               ))}
             </ol>
           </section>

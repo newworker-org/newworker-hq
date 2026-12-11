@@ -186,4 +186,129 @@ describe("Geçmiş", () => {
     expect(asked("GET /api/brains/ornek-sirket/history?")).toBeGreaterThanOrEqual(1);
     expect(lines()[0]?.textContent).not.toContain("Örnek Şirket");
   });
+
+  describe("opening a line", () => {
+    const SLUG = "ornek-sirket";
+    const SET = "00000000-0000-0000-0000-0000000000c1";
+    const ACT = "00000000-0000-0000-0000-0000000000d1";
+    const CLAIM = "00000000-0000-0000-0000-0000000000d2";
+    const change = entry({
+      id: "00000000-0000-0000-0000-0000000000c2",
+      kind: "change",
+      act: "fix",
+      target: null,
+      source: "change_set",
+      source_id: SET,
+      detail: { lines: 12 },
+    });
+    const fact = entry({
+      id: "00000000-0000-0000-0000-0000000000d3",
+      kind: "fact",
+      act: "confirm",
+      target: "Örnek bilgi",
+      source: "claim_act",
+      source_id: ACT,
+      detail: { claim_id: CLAIM },
+    });
+    const HISTORY = `GET /api/brains/${SLUG}/history?`;
+    const opened = async (e: HTMLElement | undefined) => {
+      fireEvent.click(e as HTMLElement);
+      return screen.findByText("Ne zaman");
+    };
+    const undoChange = `POST /api/brains/${SLUG}/changes/${SET}/undo`;
+    const undoFact = `POST /api/brains/${SLUG}/claims/${CLAIM}/acts/${ACT}/undo`;
+
+    it("Geri al on a change line undoes the set once and asks the history again", async () => {
+      const { count: asked } = open(`${OWN}/live`, {
+        ...signedIn,
+        [HISTORY]: [200, page([change])],
+        [undoChange]: [202, { task_id: "00000000-0000-0000-0000-0000000000c9" }],
+      });
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      await opened(lines()[0] as HTMLElement);
+      expect(screen.getByText("Dokunulan bilgi")).toBeTruthy();
+      const before = asked(HISTORY);
+      fireEvent.click(screen.getByRole("button", { name: "Geri al" }));
+      await waitFor(() => expect(asked(undoChange)).toBe(1));
+      await waitFor(() => expect(asked(HISTORY)).toBeGreaterThan(before));
+    });
+
+    it("Geri al on a fact line takes back that act", async () => {
+      const { count: asked } = open(`${OWN}/live`, {
+        ...signedIn,
+        [HISTORY]: [200, page([fact])],
+        [undoFact]: [200, { act: {} }],
+      });
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      await opened(lines()[0] as HTMLElement);
+      fireEvent.click(screen.getByRole("button", { name: "Geri al" }));
+      await waitFor(() => expect(asked(undoFact)).toBe(1));
+    });
+
+    it("no Geri al for a step, a house line, a guest, or an act shown as taken back", async () => {
+      const undoLine = entry({
+        id: "00000000-0000-0000-0000-0000000000c3",
+        kind: "undo",
+        act: "fix",
+        source: "change_set",
+        source_id: SET,
+      });
+      open("/live", {
+        ...signedIn,
+        "GET /api/history?": [200, page([job, house, undoLine, change])],
+      });
+      await waitFor(() => expect(lines()).toHaveLength(4));
+      for (const l of lines()) fireEvent.click(l);
+      await waitFor(() => expect(screen.getAllByText("Ne zaman").length).toBeGreaterThan(1));
+      expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+    });
+
+    it("no Geri al for a guest", async () => {
+      open(`${OWN}/live`, {
+        ...signedIn,
+        "GET /api/me": [200, { ...sample.me, person: { ...sample.me.person, role: "guest" } }],
+        [HISTORY]: [200, page([change])],
+      });
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      await opened(lines()[0] as HTMLElement);
+      expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+    });
+
+    it("a setting line shows Önce and Sonra", async () => {
+      const setting = entry({
+        detail: {
+          before: { name: null, color: null, definition: null },
+          after: { name: "Örnek ad", color: "#123456", definition: "Örnek tanım" },
+        },
+      });
+      open(`${OWN}/live`, { ...signedIn, [HISTORY]: [200, page([setting])] });
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      await opened(lines()[0] as HTMLElement);
+      expect(screen.getAllByText("Önce").length).toBe(3);
+      expect(screen.getByText("Örnek ad")).toBeTruthy();
+      expect(screen.getByText("Örnek tanım")).toBeTruthy();
+    });
+
+    it("a refusal shows its line", async () => {
+      open(`${OWN}/live`, {
+        ...signedIn,
+        [HISTORY]: [200, page([change])],
+        [undoChange]: [409, { error: "already_decided" }],
+      });
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      await opened(lines()[0] as HTMLElement);
+      fireEvent.click(screen.getByRole("button", { name: "Geri al" }));
+      expect(await screen.findByText("Bu zaten geri alınmış.")).toBeTruthy();
+    });
+
+    it("cost shows only when the reply carries it", async () => {
+      open(`${OWN}/live`, {
+        ...signedIn,
+        [HISTORY]: [200, page([entry({ cost_usd: 0.42 })])],
+      });
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      await opened(lines()[0] as HTMLElement);
+      expect(screen.getByText("Bize maliyeti")).toBeTruthy();
+    });
+  });
 });
