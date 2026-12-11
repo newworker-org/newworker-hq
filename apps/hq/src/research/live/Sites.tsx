@@ -46,37 +46,41 @@ export function Sites({
       </h2>
       <div className="min-h-0 overflow-auto">
         {shown.map((site) => (
-          <Row
-            key={site.host}
-            pressed={lit === site.host}
-            onPress={() => onLight(lit === site.host ? null : site.host)}
-            cells={[
-              <span key="h" className="flex min-w-0 items-center gap-2">
-                <span className="grid w-4 flex-none place-items-center">
-                  <Mark site={site} />
-                </span>
-                <span className="truncate text-name text-paper">{site.host}</span>
-              </span>,
-              site.state === "blocked" ? (
-                words.blocked
-              ) : site.state === "none" ? (
-                words.none
-              ) : (
-                <Rolling key="n" value={site.facts} />
-              ),
-            ]}
-          />
+          // The pops (R2.3) are born at the right of their site's row: the layer finds it by this mark.
+          <div key={site.host} data-live-site={site.host}>
+            <Row
+              pressed={lit === site.host}
+              onPress={() => onLight(lit === site.host ? null : site.host)}
+              cells={[
+                <span key="h" className="flex min-w-0 items-center gap-2">
+                  <span className="grid w-4 flex-none place-items-center">
+                    <Mark site={site} />
+                  </span>
+                  <span className="truncate text-name text-paper">{site.host}</span>
+                </span>,
+                site.state === "blocked" ? (
+                  words.blocked
+                ) : site.state === "none" ? (
+                  words.none
+                ) : (
+                  <Rolling key="n" value={site.facts} />
+                ),
+              ]}
+            />
+          </div>
         ))}
         {more > 0 && (
-          <Row
-            onPress={() => setAll(true)}
-            cells={[
-              <span key="m" className="text-grey-6">
-                {words.more(more)}
-              </span>,
-              "",
-            ]}
-          />
+          <div data-live-more="">
+            <Row
+              onPress={() => setAll(true)}
+              cells={[
+                <span key="m" className="text-grey-6">
+                  {words.more(more)}
+                </span>,
+                "",
+              ]}
+            />
+          </div>
         )}
         {all && sites.length > SITES_SHOWN && (
           <Row
