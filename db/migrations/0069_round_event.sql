@@ -10,9 +10,11 @@ set local hq.all_brains = 'on';
 -- task; no key points at the task, the fact, the topic or the record, so a row never holds a removal or an erase back
 -- (a read skips an id that is gone).
 --
--- seq numbers the rows across every Brain, only upward. The screen asks every 2 s with a cursor, read as the Live
--- page's steps are (events.md, "Live"): a row saved late behind the cursor is sent again, a cursor whose row is gone is
--- answered with reset. The index (root_id, seq) serves that read; task_root (0040) serves the round's tasks.
+-- seq numbers the rows across every Brain, only upward; tx is the writing transaction. The screen asks every 2 s with
+-- a cursor (src/data/round-live.ts): it is sent only rows of transactions that have ended for every reader
+-- (tx below the snapshot's xmin), and the cursor keeps that xmin, so a row of a transaction that was still open at
+-- the last read is sent once it ends, even when its seq is below rows already sent. The index (root_id, seq) serves
+-- that read; task_root (0040) serves the round's tasks.
 --
 -- The seal, as for every Brain table, with the wall of 0052: a customer's session reads and writes none, also in its
 -- own Brain (a round is ours; design 1, part 10). The record service and a share link have no right on it. The erase
@@ -24,6 +26,7 @@ create table round_event (
   root_id    uuid not null,
   task_id    uuid not null,
   at         timestamptz not null default clock_timestamp(),
+  tx         xid8 not null default pg_current_xact_id(),
   kind       text not null constraint round_event_kind
                check (kind in ('fact', 'topic', 'link', 'passed', 'thrown')),
   claim_id   uuid,

@@ -1836,7 +1836,10 @@ export function sorterTests() {
           `${mine.length} sorter statements (${perPage} a page), small record ${smallPer} in 1 page`,
       );
       // Thread M: 26, one more a page: the Brain's lock for the Sorter's writes (lockSorterWrites).
-      expect(perPage).toBeLessThanOrEqual(26); // was 21: the clash group is its own statement (data.md), two more a page at most; 23 until B10A, then two more: the write locks its items, then its facts
+      expect(
+        perPage,
+        `${perPage} a page; the statements, with how many of each:\n${countedText(mine)}`,
+      ).toBeLessThanOrEqual(26); // was 21: the clash group is its own statement (data.md), two more a page at most; 23 until B10A, then two more: the write locks its items, then its facts
       // A1.2: one more a run, not a page: the job's notes are read once a run, in its Brain (data/jobs.ts, notesOfStep).
       expect(smallPer).toBeLessThanOrEqual(27);
       expect(Math.abs(perPage - smallPer)).toBeLessThanOrEqual(6); // was 4: a page with clashes sends the group statement
@@ -1848,6 +1851,20 @@ export function sorterTests() {
       expect(await snapshot(brain)).toEqual(after);
     }, 300_000);
   });
+}
+
+/**
+ * The statements, each with how many times it was sent, the first 80 characters of it. In the test's message when the
+ * count is over: it was 32 a page against 26 once in CI (11 Dec, a runner 3 times slower than usual, 2 more statements
+ * for every model call), and that run could not say which statements the 24 were.
+ */
+function countedText(statements: string[]): string {
+  const by = new Map<string, number>();
+  for (const sql of statements) {
+    const key = sql.replace(/\s+/g, " ").trim().slice(0, 80);
+    by.set(key, (by.get(key) ?? 0) + 1);
+  }
+  return [...by].map(([key, n]) => `${String(n).padStart(4)} x ${key}`).join("\n");
 }
 
 /** A statement of the Sorter's data module: one that reads or writes knowledge, or takes its locks. */

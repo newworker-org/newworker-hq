@@ -18,7 +18,7 @@ import type {
   PersonRole,
   Phase,
 } from "@hq/contracts";
-import { type BrainLife, isClosedLife } from "@hq/contracts";
+import { type BrainLife, isClosedLife, SHARE_LINK_MAX_SENSITIVITY } from "@hq/contracts";
 import type { DbPool, FileStore } from "../platform/types.js";
 import type { Mark } from "../replace/types.js";
 import type { MatchAction, MatchInput } from "../work/match.js";
@@ -99,11 +99,21 @@ import {
   writeCloseCard,
 } from "./close.js";
 import { copiesOf, makeCopy } from "./copies.js";
-import { askDanger, cancelDanger, confirmDanger, dangerBrain, dangerRead } from "./danger.js";
+import {
+  askDanger,
+  cancelDanger,
+  cancelDeleteWait,
+  confirmDanger,
+  dangerBrain,
+  dangerRead,
+  type WaitDays,
+} from "./danger.js";
 import {
   askCode,
+  brainPeople,
   invitationState,
   invite,
+  inviteAgain,
   type NewInvitation,
   ownerPlace,
   tryCode,
@@ -621,6 +631,21 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         const made = await invite(tx, { ...input, brainId: place.brainId, role: "member" });
         return { made, company: place.name };
       }),
+    /** C2.3: a founder sends an open invitation again. Null: no such Brain, or no such open invitation. */
+    inviteAgain: (
+      slug: string,
+      id: string,
+      input: Omit<NewInvitation, "brainId" | "email" | "role">,
+    ) => work(pool, (tx) => inBrainOf(tx, slug, (brainId) => inviteAgain(tx, brainId, id, input))),
+    /** C2.3: a Brain's people and open invitations, for a founder. Null: no such Brain. */
+    people: (slug: string, now: Date) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (brainId) => brainPeople(tx, brainId, now))),
+    /** C2.3: their Brain's people, for its Sahip, on data built on their session. Null: not their Brain's Sahip. */
+    peopleAsOwner: (personId: string, now: Date) =>
+      work(pool, async (tx) => {
+        const place = await ownerPlace(tx, personId);
+        return place === null ? null : brainPeople(tx, place.brainId, now);
+      }),
     /** The name of the Brain of this slug, for the invitation mail. */
     brainName: async (slug: string) =>
       (
@@ -639,6 +664,22 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     /** C1.2: the areas, facts and things of a Brain only we see (data/face.ts). Null: no such Brain. */
     hiddenOf: (slug: string) => work(pool, (tx) => inBrainOf(tx, slug, (id) => hiddenOf(tx, id))),
+    /**
+     * P.3: of these facts, the ones at a share link's level or below; a guest edition's paper leaves out every line on
+     * any other (a person's facts are level 3 or more). Asked this way round, a fact the asker cannot see counts as
+     * above too, so the loop and a customer's own request name the same file. Null: no such Brain.
+     */
+    claimsAtGuestLevel: (slug: string, claimIds: string[]) =>
+      work(pool, (tx) =>
+        inBrainOf(tx, slug, async (id) =>
+          (
+            await tx.query<{ id: string }>(
+              "select id::text from claim where brain_id = $1 and id = any($2::uuid[]) and sensitivity <= $3",
+              [id, claimIds, SHARE_LINK_MAX_SENSITIVITY],
+            )
+          ).map((r) => r.id),
+        ),
+      ),
 
     /** C1.3: a read of ours in a customer's Brain writes its line first (data/looks.ts). Null: no such Brain. */
     noteLook: (slug: string, look: { personId: string; name: string; what: string; now: Date }) =>
@@ -764,14 +805,18 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           const brain = await reports.brainOfSlug(tx, slug);
           if (!brain) return null;
           const v = view ?? (await askedAsOf(tx, brain.id));
-          return reports.reportList(tx, brain.id, v, view !== null);
+          return reports.reportList(tx, brain.id, v, view !== null, slug);
         }),
+      /** P.3 (0065): the worker loop kept this report's PDFs. */
+      markPrinted: (brainId: string, id: string) =>
+        work(pool, (tx) => reports.markPrinted(tx, brainId, id)),
       byId: (slug: string, id: string, view: AskerView | null = null) =>
         work(pool, async (tx) => {
           const brain = await reports.brainOfSlug(tx, slug);
           if (!brain) return null;
           const v = view ?? (await askedAsOf(tx, brain.id));
-          return reports.reportById(tx, brain.id, id, v, view !== null);
+          const found = await reports.reportById(tx, brain.id, id, v, view !== null);
+          return found === null ? null : { ...found, brainId: brain.id };
         }),
       ask: (slug: string, input: Parameters<typeof reports.askReport>[2]) =>
         workAgain(pool, (tx) => reports.askReport(tx, slug, input)),
@@ -1293,7 +1338,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     // ---------- the danger acts (src/data/danger.ts; plan 6, task S4.1). Only routes/danger.ts calls these. ----------
     danger: {
       brain: (slug: string) => work(pool, (tx) => dangerBrain(tx, slug)),
-      read: (brain: Parameters<typeof dangerRead>[1]) => dangerRead(pool, brain),
+      read: (brain: Parameters<typeof dangerRead>[1], waits: WaitDays | null) =>
+        dangerRead(pool, brain, waits),
       ask: (copies: FileStore | null, ...rest: Tail<Parameters<typeof askDanger>>) =>
         askDanger(pool, copies, ...rest),
       confirm: (copies: FileStore | null, ...rest: Tail<Parameters<typeof confirmDanger>>) =>
@@ -1301,6 +1347,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       cancel: (
         ...rest: Parameters<typeof cancelDanger> extends [unknown, ...infer R] ? R : never
       ) => cancelDanger(pool, ...rest),
+      cancelWait: (brain: Parameters<typeof cancelDeleteWait>[1], personId: string) =>
+        cancelDeleteWait(pool, brain, { personId }),
     },
 
     // ---------- Bekleyen and the clash groups (src/data/queue.ts) ----------

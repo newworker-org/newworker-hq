@@ -425,9 +425,9 @@ describe("the source", () => {
       // risk colour at the cap. The research brief names it as yellow's one other use on that screen.
       "research/live/Foot.tsx:41",
       // Ekipler (A2.1): the square of a team card that is Çalışıyor (alive) or Sizi bekliyor (needs you).
-      "ui/parts/Card.tsx:407",
+      "ui/parts/Card.tsx:422",
       // Ekipler (A2.2): the number of a team's jobs that wait for the person (needs you; designs/4-agent-area.md 4c).
-      "ui/parts/Card.tsx:425",
+      "ui/parts/Card.tsx:440",
     ]);
   });
 

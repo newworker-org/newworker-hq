@@ -11,9 +11,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { DANGER_RUNS, type DangerContext, sameName } from "../../src/data/danger.js";
 import { folderStore } from "../../src/platform/node.js";
 import type { FileStore } from "../../src/platform/types.js";
+import { readHouseRules } from "../../src/rules/house-file.js";
 import { accessKeyPair, accessSettings, devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, unique } from "./support.js";
 
+const houseRules = readHouseRules();
 const store = folderStore(mkdtempSync(join(tmpdir(), "hq-danger-")));
 const failing: FileStore = {
   ...store,
@@ -47,9 +49,9 @@ beforeAll(async () => {
       return undefined;
     },
   };
-  a = harness(devSettings(emails.a), { copies: store });
+  a = harness(devSettings(emails.a), { copies: store, houseRules });
   aId = (await addPerson(a.data, { email: emails.a, name: "Örnek Kurucu" })).id;
-  b = harness(devSettings(emails.b), { copies: store });
+  b = harness(devSettings(emails.b), { copies: store, houseRules });
   bId = (await addPerson(b.data, { email: emails.b, name: "Örnek Ortak" })).id;
   bFailing = harness(devSettings(emails.b), { copies: failing });
   eng = harness(devSettings(emails.eng), { copies: store });
@@ -127,9 +129,17 @@ describe("GET danger", () => {
     expect(reply).toEqual({
       acts: [
         {
+          action: "erase",
+          numbers: { records: 2, facts: 0, things: 0, links: 0, kept_files: 2, bytes: 0 },
+          price_usd: null,
+          wait_days: 14,
+          closed: "life",
+        },
+        {
           action: "flush",
           numbers: { records: 2, facts: 0, things: 0, links: 0, kept_files: 2, bytes: 0 },
           price_usd: null,
+          wait_days: null,
           closed: null,
         },
       ],
@@ -139,7 +149,7 @@ describe("GET danger", () => {
     const c = await brain("customer", "archived");
     const closed = dangerReply.parse((await a.call(`/api/brains/${c.slug}/danger`)).json);
     expect(closed.second_founder).toBe(true);
-    expect(closed.acts[0]?.closed).toBe("life");
+    expect(closed.acts.find((x) => x.action === "flush")?.closed).toBe("life");
   });
 });
 
@@ -227,7 +237,9 @@ describe("an act on a prospect's Brain", () => {
     expect(got.status).toBe(403);
     expect(errorOf(got.json)).toBe("not_allowed");
     expect(
-      dangerReply.parse((await a.call(`/api/brains/${own.slug}/danger`)).json).acts[0]?.closed,
+      dangerReply
+        .parse((await a.call(`/api/brains/${own.slug}/danger`)).json)
+        .acts.find((x) => x.action === "flush")?.closed,
     ).toBe("own");
     expect(ran).toEqual([]);
   });

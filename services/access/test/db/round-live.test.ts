@@ -4,6 +4,7 @@
 // Nothing here prints a name, a host or a fact: counts and ids only.
 
 import { roundLiveReply } from "@hq/contracts";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { writeVerdicts } from "../../src/data/checks.js";
 import { writeClaims } from "../../src/data/knowledge.js";
@@ -13,7 +14,7 @@ import { queueFetches } from "../../src/data/search.js";
 import { work } from "../../src/data/tx.js";
 import { nodePool } from "../../src/platform/node.js";
 import { devSettings } from "../support/platform.js";
-import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
+import { ACCESS_URL, addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
 // No real person has a role that may not see money yet: as teams-money.test.ts, the rule is "founder only" here.
 vi.mock("../../src/auth/money-role.js", () => ({
@@ -208,7 +209,7 @@ beforeAll(async () => {
 afterAll(async () => {
   // Our rounds hold their cap against the month while open: end them, so no other file finds the month full.
   await owner(
-    "update task set state = 'stopped' where worker = 'research-plan' and brain_id in (select id from brain where slug like 'ornek-tur-%') and state not in ('done', 'failed', 'stopped')",
+    "update task set state = 'stopped', wait_reason = null, wait_since = null, wait_until = null, wait_item = null where worker = 'research-plan' and brain_id in (select id from brain where slug like 'ornek-tur-%') and state not in ('done', 'failed', 'stopped')",
   );
   await pool.end();
 });
@@ -375,6 +376,60 @@ describe("GET /api/brains/:slug/research/:id/live", () => {
       }),
     );
     expect(atCap?.waits).toMatchObject({ reason: "cap", stuck: false });
+  });
+
+  it("sends an event that a long transaction saved late, once, after it ends", async () => {
+    const live = async (after: string) =>
+      roundLiveReply.parse(
+        (await call(`/api/brains/${brain.slug}/research/${root}/live?after=${after}`)).json,
+      );
+    const claim = (
+      await owner<{ claim_id: string; task_id: string }>(
+        "select claim_id::text, task_id::text from round_event where root_id = $1 and kind = 'fact' limit 1",
+        [root],
+      )
+    )[0];
+    // A slow writer takes its event number first and commits last.
+    const slow = new pg.Client({ connectionString: OWNER_URL });
+    await slow.connect();
+    try {
+      await slow.query("begin");
+      await slow.query("set local hq.all_brains = 'on'");
+      const [{ seq: lateSeq }] = (
+        await slow.query<{ seq: string }>(
+          `insert into round_event (brain_id, root_id, task_id, kind, claim_id, host)
+           values ($1, $2, $3, 'fact', $4, 'ornekhavayolu.com.tr') returning seq::text`,
+          [brain.id, root, claim?.task_id, claim?.claim_id],
+        )
+      ).rows as [{ seq: string }];
+      // A quick writer after it, committed at once.
+      const [{ seq: quickSeq }] = (await owner<{ seq: string }>(
+        `insert into round_event (brain_id, root_id, task_id, kind, claim_id, host)
+         values ($1, $2, $3, 'fact', $4, 'ornekhavayolu.com.tr') returning seq::text`,
+        [brain.id, root, claim?.task_id, claim?.claim_id],
+      )) as [{ seq: string }];
+      expect(BigInt(quickSeq)).toBeGreaterThan(BigInt(lateSeq));
+      let cursor = (await live("0")).cursor;
+      for (let i = 0; i < 50; i++) {
+        const next = await live(cursor);
+        if (next.events.length === 0) break;
+        cursor = next.cursor;
+      }
+      // While the slow one is open, neither goes: the quick one waits too, so the cursor cannot pass the slow one.
+      const open = await live(cursor);
+      expect(open.events.map((e) => e.seq)).toEqual([]);
+      await slow.query("commit");
+      const after = await live(open.cursor);
+      expect(after.events.map((e) => e.seq).sort()).toEqual([lateSeq, quickSeq].sort());
+      expect((await live(after.cursor)).events).toEqual([]);
+    } finally {
+      await slow.query("rollback").catch(() => {});
+      await slow.end();
+      await owner(
+        "delete from round_event where root_id = $1 and seq > (select max(seq) - 2 from round_event where root_id = $1)",
+        [root],
+      );
+    }
   });
 
   it("answers a cursor from before a restore with reset, and a wrong cursor with 400", async () => {

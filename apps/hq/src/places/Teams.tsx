@@ -15,6 +15,7 @@ import { Navigate, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { brainQuery, brainsQuery, brainTeamsQuery, roundsQuery, useAsked } from "../api/queries.js";
 import { frameKind } from "../frame/kind.js";
+import { useView } from "../frame/View.js";
 import { isOpen } from "../research/Rounds.js";
 import { workingNow } from "../shell/Deck.js";
 import { useLiveState } from "../shell/liveFeed.js";
@@ -198,6 +199,9 @@ function TeamsOf({ brain }: { brain: BrainCard }) {
   const running = useRunning(brain.slug);
   const navigate = useNavigate();
   const kind = frameKind(brain);
+  // Seen as the customer sees it (Onlar, or their own frame, C2.3): their teams only, never ours as visitors. Their
+  // card has no phase, so its kind alone would read as a public Brain.
+  const theirs = useView(brain.slug)[0] === "their";
   useTitle(`Ekipler · ${kind === "own" ? "newworker" : brain.name}`);
   const teams = asked.data?.teams;
   let body: ReactNode;
@@ -235,7 +239,7 @@ function TeamsOf({ brain }: { brain: BrainCard }) {
             ))}
           </Grid>
         )}
-        {kind === "public" && <Visitors brain={brain} own={teams} />}
+        {kind === "public" && !theirs && <Visitors brain={brain} own={teams} />}
       </>
     );
   return (

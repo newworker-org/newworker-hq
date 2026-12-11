@@ -4,6 +4,9 @@
 // data built on their session (memberPool), as C2's door will. Every route the app has is walked, so a new route
 // is checked the day it is added. Örnek data only.
 
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   brainReply,
   claimSheet,
@@ -22,13 +25,14 @@ import {
 } from "@hq/contracts";
 import { Hono, type MiddlewareHandler } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { VIEW_HEADER } from "../../src/auth/face.js";
+import { US_ID, VIEW_HEADER } from "../../src/auth/face.js";
 import type { SignedIn } from "../../src/auth/sign-in.js";
 import { createData } from "../../src/data/index.js";
 import { memberPool } from "../../src/data/tx.js";
-import { nodePool } from "../../src/platform/node.js";
+import { folderStore, nodePool } from "../../src/platform/node.js";
 import { apiRoutes } from "../../src/routes/api.js";
 import type { Team } from "../../src/teams.js";
+import { printRound } from "../../src/work/print.js";
 import { devSettings } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
 
@@ -215,7 +219,11 @@ beforeAll(async () => {
       steps: [{ id: WORKER, worker: WORKER }],
     },
   ];
-  h = harness(devSettings(founderEmail), { teams });
+  // A folder for kept files: the reports' PDFs (P.3) are kept and read back.
+  h = harness(devSettings(founderEmail), {
+    teams,
+    files: folderStore(mkdtempSync(join(tmpdir(), "hq-face-"))),
+  });
   founderId = (await addPerson(h.data, { email: founderEmail, name: "Örnek Kurucu" })).id;
   a = await brain(`Örnek Yapı ${unique("a")}`);
   b = await brain(`Örnek Başka ${unique("b")}`);
@@ -340,6 +348,8 @@ beforeAll(async () => {
     1,
     "group",
   );
+  // The reporter freezes each report as it writes it (data/reports.ts): every one here is a finished report.
+  await asOwner("update report set frozen = true where brain_id = $1", [a.id], true);
 
   // Money: a package with USD, and a job of their team that cost something.
   const put = await h.call(`/api/brains/${a.slug}/package`, {
@@ -348,8 +358,8 @@ beforeAll(async () => {
   });
   expect(put.status).toBe(200);
   const task = await one(
-    `insert into task (brain_id, worker, trigger, state) values ($1, $2, 'hand', 'done') returning id::text`,
-    [a.id, WORKER],
+    `insert into task (brain_id, worker, trigger, state, asked_by) values ($1, $2, 'hand', 'done', $3) returning id::text`,
+    [a.id, WORKER, founderId],
   );
   await asOwner(
     `insert into run_step (task_id, n, brain_id, worker, kind, verb, cost_usd)
@@ -385,7 +395,8 @@ describe("every read, as Sahip, as Üye and as Onlar", () => {
         ] as const) {
           const reply = await asker(path);
           if (reply.status === 200) answered++;
-          else expect([400, 403, 404, 503], `${who} GET ${path}`).toContain(reply.status);
+          // 409: a report's PDF not printed yet (P.3), a code and nothing of the Brain.
+          else expect([400, 403, 404, 409, 503], `${who} GET ${path}`).toContain(reply.status);
           for (const what of banned(reply.text)) leaks.push(`${who} GET ${path}: ${what}`);
         }
       }
@@ -447,6 +458,9 @@ describe("what they see is still there, in the contract's shapes", () => {
     const jobs = teamJobsReply.parse(await get(`/brains/${a.slug}/teams/${TEAM_KEY}/jobs`));
     expect(jobs.jobs.length).toBe(1);
     expect(jobs.jobs[0]?.cost_usd).toBeNull();
+    // C2.3: one of us who started it reads "newworker", never their name.
+    expect(jobs.jobs[0]?.started_by).toEqual({ id: US_ID, name: "newworker" });
+    expect(JSON.stringify(jobs)).not.toContain("Örnek Kurucu");
     const pack = packageReply.parse(await get(`/brains/${a.slug}/package`));
     expect(pack.package?.month_usd).toBeNull();
     expect(meReply.parse(await get("/me")).own_brain).toBeNull();
@@ -464,7 +478,7 @@ describe("what they see is still there, in the contract's shapes", () => {
         [1, "guest"],
       ]);
       expect(Object.keys(reports[0] ?? {}).sort()).toEqual(
-        ["frozen", "id", "kind", "number", "pdf", "title", "written_at"].sort(),
+        ["frozen", "id", "kind", "number", "pdf", "printing", "title", "written_at"].sort(),
       );
       const first = reportReply.parse(
         JSON.parse((await asker(`/brains/${a.slug}/reports/${seen.first}`)).text),
@@ -507,6 +521,63 @@ describe("what they see is still there, in the contract's shapes", () => {
     expect(first.body.notable.length).toBe(2);
   });
 
+  it("Raporlar's PDFs (P.3): not ready until printed; then theirs from what they read, ours whole, and none of ours for them", async () => {
+    const pdf = (id: string) => `/brains/${a.slug}/reports/${id}/pdf`;
+    expect((await uye(pdf(seen.first))).status).toBe(409);
+    const before = reportListReply.parse(JSON.parse((await uye(`/brains/${a.slug}/reports`)).text));
+    expect(before.reports.map((r) => [r.pdf, r.printing])).toEqual(
+      before.reports.map(() => [null, true]),
+    );
+    // The loop's round, with a printer that keeps the page's own text, so the test can read what was printed.
+    const print = async (html: string) => new TextEncoder().encode(html);
+    const log: string[] = [];
+    for (let round = 0; round < 200; round++) {
+      const n = await printRound({
+        data: ours,
+        files: h.platform.files,
+        clock: h.platform.clock,
+        log: (l) => log.push(l),
+        print,
+        everyMs: 0,
+      });
+      if (n === 0) break;
+    }
+    expect(log.filter((l) => l.includes(a.id))).toEqual([]);
+    for (const asker of [uye, sahip, usAs("member")]) {
+      const first = await asker(pdf(seen.first));
+      expect(first.status).toBe(200);
+      expect(first.text).toContain("Örnek görünen satır");
+      expect(first.text).not.toContain(SECRET);
+      expect((await asker(pdf(seen.guest2))).status).toBe(200);
+      for (const id of [ourOnly.ourView, ourOnly.ourView.toUpperCase(), seen.group]) {
+        expect((await asker(pdf(id))).status, id).toBe(404);
+      }
+      // An id in capitals is the same report.
+      expect((await asker(pdf(seen.first.toUpperCase()))).status).toBe(200);
+    }
+    const list = reportListReply.parse(JSON.parse((await uye(`/brains/${a.slug}/reports`)).text));
+    // Every side printed: the loop marked printed_at, so the list names the address and stops saying "hazırlanıyor".
+    expect(list.reports.map((r) => [r.pdf, r.printing])).toEqual(
+      list.reports.map((r) => [`/brains/${a.slug}/reports/${r.id}/pdf`, false]),
+    );
+    // Ours: the whole report, our view too.
+    expect((await us(pdf(seen.first))).text).toContain(SECRET);
+    expect((await us(pdf(ourOnly.ourView))).status).toBe(200);
+    // A kept file is never printed again: the round finds nothing left to print in this Brain.
+    const again: string[] = [];
+    await printRound({
+      data: ours,
+      files: h.platform.files,
+      clock: h.platform.clock,
+      log: (l) => again.push(l),
+      print: async () => {
+        throw new Error("printed twice");
+      },
+      everyMs: 0,
+    });
+    expect(again.filter((l) => l.includes(a.id))).toEqual([]);
+  });
+
   it("a thing or a fact only we see answers 404, as one that is not there", async () => {
     for (const path of [
       `/brains/${a.slug}/things/${ourOnly.thing}`,
@@ -520,6 +591,19 @@ describe("what they see is still there, in the contract's shapes", () => {
       expect((await uye(path)).status, path).toBe(404);
       expect((await usAs("member")(path)).status, path).toBe(404);
     }
+  });
+});
+
+describe("the storage of their package (C2.3)", () => {
+  it("the storage of their package: sizes and a level word, no money", async () => {
+    const reply = await uye(`/brains/${a.slug}/storage`);
+    expect(reply.status).toBe(200);
+    expect(reply.text).not.toMatch(/usd|\$|share|spent|month/i);
+    expect(Object.keys(JSON.parse(reply.text)).sort()).toEqual([
+      "allowance_bytes",
+      "level",
+      "used_bytes",
+    ]);
   });
 });
 
@@ -552,6 +636,8 @@ describe("a customer reaches only their own Brain", () => {
   it("another Brain's reads answer 404, its lists are refused", async () => {
     expect((await uye(`/brains/${b.slug}`)).status).toBe(404);
     expect((await uye(`/brains/${b.slug}/map`)).status).toBe(404);
+    // P.3: their own report's PDF asked through another Brain's address.
+    expect((await uye(`/brains/${b.slug}/reports/${seen.first}/pdf`)).status).toBe(404);
     expect((await sahip("/brains")).status).toBe(403);
     expect((await sahip("/live")).status).toBe(403);
   });

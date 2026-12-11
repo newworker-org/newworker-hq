@@ -137,14 +137,11 @@ describe("a copy of a fixture Brain", () => {
     const cover = JSON.parse(readFileSync(join(folder, "cover.json"), "utf8")) as Cover;
     expect(cover).toMatchObject({ kind: "newworker-brain-copy", brain_id: b.id, copy_id: made.id });
     expect(cover.why).toBe("hand");
-    // The database's shape is its newest migration, whichever that is when this runs.
-    const newest = readdirSync(
-      join(import.meta.dirname, "..", "..", "..", "..", "db", "migrations"),
-    )
-      .filter((f) => /^\d{4}_.*\.sql$/.test(f))
-      .sort()
-      .at(-1);
-    expect(cover.shape).toBe(newest);
+    // The shape is the newest migration the database has: the last file in db/migrations.
+    const migrations = readdirSync(new URL("../../../../db/migrations/", import.meta.url))
+      .filter((f) => f.endsWith(".sql"))
+      .sort();
+    expect(cover.shape).toBe(migrations.at(-1));
     expect(cover.left_out).toEqual({ derived: [...DERIVED_TABLES], exam: true });
     expect(cover.counts).toMatchObject({ brain: 1, record: 2, passage: 2, thing: 1, claim: 3 });
     // The copy's own line in the log of danger acts and in Geçmiş comes after the reading.

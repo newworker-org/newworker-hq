@@ -7,19 +7,19 @@
 //                    Birleştir, checker Denetle. The newest running task wins; with none running, the first open step.
 //   L2 waits         a root that has written no step yet: its state and wait fields (0040), how many tasks the loop takes
 //                    before it, and the loop's last beat (house_beat) plus its timer for the next start.
-//   L3 now, L4 sites the round's pages: the records its fetcher tasks name, by host. Facts per page from the claims the
-//                    round's tasks wrote. Read in the Brain (inBrain): record and claim are sealed.
+//   L3 now, L4 sites the round's pages: the records its fetcher tasks name, by host. Facts per page from the round's own
+//                    events (fact and link, less thrown). Read in the Brain (inBrain): record and claim are sealed.
 //   L5 events        round_event (0069) after the cursor, joined to the fact's topic, area and question, and the topic's
 //                    name, in the Brain. Ids from the event; no text is ever written there.
-//   L6, L7           the root's budget_usd (the cap) beside roundSpend; links are the round's facts of kind relation.
+//   L6, L7           the root's budget_usd (the cap) beside the spend of every task under the root (task.root_id); links are the round's facts of kind relation.
 //
-// The cursor is the Live page's method (data/live.ts; events.md, "Live"), on round_event: "<seq>.<count>", where count is
-// how many of this round's events had numbers in (seq - OVERLAP, seq] when it was made. Each call counts that range
-// again in the same statement that reads the events: the same count sends only what is above seq; another count (an
-// event saved late) sends the range again, and the screen drops what it has by seq. When no event of this round has the
-// number seq any more (the database was restored), the answer is reset with no events and the cursor at the top: the
-// screen draws what stands and goes on. No cursor: no events, the cursor at the top (what is written stands still; only
-// what comes after pops). "0": from the first event.
+// The cursor is "<seq>.<xmin>": the highest event number sent, and the oldest transaction still open when it was read
+// (pg_snapshot_xmin). Each event carries the transaction that wrote it (tx, 0069). An answer sends only events whose
+// transaction has ended (tx < the xmin now), so a long transaction that took a low number and saves late is not
+// skipped: its rows wait until it ends, and then come because their tx is at or past the cursor's xmin. When no event
+// of this round has the number seq any more, or the xmin is ahead of the database (it was restored), the answer is
+// reset with no events and the cursor at the top: the screen draws what stands and goes on. No cursor: no events, the
+// cursor at the top (what is written stands still; only what comes after pops). "0": from the first event.
 //
 // Text from the web (a host, an address, a page's title) is data: cut to ROUND_TEXT_CUT, never followed.
 
@@ -33,11 +33,9 @@ import {
 } from "@hq/contracts";
 import { LIST_DONE, LIST_QUEUED } from "../work/list-reader.js";
 import { hostOf } from "./round-events.js";
-import { ROUND_KIND, ROUND_WORKER, roundSpend } from "./rounds.js";
+import { ROUND_KIND, ROUND_WORKER } from "./rounds.js";
 import { inBrain, type Tx } from "./tx.js";
 
-/** How far behind the cursor each call reads again, in event numbers. Less than ROUND_EVENTS_MOST, so a full answer still moves the cursor on. */
-export const OVERLAP = 100;
 /** The loop's timer: it starts every 5 minutes (infra/, the worker's cron). A wait twice as long is "Takıldı". */
 export const LOOP_MINUTES = 5;
 
@@ -100,11 +98,18 @@ export type LiveRound = {
 
 /** Cuts a text from the web to n characters, in the middle, as the top line shows an address. */
 export function cutMiddle(text: string, n = ROUND_TEXT_CUT): string {
-  const chars = Array.from(text.replace(/\s+/g, " ").trim());
-  if (chars.length <= n) return chars.join("");
-  const head = Math.ceil((n - 1) / 2);
-  const tail = n - 1 - head;
-  return `${chars.slice(0, head).join("")}…${chars.slice(chars.length - tail).join("")}`;
+  const plain = text.replace(/\s+/g, " ").trim();
+  if (plain.length <= n) return plain;
+  // Cut by whole characters, and short enough in UTF-16 units too (the reply's schema counts those): a character
+  // outside the basic plane (an emoji) is two units.
+  const chars = Array.from(plain);
+  let keep = n - 1;
+  for (;;) {
+    const head = Math.ceil(keep / 2);
+    const out = `${chars.slice(0, head).join("")}…${chars.slice(chars.length - (keep - head)).join("")}`;
+    if (out.length <= n || keep <= 0) return out.length <= n ? out : out.slice(0, n);
+    keep -= 1;
+  }
 }
 
 /** The address after the host: path and query, "/" when there is none. */
@@ -117,12 +122,13 @@ function pathOf(address: string): string {
   }
 }
 
-type Cursor = { seq: string; count: number };
+/** "<seq>.<xmin>": the highest event sent, and the snapshot's xmin when it was read. "0" alone: from the first. */
+type Cursor = { seq: string; xmin: string };
 function parseCursor(text: string | null): Cursor | null {
   if (text === null) return null;
-  const m = /^([0-9]{1,19})(?:\.([0-9]{1,9}))?$/.exec(text);
+  const m = /^([0-9]{1,18})(?:\.([0-9]{1,18}))?$/.exec(text);
   if (!m) return null;
-  return { seq: BigInt(m[1] as string).toString(), count: m[2] === undefined ? -1 : Number(m[2]) };
+  return { seq: BigInt(m[1] as string).toString(), xmin: BigInt(m[2] ?? "0").toString() };
 }
 
 /** True when the text is a cursor this read gave, or "0". */
@@ -261,7 +267,7 @@ export async function liveRound(
   ];
   const reading = new Set(
     tasks.flatMap((t) =>
-      (t.worker === "fetcher" || t.worker === "reader") && OPEN.includes(t.state) && t.record_id
+      (t.worker === "fetcher" || t.worker === "reader") && t.state === "running" && t.record_id
         ? [t.record_id]
         : [],
     ),
@@ -281,30 +287,36 @@ export async function liveRound(
       read_at: Date | null;
     }>(
       `select r.id::text, coalesce(r.meta ->> 'final_url', r.url) as address, r.state, r.fetched_at as made,
-              (select max(c.created_at) from claim c where c.brain_id = $1 and c.record_id = r.id) as read_at
+              null::timestamptz as read_at
          from unnest($2::uuid[]) with ordinality as q(id, n)
          join record r on r.brain_id = $1 and r.id = q.id
         order by r.fetched_at nulls last, q.n`,
       [brainId, recordIds],
     );
-    const facts = await tx.query<{ record_id: string | null; kind: string; n: number }>(
-      `select c.record_id::text, case when c.kind = 'relation' then 'link' else 'fact' end as kind, count(*)::int as n
-         from claim c join task t on t.id = c.task_id
-        where c.brain_id = $1 and t.root_id = $2 and c.kind <> 'gap'
-          and c.check_verdict is distinct from 'broken'
+    // The facts and links from the round's own events (index round_event_root), never from the Brain's facts: a fact
+    // the second reader threw out counts minus one, so the figures equal the feed's.
+    const facts = await tx.query<{ record_id: string | null; kind: string; n: number; last: Date }>(
+      `select record_id::text, case when kind = 'link' then 'link' else 'fact' end as kind,
+              (count(*) filter (where kind in ('fact', 'link')) - count(*) filter (where kind = 'thrown'))::int as n,
+              max(at) filter (where kind = 'fact') as last
+         from round_event where root_id = $1 and kind in ('fact', 'link', 'thrown')
         group by 1, 2`,
-      [brainId, input.rootId],
+      [input.rootId],
     );
     return { pages, facts };
   });
   const factsOf = new Map<string, number>();
+  const lastOf = new Map<string, Date>();
   let facts = 0;
   let links = 0;
   for (const f of pageRows.facts) {
     if (f.kind === "link") links += f.n;
     else {
       facts += f.n;
-      if (f.record_id) factsOf.set(f.record_id, (factsOf.get(f.record_id) ?? 0) + f.n);
+      if (f.record_id) {
+        factsOf.set(f.record_id, (factsOf.get(f.record_id) ?? 0) + f.n);
+        if (f.last) lastOf.set(f.record_id, f.last);
+      }
     }
   }
   type Site = {
@@ -313,6 +325,7 @@ export async function liveRound(
     facts: number;
     open: number;
     failed: number;
+    read: number;
     last: number;
     now: number;
   };
@@ -322,12 +335,22 @@ export async function liveRound(
   for (const p of pageRows.pages) {
     const host = hostOf(p.address);
     if (!host || !p.address) continue;
-    const s = sites.get(host) ?? { host, pages: 0, facts: 0, open: 0, failed: 0, last: 0, now: 0 };
+    const s = sites.get(host) ?? {
+      host,
+      pages: 0,
+      facts: 0,
+      open: 0,
+      failed: 0,
+      read: 0,
+      last: 0,
+      now: 0,
+    };
     s.pages += 1;
     s.facts += factsOf.get(p.id) ?? 0;
     if (reading.has(p.id)) s.open += 1;
     if (p.state === "failed" || p.state === "skipped") s.failed += 1;
-    const last = p.read_at?.getTime() ?? p.made?.getTime() ?? 0;
+    if (p.state !== "received") s.read += 1;
+    const last = lastOf.get(p.id)?.getTime() ?? p.made?.getTime() ?? 0;
     s.last = Math.max(s.last, last);
     const taken = takenAt.get(p.id);
     if (taken !== undefined) {
@@ -345,11 +368,13 @@ export async function liveRound(
       host: cutMiddle(s.host),
       pages: s.pages,
       facts: s.facts,
+      // Being read: a task of it runs now. Blocked: every page failed or was refused. Nothing there: every page
+      // came and gave no fact. Done: the rest, pages still queued included.
       state: (s.open > 0 && !ended
         ? "reading"
         : s.failed === s.pages
           ? "blocked"
-          : s.facts === 0
+          : s.facts === 0 && s.read === s.pages
             ? "none"
             : "done") as SiteState,
       lastReadAt: s.last > 0 ? new Date(s.last) : null,
@@ -372,11 +397,26 @@ export async function liveRound(
     waits,
     now: step === "read" || step === "write" ? nowPage : null,
     counts: { sites: sites.size, pages, facts, links },
-    costUsd: await roundSpend(tx, input.rootId),
+    costUsd: await spendByRoot(tx, brainId, input.rootId),
     capUsd: root.cap,
     sites: siteList,
     ...feed,
   };
+}
+
+/**
+ * L6: what the round has spent, as roundSpend counts it (spent or its steps, whichever is more, plus what is held), over
+ * every task of the round by root_id (index task_root) rather than a walk down parent_id: this runs every 2 s.
+ */
+async function spendByRoot(tx: Tx, brainId: string, rootId: string): Promise<string> {
+  const rows = await tx.query<{ usd: string }>(
+    `select coalesce(sum(greatest(t.spent_usd, s.cost) + t.held_usd), 0)::text as usd
+       from task t
+       cross join lateral (select coalesce(sum(x.cost_usd), 0) as cost from run_step x where x.task_id = t.id) s
+      where t.root_id = $1 and t.brain_id = $2`,
+    [rootId, brainId],
+  );
+  return rows[0]?.usd ?? "0";
 }
 
 /** L5: the round's events after the cursor, with what the screen needs to place each, read in the Brain. */
@@ -388,12 +428,14 @@ export async function roundFeed(
 ): Promise<{ events: LiveRoundEvent[]; cursor: string; reset: boolean }> {
   const asked = parseCursor(after);
   return inBrain(tx, brainId, async () => {
-    // $1 root, $2 seq, $3 count (-1: always the range again), $4 whether events are wanted at all (a cursor came),
-    // $5 OVERLAP, $6 MOST. "same": seq is 0, or this round still has the event numbered seq.
+    // $1 root, $2 seq, $3 xmin, $4 whether events are wanted at all (a cursor came), $5 MOST, $6 the name cut.
+    // "x": every transaction numbered below it has ended, so a row with tx < x is as it will stay. Only those go.
+    // "same": seq is 0, or this round still has the event numbered seq, and xmin is not ahead of this database
+    // (a restore takes both back).
     const rows = await tx.query<{
       same: boolean;
-      top: string | null;
-      new_count: string | null;
+      top: string;
+      x: string;
       seq: string | null;
       at: Date | null;
       kind: RoundEventKind | null;
@@ -406,47 +448,45 @@ export async function roundFeed(
       question: string | null;
       name: string | null;
     }>(
-      `with c as (
-         select $4::boolean and ($2::bigint = 0 or exists (select from round_event where root_id = $1 and seq = $2::bigint)) as same,
-                (select count(*) from round_event where root_id = $1 and seq > $2::bigint - $5 and seq <= $2::bigint) as count_now
+      `with snap as (select pg_snapshot_xmin(pg_current_snapshot()) as x),
+       c as (
+         select $4::boolean
+                and ($2::bigint = 0 or exists (select from round_event where root_id = $1 and seq = $2::bigint))
+                and $3::text::xid8 <= snap.x as same,
+                snap.x
+           from snap
        ),
        picked as (
          select e.seq from round_event e, c
-          where c.same and e.root_id = $1
-            and e.seq > case when c.count_now <> $3::bigint then $2::bigint - $5 else $2::bigint end
-          order by e.seq limit $6
+          where c.same and e.root_id = $1 and e.tx < c.x
+            and (e.seq > $2::bigint or e.tx >= $3::text::xid8)
+          order by e.seq limit $5
        ),
-       edge as (select coalesce((select max(seq) from picked),
-                                case when (select same from c) then $2::bigint end,
-                                (select max(seq) from round_event where root_id = $1), 0) as seq)
-       select c.same, edge.seq::text as top,
-              (select count(*) from round_event r where r.root_id = $1 and r.seq > edge.seq - $5 and r.seq <= edge.seq)::text as new_count,
-              x.*
+       edge as (
+         select case when c.same then greatest($2::bigint, coalesce((select max(seq) from picked), 0))
+                     else coalesce((select max(seq) from round_event e where e.root_id = $1 and e.tx < c.x), 0)
+                end as seq
+           from c
+       )
+       select c.same, edge.seq::text as top, c.x::text as x, y.*
          from c cross join edge left join (
            select e.seq::text as seq, e.at, e.kind, e.claim_id::text, e.thing_id::text, e.host,
                   coalesce(cl.about_id, e.thing_id)::text as topic_id, cl.to_id::text as to_topic_id,
                   coalesce(cl.section_code, th.section_code) as area, cl.question_code as question,
-                  case when e.kind = 'topic' then left(th.name, $7) end as name
+                  case when e.kind = 'topic' then th.name end as name
              from picked p join round_event e on e.seq = p.seq
              left join claim cl on cl.brain_id = e.brain_id and cl.id = e.claim_id
              left join thing th on th.brain_id = e.brain_id and th.id = e.thing_id
             where (e.claim_id is null or cl.id is not null) and (e.thing_id is null or th.id is not null)
-         ) x on true
-        order by x.seq::bigint`,
-      [
-        rootId,
-        asked?.seq ?? "0",
-        asked?.count ?? -1,
-        asked !== null,
-        OVERLAP,
-        ROUND_EVENTS_MOST,
-        ROUND_TEXT_CUT,
-      ],
+         ) y on true
+        order by y.seq::bigint`,
+      [rootId, asked?.seq ?? "0", asked?.xmin ?? "0", asked !== null, ROUND_EVENTS_MOST],
     );
     const head = rows[0];
     const reset = asked !== null && head?.same === false;
-    const top = head?.top ?? "0";
-    const cursor = `${top}.${head?.new_count ?? "0"}`;
+    // Every row this answer left out has seq above top, or a tx at or past x (it was not ended yet): the next call
+    // asks for exactly those, so no event is lost, and none is sent twice.
+    const cursor = `${head?.top ?? "0"}.${head?.x ?? "0"}`;
     const events: LiveRoundEvent[] = rows.flatMap((r) =>
       r.seq === null || r.at === null || r.kind === null
         ? []
@@ -461,7 +501,7 @@ export async function roundFeed(
               area: r.area,
               question: r.question,
               host: r.host === null ? null : cutMiddle(r.host),
-              name: r.name,
+              name: r.name === null ? null : cutMiddle(r.name),
             },
           ],
     );

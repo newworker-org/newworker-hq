@@ -16,6 +16,7 @@ import { AskProvider } from "../ask/store.js";
 import { Bar } from "../frame/Bar.js";
 import { ViewProvider } from "../frame/View.js";
 import { Moved } from "../ui/bits.js";
+import { ToastLayer } from "../ui/parts/Toast.js";
 import { WindowLayer } from "../ui/parts/Window.js";
 import { FrameRail, usePinnedRail } from "./FrameRail.js";
 import { Icon } from "./icons.js";
@@ -128,6 +129,8 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
         </div>
         <Strip />
         <KeyMap />
+        {/* News that answers a press (a closed window offered back, a PDF not printed yet), over the strip. */}
+        <ToastLayer />
       </div>
     </Moved>
   );

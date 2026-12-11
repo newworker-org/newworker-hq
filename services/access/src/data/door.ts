@@ -8,6 +8,7 @@
 import type { MemberRole } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
 import { writeHistory } from "./history.js";
+import { openPackage } from "./package.js";
 import { startSession } from "./people.js";
 import { memberBrainOf, type Tx } from "./tx.js";
 
@@ -44,27 +45,105 @@ export type NewInvitation = {
 
 export type InviteRefusal = "already_member" | "not_a_customer";
 
+/** Every seat of the Brain's package is taken: its open members and its open invitations. */
+export type NoSeat = { full: true; seats: number };
+
 /**
- * Writes one invitation, its Geçmiş line and its audit line. Refuses an address that is one of us or a guest, and one
- * that already belongs to a Brain (one e-mail, one Brain). The database refuses everything else it must (0063).
+ * The seats of the Brain's open package (0038) against the people it holds: the addresses of its open members and of
+ * its invitations that are still open (not used, not revoked, not run out), real or held (0066), each address once.
+ * Null seats, or no package, set no limit. Two invitations at the same moment wait for each other here (the lock ends
+ * with the transaction), so the last seat is taken once. It looks at no address: the answer is the same whoever is
+ * invited.
+ */
+export async function seatsLeft(
+  tx: Tx,
+  brainId: string,
+  now: Date,
+): Promise<{ seats: number | null; taken: number }> {
+  await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`seats:${brainId}`]);
+  const seats = (await openPackage(tx, brainId))?.seats ?? null;
+  const rows = await tx.query<{ taken: number }>(
+    `select count(*)::int as taken from (
+       select p.email from member m join person p on p.id = m.person_id
+        where m.brain_id = $1 and m.removed_at is null
+       union
+       select i.email from invitation i
+        where i.brain_id = $1 and i.used_at is null and i.revoked_at is null and i.expires_at > $2) as held`,
+    [brainId, now],
+  );
+  return { seats, taken: rows[0]?.taken ?? 0 };
+}
+
+/** One person of a Brain as its Sahip and a founder see them: in it, or invited. A held invitation is any invitation. */
+export type BrainPerson = {
+  name: string | null;
+  email: string;
+  role: MemberRole;
+  state: "joined" | "invited";
+  expires_at: Date | null;
+};
+
+/**
+ * The people of a Brain: its open members, then its open invitations (real and held alike, 0066), and the seats of its
+ * package. Nothing in a line tells a held invitation from a real one, nor whether a mail went.
+ */
+export async function brainPeople(
+  tx: Tx,
+  brainId: string,
+  now: Date,
+): Promise<{ seats: number | null; people: BrainPerson[] }> {
+  const seats = (await openPackage(tx, brainId))?.seats ?? null;
+  const people = await tx.query<BrainPerson>(
+    `select * from (
+       select nullif(p.name, '') as name, p.email, m.role, 'joined' as state, null::timestamptz as expires_at,
+              0 as rank, m.added_at as at
+         from member m join person p on p.id = m.person_id
+        where m.brain_id = $1 and m.removed_at is null
+       union all
+       select null, i.email, i.role, 'invited', i.expires_at, 1, i.created_at
+         from invitation i
+        where i.brain_id = $1 and i.used_at is null and i.revoked_at is null and i.expires_at > $2
+          and not exists (select from member m join person p on p.id = m.person_id
+                           where m.brain_id = $1 and m.removed_at is null and p.email = i.email)) as x
+      order by rank, at, email`,
+    [brainId, now],
+  );
+  return {
+    seats,
+    people: people.map(({ name, email, role, state, expires_at }) => ({
+      name,
+      email,
+      role,
+      state,
+      expires_at,
+    })),
+  };
+}
+
+/**
+ * Writes one invitation, its Geçmiş line and its audit line. Refuses past the package's seats first (seatsLeft: the
+ * same for every address), then an address that is one of us or a guest, and one that already belongs to a Brain
+ * (one e-mail, one Brain). The database refuses everything else it must (0063).
  */
 export async function invite(
   tx: Tx,
   input: NewInvitation,
-): Promise<{ id: string; expires_at: Date } | { refused: InviteRefusal }> {
+): Promise<{ id: string; expires_at: Date; held: boolean } | { refused: InviteRefusal } | NoSeat> {
+  const room = await seatsLeft(tx, input.brainId, input.now);
+  if (room.seats !== null && room.taken >= room.seats) return { full: true, seats: room.seats };
   const who = await tx.query<{ role: string; member: boolean }>(
     `select p.role, exists (select from member m where m.person_id = p.id and m.removed_at is null) as member
        from person p where p.email = $1`,
     [input.email],
   );
-  // In a customer's session the person table shows only their own Brain's people; the database's own check
-  // (invitation_shape) still refuses one of us there.
+  // In a customer's session the person table shows only their own Brain's people: there the database itself holds an
+  // invitation of one of us, a guest or another Brain's member (invitation_shape, 0066), and a founder is refused.
   if (who[0] && who[0].role !== "customer") return { refused: "not_a_customer" };
   if (who[0]?.member) return { refused: "already_member" };
   const expires = new Date(input.now.getTime() + input.days * 24 * 60 * 60 * 1000);
-  const rows = await tx.query<{ id: string; expires_at: Date }>(
+  const rows = await tx.query<{ id: string; expires_at: Date; held: boolean }>(
     `insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, created_at, expires_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8) returning id::text, expires_at`,
+     values ($1, $2, $3, $4, $5, $6, $7, $8) returning id::text, expires_at, held`,
     [
       input.brainId,
       input.email,
@@ -93,6 +172,45 @@ export async function invite(
     role: input.role,
   });
   return made;
+}
+
+/** The new invitation of "Yeniden gönder" was refused; thrown so the old one's revoke rolls back. */
+export class InviteAgainRefused extends Error {
+  override name = "InviteAgainRefused";
+  constructor(readonly refusal: { refused: InviteRefusal } | NoSeat) {
+    super("an invitation sent again was refused");
+  }
+}
+
+/**
+ * A founder sends an open invitation again (its mail did not go): the old one is revoked and a new one, with the same
+ * address and role and a new token, takes its place in the same piece of work. Null: no such open invitation of ours
+ * in this Brain (a held one is never sent).
+ */
+export async function inviteAgain(
+  tx: Tx,
+  brainId: string,
+  id: string,
+  input: Omit<NewInvitation, "brainId" | "email" | "role">,
+): Promise<{
+  id: string;
+  expires_at: Date;
+  held: boolean;
+  email: string;
+  role: MemberRole;
+} | null> {
+  const open = await tx.query<{ email: string; role: MemberRole }>(
+    `update invitation set revoked_at = $3, revoked_by = $4
+      where id = $1 and brain_id = $2 and not held and used_at is null and revoked_at is null and expires_at > $3
+      returning email, role`,
+    [id, brainId, input.now, input.invitedBy],
+  );
+  const was = open[0];
+  if (!was) return null;
+  const made = await invite(tx, { ...input, brainId, email: was.email, role: was.role });
+  // Refused (every seat taken, or the address is no longer one to invite): the revoke is undone with the work.
+  if (!("id" in made)) throw new InviteAgainRefused(made);
+  return { ...made, email: was.email, role: was.role };
 }
 
 /** The Brain's Sahip, from their own session: their Brain (from the session, never the address) and its name. */

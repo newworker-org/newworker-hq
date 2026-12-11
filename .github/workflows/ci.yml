@@ -227,3 +227,19 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build the worker loop's image
         run: docker build --tag hq-work-check --file - . < infra/work/Dockerfile
+      # P.3: the image's own Chromium prints through its own playwright-core, as the loop does (numbers only).
+      - name: Print one PDF inside the image, and say its size
+        run: |
+          docker image inspect hq-work-check --format 'image bytes: {{.Size}}'
+          start=$(date +%s%N)
+          docker run --rm --entrypoint node hq-work-check --input-type=module -e "
+            const { chromium } = await import('/app/node_modules/playwright-core/index.mjs');
+            const b = await chromium.launch({ executablePath: process.env.HQ_CHROMIUM, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+            const p = await b.newPage();
+            await p.setContent('<p>Örnek</p>');
+            const pdf = await p.pdf({ displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate: '<span class=pageNumber></span>' });
+            await b.close();
+            if (pdf.subarray(0, 5).toString() !== '%PDF-') process.exit(1);
+            console.log('pdf bytes:', pdf.length);
+          "
+          echo "cold start and print, ms: $(( ($(date +%s%N) - start) / 1000000 ))"

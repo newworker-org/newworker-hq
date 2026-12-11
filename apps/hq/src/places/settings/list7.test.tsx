@@ -155,7 +155,11 @@ describe("Ayarlar, contract list 7", () => {
       [`GET /api/brains/${SLUG}`]: [200, { ...sample.brain, brain: marked }],
     });
     const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
-    expect(within(zone).getByText("Silinecek: 25.12.2026 · isteyen Örnek Kurucu")).toBeTruthy();
+    expect(
+      within(zone).getByText(
+        /^Silinecek: 25\.12\.2026 · (\d+ gün kaldı|bekleme bitti) · isteyen Örnek Kurucu$/,
+      ),
+    ).toBeTruthy();
   });
 
   it("the share is read to the server's four places: 0.29 is %29, not %28", () => {
@@ -198,8 +202,15 @@ describe("Ayarlar, contract list 7", () => {
       delete_after: "2026-12-25",
       delete_asked: { by: { id: guid(1), name: "Örnek Kurucu" }, at: "2026-12-11T09:00:00Z" },
     };
-    expect(deleteLine(marked)).toBe("Silinecek: 25.12.2026 · isteyen Örnek Kurucu");
-    expect(deleteLine({ ...marked, delete_asked: null })).toBe("Silinecek: 25.12.2026");
+    const now = new Date(2026, 11, 11, 23, 30);
+    expect(deleteLine(marked, now)).toBe(
+      "Silinecek: 25.12.2026 · 14 gün kaldı · isteyen Örnek Kurucu",
+    );
+    expect(deleteLine({ ...marked, delete_asked: null }, now)).toBe(
+      "Silinecek: 25.12.2026 · 14 gün kaldı",
+    );
+    expect(deleteLine(marked, new Date(2026, 11, 24, 0, 5))).toContain("· 1 gün kaldı ·");
+    expect(deleteLine(marked, new Date(2026, 11, 25, 8))).toContain("· bekleme bitti ·");
     expect(deleteLine({ ...marked, delete_after: null })).toBeNull();
     expect(deleteLine({ ...marked, life: "active" })).toBeNull();
   });

@@ -77,7 +77,7 @@ describe("the meaning index script (B3)", () => {
     expect(await buildMeaningIndex(c, slug, (l) => lines.push(l))).toBe("exists");
     expect(lines.at(-1)).toMatch(/exists already/);
     expect(await buildMeaningIndex(c, "ornek-yok-yok", (l) => lines.push(l))).toBe("no_brain");
-  });
+  }, 60_000); // an index build over a loaded machine took more than the default 5 s (a full local run, 11 Dec)
 
   it("finds an index left INVALID by a cut build, drops it and builds again", async () => {
     const slug = unique("ornek-index");
@@ -122,5 +122,5 @@ describe("the meaning index script (B3)", () => {
       [meaningIndexName(brain)],
     );
     expect(state).toEqual([{ valid: true, ready: true }]);
-  });
+  }, 60_000);
 });
