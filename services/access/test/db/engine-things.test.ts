@@ -1,0 +1,207 @@
+// T8-5: pnpm engine:things on a real database. A count, a merge list written to a file, a person's yes, and an exact
+// undo. No model. Made-up "Örnek" data only; each test makes its own Brain.
+
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { engineThings } from "../../src/cli/engine-things.js";
+import { createData } from "../../src/data/index.js";
+import { nodePool } from "../../src/platform/node.js";
+import { ACCESS_URL, addPerson, asOwner, unique } from "./support.js";
+
+describe("pnpm engine:things (T8-5)", () => {
+  const pool = nodePool(ACCESS_URL, () => {});
+  const data = createData(pool);
+  const env = { ACCESS_DATABASE_URL: ACCESS_URL };
+  const email = `${unique("kurucu")}@example.com`;
+  let person = "";
+  beforeAll(async () => {
+    person = (await addPerson(data, { email, name: "Örnek Kurucu", role: "founder" })).id;
+  });
+  afterAll(() => pool.end());
+
+  async function brain() {
+    const slug = unique("ornek-isci");
+    const id =
+      (
+        await asOwner<{ id: string }>(
+          "insert into brain (kind, slug, name) values ('company', $1, 'Örnek İşçi') returning id::text",
+          [slug],
+        )
+      )[0]?.id ?? "";
+    return { slug, id };
+  }
+  async function thing(brainId: string, name: string, kind: string, facts: number, at: string) {
+    const id =
+      (
+        await asOwner<{ id: string }>(
+          `insert into thing (brain_id, name, kind, section_code, created_at) values ($1, $2, $3, 'B', $4)
+           returning id::text`,
+          [brainId, name, kind, at],
+          true,
+        )
+      )[0]?.id ?? "";
+    for (let i = 0; i < facts; i++) {
+      await asOwner(
+        `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, state)
+         values ($1, 'fact', $2, 'B', 'Örnek kısa', 'Örnek cümle.', 'hand', 'live')`,
+        [brainId, id],
+        true,
+      );
+    }
+    return id;
+  }
+  const run = async (args: string[]) => {
+    const lines: string[] = [];
+    const status = await engineThings(env, args, (l) => lines.push(l));
+    return { status, text: lines.join("\n") };
+  };
+  const mergedInto = async (id: string) =>
+    (
+      await asOwner<{ m: string | null }>(
+        "select merged_into::text as m from thing where id = $1",
+        [id],
+        true,
+      )
+    )[0]?.m ?? null;
+
+  it("counts, writes the list, merges on a person's yes, and each merge is undone exactly", async () => {
+    const b = await brain();
+    const keep = await thing(b.id, "Örnek İşçi", "company", 3, "2026-12-01T10:00:00Z");
+    const two = await thing(b.id, "ÖRNEK IŞÇI", "product", 1, "2026-12-02T10:00:00Z");
+    const three = await thing(b.id, "Örnek-İşçi", "brand", 1, "2026-12-03T10:00:00Z");
+    await thing(b.id, "Örnek Gıda A.Ş.", "org", 2, "2026-12-04T10:00:00Z");
+    await thing(b.id, "Örnek Gıda Ltd.", "org", 2, "2026-12-05T10:00:00Z");
+
+    const count = await run([b.slug]);
+    expect(count.status).toBe(0);
+    expect(count.text).toContain("Things (not merged): 5");
+    expect(count.text).toContain("subgroups (a ball): 3");
+    expect(count.text).toContain("candidates (no ball yet): 2");
+    expect(count.text).toContain("named as the Brain itself: 3 (one is right)");
+    expect(count.text).toContain("Merge list: 1 groups, 2 merges");
+    expect(count.text).toContain("Nothing was merged.");
+    expect(await mergedInto(two)).toBeNull();
+
+    const dir = mkdtempSync(join(tmpdir(), "things-"));
+    const page = join(dir, "list.md");
+    expect((await run([b.slug, "--report", page])).status).toBe(0);
+    const md = readFileSync(page, "utf8");
+    expect(md).toContain("- Named as the Brain itself: 3 (one is right)");
+    expect(md).toContain("| stays | Örnek İşçi | company | 3 |");
+    expect(md).toContain("| goes in | ÖRNEK IŞÇI | product | 1 |");
+    expect(await mergedInto(two)).toBeNull();
+    const file = join(dir, "list.json");
+    expect((await run([b.slug, "--list", file])).status).toBe(0);
+    const list = JSON.parse(readFileSync(file, "utf8"));
+    expect(list.groups).toHaveLength(1);
+    expect(list.groups[0].keep.id).toBe(keep);
+    // A person leaves one line out: it is not merged.
+    list.groups[0].into = list.groups[0].into.filter((t: { id: string }) => t.id === two);
+    writeFileSync(file, JSON.stringify(list));
+
+    const yes = await run([b.slug, "--apply", file, "--by", email]);
+    expect(yes.text).toContain("Merged 1 of 1.");
+    expect(await mergedInto(two)).toBe(keep);
+    expect(await mergedInto(three)).toBeNull();
+    const rows = await asOwner<{
+      id: string;
+      state: string;
+      decided_by: string;
+      a_id: string;
+      b_id: string;
+    }>(
+      "select id::text, state, decided_by::text, a_id::text, b_id::text from thing_match where brain_id = $1",
+      [b.id],
+      true,
+    );
+    expect(rows).toMatchObject([{ state: "merged", decided_by: person, a_id: keep, b_id: two }]);
+    // Again: the pair is no longer on the list (merged), so nothing is done.
+    const again = await run([b.slug, "--apply", file, "--by", email]);
+    expect(again.status).toBe(1);
+    expect(again.text).toContain("not on the merge list as it stands now");
+
+    // "Geri al": exact.
+    expect(await data.undoMerge(b.id, rows[0]?.id ?? "", person)).toBe(true);
+    expect(await mergedInto(two)).toBeNull();
+    // A refused pair is never merged by the list, nor is a pair added by hand (a different legal form).
+    expect((await run([b.slug, "--apply", file, "--by", email])).text).toContain(
+      "Nothing was merged.",
+    );
+    expect(await mergedInto(two)).toBeNull();
+    const [as, ltd] = (
+      await asOwner<{ id: string }>(
+        "select id::text from thing where brain_id = $1 and name like 'Örnek Gıda%' order by name",
+        [b.id],
+        true,
+      )
+    ).map((r) => r.id);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        brain: b.slug,
+        groups: [
+          { keep: { id: as, name: "x", kind: "org" }, into: [{ id: ltd, name: "y", kind: "org" }] },
+        ],
+      }),
+    );
+    expect((await run([b.slug, "--apply", file, "--by", email])).text).toContain(
+      "Nothing was merged.",
+    );
+    expect(await mergedInto(ltd ?? "")).toBeNull();
+  });
+
+  it('a pair that waited as an "Aynı mı?" card is merged on its own row, and its card is done', async () => {
+    const b = await brain();
+    const keep = await thing(b.id, "Örnek Liman", "org", 2, "2026-12-01T10:00:00Z");
+    const into = await thing(b.id, "ÖRNEK LİMAN", "org", 1, "2026-12-02T10:00:00Z");
+    const m =
+      (
+        await asOwner<{ id: string }>(
+          `insert into thing_match (brain_id, a_id, b_id, basis, state, by_worker)
+           values ($1, $2, $3, 'suggested', 'suggested', 'matcher') returning id::text`,
+          [b.id, keep, into],
+          true,
+        )
+      )[0]?.id ?? "";
+    await asOwner(
+      `insert into queue_item (brain_id, kind, title, payload)
+       values ($1, 'match', 'Bu iki şirket aynı şirket mi?', jsonb_build_object('match_id', $2::text))`,
+      [b.id, m],
+      true,
+    );
+    const file = join(mkdtempSync(join(tmpdir(), "things-")), "list.json");
+    await run([b.slug, "--list", file]);
+    expect((await run([b.slug, "--apply", file, "--by", email])).text).toContain("Merged 1 of 1.");
+    expect(await mergedInto(into)).toBe(keep);
+    const rows = await asOwner<{ id: string; state: string }>(
+      "select id::text, state from thing_match where brain_id = $1",
+      [b.id],
+      true,
+    );
+    expect(rows).toEqual([{ id: m, state: "merged" }]);
+    const card = await asOwner<{ state: string }>(
+      "select state from queue_item where brain_id = $1 and kind = 'match'",
+      [b.id],
+      true,
+    );
+    expect(card).toEqual([{ state: "done" }]);
+  });
+
+  it("refuses a list of another Brain, and an e-mail of no person", async () => {
+    const b = await brain();
+    const file = join(mkdtempSync(join(tmpdir(), "things-")), "list.json");
+    writeFileSync(file, JSON.stringify({ brain: "ornek-baska", groups: [] }));
+    expect((await run([b.slug, "--apply", file, "--by", email])).text).toContain(
+      "Nothing was merged.",
+    );
+    expect((await run([b.slug, "--apply", file, "--by", "yok@example.com"])).text).toContain(
+      "No person with the e-mail",
+    );
+    expect((await run([b.slug, "--apply", file])).status).toBe(2);
+    expect((await run([b.slug, "--aply", file])).status).toBe(2);
+    expect((await run([b.slug, "--apply", "--by", email])).status).toBe(2);
+    expect((await run([b.id])).text).toContain("No Brain with the slug");
+  });
+});

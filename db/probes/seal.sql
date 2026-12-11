@@ -4270,6 +4270,16 @@ select pg_temp.same('p635 a session reads and writes none of the house''s tables
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
     $q$insert into worker_switch (worker, paused) values ('reader', true)$q$),
   '0 true x: ok x: ok x: ok');
+-- 0061: the house reserve is read with the caller's own rights, by hq_app only, never in a customer's session.
+select pg_temp.same('p674 house_reserve runs with the caller''s rights (never as its owner), only hq_app may run it, a customer''s session is refused, and the Brain named before is named after',
+  (select p.prosecdef::text || ' ' || has_function_privilege('hq_app', p.oid, 'execute')::text || ' '
+          || has_function_privilege('hq_ingest', p.oid, 'execute')::text || ' '
+          || has_function_privilege('hq_share', p.oid, 'execute')::text
+     from pg_proc p where p.proname = 'house_reserve' and p.pronamespace = 'public'::regnamespace) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$select house_reserve(now() - interval '1 day', now(), current_date, 'answerer', null, 'task.unrecorded')$q$) || ' ' ||
+  pg_temp.c1_read('', '00000000-0000-0000-0000-00000000000a', $q$select (house_reserve(now() - interval '1 day', now(), current_date, 'answerer', null, 'task.unrecorded') >= 0)::text || ' ' || current_setting('hq.brain')$q$),
+  'false true false false x: ok true 00000000-0000-0000-0000-00000000000a');
 select pg_temp.same('p636 a row a session writes in its own Brain points at no row of another Brain: a step of B''s job, B''s fact on a queue item',
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$insert into task (brain_id, worker, kind, trigger, state, parent_id) values ('00000000-0000-0000-0000-00000000000a', 'reader', 'manual', 'hand', 'done', '00000000-0000-0000-0000-0000000c1202')$q$) || ' ' ||
