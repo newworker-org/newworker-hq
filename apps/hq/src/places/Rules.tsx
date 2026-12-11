@@ -2,7 +2,8 @@
 // Her zaman bir kişi onaylar, Bakım, Sınırlar. The access service builds them from config (GET rules, GET
 // brains/:slug/rules). In Onlar, and for a customer's person, the read has no Sınırlar and no money. A line this
 // Brain changed comes first in its block, with "bu Beyne özel" and newworker's own sentence under it; our founders
-// and engineers can take it back ("Geri al", DELETE brains/:slug/rules/:key). A rule not yet built says so.
+// and engineers can take it back ("Geri al", DELETE brains/:slug/rules/:key). A rule not yet built says so on our side;
+// a customer (and Onlar) never sees a rule that is not built yet (C2.3, the lead's ruling): only what holds today.
 
 import { isClosedLife, type RuleBlock, type RulesReply } from "@hq/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -100,7 +101,21 @@ function RuleLine({ line, undo }: { line: Line; undo: Undo }) {
   );
 }
 
-function Blocks({ asked, undo }: { asked: Asked<RulesReply>; undo: Undo }) {
+/** C2.3: the lines a customer reads: only the rules that hold today; a block with none goes. */
+export const builtOnly = (rules: RulesReply): RulesReply["blocks"] =>
+  rules.blocks
+    .map((b) => ({ ...b, lines: b.lines.filter((l) => l.live) }))
+    .filter((b) => b.lines.length > 0);
+
+function Blocks({
+  asked,
+  undo,
+  theirs,
+}: {
+  asked: Asked<RulesReply>;
+  undo: Undo;
+  theirs: boolean;
+}) {
   if (asked.data === undefined) {
     if (asked.code === null) return <RowsLoading n={12} />;
     if (asked.code === "not_signed_in") return null;
@@ -108,7 +123,7 @@ function Blocks({ asked, undo }: { asked: Asked<RulesReply>; undo: Undo }) {
   }
   return (
     <>
-      {asked.data.blocks.map((block) => (
+      {(theirs ? builtOnly(asked.data) : asked.data.blocks).map((block) => (
         <section key={block.key} aria-label={BLOCK_TITLE[block.key]} className="grid gap-3">
           <h2 className="text-head font-medium">{BLOCK_TITLE[block.key]}</h2>
           <ul className="border-t border-grey-2">
@@ -140,16 +155,17 @@ function Page({
     slug !== null && works && !theirs && (role === "founder" || role === "engineer")
       ? { slug }
       : null;
+  const counted = asked.data
+    ? ownCount(theirs ? { ...asked.data, blocks: builtOnly(asked.data) } : asked.data)
+    : null;
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto grid w-full max-w-[720px] grid-cols-1 content-start gap-10 px-gutter py-6">
         <div className="grid gap-2">
           <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">Kurallar</H1>
-          {asked.data && ownCount(asked.data) && (
-            <p className="leading-normal text-grey-6">{ownCount(asked.data)}</p>
-          )}
+          {counted && <p className="leading-normal text-grey-6">{counted}</p>}
         </div>
-        <Blocks asked={asked} undo={undo} />
+        <Blocks asked={asked} undo={undo} theirs={theirs} />
       </div>
     </div>
   );

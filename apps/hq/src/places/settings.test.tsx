@@ -244,3 +244,129 @@ describe("Ayarlar", () => {
     expect(out[10]?.pos).toBe(1);
   });
 });
+
+describe("Kişiler (C2.3): the founder's invitation", () => {
+  const INVITE = `POST /api/brains/${SLUG}/invitations`;
+  const made = (mail: "sent" | "not_sent") =>
+    [
+      201,
+      {
+        invitation: {
+          id: "00000000-0000-4000-8000-000000000063",
+          email: "ornek-ayse@ornek.example",
+          role: "owner",
+          expires_at: "2026-12-18T09:00:00+03:00",
+        },
+        mail,
+      },
+    ] as const;
+
+  const LIST = `GET /api/brains/${SLUG}/people`;
+  const crew = {
+    seats: 5,
+    people: [
+      {
+        name: "Örnek Ayşe",
+        email: "ornek-ayse@ornek.example",
+        role: "owner",
+        state: "joined",
+        expires_at: null,
+      },
+      {
+        name: null,
+        email: "ornek-ali@ornek.example",
+        role: "member",
+        state: "invited",
+        expires_at: new Date(Date.now() + 7 * 86_400_000 - 60_000).toISOString(),
+      },
+    ],
+  };
+  const withList = (more: Replies = {}) => replies(plain, { [LIST]: [200, crew], ...more });
+
+  async function sendTo(user: ReturnType<typeof open>["user"], role?: "Üye") {
+    const people = await screen.findByRole("region", { name: "Kişiler" });
+    await user.type(within(people).getByLabelText("E-posta"), "ornek-ayse@ornek.example");
+    if (role) await user.click(within(people).getByRole("button", { name: role }));
+    await user.click(within(people).getByRole("button", { name: "Davet et" }));
+    return people;
+  }
+
+  it("sends the e-mail and the role, then says the mail went", async () => {
+    const { user, calls } = open(`/brains/${SLUG}/settings`, withList({ [INVITE]: made("sent") }));
+    const people = await sendTo(user, "Üye");
+    expect(await within(people).findByText("Davet gönderildi.")).toBeTruthy();
+    expect(calls.filter((c) => c.call === INVITE).map((c) => c.body)).toEqual([
+      { email: "ornek-ayse@ornek.example", role: "member" },
+    ]);
+  });
+
+  it("says plainly when the invitation is made but the mail did not go", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      withList({
+        [INVITE]: made("not_sent"),
+        [`POST /api/brains/${SLUG}/invitations/00000000-0000-4000-8000-000000000063/again`]:
+          made("sent"),
+      }),
+    );
+    const people = await sendTo(user);
+    expect(await within(people).findByText("Davet hazır ama e-posta gitmedi.")).toBeTruthy();
+    // "Yeniden gönder" sends it again; then the mail went, and the button goes.
+    await user.click(within(people).getByRole("button", { name: "Yeniden gönder" }));
+    expect(await within(people).findByText("Davet gönderildi.")).toBeTruthy();
+    expect(within(people).queryByRole("button", { name: "Yeniden gönder" })).toBeNull();
+  });
+
+  it("lists who is in and who is invited, with the seats left", async () => {
+    open(`/brains/${SLUG}/settings`, withList());
+    const people = await screen.findByRole("region", { name: "Kişiler" });
+    expect(await within(people).findByText("2 / 5 kişi")).toBeTruthy();
+    expect(within(people).getByText("Katıldı")).toBeTruthy();
+    expect(within(people).getByText("Davet edildi · 7 gün geçerli")).toBeTruthy();
+    expect(within(people).getByText("3 kişi daha davet edilebilir.")).toBeTruthy();
+  });
+
+  it("when every seat is taken, says so and shows no form", async () => {
+    open(`/brains/${SLUG}/settings`, replies(plain, { [LIST]: [200, { ...crew, seats: 2 }] }));
+    const people = await screen.findByRole("region", { name: "Kişiler" });
+    expect(
+      await within(people).findByText(
+        "Paketteki 2 kişilik yer dolu. Yeni biri için paketi büyütün.",
+      ),
+    ).toBeTruthy();
+    expect(within(people).queryByLabelText("E-posta")).toBeNull();
+  });
+
+  it("is not there for an engineer", async () => {
+    open(`/brains/${SLUG}/settings`, {
+      ...withList(),
+      "GET /api/me": [200, { ...sample.me, person: { ...sample.me.person, role: "engineer" } }],
+    });
+    await screen.findByRole("region", { name: "Kimlik" });
+    expect(screen.queryByRole("region", { name: "Kişiler" })).toBeNull();
+  });
+
+  it.each([
+    [
+      { error: "already_member" },
+      "Bu adres zaten bir Beynin kişisi. Bir adres yalnızca bir Beyne girer.",
+    ],
+    [
+      { error: "no_seat", seats: 5 },
+      "Paketteki 5 kişilik yer dolu. Yeni biri için paketi büyütün.",
+    ],
+  ])("a refusal %j is one plain line", async (body, said) => {
+    const { user } = open(`/brains/${SLUG}/settings`, withList({ [INVITE]: [409, body] }));
+    const people = await sendTo(user);
+    expect((await within(people).findByRole("alert")).textContent).toBe(said);
+  });
+
+  it("is not on a Brain that is not a company's", async () => {
+    open("/brains/ornek-sirket/settings", {
+      ...replies(),
+      "GET /api/brains/ornek-sirket/sections": [200, plain],
+    });
+    await screen.findByRole("region", { name: "Kimlik" });
+    expect(screen.queryByRole("region", { name: "Kişiler" })).toBeNull();
+  });
+});

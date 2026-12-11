@@ -136,6 +136,15 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   return <LiveContext.Provider value={useLive()}>{children}</LiveContext.Provider>;
 }
 
+/**
+ * C2.3: a customer's frame has no live feed (/live is the whole house, ours only): its places get no steps, and ask
+ * for none.
+ */
+const NO_STEPS: LiveState = { steps: [], failed: null };
+export function NoLiveProvider({ children }: { children: ReactNode }) {
+  return <LiveContext.Provider value={NO_STEPS}>{children}</LiveContext.Provider>;
+}
+
 /** What the feed has now: the steps (newest first) and why the last ask failed. */
 export function useLiveState(): LiveState {
   const state = useContext(LiveContext);

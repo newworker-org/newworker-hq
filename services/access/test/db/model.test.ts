@@ -1620,8 +1620,18 @@ describe("the beat", () => {
     });
     const first = await beatOf(taskId);
     expect(first).toMatchObject({ state: "working", target: "https://ornek.example.com/a" });
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    const later = await beatOf(taskId);
+    // A tick every 40 ms: wait for the row to be written again, not for a fixed 150 ms. On a loaded runner no tick
+    // had finished its write in 150 ms (CI, 11 Dec: the same millisecond twice). The ceiling is wide on purpose; it
+    // only matters when the beat is not written again at all, which is what this line proves.
+    let later = first;
+    for (
+      let waited = 0;
+      waited < 15_000 && (later?.at.getTime() ?? 0) <= (first?.at.getTime() ?? 0);
+      waited += 25
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      later = await beatOf(taskId);
+    }
     expect(later?.at.getTime()).toBeGreaterThan(first?.at.getTime() ?? 0);
     await beat.set({ state: "waiting", target: "https://ornek.example.com/b" });
     expect(await beatOf(taskId)).toMatchObject({
@@ -1632,7 +1642,7 @@ describe("the beat", () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(await beatOf(taskId)).toBeUndefined();
     expect(logs).toEqual([]);
-  });
+  }, 30_000);
 
   it("writes nothing after it stopped, also when told a new state then", async () => {
     const taskId = await newTask();

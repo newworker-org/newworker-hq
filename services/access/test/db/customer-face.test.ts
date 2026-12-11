@@ -25,7 +25,7 @@ import {
 } from "@hq/contracts";
 import { Hono, type MiddlewareHandler } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { VIEW_HEADER } from "../../src/auth/face.js";
+import { US_ID, VIEW_HEADER } from "../../src/auth/face.js";
 import type { SignedIn } from "../../src/auth/sign-in.js";
 import { createData } from "../../src/data/index.js";
 import { memberPool } from "../../src/data/tx.js";
@@ -358,8 +358,8 @@ beforeAll(async () => {
   });
   expect(put.status).toBe(200);
   const task = await one(
-    `insert into task (brain_id, worker, trigger, state) values ($1, $2, 'hand', 'done') returning id::text`,
-    [a.id, WORKER],
+    `insert into task (brain_id, worker, trigger, state, asked_by) values ($1, $2, 'hand', 'done', $3) returning id::text`,
+    [a.id, WORKER, founderId],
   );
   await asOwner(
     `insert into run_step (task_id, n, brain_id, worker, kind, verb, cost_usd)
@@ -458,6 +458,9 @@ describe("what they see is still there, in the contract's shapes", () => {
     const jobs = teamJobsReply.parse(await get(`/brains/${a.slug}/teams/${TEAM_KEY}/jobs`));
     expect(jobs.jobs.length).toBe(1);
     expect(jobs.jobs[0]?.cost_usd).toBeNull();
+    // C2.3: one of us who started it reads "newworker", never their name.
+    expect(jobs.jobs[0]?.started_by).toEqual({ id: US_ID, name: "newworker" });
+    expect(JSON.stringify(jobs)).not.toContain("Örnek Kurucu");
     const pack = packageReply.parse(await get(`/brains/${a.slug}/package`));
     expect(pack.package?.month_usd).toBeNull();
     expect(meReply.parse(await get("/me")).own_brain).toBeNull();
@@ -588,6 +591,19 @@ describe("what they see is still there, in the contract's shapes", () => {
       expect((await uye(path)).status, path).toBe(404);
       expect((await usAs("member")(path)).status, path).toBe(404);
     }
+  });
+});
+
+describe("the storage of their package (C2.3)", () => {
+  it("the storage of their package: sizes and a level word, no money", async () => {
+    const reply = await uye(`/brains/${a.slug}/storage`);
+    expect(reply.status).toBe(200);
+    expect(reply.text).not.toMatch(/usd|\$|share|spent|month/i);
+    expect(Object.keys(JSON.parse(reply.text)).sort()).toEqual([
+      "allowance_bytes",
+      "level",
+      "used_bytes",
+    ]);
   });
 });
 

@@ -30,10 +30,10 @@ export const W = {
   failed: "Şu an olmadı. Biraz sonra yeniden deneyin.",
   loading: "Açılıyor",
   brain: (name: string) => `${name} Beyni`,
-  welcome: "Hoş geldiniz. Bugün sayfanız hazırlanıyor; ilk adımlarınız burada görünecek.",
   owner: "Sahip",
   member: "Üye",
   signOut: "Çıkış",
+  invite: "Davet et",
 } as const;
 
 // How each number is read, by its last word: the vowel and the last sound pick the ending of "-den".

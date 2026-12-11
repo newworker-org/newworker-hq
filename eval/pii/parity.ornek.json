@@ -21841,6 +21841,726 @@
     "spans": []
   },
   {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value",
+    "text": "ref a0268599-1087-4c8a-b87b-6a762b887b27 tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+0009]",
+    "text": "ref\ta0268599-1087-4c8a-b87b-6a762b887b27\ttamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+000A]",
+    "text": "ref\na0268599-1087-4c8a-b87b-6a762b887b27\ntamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+000B]",
+    "text": "ref\u000ba0268599-1087-4c8a-b87b-6a762b887b27\u000btamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+000C]",
+    "text": "ref\fa0268599-1087-4c8a-b87b-6a762b887b27\ftamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+000D]",
+    "text": "ref\ra0268599-1087-4c8a-b87b-6a762b887b27\rtamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+001C]",
+    "text": "ref\u001ca0268599-1087-4c8a-b87b-6a762b887b27\u001ctamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+001D]",
+    "text": "ref\u001da0268599-1087-4c8a-b87b-6a762b887b27\u001dtamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+001E]",
+    "text": "ref\u001ea0268599-1087-4c8a-b87b-6a762b887b27\u001etamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+001F]",
+    "text": "ref\u001fa0268599-1087-4c8a-b87b-6a762b887b27\u001ftamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+0085]",
+    "text": "ref\u0085a0268599-1087-4c8a-b87b-6a762b887b27\u0085tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+00A0]",
+    "text": "ref\u00a0a0268599-1087-4c8a-b87b-6a762b887b27\u00a0tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+1680]",
+    "text": "ref\u1680a0268599-1087-4c8a-b87b-6a762b887b27\u1680tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+2000]",
+    "text": "ref\u2000a0268599-1087-4c8a-b87b-6a762b887b27\u2000tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+2001]",
+    "text": "ref\u2001a0268599-1087-4c8a-b87b-6a762b887b27\u2001tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+2002]",
+    "text": "ref\u2002a0268599-1087-4c8a-b87b-6a762b887b27\u2002tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+2003]",
+    "text": "ref\u2003a0268599-1087-4c8a-b87b-6a762b887b27\u2003tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+2004]",
+    "text": "ref\u2004a0268599-1087-4c8a-b87b-6a762b887b27\u2004tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+2005]",
+    "text": "ref\u2005a0268599-1087-4c8a-b87b-6a762b887b27\u2005tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+2006]",
+    "text": "ref\u2006a0268599-1087-4c8a-b87b-6a762b887b27\u2006tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+2007]",
+    "text": "ref\u2007a0268599-1087-4c8a-b87b-6a762b887b27\u2007tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+2008]",
+    "text": "ref\u2008a0268599-1087-4c8a-b87b-6a762b887b27\u2008tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+2009]",
+    "text": "ref\u2009a0268599-1087-4c8a-b87b-6a762b887b27\u2009tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+200A]",
+    "text": "ref\u200aa0268599-1087-4c8a-b87b-6a762b887b27\u200atamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+2028]",
+    "text": "ref\u2028a0268599-1087-4c8a-b87b-6a762b887b27\u2028tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+2029]",
+    "text": "ref\u2029a0268599-1087-4c8a-b87b-6a762b887b27\u2029tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+202F]",
+    "text": "ref\u202fa0268599-1087-4c8a-b87b-6a762b887b27\u202ftamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+205F]",
+    "text": "ref\u205fa0268599-1087-4c8a-b87b-6a762b887b27\u205ftamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+3000]",
+    "text": "ref\u3000a0268599-1087-4c8a-b87b-6a762b887b27\u3000tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+180E]",
+    "text": "ref\u180ea0268599-1087-4c8a-b87b-6a762b887b27\u180etamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+200B]",
+    "text": "ref\u200ba0268599-1087-4c8a-b87b-6a762b887b27\u200btamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+200C]",
+    "text": "ref\u200ca0268599-1087-4c8a-b87b-6a762b887b27\u200ctamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+200D]",
+    "text": "ref\u200da0268599-1087-4c8a-b87b-6a762b887b27\u200dtamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+2060]",
+    "text": "ref\u2060a0268599-1087-4c8a-b87b-6a762b887b27\u2060tamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+FEFF]",
+    "text": "ref\ufeffa0268599-1087-4c8a-b87b-6a762b887b27\ufefftamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a phone check is not a value [U+00AD]",
+    "text": "ref\u00ada0268599-1087-4c8a-b87b-6a762b887b27\u00adtamam.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value",
+    "text": "\u00d6rnek Ay\u015fe, kay\u0131t c9f92de0-7faa-43de-b87d-489196318274 a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+0009]",
+    "text": "\u00d6rnek\tAy\u015fe,\tkay\u0131t\tc9f92de0-7faa-43de-b87d-489196318274\ta\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+000A]",
+    "text": "\u00d6rnek\nAy\u015fe,\nkay\u0131t\nc9f92de0-7faa-43de-b87d-489196318274\na\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+000B]",
+    "text": "\u00d6rnek\u000bAy\u015fe,\u000bkay\u0131t\u000bc9f92de0-7faa-43de-b87d-489196318274\u000ba\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+000C]",
+    "text": "\u00d6rnek\fAy\u015fe,\fkay\u0131t\fc9f92de0-7faa-43de-b87d-489196318274\fa\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+000D]",
+    "text": "\u00d6rnek\rAy\u015fe,\rkay\u0131t\rc9f92de0-7faa-43de-b87d-489196318274\ra\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+001C]",
+    "text": "\u00d6rnek\u001cAy\u015fe,\u001ckay\u0131t\u001cc9f92de0-7faa-43de-b87d-489196318274\u001ca\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+001D]",
+    "text": "\u00d6rnek\u001dAy\u015fe,\u001dkay\u0131t\u001dc9f92de0-7faa-43de-b87d-489196318274\u001da\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+001E]",
+    "text": "\u00d6rnek\u001eAy\u015fe,\u001ekay\u0131t\u001ec9f92de0-7faa-43de-b87d-489196318274\u001ea\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+001F]",
+    "text": "\u00d6rnek\u001fAy\u015fe,\u001fkay\u0131t\u001fc9f92de0-7faa-43de-b87d-489196318274\u001fa\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+0085]",
+    "text": "\u00d6rnek\u0085Ay\u015fe,\u0085kay\u0131t\u0085c9f92de0-7faa-43de-b87d-489196318274\u0085a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+00A0]",
+    "text": "\u00d6rnek\u00a0Ay\u015fe,\u00a0kay\u0131t\u00a0c9f92de0-7faa-43de-b87d-489196318274\u00a0a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+1680]",
+    "text": "\u00d6rnek\u1680Ay\u015fe,\u1680kay\u0131t\u1680c9f92de0-7faa-43de-b87d-489196318274\u1680a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+2000]",
+    "text": "\u00d6rnek\u2000Ay\u015fe,\u2000kay\u0131t\u2000c9f92de0-7faa-43de-b87d-489196318274\u2000a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+2001]",
+    "text": "\u00d6rnek\u2001Ay\u015fe,\u2001kay\u0131t\u2001c9f92de0-7faa-43de-b87d-489196318274\u2001a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+2002]",
+    "text": "\u00d6rnek\u2002Ay\u015fe,\u2002kay\u0131t\u2002c9f92de0-7faa-43de-b87d-489196318274\u2002a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+2003]",
+    "text": "\u00d6rnek\u2003Ay\u015fe,\u2003kay\u0131t\u2003c9f92de0-7faa-43de-b87d-489196318274\u2003a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+2004]",
+    "text": "\u00d6rnek\u2004Ay\u015fe,\u2004kay\u0131t\u2004c9f92de0-7faa-43de-b87d-489196318274\u2004a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+2005]",
+    "text": "\u00d6rnek\u2005Ay\u015fe,\u2005kay\u0131t\u2005c9f92de0-7faa-43de-b87d-489196318274\u2005a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+2006]",
+    "text": "\u00d6rnek\u2006Ay\u015fe,\u2006kay\u0131t\u2006c9f92de0-7faa-43de-b87d-489196318274\u2006a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+2007]",
+    "text": "\u00d6rnek\u2007Ay\u015fe,\u2007kay\u0131t\u2007c9f92de0-7faa-43de-b87d-489196318274\u2007a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+2008]",
+    "text": "\u00d6rnek\u2008Ay\u015fe,\u2008kay\u0131t\u2008c9f92de0-7faa-43de-b87d-489196318274\u2008a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+2009]",
+    "text": "\u00d6rnek\u2009Ay\u015fe,\u2009kay\u0131t\u2009c9f92de0-7faa-43de-b87d-489196318274\u2009a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+200A]",
+    "text": "\u00d6rnek\u200aAy\u015fe,\u200akay\u0131t\u200ac9f92de0-7faa-43de-b87d-489196318274\u200aa\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+2028]",
+    "text": "\u00d6rnek\u2028Ay\u015fe,\u2028kay\u0131t\u2028c9f92de0-7faa-43de-b87d-489196318274\u2028a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+2029]",
+    "text": "\u00d6rnek\u2029Ay\u015fe,\u2029kay\u0131t\u2029c9f92de0-7faa-43de-b87d-489196318274\u2029a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+202F]",
+    "text": "\u00d6rnek\u202fAy\u015fe,\u202fkay\u0131t\u202fc9f92de0-7faa-43de-b87d-489196318274\u202fa\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+205F]",
+    "text": "\u00d6rnek\u205fAy\u015fe,\u205fkay\u0131t\u205fc9f92de0-7faa-43de-b87d-489196318274\u205fa\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+3000]",
+    "text": "\u00d6rnek\u3000Ay\u015fe,\u3000kay\u0131t\u3000c9f92de0-7faa-43de-b87d-489196318274\u3000a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+180E]",
+    "text": "\u00d6rnek\u180eAy\u015fe,\u180ekay\u0131t\u180ec9f92de0-7faa-43de-b87d-489196318274\u180ea\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+200B]",
+    "text": "\u00d6rnek\u200bAy\u015fe,\u200bkay\u0131t\u200bc9f92de0-7faa-43de-b87d-489196318274\u200ba\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+200C]",
+    "text": "\u00d6rnek\u200cAy\u015fe,\u200ckay\u0131t\u200cc9f92de0-7faa-43de-b87d-489196318274\u200ca\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+200D]",
+    "text": "\u00d6rnek\u200dAy\u015fe,\u200dkay\u0131t\u200dc9f92de0-7faa-43de-b87d-489196318274\u200da\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+2060]",
+    "text": "\u00d6rnek\u2060Ay\u015fe,\u2060kay\u0131t\u2060c9f92de0-7faa-43de-b87d-489196318274\u2060a\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+FEFF]",
+    "text": "\u00d6rnek\ufeffAy\u015fe,\ufeffkay\u0131t\ufeffc9f92de0-7faa-43de-b87d-489196318274\ufeffa\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a T.C. check is not a value [U+00AD]",
+    "text": "\u00d6rnek\u00adAy\u015fe,\u00adkay\u0131t\u00adc9f92de0-7faa-43de-b87d-489196318274\u00ada\u00e7\u0131k.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value",
+    "text": "\u00d6rnek: i\u015f 4ac611ec-b5c8-4944-9122-85231ff83408 bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+0009]",
+    "text": "\u00d6rnek:\ti\u015f\t4ac611ec-b5c8-4944-9122-85231ff83408\tbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+000A]",
+    "text": "\u00d6rnek:\ni\u015f\n4ac611ec-b5c8-4944-9122-85231ff83408\nbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+000B]",
+    "text": "\u00d6rnek:\u000bi\u015f\u000b4ac611ec-b5c8-4944-9122-85231ff83408\u000bbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+000C]",
+    "text": "\u00d6rnek:\fi\u015f\f4ac611ec-b5c8-4944-9122-85231ff83408\fbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+000D]",
+    "text": "\u00d6rnek:\ri\u015f\r4ac611ec-b5c8-4944-9122-85231ff83408\rbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+001C]",
+    "text": "\u00d6rnek:\u001ci\u015f\u001c4ac611ec-b5c8-4944-9122-85231ff83408\u001cbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+001D]",
+    "text": "\u00d6rnek:\u001di\u015f\u001d4ac611ec-b5c8-4944-9122-85231ff83408\u001dbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+001E]",
+    "text": "\u00d6rnek:\u001ei\u015f\u001e4ac611ec-b5c8-4944-9122-85231ff83408\u001ebitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+001F]",
+    "text": "\u00d6rnek:\u001fi\u015f\u001f4ac611ec-b5c8-4944-9122-85231ff83408\u001fbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+0085]",
+    "text": "\u00d6rnek:\u0085i\u015f\u00854ac611ec-b5c8-4944-9122-85231ff83408\u0085bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+00A0]",
+    "text": "\u00d6rnek:\u00a0i\u015f\u00a04ac611ec-b5c8-4944-9122-85231ff83408\u00a0bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+1680]",
+    "text": "\u00d6rnek:\u1680i\u015f\u16804ac611ec-b5c8-4944-9122-85231ff83408\u1680bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+2000]",
+    "text": "\u00d6rnek:\u2000i\u015f\u20004ac611ec-b5c8-4944-9122-85231ff83408\u2000bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+2001]",
+    "text": "\u00d6rnek:\u2001i\u015f\u20014ac611ec-b5c8-4944-9122-85231ff83408\u2001bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+2002]",
+    "text": "\u00d6rnek:\u2002i\u015f\u20024ac611ec-b5c8-4944-9122-85231ff83408\u2002bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+2003]",
+    "text": "\u00d6rnek:\u2003i\u015f\u20034ac611ec-b5c8-4944-9122-85231ff83408\u2003bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+2004]",
+    "text": "\u00d6rnek:\u2004i\u015f\u20044ac611ec-b5c8-4944-9122-85231ff83408\u2004bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+2005]",
+    "text": "\u00d6rnek:\u2005i\u015f\u20054ac611ec-b5c8-4944-9122-85231ff83408\u2005bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+2006]",
+    "text": "\u00d6rnek:\u2006i\u015f\u20064ac611ec-b5c8-4944-9122-85231ff83408\u2006bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+2007]",
+    "text": "\u00d6rnek:\u2007i\u015f\u20074ac611ec-b5c8-4944-9122-85231ff83408\u2007bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+2008]",
+    "text": "\u00d6rnek:\u2008i\u015f\u20084ac611ec-b5c8-4944-9122-85231ff83408\u2008bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+2009]",
+    "text": "\u00d6rnek:\u2009i\u015f\u20094ac611ec-b5c8-4944-9122-85231ff83408\u2009bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+200A]",
+    "text": "\u00d6rnek:\u200ai\u015f\u200a4ac611ec-b5c8-4944-9122-85231ff83408\u200abitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+2028]",
+    "text": "\u00d6rnek:\u2028i\u015f\u20284ac611ec-b5c8-4944-9122-85231ff83408\u2028bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+2029]",
+    "text": "\u00d6rnek:\u2029i\u015f\u20294ac611ec-b5c8-4944-9122-85231ff83408\u2029bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+202F]",
+    "text": "\u00d6rnek:\u202fi\u015f\u202f4ac611ec-b5c8-4944-9122-85231ff83408\u202fbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+205F]",
+    "text": "\u00d6rnek:\u205fi\u015f\u205f4ac611ec-b5c8-4944-9122-85231ff83408\u205fbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+3000]",
+    "text": "\u00d6rnek:\u3000i\u015f\u30004ac611ec-b5c8-4944-9122-85231ff83408\u3000bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+180E]",
+    "text": "\u00d6rnek:\u180ei\u015f\u180e4ac611ec-b5c8-4944-9122-85231ff83408\u180ebitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+200B]",
+    "text": "\u00d6rnek:\u200bi\u015f\u200b4ac611ec-b5c8-4944-9122-85231ff83408\u200bbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+200C]",
+    "text": "\u00d6rnek:\u200ci\u015f\u200c4ac611ec-b5c8-4944-9122-85231ff83408\u200cbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+200D]",
+    "text": "\u00d6rnek:\u200di\u015f\u200d4ac611ec-b5c8-4944-9122-85231ff83408\u200dbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+2060]",
+    "text": "\u00d6rnek:\u2060i\u015f\u20604ac611ec-b5c8-4944-9122-85231ff83408\u2060bitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+FEFF]",
+    "text": "\u00d6rnek:\ufeffi\u015f\ufeff4ac611ec-b5c8-4944-9122-85231ff83408\ufeffbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a UUID whose groups pass a card check is not a value [U+00AD]",
+    "text": "\u00d6rnek:\u00adi\u015f\u00ad4ac611ec-b5c8-4944-9122-85231ff83408\u00adbitti.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found",
+    "text": "i\u015f 4ac611ec-b5c8-4944-9122-85231ff83408 kart 4111 1111 1111 1111 sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+0009]",
+    "text": "i\u015f\t4ac611ec-b5c8-4944-9122-85231ff83408\tkart\t4111\t1111\t1111\t1111\tsonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+000A]",
+    "text": "i\u015f\n4ac611ec-b5c8-4944-9122-85231ff83408\nkart\n4111\n1111\n1111\n1111\nsonu.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+000B]",
+    "text": "i\u015f\u000b4ac611ec-b5c8-4944-9122-85231ff83408\u000bkart\u000b4111\u000b1111\u000b1111\u000b1111\u000bsonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+000C]",
+    "text": "i\u015f\f4ac611ec-b5c8-4944-9122-85231ff83408\fkart\f4111\f1111\f1111\f1111\fsonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+000D]",
+    "text": "i\u015f\r4ac611ec-b5c8-4944-9122-85231ff83408\rkart\r4111\r1111\r1111\r1111\rsonu.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+001C]",
+    "text": "i\u015f\u001c4ac611ec-b5c8-4944-9122-85231ff83408\u001ckart\u001c4111\u001c1111\u001c1111\u001c1111\u001csonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+001D]",
+    "text": "i\u015f\u001d4ac611ec-b5c8-4944-9122-85231ff83408\u001dkart\u001d4111\u001d1111\u001d1111\u001d1111\u001dsonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+001E]",
+    "text": "i\u015f\u001e4ac611ec-b5c8-4944-9122-85231ff83408\u001ekart\u001e4111\u001e1111\u001e1111\u001e1111\u001esonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+001F]",
+    "text": "i\u015f\u001f4ac611ec-b5c8-4944-9122-85231ff83408\u001fkart\u001f4111\u001f1111\u001f1111\u001f1111\u001fsonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+0085]",
+    "text": "i\u015f\u00854ac611ec-b5c8-4944-9122-85231ff83408\u0085kart\u00854111\u00851111\u00851111\u00851111\u0085sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+00A0]",
+    "text": "i\u015f\u00a04ac611ec-b5c8-4944-9122-85231ff83408\u00a0kart\u00a04111\u00a01111\u00a01111\u00a01111\u00a0sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+1680]",
+    "text": "i\u015f\u16804ac611ec-b5c8-4944-9122-85231ff83408\u1680kart\u16804111\u16801111\u16801111\u16801111\u1680sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+2000]",
+    "text": "i\u015f\u20004ac611ec-b5c8-4944-9122-85231ff83408\u2000kart\u20004111\u20001111\u20001111\u20001111\u2000sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+2001]",
+    "text": "i\u015f\u20014ac611ec-b5c8-4944-9122-85231ff83408\u2001kart\u20014111\u20011111\u20011111\u20011111\u2001sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+2002]",
+    "text": "i\u015f\u20024ac611ec-b5c8-4944-9122-85231ff83408\u2002kart\u20024111\u20021111\u20021111\u20021111\u2002sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+2003]",
+    "text": "i\u015f\u20034ac611ec-b5c8-4944-9122-85231ff83408\u2003kart\u20034111\u20031111\u20031111\u20031111\u2003sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+2004]",
+    "text": "i\u015f\u20044ac611ec-b5c8-4944-9122-85231ff83408\u2004kart\u20044111\u20041111\u20041111\u20041111\u2004sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+2005]",
+    "text": "i\u015f\u20054ac611ec-b5c8-4944-9122-85231ff83408\u2005kart\u20054111\u20051111\u20051111\u20051111\u2005sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+2006]",
+    "text": "i\u015f\u20064ac611ec-b5c8-4944-9122-85231ff83408\u2006kart\u20064111\u20061111\u20061111\u20061111\u2006sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+2007]",
+    "text": "i\u015f\u20074ac611ec-b5c8-4944-9122-85231ff83408\u2007kart\u20074111\u20071111\u20071111\u20071111\u2007sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+2008]",
+    "text": "i\u015f\u20084ac611ec-b5c8-4944-9122-85231ff83408\u2008kart\u20084111\u20081111\u20081111\u20081111\u2008sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+2009]",
+    "text": "i\u015f\u20094ac611ec-b5c8-4944-9122-85231ff83408\u2009kart\u20094111\u20091111\u20091111\u20091111\u2009sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+200A]",
+    "text": "i\u015f\u200a4ac611ec-b5c8-4944-9122-85231ff83408\u200akart\u200a4111\u200a1111\u200a1111\u200a1111\u200asonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+2028]",
+    "text": "i\u015f\u20284ac611ec-b5c8-4944-9122-85231ff83408\u2028kart\u20284111\u20281111\u20281111\u20281111\u2028sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+2029]",
+    "text": "i\u015f\u20294ac611ec-b5c8-4944-9122-85231ff83408\u2029kart\u20294111\u20291111\u20291111\u20291111\u2029sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+202F]",
+    "text": "i\u015f\u202f4ac611ec-b5c8-4944-9122-85231ff83408\u202fkart\u202f4111\u202f1111\u202f1111\u202f1111\u202fsonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+205F]",
+    "text": "i\u015f\u205f4ac611ec-b5c8-4944-9122-85231ff83408\u205fkart\u205f4111\u205f1111\u205f1111\u205f1111\u205fsonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+3000]",
+    "text": "i\u015f\u30004ac611ec-b5c8-4944-9122-85231ff83408\u3000kart\u30004111\u30001111\u30001111\u30001111\u3000sonu.",
+    "spans": [{ "kind": "card", "start": 45, "end": 64 }]
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+180E]",
+    "text": "i\u015f\u180e4ac611ec-b5c8-4944-9122-85231ff83408\u180ekart\u180e4111\u180e1111\u180e1111\u180e1111\u180esonu.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+200B]",
+    "text": "i\u015f\u200b4ac611ec-b5c8-4944-9122-85231ff83408\u200bkart\u200b4111\u200b1111\u200b1111\u200b1111\u200bsonu.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+200C]",
+    "text": "i\u015f\u200c4ac611ec-b5c8-4944-9122-85231ff83408\u200ckart\u200c4111\u200c1111\u200c1111\u200c1111\u200csonu.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+200D]",
+    "text": "i\u015f\u200d4ac611ec-b5c8-4944-9122-85231ff83408\u200dkart\u200d4111\u200d1111\u200d1111\u200d1111\u200dsonu.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+2060]",
+    "text": "i\u015f\u20604ac611ec-b5c8-4944-9122-85231ff83408\u2060kart\u20604111\u20601111\u20601111\u20601111\u2060sonu.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+FEFF]",
+    "text": "i\u015f\ufeff4ac611ec-b5c8-4944-9122-85231ff83408\ufeffkart\ufeff4111\ufeff1111\ufeff1111\ufeff1111\ufeffsonu.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek id: a real card beside a UUID is still found [U+00AD]",
+    "text": "i\u015f\u00ad4ac611ec-b5c8-4944-9122-85231ff83408\u00adkart\u00ad4111\u00ad1111\u00ad1111\u00ad1111\u00adsonu.",
+    "spans": []
+  },
+  {
     "note": "IBAN wrapped [U+000A]",
     "text": "Hesap TR14 0000 0001 2345\n6789 0123 45 \u00d6rnek Ali.",
     "spans": [{ "kind": "iban", "start": 6, "end": 38 }]
@@ -22439,6 +23159,11 @@
     "spans": [{ "kind": "card", "start": 7, "end": 23 }, { "kind": "card", "start": 23, "end": 39 }]
   },
   {
+    "note": "touching pair: card 15 then card 1",
+    "text": "\u00d6rnek: 4111 1111 1111 11114111111111111111 son.",
+    "spans": [{ "kind": "card", "start": 7, "end": 26 }, { "kind": "card", "start": 26, "end": 42 }]
+  },
+  {
     "note": "touching pair: card 1 then card 2",
     "text": "\u00d6rnek: 41111111111111115500 0055 5555 5559 son.",
     "spans": [{ "kind": "card", "start": 7, "end": 23 }, { "kind": "card", "start": 23, "end": 42 }]
@@ -22502,6 +23227,11 @@
     "note": "touching pair: card 1 then card 14",
     "text": "\u00d6rnek: 41111111111111114111111111111111 son.",
     "spans": [{ "kind": "card", "start": 7, "end": 23 }, { "kind": "card", "start": 23, "end": 39 }]
+  },
+  {
+    "note": "touching pair: card 1 then card 15",
+    "text": "\u00d6rnek: 41111111111111114111 1111 1111 1111 son.",
+    "spans": [{ "kind": "card", "start": 7, "end": 23 }, { "kind": "card", "start": 23, "end": 42 }]
   },
   {
     "note": "touching pair: card 1 then email 1",
@@ -22613,6 +23343,14 @@
     "spans": [
       { "kind": "card", "start": 7, "end": 23 },
       { "kind": "email", "start": 23, "end": 45 }
+    ]
+  },
+  {
+    "note": "touching pair: card 15 then email 1",
+    "text": "\u00d6rnek: 4111 1111 1111 1111ali.veli@ornek.example son.",
+    "spans": [
+      { "kind": "card", "start": 7, "end": 26 },
+      { "kind": "email", "start": 26, "end": 48 }
     ]
   },
   {
@@ -22732,6 +23470,11 @@
     "note": "touching pair: card 14 then iban 1",
     "text": "\u00d6rnek: 4111111111111111TR140000000123456789012345 son.",
     "spans": [{ "kind": "card", "start": 7, "end": 23 }, { "kind": "iban", "start": 23, "end": 49 }]
+  },
+  {
+    "note": "touching pair: card 15 then iban 1",
+    "text": "\u00d6rnek: 4111 1111 1111 1111TR140000000123456789012345 son.",
+    "spans": [{ "kind": "card", "start": 7, "end": 26 }, { "kind": "iban", "start": 26, "end": 52 }]
   },
   {
     "note": "touching pair: card 1 then iban 2",
@@ -22908,6 +23651,14 @@
     "spans": [
       { "kind": "card", "start": 7, "end": 23 },
       { "kind": "phone", "start": 23, "end": 37 }
+    ]
+  },
+  {
+    "note": "touching pair: card 15 then phone 1",
+    "text": "\u00d6rnek: 4111 1111 1111 11110528 123 45 67 son.",
+    "spans": [
+      { "kind": "card", "start": 7, "end": 26 },
+      { "kind": "phone", "start": 26, "end": 40 }
     ]
   },
   {
@@ -23239,6 +23990,14 @@
     ]
   },
   {
+    "note": "touching pair: card 15 then plate 1",
+    "text": "\u00d6rnek: 4111 1111 1111 111134 QX1234 son.",
+    "spans": [
+      { "kind": "card", "start": 7, "end": 26 },
+      { "kind": "plate", "start": 26, "end": 35 }
+    ]
+  },
+  {
     "note": "touching pair: card 1 then plate 2",
     "text": "\u00d6rnek: 411111111111111134 QX 1234 son.",
     "spans": [
@@ -23396,6 +24155,14 @@
     "spans": [
       { "kind": "card", "start": 7, "end": 23 },
       { "kind": "tc_kimlik", "start": 23, "end": 34 }
+    ]
+  },
+  {
+    "note": "touching pair: card 15 then tc_kimlik 1",
+    "text": "\u00d6rnek: 4111 1111 1111 111110000000146 son.",
+    "spans": [
+      { "kind": "card", "start": 7, "end": 26 },
+      { "kind": "tc_kimlik", "start": 26, "end": 37 }
     ]
   },
   {
@@ -23620,6 +24387,14 @@
     "spans": [
       { "kind": "email", "start": 7, "end": 29 },
       { "kind": "card", "start": 29, "end": 45 }
+    ]
+  },
+  {
+    "note": "touching pair: email 1 then card 15",
+    "text": "\u00d6rnek: ali.veli@ornek.example4111 1111 1111 1111 son.",
+    "spans": [
+      { "kind": "email", "start": 7, "end": 29 },
+      { "kind": "card", "start": 29, "end": 48 }
     ]
   },
   {
@@ -24516,6 +25291,11 @@
     "note": "touching pair: iban 1 then card 14",
     "text": "\u00d6rnek: TR1400000001234567890123454111111111111111 son.",
     "spans": [{ "kind": "iban", "start": 7, "end": 33 }, { "kind": "card", "start": 33, "end": 49 }]
+  },
+  {
+    "note": "touching pair: iban 1 then card 15",
+    "text": "\u00d6rnek: TR1400000001234567890123454111 1111 1111 1111 son.",
+    "spans": [{ "kind": "iban", "start": 7, "end": 33 }, { "kind": "card", "start": 33, "end": 52 }]
   },
   {
     "note": "touching pair: iban 1 then email 1",
@@ -25802,6 +26582,14 @@
     "spans": [
       { "kind": "phone", "start": 7, "end": 21 },
       { "kind": "card", "start": 21, "end": 37 }
+    ]
+  },
+  {
+    "note": "touching pair: phone 1 then card 15",
+    "text": "\u00d6rnek: 0528 123 45 674111 1111 1111 1111 son.",
+    "spans": [
+      { "kind": "phone", "start": 7, "end": 21 },
+      { "kind": "card", "start": 21, "end": 40 }
     ]
   },
   {
@@ -27565,6 +28353,14 @@
     ]
   },
   {
+    "note": "touching pair: plate 1 then card 15",
+    "text": "\u00d6rnek: 34 QX12344111 1111 1111 1111 son.",
+    "spans": [
+      { "kind": "plate", "start": 7, "end": 16 },
+      { "kind": "card", "start": 16, "end": 35 }
+    ]
+  },
+  {
     "note": "touching pair: plate 1 then email 1",
     "text": "\u00d6rnek: 34 QX1234ali.veli@ornek.example son.",
     "spans": [
@@ -28498,6 +29294,14 @@
     "spans": [
       { "kind": "tc_kimlik", "start": 7, "end": 18 },
       { "kind": "card", "start": 18, "end": 34 }
+    ]
+  },
+  {
+    "note": "touching pair: tc_kimlik 1 then card 15",
+    "text": "\u00d6rnek: 100000001464111 1111 1111 1111 son.",
+    "spans": [
+      { "kind": "tc_kimlik", "start": 7, "end": 18 },
+      { "kind": "card", "start": 18, "end": 37 }
     ]
   },
   {

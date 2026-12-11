@@ -841,7 +841,14 @@ describe("a checked identifier never leaves unmasked (T13)", () => {
     }
     expect(text).toContain("•••");
     expect(text).toContain("Örnek Birim •••");
-    expect(findIdentifiers(text, Number.POSITIVE_INFINITY)).toEqual([]);
+    // The page's ids are random, and 13 or more of their digits in groups split by dashes can pass the card check
+    // (a Luhn sum): CI found one at offset 1184, 11 Dec. An id is no identifier of a person, so the ids are taken out
+    // before the scan, and every other string is scanned as before.
+    const withoutIds = text.replace(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+      "id",
+    );
+    expect(findIdentifiers(withoutIds, Number.POSITIVE_INFINITY)).toEqual([]);
     const body = prospectPage.parse(r.json);
     expect(body.card?.groups[0]?.fields[0]?.value).toBe("IBAN: •••");
     // the log says how many strings were masked, as a number, and shows no text

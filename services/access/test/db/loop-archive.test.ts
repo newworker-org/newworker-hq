@@ -273,7 +273,11 @@ describe("an archived Brain in the loop (T6)", () => {
         `T6 scale: takeTask over 110,000 due tasks of 120 Brains, wall median ${take.toFixed(1)} ms; its statement ${before.toFixed(2)} ms without the archive condition (main), ${after.toFixed(2)} ms with it`,
       );
       expect(after).toBeLessThan(20);
-      expect(take).toBeLessThan(200);
+      // The wall time of a whole take is mostly its transaction (see above), and the statement's own time is held just
+      // before. The wall median is 13 ms on a quiet runner and was 538 ms once in CI (11 Dec, the statement 0.47 ms on
+      // that same run): so this is a net with a wide margin, 150 times the quiet value, against a take that goes wrong
+      // by a whole order, not a measure.
+      expect(take).toBeLessThan(2_000);
 
       const calls = { n: 0 };
       const counted: Work[] = [];

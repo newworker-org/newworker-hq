@@ -134,9 +134,10 @@ describe("PUT and DELETE /api/brains/:slug/rules/:key: the Brain's own rules (00
     expect(hour?.text).toContain("03:00");
     expect(hour?.own?.house).toContain("02:00");
 
-    // The customer's read shows the same own lines, still with no money.
+    // The customer's read (C2.3, lead's ruling): rules not applied yet are left out, and every own rule is one of
+    // them today, so the customer sees none of the three; still no money.
     const theirs = await founder.call(`/api/brains/${b.slug}/rules?gorunum=onlar`);
-    expect(own(theirs.json).length).toBe(3);
+    expect(own(theirs.json).length).toBe(0);
     expect(JSON.stringify(theirs.json)).not.toMatch(/\$|usd|dolar/i);
 
     const back = await engineer.call(`/api/brains/${b.slug}/rules/upkeep.night_hour`, {

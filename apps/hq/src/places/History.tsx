@@ -9,6 +9,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { api, type HistoryView, historySearch } from "../api/client.js";
 import { meQuery, useAsked } from "../api/queries.js";
+import { useView } from "../frame/View.js";
 import { costWord, hhmm } from "../shell/stepLine.js";
 import { Page } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
@@ -242,6 +243,8 @@ export function History({ slug }: { slug: string | null }) {
   const view = viewOf(search);
   const role = useQuery(meQuery).data?.person.role;
   const money = role !== undefined && MONEY_ROLES.includes(role);
+  const [seenAs] = useView(slug);
+  const theirs = role === "customer" || seenAs === "their";
   const page = view.page ?? 1;
   const asked = useAsked({
     queryKey: ["history", slug, historySearch(view)],
@@ -366,7 +369,8 @@ export function History({ slug }: { slug: string | null }) {
             label="Sonraki sayfa"
             onPress={() => to < total && set({ sayfa: page + 1 })}
           />
-          <Button size="S" label="Dışa aktar" href={exportHref} />
+          {/* No CSV for a customer (routes/history.ts), nor while we look as one: the control is not drawn. */}
+          {!theirs && <Button size="S" label="Dışa aktar" href={exportHref} />}
         </>
       )}
     </div>

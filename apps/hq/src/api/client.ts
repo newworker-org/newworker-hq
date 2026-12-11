@@ -12,6 +12,7 @@ import {
   batchesReply,
   batchRead,
   batchReply,
+  brainPeopleReply,
   brainReply,
   type brainSectionBody,
   brainSectionReply,
@@ -45,6 +46,7 @@ import {
   historyReply,
   historyStepsReply,
   identityReply,
+  inviteReply,
   jobEndReply,
   jobNoteReply,
   jobReply,
@@ -130,6 +132,11 @@ export class ApiFailure extends Error {
     readonly status: number | null,
     /** On 409 parts_missing: the parts the Brain has not taken (at most 100 listed). */
     readonly missing?: number[],
+    /**
+     * C2.3: the refusal's own word when the contract's list does not name it yet (the invitation's 409s:
+     * already_member, not_a_customer, brain_closed, already_invited, no_seat), and the seats of no_seat.
+     */
+    readonly said?: { error: string; seats?: number },
   ) {
     super(code);
     this.name = "ApiFailure";
@@ -153,6 +160,17 @@ export const UPLOAD_TIME_LIMIT_MS = 120_000;
  * (services/access/src/auth/face.ts): a read it would not get, and every write, is refused as theirs would be.
  */
 let viewAs: string | null = null;
+
+/**
+ * Where the calls go: "/api" for the HQ, "/api/c" on the customer's own page (door/main.tsx, task C2.3). The customer's
+ * door serves the same reads under its own path, on their own session; the service answers them as their role.
+ */
+let root = "/api";
+
+/** Set once, by the page that starts the app. */
+export function setApiRoot(next: "/api" | "/api/c"): void {
+  root = next;
+}
 
 /** Set by the Biz / Onlar switch (frame/View.tsx). */
 export function setViewAs(slug: string | null): void {
@@ -217,7 +235,7 @@ export async function ask<T>(
   stop?.addEventListener("abort", () => limit.abort(), { once: true });
   const timer = setTimeout(() => limit.abort(), send?.limitMs ?? TIME_LIMIT_MS);
   try {
-    reply = await fetch(`/api${path}`, {
+    reply = await fetch(`${root}${path}`, {
       method: send?.method ?? "GET",
       credentials: "same-origin",
       // A redirect is Cloudflare sending the page to its sign-in. It is never followed.
@@ -248,10 +266,17 @@ export async function ask<T>(
   if (!reply.ok) {
     const refusal = apiError.safeParse(data);
     const gaps = reply.status === 409 ? partsMissing.safeParse(data) : null;
+    const word = (data ?? {}) as { error?: unknown; seats?: unknown };
     throw new ApiFailure(
       refusal.success ? refusal.data.error : "no_answer",
       reply.status,
       gaps?.success ? gaps.data.missing : undefined,
+      typeof word.error === "string"
+        ? {
+            error: word.error,
+            ...(typeof word.seats === "number" ? { seats: word.seats } : {}),
+          }
+        : undefined,
     );
   }
   const parsed = shape.safeParse(data);
@@ -280,6 +305,21 @@ const brainSlugOf = (slug: string): string => {
 
 export const api = {
   me: () => ask(meReply, "/me"),
+  // C2.3: a founder invites a customer's person to a company Brain, as Sahip or Üye (routes/invitations.ts).
+  invite: (slug: string, body: { email: string; role: "owner" | "member" }) => {
+    brainSlug(slug);
+    return ask(inviteReply, `/brains/${slug}/invitations`, { method: "POST", body });
+  },
+  // C2.3: a Brain's people and open invitations, and its seats (founders only).
+  people: (slug: string) => {
+    brainSlug(slug);
+    return ask(brainPeopleReply, `/brains/${slug}/people`);
+  },
+  // C2.3: an invitation whose mail did not go, sent again (a new token; the old one is revoked).
+  inviteAgain: (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(inviteReply, `/brains/${slug}/invitations/${anId(id)}/again`, { method: "POST" });
+  },
   signOut: () => ask(signOutReply, "/sign-out", { method: "POST" }),
   brains: () => ask(brainsReply, "/brains"),
   // A slug without the contract's shape names no Brain. It is never put in an address.

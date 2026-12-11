@@ -4,18 +4,26 @@
 //
 // The mail holds the company, who invited, the link and its 7 days: nothing of the Brain (mail/invitation.ts).
 
-import { INVITATION_DAYS, inviteBody, inviteReply, slug as slugShape } from "@hq/contracts";
+import {
+  brainPeopleReply,
+  INVITATION_DAYS,
+  inviteBody,
+  inviteReply,
+  slug as slugShape,
+} from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { z } from "zod";
 import { mayMake } from "../auth/roles.js";
 import type { SignedIn } from "../auth/sign-in.js";
-import type { InviteRefusal } from "../data/door.js";
+import { type BrainPerson, InviteAgainRefused, type InviteRefusal } from "../data/door.js";
 import type { Data } from "../data/index.js";
 import { normalEmail } from "../email.js";
 import { invitationMail } from "../mail/index.js";
 import type { Platform } from "../platform/types.js";
 
 const BODY_LIMIT_BYTES = 2 * 1024;
+const idShape = z.guid();
 
 /** The address an invitation's link opens: /c/davet/<token> on this service's own origin. */
 export function invitationLink(c: Context, token: string): string {
@@ -71,6 +79,20 @@ export function invitationRefusal(c: Context, cause: unknown): Response | null {
   return null;
 }
 
+/**
+ * C2.3: every seat of the package is taken (data/door.ts, seatsLeft). Told to a founder and to the Sahip alike: it does
+ * not depend on the address. `seats` is the package's number, which the Sahip sees on their own package.
+ */
+export const noSeat = (c: Context, seats: number) => c.json({ error: "no_seat", seats }, 409);
+
+/** A Brain's people, as the reply writes them. */
+export function peopleOut(found: { seats: number | null; people: BrainPerson[] }) {
+  return {
+    seats: found.seats,
+    people: found.people.map((p) => ({ ...p, expires_at: p.expires_at?.toISOString() ?? null })),
+  };
+}
+
 export const REFUSAL_STATUS: Record<InviteRefusal, 409> = {
   already_member: 409,
   not_a_customer: 409,
@@ -114,29 +136,85 @@ export function invitationRoutes(platform: Platform, data: Data) {
         throw cause;
       }
       if (made === null) return c.json({ error: "not_found" }, 404);
+      if ("full" in made) return noSeat(c, made.seats);
       if ("refused" in made) return c.json({ error: made.refused }, REFUSAL_STATUS[made.refused]);
 
-      const company = (await data.brainName(slug)) ?? slug;
-      const mail = await sendInvitation(platform, {
-        to: email,
-        company,
-        inviter: person.name || person.email,
-        link: invitationLink(c, token),
-      });
-      return c.json(
-        inviteReply.parse({
-          invitation: {
-            id: made.id,
-            email,
-            role: body.data.role,
-            expires_at: made.expires_at.toISOString(),
-          },
-          mail,
-        }),
-        201,
+      return sent(
+        c,
+        slug,
+        { id: made.id, email, role: body.data.role, expires_at: made.expires_at },
+        token,
       );
     },
   );
+
+  /** Sends the mail of a founder's invitation and answers with it: 201 inviteReply. */
+  async function sent(
+    c: Context<SignedIn>,
+    slug: string,
+    made: { id: string; email: string; role: string; expires_at: Date },
+    token: string,
+  ) {
+    const person = c.get("person");
+    const company = (await data.brainName(slug)) ?? slug;
+    const mail = await sendInvitation(platform, {
+      to: made.email,
+      company,
+      inviter: person.name || person.email,
+      link: invitationLink(c, token),
+    });
+    return c.json(
+      inviteReply.parse({
+        invitation: { ...made, expires_at: made.expires_at.toISOString() },
+        mail,
+      }),
+      201,
+    );
+  }
+
+  // C2.3: the mail of an open invitation did not go: "Yeniden gönder" revokes it and sends a new one (a new token), with
+  // the same address and role. Seats as for any invitation (the old one's seat is free first).
+  api.post("/brains/:slug/invitations/:id/again", async (c) => {
+    const person = c.get("person");
+    if (!mayMake(person.role, "invite")) return c.json({ error: "not_allowed" }, 403);
+    const slug = c.req.param("slug");
+    const invitationId = c.req.param("id");
+    if (!slugShape.safeParse(slug).success || !idShape.safeParse(invitationId).success)
+      return c.json({ error: "not_found" }, 404);
+    const token = platform.crypto.randomToken();
+    let made: Awaited<ReturnType<Data["inviteAgain"]>>;
+    try {
+      made = await data.inviteAgain(slug, invitationId, {
+        tokenSha256: await platform.crypto.sha256Hex(token),
+        invitedBy: person.id,
+        sessionId: c.get("session"),
+        now: platform.clock.now(),
+        days: INVITATION_DAYS,
+      });
+    } catch (cause) {
+      if (cause instanceof InviteAgainRefused) {
+        const r = cause.refusal;
+        return "full" in r
+          ? noSeat(c, r.seats)
+          : c.json({ error: r.refused }, REFUSAL_STATUS[r.refused]);
+      }
+      const refusal = invitationRefusal(c, cause);
+      if (refusal) return refusal;
+      throw cause;
+    }
+    if (made === null) return c.json({ error: "not_found" }, 404);
+    return sent(c, slug, made, token);
+  });
+
+  // C2.3: a Brain's people and open invitations, and its seats, for a founder (Ayarlar, Kişiler).
+  api.get("/brains/:slug/people", async (c) => {
+    if (!mayMake(c.get("person").role, "invite")) return c.json({ error: "not_allowed" }, 403);
+    const slug = c.req.param("slug");
+    if (!slugShape.safeParse(slug).success) return c.json({ error: "not_found" }, 404);
+    const found = await data.people(slug, platform.clock.now());
+    if (found === null) return c.json({ error: "not_found" }, 404);
+    return c.json(brainPeopleReply.parse(peopleOut(found)));
+  });
 
   return api;
 }
