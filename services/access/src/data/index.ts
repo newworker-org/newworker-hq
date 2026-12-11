@@ -9,7 +9,14 @@
 // into hq_share and names the link with set_config('hq.share_token_sha256', $1, true). That is a second pool
 // and a second "work" function of its own, in src/data/guest.ts, used only by src/routes/share.ts.
 
-import type { BrainState, ClaimActBody, Person, PersonRole, Phase } from "@hq/contracts";
+import type {
+  BrainIdentity,
+  BrainState,
+  ClaimActBody,
+  Person,
+  PersonRole,
+  Phase,
+} from "@hq/contracts";
 import { type BrainLife, isClosedLife } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import type { Mark } from "../replace/types.js";
@@ -56,6 +63,7 @@ import {
   brainCardOf,
   brainCards,
   brainMapOf,
+  brainOfDomain,
   brainPage,
   makeBrain,
 } from "./brains.js";
@@ -350,6 +358,8 @@ export type NewBrainRow = {
   state: BrainState;
   sector: string | null;
   madeBy: string;
+  /** 0051: the identity confirmed at "Bu mu?". */
+  identity?: BrainIdentity;
 };
 
 /**
@@ -506,6 +516,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     brainPage: (slug: string): Promise<BrainPage | null> => work(pool, (tx) => brainPage(tx, slug)),
 
     makeBrain: (input: NewBrainRow) => work(pool, (tx) => makeBrain(tx, input)),
+    brainOfDomain: (domain: string) => work(pool, (tx) => brainOfDomain(tx, domain)),
 
     // ---------- Phase 3: the Map and the frame (migration 0015) ----------
     brainMap: (slug: string, perArea: number) => work(pool, (tx) => brainMapOf(tx, slug, perArea)),
@@ -797,8 +808,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The Brain's id, name and card, for the round's plan. Null: no such Brain. */
     brainForRound: (brainId: string) =>
       work(pool, async (tx) => {
-        const rows = await tx.query<{ name: string; card: unknown }>(
-          "select name, card from brain where id = $1",
+        const rows = await tx.query<{ name: string; card: unknown; since: string | null }>(
+          "select name, card, to_char(since, 'YYYY-MM-DD') as since from brain where id = $1",
           [brainId],
         );
         return rows[0] ?? null;

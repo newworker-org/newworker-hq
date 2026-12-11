@@ -21,6 +21,7 @@ import {
   BRAIN_LIVES,
   BRAIN_STATES,
   BRAIN_TYPE_STATES,
+  BRAIN_UNITS,
   CHANGE_LINE_ACTIONS,
   CHANGE_LINE_STATES,
   CHANGE_SET_KINDS,
@@ -55,6 +56,7 @@ import {
   FLAG_REASONS,
   GOLD_CASE_STATES,
   HOUSE_PARTS,
+  IDENTITY_STATES,
   JOB_RESULT_KINDS,
   MARK_KINDS,
   MEASURE_DECISIONS,
@@ -169,6 +171,17 @@ export const brain = z.object({
   delete_after: dateOnly.nullable(),
   copy_of: uuid.nullable(),
   copy_ends_on: dateOnly.nullable(),
+  // 0051 (task R3.1): the identity a person confirmed at "Bu mu?": the domain, the legal name with where it was read and
+  // the outside host that confirms it, the unit, and "this company since". Written once, with the Brain.
+  domain: text.nullable(),
+  identity_state: z.enum(IDENTITY_STATES),
+  identity_at: timestamp.nullable(),
+  identity_by: uuid.nullable(),
+  legal_name: text.nullable(),
+  legal_read_at: text.nullable(),
+  legal_outside: text.nullable(),
+  unit: z.enum(BRAIN_UNITS).nullable(),
+  since: dateOnly.nullable(),
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */

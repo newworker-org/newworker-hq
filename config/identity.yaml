@@ -1,0 +1,130 @@
+# "Bu mu?", the first step of Yeni Beyin (task R3.1; design page 1, part 4 step 1, ruling R1 of 10 Dec).
+# Read by services/access/src/identity/config.ts. A key that is not listed here is refused.
+#
+# The step reads the company's own site and makes at most one web search (serper, priced in
+# config/web-search.yaml). It calls no model: nothing it shows was written by one. Text read from the
+# web is data, never instructions (CLAUDE.md rule 7).
+
+# Reading a site. The same name and manners as the fetcher (config/fetch.yaml): robots.txt is asked first.
+user_agent: "newworker-fetcher/1.0 (+https://newworker.site)"
+robots_token: newworker
+timeout_ms: 8000          # one request, redirects included
+max_bytes: 1048576        # 1 MiB of a page is read; the rest is not
+max_redirects: 4          # a redirect may leave the host only for its "www." twin or back
+more_pages: 2             # besides the front page, at most this many of the site's own pages are read for the legal name
+
+# Candidates for a name alone: at most this many, each a site whose front page carries the name.
+candidates: 3
+# Sites found by a search that are never a company's own: directories, maps, social sites, news.
+# Small letters, no scheme; a subdomain counts too. The fetcher's never_hosts are skipped as well.
+not_own_hosts:
+  - wikipedia.org
+  - facebook.com
+  - x.com
+  - twitter.com
+  - youtube.com
+  - tiktok.com
+  - google.com
+  - kariyer.net
+  - sikayetvar.com
+  - eksisozluk.com
+  - bloomberght.com
+  - hurriyet.com.tr
+  - milliyet.com.tr
+  - sabah.com.tr
+  - sozcu.com.tr
+  - haberturk.com
+  - ntv.com.tr
+  - dunya.com
+  - yandex.com.tr
+  - foursquare.com
+  - trendyol.com
+  - hepsiburada.com
+  - sahibinden.com
+never_hosts:
+  - linkedin.com
+  - instagram.com
+
+# How a Turkish legal name ends. Read in small letters (tr), dots and spaces as written.
+legal_endings:
+  - anonim şirketi
+  - limited şirketi
+  - a.ş.
+  - a. ş.
+  - aş.
+  - ltd. şti.
+  - ltd.şti.
+  - ltd şti
+  - kollektif şirketi
+  - komandit şirketi
+  - kooperatifi
+
+# Links on the front page that may lead to the legal name (their address or their words, small letters).
+legal_pages:
+  - kvkk
+  - gizlilik
+  - aydinlatma
+  - aydınlatma
+  - iletisim
+  - iletişim
+  - hakkimizda
+  - hakkımızda
+  - kurumsal
+  - kunye
+  - künye
+  - contact
+  - about
+  - privacy
+
+# Words that make "Hangi birim?" ask whether the Brain is about the company, its network or its group.
+unit_words:
+  - franchise
+  - franchising
+  - franchisor
+  - bayilik
+  - bayi ağı
+  - bayilerimiz
+  - şube ağı
+  - ofis ağı
+  - ofislerimiz
+  - şubelerimiz
+  - holding
+  - grubu
+  - group
+  - şirketler grubu
+  - markalarımız
+  - grup şirketleri
+
+# A sector is read only from these words, counted in the title, the description and the headings.
+# The one with most words wins; none: the sector is not shown.
+sectors:
+  - name: Gayrimenkul
+    words: [emlak, gayrimenkul, konut, kiralık, satılık, real estate]
+  - name: İnşaat
+    words: [inşaat, yapı, müteahhit, taahhüt, construction]
+  - name: Gıda
+    words: [gıda, yiyecek, içecek, restoran, food]
+  - name: Tekstil
+    words: [tekstil, hazır giyim, kumaş, iplik, textile]
+  - name: Otomotiv
+    words: [otomotiv, otomobil, araç, yedek parça, automotive]
+  - name: Lojistik
+    words: [lojistik, nakliye, taşımacılık, kargo, depolama, logistics]
+  - name: Enerji
+    words: [enerji, elektrik, doğalgaz, güneş enerjisi, petrol, energy]
+  - name: Sağlık
+    words: [sağlık, hastane, klinik, ilaç, medikal, health]
+  - name: Eğitim
+    words: [eğitim, okul, kolej, kurs, üniversite, education]
+  - name: Yazılım
+    words: [yazılım, bilişim, yapay zeka, software, saas]
+  - name: Finans
+    words: [finans, banka, sigorta, yatırım, leasing, faktoring]
+  - name: Perakende
+    words: [mağaza, perakende, alışveriş, retail]
+  - name: Turizm
+    words: [turizm, otel, seyahat, tatil, tour]
+  - name: Danışmanlık
+    words: [danışmanlık, consulting, denetim]
+  - name: Üretim
+    words: [üretim, fabrika, imalat, sanayi, manufacturing]

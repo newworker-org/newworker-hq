@@ -12,7 +12,7 @@ import { CARD_GROUPS, type CardField, type CompanyCard, companyCard } from "@hq/
 import type { SampleRow } from "../data/reports.js";
 import type { CardGroupKey, CloseConfig } from "./close-config.js";
 import { levelOf, numbersHeld } from "./report-rules.js";
-import { type GivenSite, type Standing, standing } from "./site-rules.js";
+import { beforeSince, type GivenSite, type Standing, standing } from "./site-rules.js";
 
 /** The group of the sample that holds the facts about people (data/reports.ts scopeSample). */
 export const PEOPLE_GROUP = "~people";
@@ -40,8 +40,16 @@ export type CloseFact = {
   standing: Standing;
 };
 
-/** A record of the sample: its id, origin and address (data/close.ts closeSources). */
-export type CloseSource = { id: string; origin: string; url: string | null };
+/**
+ * A record of the sample: its id, origin and address (data/close.ts closeSources), and the date the search that found
+ * it gave the page (0051), when one did.
+ */
+export type CloseSource = {
+  id: string;
+  origin: string;
+  url: string | null;
+  page_date?: string | null;
+};
 
 /** The tag the CLOSE call shows after a fact's ref. */
 export const STANDING_TAG: Record<Standing, string> = {
@@ -56,6 +64,8 @@ export function closeFacts(
   sources: readonly CloseSource[] = [],
   given: GivenSite | null = null,
   confirmed: ReadonlySet<string> = new Set(),
+  /** "this company since" (0051): a page dated before it is not a source about this company. */
+  since: string | null = null,
 ): CloseFact[] {
   const byId = new Map(sources.map((s) => [s.id, s]));
   return rows.map((r, i) => {
@@ -64,7 +74,10 @@ export function closeFacts(
       r.record_id === null
         ? "own"
         : source
-          ? standing(source.origin, source.url, given)
+          ? // A page dated before "this company since" is about an earlier company: it stands as a site nobody gave.
+            beforeSince(source.page_date ?? null, since)
+            ? "unconfirmed"
+            : standing(source.origin, source.url, given)
           : "unconfirmed";
     return {
       ref: `F${i + 1}`,

@@ -5,6 +5,8 @@
 // Nothing in this file may import a Node module: src/app.ts imports it.
 
 import type { JWTVerifyGetKey } from "jose";
+import type { IdentityConfig } from "../identity/config.js";
+import type { WebSearchConfig } from "../search/config-text.js";
 import type { Settings } from "../settings.js";
 import type { Team } from "../teams.js";
 import type { Wake } from "./wake.js";
@@ -182,4 +184,15 @@ export interface Platform {
    * and the file reader through its service bindings. Missing on Node and in tests: there the loop runs on its own.
    */
   wake?: Wake;
+  /**
+   * "Bu mu?" (task R3.1): config/identity.yaml, and the one search's engine when a serper key is set here
+   * (config/web-search.yaml, HQ_SERPER_KEY). Missing: POST /api/identity answers 503 identity_down. With no key it reads
+   * the site given and makes no search, so a name alone finds nothing.
+   */
+  identity?: {
+    config: IdentityConfig;
+    search: { web: WebSearchConfig; serperKey: string } | null;
+    /** For tests only: a fetch that never reaches the network. */
+    fetch?: typeof fetch;
+  };
 }

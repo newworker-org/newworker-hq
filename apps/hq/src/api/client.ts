@@ -32,6 +32,7 @@ import {
   extendReply,
   filesReply,
   groupsReply,
+  identityReply,
   jobRetryReply,
   jobsReply,
   LIVE_CURSOR,
@@ -209,6 +210,9 @@ export const api = {
     return ask(brainReply, `/brains/${slug}`);
   },
   newBrain: (body: NewBrain) => ask(newBrainReply, "/brains", { method: "POST", body }),
+  // "Bu mu?": the site and the name read, before any Brain is made (R3.1). No model is called.
+  identity: (body: { name?: string; site?: string }) =>
+    ask(identityReply, "/identity", { method: "POST", body }),
   // The cursor is only ever one the service sent (LIVE_CURSOR). Anything else asks with none.
   live: (after: string | null) =>
     ask(liveReply, after !== null && LIVE_CURSOR.test(after) ? `/live?after=${after}` : "/live"),

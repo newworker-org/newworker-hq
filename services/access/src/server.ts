@@ -7,9 +7,11 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { buildApp } from "./app.js";
 import { createData } from "./data/index.js";
+import { readIdentityConfig } from "./identity/config-file.js";
 import { readMonthZone } from "./model/month-zone.js";
 import { realProvider } from "./model/real.js";
 import { nodePlatform, storageDir } from "./platform/node.js";
+import { readSerperKey, readWebSearchConfig } from "./search/config.js";
 import { readModelSettings, readSettings, SettingsError } from "./settings.js";
 import { readStuckMinutes, readTeams } from "./teams-file.js";
 import { askRunnerFromEnv } from "./work/ask-runner.js";
@@ -54,6 +56,15 @@ const platform = nodePlatform({
   monthZone: readMonthZone(),
   stuckMinutes: readStuckMinutes(),
 });
+
+// "Bu mu?" (task R3.1): config/identity.yaml, and its one search when HQ_SERPER_KEY is set here.
+{
+  const serperKey = readSerperKey(process.env);
+  platform.identity = {
+    config: readIdentityConfig(),
+    search: serperKey === null ? null : { web: readWebSearchConfig(), serperKey },
+  };
+}
 
 // Who runs an Ask's Answerer: here, in this process, only when the model key is set. Without it POST ask answers
 // 503 model_down and queues nothing.

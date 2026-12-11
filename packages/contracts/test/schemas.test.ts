@@ -122,6 +122,15 @@ describe("row schemas", () => {
       delete_after: null,
       copy_of: null,
       copy_ends_on: null,
+      domain: null, // 0051
+      identity_state: "none",
+      identity_at: null,
+      identity_by: null,
+      legal_name: null,
+      legal_read_at: null,
+      legal_outside: null,
+      unit: null,
+      since: null,
     });
     expect(row.created_at).toBeInstanceOf(Date);
     expect(brainProblems({ kind: "own", phase: "P0" })).toHaveLength(1);

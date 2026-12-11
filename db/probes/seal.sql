@@ -3901,6 +3901,48 @@ select pg_temp.same('p613 a batch price is above 0 and at most 100 percent of th
   'x: ok x: ok');
 rollback to savepoint probe_ca4;
 
+-- ---------- 0051: a Brain's identity (contract list 1 line 1, list 3 line 1; task R3.1) ----------
+-- Written once, with the Brain, by the access service. Whole or empty; two Brains never share a domain; nothing
+-- changes it afterwards; a share link and the record service never read it.
+savepoint probe_r31;
+select pg_temp.same('p618 a confirmed identity is whole (domain, unit, when, who), its domain is a bare host in small letters, a legal name says where it was read, and two Brains never share a domain',
+  pg_temp.must_work('x', 'hq_app', '',
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, legal_name, legal_read_at, legal_outside, unit, since) values ('company', 'ornek-kimlik', 'Örnek Kimlik', 'ornek-kimlik.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'Örnek Kimlik Anonim Şirketi', 'https://ornek-kimlik.com.tr/kvkk', 'ornek-rehber.com', 'network', '2013-04-01')$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '', array[
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k1', 'Örnek K1', 'ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', null)$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, unit) values ('company', 'ornek-k2', 'Örnek K2', 'ornek.com.tr', 'confirmed', 'company')$q$,
+    $q$insert into brain (kind, slug, name, domain) values ('company', 'ornek-k3', 'Örnek K3', 'ornek.com.tr')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k4', 'Örnek K4', 'Ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k5', 'Örnek K5', 'www.ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k6', 'Örnek K6', 'https://ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit, legal_name) values ('company', 'ornek-k7', 'Örnek K7', 'ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company', 'Örnek A.Ş.')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k8', 'Örnek K8', 'ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'region')$q$,
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('sector', 'ornek-k9', 'Örnek K9', 'ornek.com.tr', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$]) || ' ' ||
+  pg_temp.must_fail('x', '23505', 'hq_app', '',
+    $q$insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values ('company', 'ornek-k10', 'Örnek K10', 'ornek-ikiz.com', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company'), ('company', 'ornek-k11', 'Örnek K11', 'ornek-ikiz.com', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company')$q$),
+  'x: ok x: ok x: ok');
+insert into brain (kind, slug, name, domain, identity_state, identity_at, identity_by, unit) values
+  ('company', 'ornek-r31', 'Örnek R31', 'ornek-r31.com', 'confirmed', now(), '00000000-0000-0000-0000-000000000091', 'company');
+select pg_temp.same('p619 a Brain keeps the identity it was made with: the access service cannot change one column of it',
+  pg_temp.all_fail('x', '42501', 'hq_app', '', array[
+    $q$update brain set domain = 'ornek-baska.com' where slug = 'ornek-r31'$q$,
+    $q$update brain set identity_state = 'none' where slug = 'ornek-r31'$q$,
+    $q$update brain set identity_at = now() where slug = 'ornek-r31'$q$,
+    $q$update brain set identity_by = null where slug = 'ornek-r31'$q$,
+    $q$update brain set legal_name = 'Örnek' where slug = 'ornek-r31'$q$,
+    $q$update brain set legal_read_at = 'https://ornek-r31.com' where slug = 'ornek-r31'$q$,
+    $q$update brain set legal_outside = 'ornek.com' where slug = 'ornek-r31'$q$,
+    $q$update brain set unit = 'group' where slug = 'ornek-r31'$q$,
+    $q$update brain set since = '2020-01-01' where slug = 'ornek-r31'$q$]),
+  'x: ok');
+select pg_temp.same('p620 a share link and the record service never read a Brain''s identity',
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array[
+    'select domain from brain', 'select legal_name from brain', 'select since from brain', 'select unit from brain'], 'good-token') || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+    'select domain from brain', 'select legal_name from brain', 'select legal_outside from brain', 'select since from brain']),
+  'x: ok x: ok');
+rollback to savepoint probe_r31;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.

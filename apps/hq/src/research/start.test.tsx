@@ -63,6 +63,45 @@ const ok: Replies = { [RESEARCH]: [202, { task_id: TASK }] };
 const press = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole("button", { name: "Başlat" }));
 
+/** "Bu mu?" finds one company: the site carries the name typed (R3.1). */
+const SITE = "ornek-sigorta.com.tr";
+const CANDIDATE = {
+  domain: SITE,
+  address: `https://${SITE}/`,
+  title: "Örnek Sigorta",
+  name: "Örnek Sigorta",
+  sector: "Finans",
+  letter: "Ö",
+  legal: { name: "Örnek Sigorta Anonim Şirketi", read_at: `https://${SITE}/kvkk`, outside: null },
+  fresh: { date: "2025-01-01", how: "year" },
+  since: "2013-01-01",
+  units: false,
+  named: true,
+  brain: null,
+};
+const FOUND: Replies = {
+  "POST /api/identity": [
+    200,
+    { found: "one", candidates: [CANDIDATE], searched: false, search_usd: 0 },
+  ],
+};
+/** What POST /api/brains carries after "Bu mu?" is confirmed. */
+const IDENTITY = {
+  domain: SITE,
+  legal_name: "Örnek Sigorta Anonim Şirketi",
+  legal_read_at: `https://${SITE}/kvkk`,
+  legal_outside: null,
+  unit: "company",
+  since: "2013-01-01",
+};
+/** Types the name, presses Bul and confirms the one found: the window moves on to the request. */
+async function confirm(user: ReturnType<typeof userEvent.setup>, name = "Örnek Sigorta") {
+  await user.type(await screen.findByLabelText("Şirketin adı"), name);
+  await user.click(screen.getByRole("button", { name: "Bul" }));
+  await user.click(await screen.findByRole("button", { name: "Onayla" }));
+  await screen.findByRole("button", { name: "Başlat" });
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -215,6 +254,7 @@ describe("a new company", () => {
     let round = 0;
     const { user, calls, count } = window_(
       {
+        ...FOUND,
         [NEW]: [201, { brain: sample.created }],
         // The second press reads the made Brain's rounds before it sends.
         [`GET /api/brains/${sample.created.slug}/research`]: [200, { rounds: [] }],
@@ -227,12 +267,14 @@ describe("a new company", () => {
       },
       null,
     );
-    await user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Sigorta");
+    await confirm(user);
     await press(user);
     expect(await screen.findByText("Aylık sınır doldu; bu tur şimdi başlatılamaz.")).toBeTruthy();
     expect(screen.queryByLabelText("Şirketin adı")).toBeNull();
     expect(screen.getByText("Araştırma · Örnek Sigorta")).toBeTruthy();
-    expect(sent(calls, NEW)).toEqual([{ name: "Örnek Sigorta", kind: "company" }]);
+    expect(sent(calls, NEW)).toEqual([
+      { name: "Örnek Sigorta", kind: "company", identity: IDENTITY },
+    ]);
     await press(user);
     await waitFor(() => expect(count(`POST /api/brains/${sample.created.slug}/research`)).toBe(2));
     expect(count(NEW)).toBe(1);
@@ -241,10 +283,11 @@ describe("a new company", () => {
   it("goes to the Brain it made when the window is closed after a refused round", async () => {
     const { user, router } = open("/brains?arastir=1", {
       ...signedIn,
+      ...FOUND,
       [NEW]: [201, { brain: sample.created }],
       [`POST /api/brains/${sample.created.slug}/research`]: [429, { error: "budget_reached" }],
     });
-    await user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Sigorta");
+    await confirm(user);
     await press(user);
     expect(await screen.findByText("Aylık sınır doldu; bu tur şimdi başlatılamaz.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Kapat" }));
@@ -259,6 +302,7 @@ describe("a new company", () => {
     const slug = sample.created.slug;
     const { user, router } = open("/brains?arastir=1", {
       ...signedIn,
+      ...FOUND,
       [NEW]: [201, { brain: sample.created }],
       [`POST /api/brains/${slug}/research`]: [202, { task_id: TASK }],
       [`GET /api/brains/${slug}`]: [200, { ...sample.brain, brain: sample.created }],
@@ -267,7 +311,7 @@ describe("a new company", () => {
       screen
         .queryAllByRole("status", { hidden: true })
         .filter((n) => n.textContent === "Araştırma başladı: Standart, 14 soru.").length;
-    await user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Sigorta");
+    await confirm(user);
     await press(user);
     // The window stays on the job it started.
     expect(await screen.findByRole("heading", { name: "Araştırma başladı" })).toBeTruthy();
@@ -279,13 +323,14 @@ describe("a new company", () => {
     expect(said()).toBe(0);
   });
 
-  it("asks for a name, and says when it is taken", async () => {
-    const { user } = window_({ [NEW]: [409, { error: "slug_taken" }] }, null);
-    await press(await Promise.resolve(user));
-    expect((await screen.findByRole("alert")).textContent).toBe("Bir ad verin.");
-    await user.type(screen.getByLabelText("Şirketin adı"), "Örnek Sigorta");
+  it("asks for a name or a site, and says when the name is taken", async () => {
+    const { user, count } = window_({ ...FOUND, [NEW]: [409, { error: "slug_taken" }] }, null);
+    await user.click(await screen.findByRole("button", { name: "Bul" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Bir ad ya da site yazın.");
+    expect(count("POST /api/identity")).toBe(0);
+    await confirm(user);
     await press(user);
-    expect(await screen.findByText("Bu ad kullanılıyor.")).toBeTruthy();
+    expect(await screen.findByText("Bu adla bir Beyin zaten var.")).toBeTruthy();
   });
 });
 
@@ -303,10 +348,10 @@ describe("pressed twice", () => {
     const made = later();
     const round = `POST /api/brains/${sample.created.slug}/research`;
     const { user, count } = window_(
-      { "POST /api/brains": made.reply, [round]: [202, { task_id: TASK }] },
+      { ...FOUND, "POST /api/brains": made.reply, [round]: [202, { task_id: TASK }] },
       null,
     );
-    await user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Sigorta");
+    await confirm(user);
     await user.dblClick(screen.getByRole("button", { name: "Başlat" }));
     expect(count("POST /api/brains")).toBe(1);
     await act(async () => made.answer(201, { brain: sample.created }));
@@ -468,6 +513,7 @@ describe("where it opens", () => {
   it("opens in new-company mode at /brains?arastir=1", async () => {
     open("/brains?arastir=1");
     expect(await screen.findByLabelText("Şirketin adı")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Bu mu?" })).toBeTruthy();
     const button = screen.getByRole("button", { name: "Yeni araştırma", hidden: true });
     expect(within(document.body).getByRole("dialog")).toBeTruthy();
     expect(button).toBeTruthy();
@@ -608,16 +654,20 @@ describe("one job, two ways in", () => {
     const slug = sample.created.slug;
     const fromBrains = open("/brains?arastir=1", {
       ...signedIn,
+      ...FOUND,
       "POST /api/brains": [201, { brain: sample.created }],
       [`POST /api/brains/${slug}/research`]: [202, { task_id: TASK }],
     });
-    await fromBrains.user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Sigorta");
+    await confirm(fromBrains.user);
     await press(fromBrains.user);
     await screen.findByRole("heading", { name: "Araştırma başladı" });
     const second = job();
 
     expect(firstBody).toEqual([{ depth: "standard" }]);
-    expect(sent(fromBrains.calls, `POST /api/brains/${slug}/research`)).toEqual(firstBody);
+    // The same round; a new company's card also gets the site confirmed at "Bu mu?".
+    expect(sent(fromBrains.calls, `POST /api/brains/${slug}/research`)).toEqual([
+      { depth: "standard", card: { "Web sitesi": `https://${SITE}` } },
+    ]);
     expect(second).toEqual(first);
     expect(first.state).toBe("running");
   });
