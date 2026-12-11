@@ -4,12 +4,19 @@
 
 import { randomUUID } from "node:crypto";
 import { apiError, jobReply, teamJobsReply } from "@hq/contracts";
+import { Hono, type MiddlewareHandler } from "hono";
 import { beforeAll, describe, expect, it } from "vitest";
+import type { SignedIn } from "../../src/auth/sign-in.js";
+import { createData } from "../../src/data/index.js";
+import { memberPool } from "../../src/data/tx.js";
+import { nodePool } from "../../src/platform/node.js";
+import { apiRoutes } from "../../src/routes/api.js";
 import type { Team } from "../../src/teams.js";
-import { devSettings } from "../support/platform.js";
-import { addPerson, asOwner, harness, unique } from "./support.js";
+import { devSettings, ORIGIN } from "../support/platform.js";
+import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
 
 const PLAN = unique("ornek-plan");
+const MEET = unique("ornek-toplanti");
 const KEY = unique("ornek-ekip");
 const TEAMS: Team[] = [
   {
@@ -19,6 +26,14 @@ const TEAMS: Team[] = [
     starts_on: ["hand"],
     brains: "all",
     steps: [{ id: "plan", worker: PLAN }],
+  },
+  {
+    key: `${KEY}-m`,
+    mark: "OM",
+    name: "Örnek toplantı",
+    starts_on: ["hand"],
+    brains: "all",
+    steps: [{ id: "meet", worker: MEET }],
   },
   // Our own Brain's only (no `brains`): a company Brain does not have it.
   {
@@ -80,6 +95,54 @@ async function as(email: string, path: string, headers: Record<string, string> =
   }
 }
 
+/**
+ * A customer's app for one Brain: our door refuses customers today, so a door is made here, with the data built on the
+ * customer's session, as customer-face.test.ts does. The request reaches the routes and the customer's face.
+ */
+async function customerApp(brainId: string) {
+  const pool = nodePool(ACCESS_URL, () => {});
+  const ours = createData(pool);
+  const h = harness(devSettings(founder), { teams: TEAMS });
+  const { person } = await ours.addPerson({
+    email: `${unique("ornek-musteri")}@example.com`,
+    name: "Örnek Müşteri",
+    role: "customer",
+  });
+  const boss = await asOwner<{ id: string }>("select id::text from person where email = $1", [
+    founder,
+  ]);
+  const now = new Date();
+  await ours.addMember({
+    brainId,
+    personId: person.id,
+    role: "owner",
+    addedBy: boss[0]?.id ?? "",
+    now,
+  });
+  const session = await ours.startSession({
+    personId: person.id,
+    tokenSha256: unique("token"),
+    now,
+    expiresAt: new Date(now.getTime() + 60 * 60 * 1000),
+    ip: null,
+    agent: null,
+  });
+  const door: MiddlewareHandler<SignedIn> = async (c, next) => {
+    c.set("person", person);
+    c.set("session", session);
+    return next();
+  };
+  const app = new Hono();
+  app.route("/api", apiRoutes(h.platform, createData(memberPool(pool, session)), door));
+  return {
+    app,
+    done: async () => {
+      await h.end();
+      await pool.end();
+    },
+  };
+}
+
 let jobA: string;
 let jobB: string;
 let meetingJob: string;
@@ -139,7 +202,7 @@ beforeAll(async () => {
     [brainB.id],
     true,
   );
-  meetingJob = await root(brainB.id, unique("ornek-toplanti"), "manual", "2005-01-03T10:00:00Z", {
+  meetingJob = await root(brainB.id, MEET, "manual", "2005-01-03T10:00:00Z", {
     record_id: record[0]?.id,
   });
 
@@ -180,7 +243,7 @@ describe("line 6: a drop's fact counts", () => {
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     const job = jobReply.parse(r.json).job;
     expect(job.upload).toMatchObject({ files: 4, facts_added: 5, facts_waiting: 2 });
-    expect(job.subject).toEqual({ kind: "drop", name: null, files: 4 });
+    expect(job.subject).toEqual({ kind: "drop", id: null, name: null, files: 4 });
   });
 });
 
@@ -201,14 +264,23 @@ describe("line 7: a step's count", () => {
 describe("line 8: a job's subject", () => {
   it("names a research round's company by its legal name, else the Brain's name", async () => {
     const b = jobReply.parse((await as(founder, `/api/jobs/${jobB}`)).json).job;
-    expect(b.subject).toEqual({ kind: "company", name: "Örnek Yapı Anonim Şirketi", files: null });
+    expect(b.subject).toEqual({
+      kind: "company",
+      id: null,
+      name: "Örnek Yapı Anonim Şirketi",
+      files: null,
+    });
     const a = jobReply.parse((await as(founder, `/api/jobs/${jobA}`)).json).job;
-    expect(a.subject).toEqual({ kind: "company", name: "Örnek Lojistik", files: null });
+    expect(a.subject).toEqual({ kind: "company", id: null, name: "Örnek Lojistik", files: null });
   });
 
   it("names a meeting by its record's title, read in the job's own Brain", async () => {
     const job = jobReply.parse((await as(founder, `/api/jobs/${meetingJob}`)).json).job;
-    expect(job.subject).toEqual({ kind: "meeting", name: "Örnek haftalık toplantı", files: null });
+    expect(job.subject).toMatchObject({
+      kind: "meeting",
+      name: "Örnek haftalık toplantı",
+      files: null,
+    });
   });
 });
 
@@ -252,10 +324,43 @@ describe("line 9: GET /api/teams/:key/jobs, one team's jobs across Brains", () =
     }
   });
 
+  it("refuses a customer of Brain A who is signed in (through a door as C2's will be), with nothing of Brain B", async () => {
+    const { app, done } = await customerApp(brainA.id);
+    try {
+      const reply = await app.request(`${ORIGIN}/api/teams/${KEY}/jobs`, {
+        headers: { accept: "application/json", "sec-fetch-site": "same-origin" },
+      });
+      const text = await reply.text();
+      expect(reply.status).toBe(403);
+      expect(JSON.parse(text)).toEqual({ error: "not_allowed" });
+      for (const id of [jobA, jobB, brainB.slug]) expect(text).not.toContain(id);
+    } finally {
+      await done();
+    }
+  });
+
+  it("keeps a customer's team page free of a subject that is a record of ours (a note we typed)", async () => {
+    const { app, done } = await customerApp(brainB.id);
+    try {
+      const reply = await app.request(`${ORIGIN}/api/brains/${brainB.slug}/teams/${KEY}-m/jobs`, {
+        headers: { accept: "application/json", "sec-fetch-site": "same-origin" },
+      });
+      const text = await reply.text();
+      expect(reply.status, text).toBe(200);
+      const page = teamJobsReply.parse(JSON.parse(text));
+      expect(page.jobs.map((j) => j.id)).toEqual([meetingJob]);
+      expect(page.jobs[0]?.subject).toBeNull();
+      expect(text).not.toContain("Örnek haftalık toplantı");
+    } finally {
+      await done();
+    }
+  });
+
   it("gives one of us looking as a customer (Onlar) nothing either", async () => {
     for (const view of ["owner", "member"]) {
       const r = await as(founder, `/api/teams/${KEY}/jobs`, { "x-hq-view": view });
       expect(r.status).toBe(403);
+      expect(r.json).toEqual({ error: "not_allowed" });
       expect(JSON.stringify(r.json)).not.toContain(jobB);
     }
   });

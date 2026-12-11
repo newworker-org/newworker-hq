@@ -1133,6 +1133,8 @@ export const jobUpload = z.object({
 export const JOB_SUBJECT_KINDS = ["company", "meeting", "file", "drop"] as const;
 export const jobSubject = z.object({
   kind: z.enum(JOB_SUBJECT_KINDS),
+  /** The record's id for `meeting` and `file`; null for the rest. */
+  id: id.nullable(),
   name: z.string().nullable(),
   files: count.nullable(),
 });

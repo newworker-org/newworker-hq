@@ -85,6 +85,8 @@ export type JobRow = {
  */
 export type JobSubject = {
   kind: "company" | "meeting" | "file" | "drop";
+  /** The record's id for a meeting or a file, so a customer's face can hide one of ours (auth/face.ts); else null. */
+  id: string | null;
   name: string | null;
   files: number | null;
 };
@@ -102,7 +104,7 @@ async function subjectOf(
   uploadCounts: Record<string, number> | null,
 ): Promise<JobSubject | null> {
   if (uploadCounts !== null) {
-    return { kind: "drop", name: null, files: uploadCounts["upload:sent"] ?? 0 };
+    return { kind: "drop", id: null, name: null, files: uploadCounts["upload:sent"] ?? 0 };
   }
   if (root.brain_id === null) return null;
   if (root.record_id !== null) {
@@ -118,13 +120,14 @@ async function subjectOf(
     if (!record) return null;
     return {
       kind: record.kind === "meeting" ? "meeting" : "file",
+      id: recordId,
       name: record.title,
       files: null,
     };
   }
   if (root.kind === "research") {
     const name = root.legal_name ?? root.brain_name;
-    return name === null ? null : { kind: "company", name, files: null };
+    return name === null ? null : { kind: "company", id: null, name, files: null };
   }
   return null;
 }
