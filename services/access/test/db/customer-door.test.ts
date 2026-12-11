@@ -411,6 +411,21 @@ describe("the two doors", () => {
     ] as const) {
       const r = await h.call(path, { method: "POST", body, cookie });
       expect([path, r.status]).toEqual([path, 403]);
+      // At our own door their cookie signs nobody in.
+      const ours = await closed.call(path.replace(/^\/api\/c\//, "/api/"), {
+        method: "POST",
+        body,
+        cookie,
+      });
+      expect([path, ours.status]).toEqual([path, 401]);
+    }
+    for (const method of ["PUT", "PATCH", "DELETE"] as const) {
+      const r = await h.call(`/api/c/brains/${brainA.slug}/rules/saklama`, {
+        method,
+        body: { value: 1 },
+        cookie,
+      });
+      expect([method, r.status]).toEqual([method, 403]);
     }
     // The health address, our sign-out and the guest door are not served on their path.
     expect((await h.call("/api/c/health", { cookie })).status).toBe(403);
