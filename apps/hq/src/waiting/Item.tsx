@@ -206,6 +206,8 @@ export function ItemBody({
   const match = parts(line).match;
   const changeSet = line.points_at?.type === "change_set";
   const clash = line.kind === "clash" && line.points_at?.type === "claim";
+  // A clash with no fact to point at, or no Brain to read it in, has nothing to compare: it is not decided blind.
+  const blind = line.kind === "clash" && !(line.points_at?.type === "claim" && slug !== null);
   // The newer file's fact on the new side, as the service decides it.
   const turned = useOrientedLine(slug, line, withFact);
   const sides = useClashFiles(slug, line, withFact && !turned.pending, turned.newId);
@@ -264,6 +266,11 @@ export function ItemBody({
         <HoldStrip holdKey={key} hold={hold} />
       ) : !checked ? (
         <p className="text-grey-6">{W.reading}</p>
+      ) : blind ? (
+        // A clash is never decided without both sides: no form, only what is missing.
+        <p data-blind-clash="" className="text-grey-6">
+          {line.points_at?.type === "claim" ? W.clashNoBrain : W.clashNoFact}
+        </p>
       ) : (
         <DecideForm
           kind={line.kind}

@@ -4,6 +4,7 @@
 // picture from the site. A host and an address are text from the web: plain text, never a link.
 
 import { useEffect, useRef, useState } from "react";
+import { api } from "../../api/client.js";
 import { Button } from "../../ui/parts/Button.js";
 import { Alive } from "../../upload/Alive.js";
 import { type Halt, haltOf } from "./Foot.js";
@@ -87,13 +88,18 @@ export function TopLine({
   note,
   halt = null,
   answer = null,
+  lift = null,
 }: {
   round: RoundLive;
   note: string | null;
   halt?: Halt;
   /** Where the card the round waits on opens (Bugün, its item), while it waits for a person. */
   answer?: string | null;
+  /** Where the card that lifts the round's cap opens, for a role that sees money. */
+  lift?: string | null;
 }) {
+  const [closing, setClosing] = useState(false);
+  const [failed, setFailed] = useState<string | undefined>();
   const line = useAtMostEvery(lineOf(round, note, halt));
   if (!line) return null;
   // Waiting for a person is the one stopped state that needs you: yellow, still, and the move to answer it.
@@ -123,6 +129,30 @@ export function TopLine({
         {needsYou && <span className="num flex-none text-num text-grey-6">{words.oneAsk}</span>}
       </div>
       {needsYou && <Button kind="main" size="S" label={words.answer} href={answer} />}
+      {/* A round stopped at its own cap has one move: lift the cap on its card, or close the round (never yellow). */}
+      {line.key === "cap" &&
+        (lift !== null ? (
+          <Button kind="quiet" size="S" label={words.raise} href={lift} />
+        ) : (
+          <Button
+            kind="quiet"
+            size="S"
+            label={words.closeRound}
+            loading={closing}
+            error={failed}
+            onPress={() => {
+              setClosing(true);
+              setFailed(undefined);
+              api.endJob(round.task_id).then(
+                () => setClosing(false),
+                () => {
+                  setClosing(false);
+                  setFailed(words.closeFailed);
+                },
+              );
+            }}
+          />
+        ))}
     </div>
   );
 }

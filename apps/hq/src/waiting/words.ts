@@ -84,6 +84,9 @@ export const W = {
   othersOwn: (n: number) => `${n.toLocaleString("tr-TR")} işi siz yazdınız; başka biri onaylamalı.`,
   readFailed: "Bilgi okunamadı.",
   reading: "Okunuyor.",
+  clashNoFact:
+    "Bu çelişkinin karşılaştırılacak bilgisi yok. Bir tarafı eksik olduğu için karar verilemez.",
+  clashNoBrain: "Bu çelişkinin Beyni bilinmiyor. Bilgiler okunamadığı için karar verilemez.",
   fromTo: "doğru olduğu tarih",
   sourceName: "Kaynak",
   groupTooMany: "En fazla 100 iş ayrı bırakılabilir.",

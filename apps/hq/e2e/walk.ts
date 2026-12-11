@@ -82,6 +82,10 @@ let newBrain = false;
 let halted = false;
 /** The live round's root waits for a person (a gate): it stands still. */
 let rootPerson = false;
+/** SF1: the stopped round's job names the card that lifts its cap (a role that sees money lifts it there). */
+let haltItem = false;
+/** SF1: a clash line with no fact to point at joins Bekleyen. */
+let blindClash = false;
 /** R2.3: after the first read, new facts come: one ("fly"), a burst of 60 ("burst"), or one that Denetle throws out. */
 let pops: "fly" | "burst" | "throw" | "end" | null = null;
 let livePolls = 0;
@@ -270,7 +274,7 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
         reason: halted ? ("cap" as const) : ("question" as const),
         since,
         until,
-        item_id: halted ? null : w.IDS.fact,
+        item_id: halted && !haltItem ? null : w.IDS.fact,
       },
     };
     return ok({ jobs: [...made.jobs, round] });
@@ -299,7 +303,19 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   if (p === "/api/queue") {
     const kind = q.get("kind");
     const brain = q.get("brain");
-    const items = made.queue.filter(
+    const blind = made.queue[0]
+      ? [
+          {
+            ...made.queue[0],
+            id: "00000000-0000-4000-8000-0000000b1d01",
+            kind: "clash" as const,
+            title: "Örnek çelişki: karşılaştırılacak bilgi yok",
+            points_at: null,
+            group_id: null,
+          },
+        ]
+      : [];
+    const items = [...(blindClash ? blind : []), ...made.queue].filter(
       (l) => (!kind || l.kind === kind) && (!brain || l.brain?.slug === brain),
     );
     return ok({ items, next: null, total: items.length, next_id: null });
@@ -534,6 +550,109 @@ const POP_STATES: State[] = (
     },
   };
 });
+/** SF1: the small gaps of review: the Map's count row, a blind clash, a round stopped at its cap, the start window. */
+const SF1_STATES: State[] = [
+  {
+    // MAP1: one area has nothing, two hold a few: every area keeps its name, the empty one shows 0.
+    name: "40-sf1-map-sayilar",
+    run: async ({ page, shot }) => {
+      const sections = sampleMap.sections.map((x, i) => ({
+        ...x,
+        claims: i === 0 ? 0 : i === 1 ? 1 : i === 2 ? 3 : x.claims,
+      }));
+      const swap = (route: import("playwright-core").Route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/javascript",
+          body: `export const sampleMap = ${JSON.stringify({ ...sampleMap, sections })};`,
+        });
+      const isSample = (url: URL) => url.pathname === "/src/map/sample.ts";
+      await page.route(isSample, swap);
+      try {
+        await page.goto(`${base}/brains/${SLUG}`);
+        await wait(page, 3500);
+        await shot("40-sf1-map-sayilar");
+      } finally {
+        await page.unroute(isSample, swap);
+      }
+    },
+  },
+  {
+    // BEK1: a clash with no fact to compare shows one plain line, no Eskisi kalsın / Yenisi geçsin.
+    name: "41-sf1-bekleyen-kor",
+    run: async ({ page, shot }) => {
+      blindClash = true;
+      try {
+        await page.goto(`${base}/today?hepsi=1`);
+        await wait(page, 2500);
+        await shot("41-sf1-bekleyen-liste");
+        await page
+          .getByRole("button", { name: /karşılaştırılacak bilgi yok/ })
+          .first()
+          .click({ timeout: 5000 });
+        await wait(page, 900);
+        await shot("41-sf1-bekleyen-kor");
+      } finally {
+        blindClash = false;
+      }
+    },
+  },
+  ...(
+    [
+      ["yukselt", true],
+      ["kapat", false],
+    ] as const
+  ).map(([word, item], i) => ({
+    // RCAP1: a round stopped at its own cap: Sınırı yükselt (the card in Bugün) or Turu kapat.
+    name: `42-sf1-sinirda-${word}`,
+    run: async ({ page, shot }: Ctx) => {
+      live = "cap";
+      newBrain = true;
+      halted = true;
+      haltItem = item;
+      const swap = (route: import("playwright-core").Route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/javascript",
+          body: `export const sampleMap = ${JSON.stringify(newMap(31))};`,
+        });
+      const isSample = (url: URL) => url.pathname === "/src/map/sample.ts";
+      await page.route(isSample, swap);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      try {
+        await page.goto(`${base}/brains/${SLUG}`);
+        await wait(page, 3500);
+        await shot(`42-sf1-sinirda-${String(i + 1)}-${word}`);
+      } finally {
+        live = null;
+        newBrain = false;
+        halted = false;
+        haltItem = false;
+        await page.unroute(isSample, swap);
+        await page.emulateMedia({ reducedMotion: null });
+      }
+    },
+  })),
+  {
+    // R2 start window: a round that waits for a person is open: no second start.
+    name: "43-sf1-tur-bekliyor-pencere",
+    run: async ({ page, shot }) => {
+      live = "mid";
+      rootPerson = true;
+      try {
+        await page.goto(`${base}/brains/${SLUG}`);
+        await wait(page, 3000);
+        await press(page, "Araştır");
+        await wait(page, 1200);
+        await shot("43-sf1-tur-bekliyor-pencere");
+      } finally {
+        live = null;
+        rootPerson = false;
+      }
+    },
+  },
+];
+
 const STATES: State[] = [
   {
     name: "01-bugun",
@@ -755,6 +874,7 @@ const STATES: State[] = [
   },
   ...LIVE_STATES,
   ...POP_STATES,
+  ...SF1_STATES,
 ];
 
 async function openPage(browser: Browser, width: number, height: number) {

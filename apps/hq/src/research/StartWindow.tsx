@@ -41,7 +41,7 @@ import { STEP_GATE, STEP_LINE, STEPS as UPLOAD_STEPS } from "../upload/steps.js"
 import { webAddress } from "./address.js";
 import { CardRows, type Row } from "./CardRows.js";
 import { type Confirmed, Identity, who } from "./Identity.js";
-import { isOpen, notEnded, type Round, Rounds, roundStuck } from "./Rounds.js";
+import { notEnded, type Round, Rounds, roundStuck } from "./Rounds.js";
 import {
   DEPTH_ORDER,
   DEPTHS,
@@ -185,7 +185,7 @@ export async function startRound(
   madeNow: boolean,
 ): Promise<{ task: string } | "open"> {
   const before = madeNow ? [] : (await api.rounds(slug)).rounds;
-  if (before.some(isOpen)) {
+  if (before.some(notEnded)) {
     // Not sent. The list shows the open round.
     queries.setQueryData(roundsQuery(slug).queryKey, { rounds: before });
     return "open";
@@ -302,7 +302,7 @@ function Window({
         : false,
   });
   const asked = read.data?.rounds;
-  const running = asked?.some(isOpen) ?? false;
+  const running = asked?.some(notEnded) ?? false;
   const jobsNow = useJobs();
   // An open round that stopped moving: the window says it is stuck, not that it runs.
   const stuckOpen = asked?.some((r) => roundStuck(r, jobsNow, Date.now())) ?? false;
