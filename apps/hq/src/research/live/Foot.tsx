@@ -153,7 +153,8 @@ export function Foot({ round, now = Date.now() }: { round: RoundLive; now?: numb
           )}
         </>
       )}
-      {open && (
+      {/* At the cap the round has stopped: Durdur has nothing left to stop. */}
+      {open && !atCap(round) && (
         <Button
           kind="quiet"
           size="S"

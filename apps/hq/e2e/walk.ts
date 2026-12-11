@@ -126,7 +126,13 @@ function newMap(facts: number) {
   };
 }
 /** The live states drawn on a new Brain's Map, with how many bilgi it holds by then. */
-const NEW_BRAIN: Partial<Record<LiveSample, number>> = { queued: 0, first: 0, mid: 31, stuck: 0 };
+const NEW_BRAIN: Partial<Record<LiveSample, number>> = {
+  queued: 0,
+  first: 0,
+  mid: 31,
+  cap: 31,
+  stuck: 0,
+};
 
 /** The round's reply, with facts about the sample Map's own topics, so a pressed site lights some of them. */
 function liveReply(kind: LiveSample) {
@@ -275,7 +281,7 @@ const LIVE_STATES: State[] = (
     ["first", "ilk-dakika", true],
     ["mid", "tur-ortasi", true],
     ["cap80", "sinir-80", false],
-    ["cap", "sinirda", false],
+    ["cap", "sinirda", true],
     ["stuck", "takildi", true],
     ["nomoney", "parasiz-rol", false],
     ["many", "120-site", false],

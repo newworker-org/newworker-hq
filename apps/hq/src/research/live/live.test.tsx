@@ -58,6 +58,7 @@ describe("the live foot (10.6)", () => {
     const foot = render(<Foot round={round} />).container;
     expect(foot.querySelector('[data-step="stopped"]')?.textContent).toContain("Denetle");
     expect(foot.querySelector(".live-blink")).toBeNull();
+    expect(foot.textContent).not.toContain("Durdur");
     const top = render(<TopLine round={round} note={null} />).container;
     expect(top.textContent).toContain("Sınıra ulaştı · tur durdu");
     expect(top.querySelector(".live-blink")).toBeNull();
