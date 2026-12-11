@@ -4314,12 +4314,12 @@ select pg_temp.same('p641 a share link and the record service can neither read n
   'x: ok x: ok');
 update brain set team_pauses = jsonb_build_object('ornek', jsonb_build_object('first', 'parser'))
  where id in ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000b');
-select pg_temp.same('p642 only the record service may ask team_held, and it answers only about a task of the Brain it names',
+select pg_temp.same('p642 only the two services may ask team_held, and it answers only about a task of the Brain it names',
   (select string_agg(rolname, ', ' order by rolname) from pg_roles
     where rolname like 'hq\_%' and has_function_privilege(oid, 'public.team_held(uuid, uuid)', 'execute'))
   || ' ' || team_held('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000071')::text
   || ' ' || team_held('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000071')::text,
-  'hq_ingest true false');
+  'hq_app, hq_ingest true false');
 rollback to savepoint probe_team_pause;
 
 -- ---------- 7. the shape of the database ----------

@@ -23,8 +23,10 @@ alter table brain add column team_pauses jsonb not null default '{}'::jsonb
 grant update (team_pauses) on brain to hq_app;
 
 -- team_held(brain, root): true when a team is paused in `brain` whose first step is the worker of the job's first
--- task `root`, a task of that same Brain (a task of another Brain answers no, so it tells nothing about it). Read as the owner (brain and task are not sealed). The access service writes the same test in its
--- own SQL (src/data/team-pause.ts), where the planner sees it.
+-- task `root`, a task of that same Brain (a task of another Brain answers no, so it tells nothing about it). Read as
+-- the owner (brain and task are not sealed). Both services ask it: the access service in its takes, the house check
+-- and the funding of follow-ups (src/data/team-pause.ts). A security definer is never inlined, so to the planner it
+-- is one filter on the rows a take walks in order, and the take's plan stays as it was.
 create function team_held(brain uuid, root uuid) returns boolean language sql stable security definer
   set search_path = pg_catalog, public, pg_temp as $$
   select exists (select from public.brain b
@@ -33,4 +35,4 @@ create function team_held(brain uuid, root uuid) returns boolean language sql st
                   where b.id = brain and b.team_pauses <> '{}'::jsonb and e.value ->> 'first' = r.worker)
 $$;
 revoke execute on function team_held(uuid, uuid) from public;
-grant execute on function team_held(uuid, uuid) to hq_ingest;
+grant execute on function team_held(uuid, uuid) to hq_app, hq_ingest;

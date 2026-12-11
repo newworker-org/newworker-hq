@@ -9,15 +9,14 @@ import type { Tx } from "./tx.js";
 
 /**
  * The SQL that holds a task of a paused team, for the task row named `alias` (a fixed name in this code, never a
- * value): true when the task may be taken. The same test as the database's team_held (0053), which the record
- * service asks: a team paused in the task's Brain whose first step is the worker of the job's first task. Written out
- * here so the planner sees it; a Brain with nothing paused stops at `team_pauses <> '{}'` on its own row.
+ * value): true when the task may be taken: no team is paused in the task's Brain whose first step is the worker of
+ * the job's first task. It asks the database's team_held (0053), as the record service does.
  */
 export function teamFree(alias: "t" | "task" | "q"): string {
-  return `not exists (select 1 from brain pb join task r on r.id = ${alias}.root_id
-                        cross join lateral jsonb_each(pb.team_pauses) pe
-                       where pb.id = ${alias}.brain_id and pb.team_pauses <> '{}'::jsonb
-                         and pe.value ->> 'first' = r.worker)`;
+  // One opaque call, not a join: the database's team_held (0053), the record service's own test. Written as a join,
+  // the pause changed the take's cached (generic) plan into a scan and sort of every due task; a call is a filter
+  // on the rows the take walks in order, and with nothing paused it ends at the Brain's row.
+  return `not public.team_held(${alias}.brain_id, ${alias}.root_id)`;
 }
 
 export type TeamPauseRow = {
