@@ -364,9 +364,17 @@ as its why. An ask that only waits needs no copy store; its confirm does.
 | `POST delete-wait/cancel` (plan 6, S4.3: "Silmeyi durdur") | `200 { request, brain }`: the Brain is archived again, `delete_after` empty; the erase request that started the wait is cancelled when nobody confirmed it (a confirmed one keeps its one end, 0041). One `cancel_delete` line | `403 not_allowed` (not a founder). `409 not_allowed` (the Brain is not waiting). `404` |
 
 **Kalıcı sil (`erase`, plan 6, S4.3).** Only from an archived Brain. After its copy the Brain moves to `to_be_deleted`
-with `delete_after` = today + the house's wait (`config/danger.yaml`: customer 14, sector 14, prospect 14 with an
+with `delete_after` = today + the house's wait (`config/danger.yaml`: customer 14, sector 14, prospect 14 with a
 file that did not come from the web and 1 without, target 1; the day counts from Istanbul's date), and the log line is `to_be_deleted`. `DangerAct.wait_days` gives that number
 for the screen (null for other acts, and when the service read no house rules). The erase itself is the hand job of S5.3.
+
+**Boşalt (`flush`, plan 6, S4.2; migration 0067).** From an active or paused Brain. After its copy the service calls the
+database's door `danger_clear(request_id)` in the same piece of work. The door checks everything again under the
+Brain's lock, deletes the Brain's knowledge (facts, links, things, passages, records, uploads, Ask, marks, the live
+parts of reports and outputs, Queue cards about knowledge), keeps its shell (name, sections, rules, types, package,
+people, reports, share links, tests, tasks, Geçmiş, copies, money cards) and writes the `flush` line itself, with what it
+removed. The kept files it answers are removed from the store after the commit; only keys under the Brain's own folder are removed, and a failure is logged by count. The
+copy holds the rows and only the keys and fingerprints of kept files, not the files, and the screen says so.
 
 ## Phase 5: contract PR 2 (migrations 0019 to 0023)
 

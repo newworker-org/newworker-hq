@@ -999,11 +999,32 @@ export function findAllSpans(text: string): Found[] {
  * a passage's `pii`; the mask passes Infinity, because a value left unmasked leaves the machine.
  * `passes` is for tests: how many passes before the whole text is one value.
  */
+/** An id written as a UUID: 8-4-4-4-12 hex digits with a version digit 1 to 8 and a variant
+ * digit 8, 9, a or b (what gen_random_uuid() makes), no hex digit touching either end. The markers
+ * matter: a card written 4-4-4-4 fits a plain 8-4-4-4-12 shape, and must stay found. The digit
+ * groups inside it can pass a card or T.C. check by chance (about 1 in 1,500 random ids), so
+ * nothing inside one is a personal value. */
+const UUID =
+  /(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[1-8][0-9A-Fa-f]{3}-[89ABab][0-9A-Fa-f]{3}-[0-9A-Fa-f]{12}(?![0-9A-Fa-f])/gu;
+
 export function findIdentifiers(text: string, limit = MAX_SPANS, passes = MAX_PASSES): Found[] {
   // Values that touch are found too: see "Values that touch" above.
   const first = new Points(text);
   const n = first.length;
-  let found = onePass(first);
+  const ids = Array.from(text.matchAll(UUID), (m): [number, number] => [
+    m.index,
+    m.index + m[0].length,
+  ]);
+  // A span that lies wholly inside a UUID is not a value (personal.py, `_outside_ids`).
+  const outsideIds = (spans: Found[]): Found[] =>
+    ids.length === 0
+      ? spans
+      : spans.filter((s) => {
+          const a = first.unit[s.start] as number;
+          const b = first.unit[s.end] as number;
+          return !ids.some(([lo, hi]) => lo <= a && b <= hi);
+        });
+  let found = outsideIds(onePass(first));
   const spans: Found[] = [...found];
   let work = first;
   let touched = touchingOnes(work, found);
@@ -1013,9 +1034,14 @@ export function findIdentifiers(text: string, limit = MAX_SPANS, passes = MAX_PA
     for (const [low, high] of around(touched, n)) {
       // A stretch over the whole text is the text itself: no second copy to read.
       const part = low === 0 && high === n ? work : new Points(work.slice(low, high));
-      for (const s of onePass(part)) {
-        if ((low > 0 && s.start === 0) || (high < n && s.end === high - low)) continue;
-        found.push({ kind: s.kind, start: low + s.start, end: low + s.end });
+      const lifted = onePass(part).map((s) => ({
+        kind: s.kind,
+        start: low + s.start,
+        end: low + s.end,
+      }));
+      for (const s of outsideIds(lifted)) {
+        if ((low > 0 && s.start === low) || (high < n && s.end === high)) continue;
+        found.push(s);
       }
     }
     spans.push(...found);
