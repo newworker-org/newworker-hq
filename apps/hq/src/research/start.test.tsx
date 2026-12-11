@@ -323,14 +323,29 @@ describe("a new company", () => {
     expect(said()).toBe(0);
   });
 
-  it("asks for a name or a site, and says when the name is taken", async () => {
-    const { user, count } = window_({ ...FOUND, [NEW]: [409, { error: "slug_taken" }] }, null);
+  it("asks for a name or a site, and gives the name back to change when it is taken", async () => {
+    const { user, count, calls } = window_(
+      { ...FOUND, [NEW]: [409, { error: "slug_taken" }] },
+      null,
+    );
     await user.click(await screen.findByRole("button", { name: "Bul" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Bir ad ya da site yazın.");
     expect(count("POST /api/identity")).toBe(0);
     await confirm(user);
     await press(user);
-    expect(await screen.findByText("Bu adla bir Beyin zaten var.")).toBeTruthy();
+    expect(await screen.findByText("Bu ad kullanılıyor.")).toBeTruthy();
+    // The name comes back to be changed; the site confirmed stays.
+    const box = screen.getByLabelText("Şirketin adı") as HTMLInputElement;
+    expect(box.value).toBe("Örnek Sigorta");
+    await user.clear(box);
+    await user.type(box, "Örnek Sigorta İkinci");
+    await press(user);
+    await waitFor(() => expect(sent(calls, NEW).length).toBe(2));
+    expect(sent(calls, NEW)[1]).toEqual({
+      name: "Örnek Sigorta İkinci",
+      kind: "company",
+      identity: IDENTITY,
+    });
   });
 });
 

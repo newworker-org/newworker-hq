@@ -125,9 +125,15 @@ export async function fetchPage(
       if (!robots.has(origin)) {
         robots.set(
           origin,
-          send(`${origin}/robots.txt`, { headers, signal, redirect: "follow" })
-            .then(async (r) => (r.ok ? textOf(await readCapped(r, 262144), null) : ""))
-            .catch(() => ""),
+          // Not followed: a robots.txt that moves is read as none, so a redirect never leads the read elsewhere.
+          send(`${origin}/robots.txt`, { headers, signal, redirect: "manual" })
+            .then(async (r) => {
+              if (r.ok) return textOf(await readCapped(r, 262144), null);
+              await r.body?.cancel().catch(() => {});
+              // A server that fails on robots.txt may not want us: read as "disallow all" (RFC 9309, 2.3.1.4).
+              return r.status >= 500 ? "User-agent: *\nDisallow: /" : "";
+            })
+            .catch(() => "User-agent: *\nDisallow: /"),
         );
       }
       if (

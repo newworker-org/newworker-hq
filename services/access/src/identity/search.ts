@@ -12,8 +12,6 @@ import type { SearchResult } from "../search/types.js";
 
 /** The worker a "Bu mu?" search is written under. */
 export const IDENTITY_WORKER = "kimlik";
-/** What one start may spend on its search, in dollars: one serper search is 0.001 (config/web-search.yaml). */
-export const IDENTITY_CAP_USD = "0.01";
 
 const noModel: ModelProvider = {
   countTokens: async () => {
@@ -28,6 +26,8 @@ export type IdentitySearchDeps = {
   data: Data;
   web: WebSearchConfig;
   serperKey: string;
+  /** What one start may spend, in dollars (config/identity.yaml search_cap_usd). */
+  capUsd: string;
   clock: Clock;
   log: (line: string) => void;
   fetch?: typeof fetch;
@@ -38,7 +38,7 @@ export function identitySearch(deps: IdentitySearchDeps, personId: string) {
   const cards: Cards = {
     get: async (w) =>
       w === IDENTITY_WORKER
-        ? { worker: w, version: 1, budgetUsd: IDENTITY_CAP_USD, keepMessages: false }
+        ? { worker: w, version: 1, budgetUsd: deps.capUsd, keepMessages: false }
         : null,
   };
   const model = createModel({
@@ -55,7 +55,7 @@ export function identitySearch(deps: IdentitySearchDeps, personId: string) {
       kind: "research",
       trigger: "hand",
       askedBy: personId,
-      budgetUsd: IDENTITY_CAP_USD,
+      budgetUsd: deps.capUsd,
       dryRun: true,
     });
     let ok = false;

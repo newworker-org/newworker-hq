@@ -25,6 +25,7 @@ const shape = z
     max_redirects: z.number().int().min(0).max(10),
     more_pages: z.number().int().min(0).max(5),
     candidates: z.number().int().min(1).max(3),
+    search_cap_usd: z.number().positive().max(1),
     not_own_hosts: z.array(host),
     never_hosts: z.array(host).min(1),
     legal_endings: z.array(word).min(1),
@@ -46,6 +47,8 @@ export type IdentityConfig = {
   maxRedirects: number;
   morePages: number;
   candidates: number;
+  /** What one start's search may spend, in dollars, as the money wrapper takes it. */
+  searchCapUsd: string;
   /** Hosts a search finds that are never a company's own site: directories, social sites, news, and never_hosts. */
   notOwnHosts: string[];
   /** Hosts never read at all (the fetcher's list). */
@@ -74,6 +77,7 @@ export function identityConfigFromText(
     maxRedirects: c.max_redirects,
     morePages: c.more_pages,
     candidates: c.candidates,
+    searchCapUsd: String(c.search_cap_usd),
     notOwnHosts: [...c.not_own_hosts, ...c.never_hosts],
     neverHosts: c.never_hosts,
     legalEndings: c.legal_endings.map(fold).sort((a, b) => b.length - a.length),

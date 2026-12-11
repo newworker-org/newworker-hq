@@ -264,6 +264,7 @@ export function apiRoutes(platform: Platform, data: Data) {
             data,
             web: door.search.web,
             serperKey: door.search.serperKey,
+            capUsd: door.config.searchCapUsd,
             clock: platform.clock,
             log: platform.log,
             ...(door.fetch ? { fetch: door.fetch } : {}),

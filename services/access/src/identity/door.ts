@@ -53,6 +53,10 @@ async function readSite(
   deps: DoorDeps,
   robots: Map<string, Promise<string>>,
 ): Promise<SiteRead | null> {
+  // A news site, a marketplace or a social page is never a company's own: typed, it is not read as one either.
+  const asked = readable(start, deps.config);
+  if (asked === null || deps.config.notOwnHosts.some((h) => within(bare(asked.hostname), h)))
+    return null;
   const got: Fetched = await fetchPage(start, deps.config, deps.fetch, robots);
   if (!got.ok) return null;
   const front = readPage(got.html, got.address, deps.config, deps.today);

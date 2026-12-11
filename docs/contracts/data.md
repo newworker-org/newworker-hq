@@ -693,6 +693,6 @@ Open a task on `docs/board.md` named "contract change", say what and why in thre
 - **`brain.domain`**: the company's site as a bare host (small letters, no scheme, no `www.`). At most one Brain has a domain (`brain_domain_once`). It is the Brain's identity: "Bu mu?" says a site already has a Brain and opens it.
 - **`brain.identity_state`**: `none` or `confirmed`. A confirmed identity has its `domain`, `unit` (`company`, `network`, `group`: "Hangi birim?"), `identity_at` and `identity_by` (the person who confirmed it). Only a company Brain has one. With `none`, every identity column is null.
 - **`brain.legal_name`**, **`legal_read_at`**, **`legal_outside`**: the legal name, the address it was read on (never one without the other), and the host of a page outside the site that writes the same name (only with a legal name).
-- **`brain.since`**: "bu şirket <tarih>'ten beri". A page dated before it is not a source about the company: the research close keeps such a fact unconfirmed.
+- **`brain.since`**: "bu şirket <tarih>'ten beri". A page dated before it is not a source about the company: the research close leaves its facts out of the card.
 - Written once, when the Brain is made (`POST /api/brains`). No role may change them: `hq_app` has no update right on these columns. The record service and a share link read none of them. `brain` is not sealed, so 0051 needs no `hq.all_brains` line. Probes p618 to p620.
 

@@ -268,43 +268,45 @@ export function Identity({
           <p className="text-grey-6">{who.noneSite}</p>
         </div>
       ) : chosen ? (
-        <ul className="grid w-full gap-3">
-          <Candidate c={chosen}>
-            {chosen.brain ? (
-              <p role="status">{who.taken(chosen.brain.name)}</p>
-            ) : (
-              <>
-                {chosen.units && (
-                  <fieldset className="grid gap-1.5">
-                    <legend className="mb-1.5 text-name text-grey-5">{who.unit}</legend>
-                    <span className="flex gap-2">
-                      {UNITS.map((u) => (
-                        <Button
-                          key={u.unit}
-                          label={u.word}
-                          pressed={unit === u.unit}
-                          onPress={() => setUnit(u.unit)}
-                        />
-                      ))}
-                    </span>
-                  </fieldset>
-                )}
-                <Field
-                  label={who.since}
-                  example={who.sinceHint}
-                  value={since}
-                  onChange={(v) => {
-                    setSince(v);
-                    setLine(null);
-                  }}
-                  check={(v) => (dayOfText(v) === null ? who.badDay : null)}
-                  onSend={confirm}
-                />
-              </>
-            )}
-          </Candidate>
+        <div className="grid w-full gap-3">
+          <ul className="grid gap-3">
+            <Candidate c={chosen}>
+              {chosen.brain ? (
+                <p role="status">{who.taken(chosen.brain.name)}</p>
+              ) : (
+                <>
+                  {chosen.units && (
+                    <fieldset className="grid gap-1.5">
+                      <legend className="mb-1.5 text-name text-grey-5">{who.unit}</legend>
+                      <span className="flex gap-2">
+                        {UNITS.map((u) => (
+                          <Button
+                            key={u.unit}
+                            label={u.word}
+                            pressed={unit === u.unit}
+                            onPress={() => setUnit(u.unit)}
+                          />
+                        ))}
+                      </span>
+                    </fieldset>
+                  )}
+                  <Field
+                    label={who.since}
+                    example={who.sinceHint}
+                    value={since}
+                    onChange={(v) => {
+                      setSince(v);
+                      setLine(null);
+                    }}
+                    check={(v) => (dayOfText(v) === null ? who.badDay : null)}
+                    onSend={confirm}
+                  />
+                </>
+              )}
+            </Candidate>
+          </ul>
           {line && <p role="alert">{line}</p>}
-        </ul>
+        </div>
       ) : (
         <ul aria-label={who.pick} className="grid w-full gap-3">
           {reply.candidates.map((c) => (

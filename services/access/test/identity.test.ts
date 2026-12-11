@@ -296,6 +296,15 @@ const CASES: Case[] = [
     trap: "ornek-insaat.com",
   },
   {
+    label: "21 a typed encyclopedia page that names the company is not its own site",
+    name: "Örnek Yapı",
+    site: "tr.wikipedia.org/wiki/Ornek_Yapi",
+    sites: { "tr.wikipedia.org": own("Örnek Yapı", "Örnek Yapı A.Ş.") },
+    results: [],
+    found: "none",
+    domains: [],
+  },
+  {
     label: "7 a site that refuses robots",
     site: "ornek-kapali.com",
     sites: {
@@ -454,7 +463,7 @@ const CASES: Case[] = [
 ];
 
 describe("Bu mu? on 20 invented names", () => {
-  it("has 20 names", () => expect(CASES).toHaveLength(20));
+  it("has the 20 names of the brief, and a typed site trap", () => expect(CASES).toHaveLength(21));
 
   for (const c of CASES) {
     it(c.label, async () => {
@@ -545,8 +554,13 @@ describe("this company since", () => {
       { id: "r-none", origin: "crawl", url: "https://ornek.com/haber/3", page_date: null },
     ];
     const given = { host: "ornek.com", path: null };
-    const facts = closeFacts(rows, 400, sources, given, new Set(), "2013-04-01");
-    expect(facts.map((f) => f.standing)).toEqual(["unconfirmed", "given", "given"]);
+    // The page dated before "since" is refused, even when a person confirmed its fact.
+    const facts = closeFacts(rows, 400, sources, given, new Set(["f1"]), "2013-04-01");
+    expect(facts.map((f) => [f.ref, f.standing])).toEqual([
+      ["F1", "given"],
+      ["F2", "given"],
+    ]);
+    expect(facts.map((f) => f.id)).not.toContain("f1");
     expect(closeFacts(rows, 400, sources, given).map((f) => f.standing)).toEqual([
       "given",
       "given",

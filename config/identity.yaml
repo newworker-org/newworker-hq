@@ -11,6 +11,7 @@ robots_token: newworker
 timeout_ms: 8000          # one request, redirects included
 max_bytes: 1048576        # 1 MiB of a page is read; the rest is not
 max_redirects: 4          # a redirect may leave the host only for its "www." twin or back
+search_cap_usd: 0.01      # what one start's search may spend (one serper search is 0.001, config/web-search.yaml)
 more_pages: 2             # besides the front page, at most this many of the site's own pages are read for the legal name
 
 # Candidates for a name alone: at most this many, each a site whose front page carries the name.

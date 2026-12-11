@@ -8,6 +8,7 @@ import { serve } from "@hono/node-server";
 import { buildApp } from "./app.js";
 import { createData } from "./data/index.js";
 import { readIdentityConfig } from "./identity/config-file.js";
+import { guardedFetch } from "./identity/guard-node.js";
 import { readMonthZone } from "./model/month-zone.js";
 import { realProvider } from "./model/real.js";
 import { nodePlatform, storageDir } from "./platform/node.js";
@@ -63,6 +64,8 @@ const platform = nodePlatform({
   platform.identity = {
     config: readIdentityConfig(),
     search: serperKey === null ? null : { web: readWebSearchConfig(), serperKey },
+    // A host name may point at a private address: each read's host is looked up and refused unless public.
+    fetch: guardedFetch(),
   };
 }
 

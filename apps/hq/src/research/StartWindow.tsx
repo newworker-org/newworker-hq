@@ -219,6 +219,8 @@ function Window({
   const [phase, setPhase] = useState<Phase>(pickJob ? "job" : brain ? "ask" : "who");
   // What the person confirmed at "Bu mu?": the new Brain's name and identity (R3.1).
   const [identity, setIdentity] = useState<Confirmed | null>(null);
+  // The name field again after "Bu mu?", when the name it gave is already a Brain's.
+  const [rename, setRename] = useState(false);
   const [started, setStarted] = useState<Started | null>(null);
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
@@ -332,7 +334,7 @@ function Window({
     event.preventDefault();
     if (sending.current) return;
     const next: Wrong = { rows: new Map() };
-    const typed = identity?.name ?? name.trim();
+    const typed = name.trim();
     if (!target && !typed) next.name = words.noName;
     // The card's own address, untouched, is neither checked nor sent: it may predate the check.
     const where = !touched.current && address === known ? known : webAddress(address);
@@ -412,7 +414,9 @@ function Window({
       onStarted(done);
     } catch (error) {
       const code = failureCode(error);
-      if (step === "brain" && code === "slug_taken" && !identity) {
+      if (step === "brain" && code === "slug_taken") {
+        // Two companies may share a name: the name comes back to be changed, the identity stays.
+        setRename(true);
         setWrong({ rows: new Map(), name: words.taken });
         focusWrong.current = true;
       } else {
@@ -703,7 +707,7 @@ function Window({
           </div>
         ) : (
           <>
-            {!target && !identity && (
+            {!target && (!identity || rename) && (
               <div className={field}>
                 <label htmlFor={`${id}name`} className="lbl text-grey-6">
                   {words.name}

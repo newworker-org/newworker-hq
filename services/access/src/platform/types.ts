@@ -192,7 +192,7 @@ export interface Platform {
   identity?: {
     config: IdentityConfig;
     search: { web: WebSearchConfig; serperKey: string } | null;
-    /** For tests only: a fetch that never reaches the network. */
+    /** The fetch the site reads use: on Node one that refuses private addresses; in tests one with no network. */
     fetch?: typeof fetch;
   };
 }

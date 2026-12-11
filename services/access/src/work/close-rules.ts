@@ -68,16 +68,19 @@ export function closeFacts(
   since: string | null = null,
 ): CloseFact[] {
   const byId = new Map(sources.map((s) => [s.id, s]));
-  return rows.map((r, i) => {
+  // A page dated before "this company since" is about an earlier company: it is refused as a source, so its facts
+  // never reach the card, whoever confirmed them.
+  const kept = rows.filter((r) => {
+    const source = r.record_id === null ? undefined : byId.get(r.record_id);
+    return !(source && beforeSince(source.page_date ?? null, since));
+  });
+  return kept.map((r, i) => {
     const source = r.record_id === null ? undefined : byId.get(r.record_id);
     const where: Standing =
       r.record_id === null
         ? "own"
         : source
-          ? // A page dated before "this company since" is about an earlier company: it stands as a site nobody gave.
-            beforeSince(source.page_date ?? null, since)
-            ? "unconfirmed"
-            : standing(source.origin, source.url, given)
+          ? standing(source.origin, source.url, given)
           : "unconfirmed";
     return {
       ref: `F${i + 1}`,
