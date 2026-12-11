@@ -18,6 +18,7 @@ import {
   type DbClient,
   type DbPool,
   type FileStore,
+  firstBytes,
   type Platform,
   WrongLength,
 } from "./types.js";
@@ -47,6 +48,11 @@ export type R2BucketBinding = {
   resumeMultipartUpload(key: string, uploadId: string): R2MultipartBinding;
   head(key: string): Promise<{ size: number } | null>;
   delete(key: string): Promise<void>;
+  /** Task R1.1: reads a kept page back (a range of it). */
+  get?(
+    key: string,
+    options?: { range?: { offset: number; length: number } },
+  ): Promise<{ body: ReadableStream<Uint8Array>; text(): Promise<string> } | null>;
 };
 
 /** One open multipart upload of the R2 binding. */
@@ -156,6 +162,12 @@ export function r2Store(
     async remove(key) {
       plain(key);
       await bucket.delete(key);
+    },
+    async read(key, maxBytes) {
+      plain(key);
+      if (!bucket.get) throw new Error("This bucket binding cannot read a kept file back.");
+      const got = await bucket.get(key, { range: { offset: 0, length: maxBytes } });
+      return got === null ? null : firstBytes(got.body, maxBytes);
     },
   };
 }

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { RESEARCH_DEPTHS } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
+import type { ListConfig } from "./list-reader.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 export const RESEARCH_FILE = join(REPO_ROOT, "config", "research.yaml");
@@ -28,6 +29,15 @@ const shape = z
     stop_at_percent: z.number().int().min(1).max(100),
     searches_at_once: z.number().int().min(1).max(10),
     note_max_chars: z.number().int().min(100).max(20000),
+    list_reader: z
+      .object({
+        on: z.boolean(),
+        lists: z.number().int().min(1).max(10),
+        pages: z.number().int().min(1).max(200),
+        waves: z.number().int().min(1).max(20),
+        page_kb: z.number().int().min(16).max(8192),
+      })
+      .strict(),
   })
   .strict();
 
@@ -42,6 +52,8 @@ export type ResearchConfig = {
   stopAtPercent: number;
   searchesAtOnce: number;
   noteMaxChars: number;
+  /** Task R1.1: the list step before the first pass. */
+  lists: ListConfig;
 };
 
 export function parseResearchConfig(text: string, name = "config/research.yaml"): ResearchConfig {
@@ -62,6 +74,13 @@ export function parseResearchConfig(text: string, name = "config/research.yaml")
     stopAtPercent: c.stop_at_percent,
     searchesAtOnce: c.searches_at_once,
     noteMaxChars: c.note_max_chars,
+    lists: {
+      on: c.list_reader.on,
+      lists: c.list_reader.lists,
+      pages: c.list_reader.pages,
+      waves: c.list_reader.waves,
+      pageBytes: c.list_reader.page_kb * 1024,
+    },
   };
 }
 

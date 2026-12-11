@@ -233,14 +233,17 @@ import * as reports from "./reports.js";
 import { listRounds, startRound } from "./research.js";
 import * as review from "./review.js";
 import {
+  type ListedRow,
   type PlannedQueries,
   roundCandidates,
   roundClosed,
   roundCounts,
+  roundKeepListed,
   roundLookups,
   roundOf,
   roundOpenTasks,
   roundOwnGaps,
+  roundPage,
   roundPlanKeep,
   roundPlanRead,
   roundQuestionsOfTask,
@@ -789,6 +792,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => roundPlanRead(tx, brainId, recordId)),
     roundRecords: (brainId: string, ids: string[]) =>
       work(pool, (tx) => roundRecords(tx, brainId, ids)),
+    roundPage: (brainId: string, id: string) => work(pool, (tx) => roundPage(tx, brainId, id)),
+    roundKeepListed: (brainId: string, listRecordId: string, rows: ListedRow[]) =>
+      work(pool, (tx) => roundKeepListed(tx, brainId, listRecordId, rows)),
     roundOpenTasks: (rootId: string) => work(pool, (tx) => roundOpenTasks(tx, rootId)),
     stopRoundQueued: (rootId: string, why: string) =>
       work(pool, (tx) => stopRoundQueued(tx, rootId, why)),

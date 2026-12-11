@@ -1,4 +1,4 @@
-// Ekipler, Kurallar and a Brain's Geçmiş: places whose pages come in a later set. Until frame/built.ts turns one
+// Kurallar and a Brain's Geçmiş: places whose pages come in a later set. Ekipler has its page (Teams.tsx). Until frame/built.ts turns one
 // on, its address is the not-found page; once on, a quiet page says so.
 // Bugün has its page (waiting/Bekleyen.tsx): in a customer's Brain it is the Onlar tab Bugün.
 
@@ -8,6 +8,7 @@ import { BRAIN_PLACES, type BrainPlaceKey, PLACE_NAME } from "../frame/scope.js"
 import { H1, useTitle } from "../ui/bits.js";
 import { Bekleyen } from "../waiting/Bekleyen.js";
 import { NotFound } from "./Brain.js";
+import { OurTeams, Teams as TeamsOf } from "./Teams.js";
 
 export function Soon({ name }: { name: string }) {
   useTitle(name);
@@ -22,7 +23,8 @@ export function Soon({ name }: { name: string }) {
 }
 
 // A place that is not built has no address either: it is the not-found page, until BUILT turns it on.
-export const Teams = () => (BUILT.teams ? <Soon name="Ekipler" /> : <NotFound />);
+// "/teams", the HQ's old address of the teams, is our own Brain's Ekipler.
+export const Teams = () => (BUILT.teams ? <OurTeams /> : <NotFound />);
 export const Rules = () => (BUILT.rules ? <Soon name="Kurallar" /> : <NotFound />);
 
 /** A tab of one Brain that has no page yet: /brains/<slug>/<today | teams | live | rules | settings>. */
@@ -30,6 +32,7 @@ export function BrainSoon() {
   const { slug, tab } = useParams({ from: "/brains/$slug/$tab" });
   if (!(BRAIN_PLACES as readonly string[]).includes(tab)) return <NotFound />;
   if (tab === "today") return <Bekleyen key={slug} brain={slug} />;
+  if (tab === "teams" && BUILT.teams) return <TeamsOf slug={slug} />;
   const built = {
     teams: BUILT.teams,
     rules: BUILT.rules,
