@@ -60,6 +60,19 @@ const DANGER: Record<string, string> = {
   copy: "Beyin çoğaltıldı",
 };
 
+/** What a step could not do, said of its target ("Örnek fatura.xlsx sıralanamadı"). Others say "okuma olmadı". */
+const NOT_DONE: Record<string, string> = {
+  read: "okunamadı",
+  wrote: "yazılamadı",
+  sorted: "sıralanamadı",
+  fetched: "indirilemedi",
+  found: "bulunamadı",
+  checked: "kontrol edilemedi",
+  merged: "birleştirilemedi",
+  answered: "cevaplanamadı",
+  sent: "gönderilemedi",
+};
+
 /** A section's name as the line kept it ("Satış"), else its letter ("B alanı"). */
 function sectionName(e: HistoryEntry): string {
   const side = (k: string) => {
@@ -78,9 +91,10 @@ export function historySentence(e: HistoryEntry): string {
   switch (e.kind) {
     case "step": {
       if (e.result === "failed" && e.target) {
-        const what = STEP_NOUN_WORDS[e.act];
         const end = e.job && e.steps > 1 ? ` · ${e.steps} adım` : "";
-        return `${e.target}: ${what ?? "bir adım"} olmadı${end}`;
+        const not = NOT_DONE[e.act];
+        if (not) return `${e.target} ${not}${end}`;
+        return `${e.target}: ${STEP_NOUN_WORDS[e.act] ?? "bir adım"} olmadı${end}`;
       }
       const claims = typeof e.detail.claims === "number" ? e.detail.claims : 0;
       const line = stepLine({ verb: e.act, target: e.target, state: e.result, claims });
