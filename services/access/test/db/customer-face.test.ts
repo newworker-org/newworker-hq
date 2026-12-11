@@ -431,7 +431,9 @@ describe("a customer reaches only their own Brain", () => {
     const item = crypto.randomUUID();
     for (const asker of [sahip, uye, usAs("owner"), usAs("member")]) {
       expect([403, 404]).toContain((await asker(`/brains/${a.slug}/merges/${item}`)).status);
-      expect([403, 404]).toContain((await asker(`/brains/${a.slug}/merges/${item}/undo`, "POST")).status);
+      expect([403, 404]).toContain(
+        (await asker(`/brains/${a.slug}/merges/${item}/undo`, "POST")).status,
+      );
     }
   });
 });
