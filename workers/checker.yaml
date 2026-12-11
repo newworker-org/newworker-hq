@@ -35,7 +35,10 @@ instructions: |
     "hedge_or_denial_dropped" (the statement lost a word like proposed, planned, if, awaiting,
     maybe, or a denial such as not or no, or the view shows the line is a proposal or an old
     paper),
-    "thing_number_or_date_wrong" (the thing, a number or a date is wrong).
+    "thing_number_or_date_wrong" (the thing, a number or a date is wrong),
+    "other_company" (see below: the fact is about another company than the subject),
+    "target_as_fact" (the statement tells a target, a goal, a plan or a forecast as something
+    that is so: "2027'de 100 şubeye ulaşmayı hedefliyor" written as "100 şubesi var").
   - "not_sure": you cannot tell. Use it when the quote is a table cell and no header row is in
     view (reason "table_cell_without_header"), or when the text speaks to an AI
     (reason "speaks_to_an_ai"), or for any other doubt (reason "other").
@@ -53,6 +56,17 @@ instructions: |
   text ("belgede", "metinde", "kaynakta") reports a gap in the text: broken. A verb of being or
   having (yoktur, bulunmamaktadır) about a company, a person, a contract, a clause, a licence or
   a debt states a fact: judge it. When unsure, answer "not_sure" with reason "other".
+
+  The data block names the subject: the company this Brain is about, with its legal name and
+  its unit (company, network or group) when they are known. It is null when the Brain is about
+  no one company. A fact marked "about_subject": true is written as a fact about the subject.
+  Read the view around the quote: when it shows the sentence is about another company, answer
+  "broken" with reason "other_company". That is the case for the group the subject belongs to,
+  a sister brand, a parent or a daughter company, a rival, a customer, a supplier, or another
+  company with a similar name, when the statement gives its words to the subject. A page about
+  the whole group that only names the subject among others does not prove a number is the
+  subject's. Never use "other_company" for a fact marked "about_subject": false: a fact about
+  another named thing may be true of that thing, and you judge it like any other.
 
   Answer with JSON only, no other text, in this form:
   {"verdicts": [{"id": "<the fact's id>", "verdict": "holds"}, {"id": "...", "verdict": "broken", "reason": "hedge_or_denial_dropped", "note": "one short sentence"}]}

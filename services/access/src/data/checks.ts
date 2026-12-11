@@ -26,8 +26,21 @@ export type DraftRow = {
   created_at: string;
 };
 
+/**
+ * R4.1: who the Brain is about, for the second reader's scope check: its name, the legal name read on the site, the
+ * unit (company, network, group) and "this company since" (0051). Null for a sector Brain, which is about no company.
+ */
+export type Subject = {
+  name: string;
+  legal_name: string | null;
+  unit: string | null;
+  since: string | null;
+};
+
 export type DraftView = {
   record: { title: string; date: string | null } | null;
+  /** R4.1: the Brain's subject. Missing or null: none is told (a sector Brain, or a caller from before R4.1). */
+  subject?: Subject | null;
   /** The record's passages in order, so the nearest heading can be found above a passage. */
   passages: { id: string; page: number | null; body: string; context: string | null }[];
   drafts: DraftRow[];
@@ -68,7 +81,16 @@ export async function draftsOf(tx: Tx, brainId: string, recordId: string): Promi
         order by c.task_id, c.created_at, c.id`,
       [brainId, recordId],
     );
-    return { record: record[0] ?? null, passages, drafts };
+    const brain = await tx.query<Subject & { kind: string }>(
+      `select name, legal_name, unit, since::text as since, kind from brain where id = $1`,
+      [brainId],
+    );
+    const b = brain[0];
+    const subject =
+      b && b.kind !== "sector"
+        ? { name: b.name, legal_name: b.legal_name, unit: b.unit, since: b.since }
+        : null;
+    return { record: record[0] ?? null, subject, passages, drafts };
   });
 }
 

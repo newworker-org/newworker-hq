@@ -115,6 +115,8 @@ const checkedMessage = z.object({
 });
 
 const PASS_TARGET = /^round pass (\d+)$/;
+/** R4.1: the Denetle step of a pass, the second reader's line: written once, right before the pass's "checked". */
+const DENETLE_TARGET = /^round pass (\d+) denetle$/;
 const READS_TARGET = /^round pass (\d+) reads$/;
 
 /** The model's reply as one JSON object, or null. Never throws. */
@@ -184,6 +186,7 @@ export function researchPlan(
     const byPass = new Map<number, Pass>();
     const checks = new Map<number, number>(); // pass -> answered
     let waitingWritten = new Set<number>();
+    const denetleWritten = new Set<number>();
     for (const s of steps) {
       const at = PASS_TARGET.exec(s.target ?? "");
       if (s.verb === "queued" && at && s.state === "ok") {
@@ -203,6 +206,8 @@ export function researchPlan(
       } else if (s.verb === "checked" && at) {
         const m = checkedMessage.safeParse(s.message);
         if (m.success) checks.set(m.data.pass, m.data.answered);
+      } else if (s.verb === "checked" && DENETLE_TARGET.test(s.target ?? "")) {
+        denetleWritten.add(Number(DENETLE_TARGET.exec(s.target ?? "")?.[1]));
       } else if (s.verb === "ran" && /^round pass \d+ waiting$/.test(s.target ?? "")) {
         waitingWritten = waitingWritten.add(Number((s.target ?? "").split(" ")[2]));
       }
@@ -620,8 +625,28 @@ export function researchPlan(
         }
         return later(`Pass ${lastPass.pass}: waiting for ${open} tasks.`);
       }
+      // R4.1, Denetle: the second reader is a fixed step of every pass. The pass's pages are read and their facts
+      // checked (the Checkers are tasks of the round, so the wait above waited for them too). Its own line: the
+      // verdicts so far and what the checks cost, apart from the round's cost (R2's foot shows it). Counts only.
+      if (!denetleWritten.has(lastPass.pass)) {
+        const checked = await round.check(readIds());
+        await tools.step({
+          verb: "checked",
+          target: `round pass ${lastPass.pass} denetle`,
+          kind: "note",
+          message: {
+            pass: lastPass.pass,
+            passed: checked.passed,
+            thrown: checked.thrown,
+            not_sure: checked.notSure,
+            waiting: checked.waiting,
+            check_usd: checked.costUsd,
+          },
+        });
+        denetleWritten.add(lastPass.pass);
+      }
       const asked = [...askedKeys().values()];
-      const closed = await round.closed(asked);
+      const closed = await round.closed(asked, config.questionWindows);
       const counts = await round.counts(readIds());
       await tools.step({
         verb: "checked",
@@ -655,13 +680,15 @@ export function researchPlan(
         });
       }
       if (atCap) await round.stopQueued("the round's cap was reached");
-      const closed = lastPass ? await round.closed([...asked.values()]) : new Set<string>();
+      const closed = lastPass
+        ? await round.closed([...asked.values()], config.questionWindows)
+        : new Set<string>();
       return { handover: `Stopped: ${why}. Answered ${closed.size} of ${asked.size} questions.` };
     };
 
     if (lastPass !== null) {
       const open = [...asked.values()];
-      const closed = await round.closed(open);
+      const closed = await round.closed(open, config.questionWindows);
       if (closed.size >= open.length) return done("every question is answered");
       if (lastPass.pass >= depth.passes)
         return done(`the ${input.depth} round's ${depth.passes} passes are done`);
@@ -717,7 +744,7 @@ export function researchPlan(
         };
       }
     } else {
-      const closed = await round.closed([...asked.values()]);
+      const closed = await round.closed([...asked.values()], config.questionWindows);
       const open = [...asked.values()].filter((q) => !closed.has(q.key));
       const room2 = Math.max(0, maxQuestions - asked.size);
       // With ticked questions, the round's own new gaps wait for a later round.

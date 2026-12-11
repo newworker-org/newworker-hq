@@ -20,6 +20,10 @@ settle_max_minutes: 20       # a pass is settled after this long, whatever is st
 stop_at_percent: 85          # stop planning once the round has spent or holds this share of its cap
 searches_at_once: 4
 note_max_chars: 4000
+# Task R4.1 (the second reader's first tier, by code): a question about now has a time window, in years. A fact dated
+# before it (its own date, or else its page's) does not answer the question: "Kaç kişi çalışıyor?" is not answered by
+# a head count of ten years ago. A fact with no date is not held back. Code to years; a question not named has none.
+question_windows: { I3: 3, B3: 3 }
 # Task R1.1 (backlog P1-13): before the first pass, the given site's public lists (offices, branches, projects) are read
 # row by row by code, no model. Each row becomes a "listed" thing (migration 0049). A list of people is never read.
 # lists: lists taken from the site's first page; pages: pages read for all of them, the first page included;

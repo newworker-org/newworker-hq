@@ -228,10 +228,13 @@ export async function writeCloseCard(
   const merged = merge(row.card);
   const unreadable = merged === "unreadable";
   if (merged !== "unreadable") {
-    await tx.query("update brain set card = $2::jsonb where id = $1", [
-      brainId,
-      JSON.stringify(merged.card),
-    ]);
+    // R4.1 (0070): the database reads every fact the card adds and refuses one not checked yet, so the Brain is named.
+    await inBrain(tx, brainId, () =>
+      tx.query("update brain set card = $2::jsonb where id = $1", [
+        brainId,
+        JSON.stringify(merged.card),
+      ]),
+    );
   }
   let packSet = false;
   let packRefused = false;

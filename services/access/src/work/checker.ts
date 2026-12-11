@@ -39,6 +39,14 @@ export const BROKEN_WORDS = {
   quote_does_not_say_it: "The quote does not say it.",
   hedge_or_denial_dropped: "A hedge or a denial was dropped.",
   thing_number_or_date_wrong: "The thing, a number or a date is wrong.",
+  // R4.1: the second reader's scope check and a statement beyond its quote.
+  other_company: "The fact is about another company, not the one this Brain is about.",
+  target_as_fact: "A target or a plan is told as a fact.",
+} as const;
+
+/** R4.1: what code alone breaks, before the model. Never a word the model may answer with. */
+export const CODE_BROKEN_WORDS = {
+  before_since: "The page is dated before this company began, so it is not a source about it.",
 } as const;
 export type BrokenReason = keyof typeof BROKEN_WORDS;
 
@@ -100,6 +108,8 @@ export type Item = {
   in_table: boolean;
   /** The record service's own line for the passage: title > headings > header row. */
   place: string | null;
+  /** R4.1: the fact is about the Brain's own subject (no thing, or the thing is the company itself). */
+  about_subject: boolean;
 };
 
 /**
@@ -171,6 +181,7 @@ export function itemOf(view: DraftView, d: DraftRow): Item | "missing" | "twice"
     ),
     in_table: inTableRow(body, found.start),
     place: passage.context,
+    about_subject: view.subject ? onCompany(d.thing, view.subject.name) : false,
   };
 }
 
@@ -178,8 +189,16 @@ export function itemOf(view: DraftView, d: DraftRow): Item | "missing" | "twice"
  * The user message: a short lead and one JSON data block. "<" is written as < inside the
  * JSON, so no text of a source can close the block or open another.
  */
-export function requestText(record: DraftView["record"], items: Item[]): string {
+export function requestText(
+  record: DraftView["record"],
+  items: Item[],
+  subject: DraftView["subject"] = null,
+): string {
   const data = JSON.stringify({
+    // R4.1: who the Brain is about, for the scope check. Null: no company (a sector Brain).
+    subject: subject
+      ? { name: subject.name, legal_name: subject.legal_name, unit: subject.unit }
+      : null,
     source: { title: record?.title ?? null, date: record?.date ?? null },
     facts: items,
   }).replaceAll("<", "\\u003c");
@@ -335,13 +354,32 @@ export async function foldBeforeCheck(
   return { drafts: left, held, moved: moved.size, retired: retired.size };
 }
 
+/**
+ * R4.1: the broken reason for every draft of a record whose page is dated before the Brain's "this company since",
+ * or null. A page with no date, or a Brain with no "since", is never broken here.
+ */
+export function beforeSince(view: DraftView): string | null {
+  const since = view.subject?.since ?? null;
+  const date = view.record?.date ?? null;
+  if (since === null || date === null) return null;
+  return date.slice(0, 10) < since.slice(0, 10) ? CODE_BROKEN_WORDS.before_since : null;
+}
+
 export const checker: Handler = async (task, card, tools) => {
   const recordId = task.input.record_id;
   if (typeof recordId !== "string" || !UUID.test(recordId)) {
     throw new Error("the task names no record (input.record_id)");
   }
   const read = await tools.brain.drafts(recordId);
-  const tally = { holds: 0, broken: 0, notSure: 0, refused: 0, ignored: 0, left: 0 };
+  const tally = {
+    holds: 0,
+    broken: 0,
+    notSure: 0,
+    refused: 0,
+    ignored: 0,
+    left: 0,
+    beforeSince: 0,
+  };
   /** Task R2: why facts were left unchecked by a call that failed for good. */
   let lasting: CallFailure | null = null;
 
@@ -381,6 +419,17 @@ export const checker: Handler = async (task, card, tools) => {
   await write(folded.held);
   const heldByCode = tally.holds - holdsBefore;
 
+  // R4.1, the second reader's first tier, by code: a page dated before "this company since" is no source about it.
+  const early = beforeSince(view);
+  if (early) {
+    const brokenBefore = tally.broken;
+    await write(
+      view.drafts.map((d) => ({ claimId: d.id, verdict: "broken" as const, reason: early })),
+    );
+    tally.beforeSince = tally.broken - brokenBefore;
+    batches.clear();
+  }
+
   for (const rows of batches.values()) {
     for (let from = 0; from < rows.length; from += MAX_PER_CALL) {
       const chunk = rows.slice(from, from + MAX_PER_CALL);
@@ -418,7 +467,7 @@ export const checker: Handler = async (task, card, tools) => {
           // They must be over the cacheable minimum of the model on the "check" route: cache_min_tokens in
           // config/models.yaml. test/db/checker.ts reads it from there and pins the length at 5 characters a token.
           system: [{ type: "text", text: card.instructions, cache_control: { type: "ephemeral" } }],
-          messages: [{ role: "user", content: requestText(view.record, items) }],
+          messages: [{ role: "user", content: requestText(view.record, items, view.subject) }],
           maxTokens: maxTokensFor(items.length),
           effort: EFFORT,
         },
@@ -478,6 +527,9 @@ export const checker: Handler = async (task, card, tools) => {
       `${tally.left} left unchecked.` +
       (folded.retired + heldByCode + folded.moved > 0
         ? ` Before the model: ${folded.retired} repeats retired, ${heldByCode} twins held by code (in the holds above), ${folded.moved} moved to a part.`
+        : "") +
+      (tally.beforeSince > 0
+        ? ` By code: ${tally.beforeSince} broken, the page is from before the company (in the broken above).`
         : "") +
       (ended ? ` End dates: ${ended.applied} of ${ended.noted} written.` : ""),
     raise: [{ event: "claims.checked", input: { record_id: recordId } }],

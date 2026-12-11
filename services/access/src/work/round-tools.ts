@@ -8,6 +8,7 @@ import type {
   KeptLookup,
   ListedRow,
   PlannedQueries,
+  RoundCheck,
   RoundCounts,
   RoundQuestion,
 } from "../data/rounds.js";
@@ -20,8 +21,14 @@ export type RoundTools = {
   candidates(input: { limit: number; gapMaxLevel: number }): Promise<Candidate[]>;
   /** The gaps the round's own Readers wrote and nothing closes. */
   ownGaps(input: { limit: number; gapMaxLevel: number }): Promise<Candidate[]>;
-  /** The keys, among these questions, that are closed now. */
-  closed(questions: RoundQuestion[]): Promise<Set<string>>;
+  /**
+   * The keys, among these questions, that are closed now: by a fact the second reader passed, inside the question's
+   * time window when it has one (R4.1; code to years).
+   */
+  closed(
+    questions: RoundQuestion[],
+    windows?: Readonly<Record<string, number>>,
+  ): Promise<Set<string>>;
   /** Keeps a pass's planned queries in the Brain (once a pass) and returns what is kept. */
   keepPlan(pass: number, queries: PlannedQueries): Promise<{ id: string; queries: PlannedQueries }>;
   /** The queries of a pass's plan record. */
@@ -53,6 +60,8 @@ export type RoundTools = {
   /** The round's still queued tasks are stopped, with a reason. */
   stopQueued(why: string): Promise<number>;
   counts(recordIds: string[]): Promise<RoundCounts>;
+  /** R4.1: what the second reader did to the facts of these page records, and what the round's checks cost. */
+  check(recordIds: string[]): Promise<RoundCheck>;
   /** The round's cap and what its tasks have spent or hold. */
   money(): Promise<{ capUsd: string; spentUsd: string }>;
   /** Queues the round's close (brief W6): one a round. Null when no close card is current. */
@@ -84,9 +93,9 @@ export function roundTools(args: {
       await ready();
       return data.roundOwnGaps(args.brainId(), taskId, input);
     },
-    async closed(questions) {
+    async closed(questions, windows) {
       await ready();
-      return data.roundClosed(args.brainId(), questions);
+      return data.roundClosed(args.brainId(), questions, windows);
     },
     async keepPlan(pass, queries) {
       await ready();
@@ -137,6 +146,10 @@ export function roundTools(args: {
     async counts(recordIds) {
       await ready();
       return data.roundCounts(args.brainId(), taskId, recordIds);
+    },
+    async check(recordIds) {
+      await ready();
+      return data.roundCheck(args.brainId(), taskId, recordIds);
     },
     async money() {
       await ready();

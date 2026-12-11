@@ -18,6 +18,7 @@ import {
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
 import { LockWaitEnded, lockTimedOut, MONTH_LOCK, type MonthWindow, monthSpend } from "./money.js";
+import { shownOk } from "./shown.js";
 import { inBrain, type Tx } from "./tx.js";
 import { allowedTypes } from "./types.js";
 
@@ -677,6 +678,12 @@ export type SampleRow = {
 };
 
 /**
+ * R4.1 (0070): a worker's page fact still unchecked ("denetlenmedi": trust draft, no verdict) never reaches a report,
+ * a card or a deck. The database refuses the link; every read a report or a card is made from leaves the fact out.
+ */
+const SHOWN_OK = shownOk("c");
+
+/**
  * The scope's facts as a sample, in one statement: the facts of the scope grouped (the area, the thing, the kind), the
  * groups past `groups` joined into "~other", the facts about people in "~people", and at most `perGroup` facts of each
  * group, confirmed first, then checked, then newest. At most `groups * perGroup` rows whatever the size of the Brain.
@@ -701,7 +708,7 @@ export async function scopeSample(
       select c.id, c.record_id, c.body, ${s.level} as sensitivity, c.created_at, c.trust,
              ${fill(s.grp, s)} as grp, ${fill(s.label, s)} as label
         from ${from}
-       where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS}
+       where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS} and ${SHOWN_OK}
          and ${levelOk(s.level)} and ${s.where}),
     counted as (select b.*, count(*) over (partition by b.grp) as n from base b),
     ranked as (
@@ -794,7 +801,7 @@ export async function scopeChanged(
              row_number() over (partition by coalesce(c.record_id, c.id)
                                 order by ${TRUST_RANK}, sc.pos, c.created_at desc, c.id) as rn
         from claim c ${s.joins} ${s.fullJoins} ${at.scope === "thing" ? SECTION_JOIN : ""}
-       where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS}
+       where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS} and ${SHOWN_OK}
          and ${levelOk(s.level)} and ${s.where} and not ${s.person} and c.created_at > $${k + 1})
     select id::text, body as text, sensitivity::int as sensitivity
       from u where rn <= $${k + 3}::int
@@ -843,7 +850,7 @@ export async function newSince(
   const sql = `
     select count(*)::int as n from (
       select 1 from claim c ${s.joins}
-       where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS}
+       where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS} and ${SHOWN_OK}
          and ${levelOk(s.level)} and ${s.where} and c.created_at > $${k + 1}
        limit $${k + 2}::int) x`;
   const rows = await inBrain(tx, brainId, () =>
@@ -898,7 +905,8 @@ export async function writeScopeEdition(
     const stillLive = await tx.query<{ id: string }>(
       `select c.id::text as id from claim c
          left join record r on r.id = c.record_id and r.brain_id = c.brain_id
-        where c.brain_id = $1 and c.id = any($2::uuid[]) and c.state = 'live' and r.removed_at is null`,
+        where c.brain_id = $1 and c.id = any($2::uuid[]) and c.state = 'live' and r.removed_at is null
+          and ${SHOWN_OK}`,
       [brainId, w.links.map((l) => l.id)],
     );
     const live = new Set(stillLive.map((r) => r.id));

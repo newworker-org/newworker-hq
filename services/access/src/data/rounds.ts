@@ -13,6 +13,7 @@
 
 import type { BrainKind } from "@hq/contracts";
 import { queryKey } from "./search.js";
+import { shownOk } from "./shown.js";
 import { inBrain, type Tx } from "./tx.js";
 
 /** The worker of a round's root task. */
@@ -239,11 +240,17 @@ export type RoundQuestion = {
   claim_id?: string;
 };
 
-/** The keys of the questions that are closed now: a hole with a live claim of its code, a gap a live claim closes. */
+/**
+ * The keys of the questions that are closed now: a hole with a live claim of its code, a gap a live claim closes.
+ * R4.1: only a fact the second reader passed closes one (shown.ts), and a question with a time window (config/
+ * research.yaml, question_windows: code to years) only by a fact dated inside it. A fact with no date of its own
+ * takes its page's date; one with neither is not held back.
+ */
 export async function roundClosed(
   tx: Tx,
   brainId: string,
   questions: RoundQuestion[],
+  windows: Readonly<Record<string, number>> = {},
 ): Promise<Set<string>> {
   const codes = questions.filter((q) => q.kind === "hole").map((q) => q.code ?? "");
   const gaps = questions.filter((q) => q.kind === "gap").map((q) => q.claim_id ?? "");
@@ -251,9 +258,14 @@ export async function roundClosed(
   await inBrain(tx, brainId, async () => {
     if (codes.length > 0) {
       const rows = await tx.query<{ code: string }>(
-        `select distinct question_code as code from claim
-          where brain_id = $1 and state = 'live' and question_code = any($2::text[])`,
-        [brainId, codes],
+        `select distinct c.question_code as code from claim c
+           left join record r on r.brain_id = c.brain_id and r.id = c.record_id
+          where c.brain_id = $1 and c.state = 'live' and c.question_code = any($2::text[]) and ${shownOk("c")}
+            and (coalesce(c.true_from, r.doc_date) is null
+                 or ($3::jsonb ->> c.question_code) is null
+                 or coalesce(c.true_from, r.doc_date)
+                      >= current_date - make_interval(years => ($3::jsonb ->> c.question_code)::int))`,
+        [brainId, codes, JSON.stringify(windows)],
       );
       for (const r of rows) closed.add(r.code);
     }
@@ -265,7 +277,7 @@ export async function roundClosed(
             and (g.state <> 'live'
                  or exists (select 1 from claim_tie t join claim x on x.id = t.from_id and x.brain_id = t.brain_id
                              where t.brain_id = g.brain_id and t.to_id = g.id and t.tie = 'closes'
-                               and x.state = 'live'))`,
+                               and x.state = 'live' and ${shownOk("x")}))`,
         [brainId, gaps],
       );
       for (const r of rows) closed.add(gapKey(r.id));
@@ -366,6 +378,68 @@ export type RoundCounts = {
   costUsd: string;
   gapsLeft: number;
 };
+
+/** R4.1, the Denetle step of a pass: what the second reader did to the round's facts so far, and what it cost. */
+export type RoundCheck = {
+  /** Facts of the round's pages the second reader passed (trust checked). */
+  passed: number;
+  /** Thrown out: the verdict "broken" (by the model or by code). */
+  thrown: number;
+  /** "Not sure": left for a person, still unchecked. */
+  notSure: number;
+  /** Worker facts with no verdict yet: "denetlenmedi". */
+  waiting: number;
+  /** What the round's checker tasks cost, in USD, as text: its own line of the round's cost. */
+  costUsd: string;
+};
+
+/** The statement of roundCheck's facts: $1 the Brain, $2 the round's page records. */
+export const ROUND_CHECK_SQL = `select count(*) filter (where c.check_verdict = 'holds')::int as passed,
+       count(*) filter (where c.check_verdict = 'broken')::int as thrown,
+       count(*) filter (where c.check_verdict = 'not_sure')::int as not_sure,
+       count(*) filter (where c.check_verdict is null and c.trust = 'draft' and c.state in ('live', 'proposed'))::int as waiting
+  from claim c
+ where c.brain_id = $1 and c.record_id = any($2::uuid[]) and c.origin = 'worker' and c.passage_id is not null`;
+
+/**
+ * R4.1: the Denetle line of a round: the verdicts on the facts of its page records (by id), and the money its
+ * checker tasks spent, from their steps. Counts and ids only.
+ */
+export async function roundCheck(
+  tx: Tx,
+  brainId: string,
+  rootId: string,
+  recordIds: string[],
+): Promise<RoundCheck> {
+  const cost = await tx.query<{ usd: string }>(
+    `with recursive root as (select id, brain_id, created_at from task where id = $1),
+          r as (
+            select id, worker from root join task using (id)
+            union all
+            select t.id, t.worker from task t, root, r
+             where t.parent_id = r.id and t.brain_id = root.brain_id and t.created_at >= root.created_at)
+     select coalesce(sum(s.cost_usd), 0)::text as usd from run_step s
+      where s.task_id in (select id from r where worker = $2)`,
+    [rootId, CHECK_WORKER],
+  );
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{ passed: number; thrown: number; not_sure: number; waiting: number }>(
+      ROUND_CHECK_SQL,
+      [brainId, recordIds],
+    ),
+  );
+  const r = rows[0];
+  return {
+    passed: r?.passed ?? 0,
+    thrown: r?.thrown ?? 0,
+    notSure: r?.not_sure ?? 0,
+    waiting: r?.waiting ?? 0,
+    costUsd: cost[0]?.usd ?? "0",
+  };
+}
+
+/** The second reader's worker name (workers/checker.yaml). */
+export const CHECK_WORKER = "checker";
 
 /**
  * What a check writes: the round's pages fetched and read (of the placeholder records it queued,

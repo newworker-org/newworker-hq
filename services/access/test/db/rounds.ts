@@ -13,6 +13,7 @@ import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import type { NewStep } from "../../src/data/money.js";
+import { scopeSample } from "../../src/data/reports.js";
 import { OPEN_ROUND_SQL } from "../../src/data/research.js";
 import { knownAddresses, queueFetches } from "../../src/data/search.js";
 import { type Tx, work } from "../../src/data/tx.js";
@@ -456,6 +457,14 @@ export function roundTests() {
         `update task set state = 'done'
           where state = 'queued' and worker not in ('fetcher', 'reader', 'research-plan')
             and brain_id = (select brain_id from task where id = $1)`,
+        [root],
+      );
+      // R4.1: a fact answers a question only once the second reader passed it. These Checkers held every fact.
+      await owner(
+        `update claim set trust = 'checked', check_verdict = 'holds', checked_by_worker = 'checker',
+                checked_by_version = 1, checked_at = now()
+          where brain_id = (select brain_id from task where id = $1) and origin = 'worker'
+            and passage_id is not null and trust = 'draft' and check_verdict is null`,
         [root],
       );
       return readers;
@@ -1163,7 +1172,22 @@ export function roundTests() {
         t = await turn(root);
         expect(t.state).toBe("queued"); // pass 2 is planned, for the open question only
         steps = await stepsOf(root);
-        const checked1 = steps.find((s) => s.verb === "checked");
+        // R4.1: Denetle, the second reader's own line, comes first; then the pass's count.
+        expect(steps.filter((s) => s.verb === "checked").map((s) => s.target)).toEqual([
+          "round pass 1 denetle",
+          "round pass 1",
+        ]);
+        const denetle1 = steps.find((s) => s.target === "round pass 1 denetle");
+        expect(Object.keys((denetle1?.message ?? {}) as object).sort()).toEqual([
+          "check_usd",
+          "not_sure",
+          "pass",
+          "passed",
+          "thrown",
+          "waiting",
+        ]);
+        expect(Number(denetle1?.cost_usd ?? 0)).toBe(0); // its money is the checkers' steps, never counted twice
+        const checked1 = steps.find((s) => s.verb === "checked" && s.target === "round pass 1");
         expect(checked1?.target).toBe("round pass 1");
         expect(checked1?.message).toMatchObject({
           pass: 1,
@@ -1207,9 +1231,18 @@ export function roundTests() {
         expect(t.state).toBe("done");
         steps = await stepsOf(root);
         expect(steps.filter((s) => s.verb === "checked").map((s) => s.target)).toEqual([
+          "round pass 1 denetle",
           "round pass 1",
+          "round pass 2 denetle",
           "round pass 2",
         ]);
+        // The second reader's line of pass 2 counts every fact of the round's pages, all passed by its Checkers.
+        expect(steps.find((s) => s.target === "round pass 2 denetle")?.message).toMatchObject({
+          pass: 2,
+          thrown: 0,
+          not_sure: 0,
+          waiting: 0,
+        });
         const row = await taskRow(root);
         expect(row?.handover).toBe(
           "Stopped: every question is answered. Answered 3 of 3 questions.",
@@ -1312,7 +1345,13 @@ export function roundTests() {
         expect(await runRound(root)).toBe("done");
         const steps = await stepsOf(root);
         expect(planSteps(steps)).toHaveLength(2);
-        expect(steps.filter((s) => s.verb === "checked")).toHaveLength(2);
+        // Each pass: Denetle, then the count (R4.1).
+        expect(steps.filter((s) => s.verb === "checked").map((s) => s.target)).toEqual([
+          "round pass 1 denetle",
+          "round pass 1",
+          "round pass 2 denetle",
+          "round pass 2",
+        ]);
         expect((await taskRow(root))?.handover).toBe(
           "Stopped: the light round's 2 passes are done. Answered 0 of 3 questions.",
         );
@@ -1368,6 +1407,7 @@ export function roundTests() {
         const steps = await stepsOf(root);
         expect(steps.filter((s) => s.target === "round pass 1 reads")).toHaveLength(1);
         expect(steps.filter((s) => s.verb === "checked").map((s) => s.target)).toEqual([
+          "round pass 1 denetle",
           "round pass 1",
         ]);
         expect(steps.some((s) => s.target === "round pass 1 waiting")).toBe(false);
@@ -2379,6 +2419,125 @@ export function roundTests() {
           expect(rows).toEqual([]);
           expect(ms).toBeLessThan(20);
         });
+      });
+    });
+
+    // ---------- R4.1: the second reader ----------
+
+    describe("the second reader (R4.1)", () => {
+      /** A page of the Brain, dated `date`, with one passage; its id and the passage's. */
+      async function pageOf(brain: string, date: string | null) {
+        const r = await owner<{ id: string }>(
+          `insert into record (brain_id, kind, origin, title, url, state, sensitivity, doc_date)
+           values ($1, 'web', 'crawl', 'Örnek sayfa', $2, 'parsed', 1, $3::date) returning id::text`,
+          [brain, `https://ornek-${unique("p")}.example.com/a`, date],
+        );
+        const record = r[0]?.id ?? "";
+        const p = await owner<{ id: string }>(
+          `insert into passage (brain_id, record_id, body, sensitivity) values ($1, $2, 'Örnek A.Ş. 50 kişi çalıştırıyor.', 1)
+           returning id::text`,
+          [brain, record],
+        );
+        return { record, passage: p[0]?.id ?? "" };
+      }
+      /** A Reader's fact of question I3 on that page, unchecked or passed by the Checker. */
+      async function factOf(
+        brain: string,
+        page: { record: string; passage: string },
+        o: { checked: boolean; trueFrom?: string; verdict?: "broken" | "not_sure" },
+      ) {
+        const verdict = o.verdict ?? (o.checked ? "holds" : null);
+        const rows = await owner<{ id: string }>(
+          `insert into claim (brain_id, kind, section_code, short, body, origin, worker, record_id, passage_id, quote,
+                              question_code, true_from, state, trust, check_verdict, checked_by_worker, checked_at,
+                              retired_reason)
+           values ($1, 'fact', 'B', 'Örnek çalışan', 'Örnek A.Ş. 50 kişi çalıştırıyor.', 'worker', 'reader', $2, $3,
+                   '50 kişi çalıştırıyor', 'I3', $4::date,
+                   case when $5::text = 'broken' then 'rejected' else 'live' end,
+                   case when $5::text = 'holds' then 'checked' else 'draft' end, $5::text,
+                   case when $5::text is null then null else 'checker' end,
+                   case when $5::text is null then null else now() end,
+                   case when $5::text = 'broken' then 'The fact is about another company.' end)
+           returning id::text`,
+          [brain, page.record, page.passage, o.trueFrom ?? null, verdict],
+        );
+        return rows[0]?.id ?? "";
+      }
+      const I3 = [{ key: "hole:I3", kind: "hole" as const, code: "I3" }];
+
+      it("only a fact the second reader passed answers a question; an unchecked one does not", async () => {
+        const { id: brain } = await newBrain();
+        const page = await pageOf(brain, "2026-06-01");
+        await factOf(brain, page, { checked: false });
+        expect(await data.roundClosed(brain, I3, config.questionWindows)).toEqual(new Set());
+        await factOf(brain, page, { checked: true });
+        expect(await data.roundClosed(brain, I3, config.questionWindows)).toEqual(
+          new Set(["hole:I3"]),
+        );
+      });
+
+      it("a question with a time window is not answered by a fact dated before it, by its own date or its page's", async () => {
+        expect(config.questionWindows.I3).toBe(3);
+        const { id: brain } = await newBrain();
+        const old = await pageOf(brain, "2012-01-01");
+        await factOf(brain, old, { checked: true });
+        await factOf(brain, await pageOf(brain, null), { checked: true, trueFrom: "2013-05-01" });
+        expect(await data.roundClosed(brain, I3, config.questionWindows)).toEqual(new Set());
+        // Without the window, the same facts answer it; an undated fact on an undated page is never held back.
+        expect(await data.roundClosed(brain, I3, {})).toEqual(new Set(["hole:I3"]));
+        const { id: other } = await newBrain();
+        await factOf(other, await pageOf(other, null), { checked: true });
+        expect(await data.roundClosed(other, I3, config.questionWindows)).toEqual(
+          new Set(["hole:I3"]),
+        );
+      });
+
+      it("Denetle's line counts the verdicts on the round's pages, and the checks' money apart", async () => {
+        const { id: brain } = await newBrain();
+        const root = await newRound(brain, { depth: "light" });
+        const page = await pageOf(brain, "2026-06-01");
+        await factOf(brain, page, { checked: true });
+        await factOf(brain, page, { checked: true });
+        await factOf(brain, page, { checked: false, verdict: "broken" });
+        await factOf(brain, page, { checked: false, verdict: "not_sure" });
+        await factOf(brain, page, { checked: false });
+        // A fact on a page of another round is not counted.
+        await factOf(brain, await pageOf(brain, "2026-06-01"), { checked: true });
+        // A checker task of the round spent 0.02 USD, a reader 0.50: only the first is Denetle's.
+        const kids = await owner<{ id: string; worker: string }>(
+          `insert into task (brain_id, worker, kind, trigger, parent_id, state)
+           values ($1, 'checker', 'check', 'event', $2, 'done'), ($1, 'reader', 'research', 'event', $2, 'done')
+           returning id::text, worker`,
+          [brain, root],
+        );
+        for (const k of kids) {
+          await owner(
+            `insert into run_step (task_id, brain_id, n, worker, kind, verb, target, state, cost_usd)
+             values ($1, $2, 1, $4, 'model', 'asked', 'Örnek', 'ok', $3::numeric)`,
+            [k.id, brain, k.worker === "checker" ? "0.02" : "0.5", k.worker],
+          );
+        }
+        const line = await data.roundCheck(brain, root, [page.record]);
+        expect(line).toEqual({
+          passed: 2,
+          thrown: 1,
+          notSure: 1,
+          waiting: 1,
+          costUsd: expect.any(String),
+        });
+        expect(Number(line.costUsd)).toBeCloseTo(0.02, 6);
+      });
+
+      it("a report's sample and a close's sample leave an unchecked fact out", async () => {
+        const { id: brain } = await newBrain();
+        const page = await pageOf(brain, "2026-06-01");
+        const open = await factOf(brain, page, { checked: false });
+        const held = await factOf(brain, page, { checked: true });
+        const rows = await work(pool, (tx: Tx) =>
+          scopeSample(tx, brain, { scope: "brain", key: "" }, { perGroup: 10, groups: 10 }),
+        );
+        expect(rows.map((r) => r.id)).toContain(held);
+        expect(rows.map((r) => r.id)).not.toContain(open);
       });
     });
 
