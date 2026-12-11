@@ -122,7 +122,7 @@ export function work(now: number) {
       },
       cost_usd: 0.04,
     }),
-    // Stuck: an upload whose reader has not moved for 20 minutes.
+    // Stuck: an upload whose reader has not moved for 20 minutes; two of its files could not be read.
     job(IDS.jobStuck, {
       worker: "reader",
       kind: "upload",
@@ -137,7 +137,7 @@ export function work(now: number) {
         total: 12,
       },
       cost_usd: 0,
-      upload: { files: 12, at_rest: 5, needs_you: 0, problems: 0 },
+      upload: { files: 12, at_rest: 5, needs_you: 0, problems: 2 },
     }),
   ];
 
