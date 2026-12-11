@@ -737,7 +737,7 @@ export type CopyWhy = (typeof COPY_WHY)[number];
 /** Days a copy is kept, and locked against deletion in its bucket (brain_copy.kept_until). */
 export const COPY_KEEP_DAYS = 35;
 
-// ---------- 0069. A research round's events, in the order written (plan 1, task R2.1) ----------
+// ---------- 0068. A research round's events, in the order written (plan 1, task R2.1) ----------
 /**
  * What a round did that the live screen draws: a fact written, a topic made, a link written, a fact passed or thrown
  * out by the second reader (round_event.kind).

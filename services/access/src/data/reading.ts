@@ -267,7 +267,7 @@ export async function findOrMakeThing(
      * transaction (the name locked). Undefined: look.
      */
     found?: string | null;
-    /** R2.1: the task that makes it. Under a research round a new thing is the round's "topic" event (0069). */
+    /** R2.1: the task that makes it. Under a research round a new thing is the round's "topic" event (0068). */
     madeBy?: string;
   },
 ): Promise<string> {

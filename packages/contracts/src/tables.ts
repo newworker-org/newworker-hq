@@ -1245,7 +1245,7 @@ export const erasedId = z.object({
   erased_at: timestamp,
 });
 
-// ---------- 0069. A research round's events (plan 1, task R2.1) ----------
+// ---------- 0068. A research round's events (plan 1, task R2.1) ----------
 /** A host as a round's event keeps it: small letters, digits, dots and dashes, at most 253. */
 export const EVENT_HOST = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
 

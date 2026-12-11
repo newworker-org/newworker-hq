@@ -21,6 +21,9 @@ const KIND: Record<ButtonKind, string> = {
   danger: "border-risk text-paper hov:bg-grey-2 prs:bg-grey-3 data-[st^=loading]:text-grey-5",
 };
 
+// A closed button: grey words on a grey edge, no hover or press look.
+const CLOSED = "border-grey-2 text-grey-4";
+
 // A pressed (switched on) quiet button: the paper edge and word, apart from hover's grey fill.
 const QUIET_ON =
   "border-paper text-paper hov:bg-grey-2 prs:bg-grey-3 data-[st^=loading]:text-grey-5";
@@ -58,6 +61,11 @@ export type ButtonProps = {
   type?: "button" | "submit";
   /** An address: the button is a link (Tam sayfa), drawn the same. */
   href?: string;
+  /**
+   * Closed until something is done first (a danger act until the Brain's name is typed): grey words, no hover, and a
+   * press does nothing. It stays in the tab order and is read out as unavailable (aria-disabled).
+   */
+  closed?: boolean;
   className?: string;
 };
 
@@ -79,6 +87,7 @@ export function Button({
   expanded,
   type = "button",
   href,
+  closed = false,
   className = "",
 }: ButtonProps) {
   const forcedLoading = force === "loading" || force === "loading-long";
@@ -109,14 +118,15 @@ export function Button({
     "aria-label": isIcon ? label : undefined,
     "aria-pressed": pressed,
     "aria-expanded": expanded,
-    onPointerDown: press.onPointerDown,
+    "aria-disabled": closed || undefined,
+    onPointerDown: closed ? undefined : press.onPointerDown,
     onClick: () => {
-      // A second press while it works does nothing (Linear).
-      if (!busy) onPress?.();
+      // A second press while it works does nothing (Linear). A closed button does nothing.
+      if (!busy && !closed) onPress?.();
     },
-    className: `lbl relative inline-grid flex-none cursor-pointer place-items-center border select-none ${
+    className: `lbl relative inline-grid flex-none ${closed ? "cursor-default" : "cursor-pointer"} place-items-center border select-none ${
       isIcon ? SIZE[size].square : SIZE[size].box
-    } ${pressed && kind === "quiet" ? QUIET_ON : KIND[kind]} ${look.motion} ${look.focus} ${shownError ? "border-risk" : ""} ${className}`,
+    } ${closed ? CLOSED : pressed && kind === "quiet" ? QUIET_ON : KIND[kind]} ${look.motion} ${look.focus} ${shownError ? "border-risk" : ""} ${className}`,
   };
   const inner = (
     <>

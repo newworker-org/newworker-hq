@@ -1,4 +1,4 @@
-// R2.1 (plan 1; contract list 5, L1 to L7; migration 0069): one research round as it runs. A recorded round, made up
+// R2.1 (plan 1; contract list 5, L1 to L7; migration 0068): one research round as it runs. A recorded round, made up
 // here ("Örnek Havayolu A.Ş." on invented hosts), is written through the real writers (writeClaims, findOrMakeThing,
 // writeVerdicts) by tasks under a round's root, and read back through GET /api/brains/:slug/research/:id/live.
 // Nothing here prints a name, a host or a fact: counts and ids only.
@@ -419,9 +419,18 @@ describe("GET /api/brains/:slug/research/:id/live", () => {
       const open = await live(cursor);
       expect(open.events.map((e) => e.seq)).toEqual([]);
       await slow.query("commit");
-      const after = await live(open.cursor);
-      expect(after.events.map((e) => e.seq).sort()).toEqual([lateSeq, quickSeq].sort());
-      expect((await live(after.cursor)).events).toEqual([]);
+      // Other tests share the database and may hold a transaction open a moment longer, which holds every event
+      // back with it: ask until both have come, and count each one.
+      const got: string[] = [];
+      let next = open.cursor;
+      for (let i = 0; i < 50 && got.length < 2; i++) {
+        const after = await live(next);
+        got.push(...after.events.map((e) => e.seq));
+        next = after.cursor;
+        if (got.length < 2) await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(got.sort()).toEqual([lateSeq, quickSeq].sort());
+      expect((await live(next)).events).toEqual([]);
     } finally {
       await slow.query("rollback").catch(() => {});
       await slow.end();

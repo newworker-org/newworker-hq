@@ -1047,7 +1047,7 @@ export const researchRound = z.object({
 });
 export const researchReply = z.object({ rounds: z.array(researchRound) });
 
-// R2.1 (contract list 5, L1 to L7; migration 0069): one research round as it runs. GET
+// R2.1 (contract list 5, L1 to L7; migration 0068): one research round as it runs. GET
 // /api/brains/:slug/research/:id/live?after=<cursor>, asked every 2 s by the Brain's Map page. Not in FACE: a
 // customer's session gets 403. Money (cost and cap) only to roles that see money, else null.
 /** L1: the round's steps, in their order (Liste, Ara, Oku, Yaz, Birleştir, Denetle). */
