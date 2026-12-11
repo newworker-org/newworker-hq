@@ -24,9 +24,7 @@ grant update (team_pauses) on brain to hq_app;
 
 -- team_held(brain, root): true when a team is paused in `brain` whose first step is the worker of the job's first
 -- task `root`, a task of that same Brain (a task of another Brain answers no, so it tells nothing about it). Read as
--- the owner (brain and task are not sealed). Both services ask it: the access service in its takes, the house check
--- and the funding of follow-ups (src/data/team-pause.ts). A security definer is never inlined, so to the planner it
--- is one filter on the rows a take walks in order, and the take's plan stays as it was.
+-- the owner (brain and task are not sealed), for the record service alone.
 create function team_held(brain uuid, root uuid) returns boolean language sql stable security definer
   set search_path = pg_catalog, public, pg_temp as $$
   select exists (select from public.brain b
@@ -35,4 +33,19 @@ create function team_held(brain uuid, root uuid) returns boolean language sql st
                   where b.id = brain and b.team_pauses <> '{}'::jsonb and e.value ->> 'first' = r.worker)
 $$;
 revoke execute on function team_held(uuid, uuid) from public;
-grant execute on function team_held(uuid, uuid) to hq_app, hq_ingest;
+grant execute on function team_held(uuid, uuid) to hq_ingest;
+
+-- team_paused(brain, root): the same test for the access service, read with the caller's own rights (security
+-- invoker), so every wall on brain and task holds as in any other query. Asked in its takes, the house check and the
+-- funding of follow-ups (src/data/team-pause.ts). Its fixed search path keeps the planner from inlining it, so it is
+-- one filter on the rows a take walks in order, and the take's plan stays as it was: written as a join, the check
+-- turned the take's cached plan into a scan and sort of every due task.
+create function team_paused(brain uuid, root uuid) returns boolean language sql stable security invoker
+  set search_path = pg_catalog, public, pg_temp as $$
+  select exists (select from public.brain b
+                   join public.task r on r.id = root and r.brain_id = b.id
+                   cross join lateral jsonb_each(b.team_pauses) e
+                  where b.id = brain and b.team_pauses <> '{}'::jsonb and e.value ->> 'first' = r.worker)
+$$;
+revoke execute on function team_paused(uuid, uuid) from public;
+grant execute on function team_paused(uuid, uuid) to hq_app;
