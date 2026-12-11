@@ -56,14 +56,21 @@ export function oneOrigin(a: readonly string[], b: readonly string[]): boolean {
   return oneOriginRuns(runsOf(a), runsOf(b));
 }
 
+const hostOf = (h: string | null) => (h === null ? null : h.toLowerCase().replace(/^www\./, ""));
+
+/** Whether two pages are of one site (one outlet): never a second source for each other. Null: not known. */
+export function sameSite(a: string | null, b: string | null): boolean {
+  const x = hostOf(a);
+  return x !== null && x !== "" && x === hostOf(b);
+}
+
 /**
  * Whether two pages are compared by text at all: only pages of two sites (outlets). Two pages of one site share its
- * own words (a cookie line, a related-news block) and are one outlet anyway; one address is one source already.
+ * own words (a cookie line, a related-news block) and are one outlet anyway (sameSite); one address is one source already.
  * A host is compared without "www.". Null: no address known, never compared.
  */
 export function twoOutlets(a: string | null, b: string | null): boolean {
-  const host = (h: string | null) => (h === null ? null : h.toLowerCase().replace(/^www\./, ""));
-  const x = host(a);
-  const y = host(b);
+  const x = hostOf(a);
+  const y = hostOf(b);
   return x !== null && y !== null && x !== "" && x !== y;
 }

@@ -1,7 +1,14 @@
 // Task R1.2: one text under two addresses is one origin (src/work/same-text.ts). Made-up "Örnek" text only.
 
 import { describe, expect, it } from "vitest";
-import { MIN_RUNS, oneOrigin, runsOf, sharedShare, twoOutlets } from "../src/work/same-text.js";
+import {
+  MIN_RUNS,
+  oneOrigin,
+  runsOf,
+  sameSite,
+  sharedShare,
+  twoOutlets,
+} from "../src/work/same-text.js";
 import { decideFact, type Judged } from "../src/work/sorter-rules.js";
 
 const RELEASE = [
@@ -62,6 +69,10 @@ describe("one origin for one text (R1.2)", () => {
     expect(twoOutlets("ornek-haber.example", "www.ornek-haber.example")).toBe(false);
     expect(twoOutlets("ornek-haber.example", "ornek-gazete.example")).toBe(true);
     expect(twoOutlets(null, "ornek-gazete.example")).toBe(false);
+    // One site is one outlet: its two pages never confirm each other.
+    expect(sameSite("www.ornek-haber.example", "ornek-haber.example")).toBe(true);
+    expect(sameSite("ornek-haber.example", "ornek-gazete.example")).toBe(false);
+    expect(sameSite(null, null)).toBe(false);
   });
 
   it("a long article that quotes a few sentences of a release is a source of its own", () => {

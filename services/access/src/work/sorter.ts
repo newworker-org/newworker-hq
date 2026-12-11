@@ -17,7 +17,7 @@ import { BAD_REPLY } from "./fail.js";
 import { levelFile } from "./file-level.js";
 import { askForText } from "./reply.js";
 import type { Handler, Tools } from "./run.js";
-import { oneOriginRuns, runsOf, twoOutlets } from "./same-text.js";
+import { oneOriginRuns, runsOf, sameSite, twoOutlets } from "./same-text.js";
 import type { SorterConfig } from "./sorter-config.js";
 import {
   buildCalls,
@@ -223,7 +223,9 @@ export async function originsOf(
   const same = new Set<string>();
   const ask: OlderFact[] = [];
   for (const o of olds.values()) {
-    if (o.recordRoot === state.root) same.add(o.recordId);
+    // One site is one outlet: a page of the same site (another language, a copy) never confirms this one. Nothing is
+    // kept for it, and no text is compared.
+    if (o.recordRoot === state.root || sameSite(state.host, o.recordHost)) same.add(o.recordId);
     else if (
       state.web &&
       o.recordWeb &&
@@ -250,7 +252,11 @@ export async function originsOf(
     }
   }
   for (const o of olds.values()) {
-    if (state.compared.get(o.recordId) === true || o.recordRoot === state.root)
+    if (
+      state.compared.get(o.recordId) === true ||
+      o.recordRoot === state.root ||
+      sameSite(state.host, o.recordHost)
+    )
       same.add(o.recordId);
   }
   return same;
