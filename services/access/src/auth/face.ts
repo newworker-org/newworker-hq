@@ -14,7 +14,7 @@
 import { MEMBER_ROLES, type MemberRole } from "@hq/contracts";
 import type { Context, MiddlewareHandler } from "hono";
 import type { AskerView } from "../data/answer.js";
-import type { Hidden as HiddenOfBrain } from "../data/face.js";
+import { type Hidden as HiddenOfBrain, OUR_ORIGINS } from "../data/face.js";
 import type { Data } from "../data/index.js";
 import { seesMoney } from "./money-role.js";
 import type { SignedIn } from "./sign-in.js";
@@ -171,7 +171,10 @@ const thing: Scrub = (body, h) =>
 const claim: Scrub = (body, h) => {
   if (!isObj(body.claim) || isHidden(body.claim, h)) return null;
   const { mine: _mine, ...rest } = body.claim;
-  return clean({ ...body, claim: rest }, h) as Obj;
+  // A source that is not theirs takes its words with it: the passage and the quote were read from it.
+  const fromHidden = isHidden(rest.source, h);
+  const claim = fromHidden ? { ...rest, source: null, passage: null, quote: null } : rest;
+  return clean({ ...body, claim }, h) as Obj;
 };
 
 /** A topic's facts on the Map: also without our Bekleyen and clash marks (as the card's `waiting`). */
@@ -183,7 +186,13 @@ const mapFacts: Scrub = (body, h) => {
     ...out,
     facts: facts.map((f) =>
       isObj(f) && Array.isArray(f.flags)
-        ? { ...f, flags: f.flags.filter((x) => !OURS_ONLY_FLAGS.has(x as string)) }
+        ? {
+            ...f,
+            flags: f.flags.filter((x) => !OURS_ONLY_FLAGS.has(x as string)),
+            // A source we made (data/face.ts, OUR_ORIGINS) is not named, not even by its kind.
+            source:
+              isObj(f.source) && OUR_ORIGINS.includes(f.source.origin as string) ? null : f.source,
+          }
         : f,
     ),
   };
@@ -267,7 +276,7 @@ export function face(data: Data): MiddlewareHandler<SignedIn> {
 
     await next();
     // Only a refusal passes unread: it carries a code, nothing of the Brain.
-    if (c.res.status >= 400) return;
+    if (c.res.status >= 400 || c.res.status === 204 || c.res.status === 304) return;
     const body: Json = await c.res.json();
     const out = isObj(body) ? entry.scrub(body, hidden) : null;
     if (out === null) {

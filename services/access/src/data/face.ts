@@ -32,7 +32,7 @@ export type Hidden = {
  * Sources we made, never theirs: pages our agents fetched or looked up, and notes we typed. Their own come as an
  * upload, an import or through a share link.
  */
-const OUR_ORIGINS = ["crawl", "typed", "lookup"];
+export const OUR_ORIGINS: readonly string[] = ["crawl", "typed", "lookup"];
 
 /** Inside the Brain, already named (inBrain). */
 export async function hiddenOf(tx: Tx, brainId: string): Promise<Hidden> {
@@ -53,7 +53,7 @@ export async function hiddenOf(tx: Tx, brainId: string): Promise<Hidden> {
      union
      select record_id::text from claim
       where brain_id = $1 and section_code = any($2::text[]) and record_id is not null`,
-    [brainId, list, OUR_ORIGINS],
+    [brainId, list, [...OUR_ORIGINS]],
   );
   return { codes: new Set(list), ids: new Set(ids.map((r) => r.id)), view };
 }

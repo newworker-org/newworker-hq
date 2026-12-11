@@ -45,7 +45,7 @@ let a: Made;
 let b: Made;
 let founderId: string;
 /** Ids in Brain A: what they see, and what only we see. */
-const seen = { thing: "", claim: "", record: "", claim2: "" };
+const seen = { thing: "", claim: "", record: "", claim2: "", fromNote: "" };
 const ourOnly = { thing: "", claim: "", f: "", record: "", tie: "", note: "" };
 const hiddenIds = () => [
   ourOnly.thing,
@@ -149,7 +149,7 @@ function banned(text: string): string[] {
 
 /** Each route's path with its parameters filled, once per id the test knows (an id may be any of them). */
 function fills(path: string): string[] {
-  const ids = [seen.thing, seen.claim, seen.record, ...hiddenIds()];
+  const ids = [seen.thing, seen.claim, seen.record, seen.fromNote, ...hiddenIds()];
   let out = [path.replace(/^\/api/, "")];
   const named: Record<string, string> = {
     slug: a.slug,
@@ -237,12 +237,18 @@ beforeAll(async () => {
      values ($1, 'fact', $2, 'B', 'Örnek ikinci', 'Örnek ikinci cümle.', 'hand', $3, 'us') returning id::text`,
     [a.id, seen.thing, ourOnly.record],
   );
-  // A fact of theirs from our note: the fact shows, the note does not.
-  await asOwner(
-    `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, record_id, seen_by)
-     values ($1, 'fact', $2, 'B', 'Örnek üçüncü', 'Örnek üçüncü cümle.', 'hand', $3, 'us')`,
-    [a.id, seen.thing, ourOnly.note],
-    true,
+  // A fact of theirs from our note: the fact shows; the note, its passage and its words do not.
+  const notePassage = await one(
+    `insert into passage (record_id, brain_id, page, start_char, end_char, body, sensitivity)
+     values ($1, $2, 1, 0, 40, $3, 1) returning id::text`,
+    [ourOnly.note, a.id, `Örnek not: ${SECRET} burada.`],
+  );
+  seen.fromNote = await one(
+    `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, record_id, passage_id,
+                        quote, seen_by)
+     values ($1, 'fact', $2, 'B', 'Örnek üçüncü', 'Örnek üçüncü cümle.', 'hand', $3, $4, $5, 'us')
+     returning id::text`,
+    [a.id, seen.thing, ourOnly.note, notePassage, `${SECRET} alıntı`],
   );
   ourOnly.claim = await one(
     `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, record_id, seen_by)
@@ -356,6 +362,8 @@ describe("what they see is still there, in the contract's shapes", () => {
 
     const fact = claimSheet.parse(await get(`/brains/${a.slug}/claims/${seen.claim}`));
     expect(fact.claim.mine).toBeUndefined();
+    const fromNote = claimSheet.parse(await get(`/brains/${a.slug}/claims/${seen.fromNote}`));
+    expect(fromNote.claim).toMatchObject({ source: null, passage: null, quote: null });
     const record = recordSheet.parse(await get(`/brains/${a.slug}/records/${seen.record}`));
     expect(record.record.claims.map((c) => c.id)).toEqual([seen.claim]);
     recordPagesReply.parse(await get(`/brains/${a.slug}/records/${seen.record}/pages`));
