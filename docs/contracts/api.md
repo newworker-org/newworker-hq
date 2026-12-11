@@ -367,6 +367,8 @@ with `delete_after` = today + the house's wait (`config/danger.yaml`: customer 1
 file that did not come from the web and 1 without, target 1; the day counts from Istanbul's date), and the log line is `to_be_deleted`. `DangerAct.wait_days` gives that number
 for the screen (null for other acts, and when the service read no house rules). The erase itself is the hand job of S5.3.
 
+**The danger cards (plan 6, S4.1b; migration 0072).** A request that waits for a second founder writes a `danger` item in the same piece of work; `GET queue` gives its line `danger: { request_id, action, asked_by: { id, name } }`, so it is on Bugün and in the bar's count. `POST queue/:id/decide` refuses it (`400`): Onayla and Reddet stay `POST danger/:id/confirm` and `/cancel`, which close it. Each upkeep round (as often as the waits round) writes one `danger_day` item for each Brain marked for deletion whose day has come, by Istanbul's date; its line has `danger_day` (the day). Its one decision is `dismiss` (Gördüm); `POST delete-wait/cancel` dismisses it.
+
 **Boşalt (`flush`, plan 6, S4.2; migration 0067).** From an active or paused Brain. After its copy the service calls the
 database's door `danger_clear(request_id)` in the same piece of work. The door checks everything again under the
 Brain's lock, deletes the Brain's knowledge (facts, links, things, passages, records, uploads, Ask, marks, the live

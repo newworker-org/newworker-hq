@@ -26,6 +26,7 @@ import type {
   PersonRole,
 } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { api, failureCode } from "../../api/client.js";
 import { brainQuery, brainsQuery, copiesQuery, dangerQuery, meQuery } from "../../api/queries.js";
@@ -192,6 +193,9 @@ export function CopyLevel({ slug }: { slug: string }) {
     </section>
   );
 }
+
+/** The mark a danger card on Bugün opens Ayarlar with: the danger block, its Yok et level open. */
+export const DANGER_HASH = "tehlike";
 
 /** The acts, in the screen's words. */
 export const ACT_WORD: Record<DangerAction, string> = {
@@ -558,6 +562,14 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
   const movesBox = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
   const life = brain.life;
+  // A danger card on Bugün comes here with #tehlike: the Yok et level opens and the block comes into view.
+  const self = useRef<HTMLDivElement>(null);
+  const hash = useLocation({ select: (l) => l.hash });
+  useEffect(() => {
+    if (hash !== DANGER_HASH) return;
+    setOpen(true);
+    self.current?.scrollIntoView({ block: "start" });
+  }, [hash]);
   useEffect(() => {
     // Runs when the life changes; `life` is read so the effect follows it.
     if (!refocus.current || !life) return;
@@ -597,7 +609,7 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
   };
 
   return (
-    <div className="grid gap-3">
+    <div ref={self} id={DANGER_HASH} className="grid gap-3">
       <div className="flex items-center justify-between gap-3">
         <div className="grid gap-1">
           <p aria-live="polite" className="text-grey-6">

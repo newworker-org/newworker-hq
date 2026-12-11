@@ -71,6 +71,9 @@ const LINE = `select q.id::text as id, q.kind, q.title, q.state, ${ISO} as creat
        case when q.kind = 'spend' then q.payload->>'cap_usd' end as cap_usd,
        case when q.kind = 'spend' then q.payload->>'spent_usd' end as cap_spent_usd,
        case when q.kind = 'allowance' then q.payload end as allowance,
+       case when q.kind in ('danger', 'danger_day') then q.payload end as danger,
+       case when q.kind = 'danger' then (select p.name from person p where p.id::text = q.payload->>'asked_by')
+       end as danger_asker,
        case when q.kind = 'spend' then (select count(*)::int from task w
                                           where w.state = 'person' and w.wait_item = q.id) end as cap_waiting
   from queue_item q left join brain b on b.id = q.brain_id`;
@@ -94,6 +97,8 @@ type LineRow = {
   cap_usd: string | null;
   cap_spent_usd: string | null;
   allowance: unknown;
+  danger: unknown;
+  danger_asker: string | null;
 };
 
 /**
@@ -310,6 +315,7 @@ function lineOf(r: LineRow, own: Map<string, Set<string>>): QueueLine {
     ...(otherIds.length === 0 ? {} : { other_claim_ids: otherIds }),
     ...questionOf(r),
     ...allowanceOf(r),
+    ...dangerOf(r),
     ...(r.kind === "spend"
       ? {
           cap: {
@@ -331,6 +337,29 @@ function allowanceOf(r: LineRow): Pick<QueueLine, "allowance"> {
   if (r.kind !== "allowance") return {};
   const a = queueLine.shape.allowance.unwrap().safeParse(r.allowance);
   return a.success ? { allowance: a.data } : {};
+}
+
+/** 0072: a danger item's request and asker, or a day item's day, when its payload has the shape. */
+const dangerPayload = z.object({
+  request_id: z.string().uuid(),
+  action: queueLine.shape.danger.unwrap().shape.action,
+  asked_by: z.string().uuid(),
+});
+function dangerOf(r: LineRow): Pick<QueueLine, "danger" | "danger_day"> {
+  if (r.kind === "danger_day") {
+    const d = z.object({ day: queueLine.shape.danger_day.unwrap() }).safeParse(r.danger);
+    return d.success ? { danger_day: d.data.day } : {};
+  }
+  if (r.kind !== "danger") return {};
+  const d = dangerPayload.safeParse(r.danger);
+  if (!d.success) return {};
+  return {
+    danger: {
+      request_id: d.data.request_id,
+      action: d.data.action,
+      asked_by: { id: d.data.asked_by, name: r.danger_asker ?? "" },
+    },
+  };
 }
 
 /** A1.1: a question item's question, choices, pick, reason and the choice made, when its payload has the shape. */

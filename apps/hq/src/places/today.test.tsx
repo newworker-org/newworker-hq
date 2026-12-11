@@ -415,3 +415,69 @@ describe("Bugün's notices", () => {
     expect(screen.queryByRole("list", { name: "Uyarılar" })).toBeNull();
   });
 });
+
+describe("Bugün's danger cards (S4.1b)", () => {
+  const danger = (n: number, askedBy: { id: string; name: string }) =>
+    line(n, {
+      kind: "danger",
+      title: "Tehlikeli adım onay bekliyor",
+      points_at: null,
+      danger: { request_id: guid(7000 + n), action: "flush", asked_by: askedBy },
+    });
+
+  it("asks another founder to confirm in Tehlike bölgesi, with the needs mark", async () => {
+    open("/today", queue([danger(1, { id: guid(9), name: "Örnek Ortak" })], 1));
+    await waitFor(() => expect(card(1)).not.toBeNull());
+    const here = within(card(1) as HTMLElement);
+    expect(here.getByText("Örnek Ortak, Boşalt istedi. Onayınızı bekliyor.")).toBeTruthy();
+    const link = here.getByRole("link", { name: "Tehlike bölgesini aç" });
+    expect(link.getAttribute("href")).toBe("/brains/ornek-lojistik/settings#tehlike");
+    expect(card(1)?.querySelector(".bg-yellow")).not.toBeNull();
+    expect(here.queryByRole("button", { name: "Onayla" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Tehlike" })).toBeTruthy();
+  });
+
+  it("tells the asker it waits for another founder, quietly", async () => {
+    const { me } = await import("../test/fixtures.js");
+    open("/today", queue([danger(2, { id: me.person.id, name: "Örnek Kişi" })], 1));
+    await waitFor(() => expect(card(2)).not.toBeNull());
+    const here = within(card(2) as HTMLElement);
+    expect(here.getByText("Boşalt isteğiniz ikinci bir kurucunun onayını bekliyor.")).toBeTruthy();
+    expect(card(2)?.querySelector(".bg-yellow")).toBeNull();
+  });
+
+  it("says a Brain's wait ended and takes only Gördüm", async () => {
+    HOLD.ms = 0;
+    const decide = `POST /api/queue/${guid(1003)}/decide`;
+    const { calls, user } = open(
+      "/today",
+      queue(
+        [
+          line(3, {
+            kind: "danger_day",
+            title: "Silme bekleyişi bitti",
+            points_at: null,
+            danger_day: "2026-12-25",
+          }),
+        ],
+        1,
+        {
+          [decide]: [
+            200,
+            decideReply.parse({
+              item: { ...line(3, { kind: "danger_day", points_at: null }), state: "dismissed" },
+            }),
+          ],
+        },
+      ),
+    );
+    await waitFor(() => expect(card(3)).not.toBeNull());
+    const here = within(card(3) as HTMLElement);
+    expect(
+      here.getByText("Örnek Lojistik için bekleme bitti. Silme adımı artık çalıştırılabilir."),
+    ).toBeTruthy();
+    await user.click(here.getByRole("button", { name: "Gördüm" }));
+    await waitFor(() => expect(calls.some((c) => c.call === decide)).toBe(true));
+    expect(calls.find((c) => c.call === decide)?.body).toEqual({ decision: "dismiss" });
+  });
+});

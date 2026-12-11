@@ -1502,6 +1502,19 @@ export const queueLine = z.object({
    * passed (80 or 100, in percent) and the month (its first day). No dollars here. Left out on other kinds.
    */
   allowance: z.object({ level: z.union([z.literal(80), z.literal(100)]), month: day }).optional(),
+  /**
+   * 0072 (plan 6, S4.1b): on a `danger` item, the request that waits for a second founder: its act and who asked.
+   * Left out on other kinds. Onayla and Reddet go to the danger routes with `request_id`.
+   */
+  danger: z
+    .object({
+      request_id: id,
+      action: z.enum(DANGER_ACTIONS),
+      asked_by: z.object({ id, name: z.string() }),
+    })
+    .optional(),
+  /** 0072: on a `danger_day` item, the day the Brain's wait ended (`delete_after`). Left out on other kinds. */
+  danger_day: day.optional(),
 });
 /** A1.1 (0049, R10): a choice's key: lower-case letters, digits and "_", 1 to 32. */
 export const QUESTION_CHOICE_KEY = /^[a-z0-9_]{1,32}$/;

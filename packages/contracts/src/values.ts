@@ -542,6 +542,10 @@ export const QUEUE_ITEM_KINDS = [
   "question",
   // 0060 (contract list 7, line 14): a Brain's month spend passed 80% or 100% of its allowance; once per level a month.
   "allowance",
+  // 0072 (plan 6, S4.1b): a danger request that waits for a second founder; closed by the danger routes, not here.
+  "danger",
+  // 0072: a Brain marked for deletion reached its day (the erase may run now); a person marks it seen.
+  "danger_day",
 ] as const;
 export const QUEUE_ITEM_STATES = ["open", "done", "dismissed"] as const;
 /**
@@ -566,6 +570,9 @@ export const DECISIONS_OF = {
   question: ["choose"],
   // 0060: a notice; the person marks it seen. Nothing else changes (the money wrapper's caps stay as they are).
   allowance: ["dismiss"],
+  // 0072: Onayla and Reddet are POST danger/:id/confirm and /cancel; the decide call takes nothing here.
+  danger: [],
+  danger_day: ["dismiss"],
 } as const satisfies Record<(typeof QUEUE_ITEM_KINDS)[number], readonly string[]>;
 
 /**

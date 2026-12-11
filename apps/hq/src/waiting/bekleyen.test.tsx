@@ -82,7 +82,14 @@ describe("the one fixed form", () => {
         ? ["2025", "2024"]
         : DECISIONS_OF[kind].map((d) => DECISION_WORD[d]);
 
-  it.each(QUEUE_ITEM_KINDS)("a %s item shows exactly its decisions", (kind) => {
+  // A danger request takes no decision here (S4.1b): it is decided in Ayarlar' Tehlike bölgesi, and its card never
+  // draws this form (DangerCard.tsx).
+  const deciding = QUEUE_ITEM_KINDS.filter((k) => DECISIONS_OF[k].length > 0);
+  it("only a danger request takes no decision here", () => {
+    expect(QUEUE_ITEM_KINDS.filter((k) => DECISIONS_OF[k].length === 0)).toEqual(["danger"]);
+  });
+
+  it.each(deciding)("a %s item shows exactly its decisions", (kind) => {
     const { unmount } = render(
       <DecideForm
         kind={kind}

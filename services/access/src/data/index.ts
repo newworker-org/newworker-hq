@@ -105,6 +105,7 @@ import {
   cancelDeleteWait,
   confirmDanger,
   dangerBrain,
+  dangerDayCards,
   dangerRead,
   type WaitDays,
 } from "./danger.js";
@@ -1335,6 +1336,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     // ---------- the danger acts (src/data/danger.ts; plan 6, task S4.1). Only routes/danger.ts calls these. ----------
     danger: {
       brain: (slug: string) => work(pool, (tx) => dangerBrain(tx, slug)),
+      /** 0072 (S4.1b): the loop's upkeep writes the day cards of Brains whose deletion day came (work/loop.ts). */
+      dayCards: (today: string) => work(pool, (tx) => dangerDayCards(tx, today)),
       read: (brain: Parameters<typeof dangerRead>[1], waits: WaitDays | null) =>
         dangerRead(pool, brain, waits),
       ask: (copies: FileStore | null, ...rest: Tail<Parameters<typeof askDanger>>) =>
