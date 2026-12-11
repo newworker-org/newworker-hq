@@ -32,8 +32,11 @@ uv run --project services/record python eval/links/pages.py <file> <name> <out-f
 
 pnpm links:measure --set maker --maker <maker folder> --check piece --half held
 pnpm links:measure --set hand --text <text folder> --hand <folder with readerA.json, readerB.json> \
-  --own newworker --check piece --half held
+  --own newworker --check piece --pieces passages --half held
 ```
+
+`--pieces passages` sends the reader's own passages, each under its heading path, as the Reader is given them; it
+needs the `.passages.json` that `pages.py` writes beside the text.
 
 It prints `found X of Y`, how many written links match a key link (or, for `hand`, any link either reader took),
 how many are left to mark by hand, what the code check refused, and the cost. `--out` keeps every reply;
