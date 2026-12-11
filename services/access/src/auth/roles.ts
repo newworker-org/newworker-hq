@@ -25,6 +25,10 @@ export const mayDo = {
   // The danger zone's Kopyala and Yok et levels (plan 3 U2.1, plan 6 S4): founders only. Never in FACE.
   readCopies: FOUNDER, // GET /brains/:slug/copies
   makeCopy: FOUNDER, // POST /brains/:slug/copies
+  readDanger: FOUNDER, // GET /brains/:slug/danger
+  askDanger: FOUNDER, // POST /brains/:slug/danger
+  confirmDanger: FOUNDER, // POST /brains/:slug/danger/:id/confirm (never the asker: own_request)
+  cancelDanger: FOUNDER, // POST /brains/:slug/danger/:id/cancel
   resumeWorker: FOUNDER, // POST /workers/:worker/resume
   // Everyday corrections inside one Brain: founders and engineers.
   movePhase: FOUNDER_OR_ENGINEER, // POST /brains/:slug/phase/move

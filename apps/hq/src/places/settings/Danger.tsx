@@ -7,15 +7,31 @@
 // A Brain to be deleted shows its state and no move.
 //
 // Kopyala (plan 3, task U2.1): founders only. The Brain's copies still kept (when, why, size, who) and "Şimdi yedek
-// al". A copy that fails says so in one line and keeps nothing. The Yok et level is drawn by the task that builds it.
+// al". A copy that fails says so in one line and keeps nothing.
+//
+// Yok et (plan 6, task S4.1): founders only, closed until opened. Each act that is built shows what it would remove,
+// in numbers, a box for the Brain's name, and its button, which stays closed until the name matches. A copy is made
+// before anything runs. On a customer's Brain the act waits for a second founder: the others see a card with a
+// filled "Onayla" and a plain "Reddet"; the asker sees the wait and "Vazgeç". Each act is drawn by the task that
+// builds it (S4.2, S4.3): an act the server does not list is not drawn.
 
-import type { BrainCard, BrainLife, CopyLine, CopyWhy, PersonRole } from "@hq/contracts";
+import type {
+  BrainCard,
+  BrainLife,
+  CopyLine,
+  CopyWhy,
+  DangerAction,
+  DangerNumbers,
+  DangerRequestView,
+  PersonRole,
+} from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, failureCode } from "../../api/client.js";
-import { brainQuery, brainsQuery, copiesQuery } from "../../api/queries.js";
+import { brainQuery, brainsQuery, copiesQuery, dangerQuery, meQuery } from "../../api/queries.js";
 import { Button } from "../../ui/parts/Button.js";
 import { Dialog } from "../../ui/parts/Dialog.js";
+import { Field } from "../../ui/parts/Field.js";
 import { day } from "../Job.js";
 import { dayText, sizeWords } from "./Package.js";
 
@@ -169,6 +185,296 @@ export function CopyLevel({ slug }: { slug: string }) {
   );
 }
 
+/** The acts, in the screen's words. */
+export const ACT_WORD: Record<DangerAction, string> = {
+  flush: "Boşalt",
+  rebuild: "Yeniden kur",
+  restore: "Geri yükle",
+  erase: "Kalıcı sil",
+};
+
+/** What each act does, in one line. */
+export const ACT_LINE: Record<DangerAction, string> = {
+  flush: "Dosyaları ve bilgileri siler. Ad, bölümler, ayarlar, paket ve kişiler kalır.",
+  rebuild: "Dosyalar kalır. Bilgiler silinir ve her dosya yeniden okunur.",
+  restore: "Beyni bir yedekten geri yükler.",
+  erase: "Beyni kalıcı olarak siler. Önce bekleme süresi işler; bu sürede vazgeçilebilir.",
+};
+
+/** What an act would touch, in numbers only: "12 kaynak · 9 dosya · 340 bilgi · 41 konu · 18 bağ · 3,2 MB". */
+const count = (n: number) => n.toLocaleString("tr-TR");
+export const numbersText = (n: DangerNumbers) =>
+  `${count(n.records)} kaynak · ${count(n.kept_files)} dosya · ${count(n.facts)} bilgi · ${count(n.things)} konu · ${count(n.links)} bağ · ${sizeWords(n.bytes)}`;
+
+/** The Brain's name as it was typed is its name: the same letters in Turkish case rules, spaces at the ends aside. */
+export function sameName(typed: string, name: string): boolean {
+  const fold = (s: string) => s.normalize("NFC").trim().toLocaleLowerCase("tr-TR");
+  return fold(typed) !== "" && fold(typed) === fold(name);
+}
+
+/** The line a refused ask or decision leaves, by the server's code. */
+export function dangerRefusal(code: string | undefined): string {
+  switch (code) {
+    case "copy_failed":
+      return "Yedek alınamadı; işlem başlamadı.";
+    case "wrong_name":
+      return "Yazılan ad Beynin adı değil.";
+    case "in_queue":
+      return "Bu Beyin için onay bekleyen bir istek var.";
+    case "own_request":
+      return "Kendi isteğinizi onaylayamazsınız; başka bir kurucu onaylar.";
+    case "already_decided":
+      return "Bu istek zaten sonuçlandı.";
+    case "not_allowed":
+      return "Bu Beyinde bu işlem şu an yapılamaz.";
+    default:
+      return "Yapılamadı. Yeniden deneyin.";
+  }
+}
+
+/** One act: what it does, its numbers, the name box and its button. */
+function ActBlock({
+  slug,
+  name,
+  act,
+  secondFounder,
+  onDone,
+}: {
+  slug: string;
+  name: string;
+  act: {
+    action: DangerAction;
+    numbers: DangerNumbers;
+    price_usd: number | null;
+    closed: "own" | "life" | null;
+  };
+  secondFounder: boolean;
+  onDone: (request: DangerRequestView, brain: BrainCard) => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const word = ACT_WORD[act.action];
+  const matches = sameName(typed, name);
+  const go = async () => {
+    if (busy) return;
+    if (!matches) {
+      setError("Önce Beynin adını aynen yazın.");
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    try {
+      const reply = await api.askDanger(slug, act.action, typed);
+      setTyped("");
+      onDone(reply.request, reply.brain);
+    } catch (e) {
+      setError(dangerRefusal(failureCode(e)));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div data-act={act.action} className="grid gap-2 border-t border-grey-2 pt-3">
+      <h4 className="text-grey-7">{word}</h4>
+      <p className="text-grey-6">{ACT_LINE[act.action]}</p>
+      <p data-numbers="" className="num text-grey-5">
+        {numbersText(act.numbers)}
+      </p>
+      {act.price_usd !== null && (
+        <p data-price="" className="num text-grey-6">
+          Tahmini maliyet: {act.price_usd.toFixed(2)} USD
+        </p>
+      )}
+      {act.closed === "own" ? (
+        <p className="text-grey-5">Kendi Beynimizde bu işlem yapılmaz.</p>
+      ) : act.closed === "life" ? (
+        <p className="text-grey-5">Beyin şu an bu işleme uygun değil.</p>
+      ) : (
+        <div className="grid gap-2">
+          <Field
+            label={`Onaylamak için Beynin adını yazın: ${name}`}
+            value={typed}
+            onChange={(next) => {
+              setTyped(next);
+              setError(undefined);
+            }}
+          />
+          <div className="flex items-center gap-3">
+            <Button
+              kind={matches ? "danger" : "quiet"}
+              label={secondFounder ? `${word} için onay iste` : word}
+              loading={busy}
+              onPress={() => void go()}
+            />
+            <span className="text-grey-5">
+              {secondFounder
+                ? "Önce yedek alınır. Müşteri Beyni: ikinci bir kurucu onaylayınca çalışır."
+                : "Önce yedek alınır, sonra hemen çalışır."}
+            </span>
+          </div>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-grey-6">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A request waiting for a second founder. The asker sees the wait and Vazgeç; another founder sees Onayla and Reddet. */
+function WaitingCard({
+  slug,
+  request,
+  mine,
+  onDone,
+}: {
+  slug: string;
+  request: DangerRequestView;
+  mine: boolean;
+  onDone: (request: DangerRequestView, brain: BrainCard) => void;
+}) {
+  const [busy, setBusy] = useState<"confirm" | "cancel" | null>(null);
+  const [error, setError] = useState<string | undefined>();
+  const decide = async (step: "confirm" | "cancel") => {
+    if (busy) return;
+    setBusy(step);
+    setError(undefined);
+    try {
+      const reply = await api.decideDanger(slug, request.id, step);
+      onDone(reply.request, reply.brain);
+    } catch (e) {
+      setError(dangerRefusal(failureCode(e)));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const word = ACT_WORD[request.action];
+  return (
+    <div data-waiting={request.id} className="rise-in grid gap-2 border border-grey-3 p-3">
+      <p className="text-grey-7">
+        {mine
+          ? `${word} isteğiniz ikinci bir kurucunun onayını bekliyor.`
+          : `${request.asked_by.name}, ${word} istedi. Onayınızı bekliyor.`}
+      </p>
+      <p className="num text-grey-5">
+        {day(request.asked_at)} · {numbersText(request.numbers)}
+      </p>
+      <p className="text-grey-5">Onaylanınca önce yedek alınır, sonra çalışır.</p>
+      <div className="flex flex-wrap gap-3">
+        {mine ? (
+          <Button
+            label="Vazgeç"
+            loading={busy === "cancel"}
+            onPress={() => void decide("cancel")}
+          />
+        ) : (
+          <>
+            <Button
+              kind="main"
+              label="Onayla"
+              loading={busy === "confirm"}
+              onPress={() => void decide("confirm")}
+            />
+            <Button
+              label="Reddet"
+              loading={busy === "cancel"}
+              onPress={() => void decide("cancel")}
+            />
+          </>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-grey-6">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Yok et: the acts that are built, and the requests waiting. Founders only. */
+export function DestroyLevel({ brain }: { brain: BrainCard }) {
+  const queries = useQueryClient();
+  const danger = useQuery(dangerQuery(brain.slug));
+  const me = useQuery(meQuery);
+  const [open, setOpen] = useState(false);
+  const [news, setNews] = useState<string | undefined>();
+  const done = (request: DangerRequestView, next: BrainCard) => {
+    // The act ran or waits: the form closes, and every read of the Brain (its copies, its numbers) is asked again.
+    if (request.state !== "cancelled") setOpen(false);
+    const word = ACT_WORD[request.action];
+    setNews(
+      request.state === "done"
+        ? `${word} yapıldı. Yedeği Kopyala'da.`
+        : request.state === "waiting"
+          ? `${word} isteği ikinci bir kurucunun onayını bekliyor.`
+          : `${word} isteği kapandı; hiçbir şey değişmedi.`,
+    );
+    queries.setQueryData(brainQuery(brain.slug).queryKey, (now) =>
+      now ? { ...now, brain: { ...now.brain, ...next } } : now,
+    );
+    void queries.invalidateQueries({ queryKey: brainsQuery.queryKey, exact: true });
+    void queries.invalidateQueries({
+      queryKey: ["brains", brain.slug],
+      predicate: (q) => q.queryKey.length > 2,
+    });
+  };
+  const reply = danger.data;
+  const acts = reply?.acts ?? [];
+  const myId = me.data?.person.id;
+  return (
+    <section aria-label="Yok et" className="grid gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="grid gap-1">
+          <h3 className="text-grey-7">Yok et</h3>
+          <p className="text-grey-5">
+            Geri alınamaz. Her işlemden önce yedek alınır ve 35 gün saklanır.
+          </p>
+        </div>
+        <Button label={open ? "Kapat" : "Aç"} expanded={open} onPress={() => setOpen(!open)} />
+      </div>
+      {reply?.waiting.map((r) => (
+        <WaitingCard
+          key={r.id}
+          slug={brain.slug}
+          request={r}
+          mine={r.asked_by.id === myId}
+          onDone={done}
+        />
+      ))}
+      {news && (
+        <p aria-live="polite" className="text-grey-6">
+          {news}
+        </p>
+      )}
+      {open &&
+        (danger.isPending ? (
+          <p className="text-grey-5">Okunuyor.</p>
+        ) : danger.isError ? (
+          <p className="text-grey-5">Okunamadı.</p>
+        ) : acts.length === 0 ? (
+          <p className="text-grey-5">Bu adımlar henüz hazır değil.</p>
+        ) : (
+          <div className="rise-in grid gap-4">
+            {acts.map((act) => (
+              <ActBlock
+                key={act.action}
+                slug={brain.slug}
+                name={brain.name}
+                act={act}
+                secondFounder={reply?.second_founder ?? false}
+                onDone={done}
+              />
+            ))}
+          </div>
+        ))}
+    </section>
+  );
+}
+
 /** Who may see the zone at all: our own people. */
 export const seesZone = (role: PersonRole | undefined) => role === "founder" || role === "engineer";
 
@@ -267,6 +573,7 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
             )}
           </section>
           {role === "founder" && <CopyLevel slug={brain.slug} />}
+          {role === "founder" && <DestroyLevel brain={brain} />}
         </div>
       )}
       <Dialog

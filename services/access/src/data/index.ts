@@ -99,6 +99,7 @@ import {
   writeCloseCard,
 } from "./close.js";
 import { copiesOf, makeCopy } from "./copies.js";
+import { askDanger, cancelDanger, confirmDanger, dangerBrain, dangerRead } from "./danger.js";
 import {
   askCode,
   invitationState,
@@ -459,6 +460,9 @@ async function refused<T>(
  * "poolWaitMs": how long the money work that comes before a model call is sent waits for a free
  * connection (POOL_WAIT_MS unless a test says less). Everything else waits as long as it takes.
  */
+/** A parameter list less its first two (the pool and the copy store). */
+type Tail<T extends unknown[]> = T extends [unknown, unknown, ...infer R] ? R : never;
+
 export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) {
   const before = options.poolWaitMs ?? POOL_WAIT_MS;
   return {
@@ -1281,6 +1285,19 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** The Brain's copies still kept, newest first. */
       list: (brainId: string, limit: number) =>
         work(pool, (tx) => inBrain(tx, brainId, () => copiesOf(tx, brainId, limit))),
+    },
+
+    // ---------- the danger acts (src/data/danger.ts; plan 6, task S4.1). Only routes/danger.ts calls these. ----------
+    danger: {
+      brain: (slug: string) => work(pool, (tx) => dangerBrain(tx, slug)),
+      read: (brain: Parameters<typeof dangerRead>[1]) => dangerRead(pool, brain),
+      ask: (copies: FileStore, ...rest: Tail<Parameters<typeof askDanger>>) =>
+        askDanger(pool, copies, ...rest),
+      confirm: (copies: FileStore, ...rest: Tail<Parameters<typeof confirmDanger>>) =>
+        confirmDanger(pool, copies, ...rest),
+      cancel: (
+        ...rest: Parameters<typeof cancelDanger> extends [unknown, ...infer R] ? R : never
+      ) => cancelDanger(pool, ...rest),
     },
 
     // ---------- Bekleyen and the clash groups (src/data/queue.ts) ----------

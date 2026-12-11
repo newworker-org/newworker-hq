@@ -109,6 +109,7 @@ import { readLoopCard } from "../work/card.js";
 import { archiveRoutes } from "./archive.js";
 import { changeRoutes } from "./changes.js";
 import { copyRoutes } from "./copies.js";
+import { dangerRoutes } from "./danger.js";
 import { historyRoutes } from "./history.js";
 import { invitationRoutes } from "./invitations.js";
 import { jobRoutes, jobView } from "./jobs.js";
@@ -613,6 +614,7 @@ export function apiRoutes(
   api.route("/", jobRoutes(platform, data));
   api.route("/", archiveRoutes(platform, data));
   api.route("/", copyRoutes(platform, data));
+  api.route("/", dangerRoutes(platform, data));
   api.route("/", packageRoutes(platform, data));
   api.route("/", rulesRoutes(platform, data));
 
