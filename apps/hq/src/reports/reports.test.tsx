@@ -296,6 +296,39 @@ describe("the three pages", () => {
     expect(await screen.findByText(/Eski baskının ilk cümlesi/)).toBeTruthy();
   });
 
+  it("PDF on a card: the file under its number, and a word while it is not printed yet", async () => {
+    const PDF = `/brains/${SLUG}/reports/${REPORT}/pdf`;
+    let printed = false;
+    const made = vi.fn(() => "blob:ornek");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: made, revokeObjectURL: () => {} }));
+    const server = open(`/brains/${SLUG}/reports`, {
+      ...base,
+      [`GET ${api}/reports`]: [
+        200,
+        {
+          ...LIST,
+          reports: LIST.reports.map((r, i) => ({ ...r, pdf: i === 0 ? PDF : null })),
+        },
+      ],
+      [`GET /api${PDF}`]: () =>
+        printed
+          ? new Response("%PDF-", { status: 200, headers: { "content-type": "application/pdf" } })
+          : new Response(JSON.stringify({ error: "not_ready" }), { status: 409 }),
+    });
+    const list = await screen.findByRole("list", { name: "Raporlar" });
+    const cards = within(list).getAllByRole("article");
+    // Only a report with a file has the mark.
+    expect(within(cards[1] as HTMLElement).queryByRole("button", { name: "PDF" })).toBeNull();
+    fireEvent.click(within(cards[0] as HTMLElement).getByRole("button", { name: "PDF" }));
+    expect(await screen.findByText("PDF hazırlanıyor. Birazdan yeniden deneyin.")).toBeTruthy();
+    // No window opened: the mark is not the card.
+    expect(screen.queryByRole("region", { name: /R-0003 ·/ })).toBeNull();
+    printed = true;
+    fireEvent.click(within(cards[0] as HTMLElement).getByRole("button", { name: "PDF" }));
+    await waitFor(() => expect(made).toHaveBeenCalledTimes(1));
+    expect(server.count(`GET /api${PDF}`)).toBe(2);
+  });
+
   it("Raporlar with none: one sentence and the one action", async () => {
     open(`/brains/${SLUG}/reports`, {
       ...base,

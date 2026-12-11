@@ -171,6 +171,24 @@ export function viewedAs(page: string, path: string): boolean {
   return page === at || page.startsWith(`${at}/`);
 }
 
+/**
+ * P.3: a report's printed file, as bytes. Its address comes from the list (`pdf`); Onlar asks as the customer's Üye,
+ * as every read of the page does. "not_ready": the loop has not printed it yet (409).
+ */
+export async function reportPdf(path: string): Promise<Blob | "not_ready"> {
+  const reply = await fetch(`/api${path}`, {
+    credentials: "same-origin",
+    redirect: "manual",
+    headers: {
+      accept: "application/pdf",
+      ...(viewedAs(window.location.pathname, path) ? { [VIEW_HEADER]: "member" } : {}),
+    },
+  });
+  if (reply.status === 409) return "not_ready";
+  if (!reply.ok) throw new Error(`pdf ${reply.status}`);
+  return reply.blob();
+}
+
 export async function ask<T>(
   shape: z.ZodType<T>,
   path: string,

@@ -588,6 +588,19 @@ idle minutes, so since the watcher went live on 10 Dec the database has most lik
 all, at any hour (not seen on Neon's console). On Neon's Free plan the 100 compute hours of a month are used up after about 17 days of
 never sleeping, and the database then stops until the next month: be on the Launch plan.
 
+### The reports' PDFs
+
+Since task P.3 the loop also prints each finished report as a PDF ("PDF" on a report's card and
+window), with a Chromium that now ships in its image. You do nothing for it: the next deploy
+builds the larger image. What changes:
+
+- The image grows by Chromium, about 300 MB more on Cloudflare's disk (4 GB on `basic`).
+- A print takes under a second on a laptop; on `basic` (a quarter of a processor) expect a few
+  seconds, once a minute at most, and only when a new report is finished.
+- Until a report's file is kept, its "PDF" says "PDF hazırlanıyor. Birazdan yeniden deneyin."
+  A print that fails is tried again a minute later; the report itself is never touched.
+- To see it work: open Raporlar in a Brain with a finished report, wait a minute, press "PDF".
+
 ### What the worker loop costs
 
 Read from Cloudflare's pages on 2026-12-08, worked out per month. The file reader already uses

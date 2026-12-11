@@ -1,10 +1,11 @@
-// Node only: prints the deck in a headless Chromium (Playwright) and measures every slot's box.
+// Node only: the one Chromium launcher of the service (P.3: the report's PDF prints through it too). It prints the
+// deck in a headless Chromium (Playwright) and measures every slot's box.
 // A slot is any element marked data-slot="<name>". It overflows when its content is taller or
 // wider than its box (scrollHeight, scrollWidth), which is what a reader would see as text
 // running over or being cut. Fixed words are marked data-fixed and measured the same way: a kit
 // whose own words overflow is broken, not the slot.
 
-import { chromium } from "playwright-core";
+import type { Browser } from "playwright-core";
 import { PAGE_H, PAGE_W } from "./css.js";
 
 export type Issue = {
@@ -51,25 +52,53 @@ const MEASURE = `(() => {
   return out;
 })()`;
 
-export async function measureHtml(html: string): Promise<Measure> {
-  const browser = await chromium.launch();
+/**
+ * The one launcher: a headless Chromium for the length of `use`, closed after it however it ends. HQ_CHROMIUM names
+ * the browser where it is not at Playwright's own path (the worker loop's image: /usr/bin/chromium).
+ */
+export async function withChromium<T>(use: (browser: Browser) => Promise<T>): Promise<T> {
+  const executablePath = process.env.HQ_CHROMIUM || undefined;
+  // Loaded on first use: the worker loop starts, and runs every other job, without it.
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch(
+    executablePath
+      ? // The image's Chromium: no sandbox (see infra/work/Dockerfile), and /dev/shm is small in a container.
+        { executablePath, args: ["--no-sandbox", "--disable-dev-shm-usage"] }
+      : {},
+  );
   try {
+    return await use(browser);
+  } finally {
+    await browser.close();
+  }
+}
+
+/** The PDF of a page that sets its own @page size (the report's: A4). */
+export async function printPdf(html: string): Promise<Uint8Array> {
+  return withChromium(async (browser) => {
+    // A report's page runs no script: none is needed to lay it out, and none may run.
+    const page = await browser.newPage({ javaScriptEnabled: false });
+    await page.setContent(html, { waitUntil: "load" });
+    await page.evaluate("document.fonts.ready");
+    return new Uint8Array(await page.pdf({ preferCSSPageSize: true, printBackground: true }));
+  });
+}
+
+export async function measureHtml(html: string): Promise<Measure> {
+  return withChromium(async (browser) => {
     const page = await browser.newPage({ viewport: { width: PAGE_W, height: PAGE_H } });
     await page.setContent(html, { waitUntil: "load" });
     await page.evaluate("document.fonts.ready");
     const r = (await page.evaluate(MEASURE)) as Omit<Measure, "ok">;
     return { ...r, ok: r.issues.length === 0 && r.fixedIssues.length === 0 };
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 export type Preview = { pdf: Uint8Array; pngs: Uint8Array[] };
 
 /** The PDF as Chromium prints it, and one PNG of each page at 1280 x 720. */
 export async function printHtml(html: string): Promise<Preview> {
-  const browser = await chromium.launch();
-  try {
+  return withChromium(async (browser) => {
     const page = await browser.newPage({ viewport: { width: PAGE_W, height: PAGE_H } });
     await page.setContent(html, { waitUntil: "load" });
     await page.evaluate("document.fonts.ready");
@@ -78,7 +107,5 @@ export async function printHtml(html: string): Promise<Preview> {
     const pages = await page.locator(".page").all();
     for (const p of pages) pngs.push(await p.screenshot({ type: "png" }));
     return { pdf, pngs };
-  } finally {
-    await browser.close();
-  }
+  });
 }

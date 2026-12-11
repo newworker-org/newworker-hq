@@ -22,6 +22,7 @@ import { Unready } from "../ui/states.js";
 import { Alive } from "../upload/Alive.js";
 import { dotDay, kindName, type Made } from "./kinds.js";
 import { OneReport } from "./OneReport.js";
+import { savePdf } from "./pdf.js";
 import { refusalWord } from "./ReportPage.js";
 import { GIVE_UP_MS, POLL_MS, WORDS } from "./words.js";
 
@@ -148,6 +149,11 @@ export function Raporlar({ slug }: { slug: string }) {
               title={line.title === "" ? kindName(line.kind, made) : line.title}
               kind={line.kind}
               pdf={line.pdf}
+              onPdf={
+                line.pdf === null
+                  ? undefined
+                  : () => void savePdf(line.pdf as string, WORDS.number(line.number))
+              }
               href={`/brains/${slug}/reports/${line.id}`}
               selected={open.some((w) => w.id === `report:${line.id}`)}
               onOpen={(at) => {

@@ -270,6 +270,8 @@ export async function reportList(
   brainId: string,
   view: AskerView,
   theirs: boolean,
+  /** The Brain's slug, for each report's PDF address. */
+  slug: string,
 ): Promise<{ reports: ReportListLine[]; made: "research" | "files" }> {
   const research = await tx.query<{ yes: boolean }>(
     "select exists (select from task where brain_id = $1 and kind = 'research') as yes",
@@ -292,7 +294,8 @@ export async function reportList(
     written_at: moment(r.written_at),
     title: titleOf(r.lead),
     frozen: r.frozen,
-    pdf: null,
+    // P.3: a frozen report has a PDF; the loop prints it within a minute or so (until then the address answers 409).
+    pdf: r.frozen ? `/brains/${slug}/reports/${r.id}/pdf` : null,
   }));
   return { reports, made: research[0]?.yes ? "research" : "files" };
 }

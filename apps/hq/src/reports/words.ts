@@ -3,6 +3,9 @@
 export const WORDS = {
   /** Raporlar (plan 4, task P.2). */
   list: "Raporlar",
+  pdf: "PDF",
+  pdfWaiting: "PDF hazırlanıyor. Birazdan yeniden deneyin.",
+  pdfFailed: "PDF alınamadı.",
   none: "Bu Beyinde henüz rapor yok.",
   number: (n: number) => `R-${String(n).padStart(4, "0")}`,
   kind: {

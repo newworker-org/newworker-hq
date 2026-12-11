@@ -758,14 +758,15 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           const brain = await reports.brainOfSlug(tx, slug);
           if (!brain) return null;
           const v = view ?? (await askedAsOf(tx, brain.id));
-          return reports.reportList(tx, brain.id, v, view !== null);
+          return reports.reportList(tx, brain.id, v, view !== null, slug);
         }),
       byId: (slug: string, id: string, view: AskerView | null = null) =>
         work(pool, async (tx) => {
           const brain = await reports.brainOfSlug(tx, slug);
           if (!brain) return null;
           const v = view ?? (await askedAsOf(tx, brain.id));
-          return reports.reportById(tx, brain.id, id, v, view !== null);
+          const found = await reports.reportById(tx, brain.id, id, v, view !== null);
+          return found === null ? null : { ...found, brainId: brain.id };
         }),
       ask: (slug: string, input: Parameters<typeof reports.askReport>[2]) =>
         workAgain(pool, (tx) => reports.askReport(tx, slug, input)),

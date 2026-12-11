@@ -20,8 +20,11 @@ import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import type { Platform } from "../platform/types.js";
+import { reportPdfKey } from "../storage-keys.js";
 
 const ID = z.guid();
+/** A report prints to a few pages; a kept file bigger than this is not one of ours. */
+const PDF_MAX_BYTES = 20 * 1024 * 1024;
 const BODY_LIMIT_BYTES = 16 * 1024;
 const readQuery = z.object({
   scope: z.enum(["brain", "group", "thing"]),
@@ -80,6 +83,37 @@ export function reportRoutes(platform: Platform, data: Data) {
       return notFound(c);
     }
     return c.json(reportReply.parse({ report: found.report }));
+  });
+
+  // P.3: a report's printed file. Ours for us; for a customer (or Onlar) the one printed from what they read, and only
+  // for a report their list holds. The worker loop prints it (work/print.ts); until it is kept: 409 not_ready.
+  api.get("/brains/:slug/reports/:id/pdf", async (c) => {
+    const slug = slugOf(c);
+    const id = (c.req.param("id") ?? "").toLowerCase();
+    if (slug === null || !ID.safeParse(id).success) return notFound(c);
+    const view = viewOf(c);
+    const found = await data.reports.byId(slug, id, view);
+    const report = found?.report;
+    if (!found || !report || report.scope !== "brain" || !report.frozen) return notFound(c);
+    if (view !== null && report.kind !== "guest" && report.kind !== "first") return notFound(c);
+    const key = reportPdfKey(found.brainId, id, view === null ? "our" : "their");
+    const size = await platform.files.size(key);
+    if (size === null || size > PDF_MAX_BYTES || platform.files.read === undefined) {
+      return c.json({ error: "not_ready" }, 409);
+    }
+    const bytes = await platform.files.read(key, PDF_MAX_BYTES);
+    if (bytes === null) return c.json({ error: "not_ready" }, 409);
+    const name = report.number ? `R-${String(report.number).padStart(4, "0")}.pdf` : "rapor.pdf";
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        "content-type": "application/pdf",
+        "content-length": String(bytes.byteLength),
+        "content-disposition": `attachment; filename="${name}"`,
+        "cache-control": "private, no-store",
+        "x-content-type-options": "nosniff",
+      },
+    });
   });
 
   api.post("/brains/:slug/reports", small, async (c) => {

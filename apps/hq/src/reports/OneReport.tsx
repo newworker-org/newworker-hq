@@ -10,6 +10,7 @@ import { Button } from "../ui/parts/Button.js";
 import type { ReportKind } from "../ui/parts/Card.js";
 import { dotDay, HIDDEN_LEAD, kindName, type Made } from "./kinds.js";
 import { Lines } from "./Lines.js";
+import { savePdf } from "./pdf.js";
 import { GroupList } from "./ReportPage.js";
 import { Unknowns } from "./Unknowns.js";
 import { WORDS } from "./words.js";
@@ -63,12 +64,28 @@ export function OneReport({
           />
         </header>
       )}
-      <p className="num text-num text-grey-5">{dotDay(report.written_at)}</p>
+      <p className="num flex items-center gap-3 text-num text-grey-5">
+        <span>{dotDay(report.written_at)}</span>
+        {report.frozen && report.scope === "brain" && (
+          <Button
+            kind="quiet"
+            size="S"
+            label={WORDS.pdf}
+            onPress={() =>
+              void savePdf(
+                `/brains/${slug}/reports/${id}/pdf`,
+                number === null ? WORDS.list : WORDS.number(number),
+              )
+            }
+          />
+        )}
+      </p>
       {body.lead.text !== HIDDEN_LEAD && (
         <Cut text={body.lead.text} className="max-w-[62ch] text-[18px] leading-[1.62]" />
       )}
       {section(WORDS.sections.notable, body.notable)}
-      {section(WORDS.sections.people, body.people)}
+      {/* A guest edition goes outside the company: no person's name, on screen as in its PDF. */}
+      {kind !== "guest" && section(WORDS.sections.people, body.people)}
       {section(WORDS.sections.changed, body.changed)}
       {section(WORDS.sections.next, body.next)}
       <Unknowns slug={slug} gaps={body.gaps} holes={map.data?.holes ?? null} />
