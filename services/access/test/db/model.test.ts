@@ -1295,7 +1295,9 @@ describe("caps in order: the Brain's limits wait, the house month stops (S2.1)",
     expect(await waitOf(two)).toMatchObject({ state: "person", wait_reason: "cap" });
     // A third job of the team waits on the same card.
     const three = await newTask({ brainId: brain });
-    expect(await zoned(teams).ask(inBrain(brain, "ornek-reader", three))).toMatchObject({ cap: "team" });
+    expect(await zoned(teams).ask(inBrain(brain, "ornek-reader", three))).toMatchObject({
+      cap: "team",
+    });
     expect((await waitOf(three))?.wait_item).toBe((await waitOf(two))?.wait_item);
     // A job of no team, in the same Brain, is not held by the team's month.
     const other = await newTask({ brainId: brain, worker: "ornek-other" });
