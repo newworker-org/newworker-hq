@@ -19,6 +19,19 @@ export const meQuery = queryOptions({ queryKey: ["me"], queryFn: api.me });
 export const brainsQuery = queryOptions({ queryKey: ["brains"], queryFn: api.brains });
 /** The month's money for the top bar. Live asks it again when it sees a new step. */
 export const monthQuery = queryOptions({ queryKey: ["month"], queryFn: api.month });
+/** Bugün's "Dünden beri" (contract list 7, line 1), asked again every minute while Bugün is open. */
+export const sinceYesterdayQuery = queryOptions({
+  queryKey: ["live", "since-yesterday"],
+  queryFn: api.sinceYesterday,
+  refetchInterval: 60_000,
+  retry: false,
+});
+/** Bugün's "Önerilen" (contract list 7, line 2). A 403 (not a money role) leaves the section out. */
+export const suggestionsQuery = queryOptions({
+  queryKey: ["suggestions"],
+  queryFn: api.suggestions,
+  retry: false,
+});
 /** R3.2: the plan line's read, for a Brain or for a company not made yet (null). */
 export const researchPlanQuery = (slug: string | null) =>
   queryOptions({

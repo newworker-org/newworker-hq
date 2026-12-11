@@ -164,6 +164,45 @@ describe("archive a Brain", () => {
     expect(await auditOf(b.id)).toHaveLength(1);
   });
 
+  it("mid-task (S2.3): the running step goes on; the stop is one Geçmiş line, not one for each task", async () => {
+    const b = await brainWithTasks("Örnek Zeytin A.Ş.");
+    expect((await archive(b.slug)).status).toBe(200);
+    const running = await asOwner<{ n: number }>(
+      "select count(*)::int as n from task where brain_id = $1 and state = 'running'",
+      [b.id],
+    );
+    expect(running[0]?.n).toBe(1);
+    expect(await asOwner("select 1 from run_step where brain_id = $1", [b.id])).toEqual([]);
+    const history = await asOwner<{ source: string; n: number }>(
+      "select source, count(*)::int as n from history_line where brain_id = $1 group by 1 order by 1",
+      [b.id],
+      true,
+    );
+    expect(history).toEqual([{ source: "brain", n: 1 }]); // the life move, with stopped: 5
+  });
+
+  it("mid-wait (S2.3): the card a stopped task waited on closes with it", async () => {
+    const b = await brainWithTasks("Örnek Zeytin A.Ş.");
+    const card = (
+      await asOwner<{ id: string }>(
+        `insert into queue_item (brain_id, kind, title, payload)
+         values ($1, 'spend', 'Örnek sınır', '{"cap": "run"}'::jsonb) returning id::text`,
+        [b.id],
+      )
+    )[0]?.id as string;
+    await asOwner(
+      `insert into task (brain_id, worker, kind, trigger, state, wait_reason, wait_since, wait_until, wait_item)
+       values ($1, 'reader', 'research', 'hand', 'person', 'cap', now(), now() + interval '3 days', $2)`,
+      [b.id, card],
+    );
+    expect((await archive(b.slug)).status).toBe(200);
+    const after = await asOwner<{ state: string; decision: string }>(
+      "select state, decision from queue_item where id = $1",
+      [card],
+    );
+    expect(after[0]).toEqual({ state: "dismissed", decision: "archived" });
+  });
+
   it("after the archive a write answers 409 brain_archived", async () => {
     const b = await brainWithTasks("Örnek Zeytin A.Ş.");
     expect((await archive(b.slug)).status).toBe(200);
