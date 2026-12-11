@@ -193,7 +193,11 @@ describe("a cap reached, raised, the job goes on (A1.1)", () => {
 
     const raised = await decide(item, { decision: "approve", cap_usd: 0.4 });
     expect(raised.status, JSON.stringify(raised.json)).toBe(200);
-    expect(await taskRow(id)).toMatchObject({ state: "queued", wait_item: null, budget_usd: "0.4" });
+    expect(await taskRow(id)).toMatchObject({
+      state: "queued",
+      wait_item: null,
+      budget_usd: "0.4",
+    });
     const audit = await asOwner<{ person: string; detail: Record<string, string> }>(
       "select person_id::text as person, detail from audit where action = 'job.cap_raised' and object = $1",
       [`task:${id}`],
