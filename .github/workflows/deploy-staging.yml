@@ -265,8 +265,20 @@ jobs:
 
       - name: Deploy the Worker hq-access-staging
         working-directory: services/access
-        run: pnpm exec wrangler deploy --config wrangler.deploy.jsonc --env staging
+        run: |
+          folder="$(mktemp -d)"
+          trap 'rm -rf "$folder"' EXIT
+          secrets=()
+          if [ -n "$MAIL_API_KEY$MAIL_FROM" ]; then
+            # Only the names GitHub has a value for go in the file (one left out stays as it is in Cloudflare).
+            node -e 'const s={};for(const n of ["MAIL_API_KEY","MAIL_FROM"]){const v=(process.env[n]||"").trim();if(v)s[n]=v}require("node:fs").writeFileSync(process.argv[1], JSON.stringify(s), { mode: 0o600, flag: "wx" })' "$folder/secrets.json"
+            secrets=(--secrets-file "$folder/secrets.json")
+          fi
+          env -u MAIL_API_KEY -u MAIL_FROM pnpm exec wrangler deploy --config wrangler.deploy.jsonc --env staging "${secrets[@]}"
         env:
+          # The mail sender (task C2.1). Optional: without them the Worker holds every mail.
+          MAIL_API_KEY: ${{ secrets.STAGING_MAIL_API_KEY }}
+          MAIL_FROM: ${{ secrets.STAGING_MAIL_FROM }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
 

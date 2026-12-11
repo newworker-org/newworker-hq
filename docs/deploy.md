@@ -303,6 +303,7 @@ The table of values, for 10a and 10b alike:
 | `R2_ACCESS_KEY_ID` | secret | step 9, the Access Key ID. For the file reader |
 | `R2_SECRET_ACCESS_KEY` | secret | step 9, the Secret Access Key. Also for the file reader |
 | `HQ_SERPER_KEY` | secret, optional | serper.dev, for the worker loop's web search. See "The worker loop" below. Leave it out if you set it in Cloudflare by hand |
+| `MAIL_API_KEY`, `MAIL_FROM` | secret, optional | Resend (task C2.1): the key, and the sending address on the verified domain. They reach the Worker `hq-access` as Worker secrets. Without them the HQ holds every mail and sends none |
 | `CF_ACCESS_TEAM_DOMAIN` | variable | step 7.1, like `newworker.cloudflareaccess.com` |
 | `CF_ACCESS_AUD` | variable | step 7.8 |
 

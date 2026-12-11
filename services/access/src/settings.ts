@@ -182,3 +182,36 @@ export function readModelSettings(env: Env): ModelSettings {
     missing: `${which} ${fakes.length === 1 ? "is" : "are"} still the fake value from .env.example${rest}.`,
   };
 }
+
+/** The fake sending key that .env.example holds. It is taken as no key, so a copied file sends nothing. */
+export const EXAMPLE_MAIL_KEY = "re_ornek_not_a_real_key";
+
+export type MailSettings = {
+  /** The mail provider's key. Null when it is not set, is the example's fake one, or is not plain. */
+  apiKey: string | null;
+  /** The sending address, like "newworker <davet@ornek.example>". Null when not set. */
+  from: string | null;
+  /** Why mail is held, in plain words, when it is. Never the key. */
+  missing: string | null;
+};
+
+/**
+ * The settings of the mail sender (src/mail/): MAIL_API_KEY and MAIL_FROM. Kept apart from Settings, so
+ * the key is never part of what the rest of the service is handed. The service starts without them:
+ * with no key or no address, mail is held (src/mail/index.ts). No message holds the key.
+ */
+export function readMailSettings(env: Env): MailSettings {
+  const key = value(env, "MAIL_API_KEY");
+  const from = value(env, "MAIL_FROM");
+  if (key === null) return { apiKey: null, from, missing: "no key" };
+  if (key === EXAMPLE_MAIL_KEY) {
+    return { apiKey: null, from, missing: "no key (still the fake value)" };
+  }
+  if (!/^[!-~]+$/.test(key)) {
+    return { apiKey: null, from, missing: "no key (MAIL_API_KEY is not plain ASCII)" };
+  }
+  if (from === null || /[\r\n]/.test(from)) {
+    return { apiKey: key, from: null, missing: "no sending address (MAIL_FROM)" };
+  }
+  return { apiKey: key, from, missing: null };
+}
