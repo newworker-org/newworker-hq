@@ -470,7 +470,11 @@ describe("Kalıcı sil", () => {
       ],
     });
     const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
-    expect(within(zone).getByText("Silinecek: 25.12.2026 · isteyen Örnek Ortak")).toBeTruthy();
+    expect(
+      within(zone).getByText(
+        /^Silinecek: 25\.12\.2026 · (\d+ gün kaldı|bekleme bitti) · isteyen Örnek Ortak$/,
+      ),
+    ).toBeTruthy();
     await user.click(within(zone).getByRole("button", { name: "Silmeyi durdur" }));
     await waitFor(() =>
       expect(within(zone).queryByRole("button", { name: "Silmeyi durdur" })).toBeNull(),
@@ -490,7 +494,9 @@ describe("Kalıcı sil", () => {
       ],
     });
     const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
-    expect(within(zone).getByText("Silinecek: 25.12.2026")).toBeTruthy();
+    expect(
+      within(zone).getByText(/^Silinecek: 25\.12\.2026 · (\d+ gün kaldı|bekleme bitti)$/),
+    ).toBeTruthy();
     expect(within(zone).queryByRole("button", { name: "Silmeyi durdur" })).toBeNull();
   });
 });

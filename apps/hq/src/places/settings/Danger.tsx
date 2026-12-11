@@ -78,12 +78,20 @@ export function movesFor(
  */
 export function deleteLine(
   brain: Pick<BrainCard, "life" | "delete_after" | "delete_asked">,
+  now: Date = new Date(),
 ): string | null {
   if (brain.life !== "to_be_deleted" || !brain.delete_after) return null;
-  const day = dayText(brain.delete_after);
-  return brain.delete_asked
-    ? `Silinecek: ${day} · isteyen ${brain.delete_asked.by.name}`
-    : `Silinecek: ${day}`;
+  const parts = [`Silinecek: ${dayText(brain.delete_after)}`, leftText(brain.delete_after, now)];
+  if (brain.delete_asked) parts.push(`isteyen ${brain.delete_asked.by.name}`);
+  return parts.join(" · ");
+}
+
+/** "14 gün kaldı" until the delete day, counted in whole local days; "bekleme bitti" on and after it. */
+export function leftText(deleteAfter: string, now: Date): string {
+  const end = Date.parse(`${deleteAfter.slice(0, 10)}T00:00:00Z`);
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const left = Math.round((end - today) / 86_400_000);
+  return left > 0 ? `${left} gün kaldı` : "bekleme bitti";
 }
 
 /** Why a copy was made, in the screen's words. */
