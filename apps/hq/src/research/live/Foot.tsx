@@ -204,7 +204,15 @@ export function Foot({
 }
 
 /** The middle of the Map while nothing is written: why it waits, that it is stuck, or what it does now. */
-export function Middle({ round, now }: { round: RoundLive; now: number }) {
+export function Middle({
+  round,
+  now,
+  halt = null,
+}: {
+  round: RoundLive;
+  now: number;
+  halt?: Halt;
+}) {
   const [asked, setAsked] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
   if (round.waits) {
@@ -238,7 +246,7 @@ export function Middle({ round, now }: { round: RoundLive; now: number }) {
                   () => setAsked(false),
                   () => {
                     setAsked(false);
-                    setFailed("Başlatılamadı. Bir daha deneyin.");
+                    setFailed(words.retryFailed);
                   },
                 );
               }}
@@ -248,7 +256,8 @@ export function Middle({ round, now }: { round: RoundLive; now: number }) {
       </div>
     );
   }
-  if (round.step !== null && round.counts.facts === 0) {
+  // Stopped before its first fact: the top line says why; the middle does not promise a fact.
+  if (round.step !== null && round.counts.facts === 0 && haltOf(round, halt) === null) {
     const tail =
       (round.step === "read" || round.step === "write") && round.now
         ? round.now.host

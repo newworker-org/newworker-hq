@@ -29,7 +29,8 @@ function Line({ round }: { round: Round }) {
   const now = Date.now();
   const stuck = job !== undefined && isOpen(round) && tileState(job, now) === "stuck";
   // Only a round that moves blinks: one waiting its turn or stuck never pretends to work.
-  const moving = round.state === "running" && !stuck;
+  // A round whose job waits for a person (a cap stopped a step) stands still, though its root still runs.
+  const moving = round.state === "running" && !stuck && job?.state !== "person";
   return (
     <li className="grid gap-1 border-b border-grey-2 px-pad py-3">
       <p className="flex items-center gap-2">

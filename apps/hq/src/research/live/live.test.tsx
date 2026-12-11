@@ -132,6 +132,12 @@ describe("a round that waits (10.7)", () => {
     expect(container.textContent).not.toContain("önünde 0");
   });
 
+  it("does not promise a first fact once a cap stopped the round", () => {
+    const round = liveSample("first").round;
+    const { container } = render(<Middle round={round} now={Date.now()} halt="cap" />);
+    expect(container.textContent).toBe("");
+  });
+
   it("says Takıldı with the minutes and Tekrar dene, in grey and risk, never yellow", () => {
     const now = Date.now();
     const { container } = render(<Middle round={liveSample("stuck", now).round} now={now} />);
