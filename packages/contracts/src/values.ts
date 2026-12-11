@@ -701,6 +701,42 @@ export const DANGER_ACT_ACTIONS = [
   "erased",
 ] as const;
 export type DangerActAction = (typeof DANGER_ACT_ACTIONS)[number];
+
+// ---------- 0057. Geçmiş: one line for every act (plan 4, G.1) ----------
+/**
+ * What kind of act a Geçmiş line is: a step ended, a person's decision, an act on a fact, a change applied, an undo, a
+ * setting, a switch (a Brain's life move), a danger act, a limit lifted, a night job.
+ */
+export const HISTORY_KINDS = [
+  "step",
+  "decision",
+  "fact",
+  "change",
+  "undo",
+  "setting",
+  "switch",
+  "danger",
+  "lift",
+  "night",
+] as const;
+export type HistoryKind = (typeof HISTORY_KINDS)[number];
+/** The row a line was written from. No key points at it: the line outlives it. */
+export const HISTORY_SOURCES = [
+  "run_step",
+  "queue_item",
+  "change_set",
+  "claim_act",
+  "claim_act_undo",
+  "danger_act",
+  "package_lift",
+  "brain",
+  "brain_section",
+  "brain_rule",
+] as const;
+export type HistorySource = (typeof HISTORY_SOURCES)[number];
+/** A line's act word is at most this long; its target at most HISTORY_TARGET_MAX. */
+export const HISTORY_ACT_MAX = 60;
+export const HISTORY_TARGET_MAX = 500;
 /** A line of the log is kept this many years (its `keep_until`, set by the database). */
 export const DANGER_ACT_KEEP_YEARS = 3;
 /** Where the copy made before a Yok et action is kept: at most this many letters. */
@@ -741,6 +777,9 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "alarm.code": ALARM_CODES,
   "danger_request.action": DANGER_ACTIONS,
   "danger_act.action": DANGER_ACT_ACTIONS,
+  "history_line.kind": HISTORY_KINDS,
+  "history_line.result": RUN_STEP_STATES,
+  "history_line.source": HISTORY_SOURCES,
   "member.role": MEMBER_ROLES,
   "change_set.kind": CHANGE_SET_KINDS,
   "change_set.state": CHANGE_SET_STATES,

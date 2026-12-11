@@ -7,6 +7,7 @@
 
 import { BRAIN_LIFE_MOVES, type BrainLife } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
+import { writeHistory } from "./history.js";
 import type { Tx } from "./tx.js";
 
 /** The handover of a task the archive stopped. Fixed words, no Brain words. */
@@ -43,6 +44,15 @@ export async function archiveBrain(tx: Tx, slug: string, personId: string): Prom
   );
   const n = stopped[0]?.n ?? 0;
   await writeAudit(tx, personId, "brain.archive", `brain:${brain.id}`, { stopped: n });
+  await writeHistory(tx, {
+    brainId: brain.id,
+    kind: "switch",
+    act: "archive",
+    personId,
+    source: "brain",
+    sourceId: brain.id,
+    detail: { from: brain.life, to: "archived", stopped: n },
+  });
   return { stopped: n };
 }
 
@@ -73,5 +83,14 @@ export async function moveLife(
   if (brain.life !== from || !BRAIN_LIFE_MOVES[from].includes(to)) return "not_allowed";
   await tx.query("update brain set life = $2 where id = $1", [brain.id, to]);
   await writeAudit(tx, personId, action, `brain:${brain.id}`, { from, to });
+  await writeHistory(tx, {
+    brainId: brain.id,
+    kind: "switch",
+    act: move,
+    personId,
+    source: "brain",
+    sourceId: brain.id,
+    detail: { from, to },
+  });
   return "moved";
 }

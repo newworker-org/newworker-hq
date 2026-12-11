@@ -70,7 +70,16 @@ import {
 } from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
 import * as changeSets from "./changes.js";
-import { checkSummary, draftsOf, queueCheck, writeVerdicts } from "./checks.js";
+import {
+  checkedElsewhere,
+  checkSummary,
+  companyThings,
+  draftsOf,
+  moveToParts,
+  queueCheck,
+  retireRepeats,
+  writeVerdicts,
+} from "./checks.js";
 import * as claimActs from "./claim-acts.js";
 import { claimRests } from "./claim-rests.js";
 import {
@@ -132,6 +141,7 @@ import {
   readTaskTrace,
   retryJob,
   stuckJobs,
+  teamJobsAll,
   teamJobsOfBrain,
   waitForPerson,
 } from "./jobs.js";
@@ -273,6 +283,7 @@ import {
   roundSpend,
   stopRoundQueued,
 } from "./rounds.js";
+import { ownRules, resetOwnRule, setOwnRule } from "./rules.js";
 import {
   lastRunName,
   openRun,
@@ -294,6 +305,7 @@ import * as shareLinks from "./share-links.js";
 import * as sheets from "./sheets.js";
 import {
   keepOrigin,
+  lockSorterWrites,
   queueSort,
   sortCandidates,
   sortPage,
@@ -327,7 +339,14 @@ export type { AnswerFilter, MarkInput, PickResult, Viewer } from "./ask.js";
 export type { BatchEnd, BatchRow, BatchStep } from "./batch.js";
 export type { BrainPage } from "./brains.js";
 export type { CardSync } from "./cards.js";
-export type { CheckSummary, DraftRow, DraftView, Verdict, VerdictResult } from "./checks.js";
+export type {
+  CheckedFact,
+  CheckSummary,
+  DraftRow,
+  DraftView,
+  Verdict,
+  VerdictResult,
+} from "./checks.js";
 export type { Funded, FundRound } from "./follow-ups.js";
 export type { PassageRow, WorkerClaim } from "./knowledge.js";
 export type { LiveRow } from "./live.js";
@@ -965,6 +984,15 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The storage in force: the open package's, or STORAGE_ALLOWANCE_BYTES (data/package.ts). */
     storageAllowance: (brainId: string) => work(pool, (tx) => storageAllowance(tx, brainId)),
 
+    // ---------- a Brain's own rules, where it differs from Kurallar (migration 0058) ----------
+    ownRules: (brainId: string) => work(pool, (tx) => ownRules(tx, brainId)),
+    /** One own value set; one audit line with both values. */
+    setOwnRule: (brainId: string, personId: string, key: string, value: number | string) =>
+      work(pool, (tx) => setOwnRule(tx, brainId, personId, key, value)),
+    /** One own value taken back to the house's. False when the Brain had none. */
+    resetOwnRule: (brainId: string, personId: string, key: string) =>
+      work(pool, (tx) => resetOwnRule(tx, brainId, personId, key)),
+
     // ---------- a Brain's package and its lifts (migration 0038) ----------
     /** GET package: the open package, the storage in force, this UTC month and its lifts. */
     packageNow: (brainId: string, now: Date, zone?: string) =>
@@ -1100,6 +1128,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           if (!brain || !team.has({ slug: brain.slug, kind: brain.kind })) return null;
           return teamJobsOfBrain(tx, brain.id, team.workers, page);
         }),
+      /** Contract list 7, line 9: one team's jobs in every Brain the team has, newest first. */
+      ofTeamAll: (
+        workers: string[],
+        brains: Parameters<typeof teamJobsAll>[2],
+        page: { before: string | null; beforeId: string | null; limit: number },
+      ) => work(pool, (tx) => teamJobsAll(tx, workers, brains, page)),
       /** GET /api/tasks/:id: one task and its log lines. Null: no such task. */
       trace: (id: string) => work(pool, (tx) => readTaskTrace(tx, id)),
       /** The loop's sweep of waits that ran out. */
@@ -1677,6 +1711,45 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     // ---------- the Checker (src/data/checks.ts) ----------
     draftsOf: (brainId: string, recordId: string) =>
       work(pool, (tx) => draftsOf(tx, brainId, recordId)),
+    /** Task R1.3: facts held in other records, for the twin finder. Reads only. */
+    checkedElsewhere: (brainId: string, recordId: string, names: string[], noThing: boolean) =>
+      work(pool, (tx) => checkedElsewhere(tx, brainId, recordId, names, noThing)),
+    /** Task R1.3: the Brain's name and the things that may be parts of it. Reads only. */
+    companyThings: (brainId: string) => work(pool, (tx) => companyThings(tx, brainId)),
+    /** Task R1.3: repeats retired and drafts moved to a part, before the check, with the step that says so. */
+    foldTwins: (
+      brainId: string,
+      by: { taskId: string; attempts: number },
+      input: {
+        repeats: Parameters<typeof retireRepeats>[2];
+        moves: Parameters<typeof moveToParts>[2];
+      },
+      step: NewStep,
+    ) =>
+      work(pool, async (tx) => {
+        if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
+          throw new Error("the task is no longer this runner's: no twin was folded");
+        }
+        // The Sorter's lock before any row, as writeVerdicts and writeSort take it: never a ring of waits.
+        await lockSorterWrites(tx, brainId);
+        const moved = await moveToParts(tx, brainId, input.moves);
+        // A repeat found under a part's name stands only if the move was written.
+        const failed = new Set(
+          input.moves.map((m) => m.claimId).filter((id) => !moved.includes(id)),
+        );
+        const repeats = input.repeats.filter((r) => !failed.has(r.id) && !failed.has(r.keptId));
+        const retired = await retireRepeats(tx, brainId, repeats);
+        await writeStep(tx, {
+          ...step,
+          claims: 0,
+          message: { moved, retired },
+          error:
+            moved.length < input.moves.length || retired.length < input.repeats.length
+              ? `${input.moves.length - moved.length} move(s) and ${input.repeats.length - retired.length} repeat(s) were not written: the fact changed meanwhile`
+              : null,
+        });
+        return { moved, retired };
+      }),
     /** The verdicts and the step that says so. Each verdict is its own savepoint. */
     writeVerdicts: (
       brainId: string,

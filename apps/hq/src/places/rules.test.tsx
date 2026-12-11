@@ -1,5 +1,6 @@
 // Kurallar (task K.2): five blocks from GET rules, read only; Onlar asks for the customer's read, which has no
-// Sınırlar and no money; a line this Brain changed comes first with "bu Beyne özel"; a rule not yet built says so.
+// Sınırlar and no money; a line this Brain changed comes first with "bu Beyne özel" and newworker's own sentence, and
+// our people can take it back (Geri al); a rule not yet built says so.
 
 import { type BrainCard, rulesReply } from "@hq/contracts";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -16,7 +17,7 @@ const customer = {
 const line = (
   key: string,
   text: string,
-  more: Partial<{ live: boolean; own: { by: string; at: string } }> = {},
+  more: Partial<{ live: boolean; own: { by: string; at: string; house: string } }> = {},
 ) => ({
   key,
   text,
@@ -47,7 +48,11 @@ const ours = rulesReply.parse({
           "Bakım her sabah en fazla 12 öneri getirir, kalanı bekler.",
           {
             live: false,
-            own: { by: "Örnek Kurucu", at: "2026-12-10T22:30:00Z" },
+            own: {
+              by: "Örnek Kurucu",
+              at: "2026-12-10T22:30:00Z",
+              house: "Bakım her sabah en fazla 20 öneri getirir, kalanı bekler.",
+            },
           },
         ),
       ],
@@ -94,12 +99,77 @@ describe("Kurallar", () => {
       .map((li) => li.textContent ?? "");
     expect(items[0]).toContain("12 öneri");
     // Its own value is no more built than the house's: both marks. The day is Istanbul's (01:30 on 11.12).
-    expect(items[0]).toContain("bu Beyne özel · Örnek Kurucu · 11.12.2026 · henüz uygulanmıyor");
+    expect(items[0]).toContain("henüz uygulanmıyor");
+    expect(items[0]).toContain("bu Beyne özel · Örnek Kurucu · 11.12.2026");
     expect(items[1]).toContain("henüz uygulanmıyor");
     // The head counts this Brain's own rules.
     expect(screen.getByText("1 kural bu Beyne özel.")).toBeTruthy();
-    // Read only: nothing to press.
-    expect(within(bakim).queryAllByRole("button")).toEqual([]);
+    // Under it, newworker's own sentence; the lines the Brain did not change have nothing to press.
+    expect(items[0]).toContain("newworker'ın kuralı: Bakım her sabah en fazla 20 öneri getirir");
+    expect(
+      within(bakim)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Geri al"]);
+  });
+
+  it("Geri al takes the line back to newworker's rule", async () => {
+    const back = rulesReply.parse({
+      ...ours,
+      blocks: ours.blocks.map((b) => ({
+        ...b,
+        lines: b.lines.map((l) => (l.own === null ? l : { ...l, text: l.own.house, own: null })),
+      })),
+    });
+    let taken = false;
+    const { user, calls } = open(
+      `/brains/${SLUG}/rules`,
+      replies({
+        // After the take-back, the read is newworker's.
+        [`GET /api/brains/${SLUG}/rules`]: () => Response.json(taken ? back : ours),
+        [`DELETE /api/brains/${SLUG}/rules/upkeep.proposals_a_morning`]: () => {
+          taken = true;
+          return Response.json(back);
+        },
+      }),
+    );
+    const bakim = await screen.findByRole("region", { name: "Bakım" });
+    await user.click(within(bakim).getByRole("button", { name: "Geri al" }));
+    await screen.findByText("Bakım her sabah en fazla 20 öneri getirir, kalanı bekler.");
+    expect(screen.queryByText(/bu Beyne özel/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+    expect(
+      calls.some((c) => c.call === `DELETE /api/brains/${SLUG}/rules/upkeep.proposals_a_morning`),
+    ).toBe(true);
+  });
+
+  it("when Geri al fails it says so and keeps the line", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/rules`,
+      replies({
+        [`DELETE /api/brains/${SLUG}/rules/upkeep.proposals_a_morning`]: [
+          409,
+          { error: "brain_archived" },
+        ],
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Geri al" }));
+    expect(await screen.findByText("Geri alınamadı. Yeniden dene.")).toBeTruthy();
+    expect(screen.getByText("1 kural bu Beyne özel.")).toBeTruthy();
+  });
+
+  it("an archived Brain shows its own lines with nothing to press", async () => {
+    open(
+      `/brains/${SLUG}/rules`,
+      replies({
+        [`GET /api/brains/${SLUG}`]: [
+          200,
+          { ...sample.brain, brain: { ...customer, life: "archived" } },
+        ],
+      }),
+    );
+    await screen.findByText("1 kural bu Beyne özel.");
+    expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
   });
 
   it("in Onlar it asks for the customer's read: no Sınırlar, no money", async () => {
@@ -109,6 +179,9 @@ describe("Kurallar", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Sınırlar" })).toBeNull());
     expect(calls.some((c) => c.call === `GET /api/brains/${SLUG}/rules?gorunum=onlar`)).toBe(true);
     expect(document.body.textContent).not.toContain("$");
+    // The customer's read shows what changed, but not the button that takes it back.
+    expect(screen.getAllByText(/bu Beyne özel/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
   });
 
   it("a Brain with nothing of its own has no count under the heading", async () => {
@@ -131,6 +204,7 @@ describe("Kurallar", () => {
     await screen.findByText("Yüklenen dosyalar Beyin silinene kadar saklanır.");
     expect(screen.queryByRole("region", { name: "Sınırlar" })).toBeNull();
     expect(calls.some((c) => c.call === `GET /api/brains/${SLUG}/rules?gorunum=onlar`)).toBe(true);
+    expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
   });
 
   it("an error says what went wrong and offers to try again", async () => {

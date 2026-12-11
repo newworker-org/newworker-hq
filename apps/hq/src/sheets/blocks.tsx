@@ -1,7 +1,10 @@
 // The quiet blocks of a fact's sheet (designs/work-area.md 11b): a named block, Güven's three steps and
-// its one sentence, and a text with the source's exact words marked. Nothing here is pressed.
+// its one sentence, and a text with the source's exact words marked. Only the "?" beside a hard word
+// is pressed: it opens the word's meaning in one or two plain lines (sheets/words.ts, meaning).
 
-import type { ReactNode } from "react";
+import { CircleHelp } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { Button } from "../ui/parts/Button.js";
 import type { Span } from "./pii.js";
 import { markText } from "./quote.js";
 import type { ClaimSheetData, ClaimTrust } from "./types.js";
@@ -9,9 +12,26 @@ import { TRUST_WORD, WORDS } from "./words.js";
 
 /** A block of the sheet: a grey name over a line, then what it holds. */
 export function Block({ name, children }: { name: string; children: ReactNode }) {
+  const meaning = WORDS.meaning[name];
+  const [open, setOpen] = useState(false);
   return (
     <section aria-label={name} className="grid gap-2 border-t border-grey-2 pt-3">
-      <h4 className="lbl text-grey-5">{name}</h4>
+      <div className="flex items-center gap-2">
+        <h4 className="lbl text-grey-5">{name}</h4>
+        {meaning !== undefined && (
+          <Button
+            kind="icon"
+            size="S"
+            glyph={CircleHelp}
+            label={WORDS.meaningOf(name)}
+            expanded={open}
+            onPress={() => setOpen((now) => !now)}
+          />
+        )}
+      </div>
+      {meaning !== undefined && open && (
+        <p className="text-name leading-normal text-grey-6">{meaning}</p>
+      )}
       {children}
     </section>
   );
