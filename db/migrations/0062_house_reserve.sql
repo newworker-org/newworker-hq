@@ -1,4 +1,4 @@
--- 0061 (plan 6, task S2.1; contract list 1 line 16, "a cap per Brain in the money wrapper"): what is left of every
+-- 0062 (plan 6, task S2.1; contract list 1 line 16, "a cap per Brain in the money wrapper"): what is left of every
 -- Brain's Ask reserve this month, for the house month's cap.
 --
 -- Work other than Ask stops at the house month less this, so every Brain's Ask still answers when the house month is
