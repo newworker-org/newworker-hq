@@ -10,6 +10,7 @@ The tables are in `db/migrations/`. Those files are the contract. This page says
 | Source | `record` | A page, file or note, kept exactly as it arrived. Never edited |
 | Passage | `passage` | The exact span of a record that a claim rests on |
 | Thing | `thing` | Something claims are about: an organisation, a role, a project, a system |
+| Listed thing | `thing` with `listed_from` | A row read by code from a company's public list (an office, a branch, a project). Its source is the list's web page; it has no fact and no quote, and it is counted apart from checked facts. People are never listed (migration 0050) |
 | Claim, a dot | `claim` | One statement with a kind, an origin, a grade, a level, and the period it was true |
 | Line | `claim` with kind `relation` | "A funds B". A line is a claim, so it has a source and can be opened |
 | Tie | `claim_tie` | How claims act on each other: closes, scores right, scores wrong, clashes, rests on |
