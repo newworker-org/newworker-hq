@@ -225,18 +225,29 @@ async function call(path: string, email = founder) {
   }
 }
 
-/** Every event of the round, from the first, a page at a time. */
+/**
+ * Every event of the round, from the first, a page at a time. Other tests share the database: one of their open
+ * transactions holds every event back for a moment (the feed sends only what ended before the oldest open one), so
+ * ask until all `want` rows the table holds have come.
+ */
 async function wholeFeed(rootId = root) {
+  const want = Number(
+    (
+      await owner<{ n: string }>("select count(*)::text as n from round_event where root_id = $1", [
+        rootId,
+      ])
+    )[0]?.n ?? 0,
+  );
   const events: ReturnType<typeof roundLiveReply.parse>["events"] = [];
   let cursor = "0";
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 200 && events.length < want; i++) {
     const reply = await call(`/api/brains/${brain.slug}/research/${rootId}/live?after=${cursor}`);
     expect(reply.status).toBe(200);
     const body = roundLiveReply.parse(reply.json);
     const seen = new Set(events.map((e) => e.seq));
     events.push(...body.events.filter((e) => !seen.has(e.seq)));
-    if (body.events.length === 0 || body.cursor === cursor) break;
     cursor = body.cursor;
+    if (body.events.length === 0) await new Promise((r) => setTimeout(r, 50));
   }
   return events;
 }
@@ -389,6 +400,15 @@ describe("GET /api/brains/:slug/research/:id/live", () => {
         [root],
       )
     )[0];
+    // The round's last event before this test writes: the feed must catch up to it first.
+    const before = BigInt(
+      (
+        await owner<{ s: string }>(
+          "select coalesce(max(seq), 0)::text as s from round_event where root_id = $1",
+          [root],
+        )
+      )[0]?.s ?? "0",
+    );
     // A slow writer takes its event number first and commits last.
     const slow = new pg.Client({ connectionString: OWNER_URL });
     await slow.connect();
@@ -409,12 +429,14 @@ describe("GET /api/brains/:slug/research/:id/live", () => {
         [brain.id, root, claim?.task_id, claim?.claim_id],
       )) as [{ seq: string }];
       expect(BigInt(quickSeq)).toBeGreaterThan(BigInt(lateSeq));
-      let cursor = (await live("0")).cursor;
-      for (let i = 0; i < 50; i++) {
+      // Catch up on everything written before the slow one, however long other tests hold it back.
+      let cursor = "0";
+      for (let i = 0; i < 200 && BigInt(cursor.split(".")[0] ?? "0") < before; i++) {
         const next = await live(cursor);
-        if (next.events.length === 0) break;
         cursor = next.cursor;
+        if (next.events.length === 0) await new Promise((r) => setTimeout(r, 50));
       }
+      expect(BigInt(cursor.split(".")[0] ?? "0")).toBeGreaterThanOrEqual(before);
       // While the slow one is open, neither goes: the quick one waits too, so the cursor cannot pass the slow one.
       const open = await live(cursor);
       expect(open.events.map((e) => e.seq)).toEqual([]);
@@ -503,7 +525,12 @@ describe("GET /api/brains/:slug/research/:id/live", () => {
     };
     await time(null); // warm
     const tail = await time(null);
-    const full = await time("0");
+    // Another test's open transaction holds the new events back for a moment: ask until they come, time the last.
+    let full = await time("0");
+    for (let i = 0; i < 100 && full.got?.events.length !== 200; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      full = await time("0");
+    }
     expect(full.got?.events).toHaveLength(200);
     expect(full.got?.counts.facts).toBe(5000);
     const late = await time(full.got?.cursor ?? "0");
