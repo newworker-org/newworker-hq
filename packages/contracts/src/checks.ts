@@ -268,6 +268,16 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     `CHECK (((jsonb_typeof(counts) = 'object'::text) AND (NOT jsonb_path_exists(counts, '$.*?(@.type() != "number" || @ < 0)'::jsonpath))))`,
     "CHECK ((confirmed_by <> done_by))",
   ],
+  // 0064. mirrored by brainCopy in tables.ts: a plain key of 1 to 500 letters, numbers only, bytes from 0, a hand copy
+  // names who made it.
+  brain_copy: [
+    "CHECK ((((char_length(key) >= 1) AND (char_length(key) <= 500)) AND (key ~ '^[A-Za-z0-9._/-]+$'::text) AND (key !~ '(^|/)\\.\\.?(/|$)'::text)))",
+    `CHECK (((jsonb_typeof(counts) = 'object'::text) AND (NOT jsonb_path_exists(counts, '$.*?(@.type() != "number" || @ < 0)'::jsonpath))))`,
+    "CHECK (((why <> 'hand'::text) OR (made_by IS NOT NULL)))",
+    "CHECK ((bytes >= 0))",
+  ],
+  // 0064. mirrored by erasedId in tables.ts: a table's plain name
+  erased_id: ["CHECK ((row_table ~ '^[a-z_]{1,63}$'::text))"],
   // 0057. mirrored by historyLine in tables.ts: an act of 1 to 60 letters, a target of at most 500, a cost from 0, an
   // object for detail, a person or an agent (never both), and a step names its task and its number (only a step does).
   history_line: [

@@ -154,6 +154,10 @@ jobs:
             echo "The R2 bucket hq-files-staging in the EU jurisdiction is not there, or the token cannot see it. Make it as docs/deploy.md, Staging, step S5 says, then run this again."
             exit 1
           }
+          pnpm exec wrangler r2 bucket info hq-copies-staging --jurisdiction eu > /dev/null || {
+            echo "The R2 bucket hq-copies-staging in the EU jurisdiction is not there, or the token cannot see it. Make it as docs/deploy.md, Staging, step S5 says, then run this again."
+            exit 1
+          }
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}

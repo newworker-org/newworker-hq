@@ -22,6 +22,9 @@ export const mayDo = {
   extendLink: FOUNDER, // POST /links/:id/extend
   invite: FOUNDER, // POST /brains/:slug/invitations (C2.2; a Brain's Sahip invites an Üye from their own door)
   pauseWorker: FOUNDER, // POST /workers/:worker/pause
+  // The danger zone's Kopyala and Yok et levels (plan 3 U2.1, plan 6 S4): founders only. Never in FACE.
+  readCopies: FOUNDER, // GET /brains/:slug/copies
+  makeCopy: FOUNDER, // POST /brains/:slug/copies
   resumeWorker: FOUNDER, // POST /workers/:worker/resume
   // Everyday corrections inside one Brain: founders and engineers.
   movePhase: FOUNDER_OR_ENGINEER, // POST /brains/:slug/phase/move

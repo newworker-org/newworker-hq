@@ -12,7 +12,7 @@ import { guardedFetch } from "./identity/guard-node.js";
 import { mailFromSettings } from "./mail/index.js";
 import { readMonthZone } from "./model/month-zone.js";
 import { realProvider } from "./model/real.js";
-import { nodePlatform, storageDir } from "./platform/node.js";
+import { copiesDir, nodePlatform, storageDir } from "./platform/node.js";
 import { readHouseRules } from "./rules/house-file.js";
 import { readSerperKey, readWebSearchConfig } from "./search/config.js";
 import { readMailSettings, readModelSettings, readSettings, SettingsError } from "./settings.js";
@@ -57,6 +57,7 @@ const platform = nodePlatform({
   ...(guestDatabaseUrl ? { guestDatabaseUrl } : {}),
   pageFolder: join(REPO_ROOT, "apps", "hq", "dist"),
   storageFolder: storageDir(process.env),
+  copiesFolder: copiesDir(process.env),
   teams: readTeams(),
   monthZone: readMonthZone(),
   stuckMinutes: readStuckMinutes(),

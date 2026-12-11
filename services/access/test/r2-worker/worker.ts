@@ -2,8 +2,11 @@
 // body through r2Store, then says what R2 holds under the key. Only for that test.
 
 import { type R2BucketBinding, r2Store } from "../../src/platform/worker.js";
+import { copyStoreCheck } from "../support/copy-check.js";
 
 type Env = {
+  /** The copies' bucket (plan 3, task U2.1): POST /copies runs the same check as the folder stand-in. */
+  COPIES: R2BucketBinding;
   FILES: Omit<R2BucketBinding, "head"> & {
     get(key: string): Promise<{ text(): Promise<string> } | null>;
     head(key: string): Promise<{ size: number; customMetadata?: Record<string, string> } | null>;
@@ -87,6 +90,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/parts") return parts(url, env);
+    if (url.pathname === "/copies") return Response.json(await copyStoreCheck(r2Store(env.COPIES)));
     const key = url.searchParams.get("key") ?? "";
     const bytes = Number(url.searchParams.get("bytes"));
     let put = "ok";
