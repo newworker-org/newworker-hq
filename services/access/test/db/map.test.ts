@@ -387,4 +387,47 @@ describe("GET /api/brains/:slug/map: a merge moves facts and links onto the kept
       [other]: 1,
     });
   });
+
+  it("a thing under the line becomes a ball once a merge brings it signs, and Geri al sends it back to the rest", async () => {
+    const lined = harness(devSettings(email), { things: { subgroupAt: () => 3 } });
+    try {
+      const brain = await made();
+      const keep = await thing(brain.id, "Örnek Ambar", "B");
+      const gone = await thing(brain.id, "ÖRNEK AMBAR", "B");
+      await claim(brain.id, { about: keep });
+      await claim(brain.id, { about: gone });
+      await claim(brain.id, { about: gone, to: keep }); // one sign, counted once although both ends are in the group
+      const read = async () =>
+        mapReply.parse((await lined.call(`/api/brains/${brain.slug}/map`)).json);
+      // Apart: keep has 2 signs (its fact, the link to it), gone has 2 (its fact, its link). Both under 3.
+      const apart = await read();
+      expect(apart.things).toEqual([]);
+      expect(apart.sections.find((x) => x.code === "B")?.rest).toEqual({ things: 2, claims: 3 });
+
+      const person =
+        (await asOwner<{ id: string }>("select id::text from person where email = $1", [email]))[0]
+          ?.id ?? "";
+      await asOwner("update thing set merged_into = $2 where id = $1", [gone, keep], true);
+      const m =
+        (
+          await asOwner<{ id: string }>(
+            `insert into thing_match (brain_id, a_id, b_id, basis, state, decided_by, decided_at)
+           values ($1, $2, $3, 'suggested', 'merged', $4, now()) returning id::text`,
+            [brain.id, keep, gone, person],
+            true,
+          )
+        )[0]?.id ?? "";
+      // Together: 3 signs on keep (two facts and the link), so it is a ball and the rest is empty.
+      const together = await read();
+      expect(together.things.map((t) => [t.id, t.claims])).toEqual([[keep, 3]]);
+      expect(together.sections.find((x) => x.code === "B")?.rest).toEqual({ things: 0, claims: 0 });
+
+      expect(await lined.data.undoMerge(brain.id, m, person)).toBe(true);
+      const back = await read();
+      expect(back.things).toEqual([]);
+      expect(back.sections.find((x) => x.code === "B")?.rest).toEqual({ things: 2, claims: 3 });
+    } finally {
+      await lined.end();
+    }
+  });
 });

@@ -65,3 +65,38 @@ describe("the merge list (T8-5)", () => {
     expect(list).toEqual([]);
   });
 });
+
+describe("the merge list reads a pair across the things merged into each side, as the engine does (T8-5)", () => {
+  it("leaves out a pair when a person refused any thing under one side with any thing under the other", () => {
+    const keep = t("Örnek Depo");
+    const merged = t("Örnek Depo Eski"); // already merged into keep
+    const late = t("Örnek Depo");
+    const input = {
+      own: "Örnek İşçi",
+      things: [{ ...keep, members: [keep.id, merged.id] }, late],
+      titles: [],
+      refused: [{ a: late.id, b: merged.id }],
+    };
+    expect(mergeList(input)).toEqual([]);
+    expect(mergeList({ ...input, refused: [] }).map((g) => g.into.map((x) => x.id))).toEqual([
+      [late.id],
+    ]);
+  });
+
+  it("never pairs an A.Ş. with a Ltd., when the forms are only on things merged in or on aliases", () => {
+    const keep = t("Örnek Yazılım");
+    const late = t("Örnek Yazılım");
+    const input = {
+      own: "Örnek İşçi",
+      things: [
+        { ...keep, names: ["Örnek Yazılım", "Örnek Yazılım Ltd. Şti."] },
+        { ...late, names: ["Örnek Yazılım", "Örnek Yazılım A.Ş."] },
+      ],
+      titles: [],
+      refused: [],
+    };
+    expect(mergeList(input)).toEqual([]);
+    // One side with a form and the other with none still merges.
+    expect(mergeList({ ...input, things: [input.things[0] as CountThing, late] }).length).toBe(1);
+  });
+});
