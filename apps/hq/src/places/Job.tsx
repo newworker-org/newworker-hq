@@ -3,24 +3,28 @@
 // finished job shows its result first. Then one line per step (agent, state, time, cost for us, one
 // sentence), with each note in the line where it was given; the note box and "İşi bitir" while it runs.
 //
-// Not drawn yet: a step's own log (each call, tool and source). GET /api/tasks/:id comes with A2.2.
+// A press on a step opens its own log (GET /api/tasks/:id): each line it wrote, with its count and, for a role that
+// sees money, its cost. A drop says what it added: "12 bilgi eklendi · 3 onay bekliyor", each count a press to its list
+// (contract list 7, line 6).
 
 import type { jobView } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useParams } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { Link, useParams } from "@tanstack/react-router";
+import { type ReactNode, useId, useState } from "react";
 import type { z } from "zod";
 import { api } from "../api/client.js";
-import { jobQuery, meQuery, useAsked } from "../api/queries.js";
+import { jobQuery, meQuery, taskTraceQuery, useAsked } from "../api/queries.js";
 import { type JobLine, jobName, minutesStill, tileState } from "../shell/jobs.js";
 import { RetryButton, stuckJobs } from "../shell/Stuck.js";
-import { STEP_VERB_WORDS } from "../shell/stepLine.js";
+import { costWord, countedLine, hhmm, stepLine } from "../shell/stepLine.js";
 import { H1, useTitle } from "../ui/bits.js";
 import { fixed } from "../ui/money.js";
 import { Button } from "../ui/parts/Button.js";
 import { Dialog } from "../ui/parts/Dialog.js";
 import { Field } from "../ui/parts/Field.js";
 import { PageLoading } from "../ui/parts/PageState.js";
+import { Row } from "../ui/parts/Row.js";
+import { look } from "../ui/parts/state.js";
 import { Unready } from "../ui/states.js";
 import { workerWord } from "../ui/words.js";
 import { NeedsMark } from "../waiting/Item.js";
@@ -136,7 +140,7 @@ export function stepSentence(step: Step, jobOpen = true): string {
   if (step.state === "stopped")
     return step.ended_at ? `durduruldu · ${when(step.ended_at)}` : "durduruldu";
   if (!step.last) return "";
-  return STEP_VERB_WORDS[step.last.verb] ?? "işlem yapıldı";
+  return countedLine(step.last);
 }
 
 /** The steps and the notes in one line, by time: a note sits after the steps that started before it. */
@@ -170,6 +174,65 @@ export function uploadLine(upload: NonNullable<Job["upload"]>): string {
   if (upload.needs_you > 0) parts.push(`${upload.needs_you} sizi bekliyor`);
   if (upload.problems > 0) parts.push(`${upload.problems} sorunlu`);
   return parts.join(" · ");
+}
+
+const countLink =
+  "num underline decoration-grey-4 underline-offset-4 hover:decoration-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper";
+
+/**
+ * What a drop added (contract list 7, line 6): "12 bilgi eklendi · 3 onay bekliyor". The added ones open the drop's
+ * review, the waiting ones the Brain's Bekleyen at its approvals. Drawn only when the read gives the counts.
+ */
+export function DropFacts({ job }: { job: Job }) {
+  const up = job.upload;
+  const slug = job.brain?.slug;
+  if (!up || !slug || (up.facts_added === undefined && up.facts_waiting === undefined)) return null;
+  const batch = job.result?.kind === "batch" ? job.result.id : null;
+  const parts: ReactNode[] = [];
+  if (up.facts_added !== undefined) {
+    const added = `${up.facts_added.toLocaleString("tr-TR")} bilgi eklendi`;
+    parts.push(
+      batch && up.facts_added > 0 ? (
+        <Link
+          key="added"
+          to="/brains/$slug/uploads/$batch"
+          params={{ slug, batch }}
+          className={countLink}
+        >
+          {added}
+        </Link>
+      ) : (
+        <span key="added" className="num">
+          {added}
+        </span>
+      ),
+    );
+  }
+  if (up.facts_waiting !== undefined) {
+    const waiting = `${up.facts_waiting.toLocaleString("tr-TR")} onay bekliyor`;
+    // The whole of the Brain's Bekleyen: a waiting fact may stand in a clash as well as in an approval.
+    parts.push(
+      up.facts_waiting > 0 ? (
+        <Link
+          key="waiting"
+          to="/brains/$slug/$tab"
+          params={{ slug, tab: "today" }}
+          className={countLink}
+        >
+          {waiting}
+        </Link>
+      ) : (
+        <span key="waiting" className="num">
+          {waiting}
+        </span>
+      ),
+    );
+  }
+  return (
+    <p data-drop-facts="" className="text-grey-6">
+      {parts.flatMap((p, i) => (i === 0 ? [p] : [" · ", p]))}
+    </p>
+  );
 }
 
 /** A finished job's result, first: what came out, and one button that opens it. */
@@ -265,27 +328,70 @@ function NeedsYou({ job, now }: { job: Job; now: number }) {
   );
 }
 
+/** A step's own log, read when it is opened: one line each, its time, its sentence and its cost for us. */
+function StepLog({ id }: { id: string }) {
+  const read = useQuery(taskTraceQuery(id));
+  if (read.isError) return <p className="px-3 py-2 text-grey-6">Kayıt okunamadı.</p>;
+  if (!read.data) return <p className="px-3 py-2 text-grey-5">Okunuyor…</p>;
+  const lines = read.data.task.steps;
+  if (lines.length === 0) return <p className="px-3 py-2 text-grey-5">Bu adımın kaydı yok.</p>;
+  return (
+    <ol aria-label="Adımın kaydı" className="grid border-l-2 border-l-grey-3 py-1">
+      {lines.map((l) => (
+        <li
+          key={l.n}
+          data-log-line=""
+          className="grid grid-cols-[136px_minmax(0,1fr)_96px] items-center gap-4 px-3 py-1"
+        >
+          <span className="num text-grey-5">{when(l.at)}</span>
+          <span className={`truncate ${l.state === "ok" ? "text-grey-6" : "text-risk"}`}>
+            {stepLine(l)}
+          </span>
+          <span className="num text-right text-grey-5">
+            {l.cost_usd === null ? "" : costWord(l.cost_usd)}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function StepRow({ step, jobOpen, stuck }: { step: Step; jobOpen: boolean; stuck: boolean }) {
   const cost = step.cost_usd === null ? "" : dollars(step.cost_usd);
   const notYet = step.state === "queued" || step.state === "waiting";
   const alive = !stuck && (step.state === "running" || step.state === "person");
+  const cells = [
+    <span key="who" className="flex items-center gap-2 truncate text-paper">
+      {alive && <i aria-hidden="true" className="block size-[7px] flex-none bg-yellow" />}
+      {stuck && <i aria-hidden="true" className="block size-[7px] flex-none bg-risk" />}
+      {workerWord(step.worker)}
+    </span>,
+    <span key="state" className={stuck ? "text-risk" : "text-grey-6"}>
+      {stepWord(step, jobOpen, stuck)}
+    </span>,
+    <span key="when" className="num text-grey-5">
+      {notYet ? "" : when(step.started_at)}
+    </span>,
+    <span key="what" className="truncate text-grey-6">
+      {stepSentence(step, jobOpen)}
+    </span>,
+    <span key="cost">{notYet ? "" : cost}</span>,
+  ];
+  // A step that has not begun has no log: it is a plain line, in the same columns.
   return (
-    <li
-      data-step={stuck ? "stuck" : step.state}
-      className="grid h-8 grid-cols-[200px_140px_160px_minmax(0,1fr)_96px] items-center gap-4 border-b border-grey-2 px-3"
-    >
-      <span className="flex items-center gap-2 truncate">
-        {alive && <i aria-hidden="true" className="block size-[7px] flex-none bg-yellow" />}
-        {stuck && <i aria-hidden="true" className="block size-[7px] flex-none bg-risk" />}
-        {workerWord(step.worker)}
-      </span>
-      <span className={stuck ? "text-risk" : "text-grey-6"}>{stepWord(step, jobOpen, stuck)}</span>
-      <span className="num text-grey-5">{notYet ? "" : when(step.started_at)}</span>
-      <span className="truncate text-grey-6">{stepSentence(step, jobOpen)}</span>
-      <span className="num text-right text-grey-5">{notYet ? "" : cost}</span>
+    <li data-step={stuck ? "stuck" : step.state}>
+      {notYet ? (
+        <div className={`grid ${STEP_COLUMNS} h-8 items-center gap-4 border-b border-grey-2 px-3`}>
+          {cells}
+        </div>
+      ) : (
+        <Row columns={STEP_COLUMNS} cells={cells} detail={<StepLog id={step.id} />} />
+      )}
     </li>
   );
 }
+
+const STEP_COLUMNS = "grid-cols-[200px_140px_160px_minmax(0,1fr)_96px]";
 
 function NoteRow({ note }: { note: Note }) {
   return (
@@ -397,6 +503,7 @@ function JobOf({ job }: { job: Job }) {
           {` · ${head.join(" · ")}`}
         </p>
       </div>
+      <DropFacts job={job} />
       {job.state === "done" && <Result job={job} />}
       <NeedsYou job={job} now={now} />
       <section aria-label="Adımlar" className="grid">

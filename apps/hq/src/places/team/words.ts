@@ -68,6 +68,8 @@ export const W = {
   flow: "Akış",
   start: "Başlat",
   noJobs: "Bu ekibin bu Beyinde henüz işi yok.",
+  allBrains: "Bütün Beyinlerde",
+  noJobsAnywhere: "Bu ekibin henüz hiçbir Beyinde işi yok.",
   more: "Daha eski işler",
   planned: "Henüz kurulmadı",
   /** A step the record service does, said by what it does. */

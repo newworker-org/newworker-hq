@@ -407,7 +407,7 @@ describe("the source", () => {
       "frame/BrainBar.tsx:27",
       "frame/Picker.tsx:80",
       // The job page (A2.3): the square of a step that runs now (alive) or waits for the person (needs you).
-      "places/Job.tsx:278",
+      "places/Job.tsx:365",
       "shell/FrameRail.tsx:163",
       "shell/FrameRail.tsx:430",
       "ui/bits.tsx:31",

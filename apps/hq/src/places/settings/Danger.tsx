@@ -14,6 +14,7 @@ import { api, failureCode } from "../../api/client.js";
 import { brainQuery, brainsQuery } from "../../api/queries.js";
 import { Button } from "../../ui/parts/Button.js";
 import { Dialog } from "../../ui/parts/Dialog.js";
+import { dayText } from "./Package.js";
 
 export type Move = "pause" | "resume" | "archive" | "unarchive";
 
@@ -52,6 +53,20 @@ export function movesFor(
   }
 }
 
+/**
+ * "Silinecek: 25.12.2026 · isteyen Örnek Kurucu" (contract list 7, line 16), for a Brain marked for deletion, when the
+ * read gives it. Nothing otherwise: no date is guessed.
+ */
+export function deleteLine(
+  brain: Pick<BrainCard, "life" | "delete_after" | "delete_asked">,
+): string | null {
+  if (brain.life !== "to_be_deleted" || !brain.delete_after) return null;
+  const day = dayText(brain.delete_after);
+  return brain.delete_asked
+    ? `Silinecek: ${day} · isteyen ${brain.delete_asked.by.name}`
+    : `Silinecek: ${day}`;
+}
+
 /** Who may see the zone at all: our own people. */
 export const seesZone = (role: PersonRole | undefined) => role === "founder" || role === "engineer";
 
@@ -61,6 +76,7 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
   const [busy, setBusy] = useState<Move | null>(null);
   const [error, setError] = useState<string | undefined>();
   const [asking, setAsking] = useState(false);
+  const deleteText = deleteLine(brain);
   const moves = movesFor(brain, role);
   // After a move its button is gone (Duraklat turns into Sürdür): the focus goes to the first move of the new state.
   const movesBox = useRef<HTMLDivElement>(null);
@@ -107,9 +123,16 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
   return (
     <div className="grid gap-3">
       <div className="flex items-center justify-between gap-3">
-        <p aria-live="polite" className="text-grey-6">
-          {LIFE_WORD[brain.life]}
-        </p>
+        <div className="grid gap-1">
+          <p aria-live="polite" className="text-grey-6">
+            {LIFE_WORD[brain.life]}
+          </p>
+          {deleteText && (
+            <p data-delete-line="" className="num text-grey-5">
+              {deleteText}
+            </p>
+          )}
+        </div>
         <Button label={open ? "Kapat" : "Aç"} expanded={open} onPress={() => setOpen(!open)} />
       </div>
       {open && (

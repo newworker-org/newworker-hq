@@ -4,12 +4,13 @@
 // Money (C10): a role that does not see money gets null in every dollar field, so the dollar lines are left out
 // and only shares are shown.
 //
-// Not drawn yet: the share used of the month's work allowance, and the 80% and 100% cards in Bugün. Both need
-// a read the service does not send (a Brain's spend this month; a Bekleyen item for a limit).
+// The month's bar (contract list 7, line 13): what the Brain spent this month against its allowance (the package plus
+// this month's lifts), and the share used. The 80% and 100% notices come as Bekleyen items (line 14) and stand on Bugün.
 
 import type { packageReply } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useLocation } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { api, failureCode } from "../../api/client.js";
 import { packageQuery, storageQuery, useAsked } from "../../api/queries.js";
@@ -87,6 +88,68 @@ export function packageLines(
     lines.push(["Süre", `${dayText(p.starts_on)} - ${p.ends_on ? dayText(p.ends_on) : "açık"}`]);
   if (p?.paper) lines.push(["Belge", p.paper]);
   return lines;
+}
+
+/** The month's allowance: the package's month plus this month's lifts; null with no package or no month figure. */
+export function allowanceOf(reply: PackageReply): number | null {
+  const month = reply.package?.month_usd;
+  if (month == null) return null;
+  return month + reply.lifts.reduce((sum, l) => sum + (l.amount_usd ?? 0), 0);
+}
+
+/**
+ * A share the server sends as a fraction (four decimals), in whole percent, rounded down. Rounded to the server's
+ * four places first, so 0.29 is "%29" and not the float's "%28".
+ */
+export const percentOf = (fraction: number) => Math.floor(Math.round(fraction * 10_000) / 100);
+
+/** "9,40 $ / 400 $ · %82": the spend, the allowance and the share, each as far as the read gives it. */
+export function monthWords(reply: PackageReply): string | null {
+  if (reply.spent_usd == null) return null;
+  const of = allowanceOf(reply);
+  const spent = dollars(reply.spent_usd);
+  if (of === null || reply.share == null) return spent;
+  return `${spent} / ${dollars(of)} · %${percentOf(reply.share).toLocaleString("tr-TR")}`;
+}
+
+/**
+ * The month's bar: filled to the share used, in the risk colour once the allowance is reached. Drawn only for a
+ * role that sees money (the read sends null to the others).
+ */
+function MonthBar({ reply }: { reply: PackageReply }) {
+  // "Paket ve para'yı aç" on a full month comes here with #bu-ay. The router looks for the mark before the
+  // package is read, so the bar brings itself into view once it is drawn.
+  const self = useRef<HTMLElement>(null);
+  const hash = useLocation({ select: (l) => l.hash });
+  useEffect(() => {
+    if (hash === "bu-ay") self.current?.scrollIntoView({ block: "center" });
+  }, [hash]);
+  const words = monthWords(reply);
+  if (words === null) return null;
+  const share = reply.share ?? null;
+  const full = share !== null && share >= 1;
+  return (
+    <section ref={self} id="bu-ay" aria-label="Bu ay" data-month-bar="" className="grid gap-2">
+      <p className="flex justify-between gap-4">
+        <span className="text-grey-5">Bu ay</span>
+        <span className={`num ${full ? "text-risk" : "text-paper"}`}>{words}</span>
+      </p>
+      {share !== null && (
+        // The words above say the share; the bar is its picture.
+        <progress
+          aria-hidden="true"
+          data-share={Math.min(100, percentOf(share))}
+          value={Math.min(100, percentOf(share))}
+          max={100}
+          className={`block h-1 w-full appearance-none bg-grey-2 [&::-webkit-progress-bar]:bg-grey-2 ${
+            full
+              ? "[&::-moz-progress-bar]:bg-risk [&::-webkit-progress-value]:bg-risk"
+              : "[&::-moz-progress-bar]:bg-paper [&::-webkit-progress-value]:bg-paper"
+          }`}
+        />
+      )}
+    </section>
+  );
 }
 
 /** A dollar amount typed by a person: "50", "12,5" or "12.50". Null when it is not one above zero. */
@@ -179,6 +242,7 @@ export function PackageBlock({ slug, founder }: { slug: string; founder: boolean
   const lines = packageLines(reply, storage.data?.used_bytes);
   return (
     <div className="grid gap-4">
+      <MonthBar reply={reply} />
       {reply.package === null && (
         <p className="text-grey-5">
           Bu Beynin paketi yok. newworker'ın ortak sınırlarıyla çalışır.
