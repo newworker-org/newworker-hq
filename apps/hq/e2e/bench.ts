@@ -9,19 +9,17 @@
 // Chromium: $HQ_E2E_CHROMIUM, else /opt/pw-browsers/chromium. With neither, it says so and stops
 // with code 3 (scripts/check.sh prints that it was skipped, and why).
 
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
 import * as sample from "../src/test/fixtures.js";
+import { findChromium } from "./bench-chromium.js";
 
 const here = import.meta.dirname;
 const NO_CHROMIUM = 3;
 
-export function findChromium(): string | null {
-  const candidates = [process.env.HQ_E2E_CHROMIUM, "/opt/pw-browsers/chromium"];
-  return candidates.find((path): path is string => !!path && existsSync(path)) ?? null;
-}
+export { findChromium };
 
 /** What the page's /api calls get: a founder, and nothing else to read. */
 function reply(path: string): { status: number; body: unknown } {

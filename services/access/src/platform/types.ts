@@ -9,6 +9,7 @@ import type { IdentityConfig } from "../identity/config.js";
 import type { WebSearchConfig } from "../search/config-text.js";
 import type { Settings } from "../settings.js";
 import type { Team } from "../teams.js";
+import type { ResearchConfig } from "../work/research-config-text.js";
 import type { Wake } from "./wake.js";
 
 /** One connection taken from the pool. "pg" gives exactly this shape. */
@@ -212,6 +213,8 @@ export interface Platform {
    * and the file reader through its service bindings. Missing on Node and in tests: there the loop runs on its own.
    */
   wake?: Wake;
+  /** config/research.yaml (the plan line, R3.2). Missing: GET /api/research/plan answers 503 research_down. */
+  research?: ResearchConfig;
   /**
    * "Bu mu?" (task R3.1): config/identity.yaml, and the one search's engine when a serper key is set here
    * (config/web-search.yaml, HQ_SERPER_KEY). Missing: POST /api/identity answers 503 identity_down. With no key it reads

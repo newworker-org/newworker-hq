@@ -12,7 +12,7 @@ import { type ReactNode, useState } from "react";
 import type { z } from "zod";
 import { api } from "../api/client.js";
 import { jobQuery, meQuery, useAsked } from "../api/queries.js";
-import { jobName, minutesStill, tileState } from "../shell/jobs.js";
+import { type JobLine, jobName, minutesStill, tileState } from "../shell/jobs.js";
 import { RetryButton, stuckJobs } from "../shell/Stuck.js";
 import { STEP_VERB_WORDS } from "../shell/stepLine.js";
 import { H1, useTitle } from "../ui/bits.js";
@@ -64,16 +64,16 @@ export const WAIT_WORD: Record<NonNullable<Job["wait"]>["reason"], string> = {
 };
 
 /** Minutes since an open running job last moved, when it is stuck by the strip's rule; else null. */
-export function stuckFor(job: Job, now: number): number | null {
+export function stuckFor(job: JobLine, now: number): number | null {
   return tileState(job, now) === "stuck" ? minutesStill(job, now) : null;
 }
 
 /** Stuck by the deck's rule: an upload is stopped by its files, never by Tekrar dene (shell/Stuck.tsx). */
-const retryable = (job: Job, now: number) =>
+const retryable = (job: JobLine, now: number) =>
   job.kind !== "upload" && stuckJobs([job], now, undefined).length > 0;
 
 /** Where the whole job stands, in a few words. `me` is the person reading. */
-export function jobWord(job: Job, now: number, me?: string): string {
+export function jobWord(job: JobLine, now: number, me?: string): string {
   const stuck = stuckFor(job, now);
   if (stuck !== null) return `Takıldı · ${stuck} dk`;
   switch (job.state) {
@@ -102,7 +102,7 @@ export function jobWord(job: Job, now: number, me?: string): string {
 }
 
 /** Who started the job: "siz başlattınız" for the reader. */
-export function startedBy(job: Job, me?: string): string {
+export function startedBy(job: JobLine, me?: string): string {
   if (!job.started_by) return "kendiliğinden başladı";
   return job.started_by.id === me ? "siz başlattınız" : `${job.started_by.name} başlattı`;
 }
