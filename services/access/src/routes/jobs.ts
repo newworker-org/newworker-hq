@@ -178,13 +178,22 @@ export function jobView(job: JobRow, money: boolean) {
       stop_reason: s.stop_reason,
       started_at: s.started_at,
       ended_at: s.ended_at,
-      last: s.last_verb && s.last_at ? { verb: s.last_verb, at: s.last_at } : null,
+      last:
+        s.last_verb && s.last_at
+          ? {
+              verb: s.last_verb,
+              at: s.last_at,
+              // Contract list 7, line 7: only a count the log holds; none is guessed.
+              ...(s.facts > 0 ? { count: s.facts, unit: "bilgi" as const } : {}),
+            }
+          : null,
       cost_usd: money ? Number(s.cost_usd) : null,
     })),
     more: job.more,
     notes: job.notes,
     result: job.result,
     ...(job.upload_counts ? { upload: uploadView(job.upload_counts) } : {}),
+    subject: job.subject,
   };
 }
 

@@ -464,6 +464,46 @@ export function apiRoutes(platform: Platform, data: Data) {
     );
   });
 
+  // Contract list 7, line 9: one team's jobs across every Brain the team has, for the roles that see money only.
+  api.get("/teams/:key/jobs", async (c) => {
+    // A customer or a guest never reads across Brains: refused before anything is read.
+    if (!seesMoney(c.get("person").role)) return c.json({ error: "not_allowed" }, 403);
+    if (!platform.teams) return c.json({ error: "teams_not_loaded" }, 503);
+    const limit = LIMIT.safeParse(one(c, "limit"));
+    const before = one(c, "before");
+    const beforeId = one(c, "before_id");
+    if (
+      !limit.success ||
+      before === null ||
+      beforeId === null ||
+      (before !== undefined && !MOMENT.safeParse(before).success) ||
+      (beforeId !== undefined && (before === undefined || !ID.safeParse(beforeId).success))
+    ) {
+      return c.json({ error: "bad_request" }, 400);
+    }
+    const team = platform.teams.find((t) => t.key === c.req.param("key"));
+    if (!team) return c.json({ error: "not_found" }, 404);
+    const found = await data.jobs.ofTeamAll(
+      [...new Set(team.steps.map((s) => s.worker))],
+      team.brains === "all"
+        ? { all: true }
+        : team.brains === undefined
+          ? { own: true }
+          : { slugs: team.brains },
+      { before: before ?? null, beforeId: beforeId ?? null, limit: limit.data },
+    );
+    return c.json(
+      teamJobsReply.parse({
+        jobs: found.jobs.map((j) => {
+          const { steps: _s, more: _m, notes: _n, ...line } = jobView(j, true);
+          return line;
+        }),
+        next: found.next,
+        next_id: found.next_id,
+      }),
+    );
+  });
+
   // A1.3 (0053): Duraklat per team per Brain. The team takes no new step of its jobs in this Brain; a step already
   // running finishes. Pausing asks one line of reason; each change writes one audit line. Only a team this Brain has
   // may be paused; any team key may be resumed, so a pause outlives no change to config/teams.yaml.
