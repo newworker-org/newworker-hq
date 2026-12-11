@@ -258,7 +258,10 @@ describe("the reads", () => {
 
   it("Raporlar: a Brain with three rounds lists R-0001 to R-0003, newest first, with kind, date and title", async () => {
     const b = await made();
-    expect(reportListReply.parse((await get(b.slug, "reports")).json)).toEqual({ reports: [] });
+    expect(reportListReply.parse((await get(b.slug, "reports")).json)).toEqual({
+      reports: [],
+      made: "files",
+    });
     const room = await plant(b.id, {
       scope: "brain",
       edition: 1,
@@ -301,6 +304,12 @@ describe("the reads", () => {
       frozen: true,
       pdf: null,
     });
+    // A research round started in the Brain names its first report "İlk araştırma raporu" on the screen.
+    await asOwner(
+      "insert into task (brain_id, worker, kind, trigger, state) values ($1, 'research-plan', 'research', 'hand', 'done')",
+      [b.id],
+    );
+    expect(reportListReply.parse((await get(b.slug, "reports")).json).made).toBe("research");
     // The window's read names the number and the kind; a group report has neither.
     const one = reportReply.parse((await get(b.slug, `reports/${ids[0]}`)).json).report;
     expect([one.number, one.kind]).toEqual([2, "first"]);

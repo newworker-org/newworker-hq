@@ -813,8 +813,16 @@ export const reportListLine = z.object({
   pdf: z.string().nullable(),
 });
 export type ReportListLine = z.infer<typeof reportListLine>;
-/** P.1: `GET reports` with no scope. Newest first, at most REPORT_LIST_MAX. */
-export const reportListReply = z.object({ reports: z.array(reportListLine).max(REPORT_LIST_MAX) });
+/** How a Brain was made, which names its first report: by a research round, or from a customer's files. */
+export const BRAIN_MADE = ["research", "files"] as const;
+/**
+ * P.1: `GET reports` with no scope. Newest first, at most REPORT_LIST_MAX. `made` names the first report ("İlk
+ * araştırma raporu" or "İlk okuma raporu"): `research` once a research round was ever started in the Brain.
+ */
+export const reportListReply = z.object({
+  reports: z.array(reportListLine).max(REPORT_LIST_MAX),
+  made: z.enum(BRAIN_MADE),
+});
 export type ReportListReply = z.infer<typeof reportListReply>;
 export const reportAsk = z.object({
   scope: z.enum(REPORT_SCOPES),

@@ -49,7 +49,7 @@ export function reportRoutes(platform: Platform, data: Data) {
     if (queries.length === 0) {
       const all = await data.reports.all(slug, view);
       if (all === null) return notFound(c);
-      return c.json(reportListReply.parse({ reports: all }));
+      return c.json(reportListReply.parse(all));
     }
     // One scope's editions are ours: a customer opens a report only from Raporlar.
     if (view !== null) return notFound(c);

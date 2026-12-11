@@ -252,7 +252,11 @@ export async function reportList(
   brainId: string,
   view: AskerView,
   theirs: boolean,
-): Promise<ReportListLine[]> {
+): Promise<{ reports: ReportListLine[]; made: "research" | "files" }> {
+  const research = await tx.query<{ yes: boolean }>(
+    "select exists (select from task where brain_id = $1 and kind = 'research') as yes",
+    [brainId],
+  );
   const rows = await inBrain(tx, brainId, () =>
     tx.query<{
       id: string;
@@ -263,7 +267,7 @@ export async function reportList(
       lead: string | null;
     }>(REPORT_LIST_SQL, [brainId, view.level, theirs, REPORT_LIST_MAX]),
   );
-  return rows.map((r) => ({
+  const reports = rows.map((r) => ({
     id: r.id,
     number: r.number,
     kind: r.kind,
@@ -272,6 +276,7 @@ export async function reportList(
     frozen: r.frozen,
     pdf: null,
   }));
+  return { reports, made: research[0]?.yes ? "research" : "files" };
 }
 
 /** The reporter's budget from its current card. Throws when it has none (the route answers 500). */

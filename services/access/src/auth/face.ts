@@ -223,6 +223,7 @@ const THEIR_KINDS = new Set(["guest", "first"]);
 const reportList: Scrub = (body) => {
   if (!Array.isArray(body.reports)) return null;
   return {
+    made: body.made,
     reports: body.reports
       .filter((r) => isObj(r) && THEIR_KINDS.has(r.kind as string))
       .map((r) => {
