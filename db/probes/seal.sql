@@ -5068,7 +5068,8 @@ select pg_temp.same('p701 a report cannot link a worker''s page fact the second 
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b1', current_brain(), '00000000-0000-0000-0000-0000000070a2', true), ('00000000-0000-0000-0000-0000000070b1', current_brain(), '00000000-0000-0000-0000-0000000000c1', true)$q$, 2) || ' ' ||
   pg_temp.must_fail('x', '23514', current_user, '',
-    $q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b1', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000070a1', true)$q$),
+    $q$do $d$ begin perform set_config('hq.all_brains', 'on', true);
+      insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b1', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000070a1', true); end $d$$q$),
   'x: ok x: ok x: ok');
 select pg_temp.same('p702 a deck cannot link a worker''s page fact the second reader has not passed; a checked one it can',
   pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',

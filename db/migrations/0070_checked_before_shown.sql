@@ -9,13 +9,16 @@ set local hq.all_brains = 'on';
 --
 --   claim_shown_ok   whether one fact of a Brain may be shown: it is seen by the writer, of that Brain, and not a
 --                    worker's page fact still unchecked. A fact the writer cannot see is never shown.
---   report_claim     a link of a report to an unchecked fact is refused (23514). A drop's report (scope 'batch', the
+--   report_claim     a link of a report to an unchecked fact is refused (23514). A fact the writer cannot see is
+--                    left to the link's own key to the fact (same Brain), which refuses it with its own error. A drop's report (scope 'batch', the
 --                    upload review) is left as it is: it lists what came in with a file, checked or not.
 --   output_claim     a deck's link to an unchecked fact is refused (23514).
 --   brain.card       a card that adds an unchecked fact to a field's facts (a group's field or the voice) is refused
 --                    (23514). Only a fact the new card adds is read: a card written before this file keeps what it had.
 --
 -- A person's own fact (origin 'hand'), a meeting's and an import's are not the second reader's to check: they pass.
+-- The triggers ask the claim table in their own words, not through claim_shown_ok: a SQL function called from a
+-- trigger keeps its first plan for the rest of the transaction, row rules of the first role included.
 -- No row changes here; the runner asks the line all the same, because the file names sealed tables.
 
 create function claim_shown_ok(of_brain uuid, of_claim uuid) returns boolean language sql stable
@@ -34,7 +37,9 @@ begin
   if exists (select from public.report r where r.id = new.report_id and r.scope = 'batch') then
     return new;
   end if;
-  if not public.claim_shown_ok(new.brain_id, new.claim_id) then
+  if exists (select from public.claim c
+              where c.brain_id = new.brain_id and c.id = new.claim_id
+                and c.origin = 'worker' and c.passage_id is not null and c.trust = 'draft') then
     raise exception 'report %: fact % is not checked yet (denetlenmedi), so no report may link it', new.report_id, new.claim_id
       using errcode = '23514';
   end if;
@@ -47,7 +52,9 @@ create trigger report_claim_checked before insert or update of claim_id, brain_i
 create function output_claim_checked() returns trigger language plpgsql
   set search_path = pg_catalog, public, pg_temp as $$
 begin
-  if not public.claim_shown_ok(new.brain_id, new.claim_id) then
+  if exists (select from public.claim c
+              where c.brain_id = new.brain_id and c.id = new.claim_id
+                and c.origin = 'worker' and c.passage_id is not null and c.trust = 'draft') then
     raise exception 'output %: fact % is not checked yet (denetlenmedi), so no deck may link it', new.output_id, new.claim_id
       using errcode = '23514';
   end if;
@@ -82,7 +89,9 @@ begin
           except
           select public.card_fact_ids(coalesce(old.card, '{}'::jsonb))) added
    where case when added.id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-              then not public.claim_shown_ok(new.id, added.id::uuid)
+              then not exists (select from public.claim c
+                                where c.brain_id = new.id and c.id = added.id::uuid
+                                  and not (c.origin = 'worker' and c.passage_id is not null and c.trust = 'draft'))
               else true end;
   if bad > 0 then
     raise exception 'brain %: the card adds % fact(s) not checked yet (denetlenmedi), or not of this Brain', new.id, bad
