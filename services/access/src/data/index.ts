@@ -112,14 +112,17 @@ import {
   askPerson,
   endExpiredWaits,
   endJob,
+  jobStatsOfBrain,
   notesOfJob,
   notesOfStep,
   openJobs,
   openJobsOfBrain,
   queueWaits,
   readJob,
+  readTaskTrace,
   retryJob,
   stuckJobs,
+  teamJobsOfBrain,
   waitForPerson,
 } from "./jobs.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
@@ -1000,8 +1003,18 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           return {
             brain: { slug: brain.slug, kind: brain.kind },
             open: await openJobsOfBrain(tx, brain.id),
+            stats: await jobStatsOfBrain(tx, brain.id),
           };
         }),
+      /** A2-R2: one team's jobs in one Brain, newest first. Null: no such Brain. */
+      ofTeam: (slug: string, workers: string[], page: { before: string | null; limit: number }) =>
+        work(pool, async (tx) => {
+          const brain = await brainBySlug(tx, slug);
+          if (!brain) return null;
+          return teamJobsOfBrain(tx, brain.id, workers, page);
+        }),
+      /** GET /api/tasks/:id: one task and its log lines. Null: no such task. */
+      trace: (id: string) => work(pool, (tx) => readTaskTrace(tx, id)),
       /** The loop's sweep of waits that ran out. */
       endExpiredWaits: () => work(pool, (tx) => endExpiredWaits(tx)),
     },
