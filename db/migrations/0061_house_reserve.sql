@@ -44,6 +44,8 @@ begin
      order by p.starts_on desc limit 1;
     if found then total := total + one; end if;
   end loop;
+  -- Put back the Brain the caller named. An error above needs no handler: it rolls back the transaction (or the
+  -- caller's savepoint), and that undoes every set_config(..., true) made here.
   perform set_config('hq.brain', before, true);
   return total;
 end $$;
