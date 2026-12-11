@@ -297,6 +297,11 @@ export async function startFollowUps(
      * again: the runner has counted the file's loop limit.
      */
     worker?: string;
+    /**
+     * A3.3: when the runner's next step is the grader, the work it grades: a task of the same Brain, its worker and
+     * the card version that did it. Written into the task's input as task_id, worker and card_n (data/grades.ts).
+     */
+    graded?: { taskId: string; worker: string; cardN: number };
   },
 ): Promise<FollowUpRound | { kind: "bad_input"; why: string }> {
   // Ids only, and each one in the parent's Brain: the next task must be able to read it.
@@ -308,6 +313,21 @@ export async function startFollowUps(
     const found = await inBrain(tx, brainId, () => tx.query(sql, [brainId, id]));
     if (found.length === 0) return { kind: "bad_input", why: `${key} is not in the task's Brain` };
   }
+  const graded = input.graded;
+  if (graded) {
+    if (!brainId) return { kind: "bad_input", why: "the task has no Brain" };
+    const found = await tx.query(
+      "select 1 from task where brain_id = $1 and id = $2::uuid and worker = $3",
+      [brainId, graded.taskId, graded.worker],
+    );
+    if (found.length === 0 || !Number.isInteger(graded.cardN) || graded.cardN < 1) {
+      return { kind: "bad_input", why: "the graded task is not in the task's Brain" };
+    }
+  }
+  const taskInput: Record<string, string | number> = {
+    ...input.taskInput,
+    ...(graded ? { task_id: graded.taskId, worker: graded.worker, card_n: graded.cardN } : {}),
+  };
   await tx.query("select set_config('lock_timeout', $1, true)", [`${input.lockWaitMs}ms`]);
   try {
     await tx.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]);
@@ -386,7 +406,7 @@ export async function startFollowUps(
         input.parent.brainId,
         c.worker,
         input.parent.kind,
-        JSON.stringify(input.taskInput),
+        JSON.stringify(taskInput),
         input.parent.id,
         usd,
       ],
@@ -464,6 +484,41 @@ export async function chainOfTask(tx: Tx, taskId: string): Promise<string[]> {
     [taskId],
   );
   return rows.map((r) => r.worker);
+}
+
+/**
+ * A3.3: the nearest task of a worker in the chain that led to a task (itself included), and the card version that
+ * ran it: its newest step's, else the worker's current card. Null: the worker is not in the chain.
+ */
+export async function workInChain(
+  tx: Tx,
+  taskId: string,
+  worker: string,
+): Promise<{ taskId: string; cardN: number } | null> {
+  const rows = await tx.query<{ id: string; card_n: number | null }>(
+    `with recursive chain (id, worker, parent_id, depth) as (
+       select id, worker, parent_id, 0 from task where id = $1::uuid
+       union all
+       select t.id, t.worker, t.parent_id, c.depth + 1 from task t join chain c on t.id = c.parent_id
+        where c.depth < 200)
+     select c.id::text,
+            coalesce((select s.worker_version from run_step s where s.task_id = c.id and s.worker_version is not null
+                       order by s.n desc limit 1),
+                     (select w.n from worker_card w where w.worker = c.worker and w.status = 'current')) as card_n
+       from chain c where c.worker = $2 order by c.depth limit 1`,
+    [taskId, worker],
+  );
+  const r = rows[0];
+  return r && r.card_n !== null ? { taskId: r.id, cardN: r.card_n } : null;
+}
+
+/** A3.3: the first task of a task's job (task.root_id, 0059), or null when there is no such task. */
+export async function taskRoot(tx: Tx, taskId: string): Promise<string | null> {
+  const rows = await tx.query<{ root_id: string | null }>(
+    "select root_id::text from task where id = $1::uuid",
+    [taskId],
+  );
+  return rows[0]?.root_id ?? null;
 }
 
 /** The worker and Brain of one task, or null when there is no such task. */

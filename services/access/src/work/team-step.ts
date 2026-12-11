@@ -58,6 +58,28 @@ export type TeamEnd = {
 /** The ids a next step is handed: the job's thing, as the step's own input holds it (data/loop.ts, INPUT_IDS). */
 const PASSED_IDS = ["record_id", "thing_id", "claim_id"] as const;
 
+async function jobDraft(
+  deps: TeamStepDeps,
+  brainId: string,
+  taskId: string,
+): Promise<StepDraft | undefined> {
+  const root = await deps.data.taskRoot(taskId);
+  if (!root) return undefined;
+  return (await deps.data.jobs.draftOf(brainId, root)) ?? undefined;
+}
+
+/** The worker that grades a team's work (workers/grader.yaml): it is handed what it grades (data/grades.ts). */
+const GRADER = "grader";
+
+async function gradedOf(
+  deps: TeamStepDeps,
+  taskId: string,
+  worker: string,
+): Promise<{ taskId: string; worker: string; cardN: number } | null> {
+  const found = await deps.data.workInChain(taskId, worker);
+  return found ? { ...found, worker } : null;
+}
+
 /** The gate's words on its approval card. */
 export const GATE_TITLE = (team: Team) => `${team.name}: onayınız gerekiyor`;
 
@@ -150,6 +172,9 @@ export async function afterTeamStep(
     ...(result.depth ? { depth: result.depth } : {}),
   });
   if (move.gate !== null && !dryRun) {
+    // A3.3: a step that made no draft of its own (the grader) shows what the job proposed, with its grade.
+    const draft =
+      result.draft ?? (task.brainId ? await jobDraft(deps, task.brainId, task.id) : undefined);
     // The gate and where the work goes after it are kept on the item, written with the wait in one piece of work: a
     // run that dies after it goes on from the item, never runs the step's work again, never asks twice.
     const gate: GateKept = {
@@ -159,7 +184,7 @@ export async function afterTeamStep(
       card_n: card.version,
       floor: move.gate.floor,
       onward: move.onward,
-      view: viewOf(move, place, result.draft, result.handover),
+      view: viewOf(move, place, draft, result.handover),
     };
     const item = await deps.data.jobs.ask({
       taskId: own.id,
@@ -274,11 +299,17 @@ async function goOn(
       const v = task.input[key];
       if (typeof v === "string") input[key] = v;
     }
+    // A3.3: the grader grades the team's own work: the nearest task of the team's first step in the chain.
+    const graded =
+      next.worker === GRADER && place.team.steps[0]
+        ? await gradedOf(deps, task.id, place.team.steps[0].worker)
+        : null;
     const round = await deps.data.startFollowUps({
       parent: { id: task.id, brainId: task.brainId, worker: task.worker, kind: task.kind },
       event: `team.${place.team.key.replaceAll("-", "_")}`,
       worker: next.worker,
       taskInput: input,
+      ...(graded ? { graded } : {}),
       month: monthWindow(deps.clock.now()),
       lockWaitMs: deps.lockWaitMs ?? MONTH_LOCK_WAIT_MS,
     });

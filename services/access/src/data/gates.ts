@@ -12,6 +12,10 @@
 //   reject     the draft and the reason become one case of the team in the Brain (team_case, 0062), which the team's
 //              test run reads.
 //
+// A3.3: what the job's steps wrote as proposed (the Debriefer's meeting lines) waits for this answer. Onayla and Düzelt
+// turn it live, confirmed by the person; Reddet turns it away with the reason; Geri gönder puts aside what the steps it
+// goes back to wrote, so the step's new run does not stand next to its old one.
+//
 // The decision itself is its Geçmiş line (0057's queue trigger); nothing here writes a second one.
 
 import { type decideBody, type GateView, gateView } from "@hq/contracts";
@@ -46,6 +50,39 @@ export function gateOfItem(payload: Record<string, unknown>): GateKept | null {
   return { ...(kept as GateKept), view: view.data };
 }
 
+/**
+ * A3.3: the claims a job's steps wrote as proposed: live and confirmed by the person who approved, or rejected with
+ * a reason (only those of the named workers, when given). Answers how many moved.
+ */
+export async function settleProposed(
+  tx: Tx,
+  brainId: string,
+  job: string,
+  how: { to: "live"; personId: string } | { to: "rejected"; reason: string; workers?: string[] },
+): Promise<number> {
+  return inBrain(tx, brainId, async () => {
+    const rows =
+      how.to === "live"
+        ? await tx.query(
+            `update claim c set state = 'live', trust = 'confirmed',
+                    confirmed_by = coalesce(c.confirmed_by, $3::uuid), confirmed_at = coalesce(c.confirmed_at, now())
+              where c.brain_id = $1 and c.state = 'proposed'
+                and c.task_id in (select t.id from task t where t.root_id = $2::uuid and t.brain_id = $1)
+              returning c.id`,
+            [brainId, job, how.personId],
+          )
+        : await tx.query(
+            `update claim c set state = 'rejected', retired_reason = $3
+              where c.brain_id = $1 and c.state = 'proposed'
+                and c.task_id in (select t.id from task t where t.root_id = $2::uuid and t.brain_id = $1
+                                    and ($4::text[] is null or t.worker = any($4::text[])))
+              returning c.id`,
+            [brainId, job, how.reason, how.workers ?? null],
+          );
+    return rows.length;
+  });
+}
+
 /** Why a gate's answer is refused, in a few words; the caller answers 400. */
 export class GateRefusal extends Error {}
 
@@ -77,18 +114,25 @@ export async function decideGate(
       [item.id, JSON.stringify(more)],
     );
 
+  if (body.decision === "approve" || body.decision === "fix") {
+    await settleProposed(tx, item.brain_id, job, { to: "live", personId });
+  }
   if (body.decision === "fix") {
     await keep({ fixed: true });
     await note(body.draft ?? "");
   } else if (body.decision === "send_back") {
     const to = body.back_to ?? "";
-    if (!gate.view.back_to.some((s) => s.id === to)) {
+    const at = gate.view.back_to.findIndex((s) => s.id === to);
+    if (at < 0) {
       throw new GateRefusal(`"${to}" is not a step this gate may send back to`);
     }
     await keep({ back: { to } });
     await note(body.note ?? "");
+    const workers = gate.view.back_to.slice(at).map((s) => s.label);
+    await settleProposed(tx, item.brain_id, job, { to: "rejected", reason: "sent_back", workers });
   } else if (body.decision === "reject") {
     const brainId = item.brain_id;
+    await settleProposed(tx, brainId, job, { to: "rejected", reason: body.reason ?? "reject" });
     await inBrain(tx, brainId, () =>
       tx.query(
         `insert into team_case (brain_id, team, step, worker, card_n, queue_item_id, job_id, reason, draft, note, made_by)
@@ -139,4 +183,52 @@ export async function casesOfTeam(
       [brainId, team, limit],
     ),
   );
+}
+
+/** A3.3: the words of a proposed claim's kind on the gate's card. */
+const KIND_WORDS: Record<string, string> = {
+  need: "İhtiyaç",
+  ask: "İstek",
+  promise: "Söz",
+  objection: "İtiraz",
+  decision: "Karar",
+  fact: "Bilgi",
+};
+
+/**
+ * A3.3: what a job made, for its gate's card when the gated step made no draft of its own (the grader grades the
+ * Debriefer's lines): its proposed lines, one a line with its kind; the titles of their files; the job's newest grade
+ * (0 to 1); its proposed gaps as what it was unsure of. Null: the job proposed nothing.
+ */
+export async function draftOfJob(
+  tx: Tx,
+  brainId: string,
+  job: string,
+): Promise<{ after: string; sources: string[]; score?: number; unsure: string[] } | null> {
+  return inBrain(tx, brainId, async () => {
+    const claims = await tx.query<{ kind: string; body: string; title: string | null }>(
+      `select c.kind, c.body, r.title
+         from claim c left join record r on r.brain_id = c.brain_id and r.id = c.record_id
+        where c.brain_id = $1 and c.state = 'proposed'
+          and c.task_id in (select t.id from task t where t.root_id = $2::uuid and t.brain_id = $1)
+        order by c.created_at, c.id limit 200`,
+      [brainId, job],
+    );
+    if (claims.length === 0) return null;
+    const grades = await tx.query<{ total: string }>(
+      `select g.total::text from grade g
+        where g.brain_id = $1
+          and g.task_id in (select t.id from task t where t.root_id = $2::uuid and t.brain_id = $1)
+        order by g.created_at desc, g.id limit 1`,
+      [brainId, job],
+    );
+    const lines = claims.filter((c) => c.kind !== "gap");
+    const total = grades[0] ? Number(grades[0].total) : undefined;
+    return {
+      after: lines.map((c) => `${KIND_WORDS[c.kind] ?? c.kind}: ${c.body}`).join("\n"),
+      sources: [...new Set(claims.flatMap((c) => (c.title ? [c.title] : [])))],
+      ...(total !== undefined && Number.isFinite(total) ? { score: total } : {}),
+      unsure: claims.filter((c) => c.kind === "gap").map((c) => c.body),
+    };
+  });
 }

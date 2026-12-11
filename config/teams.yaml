@@ -60,7 +60,7 @@ teams:
     # A3.1: moved from step to step by this file (src/work/team-runner.ts), not by events.
     runner: true
     steps:
-      - {id: debrief, worker: debriefer, planned: true}
+      - {id: debrief, worker: debriefer}
       - {id: check, worker: checker}
       - id: grade
         worker: grader

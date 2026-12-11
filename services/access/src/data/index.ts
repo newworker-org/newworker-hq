@@ -111,7 +111,7 @@ import * as fileActions from "./file-actions.js";
 import { readForLevel, writeLevel } from "./file-level.js";
 import { staleFileRecords } from "./file-sync.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
-import { casesOfTeam } from "./gates.js";
+import { casesOfTeam, draftOfJob } from "./gates.js";
 import {
   cardVersion,
   type GradesPage,
@@ -167,7 +167,9 @@ import {
   stepsOfTask,
   stillOurs,
   takeTask,
+  taskRoot,
   taskWorker,
+  workInChain,
 } from "./loop.js";
 import {
   type AppliedMatch,
@@ -1073,6 +1075,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** A3.2: a team's open cases in a Brain (rejected at its gate), newest first: what its test run reads. */
       teamCases: (brainId: string, team: string, limit?: number) =>
         work(pool, (tx) => casesOfTeam(tx, brainId, team, limit)),
+      /** A3.3: what a job proposed, for its gate's card when the gated step made no draft. */
+      draftOf: (brainId: string, rootId: string) =>
+        work(pool, (tx) => draftOfJob(tx, brainId, rootId)),
       /** A3.1: the newest team gate a step asked at, answered or not. */
       gateOf: (taskId: string) => work(pool, (tx) => gateOfTask(tx, taskId)),
       /** The notes of a job, oldest first, for its next step. */
@@ -1537,6 +1542,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     stepsOfTask: (taskId: string) => work(pool, (tx) => stepsOfTask(tx, taskId)),
     /** A3.1: the workers of the job's chain up to this task, its first task first. */
     chainOfTask: (taskId: string) => work(pool, (tx) => chainOfTask(tx, taskId)),
+    /** A3.3: the first task of a task's job. */
+    taskRoot: (taskId: string) => work(pool, (tx) => taskRoot(tx, taskId)),
+    /** A3.3: the nearest task of a worker in a task's chain, and its card version. */
+    workInChain: (taskId: string, worker: string) =>
+      work(pool, (tx) => workInChain(tx, taskId, worker)),
     /** Ends a run that comes back later: queued again with wake_at, its first take given back. False: not running any more. */
     endLater: (
       task: { id: string; attempts: number },

@@ -20,6 +20,8 @@ export const OWN_DATABASE = [
   "test/db/model.test.ts",
   // Split out of model.test.ts (task 3.3), for the same reasons.
   "test/db/model-loop.test.ts",
+  // A3.3: the Toplantı team with the real cards, its own routes and cap.
+  "test/db/toplanti.test.ts",
   "test/db/model-reader.test.ts",
   "test/db/model-reader-speed.test.ts",
   "test/db/model-sorter.test.ts",

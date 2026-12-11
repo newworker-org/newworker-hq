@@ -7,6 +7,7 @@ import { answerer } from "./answerer.js";
 import { reporterHandler } from "./batch-report.js";
 import { changeApplyHandler } from "./change-apply.js";
 import { checker } from "./checker.js";
+import { debriefer } from "./debriefer.js";
 import { type CloseConfig, readCloseConfig } from "./close-config.js";
 import { duzelticiHandler } from "./duzeltici.js";
 import { type DuzelticiConfig, readDuzelticiConfig } from "./duzeltici-config.js";
@@ -25,7 +26,7 @@ import type { Handler } from "./run.js";
 import { sorterHandler } from "./sorter.js";
 import { readSorterConfig, type SorterConfig } from "./sorter-config.js";
 
-export const HANDLERS: Record<string, Handler> = { reader, checker, answerer };
+export const HANDLERS: Record<string, Handler> = { reader, checker, answerer, debriefer };
 
 /** The handlers that need the data module. "shared" is the list in config/shared-addresses.yaml. */
 export function createHandlers(
