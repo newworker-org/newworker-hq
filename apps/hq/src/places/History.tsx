@@ -304,7 +304,9 @@ export function History({ slug }: { slug: string | null }) {
         />
       </form>
       <span className="num ml-auto text-grey-5" data-count="">
-        {from.toLocaleString("tr")} - {to.toLocaleString("tr")} / {total.toLocaleString("tr")}
+        {reply === undefined || total === 0
+          ? ""
+          : `${from.toLocaleString("tr")} - ${to.toLocaleString("tr")} / ${total.toLocaleString("tr")}`}
       </span>
       <Button
         kind="icon"
