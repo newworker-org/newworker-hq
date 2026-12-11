@@ -4,7 +4,7 @@
 
 import { rulesReply, slug as slugShape } from "@hq/contracts";
 import { type Context, Hono } from "hono";
-import { seesMoney } from "../auth/money-role.js";
+import { moneyOf } from "../auth/face.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import type { Platform } from "../platform/types.js";
@@ -14,14 +14,14 @@ export function rulesRoutes(platform: Platform, data: Data) {
   const api = new Hono<SignedIn>();
   const notLoaded = (c: Context) => c.json({ error: "rules_not_loaded" }, 503);
   const viewOf = (c: Context<SignedIn>) =>
-    c.get("person").role === "customer" || c.req.query("gorunum") === "onlar"
+    c.get("viewer").side === "customer" || c.req.query("gorunum") === "onlar"
       ? ("theirs" as const)
       : ("ours" as const);
 
   api.get("/rules", (c) => {
     const house = platform.houseRules;
     if (!house) return notLoaded(c);
-    const money = seesMoney(c.get("person").role);
+    const money = moneyOf(c);
     return c.json(
       rulesReply.parse(rulesRead(house, { brain: null, view: viewOf(c), pack: null, money })),
     );
@@ -40,7 +40,7 @@ export function rulesRoutes(platform: Platform, data: Data) {
         ? await data.packageNow(brain.id, platform.clock.now(), platform.monthZone)
         : null;
     const pack = now?.package ?? null;
-    const money = seesMoney(c.get("person").role);
+    const money = moneyOf(c);
     return c.json(
       rulesReply.parse(
         rulesRead(house, {
