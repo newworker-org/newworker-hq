@@ -41,7 +41,7 @@ import { STEP_GATE, STEP_LINE, STEPS as UPLOAD_STEPS } from "../upload/steps.js"
 import { webAddress } from "./address.js";
 import { CardRows, type Row } from "./CardRows.js";
 import { type Confirmed, Identity, who } from "./Identity.js";
-import { isOpen, type Round, Rounds, roundStuck } from "./Rounds.js";
+import { isOpen, notEnded, type Round, Rounds, roundStuck } from "./Rounds.js";
 import {
   DEPTH_ORDER,
   DEPTHS,
@@ -1374,14 +1374,20 @@ export function BrainResearch({ brain }: { brain: { slug: string; name: string }
   const rounds = useQuery({
     ...roundsQuery(brain.slug),
     refetchInterval: (q) =>
-      q.state.status !== "error" && q.state.data?.rounds.some(isOpen) ? 10_000 : false,
+      q.state.status !== "error" && q.state.data?.rounds.some(notEnded) ? 10_000 : false,
   }).data?.rounds;
   // Yellow means alive: the sign shows a round that works now. A stuck round gets the risk mark; a
   // round only waiting its turn gets no sign.
   const jobs = useJobs();
   const now = Date.now();
   const stuck = rounds?.some((r) => roundStuck(r, jobs, now)) ?? false;
-  const alive = !stuck && (rounds?.some((r) => r.state === "running") ?? false);
+  // A running round whose job waits for a person (a cap stopped a step) stands still: no live square.
+  const alive =
+    !stuck &&
+    (rounds?.some(
+      (r) => r.state === "running" && jobs?.find((j) => j.id === r.task_id)?.state !== "person",
+    ) ??
+      false);
   return (
     <>
       <button type="button" className={button()} onClick={() => setOpen("ask")}>

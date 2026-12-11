@@ -14,6 +14,8 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
+import { sampleMap } from "../src/map/sample.js";
+import { LIVE_ROOT, type LiveSample, liveSample } from "../src/research/live/samples.js";
 import * as sample from "../src/test/fixtures.js";
 import * as w from "../src/test/fixtures-work.js";
 import { findChromium } from "./bench-chromium.js";
@@ -72,6 +74,100 @@ const emptyMap = {
   total: { claims: 0, ties: 0, holes: 7 },
 };
 
+/** The research round the Map shows as it runs (R2.2), or null for none. */
+let live: LiveSample | null = null;
+/** Whether the round is a new Brain's first (its Map holds only what the round wrote). */
+let newBrain = false;
+/** The live round's job waits for a person with reason cap: a step the cap stopped below 100%, or a role with no money. */
+let halted = false;
+/** The live round's root waits for a person (a gate): it stands still. */
+let rootPerson = false;
+const liveRound = () => ({
+  task_id: LIVE_ROOT,
+  depth: "standard",
+  state: rootPerson
+    ? "person"
+    : live === "queued" || live === "stuck"
+      ? "queued"
+      : live === "cap"
+        ? "waiting"
+        : "running",
+  started_at: new Date(now - 14 * 60_000).toISOString(),
+  questions_asked: 9,
+  questions_answered: 4,
+  pages_read: 23,
+  new_claims: 31,
+  gaps_left: 5,
+  make_deck: false,
+  cost_usd: 1.8,
+});
+
+/**
+ * The Map of a new Brain whose first round runs: only what the round wrote so far, `facts` bilgi over the first
+ * topics of three areas (design review 1 of R2.2, point 2). The other samples draw today's full Map: a second round.
+ */
+function newMap(facts: number) {
+  const codes = sampleMap.sections.slice(0, 3).map((x) => x.code);
+  const kept = sampleMap.things.filter((t) => codes.includes(t.section_code)).slice(0, 9);
+  const things =
+    facts === 0
+      ? []
+      : kept.map((t, i) => ({
+          ...t,
+          claims: Math.floor(facts / kept.length) + (i < facts % kept.length ? 1 : 0),
+        }));
+  const ids = new Set(things.map((t) => t.id));
+  const holes = sampleMap.holes.filter((h) => codes.includes(h.section_code));
+  const ties = sampleMap.ties.filter((t) => ids.has(t.a) && ids.has(t.b));
+  return {
+    ...sampleMap,
+    sections: sampleMap.sections
+      .filter((x) => codes.includes(x.code))
+      .map((x) => ({
+        ...x,
+        claims: things.filter((t) => t.section_code === x.code).reduce((n, t) => n + t.claims, 0),
+        holes: holes.filter((h) => h.section_code === x.code).length,
+      })),
+    things,
+    ties,
+    rest_ties: [],
+    holes,
+    total: { claims: facts, ties: ties.length, holes: holes.length },
+  };
+}
+/** The live states drawn on a new Brain's Map, with how many bilgi it holds by then. */
+const NEW_BRAIN: Partial<Record<LiveSample, number>> = {
+  queued: 0,
+  first: 0,
+  mid: 31,
+  nomoney: 31,
+  cap: 31,
+  stuck: 0,
+};
+
+/** The round's reply, with facts about the sample Map's own topics, so a pressed site lights some of them. */
+function liveReply(kind: LiveSample) {
+  const reply = liveSample(kind, Date.now());
+  const hosts = reply.sites.map((s) => s.host);
+  const topics = (newBrain ? newMap(31) : sampleMap).things.slice(0, 40);
+  reply.events = topics.map((t, i) => ({
+    seq: String(i + 1),
+    at: new Date(now - (40 - i) * 10_000).toISOString(),
+    kind: "fact" as const,
+    claim_id: null,
+    topic_id: t.id,
+    to_topic_id: null,
+    area: t.section_code,
+    question: null,
+    host: hosts[i % Math.max(1, hosts.length)] ?? null,
+    name: null,
+  }));
+  // One company throughout: the walk's Brain is Örnek Lojistik, so its own site leads.
+  return JSON.parse(
+    JSON.stringify(reply).replaceAll("ornekhavayolu.com.tr", "orneklojistik.com.tr"),
+  ) as typeof reply;
+}
+
 /** The answer to one /api call, by its address. */
 function reply(url: URL, method: string): { status: number; body: unknown } {
   const p = url.pathname;
@@ -85,8 +181,44 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
     });
   if (p === `/api/brains/${SLUG}`) return ok({ ...sample.brain, brain: cust });
   if (p.startsWith("/api/live"))
-    return ok({ steps: w.liveSteps(Date.now()), cursor: "1", reset: false });
-  if (p === "/api/jobs") return ok({ jobs: made.jobs });
+    return ok({
+      // While a round runs, the bar's last line is the round's own latest step; while it waits, it has none.
+      steps:
+        live === "queued" || live === "stuck"
+          ? []
+          : w
+              .liveSteps(Date.now())
+              .map((s) =>
+                live === "first"
+                  ? { ...s, target: "orneklojistik.com.tr", claims: 0 }
+                  : live
+                    ? { ...s, target: "ornek-haber.com.tr", claims: 3 }
+                    : s,
+              ),
+      cursor: "1",
+      reset: false,
+    });
+  if (p === "/api/jobs") {
+    const first = made.jobs[0];
+    if (!(halted || rootPerson) || !first) return ok({ jobs: made.jobs });
+    const since = new Date(now - 4 * 60_000).toISOString();
+    const until = new Date(now + 2 * 86_400_000).toISOString();
+    // The round's job, started by someone else: it is no tile on the left strip, so the strip stays as in the others.
+    const round = {
+      ...first,
+      id: LIVE_ROOT,
+      state: "person" as const,
+      started_by: { id: "00000000-0000-4000-8000-0000000000b2", name: "Örnek Başkası" },
+      wait: {
+        step_id: LIVE_ROOT,
+        reason: halted ? ("cap" as const) : ("question" as const),
+        since,
+        until,
+        item_id: halted ? null : w.IDS.fact,
+      },
+    };
+    return ok({ jobs: [...made.jobs, round] });
+  }
   const job = p.match(/^\/api\/jobs\/([^/]+)$/);
   if (job) {
     const line = made.jobs.find((j) => j.id === job[1]);
@@ -118,7 +250,16 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   }
   if (p === `/api/brains/${SLUG}/teams`) return ok(w.brainTeams);
   if (p === `/api/brains/${SLUG}/phase`) return ok(phaseRead);
-  if (p === `/api/brains/${SLUG}/research`) return ok({ rounds: [] });
+  if (p === `/api/brains/${SLUG}/research`) return ok({ rounds: live ? [liveRound()] : [] });
+  if (live && p === `/api/brains/${SLUG}/research/${LIVE_ROOT}/live`) {
+    const r = liveReply(live);
+    // A round standing still reads no site: no task of it runs (round-live.ts).
+    const still = rootPerson || halted;
+    const sites = still
+      ? r.sites.map((x) => (x.state === "reading" ? { ...x, state: "done" as const } : x))
+      : r.sites;
+    return ok({ ...r, sites, round: rootPerson ? { ...r.round, state: "person" } : r.round });
+  }
   if (/^\/api\/brains\/[^/]+\/clash-groups\/[^/]+$/.test(p)) return ok(w.clashGroup(now));
   if (/^\/api\/brains\/[^/]+\/claims\/[^/]+\/acts$/.test(p)) return ok(w.acts);
   if (/^\/api\/brains\/[^/]+\/claims\/[^/]+\/rests$/.test(p)) return ok(w.rests);
@@ -172,6 +313,79 @@ async function toFact(page: Page) {
 }
 
 let base = "";
+/** One picture of the Map while a round runs, in each state plan 1 (R2.2) asks for. */
+const LIVE_STATES: State[] = (
+  [
+    ["queued", "sirada", true],
+    ["first", "ilk-dakika", true],
+    ["mid", "tur-ortasi", true],
+    ["cap80", "sinir-80", false],
+    ["cap", "sinirda", true],
+    ["stuck", "takildi", true],
+    ["nomoney", "parasiz-rol", false],
+    // A step the cap stopped, seen by a role with no money: the round's job says so (GET /api/jobs).
+    ["nomoney", "parasiz-rol-sinirda", true],
+    ["many", "120-site", false],
+    // The round's root waits for a person: it stands still, Durdur stays.
+    ["mid", "sizi-bekliyor", true],
+    // A second round over today's full Map: the one case where a full Map is true while a round runs.
+    ["mid", "ikinci-tur", false],
+  ] as const
+).map(([kind, word, fresh], i) => {
+  const name = `30-canli-tur-${String(i + 1).padStart(2, "0")}-${word}`;
+  return {
+    name,
+    run: async ({ page, shot }: Ctx) => {
+      live = kind;
+      newBrain = fresh;
+      halted = word === "parasiz-rol-sinirda";
+      rootPerson = word === "sizi-bekliyor";
+      // A first round draws on a new Brain's Map: only what the round wrote so far.
+      const swap = (route: import("playwright-core").Route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/javascript",
+          body: `export const sampleMap = ${JSON.stringify(newMap(NEW_BRAIN[kind] ?? 0))};`,
+        });
+      const isSample = (url: URL) => url.pathname === "/src/map/sample.ts";
+      if (fresh) await page.route(isSample, swap);
+      // The live squares blink; still, so each picture shows them lit.
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      try {
+        await page.goto(`${base}/brains/${SLUG}`);
+        await wait(page, 3500);
+        await shot(name);
+        if (word === "tur-ortasi") {
+          // A site pressed: its facts lit on the Map.
+          await page
+            .getByRole("button", { name: /ornek-haber\.com\.tr/ })
+            .first()
+            .click({ timeout: 5000 });
+          await wait(page, 900);
+          await shot(`${name}-site-secili`);
+        }
+        if (kind === "many") {
+          await page
+            .getByRole("button", { name: /site daha$/ })
+            .first()
+            .click({ timeout: 5000 });
+          await wait(page, 600);
+          await shot(`${name}-hepsi`);
+          await page.getByText("İlk 12'yi göster").last().scrollIntoViewIfNeeded();
+          await wait(page, 400);
+          await shot(`${name}-hepsi-sonu`);
+        }
+      } finally {
+        live = null;
+        newBrain = false;
+        halted = false;
+        rootPerson = false;
+        if (fresh) await page.unroute(isSample, swap);
+        await page.emulateMedia({ reducedMotion: null });
+      }
+    },
+  };
+});
 const STATES: State[] = [
   {
     name: "01-bugun",
@@ -391,6 +605,7 @@ const STATES: State[] = [
       await shot("16-yol");
     },
   },
+  ...LIVE_STATES,
 ];
 
 async function openPage(browser: Browser, width: number, height: number) {

@@ -92,6 +92,7 @@ import {
   researchPlanReply,
   researchReply,
   type resortBody,
+  roundLiveReply,
   rulesReply,
   seenReply,
   signOutReply,
@@ -356,6 +357,17 @@ export const api = {
   rounds: async (slug: string) => {
     if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
     return ask(researchReply, `/brains/${slug}/research`);
+  },
+  // R2.1: one round as it runs, its events after the cursor. Asked every 2 s by the Brain's Map page.
+  roundLive: async (slug: string, id: string, after: string | null, stop?: AbortSignal) => {
+    if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
+    const query = after === null ? "" : `?after=${encodeURIComponent(after)}`;
+    return ask(
+      roundLiveReply,
+      `/brains/${slug}/research/${anId(id)}/live${query}`,
+      undefined,
+      stop,
+    );
   },
   // The teams and what each holds now (contract C6). The route comes with the teams task: until it
   // does, the call fails and the bar and the rail leave the numbers out.
