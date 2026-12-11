@@ -10,7 +10,7 @@
 import { Menu as BaseMenu } from "@base-ui/react/menu";
 import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { brainsQuery, meQuery, teamsQuery } from "../api/queries.js";
 import { BUILT } from "../frame/built.js";
@@ -205,10 +205,11 @@ const row =
   "flex h-10 w-full cursor-pointer items-center gap-3 px-2 text-left -outline-offset-2 hover:bg-grey-2";
 
 /**
- * A verb picked at the HQ level, waiting for the Brain's page that handles it. Starters runs it once
- * the page has given the verb its handler, then forgets it.
+ * A verb picked at the HQ level, and the Brain it was picked for, waiting for that Brain's page to give
+ * the verb its handler. Starters runs it then; leaving that Brain first forgets it, so it never fires
+ * later on another page.
  */
-let pendingVerb: string | null = null;
+let pendingVerb: { verb: string; slug: string } | null = null;
 
 /** The Brains a starter at the HQ level can go into: those not closed, in the list's order. */
 function useOpenBrains() {
@@ -229,20 +230,29 @@ export function Starters({ wide }: { wide: boolean }) {
   const canAdd = useHandled("add");
   const canSend = useHandled("send-agent");
   const brains = useOpenBrains();
+  const here = useRouterState({
+    select: (state) => /^\/brains\/([^/]+)/.exec(state.location.pathname)?.[1] ?? null,
+  });
   useEffect(() => {
-    const verb = pendingVerb;
+    const pending = pendingVerb;
+    if (pending === null) return;
+    if (here !== null && decodeURIComponent(here) !== pending.slug) {
+      pendingVerb = null;
+      return;
+    }
+    const { verb } = pending;
     if ((verb === "add" && canAdd) || (verb === "send-agent" && canSend)) {
       pendingVerb = null;
       keyboard.run(verb);
     }
-  }, [canAdd, canSend, keyboard]);
+  }, [canAdd, canSend, keyboard, here]);
   const ask = () => {
     if (panel.state.open && panel.state.current?.kind === "conversation") {
       document.querySelector<HTMLElement>("[data-ask-field]")?.focus();
     } else panel.open("conversation", { text: "" });
   };
   const into = (verb: string, slug: string) => {
-    pendingVerb = verb;
+    pendingVerb = { verb, slug };
     void navigate({ to: "/brains/$slug", params: { slug } });
   };
   const starters = [
@@ -318,13 +328,16 @@ export function Starters({ wide }: { wide: boolean }) {
                       {s.id === "add" ? "Hangi Beyne eklensin?" : "Hangi Beyinde iş verilsin?"}
                     </p>
                     <div className="max-h-[288px] overflow-y-auto">
-                      {brains.map((b) => (
-                        <BaseMenu.Item
-                          key={b.slug}
-                          onClick={() => into(s.id, b.slug)}
-                          render={<MenuRow>{b.name}</MenuRow>}
-                        />
-                      ))}
+                      {/* İş ver lives on a company Brain's page; Ekle on any open one. */}
+                      {brains
+                        .filter((b) => s.id === "add" || b.kind === "company")
+                        .map((b) => (
+                          <BaseMenu.Item
+                            key={b.slug}
+                            onClick={() => into(s.id, b.slug)}
+                            render={<MenuRow>{b.name}</MenuRow>}
+                          />
+                        ))}
                     </div>
                   </BaseMenu.Popup>
                 </BaseMenu.Positioner>

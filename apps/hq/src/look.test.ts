@@ -409,7 +409,7 @@ describe("the source", () => {
       // The job page (A2.3): the square of a step that runs now (alive) or waits for the person (needs you).
       "places/Job.tsx:278",
       "shell/FrameRail.tsx:163",
-      "shell/FrameRail.tsx:417",
+      "shell/FrameRail.tsx:430",
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",

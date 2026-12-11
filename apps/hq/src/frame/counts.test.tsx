@@ -78,7 +78,7 @@ describe("what the count readout is made of", () => {
     expect(line()).toBeUndefined();
   });
 
-  it("a failed queue read leaves the bar whole: no bekliyor, no error text", async () => {
+  it("a failed queue read leaves nothing in the bar: no bekliyor, no error text", async () => {
     open(OWN, { ...signedIn, "GET /api/queue?state=open": [500, { error: "x" }] });
     await headingIs("Örnek Şirket");
     await waitFor(() => expect(head()).toMatch(/bilgi/));
