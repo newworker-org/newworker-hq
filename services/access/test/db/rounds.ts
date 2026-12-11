@@ -1444,7 +1444,7 @@ export function roundTests() {
           );
           for (const f of fetchers) {
             const html = site(f.url);
-            const key = `ornek/list/${f.record_id}`;
+            const key = `brains/${brain}/raw/${f.record_id.replace(/-/g, "")}`;
             if (html !== null) kept.set(key, new TextEncoder().encode(html));
             await owner("update record set state = $2, storage_key = $3 where id = $1", [
               f.record_id,

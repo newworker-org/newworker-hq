@@ -971,7 +971,13 @@ async function runTakenInner(
           const files = deps.web?.files;
           const page = await track(data.roundPage(brainId(), recordId));
           if (page === null || page.state === "received") return page === null ? null : undefined;
-          if (page.storageKey === null || files?.read === undefined) return null;
+          // Only a raw copy of this Brain's own (brains/<id>/raw/...) is read back, whatever the column says.
+          if (
+            page.storageKey === null ||
+            files?.read === undefined ||
+            !page.storageKey.startsWith(`brains/${brainId()}/raw/`)
+          )
+            return null;
           const bytes = await track(files.read(page.storageKey, maxBytes));
           return bytes === null ? null : decodePage(bytes);
         },

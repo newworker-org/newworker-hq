@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   claimedOf,
   filterLinksOf,
+  listedAs,
   listPagesOf,
   type PageRead,
   pageLinksOf,
@@ -115,5 +116,75 @@ describe("the list reader, on a fixture list of 200 rows with repeating pages", 
       .map((t) => `<li>${t}</li>`)
       .join("")}</ul>`;
     expect(rowsOf(parseHtml(html), SITE)).toHaveLength(3);
+  });
+});
+
+describe("the list reader on hostile and odd pages", () => {
+  it("parses a page of 2 MB of open tags with no end in time in proportion to its length, and never throws", () => {
+    const started = Date.now();
+    parseHtml("<a ".repeat(700_000));
+    parseHtml(`${"<div>".repeat(400_000)}x`);
+    parseHtml(`<p>${"<b>".repeat(200_000)}${"</i>".repeat(200_000)}`);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(rowsOf(parseHtml(`${"<div>".repeat(300_000)}x`), SITE)).toEqual([]);
+  });
+
+  it("an address that is not UTF-8 or has a bare % is read as written, never thrown on", () => {
+    const home = parseHtml(
+      `<a href="/100%-yerli">Yerli</a><a href="/%FDstanbul-ofisler">İstanbul ofisler</a>`,
+    );
+    expect(listPagesOf(home, SITE, 3)).toEqual([`${SITE}/%FDstanbul-ofisler`]);
+    expect(listedAs(`${SITE}/%FDprojeler`)).toMatchObject({ typeKey: "proje" });
+  });
+
+  it("names a row by its words, never by a link's 'Detay', and counts rows by the name they are kept by", () => {
+    const html = `<div class="r">${["Örnek Kadıköy", "Örnek Moda", "Örnek Kadıköy"]
+      .map(
+        (n, i) =>
+          `<div class="c"><strong>${n}</strong> İstanbul ${i}<a href="/o/${i}">Detay</a></div>`,
+      )
+      .join("")}</div>`;
+    const walk = walkList(`${SITE}/ofisler`, new Map([[`${SITE}/ofisler`, html]]), 5);
+    expect(walk.rows.map((r) => r.name)).toEqual(["Örnek Kadıköy", "Örnek Moda"]);
+  });
+
+  it("'Toplam 35.000 m²' claims no rows; '214 ofis' does", () => {
+    expect(claimedOf(parseHtml("<p>Toplam 35.000 m² alan</p>"))).toBeNull();
+    expect(claimedOf(parseHtml("<p>Toplam 35.000 m² alanda 214 ofis</p>"))).toBe(214);
+  });
+
+  it("a link to page 1 is the list again, not a repeat; a list with no number then walks no filter", () => {
+    const list = `<form method="get"><select name="il"><option value="ankara">Ankara</option></select></form>${[
+      "A",
+      "B",
+      "C",
+    ]
+      .map((x) => `<div class="o"><h3>Örnek ${x}</h3></div>`)
+      .join("")}<a href="/ofisler?page=1">1</a>`;
+    const pages = new Map<string, PageRead>([
+      [`${SITE}/ofisler`, list],
+      [`${SITE}/ofisler?page=1`, list],
+    ]);
+    const walk = walkList(`${SITE}/ofisler`, pages, 5);
+    expect(walk.repeats).toBe(false);
+    expect(walk.needed).toEqual([]);
+    expect(walk.rows).toHaveLength(3);
+  });
+
+  it("people words are whole words: 'Ekipman' and 'Danışmanlık hizmetleri' lists are read, 'Ekibimiz' is not", () => {
+    const rows = ["A", "B", "C"].map((x) => `<div class="o"><h3>Örnek ${x}</h3></div>`).join("");
+    const at = `${SITE}/l`;
+    expect(
+      walkList(at, new Map([[at, `<h1>Ekipman bayilerimiz</h1>${rows}`]]), 5).rows,
+    ).toHaveLength(3);
+    expect(
+      walkList(at, new Map([[at, `<h1>Danışmanlık ofislerimiz</h1>${rows}`]]), 5).rows,
+    ).toHaveLength(3);
+    expect(walkList(at, new Map([[at, `<h1>Ekibimiz</h1>${rows}`]]), 5).rows).toEqual([]);
+  });
+
+  it("reads a page's links against the address it was reached at (a redirect to /tr/)", () => {
+    const home = `<a href="ofislerimiz">Ofislerimiz</a>`;
+    expect(listPagesOf(parseHtml(home), `${SITE}/tr/`, 2)).toEqual([`${SITE}/tr/ofislerimiz`]);
   });
 });

@@ -34,9 +34,16 @@ export type RoundTools = {
    */
   questions(): Promise<(RoundQuestion & { text: string })[]>;
   /** Titles and states of records of this Brain by id: the queries run and the pages queued. */
-  records(
-    ids: string[],
-  ): Promise<{ id: string; title: string; state: string; origin: string; url: string | null }[]>;
+  records(ids: string[]): Promise<
+    {
+      id: string;
+      title: string;
+      state: string;
+      origin: string;
+      url: string | null;
+      final_url: string | null;
+    }[]
+  >;
   /** Task R1.1: writes a list page's rows as listed things (migration 0049); how many were new. */
   keepListed(listRecordId: string, rows: ListedRow[]): Promise<number>;
   /** The text of each of these questions, as the Brain keeps it. */

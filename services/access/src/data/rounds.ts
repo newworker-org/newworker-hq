@@ -482,11 +482,20 @@ export async function roundRecords(
   tx: Tx,
   brainId: string,
   ids: string[],
-): Promise<{ id: string; title: string; state: string; origin: string; url: string | null }[]> {
+): Promise<
+  {
+    id: string;
+    title: string;
+    state: string;
+    origin: string;
+    url: string | null;
+    final_url: string | null;
+  }[]
+> {
   if (ids.length === 0) return [];
   return inBrain(tx, brainId, () =>
     tx.query(
-      `select id::text, title, state, origin, url from record
+      `select id::text, title, state, origin, url, meta ->> 'final_url' as final_url from record
         where brain_id = $1 and id = any($2::uuid[])`,
       [brainId, ids],
     ),

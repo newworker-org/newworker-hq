@@ -25,7 +25,7 @@ describe("config/research.yaml", () => {
       stopAtPercent: 85,
       searchesAtOnce: 4,
       noteMaxChars: 4000,
-      lists: { on: true, lists: 2, pages: 40, waves: 5, pageBytes: 2048 * 1024 },
+      lists: { on: true, lists: 2, pages: 40, waves: 5, pageBytes: 1024 * 1024 },
     });
   });
   it("refuses a key it does not know, at the top and in a depth, and a value out of range", () => {

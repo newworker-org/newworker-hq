@@ -12,8 +12,9 @@ set local hq.all_brains = 'on';
 --                       when the thing is written and never changed or cleared after.
 --   thing_listed_once   one listed thing per name and list page in a Brain, so a take that runs twice writes nothing twice.
 --
--- A share link never reads the column (its column grant of 0002 does not name it). A listed thing is drawn and counted
--- apart from checked facts by the reads that show it; none of the fact rules change: a listed thing has no claim.
+-- A share link never reads the column (its column grant of 0002 does not name it). A listed thing has no claim, so no
+-- count of facts or of checked facts ever includes it; the reads that draw things (the Map) are to show it apart, which
+-- the screen tasks do (not this migration). None of the fact rules change.
 
 alter table thing add column listed_from uuid;
 alter table thing add constraint thing_listed_same_brain foreign key (brain_id, listed_from) references record (brain_id, id);
