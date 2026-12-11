@@ -208,6 +208,7 @@ import {
   switchOffPerson,
 } from "./people.js";
 import { movePhase, phaseView, systemTick, tickItem } from "./phases.js";
+import { researchPlanRead } from "./plan.js";
 import { setHoldLevel3 } from "./privacy.js";
 import {
   clashGroup,
@@ -799,6 +800,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     roundOf: (taskId: string) => work(pool, (tx) => roundOf(tx, taskId)),
     /** The round's money, spent plus held, over the root and every task below it. */
     roundSpend: (rootId: string) => work(pool, (tx) => roundSpend(tx, rootId)),
+    /** R3.2: the plan line's caps and questions, for a Brain or for a company not made yet. */
+    researchPlan: (slug: string | null, input: Parameters<typeof researchPlanRead>[2]) =>
+      work(pool, (tx) => researchPlanRead(tx, slug, input)),
     roundCandidates: (brainId: string, input: Parameters<typeof roundCandidates>[2]) =>
       work(pool, (tx) => roundCandidates(tx, brainId, input)),
     roundOwnGaps: (brainId: string, rootId: string, input: Parameters<typeof roundOwnGaps>[3]) =>

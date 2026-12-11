@@ -23,6 +23,10 @@ export const signedIn: Replies = {
   "GET /api/brains": [200, { brains: sample.brains }],
   "GET /api/brains/ornek-danismanlik": [200, sample.brain],
   "GET /api/brains/ornek-sirket": [200, { ...sample.brain, brain: sample.own }],
+  // R3.2: the plan line's read, for a new company and for the sample Brains.
+  "GET /api/research/plan": [200, sample.researchPlan],
+  "GET /api/research/plan?brain=ornek-danismanlik": [200, sample.researchPlan],
+  "GET /api/research/plan?brain=ornek-sigorta": [200, sample.researchPlan],
 };
 
 /** Our own Brain's Map: a Brain like any other since the two levels (designs/work-area.md part 11a). */

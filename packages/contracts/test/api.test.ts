@@ -350,12 +350,18 @@ describe("the v1 calls (migrations 0016 to 0018)", () => {
       researchInput.safeParse({ depth: "standard", note_record_id: null, make_deck: false })
         .success,
     ).toBe(true);
-    // ids only in a task's input (rule 8): the note's words never travel in it
+    // ids only in a task's input (rule 8): the note's words never travel in it; `only` holds question keys (R3.2)
     expect(Object.keys(researchInput.shape).sort()).toEqual([
       "depth",
       "make_deck",
       "note_record_id",
+      "only",
     ]);
+    expect(researchBody.safeParse({ depth: "light", only: ["I1", "gap-0a1b2c3d"] }).success).toBe(
+      true,
+    );
+    expect(researchBody.safeParse({ depth: "light", only: [] }).success).toBe(false);
+    expect(researchBody.safeParse({ depth: "light", only: ["Şirket kim?"] }).success).toBe(false);
   });
 
   it("a message that would start a task asks first", () => {

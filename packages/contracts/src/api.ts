@@ -116,6 +116,8 @@ export const API_ERROR_CODES = [
   "held",
   // "Bu mu?" (task R3.1, 0051): the door is not built here; another Brain has this domain.
   "identity_down",
+  // R3.2: GET /api/research/plan when config/research.yaml is not given to this service.
+  "research_down",
   "domain_taken",
 ] as const;
 export const apiError = z.object({
@@ -846,14 +848,19 @@ export const replaceReply = z.object({ claim: claimRef.extend({ replaces: id }) 
 // C5. A research round.
 export const RESEARCH_DEPTHS = ["light", "standard", "deep"] as const;
 export const researchDepth = z.enum(RESEARCH_DEPTHS);
-/** Questions in a round, by depth. The cap in dollars is the budget row run:<depth>. */
-export const RESEARCH_QUESTIONS = { light: 6, standard: 14, deep: 24 } as const;
+/**
+ * A question a round may ask, by its key: a question's code ("B3"), or "gap-" and eight hex signs for a gap the Brain
+ * left open (task R3.2). How many a depth asks is in config/research.yaml, read through GET /api/research/plan.
+ */
+export const questionKey = z.string().regex(/^([A-Z][0-9]{1,3}|gap-[0-9a-f]{8})$/);
 export const researchBody = z
   .object({
     depth: researchDepth,
     note: z.string().trim().min(1).max(20000).optional(),
     card: z.record(z.string(), z.string().nullable()).optional(),
     make_deck: z.boolean().optional(),
+    // R3.2: the questions the person left ticked on the plan line. Given, the round asks only these.
+    only: z.array(questionKey).min(1).max(100).optional(),
   })
   .refine((b) => !b.make_deck || b.depth !== "light", {
     message: "a deck needs the standard or the deep round",
@@ -863,7 +870,37 @@ export const researchInput = z.object({
   depth: researchDepth,
   note_record_id: id.nullable(),
   make_deck: z.boolean(),
+  /** R3.2: the ticked questions, when the person unticked any. */
+  only: z.array(questionKey).max(100).optional(),
 });
+/**
+ * R3.2, GET /api/research/plan?brain=<slug>: what each depth asks and may spend (config/research.yaml and the budget
+ * rows run:<depth>, a cap that covers the whole round, its checks included), and the questions a round would take,
+ * in its order: a Brain's own, or for a new company those of its kind. The screen draws the plan line from it.
+ */
+export const researchPlanDepth = z.object({
+  questions: count,
+  passes: z.number().int().positive(),
+  cap_usd: z.number().nonnegative(),
+});
+export const researchPlanReply = z.object({
+  depths: z.object({
+    light: researchPlanDepth,
+    standard: researchPlanDepth,
+    deep: researchPlanDepth,
+  }),
+  questions: z
+    .array(
+      z.object({
+        key: questionKey,
+        area: z.string(),
+        area_name: z.string(),
+        text: z.string(),
+      }),
+    )
+    .max(100),
+});
+export type ResearchPlanReply = z.infer<typeof researchPlanReply>;
 export const taskStarted = z.object({ task_id: id });
 /** Contract PR 4 (C13, W5C): POST research answers 202 and says whether a round of the Brain was already open. */
 export const researchStarted = taskStarted.extend({ already_open: z.boolean().optional() });

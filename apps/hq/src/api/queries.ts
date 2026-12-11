@@ -2,6 +2,7 @@
 
 import type { CardReply } from "@hq/contracts";
 import {
+  infiniteQueryOptions,
   MutationCache,
   QueryCache,
   QueryClient,
@@ -18,6 +19,12 @@ export const meQuery = queryOptions({ queryKey: ["me"], queryFn: api.me });
 export const brainsQuery = queryOptions({ queryKey: ["brains"], queryFn: api.brains });
 /** The month's money for the top bar. Live asks it again when it sees a new step. */
 export const monthQuery = queryOptions({ queryKey: ["month"], queryFn: api.month });
+/** R3.2: the plan line's read, for a Brain or for a company not made yet (null). */
+export const researchPlanQuery = (slug: string | null) =>
+  queryOptions({
+    queryKey: ["research-plan", slug],
+    queryFn: () => api.researchPlan(slug),
+  });
 /** The teams and what each holds now (C6). Absent until the route is built: readers leave the numbers out. */
 export const teamsQuery = queryOptions({ queryKey: ["teams"], queryFn: api.teams });
 /** The left strip's jobs (GET /api/jobs), asked again every 15 s while the page is open. */
@@ -51,7 +58,32 @@ export const brainQueuesQuery = (slug: string) =>
   });
 /** A Brain's own teams and their open jobs (GET /api/brains/:slug/teams, CA1). */
 export const brainTeamsQuery = (slug: string) =>
-  queryOptions({ queryKey: ["brains", slug, "teams"], queryFn: () => api.brainTeams(slug) });
+  queryOptions({
+    queryKey: ["brains", slug, "teams"],
+    queryFn: () => api.brainTeams(slug),
+    // What waits for the person moves while Ekipler is open: asked again like the jobs.
+    refetchInterval: 15_000,
+  });
+/**
+ * One team's jobs in one Brain (contract list 6, A2-R2), a page at a time, newest first. Under ["jobs"], so a
+ * decision or a start that refreshes the jobs refreshes these too.
+ */
+export const teamJobsQuery = (slug: string, key: string) =>
+  infiniteQueryOptions({
+    queryKey: ["jobs", "team", slug, key],
+    queryFn: ({ pageParam }) => api.teamJobs(slug, key, pageParam ?? undefined),
+    initialPageParam: null as { before: string; before_id: string } | null,
+    getNextPageParam: (last) =>
+      last.next && last.next_id ? { before: last.next, before_id: last.next_id } : null,
+    refetchInterval: 15_000,
+  });
+/** A step's agent card (contract list 6, A2-R3). A card changes rarely: asked once a page. */
+export const workerCardQuery = (worker: string) =>
+  queryOptions({
+    queryKey: ["workers", worker, "card"],
+    queryFn: () => api.workerCard(worker),
+    staleTime: 5 * 60_000,
+  });
 export const brainQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug], queryFn: () => api.brain(slug) });
 

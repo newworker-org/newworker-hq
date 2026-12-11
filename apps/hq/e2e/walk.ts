@@ -1,0 +1,382 @@
+// The walk: the work area's states, the same ones the approved preview draws
+// (preview/hq-work-area-3, its tools/shot3.js), pictured on a local Vite server. A founder is signed
+// in and every /api call is answered here from the samples (src/test/fixtures.ts and
+// src/test/fixtures-work.ts): the walk reads no real data. It checks nothing; it makes pictures to set
+// beside the preview's.
+//
+//   pnpm --filter @hq/app e2e:walk --shots <dir>             every state at 1536 × 864 and 2570 × 1300
+//   pnpm --filter @hq/app e2e:walk --shots <dir> --only map  only the states whose name holds "map"
+//
+// A state that could not be reached is said on the console ("missed …") and the walk goes on.
+// Chromium: as bench.ts finds it.
+
+import { mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { type Browser, chromium, type Page } from "playwright-core";
+import { createServer } from "vite";
+import * as sample from "../src/test/fixtures.js";
+import * as w from "../src/test/fixtures-work.js";
+import { findChromium } from "./bench-chromium.js";
+
+const here = import.meta.dirname;
+const SLUG = w.WORK_BRAIN.slug;
+const now = Date.now();
+const made = w.work(now);
+const cust = { ...(sample.brains[4] as (typeof sample.brains)[number]), phase: "P2" };
+
+const phaseRead = {
+  phase: "P2",
+  items: [
+    { id: "p0-dis-beyin", auto: true, exam: false, tick: null },
+    {
+      id: "p0-gorusme",
+      auto: false,
+      exam: false,
+      tick: {
+        by: { id: sample.me.person.id, name: "Örnek Kişi" },
+        at: "2026-12-05T10:00:00.000Z",
+        source: null,
+      },
+    },
+  ],
+  moves: [],
+};
+
+/** The answer to one /api call, by its address. */
+function reply(url: URL, method: string): { status: number; body: unknown } {
+  const p = url.pathname;
+  const q = url.searchParams;
+  const ok = (body: unknown) => ({ status: 200, body });
+  if (p === "/api/me") return ok(sample.me);
+  if (p === "/api/month") return ok(sample.month);
+  if (p === "/api/brains")
+    return ok({ brains: [...sample.brains.slice(0, 4), cust, ...sample.brains.slice(5)] });
+  if (p === `/api/brains/${SLUG}`) return ok({ ...sample.brain, brain: cust });
+  if (p.startsWith("/api/live"))
+    return ok({ steps: w.liveSteps(Date.now()), cursor: "1", reset: false });
+  if (p === "/api/jobs") return ok({ jobs: made.jobs });
+  const job = p.match(/^\/api\/jobs\/([^/]+)$/);
+  if (job) {
+    const line = made.jobs.find((j) => j.id === job[1]);
+    if (line) return ok({ job: { ...line, steps: [], more: false, notes: [] } });
+  }
+  if (p === "/api/teams") return ok(w.teams);
+  if (p === "/api/queues")
+    return ok({
+      queues: [
+        {
+          worker: "reader",
+          queued: 0,
+          queued_since: null,
+          money: 7,
+          money_since: new Date(now - 15 * 60_000).toISOString(),
+          person: 0,
+          person_since: null,
+        },
+      ],
+      stuck: 1,
+    });
+  if (p === "/api/queue") {
+    const kind = q.get("kind");
+    const brain = q.get("brain");
+    const items = made.queue.filter(
+      (l) => (!kind || l.kind === kind) && (!brain || l.brain?.slug === brain),
+    );
+    return ok({ items, next: null, total: items.length, next_id: null });
+  }
+  if (p === `/api/brains/${SLUG}/teams`) return ok(w.brainTeams);
+  if (p === `/api/brains/${SLUG}/phase`) return ok(phaseRead);
+  if (p === `/api/brains/${SLUG}/research`) return ok({ rounds: [] });
+  if (/^\/api\/brains\/[^/]+\/clash-groups\/[^/]+$/.test(p)) return ok(w.clashGroup(now));
+  if (/^\/api\/brains\/[^/]+\/claims\/[^/]+\/acts$/.test(p)) return ok(w.acts);
+  if (/^\/api\/brains\/[^/]+\/claims\/[^/]+\/rests$/.test(p)) return ok(w.rests);
+  const sheet = p.match(/^\/api\/brains\/[^/]+\/(things|claims|records)\/([^/]+)$/);
+  if (sheet && method === "GET") {
+    const [, kind, id] = sheet as unknown as [string, string, string];
+    if (kind === "things") return ok({ ...w.thing, thing: { ...w.thing.thing, id } });
+    if (kind === "claims") return ok(w.facts[id] ?? w.facts[w.IDS.fact]);
+    return ok(w.records[id] ?? w.records[w.IDS.fileNew]);
+  }
+  return { status: 404, body: { error: { code: "not_found", message: "Walk: no such sample." } } };
+}
+
+type Ctx = { page: Page; shot: (name: string) => Promise<void> };
+type State = { name: string; run: (c: Ctx) => Promise<void> };
+
+const wait = (page: Page, ms: number) => page.waitForTimeout(ms);
+const press = (page: Page, name: string | RegExp, role: "button" | "tab" | "link" = "button") =>
+  page
+    .getByRole(role, { name, exact: typeof name === "string" })
+    .first()
+    .click({ timeout: 5000 });
+const esc = async (page: Page) => {
+  await page.keyboard.press("Escape");
+  await wait(page, 400);
+};
+/** Into the Brain's Map, then a topic picked from the groups and its quick card. */
+async function toThing(page: Page) {
+  await page.goto(`${base}/brains/${SLUG}`);
+  await wait(page, 3500);
+  await page
+    .getByRole("list", { name: "Gruplar" })
+    .getByRole("button")
+    .first()
+    .click({ timeout: 5000 });
+  await wait(page, 800);
+  await page
+    .getByRole("list", { name: "Gruplar" })
+    .getByText("Örnek Kimya")
+    .first()
+    .click({ timeout: 5000 });
+  // A topic picked a moment ago still settles: wait before the next press.
+  await wait(page, 2200);
+}
+async function toFact(page: Page) {
+  await toThing(page);
+  await press(page, "Ayrıntı");
+  await wait(page, 2000);
+  await page.getByText("Sözleşme 31.03.2027'de yenilenecek").first().click({ timeout: 5000 });
+  await wait(page, 2200);
+}
+
+let base = "";
+const STATES: State[] = [
+  {
+    name: "01-bugun",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/today`);
+      await wait(page, 2500);
+      await shot("01-bugun");
+    },
+  },
+  {
+    name: "02-rail-isler-sabit",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/today`);
+      await wait(page, 2000);
+      await page.getByRole("region", { name: "Hızlı erişim" }).hover();
+      await wait(page, 900);
+      await shot("02-rail-isler-sabit");
+    },
+  },
+  {
+    name: "03-beyinler",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains`);
+      await wait(page, 2500);
+      await shot("03-beyinler");
+    },
+  },
+  {
+    name: "04-map",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}`);
+      await wait(page, 3500);
+      await shot("04-map");
+    },
+  },
+  {
+    name: "05-map-turn",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}`);
+      await wait(page, 3500);
+      await shot("05-map-turn-a");
+      await wait(page, 1000);
+      await shot("05-map-turn-b");
+      // A drag turns it by hand; a double press levels it again.
+      const box = await page.locator("canvas").first().boundingBox();
+      if (box) {
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 220, y + 60, { steps: 12 });
+        await page.mouse.up();
+        await wait(page, 500);
+        await shot("05-map-turn-c-drag");
+        await page.mouse.dblclick(x, y);
+        await wait(page, 1200);
+        await shot("05-map-turn-d-level");
+      }
+    },
+  },
+  {
+    name: "06-map-quick",
+    run: async ({ page, shot }) => {
+      await toThing(page);
+      await shot("06-map-quick");
+    },
+  },
+  {
+    name: "07-thing",
+    run: async ({ page, shot }) => {
+      await toThing(page);
+      await press(page, "Ayrıntı");
+      await wait(page, 2000);
+      await shot("07-thing");
+    },
+  },
+  {
+    name: "08-fact-clash",
+    run: async ({ page, shot }) => {
+      await toFact(page);
+      await shot("08-fact-clash");
+    },
+  },
+  {
+    name: "09-fact-foot",
+    run: async ({ page, shot }) => {
+      await toFact(page);
+      await page
+        .getByText("Geçmişi", { exact: true })
+        .first()
+        .scrollIntoViewIfNeeded({ timeout: 5000 });
+      await wait(page, 500);
+      await shot("09-fact-foot");
+    },
+  },
+  {
+    name: "10-clash-window",
+    run: async ({ page, shot }) => {
+      await toFact(page);
+      await press(page, "Çelişkiyi çöz");
+      await wait(page, 1500);
+      await shot("10-clash-window");
+    },
+  },
+  {
+    name: "11-source-window",
+    run: async ({ page, shot }) => {
+      await toFact(page);
+      await page.getByText("Örnek sözleşme 2026.pdf").first().click({ timeout: 5000 });
+      await wait(page, 1500);
+      await shot("11-source-window");
+    },
+  },
+  {
+    name: "12-flow-ekle",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}`);
+      await wait(page, 3000);
+      await press(page, "Ekle");
+      await wait(page, 900);
+      await shot("12-flow-ekle");
+    },
+  },
+  {
+    name: "13-flow-isver",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}`);
+      await wait(page, 3000);
+      await page.locator('[data-starter="send-agent"]').click({ timeout: 5000 });
+      await wait(page, 900);
+      await shot("13-flow-isver");
+    },
+  },
+  {
+    name: "14-flow-yeni-beyin",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains`);
+      await wait(page, 2500);
+      await press(page, "Yeni Beyin");
+      await wait(page, 900);
+      await shot("14-flow-yeni-beyin");
+    },
+  },
+  {
+    name: "15-company-card",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}`);
+      await wait(page, 3000);
+      await page.getByText("Şirket kartı").first().click({ timeout: 5000 });
+      await wait(page, 900);
+      await shot("15-company-card");
+    },
+  },
+  {
+    name: "16-yol",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}`);
+      await wait(page, 3000);
+      await page.getByText("Açıldı").first().click({ timeout: 5000 });
+      await wait(page, 900);
+      await shot("16-yol");
+    },
+  },
+];
+
+async function openPage(browser: Browser, width: number, height: number) {
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+  // tsx names the functions it compiles with a helper the page does not have.
+  await page.addInitScript("globalThis.__name = (f) => f;");
+  // The pinned Brain, as the bar's "Sabitle" keeps it.
+  await page.addInitScript(
+    `localStorage.setItem("hq.pins", ${JSON.stringify(JSON.stringify(w.pins))});`,
+  );
+  // Only the API: a module such as /src/api/queries.ts also has "api" in its address.
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const { status, body } = reply(new URL(route.request().url()), route.request().method());
+      await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    },
+  );
+  page.on("pageerror", (e) => console.log(`page error: ${e.message}`));
+  return page;
+}
+
+async function run() {
+  const at = process.argv.indexOf("--shots");
+  const shots = resolve(at > 0 ? (process.argv[at + 1] ?? "shots") : "shots");
+  const onlyAt = process.argv.indexOf("--only");
+  const only = onlyAt > 0 ? process.argv[onlyAt + 1] : undefined;
+  const executablePath = findChromium();
+  if (!executablePath) {
+    console.log("walk: skipped, no Chromium (set HQ_E2E_CHROMIUM to a Chromium or Chrome binary)");
+    process.exit(3);
+  }
+  mkdirSync(shots, { recursive: true });
+  const server = await createServer({
+    root: resolve(here, ".."),
+    logLevel: "error",
+    server: { port: 5196, strictPort: false },
+  });
+  await server.listen();
+  base = (server.resolvedUrls?.local[0] ?? "http://localhost:5196/").replace(/\/$/, "");
+  const browser = await chromium.launch({
+    executablePath,
+    headless: true,
+    args: ["--no-sandbox", "--headless"],
+  });
+  let count = 0;
+  const missed: string[] = [];
+  try {
+    for (const [width, height] of [
+      [1536, 864],
+      [2570, 1300],
+    ] as const) {
+      const page = await openPage(browser, width, height);
+      const shot = async (name: string) => {
+        await page.screenshot({ path: join(shots, `${width}-${name}.png`) });
+        count++;
+      };
+      for (const state of STATES) {
+        if (only && !state.name.includes(only)) continue;
+        try {
+          await state.run({ page, shot });
+        } catch (e) {
+          missed.push(`${width} ${state.name}: ${String((e as Error).message).split("\n")[0]}`);
+        }
+        await esc(page);
+      }
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+  for (const m of missed) console.log(`missed ${m}`);
+  console.log(`walk: ${count} pictures in ${shots}`);
+}
+
+await run();

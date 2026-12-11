@@ -30,6 +30,7 @@ import {
 import { readSerperKey, type WebSearchConfig } from "./search/config-text.js";
 import { readSettings, SettingsError } from "./settings.js";
 import type { Team } from "./teams.js";
+import type { ResearchConfig } from "./work/research-config-text.js";
 
 export type WorkerEnv = {
   HYPERDRIVE?: HyperdriveBinding;
@@ -85,6 +86,7 @@ async function start(
   monthZone?: string,
   stuckMinutes?: number,
   identity?: WorkerIdentity,
+  research?: ResearchConfig,
 ): Promise<Started> {
   let settings: ReturnType<typeof readSettings>;
   try {
@@ -120,6 +122,7 @@ async function start(
     ...(teams ? { teams } : {}),
     ...(monthZone ? { monthZone } : {}),
     ...(stuckMinutes ? { stuckMinutes } : {}),
+    ...(research ? { research } : {}),
     wake,
   });
   if (identity) {
@@ -188,6 +191,8 @@ export function accessWorker(
     stuckMinutes?: number;
     /** config/identity.yaml and config/web-search.yaml, read by src/worker.ts as text ("Bu mu?"). */
     identity?: WorkerIdentity;
+    /** config/research.yaml, read by src/worker.ts as text (the plan line, R3.2). */
+    research?: ResearchConfig;
   } = {},
 ) {
   const log = options.log ?? ((line: string) => console.log(line));
@@ -206,6 +211,7 @@ export function accessWorker(
       options.monthZone,
       options.stuckMinutes,
       options.identity,
+      options.research,
     );
     try {
       return await starting;
