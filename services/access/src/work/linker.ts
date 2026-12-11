@@ -128,7 +128,7 @@ const plus = (counts: Record<string, number>, why: string) => {
   counts[why] = (counts[why] ?? 0) + 1;
 };
 
-type Kept = { link: Link; a: string; b: string; key: string; label: string; passage: PassageRow };
+type Kept = { link: Link; a: string; b: string; word: string; passage: PassageRow };
 
 export function linkerHandler(config: LinksConfig): Handler {
   return async (task: LoopTask, card: LoopCard, tools: Tools): Promise<HandlerResult> => {
@@ -181,9 +181,8 @@ export function linkerHandler(config: LinksConfig): Handler {
     let waitFor: CallFailure | null = null;
     let lasting: CallFailure | null = null;
     // A link written before for this source (an earlier run of the step) is not written again.
-    const pairs = new Set(
-      (await brain.reading.linksOf(recordId)).map((l) => `${l.about_id}|${l.relation}|${l.to_id}`),
-    );
+    const linkedBefore = await brain.reading.linksOf(recordId);
+    const pairs = new Set(linkedBefore.map((l) => `${l.about_id}|${l.relation}|${l.to_id}`));
     const refuse = async (target: string, why: string, what: string) => {
       plus(refused, why);
       await tools.step({
@@ -275,21 +274,12 @@ export function linkerHandler(config: LinksConfig): Handler {
             await refuse(target, "code_only_word", link.rel);
             continue;
           }
-          let key = keyOfWord(word, list);
-          if (key === null) {
-            key = await brain.reading.teach(word, task.worker);
-            if (!labels.has(key)) {
-              labels.set(key, key);
-              list.push({ key, label: key, words: [word], code_only: false, own: true });
-              taught += 1;
-            }
-          }
+          // A word on no list is taught only once the link's ends pass (below): a refused link teaches nothing.
           passing.push({
             link,
             a: endName(link.a, own),
             b: endName(link.b, own),
-            key,
-            label: labels.get(key) ?? key,
+            word,
             passage,
           });
         }
@@ -338,7 +328,17 @@ export function linkerHandler(config: LinksConfig): Handler {
             await refuse(target, "same_thing", `${p.a} | ${p.b}`);
             continue;
           }
-          const pair = `${aboutId}|${p.key}|${toId}`;
+          let key = keyOfWord(p.word, list);
+          if (key === null) {
+            key = await brain.reading.teach(p.word, task.worker);
+            if (!labels.has(key)) {
+              labels.set(key, key);
+              list.push({ key, label: key, words: [p.word], code_only: false, own: true });
+              taught += 1;
+            }
+          }
+          const label = labels.get(key) ?? key;
+          const pair = `${aboutId}|${key}|${toId}`;
           if (pairs.has(pair)) {
             plus(refused, "already");
             continue;
@@ -347,14 +347,14 @@ export function linkerHandler(config: LinksConfig): Handler {
           claims.push({
             kind: "relation",
             section: areaOf(p.passage.id),
-            short: cutWord(`${p.a} ${p.label} ${p.b}`, 48),
-            body: `${p.a} ${p.label} ${p.b}.`,
+            short: cutWord(`${p.a} ${label} ${p.b}`, 48),
+            body: `${p.a} ${label} ${p.b}.`,
             recordId,
             passageId: p.passage.id,
             quote: p.link.quote,
             aboutId,
             toId,
-            relation: p.key,
+            relation: key,
           });
         }
         let kept = 0;
@@ -378,9 +378,13 @@ export function linkerHandler(config: LinksConfig): Handler {
       .map(([w, n]) => `${w} ${n}`)
       .join(", ");
     const handover = `${task.dryRun ? "Dry run: " : ""}links written ${written}, words taught ${taught}, pieces read ${read} of ${pieces.length}${skipped ? `, pieces skipped: ${skipped}` : ""}${why ? `; refused: ${why}` : ""}`;
-    // The links are drafts: the Checker checks them as it checks facts.
+    // The links are drafts: the Checker checks them as it checks facts. A run that came back later raises nothing
+    // (run.ts), so the run that ends also raises for the links an earlier run of this task wrote (as the Reader's
+    // keptBefore).
     const raise: HandlerResult["raise"] =
-      written > 0 ? [{ event: "claims.drafted", input: { record_id: recordId } }] : [];
+      written > 0 || linkedBefore.length > 0
+        ? [{ event: "claims.drafted", input: { record_id: recordId } }]
+        : [];
     if (read >= pieces.length) return { handover, raise };
     if (waitFor)
       return { handover, raise, later: { seconds: 60, wait: "model_down", failure: waitFor } };

@@ -1500,9 +1500,10 @@ export function readerTests() {
               b: "Örnek Bulut 7",
               quote: "Örnek Ayşe Bulut, Örnek Bulut 7 sistemini kullanır.",
             },
+            // An end with no kind is refused, so its word on no list is never taught.
             {
               a: "Örnek Depo 3",
-              rel: "uses",
+              rel: "leans on",
               b: "Örnek Bulut 7",
               quote: "Örnek Depo 3, Örnek Bulut 7 sistemini kullanır.",
             },
