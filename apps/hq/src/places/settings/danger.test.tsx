@@ -485,6 +485,40 @@ describe("Kalıcı sil", () => {
     ]);
   });
 
+  it("the news of the wait goes once the wait is stopped", async () => {
+    const news = "Beyin silinmeyi bekliyor. Bekleme bitene kadar her kurucu durdurabilir.";
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      replies("archived", "founder", {
+        [`GET /api/brains/${SLUG}/danger`]: [
+          200,
+          { acts: [eraseAct], second_founder: false, waiting: [] },
+        ],
+        [`POST /api/brains/${SLUG}/danger`]: [
+          200,
+          {
+            request: { ...request("done"), action: "erase" },
+            brain: { ...brainOf("to_be_deleted"), delete_after: "2026-12-25" },
+          },
+        ],
+        [`POST /api/brains/${SLUG}/delete-wait/cancel`]: [
+          200,
+          { request: { ...request("cancelled"), action: "erase" }, brain: brainOf("archived") },
+        ],
+      }),
+    );
+    const level = await openDestroy(user);
+    await user.click(within(level).getByRole("button", { name: "Aç" }));
+    const head = await within(level).findByRole("heading", { name: "Kalıcı sil" });
+    const block = head.parentElement as HTMLElement;
+    await user.type(within(block).getByRole("textbox"), brainName());
+    await user.click(within(block).getByRole("button", { name: "Kalıcı sil" }));
+    const zone = screen.getByRole("region", { name: "Tehlike bölgesi" });
+    expect(await within(zone).findByText(news)).toBeTruthy();
+    await user.click(within(zone).getByRole("button", { name: "Silmeyi durdur" }));
+    await waitFor(() => expect(within(zone).queryByText(news)).toBeNull());
+  });
+
   it("an engineer sees the wait, not the stop", async () => {
     open(`/brains/${SLUG}/settings`, {
       ...replies("to_be_deleted", "engineer"),

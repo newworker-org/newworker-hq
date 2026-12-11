@@ -363,7 +363,7 @@ as its why. An ask that only waits needs no copy store; its confirm does.
 
 **Kalıcı sil (`erase`, plan 6, S4.3).** Only from an archived Brain. After its copy the Brain moves to `to_be_deleted`
 with `delete_after` = today + the house's wait (`config/danger.yaml`: customer 14, sector 14, prospect 14 with an
-uploaded file and 1 without, target 1), and the log line is `to_be_deleted`. `DangerAct.wait_days` gives that number
+file that did not come from the web and 1 without, target 1; the day counts from Istanbul's date), and the log line is `to_be_deleted`. `DangerAct.wait_days` gives that number
 for the screen (null for other acts, and when the service read no house rules). The erase itself is the hand job of S5.3.
 
 ## Phase 5: contract PR 2 (migrations 0019 to 0023)

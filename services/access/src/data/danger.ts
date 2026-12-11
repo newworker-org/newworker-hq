@@ -55,7 +55,7 @@ export type DangerRun = {
 /**
  * Kalıcı sil (plan 6, task S4.3): from an archived Brain only. The Brain moves to to_be_deleted with its erase day,
  * delete_after, the house's wait from today (config/danger.yaml): a customer's or a sector Brain 14 days, a prospect's
- * 14 with an uploaded file and 1 without, a target's 1. The erase itself is the hand job of S5.3, not here. Any founder
+ * 14 with a file that did not come from the web (an upload, a share link, an import, typed text) and 1 without, a target's 1. The erase itself is the hand job of S5.3, not here. Any founder
  * may stop the wait (cancelDeleteWait): the Brain goes back to archived, as it was.
  */
 export async function eraseWait(
@@ -66,7 +66,7 @@ export async function eraseWait(
   if (waits === null) return null;
   const rows = await tx.query<{ state: string; files: boolean }>(
     `select b.state,
-            exists (select 1 from record r where r.brain_id = b.id and r.origin = 'upload') as files
+            exists (select 1 from record r where r.brain_id = b.id and r.origin not in ('crawl', 'lookup')) as files
        from brain b where b.id = $1`,
     [brainId],
   );
@@ -94,7 +94,11 @@ const ERASE: DangerRun = {
     const days = await eraseWait(tx, ctx.brainId, ctx.waits);
     if (days === null) throw new Error("No wait days for this Brain: it is not deleted.");
     await tx.query(
-      "update brain set life = 'to_be_deleted', delete_after = current_date + $2::int where id = $1",
+      // The day is counted from Istanbul's date, the later of the two: the 0041 trigger refuses a day before
+      // tomorrow in either, and from 00:00 to 03:00 in Istanbul the UTC date is still yesterday's.
+      `update brain set life = 'to_be_deleted',
+              delete_after = greatest(current_date, (now() at time zone 'Europe/Istanbul')::date) + $2::int
+        where id = $1`,
       [ctx.brainId, days],
     );
     return undefined;
@@ -366,6 +370,8 @@ export async function askDanger(
   if (brain.kind === "own") return "own";
   if (!act.from.includes(brain.life)) return "life";
   if (!sameName(input.typedName, brain.name)) return "wrong_name";
+  // An act that waits needs the house's wait days: refused before any copy is made.
+  if (act.wait && (input.waits ?? null) === null) return "not_built";
   if (!needsSecond(brain)) {
     const open = await work(pool, (tx) => inBrain(tx, brain.id, () => waitingOf(tx, brain.id)));
     if (open.length > 0) return "waiting";
@@ -421,6 +427,7 @@ export async function confirmDanger(
   if (row.asked_by === input.personId) return "own_request";
   const act = DANGER_RUNS[row.action];
   if (!act) return "not_built";
+  if (act.wait && (input.waits ?? null) === null) return "not_built";
   if (brain.kind === "own") return "own";
   if (!act.from.includes(brain.life)) return "life";
   return runNow(pool, copies, brain, {

@@ -415,6 +415,9 @@ function WaitingCard({
   );
 }
 
+/** The news of Kalıcı sil. It stays only while the Brain waits: once the wait is stopped it is no longer true. */
+const WAIT_NEWS = "Beyin silinmeyi bekliyor. Bekleme bitene kadar her kurucu durdurabilir.";
+
 /** Yok et: the acts that are built, and the requests waiting. Founders only. */
 export function DestroyLevel({ brain }: { brain: BrainCard }) {
   const queries = useQueryClient();
@@ -428,7 +431,7 @@ export function DestroyLevel({ brain }: { brain: BrainCard }) {
     const word = ACT_WORD[request.action];
     setNews(
       request.state === "done" && request.action === "erase"
-        ? "Beyin silinmeyi bekliyor. Bekleme bitene kadar her kurucu durdurabilir."
+        ? WAIT_NEWS
         : request.state === "done"
           ? `${word} yapıldı. Yedeği Kopyala'da.`
           : request.state === "waiting"
@@ -469,7 +472,7 @@ export function DestroyLevel({ brain }: { brain: BrainCard }) {
             onDone={done}
           />
         ))}
-      {news && (
+      {news && !(news === WAIT_NEWS && brain.life !== "to_be_deleted") && (
         <p aria-live="polite" className="text-grey-6">
           {news}
         </p>

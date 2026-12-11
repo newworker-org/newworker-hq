@@ -48,7 +48,11 @@ afterAll(async () => {
 });
 
 /** A Brain in the given state and life, with one record: an uploaded file, or a crawled web page. */
-async function brain(state: string, life: string, origin: "upload" | "crawl" = "upload") {
+async function brain(
+  state: string,
+  life: string,
+  origin: "upload" | "crawl" | "share_link" = "upload",
+) {
   const slug = unique("ornek-silinecek");
   const name = `Örnek Silinecek ${slug.slice(-4)}`;
   const id = (
@@ -72,7 +76,9 @@ async function brain(state: string, life: string, origin: "upload" | "crawl" = "
 const lifeOf = async (id: string) =>
   (
     await asOwner<{ life: string; days: number | null }>(
-      "select life, delete_after - current_date as days from brain where id = $1::uuid",
+      `select life,
+              delete_after - greatest(current_date, (now() at time zone 'Europe/Istanbul')::date) as days
+         from brain where id = $1::uuid`,
       [id],
       true,
     )
@@ -169,6 +175,32 @@ describe("Kalıcı sil", () => {
       ["to_be_deleted", aId, bId],
       ["cancel_delete", aId, null],
     ]);
+  });
+
+  it("a file sent through a share link is not a public fact; a target and a sector wait their own days", async () => {
+    const sent = await brain("prospect", "archived", "share_link");
+    expect((await eraseAct(a, sent.slug))?.wait_days).toBe(WAIT.prospect_with_files);
+    for (const [state, days] of [
+      ["target", WAIT.target],
+      ["sector", WAIT.sector],
+    ] as const) {
+      const x = await brain(state, "archived", "crawl");
+      expect((await erase(a, x.slug, x.name)).status).toBe(200);
+      expect(await lifeOf(x.id)).toEqual({ life: "to_be_deleted", days });
+    }
+  });
+
+  it("without the house's wait days it is refused before any copy is made", async () => {
+    const bare = harness(devSettings(emails.a), { copies: store });
+    try {
+      const p = await brain("prospect", "archived");
+      const got = await erase(bare, p.slug, p.name);
+      expect(got.status).toBeGreaterThanOrEqual(400);
+      expect(await lifeOf(p.id)).toEqual({ life: "archived", days: null });
+      expect(await actsOf(p.id)).toEqual([]);
+    } finally {
+      await bare.end();
+    }
   });
 
   it("our own Brain is never marked, and only a founder stops a wait", async () => {
