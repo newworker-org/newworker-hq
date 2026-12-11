@@ -32,6 +32,7 @@ import { readSerperKey, type WebSearchConfig } from "./search/config-text.js";
 import { readSettings, SettingsError } from "./settings.js";
 import type { Team } from "./teams.js";
 import type { ResearchConfig } from "./work/research-config-text.js";
+import type { ThingsConfig } from "./work/things-config-text.js";
 
 export type WorkerEnv = {
   HYPERDRIVE?: HyperdriveBinding;
@@ -89,6 +90,7 @@ async function start(
   identity?: WorkerIdentity,
   research?: ResearchConfig,
   houseRules?: HouseRules,
+  things?: ThingsConfig,
 ): Promise<Started> {
   let settings: ReturnType<typeof readSettings>;
   try {
@@ -136,6 +138,7 @@ async function start(
     };
   }
   if (houseRules) platform.houseRules = houseRules;
+  if (things) platform.things = things;
   const data = createData(platform.db);
   try {
     const login = await data.checkLogin();
@@ -198,6 +201,8 @@ export function accessWorker(
     research?: ResearchConfig;
     /** Kurallar's house values, read by src/worker.ts as text. */
     houseRules?: HouseRules;
+    /** config/things.yaml, read by src/worker.ts as text (which things get a ball, T8-4). */
+    things?: ThingsConfig;
   } = {},
 ) {
   const log = options.log ?? ((line: string) => console.log(line));
@@ -218,6 +223,7 @@ export function accessWorker(
       options.identity,
       options.research,
       options.houseRules,
+      options.things,
     );
     try {
       return await starting;

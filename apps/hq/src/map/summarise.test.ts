@@ -5,7 +5,7 @@ import { cpuMs } from "../test/cpu.js";
 import { bigBrain } from "./bigbrain.js";
 import { MAX_DOTS, place } from "./place.js";
 import { sampleMap } from "./sample.js";
-import { HUBS_PER_AREA, summarise } from "./summarise.js";
+import { candidatesOf, HUBS_PER_AREA, restWord, summarise } from "./summarise.js";
 import type { MapReply } from "./types.js";
 
 describe("summarise", () => {
@@ -117,6 +117,8 @@ describe("summarise", () => {
     expect(balls).toHaveLength(2);
     expect(balls.find((t) => t.section_code === s1.code)).toMatchObject({
       id: `rest:${s1.code}`,
+      // T8-4 (page 8): the server's rest is mostly candidates, so the ball says "aday".
+      name: "+7 aday",
       section_code: s1.code,
       claims: 21,
       rest: 7,
@@ -137,5 +139,28 @@ describe("summarise", () => {
     const map = bigBrain(2, 120);
     expect("rest_ties" in map).toBe(false);
     expect(summarise(map).things.length).toBe(2 * (HUBS_PER_AREA + 1));
+  });
+});
+
+describe("candidatesOf (T8-4)", () => {
+  it("counts what the read counts but does not list; 0 when it sends no count per area", () => {
+    const listed = sampleMap.things.length;
+    const withCounts = {
+      ...sampleMap,
+      sections: sampleMap.sections.map((s, i) => ({
+        ...s,
+        things: (i === 0 ? listed : 0) + (i === 1 ? 12 : 0),
+        rest: { things: i === 1 ? 12 : 0, claims: 0 },
+      })),
+    } as MapReply;
+    expect(candidatesOf(withCounts)).toBe(12);
+    expect(candidatesOf(sampleMap)).toBe(0);
+  });
+});
+
+describe("restWord (T8-4)", () => {
+  it("says aday for the server's rest and konu for the client's own cut", () => {
+    expect(restWord("+7 aday")).toBe("aday");
+    expect(restWord(`+${250 - HUBS_PER_AREA} konu`)).toBe("konu");
   });
 });

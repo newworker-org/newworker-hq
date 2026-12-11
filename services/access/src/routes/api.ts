@@ -626,7 +626,11 @@ export function apiRoutes(
     const slug = slugOf(c);
     const query = mapQuery.safeParse(c.req.query());
     if (!query.success) return c.json({ error: "bad_request" }, 400);
-    const map = slug === null ? null : await data.brainMap(slug, query.data.per_area, hideOf(c));
+    // Only subgroups get a ball (config/things.yaml, page 8 part 3). No file loaded: every thing, as before T8-4.
+    const map =
+      slug === null
+        ? null
+        : await data.brainMap(slug, query.data.per_area, hideOf(c), platform.things?.subgroupAt);
     if (map === null) return notFound(c);
     return c.json(mapReply.parse(map));
   });
