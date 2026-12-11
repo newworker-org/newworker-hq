@@ -1,0 +1,238 @@
+// Ayarlar inside a Brain (task S1.1): Kimlik from the Brain's card, Alanlar from GET sections, the changed
+// sections first with "Değişti", a change by PATCH and "Geri al" by reset. fetch answers with invented replies.
+
+import { type BrainCard, type BrainSectionLine, brainSectionsReply } from "@hq/contracts";
+import { screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import * as sample from "../test/fixtures.js";
+import { headingIs, open, type Replies, signedIn } from "../test/open.js";
+import { colourChoice, inOrder } from "./Settings.js";
+
+const KIND: [string, string, BrainSectionLine["color"], boolean][] = [
+  ["I", "Kimlik", "data-2", false],
+  ["B", "Pazar", "data-3", false],
+  ["D", "Operasyon", "data-1", false],
+  ["N", "Ağ", "data-5", false],
+  ["P", "İnsanlar", "data-4", false],
+  ["Y", "Para ve kurallar", "data-6", false],
+  ["H", "Sorunlar", "grey-4", true],
+  ["F", "Uygunluk", "grey-5", true],
+];
+
+const line = (
+  i: number,
+  own: Partial<{ name: string; color: BrainSectionLine["color"]; definition: string }> = {},
+): BrainSectionLine => {
+  const [code, name, color, us_only] = KIND[i] as (typeof KIND)[number];
+  const definition = `Örnek tanım ${code}.`;
+  return {
+    code,
+    pos: i + 1,
+    us_only,
+    name: own.name ?? name,
+    color: own.color ?? color,
+    definition: own.definition ?? definition,
+    default: { name, color, definition },
+    own: {
+      name: own.name !== undefined,
+      color: own.color !== undefined,
+      definition: own.definition !== undefined,
+    },
+  };
+};
+
+const plain = brainSectionsReply.parse({
+  sections_version: 1,
+  sections: KIND.map((_, i) => line(i)),
+});
+const threeChanged = brainSectionsReply.parse({
+  sections_version: 2,
+  sections: KIND.map((_, i) =>
+    i === 2
+      ? line(i, { name: "Örnek Operasyon" })
+      : i === 4
+        ? line(i, { color: "data-1" })
+        : i === 5
+          ? line(i, { definition: "Örnek şirketin parası." })
+          : line(i),
+  ),
+});
+
+const SLUG = "ornek-danismanlik";
+const customer = {
+  ...(sample.brains[2] as BrainCard),
+  state: "customer",
+  phase: "P4",
+} as BrainCard;
+const replies = (sections = plain, more: Replies = {}): Replies => ({
+  ...signedIn,
+  [`GET /api/brains/${SLUG}`]: [200, { ...sample.brain, brain: customer }],
+  [`GET /api/brains/${SLUG}/sections`]: [200, sections],
+  ...more,
+});
+
+const rows = () =>
+  Array.from(document.querySelectorAll<HTMLElement>("[data-part='row'] > button")).map(
+    (b) => b.textContent ?? "",
+  );
+
+describe("Ayarlar", () => {
+  it("is a tab of the Brain, and a Brain with nothing changed shows Kimlik and eight plain sections", async () => {
+    open(`/brains/${SLUG}/settings`, replies());
+    await headingIs("Ayarlar");
+    expect(await screen.findByRole("link", { name: "Ayarlar" })).toBeTruthy();
+    const kimlik = screen.getByRole("region", { name: "Kimlik" });
+    expect(within(kimlik).getByText("Müşteri")).toBeTruthy();
+    expect(within(kimlik).getByText("Sınanıyor")).toBeTruthy();
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    expect(rows()[0]).toContain("Kimlik");
+    expect(rows().some((r) => r.includes("Değişti"))).toBe(false);
+    expect(screen.queryByText(/alan değişti/)).toBeNull();
+    // Not drawn before their reads: Ekipler, Erişim, Paket ve para, Tehlike bölgesi.
+    for (const name of ["Ekipler", "Erişim", "Paket ve para", "Tehlike bölgesi"])
+      expect(screen.queryByRole("region", { name })).toBeNull();
+  });
+
+  it("puts the changed sections first, each marked, and counts them", async () => {
+    open(`/brains/${SLUG}/settings`, replies(threeChanged));
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    const first = rows().slice(0, 3);
+    expect(first[0]).toMatch(/^DÖrnek Operasyon/);
+    expect(first[1]).toMatch(/^Pİnsanlar/);
+    expect(first[2]).toMatch(/^YPara ve kurallar/);
+    // The definition stands on the row, after the name.
+    expect(first[2]).toContain("Örnek şirketin parası.");
+    expect(rows().filter((r) => r.endsWith("Değişti"))).toHaveLength(3);
+    expect(screen.getByText("3 alan değişti")).toBeTruthy();
+  });
+
+  it("a rename is one PATCH with the name only; Geri al takes the section back to its kind's", async () => {
+    const renamed = line(0, { name: "Örnek Kimlik" });
+    const { user, calls } = open(
+      `/brains/${SLUG}/settings`,
+      replies(plain, {
+        [`PATCH /api/brains/${SLUG}/sections/I`]: [200, { sections_version: 1, section: renamed }],
+        [`POST /api/brains/${SLUG}/sections/I/reset`]: [
+          200,
+          { sections_version: 1, section: line(0) },
+        ],
+      }),
+    );
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    await user.click(screen.getByRole("button", { name: /^IKimlik/ }));
+    const name = screen.getByRole("textbox", { name: "Ad" });
+    await user.clear(name);
+    await user.type(name, "Örnek Kimlik");
+    await user.click(screen.getByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(rows()[0]).toContain("Örnek Kimlik"));
+    const patches = calls.filter((c) => c.call.startsWith("PATCH"));
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.body).toEqual({ name: "Örnek Kimlik" });
+    expect(rows()[0]).toContain("Değişti");
+    await user.click(screen.getByRole("button", { name: "Geri al: Kimlik" }));
+    await waitFor(() => expect(rows()[0]).not.toContain("Değişti"));
+    expect(rows()[0]).toContain("Kimlik");
+  });
+
+  it("a refused change says what to do, and the typed value stays", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      replies(plain, {
+        [`PATCH /api/brains/${SLUG}/sections/I`]: [409, { error: "brain_archived" }],
+      }),
+    );
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    await user.click(screen.getByRole("button", { name: /^IKimlik/ }));
+    const name = screen.getByRole("textbox", { name: "Ad" });
+    await user.type(name, " 2");
+    await user.click(screen.getByRole("button", { name: "Kaydet" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("arşivden çıkarın");
+    expect((name as HTMLInputElement).value).toBe("Kimlik 2");
+  });
+
+  it("an archived Brain says why nothing can be changed, and draws no field", async () => {
+    const { user } = open(`/brains/${SLUG}/settings`, {
+      ...replies(),
+      [`GET /api/brains/${SLUG}`]: [
+        200,
+        { ...sample.brain, brain: { ...customer, life: "archived" } },
+      ],
+    });
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    expect(screen.getByText(/Bu Beyin kapalı/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^BPazar/ }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("a saved row stays where it is while the page is open; Geri al gives the focus back to the row", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      replies(plain, {
+        [`PATCH /api/brains/${SLUG}/sections/N`]: [
+          200,
+          { sections_version: 1, section: line(3, { name: "Örnek Ağ" }) },
+        ],
+        [`POST /api/brains/${SLUG}/sections/N/reset`]: [
+          200,
+          { sections_version: 1, section: line(3) },
+        ],
+      }),
+    );
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    await user.click(screen.getByRole("button", { name: /^NAğ/ }));
+    const name = screen.getByRole("textbox", { name: "Ad" });
+    await user.clear(name);
+    await user.type(name, "Örnek Ağ{Enter}");
+    await waitFor(() => expect(rows()[3]).toContain("Örnek Ağ"));
+    await user.click(screen.getByRole("button", { name: "Geri al: Ağ" }));
+    await waitFor(() => expect(rows()[3]).not.toContain("Değişti"));
+    expect(document.activeElement?.textContent).toContain("Ağ");
+  });
+
+  it("a section that is ours only keeps its grey: no colour to pick", async () => {
+    const { user } = open(`/brains/${SLUG}/settings`, replies());
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    await user.click(screen.getByRole("button", { name: /^HSorunlar/ }));
+    expect(screen.getByText("Yalnız bizde, gri kalır")).toBeTruthy();
+  });
+
+  it("a guest reads the definitions and changes nothing", async () => {
+    const { user } = open(`/brains/${SLUG}/settings`, {
+      ...replies(),
+      "GET /api/me": [200, { ...sample.me, person: { ...sample.me.person, role: "guest" } }],
+    });
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    await user.click(screen.getByRole("button", { name: /^BPazar/ }));
+    expect(screen.getAllByText("Örnek tanım B.")).toHaveLength(2);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Kaydet" })).toBeNull();
+  });
+
+  it("our own Brain is newworker in Kimlik, as in the bar", async () => {
+    open("/brains/ornek-sirket/settings", {
+      ...replies(),
+      "GET /api/brains/ornek-sirket/sections": [200, plain],
+    });
+    const kimlik = await screen.findByRole("region", { name: "Kimlik" });
+    expect(within(kimlik).getByText("newworker")).toBeTruthy();
+    expect(within(kimlik).queryByText("Örnek Şirket")).toBeNull();
+  });
+
+  it("the colour picker names the sections that already have a colour", () => {
+    const others = plain.sections.filter((s) => s.code !== "I");
+    expect(colourChoice("data-1", others)).toBe("Mavi · Operasyon kullanıyor");
+    expect(colourChoice("data-2", others)).toBe("Turuncu");
+  });
+
+  it("keeps the order on a large set: changed first, then by position", () => {
+    const many = Array.from({ length: 1000 }, (_, i) => ({
+      ...line(i % 8),
+      code: `X${i}`,
+      pos: 1000 - i,
+      own: { name: i % 100 === 0, color: false, definition: false },
+    }));
+    const out = inOrder(many);
+    expect(out.slice(0, 10).every((s) => s.own.name)).toBe(true);
+    expect(out[10]?.pos).toBe(1);
+  });
+});
