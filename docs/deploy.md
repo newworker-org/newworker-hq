@@ -650,9 +650,12 @@ the repository is public, so the run's log is too.
 2. Pick the branch `main`. Tick "things count". Tick "status only" too, or the run also deploys.
 3. Open the run and read the step "Our Brain's things count (read only, numbers only)".
 
-The names on the merge list are read on a machine of ours, never in a public log:
-`pnpm engine:things newworker --report <file.md>` with `ACCESS_DATABASE_URL` set to the hq_access login.
-Merging is a separate step, by hand, after the owner's yes.
+To read the names and say yes or no, tick "merge cards" on a normal deploy run (not with "status
+only"). Each pair on the merge list becomes an "Aynı mı?" card in Bekleyen, behind the HQ's
+sign-in: at most 20 open at a time, biggest groups first, and never the same pair twice. Nothing is
+merged until someone says yes on a card. A merge can be undone exactly, but the HQ has no button
+for that yet, so say yes only when sure. The log shows only how many
+cards were made. Tick it again after you have answered the cards to get the next ones.
 
 ## See what the worker loop is doing
 

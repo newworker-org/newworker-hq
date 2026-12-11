@@ -28,6 +28,10 @@
 //               our own Brain's count of things and the size of its merge list, numbers only (pnpm engine:things
 //               newworker --numbers), signed in as hq_access. Read only: it merges nothing and prints no name, because
 //               the repository and so its run logs are public
+//   things-cards
+//               our own Brain's merge list as "Aynı mı?" cards in Bekleyen (pnpm engine:things newworker --suggest),
+//               signed in as hq_access: at most 20 open, never a card twice, numbers only in the log. It merges
+//               nothing: a person's yes on a card does
 //
 // DEPLOY_TARGET=staging (set by .github/workflows/deploy-staging.yml) points the cloudflare and
 // front steps at the staging copy: the Hyperdrive configs hq-staging and hq-guest-staging, the
@@ -180,9 +184,12 @@ async function main(step: string | undefined, file: string | undefined): Promise
     case "things-count":
       // Only --numbers: read only, and no name in a public log. Merging needs a person's yes, never this step.
       return engineThings(asAccess(), [OUR_BRAIN, "--numbers"], say);
+    case "things-cards":
+      // Only --suggest: cards a person answers, never a merge. Numbers only in the log.
+      return engineThings(asAccess(), [OUR_BRAIN, "--suggest"], say);
     default:
       console.error(
-        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|record-secrets <file>|work-secrets <file>|front|model-try|things-count",
+        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|record-secrets <file>|work-secrets <file>|front|model-try|things-count|things-cards",
       );
       return 2;
   }

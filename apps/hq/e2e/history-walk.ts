@@ -59,8 +59,11 @@ function line(n: number): HistoryEntry {
         kind: "decision",
         act: "approve",
         person: kisi,
-        target: "Örnek tedarikçi adı birleşsin mi?",
+        // T8-5c: "Aynı" on an "Aynı mı?" card, a merge that Geri al takes back.
+        target: "Bu iki şirket aynı şirket mi?",
         source: "queue_item",
+        source_id: id(7200 + n),
+        detail: { item_kind: "match", state: "done" },
       };
     case 2:
       return {
@@ -137,6 +140,8 @@ function line(n: number): HistoryEntry {
 
 type View = "empty" | "one" | "many" | "error";
 let view: View = "many";
+/** T8-5c: once Geri al on the merge was pressed, the log carries its undo line and the merge reads refused. */
+let mergeUndone = false;
 
 function reply(url: URL): { status: number; body: unknown } {
   const p = url.pathname;
@@ -198,6 +203,18 @@ function reply(url: URL): { status: number; body: unknown } {
       },
     });
   }
+  if (/^\/api\/brains\/[^/]+\/merges\/[^/]+\/undo$/.test(p)) {
+    mergeUndone = true;
+    return ok({ undone: true, match_id: id(0xe3) });
+  }
+  if (/^\/api\/brains\/[^/]+\/merges\/[^/]+$/.test(p))
+    return ok({
+      match_id: id(0xe3),
+      state: mergeUndone ? "refused" : "merged",
+      a: { id: id(0xe5), name: "Örnek Lojistik A.Ş.", source: "Örnek sözleşme 3.pdf" },
+      b: { id: id(0xe6), name: "Örnek Lojistik", source: "Örnek fatura 8.xlsx" },
+      undoable: !mergeUndone,
+    });
   const set = p.match(/^\/api\/brains\/[^/]+\/changes\/([^/]+)$/);
   if (set) {
     return ok({
@@ -252,7 +269,15 @@ function reply(url: URL): { status: number; body: unknown } {
     );
     // In a Brain, only its own lines, and its own count (about a third of the HQ's).
     const inBrain = p.match(/^\/api\/brains\/([^/]+)\/history$/)?.[1];
-    const entries = (view === "one" ? [line(6)] : all)
+    // T8-5c: Geri al on the merge writes its own line, newest of all.
+    const undoLine: HistoryEntry = {
+      ...line(9), // the first merge in Örnek Şirket's log, the one the walk opens
+      id: id(0xe7),
+      at: new Date().toISOString(),
+      kind: "undo",
+      act: "merge",
+    };
+    const entries = (view === "one" ? [line(6)] : mergeUndone ? [undoLine, ...all] : all)
       .filter((e) => !kinds || kinds.includes(e.kind))
       .filter((e) => !inBrain || e.brain?.slug === inBrain)
       .slice(0, 50);
@@ -338,6 +363,15 @@ async function run() {
       await page.getByText("Düzeltme uygulandı").first().click();
       await wait(page, 700);
       await shot("11-fix-opened");
+      // T8-5c: a merge made with "Aynı", opened, then Geri al pressed.
+      await go("many", "/brains/ornek-sirket/live");
+      await page.getByText("Aynı sayıldı: Bu iki şirket aynı şirket mi?").first().click();
+      await wait(page, 700);
+      await shot("12-merge-opened");
+      await page.getByRole("button", { name: "Geri al" }).first().click();
+      await wait(page, 1500);
+      await shot("13-merge-undone");
+      mergeUndone = false;
       await go("many", "/live?sayfa=2");
       await shot("06-page-2");
       await go("many", "/live?ne=setting,decision&ara=Örnek");
