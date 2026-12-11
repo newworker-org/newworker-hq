@@ -525,3 +525,43 @@ export function workSecrets(env: NodeJS.ProcessEnv): Record<string, string> {
   }
   return secrets;
 }
+
+/**
+ * The secrets of the Worker hq-access itself (the deploy's "Deploy the Worker" step), each only when GitHub
+ * gives a real value: HQ_SERPER_KEY, and the mail sender's MAIL_API_KEY and MAIL_FROM (task C2.1). A name left
+ * out stays as it is in Cloudflare (wrangler keeps secrets that are not in the file), never written as "".
+ * The mail pair goes together: one without the other stops the deploy. A key with a space or a sign that is
+ * not plain ASCII stops it too. Messages name the setting and never its value.
+ */
+export function workerSecrets(env: NodeJS.ProcessEnv): Record<string, string> {
+  const secrets: Record<string, string> = {};
+  const plain = (name: string) => {
+    const value = env[name]?.trim() ?? "";
+    if (value === "") return "";
+    if (!/^[\x21-\x7e]+$/.test(value)) {
+      throw new DeployError(
+        `${name} has a space or a character that is not plain ASCII. Paste the key again.`,
+      );
+    }
+    return value;
+  };
+  const serper = plain("HQ_SERPER_KEY");
+  if (serper !== "") secrets.HQ_SERPER_KEY = serper;
+  const key = plain("MAIL_API_KEY");
+  // The sending address may hold spaces ("newworker <davet@ornek.example>"), but no line break.
+  const from = env.MAIL_FROM?.trim() ?? "";
+  if (/[\r\n]/.test(from)) {
+    throw new DeployError("MAIL_FROM holds a line break. Paste the address again.");
+  }
+  if (key !== "" && from === "") {
+    throw new DeployError("MAIL_API_KEY is set but MAIL_FROM is not. Set both, or neither.");
+  }
+  if (key === "" && from !== "") {
+    throw new DeployError("MAIL_FROM is set but MAIL_API_KEY is not. Set both, or neither.");
+  }
+  if (key !== "") {
+    secrets.MAIL_API_KEY = key;
+    secrets.MAIL_FROM = from;
+  }
+  return secrets;
+}

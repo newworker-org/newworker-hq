@@ -6,6 +6,7 @@
 
 import type { JWTVerifyGetKey } from "jose";
 import type { IdentityConfig } from "../identity/config.js";
+import type { Mail } from "../mail/types.js";
 import type { HouseRules } from "../rules/house.js";
 import type { WebSearchConfig } from "../search/config-text.js";
 import type { Settings } from "../settings.js";
@@ -187,6 +188,11 @@ export interface Platform {
    * src/never-load-list.ts, which a test pins to the file.
    */
   neverLoad: readonly (readonly string[])[];
+  /**
+   * The mail sender (src/mail/, task C2.1): the real one when MAIL_API_KEY and MAIL_FROM are set, else one that
+   * holds every mail and logs only "mail held: ...". Plain text; never the content of a Brain. Missing only in a test.
+   */
+  mail?: Mail;
   /** One line for the service's log. Never a token, a cookie or a password. */
   log: (line: string) => void;
   /**
