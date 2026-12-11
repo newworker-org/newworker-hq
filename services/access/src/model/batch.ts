@@ -48,6 +48,8 @@ export type BatchLaneDeps = {
   door: BatchDoor;
   clock: { now(): Date };
   log: (line: string) => void;
+  /** 0060: the zone of a Brain's month, so a settled step's cost can raise the allowance notice (config/packages.yaml). */
+  monthZone?: string;
   /** The ids of the Brains whose requests may go by batch. Left out or empty: none; the lane only settles. */
   brains?: readonly string[];
   windowMs?: number;
@@ -99,7 +101,7 @@ export function createBatchLane(deps: BatchLaneDeps) {
 
   /** One request's end: its row and its step, once. The step costs the row's hold when `costUsd` is "hold". */
   const end = (row: Pick<BatchRow, "id">, to: BatchEnd, step: BatchStep) =>
-    data.modelBatch.settle(row.id, to, step);
+    data.modelBatch.settle(row.id, to, { ...step, monthZone: deps.monthZone ?? "UTC" });
 
   const schedule = () => {
     if (timer !== null || pending.size === 0) return;
