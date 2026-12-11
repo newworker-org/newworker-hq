@@ -731,6 +731,7 @@ export const HISTORY_SOURCES = [
   "package_lift",
   "brain",
   "brain_section",
+  "brain_rule",
 ] as const;
 export type HistorySource = (typeof HISTORY_SOURCES)[number];
 /** A line's act word is at most this long; its target at most HISTORY_TARGET_MAX. */

@@ -4,6 +4,7 @@
 import { STORAGE_ALLOWANCE_BYTES } from "@hq/contracts";
 import { brainMonthOf } from "../model/brain-month.js";
 import { writeAudit } from "./audit.js";
+import { brainMonthSpend } from "./money.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export type PackageRow = {
@@ -83,15 +84,26 @@ export const monthLifts = (tx: Tx, brainId: string, month: string) =>
     ),
   );
 
-/** The package and this month's lifts, as GET package answers. */
+/**
+ * The package and this month's lifts, as GET package answers. Contract list 7, line 13: `spent_usd`, the Brain's
+ * spend this month as the money wrapper counts it (brainMonthSpend), and `share`, that spend over the month's allowance
+ * (the package in force plus this month's lifts), or null with an allowance of 0. Both are null with no package in
+ * force: the Brain's month is counted against its package (brainMonthSpend), and a Brain without one has no such month.
+ */
 export async function packageNow(tx: Tx, brainId: string, now: Date, zone?: string) {
-  const month = monthOf(now, zone);
+  const brainMonth = brainMonthOf(now, zone ?? "UTC");
+  const month = brainMonth.firstDay;
   const open = await openPackage(tx, brainId);
+  const spend = await inBrain(tx, brainId, () => brainMonthSpend(tx, brainId, brainMonth));
+  const spent = spend === null ? null : Number(spend.spentUsd);
+  const allowance = spend === null ? 0 : Number(spend.monthUsd) + Number(spend.liftUsd);
   return {
     package: open,
     storage_bytes: open?.storage_bytes ?? STORAGE_ALLOWANCE_BYTES,
     month,
     lifts: await monthLifts(tx, brainId, month),
+    spent_usd: spent === null ? null : Math.round(spent * 1e6) / 1e6,
+    share: spent !== null && allowance > 0 ? Math.round((spent / allowance) * 1e4) / 1e4 : null,
   };
 }
 

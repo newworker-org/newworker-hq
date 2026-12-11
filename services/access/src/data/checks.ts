@@ -3,6 +3,9 @@
 // row. The database itself refuses a verdict by the claim's own writer (migration 0006,
 // claim_checker_not_writer): this module reports that refusal and never hides it.
 
+import { coreWords, partyKey } from "../load/owner.js";
+import { CAPITALS, foldSql, LATIN_FROM, LATIN_TO, latinSql, SMALLS } from "../work/fold.js";
+import { NOT_PACKED } from "../work/name-fold.js";
 import { lockSorterWrites } from "./sorting.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -17,6 +20,10 @@ export type DraftRow = {
   passage_id: string;
   true_from: string | null;
   thing: string | null;
+  /** The thing's id: null when the fact is about the Brain's own subject. */
+  about_id: string | null;
+  /** When the Reader wrote it: of two repeats, the first written is kept (R1.3). */
+  created_at: string;
 };
 
 export type DraftView = {
@@ -50,7 +57,8 @@ export async function draftsOf(tx: Tx, brainId: string, recordId: string): Promi
     );
     const drafts = await tx.query<DraftRow>(
       `select c.id::text, c.task_id::text, c.kind, c.short, c.body, c.quote, c.passage_id::text,
-              c.true_from::text, t.name as thing
+              c.true_from::text, t.name as thing, c.about_id::text,
+              to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') as created_at
          from claim c left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
         where c.brain_id = $1 and c.record_id = $2 and c.origin = 'worker'
           and not exists (select 1 from record rr where rr.brain_id = $1 and rr.id = $2 and rr.removed_at is not null)
@@ -199,4 +207,146 @@ export async function queueCheck(
   const id = rows[0]?.id;
   if (!id) throw new Error("the task was not written");
   return id;
+}
+
+// ---------- Task R1.3: twins merged before the check ----------
+
+/** A thing's name packed in SQL (name-fold.ts namePacked), the letter pairs and the pattern as parameters $3 to $7. */
+const PACKED_NAME = `regexp_replace(${latinSql(foldSql("t.name", 3, 4), 5, 6)}, $7, '', 'g')`;
+const PACKED_PARAMS = [CAPITALS, SMALLS, LATIN_FROM, LATIN_TO, NOT_PACKED];
+
+/** At most this many facts checked elsewhere are read for one record (call: far above a record's drafts). */
+export const TWINS_READ_MAX = 5000;
+
+export type CheckedFact = {
+  id: string;
+  thing: string | null;
+  body: string;
+  quote: string | null;
+  true_from: string | null;
+};
+
+/**
+ * Facts of this Brain that a Checker held in another record, about a thing whose packed name is one of `names` (or
+ * about the Brain's own subject, with `noThing`), newest first. A first, generous lookup: code compares the folded
+ * names after. The database packs only the Turkish letters: a name with another accent (Café) is missed here, so its
+ * twin goes to the model as any fact (the safe side).
+ */
+export async function checkedElsewhere(
+  tx: Tx,
+  brainId: string,
+  recordId: string,
+  names: string[],
+  noThing: boolean,
+): Promise<CheckedFact[]> {
+  if (names.length === 0 && !noThing) return [];
+  return inBrain(tx, brainId, () =>
+    tx.query<CheckedFact>(
+      `select c.id::text, t.name as thing, c.body, c.quote, c.true_from::text
+         from claim c left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
+        where c.brain_id = $1 and c.record_id is distinct from $2
+          and c.trust = 'checked' and c.check_verdict = 'holds' and c.state in ('live', 'proposed')
+          and c.quote is not null
+          and ((c.about_id is null and $9::boolean) or ${PACKED_NAME} = any($8::text[]))
+        order by c.created_at desc, c.id
+        limit $10`,
+      [brainId, recordId, ...PACKED_PARAMS, names, noThing, TWINS_READ_MAX],
+    ),
+  );
+}
+
+/** At most this many things are read as the company's parts (call). */
+export const PARTS_READ_MAX = 2000;
+
+/**
+ * The Brain's name and the things whose packed name holds the company's own name, packed and without its company
+ * form: the parts of the company are among them (twins.ts partsOf decides). Merged things are left out. No thing when
+ * the name is only the sample prefix or empty.
+ */
+export async function companyThings(
+  tx: Tx,
+  brainId: string,
+): Promise<{ company: string | null; things: { id: string; name: string }[] }> {
+  return inBrain(tx, brainId, async () => {
+    const brain = await tx.query<{ name: string; kind: string }>(
+      "select name, kind from brain where id = $1",
+      [brainId],
+    );
+    // A sector Brain is about no one company: it has no parts.
+    const company = brain[0] && brain[0].kind !== "sector" ? brain[0].name : null;
+    const packed =
+      company !== null && partyKey(company) !== null ? coreWords(company).join("") : "";
+    if (packed === "") return { company, things: [] };
+    const things = await tx.query<{ id: string; name: string }>(
+      `select t.id::text, t.name from thing t
+        where t.brain_id = $1 and t.merged_into is null and strpos(${PACKED_NAME}, $2::text) > 0
+        order by t.created_at, t.id
+        limit $8`,
+      [brainId, packed, ...PACKED_PARAMS, PARTS_READ_MAX],
+    );
+    return { company, things };
+  });
+}
+
+/** The words kept as retired_reason on a repeat: the fact kept is named by its id. */
+export const repeatReason = (keptId: string) =>
+  `A repeat in the same source of fact ${keptId}, which was kept and checked.`;
+
+/**
+ * Retires repeats in one source before the check: state "rejected", no verdict, the reason naming the fact kept.
+ * Only a draft of this Brain with no verdict yet; the fact kept must be of the same record. Answers the ids retired.
+ */
+export async function retireRepeats(
+  tx: Tx,
+  brainId: string,
+  repeats: { id: string; keptId: string }[],
+): Promise<string[]> {
+  if (repeats.length === 0) return [];
+  // A retired fact leaves its reports, as a broken one does: the Sorter's lock first (writeVerdicts).
+  await lockSorterWrites(tx, brainId);
+  return inBrain(tx, brainId, async () => {
+    const done: string[] = [];
+    for (const r of repeats) {
+      const rows = await tx.query<{ id: string }>(
+        `update claim c set state = 'rejected', retired_reason = $3
+          where c.id = $1 and c.brain_id = $2 and c.origin = 'worker'
+            and c.trust = 'draft' and c.check_verdict is null and c.state in ('live', 'proposed')
+            and exists (select 1 from claim k where k.brain_id = $2 and k.id = $4 and k.id <> c.id
+                         and k.record_id = c.record_id and k.state in ('live', 'proposed'))
+          returning c.id::text`,
+        [r.id, brainId, repeatReason(r.keptId), r.keptId],
+      );
+      if (rows[0]) done.push(rows[0].id);
+    }
+    return done;
+  });
+}
+
+/**
+ * Moves drafts from the company's own name to a part of it, before the check. Only a draft of this Brain with no
+ * verdict yet, still on the thing it was read on (`from`, null for the Brain's own subject), never a link. Answers the
+ * ids moved.
+ */
+export async function moveToParts(
+  tx: Tx,
+  brainId: string,
+  moves: { claimId: string; from: string | null; to: string }[],
+): Promise<string[]> {
+  if (moves.length === 0) return [];
+  return inBrain(tx, brainId, async () => {
+    const done: string[] = [];
+    for (const m of moves) {
+      const rows = await tx.query<{ id: string }>(
+        `update claim set about_id = $3
+          where id = $1 and brain_id = $2 and origin = 'worker' and kind <> 'relation'
+            and trust = 'draft' and check_verdict is null and state in ('live', 'proposed')
+            and about_id is not distinct from $4::uuid
+            and exists (select 1 from thing t where t.brain_id = $2 and t.id = $3 and t.merged_into is null)
+          returning id::text`,
+        [m.claimId, brainId, m.to, m.from],
+      );
+      if (rows[0]) done.push(rows[0].id);
+    }
+    return done;
+  });
 }

@@ -189,3 +189,67 @@ describe("the customer's read (leak test)", () => {
     expect(ours).toMatch(MONEY);
   });
 });
+
+describe("a Brain's own rules", () => {
+  const at = "2026-12-11T09:00:00.000Z";
+  const brain = { slug: "ornek-kendi", state: "customer" as const };
+  const read = (own: { key: string; value: unknown }[]) =>
+    rulesRead(house, {
+      brain,
+      view: "ours",
+      pack: PACK,
+      own: own.map((o) => ({ ...o, by: "Örnek Kurucu", at })),
+    });
+  const ownLines = (r: ReturnType<typeof rulesRead>) =>
+    r.blocks.flatMap((b) => b.lines).filter((l) => l.own !== null);
+
+  it("a changed line says its new value, who and when, and keeps the house's sentence beside it", () => {
+    const plain = read([]);
+    const mine = read([
+      { key: "upkeep.proposals_a_morning", value: 12 },
+      { key: "upkeep.night_hour", value: "03:00" },
+      { key: "keep.copy_days", value: 60 },
+    ]);
+    const lines = ownLines(mine);
+    expect(lines.map((l) => l.key).sort()).toEqual([
+      "keep.copy_days",
+      "upkeep.night_hour",
+      "upkeep.proposals_a_morning",
+    ]);
+    const before = new Map(plain.blocks.flatMap((b) => b.lines).map((l) => [l.key, l.text]));
+    for (const l of lines) {
+      expect(l.own).toEqual({ by: "Örnek Kurucu", at, house: before.get(l.key) });
+      expect(l.text).not.toBe(before.get(l.key));
+      expect(l.text.length).toBeLessThanOrEqual(RULE_LINE_MAX);
+    }
+    // Every other line reads as the house's.
+    expect(texts(mine).length).toBe(texts(plain).length);
+    expect(() => rulesReply.parse(mine)).not.toThrow();
+  });
+
+  it("ignores a key that cannot change and a value out of shape", () => {
+    const r = read([
+      { key: "gates.leaves_house", value: false },
+      { key: "constructor", value: 1 },
+      { key: "upkeep.night_hour", value: "25:00" },
+      { key: "keep.copy_days", value: "çok" },
+    ]);
+    expect(ownLines(r)).toEqual([]);
+    expect(texts(r)).toEqual(texts(read([])));
+  });
+
+  it("the customer's read of a changed Brain still has no money and no model name", () => {
+    const r = rulesRead(house, {
+      brain,
+      view: "theirs",
+      pack: null,
+      own: [{ key: "keep.copy_days", value: 60, by: "Örnek Kurucu", at }],
+    });
+    expect(ownLines(r).length).toBe(1);
+    // It names us, never one of our people.
+    expect(ownLines(r)[0]?.own?.by).toBe("newworker");
+    const all = JSON.stringify(r);
+    expect(all).not.toMatch(MONEY);
+    for (const name of modelNames()) expect(all).not.toContain(name);
+  });
+});

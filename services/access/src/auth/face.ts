@@ -108,7 +108,10 @@ const plain: Scrub = (body, h) => clean(body, h) as Obj;
 /** GET /me: their person; never our own Brain. */
 const me: Scrub = (body) => ({ ...body, own_brain: null });
 
-/** A Brain's card without a phase, the gate's next step, Bekleyen, our health word or our level-3 switch. */
+/**
+ * A Brain's card without a phase, the gate's next step, Bekleyen, our health word, our level-3 switch or who of us
+ * asked for its erase.
+ */
 function card(brain: Json): Json {
   if (!isObj(brain)) return brain;
   const {
@@ -116,6 +119,8 @@ function card(brain: Json): Json {
     health: _health,
     waiting: _waiting,
     hold_level3: _hold,
+    // Contract list 7, line 16: the founder of ours who asked for the erase.
+    delete_asked: _asked,
     ...rest
   } = brain;
   return { ...rest, phase: null };
@@ -198,11 +203,16 @@ const mapFacts: Scrub = (body, h) => {
   };
 };
 
-/** A team's jobs: no link to a report of ours. */
+/**
+ * A team's jobs: no link to a report of ours. Contract list 7, line 8: a job whose subject is a record of ours (a page
+ * we fetched, a note we typed) keeps its line, without the subject. It goes first, so clean() never drops the job.
+ */
 const jobs: Scrub = (body, h) => {
-  const out = clean(body, h) as Obj;
-  const list = Array.isArray(out.jobs) ? out.jobs : [];
-  return { ...out, jobs: list.map((j) => (isObj(j) ? { ...j, result: null } : j)) };
+  const list = Array.isArray(body.jobs) ? body.jobs : [];
+  const bare = list.map((j) => (isObj(j) && isHidden(j.subject, h) ? { ...j, subject: null } : j));
+  const out = clean({ ...body, jobs: bare }, h) as Obj;
+  const kept = Array.isArray(out.jobs) ? out.jobs : [];
+  return { ...out, jobs: kept.map((j) => (isObj(j) ? { ...j, result: null } : j)) };
 };
 
 /** The package: its money is null already (moneyOf); our paper and our lifts are ours. */
@@ -227,6 +237,8 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
   { path: /^\/brains\/([^/]+)\/teams\/([^/]+)\/jobs$/, scrub: jobs },
   { path: /^\/brains\/([^/]+)\/package$/, scrub: pack },
   // K.1: Kurallar. The route itself gives a customer the customer's read (no Sınırlar, no money, no model name).
+  // A line their Brain changed says "newworker" as who (K.1b), never our person's name. Changing a rule (PUT, DELETE)
+  // is ours only: this door refuses every call but GET.
   { path: /^\/rules$/, scrub: plain },
   { path: /^\/brains\/([^/]+)\/rules$/, scrub: plain },
   // C1.3: our looks into their Brain, for their owner (Sahip) only.

@@ -99,8 +99,8 @@ describe("a Brain's Geçmiş", () => {
     // Words find a person's name too, and an agent's key.
     await owner(
       `insert into history_line (brain_id, kind, act, person_id, source)
-       select $1, 'switch', 'pause', p.id, 'brain' from person p where p.name = 'Örnek Kurucu'`,
-      [b.id],
+       select $1, 'switch', 'pause', p.id, 'brain' from person p where p.email = $2`,
+      [b.id, email],
     );
     expect((await read("q=Kurucu")).entries.map((e) => e.act)).toEqual(["pause"]);
     expect((await read("q=reader")).total).toBe(1);
