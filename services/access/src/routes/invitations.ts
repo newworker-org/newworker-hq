@@ -48,9 +48,23 @@ export async function sendInvitation(
   }
 }
 
+/**
+ * The database's refusals that depend on who the address belongs to (invitation_shape, 0063): one of us or a guest,
+ * or one who already belongs to a Brain. A founder is told which; a customer's door answers them as a success.
+ */
+export function addressRefusal(cause: unknown): InviteRefusal | null {
+  const { code, constraint } = (cause ?? {}) as { code?: unknown; constraint?: unknown };
+  if (code !== "23514") return null;
+  if (constraint === "invitation_not_customer") return "not_a_customer";
+  if (constraint === "invitation_one_brain") return "already_member";
+  return null;
+}
+
 /** A refusal of the database's own rules (0063), as an answer. Anything else passes on. */
 export function invitationRefusal(c: Context, cause: unknown): Response | null {
   const code = (cause as { code?: unknown } | null)?.code;
+  const address = addressRefusal(cause);
+  if (address !== null) return c.json({ error: address }, REFUSAL_STATUS[address]);
   if (code === "23514") return c.json({ error: "brain_closed" }, 409);
   if (code === "42501") return c.json({ error: "not_allowed" }, 403);
   if (code === "23505") return c.json({ error: "already_invited" }, 409);

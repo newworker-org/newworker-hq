@@ -182,11 +182,23 @@ export async function tryCode(
       )
     )[0];
     if (person?.role !== "customer" || person.disabled) return { answer: "no_access" };
-    const made = await tx.query<{ id: string }>(
-      `insert into member (brain_id, person_id, role, added_by, added_at) values ($1, $2, $3, $4, $5)
-       returning id::text`,
-      [inv.brain_id, person.id, inv.role, inv.invited_by, input.now],
-    );
+    // One e-mail, one Brain (member_one_open): a person who became a member elsewhere since the code was sent is
+    // refused as a closed door, never a 500. The savepoint keeps the code's use and the lock's count.
+    await tx.query("savepoint member_new");
+    let made: { id: string }[];
+    try {
+      made = await tx.query<{ id: string }>(
+        `insert into member (brain_id, person_id, role, added_by, added_at) values ($1, $2, $3, $4, $5)
+         returning id::text`,
+        [inv.brain_id, person.id, inv.role, inv.invited_by, input.now],
+      );
+      await tx.query("release savepoint member_new");
+    } catch (cause) {
+      if ((cause as { code?: string }).code !== "23505") throw cause;
+      await tx.query("rollback to savepoint member_new");
+      await tx.query("release savepoint member_new");
+      return { answer: "no_access" };
+    }
     memberId = made[0]?.id ?? null;
     await tx.query("update invitation set used_at = $2, member_id = $3 where id = $1", [
       one.invitation_id,

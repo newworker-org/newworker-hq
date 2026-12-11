@@ -16,13 +16,13 @@ import {
   codeAskBody,
   codeAskReply,
   customerInviteBody,
+  customerInviteReply,
   customerSignInBody,
   customerSignInReply,
   customerSignOutReply,
   INVITATION_DAYS,
   invitationReply,
   invitationToken,
-  inviteReply,
 } from "@hq/contracts";
 import { type Context, type ExecutionContext, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -44,9 +44,9 @@ import type { Platform } from "../platform/types.js";
 import { sixDigits } from "../share/code.js";
 import { apiRoutes } from "./api.js";
 import {
+  addressRefusal,
   invitationLink,
   invitationRefusal,
-  REFUSAL_STATUS,
   sendInvitation,
 } from "./invitations.js";
 
@@ -169,7 +169,10 @@ export function customerRoutes(platform: Platform, data: Data) {
     }
   });
 
-  // The Brain's Sahip invites an Üye. The Brain is their session's; the database takes it only from their Sahip.
+  // The Brain's Sahip invites an Üye. The Brain is their session's; the database takes it only from their Sahip. The
+  // answer is the same bytes whoever the address belongs to (one of us, a guest, a member of a Brain, nobody yet), and
+  // the mail goes after the reply: a Sahip learns nothing of an address that is not theirs to see. Only a refusal that
+  // does not depend on the address is told (not signed in, not the Sahip, a body out of shape).
   api.post(doorPath("POST", "/invitations"), small, async (c) => {
     const who = await customerOf(c, platform, data);
     if (who === null) return c.json({ error: "not_signed_in" }, 401);
@@ -178,6 +181,12 @@ export function customerRoutes(platform: Platform, data: Data) {
     if (!body.success || email === null) return c.json({ error: "bad_request" }, 400);
     const theirs = createData(memberPool(platform.db, who.sessionId));
     const token = platform.crypto.randomToken();
+    const same = () => c.json(customerInviteReply.parse({ ok: true }), 201);
+    // One word, no address and no count: why no invitation was made.
+    const quiet = (why: string) => {
+      platform.log(`sahip invitation not made: ${why}`);
+      return same();
+    };
     let made: Awaited<ReturnType<Data["inviteAsOwner"]>>;
     try {
       made = await theirs.inviteAsOwner({
@@ -190,32 +199,24 @@ export function customerRoutes(platform: Platform, data: Data) {
       });
     } catch (cause) {
       if (cause instanceof NoMembership) return c.json({ error: "no_access" }, 403);
+      const hidden = addressRefusal(cause);
+      if (hidden !== null) return quiet(hidden);
       const refusal = invitationRefusal(c, cause);
       if (refusal) return refusal;
       throw cause;
     }
     if (made === null) return c.json({ error: "not_allowed" }, 403);
-    if ("refused" in made.made) {
-      return c.json({ error: made.made.refused }, REFUSAL_STATUS[made.made.refused]);
-    }
-    const mail = await sendInvitation(platform, {
-      to: email,
-      company: made.company,
-      inviter: who.person.name || who.person.email,
-      link: invitationLink(c, token),
-    });
-    return c.json(
-      inviteReply.parse({
-        invitation: {
-          id: made.made.id,
-          email,
-          role: "member",
-          expires_at: made.made.expires_at.toISOString(),
-        },
-        mail,
+    if ("refused" in made.made) return quiet(made.made.refused);
+    later(
+      c,
+      sendInvitation(platform, {
+        to: email,
+        company: made.company,
+        inviter: who.person.name || who.person.email,
+        link: invitationLink(c, token),
       }),
-      201,
     );
+    return same();
   });
 
   // A signed-in customer's reads. Each session gets the service's routes built on its own data (memberPool), kept

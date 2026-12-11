@@ -4480,18 +4480,18 @@ select pg_temp.same('p664 the erase right reads and deletes lines, a Brain''s li
 -- of B), Cem (removed), Deniz (switched off), Ezgi (Sahip of archived C) and Örnek Kurucu (a founder, session c1108).
 -- Four invitations: an open one in A and in B, one of A that ran out, one of A that was revoked.
 insert into invitation (id, brain_id, email, role, token_sha256, invited_by, session_id, created_at, expires_at) values
-  ('00000000-0000-0000-0000-0000000c2301', '00000000-0000-0000-0000-00000000000a', 'ornek-yeni@ornek-a.example', 'member', 'probe-c2-a',    '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now(), now() + interval '7 days'),
-  ('00000000-0000-0000-0000-0000000c2302', '00000000-0000-0000-0000-00000000000b', 'ornek-yeni@ornek-b.example', 'member', 'probe-c2-b',    '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now(), now() + interval '7 days'),
-  ('00000000-0000-0000-0000-0000000c2303', '00000000-0000-0000-0000-00000000000a', 'ornek-gec@ornek-a.example',  'member', 'probe-c2-gec',  '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() - interval '8 days', now() - interval '1 day'),
-  ('00000000-0000-0000-0000-0000000c2304', '00000000-0000-0000-0000-00000000000a', 'ornek-geri@ornek-a.example', 'member', 'probe-c2-geri', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now(), now() + interval '7 days');
+  ('00000000-0000-0000-0000-0000000c2301', '00000000-0000-0000-0000-00000000000a', 'ornek-yeni@ornek-a.example', 'member', encode(sha256('probe-c2-a'::bytea), 'hex'),    '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now(), now() + interval '7 days'),
+  ('00000000-0000-0000-0000-0000000c2302', '00000000-0000-0000-0000-00000000000b', 'ornek-yeni@ornek-b.example', 'member', encode(sha256('probe-c2-b'::bytea), 'hex'),    '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now(), now() + interval '7 days'),
+  ('00000000-0000-0000-0000-0000000c2303', '00000000-0000-0000-0000-00000000000a', 'ornek-gec@ornek-a.example',  'member', encode(sha256('probe-c2-gec'::bytea), 'hex'),  '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() - interval '8 days', now() - interval '1 day'),
+  ('00000000-0000-0000-0000-0000000c2304', '00000000-0000-0000-0000-00000000000a', 'ornek-geri@ornek-a.example', 'member', encode(sha256('probe-c2-geri'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now(), now() + interval '7 days');
 update invitation set revoked_at = now(), revoked_by = '00000000-0000-0000-0000-0000000c1006' where id = '00000000-0000-0000-0000-0000000c2304';
 -- The person the open invitation of A will make, and their membership.
 insert into person (id, email, name, role) values ('00000000-0000-0000-0000-0000000c2001', 'ornek-yeni@ornek-a.example', 'Örnek Yeni', 'customer');
 insert into member (id, brain_id, person_id, role) values ('00000000-0000-0000-0000-0000000c2401', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c2001', 'member');
 -- Two codes of Ali's: one that ran out, one used.
 insert into sign_in_code (id, email, code_sha256, member_id, created_at, expires_at, used_at) values
-  ('00000000-0000-0000-0000-0000000c2501', 'ornek-ali@ornek-a.example', 'h-old',  (select id from member where person_id = '00000000-0000-0000-0000-0000000c1002'), now() - interval '11 minutes', now() - interval '1 minute', null),
-  ('00000000-0000-0000-0000-0000000c2502', 'ornek-ali@ornek-a.example', 'h-used', (select id from member where person_id = '00000000-0000-0000-0000-0000000c1002'), now() - interval '3 minutes', now() + interval '7 minutes', now() - interval '2 minutes');
+  ('00000000-0000-0000-0000-0000000c2501', 'ornek-ali@ornek-a.example', encode(sha256('h-old'::bytea), 'hex'),  (select id from member where person_id = '00000000-0000-0000-0000-0000000c1002'), now() - interval '11 minutes', now() - interval '1 minute', null),
+  ('00000000-0000-0000-0000-0000000c2502', 'ornek-ali@ornek-a.example', encode(sha256('h-used'::bytea), 'hex'), (select id from member where person_id = '00000000-0000-0000-0000-0000000c1002'), now() - interval '3 minutes', now() + interval '7 minutes', now() - interval '2 minutes');
 
 -- Runs "setup" as the owner, each of "stmts" as hq_app (each gives one value), then "after" as the owner; answers the
 -- values in order. Everything is undone.
@@ -4523,23 +4523,26 @@ end $$;
 
 select pg_temp.same('p675 a founder invites by their own press, in an open session of theirs; no session (an agent, a key), someone else''s, an ended one, or a customer outside their own session is refused',
   pg_temp.must_work('x', 'hq_app', '',
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'owner', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$) || ' ' ||
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'owner', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$) || ' ' ||
   pg_temp.must_fail('x', '42501', 'hq_app', '',
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', now() + interval '7 days')$q$) || ' ' ||
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', now() + interval '7 days')$q$) || ' ' ||
   pg_temp.all_fail('x', '42501', 'hq_app', '', array[
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days')$q$,
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1104', now() + interval '7 days')$q$,
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days')$q$]),
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days')$q$,
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1104', now() + interval '7 days')$q$,
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days')$q$]),
   'x: ok x: ok x: ok');
-select pg_temp.same('p676 one of us is never invited as a customer; an invitation is to an open company Brain, lives 30 days at most, starts open, and keeps its address in its one form',
+select pg_temp.same('p676 one of us is never invited as a customer, nor one who already belongs to a Brain; an invitation is to an open company Brain, lives 30 days at most, starts open, keeps its address in its one form and its token''s hash as 64 small hex letters',
   pg_temp.all_fail('x', '23514', 'hq_app', '', array[
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-kurucu@newworker.example', 'member', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$,
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000c', 'ornek-bir@ornek-c.example', 'member', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$,
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ((select id from brain where kind = 'own'), 'ornek-bir@ornek-a.example', 'member', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$,
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '31 days')$q$,
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at, revoked_at, revoked_by) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days', now(), '00000000-0000-0000-0000-0000000c1006')$q$,
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'Ornek-Bir@ornek-a.example', 'member', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$,
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'sahip', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$]),
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000b', 'ornek-ali@ornek-a.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$,
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$,
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', upper(encode(sha256('probe-c2-new'::bytea), 'hex')), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$,
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-kurucu@newworker.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$,
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000c', 'ornek-bir@ornek-c.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$,
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ((select id from brain where kind = 'own'), 'ornek-bir@ornek-a.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$,
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '31 days')$q$,
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at, revoked_at, revoked_by) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days', now(), '00000000-0000-0000-0000-0000000c1006')$q$,
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'Ornek-Bir@ornek-a.example', 'member', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$,
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'sahip', encode(sha256('probe-c2-new'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$]),
   'x: ok');
 select pg_temp.same('p677 in a customer''s session only the Brain''s Sahip reads its invitations; Üye reads none, and nobody reads another Brain''s',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', $q$select count(*) from invitation$q$) || ' ' ||
@@ -4549,15 +4552,15 @@ select pg_temp.same('p677 in a customer''s session only the Brain''s Sahip reads
   '3 0 0 1');
 select pg_temp.same('p678 Sahip invites an Üye of her Brain in her own name and session; never a Sahip, never into another Brain, never in another''s name; Üye invites nobody; a session changes no invitation',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
-    $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-iki@ornek-a.example', 'member', 'probe-c2-sahip', '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days') returning 1) select count(*) from r$q$) || ' ' ||
+    $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-iki@ornek-a.example', 'member', encode(sha256('probe-c2-sahip'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days') returning 1) select count(*) from r$q$) || ' ' ||
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-iki@ornek-a.example', 'owner', 'probe-c2-sahip', '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days')$q$) || ' ' ||
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-iki@ornek-a.example', 'owner', encode(sha256('probe-c2-sahip'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days')$q$) || ' ' ||
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000b', 'ornek-iki@ornek-b.example', 'member', 'probe-c2-sahip', '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days')$q$) || ' ' ||
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000b', 'ornek-iki@ornek-b.example', 'member', encode(sha256('probe-c2-sahip'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days')$q$) || ' ' ||
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-iki@ornek-a.example', 'member', 'probe-c2-sahip', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$) || ' ' ||
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-iki@ornek-a.example', 'member', encode(sha256('probe-c2-sahip'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$) || ' ' ||
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1102', '00000000-0000-0000-0000-00000000000a',
-    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-iki@ornek-a.example', 'member', 'probe-c2-sahip', '00000000-0000-0000-0000-0000000c1002', '00000000-0000-0000-0000-0000000c1102', now() + interval '7 days')$q$) || ' ' ||
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-iki@ornek-a.example', 'member', encode(sha256('probe-c2-sahip'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1002', '00000000-0000-0000-0000-0000000c1102', now() + interval '7 days')$q$) || ' ' ||
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$with u as (update invitation set revoked_at = now(), revoked_by = '00000000-0000-0000-0000-0000000c1001' returning 1) select count(*) from u$q$),
   '1 x: ok x: ok x: ok x: ok 0');
@@ -4565,8 +4568,8 @@ select pg_temp.same('p679 a customer''s session reads, asks for and tries no cod
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '', $q$select count(*) from sign_in_code$q$) || ' ' ||
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '', $q$select count(*) from sign_in_lock$q$) || ' ' ||
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '', $q$insert into sign_in_lock (email) values ('ornek-ali@ornek-a.example')$q$) || ' ' ||
-  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '', $q$select sign_in_code_new('ornek-ali@ornek-a.example', 'h', null)$q$) || ' ' ||
-  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '', $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'h')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '', $q$select sign_in_code_new('ornek-ali@ornek-a.example', encode(sha256('h'::bytea), 'hex'), null)$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '', $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('h'::bytea), 'hex'))$q$) || ' ' ||
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$with u as (update member set role = 'owner' where person_id = '00000000-0000-0000-0000-0000000c1002' returning 1) select count(*) from u$q$),
   'x: ok x: ok x: ok x: ok x: ok 0');
@@ -4579,8 +4582,8 @@ select pg_temp.same('p680 no role reads or writes a code or a lock by itself: on
     $q$delete from sign_in_lock$q$,
     $q$update sign_in_code set used_at = null$q$,
     $q$delete from sign_in_code$q$]) || ' ' ||
-  pg_temp.must_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', $q$select sign_in_code_new('ornek-ali@ornek-a.example', 'h', null)$q$) || ' ' ||
-  pg_temp.must_fail('x', '42501', 'hq_share', '', $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'h')$q$, 'good-token') || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', $q$select sign_in_code_new('ornek-ali@ornek-a.example', encode(sha256('h'::bytea), 'hex'), null)$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_share', '', $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('h'::bytea), 'hex'))$q$, 'good-token') || ' ' ||
   pg_temp.must_fail('x', '42501', 'hq_maint', '', $q$select count(*) from sign_in_code$q$),
   'x: ok x: ok x: ok x: ok');
 select pg_temp.same('p681 a role changes only by a founder''s own press in an open session: not by an agent or a key (none named), not by a customer''s session named',
@@ -4616,73 +4619,76 @@ select pg_temp.same('p683 a used invitation stays used and a revoked one revoked
     $q$delete from invitation where id = '00000000-0000-0000-0000-0000000c2302'$q$]),
   'x: ok x: ok x: ok');
 select pg_temp.same('p684 a code is made for an open invitation with its own address, or an open membership; the same call makes none for another address, an unknown one, one of us, a switched-off or removed person, an invitation that ran out or was revoked, or a closed Brain',
-  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-yeni@ornek-b.example', 'h', 'probe-c2-b') is not null)::text$q$) || ' ' ||
-  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-baska@ornek-b.example', 'h', 'probe-c2-b') is not null)::text$q$) || ' ' ||
-  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-ali@ornek-a.example', 'h', null) is not null)::text$q$) || ' ' ||
-  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-kimse@ornek-a.example', 'h', null) is not null)::text$q$) || ' ' ||
-  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-kurucu@newworker.example', 'h', null) is not null)::text$q$) || ' ' ||
-  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-deniz@ornek-a.example', 'h', null) is not null)::text$q$) || ' ' ||
-  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-cem@ornek-a.example', 'h', null) is not null)::text$q$) || ' ' ||
-  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-gec@ornek-a.example', 'h', 'probe-c2-gec') is not null)::text$q$) || ' ' ||
-  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-geri@ornek-a.example', 'h', 'probe-c2-geri') is not null)::text$q$) || ' ' ||
-  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-ezgi@ornek-c.example', 'h', null) is not null)::text$q$),
+  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-yeni@ornek-b.example', encode(sha256('h'::bytea), 'hex'), encode(sha256('probe-c2-b'::bytea), 'hex')) is not null)::text$q$) || ' ' ||
+  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-baska@ornek-b.example', encode(sha256('h'::bytea), 'hex'), encode(sha256('probe-c2-b'::bytea), 'hex')) is not null)::text$q$) || ' ' ||
+  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-ali@ornek-a.example', encode(sha256('h'::bytea), 'hex'), null) is not null)::text$q$) || ' ' ||
+  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-kimse@ornek-a.example', encode(sha256('h'::bytea), 'hex'), null) is not null)::text$q$) || ' ' ||
+  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-kurucu@newworker.example', encode(sha256('h'::bytea), 'hex'), null) is not null)::text$q$) || ' ' ||
+  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-deniz@ornek-a.example', encode(sha256('h'::bytea), 'hex'), null) is not null)::text$q$) || ' ' ||
+  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-cem@ornek-a.example', encode(sha256('h'::bytea), 'hex'), null) is not null)::text$q$) || ' ' ||
+  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-gec@ornek-a.example', encode(sha256('h'::bytea), 'hex'), encode(sha256('probe-c2-gec'::bytea), 'hex')) is not null)::text$q$) || ' ' ||
+  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-geri@ornek-a.example', encode(sha256('h'::bytea), 'hex'), encode(sha256('probe-c2-geri'::bytea), 'hex')) is not null)::text$q$) || ' ' ||
+  pg_temp.read_as('hq_app', '', $q$select (sign_in_code_new('ornek-ezgi@ornek-c.example', encode(sha256('h'::bytea), 'hex'), null) is not null)::text$q$),
   'true false true false false false false false false false');
-select pg_temp.same('p685 a code works once, only the newest, only in its 10 minutes; the database itself refuses a second use and a use after its end',
+select pg_temp.same('p685 a code works once, only the newest, only in its 10 minutes; once a newer code is used no older one works; only a hash is kept (64 small hex letters, never the code); the database itself refuses a second use and a use after its end',
   pg_temp.c2_steps(
-    $q$insert into sign_in_code (email, code_sha256, member_id, created_at, expires_at) values ('ornek-ali@ornek-a.example', 'h-older', (select id from member where person_id = '00000000-0000-0000-0000-0000000c1002'), now() - interval '2 minutes', now() + interval '8 minutes')$q$,
+    $q$insert into sign_in_code (email, code_sha256, member_id, created_at, expires_at) values ('ornek-ali@ornek-a.example', encode(sha256('h-older'::bytea), 'hex'), (select id from member where person_id = '00000000-0000-0000-0000-0000000c1002'), now() - interval '2 minutes', now() + interval '8 minutes')$q$,
     array[
-      $q$select (sign_in_code_new('ornek-ali@ornek-a.example', 'h1', null) is not null)::text$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'h-older')$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'h1')$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'h1')$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'h-old')$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'h-used')$q$,
-      $q$select (sign_in_code_new('ornek-ali@ornek-a.example', 'h2', null) is not null)::text$q$]) || ' ' ||
+      $q$select (sign_in_code_new('ornek-ali@ornek-a.example', encode(sha256('h1'::bytea), 'hex'), null) is not null)::text$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('h-older'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('h1'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('h1'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('h-older'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('h-old'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('h-used'::bytea), 'hex'))$q$,
+      $q$select (sign_in_code_new('ornek-ali@ornek-a.example', encode(sha256('h2'::bytea), 'hex'), null) is not null)::text$q$]) || ' ' ||
   pg_temp.all_fail('x', '23514', current_user::text, '', array[
     $q$update sign_in_code set used_at = now() where id = '00000000-0000-0000-0000-0000000c2501'$q$,
     $q$update sign_in_code set used_at = clock_timestamp() where id = '00000000-0000-0000-0000-0000000c2502'$q$,
-    $q$update sign_in_code set code_sha256 = 'h-new' where id = '00000000-0000-0000-0000-0000000c2502'$q$,
-    $q$insert into sign_in_code (email, code_sha256, member_id, expires_at) values ('ornek-ali@ornek-a.example', 'h', (select id from member where person_id = '00000000-0000-0000-0000-0000000c1002'), now() + interval '11 minutes')$q$,
-    $q$insert into sign_in_code (email, code_sha256, expires_at) values ('ornek-ali@ornek-a.example', 'h', now() + interval '10 minutes')$q$]),
-  'true wrong ok wrong wrong wrong false x: ok');
+    $q$update sign_in_code set code_sha256 = encode(sha256('h-new'::bytea), 'hex') where id = '00000000-0000-0000-0000-0000000c2502'$q$,
+    $q$insert into sign_in_code (email, code_sha256, member_id, expires_at) values ('ornek-ali@ornek-a.example', encode(sha256('h'::bytea), 'hex'), (select id from member where person_id = '00000000-0000-0000-0000-0000000c1002'), now() + interval '11 minutes')$q$,
+    $q$insert into sign_in_code (email, code_sha256, expires_at) values ('ornek-ali@ornek-a.example', encode(sha256('h'::bytea), 'hex'), now() + interval '10 minutes')$q$,
+    $q$insert into sign_in_code (email, code_sha256, member_id, expires_at) values ('ornek-ali@ornek-a.example', '123456', (select id from member where person_id = '00000000-0000-0000-0000-0000000c1002'), now() + interval '10 minutes')$q$,
+    $q$select sign_in_code_new('ornek-ali@ornek-a.example', 'h-plain', null)$q$]),
+  'true wrong ok wrong wrong wrong wrong false x: ok');
 select pg_temp.same('p686 five wrong codes in a row lock an address for 15 minutes, known or not; while locked even the right code is refused and no code is made; a right code counts the address back to 0',
   pg_temp.c2_steps(null, array[
-      $q$select (sign_in_code_new('ornek-ali@ornek-a.example', 'h2', null) is not null)::text$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'x')$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'x')$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'x')$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'x')$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'x')$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'h2')$q$,
-      $q$select (sign_in_code_new('ornek-ali@ornek-a.example', 'h3', null) is not null)::text$q$],
+      $q$select (sign_in_code_new('ornek-ali@ornek-a.example', encode(sha256('h2'::bytea), 'hex'), null) is not null)::text$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('h2'::bytea), 'hex'))$q$,
+      $q$select (sign_in_code_new('ornek-ali@ornek-a.example', encode(sha256('h3'::bytea), 'hex'), null) is not null)::text$q$],
     $q$select (locked_until > clock_timestamp() + interval '14 minutes' and locked_until <= clock_timestamp() + interval '15 minutes')::text || ':' || wrong from sign_in_lock where email = 'ornek-ali@ornek-a.example'$q$) || ' | ' ||
   pg_temp.c2_steps(null, array[
-      $q$select answer from sign_in_code_try('ornek-kimse@ornek-a.example', 'x')$q$,
-      $q$select answer from sign_in_code_try('ornek-kimse@ornek-a.example', 'x')$q$,
-      $q$select answer from sign_in_code_try('ornek-kimse@ornek-a.example', 'x')$q$,
-      $q$select answer from sign_in_code_try('ornek-kimse@ornek-a.example', 'x')$q$,
-      $q$select answer from sign_in_code_try('ornek-kimse@ornek-a.example', 'x')$q$]) || ' | ' ||
+      $q$select answer from sign_in_code_try('ornek-kimse@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-kimse@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-kimse@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-kimse@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-kimse@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$]) || ' | ' ||
   pg_temp.c2_steps(null, array[
-      $q$select (sign_in_code_new('ornek-ali@ornek-a.example', 'h4', null) is not null)::text$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'x')$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'x')$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'x')$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'x')$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'h4')$q$,
-      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', 'x')$q$]),
+      $q$select (sign_in_code_new('ornek-ali@ornek-a.example', encode(sha256('h4'::bytea), 'hex'), null) is not null)::text$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('h4'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-ali@ornek-a.example', encode(sha256('x'::bytea), 'hex'))$q$]),
   'true wrong wrong wrong wrong locked locked false true:0 | wrong wrong wrong wrong locked | true wrong wrong wrong wrong ok wrong');
 select pg_temp.same('p687 the right code for a door that closed since signs in to nothing: a removed person, a switched-off one, an invitation that ran out; an open invitation''s code is taken',
   pg_temp.c2_steps(
     $q$insert into sign_in_code (email, code_sha256, member_id, invitation_id, expires_at) values
-        ('ornek-cem@ornek-a.example',   'h-cem',   (select id from member where person_id = '00000000-0000-0000-0000-0000000c1004'), null, now() + interval '10 minutes'),
-        ('ornek-deniz@ornek-a.example', 'h-deniz', (select id from member where person_id = '00000000-0000-0000-0000-0000000c1005'), null, now() + interval '10 minutes'),
-        ('ornek-gec@ornek-a.example',   'h-gec',   null, '00000000-0000-0000-0000-0000000c2303', now() + interval '10 minutes'),
-        ('ornek-yeni@ornek-b.example',  'h-b',     null, '00000000-0000-0000-0000-0000000c2302', now() + interval '10 minutes')$q$,
+        ('ornek-cem@ornek-a.example',   encode(sha256('h-cem'::bytea), 'hex'),   (select id from member where person_id = '00000000-0000-0000-0000-0000000c1004'), null, now() + interval '10 minutes'),
+        ('ornek-deniz@ornek-a.example', encode(sha256('h-deniz'::bytea), 'hex'), (select id from member where person_id = '00000000-0000-0000-0000-0000000c1005'), null, now() + interval '10 minutes'),
+        ('ornek-gec@ornek-a.example',   encode(sha256('h-gec'::bytea), 'hex'),   null, '00000000-0000-0000-0000-0000000c2303', now() + interval '10 minutes'),
+        ('ornek-yeni@ornek-b.example',  encode(sha256('h-b'::bytea), 'hex'),     null, '00000000-0000-0000-0000-0000000c2302', now() + interval '10 minutes')$q$,
     array[
-      $q$select answer from sign_in_code_try('ornek-cem@ornek-a.example', 'h-cem')$q$,
-      $q$select answer from sign_in_code_try('ornek-deniz@ornek-a.example', 'h-deniz')$q$,
-      $q$select answer from sign_in_code_try('ornek-gec@ornek-a.example', 'h-gec')$q$,
-      $q$select answer || ':' || invitation_id from sign_in_code_try('ornek-yeni@ornek-b.example', 'h-b')$q$]),
+      $q$select answer from sign_in_code_try('ornek-cem@ornek-a.example', encode(sha256('h-cem'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-deniz@ornek-a.example', encode(sha256('h-deniz'::bytea), 'hex'))$q$,
+      $q$select answer from sign_in_code_try('ornek-gec@ornek-a.example', encode(sha256('h-gec'::bytea), 'hex'))$q$,
+      $q$select answer || ':' || invitation_id from sign_in_code_try('ornek-yeni@ornek-b.example', encode(sha256('h-b'::bytea), 'hex'))$q$]),
   'closed closed closed ok:00000000-0000-0000-0000-0000000c2302');
 select pg_temp.same('p688 the erase right reads and deletes invitations (their codes go with them); the record service and a share link read none; Geçmiş takes an access line in its Brain',
   pg_temp.must_work('x', 'hq_maint', '', $q$delete from invitation where id = '00000000-0000-0000-0000-0000000c2302'$q$) || ' ' ||

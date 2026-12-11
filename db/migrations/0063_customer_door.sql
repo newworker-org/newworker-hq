@@ -35,7 +35,8 @@ create table invitation (
   email         text not null constraint invitation_email_normal
                   check (email <> '' and email !~ '[ABCDEFGHIJKLMNOPQRSTUVWXYZ \t\n\r\f\v]'),
   role          text not null check (role in ('owner', 'member')),
-  token_sha256  text not null unique,                                      -- the mail holds the token, the table its hash
+  token_sha256  text not null unique constraint invitation_token_hex     -- the mail holds the token, the table its hash
+                  check (token_sha256 ~ '^[0-9a-f]{64}$'),
   invited_by    uuid not null references person (id),
   session_id    uuid not null references session (id),                   -- the press came through this sign-in
   created_at    timestamptz not null default now(),
@@ -91,8 +92,16 @@ begin
   if not exists (select from public.brain b where b.id = new.brain_id and b.kind = 'company' and b.life in ('active', 'paused')) then
     raise exception 'an invitation is to an open company Brain' using errcode = '23514';
   end if;
+  -- The two refusals that depend on who the address belongs to carry a name of their own, so that a customer's door
+  -- can answer them exactly as a success (the Sahip must not learn whose the address is).
   if exists (select from public.person p where p.email = new.email and p.role <> 'customer') then
-    raise exception 'one of us or a guest is never invited as a customer' using errcode = '23514';
+    raise exception 'one of us or a guest is never invited as a customer'
+      using errcode = '23514', constraint = 'invitation_not_customer';
+  end if;
+  if exists (select from public.member m join public.person p on p.id = m.person_id
+              where p.email = new.email and m.removed_at is null) then
+    raise exception 'one e-mail, one Brain: the address already belongs to a Brain'
+      using errcode = '23514', constraint = 'invitation_one_brain';
   end if;
   -- A person's own press, through an open sign-in session of theirs. An agent or a key has no session row.
   select p.role into inviter from public.session s join public.person p on p.id = s.person_id
@@ -150,7 +159,7 @@ create table sign_in_code (
   id             uuid primary key default gen_random_uuid(),
   email          text not null constraint sign_in_code_email_normal
                    check (email <> '' and email !~ '[ABCDEFGHIJKLMNOPQRSTUVWXYZ \t\n\r\f\v]'),
-  code_sha256    text not null,
+  code_sha256    text not null constraint sign_in_code_hex check (code_sha256 ~ '^[0-9a-f]{64}$'),
   invitation_id  uuid references invitation (id) on delete cascade,
   member_id      uuid references member (id) on delete cascade,
   created_at     timestamptz not null default now(),
@@ -279,7 +288,10 @@ begin
    where c.email = p_email and c.used_at is null and c.expires_at > at
    order by c.created_at desc limit 1 for update;
   if found and code.code_sha256 = p_code_sha256 then
-    update public.sign_in_code c set used_at = at where c.id = code.id;
+    -- The right code ends every open code of the address, not only this one: an older code never works again once a
+    -- newer one was used.
+    update public.sign_in_code c set used_at = at
+     where c.email = p_email and c.used_at is null and c.expires_at > at;
     update public.sign_in_lock l set wrong = 0, locked_until = null, changed_at = at where l.email = p_email;
     -- The right code, for a door that closed since it was sent: an invitation that ran out or was revoked, a person
     -- removed or switched off, a Brain no longer open. Only the holder of the code learns it.

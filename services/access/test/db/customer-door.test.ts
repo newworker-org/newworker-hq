@@ -4,6 +4,7 @@
 
 import {
   codeAskReply,
+  customerInviteReply,
   customerSignInReply,
   invitationReply,
   inviteReply,
@@ -38,6 +39,13 @@ async function brain(name: string) {
 
 const sentTo = (to: string) => mail.sent.filter((m) => m.to === to);
 const lastTo = (to: string) => sentTo(to).at(-1);
+/** Waits for a mail that goes after the reply (on Node the send runs on by itself). */
+async function mailTo(to: string) {
+  for (let i = 0; i < 100 && sentTo(to).length === 0; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  expect(sentTo(to).length, `a mail to ${to}`).toBeGreaterThan(0);
+}
 const tokenIn = (text: string) => /\/c\/davet\/([A-Za-z0-9_-]{43})/.exec(text)?.[1] ?? "";
 const codeIn = (text: string) => /Giriş kodunuz: (\d{6})/.exec(text)?.[1] ?? "";
 
@@ -226,6 +234,35 @@ describe("a code", () => {
     // The link now goes on to the sign-in.
     const state = await h.call(`/api/c/invitations/${token}`);
     expect(invitationReply.parse(state.json)).toEqual({ state: "used", brain: null });
+  });
+
+  it("one who joined another Brain after the code was sent is refused as a closed door, never a 500", async () => {
+    const email = `${unique("ornek-iki-kapi")}@ornek.example`;
+    const token = await invite(brainA.slug, email);
+    await askCode(email, token);
+    const code = codeIn(lastTo(email)?.text ?? "");
+    // Meanwhile the person is made a member of B (one e-mail, one Brain).
+    const person = (
+      await asOwner<{ id: string }>(
+        "insert into person (email, name, role) values ($1, $1, 'customer') returning id",
+        [email],
+      )
+    )[0]?.id as string;
+    const founder = (
+      await asOwner<{ id: string }>("select id from person where email = $1", [founderEmail])
+    )[0]?.id as string;
+    await h.data.addMember({
+      brainId: brainB.id,
+      personId: person,
+      role: "member",
+      addedBy: founder,
+      now: new Date(),
+    });
+    const reply = await signIn(email, code);
+    expect([reply.status, reply.json]).toEqual([403, { error: "no_access" }]);
+    // The code was used all the same: it opens nothing a second time.
+    const again = await signIn(email, code);
+    expect([again.status, again.json]).toEqual([403, { error: "wrong_code" }]);
   });
 
   it("works once", async () => {
@@ -441,8 +478,14 @@ describe("the two doors", () => {
       cookie: ownerCookie,
     });
     expect(reply.status, reply.text).toBe(201);
-    expect(inviteReply.parse(reply.json).invitation.role).toBe("member");
+    expect(customerInviteReply.parse(reply.json)).toEqual({ ok: true });
+    // The mail goes after the reply.
+    await mailTo(colleague);
     expect(lastTo(colleague)?.text).toContain(brainB.name);
+    const rows = await asOwner<{ role: string }>("select role from invitation where email = $1", [
+      colleague,
+    ]);
+    expect(rows).toEqual([{ role: "member" }]);
     const memberCookie = await (async () => {
       const token = tokenIn(lastTo(colleague)?.text ?? "");
       await askCode(colleague, token);
@@ -461,6 +504,50 @@ describe("the two doors", () => {
       body: { email: `${unique("ornek-dort")}@ornek.example` },
     });
     expect(anonymous.status).toBe(401);
+  });
+
+  it("answers a Sahip the same bytes whoever the address belongs to, and mails only the one that is nobody's", async () => {
+    const owner = `${unique("ornek-sahip2")}@ornek.example`;
+    const ownerCookie = await walkIn(brainB.slug, owner, "owner");
+    const guest = `${unique("ornek-misafir")}@ornek.example`;
+    await addPerson(h.data, { email: guest, name: "Örnek Misafir", role: "guest" });
+    const elsewhere = `${unique("ornek-baska")}@ornek.example`;
+    await walkIn(brainA.slug, elsewhere);
+    const nobody = `${unique("ornek-hic")}@ornek.example`;
+    const asked = [founderEmail, guest, elsewhere, nobody];
+    const before = new Map(asked.map((e) => [e, sentTo(e).length]));
+    const logsBefore = h.logs.length;
+    const replies = [];
+    for (const email of asked) {
+      replies.push(
+        await h.call("/api/c/invitations", {
+          method: "POST",
+          body: { email },
+          cookie: ownerCookie,
+        }),
+      );
+    }
+    for (const r of replies) {
+      expect([r.status, r.text]).toEqual([201, '{"ok":true}']);
+    }
+    await mailTo(nobody);
+    for (const email of [founderEmail, guest, elsewhere]) {
+      expect(sentTo(email).length, email).toBe(before.get(email));
+    }
+    expect(sentTo(nobody).length).toBe((before.get(nobody) ?? 0) + 1);
+    // Only the address that was nobody's has an invitation; the log names a reason, never an address.
+    const made = await asOwner<{ email: string }>(
+      "select email from invitation where brain_id = $1 and email = any($2)",
+      [brainB.id, asked],
+    );
+    expect(made.map((m) => m.email)).toEqual([nobody]);
+    const said = h.logs.slice(logsBefore).filter((l) => l.startsWith("sahip invitation not made"));
+    expect(said.sort()).toEqual([
+      "sahip invitation not made: already_member",
+      "sahip invitation not made: not_a_customer",
+      "sahip invitation not made: not_a_customer",
+    ]);
+    for (const email of asked) expect(h.logs.slice(logsBefore).join("\n")).not.toContain(email);
   });
 });
 

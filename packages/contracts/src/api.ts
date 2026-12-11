@@ -2588,3 +2588,8 @@ export const customerSignInReply = z.object({
   role: z.enum(MEMBER_ROLES),
 });
 export const customerSignOutReply = z.object({ ok: z.literal(true) });
+/**
+ * POST /api/c/invitations (the Sahip's own door): always this, the same bytes, whoever the address belongs to (one of
+ * us, a guest, a member of a Brain, nobody yet). It never says whether a mail went out: that would tell.
+ */
+export const customerInviteReply = z.object({ ok: z.literal(true) });

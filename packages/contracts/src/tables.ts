@@ -1278,7 +1278,7 @@ export const invitation = z.object({
   brain_id: uuid,
   email: normalAddress,
   role: z.enum(MEMBER_ROLES),
-  token_sha256: text,
+  token_sha256: text, // 64 small hex letters: the database's check invitation_token_hex
   invited_by: uuid,
   session_id: uuid,
   created_at: timestamp,
@@ -1293,7 +1293,7 @@ export const invitation = z.object({
 export const signInCode = z.object({
   id: uuid,
   email: normalAddress,
-  code_sha256: text,
+  code_sha256: text, // 64 small hex letters: the database's check sign_in_code_hex
   invitation_id: uuid.nullable(),
   member_id: uuid.nullable(),
   created_at: timestamp,
