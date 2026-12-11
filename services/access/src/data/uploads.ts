@@ -479,14 +479,18 @@ export async function recordState(
   });
 }
 
-/** Ends an upload as aborted. Returns false when it was not found. An upload already ended stays as it is. */
-export async function abortUpload(tx: Tx, brainId: string, uploadId: string): Promise<void> {
-  await inBrain(tx, brainId, async () => {
-    await tx.query(
+/**
+ * Ends an upload as aborted. True when this call ended it; false when it was not found or had already ended (it
+ * stays as it is).
+ */
+export async function abortUpload(tx: Tx, brainId: string, uploadId: string): Promise<boolean> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ id: string }>(
       `update upload set state = 'aborted', ended_at = now()
-        where brain_id = $1 and id = $2 and state = 'sending'`,
+        where brain_id = $1 and id = $2 and state = 'sending' returning id`,
       [brainId, uploadId],
     );
+    return rows.length > 0;
   });
 }
 

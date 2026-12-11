@@ -5,6 +5,7 @@
 import { QUEUE_ITEM_KINDS, slug } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
+import { CONDITION_NAMES, isCondition } from "./work/team-runner.js";
 
 const KEY = /^[a-z][a-z0-9-]{0,23}$/;
 const STEP_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -61,6 +62,11 @@ const teamSchema = z.strictObject({
    * out: our own Brain only (the Brain of kind `own`).
    */
   brains: z.union([z.literal("all"), z.array(slug).min(1)]).optional(),
+  /**
+   * A3.1: the team runner (src/work/team-runner.ts) moves its jobs from step to step by this file: its next, loop and
+   * gate. Left out: its steps start each other by events (a card's starts_on), as before.
+   */
+  runner: z.literal(true).optional(),
 });
 
 export const teamsFileSchema = z.strictObject({
@@ -168,11 +174,37 @@ export function parseTeams(raw: unknown, known?: KnownWorkers): Team[] {
             `${where}: step ${s.id} loops forward to "${s.loop.to}"; a loop goes back`,
           );
       }
+      for (const when of [
+        s.next !== undefined && typeof s.next !== "string" ? s.next.when : null,
+        s.loop?.when ?? null,
+        s.branch?.when ?? null,
+      ]) {
+        if (when !== null && !isCondition(when)) {
+          throw new Error(
+            `${where}: step ${s.id} names the condition "${when}", which is not one of ${CONDITION_NAMES.join(", ")}`,
+          );
+        }
+      }
+      if (team.runner === true && s.service !== undefined) {
+        throw new Error(
+          `${where}: step ${s.id} is a record service step, which the runner cannot start`,
+        );
+      }
+      if (team.runner === true && s.branch !== undefined) {
+        throw new Error(`${where}: step ${s.id} branches, which the runner does not do yet`);
+      }
       if (s.branch !== undefined && (!keys.has(s.branch.team) || s.branch.team === team.key)) {
         throw new Error(
           `${where}: step ${s.id} branches to "${s.branch.team}", which is not another team of the file`,
         );
       }
+    }
+    if (team.runner === true) {
+      // The runner finds a step by its worker: a worker is one step of the team.
+      dup(
+        steps.map((s) => s.worker),
+        `${where}: worker`,
+      );
     }
     return { ...team, steps };
   });
@@ -199,4 +231,17 @@ export function stuckMinutesFromText(text: string): number {
     throw new Error("config/teams.yaml has no stuck_minutes (a whole number of minutes above 0)");
   }
   return parsed.data;
+}
+
+/**
+ * S2.1. The teams by their first step: worker -> team key. A job is a team's when its first task's worker is the
+ * team's first step (the rule of the team pause, 0053). A first step two teams share names the first of them.
+ */
+export function teamFirstsOf(teams: readonly Team[]): Record<string, string> {
+  const firsts: Record<string, string> = {};
+  for (const team of teams) {
+    const first = team.steps[0]?.worker;
+    if (first !== undefined && !(first in firsts)) firsts[first] = team.key;
+  }
+  return firsts;
 }

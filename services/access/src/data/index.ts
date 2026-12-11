@@ -68,6 +68,7 @@ import {
   brainPage,
   makeBrain,
 } from "./brains.js";
+import { liftCapWaits } from "./cap-waits.js";
 import { currentCard, syncCards } from "./cards.js";
 import * as changeSets from "./changes.js";
 import {
@@ -132,6 +133,7 @@ import {
   askPerson,
   endExpiredWaits,
   endJob,
+  gateOfTask,
   jobStatsOfBrain,
   notesOfJob,
   notesOfStep,
@@ -153,6 +155,7 @@ import { type NewLink, writeLink } from "./links-write.js";
 import { liveSteps } from "./live.js";
 import { looksOf, noteLook } from "./looks.js";
 import {
+  chainOfTask,
   dueHeldTask,
   dueModelTask,
   endCapRun,
@@ -171,7 +174,9 @@ import {
   type AppliedMatch,
   applyMatches,
   loadForMatch,
+  mergeByList,
   queueMatchTask,
+  readForCount,
   undoMerge,
 } from "./match.js";
 import {
@@ -1101,6 +1106,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       ask: (input: Parameters<typeof askPerson>[1]) => work(pool, (tx) => askPerson(tx, input)),
       /** A1.1: the answers a step has had (its questions, approvals and caps), oldest first. */
       answers: (taskId: string) => work(pool, (tx) => answersOf(tx, taskId)),
+      /** A3.1: the newest team gate a step asked at, answered or not. */
+      gateOf: (taskId: string) => work(pool, (tx) => gateOfTask(tx, taskId)),
       /** The notes of a job, oldest first, for its next step. */
       notes: (rootId: string, brainId: string | null) =>
         work(pool, (tx) => notesOfJob(tx, rootId, brainId)),
@@ -1166,6 +1173,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       trace: (id: string) => work(pool, (tx) => readTaskTrace(tx, id)),
       /** The loop's sweep of waits that ran out. */
       endExpiredWaits: () => work(pool, (tx) => endExpiredWaits(tx)),
+      /** S2.2. The loop's new-month round: the steps that wait on a Brain's limit of a month before `monthFirst` go on. */
+      liftForNewMonth: (monthFirst: string) =>
+        work(pool, (tx) => liftCapWaits(tx, { brainId: null, why: "month", monthFirst })),
     },
 
     // ---------- the worker switch (src/data/switches.ts; api.md C6) ----------
@@ -1563,6 +1573,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     endCapRun: (task: { id: string; attempts: number }, handover: string, stop: boolean) =>
       work(pool, (tx) => endCapRun(tx, task, handover, stop)),
     stepsOfTask: (taskId: string) => work(pool, (tx) => stepsOfTask(tx, taskId)),
+    /** A3.1: the workers of the job's chain up to this task, its first task first. */
+    chainOfTask: (taskId: string) => work(pool, (tx) => chainOfTask(tx, taskId)),
     /** Ends a run that comes back later: queued again with wake_at, its first take given back. False: not running any more. */
     endLater: (
       task: { id: string; attempts: number },
@@ -2029,6 +2041,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** A person undoes a merge: both things as before, the pair refused for good. */
     undoMerge: (brainId: string, matchId: string, personId: string) =>
       work(pool, (tx) => undoMerge(tx, brainId, matchId, personId)),
+    /** T8-5 (pnpm engine:things): what the count and the merge list read from one Brain. Read only. */
+    readForCount: (brainId: string) => work(pool, (tx) => readForCount(tx, brainId)),
+    /** T8-5: a person's yes to the merge list, all pairs or none; each undone exactly by undoMerge. */
+    mergeByList: (brainId: string, pairs: { keep: string; into: string }[], personId: string) =>
+      work(pool, (tx) => mergeByList(tx, brainId, pairs, personId)),
     /** A Matcher task that waits to be taken, for pnpm engine:match. Answers its id. */
     queueMatchTask: (brainId: string) => work(pool, (tx) => queueMatchTask(tx, brainId)),
     brainIdOf: (slugOrId: string) =>
