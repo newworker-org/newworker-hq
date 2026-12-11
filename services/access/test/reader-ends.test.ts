@@ -165,7 +165,7 @@ describe("the switch is off as shipped, and off equals today (R19a)", () => {
     const off = cardText(card, false);
     expect(createHash("sha256").update(off).digest("hex")).toBe(
       // T8-3 (page 8): the card's thing rules changed on purpose (kinds, full names, no title subject, own name).
-      "cad57a31ecd73aecedc7a2e3eb431eab841055c4ef5bae665cd14af57933a347",
+      "f4d55274f74e0bd001bef2774ed12d8fb794d7171916bb46291862b1521efb32",
     );
     expect(off).not.toContain("true_to");
     expect(off).not.toContain("replaces_ref");

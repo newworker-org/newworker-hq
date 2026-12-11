@@ -1252,6 +1252,44 @@ export function readerTests() {
         expect(c).toMatchObject({ kind: "fact", about_id: null, name: null });
       });
 
+      it("the Brain's own name is one company even when the model calls it a person; the source's own title and a common word name no thing", async () => {
+        const body =
+          "Örnek Şirket yeni bir ofis açıyor. Fiyat Listesi her ay yenilenir. satış birimi her ay toplanır.";
+        const rec = await newRecord([{ body }], null, "Fiyat Listesi - Örnek Şirket");
+        const { done } = await run(rec, {
+          facts: [
+            fact({
+              thing: { name: "Örnek Şirket", kind: "person" },
+              statement: "Örnek Şirket yeni bir ofis açıyor.",
+              quote: "Örnek Şirket yeni bir ofis açıyor",
+            }),
+            fact({
+              thing: { name: "Fiyat Listesi", kind: "document" },
+              statement: "Fiyat Listesi her ay yenilenir.",
+              quote: "Fiyat Listesi her ay yenilenir",
+            }),
+            fact({
+              thing: { name: "satış birimi", kind: "unit" },
+              statement: "satış birimi her ay toplanır.",
+              quote: "satış birimi her ay toplanır",
+            }),
+          ],
+          gaps: [],
+        });
+        expect(done).toMatchObject({ state: "done" });
+        const got = await asOwner<{ kind: string | null; name: string | null }>(
+          `select t.kind, t.name from claim c left join thing t on t.id = c.about_id
+            where c.record_id = $1 order by t.name nulls last`,
+          [rec],
+          true,
+        );
+        expect(got).toEqual([
+          { kind: "company", name: "Örnek Şirket" },
+          { kind: null, name: null },
+          { kind: null, name: null },
+        ]);
+      });
+
       it("one name is one thing, whatever its case, İ/ı and spaces, and across kinds; a person stays apart", async () => {
         const body =
           "ÖRNEK İLETİŞİM A.Ş. yeni bir ofis açmayı planlıyor. Örnek iletişim  a.ş. bir ürün satıyor. Örnek Kişi bir ürün satıyor.";

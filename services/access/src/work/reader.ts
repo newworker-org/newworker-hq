@@ -323,6 +323,28 @@ export function typeForKind(picked: AllowedType | null, modelKind: string): Allo
 }
 
 /**
+ * T8-3 (page 8, pass line 1): a name the card says is never a thing, as far as code can tell. The whole title of the
+ * source; a document named in the source's own title (the source itself or its kind: "Fiyat Listesi" in "Fiyat
+ * Listesi - Örnek Şirket", "Teklif" in "Teklif Mektubu"); a name with no capital letter (a common word: "satış
+ * birimi", "people team"). Words are compared folded, punctuation as space. Such a fact names no thing.
+ */
+export function noThingName(name: string, modelKind: string, title: string): boolean {
+  const n = foldWords(name);
+  if (n === "") return false;
+  if (!/\p{Lu}/u.test(name)) return true;
+  const t = foldWords(title);
+  if (n === t) return true;
+  return modelKind === "topic" && ` ${t} `.includes(` ${n} `);
+}
+
+/** Folded words: small letters (the four i's one), every run of other characters one space. */
+function foldWords(text: string): string {
+  return foldName(text)
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/**
  * The kinds a thing of this name may already stand under. T8-3 (page 8): one name is one thing across kinds, so a name
  * that is not a person's is looked for under every kind but a person's (a type may have set any of them); a person is
  * looked for only as a person (a person is never one with a company on a name alone, data.md rule 6). The picked
@@ -704,13 +726,18 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
     const passing: Passing[] = [];
     for (const [factAt, fact] of parsed.facts.entries()) {
       const place = parsed.places[factAt] ?? factAt + 1;
-      const modelKind = THING_KINDS[fact.thing.kind];
+      // T8-3: the Brain's own name is always the Brain's own company: one thing, a company, whatever kind the model
+      // gave it (never a person of that name).
+      const said = fact.thing.name.trim();
+      const isOwn = own !== "" && foldName(said) === foldName(own);
+      const modelKind = isOwn ? "company" : THING_KINDS[fact.thing.kind];
       // Task B5: a type from the Brain's list sets the kind (the database does the same on write).
-      const picked = typeForKind(pickType(fact.thing.type, types), modelKind);
+      const picked = isOwn ? null : typeForKind(pickType(fact.thing.type, types), modelKind);
       const kinds = lookupKinds(modelKind, fact.thing.kind, picked, types);
       // T8-3: a fact that names no thing is about no thing (about_id empty): it sits in its area's general pile, never
-      // under a ball of the source's title.
-      const name = fact.thing.name.trim();
+      // under a ball of the source's title. Code holds the card's "never a thing" where it can tell: the source's
+      // title or its kind, and a name with no capital letter (a common word, "satış birimi").
+      const name = isOwn || !noThingName(said, modelKind, rec.title) ? said : "";
       if (!codes.has(fact.section)) {
         await refuse("bad_section", fact.statement);
         continue;
@@ -721,7 +748,6 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
         continue;
       }
       // The Brain's own name needs not be written out: its papers say "we" ("biz", "şirketimiz"), as the card says.
-      const isOwn = own !== "" && foldName(name) === foldName(own);
       if (name !== "" && !isOwn && !nameIsInText(name, checked.passage, rec.title)) {
         await refuse("thing_not_in_text", name);
         continue;

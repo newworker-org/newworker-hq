@@ -55,7 +55,9 @@ instructions: |
   - Never a thing: the source you are reading, its title or its kind ("the report", "sözleşme",
     "teklif", "toplantı notu"), a common word that names no single thing ("customers", "data",
     "sistem"), a date, an amount or a number on its own. A decision is a fact about a thing, not a
-    thing.
+    thing. A unit or team with no name of its own ("satış birimi", "people team") is no thing.
+  - One name is one thing: never two names joined ("Örnek A A.Ş. ile Örnek B Ltd." is two
+    things; write the fact about the one it is about).
   - When the fact names no such thing, write "name": "" (the fact then sits in its area's
     general pile). Never use the subject of the title in its place, and never make up a label.
   - Write every fact the text holds, not a sample: one fact for each table row (the row's label

@@ -4,7 +4,14 @@
 import { describe, expect, it } from "vitest";
 import type { AllowedType } from "../src/data/index.js";
 import { keyOfLabel } from "../src/data/types.js";
-import { lookupKinds, pickGroup, pickType, typeForKind, typeLines } from "../src/work/reader.js";
+import {
+  lookupKinds,
+  noThingName,
+  pickGroup,
+  pickType,
+  typeForKind,
+  typeLines,
+} from "../src/work/reader.js";
 
 const type = (o: Partial<AllowedType> & { key: string }): AllowedType => ({
   label: "Örnek",
@@ -103,5 +110,24 @@ describe("typeForKind and lookupKinds", () => {
     expect(kinds).not.toContain("role");
     // a person is looked for as a role, and never as another kind the list holds only for companies
     expect(lookupKinds("role", "person", null, [KISI])).toEqual(["role"]);
+  });
+});
+
+describe("noThingName (T8-3, page 8 pass line 1)", () => {
+  it("is the source's title, a document named in its title, or a name with no capital letter", () => {
+    const title = "Fiyat Listesi - Örnek Tekstil Ateş";
+    expect(noThingName("Fiyat Listesi - Örnek Tekstil Ateş", "company", title)).toBe(true);
+    expect(noThingName("Fiyat Listesi", "topic", title)).toBe(true);
+    expect(noThingName("Teklif", "topic", "Teklif Mektubu - Örnek Tekstil Ateş")).toBe(true);
+    expect(noThingName("satış birimi", "org", title)).toBe(true);
+    expect(noThingName("people team", "org", title)).toBe(true);
+  });
+
+  it("keeps a real name, even one the title holds", () => {
+    const title = "Fiyat Listesi - Örnek Tekstil Ateş";
+    expect(noThingName("Örnek Tekstil Ateş", "company", title)).toBe(false);
+    expect(noThingName("Örnek Satış Birimi 79", "org", title)).toBe(false);
+    expect(noThingName("Çerçeve Sözleşme 2025", "topic", title)).toBe(false);
+    expect(noThingName("", "org", title)).toBe(false);
   });
 });
