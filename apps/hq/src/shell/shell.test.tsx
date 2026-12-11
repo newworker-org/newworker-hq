@@ -321,6 +321,7 @@ describe("a session that ends, and an HQ that stops answering, while a page is o
   it("/api/me fails later: the frame and what the person typed stay", async () => {
     const { user, replies, queries, count } = open("/brains");
     await user.click(await screen.findByRole("button", { name: "Yeni Beyin" }));
+    await user.click(await screen.findByText("Sektör Beyni"));
     await user.type(await screen.findByRole("textbox", { name: "Ad" }), "Örnek Sigorta");
     replies["GET /api/me"] = [500, "no"];
     await queries.invalidateQueries({ queryKey: ["me"] });

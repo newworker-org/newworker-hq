@@ -92,6 +92,9 @@ const IDENTITY = {
 };
 /** Types the name, presses Bul and confirms the one found: the window moves on to the request. */
 async function confirm(user: ReturnType<typeof userEvent.setup>, name = "Örnek Sigorta") {
+  // The door's first step, the kind, when the window is still on it (R3.3).
+  const first = await screen.findByRole("button", { name: /^(Devam|Bul)$/ });
+  if (first.textContent === "Devam") await user.click(first);
   await user.type(await screen.findByLabelText("Şirketin adı"), name);
   await user.click(screen.getByRole("button", { name: "Bul" }));
   await user.click(await screen.findByRole("button", { name: "Onayla" }));
@@ -382,7 +385,7 @@ describe("a new company", () => {
     expect(router.history.length).toBe(1);
   });
 
-  it("says the start once, where it was pressed, and not again on the Brain's page", async () => {
+  it("folds after Başlat and lands on the Brain it made; Back does not open the window again", async () => {
     const slug = sample.created.slug;
     const { user, router } = open("/brains?arastir=1", {
       ...signedIn,
@@ -391,20 +394,11 @@ describe("a new company", () => {
       [`POST /api/brains/${slug}/research`]: [202, { task_id: TASK }],
       [`GET /api/brains/${slug}`]: [200, { ...sample.brain, brain: sample.created }],
     });
-    const said = () =>
-      screen
-        .queryAllByRole("status", { hidden: true })
-        .filter((n) => n.textContent === "Araştırma başladı: Standart, 14 soru.").length;
     await confirm(user);
     await press(user);
-    // The window stays on the job it started.
-    expect(await screen.findByRole("heading", { name: "Araştırma başladı" })).toBeTruthy();
-    // The line under the title does not say the title again.
-    expect(within(screen.getByRole("dialog")).getByText("Standart, 14 soru.")).toBeTruthy();
-    await waitFor(() => expect(said()).toBe(1));
-    await act(() => router.navigate({ to: "/brains/$slug", params: { slug } }));
-    await screen.findByRole("button", { name: "Araştır" });
-    expect(said()).toBe(0);
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/brains/${slug}`));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(router.history.length).toBe(1);
   });
 
   it("asks for a name or a site, and gives the name back to change when it is taken", async () => {
@@ -412,6 +406,7 @@ describe("a new company", () => {
       { ...FOUND, [NEW]: [409, { error: "slug_taken" }] },
       null,
     );
+    await user.click(await screen.findByRole("button", { name: "Devam" }));
     await user.click(await screen.findByRole("button", { name: "Bul" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Bir ad ya da site yazın.");
     expect(count("POST /api/identity")).toBe(0);
@@ -612,11 +607,14 @@ describe("where it opens", () => {
     }
   });
 
-  it("opens in new-company mode at /brains?arastir=1", async () => {
+  it("opens the one door, on its kind step, at /brains?arastir=1 and /brains?yeni=1", async () => {
     open("/brains?arastir=1");
-    expect(await screen.findByLabelText("Şirketin adı")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Bu mu?" })).toBeTruthy();
-    const button = screen.getByRole("button", { name: "Yeni araştırma", hidden: true });
+    expect(await screen.findByRole("heading", { name: "Ne için bir Beyin?" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Şirket" })).toHaveProperty("checked", true);
+    cleanup();
+    open("/brains?yeni=1");
+    expect(await screen.findByRole("heading", { name: "Ne için bir Beyin?" })).toBeTruthy();
+    const button = screen.getByRole("button", { name: "Yeni Beyin", hidden: true });
     expect(within(document.body).getByRole("dialog")).toBeTruthy();
     expect(button).toBeTruthy();
   });
@@ -719,62 +717,83 @@ describe("the end", () => {
 });
 
 describe("one job, two ways in", () => {
-  /** What the window shows of the job it started: its state, question and steps from İstek on. */
-  const job = () => {
-    const flow = document.querySelector('[data-part="flow"]') as HTMLElement;
-    const steps = [...flow.querySelectorAll("li")].map((li) =>
-      (li.textContent ?? "").replace(/^\d+/, ""),
-    );
-    return {
-      state: flow.dataset.flow,
-      question: within(flow).getByRole("heading", { level: 3 }).textContent,
-      steps: steps.slice(steps.findIndex((s) => s.startsWith("İstek"))),
-    };
-  };
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  /** The strip's list: the round's job, running, once it was started. */
+  const jobs = (slug: string, name: string, started: () => boolean) => () =>
+    json({
+      jobs: started()
+        ? [
+            {
+              id: TASK,
+              worker: "research-plan",
+              kind: "research",
+              brain: { slug, name },
+              started_by: { id: sample.me.person.id, name: "Örnek Kişi" },
+              state: "running",
+              wait: null,
+              at: null,
+              stop_reason: null,
+              ended_by: null,
+              started_at: "2026-12-10T10:00:00Z",
+              ended_at: null,
+              cost_usd: 0.2,
+              result: null,
+            },
+          ]
+        : [],
+    });
+  const tile = () => document.querySelector(`[data-job-id="${TASK}"]`);
 
-  it("starts the same round from İş ver and from Beyinler", async () => {
+  it("starts the same round from İş ver and from Yeni Beyin: both fold into its job tile on the Brain's Map", async () => {
+    let fromTeamStarted = false;
     const fromTeam = open(`/brains/${BRAIN}`, {
       ...signedIn,
       [ROUNDS]: [200, { rounds: [] }],
-      [RESEARCH]: [202, { task_id: TASK }],
+      [RESEARCH]: () => {
+        fromTeamStarted = true;
+        return json({ task_id: TASK }, 202);
+      },
+      "GET /api/jobs": jobs(BRAIN, "Örnek Danışmanlık", () => fromTeamStarted),
     });
     await screen.findByRole("button", { name: "Araştır" });
     await fromTeam.user.keyboard("b");
     await fromTeam.user.click(await screen.findByRole("button", { name: "Araştırma turu" }));
     await screen.findByText("Araştırma · Örnek Danışmanlık");
     await press(fromTeam.user);
-    await screen.findByRole("heading", { name: "Araştırma başladı" });
-    // While it runs, the one way out is to fold it.
-    expect(screen.queryByRole("button", { name: "Beyni aç" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Tamam" })).toBeNull();
-    expect(screen.getAllByRole("button", { name: "Sola al" }).length).toBeGreaterThan(0);
-    const first = job();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(fromTeam.router.state.location.pathname).toBe(`/brains/${BRAIN}`));
+    await waitFor(() => expect(tile()).toBeTruthy());
     const firstBody = sent(fromTeam.calls, RESEARCH);
     cleanup();
 
     const slug = sample.created.slug;
-    const fromBrains = open("/brains?arastir=1", {
+    let fromDoorStarted = false;
+    const fromDoor = open("/brains?yeni=1", {
       ...signedIn,
       ...FOUND,
       "POST /api/brains": [201, { brain: sample.created }],
-      [`POST /api/brains/${slug}/research`]: [202, { task_id: TASK }],
+      [`POST /api/brains/${slug}/research`]: () => {
+        fromDoorStarted = true;
+        return json({ task_id: TASK }, 202);
+      },
+      [`GET /api/brains/${slug}`]: [200, { ...sample.brain, brain: sample.created }],
+      "GET /api/jobs": jobs(slug, sample.created.name, () => fromDoorStarted),
     });
-    await confirm(fromBrains.user);
-    await press(fromBrains.user);
-    await screen.findByRole("heading", { name: "Araştırma başladı" });
-    const second = job();
+    await confirm(fromDoor.user);
+    await press(fromDoor.user);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(fromDoor.router.state.location.pathname).toBe(`/brains/${slug}`));
+    await waitFor(() => expect(tile()).toBeTruthy());
 
     expect(firstBody).toEqual([{ depth: "standard", only: sample.planKeys("standard") }]);
     // The same round; a new company's card also gets the site confirmed at "Bu mu?".
-    expect(sent(fromBrains.calls, `POST /api/brains/${slug}/research`)).toEqual([
+    expect(sent(fromDoor.calls, `POST /api/brains/${slug}/research`)).toEqual([
       {
         depth: "standard",
         card: { "Web sitesi": `https://${SITE}` },
         only: sample.planKeys("standard"),
       },
     ]);
-    expect(second).toEqual(first);
-    expect(first.state).toBe("running");
   });
 });
 

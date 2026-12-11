@@ -15,7 +15,7 @@ import type { PriceRow } from "../model/price.js";
 import { writeAudit } from "./audit.js";
 import { type RoundRoot, roundOf, roundSpend } from "./rounds.js";
 import { type OpenRun, openRun, RUN_FULL, RUN_WARNED } from "./runs.js";
-import type { Tx } from "./tx.js";
+import { memberBrainOf, type Tx } from "./tx.js";
 import { NEVER_WAITS_AT_CAP, waitDaysOf } from "./wait-days.js";
 
 export type TaskForMoney = {
@@ -208,10 +208,11 @@ export async function brainSpend(
   month: BrainMonth,
 ): Promise<BrainSpend | null> {
   // One statement: the task's Brain, named for this transaction only. A task with no Brain names none.
+  // A customer's work names only the Brain of its session (0052, tx.ts): a task of another Brain names none here.
   const of = await tx.query<{ brain_id: string }>(
     `select t.brain_id::text as brain_id, set_config('hq.brain', t.brain_id::text, true)
-       from task t where t.id = $1 and t.brain_id is not null`,
-    [taskId],
+       from task t where t.id = $1 and t.brain_id is not null and ($2::uuid is null or t.brain_id = $2::uuid)`,
+    [taskId, memberBrainOf(tx)],
   );
   const brainId = of[0]?.brain_id ?? null;
   if (brainId === null) return null;
