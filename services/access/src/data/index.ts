@@ -151,6 +151,7 @@ import { type NewLink, writeLink } from "./links-write.js";
 import { liveSteps } from "./live.js";
 import { looksOf, noteLook } from "./looks.js";
 import {
+  chainOfTask,
   dueHeldTask,
   dueModelTask,
   endCapRun,
@@ -1510,6 +1511,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     endCapRun: (task: { id: string; attempts: number }, handover: string, stop: boolean) =>
       work(pool, (tx) => endCapRun(tx, task, handover, stop)),
     stepsOfTask: (taskId: string) => work(pool, (tx) => stepsOfTask(tx, taskId)),
+    /** A3.1: the workers of the job's chain up to this task, its first task first. */
+    chainOfTask: (taskId: string) => work(pool, (tx) => chainOfTask(tx, taskId)),
     /** Ends a run that comes back later: queued again with wake_at, its first take given back. False: not running any more. */
     endLater: (
       task: { id: string; attempts: number },

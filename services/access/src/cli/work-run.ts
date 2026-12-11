@@ -41,6 +41,7 @@ import { type KeepCall, keepWhileBusy } from "../work/keep.js";
 import { poolSizeFor, readSlots, runPool, slotsDoNotFit, slotsTight } from "../work/pool.js";
 import type { Handler } from "../work/run.js";
 import { meaningFromEnv, readSearchConfig } from "../work/search-config.js";
+import { readLoopTeams } from "../work/teams-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 /** How long the loop sleeps when nothing is due. */
@@ -183,6 +184,8 @@ export async function workRun(
       clock: nodeClock,
       log: say,
       handlers: options.handlers ?? createHandlers(data),
+      // A3.1: a team with `runner: true` in config/teams.yaml goes on by its file.
+      teams: readLoopTeams(),
       meaning: meaningFromEnv(env),
       search,
       ...(lane !== null ? { batchLane: lane } : {}),
