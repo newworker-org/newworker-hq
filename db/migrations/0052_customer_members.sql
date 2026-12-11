@@ -128,11 +128,19 @@ create function member_brain() returns uuid language sql stable security definer
 $$;
 
 -- The Brain this transaction works in. With a customer's session named, only the Brain of its membership.
-create or replace function current_brain() returns uuid language sql stable
+create or replace function current_brain() returns uuid language plpgsql stable
   set search_path = pg_catalog, public, pg_temp as $$
-  select case when not public.session_named() then nullif(current_setting('hq.brain', true), '')::uuid
-              else (select b.id from (select nullif(current_setting('hq.brain', true), '')::uuid as id) b
-                     where b.id = public.member_brain()) end
+declare
+  named uuid := nullif(current_setting('hq.brain', true), '')::uuid;
+begin
+  if coalesce(current_setting('hq.session', true), '') = '' then
+    return named;
+  end if;
+  if named = public.member_brain() then
+    return named;
+  end if;
+  return null;
+end
 $$;
 
 revoke all on function session_named(), named_session(), member_person(), member_brain() from public;
@@ -150,8 +158,8 @@ alter table member enable row level security;
 create policy member_app on member for all to hq_app using (true) with check (true);
 create policy member_maint on member for select to hq_maint using (true);
 create policy member_maint_erase on member for delete to hq_maint using (true);
-create policy member_wall_add on member as restrictive for insert to hq_app with check (not (select public.session_named()));
-create policy member_wall_change on member as restrictive for update to hq_app using (not (select public.session_named()));
+create policy member_wall_add on member as restrictive for insert to hq_app with check ((coalesce(current_setting('hq.session', true), '') = ''));
+create policy member_wall_change on member as restrictive for update to hq_app using ((coalesce(current_setting('hq.session', true), '') = ''));
 
 -- Every table with brain_id that has row rules: a named session lets only its own Brain's rows through.
 -- Restrictive, so it holds beside every rule that is already there, the sealed ones and the open ones.
@@ -162,57 +170,57 @@ begin
             where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relrowsecurity
               and a.attname = 'brain_id' and not a.attisdropped order by 1 loop
     execute format('create policy %I on public.%I as restrictive for all to hq_app '
-                   'using ((select public.session_named()) is not true or brain_id = (select public.member_brain())) '
-                   'with check ((select public.session_named()) is not true or brain_id = (select public.member_brain()))',
+                   'using (coalesce(current_setting(''hq.session'', true), '''') = '''' or brain_id = (select public.member_brain())) '
+                   'with check (coalesce(current_setting(''hq.session'', true), '''') = '''' or brain_id = (select public.member_brain()))',
                    t || '_member_wall', t);
   end loop;
 end $$;
 create policy brain_member_wall on brain as restrictive for all to hq_app
-  using ((select public.session_named()) is not true or id = (select public.member_brain()))
-  with check ((select public.session_named()) is not true or id = (select public.member_brain()));
+  using (coalesce(current_setting('hq.session', true), '') = '' or id = (select public.member_brain()))
+  with check (coalesce(current_setting('hq.session', true), '') = '' or id = (select public.member_brain()));
 create policy brain_member_no_change on brain as restrictive for update to hq_app
-  using (not (select public.session_named()));
+  using ((coalesce(current_setting('hq.session', true), '') = ''));
 create policy share_link_member_none on share_link as restrictive for all to hq_app
-  using (not (select public.session_named())) with check (not (select public.session_named()));
+  using ((coalesce(current_setting('hq.session', true), '') = '')) with check ((coalesce(current_setting('hq.session', true), '') = ''));
 create policy share_open_member_wall on share_open as restrictive for all to hq_app
-  using (not (select public.session_named())) with check (not (select public.session_named()));
+  using ((coalesce(current_setting('hq.session', true), '') = '')) with check ((coalesce(current_setting('hq.session', true), '') = ''));
 
 -- person: the asker, and the people of the asker's Brain. A session changes no person.
 alter table person enable row level security;
 create policy person_app on person for all to hq_app using (true) with check (true);
 create policy person_maint on person for select to hq_maint using (true);
 create policy person_member_wall on person as restrictive for select to hq_app
-  using (not (select public.session_named())
+  using ((coalesce(current_setting('hq.session', true), '') = '')
          or id = (select public.member_person())
          or exists (select from public.member m
                      where m.person_id = person.id and m.removed_at is null and m.brain_id = (select public.member_brain())));
 create policy person_member_wall_add on person as restrictive for insert to hq_app
-  with check (not (select public.session_named()));
+  with check ((coalesce(current_setting('hq.session', true), '') = ''));
 create policy person_member_wall_change on person as restrictive for update to hq_app
-  using (not (select public.session_named()));
+  using ((coalesce(current_setting('hq.session', true), '') = ''));
 
 -- session: only the asker's own sessions, read or ended. A session starts no session.
 alter table session enable row level security;
 create policy session_app on session for all to hq_app using (true) with check (true);
 create policy session_member_wall on session as restrictive for all to hq_app
-  using (not (select public.session_named()) or person_id = (select public.member_person()))
-  with check (not (select public.session_named()) or person_id = (select public.member_person()));
+  using ((coalesce(current_setting('hq.session', true), '') = '') or person_id = (select public.member_person()))
+  with check ((coalesce(current_setting('hq.session', true), '') = '') or person_id = (select public.member_person()));
 create policy session_member_wall_add on session as restrictive for insert to hq_app
-  with check (not (select public.session_named()));
+  with check ((coalesce(current_setting('hq.session', true), '') = ''));
 
 -- audit: a session may add a line and reads none.
 alter table audit enable row level security;
 create policy audit_app on audit for all to hq_app using (true) with check (true);
 create policy audit_maint on audit for insert to hq_maint with check (true);
 create policy audit_member_wall on audit as restrictive for select to hq_app
-  using (not (select public.session_named()));
+  using ((coalesce(current_setting('hq.session', true), '') = ''));
 create policy audit_member_wall_add on audit as restrictive for insert to hq_app
-  with check (not (select public.session_named()) or person_id = (select public.member_person()));
+  with check ((coalesce(current_setting('hq.session', true), '') = '') or person_id = (select public.member_person()));
 
 
 -- A session ends its own sessions, and changes nothing else in them.
 create policy session_member_wall_change on session as restrictive for update to hq_app
-  using (true) with check (not (select public.session_named()) or ended_at is not null);
+  using (true) with check ((coalesce(current_setting('hq.session', true), '') = '') or ended_at is not null);
 
 -- ---------- 5. rows tied to a Brain by another row, and the house's own tables ----------
 -- A key of one column (task.parent_id, queue_item.claim_id, worker_beat.task_id ...) is checked by the database as the
@@ -258,7 +266,7 @@ begin
                                                    where b.attrelid = rc.oid and b.attname = 'brain_id' and not b.attisdropped))
             order by 1, 2 loop
     execute format('create policy %I on public.%I as restrictive for all to hq_app using (true) '
-                   'with check ((select public.session_named()) is not true or %I is null '
+                   'with check (coalesce(current_setting(''hq.session'', true), '''') = '''' or %I is null '
                    'or public.member_owns(%L, %I))',
                    k.t || '_' || k.col || '_member_ref', k.t, k.col, k.ref, k.col);
   end loop;
@@ -280,12 +288,12 @@ begin
   foreach t in array array['model_batch', 'worker_beat', 'budget', 'model_route', 'model_price', 'spend_kept',
                            'alarm', 'house_beat'] loop
     execute format('create policy %I on public.%I as restrictive for all to hq_app '
-                   'using (not (select public.session_named())) with check (not (select public.session_named()))',
+                   'using ((coalesce(current_setting(''hq.session'', true), '''') = '''')) with check ((coalesce(current_setting(''hq.session'', true), '''') = ''''))',
                    t || '_member_none', t);
   end loop;
   foreach t in array array['worker_card', 'worker_switch'] loop
     execute format('create policy %I on public.%I as restrictive for all to hq_app '
-                   'using (true) with check (not (select public.session_named()))', t || '_member_read_only', t);
+                   'using (true) with check ((coalesce(current_setting(''hq.session'', true), '''') = ''''))', t || '_member_read_only', t);
   end loop;
 end $$;
 

@@ -4221,12 +4221,12 @@ select pg_temp.same('p633 every table with brain_id has the wall for a customer'
     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and a.attname = 'brain_id' and not a.attisdropped
       and not exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                         and p.permissive = 'RESTRICTIVE' and p.roles = array['hq_app'::name] and p.cmd = 'ALL'
-                        and p.qual like '%session_named()%member_brain()%' and p.with_check like '%session_named()%member_brain()%')),
+                        and p.qual like '%hq.session%member_brain()%' and p.with_check like '%hq.session%member_brain()%')),
   null);
 select pg_temp.same('p634 the tables without a Brain that a session must not reach each have their rule, and hq_app runs only two functions as their owner',
   (select string_agg(distinct tablename, ', ' order by tablename) from pg_policies
     where schemaname = 'public' and tablename in ('brain', 'share_link', 'share_open', 'person', 'session', 'audit')
-      and permissive = 'RESTRICTIVE' and qual like '%session_named()%') || '|' ||
+      and permissive = 'RESTRICTIVE' and qual like '%hq.session%') || '|' ||
   (select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.prosecdef and has_function_privilege('hq_app', p.oid, 'execute')),
   'audit, brain, person, session, share_link, share_open|member_brain, member_owns, member_person, share_extend, tally_compact');
