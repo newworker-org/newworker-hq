@@ -35,6 +35,8 @@ export type MapEvents = {
   turn(on: boolean): void;
   /** How many px of the Map's right side a panel lies over (0 when none). */
   cover?(): number;
+  /** The Map let go of what setLit lit: a dot was selected or an area lit. */
+  unlit?(): void;
 };
 
 export type MapHandle = {
@@ -351,6 +353,7 @@ export function createBrainMap(
     V.sel = -1;
     V.hov = -1;
     V.filt = -1;
+    // The view lights its pressed site again on the new dots (BrainMapView).
     V.lit = null;
     applyLook();
     fit();
@@ -587,6 +590,7 @@ export function createBrainMap(
     V.sel = i;
     if (i >= 0) {
       V.filt = -1;
+      if (V.lit) on.unlit?.();
       V.lit = null;
     }
     paint();
@@ -597,6 +601,8 @@ export function createBrainMap(
   function setLit(things: readonly number[] | null) {
     V.lit = things ? new Set(things) : null;
     if (things) {
+      // A dot's card closes with its selection: React hears it, as from a tap on nothing.
+      if (V.sel >= 0) on.select(-1);
       V.sel = -1;
       V.filt = -1;
     }
@@ -606,6 +612,7 @@ export function createBrainMap(
   function setFilter(a: number) {
     V.sel = -1;
     V.filt = a;
+    if (V.lit) on.unlit?.();
     V.lit = null;
     paint();
     if (a >= 0 && D) {

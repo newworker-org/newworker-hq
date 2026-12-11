@@ -22,7 +22,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client.js";
 import { thingQuery } from "../api/queries.js";
-import { LiveRound } from "../research/live/LiveRound.js";
+import { LiveRound, topicsOf } from "../research/live/LiveRound.js";
 import type { LiveState } from "../research/live/useLiveRound.js";
 import { Button } from "../ui/parts/Button.js";
 import { Menu } from "../ui/parts/Menu.js";
@@ -279,6 +279,7 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
             setSheet(false);
           },
           turn: (on) => setTurning(on),
+          unlit: () => setLitHost(null),
           cover: () => {
             // A panel that lies over the Map (Gizli): its overlap with the Map. In Sabit it has its own room.
             const side = document.querySelector(
@@ -331,6 +332,26 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
     const width = groups.current?.offsetWidth ?? 0;
     handle.setPadLeft((liveOn || !shut) && !narrow() ? width + 16 : 0);
   }, [handle, shut, liveOn]);
+
+  // A site pressed in "Okunan siteler" lights its topics. Lit again as its facts come and when the Map loads
+  // again (this effect runs after the load above); let go when the live screen leaves, so the Map never stays dim.
+  const [litHost, setLitHost] = useState<string | null>(null);
+  const liveEvents = live?.events;
+  useEffect(() => {
+    if (!liveOn) setLitHost(null);
+  }, [liveOn]);
+  const wasLit = useRef(false);
+  useEffect(() => {
+    if (!handle) return;
+    if (litHost === null || !liveEvents) {
+      if (wasLit.current) handle.setLit(null);
+      wasLit.current = false;
+      return;
+    }
+    wasLit.current = true;
+    const want = new Set(topicsOf(liveEvents, litHost));
+    handle.setLit(placed.things.flatMap((t, at) => (want.has(t.id) ? [at] : [])));
+  }, [handle, litHost, liveEvents, placed]);
 
   const select = (dot: number, fly = false) => {
     const d = toCard(dot);
@@ -448,16 +469,7 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
       )}
 
       {liveOn && live ? (
-        <LiveRound
-          state={live}
-          left={groups}
-          onLight={(ids) => {
-            if (!handle) return;
-            if (ids === null) return handle.setLit(null);
-            const want = new Set(ids);
-            handle.setLit(placed.things.flatMap((t, at) => (want.has(t.id) ? [at] : [])));
-          }}
-        />
+        <LiveRound state={live} left={groups} lit={litHost} onLight={setLitHost} />
       ) : (
         <>
           {/* The groups panel: its own piece, areas with dropdowns. */}

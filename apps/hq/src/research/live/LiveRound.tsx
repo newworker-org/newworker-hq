@@ -31,47 +31,40 @@ function useMinute(): number {
 export function LiveRound({
   state,
   left,
+  lit,
   onLight,
 }: {
   state: LiveState;
   /** The left column's box: the Map keeps this much room free on its left. */
   left: Ref<HTMLDivElement>;
-  /** A site pressed (its topics' ids), or null to let go. */
-  onLight: (topicIds: string[] | null) => void;
+  /** The site pressed, whose topics the Map lights (the Map's view holds it). */
+  lit: string | null;
+  /** A site pressed, or null to let go. */
+  onLight: (host: string | null) => void;
 }) {
   const now = useMinute();
-  const [lit, setLit] = useState<string | null>(null);
   const reply = state.reply;
   if (!reply) return null;
   const { round, sites } = reply;
   return (
     <>
-      <div className="pointer-events-none absolute top-4 right-gutter bottom-14 left-gutter z-10 flex items-start gap-2">
+      <div className="pointer-events-none absolute top-4 right-gutter bottom-[100px] left-gutter z-10 flex items-start gap-2">
         <div
           ref={left}
           data-live-left=""
           className="pointer-events-none flex h-full w-[264px] flex-none flex-col"
         >
-          {sites.length > 0 && (
-            <Sites
-              sites={sites}
-              lit={lit}
-              onLight={(host) => {
-                setLit(host);
-                onLight(host === null ? null : topicsOf(state.events, host));
-              }}
-            />
-          )}
+          {sites.length > 0 && <Sites sites={sites} lit={lit} onLight={onLight} />}
         </div>
         <div className="pointer-events-auto min-w-0">
-          <TopLine round={round} note={null} />
+          <TopLine round={round} note={null} halt={state.halt} />
         </div>
       </div>
       <div className="pointer-events-none absolute inset-x-0 top-1/2 z-10 flex -translate-y-1/2 justify-center [&>*]:pointer-events-auto">
         <Middle round={round} now={now} />
       </div>
       <div className="absolute inset-x-0 bottom-0 z-10">
-        <Foot round={round} now={now} />
+        <Foot round={round} halt={state.halt} now={now} />
       </div>
     </>
   );

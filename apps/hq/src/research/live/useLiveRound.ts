@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client.js";
+import type { Halt } from "./Foot.js";
 import type { LiveReply } from "./samples.js";
 
 export const POLL_MS = 2_000;
@@ -20,6 +21,8 @@ export type LiveState = {
   events: LiveEvent[];
   /** True once the events written before the page opened are all in. */
   caughtUp: boolean;
+  /** Why the round stands still, from its job (Foot.tsx haltOf); the Brain's page adds it. */
+  halt?: Halt;
 };
 
 type Fetch = (after: string | null, stop: AbortSignal) => Promise<LiveReply>;

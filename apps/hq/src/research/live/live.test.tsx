@@ -2,6 +2,7 @@
 // samples.ts. Counts and words only; the hosts are invented.
 
 import { act, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Foot, Middle, moneyLook, moneyWords } from "./Foot.js";
 import { LiveRound, topicsOf } from "./LiveRound.js";
@@ -13,6 +14,22 @@ import { type LiveState, useLiveRound } from "./useLiveRound.js";
 afterEach(() => {
   vi.useRealTimers();
 });
+
+/** LiveRound with the pressed site held as the Map's view holds it. */
+function Pressable({ state, onLight }: { state: LiveState; onLight: (h: string | null) => void }) {
+  const [lit, setLit] = useState<string | null>(null);
+  return (
+    <LiveRound
+      state={state}
+      left={{ current: null }}
+      lit={lit}
+      onLight={(h) => {
+        setLit(h);
+        onLight(h);
+      }}
+    />
+  );
+}
 
 describe("the live foot (10.6)", () => {
   it("names the six steps, the pass and the figures, never a silent zero", () => {
@@ -64,6 +81,27 @@ describe("the live foot (10.6)", () => {
     expect(top.querySelector(".live-blink")).toBeNull();
   });
 
+  it("stops at a cap a step hit below 100%, and for a role that sees no money, from the round's job", () => {
+    for (const round of [liveSample("mid").round, liveSample("nomoney").round]) {
+      const foot = render(<Foot round={round} halt="cap" />).container;
+      expect(foot.querySelector('[data-step="stopped"]')).not.toBeNull();
+      expect(foot.querySelector(".live-blink")).toBeNull();
+      expect(foot.textContent).not.toContain("Durdur");
+      expect(lineOf(round, null, "cap")?.verb).toBe("Sınıra ulaştı · tur durdu");
+    }
+  });
+
+  it("stands still while it waits for a person: no live square, Durdur stays", () => {
+    const round = { ...liveSample("mid").round, state: "person" as const };
+    const foot = render(<Foot round={round} />).container;
+    expect(foot.querySelector('[data-step="stopped"]')).not.toBeNull();
+    expect(foot.querySelector(".live-blink")).toBeNull();
+    expect(foot.textContent).toContain("Durdur");
+    const top = render(<TopLine round={round} note={null} />).container;
+    expect(top.textContent).toContain("Sizi bekliyor · tur durdu");
+    expect(top.querySelector(".live-blink")).toBeNull();
+  });
+
   it("shows no money to a role that sees none: no bar, no 0,00 $", () => {
     const { container } = render(<Foot round={liveSample("nomoney").round} />);
     expect(container.querySelector("[data-live-money]")).toBeNull();
@@ -77,6 +115,15 @@ describe("a round that waits (10.7)", () => {
     expect(container.textContent).toContain("Sırada");
     expect(container.textContent).toContain("Önünde 2 iş var");
     expect(container.textContent).not.toContain("Tekrar dene");
+  });
+
+  it("says in the foot why it waits, not a queue of 0 while it waits for the model", () => {
+    const r = liveSample("queued").round;
+    const w = r.waits as NonNullable<typeof r.waits>;
+    const model = { ...r, waits: { ...w, reason: "model" as const, ahead: null } };
+    const { container } = render(<Foot round={model} />);
+    expect(container.textContent).toContain("Model bekleniyor");
+    expect(container.textContent).not.toContain("önünde 0");
   });
 
   it("says Takıldı with the minutes and Tekrar dene, in grey and risk, never yellow", () => {
@@ -128,16 +175,10 @@ describe("Okunan siteler (10.3)", () => {
     })) as LiveState["events"];
     expect(topicsOf(events, "ornek-haber.com.tr")).toEqual(["t1", "t3"]);
     const light = vi.fn();
-    render(
-      <LiveRound
-        state={{ reply, events, caughtUp: true }}
-        left={{ current: null }}
-        onLight={light}
-      />,
-    );
+    render(<Pressable state={{ reply, events, caughtUp: true }} onLight={light} />);
     const row = screen.getByRole("button", { name: /ornek-haber\.com\.tr/ });
     act(() => row.click());
-    expect(light).toHaveBeenLastCalledWith(["t1", "t3"]);
+    expect(light).toHaveBeenLastCalledWith("ornek-haber.com.tr");
     act(() => row.click());
     expect(light).toHaveBeenLastCalledWith(null);
   });
@@ -176,7 +217,7 @@ describe("the top line (10.2)", () => {
 
 function Screen({ fetch }: { fetch: (after: string | null) => Promise<LiveReply> }) {
   const state = useLiveRound("ornek", "root", fetch);
-  return <LiveRound state={state} left={{ current: null }} onLight={() => {}} />;
+  return <LiveRound state={state} left={{ current: null }} lit={null} onLight={() => {}} />;
 }
 
 describe("when the feed stops", () => {
