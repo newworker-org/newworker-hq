@@ -1,7 +1,7 @@
 // The report page: three scopes, sections only when they have lines, Bilmediklerimiz, the source squares that read
 // nothing, the editions, asking once, the refusals, and the tab. fetch is answered from a table of invented replies.
 
-import { claimSheet, groupsReply, reportsReply, thingSheet } from "@hq/contracts";
+import { claimSheet, groupsReply, reportListReply, reportsReply, thingSheet } from "@hq/contracts";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sampleMap } from "../map/sample.js";
@@ -29,7 +29,7 @@ const body = (more: object = {}) => ({
   next: [line("Sözleşme toplantısını ayarlayın.")],
   ...more,
 });
-const view = (id: string, edition: number, more: object = {}, scope = "brain", key = "") => ({
+const view = (id: string, edition: number, more: object = {}, scope = "group", key = "tur0") => ({
   id,
   scope,
   scope_key: key,
@@ -85,13 +85,49 @@ const sheet = (more: object = {}) =>
     ...more,
   });
 
+/** Raporlar: three whole-Brain reports, newest first. */
+const LIST = reportListReply.parse({
+  made: "research",
+  reports: [
+    {
+      id: REPORT,
+      number: 3,
+      kind: "first",
+      written_at: "2026-12-03T10:00:00+03:00",
+      title: "Örnek Kimya ana müşterimizdir.",
+      frozen: true,
+      pdf: null,
+    },
+    {
+      id: uuid(8003),
+      number: 2,
+      kind: "our_view",
+      written_at: "2026-12-02T10:00:00+03:00",
+      title: "",
+      frozen: true,
+      pdf: null,
+    },
+    {
+      id: uuid(8004),
+      number: 1,
+      kind: "guest",
+      written_at: "2026-12-01T10:00:00+03:00",
+      title: "Örnek misafir özeti",
+      frozen: true,
+      pdf: null,
+    },
+  ],
+});
+
 const base: Replies = {
   ...signedIn,
   [`GET ${api}/groups`]: [200, groups],
-  [`GET ${api}/reports?scope=brain`]: [200, reportsOf(view(REPORT, 2))],
-  [`GET ${api}/reports?scope=group&key=tur0`]: [
+
+  [`GET ${api}/reports?scope=group&key=tur0`]: [200, reportsOf(view(REPORT, 2))],
+  [`GET ${api}/reports`]: [200, LIST],
+  [`GET ${api}/reports/${REPORT}`]: [
     200,
-    reportsOf(view(REPORT, 1, {}, "group", "tur0")),
+    { report: view(REPORT, 2, { number: 3, kind: "first" }, "brain", "") },
   ],
   [`GET ${api}/reports?scope=thing&key=${THING}`]: [
     200,
@@ -118,37 +154,66 @@ afterEach(() => {
 });
 
 describe("the three pages", () => {
-  it("the whole Brain: head, edition line, the sections that have lines, Bilmediklerimiz, Gruplar and Baskılar", async () => {
-    open(`/brains/${SLUG}/reports`, base);
-    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(
-      "Rapor · Örnek Danışmanlık",
-    );
-    expect(screen.getByText("2. baskı · 3 Ara · Raporcu")).toBeTruthy();
-    expect(screen.getByText(/ana müşterimizdir/)).toBeTruthy();
+  it("Raporlar: one card a report, newest first; a card opens its window with its kind; Esc closes it and the focus goes back", async () => {
+    const { user } = open(`/brains/${SLUG}/reports`, base);
+    const list = await screen.findByRole("list", { name: "Raporlar" });
+    const cards = within(list).getAllByRole("article");
+    expect(cards.map((c) => c.getAttribute("aria-label"))).toEqual([
+      "R-0003 Örnek Kimya ana müşterimizdir.",
+      "R-0002 Bizim görüşümüz",
+      "R-0001 Örnek misafir özeti",
+    ]);
+    expect(within(cards[0] as HTMLElement).getByText("03.12.2026")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Rapor hazırla" })).toBeTruthy();
+    const link = within(cards[0] as HTMLElement).getAllByRole("link")[0] as HTMLElement;
+    expect(link.getAttribute("href")).toBe(`/brains/${SLUG}/reports/${REPORT}`);
+    link.focus();
+    await user.keyboard("{Enter}");
+    const win = await screen.findByRole("region", { name: /R-0003 · İlk araştırma raporu/ });
+    expect(await within(win).findByText("R-0003 · İlk araştırma raporu · 03.12.2026")).toBeTruthy();
+    expect(within(win).getByText(/ana müşterimizdir/)).toBeTruthy();
     for (const name of [
       "Öne çıkanlar",
       "Ne değişti",
       "Sıradaki adımlar",
       "Bilmediklerimiz",
       "Gruplar",
-      "Baskılar",
     ]) {
-      expect(screen.getByRole("region", { name })).toBeTruthy();
+      expect(within(win).getByRole("region", { name })).toBeTruthy();
     }
-    // A section with no lines is not drawn.
-    expect(screen.queryByRole("region", { name: "İnsanlar" })).toBeNull();
-    expect(screen.getByText("1. baskıdan beri")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Yeniden yaz" })).toBeTruthy();
-    const unknowns = within(screen.getByRole("region", { name: "Bilmediklerimiz" }));
-    expect(unknowns.getByText("Yenileme tarihi kesin değil.")).toBeTruthy();
-    expect(await unknowns.findByText(holeIn(AREA))).toBeTruthy();
-    expect(unknowns.getByText(holeIn(OTHER))).toBeTruthy();
-    const list = within(screen.getByRole("region", { name: "Gruplar" }));
-    expect(list.getAllByRole("link")).toHaveLength(8);
-    expect(list.getByRole("button", { name: "Diğer (2)" })).toBeTruthy();
-    expect(list.getAllByRole("link")[0]?.getAttribute("href")).toBe(
-      `/brains/${SLUG}/reports/group/tur0`,
+    // The older group pages open from inside the report.
+    expect(
+      within(within(win).getByRole("region", { name: "Gruplar" }))
+        .getAllByRole("link")[0]
+        ?.getAttribute("href"),
+    ).toBe(`/brains/${SLUG}/reports/group/tur0`);
+    expect(within(win).getByRole("link", { name: "Tam sayfa" }).getAttribute("href")).toBe(
+      `/brains/${SLUG}/reports/${REPORT}`,
     );
+    // The page behind is as it was.
+    expect(screen.getByRole("list", { name: "Raporlar" })).toBe(list);
+    await waitFor(() => expect(win.contains(document.activeElement)).toBe(true));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("region", { name: /R-0003 ·/ })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(link));
+    expect(screen.getByRole("list", { name: "Raporlar" })).toBe(list);
+  });
+
+  it("Raporlar with none: one sentence and the one action", async () => {
+    open(`/brains/${SLUG}/reports`, {
+      ...base,
+      [`GET ${api}/reports`]: [200, { made: "files", reports: [] }],
+    });
+    expect(await screen.findByText("Bu Beyinde henüz rapor yok.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Rapor hazırla" })).toBeTruthy();
+  });
+
+  it("G then R goes to the Raporlar of the Brain on screen", async () => {
+    open(`/brains/${SLUG}`, base);
+    await screen.findByRole("link", { name: /^Raporlar/ });
+    fireEvent.keyDown(document.body, { key: "g" });
+    fireEvent.keyDown(document.body, { key: "r" });
+    expect(await screen.findByRole("list", { name: "Raporlar" })).toBeTruthy();
   });
 
   it("a group: its own head, and the holes of its area only", async () => {
@@ -176,7 +241,8 @@ describe("the three pages", () => {
   });
 
   it("Bilmediklerimiz: the first seven questions, then Tümü; one label in two places is listed twice", async () => {
-    const { user } = open(`/brains/${SLUG}/reports`, base);
+    // One report's own page shows every question of the Brain.
+    const { user } = open(`/brains/${SLUG}/reports/${REPORT}`, base);
     const unknowns = within(await screen.findByRole("region", { name: "Bilmediklerimiz" }));
     await unknowns.findByText(holeIn(AREA));
     const all = sampleMap.holes.length;
@@ -218,9 +284,9 @@ describe("the sources of a line", () => {
       body: body({ notable: [line("Çok kaynaklı bir cümle.", 2000)] }),
     });
     const fact = uuid(5000);
-    const server = open(`/brains/${SLUG}/reports`, {
+    const server = open(`/brains/${SLUG}/reports/group/tur0`, {
       ...base,
-      [`GET ${api}/reports?scope=brain`]: [200, reportsOf(long)],
+      [`GET ${api}/reports?scope=group&key=tur0`]: [200, reportsOf(long)],
       [`GET ${api}/claims/${fact}`]: [
         200,
         claimSheet.parse({
@@ -271,9 +337,9 @@ describe("the editions", () => {
       written_by: "reporter",
     }));
     const latest = view(editions[0]?.id ?? REPORT, 1000);
-    const { user } = open(`/brains/${SLUG}/reports`, {
+    const { user } = open(`/brains/${SLUG}/reports/group/tur0`, {
       ...base,
-      [`GET ${api}/reports?scope=brain`]: [200, reportsOf(latest, editions)],
+      [`GET ${api}/reports?scope=group&key=tur0`]: [200, reportsOf(latest, editions)],
     });
     const list = within(await screen.findByRole("region", { name: "Baskılar" }));
     expect(list.getByText("1.000 baskı")).toBeTruthy();
@@ -294,9 +360,9 @@ describe("the editions", () => {
       written_by: "reporter",
     }));
     const tenth = editions[9]?.id ?? "";
-    const { user } = open(`/brains/${SLUG}/reports`, {
+    const { user } = open(`/brains/${SLUG}/reports/group/tur0`, {
       ...base,
-      [`GET ${api}/reports?scope=brain`]: [
+      [`GET ${api}/reports?scope=group&key=tur0`]: [
         200,
         reportsOf(view(editions[0]?.id ?? REPORT, 20), editions),
       ],
@@ -318,7 +384,7 @@ describe("the editions", () => {
     ["the newest edition's own id", REPORT, 2],
     ["a room edition newer than the newest", uuid(8500), 3],
   ])("?baski= with %s shows no old-edition banner", async (_, id, edition) => {
-    open(`/brains/${SLUG}/reports?baski=${id}`, {
+    open(`/brains/${SLUG}/reports/group/tur0?baski=${id}`, {
       ...base,
       [`GET ${api}/reports/${id}`]: [200, { report: view(id, edition, { room: id !== REPORT }) }],
     });
@@ -327,7 +393,7 @@ describe("the editions", () => {
   });
 
   it("an older edition: the banner, its own lead and the way back", async () => {
-    open(`/brains/${SLUG}/reports?baski=${OLDER}`, base);
+    open(`/brains/${SLUG}/reports/group/tur0?baski=${OLDER}`, base);
     expect(await screen.findByText("Bu eski bir baskı. En yenisi: 2. baskı.")).toBeTruthy();
     expect(screen.getByText(/Eski baskının ilk cümlesi/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "En yenisini aç" })).toBeTruthy();
@@ -372,9 +438,9 @@ describe("an edition of another page", () => {
 describe("asking for a new edition", () => {
   it("two presses send one POST; the live mark shows; a newer edition replaces the page", async () => {
     let calls = 0;
-    const server = open(`/brains/${SLUG}/reports`, {
+    const server = open(`/brains/${SLUG}/reports/group/tur0`, {
       ...base,
-      [`GET ${api}/reports?scope=brain`]: () => {
+      [`GET ${api}/reports?scope=group&key=tur0`]: () => {
         calls += 1;
         const latest =
           calls > 2
@@ -396,7 +462,7 @@ describe("asking for a new edition", () => {
 
   it("a press that comes after the POST is answered but before the page redrew sends nothing", async () => {
     const post = later();
-    const server = open(`/brains/${SLUG}/reports`, {
+    const server = open(`/brains/${SLUG}/reports/group/tur0`, {
       ...base,
       [`POST ${api}/reports`]: post.reply,
     });
@@ -414,8 +480,8 @@ describe("asking for a new edition", () => {
 
   it("the poll asks every 3 s while the writer is at work, and stops on leaving the page", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const asks = `GET ${api}/reports?scope=brain`;
-    const server = open(`/brains/${SLUG}/reports`, base);
+    const asks = `GET ${api}/reports?scope=group&key=tur0`;
+    const server = open(`/brains/${SLUG}/reports/group/tur0`, base);
     fireEvent.click(await screen.findByRole("button", { name: "Yeniden yaz" }));
     expect(await screen.findByText("Raporcu yazıyor.")).toBeTruthy();
     await waitFor(() => expect(server.count(asks)).toBe(2));
@@ -434,8 +500,8 @@ describe("asking for a new edition", () => {
 
   it("the poll stops after the give-up", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const asks = `GET ${api}/reports?scope=brain`;
-    const server = open(`/brains/${SLUG}/reports`, base);
+    const asks = `GET ${api}/reports?scope=group&key=tur0`;
+    const server = open(`/brains/${SLUG}/reports/group/tur0`, base);
     fireEvent.click(await screen.findByRole("button", { name: "Yeniden yaz" }));
     expect(await screen.findByText("Raporcu yazıyor.")).toBeTruthy();
     await act(async () => {
@@ -450,9 +516,9 @@ describe("asking for a new edition", () => {
   });
 
   it("Shift+R on the empty page asks for the first edition", async () => {
-    const server = open(`/brains/${SLUG}/reports`, {
+    const server = open(`/brains/${SLUG}/reports/group/tur0`, {
       ...base,
-      [`GET ${api}/reports?scope=brain`]: [200, reportsOf(null)],
+      [`GET ${api}/reports?scope=group&key=tur0`]: [200, reportsOf(null)],
     });
     await screen.findByRole("button", { name: "Rapor hazırla" });
     fireEvent.keyDown(document.body, { key: "R", shiftKey: true });
@@ -462,7 +528,7 @@ describe("asking for a new edition", () => {
 
   it("after 1,200 s with no newer edition: the sentence, and the button again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    open(`/brains/${SLUG}/reports`, base);
+    open(`/brains/${SLUG}/reports/group/tur0`, base);
     fireEvent.click(await screen.findByRole("button", { name: "Yeniden yaz" }));
     expect(await screen.findByText("Raporcu yazıyor.")).toBeTruthy();
     await act(async () => {
@@ -480,7 +546,7 @@ describe("asking for a new edition", () => {
     [404, "not_found", "Bu sayfa bulunamadı. Silinmiş ya da görmeye izniniz olmayabilir."],
     [500, "server_error", "Rapor şimdi istenemedi. Biraz sonra yeniden deneyin."],
   ])("a %s answer says its own sentence", async (status, code, said) => {
-    open(`/brains/${SLUG}/reports`, {
+    open(`/brains/${SLUG}/reports/group/tur0`, {
       ...base,
       [`POST ${api}/reports`]: [status, { error: code }],
     });
@@ -490,14 +556,14 @@ describe("asking for a new edition", () => {
   });
 
   it("a 404 is the sheets' own sentence, and u runs the main action", async () => {
-    const server = open(`/brains/${SLUG}/reports`, base);
+    const server = open(`/brains/${SLUG}/reports/group/tur0`, base);
     await screen.findByRole("button", { name: "Yeniden yaz" });
     fireEvent.keyDown(document.body, { key: "u" });
     await waitFor(() => expect(server.count(`POST ${api}/reports`)).toBe(1));
     cleanup();
-    open(`/brains/${SLUG}/reports`, {
+    open(`/brains/${SLUG}/reports/group/tur0`, {
       ...base,
-      [`GET ${api}/reports?scope=brain`]: [404, { error: "not_found" }],
+      [`GET ${api}/reports?scope=group&key=tur0`]: [404, { error: "not_found" }],
     });
     expect(await screen.findByText(/Bu sayfa bulunamadı/)).toBeTruthy();
   });
@@ -506,11 +572,12 @@ describe("asking for a new edition", () => {
 describe("the way in", () => {
   it("the tab Raporlar stands after Harita in every Brain, ours too", async () => {
     open(`/brains/${SLUG}`, base);
-    const tab = await screen.findByRole("link", { name: "Raporlar" });
+    // It shows its count once the list has come.
+    const tab = await screen.findByRole("link", { name: "Raporlar 3" });
     expect(tab.getAttribute("href")).toBe(`/brains/${SLUG}/reports`);
     cleanup();
-    open(`/brains/${SLUG}/reports`, base);
-    const brainTab = await screen.findByRole("link", { name: "Raporlar" });
+    open(`/brains/${SLUG}/reports/group/tur0`, base);
+    const brainTab = await screen.findByRole("link", { name: /^Raporlar/ });
     expect(brainTab.getAttribute("aria-current")).toBe("page");
   });
 });

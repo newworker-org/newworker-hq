@@ -28,6 +28,9 @@ export type Win = {
   body?: ReactNode;
 };
 
+/** A little past the 180 ms fade: a closing window is gone by then, faded or not. */
+const CLOSE_MS = 250;
+
 /** At most three windows at once. */
 export const MAX_WINDOWS = 3;
 
@@ -63,7 +66,11 @@ export const windows = {
     set(next);
   },
   /** Closes in 180: marked closing; WindowFrame removes it when its fade ends. */
-  close: (id: string) => set(open.map((w) => (w.id === id ? { ...w, closing: true } : w))),
+  close: (id: string) => {
+    set(open.map((w) => (w.id === id ? { ...w, closing: true } : w)));
+    // The fade's end removes it; where no fade runs (reduced motion, no transition), this does.
+    setTimeout(() => windows.remove(id), CLOSE_MS);
+  },
   remove: (id: string) => set(open.filter((w) => w.id !== id)),
   toggle: (id: string, key: "pinned" | "min") =>
     set(open.map((w) => (w.id === id ? { ...w, [key]: !w[key] } : w))),
@@ -101,6 +108,7 @@ export function WindowFrame({
     <section
       data-part="window"
       data-window=""
+      data-win-id={win.id}
       aria-label={`${win.brain.name} · ${win.title}`}
       tabIndex={-1}
       data-closing={win.closing || undefined}

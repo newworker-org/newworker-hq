@@ -17,7 +17,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { comboOf, PLACES, typingIn, VERBS } from "./keys.js";
+import { scopeSlug } from "../frame/scope.js";
+import { BRAIN_PLACE_KEYS, comboOf, PLACES, typingIn, VERBS } from "./keys.js";
 import { usePanel } from "./panel.js";
 
 type Handler = () => void;
@@ -119,6 +120,13 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
         if (place) {
           event.preventDefault();
           void live.current.navigate({ to: place.to });
+        }
+        // Inside a Brain, a letter of BRAIN_PLACE_KEYS goes to that place of the same Brain.
+        const inBrain = BRAIN_PLACE_KEYS.find((p) => p.key === combo);
+        const slug = scopeSlug(live.current.path);
+        if (!place && inBrain && slug !== null) {
+          event.preventDefault();
+          void live.current.navigate({ to: `/brains/${slug}/${inBrain.place}` });
         }
         return;
       }

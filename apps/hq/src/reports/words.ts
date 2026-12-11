@@ -1,6 +1,16 @@
 // Every word of the report page. Plain Turkish; no money anywhere.
 
 export const WORDS = {
+  /** Raporlar (plan 4, task P.2). */
+  list: "Raporlar",
+  none: "Bu Beyinde henüz rapor yok.",
+  number: (n: number) => `R-${String(n).padStart(4, "0")}`,
+  kind: {
+    guest: "Misafir sürümü",
+    first: { research: "İlk araştırma raporu", files: "İlk okuma raporu" },
+    our_view: "Bizim görüşümüz",
+  },
+  windowLine: (number: string, kind: string, day: string) => `${number} · ${kind} · ${day}`,
   title: (name: string) => `Rapor · ${name}`,
   edition: (n: number, day: string, writer: string) => `${n}. baskı · ${day} · ${writer}`,
   rewrite: "Yeniden yaz",

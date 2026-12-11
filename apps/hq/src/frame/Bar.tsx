@@ -12,7 +12,7 @@ import type { BrainCard } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { brainQuery } from "../api/queries.js";
+import { brainQuery, reportListQuery } from "../api/queries.js";
 import { RailList } from "../shell/FrameRail.js";
 import { GitList } from "../shell/GitList.js";
 import { Icon } from "../shell/icons.js";
@@ -82,7 +82,12 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
   const [chosen, setChosen] = useView(slug);
   const view: View = kind === "customer" ? chosen : "our";
   // Until the Brain has come, its kind is not known, so its tabs wait with it.
-  const tabs = slug && !brain ? [] : tabsFor(scope, view);
+  // Raporlar shows its count: the same list the page reads, so it costs one call per Brain.
+  const reports = useQuery({
+    ...reportListQuery(slug ?? "-"),
+    enabled: slug !== null && brain !== null,
+  }).data?.reports.length;
+  const tabs = slug && !brain ? [] : tabsFor(scope, view, undefined, { reports });
   const active = activeTab(tabs, path);
   const parts = useCountParts(scope, view);
   const [menu, setMenu] = useState(false);

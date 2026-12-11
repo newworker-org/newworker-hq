@@ -180,12 +180,15 @@ export function BrainCard({
 /** The report's file, a mark typed in capitals like "MB". */
 const FORMAT = "PDF";
 
-export type ReportKind = 1 | 2 | 3 | 4;
+/**
+ * Three kinds of report, each a 2 px edge (plan 4, task P.2): the guest edition, the first report, and our view
+ * (never on a customer's screen).
+ */
+export type ReportKind = "guest" | "first" | "our_view";
 const EDGE: Record<ReportKind, string> = {
-  1: "border-l-data-1",
-  2: "border-l-data-2",
-  3: "border-l-data-3",
-  4: "border-l-data-5",
+  guest: "border-l-data-2",
+  first: "border-l-data-1",
+  our_view: "border-l-data-5",
 };
 
 export function ReportCard({
@@ -193,32 +196,39 @@ export function ReportCard({
   date,
   title,
   kind,
+  pdf = null,
   fresh = false,
   force,
   selected = false,
   onOpen,
+  href = "#",
 }: {
   selected?: boolean;
   onOpen?: () => void;
+  /** The report's number, "R-0001". */
   id: string;
   date: string;
+  /** Two lines at most. */
   title: string;
   kind: ReportKind;
+  /** The printed file's address; the mark shows only when there is one. */
+  pdf?: string | null;
   /** Just made: one word says so. Never yellow: it is a finished thing. */
   fresh?: boolean;
   force?: State;
+  /** Where the card leads without a script: the report's own page. */
+  href?: string;
 }) {
   const busy = force === "loading";
   return (
     <Shell
       kind="report"
-      href="#"
+      href={href}
       label={`${id} ${title}`}
       state={selected ? "selected" : "rest"}
       force={force}
       onOpen={onOpen}
       className={`flex h-[160px] w-[320px] flex-col gap-2 border-l-2 p-3 ${EDGE[kind]}`}
-      actions={<Button kind="icon" size="S" icon="menu" label="Daha" />}
     >
       {busy ? (
         <Blocks rows={["w-28", "w-64", "w-48"]} />
@@ -230,7 +240,14 @@ export function ReportCard({
             {fresh && <span className="text-paper">Yeni</span>}
           </p>
           <p className="line-clamp-2 text-head">{title}</p>
-          <p className="lbl mt-auto text-grey-5">{FORMAT}</p>
+          {pdf !== null && (
+            <a
+              href={pdf}
+              className="lbl relative mt-auto self-start text-grey-5 hover:text-paper hover:underline"
+            >
+              {FORMAT}
+            </a>
+          )}
         </>
       )}
     </Shell>

@@ -20,7 +20,13 @@ import { JobPage } from "./places/Job.js";
 import { BrainSoon, Rules, Teams } from "./places/Soon.js";
 import { Today } from "./places/Today.js";
 import { TeamPage } from "./places/team/Team.js";
-import { BrainReport, GroupReport, OwnReport, ThingReport } from "./reports/Places.js";
+import {
+  BrainReport,
+  GroupReport,
+  OneReportPage,
+  OwnReport,
+  ThingReport,
+} from "./reports/Places.js";
 import { Review } from "./review/Review.js";
 import { Gate } from "./shell/Gate.js";
 import { KIND_FILTERS, type KindFilter } from "./waiting/words.js";
@@ -136,6 +142,8 @@ const routeTree = root.addChildren([
   reportAt("brains/$slug/reports", BrainReport),
   reportAt("brains/$slug/reports/group/$key", GroupReport),
   reportAt("brains/$slug/reports/thing/$id", ThingReport),
+  // One report's own page: the window's Tam sayfa (P.2).
+  reportAt("brains/$slug/reports/$id", OneReportPage),
   reportAt("report", OwnReport),
   brainTab,
   team,

@@ -230,6 +230,11 @@ export const reportsQuery = (slug: string, scope: "brain" | "group" | "thing", k
     queryKey: ["brains", slug, "reports", scope, key],
     queryFn: () => api.reports(slug, scope, key),
   });
+export const reportListQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["brains", slug, "reports", "list"],
+    queryFn: () => api.reportList(slug),
+  });
 export const reportQuery = (slug: string, id: string) =>
   queryOptions({ queryKey: ["brains", slug, "report", id], queryFn: () => api.report(slug, id) });
 export const groupsQuery = (slug: string) =>

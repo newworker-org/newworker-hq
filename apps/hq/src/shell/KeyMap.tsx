@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Kbd } from "../ui/bits.js";
 import { useKeyboard } from "./keyboard.js";
-import { FRAME_KEYS, PLACES, VERBS, type Verb } from "./keys.js";
+import { BRAIN_PLACE_KEYS, FRAME_KEYS, PLACES, VERBS, type Verb } from "./keys.js";
 
 function Rows({ verbs }: { verbs: readonly Verb[] }) {
   return (
@@ -92,7 +92,7 @@ export function KeyMap() {
                 <Kbd>{k.key}</Kbd>
               </li>
             ))}
-            {PLACES.map((p) => (
+            {[...PLACES, ...BRAIN_PLACE_KEYS].map((p) => (
               <li
                 key={p.id}
                 className="flex h-row items-center justify-between gap-3 border-t border-grey-2"
