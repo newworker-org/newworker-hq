@@ -160,10 +160,11 @@ export function Raporlar({ slug }: { slug: string }) {
 
   return (
     <div className="grid content-start gap-6 p-gutter">
-      <div className="flex min-h-7 items-center justify-between gap-4">
-        <H1 className="sr-only">{WORDS.list}</H1>
-        {list.data !== undefined && list.data.reports.length > 0 && action}
-      </div>
+      <H1 className="sr-only">{WORDS.list}</H1>
+      {/* The one main action stands over the cards; with none, the empty page holds it. */}
+      {action !== null && list.data !== undefined && list.data.reports.length > 0 && (
+        <div className="flex min-h-7 items-center">{action}</div>
+      )}
       {refused !== null && (
         <p role="alert" className="text-name text-grey-6">
           {refused}

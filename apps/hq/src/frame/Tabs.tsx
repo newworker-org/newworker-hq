@@ -36,7 +36,7 @@ export function Tabs({ tabs, active }: { tabs: readonly Tab[]; active: number })
           {tab.name}
           {tab.count !== undefined && " "}
           {tab.count !== undefined && (
-            <span className="num text-grey-5">{tab.count.toLocaleString("tr-TR")}</span>
+            <span className="num ml-1.5 text-grey-5">{tab.count.toLocaleString("tr-TR")}</span>
           )}
         </Link>
       ))}
