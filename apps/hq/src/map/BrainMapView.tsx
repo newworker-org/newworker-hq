@@ -104,6 +104,17 @@ function mapFactsQuery(slug: string, id: string, wanted: readonly string[]) {
   };
 }
 
+/** How long the live screen takes to give its place back when the round ends (--nw-panel). */
+export const GIVE_BACK_MS = 320;
+/** How long "Tur bitti" stands after the round ends. */
+export const ENDED_MS = 8_000;
+
+/** A --nw-* colour token's value, as the drawing reads it. */
+function cssToken(name: string): string {
+  if (typeof document === "undefined") return "";
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
 /** Who a dot is, for the tip and the card. */
 export function dotName(map: MapReply, placed: Placed, dot: number): { name: string; sub: string } {
   if (dot === 0) return { name: map.brain.name, sub: "" };
@@ -327,11 +338,60 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
   // The groups panel keeps its room on the left at desk width.
   // The live sites list (R2.2) takes the same room while a round runs.
   const liveOn = live?.reply != null;
+  // The round ended (10.8): every motion stops and the live screen gives its place back in 320 ms, then Gruplar.
+  const [leaving, setLeaving] = useState<LiveState | null>(null);
+  const [ended, setEnded] = useState<number | null>(null);
+  useEffect(() => {
+    if (ended === null) return;
+    const t = setTimeout(() => setEnded(null), ENDED_MS);
+    return () => clearTimeout(t);
+  }, [ended]);
+  const lastLive = useRef<LiveState | undefined>(undefined);
+  if (liveOn) lastLive.current = live;
+  useEffect(() => {
+    if (liveOn) {
+      setLeaving(null);
+      setEnded(null);
+      return;
+    }
+    const last = lastLive.current;
+    lastLive.current = undefined;
+    if (!last) return;
+    setLeaving(last);
+    // Until R5.1's report window: one line in the top line's place for 8 s, with the round's result to open.
+    setEnded(last.reply?.round.counts.facts ?? 0);
+    // It ends with its animation (onAnimationEnd below); this only covers a browser that never runs it.
+    const still =
+      typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const t = setTimeout(() => setLeaving(null), still ? 0 : GIVE_BACK_MS * 6);
+    return () => clearTimeout(t);
+  }, [liveOn]);
   useEffect(() => {
     if (!handle) return;
     const width = groups.current?.offsetWidth ?? 0;
     handle.setPadLeft((liveOn || !shut) && !narrow() ? width + 16 : 0);
   }, [handle, shut, liveOn]);
+
+  // Where a pop lands (R2.3): its topic's hub as drawn this frame, in its area's colour. A topic not on the Map (new
+  // since the Map was read, or folded into an area's rest) lands on its area's first hub, else on the centre.
+  const popTarget = useMemo(() => {
+    const byTopic = new Map(placed.things.map((t) => [t.id, t]));
+    const areaAt = new Map(placed.areas.map((a, i) => [a.code, i]));
+    const firstHub = new Map<number, number>();
+    for (const t of placed.things) if (!firstHub.has(t.area)) firstHub.set(t.area, t.dot);
+    const colours = [1, 2, 3, 4, 5, 6].map((i) => cssToken(`--nw-data-${i}`));
+    const rest = cssToken("--nw-grey-5");
+    return (topicId: string | null, area: string | null) => {
+      if (!handle) return null;
+      const thing = topicId ? byTopic.get(topicId) : undefined;
+      const a = thing ? thing.area : area ? (areaAt.get(area) ?? -1) : -1;
+      const dot = thing ? thing.dot : (firstHub.get(a) ?? 0);
+      const p = handle.pointOf(dot);
+      if (!p) return null;
+      const c = placed.areas[a]?.colour ?? 7;
+      return { ...p, colour: c >= 1 && c <= 6 ? (colours[c - 1] as string) : rest };
+    };
+  }, [handle, placed]);
 
   // A site pressed in "Okunan siteler" lights its topics. Lit again as its facts come and when the Map loads
   // again (this effect runs after the load above); let go when the live screen leaves, so the Map never stays dim.
@@ -468,8 +528,37 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
         </p>
       )}
 
-      {liveOn && live ? (
-        <LiveRound state={live} left={groups} lit={litHost} onLight={setLitHost} />
+      {ended !== null && !liveOn && !leaving && (
+        <div className="pointer-events-none absolute top-4 left-gutter z-10 flex gap-2">
+          <div aria-hidden="true" className="w-[232px] flex-none max-[700px]:hidden" />
+          <div
+            data-live-ended=""
+            aria-live="polite"
+            className="rise-in pointer-events-auto flex h-10 items-center gap-3 border border-grey-3 bg-night px-3"
+          >
+            <span className="text-num text-paper">{`Tur bitti · ${ended.toLocaleString("tr-TR")} bilgi`}</span>
+            <Button kind="quiet" size="S" label="Sonucu aç" href={`/brains/${slug}/reports`} />
+          </div>
+        </div>
+      )}
+      {leaving && !liveOn ? (
+        <div
+          data-live-leaving=""
+          className="live-give-back pointer-events-none absolute inset-0 z-10"
+          onAnimationEnd={(e) => {
+            if (e.target === e.currentTarget) setLeaving(null);
+          }}
+        >
+          <LiveRound state={leaving} left={groups} lit={null} onLight={() => {}} />
+        </div>
+      ) : liveOn && live ? (
+        <LiveRound
+          state={live}
+          left={groups}
+          lit={litHost}
+          onLight={setLitHost}
+          target={popTarget}
+        />
       ) : (
         <>
           {/* The groups panel: its own piece, areas with dropdowns. */}
@@ -849,7 +938,7 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
       )}
 
       {/* The size chart under the Map: each area with its count, and Bilinmeyen. The live foot takes its place. */}
-      {!liveOn && (
+      {!liveOn && !leaving && (
         <ul
           aria-label="Büyüklük"
           className="absolute right-gutter bottom-3 left-gutter z-10 flex gap-0.5"

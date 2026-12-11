@@ -67,6 +67,8 @@ export type MapHandle = {
    * only when the dot is behind the eye; a dot off screen gets a card held at the box's edge.
    */
   cardAt(dot: number, w: number, h: number): { x: number; y: number } | null;
+  /** Where a dot stands now, in the Map's own pixels; null behind the eye. Read each frame by the pops (R2.3). */
+  pointOf(dot: number): { x: number; y: number } | null;
   /** Room kept free on the left for the groups panel, in CSS pixels. */
   setPadLeft(px: number): void;
   destroy(): void;
@@ -945,6 +947,11 @@ export function createBrainMap(
     },
     get turning() {
       return V.turn;
+    },
+    pointOf(dot: number) {
+      if (!D || dot < 0 || dot >= D.dots.n) return null;
+      const o = project(at(dot));
+      return o ? { x: o.x, y: o.y } : null;
     },
     cardAt(dot: number, w: number, h: number) {
       if (!D) return null;

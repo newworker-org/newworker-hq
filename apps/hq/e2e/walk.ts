@@ -82,6 +82,47 @@ let newBrain = false;
 let halted = false;
 /** The live round's root waits for a person (a gate): it stands still. */
 let rootPerson = false;
+/** R2.3: after the first read, new facts come: one ("fly"), a burst of 60 ("burst"), or one that Denetle throws out. */
+let pops: "fly" | "burst" | "throw" | "end" | null = null;
+let livePolls = 0;
+/** The fake id of the n-th new fact (never a real one). */
+const popId = (n: number) => `00000000-0000-4000-8000-${String(900000000000 + n)}`;
+/** The facts and checks that came after the page opened, by how many reads it made. */
+function popEvents(base: ReturnType<typeof liveReply>["events"], polls: number) {
+  if (!pops || polls < 2) return [];
+  const topics = (big ? bigMap(500) : newBrain ? newMap(31) : sampleMap).things;
+  const hosts = ["orneklojistik.com.tr", "ornek-haber.com.tr", "ornek-ekonomi.com"];
+  const count =
+    pops === "burst" ? 60 : pops === "throw" || pops === "end" ? 2 + Number(pops === "throw") : 1;
+  const top = base.length;
+  const at = new Date().toISOString();
+  type Kind = "fact" | "thrown" | "passed";
+  const fact = (i: number): Omit<(typeof base)[number], "kind"> & { kind: Kind } => {
+    // A page gives several facts about one topic: a burst comes in runs of one site and topic.
+    const run = pops === "burst" ? Math.floor(i / 10) : i;
+    const t = topics[(run * 7) % Math.max(1, topics.length)];
+    return {
+      seq: String(top + i + 1),
+      at,
+      kind: "fact" as const,
+      claim_id: popId(i),
+      topic_id: t?.id ?? null,
+      to_topic_id: null,
+      area: t?.section_code ?? null,
+      question: null,
+      host: hosts[run % hosts.length] ?? null,
+      name: null,
+    };
+  };
+  const out = Array.from({ length: count }, (_, i) => fact(i));
+  if (pops === "throw" && polls >= 3)
+    out.push(
+      { ...fact(0), seq: String(top + count + 1), kind: "thrown" as const },
+      { ...fact(1), seq: String(top + count + 2), kind: "passed" as const },
+      { ...fact(2), seq: String(top + count + 3), kind: "passed" as const },
+    );
+  return out;
+}
 const liveRound = () => ({
   task_id: LIVE_ROOT,
   depth: "standard",
@@ -106,6 +147,21 @@ const liveRound = () => ({
  * The Map of a new Brain whose first round runs: only what the round wrote so far, `facts` bilgi over the first
  * topics of three areas (design review 1 of R2.2, point 2). The other samples draw today's full Map: a second round.
  */
+/** A Map of n topics, the sample's spread over its areas with fake ids: the 500-topic case of R2.3. */
+function bigMap(n: number) {
+  const base = sampleMap.things;
+  const things = Array.from({ length: n }, (_, i) => {
+    const t = base[i % base.length] as (typeof base)[number];
+    return {
+      ...t,
+      id: `00000000-0000-4000-a000-${String(i).padStart(12, "0")}`,
+      name: `${t.name} ${Math.floor(i / base.length) + 1}`,
+    };
+  });
+  return { ...sampleMap, things, ties: [], rest_ties: [] };
+}
+let big = false;
+
 function newMap(facts: number) {
   const codes = sampleMap.sections.slice(0, 3).map((x) => x.code);
   const kept = sampleMap.things.filter((t) => codes.includes(t.section_code)).slice(0, 9);
@@ -253,6 +309,18 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   if (p === `/api/brains/${SLUG}/research`) return ok({ rounds: live ? [liveRound()] : [] });
   if (live && p === `/api/brains/${SLUG}/research/${LIVE_ROOT}/live`) {
     const r = liveReply(live);
+    livePolls += 1;
+    const popped = popEvents(r.events, livePolls);
+    r.events = [...r.events, ...popped];
+    // The read counts the new facts at once; the foot is never held back (10.5).
+    // Facts Denetle threw out are not counted (api.md): the round's 31, plus what came, less what went.
+    const added =
+      popped.filter((e) => e.kind === "fact").length -
+      popped.filter((e) => e.kind === "thrown").length;
+    if (added > 0)
+      r.round = { ...r.round, counts: { ...r.round.counts, facts: r.round.counts.facts + added } };
+    // Denetle's turn: the step row marks it.
+    if (pops === "throw" && livePolls >= 3) r.round = { ...r.round, step: "check", now: null };
     // A round standing still reads no site: no task of it runs (round-live.ts).
     const still = rootPerson || halted;
     const sites = still
@@ -382,6 +450,86 @@ const LIVE_STATES: State[] = (
         rootPerson = false;
         if (fresh) await page.unroute(isSample, swap);
         await page.emulateMedia({ reducedMotion: null });
+      }
+    },
+  };
+});
+/** R2.3: facts that pop and glide, caught in the air, in a burst, and as Denetle throws one out. */
+const POP_STATES: State[] = (
+  [
+    ["fly", "havada", 2, 520, true],
+    ["burst", "yagmur", 2, 1600, true],
+    ["throw", "denetle-atti", 3, 0, true],
+    ["end", "son", 2, 0, true],
+    // A burst over today's full Map, hundreds of topics: the pops still find their places.
+    ["burst", "buyuk-harita", 2, 900, true],
+  ] as const
+).map(([kind, word, poll, after, fresh], i) => {
+  const name = `31-bilgi-akisi-${String(i + 1).padStart(2, "0")}-${word}`;
+  return {
+    name,
+    run: async ({ page, shot }: Ctx) => {
+      live = "mid";
+      big = word === "buyuk-harita";
+      newBrain = fresh && !big;
+      pops = kind;
+      livePolls = 0;
+      const swap = (route: import("playwright-core").Route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/javascript",
+          // The end's Map is read after the round: it holds the round's 33 facts, as the end line says.
+          body: `export const sampleMap = ${JSON.stringify(big ? bigMap(500) : newMap(kind === "end" ? 33 : 31))};`,
+        });
+      const isSample = (url: URL) => url.pathname === "/src/map/sample.ts";
+      if (fresh) await page.route(isSample, swap);
+      try {
+        await page.goto(`${base}/brains/${SLUG}`);
+        // The live squares hold lit, as in the other pictures; the pops still move.
+        await page.addStyleTag({
+          content: ".live-blink{animation:none!important;opacity:1!important}",
+        });
+        for (let n = 0; n < 100 && livePolls < poll; n++) await wait(page, 50);
+        await wait(page, after);
+        if (kind === "throw") {
+          // Held mid-shrink: the canvas's clock and every CSS motion stop where they are.
+          // The canvas's clock runs on for 120 ms more, then stands: the thrown-out dot is caught mid-shrink.
+          await page.evaluate(() => {
+            const real = performance.now.bind(performance);
+            const until = real() + 120;
+            performance.now = () => Math.min(real(), until);
+          });
+          // The top line changes at most once in 600 ms: let it come to Denetle's note.
+          await wait(page, 900);
+        }
+        if (kind === "end") {
+          // The round ends: the round list says done at its next read (every 10 s), and the screen gives its place back.
+          live = null;
+          await page.waitForSelector("[data-live-leaving]", { timeout: 25_000 });
+          // Held halfway through its 320 ms, so the picture shows the give-back.
+          await page.evaluate(() => {
+            for (const a of document.getAnimations()) {
+              a.pause();
+              a.currentTime = 160;
+            }
+          });
+          await shot(name);
+          await page.waitForSelector("[data-live-leaving]", { state: "detached", timeout: 5_000 });
+          await wait(page, 400);
+          await shot(`${name}-gruplar`);
+          return;
+        }
+        await shot(name);
+        if (kind === "burst") {
+          await wait(page, 3000);
+          await shot(`${name}-sonra`);
+        }
+      } finally {
+        live = null;
+        newBrain = false;
+        pops = null;
+        big = false;
+        if (fresh) await page.unroute(isSample, swap);
       }
     },
   };
@@ -606,6 +754,7 @@ const STATES: State[] = [
     },
   },
   ...LIVE_STATES,
+  ...POP_STATES,
 ];
 
 async function openPage(browser: Browser, width: number, height: number) {
