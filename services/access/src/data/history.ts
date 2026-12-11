@@ -95,7 +95,8 @@ const FILTERED = `
      and ($6::text is null or strpos(lower(h.act || ' ' || coalesce(h.target, '')), lower($6::text)) > 0)`;
 
 // Entries: a job's steps fold into one entry keyed by the job; every other line is its own. Newest first.
-// An entry shows its newest line's words; a job adds its step count, the sum of its cost and its worst result.
+// An entry shows its newest line's words; a job adds its step count, the sum of its cost and of its facts (claims),
+// and its worst result, so its head agrees with the steps it opens to.
 const ENTRIES = `
   with l as (${FILTERED}),
   e as (
@@ -104,13 +105,15 @@ const ENTRIES = `
            count(*)::int as steps,
            max(l.at) as at,
            sum(l.cost_usd) as cost,
+           sum(case when jsonb_typeof(l.detail -> 'claims') = 'number' then (l.detail ->> 'claims')::numeric end) as claims,
            (array_agg(l.id order by l.at desc, l.id desc))[1] as last_id,
            case when bool_or(l.result = 'failed') then 'failed' when bool_or(l.result = 'blocked') then 'blocked'
                 when bool_and(l.result = 'skipped') then 'skipped' else 'ok' end as result
       from l group by 1
   )
   select e.key::text as id, e.job, e.steps, e.at, h.kind, h.act, h.person_id::text, p.name as person_name, h.worker,
-         h.target, e.result, e.cost::text as cost_usd, h.source, h.source_id::text, h.detail,
+         h.target, e.result, e.cost::text as cost_usd, h.source, h.source_id::text,
+         case when e.job then h.detail || jsonb_build_object('claims', coalesce(e.claims, 0)) else h.detail end as detail,
          b.slug as brain_slug, b.name as brain_name, count(*) over ()::text as total
     from e join history_line h on h.id = e.last_id
     left join person p on p.id = h.person_id

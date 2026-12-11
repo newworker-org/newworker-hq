@@ -49,9 +49,9 @@ function line(n: number): HistoryEntry {
         act: "read",
         worker: "reader",
         target: `Örnek sözleşme ${n}.pdf`,
-        cost_usd: 0.04 + (n % 7) / 100,
+        cost_usd: (2 + (n % 5)) * 0.02,
         source: "run_step",
-        detail: { claims: 3 + (n % 6) },
+        detail: { claims: (2 + (n % 5)) * 2 },
       };
     case 1:
       return {
@@ -68,7 +68,7 @@ function line(n: number): HistoryEntry {
         kind: "fact",
         act: "confirm",
         person: kisi,
-        target: "Örnek Lojistik'in depo sayısı 4",
+        target: `${(base.brain ?? brains[0])?.name}: depo sayısı 4`,
         source: "claim_act",
       };
     case 3:
@@ -111,7 +111,7 @@ function line(n: number): HistoryEntry {
         kind: "undo",
         act: "confirm",
         person: kisi,
-        target: "Örnek Gıda'nın şube sayısı 12",
+        target: `${(base.brain ?? brains[0])?.name}: şube sayısı 12`,
         source: "claim_act_undo",
       };
   }
@@ -126,18 +126,24 @@ function reply(url: URL): { status: number; body: unknown } {
   if (p === "/api/me") return ok(sample.me);
   if (p === "/api/month") return ok(sample.month);
   if (p === "/api/brains") return ok({ brains: sample.brains });
-  if (p === "/api/brains/ornek-sirket") return ok({ ...sample.brain, brain: sample.own });
+  if (p === "/api/brains/ornek-sirket")
+    return ok({
+      ...sample.brain,
+      brain: { ...sample.brain.brain, slug: "ornek-sirket", name: "Örnek Şirket" },
+    });
   if (p.startsWith("/api/live")) return ok({ steps: [], cursor: "1", reset: false });
   if (/\/history\/jobs\//.test(p)) {
-    const steps = ["read", "wrote", "checked", "read", "wrote", "checked"].map((act, i) => ({
-      ...line(0),
+    // The job of line 0: its steps add up to its head (2 steps, 4 facts, 0,04 $).
+    const head = line(0);
+    const steps = ["read", "wrote"].slice(0, head.steps).map((act, i) => ({
+      ...head,
       id: id(9000 + i),
       job: false,
       steps: 1,
       act,
-      at: new Date(NOW - (6 - i) * 40_000).toISOString(),
-      cost_usd: 0.01 + i / 100,
-      detail: { claims: i + 1 },
+      at: new Date(NOW - (head.steps - i) * 40_000).toISOString(),
+      cost_usd: 0.02,
+      detail: { claims: 2 },
     }));
     return ok({ steps });
   }
@@ -150,11 +156,16 @@ function reply(url: URL): { status: number; body: unknown } {
     const all = Array.from({ length: Math.max(0, Math.min(50 * 8, total - from)) }, (_, i) =>
       line(from + i),
     );
-    const entries =
-      view === "one" ? [line(6)] : all.filter((e) => !kinds || kinds.includes(e.kind)).slice(0, 50);
+    // In a Brain, only its own lines, and its own count (about a third of the HQ's).
+    const inBrain = p.match(/^\/api\/brains\/([^/]+)\/history$/)?.[1];
+    const entries = (view === "one" ? [line(6)] : all)
+      .filter((e) => !kinds || kinds.includes(e.kind))
+      .filter((e) => !inBrain || e.brain?.slug === inBrain)
+      .slice(0, 50);
+    const share = (kinds ? kinds.length / 8 : 1) * (inBrain ? 1 / 3 : 1);
     return ok({
       entries,
-      total: kinds ? Math.round((total * kinds.length) / 8) : total,
+      total: view === "one" ? 1 : Math.round(total * share),
       page,
       per_page: 50,
       people: total ? [kisi] : [],

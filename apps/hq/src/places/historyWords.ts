@@ -2,7 +2,7 @@
 // unless the reply carries it (only a role that sees money gets a cost).
 
 import type { HistoryEntry, HistoryKind } from "@hq/contracts";
-import { stepLine } from "../shell/stepLine.js";
+import { STEP_NOUN_WORDS, stepLine } from "../shell/stepLine.js";
 
 /** The kinds, for the "Tür" chip, in the order a person thinks of them. */
 export const KIND_WORDS: Record<HistoryKind, string> = {
@@ -60,6 +60,16 @@ const DANGER: Record<string, string> = {
   copy: "Beyin çoğaltıldı",
 };
 
+/** A section's name as the line kept it ("Satış"), else its letter ("B alanı"). */
+function sectionName(e: HistoryEntry): string {
+  const side = (k: string) => {
+    const v = e.detail[k];
+    return v !== null && typeof v === "object" ? (v as Record<string, unknown>).name : undefined;
+  };
+  const name = side("after") ?? side("before");
+  return typeof name === "string" && name !== "" ? name : `${e.target ?? ""}`.trim() || "Bir";
+}
+
 const withTarget = (start: string, target: string | null) =>
   target === null || target === "" ? start : `${start}: ${target}`;
 
@@ -67,6 +77,11 @@ const withTarget = (start: string, target: string | null) =>
 export function historySentence(e: HistoryEntry): string {
   switch (e.kind) {
     case "step": {
+      if (e.result === "failed" && e.target) {
+        const what = STEP_NOUN_WORDS[e.act];
+        const end = e.job && e.steps > 1 ? ` · ${e.steps} adım` : "";
+        return `${e.target}: ${what ?? "bir adım"} olmadı${end}`;
+      }
       const claims = typeof e.detail.claims === "number" ? e.detail.claims : 0;
       const line = stepLine({ verb: e.act, target: e.target, state: e.result, claims });
       return e.job && e.steps > 1 ? `${line} · ${e.steps} adım` : line;
@@ -79,10 +94,12 @@ export function historySentence(e: HistoryEntry): string {
       return CHANGE[e.act] ?? "Değişiklik uygulandı";
     case "undo":
       return withTarget(UNDONE[e.act] ?? "Geri alındı", e.target);
-    case "setting":
+    case "setting": {
+      const name = sectionName(e);
       return e.act === "section_reset"
-        ? `${e.target ?? ""} alanı türün ayarına döndü`.trim()
-        : `${e.target ?? ""} alanı değişti`.trim();
+        ? `${name} alanı türün ayarına döndü`
+        : `${name} alanı değişti`;
+    }
     case "switch":
       return e.act.startsWith("team_")
         ? `${e.target ?? "Bir"} ${SWITCH[e.act] ?? "ekibi değişti"}`

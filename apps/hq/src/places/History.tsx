@@ -13,6 +13,7 @@ import { costWord, hhmm } from "../shell/stepLine.js";
 import { Page } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { Chip } from "../ui/parts/Chip.js";
+import { Field } from "../ui/parts/Field.js";
 import { Menu } from "../ui/parts/Menu.js";
 import { ListEmpty, listKeys, Row, RowsLoading } from "../ui/parts/Row.js";
 import { look } from "../ui/parts/state.js";
@@ -83,8 +84,25 @@ export function byDay(entries: readonly HistoryEntry[], now: Date) {
 const whoWord = (e: HistoryEntry) =>
   e.person?.name ?? (e.worker === null ? "Sistem" : workerWord(e.worker));
 
-/** What unfolds under a job: its steps, oldest first. */
-function JobSteps({ slug, job, money }: { slug: string | null; job: string; money: boolean }) {
+/**
+ * A list page is full width with fixed columns; the sentence takes the rest (design/README 11.2). The rest is the
+ * page less its sides (48), the rail (48), the time (56), Kim (160), the Brain (176, HQ only), the cost (72) and gaps.
+ */
+const SENTENCE_HQ = "w-[calc(100vw-760px)]";
+const SENTENCE_BRAIN = "w-[calc(100vw-560px)]";
+
+/** What unfolds under a job: its steps, oldest first, in the row's own columns. */
+function JobSteps({
+  slug,
+  job,
+  money,
+  hq,
+}: {
+  slug: string | null;
+  job: string;
+  money: boolean;
+  hq: boolean;
+}) {
   const asked = useAsked({
     queryKey: ["history-steps", slug, job],
     queryFn: () => api.historySteps(slug, job),
@@ -99,10 +117,14 @@ function JobSteps({ slug, job, money }: { slug: string | null; job: string; mone
   return (
     <ol className="grid">
       {asked.data.steps.map((s) => (
-        <li key={s.id} className="flex h-8 items-center gap-6 text-grey-6">
-          <span className="num w-14 text-grey-5">{hhmm(s.at)}</span>
-          <span className="min-w-0 truncate">{historySentence(s)}</span>
-          <span className="truncate text-grey-5">{whoWord(s)}</span>
+        <li key={s.id} className="-ml-3 flex h-8 items-center gap-6 text-grey-6">
+          <span className="num inline-block w-14 flex-none text-grey-5">{hhmm(s.at)}</span>
+          <span
+            className={`inline-block flex-none truncate ${hq ? SENTENCE_HQ : SENTENCE_BRAIN} ${s.result === "failed" ? "text-paper" : ""}`}
+          >
+            {historySentence(s)}
+          </span>
+          <span className="inline-block w-40 flex-none truncate text-grey-5">{whoWord(s)}</span>
           {money && <span className="num ml-auto text-grey-5">{costWord(s.cost_usd ?? 0)}</span>}
         </li>
       ))}
@@ -128,6 +150,51 @@ function LineDetail({ e }: { e: HistoryEntry }) {
   );
 }
 
+/** "gg.aa.yyyy" to "yyyy-mm-dd", or null when it is not a real day. */
+export function dayOfWords(words: string): string | null {
+  const m = words.trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  if (!m) return null;
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const at = new Date(Date.UTC(y, mo - 1, d));
+  if (at.getUTCFullYear() !== y || at.getUTCMonth() !== mo - 1 || at.getUTCDate() !== d)
+    return null;
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/** A day typed as gün.ay.yıl, whatever the browser's language. Enter sets it; a wrong day says so on leaving. */
+function DayField({
+  label,
+  value,
+  onDay,
+}: {
+  label: string;
+  value: string | undefined;
+  onDay: (day: string | undefined) => void;
+}) {
+  const shown = value ? value.split("-").reverse().join(".") : "";
+  const [words, setWords] = useState(shown);
+  useEffect(() => setWords(shown), [shown]);
+  const take = (typed: string) => {
+    if (typed.trim() === "") return value !== undefined && onDay(undefined);
+    const day = dayOfWords(typed);
+    if (day !== null && day !== value) onDay(day);
+  };
+  return (
+    <Field
+      label={label}
+      hideLabel
+      example={`${label} gg.aa.yyyy`}
+      value={words}
+      onChange={setWords}
+      onSend={take}
+      check={(typed) =>
+        typed.trim() === "" || dayOfWords(typed) !== null ? null : "Günü gg.aa.yyyy yazın."
+      }
+      className="w-[168px]"
+    />
+  );
+}
+
 function Line({
   e,
   slug,
@@ -145,7 +212,7 @@ function Line({
     </span>,
     <span
       key="s"
-      className={`inline-block w-[min(720px,48vw)] ${e.result === "failed" ? "text-paper" : ""}`}
+      className={`inline-block ${hq ? SENTENCE_HQ : SENTENCE_BRAIN} ${e.result === "failed" ? "text-paper" : ""}`}
     >
       {historySentence(e)}
     </span>,
@@ -168,7 +235,12 @@ function Line({
         cells={cells}
         detail={
           e.job ? (
-            <JobSteps slug={hq ? (e.brain?.slug ?? null) : where} job={e.id} money={money} />
+            <JobSteps
+              slug={hq ? (e.brain?.slug ?? null) : where}
+              job={e.id}
+              money={money}
+              hq={hq}
+            />
           ) : (
             <LineDetail e={e} />
           )
@@ -250,24 +322,8 @@ export function History({ slug }: { slug: string | null }) {
           })),
         ]}
       />
-      <label className="lbl flex items-center gap-2 text-grey-5">
-        Başlangıç
-        <input
-          type="date"
-          value={search.bas ?? ""}
-          onChange={(event) => set({ bas: event.target.value || undefined })}
-          className={`h-6 border border-grey-2 bg-grey-1 px-2 text-paper ${look.focus}`}
-        />
-      </label>
-      <label className="lbl flex items-center gap-2 text-grey-5">
-        Bitiş
-        <input
-          type="date"
-          value={search.son ?? ""}
-          onChange={(event) => set({ son: event.target.value || undefined })}
-          className={`h-6 border border-grey-2 bg-grey-1 px-2 text-paper ${look.focus}`}
-        />
-      </label>
+      <DayField label="Başlangıç" value={search.bas} onDay={(day) => set({ bas: day })} />
+      <DayField label="Bitiş" value={search.son} onDay={(day) => set({ son: day })} />
       {kinds.map((k) => (
         <Chip
           key={k}
@@ -285,44 +341,49 @@ export function History({ slug }: { slug: string | null }) {
       {search.son && (
         <Chip label={`${dayWord(search.son)} ve öncesi`} onRemove={() => set({ son: undefined })} />
       )}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          set({ ara: words.trim() || undefined });
-        }}
-      >
-        <input
-          type="search"
-          value={words}
-          onChange={(event) => setWords(event.target.value)}
-          onBlur={() =>
-            words.trim() !== (search.ara ?? "") && set({ ara: words.trim() || undefined })
+      {Object.keys(search).some((k) => k !== "sayfa") && (
+        <Button
+          size="S"
+          label="Temizle"
+          onPress={() =>
+            set({ ne: undefined, kim: undefined, bas: undefined, son: undefined, ara: undefined })
           }
-          placeholder="Ara"
-          aria-label="Geçmişte ara"
-          className={`h-8 w-[240px] border border-grey-2 bg-grey-1 px-3 text-paper hov:border-grey-3 ${look.focus}`}
         />
-      </form>
+      )}
+      <Field
+        label="Geçmişte ara"
+        hideLabel
+        icon="search"
+        example="Ara"
+        value={words}
+        onChange={setWords}
+        onSend={(v) => set({ ara: v.trim() || undefined })}
+        className="w-[240px]"
+      />
       <span className="num ml-auto text-grey-5" data-count="">
         {reply === undefined || total === 0
           ? ""
           : `${from.toLocaleString("tr")} - ${to.toLocaleString("tr")} / ${total.toLocaleString("tr")}`}
       </span>
-      <Button
-        kind="icon"
-        size="S"
-        icon="back"
-        label="Önceki sayfa"
-        onPress={() => page > 1 && set({ sayfa: page - 1 > 1 ? page - 1 : undefined })}
-      />
-      <Button
-        kind="icon"
-        size="S"
-        icon="go"
-        label="Sonraki sayfa"
-        onPress={() => to < total && set({ sayfa: page + 1 })}
-      />
-      <Button size="S" label="Dışa aktar" href={exportHref} />
+      {total > 0 && (
+        <>
+          <Button
+            kind="icon"
+            size="S"
+            icon="back"
+            label="Önceki sayfa"
+            onPress={() => page > 1 && set({ sayfa: page - 1 > 1 ? page - 1 : undefined })}
+          />
+          <Button
+            kind="icon"
+            size="S"
+            icon="go"
+            label="Sonraki sayfa"
+            onPress={() => to < total && set({ sayfa: page + 1 })}
+          />
+          <Button size="S" label="Dışa aktar" href={exportHref} />
+        </>
+      )}
     </div>
   );
 
@@ -377,7 +438,7 @@ export function History({ slug }: { slug: string | null }) {
   }
 
   return (
-    <Page title="Geçmiş" wide>
+    <Page title="Geçmiş" full>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: / goes to the search from anywhere in the list. */}
       <div
         className="grid gap-4"

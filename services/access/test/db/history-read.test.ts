@@ -38,10 +38,10 @@ async function plant(brainId: string, n: number) {
   );
   const jobId = job[0]?.id as string;
   await owner(
-    `insert into run_step (task_id, n, brain_id, worker, kind, verb, target, state, cost_usd, at)
-     values ($1, 1, $2, 'reader', 'model', 'read', 'Örnek sayfa 1', 'ok', 0.5, now()),
-            ($1, 2, $2, 'reader', 'model', 'read', 'Örnek sayfa 2', 'failed', 0.25, now()),
-            ($1, 3, $2, 'reader', 'tool', 'wrote', 'Örnek özet', 'ok', 0, now())`,
+    `insert into run_step (task_id, n, brain_id, worker, kind, verb, target, state, cost_usd, claims, at)
+     values ($1, 1, $2, 'reader', 'model', 'read', 'Örnek sayfa 1', 'ok', 0.5, 2, now()),
+            ($1, 2, $2, 'reader', 'model', 'read', 'Örnek sayfa 2', 'failed', 0.25, 3, now()),
+            ($1, 3, $2, 'reader', 'tool', 'wrote', 'Örnek özet', 'ok', 0, 0, now())`,
     [jobId, brainId],
   );
   return jobId;
@@ -67,6 +67,7 @@ describe("a Brain's Geçmiş", () => {
     expect(one.entries).toHaveLength(HISTORY_PAGE);
     const job = one.entries[0];
     expect(job).toMatchObject({ id: jobId, job: true, steps: 3, result: "failed", cost_usd: 0.75 });
+    expect(job?.detail.claims).toBe(5); // the head sums its steps' facts, as it sums their cost
     expect(one.entries[1]?.target).toBe("Örnek 1");
     const last = historyReply.parse((await h.call(`/api/brains/${b.slug}/history?page=26`)).json);
     expect(last.entries.map((e) => e.target)).toEqual(
