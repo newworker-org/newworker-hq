@@ -3,10 +3,10 @@
 // by kind and the holes. GET things/:id (C3). A press on a row opens the bilgi.
 
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
-import { brainQuery, mapQuery, thingQuery, useAsked } from "../api/queries.js";
+import { brainQuery, mapQuery, queueQuery, thingQuery, useAsked } from "../api/queries.js";
 import { frameKind } from "../frame/kind.js";
 import { useView } from "../frame/View.js";
 import { AREA_BG, pick } from "../map/colours.js";
@@ -15,6 +15,7 @@ import { WORDS as REPORT_WORDS } from "../reports/words.js";
 import { usePanel } from "../shell/panel.js";
 import { Button } from "../ui/parts/Button.js";
 import { Failed } from "../ui/states.js";
+import { clashOf } from "./clash.js";
 import { Fold, label, ReadOn, type ReadState, TrustMark, Waiting } from "./parts.js";
 import { runs, walkOrder } from "./run.js";
 import type { ClaimKind, ClaimRef } from "./types.js";
@@ -22,8 +23,51 @@ import { KIND_GROUP, WORDS } from "./words.js";
 
 const KIND_ORDER = Object.keys(KIND_GROUP) as ClaimKind[];
 
+/** How many key facts the sheet lists before the holes. */
+const KEY_FACTS = 5;
+
+// The stems of a sentence's words (five letters of each word of four or more), to match a sentence
+// of the lead to the bilgi it cites: Turkish adds endings, so "Sözleşmenin" meets "Sözleşme".
+const stems = (text: string) =>
+  new Set(
+    text
+      .toLocaleLowerCase("tr")
+      .split(/[^\p{L}\p{N}.]+/u)
+      .filter((w) => w.length >= 4)
+      .map((w) => w.slice(0, 5)),
+  );
+
+/**
+ * The report's lead as its sentences, each with the cited bilgi it shares the most words with. A
+ * sentence that shares none with any loaded, cited bilgi stays plain text: nothing is guessed.
+ */
+export function leadSentences(
+  text: string,
+  cited: readonly string[],
+  rows: readonly ClaimRef[],
+): { text: string; claim: ClaimRef | null }[] {
+  const pool = rows.filter((r) => cited.includes(r.id));
+  return text
+    .trim()
+    .split(/(?<=[.!?])\s+(?=\p{Lu})/u)
+    .map((sentence) => {
+      const words = stems(sentence);
+      let best: ClaimRef | null = null;
+      let most = 0;
+      for (const r of pool) {
+        const shared = [...stems(r.short)].filter((w) => words.has(w)).length;
+        if (shared > most) {
+          most = shared;
+          best = r;
+        }
+      }
+      return { text: sentence, claim: best };
+    });
+}
+
 export function ThingSheet({ slug, id }: { slug: string; id: string }) {
   const panel = usePanel();
+  const navigate = useNavigate();
   const asked = useAsked(thingQuery(slug, id));
   const brain = useAsked(brainQuery(slug)).data;
   // The Map's own count, when the Map is already held. It is never asked for here.
@@ -45,6 +89,9 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
   const reading: ReadState = readState.of === sheet ? readState.state : "idle";
   // A topic's sheet on screen means no queue is being walked: one left open by the back line ends here.
   useEffect(() => runs.reset(), []);
+  // The Brain's open clashes (the first 50, as the quick card reads them), to count this topic's.
+  const clashes = useQuery(queueQuery({ brain: slug, kind: "clash", limit: 50 })).data?.items;
+  const gapsAt = useRef<HTMLElement>(null);
   const setReading = (state: ReadState) => setReadState({ of: sheet, state });
   if (sheet === undefined) return <Waiting asked={asked} />;
 
@@ -106,6 +153,38 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
   // Sırayla bak: the topic's drafts among the rows read so far, in the sheet's order. Old facts and
   // unknowns have no queue: the rows carry no state, and an unknown has no sheet of its own.
   const drafts = walkOrder(shownRows).filter((c) => c.trust === "draft");
+  // Key facts: what a person confirmed, then what the checker could not break, at most five.
+  const keyFacts = [
+    ...shownRows.filter((c) => c.trust === "confirmed"),
+    ...shownRows.filter((c) => c.trust === "checked"),
+  ].slice(0, KEY_FACTS);
+  // Open work, each a count that opens its list. Old bilgi is not counted: the rows carry no state.
+  const ids = new Set(shownRows.map((c) => c.id));
+  const clashCount = (clashes ?? []).filter((line) =>
+    [...ids].some((cid) => clashOf(line, cid) !== null),
+  ).length;
+  const work = [
+    {
+      word: WORDS.workClashes,
+      n: clashCount,
+      open: () => void navigate({ to: "/today", search: { hepsi: 1, tur: "clash", beyin: slug } }),
+    },
+    {
+      word: WORDS.workDrafts,
+      n: drafts.length,
+      open: () =>
+        runs.start(panel, {
+          slug,
+          thing: { id: thing.id, name: thing.name },
+          ids: drafts.map((c) => c.id),
+        }),
+    },
+    {
+      word: WORDS.workUnanswered,
+      n: holes.length,
+      open: () => gapsAt.current?.scrollIntoView({ block: "start", behavior: "smooth" }),
+    },
+  ].filter((w) => w.n > 0);
 
   return (
     <div className="grid gap-5">
@@ -165,10 +244,29 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
       </p>
 
       {report !== null && (
-        <section aria-label={WORDS.latestReport} className="grid gap-1 border-t border-grey-2 pt-3">
-          <h4 className={label}>{WORDS.latestReport}</h4>
-          <p className="text-name leading-normal break-words whitespace-pre-line text-grey-6">
-            {report.body.lead.text}
+        <section aria-label={WORDS.summary} className="grid gap-1 border-t border-grey-2 pt-3">
+          <h4 className={label}>{WORDS.summary}</h4>
+          {/* Each sentence opens the bilgi it rests on. */}
+          <p className="text-name leading-normal break-words text-grey-6">
+            {leadSentences(report.body.lead.text, report.body.lead.claims, shownRows).map(
+              (line, i) => (
+                <span key={line.text}>
+                  {i > 0 && " "}
+                  {line.claim === null ? (
+                    line.text
+                  ) : (
+                    <button
+                      type="button"
+                      title={line.claim.short}
+                      onClick={() => openFact(line.claim as ClaimRef)}
+                      className="cursor-pointer text-left text-paper underline decoration-grey-4 underline-offset-4 hover:decoration-paper"
+                    >
+                      {line.text}
+                    </button>
+                  )}
+                </span>
+              ),
+            )}
           </p>
           <Link
             to="/brains/$slug/reports/thing/$id"
@@ -187,6 +285,66 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
         >
           {REPORT_WORDS.thingPage}
         </Link>
+      )}
+
+      {(keyFacts.length > 0 || holes.length > 0) && (
+        <section aria-label={WORDS.keyFacts} className="grid gap-1 border-t border-grey-2 pt-3">
+          <h4 className={label}>{WORDS.keyFacts}</h4>
+          <ul>
+            {keyFacts.map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => openFact(c)}
+                  className="group flex w-full cursor-pointer items-start gap-2.5 py-1 text-left text-name"
+                >
+                  <span className="mt-1">
+                    <TrustMark trust={c.trust} />
+                  </span>
+                  <span className="min-w-0 flex-1 break-words group-hover:underline">
+                    {c.short}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {/* What is not known yet stands among what is: a hollow row, and Sor asks the Brain. */}
+            {holes.map((h) => (
+              <li
+                key={h.question_code}
+                data-hole=""
+                className="my-1 flex items-center gap-2.5 border border-dashed border-grey-3 py-1 pr-1 pl-2.5 text-name"
+              >
+                <span className="min-w-0 flex-1 break-words text-grey-6">
+                  {h.label} <span className="text-grey-5">· {WORDS.unknown}</span>
+                </span>
+                <Button
+                  kind="quiet"
+                  size="S"
+                  label={WORDS.ask}
+                  onPress={() => panel.open("conversation", { text: `${thing.name}: ${h.label}` })}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {work.length > 0 && (
+        <section aria-label={WORDS.openWork} className="grid gap-1 border-t border-grey-2 pt-3">
+          <h4 className={label}>{WORDS.openWork}</h4>
+          <p className="flex flex-wrap gap-x-4 gap-y-1 text-name">
+            {work.map((w) => (
+              <button
+                key={w.word}
+                type="button"
+                onClick={w.open}
+                className="cursor-pointer text-grey-6 hover:text-paper hover:underline"
+              >
+                <b className="num font-medium text-paper">{w.n.toLocaleString("tr-TR")}</b> {w.word}
+              </button>
+            ))}
+          </p>
+        </section>
       )}
 
       {ties.length > 0 && (
@@ -268,7 +426,11 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
       {cursor !== null && <ReadOn label={WORDS.moreClaims} state={reading} onPress={readOn} />}
 
       {holes.length > 0 && (
-        <section aria-label={WORDS.gaps} className="grid gap-1 border-t border-grey-2 pt-3">
+        <section
+          ref={gapsAt}
+          aria-label={WORDS.gaps}
+          className="grid gap-1 border-t border-grey-2 pt-3"
+        >
           <h4 className={label}>
             {WORDS.gaps} · <span className="num">{holes.length}</span>
           </h4>

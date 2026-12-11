@@ -99,6 +99,25 @@ export const WORDS = {
   trustSteps: "Güven adımları",
   proof: "Kanıt",
   when: "Ne zaman",
+  /** The "?" beside Güven, Kanıt and Ne zaman: what the word means, in one or two plain lines. */
+  meaningOf: (word: string) => `${word} ne demek?`,
+  meaning: {
+    Güven:
+      "Bu bilgiye ne kadar dayanabileceğiniz. Önce taslaktır; denetçi çürütmeye çalışır, sonra bir kişi onaylar.",
+    Kanıt: "Bilginin alındığı yer: belgenin kendi cümlesi ve sayfası.",
+    "Ne zaman":
+      "Bilginin hangi tarihten hangi tarihe kadar doğru olduğu. Öğrenildiği gün ayrıca yazılır.",
+  } as Record<string, string>,
+  // The thing's sheet, deeper (work-area-match WM3): its summary, key facts and open work.
+  summary: "Özet",
+  keyFacts: "Temel bilgiler",
+  /** A key fact not known yet: an open question, shown as a hollow row. */
+  unknown: "Bilinmiyor",
+  ask: "Sor",
+  openWork: "Açık işler",
+  workClashes: "çelişki",
+  workDrafts: "taslak",
+  workUnanswered: "cevapsız soru",
   history: "Geçmişi",
   whoSees: "Kim görür",
   learned: "Öğrenildiği gün",

@@ -8,7 +8,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
-import { clashGroupQuery } from "../api/queries.js";
+import { clashGroupQuery, jobsQuery } from "../api/queries.js";
 import { ClashWindow } from "../sheets/ClashWindow.js";
 import { SourceWindow } from "../sheets/SourceSheet.js";
 import { type PanelKind, usePanel } from "../shell/panel.js";
@@ -293,10 +293,7 @@ function Cards() {
   };
 
   return (
-    <div
-      data-middle=""
-      className="mx-auto grid w-full max-w-[1680px] gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter"
-    >
+    <div data-middle="" className="grid w-full gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter">
       <div className="grid gap-2">
         <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">Bugün</H1>
         {read.data && (
@@ -310,6 +307,7 @@ function Cards() {
           {notice}
         </p>
       </div>
+      <Notices />
       {read.isError && !read.data ? (
         <Failed
           what="Liste okunamadı."
@@ -367,6 +365,37 @@ function Cards() {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The notices above the cards: an open drop with files that could not be read, one line per drop,
+ * from the jobs read (GET /api/jobs). A press opens the job. Nothing shows while none has a problem.
+ */
+function Notices() {
+  const jobs = useQuery(jobsQuery).data?.jobs ?? [];
+  const bad = jobs.filter((j) => j.ended_at === null && (j.upload?.problems ?? 0) > 0);
+  if (bad.length === 0) return null;
+  return (
+    <ul aria-label="Uyarılar" className="grid gap-2">
+      {bad.map((j) => (
+        <li key={j.id}>
+          <Link
+            to="/jobs/$id"
+            params={{ id: j.id }}
+            className="flex min-h-10 items-center gap-3 border border-grey-3 px-3 hover:border-grey-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
+          >
+            <i aria-hidden="true" className="block size-square flex-none bg-risk" />
+            <span className="min-w-0 truncate">
+              {j.brain ? `${j.brain.name} · ` : ""}
+              <span className="num">{(j.upload?.problems ?? 0).toLocaleString("tr-TR")}</span> dosya
+              okunamıyor
+            </span>
+            <span className="ml-auto flex-none text-grey-5">Aç</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 
