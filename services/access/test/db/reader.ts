@@ -1418,7 +1418,7 @@ export function readerTests() {
         asOwner<{ relation: string; a: string; b: string; trust: string; quote: string }>(
           `select c.relation, x.name as a, y.name as b, c.trust, c.quote from claim c
              join thing x on x.id = c.about_id join thing y on y.id = c.to_id
-            where c.record_id = $1 and c.kind = 'relation' order by c.relation desc`,
+            where c.record_id = $1 and c.kind = 'relation' order by c.relation desc, x.name desc`,
           [recordId],
           true,
         );
