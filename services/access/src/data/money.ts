@@ -283,47 +283,16 @@ async function teamSpend(
 }
 
 /**
- * S2.1. What is left of every Brain's Ask reserve this month, summed (Spend.houseReserveUsd). `package` is sealed, so
- * each Brain is named in turn, for this transaction only (set_config(..., true)), and the name it had is put back. A
- * customer's session names only its own Brain (0052): there only that Brain's reserve is read. What each Brain's Ask
- * spent comes from `run_step` and `task`, which are not sealed, in one statement.
+ * S2.1. What is left of every Brain's Ask reserve this month, summed (Spend.houseReserveUsd): one call of
+ * house_reserve (0061), which runs with this transaction's own rights and names each Brain in turn through the seal.
+ * A customer's session sees only its own Brain's package there.
  */
 async function houseReserve(tx: Tx, month: BrainMonth): Promise<string> {
-  const member = memberBrainOf(tx);
-  const brains = await tx.query<{ id: string; ask: string }>(
-    `select b.id::text as id,
-            ((select coalesce(sum(s.cost_usd), 0) from run_step s
-               where s.brain_id = b.id and s.worker = $1 and s.at >= $2 and s.at < $3)
-             + (select coalesce(sum(t.held_usd), 0) from task t
-                 where t.brain_id = b.id and t.worker = $1 and t.held_usd > 0))::text as ask
-       from brain b
-      where b.life in ('active', 'paused') and ($4::uuid is null or b.id = $4::uuid)
-      order by b.id`,
-    [ASK_WORKER, month.from, month.to, member],
+  const rows = await tx.query<{ usd: string }>(
+    "select house_reserve($1, $2, $3::date, $4)::text as usd",
+    [month.from, month.to, month.today, ASK_WORKER],
   );
-  if (brains.length === 0) return "0";
-  const before = await tx.query<{ v: string | null }>(
-    "select current_setting('hq.brain', true) as v",
-  );
-  const parts: string[] = [];
-  for (const b of brains) {
-    await tx.query("select set_config('hq.brain', $1, true)", [b.id]);
-    const left = await tx.query<{ left: string }>(
-      `select greatest(p.ask_reserve_usd - $2::numeric, 0)::text as left
-         from package p
-        where p.brain_id = $1 and p.starts_on <= $3::date and (p.ends_on is null or p.ends_on > $3::date)
-        order by p.starts_on desc limit 1`,
-      [b.id, b.ask, month.today],
-    );
-    if (left[0]) parts.push(left[0].left);
-  }
-  await tx.query("select set_config('hq.brain', $1, true)", [before[0]?.v ?? ""]);
-  if (parts.length === 0) return "0";
-  const sum = await tx.query<{ usd: string }>(
-    "select coalesce(sum(x::numeric), 0)::text as usd from unnest($1::text[]) x",
-    [parts],
-  );
-  return sum[0]?.usd ?? "0";
+  return rows[0]?.usd ?? "0";
 }
 
 /**
