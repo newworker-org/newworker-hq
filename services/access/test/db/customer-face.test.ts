@@ -425,8 +425,13 @@ describe("what they see is still there, in the contract's shapes", () => {
     expect(page.sections.map((s) => s.code)).not.toContain("H");
     expect(page.sections.map((s) => s.code)).toContain("B");
 
-    const map = mapReply.parse(await get(`/brains/${a.slug}/map`));
+    const rawMap = await get(`/brains/${a.slug}/map`);
+    const map = mapReply.parse(rawMap);
     expect(map.things.map((t) => t.id)).toEqual([seen.thing]);
+    // R4.3's marks reach a customer only by the lead's word: none of them yet.
+    const keys = JSON.stringify(rawMap);
+    for (const key of ['"answered"', '"squares_max"', '"listed"', '"people"'])
+      expect(keys).not.toContain(key);
     // Their thing counts only their facts: the one from their file, the one from the mixed file, the one from our note.
     expect(map.things[0]?.claims).toBe(3);
     expect(map.ties).toEqual([]);

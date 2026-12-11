@@ -140,6 +140,8 @@ const factItem = z.object({
   target: z.unknown().optional(),
   rule_status: z.unknown().optional(),
   time_kind: z.unknown().optional(),
+  // R4.3 (0073): how many people a fact counts. Loose: anything but a whole number from 1 is dropped.
+  people: z.unknown().optional(),
 });
 
 /** R4.2: a word of the list, or null ("not said"). */
@@ -154,12 +156,20 @@ export function carried(fact: {
   target?: unknown;
   rule_status?: unknown;
   time_kind?: unknown;
-}): Pick<WorkerClaim, "kind" | "scope" | "ruleStatus" | "timeKind"> {
+  people?: unknown;
+}): Pick<WorkerClaim, "kind" | "scope" | "ruleStatus" | "timeKind" | "count"> {
   return {
     kind: fact.target === true ? "target" : "fact",
     scope: oneOf(CLAIM_SCOPES, fact.scope),
     ruleStatus: oneOf(RULE_STATUSES, fact.rule_status),
     timeKind: oneOf(TIME_KINDS, fact.time_kind),
+    count:
+      typeof fact.people === "number" &&
+      Number.isInteger(fact.people) &&
+      fact.people >= 1 &&
+      fact.people <= 10_000_000
+        ? fact.people
+        : null,
   };
 }
 const gapItem = z.object({ text: z.string(), section: z.string() });

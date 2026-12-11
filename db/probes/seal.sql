@@ -27,6 +27,7 @@
 -- 0056's, and 665 with the erase, after p561.
 -- Probes 675 to 688 came with migration 0063 (the customer's door) inside 0052's savepoint, after 0057's.
 -- Probes 693 to 697 came with migration 0064 (a Brain's copies) inside 0052's savepoint, after 0063's.
+-- Probes 712 to 713 came with migration 0073 (what the Map draws of a fact) before 0069's.
 -- Probes 708 to 711 came with migration 0071 (what a fact carries, looked) inside 0052's savepoint, after 0064's.
 -- Probes 704 to 707 came with migration 0069 (nothing unchecked on a card, a report or a deck) before part 7.
 -- Sample names start with "Örnek". No real company appears here.
@@ -5124,6 +5125,22 @@ select pg_temp.same('p700 printed_at never changes once set, is never cleared, a
           $q$update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a3'$q$]),
   'x: ok');
 rollback to savepoint probe_report_printed;
+-- ---------- 0073 (R4.3): what the Map draws of a fact. Probes p712 to p713. ----------
+select pg_temp.same('p712 a fact counts people as a whole number from 1, never a word; a listed thing is marked so',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, count) values (current_brain(), 'fact', 'B', 'Örnek çalışan', 'Örnek A 50 kişi', 'hand', 50)$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, count) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 0)$q$,
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, count) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 20000000)$q$]) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into thing (brain_id, name, section_code, listed) values (current_brain(), 'Örnek Ofis', 'B', true)$q$),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p713 the access service sets a Brain''s most squares, 1 to 60 only',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$update brain set squares_max = 20 where id = current_brain()$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update brain set squares_max = 61 where id = current_brain()$q$,
+    $q$update brain set squares_max = 0 where id = current_brain()$q$]),
+  'x: ok x: ok');
 -- ---------- 0069 (R4.1): nothing unchecked reaches a card, a report or a deck. Probes p704 to p707. ----------
 -- A worker's page fact with trust 'draft' and no verdict is "denetlenmedi". One such fact, one person's own fact (not the
 -- second reader's to check), a report and a deck, in Brain A, as the owner.

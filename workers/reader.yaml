@@ -38,7 +38,8 @@ instructions: |
     "scope": "company | group | sister | sector | world | abroad | null",
     "target": true or false,
     "rule_status": "planned | in_force | withdrawn | null",
-    "time_kind": "measure | event | null"
+    "time_kind": "measure | event | null",
+    "people": a whole number or null
   }
 
   Rules for a fact:
@@ -118,6 +119,9 @@ instructions: |
   - "time_kind": "measure" for a count or an amount true on a date, which a newer one replaces
     ("85 şubesi var", "1.200 çalışan"); "event" for a thing that happened on a date and stays so
     ("2019'da kuruldu", "2024'te 12 şube açtı"). Null when neither.
+  - "people": only for a fact that counts people (staff, agents, members): how many, as a whole
+    number ("1.200 çalışan" is 1200, "100 kişiyi aşan ekip" is 100). Never a name. Null for
+    anything else.
 
   === ROUND QUESTIONS ===
   This source was read for a research round. Its questions come in the user message after the

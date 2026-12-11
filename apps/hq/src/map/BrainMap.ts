@@ -21,6 +21,7 @@ import {
   WebGLRenderer,
 } from "three";
 import { AREA_FILL, pick as colourClass } from "./colours.js";
+import { flashColour } from "./flash.js";
 import { cut, type Dot, fitLabels, LABEL_H, thingLabelShown, type Want } from "./labels.js";
 import { drawnLines, lineAlpha } from "./links.js";
 import { litLines } from "./lit.js";
@@ -38,7 +39,8 @@ export type MapEvents = {
 };
 
 export type MapHandle = {
-  load(placed: Placed, names: (dot: number) => { name: string; sub: string }): void;
+  /** `keep`: the same Brain read again (R4.3, a live round): the view stays where it is. */
+  load(placed: Placed, names: (dot: number) => { name: string; sub: string }, keep?: boolean): void;
   select(dot: number, fly?: boolean): void;
   setFilter(area: number): void;
   /** Show the whole Brain again (Sığdır). */
@@ -54,6 +56,11 @@ export type MapHandle = {
    * Kaynak (look.ts paint), or null for today's colours by area.
    */
   setLook(layers: Layers, paint: Paint | null): void;
+  /**
+   * R4.3: these dots were just found (a question's mark that filled): yellow for 4 s, then back to their colour in
+   * 600 ms (design 10.4, step 5). With reduced motion the same, with no fade.
+   */
+  flash(dots: readonly number[]): void;
   /**
    * Where a card w by h may stand beside a dot, in the Map's own pixels: on the side with fewer
    * lit dots, clear of the tools at the top and the Ask bar at the foot, inside the Map's box. Null
@@ -78,16 +85,19 @@ function unitColour(hex: string): [number, number, number] {
   ];
 }
 
-const VP = `attribute vec3 col;attribute float lv;attribute float sz;attribute float st;attribute float hole;attribute float off;
-uniform float uPx,uD,uDist;varying vec3 vC;varying float vPx;varying float vL;varying float vF;varying float vS;varying float vH;
+const VP = `attribute vec3 col;attribute float lv;attribute float sz;attribute float st;attribute float hole;attribute float off;attribute float shp;
+uniform float uPx,uD,uDist;varying vec3 vC;varying float vPx;varying float vL;varying float vF;varying float vS;varying float vH;varying float vQ;
 uniform vec3 uDim;
-void main(){vS=st;vH=hole;vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;
+void main(){vS=st;vH=hole;vQ=shp;vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;
 float per=clamp(uDist/-mv.z,.55,1.9);
 float s=sz*pow(uPx,.62)*1.25*per*uD;float mn=(lv<.5?16.:lv<1.5?6.:1.7)*uD;float mx=(lv<.5?34.:lv<1.5?22.:8.)*uD;s=clamp(s,mn,mx);
 if(st>1.5)s*=1.3;gl_PointSize=s;vPx=s;vL=lv;vF=clamp((per-.75)/.5,0.,1.);
 vC=st<.5?uDim:col;if(off>.5){gl_PointSize=0.;gl_Position=vec4(2.,2.,2.,1.);}}`;
-const FP = `uniform float uD;uniform vec3 uNight;uniform vec3 uPaper;varying vec3 vC;varying float vPx;varying float vL;varying float vF;varying float vS;varying float vH;
-void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;vec3 c=mix(mix(vC,uNight,.3),vC,vF);
+// R4.3: vQ 1 a listed thing's filled square, 2 a person's hollow square (a count); 0 the round dot of before.
+const FP = `uniform float uD;uniform vec3 uNight;uniform vec3 uPaper;varying vec3 vC;varying float vPx;varying float vL;varying float vF;varying float vS;varying float vH;varying float vQ;
+void main(){vec2 q=abs(gl_PointCoord-.5)*2.;if(vQ>.5){float m=max(q.x,q.y);if(m>.8)discard;vec3 k=mix(mix(vC,uNight,.3),vC,vF);
+if(vQ>1.5&&m<.8-min(.5,2.4*uD/vPx))discard;gl_FragColor=vec4(k,1.);return;}
+float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;vec3 c=mix(mix(vC,uNight,.3),vC,vF);
 if(vL<.5){c=r<.5?vC:r<.72?uNight:r<.9?vC:uNight;}
 else if(vL<1.5){float e=2.*uD/vPx;c=r<.36?mix(vC,uPaper,vS<.5?0.:.75):r<.36+e?uNight:r>1.-e?uNight:c;}
 else if(vH>.5){if(r<1.-min(.55,2.*uD/vPx))discard;}
@@ -110,6 +120,9 @@ export function createBrainMap(
   const tok = (name: string) => unitColour(css.getPropertyValue(name) || "000");
   const COL = [...[1, 2, 3, 4, 5, 6].map((i) => tok(`--nw-data-${i}`)), tok("--nw-grey-5")];
   const PAPER = tok("--nw-paper");
+  const YELLOW = tok("--nw-yellow");
+  /** R4.3: the dots shown yellow just now, and when each began. */
+  const flashing = new Map<number, number>();
   const LINK_GREY = tok("--nw-grey-5");
   let layers: Layers = { ...LAYERS };
   let painted: Paint | null = null;
@@ -255,7 +268,13 @@ export function createBrainMap(
   const watch = new ResizeObserver(resize);
   watch.observe(wrap);
 
-  function load(placed: Placed, nameOf: (dot: number) => { name: string; sub: string }) {
+  function load(
+    placed: Placed,
+    nameOf: (dot: number) => { name: string; sub: string },
+    keep = false,
+  ) {
+    const again = keep && D !== null;
+    flashing.clear();
     if (pts && lines) {
       pv.remove(pts, lines);
       pts.geometry.dispose();
@@ -274,12 +293,13 @@ export function createBrainMap(
     g.setAttribute(
       "hole",
       new BufferAttribute(
-        Float32Array.from(placed.dots.hole, (h) => (h >= 0 ? 1 : 0)),
+        Float32Array.from(placed.dots.hole, (h, i) => (h >= 0 && !placed.dots.filled[i] ? 1 : 0)),
         1,
       ),
     );
     g.setAttribute("st", new BufferAttribute(new Float32Array(N).fill(1), 1));
     g.setAttribute("off", new BufferAttribute(new Float32Array(N), 1));
+    g.setAttribute("shp", new BufferAttribute(Float32Array.from(placed.dots.shape), 1));
     pts = new Points(g, mP);
     pts.frustumCulled = false;
     pts.renderOrder = 2;
@@ -343,6 +363,7 @@ export function createBrainMap(
     V.hov = -1;
     V.filt = -1;
     applyLook();
+    if (again) return;
     fit();
     V.dist = V.dT * 1.25;
     V.t = [...V.tT];
@@ -352,7 +373,7 @@ export function createBrainMap(
   const hidden = (i: number) =>
     !!D &&
     i > 0 &&
-    (((D.dots.hole[i] ?? -1) >= 0 && !layers.holes) ||
+    (((D.dots.hole[i] ?? -1) >= 0 && !D.dots.filled[i] && !layers.holes) ||
       (layers.topicsOnly && D.dots.level[i] === 2));
   function applyLook() {
     if (!D || !pts || !lines) return;
@@ -364,7 +385,8 @@ export function createBrainMap(
     for (let i = 0; i < P.dots.n; i++) {
       pOff[i] = hidden(i) ? 1 : 0;
       col.set(colourOf(i), i * 3);
-      hollowAt[i] = (P.dots.hole[i] ?? -1) >= 0 || painted?.hollow.has(i) ? 1 : 0;
+      hollowAt[i] =
+        ((P.dots.hole[i] ?? -1) >= 0 && !P.dots.filled[i]) || painted?.hollow.has(i) ? 1 : 0;
     }
     const lOff = (lines.geometry.attributes.off as BufferAttribute).array as Float32Array;
     // A link takes no area colour (part 13), so the colouring does not touch the lines.
@@ -883,6 +905,17 @@ export function createBrainMap(
       marker.setAttribute("height", String(size));
       marker.setAttribute("visibility", "visible");
     } else marker.setAttribute("visibility", "hidden");
+    if (flashing.size && pts) {
+      const col = (pts.geometry.attributes.col as BufferAttribute).array as Float32Array;
+      for (const [dot, began] of flashing) {
+        const c = flashColour(colourOf(dot), YELLOW, now - began, reduced);
+        if (c === null) {
+          flashing.delete(dot);
+          col.set(colourOf(dot), dot * 3);
+        } else col.set(c, dot * 3);
+      }
+      (pts.geometry.attributes.col as BufferAttribute).needsUpdate = true;
+    }
     drawLabels(now);
     ren.render(scene, cam);
   }
@@ -892,6 +925,10 @@ export function createBrainMap(
     load,
     select,
     setFilter,
+    flash(dots: readonly number[]) {
+      const now = performance.now();
+      for (const d of dots) if (D && d > 0 && d < D.dots.n) flashing.set(d, now);
+    },
     fit() {
       V.gx = 0;
       V.gy = 0;

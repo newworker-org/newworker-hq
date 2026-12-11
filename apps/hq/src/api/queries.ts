@@ -194,7 +194,10 @@ export const packageQuery = (slug: string) =>
 export const roundsQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug, "research"], queryFn: () => api.rounds(slug) });
 
-export const useBrainMap = (slug: string) => useAsked(mapQuery(slug));
+/** R4.3: while a job of the Brain runs (a round), the Map is read again every 8 s, so a found fact shows without a reload. */
+export const MAP_LIVE_EVERY_MS = 8_000;
+export const useBrainMap = (slug: string, live = false) =>
+  useAsked({ ...mapQuery(slug), refetchInterval: live ? MAP_LIVE_EVERY_MS : false });
 
 /**
  * The door: open until any call says "not signed in". It is never asked of the access service.

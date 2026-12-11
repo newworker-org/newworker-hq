@@ -28,6 +28,7 @@ import { TRUST_WORD } from "../ui/wordlist.js";
 import type { MapHandle } from "./BrainMap.js";
 import { bind, factDots } from "./bind.js";
 import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
+import { newlyFound } from "./flash.js";
 import { FACT_TRUST_STEPS, NO_SOURCE, NOT_LOADED, PICK_TOPIC, SOURCE_STEPS } from "./keys.js";
 import { MANY_TOPICS, REST_LINKS } from "./links.js";
 import {
@@ -108,8 +109,14 @@ export function dotName(map: MapReply, placed: Placed, dot: number): { name: str
   const hole = placed.dots.hole[dot] ?? -1;
   const area = placed.areas[placed.dots.area[dot] ?? -1];
   if (hole >= 0)
-    return { name: placed.holes[hole]?.label ?? "", sub: `${area?.name ?? ""} · Bilinmeyen` };
+    return {
+      name: placed.holes[hole]?.label ?? "",
+      sub: `${area?.name ?? ""} · ${placed.holes[hole]?.answer ? "Bulundu" : "Bilinmeyen"}`,
+    };
   const thing = placed.things[placed.dots.thing[dot] ?? -1];
+  // R4.3: a person's square names the count, never a person.
+  if (placed.dots.shape[dot] === 2 && thing?.people)
+    return { name: `${thing.people.toLocaleString("tr-TR")} kişi`, sub: area?.name ?? "" };
   return { name: thing?.name ?? "", sub: area?.name ?? "" };
 }
 
@@ -298,11 +305,26 @@ export function BrainMapView({ map: whole, view, end }: Props) {
     };
   }, []);
 
+  // R4.3: the same Brain read again during a round keeps the view, and a question's mark that a fact just answered
+  // turns solid in yellow for 4 s (flash.ts). The first read of a page fills nothing.
+  const loaded = useRef<{ slug: string; holes: MapReply["holes"] } | null>(null);
   useEffect(() => {
-    handle?.load(placed, (dot) => {
-      const fact = boundNow.current.get(dot);
-      return fact ? { name: fact.short, sub: TRUST_WORD[fact.trust] } : dotName(map, placed, dot);
-    });
+    if (!handle) return;
+    const before = loaded.current?.slug === map.brain.slug ? loaded.current.holes : null;
+    handle.load(
+      placed,
+      (dot) => {
+        const fact = boundNow.current.get(dot);
+        return fact ? { name: fact.short, sub: TRUST_WORD[fact.trust] } : dotName(map, placed, dot);
+      },
+      before !== null,
+    );
+    loaded.current = { slug: map.brain.slug, holes: map.holes };
+    const found = new Set(newlyFound(before, map.answered ?? []));
+    if (found.size > 0)
+      handle.flash(
+        placed.holes.filter((h) => h.answer && found.has(h.question_code)).map((h) => h.dot),
+      );
     setSelected(-1);
     setSheet(false);
     setFilterState(-1);

@@ -13,7 +13,7 @@
 //     area, so an area's holes are dealt to its things in turn, biggest first. An area with no
 //     thing gets one ball of outlines only.
 
-import type { SummedMap } from "./summarise.js";
+import type { SummedMap, SummedThing } from "./summarise.js";
 import type { MapReply } from "./types.js";
 
 export type Vec = [number, number, number];
@@ -42,6 +42,10 @@ export type PlacedThing = {
   rest: number;
   /** Empty places dealt to this thing: outline slots in its ball. */
   holes: number;
+  /** R4.3: how many people its newest counting fact counts (drawn as hollow squares), or null. */
+  people: number | null;
+  /** R4.3: read from a public list: its dots are filled squares. */
+  listed: boolean;
   /** Ties to other things: how many, and their weight (the sum of n). */
   ties: number;
   weight: number;
@@ -61,6 +65,11 @@ export type PlacedHole = {
   question_code: string;
   label: string;
   dot: number;
+  /**
+   * R4.3: the question a live fact answers, drawn solid in the same slot it held while open (so a mark that fills
+   * does not move), with the fact a tap opens. Absent while the question is open.
+   */
+  answer?: { claim_id: string; kind: string; trust: string };
 };
 
 /** The dots, one array per attribute, ready for the GPU. Dot 0 is the centre. */
@@ -73,8 +82,15 @@ export type Dots = {
   area: Int16Array;
   /** The thing's index (a hole's too), -1 for the centre and for holes of an area with no thing. */
   thing: Int32Array;
-  /** The hole's index, -1 for anything else. */
+  /** The hole's index, -1 for anything else. An answered question's mark is a hole too, drawn solid. */
   hole: Int32Array;
+  /** 1 for a question's mark a fact answers (R4.3): solid, not hollow. */
+  filled: Uint8Array;
+  /**
+   * R4.3: 0 a round dot; 1 a filled square, a listed thing's (read from a public list, drawn apart from checked facts);
+   * 2 a hollow square, one person of a count ("50 çalışan" is 50), or one mark for a count over the Brain's most.
+   */
+  shape: Uint8Array;
   /** The dot's drawn size, before the camera. */
   size: Float32Array;
 };
@@ -94,6 +110,8 @@ export type Placed = {
   dots: Dots;
 };
 
+/** R4.3: the most squares one count draws when the read does not say (P1-5). */
+export const SQUARES_MAX = 60;
 /** No more bilgi dots than this. A larger Brain gives each dot several bilgi. (call) */
 export const MAX_DOTS = 12_000;
 /** The gap between two cones, in radians (about 7 degrees). (call) */
@@ -474,7 +492,18 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
     .filter((t) => thingOf.has(t.a) && thingOf.has(t.b) && t.a !== t.b)
     .map((t) => ({ a: thingOf.get(t.a) as number, b: thingOf.get(t.b) as number, n: t.n }))
     .sort((x, y) => x.a - y.a || x.b - y.b);
-  const holes = map.holes
+  // R4.3: a question a fact answers keeps its slot among the open ones, so the mark only fills when it is found.
+  type Question = MapReply["holes"][number] & { answer?: PlacedHole["answer"] };
+  const questions: Question[] = [
+    ...map.holes,
+    ...(map.answered ?? []).map((a) => ({
+      section_code: a.section_code,
+      question_code: a.question_code,
+      label: a.label,
+      answer: { claim_id: a.claim_id, kind: a.kind, trust: a.trust },
+    })),
+  ];
+  const holes = questions
     .filter((h) => areaOf.has(h.section_code))
     .sort((a, b) =>
       a.section_code === b.section_code
@@ -634,7 +663,10 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
   const totalClaims = things.reduce((s, t) => s + t.claims, 0);
   const per = Math.max(1, Math.ceil(totalClaims / MAX_DOTS));
   const dotsOf = (claims: number) => (claims === 0 ? 0 : Math.max(1, Math.round(claims / per)));
-  const n = 1 + things.reduce((s, t) => s + 1 + dotsOf(t.claims), 0) + holes.length;
+  // R4.3: a count of people draws that many hollow squares, at most the Brain's most (60), else one mark.
+  const most = map.squares_max ?? SQUARES_MAX;
+  const squaresOf = (t: SummedThing) => (t.rest || !t.people ? 0 : t.people <= most ? t.people : 1);
+  const n = 1 + things.reduce((s, t) => s + 1 + dotsOf(t.claims) + squaresOf(t), 0) + holes.length;
   const placedHoles: PlacedHole[] = [];
   const k = SCALE / rMax;
   const dots: Dots = {
@@ -644,6 +676,8 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
     area: new Int16Array(n),
     thing: new Int32Array(n),
     hole: new Int32Array(n),
+    filled: new Uint8Array(n),
+    shape: new Uint8Array(n),
     size: new Float32Array(n),
   };
   let next = 0;
@@ -680,6 +714,7 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
   const maxClaims = Math.max(1, ...things.map((t) => t.claims));
   const placedThings: PlacedThing[] = things.map((t, i) => {
     const b = bodies[i] as Body;
+    const first = next;
     const hub = add(b.p, 1, b.area, i, -1, 7 + 6 * Math.sqrt(t.claims / maxClaims));
     // The ball fills from the inside out: bilgi first, then its empty places on the outer shell.
     const known = dotsOf(t.claims);
@@ -691,13 +726,22 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
         return;
       }
       const dot = add(p, 2, b.area, i, placedHoles.length, 3.5);
+      if (h.answer) dots.filled[dot] = 1;
       placedHoles.push({
         area: b.area,
         thing: i,
         question_code: h.question_code,
         label: h.label,
         dot,
+        ...(h.answer ? { answer: h.answer } : {}),
       });
+    });
+    if (t.listed && !t.rest)
+      for (let d = first; d < next; d++) if (dots.hole[d] === -1) dots.shape[d] = 1;
+    const squares = squaresOf(t);
+    fill(b.p, b.r * 0.8, squares, hash(t.id) + 0.5, (p) => {
+      const d = add(p, 2, b.area, i, -1, squares === 1 && (t.people ?? 0) > most ? 7 : 3.5);
+      dots.shape[d] = 2;
     });
     return {
       id: t.id,
@@ -706,7 +750,9 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
       area: b.area,
       claims: t.claims,
       rest: t.rest ?? 0,
-      holes: empty.length,
+      holes: empty.filter((h) => !h.answer).length,
+      people: t.rest ? null : (t.people ?? null),
+      listed: !t.rest && t.listed === true,
       ties: degree[i] as number,
       weight: weight[i] as number,
       rank: rank[i] as number,
@@ -724,7 +770,15 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
       const h = mine[t];
       if (!h) return;
       const dot = add(p, 2, a, -1, placedHoles.length, 3.5);
-      placedHoles.push({ area: a, thing: -1, question_code: h.question_code, label: h.label, dot });
+      if (h.answer) dots.filled[dot] = 1;
+      placedHoles.push({
+        area: a,
+        thing: -1,
+        question_code: h.question_code,
+        label: h.label,
+        dot,
+        ...(h.answer ? { answer: h.answer } : {}),
+      });
     });
   });
 
@@ -750,7 +804,7 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
       us_only: s.us_only,
       colour: colourOf.get(i) ?? 7,
       claims: claimsPer[i] as number,
-      holes: holesPer[i] as number,
+      holes: holes.filter((h) => h.section_code === s.code && !h.answer).length,
       dir: (cone[i] as { dir: Vec }).dir,
       half: (cone[i] as { half: number }).half,
     })),
