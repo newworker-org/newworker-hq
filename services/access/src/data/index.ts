@@ -1103,8 +1103,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     answerOf: (slug: string, viewer: Viewer, answerId: string) =>
       work(pool, (tx) => inBrainOf(tx, slug, (id) => answerOf(tx, id, viewer, answerId))),
     /** GET tasks/:task_id/steps. Null inside: not the task of a turn in this Brain. */
-    askSteps: (slug: string, taskId: string, after: number) =>
-      work(pool, (tx) => inBrainOf(tx, slug, (id) => askSteps(tx, id, taskId, after))),
+    askSteps: (slug: string, taskId: string, after: number, askedBy: string | null = null) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => askSteps(tx, id, taskId, after, askedBy))),
     /** The tap round (work/tap-round.ts): conversations whose newest turn is a tapped question back. */
     tappedConversations: (brainId: string, answerId: string | null) =>
       work(pool, (tx) => tappedConversations(tx, brainId, answerId)),

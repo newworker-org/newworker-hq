@@ -331,8 +331,25 @@ const answer: Scrub = (body, h) => {
     cost_usd: 0,
     kept: null,
     flags: [],
+    // Our marks and our changes to facts are ours (C2.4 review): not "from a kept answer", not "a fact changed".
+    from_kept: false,
+    changed_at: null,
   };
   return clean({ answer: theirs }, h) as Obj;
+};
+
+/** C2.4: the lines of their own conversation, without our marks (kept, flagged) or our changes to its facts. */
+const turns: Scrub = (body, h) => {
+  const list = Array.isArray(body.turns) ? body.turns : [];
+  return clean(
+    {
+      ...body,
+      turns: list.map((x) =>
+        isObj(x) ? { ...x, kept: false, flagged: false, changed: false } : x,
+      ),
+    },
+    h,
+  ) as Obj;
 };
 
 /** C2.4: the steps of their question's task, without money, model names or our error words. */
@@ -392,7 +409,7 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole; file?: tru
   // their own question's task, and three starters made from what they see. Keep, flag and search lists stay ours.
   { path: /^\/brains\/([^/]+)\/starters$/, scrub: starters },
   { path: /^\/brains\/([^/]+)\/conversations$/, scrub: plain },
-  { path: /^\/brains\/([^/]+)\/conversations\/([^/]+)\/turns$/, scrub: plain },
+  { path: /^\/brains\/([^/]+)\/conversations\/([^/]+)\/turns$/, scrub: turns },
   { path: /^\/brains\/([^/]+)\/answers\/([^/]+)$/, scrub: answer },
   { path: /^\/brains\/([^/]+)\/tasks\/([^/]+)\/steps$/, scrub: steps },
 ];

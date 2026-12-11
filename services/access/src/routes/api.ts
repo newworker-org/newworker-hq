@@ -1467,7 +1467,9 @@ export function apiRoutes(
             .transform(Number)
             .safeParse(after);
     if (after === null || !n.success) return badRequest(c);
-    const read = await data.askSteps(slug, taskId, n.data);
+    // C2.4: a customer reads the steps of their own questions only.
+    const own = c.get("viewer").side === "customer" ? c.get("person").id : null;
+    const read = await data.askSteps(slug, taskId, n.data, own);
     if (read === null || read === undefined) return notFound(c);
     return c.json(stepsReply.parse(read));
   });

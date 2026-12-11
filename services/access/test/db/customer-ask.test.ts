@@ -11,6 +11,7 @@ import {
   newBrainReply,
   startersReply,
   stepsReply,
+  turnsReply,
 } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { VIEW_HEADER } from "../../src/auth/face.js";
@@ -142,7 +143,7 @@ beforeAll(async () => {
   noPackage = await brain(`Örnek Paketsiz ${unique("b")}`);
   const put = await h.call(`/api/brains/${withReserve.slug}/package`, {
     method: "PUT",
-    body: { month_usd: 10, ask_reserve_usd: 1, storage_bytes: 1024 ** 3 },
+    body: { month_usd: 100, ask_reserve_usd: 50, storage_bytes: 1024 ** 3 },
   });
   expect(put.status, put.text).toBe(200);
   const a = await walkIn(withReserve.slug, `${unique("ornek-ayse")}@ornek.example`);
@@ -207,8 +208,8 @@ describe("POST ask, as a customer", () => {
 
   it("stops at the Brain's Ask reserve for the month: what Ask holds counts", async () => {
     const queued = askReply.parse((await ask(ayse, withReserve.slug)).json);
-    // The reserve is 1 USD. A hold of 1 USD on this Brain's Ask spends it all.
-    await asOwner("update task set held_usd = 1 where id = $1", [queued.task_id]);
+    // The reserve is 50 USD. A hold of 50 USD on this Brain's Ask spends it all.
+    await asOwner("update task set held_usd = 50 where id = $1", [queued.task_id]);
     try {
       const reply = await ask(ayse, withReserve.slug);
       expect(reply.status).toBe(429);
@@ -217,6 +218,18 @@ describe("POST ask, as a customer", () => {
       await asOwner("update task set held_usd = 0 where id = $1", [queued.task_id]);
     }
     expect((await ask(ayse, withReserve.slug)).status).toBe(202);
+  });
+
+  it("counts the budget of asks not started yet, so asks sent at once cannot pass the reserve", async () => {
+    const queued = askReply.parse((await ask(ayse, withReserve.slug)).json);
+    // Still queued and holding nothing (the stub runner starts nothing): its budget counts against the reserve.
+    await asOwner("update task set budget_usd = 50 where id = $1", [queued.task_id]);
+    try {
+      const reply = await ask(ayse, withReserve.slug);
+      expect(reply.status).toBe(429);
+    } finally {
+      await asOwner("update task set budget_usd = 0.5 where id = $1", [queued.task_id]);
+    }
   });
 
   it("is refused for another Brain, to one of us looking as them, and every other write stays ours", async () => {
@@ -329,6 +342,7 @@ describe("the reads of Sor, as a customer", () => {
     expect(answer.cost_usd).toBe(0);
     expect(answer.kept).toBeNull();
     expect(answer.flags).toEqual([]);
+    expect(answer.from_kept).toBe(false);
     expect(reply.text).not.toContain("Örnek haber");
     expect(reply.text).not.toContain("satıldı");
 
@@ -353,5 +367,38 @@ describe("the reads of Sor, as a customer", () => {
     );
     const theirs = await asCustomer(ayse, `/brains/${withReserve.slug}/answers/${ours.answer_id}`);
     expect(theirs.status).toBe(403);
+    // Nor the steps of our question's task.
+    const oursSteps = await asCustomer(
+      ayse,
+      `/brains/${withReserve.slug}/tasks/${ours.task_id}/steps`,
+    );
+    expect(oursSteps.status).toBe(404);
+  });
+
+  it("gives the lines of their conversation without our keep or flag marks", async () => {
+    const queued = askReply.parse((await ask(ayse, withReserve.slug)).json);
+    // A keep and a flag stand on it (as one of ours would set them; who set them does not matter here).
+    await asOwner(
+      `insert into mark (brain_id, kind, answer_id, reason, by_person) values
+         ($1, 'keep', $2, null, $3), ($1, 'flag', $2, 'wrong', $3)`,
+      [withReserve.id, queued.answer_id, ayseId],
+      true,
+    );
+    const ours = turnsReply.parse(
+      (
+        await h.call(
+          `/api/brains/${withReserve.slug}/conversations/${queued.conversation_id}/turns`,
+        )
+      ).json,
+    );
+    expect(ours.turns[0]).toMatchObject({ kept: true, flagged: true });
+    const reply = await asCustomer(
+      ayse,
+      `/brains/${withReserve.slug}/conversations/${queued.conversation_id}/turns`,
+    );
+    expect(reply.status, reply.text).toBe(200);
+    const got = turnsReply.parse(reply.json);
+    expect(got.turns.length).toBe(1);
+    expect(got.turns[0]).toMatchObject({ kept: false, flagged: false, changed: false });
   });
 });

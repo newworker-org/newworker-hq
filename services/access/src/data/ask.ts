@@ -952,19 +952,22 @@ export const STEPS_LIMIT = 200;
 /**
  * The steps of an Ask's task after number "after", oldest first. Only the task of a turn in this Brain: any other
  * task answers null, as if it were not there. Steps carry no content (events.md), so no text rule applies.
+ * `askedBy` (C2.4, a customer): only the task of a question they asked; another person's answers null too.
  */
 export async function askSteps(
   tx: Tx,
   brainId: string,
   taskId: string,
   after: number,
+  askedBy: string | null = null,
 ): Promise<{ state: TaskState; steps: AskStep[] } | null> {
   const tasks = await tx.query<{ state: TaskState }>(
     `select t.state from task t
       where t.id = $2 and t.brain_id = $1
         and exists (select from answer a where a.brain_id = $1 and a.task_id = t.id
-                      and a.conversation_id is not null)`,
-    [brainId, taskId],
+                      and a.conversation_id is not null
+                      and ($3::uuid is null or a.asked_by = $3::uuid))`,
+    [brainId, taskId, askedBy],
   );
   const task = tasks[0];
   if (!task) return null;
@@ -1010,7 +1013,11 @@ export async function starterPicks(
   brainId: string,
   theirs: { sections: string[] } | null = null,
 ): Promise<{ picks: StarterPick[]; empty: boolean }> {
-  const any = await tx.query("select 1 from record where brain_id = $1 limit 1", [brainId]);
+  // A customer's Brain is empty for them while it holds no file of theirs (ours do not count: OUR_ORIGINS).
+  const any = await tx.query(
+    "select 1 from record where brain_id = $1 and origin <> all($2::text[]) limit 1",
+    [brainId, theirs === null ? [] : [...OUR_ORIGINS]],
+  );
   if (any.length === 0) return { picks: [], empty: true };
   const picks: StarterPick[] = [];
   // $2: their areas, or null for ours. $3: the origins of the sources we made (none for ours).
@@ -1080,7 +1087,8 @@ export async function starterPicks(
   const order =
     theirs === null
       ? [mostUsed, newestSource, clash, newestGap, mostChecked]
-      : [newestSource, mostChecked, mostUsed, newestGap, clash];
+      : // Not "most used" (it counts our questions too) and not "clash" (a clash is our mark): C2.4 review.
+        [newestSource, mostChecked, newestGap];
   for (const pick of order) await pick();
   return { picks, empty: false };
 }

@@ -392,7 +392,7 @@ export async function brainMonthSpend(
 
 /**
  * C2.4: what is left of one Brain's Ask reserve this month: the Ask reserve of its package in force today, less what its
- * Ask (ASK_WORKER) spent in the Brain's month and holds now, as house_reserve (0061) counts one Brain. May be below 0.
+ * Ask (ASK_WORKER) spent in the Brain's month and holds now, as house_reserve (0061) counts one Brain, and the budget of Ask tasks not started yet. Never below 0.
  * Null when the Brain has no package in force: then it has no reserve. A customer's question waits for nothing else:
  * the reserve is its cap (POST ask). `package` is sealed: call it with the Brain named in this transaction. Read on our
  * side, never in a customer's session (its house tables read empty there).
@@ -403,7 +403,7 @@ export async function askReserveLeft(
   month: BrainMonth,
 ): Promise<string | null> {
   const rows = await tx.query<{ left: string }>(
-    `select (p.ask_reserve_usd
+    `select greatest(0, p.ask_reserve_usd
              - (select coalesce(sum(s.cost_usd), 0) from run_step s
                  where s.brain_id = p.brain_id and s.worker = $2 and s.at >= $3 and s.at < $4)
              - (select coalesce(sum(greatest(t.held_usd - coalesce(
@@ -411,7 +411,11 @@ export async function askReserveLeft(
                             from audit a
                            where a.action = $6 and a.object = 'task:' || t.id::text
                              and not (a.at >= $3 and a.at < $4)), 0), 0)), 0)
-                  from task t where t.brain_id = p.brain_id and t.worker = $2 and t.held_usd > 0))::text as left
+                  from task t where t.brain_id = p.brain_id and t.worker = $2 and t.held_usd > 0)
+             -- An Ask not started holds nothing yet: its budget counts, so asks sent at once cannot pass the reserve.
+             - (select coalesce(sum(t.budget_usd), 0) from task t
+                 where t.brain_id = p.brain_id and t.worker = $2 and t.held_usd = 0
+                   and t.state in ('queued', 'running', 'waiting')))::text as left
        from package p
       where p.brain_id = $1 and p.starts_on <= $5::date and (p.ends_on is null or p.ends_on > $5::date)
       order by p.starts_on desc
