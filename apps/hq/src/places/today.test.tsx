@@ -286,6 +286,18 @@ describe("Bugün at the HQ", () => {
       cap: { cap: "job", raisable: true, waiting },
     });
 
+  it("a clash has its own group, Çelişki, first: a clash is not an approval", async () => {
+    open("/today", queue([line(1), line(5, { kind: "clash" })]));
+    await waitFor(() => expect(cards().length).toBe(2));
+    const sections = Array.from(document.querySelectorAll("[data-reason]"));
+    expect(sections.map((s) => s.querySelector("h2")?.textContent)).toEqual(["Çelişki", "Onay"]);
+    expect(
+      Array.from(document.querySelectorAll('[data-reason="clash"] [data-card]')).map((c) =>
+        c.getAttribute("data-card"),
+      ),
+    ).toEqual([guid(1005)]);
+  });
+
   it("groups what waits by reason: Onay, Soru, Sınır, each oldest first", async () => {
     open("/today", queue([line(1), question(2), spend(3), line(4)]));
     await waitFor(() => expect(cards().length).toBe(4));

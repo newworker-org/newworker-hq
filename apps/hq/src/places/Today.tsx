@@ -25,16 +25,26 @@ import { age, heading, KIND_WORD, parts, W } from "../waiting/words.js";
 /** How many cards each reason shows before "N daha". */
 export const CARDS = 4;
 
-/** Why a line waits for the person (A2.3): a cap stopped work (sınır), a step asks (soru), else an approval (onay). */
-export type Reason = "approve" | "question" | "cap";
-export const REASONS: readonly Reason[] = ["approve", "question", "cap"];
+/**
+ * Why a line waits for the person (A2.3): two sources that disagree (çelişki, first, as in the preview), an
+ * approval (onay), a step that asks (soru), a cap that stopped work (sınır). Anything else is an approval.
+ */
+export type Reason = "clash" | "approve" | "question" | "cap";
+export const REASONS: readonly Reason[] = ["clash", "approve", "question", "cap"];
 export const REASON_TITLE: Record<Reason, string> = {
+  clash: "Çelişki",
   approve: "Onay",
   question: "Soru",
   cap: "Sınır",
 };
 export const reasonOf = (line: QueueLine): Reason =>
-  line.kind === "spend" ? "cap" : line.kind === "question" ? "question" : "approve";
+  line.kind === "clash"
+    ? "clash"
+    : line.kind === "spend"
+      ? "cap"
+      : line.kind === "question"
+        ? "question"
+        : "approve";
 /** How long a notice stays before it is cleared. */
 const NOTICE_MS = 6000;
 
