@@ -170,6 +170,26 @@ describe("the windows", () => {
     expect(windows.get().map((w) => w.id)).toEqual(["a", "b", "c"]);
   });
 
+  it("opened again while it fades: it stays, and the old close does not take the new one", () => {
+    vi.useFakeTimers();
+    try {
+      windows.open(win("a"));
+      windows.close("a");
+      windows.open(win("a"));
+      expect(windows.get().map((w) => [w.id, w.closing ?? false])).toEqual([["a", false]]);
+      vi.advanceTimersByTime(300);
+      expect(windows.get().map((w) => w.id)).toEqual(["a"]);
+      // Closed, gone, opened again: the first close's timer is spent.
+      windows.close("a");
+      windows.remove("a");
+      windows.open(win("a"));
+      vi.advanceTimersByTime(300);
+      expect(windows.get().map((w) => w.id)).toEqual(["a"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("close in two moves: marked closing (the 180 fade), then removed", () => {
     windows.open(win("a"));
     windows.close("a");

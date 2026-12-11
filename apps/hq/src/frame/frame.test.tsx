@@ -192,7 +192,7 @@ describe("the tabs follow the scope", () => {
     expect(row.className).not.toContain("max-[759px]");
   });
 
-  it("a customer's Brain in Biz: Bugün, Harita, Raporlar, Ekipler; in Onlar: Bugün, Beyin, Ekipler, Kurallar", async () => {
+  it("a customer's Brain in Biz: Bugün, Harita, Raporlar, Ekipler; in Onlar: Bugün, Beyin, Raporlar, Ekipler, Kurallar", async () => {
     const { user, router } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
     expect(tabs()).toEqual([
@@ -208,7 +208,7 @@ describe("the tabs follow the scope", () => {
     expect(bar().querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
     expect(screen.getByRole("button", { name: /Beyin seç/ })).toBeTruthy();
     await user.click(banner().getByRole("button", { name: "Onlar" }));
-    expect(tabs()).toEqual(["Bugün", "Beyin", "Ekipler", "Geçmiş", "Kurallar"]);
+    expect(tabs()).toEqual(["Bugün", "Beyin", "Raporlar", "Ekipler", "Geçmiş", "Kurallar"]);
     // Only newworker's own people see phases: in Onlar there is none, and the name is a plain name.
     expect(bar().querySelector("[data-phase]")).toBeNull();
     expect(screen.getByRole("banner").textContent).not.toMatch(

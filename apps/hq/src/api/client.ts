@@ -78,6 +78,7 @@ import {
   removeReply,
   type replaceBody,
   replaceReply,
+  reportListReply,
   reportReply,
   reportsReply,
   type researchBody,
@@ -425,6 +426,11 @@ export const api = {
     brainSlug(slug);
     const tail = key === "" ? "" : `&key=${encodeURIComponent(key)}`;
     return ask(reportsReply, `/brains/${slug}/reports?scope=${scope}${tail}`);
+  },
+  /** Raporlar (P.1): every whole-Brain report, newest first. A customer's view gets only theirs. */
+  reportList: async (slug: string) => {
+    brainSlug(slug);
+    return ask(reportListReply, `/brains/${slug}/reports`);
   },
   report: async (slug: string, id: string) => {
     brainSlug(slug);
