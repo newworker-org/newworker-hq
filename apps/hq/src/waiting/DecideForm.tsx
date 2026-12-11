@@ -21,7 +21,7 @@ import { Field } from "../ui/parts/Field.js";
 import { workerWord } from "../ui/words.js";
 import { type Draft, readDraft, writeDraft } from "./draft.js";
 import { takeRefocus } from "./hold.js";
-import { cutTitle, DECISION_WORD, GATE_WORD, REASON_WORD, W } from "./words.js";
+import { cutTitle, DECISION_WORD, GATE_REASON_WORD, GATE_WORD, REASON_WORD, W } from "./words.js";
 
 export type DecideBody = z.input<typeof decideBody>;
 
@@ -383,9 +383,8 @@ type GateAsk = "fix" | "send_back" | "reject" | null;
 function GateForm({ gate, busy, message, onSend }: SendProps & { gate: GateView }) {
   const [asking, setAsking] = useState<GateAsk>(null);
   const [draft, setDraft] = useState(gate.after.slice(0, GATE_FIX_MAX));
-  const [to, setTo] = useState<string | null>(
-    gate.back_to.length === 1 ? (gate.back_to[0]?.id ?? null) : null,
-  );
+  // Nothing is picked for the person: no step and no reason until they choose one.
+  const [to, setTo] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [reason, setReason] = useState<RejectReason | null>(null);
   const body = (): DecideBody | null => {
@@ -418,7 +417,8 @@ function GateForm({ gate, busy, message, onSend }: SendProps & { gate: GateView 
     >
       <fieldset aria-label="Karar" className="flex min-w-0 flex-wrap gap-2">
         <Button
-          kind="main"
+          // One filled button: while a form is open its own Gönder is the main move, and Onayla is plain.
+          {...(asking === null ? { kind: "main" as const } : {})}
           size="S"
           label={DECISION_WORD.approve ?? "Onayla"}
           loading={busy}
@@ -483,7 +483,7 @@ function GateForm({ gate, busy, message, onSend }: SendProps & { gate: GateView 
                 className={`${button()} ${reason === code ? "border-paper bg-grey-2" : ""}`}
                 onClick={() => setReason(code)}
               >
-                {REASON_WORD[code]}
+                {GATE_REASON_WORD[code]}
               </button>
             ))}
           </div>

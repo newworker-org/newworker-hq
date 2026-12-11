@@ -102,4 +102,19 @@ describe("a team's gate: four answers (A3.2)", () => {
     expect(sent).toEqual([{ body: { decision: "reject", reason: "misread" }, decision: "reject" }]);
     expect(ok(sent[0]?.body as DecideBody)).toBe(true);
   });
+
+  it("picks nothing for the person, and keeps one filled button: Onayla is plain while a form is open", async () => {
+    const { user } = setUp();
+    const approve = screen.getByRole("button", { name: "Onayla" });
+    const filled = approve.className;
+    await user.click(screen.getByRole("button", { name: "Geri gönder" }));
+    for (const r of screen.getAllByRole("radio"))
+      expect(r.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("button", { name: "Onayla" }).className).not.toBe(filled);
+    await user.click(screen.getByRole("button", { name: "Reddet" }));
+    for (const r of screen.getAllByRole("radio"))
+      expect(r.getAttribute("aria-checked")).toBe("false");
+    // The reasons are said of a piece of work on a gate.
+    expect(screen.getByRole("radio", { name: "Yanlış kişi ya da konu" })).toBeTruthy();
+  });
 });
