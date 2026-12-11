@@ -6,7 +6,13 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { chromium } from "playwright-core";
 import { describe, expect, it } from "vitest";
 import { printPdf } from "../../src/deck/measure.js";
-import { dotDay, type PrintReport, printedLines, reportPage } from "../../src/deck/report-page.js";
+import {
+  dotDay,
+  type PrintReport,
+  printedLines,
+  reportFooter,
+  reportPage,
+} from "../../src/deck/report-page.js";
 
 const hasChromium = existsSync(process.env.HQ_CHROMIUM || chromium.executablePath());
 if (!hasChromium) console.log("report PDF tests skipped: no Chromium found.");
@@ -96,9 +102,33 @@ describe("the report's print page", () => {
 describe.skipIf(!hasChromium)("the report's PDF", () => {
   it("holds the same lines as the window, in order", async () => {
     const r = report();
-    const pdf = await printPdf(reportPage(r, "research", "Örnek Lojistik"));
+    const pdf = await printPdf(
+      reportPage(r, "research", "Örnek Lojistik"),
+      reportFooter(r, "research", "Örnek Lojistik"),
+    );
     expect(Buffer.from(pdf.subarray(0, 5)).toString()).toBe("%PDF-");
-    expect(await pdfLines(pdf)).toEqual(printedLines(r, "research", "Örnek Lojistik"));
+    const lines = await pdfLines(pdf);
+    // Every page ends with its foot.
+    expect(lines.filter((l) => l.startsWith("Örnek Lojistik · R-0002 · "))).toEqual([
+      "Örnek Lojistik · R-0002 · 1/1",
+    ]);
+    expect(lines.filter((l) => !l.startsWith("Örnek Lojistik · R-0002 · "))).toEqual(
+      printedLines(r, "research", "Örnek Lojistik"),
+    );
+  }, 60_000);
+
+  it("a long one runs over pages, each with its foot", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => line(`Örnek satır ${i + 1}.`));
+    const r = report({ number: 12, kind: "our_view", body: { ...report().body, notable: many } });
+    const lines = await pdfLines(
+      await printPdf(reportPage(r, "research", "Örnek"), reportFooter(r, "research", "Örnek")),
+    );
+    const feet = lines.filter((l) => l.startsWith("Örnek · R-0012 · "));
+    expect(feet.length).toBeGreaterThan(1);
+    expect(feet).toEqual(feet.map((_, i) => `Örnek · R-0012 · ${i + 1}/${feet.length}`));
+    expect(lines.filter((l) => !l.startsWith("Örnek · R-0012 · "))).toEqual(
+      printedLines(r, "research", "Örnek"),
+    );
   }, 60_000);
 
   it("a guest edition's holds no person's name", async () => {

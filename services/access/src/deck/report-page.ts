@@ -83,15 +83,26 @@ const CSS = `
 @page{size:A4;margin:20mm 22mm}
 *{box-sizing:border-box;margin:0;padding:0}
 html{font-family:"Archivo",sans-serif;font-size:11pt;line-height:1.5;color:#000;background:#fff}
-header{display:grid;gap:2mm;padding-bottom:6mm;border-bottom:0.5pt solid #000}
+header{display:grid;gap:2mm;padding-bottom:6mm}
 .brain{font-size:9pt}
 h1{font-size:18pt;font-weight:500;line-height:1.15}
-.day{font-family:"Chivo Mono",monospace;font-size:9pt}
-.lead{font-size:13pt;line-height:1.55;margin-top:6mm}
+.day{font-size:9pt;font-variant-numeric:tabular-nums}
+.lead{font-size:13pt;line-height:1.55;padding-top:6mm;border-top:0.5pt solid #000}
 section{margin-top:7mm;padding-top:3mm;border-top:0.5pt solid #999;break-inside:auto}
 h2{font-size:9pt;font-weight:500;margin-bottom:2mm}
 li{list-style:none;margin-top:1.5mm;break-inside:avoid}
+.keep{break-inside:avoid}
+header+section{margin-top:0}
 `;
+
+/**
+ * The foot of every page, as Chromium's footer template: "Örnek Lojistik · R-0012 · 1/2". Chromium fills the two
+ * page numbers. The template reaches no font of the page, so it carries Archivo itself.
+ */
+export function reportFooter(r: PrintReport, made: Made, brainName: string): string {
+  const what = r.number === null ? KIND_NAME(r.kind, made) : reportNumber(r.number);
+  return `<style>${fontFaceCss()}</style><div style="width:100%;padding:0 22mm;font-family:Archivo,sans-serif;font-size:8pt;color:#000;font-variant-numeric:tabular-nums">${escapeHtml(`${brainName} · ${what} · `)}<span class="pageNumber"></span>/<span class="totalPages"></span></div>`;
+}
 
 /** The whole page, text only. `brainName` is the Brain's name as the person who gets the file sees it. */
 export function reportPage(r: PrintReport, made: Made, brainName: string): string {
@@ -100,8 +111,12 @@ export function reportPage(r: PrintReport, made: Made, brainName: string): strin
   const sections = printedSections(r)
     .map(
       (s) =>
-        `<section><h2>${escapeHtml(s.title)}</h2><ul>${s.lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul></section>`,
+        // A heading never ends a page apart from its first line: the two are kept together.
+        `<section><div class="keep"><h2>${escapeHtml(s.title)}</h2><ul><li>${escapeHtml(s.lines[0] ?? "")}</li></ul></div><ul>${s.lines
+          .slice(1)
+          .map((l) => `<li>${escapeHtml(l)}</li>`)
+          .join("")}</ul></section>`,
     )
     .join("");
-  return `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>${escapeHtml(head ?? "")}</title><style>${fontFaceCss()}${CSS}</style></head><body><header><p class="brain">${escapeHtml(brain ?? "")}</p><h1>${escapeHtml(head ?? "")}</h1><p class="day">${escapeHtml(day ?? "")}</p></header>${lead === undefined ? "" : `<p class="lead">${escapeHtml(lead)}</p>`}${sections}</body></html>`;
+  return `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:"><title>${escapeHtml(head ?? "")}</title><style>${fontFaceCss()}${CSS}</style></head><body><header><p class="brain">${escapeHtml(brain ?? "")}</p><h1>${escapeHtml(head ?? "")}</h1><p class="day">${escapeHtml(day ?? "")}</p></header>${lead === undefined ? "" : `<p class="lead">${escapeHtml(lead)}</p>`}${sections}</body></html>`;
 }

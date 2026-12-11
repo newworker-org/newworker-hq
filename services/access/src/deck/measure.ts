@@ -73,14 +73,23 @@ export async function withChromium<T>(use: (browser: Browser) => Promise<T>): Pr
   }
 }
 
-/** The PDF of a page that sets its own @page size (the report's: A4). */
-export async function printPdf(html: string): Promise<Uint8Array> {
+/** The PDF of a page that sets its own @page size (the report's: A4), with `footer` at the foot of every page. */
+export async function printPdf(html: string, footer?: string): Promise<Uint8Array> {
   return withChromium(async (browser) => {
-    // A report's page runs no script: none is needed to lay it out, and none may run.
-    const page = await browser.newPage({ javaScriptEnabled: false });
+    // Chromium fills the footer's page numbers with its own script, so scripts stay on in the browser. The report's
+    // page itself runs none and asks for nothing: its own policy (report-page.ts) allows no script and no address.
+    const page = await browser.newPage();
     await page.setContent(html, { waitUntil: "load" });
     await page.evaluate("document.fonts.ready");
-    return new Uint8Array(await page.pdf({ preferCSSPageSize: true, printBackground: true }));
+    return new Uint8Array(
+      await page.pdf({
+        preferCSSPageSize: true,
+        printBackground: true,
+        ...(footer === undefined
+          ? {}
+          : { displayHeaderFooter: true, headerTemplate: "<span></span>", footerTemplate: footer }),
+      }),
+    );
   });
 }
 

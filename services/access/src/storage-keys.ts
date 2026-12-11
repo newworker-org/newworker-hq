@@ -6,7 +6,7 @@
 //   brains/<brain id>/text/<record id>/<text sha256>.txt  the reader's text, written by the
 //       record service. Passage offsets count Unicode code points of this text, not UTF-16
 //       units: slice it with Array.from(text), never with text.slice().
-//   brains/<brain id>/reports/<report id>.<our|their>.pdf  a report's printed file (P.3), kept once
+//   brains/<brain id>/reports/<report id>.<our|their>.<hash>.pdf  a report's printed file (P.3), kept once
 // Nothing here may import a Node module: a Worker will use it with R2.
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -40,11 +40,17 @@ export function upKey(brainId: string, uploadId: string): string {
  * it; "their" is what a customer's Üye reads (auth/face.ts reportOne), printed only for the guest edition and the
  * first report.
  */
-export function reportPdfKey(brainId: string, reportId: string, side: "our" | "their"): string {
-  if (!UUID.test(brainId) || !UUID.test(reportId)) {
-    throw new Error("A report's PDF key needs a Brain id and a report id.");
+export function reportPdfKey(
+  brainId: string,
+  reportId: string,
+  side: "our" | "their",
+  /** The first 16 hex of the SHA-256 of what is printed: what they may see changes, so does the file. */
+  printed: string,
+): string {
+  if (!UUID.test(brainId) || !UUID.test(reportId) || !/^[0-9a-f]{16}$/.test(printed)) {
+    throw new Error("A report's PDF key needs a Brain id, a report id and the print's hash.");
   }
-  return `brains/${brainId}/reports/${reportId}.${side}.pdf`;
+  return `brains/${brainId}/reports/${reportId}.${side}.${printed}.pdf`;
 }
 
 /** A key is parts of letters, digits, ".", "_" and "-", joined by "/". No part is "." or "..". */

@@ -542,9 +542,11 @@ describe("what they see is still there, in the contract's shapes", () => {
       expect(first.text).toContain("Örnek görünen satır");
       expect(first.text).not.toContain(SECRET);
       expect((await asker(pdf(seen.guest2))).status).toBe(200);
-      for (const id of [ourOnly.ourView, seen.group]) {
+      for (const id of [ourOnly.ourView, ourOnly.ourView.toUpperCase(), seen.group]) {
         expect((await asker(pdf(id))).status, id).toBe(404);
       }
+      // An id in capitals is the same report.
+      expect((await asker(pdf(seen.first.toUpperCase()))).status).toBe(200);
     }
     const list = reportListReply.parse(JSON.parse((await uye(`/brains/${a.slug}/reports`)).text));
     expect(list.reports.map((r) => r.pdf)).toEqual(
@@ -613,6 +615,8 @@ describe("a customer reaches only their own Brain", () => {
   it("another Brain's reads answer 404, its lists are refused", async () => {
     expect((await uye(`/brains/${b.slug}`)).status).toBe(404);
     expect((await uye(`/brains/${b.slug}/map`)).status).toBe(404);
+    // P.3: their own report's PDF asked through another Brain's address.
+    expect((await uye(`/brains/${b.slug}/reports/${seen.first}/pdf`)).status).toBe(404);
     expect((await sahip("/brains")).status).toBe(403);
     expect((await sahip("/live")).status).toBe(403);
   });

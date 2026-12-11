@@ -18,9 +18,9 @@ import { z } from "zod";
 import { viewOf } from "../auth/face.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
+import { printable } from "../deck/report-print.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import type { Platform } from "../platform/types.js";
-import { reportPdfKey } from "../storage-keys.js";
 
 const ID = z.guid();
 /** A report prints to a few pages; a kept file bigger than this is not one of ours. */
@@ -91,12 +91,11 @@ export function reportRoutes(platform: Platform, data: Data) {
     const slug = slugOf(c);
     const id = (c.req.param("id") ?? "").toLowerCase();
     if (slug === null || !ID.safeParse(id).success) return notFound(c);
-    const view = viewOf(c);
-    const found = await data.reports.byId(slug, id, view);
-    const report = found?.report;
-    if (!found || !report || report.scope !== "brain" || !report.frozen) return notFound(c);
-    if (view !== null && report.kind !== "guest" && report.kind !== "first") return notFound(c);
-    const key = reportPdfKey(found.brainId, id, view === null ? "our" : "their");
+    // The customer's own file, printed from what they read; the route reads nothing else for them.
+    const side = viewOf(c) === null ? "our" : "their";
+    const found = await printable(data, slug, id, side);
+    if (found === null) return notFound(c);
+    const { key, report } = found;
     const size = await platform.files.size(key);
     if (size === null || size > PDF_MAX_BYTES || platform.files.read === undefined) {
       return c.json({ error: "not_ready" }, 409);
