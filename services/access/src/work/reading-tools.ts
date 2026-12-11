@@ -2,14 +2,15 @@
 // the one thing it may make. Like every tool here, each is bound to the task's Brain.
 
 import type { AllowedType, Data, KeptClaim, RecordInfo } from "../data/index.js";
+import type { RelationWord } from "../data/relations.js";
 
 export type ReadingTools = {
   record(recordId: string): Promise<RecordInfo | null>;
-  /** The area codes of the task's Brain. */
-  sections(): Promise<{ code: string; name: string }[]>;
+  /** The area codes of the task's Brain, with the Brain's own names and definitions where it wrote them (S3-04). */
+  sections(): Promise<{ code: string; name: string; definition: string | null }[]>;
   /** What the Reader already wrote for this record. */
   kept(recordId: string): Promise<KeptClaim[]>;
-  /** A thing by its exact name and kind, or null. Writes nothing. */
+  /** A thing by its name (folded, T8-3) and kind, or null. Writes nothing. */
   findThing(name: string, kind: string | string[]): Promise<string | null>;
   /** The types a thing of the task's Brain may carry (task B5). */
   types(): Promise<AllowedType[]>;
@@ -40,6 +41,10 @@ export type ReadingTools = {
    * Answers as the three tools above would, one after another. A dry run looks and writes nothing.
    */
   things<T>(names: string[], run: (t: BatchThings) => Promise<T>): Promise<T>;
+  /** T8-3: the link words the task's Brain may use: core's, its pack's, its own (relation_kind, 0055). */
+  relationWords(): Promise<RelationWord[]>;
+  /** T8-3: a plain link word that fits no key, kept as the Brain's own; answers its key. A dry run writes nothing. */
+  teach(word: string, worker: string): Promise<string>;
 };
 
 /** The three tools of a batch, inside ReadingTools.things. */
@@ -113,6 +118,21 @@ export function readingTools(args: {
       return track(
         data.thingsInOne(brainId, { taskId: own.id, attempts: own.attempts }, names, (t) =>
           run({ findThing: t.find, thing: t.make, groupHint: t.hint }),
+        ),
+      );
+    },
+    async relationWords() {
+      await ready();
+      return data.relationWords(args.brainId());
+    },
+    async teach(word, worker) {
+      await ready();
+      if (dryRun) return word;
+      return track(
+        data.teachRelation(
+          args.brainId(),
+          { taskId: own.id, attempts: own.attempts },
+          { word, worker },
         ),
       );
     },

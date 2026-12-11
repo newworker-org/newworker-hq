@@ -9,6 +9,8 @@ import { CORE_SCHEMA, load } from "js-yaml";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
+import { linkerHandler } from "../../src/work/linker.js";
+import { LINKS_OFF } from "../../src/work/links-config.js";
 import { matcherHandler } from "../../src/work/matcher.js";
 import { reader } from "../../src/work/reader.js";
 import { tick } from "../../src/work/run.js";
@@ -1235,6 +1237,242 @@ export function readerTests() {
           [b],
         );
         expect(queue).toEqual([{ title: "Yeni grup önerisi" }]);
+      });
+    });
+
+    describe("real names (T8-3, page 8)", () => {
+      it("a fact that names no thing is about no thing: it sits in its area's general pile", async () => {
+        const rec = await newRecord([{ body: text }]);
+        const { done } = await run(rec, {
+          facts: [fact({ thing: { name: "", kind: "company" } })],
+          gaps: [],
+        });
+        expect(done).toMatchObject({ state: "done" });
+        const [c] = await claims(rec);
+        expect(c).toMatchObject({ kind: "fact", about_id: null, name: null });
+      });
+
+      it("one name is one thing, whatever its case, İ/ı and spaces, and across kinds; a person stays apart", async () => {
+        const body =
+          "ÖRNEK İLETİŞİM A.Ş. yeni bir ofis açmayı planlıyor. Örnek iletişim  a.ş. bir ürün satıyor. Örnek Kişi bir ürün satıyor.";
+        const rec = await newRecord([{ body }]);
+        const { done } = await run(rec, {
+          facts: [
+            fact({
+              thing: { name: "ÖRNEK İLETİŞİM A.Ş.", kind: "company" },
+              quote: "yeni bir ofis açmayı planlıyor",
+            }),
+            fact({
+              thing: { name: "Örnek iletişim  a.ş.", kind: "product" },
+              statement: "Örnek İletişim A.Ş. bir ürün satıyor.",
+              quote: "Örnek iletişim  a.ş. bir ürün satıyor",
+            }),
+            fact({
+              thing: { name: "Örnek Kişi", kind: "person" },
+              statement: "Örnek Kişi bir ürün satıyor.",
+              quote: "Örnek Kişi bir ürün satıyor",
+            }),
+          ],
+          gaps: [],
+        });
+        expect(done).toMatchObject({ state: "done" });
+        const got = await claims(rec);
+        expect(got).toHaveLength(3);
+        // Three facts on two things: the company (both spellings, two kinds asked) and the person.
+        const kinds = await asOwner<{ kind: string }>(
+          "select t.kind from thing t where t.id in (select about_id from claim where record_id = $1) order by t.kind",
+          [rec],
+          true,
+        );
+        expect(kinds.map((k) => k.kind)).toEqual(["company", "role"]);
+      });
+
+      it("takes the new kinds: a system, a place, a unit (org) and a named document (topic)", async () => {
+        const body =
+          "Örnek Sistem 4 her gün çalışır. Örnek Fabrika 2 her gün çalışır. Örnek Satış Birimi 79 her gün çalışır. Örnek Sözleşme 12 her gün geçerlidir.";
+        const rec = await newRecord([{ body }]);
+        const one = (name: string, kind: string, quote: string) =>
+          fact({ thing: { name, kind }, statement: `${name} her gün çalışır.`, quote });
+        await run(rec, {
+          facts: [
+            one("Örnek Sistem 4", "system", "Örnek Sistem 4 her gün çalışır"),
+            one("Örnek Fabrika 2", "place", "Örnek Fabrika 2 her gün çalışır"),
+            one("Örnek Satış Birimi 79", "unit", "Örnek Satış Birimi 79 her gün çalışır"),
+            one("Örnek Sözleşme 12", "document", "Örnek Sözleşme 12 her gün geçerlidir"),
+          ],
+          gaps: [],
+        });
+        const kinds = await asOwner<{ name: string; kind: string }>(
+          "select t.name, t.kind from claim c join thing t on t.id = c.about_id where c.record_id = $1 order by t.name",
+          [rec],
+          true,
+        );
+        expect(kinds).toEqual([
+          { name: "Örnek Fabrika 2", kind: "place" },
+          { name: "Örnek Satış Birimi 79", kind: "org" },
+          { name: "Örnek Sistem 4", kind: "system" },
+          { name: "Örnek Sözleşme 12", kind: "topic" },
+        ]);
+      });
+
+      it("tells the model the Brain's own name, and each area's own name and words where the Brain wrote them (S3-04)", async () => {
+        await asOwner(
+          `insert into brain_section (brain_id, code, name, definition) values ($1, 'B', 'Örnek Pazar', 'Örnek ürünler ve müşteriler')
+           on conflict (brain_id, code) do update set name = excluded.name, definition = excluded.definition`,
+          [brain],
+          true,
+        );
+        const rec = await newRecord([{ body: text }]);
+        await run(rec, { facts: [], gaps: [] });
+        const user = JSON.stringify(fake.sent.at(-1)?.messages ?? "");
+        expect(user).toContain("The company whose Brain this is: Örnek Şirket");
+        expect(user).toContain("B: Örnek Pazar: Örnek ürünler ve müşteriler");
+        await asOwner("delete from brain_section where brain_id = $1", [brain], true);
+      });
+    });
+
+    describe("the link step (T8-3, page 8)", () => {
+      const LINKER_FILE = join(
+        import.meta.dirname,
+        "..",
+        "..",
+        "..",
+        "..",
+        "workers",
+        "linker.yaml",
+      );
+      let slug = "";
+      beforeAll(async () => {
+        const card = load(readFileSync(LINKER_FILE, "utf8"), { schema: CORE_SCHEMA }) as Record<
+          string,
+          unknown
+        >;
+        const full = { ...card, job: "score", budget: { usd: "0.5", seconds: 30, tool_calls: 50 } };
+        await asOwner(
+          "insert into worker_card (worker, n, card, status) values ('linker', 1, $1::jsonb, 'current') on conflict do nothing",
+          [JSON.stringify(full)],
+        );
+        slug =
+          (await asOwner<{ slug: string }>("select slug from brain where id = $1", [brain]))[0]
+            ?.slug ?? "";
+      });
+
+      async function link(recordId: string, said: unknown, on: boolean) {
+        fake.answer = reply(MODEL, { input_tokens: 20, output_tokens: 10 }, JSON.stringify(said));
+        const t = await asOwner<{ id: string }>(
+          `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state)
+           values ($1, 'linker', 'research', 'hand', jsonb_build_object('record_id', $2::text), 1, 'queued') returning id`,
+          [brain, recordId],
+        );
+        const id = t[0]?.id ?? "";
+        const handlers = {
+          linker: linkerHandler(on ? { ...LINKS_OFF, brains: new Set([slug]) } : LINKS_OFF),
+        };
+        const done = await tick(
+          {
+            data,
+            provider: fake,
+            clock,
+            log: () => {},
+            handlers,
+            settleMs: 2_000,
+            stepRetryMs: [0, 0],
+          },
+          id,
+        );
+        return { id, done };
+      }
+      const links = (recordId: string) =>
+        asOwner<{ relation: string; a: string; b: string; trust: string; quote: string }>(
+          `select c.relation, x.name as a, y.name as b, c.trust, c.quote from claim c
+             join thing x on x.id = c.about_id join thing y on y.id = c.to_id
+            where c.record_id = $1 and c.kind = 'relation' order by c.created_at, c.id`,
+          [recordId],
+          true,
+        );
+      const body =
+        "Örnek Şirket, Örnek Bulut 7 hizmetini kullanır. Örnek Satış Birimi 79, Örnek Şirket ile aynı binadadır.";
+
+      it("is off for a Brain config/links.yaml does not name: no call, nothing written", async () => {
+        const rec = await newRecord([{ body }]);
+        const before = fake.sent.length;
+        const { done } = await link(rec, { things: [], links: [] }, false);
+        expect(done).toMatchObject({ state: "done" });
+        expect(fake.sent.length).toBe(before);
+        expect(await links(rec)).toEqual([]);
+      });
+
+      it("on: writes each checked link as a draft relation with its quote, maps plain words, keeps an unknown word as the Brain's own", async () => {
+        const rec = await newRecord([{ body, context: "Örnek belge > Altyapı" }]);
+        const said = {
+          things: ["Örnek Şirket", "Örnek Bulut 7", "Örnek Satış Birimi 79"],
+          links: [
+            {
+              a: "Örnek Şirket",
+              rel: "Uses",
+              b: "Örnek Bulut 7",
+              quote: "Örnek Şirket, Örnek Bulut 7 hizmetini kullanır.",
+            },
+            {
+              a: "Örnek Satış Birimi 79",
+              rel: "sits in the same building as",
+              b: "Örnek Şirket",
+              quote: "Örnek Satış Birimi 79, Örnek Şirket ile aynı binadadır.",
+            },
+            { a: "Örnek X", rel: "uses", b: "Örnek Y", quote: "Örnek X uses Örnek Y." },
+            {
+              a: "Örnek Şirket",
+              rel: "replaced_by",
+              b: "Örnek Bulut 7",
+              quote: "Örnek Şirket, Örnek Bulut 7 hizmetini kullanır.",
+            },
+          ],
+        };
+        const { id, done } = await link(rec, said, true);
+        expect(done).toMatchObject({ state: "done" });
+        expect(await links(rec)).toEqual([
+          {
+            relation: "uses",
+            a: "Örnek Şirket",
+            b: "Örnek Bulut 7",
+            trust: "draft",
+            quote: "Örnek Şirket, Örnek Bulut 7 hizmetini kullanır.",
+          },
+          {
+            relation: "sits in the same building as",
+            a: "Örnek Satış Birimi 79",
+            b: "Örnek Şirket",
+            trust: "draft",
+            quote: "Örnek Satış Birimi 79, Örnek Şirket ile aynı binadadır.",
+          },
+        ]);
+        const taught = await asOwner<{
+          key: string;
+          proposed_by: string;
+          approved_by: string | null;
+        }>(
+          "select key, proposed_by, approved_by from relation_kind where brain_id = $1",
+          [brain],
+          true,
+        );
+        expect(taught).toEqual([
+          { key: "sits in the same building as", proposed_by: "linker", approved_by: null },
+        ]);
+        const why = await asOwner<{ error: string }>(
+          "select error from run_step where task_id = $1 and error like 'refused:%' order by n",
+          [id],
+        );
+        expect(why.map((w) => w.error.split(":")[1]?.trim())).toEqual([
+          "quote_not_in_text",
+          "code_only_word",
+        ]);
+        // One thing per end, the Brain's own name once.
+        const named = await asOwner<{ n: number }>(
+          "select count(*)::int as n from thing where brain_id = $1 and name = 'Örnek Şirket'",
+          [brain],
+          true,
+        );
+        expect(named[0]?.n).toBe(1);
       });
     });
   });

@@ -28,7 +28,7 @@ instructions: |
 
   Each fact is:
   {
-    "thing": {"name": "...", "kind": "person | company | project | product | brand"},
+    "thing": {"name": "...", "kind": "person | company | product | brand | project | system | place | unit | document"},
     "statement": "...",
     "quote": "...",
     "section": "<area code from the list>",
@@ -38,11 +38,26 @@ instructions: |
   }
 
   Rules for a fact:
-  - A thing is a person, company, project, product or brand, named in the source's own words and
-    language, letter for letter. Never translate the name, and never add a translation in brackets.
-    A decision is a fact about a thing, not a thing. When the source names none of these for a
-    fact, the thing is what the source itself is about (the subject of its title). Never make up
-    a label.
+  - "thing" is the named thing the fact is about. Its kind is one of: person; company (any
+    organisation: customer, supplier, partner, rival, public body); product (a product, service,
+    package, plan or offer); brand; project; system (a system, tool, programme, model, database,
+    cloud service, machine or line); place (a city, site, plant, branch, office); unit (a unit,
+    team or department); document (a named document, contract, law or standard that the text
+    refers to).
+  - Write the name in full, as the text writes it, letter for letter, in the text's own language:
+    keep its numbers and its legal form, never cut it, never translate it, never add a word in
+    brackets. Example: the text says "Örnek Rüzgar Enerji A.Ş., Örnek Satış Birimi 79'a bağlıdır";
+    the things are "Örnek Rüzgar Enerji A.Ş." and "Örnek Satış Birimi 79", never "Örnek Rüzgar",
+    "Satış Birimi" or "Örnek Wind Energy".
+  - The company whose Brain this is is named in the message. When the text means it ("we", "us",
+    "our", "biz", "bizim", "şirketimiz", or its name in any spelling), write its name exactly as
+    the message gives it.
+  - Never a thing: the source you are reading, its title or its kind ("the report", "sözleşme",
+    "teklif", "toplantı notu"), a common word that names no single thing ("customers", "data",
+    "sistem"), a date, an amount or a number on its own. A decision is a fact about a thing, not a
+    thing.
+  - When the fact names no such thing, write "name": "" (the fact then sits in its area's
+    general pile). Never use the subject of the title in its place, and never make up a label.
   - Write every fact the text holds, not a sample: one fact for each table row (the row's label
     is the subject), each list or step item, and each sentence with a number, a date, an amount,
     a limit or a rule.

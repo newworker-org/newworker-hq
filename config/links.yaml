@@ -1,0 +1,8 @@
+# The link step ("Bağlayıcı", workers/linker.yaml; page 8 of the plan, task T8-3). After the Reader has read a source,
+# the link step reads it again in pieces and writes the links the text states between two named things.
+# It runs only for the Brains named here, by slug. Empty: off everywhere (as shipped; T8-6 switches it on).
+brains: []
+# A piece: the Reader's own passages, each under its heading line, up to about this many words (T8-1 measured 400).
+words: 400
+# Pieces asked at once.
+at_once: 4

@@ -1,13 +1,14 @@
 # The link step ("Bağlayıcı", page 8 of the plan): one piece of a source's text into links between two named things,
 # each with its exact quote. Format: docs/contracts/worker.md.
-# Task T8-1: tuned on two answer keys by `pnpm links:measure` (eval/links/). It is NOT wired into the loop yet: no event
-# starts it and nothing it says is written to any Brain. Wiring it is task T8-3, behind a per-Brain switch.
+# Task T8-1: tuned on two answer keys by `pnpm links:measure` (eval/links/). Task T8-3 wired it: it starts when the Reader
+# drafted facts (claims.drafted) and runs only for the Brains config/links.yaml names (none as shipped). Handler:
+# services/access/src/work/linker.ts. Job `link` (migration 0055), routed in config/models.yaml.
 worker: linker
 team: read
 name: Bağlayıcı
-job: read
+job: link
 does: Reads one piece of a source and writes the links the text states between two named things, each with its exact quote.
-starts_on: [hand]
+starts_on: [claims.drafted]
 reads: [record, passage]
 writes: [relation]
 write_mode: direct
