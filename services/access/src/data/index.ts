@@ -108,6 +108,8 @@ import {
 import { dueWork, houseCheck, writeLoopBeat } from "./house.js";
 import {
   addJobNote,
+  answersOf,
+  askPerson,
   endExpiredWaits,
   endJob,
   notesOfJob,
@@ -127,6 +129,7 @@ import { liveSteps } from "./live.js";
 import {
   dueHeldTask,
   dueModelTask,
+  endCapRun,
   endLater,
   endRun,
   type FollowUpRound,
@@ -947,6 +950,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** The loop puts a step it holds to wait for a person. */
       waitForPerson: (input: Parameters<typeof waitForPerson>[1]) =>
         work(pool, (tx) => waitForPerson(tx, input)),
+      /** A1.1: a step the loop holds asks a person and waits on the item. Null: no longer the runner's. */
+      ask: (input: Parameters<typeof askPerson>[1]) => work(pool, (tx) => askPerson(tx, input)),
+      /** A1.1: the answers a step has had (its questions, approvals and caps), oldest first. */
+      answers: (taskId: string) => work(pool, (tx) => answersOf(tx, taskId)),
       /** The notes of a job, oldest first, for its next step. */
       notes: (rootId: string, brainId: string | null) =>
         work(pool, (tx) => notesOfJob(tx, rootId, brainId)),
@@ -1342,6 +1349,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       state: "done" | "failed" | "stopped",
       handover: string,
     ) => work(pool, (tx) => endRun(tx, task, state, handover)),
+    /** A1.1: ends a run the money wrapper stopped at a cap: it waits for a person, stops, or was lost. */
+    endCapRun: (task: { id: string; attempts: number }, handover: string, stop: boolean) =>
+      work(pool, (tx) => endCapRun(tx, task, handover, stop)),
     stepsOfTask: (taskId: string) => work(pool, (tx) => stepsOfTask(tx, taskId)),
     /** Ends a run that comes back later: queued again with wake_at, its first take given back. False: not running any more. */
     endLater: (

@@ -10,12 +10,13 @@
 // under locks, so calls sent at the same time cannot all pass a cap that only one of them fits
 // under.
 
-import type { ReasonCode } from "@hq/contracts";
+import { RAISABLE_CAPS, type ReasonCode } from "@hq/contracts";
 import type { PriceRow } from "../model/price.js";
 import { writeAudit } from "./audit.js";
 import { type RoundRoot, roundOf, roundSpend } from "./rounds.js";
 import { type OpenRun, openRun, RUN_FULL, RUN_WARNED } from "./runs.js";
 import type { Tx } from "./tx.js";
+import { NEVER_WAITS_AT_CAP, waitDaysOf } from "./wait-days.js";
 
 export type TaskForMoney = {
   id: string;
@@ -702,18 +703,14 @@ export async function refuse(
       `spend-item:${round}`,
     ]);
   }
-  // A task that already ended keeps its state. One that is still at work stops here.
-  await tx.query(
-    `update task set state = 'stopped', lease_until = null
-      where id = $1 and state in ('queued', 'running', 'waiting')`,
-    [refusal.step.taskId],
-  );
   const open =
     typeof round === "string"
       ? await tx.query<{ id: string }>(
+          // A1.1: locked, so a decision on it at this moment either comes first (then it is closed and a new card is
+          // written, and no step waits on a decided card) or waits for this one (then it puts this step back too).
           `select id::text from queue_item
             where brain_id = $2 and kind = 'spend' and state = 'open'
-              and payload->>'round' = $1 limit 1`,
+              and payload->>'round' = $1 limit 1 for update`,
           [round, written.brain_id],
         )
       : [];
@@ -733,6 +730,31 @@ export async function refuse(
         );
   const id = items[0]?.id;
   if (!id) throw new Error("the Queue item was not written");
+  // A1.1: a step stopped by a cap a person can raise (RAISABLE_CAPS: its own, its round's) waits for them on this
+  // item ("Sizi bekliyor", reason cap), for its Brain's days (0049). It keeps its take: the run's end gives it back
+  // (data/loop.ts, endRun). Any other stop of a task that is still at work names the cap when a cap refused it. A task
+  // that already ended keeps its state.
+  const cap = refusal.payload.cap;
+  const waits =
+    refusal.payload.why === "cap" &&
+    typeof cap === "string" &&
+    (RAISABLE_CAPS as readonly string[]).includes(cap) &&
+    !(NEVER_WAITS_AT_CAP as readonly string[]).includes(refusal.step.worker)
+      ? await tx.query(
+          `update task set state = 'person', lease_until = null, wait_reason = 'cap', wait_since = now(),
+                           wait_until = now() + make_interval(days => ${waitDaysOf("task")}), wait_item = $2
+            where id = $1 and state = 'running' returning id`,
+          [refusal.step.taskId, id],
+        )
+      : [];
+  if (waits.length === 0) {
+    await tx.query(
+      `update task set state = 'stopped', lease_until = null,
+                       stop_reason = case when $2 then 'cap' end
+        where id = $1 and state in ('queued', 'running', 'waiting')`,
+      [refusal.step.taskId, refusal.payload.why === "cap"],
+    );
+  }
   if (refusal.runFull) {
     await writeAudit(tx, null, RUN_FULL, `run:${refusal.runFull.run}`, {
       cap_usd: refusal.runFull.capUsd,

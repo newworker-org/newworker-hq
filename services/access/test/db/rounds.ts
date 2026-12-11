@@ -685,7 +685,8 @@ export function roundTests() {
         const state = await owner<{ state: string }>("select state from task where id = $1", [
           callee,
         ]);
-        expect(state[0]?.state).toBe("stopped");
+        // A1.1: the round's cap is one a person raises: the task waits for them on the round's one card.
+        expect(state[0]?.state).toBe("person");
         const items = await owner(
           `select 1 from queue_item where brain_id = $1 and kind = 'spend' and payload->>'round' = $2`,
           [brain, `research:${root}`],
@@ -774,7 +775,7 @@ export function roundTests() {
         expect(failed.kind === "ran" && failed.why).toContain("search_web");
       });
 
-      it("a search that the round's cap refuses stops the run as over budget", async () => {
+      it("a search that the round's cap refuses ends the run waiting for a person (A1.1)", async () => {
         const { id: brain } = await newBrain();
         const yes = unique("ornek-web");
         await worker(yes, ["search_web"]);
@@ -785,11 +786,11 @@ export function roundTests() {
           return { handover: "must not get here" };
         };
         const done = await take({ [yes]: handler }, t);
-        expect(done.kind === "ran" && done.state).toBe("stopped");
+        expect(done.kind === "ran" && done.state).toBe("person");
         expect(fake.sent).toHaveLength(0);
       });
 
-      it("a root stopped by the round's cap during a search names that cap, and its queued and waiting tasks are stopped", async () => {
+      it("a root that meets the round's cap during a search waits for a person (A1.1); its queued and waiting tasks are left as they are", async () => {
         const { id: brain } = await newBrain();
         const root = await newRound(brain, { budget: "0.0025" });
         // The round's money is nearly all spent by a task below the root: the root's own is not.
@@ -805,16 +806,19 @@ export function roundTests() {
         };
         await wake(root);
         const done = await take({ "research-plan": searching }, root);
-        expect(done.kind === "ran" && done.state).toBe("stopped");
-        expect((await taskRow(root))?.state).toBe("stopped");
-        const kids = await owner<{ id: string; state: string; handover: string | null }>(
-          "select id::text, state, handover from task where id = any($1::uuid[])",
+        expect(done.kind === "ran" && done.state).toBe("person");
+        expect((await taskRow(root))?.state).toBe("person");
+        const item = await owner<{ cap: string }>(
+          "select payload->>'cap' as cap from queue_item where task_id = $1 and kind = 'spend'",
+          [root],
+        );
+        expect(item).toEqual([{ cap: "round" }]);
+        // Nothing else stops: a raised cap lets the round go on; "Bitir" on the card stops them (job-life.test.ts).
+        const kids = await owner<{ id: string; state: string }>(
+          "select id::text, state from task where id = any($1::uuid[]) order by state",
           [[queued, waiting]],
         );
-        for (const k of kids) {
-          expect(k.state).toBe("stopped");
-          expect(k.handover).toBe("the round's cap was reached");
-        }
+        expect(kids.map((k) => k.state)).toEqual(["queued", "waiting"]);
         expect(fake.sent).toHaveLength(0);
       });
 
@@ -880,7 +884,12 @@ export function roundTests() {
           });
         await owner("update task set state = 'running' where id = $1", [t]);
         expect(await call()).toMatchObject({ ok: false, why: "cap" });
-        await owner("update task set state = 'running' where id = $1", [t]);
+        // A1.1: the refusal put it to wait for a person; running again, with no wait.
+        await owner(
+          `update task set state = 'running', wait_reason = null, wait_since = null, wait_until = null,
+                           wait_item = null where id = $1`,
+          [t],
+        );
         expect(await call(null)).toMatchObject({ ok: true });
       });
     });

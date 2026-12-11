@@ -756,10 +756,24 @@ async function expectRefused(taskId: string, why: string, reason: RegExp) {
   });
   expect(steps[0]?.error).toMatch(reason);
   expect(steps[0]?.message).toBeNull();
-  const task = await taskRow(taskId);
-  expect(task?.state).toBe("stopped");
   const items = await queueOf(taskId);
   expect(items).toHaveLength(1);
+  // A1.1: over a cap a person raises from the card (the run's, the round's), the task waits for them on it; over
+  // any other cap it stops with the reason cap; any other refusal stops it with no reason.
+  const cap = (items[0]?.payload as { cap?: string } | undefined)?.cap;
+  const raisable = why === "cap" && (cap === "run" || cap === "round");
+  const [row] = await asOwner<{ state: string; stop_reason: string | null; waits_on_it: boolean }>(
+    `select t.state, t.stop_reason,
+            coalesce(t.wait_item = (select q.id from queue_item q where q.task_id = t.id and q.kind = 'spend'), false)
+              as waits_on_it
+       from task t where t.id = $1`,
+    [taskId],
+  );
+  expect(row).toEqual(
+    raisable
+      ? { state: "person", stop_reason: null, waits_on_it: true }
+      : { state: "stopped", stop_reason: why === "cap" ? "cap" : null, waits_on_it: false },
+  );
   expect(items[0]).toMatchObject({
     kind: "spend",
     brain_id: brainA,
@@ -836,7 +850,7 @@ describe("a call that is refused before it is made", () => {
     const answers = await Promise.all([1, 2, 3, 4, 5].map(() => model().ask(ask(taskId))));
     expect(fake.sent).toHaveLength(1);
     expect(answers.filter((a) => a.ok)).toHaveLength(1);
-    // Each of the others is refused at the cap, or finds the task stopped by a refusal before it:
+    // Each of the others is refused at the cap, or finds the task waiting by a refusal before it:
     // which, depends on when each one read the task.
     const whys = answers.flatMap((a) => (a.ok ? [] : [a.why]));
     expect(whys.every((why) => why === "cap" || why === "task_not_running")).toBe(true);
@@ -845,7 +859,8 @@ describe("a call that is refused before it is made", () => {
     const steps = await stepsOf(taskId);
     expect(steps.filter((s) => s.state === "ok")).toHaveLength(1);
     expect(steps.filter((s) => s.state === "skipped")).toHaveLength(caps);
-    expect((await taskRow(taskId))?.state).toBe("stopped");
+    // A1.1: the run's cap is one a person raises, so the task waits for them.
+    expect((await taskRow(taskId))?.state).toBe("person");
     // The hold is gone: spent_usd is the real cost, and nothing is held.
     expect(await taskRow(taskId)).toMatchObject({ spent_usd: "0.0003", held_usd: "0" });
   });
@@ -979,14 +994,14 @@ describe("a call that is refused before it is made", () => {
     await expectRefused(taskId, "no_route", /no model is routed for the job "meet"/);
   });
 
-  it("a stopped task makes no call and writes no more steps", async () => {
+  it("a task that waits for a person (A1.1, its cap) makes no call and writes no more steps", async () => {
     const taskId = await newTask({ budget: "0" });
     await model().ask(ask(taskId));
     const again = await model().ask(ask(taskId));
     expect(again).toEqual({
       ok: false,
       why: "task_not_running",
-      reason: "the task is stopped",
+      reason: "the task is person",
       step: null,
     });
     expect(await stepsOf(taskId)).toHaveLength(1);

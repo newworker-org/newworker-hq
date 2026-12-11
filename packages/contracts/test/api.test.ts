@@ -62,6 +62,7 @@ import {
   pickReply,
   piiSpans,
   type QueueItemKind,
+  questionPayload,
   queueLine,
   queueQuery,
   REJECT_REASONS,
@@ -641,12 +642,55 @@ describe("decisions, groups and clash groups (contract PR 2, part 3)", () => {
       for (const word of DECISION_WORDS) {
         const body = decideBodyFor(kind as QueueItemKind, false);
         const needsReason = kind === "score" && word === "wrong";
-        const sent = needsReason ? { decision: word, reason: "misread" } : { decision: word };
+        // A1.1: a question's answer names its choice.
+        const sent = needsReason
+          ? { decision: word, reason: "misread" }
+          : kind === "question"
+            ? { decision: word, choice: "evet" }
+            : { decision: word };
         expect(body.safeParse(sent).success, `${kind} ${word}`).toBe(
           (words as readonly string[]).includes(word),
         );
       }
     }
+  });
+  it("A1.1: a question takes one choice; a new cap only on approve of a spend item", () => {
+    const q = decideBodyFor("question");
+    expect(q.safeParse({ decision: "choose", choice: "y2025" }).success).toBe(true);
+    expect(q.safeParse({ decision: "choose" }).success).toBe(false);
+    expect(q.safeParse({ decision: "choose", choice: "Büyük Harf" }).success).toBe(false);
+    expect(
+      decideBodyFor("approve", false).safeParse({ decision: "approve", choice: "a" }).success,
+    ).toBe(false);
+    const spend = decideBodyFor("spend");
+    expect(spend.safeParse({ decision: "approve", cap_usd: 5 }).success).toBe(true);
+    expect(spend.safeParse({ decision: "approve" }).success).toBe(true);
+    expect(spend.safeParse({ decision: "dismiss", cap_usd: 5 }).success).toBe(false);
+    expect(spend.safeParse({ decision: "approve", cap_usd: 0 }).success).toBe(false);
+    expect(spend.safeParse({ decision: "approve", cap_usd: 10_001 }).success).toBe(false);
+    expect(
+      decideBodyFor("approve", false).safeParse({ decision: "approve", cap_usd: 5 }).success,
+    ).toBe(false);
+  });
+  it("A1.1 (R10): a question has one shape: 2 to 6 choices with keys that differ, the pick among them, a reason", () => {
+    const good = {
+      question: "Örnek?",
+      choices: [
+        { key: "a", label: "A" },
+        { key: "b", label: "B" },
+      ],
+      pick: "a",
+      why: "Örnek.",
+    };
+    expect(questionPayload.safeParse(good).success).toBe(true);
+    expect(questionPayload.safeParse({ ...good, pick: "c" }).success).toBe(false);
+    expect(questionPayload.safeParse({ ...good, why: "" }).success).toBe(false);
+    expect(questionPayload.safeParse({ ...good, choices: [good.choices[0]] }).success).toBe(false);
+    expect(
+      questionPayload.safeParse({ ...good, choices: [good.choices[0], good.choices[0]] }).success,
+    ).toBe(false);
+    expect(questionPayload.safeParse({ ...good, chosen: "b" }).success).toBe(true);
+    expect(questionPayload.safeParse({ ...good, chosen: "z" }).success).toBe(false);
   });
   it("dismissing a waiting fact needs a reason of the list; approving it takes none", () => {
     const fact = decideBodyFor("approve", true);
