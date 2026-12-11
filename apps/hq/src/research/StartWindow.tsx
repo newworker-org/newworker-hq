@@ -58,7 +58,7 @@ const fold = (text: string) => text.trim().toLocaleLowerCase("tr-TR");
 const n = (value: number) => value.toLocaleString("tr-TR");
 /** Dollars as Turkish writes them: "12,00". */
 const usd = (value: number) => fixed(value, 2).replace(".", ",");
-/** A cap as a line says it: "12" for whole dollars, "12,50" otherwise. */
+/** A cap as every line says it, in the one form the footer uses: "12,00". */
 const capWord = (value: number) => usd(value);
 /**
  * What a Brain's own team can start from İş ver, by its starts_on (config/teams.yaml): only what a
@@ -106,10 +106,10 @@ export const say = {
   map: "Haritada gör",
   learned: (brain: string, claims: number, gaps: number) =>
     `${brain} Beyni ${n(claims)} yeni bilgi öğrendi. ${n(gaps)} soru açık kaldı.`,
-  /** The round's road, by depth: Hafif reads and checks, Standart reads a second time, Derin adds the team proposals and the critic. */
+  /** The round's road, by depth: every depth reads open questions a second time (passes 2 and up); Derin adds the team proposals and the critic. */
   road: {
     light: [
-      ["Ara ve oku", "açık kaynaklar taranır, sayfalar okunur"],
+      ["Ara ve oku", "açık kaynaklar taranır, açık kalanlar ikinci kez"],
       ["Yaz", "her bilgi alıntısıyla yazılır"],
       ["Denetle", "alıntısı tutmayan silinir"],
     ],
@@ -386,7 +386,11 @@ function Window({
       focusWrong.current = true;
       return;
     }
-    if (noCap || nothingFits || !plans) return;
+    if (noCap || nothingFits) return;
+    if (!plans) {
+      setRefused(words.planDown);
+      return;
+    }
     if (ticked.length === 0) {
       setRefused(words.noneTicked);
       return;
@@ -400,8 +404,8 @@ function Window({
       ...(note.trim() ? { note: note.trim() } : {}),
       ...(Object.keys(cardBody).length > 0 ? { card: cardBody } : {}),
       ...(deckOn ? { make_deck: true } : {}),
-      // Only when a question was unticked: otherwise the round takes its own order, gaps found on the way included.
-      ...(ticked.length < listed.length ? { only: ticked.map((q) => q.key) } : {}),
+      // Always the list the person saw: the round asks these and no other.
+      only: ticked.map((q) => q.key),
     });
     if (!body.success) {
       setRefused(words.refused.bad_request);
@@ -825,6 +829,8 @@ function Window({
                         onChange={() => {
                           picked.current = true;
                           setDepth(d);
+                          // Another depth lists other questions: what was unticked on one is not carried, unseen, to the next.
+                          setUnticked(new Set());
                           if (d === "light") setDeck(false);
                         }}
                       />
@@ -947,14 +953,10 @@ function Window({
             <div className="grid gap-3 p-pad">
               {noCap ? (
                 <p>{words.noCap}</p>
+              ) : nothingFits ? (
+                <p>{words.refused.budget_reached}</p>
               ) : (
-                <>
-                  {nothingFits ? (
-                    <p>{words.refused.budget_reached}</p>
-                  ) : (
-                    refused !== null && <p role="alert">{refused}</p>
-                  )}
-                </>
+                refused !== null && <p role="alert">{refused}</p>
               )}
             </div>
           </>

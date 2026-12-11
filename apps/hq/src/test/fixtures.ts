@@ -205,3 +205,6 @@ export const researchPlan = {
     };
   }),
 };
+/** The keys the plan line lists, and so sends as `only`, for a depth of `researchPlan`. */
+export const planKeys = (depth: keyof typeof researchPlan.depths) =>
+  researchPlan.questions.slice(0, researchPlan.depths[depth].questions).map((q) => q.key);

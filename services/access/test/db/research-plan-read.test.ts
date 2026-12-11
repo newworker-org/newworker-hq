@@ -81,6 +81,34 @@ describe("GET /api/research/plan", () => {
     expect(after.questions.map((q) => q.key)).not.toContain(first?.key);
   });
 
+  it("shows a gap an Ask left by the gap's own words, never the asker's question", async () => {
+    const brain = await made("company");
+    const [task] = await asOwner<{ id: string }>(
+      `insert into task (brain_id, worker, kind, trigger, state)
+       values ($1, 'answerer', 'ask', 'ask', 'done') returning id::text`,
+      [brain.id],
+      true,
+    );
+    await asOwner(
+      `insert into answer (brain_id, task_id, question, found, sensitivity)
+       values ($1, $2, 'Örnek gizli soru, yalnız soranın?', false, 1)`,
+      [brain.id, task?.id],
+      true,
+    );
+    await asOwner(
+      `insert into claim (brain_id, kind, section_code, short, body, origin, state, task_id, sensitivity_stated)
+       values ($1, 'gap', 'B', 'Örnek boşluk', 'Örnek eksik bilgi: müşteri sayısı.', 'hand', 'live', $2, 1)`,
+      [brain.id, task?.id],
+      true,
+    );
+    const plan = researchPlanReply.parse(
+      (await h.call(`/api/research/plan?brain=${brain.slug}`)).json,
+    );
+    const texts = plan.questions.map((q) => q.text);
+    expect(texts).toContain("Örnek eksik bilgi: müşteri sayısı.");
+    expect(texts.some((t) => t.includes("gizli"))).toBe(false);
+  });
+
   it("404 for a sector Brain or a slug no Brain has; 503 where the config is not given", async () => {
     const sector = await made("sector");
     expect((await h.call(`/api/research/plan?brain=${sector.slug}`)).status).toBe(404);

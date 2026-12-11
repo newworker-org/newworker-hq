@@ -14,9 +14,24 @@ import {
 describe("config/research.yaml", () => {
   it("is read, with the numbers of the brief", () => {
     const c = readResearchConfig();
-    expect(c.depths.light).toEqual({ questions: 6, passes: 2, queriesPerQuestion: 2, readsPerQuestion: 2 });
-    expect(c.depths.standard).toEqual({ questions: 14, passes: 3, queriesPerQuestion: 3, readsPerQuestion: 3 });
-    expect(c.depths.deep).toEqual({ questions: 24, passes: 4, queriesPerQuestion: 3, readsPerQuestion: 4 });
+    expect(c.depths.light).toEqual({
+      questions: 6,
+      passes: 2,
+      queriesPerQuestion: 2,
+      readsPerQuestion: 2,
+    });
+    expect(c.depths.standard).toEqual({
+      questions: 14,
+      passes: 3,
+      queriesPerQuestion: 3,
+      readsPerQuestion: 3,
+    });
+    expect(c.depths.deep).toEqual({
+      questions: 24,
+      passes: 4,
+      queriesPerQuestion: 3,
+      readsPerQuestion: 4,
+    });
     expect(c).toMatchObject({
       candidatesPerQuestion: 2,
       gapMaxLevel: 2,

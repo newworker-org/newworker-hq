@@ -186,7 +186,7 @@ describe("Bir tur daha", () => {
     await user.click(screen.getByRole("button", { name: "Bir tur daha" }));
     await waitFor(() =>
       expect(calls.filter((c) => c.call === RESEARCH).map((c) => c.body)).toEqual([
-        { depth: "deep", make_deck: true },
+        { depth: "deep", make_deck: true, only: sample.planKeys("deep") },
       ]),
     );
   });
@@ -232,7 +232,7 @@ describe("Bir tur daha", () => {
     await user.click(await screen.findByRole("button", { name: "Bir tur daha" }));
     await waitFor(() =>
       expect(calls.filter((c) => c.call === RESEARCH).map((c) => c.body)).toEqual([
-        { depth: "standard" },
+        { depth: "standard", only: sample.planKeys("standard") },
       ]),
     );
   });

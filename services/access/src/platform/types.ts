@@ -213,13 +213,13 @@ export interface Platform {
    * and the file reader through its service bindings. Missing on Node and in tests: there the loop runs on its own.
    */
   wake?: Wake;
+  /** config/research.yaml (the plan line, R3.2). Missing: GET /api/research/plan answers 503 research_down. */
+  research?: ResearchConfig;
   /**
    * "Bu mu?" (task R3.1): config/identity.yaml, and the one search's engine when a serper key is set here
    * (config/web-search.yaml, HQ_SERPER_KEY). Missing: POST /api/identity answers 503 identity_down. With no key it reads
    * the site given and makes no search, so a name alone finds nothing.
    */
-  /** config/research.yaml (the plan line, R3.2). Missing: GET /api/research/plan answers 503 research_down. */
-  research?: ResearchConfig;
   identity?: {
     config: IdentityConfig;
     search: { web: WebSearchConfig; serperKey: string } | null;
