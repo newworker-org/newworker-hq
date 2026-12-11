@@ -842,6 +842,34 @@ export const jobWait = z.object({
   until: moment,
   item_id: id.nullable(),
 });
+/**
+ * A1.2: why an open job does not run now, in one word, and since when. `person`: a step waits for a person (`wait`
+ * says on what). `money`: a follow-up waits for its money (task state `waiting`, never a person). The loop's own wait
+ * notes on the step (run_step note, verb `skipped`): `model_down` no model, `cap` the money cap, `no_room` the month
+ * has no room, `held_back` the Brain holds level 3 back, `paused` its worker or team is paused. `later`: the step asked
+ * to come back later (until `until`). `turn`: it is due and waits its turn in line.
+ */
+export const JOB_WHY_REASONS = [
+  "person",
+  "money",
+  "model_down",
+  "cap",
+  "no_room",
+  "held_back",
+  "paused",
+  "later",
+  "turn",
+] as const;
+/**
+ * A1.2: the step an open job waits on (the one that has waited longest), why, since when it waits (its wait began, or
+ * its last log line that was not a wait note) and, for `person` and `later`, until when.
+ */
+export const jobWhy = z.object({
+  step_id: id,
+  reason: z.enum(JOB_WHY_REASONS),
+  since: moment,
+  until: moment.nullable(),
+});
 export const jobStep = z.object({
   id,
   parent_id: id.nullable(),
@@ -897,6 +925,8 @@ export const jobView = z.object({
   state: z.enum(JOB_STATES),
   /** The oldest step that waits for a person, when one does. */
   wait: jobWait.nullable(),
+  /** A1.2, optional: why the job waits and since when, while it is open and no step of it runs; null otherwise. */
+  why: jobWhy.nullable().optional(),
   /** Where it stands now; null once it ended. */
   at: jobAt.nullable(),
   stop_reason: z.enum(TASK_STOP_REASONS).nullable(),

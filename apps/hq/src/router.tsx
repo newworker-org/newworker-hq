@@ -14,6 +14,7 @@ import { AskPage } from "./ask/AskPage.js";
 import { Bench } from "./bench/Bench.js";
 import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
+import { JobPage } from "./places/Job.js";
 import { Live } from "./places/Live.js";
 import { BrainSoon, Rules, Teams } from "./places/Soon.js";
 import { Today } from "./places/Today.js";
@@ -116,6 +117,8 @@ const routeTree = root.addChildren([
   reportAt("report", OwnReport),
   brainTab,
   review,
+  // One job: its steps, its notes, what it waits on (designs/4-agent-area.md, step 4c).
+  at("jobs/$id", JobPage),
   at("live", Live),
   at("ask", AskPage),
   at("teams", Teams),

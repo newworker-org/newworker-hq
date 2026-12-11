@@ -113,6 +113,7 @@ import {
   endExpiredWaits,
   endJob,
   notesOfJob,
+  notesOfStep,
   openJobs,
   openJobsOfBrain,
   queueWaits,
@@ -963,6 +964,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** The notes of a job, oldest first, for its next step. */
       notes: (rootId: string, brainId: string | null) =>
         work(pool, (tx) => notesOfJob(tx, rootId, brainId)),
+      /** A1.2: the notes of the job a task belongs to, oldest first: the loop puts them on top of the step's input. */
+      notesOfStep: (taskId: string, madeBefore = false) =>
+        work(pool, (tx) => notesOfStep(tx, taskId, madeBefore)),
       /** GET /api/jobs: the person's open jobs and every job that waits for a person. */
       open: (personId: string) => work(pool, (tx) => openJobs(tx, personId)),
       /**
