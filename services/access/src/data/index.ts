@@ -713,12 +713,20 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           if (at === "gone") return null;
           return reports.reportsOf(tx, brain.id, at, v);
         }),
+      /** Raporlar (P.1): `view` is a customer's (no "Bizim görüşümüz"), null for us. Null: no Brain (404). */
+      all: (slug: string, view: AskerView | null = null) =>
+        work(pool, async (tx) => {
+          const brain = await reports.brainOfSlug(tx, slug);
+          if (!brain) return null;
+          const v = view ?? (await askedAsOf(tx, brain.id));
+          return reports.reportList(tx, brain.id, v, view !== null);
+        }),
       byId: (slug: string, id: string, view: AskerView | null = null) =>
         work(pool, async (tx) => {
           const brain = await reports.brainOfSlug(tx, slug);
           if (!brain) return null;
           const v = view ?? (await askedAsOf(tx, brain.id));
-          return reports.reportById(tx, brain.id, id, v);
+          return reports.reportById(tx, brain.id, id, v, view !== null);
         }),
       ask: (slug: string, input: Parameters<typeof reports.askReport>[2]) =>
         workAgain(pool, (tx) => reports.askReport(tx, slug, input)),

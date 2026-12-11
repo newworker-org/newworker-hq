@@ -5,7 +5,16 @@
 // groups from the kept counts. Every statement on a knowledge table names the Brain (inBrain) and takes its
 // values as parameters. Nothing is counted on load.
 
-import { type BrainLife, isClosedLife, type ReportBody, reportBody } from "@hq/contracts";
+import {
+  type BrainLife,
+  isClosedLife,
+  REPORT_LIST_MAX,
+  REPORT_TITLE_MAX,
+  type ReportBody,
+  type ReportKind,
+  type ReportListLine,
+  reportBody,
+} from "@hq/contracts";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
 import { LockWaitEnded, lockTimedOut, MONTH_LOCK, type MonthWindow, monthSpend } from "./money.js";
@@ -90,6 +99,7 @@ export async function scopeOf(
 
 /** The one statement of GET reports (parameters: brain, scope, key, level, limit). */
 export const REPORTS_SQL = `select r.id::text, r.scope, r.scope_key, r.edition, r.room, r.frozen, r.written_at, r.written_by,
+              r.number, r.kind,
               (not r.room and r.rn = 1) as newest, case when not r.room and r.rn = 1 then r.body end as body
          from (
            select x.*, row_number() over (partition by x.room order by x.edition desc) as rn
@@ -109,6 +119,8 @@ export type ReportViewRow = {
   written_at: string;
   written_by: string;
   body: ReportBody;
+  number: number | null;
+  kind: ReportKind | null;
 };
 export type EditionRow = Pick<
   ReportViewRow,
@@ -119,6 +131,8 @@ type Row = EditionRow & {
   scope: ReportViewRow["scope"];
   scope_key: string;
   body: unknown;
+  number: number | null;
+  kind: ReportKind | null;
 };
 
 const moment = (v: unknown): string => (v instanceof Date ? v.toISOString() : String(v));
@@ -137,6 +151,8 @@ function shaped(row: Row): { view: ReportViewRow | null } {
       written_at: moment(row.written_at),
       written_by: row.written_by,
       body: parsed.data,
+      number: row.number,
+      kind: row.kind,
     },
   };
 }
@@ -180,24 +196,82 @@ export async function reportsOf(
   return { latest, editions, unreadable };
 }
 
-/** One report of this Brain at or below the asker's level (any scope, room editions included). Null: not found. */
+/**
+ * One report of this Brain at or below the asker's level (any scope, room editions included). Null: not found. For a
+ * customer (`theirs`) only a whole-Brain report that is not ours ("Bizim görüşümüz") is found (P.1).
+ */
 export async function reportById(
   tx: Tx,
   brainId: string,
   id: string,
   view: AskerView,
+  theirs = false,
 ): Promise<{ report: ReportViewRow | null; unreadable: boolean } | null> {
   const rows = await inBrain(tx, brainId, () =>
     tx.query<Row>(
-      `select r.id::text, r.scope, r.scope_key, r.edition, r.room, r.frozen, r.written_at, r.written_by, r.body
-         from report r where r.brain_id = $1 and r.id = $2 and r.sensitivity <= $3`,
-      [brainId, id, view.level],
+      `select r.id::text, r.scope, r.scope_key, r.edition, r.room, r.frozen, r.written_at, r.written_by, r.body,
+              r.number, r.kind
+         from report r where r.brain_id = $1 and r.id = $2 and r.sensitivity <= $3
+          and (not $4::boolean or (r.scope = 'brain' and r.kind <> 'our_view'))`,
+      [brainId, id, view.level, theirs],
     ),
   );
   const row = rows[0];
   if (!row) return null;
   const { view: report } = shaped(row);
   return { report, unreadable: report === null };
+}
+
+/**
+ * The one statement of the Raporlar list (parameters: brain, level, theirs, limit): every whole-Brain report at or
+ * below the asker's level, newest first; for a customer (`theirs`) without "Bizim görüşümüz". Only the lead line of
+ * the body is read.
+ */
+export const REPORT_LIST_SQL = `select r.id::text, r.number, r.kind, r.written_at, r.frozen, r.body -> 'lead' ->> 'text' as lead
+         from report r
+        where r.brain_id = $1 and r.scope = 'brain' and r.sensitivity <= $2
+          and (not $3::boolean or r.kind <> 'our_view')
+        order by r.number desc
+        limit $4`;
+
+/** A report's title: its lead line on one line, cut with "…" past REPORT_TITLE_MAX characters. */
+export function titleOf(lead: string | null): string {
+  const one = (lead ?? "").replace(/\s+/g, " ").trim();
+  const chars = Array.from(one);
+  return chars.length <= REPORT_TITLE_MAX
+    ? one
+    : `${chars
+        .slice(0, REPORT_TITLE_MAX - 1)
+        .join("")
+        .trimEnd()}…`;
+}
+
+/** Raporlar: every whole-Brain report of the Brain the asker may read, newest first (P.1). */
+export async function reportList(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+  theirs: boolean,
+): Promise<ReportListLine[]> {
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{
+      id: string;
+      number: number;
+      kind: ReportKind;
+      written_at: unknown;
+      frozen: boolean;
+      lead: string | null;
+    }>(REPORT_LIST_SQL, [brainId, view.level, theirs, REPORT_LIST_MAX]),
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    number: r.number,
+    kind: r.kind,
+    written_at: moment(r.written_at),
+    title: titleOf(r.lead),
+    frozen: r.frozen,
+    pdf: null,
+  }));
 }
 
 /** The reporter's budget from its current card. Throws when it has none (the route answers 500). */

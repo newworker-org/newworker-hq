@@ -50,7 +50,10 @@ import {
   RECORD_SHEET_FIRST,
   RECORD_STATES,
   REJECT_REASONS,
+  REPORT_KINDS,
+  REPORT_LIST_MAX,
   REPORT_SCOPES,
+  REPORT_TITLE_MAX,
   RUBRIC_ITEMS_MAX,
   RUBRIC_ITEMS_MIN,
   RUBRIC_SAYS_MAX,
@@ -777,6 +780,10 @@ export const reportView = z.object({
   written_at: moment,
   written_by: z.string(),
   body: reportBody,
+  /** P.1 (0064): the Brain's number of a whole-Brain report (R-0001), else null. Optional: older readers omit it. */
+  number: z.number().int().min(1).nullable().optional(),
+  /** P.1 (0064): REPORT_KINDS of a whole-Brain report, else null. */
+  kind: z.enum(REPORT_KINDS).nullable().optional(),
 });
 export type ReportView = z.infer<typeof reportView>;
 export const reportEdition = z.object({
@@ -792,6 +799,23 @@ export const reportsReply = z.object({
   editions: z.array(reportEdition),
 });
 export const reportReply = z.object({ report: reportView });
+/**
+ * P.1: one line of Raporlar, every whole-Brain report of a Brain. `title` is the report's lead line (at most
+ * REPORT_TITLE_MAX characters). `pdf` is the address of its printed file once P.3 prints it, else null.
+ */
+export const reportListLine = z.object({
+  id,
+  number: z.number().int().min(1),
+  kind: z.enum(REPORT_KINDS),
+  written_at: moment,
+  title: z.string().max(REPORT_TITLE_MAX),
+  frozen: z.boolean(),
+  pdf: z.string().nullable(),
+});
+export type ReportListLine = z.infer<typeof reportListLine>;
+/** P.1: `GET reports` with no scope. Newest first, at most REPORT_LIST_MAX. */
+export const reportListReply = z.object({ reports: z.array(reportListLine).max(REPORT_LIST_MAX) });
+export type ReportListReply = z.infer<typeof reportListReply>;
 export const reportAsk = z.object({
   scope: z.enum(REPORT_SCOPES),
   key: z.string().max(200).optional(),
