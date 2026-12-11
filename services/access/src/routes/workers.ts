@@ -4,7 +4,7 @@
 import { agentCardReply, pausedReply } from "@hq/contracts";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { seesMoney } from "../auth/money-role.js";
+import { moneyOf } from "../auth/face.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import type { Platform } from "../platform/types.js";
@@ -48,7 +48,7 @@ export function workerRoutes(platform: Platform, data: Data) {
     if (!current) return c.json({ error: "not_found" }, 404);
     const card = cardFields(current.card);
     if (!card) return c.json({ error: "not_found" }, 404);
-    const money = seesMoney(c.get("person").role);
+    const money = moneyOf(c);
     return c.json(
       agentCardReply.parse({ card: { worker, ...card, cap_usd: money ? card.cap_usd : null } }),
     );

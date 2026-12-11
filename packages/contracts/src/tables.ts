@@ -1235,6 +1235,21 @@ export const member = z.object({
   removed_by: uuid.nullable(),
 });
 
+/**
+ * 0056: one of our looks into a customer's Brain: who, when, what. One line per person, place and hour; `n` counts
+ * the reads in it. Only ever added to or counted up. Their owner reads the list (task C1.3).
+ */
+export const look = z.object({
+  id: uuid,
+  brain_id: uuid,
+  by_person: uuid,
+  by_name: z.string().min(1).max(200),
+  what: z.string().min(1).max(300),
+  at: timestamp,
+  last_at: timestamp,
+  n: z.number().int().min(1),
+});
+
 /** 0041: the cost and time of a step an erase took away. No Brain, no task, no content: its month keeps the money. */
 export const spendKept = z.object({
   id: bigint,
@@ -1776,6 +1791,7 @@ export const tables = {
   danger_act: dangerAct,
   history_line: historyLine,
   member,
+  look,
   spend_kept: spendKept,
   exam_mark: examMark,
   brain_section: brainSection,
@@ -1794,6 +1810,7 @@ export type DangerRequest = z.infer<typeof dangerRequest>;
 export type DangerAct = z.infer<typeof dangerAct>;
 export type HistoryLine = z.infer<typeof historyLine>;
 export type Member = z.infer<typeof member>;
+export type Look = z.infer<typeof look>;
 export type Question = z.infer<typeof question>;
 export type SectionSummary = z.infer<typeof sectionSummary>;
 /** A source. Named SourceRecord because Record is a TypeScript built-in. */

@@ -822,6 +822,8 @@ describe("a drop on the Map", () => {
       }),
     );
     const user = userEvent.setup();
+    // The Map first: the page's own Ekle stands in for the Map's only until the Map is drawn.
+    await screen.findByLabelText("Beyin haritası");
     await user.click(await screen.findByRole("button", { name: /Ekle/ }));
     const window = await screen.findByRole("region", { name: "Ekle" });
     await user.upload(within(window).getByLabelText("Dosya seç"), file("Örnek katlanan.txt"));
@@ -860,6 +862,7 @@ describe("a drop on the Map", () => {
   it("the Ekle button opens the panel; an archived Brain has none", async () => {
     const { open } = await import("../test/open.js");
     const first = open("/brains/ornek-danismanlik");
+    await screen.findByLabelText("Beyin haritası");
     await first.user.click(await screen.findByRole("button", { name: /Ekle/ }));
     expect(await screen.findByRole("region", { name: "Ekle" })).toBeTruthy();
   });

@@ -6,7 +6,7 @@ export const BUILT = {
    * and in Ekipler (designs/work-area.md part 9); the rail keeps Sor and the pins.
    */
   railTeams: false,
-  rules: false,
+  rules: true,
   brainHistory: true,
   settings: true,
   measure: false,
