@@ -260,7 +260,7 @@ export async function newMonthRound(deps: {
   monthLast.set(deps.data, now.getTime());
   try {
     const back = await deps.data.jobs.liftForNewMonth(
-      brainMonthOf(now, deps.monthZone ?? "UTC").from,
+      brainMonthOf(now, deps.monthZone ?? "UTC").firstDay,
     );
     if (back.length > 0)
       deps.log(`a new month: ${back.length} steps that waited on a Brain's limit go on`);

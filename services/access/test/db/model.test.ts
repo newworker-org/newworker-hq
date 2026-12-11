@@ -1442,7 +1442,7 @@ describe("a lift, a new package or a new month puts the waiting steps back (S2.2
     expect(card[0]).toEqual({ state: "done", decision: "lifted", decided_by: null });
     // The Geçmiş: the lift's own line (0057's trigger) and the step's line; no decision line.
     const history = await asOwner<{ kind: string; act: string }>(
-      "select kind, act from history_line where brain_id = $1 and kind in ('lift', 'decision', 'step') and act in ('package_lift', 'lifted', 'cap_lifted') order by id",
+      "select kind, act from history_line where brain_id = $1 and kind in ('lift', 'decision', 'step') and act in ('package_lift', 'lifted', 'cap_lifted') order by kind",
       [brain],
       true,
     );

@@ -1091,6 +1091,10 @@ export function createModel(deps: ModelDeps) {
               worst_usd: attoToUsd(more),
               ...(c.round === undefined ? {} : { round: c.round }),
               ...(c.team === undefined ? {} : { team: c.team }),
+              // S2.2: the Brain's month a Brain limit was reached in (its first day): the new month lifts it.
+              ...(c.cap === "brain_month" || c.cap === "team"
+                ? { month: brainMonth.firstDay }
+                : {}),
             },
           };
         }

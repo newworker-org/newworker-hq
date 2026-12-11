@@ -1167,9 +1167,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       trace: (id: string) => work(pool, (tx) => readTaskTrace(tx, id)),
       /** The loop's sweep of waits that ran out. */
       endExpiredWaits: () => work(pool, (tx) => endExpiredWaits(tx)),
-      /** S2.2. The loop's new-month round: the steps that wait on a Brain's limit from before `monthFrom` go on. */
-      liftForNewMonth: (monthFrom: Date) =>
-        work(pool, (tx) => liftCapWaits(tx, { brainId: null, why: "month", before: monthFrom })),
+      /** S2.2. The loop's new-month round: the steps that wait on a Brain's limit of a month before `monthFirst` go on. */
+      liftForNewMonth: (monthFirst: string) =>
+        work(pool, (tx) => liftCapWaits(tx, { brainId: null, why: "month", monthFirst })),
     },
 
     // ---------- the worker switch (src/data/switches.ts; api.md C6) ----------
