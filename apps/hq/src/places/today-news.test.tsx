@@ -249,6 +249,11 @@ describe("the words of list 7", () => {
     } as const;
     expect(newsSentence(line)).toBe("Bir alan değişti");
     expect(newsSentence({ ...line, act: "section_reset" })).toBe("Bir alan türün ayarına döndü");
+    // A rule's line is kind setting too, and is not a section's.
+    expect(newsSentence({ ...line, act: "rule_set", target: "Örnek kural" })).toBe(
+      "Bir kural değişti",
+    );
+    expect(newsSentence({ ...line, act: "rule_reset" })).toBe("Bir kural geri alındı");
   });
 
   it("cost: 'en çok' for a cap, 'yaklaşık' for a guess, nothing when unknown", () => {
