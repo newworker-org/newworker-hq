@@ -349,7 +349,10 @@ request's `snapshot_key`; a copy that fails stops it all: 503, no request change
 research Brain runs at once. On a customer's Brain the request waits (`state = waiting`) until another founder
 confirms; nobody confirms their own; any founder may cancel while it waits. Each act writes one `danger_act` line
 (numbers only, who asked, who confirmed) and so one Geçmiş line; an ask that waits and a cancel each write a Geçmiş
-line too (`ask <act>`, `refuse <act>`).
+line too (`ask <act>`, `refuse <act>`). The life and the state are read again, locked, after the copy: a Brain that moved out of the act's
+lives, or became a customer's, while its copy was made is refused (`409 not_allowed`). The copy made for a request
+that is then refused (that, or two founders deciding at once) stays: it is kept 35 days like any other, with the act
+as its why. An ask that only waits needs no copy store; its confirm does.
 
 | Call | Success | Refusals |
 |---|---|---|

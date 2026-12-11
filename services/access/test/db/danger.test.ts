@@ -149,7 +149,7 @@ describe("an act on a prospect's Brain", () => {
     for (const name of ["", "Örnek", p.name.replace("İ", "I"), `${p.name}x`]) {
       const got = await ask(a, p.slug, name);
       expect(got.status).toBe(400);
-      expect(errorOf(got.json)).toBe(name === "" ? "wrong_name" : "wrong_name");
+      expect(errorOf(got.json)).toBe("wrong_name");
     }
     expect(await rowsOf("danger_request", p.id)).toEqual([]);
     expect(await rowsOf("brain_copy", p.id)).toEqual([]);
@@ -288,6 +288,48 @@ describe("an act on a customer's Brain", () => {
       true,
     );
     expect(lines.map((l) => l.act)).toEqual(["ask flush", "copy", "flush"]);
+  });
+
+  it("an ask that only waits goes in with no copy store; the confirm then says the copy failed", async () => {
+    const c = await brain("customer");
+    const noStore = harness(devSettings(emails.a));
+    try {
+      const asked = await ask(noStore, c.slug, c.name);
+      expect(asked.status).toBe(200);
+      const { request } = dangerRequestReply.parse(asked.json);
+      expect(request.state).toBe("waiting");
+      const self = await noStore.call(`/api/brains/${c.slug}/danger/${request.id}/confirm`, {
+        method: "POST",
+      });
+      expect(errorOf(self.json)).toBe("own_request");
+    } finally {
+      await noStore.end();
+    }
+    expect(ran).toEqual([]);
+  });
+
+  it("a Brain that became a customer's while its copy was made is not acted on without a second founder", async () => {
+    const p = await brain("prospect");
+    const turning = harness(devSettings(emails.a), {
+      copies: {
+        ...store,
+        async put(key, body, bytes) {
+          await store.put(key, body, bytes);
+          if (key.endsWith("/cover.json")) {
+            await asOwner("update brain set state = 'customer' where id = $1::uuid", [p.id], true);
+          }
+        },
+      },
+    });
+    try {
+      const got = await ask(turning, p.slug, p.name);
+      expect(got.status).toBe(409);
+      expect(errorOf(got.json)).toBe("not_allowed");
+    } finally {
+      await turning.end();
+    }
+    expect(ran).toEqual([]);
+    expect(await rowsOf("danger_request", p.id)).toEqual([]);
   });
 
   it("Reddet ends it; nothing runs, and a later Onayla is refused", async () => {

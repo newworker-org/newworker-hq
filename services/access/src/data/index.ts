@@ -1291,9 +1291,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     danger: {
       brain: (slug: string) => work(pool, (tx) => dangerBrain(tx, slug)),
       read: (brain: Parameters<typeof dangerRead>[1]) => dangerRead(pool, brain),
-      ask: (copies: FileStore, ...rest: Tail<Parameters<typeof askDanger>>) =>
+      ask: (copies: FileStore | null, ...rest: Tail<Parameters<typeof askDanger>>) =>
         askDanger(pool, copies, ...rest),
-      confirm: (copies: FileStore, ...rest: Tail<Parameters<typeof confirmDanger>>) =>
+      confirm: (copies: FileStore | null, ...rest: Tail<Parameters<typeof confirmDanger>>) =>
         confirmDanger(pool, copies, ...rest),
       cancel: (
         ...rest: Parameters<typeof cancelDanger> extends [unknown, ...infer R] ? R : never

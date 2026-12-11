@@ -30,6 +30,7 @@ const REFUSED: Record<DangerRefusal, [number, string]> = {
   already_decided: [409, "already_decided"],
   not_found: [404, "not_found"],
   copy_failed: [503, "copy_failed"],
+  second_needed: [409, "not_allowed"],
 };
 
 export function dangerRoutes(platform: Platform, data: Data) {
@@ -77,10 +78,10 @@ export function dangerRoutes(platform: Platform, data: Data) {
     if (!body.success) return c.json({ error: "bad_request" }, 400);
     const brain = await brainOf(c);
     if (!brain) return c.json({ error: "not_found" }, 404);
-    if (!platform.copies) return c.json({ error: "copy_failed" }, 503);
+    // No copy store: an act that runs now answers copy_failed; a customer's ask that only waits still goes in.
     return answer(
       c,
-      await data.danger.ask(platform.copies, brain, {
+      await data.danger.ask(platform.copies ?? null, brain, {
         action: body.data.action,
         typedName: body.data.name,
         personId: person.id,
@@ -98,10 +99,9 @@ export function dangerRoutes(platform: Platform, data: Data) {
       if (!brain || !ID.test(id)) return c.json({ error: "not_found" }, 404);
       if (step === "cancel")
         return answer(c, await data.danger.cancel(brain, { requestId: id, personId: person.id }));
-      if (!platform.copies) return c.json({ error: "copy_failed" }, 503);
       return answer(
         c,
-        await data.danger.confirm(platform.copies, brain, {
+        await data.danger.confirm(platform.copies ?? null, brain, {
           requestId: id,
           personId: person.id,
         }),

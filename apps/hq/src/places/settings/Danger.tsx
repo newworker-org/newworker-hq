@@ -436,15 +436,17 @@ export function DestroyLevel({ brain }: { brain: BrainCard }) {
         </div>
         <Button label={open ? "Kapat" : "Aç"} expanded={open} onPress={() => setOpen(!open)} />
       </div>
-      {reply?.waiting.map((r) => (
-        <WaitingCard
-          key={r.id}
-          slug={brain.slug}
-          request={r}
-          mine={r.asked_by.id === myId}
-          onDone={done}
-        />
-      ))}
+      {/* Who asked decides which buttons a card has: no card before the signed-in person is known. */}
+      {myId !== undefined &&
+        reply?.waiting.map((r) => (
+          <WaitingCard
+            key={r.id}
+            slug={brain.slug}
+            request={r}
+            mine={r.asked_by.id === myId}
+            onDone={done}
+          />
+        ))}
       {news && (
         <p aria-live="polite" className="text-grey-6">
           {news}

@@ -198,7 +198,9 @@ export type DangerRefusal =
   | "own_request"
   | "already_decided"
   | "not_found"
-  | "copy_failed";
+  | "copy_failed"
+  /** The Brain became a customer's while the copy was made: it now needs a second founder. */
+  | "second_needed";
 
 /** The act ran, or waits for a second founder. */
 export type DangerDone = { request: RequestView; after: After | null };
@@ -209,7 +211,7 @@ export type DangerDone = { request: RequestView; after: After | null };
  */
 async function runNow(
   pool: DbPool,
-  copies: FileStore,
+  copies: FileStore | null,
   brain: DangerBrain,
   input: {
     action: DangerAction;
@@ -221,6 +223,7 @@ async function runNow(
   },
 ): Promise<DangerDone | DangerRefusal> {
   let copy: CopyMade;
+  if (copies === null) return "copy_failed";
   try {
     copy = await makeCopy(pool, copies, {
       brainId: brain.id,
@@ -232,11 +235,13 @@ async function runNow(
   }
   return work(pool, (tx) =>
     inBrain(tx, brain.id, async () => {
-      const life = await tx.query<{ life: BrainLife }>(
-        "select life from brain where id = $1 for update",
+      // The copy may have taken minutes: the Brain's life and state are read again, locked, before the act.
+      const now = await tx.query<{ life: BrainLife; state: string }>(
+        "select life, state from brain where id = $1 for update",
         [brain.id],
       );
-      if (!life[0] || !input.act.from.includes(life[0].life)) return "life" as const;
+      if (!now[0] || !input.act.from.includes(now[0].life)) return "life" as const;
+      if (input.confirmedBy === null && now[0].state === "customer") return "second_needed" as const;
       const numbers = await dangerNumbers(tx, brain.id);
       let requestId = input.requestId;
       if (requestId === null) {
@@ -283,7 +288,7 @@ async function runNow(
  */
 export async function askDanger(
   pool: DbPool,
-  copies: FileStore,
+  copies: FileStore | null,
   brain: DangerBrain,
   input: { action: DangerAction; typedName: string; personId: string },
 ): Promise<DangerDone | DangerRefusal> {
@@ -334,7 +339,7 @@ export async function askDanger(
 /** POST danger/:id/confirm: a second founder's Onayla. Then the copy and the act, as an ask that needs none. */
 export async function confirmDanger(
   pool: DbPool,
-  copies: FileStore,
+  copies: FileStore | null,
   brain: DangerBrain,
   input: { requestId: string; personId: string },
 ): Promise<DangerDone | DangerRefusal> {
