@@ -136,6 +136,10 @@ export const storageQuery = (slug: string) =>
 export const sectionsQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug, "sections"], queryFn: () => api.sections(slug) });
 
+/** Kurallar: the house (null) or one Brain, as we read it or as its customer's person does. */
+export const rulesQuery = (slug: string | null, view: "ours" | "theirs") =>
+  queryOptions({ queryKey: ["rules", slug, view], queryFn: () => api.rules(slug, view) });
+
 /** A Brain's package, storage in force and this month's lifts (GET /api/brains/:slug/package; Ayarlar). */
 export const packageQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug, "package"], queryFn: () => api.package(slug) });
