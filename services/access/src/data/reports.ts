@@ -683,7 +683,7 @@ export type SampleRow = {
 };
 
 /**
- * R4.1 (0070): a worker's page fact still unchecked ("denetlenmedi": trust draft, no verdict) never reaches a report,
+ * R4.1 (0069): a worker's page fact still unchecked ("denetlenmedi": trust draft, no verdict) never reaches a report,
  * a card or a deck. The database refuses the link; every read a report or a card is made from leaves the fact out.
  */
 const SHOWN_OK = shownOk("c");

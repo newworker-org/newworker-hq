@@ -49,6 +49,9 @@ export const OWN_DATABASE = [
   // and in the shared database another file's work on every task or item once moved one of its five waiting tasks
   // (CI, PR 243: working 46 against 45, waiting for a person 4 against 5).
   "test/db/teams.test.ts",
+  // The oldest running task, the oldest queued one and the counts of the last hour are the whole database's: in the
+  // shared one another file's older running task stood first and "the lease ran out" was false (CI, 11 Dec).
+  "test/db/loop-status.test.ts",
 ];
 
 // A file whose assertions are wall-clock budgets on heavy work runs alone instead: after every other file of the

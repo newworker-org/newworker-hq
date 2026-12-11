@@ -1,5 +1,5 @@
 set local hq.all_brains = 'on';
--- 0070 (plan 1, task R4.1; contract list 3, line 2, approved by Muhammed on 10 Dec 2026, 10:07 PM): nothing unchecked
+-- 0069 (plan 1, task R4.1; contract list 3, line 2, approved by Muhammed on 10 Dec 2026, 10:07 PM): nothing unchecked
 -- reaches a card, a report or a deck.
 --
 -- A worker's fact read from a page (origin 'worker', with its passage) is "denetlenmedi" while its trust is 'draft'

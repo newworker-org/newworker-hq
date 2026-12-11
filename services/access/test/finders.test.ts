@@ -40,6 +40,59 @@ describe("findIdentifiers", () => {
     expect(found).toEqual(sample.spans);
   });
 
+  it("leaves 10,000 random ids untouched, alone and inside a sentence", () => {
+    // mulberry32: the same ids every run. About 1 in 1,500 random ids held a card, a T.C.
+    // number or a phone before UUIDs were left out.
+    let a = 20261211;
+    const next = () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const hex = (n: number) =>
+      Array.from({ length: n }, () => Math.floor(next() * 16).toString(16)).join("");
+    const touched: string[] = [];
+    for (let i = 0; i < 10_000; i++) {
+      // Version 4 and variant 8 to b, as gen_random_uuid() writes them.
+      const id = `${hex(8)}-${hex(4)}-4${hex(3)}-${"89ab"[Math.floor(next() * 4)]}${hex(3)}-${hex(12)}`;
+      const text = i % 2 === 0 ? id : `Örnek iş ${id.toUpperCase()}, sıra ${i}.`;
+      if (findIdentifiers(text).length > 0) touched.push(text);
+    }
+    expect(touched).toEqual([]);
+  });
+
+  it("still finds a real card or T.C. number written in the shape of an id", () => {
+    // Without the version and variant digits it is not an id: a card 4-4-4-4 fits groups 2 to 5.
+    for (const text of [
+      "deadbeef-4111-1111-1111-1111deadbeef",
+      "12345678-4111-1111-1111-1111abcdefab",
+      "kart deadbeef-4111-1111-1111-1111deadbeef son",
+      "abcdefab-abcd-abcd-abcd-a10000000146",
+    ]) {
+      expect(findIdentifiers(text).length, text).toBeGreaterThan(0);
+    }
+  });
+
+  it("leaves an id alone after an emoji", () => {
+    const text =
+      "😀 c9f92de0-7faa-43de-b87d-489196318274 ve 😀 4ac611ec-b5c8-4944-9122-85231ff83408";
+    expect(findIdentifiers(text)).toEqual([]);
+  });
+
+  it("still finds a real card, T.C. number and phone written next to an id", () => {
+    const id = "4ac611ec-b5c8-4944-9122-85231ff83408";
+    for (const [value, kind] of [
+      ["4111 1111 1111 1111", "card"],
+      ["10000000146", "tc_kimlik"],
+      ["0528 123 45 67", "phone"],
+    ] as const) {
+      const text = `${id} ${value} ${id}`;
+      const found = findIdentifiers(text);
+      expect(found.map((f) => [f.kind, text.slice(f.start, f.end)])).toEqual([[kind, value]]);
+    }
+  });
+
   it("finds exactly what personal.py finds, over every separator", () => {
     expect(parity.length).toBeGreaterThan(1000);
     const differ: string[] = [];

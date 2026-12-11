@@ -1154,5 +1154,31 @@
     "note": "Twin: 90 - with a wrong area digit",
     "text": "Örnek kod 90 - 628 123 45 67 son.",
     "spans": []
+  },
+  {
+    "note": "Örnek id: a UUID whose groups pass a phone check is not a value",
+    "text": "ref a0268599-1087-4c8a-b87b-6a762b887b27 tamam.",
+    "spans": []
+  },
+  {
+    "note": "Örnek id: a UUID whose groups pass a T.C. check is not a value",
+    "text": "Örnek Ayşe, kayıt c9f92de0-7faa-43de-b87d-489196318274 açık.",
+    "spans": []
+  },
+  {
+    "note": "Örnek id: a UUID whose groups pass a card check is not a value",
+    "text": "Örnek: iş 4ac611ec-b5c8-4944-9122-85231ff83408 bitti.",
+    "spans": []
+  },
+  {
+    "note": "Örnek id: a real card beside a UUID is still found",
+    "text": "iş 4ac611ec-b5c8-4944-9122-85231ff83408 kart 4111 1111 1111 1111 sonu.",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 45,
+        "end": 64
+      }
+    ]
   }
 ]

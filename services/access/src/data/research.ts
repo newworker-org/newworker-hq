@@ -184,7 +184,7 @@ export async function startRound(
   }
 
   if (newCard !== null) {
-    // R4.1 (0070): a card that adds a fact is read against it inside the seal, so the Brain is named.
+    // R4.1 (0069): a card that adds a fact is read against it inside the seal, so the Brain is named.
     await inBrain(tx, brain.id, () =>
       tx.query("update brain set card = $2::jsonb where id = $1", [
         brain.id,

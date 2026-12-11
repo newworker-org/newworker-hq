@@ -424,5 +424,12 @@ export function rulesRead(houseRules: HouseRules, at: RulesFor): RulesReply {
       }
     }
   }
-  return { brain: at.brain?.slug ?? null, view: at.view, blocks };
+  // C2.3 (the lead): the customer's read holds only rules that apply today; a block left with none goes.
+  const shown =
+    at.view === "theirs"
+      ? blocks
+          .map((b) => ({ ...b, lines: b.lines.filter((l) => l.live) }))
+          .filter((b) => b.lines.length > 0)
+      : blocks;
+  return { brain: at.brain?.slug ?? null, view: at.view, blocks: shown };
 }

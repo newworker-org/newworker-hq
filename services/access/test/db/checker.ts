@@ -484,14 +484,26 @@ export function checkerTests() {
     });
 
     describe("twins merged before the check (R1.3)", () => {
+      // The money wrapper masks what looks like a card number (13 to 19 digits, groups split by dashes, a Luhn check)
+      // before a send, and a random id can look like one: about one id in a few thousand, and CI showed one
+      // ("d72a5d62-1695-[[card-1]]e3f4bac", 11 Dec). The model gets the id with a stand-in, and so does this list.
+      // `known` are the ids the test made: an id seen with a stand-in is read as the one of them it fits.
+      const stoodIn = /\[\[[a-z_]+-\d+(?:\+\d+)?\]\]/g;
+      const unmasked = (seen: string, known: string[]) => {
+        if (!seen.includes("[[")) return seen;
+        const parts = seen.split(stoodIn).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+        const fits = new RegExp(`^${parts.join("[0-9a-f-]*")}$`);
+        const found = known.filter((k) => fits.test(k));
+        return found.length === 1 ? (found[0] as string) : seen;
+      };
       /** The facts the model was asked about, over every call sent since `from`. */
-      const askedIds = (from = 0) =>
+      const askedIds = (from = 0, known: string[] = []) =>
         fake.sent.slice(from).flatMap((r) => {
           const text = JSON.stringify(r.messages);
           const m = /<data>\\n(.*)\\n<\/data>/.exec(text);
           if (!m) return [];
           const data = JSON.parse(JSON.parse(`"${m[1]}"`)) as { facts: { id: string }[] };
-          return data.facts.map((f) => f.id);
+          return data.facts.map((f) => unmasked(f.id, known));
         });
 
       const lines = (n: number, tag: string) =>
@@ -567,7 +579,7 @@ export function checkerTests() {
         const ran = await tick(deps(name), id);
         expect(ran).toMatchObject({ state: "done" });
 
-        const asked = askedIds(sent);
+        const asked = askedIds(sent, [...twins, ...kept, ...repeats]);
         expect(asked).toHaveLength(24 - 16);
         expect(new Set(asked)).toEqual(new Set(kept));
         for (const [i, r] of repeats.entries()) {
@@ -598,7 +610,7 @@ export function checkerTests() {
         const [y] = await draft(brainA, b, ["Örnek Ortak üç depo açmış."], reader, [body]);
         says([{ id: y, verdict: "holds" }]);
         await tick(deps(name), await newCheck(name, brainA, b.rec));
-        expect(askedIds(sent)).toEqual([y]);
+        expect(askedIds(sent, [x as string, y as string])).toEqual([y]);
       });
 
       it("a fact about a part moves off the company's own name, before the check; a dry run moves nothing", async () => {

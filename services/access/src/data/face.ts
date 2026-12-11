@@ -25,6 +25,8 @@ export async function memberPlace(
 export type Hidden = {
   codes: ReadonlySet<string>;
   ids: ReadonlySet<string>;
+  /** C2.3: the people of the Brain (its open members): any other person a reply names is one of us. */
+  people: ReadonlySet<string>;
   view: { level: number; sections: string[] };
 };
 
@@ -43,7 +45,12 @@ export async function hiddenOf(tx: Tx, brainId: string): Promise<Hidden> {
   );
   const list = areas.filter((a) => a.us_only).map((a) => a.code);
   const view = { level: 4, sections: areas.filter((a) => !a.us_only).map((a) => a.code) };
-  if (list.length === 0) return { codes: new Set(), ids: new Set(), view };
+  const members = await tx.query<{ id: string }>(
+    "select person_id::text as id from member where brain_id = $1 and removed_at is null",
+    [brainId],
+  );
+  const people = new Set(members.map((m) => m.id));
+  if (list.length === 0) return { codes: new Set(), ids: new Set(), people, view };
   const ids = await tx.query<{ id: string }>(
     `select id::text from claim where brain_id = $1 and section_code = any($2::text[])
      union all
@@ -55,5 +62,5 @@ export async function hiddenOf(tx: Tx, brainId: string): Promise<Hidden> {
       where brain_id = $1 and section_code = any($2::text[]) and record_id is not null`,
     [brainId, list, [...OUR_ORIGINS]],
   );
-  return { codes: new Set(list), ids: new Set(ids.map((r) => r.id)), view };
+  return { codes: new Set(list), ids: new Set(ids.map((r) => r.id)), people, view };
 }

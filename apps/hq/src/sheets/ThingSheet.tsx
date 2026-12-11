@@ -12,7 +12,7 @@ import { useView } from "../frame/View.js";
 import { AREA_BG, pick } from "../map/colours.js";
 import { forView } from "../map/place.js";
 import { WORDS as REPORT_WORDS } from "../reports/words.js";
-import { usePanel } from "../shell/panel.js";
+import { useNoTalk, usePanel } from "../shell/panel.js";
 import { Button } from "../ui/parts/Button.js";
 import { Failed } from "../ui/states.js";
 import { clashOf } from "./clash.js";
@@ -73,6 +73,8 @@ export function leadSentences(
 
 export function ThingSheet({ slug, id }: { slug: string; id: string }) {
   const panel = usePanel();
+  // The customer's frame has no conversation (C2.3): a hole offers no "Sor" there.
+  const noTalk = useNoTalk();
   const navigate = useNavigate();
   const asked = useAsked(thingQuery(slug, id));
   const brain = useAsked(brainQuery(slug)).data;
@@ -333,12 +335,16 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
                 <span className="min-w-0 flex-1 break-words text-grey-6">
                   {h.label} <span className="text-grey-5">· {WORDS.unknown}</span>
                 </span>
-                <Button
-                  kind="quiet"
-                  size="S"
-                  label={WORDS.ask}
-                  onPress={() => panel.open("conversation", { text: `${thing.name}: ${h.label}` })}
-                />
+                {!noTalk && (
+                  <Button
+                    kind="quiet"
+                    size="S"
+                    label={WORDS.ask}
+                    onPress={() =>
+                      panel.open("conversation", { text: `${thing.name}: ${h.label}` })
+                    }
+                  />
+                )}
               </li>
             ))}
           </ul>
