@@ -23,9 +23,9 @@ export const NOTE_COUNT_FROM = 3600;
 export const WEB_LABEL = "Web sitesi";
 
 export const words = {
-  openNew: "Yeni araştırma",
+  openNew: "Yeni Beyin",
   openBrain: "Araştır",
-  headNew: "Yeni araştırma",
+  headNew: "Yeni Beyin",
   headBrain: (name: string) => `Araştırma · ${name}`,
   close: "Kapat",
   name: "Şirketin adı",

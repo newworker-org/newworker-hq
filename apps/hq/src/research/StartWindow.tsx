@@ -1,10 +1,10 @@
-// "Yeni araştırma", "Araştır" and İş ver: one research round, started in the flow window (api.md, C5).
+// "Yeni Beyin" (the one door), "Araştır" and İş ver: one research round, started in the flow window (api.md, C5).
 // A new company is two calls (the Brain, then the round); if the second is refused the window keeps
 // the Brain and its next press sends only the round. Every way in goes through startRound, so a
 // round started from Beyinler and one started from İş ver are the same job.
 
 import { Dialog } from "@base-ui/react/dialog";
-import { researchBody } from "@hq/contracts";
+import { newBrain, researchBody } from "@hq/contracts";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Search } from "lucide-react";
@@ -19,7 +19,7 @@ import {
   useState,
 } from "react";
 import type { z } from "zod";
-import { api, failureCode } from "../api/client.js";
+import { api, failureCode, type NewBrain } from "../api/client.js";
 import {
   brainsQuery,
   brainTeamsQuery,
@@ -93,6 +93,17 @@ export const say = {
   which: "Hangi iş başlasın?",
   ask: "Ne araştırılsın?",
   stepJob: "İş",
+  stepKind: "Tür",
+  sectorKind: "Sektör Beyni",
+  sectorEmpty: "boş açılır",
+  kindQuestion: "Ne için bir Beyin?",
+  next: "Devam",
+  make: "Oluştur",
+  sectorName: "Ad",
+  sectorField: "Sektör",
+  sectorHint: "İsteğe bağlı",
+  noName: "Bir ad verin.",
+  tooLong: "Adı ya da sektörü kısaltın.",
   stepAsk: "İstek",
   stepWork: "Araştırma",
   stepEnd: "Sonuç",
@@ -192,7 +203,16 @@ export async function startRound(
  * Where the window stands: picking the job, "Bu mu?" for a new company, asking for the round, or the round
  * started.
  */
-type Phase = "job" | "who" | "ask" | "run";
+type Phase = "job" | "kind" | "who" | "ask" | "run";
+
+/** The one place in the HQ that makes a Brain (R3.3: one door). A test keeps it the only caller. */
+const makeBrain = (body: NewBrain) => api.newBrain(body);
+
+const KINDS = [
+  { value: "company", label: "Şirket" },
+  { value: "sector", label: "Sektör Beyni" },
+] as const;
+type Kind = (typeof KINDS)[number]["value"];
 
 /** A round's state as the flow window draws it. */
 function flowOf(round: Round | undefined): FlowState {
@@ -223,6 +243,15 @@ function Window({
   // True from the press on Başlat until the answer. A ref, because two presses can land before the
   // page has drawn the first one. No way out meanwhile: a Brain made cannot be taken back.
   const sending = useRef(false);
+  // Gone from the screen (the person walked away): an answer that comes later moves nobody.
+  const onScreen = useRef(true);
+  useEffect(
+    () => () => {
+      onScreen.current = false;
+    },
+    [],
+  );
+  const [sectorRefused, setSectorRefused] = useState<string | null>(null);
   // A Brain made here outlives the window: closing then goes to it, where Araştır starts the round.
   const made = useRef<Target>(null);
   const [madeName, setMadeName] = useState<Target>(null);
@@ -233,7 +262,10 @@ function Window({
   const [view] = useView(brain?.slug ?? null);
   const ownTeams = useQuery({ ...brainTeamsQuery(brain?.slug ?? ""), enabled: pickJob }).data
     ?.teams;
-  const [phase, setPhase] = useState<Phase>(pickJob ? "job" : brain ? "ask" : "who");
+  const [kind, setKind] = useState<Kind>("company");
+  const [sector, setSector] = useState("");
+  const [kindLine, setKindLine] = useState<string | null>(null);
+  const [phase, setPhase] = useState<Phase>(pickJob ? "job" : brain ? "ask" : "kind");
   // What the person confirmed at "Bu mu?": the new Brain's name and identity (R3.1).
   const [identity, setIdentity] = useState<Confirmed | null>(null);
   // The name field again after "Bu mu?", when the name it gave is already a Brain's.
@@ -421,7 +453,7 @@ function Window({
       const isNew = !brain;
       const madeNow = slug === undefined;
       if (slug === undefined) {
-        const { brain: fresh } = await api.newBrain({
+        const { brain: fresh } = await makeBrain({
           name: typed,
           kind: "company",
           ...(identity ? { identity: identity.identity } : {}),
@@ -486,7 +518,7 @@ function Window({
 
   const plain = !noCap && !nothingFits && !running;
   // Steps before the request: the job (İş ver), and "Bu mu?" for a new company.
-  const off = (pickJob ? 1 : 0) + (brain ? 0 : 1);
+  const off = (pickJob ? 1 : 0) + (brain ? 0 : 2);
   const flow: FlowState = phase === "run" ? flowOf(round) : "step";
   const ended = flow === "result" || flow === "failed";
   const shown: Depth = phase === "run" && ranAt ? ranAt : depth;
@@ -531,6 +563,10 @@ function Window({
     ...(brain
       ? []
       : [
+          {
+            name: say.stepKind,
+            chose: phase === "kind" ? undefined : KINDS.find((k) => k.value === kind)?.label,
+          },
           {
             name: who.step,
             chose: identity
@@ -596,6 +632,14 @@ function Window({
       ]
     : null;
   const label = <Dialog.Title aria-label={title} className="sr-only" />;
+  // After Başlat the window folds into its job's tile once, by itself (R3.3); the tile then leads to the Brain.
+  const foldNow = useRef<(() => void) | null>(null);
+  const foldedOnce = useRef(false);
+  useEffect(() => {
+    if (phase !== "run" || foldedOnce.current || !foldNow.current) return;
+    foldedOnce.current = true;
+    foldNow.current();
+  });
 
   const common = {
     open: true,
@@ -624,6 +668,49 @@ function Window({
       </JobPick>
     );
 
+  // A sector Brain: made empty, and the person lands on it. Research is for companies.
+  async function makeSector() {
+    if (sending.current || kind !== "sector") return;
+    setSectorRefused(null);
+    const typed = name.trim();
+    const body = newBrain.safeParse({
+      name: typed,
+      kind: "sector",
+      sector: sector.trim() || undefined,
+    });
+    if (!body.success) {
+      setKindLine(typed ? say.tooLong : say.noName);
+      return;
+    }
+    sending.current = true;
+    setBusy(true);
+    try {
+      const { brain: fresh } = await makeBrain(body.data);
+      void queries.invalidateQueries({ queryKey: brainsQuery.queryKey });
+      sending.current = false;
+      if (onScreen.current) onClose(fresh.slug);
+    } catch (error) {
+      const code = failureCode(error);
+      void queries.invalidateQueries({ queryKey: brainsQuery.queryKey });
+      if (code === "slug_taken") setKindLine(words.taken);
+      // Made, but the answer could not be read: the Brain is there, on Beyinler. No second create.
+      else if (code === "bad_reply") {
+        sending.current = false;
+        if (onScreen.current) onClose(null);
+      }
+      // The sign-in screen takes over; nothing to say here.
+      else if (code !== "not_signed_in")
+        setSectorRefused(
+          code in words.refused
+            ? words.refused[code as keyof typeof words.refused]
+            : words.refused.other,
+        );
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+
   // A Brain that already has the site opens; nothing is made.
   const openBrain = (slug: string) => {
     if (onOpen) onOpen(slug);
@@ -633,11 +720,140 @@ function Window({
     }
   };
 
+  // A sector Brain is made empty: no research road, no team, two steps.
+  const sectorWay =
+    kind === "sector"
+      ? {
+          team: undefined,
+          steps: [{ name: say.stepKind }, { name: say.stepEnd }],
+          plan: [
+            {
+              name: say.planBrain,
+              line: sector.trim() ? `${say.sectorKind} · ${sector.trim()}` : say.sectorKind,
+            },
+            { name: name.trim() || words.headNew, line: say.sectorEmpty, end: true },
+          ],
+        }
+      : {};
+  if (phase === "kind")
+    return (
+      <Flow
+        {...common}
+        {...sectorWay}
+        at={0}
+        state="step"
+        question={say.kindQuestion}
+        sum={[]}
+        actions={
+          kind === "company" ? (
+            <Button kind="main" label={say.next} icon="go" onPress={() => setPhase("who")} />
+          ) : (
+            <Button
+              kind="main"
+              label={say.make}
+              loading={busy}
+              onPress={() => form.current?.requestSubmit()}
+            />
+          )
+        }
+      >
+        {label}
+        <form
+          ref={form}
+          noValidate
+          autoComplete="off"
+          className="w-full border-t border-grey-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (kind === "sector") void makeSector();
+            else setPhase("who");
+          }}
+          // Enter in a field makes it, as the window's own button does.
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
+            event.preventDefault();
+            if (kind === "sector" && event.target.type !== "radio") void makeSector();
+          }}
+        >
+          <fieldset className="grid grid-cols-2 border-b border-grey-2">
+            <legend className="sr-only">{say.stepKind}</legend>
+            {KINDS.map((k, i) => (
+              <label
+                key={k.value}
+                className={`lbl flex h-9 cursor-pointer items-center border-y-2 border-transparent px-pad text-grey-5 -outline-offset-2 outline-paper has-checked:border-b-paper has-checked:bg-grey-3 has-checked:text-paper has-focus-visible:outline-2 ${i > 0 ? "border-l border-l-grey-2" : ""}`}
+              >
+                <input
+                  type="radio"
+                  name="kind"
+                  value={k.value}
+                  checked={kind === k.value}
+                  disabled={busy}
+                  onChange={() => {
+                    setKind(k.value);
+                    setKindLine(null);
+                    setSectorRefused(null);
+                  }}
+                  className="sr-only"
+                />
+                {k.label}
+              </label>
+            ))}
+          </fieldset>
+          {kind === "sector" && (
+            <>
+              <div className={field}>
+                <label htmlFor={`${id}sname`} className="lbl text-grey-6">
+                  {say.sectorName}
+                </label>
+                <input
+                  id={`${id}sname`}
+                  value={name}
+                  maxLength={120}
+                  spellCheck={false}
+                  aria-invalid={kindLine !== null}
+                  aria-describedby={kindLine === null ? undefined : `${id}sline`}
+                  className={`${input} text-head leading-[1.3] font-medium`}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setKindLine(null);
+                  }}
+                />
+                {kindLine !== null && (
+                  <p id={`${id}sline`} role="alert">
+                    {kindLine}
+                  </p>
+                )}
+              </div>
+              <div className={field}>
+                <label htmlFor={`${id}sector`} className="lbl text-grey-6">
+                  {say.sectorField}
+                </label>
+                <input
+                  id={`${id}sector`}
+                  value={sector}
+                  maxLength={80}
+                  spellCheck={false}
+                  placeholder={say.sectorHint}
+                  className={input}
+                  onChange={(e) => setSector(e.target.value)}
+                />
+              </div>
+              {sectorRefused !== null && (
+                <div className="p-pad">
+                  <p role="alert">{sectorRefused}</p>
+                </div>
+              )}
+            </>
+          )}
+        </form>
+      </Flow>
+    );
+
   if (phase === "who")
     return (
       <Identity
         common={common}
-        at={0}
+        at={1}
         onConfirm={(done) => {
           setIdentity(done);
           setName(done.name);
@@ -646,6 +862,7 @@ function Window({
           setPhase("ask");
         }}
         onOpen={openBrain}
+        onBack={() => setPhase("kind")}
       >
         {label}
       </Identity>
@@ -655,6 +872,8 @@ function Window({
     return (
       <Flow
         {...common}
+        // Folded, the window hands the Brain over: its page opens on the Map, the job in its tile.
+        onFold={() => onClose(started.slug)}
         at={off + (ended && flow === "result" ? 2 : 1)}
         state={flow}
         question={flow === "result" ? say.ended : flow === "failed" ? say.failed : say.started}
@@ -671,8 +890,9 @@ function Window({
               : undefined
         }
         sum={[say.questions(started.questions), say.cap(capText)]}
-        actions={(foldIt) =>
-          !ended ? (
+        actions={(foldIt) => {
+          foldNow.current = foldIt ?? null;
+          return !ended ? (
             // While it runs the one way out is to fold it: the job goes on in its tile.
             foldIt ? (
               <Button kind="main" label={say.fold} icon="shrink" onPress={foldIt} />
@@ -688,8 +908,8 @@ function Window({
             </>
           ) : (
             <Button kind="main" label={onOpen ? say.open : say.done} onPress={openIt} />
-          )
-        }
+          );
+        }}
       >
         {label}
         {figures && <FlowFigures items={figures} />}
@@ -1096,7 +1316,7 @@ export function StartWindow({
   );
 }
 
-/** "Yeni araştırma" on Beyinler: a new company. `startOpen` is the address /brains?arastir=1. */
+/** "Yeni Beyin" on Beyinler, the one door (R3.3): kind, "Bu mu?", plan line, Başlat. `startOpen` is /brains?yeni=1 or ?arastir=1. */
 export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const [said, setSaid] = useState("");
@@ -1113,9 +1333,7 @@ export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
   };
   return (
     <>
-      <button type="button" className={button()} onClick={() => setOpen(true)}>
-        {words.openNew}
-      </button>
+      <Button kind="main" label={words.openNew} onPress={() => setOpen(true)} />
       <span className="sr-only">
         <Note live>{said}</Note>
       </span>
@@ -1139,6 +1357,7 @@ export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
 export function BrainResearch({ brain }: { brain: { slug: string; name: string } }) {
   const [open, setOpen] = useState<"job" | "ask" | null>(null);
   const [said, setSaid] = useState("");
+  const navigate = useNavigate();
   // While the window is open, the key does nothing: it would wipe what is typed or sent.
   useVerb("send-agent", () => setOpen((now) => now ?? "job"));
   // Asked again every 10 s only while the newest round is open; this component lives on the Brain's page.
@@ -1172,7 +1391,11 @@ export function BrainResearch({ brain }: { brain: { slug: string; name: string }
         open={open !== null}
         brain={brain}
         pickTeam={open === "job"}
-        onClose={() => setOpen(null)}
+        onClose={(made) => {
+          setOpen(null);
+          // Folded after Başlat: the Brain's Map, the round in its job tile (R3.3).
+          if (made !== null) void navigate({ to: "/brains/$slug", params: { slug: made } });
+        }}
         onStarted={(done) => setSaid(words.started(done.word, done.questions))}
       />
     </>
