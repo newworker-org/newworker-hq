@@ -33,6 +33,7 @@ export const LOOP_WORKERS = [
   "checker",
   "duzeltici",
   "grader",
+  "linker",
   "matcher",
   "reader",
   "reporter",

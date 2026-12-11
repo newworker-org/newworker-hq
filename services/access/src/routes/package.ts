@@ -5,6 +5,7 @@ import type { PersonRole } from "@hq/contracts";
 import { liftBody, liftReply, packageBody, packageReply, slug as slugShape } from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { moneyOf } from "../auth/face.js";
 import { seesMoney } from "../auth/money-role.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
@@ -14,7 +15,12 @@ type PackageNow = Awaited<ReturnType<Data["packageNow"]>>;
 
 /** Money (C10, api.md): a role that does not see money gets null in every money field of the package and its lifts. */
 export function packageForRole(reply: PackageNow, role: PersonRole) {
-  if (seesMoney(role)) return reply;
+  return packageForMoney(reply, seesMoney(role));
+}
+
+/** The same, from whether this request sees money (auth/face.ts, moneyOf: never while one of us looks as a customer). */
+export function packageForMoney(reply: PackageNow, money: boolean) {
+  if (money) return reply;
   return {
     ...reply,
     package:
@@ -45,7 +51,7 @@ export function packageRoutes(platform: Platform, data: Data) {
     const brain = await brainOf(c);
     if (brain === null) return notFound(c);
     const now = await data.packageNow(brain.id, platform.clock.now(), platform.monthZone);
-    return c.json(packageReply.parse(packageForRole(now, c.get("person").role)));
+    return c.json(packageReply.parse(packageForMoney(now, moneyOf(c))));
   });
 
   api.put("/brains/:slug/package", small, async (c) => {

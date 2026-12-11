@@ -24,6 +24,7 @@ import { normalEmail } from "../email.js";
 import type { Platform } from "../platform/types.js";
 import type { Settings } from "../settings.js";
 import { ACCESS_HEADER, verifiedEmail } from "./access-token.js";
+import type { Viewer } from "./face.js";
 
 export const SESSION_HOURS = 12;
 const SESSION_MS = SESSION_HOURS * 60 * 60 * 1000;
@@ -32,7 +33,7 @@ const SESSION_MS = SESSION_HOURS * 60 * 60 * 1000;
  * Who is asking, and the session the request came through. A confirm of one's own fact names the session (0047): the
  * database takes it only from an open session of that same person, so only a person's own press on the screen does it.
  */
-export type SignedIn = { Variables: { person: Person; session: string } };
+export type SignedIn = { Variables: { person: Person; session: string; viewer: Viewer } };
 
 /**
  * In production the cookie is "__Host-" named: the browser then takes it only when it is Secure,
