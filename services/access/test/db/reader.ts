@@ -1252,7 +1252,7 @@ export function readerTests() {
         expect(c).toMatchObject({ kind: "fact", about_id: null, name: null });
       });
 
-      it("the Brain's own name is one company even when the model calls it a person; the source's own title and a common word name no thing", async () => {
+      it("the Brain's own name is one company even when the model calls it a person; a document named in the source's own title names no thing", async () => {
         const body =
           "Örnek Şirket yeni bir ofis açıyor. Fiyat Listesi her ay yenilenir. satış birimi her ay toplanır.";
         const rec = await newRecord([{ body }], null, "Fiyat Listesi - Örnek Şirket");
@@ -1268,11 +1268,6 @@ export function readerTests() {
               statement: "Fiyat Listesi her ay yenilenir.",
               quote: "Fiyat Listesi her ay yenilenir",
             }),
-            fact({
-              thing: { name: "satış birimi", kind: "unit" },
-              statement: "satış birimi her ay toplanır.",
-              quote: "satış birimi her ay toplanır",
-            }),
           ],
           gaps: [],
         });
@@ -1285,7 +1280,6 @@ export function readerTests() {
         );
         expect(got).toEqual([
           { kind: "company", name: "Örnek Şirket" },
-          { kind: null, name: null },
           { kind: null, name: null },
         ]);
       });

@@ -114,13 +114,11 @@ describe("typeForKind and lookupKinds", () => {
 });
 
 describe("noThingName (T8-3, page 8 pass line 1)", () => {
-  it("is the source's title, a document named in its title, or a name with no capital letter", () => {
+  it("is the source's title or a document named in its title", () => {
     const title = "Fiyat Listesi - Örnek Tekstil Ateş";
     expect(noThingName("Fiyat Listesi - Örnek Tekstil Ateş", "company", title)).toBe(true);
     expect(noThingName("Fiyat Listesi", "topic", title)).toBe(true);
     expect(noThingName("Teklif", "topic", "Teklif Mektubu - Örnek Tekstil Ateş")).toBe(true);
-    expect(noThingName("satış birimi", "org", title)).toBe(true);
-    expect(noThingName("people team", "org", title)).toBe(true);
   });
 
   it("keeps a real name, even one the title holds", () => {
@@ -129,5 +127,8 @@ describe("noThingName (T8-3, page 8 pass line 1)", () => {
     expect(noThingName("Örnek Satış Birimi 79", "org", title)).toBe(false);
     expect(noThingName("Çerçeve Sözleşme 2025", "topic", title)).toBe(false);
     expect(noThingName("", "org", title)).toBe(false);
+    // no rule on capitals: real things are written in small letters too
+    expect(noThingName("pgvector", "system", title)).toBe(false);
+    expect(noThingName("decision model", "system", title)).toBe(false);
   });
 });

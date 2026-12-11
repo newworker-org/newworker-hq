@@ -325,13 +325,13 @@ export function typeForKind(picked: AllowedType | null, modelKind: string): Allo
 /**
  * T8-3 (page 8, pass line 1): a name the card says is never a thing, as far as code can tell. The whole title of the
  * source; a document named in the source's own title (the source itself or its kind: "Fiyat Listesi" in "Fiyat
- * Listesi - Örnek Şirket", "Teklif" in "Teklif Mektubu"); a name with no capital letter (a common word: "satış
- * birimi", "people team"). Words are compared folded, punctuation as space. Such a fact names no thing.
+ * Listesi - Örnek Şirket", "Teklif" in "Teklif Mektubu"). Words are compared folded, punctuation as space. Such a
+ * fact names no thing. A name with no capital letter is not refused by code: on his four real files 49 of the 197
+ * things both hand readers took are written so ("pgvector", "decision model", "rules.yaml"); the card holds it.
  */
 export function noThingName(name: string, modelKind: string, title: string): boolean {
   const n = foldWords(name);
   if (n === "") return false;
-  if (!/\p{Lu}/u.test(name)) return true;
   const t = foldWords(title);
   if (n === t) return true;
   return modelKind === "topic" && ` ${t} `.includes(` ${n} `);
@@ -736,7 +736,7 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
       const kinds = lookupKinds(modelKind, fact.thing.kind, picked, types);
       // T8-3: a fact that names no thing is about no thing (about_id empty): it sits in its area's general pile, never
       // under a ball of the source's title. Code holds the card's "never a thing" where it can tell: the source's
-      // title or its kind, and a name with no capital letter (a common word, "satış birimi").
+      // title or its kind.
       const name = isOwn || !noThingName(said, modelKind, rec.title) ? said : "";
       if (!codes.has(fact.section)) {
         await refuse("bad_section", fact.statement);
