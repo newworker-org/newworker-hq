@@ -54,6 +54,14 @@ const KIND_WORD: Record<BrainCard["state"], string> = {
 /** True when the Brain changed any of the section's three. */
 export const changed = (s: BrainSectionLine) => s.own.name || s.own.color || s.own.definition;
 
+/** A colour in the picker, with the sections that already have it: "Mavi · Teslim kullanıyor". */
+export function colourChoice(colour: DataColor, others: readonly BrainSectionLine[]): string {
+  const taken = others.filter((s) => s.color === colour).map((s) => s.name);
+  return taken.length === 0
+    ? COLOUR_WORD[colour]
+    : `${COLOUR_WORD[colour]} · ${taken.join(", ")} kullanıyor`;
+}
+
 /** The changed sections first, each set in screen order. */
 export function inOrder(sections: readonly BrainSectionLine[]): BrainSectionLine[] {
   const byPos = [...sections].sort((a, b) => a.pos - b.pos);
@@ -74,7 +82,7 @@ function Square({ colour }: { colour: SectionColor }) {
 
 function Block({ title, aside, children }: { title: string; aside?: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="grid gap-3">
+    <section aria-label={title} className="grid grid-cols-1 gap-3">
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-head font-medium">{title}</h2>
         {aside && <p className="text-name text-grey-5">{aside}</p>}
@@ -87,7 +95,8 @@ function Block({ title, aside, children }: { title: string; aside?: string; chil
 /** Kimlik: what the Brain is, from its card. Read only here. */
 function Identity({ brain }: { brain: BrainCard }) {
   const lines: [string, string][] = [
-    ["Ad", brain.name],
+    // Our own Brain is "newworker" everywhere on screen, as in the bar.
+    ["Ad", brain.kind === "own" ? "newworker" : brain.name],
     ["Tür", KIND_WORD[brain.state]],
     ...(brain.sector ? [["Sektör", brain.sector] as [string, string]] : []),
     ...(brain.phase ? [["Aşama", PHASE_WORD[brain.phase]] as [string, string]] : []),
@@ -110,10 +119,13 @@ function Identity({ brain }: { brain: BrainCard }) {
 function SectionDetail({
   slug,
   section,
+  others,
   mayEdit,
 }: {
   slug: string;
   section: BrainSectionLine;
+  /** The Brain's other sections: a colour one of them has is marked in the picker. */
+  others: readonly BrainSectionLine[];
   mayEdit: boolean;
 }) {
   const queries = useQueryClient();
@@ -191,7 +203,7 @@ function SectionDetail({
               <Menu
                 label={COLOUR_WORD[colour as DataColor] ?? "Renk"}
                 items={DATA_COLORS.map((c) => ({
-                  label: COLOUR_WORD[c],
+                  label: colourChoice(c, others),
                   current: c === colour,
                   onPick: () => setColour(c),
                 }))}
@@ -214,6 +226,7 @@ function SectionDetail({
       )}
       <div className="flex gap-3">
         <Button
+          kind={dirty ? "main" : "quiet"}
           label="Kaydet"
           loading={busy === "save"}
           onPress={() => dirty && void run("save")}
@@ -249,14 +262,24 @@ function Areas({ slug, mayEdit }: { slug: string; mayEdit: boolean }) {
             <Row
               key={s.code}
               cells={[
-                <span key="name" className="flex items-center gap-3">
+                <span key="name" className="flex w-[200px] items-center gap-3">
                   <Square colour={s.color} />
-                  <span className="w-4 text-grey-5">{s.code}</span>
-                  <span>{s.name}</span>
+                  <span className="w-4 flex-none text-grey-5">{s.code}</span>
+                  <span className="truncate">{s.name}</span>
+                </span>,
+                <span key="definition" className="text-grey-5">
+                  {s.definition ?? "Tanım yok"}
                 </span>,
                 changed(s) ? "Değişti" : "",
               ]}
-              detail={<SectionDetail slug={slug} section={s} mayEdit={mayEdit} />}
+              detail={
+                <SectionDetail
+                  slug={slug}
+                  section={s}
+                  others={sections.filter((o) => o.code !== s.code)}
+                  mayEdit={mayEdit}
+                />
+              }
             />
           ))}
         </div>
@@ -271,7 +294,7 @@ function SettingsOf({ brain }: { brain: BrainCard }) {
   const mayEdit = (role === "founder" || role === "engineer") && !isClosedLife(brain.life);
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto grid w-full max-w-[720px] content-start gap-10 px-gutter py-6">
+      <div className="mx-auto grid w-full max-w-[720px] grid-cols-1 content-start gap-10 px-gutter py-6">
         <H1 className="sr-only">Ayarlar</H1>
         <Identity brain={brain} />
         <Areas slug={brain.slug} mayEdit={mayEdit} />

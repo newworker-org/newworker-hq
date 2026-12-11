@@ -6,7 +6,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, type Replies, signedIn } from "../test/open.js";
-import { inOrder } from "./Settings.js";
+import { colourChoice, inOrder } from "./Settings.js";
 
 const KIND: [string, string, BrainSectionLine["color"], boolean][] = [
   ["I", "Kimlik", "data-2", false],
@@ -96,11 +96,12 @@ describe("Ayarlar", () => {
   it("puts the changed sections first, each marked, and counts them", async () => {
     open(`/brains/${SLUG}/settings`, replies(threeChanged));
     await waitFor(() => expect(rows()).toHaveLength(8));
-    expect(
-      rows()
-        .slice(0, 3)
-        .map((r) => r.replace("Değişti", "").trim()),
-    ).toEqual(["DÖrnek Operasyon", "Pİnsanlar", "YPara ve kurallar"]);
+    const first = rows().slice(0, 3);
+    expect(first[0]).toMatch(/^DÖrnek Operasyon/);
+    expect(first[1]).toMatch(/^Pİnsanlar/);
+    expect(first[2]).toMatch(/^YPara ve kurallar/);
+    // The definition stands on the row, after the name.
+    expect(first[2]).toContain("Örnek şirketin parası.");
     expect(rows().filter((r) => r.endsWith("Değişti"))).toHaveLength(3);
     expect(screen.getByText("3 alan değişti")).toBeTruthy();
   });
@@ -161,9 +162,25 @@ describe("Ayarlar", () => {
     });
     await waitFor(() => expect(rows()).toHaveLength(8));
     await user.click(screen.getByRole("button", { name: /^BPazar/ }));
-    expect(screen.getByText("Örnek tanım B.")).toBeTruthy();
+    expect(screen.getAllByText("Örnek tanım B.")).toHaveLength(2);
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Kaydet" })).toBeNull();
+  });
+
+  it("our own Brain is newworker in Kimlik, as in the bar", async () => {
+    open("/brains/ornek-sirket/settings", {
+      ...replies(),
+      "GET /api/brains/ornek-sirket/sections": [200, plain],
+    });
+    const kimlik = await screen.findByRole("region", { name: "Kimlik" });
+    expect(within(kimlik).getByText("newworker")).toBeTruthy();
+    expect(within(kimlik).queryByText("Örnek Şirket")).toBeNull();
+  });
+
+  it("the colour picker names the sections that already have a colour", () => {
+    const others = plain.sections.filter((s) => s.code !== "I");
+    expect(colourChoice("data-1", others)).toBe("Mavi · Operasyon kullanıyor");
+    expect(colourChoice("data-2", others)).toBe("Turuncu");
   });
 
   it("keeps the order on a large set: changed first, then by position", () => {
