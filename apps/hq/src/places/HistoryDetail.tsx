@@ -1,7 +1,8 @@
 // What unfolds under a Geçmiş line (plan 4, task G.3): who, when, where; before and after for a setting; the lines a
 // change touched; the sources of a decision; the cost for us (only when the reply carries it); and Geri al.
-// Geri al reuses the two undo calls the app already has: the change set's and the fact act's. The database writes the
-// "undo" line, so after a success the history is asked again.
+// Geri al reuses the undo calls the app already has: the change set's and the fact act's; and, since T8-5c, a merge made
+// with "Aynı" on an "Aynı mı?" card (its decision line). The server writes the "undo" line, so after a success the
+// history is asked again.
 
 import type { HistoryEntry } from "@hq/contracts";
 import { isClosedLife } from "@hq/contracts";
@@ -36,6 +37,7 @@ const W = {
   sources: "Kaynaklar",
   cost: "Bize maliyeti",
   model: "Model",
+  things: "Birleşenler",
 };
 const FIELD: Record<string, string> = { name: "Ad", color: "Renk", definition: "Tanım" };
 
@@ -270,6 +272,80 @@ function FactBlock({
   );
 }
 
+const MERGE_REFUSAL: Record<string, string> = {
+  not_undoable: "Bu artık geri alınamaz.",
+  brain_archived: "Bu Beyin arşivde.",
+  not_found: "Bu kart bulunamadı.",
+  not_allowed: "Bunu geri almaya yetkiniz yok.",
+};
+
+/** A merge made with "Aynı" (T8-5c): the two things, each a press to its sheet, and Geri al while the server says
+ * it can still be taken back (the thing that went in comes back out; the pair is never offered again). */
+function MergeBlock({ slug, item, may }: { slug: string; item: string; may: boolean }) {
+  const panel = usePanel();
+  const queries = useQueryClient();
+  const read = useQuery({
+    queryKey: ["brains", slug, "merges", item],
+    queryFn: () => api.merge(slug, item),
+    enabled: may,
+  });
+  const sent = useRef(false);
+  const undo = useMutation({
+    mutationFn: () => api.undoMerge(slug, item),
+    onSettled: () => {
+      sent.current = false;
+      void queries.invalidateQueries({ queryKey: ["history"] });
+      void queries.invalidateQueries({ queryKey: ["brains", slug, "map"] });
+      void queries.invalidateQueries({ queryKey: ["brains", slug, "merges", item] });
+    },
+  });
+  const code = undo.isError ? failureCode(undo.error) : null;
+  const error = undo.isError ? (MERGE_REFUSAL[code ?? ""] ?? W.failed) : null;
+  const m = read.data;
+  return (
+    <>
+      {m !== undefined && (
+        <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 text-grey-6">
+          <dt className="text-grey-5">{W.things}</dt>
+          <dd className="flex flex-wrap items-center gap-2">
+            {[m.a, m.b].map((t, i) => (
+              <Fragment key={t.id}>
+                {i > 0 && <span className="text-grey-5">·</span>}
+                <Button
+                  kind="quiet"
+                  size="S"
+                  label={t.name}
+                  onPress={() => panel.open("thing", { slug, id: t.id, name: t.name })}
+                />
+              </Fragment>
+            ))}
+          </dd>
+        </dl>
+      )}
+      {undo.isSuccess && (
+        <p role="status" className="text-grey-6">
+          {W.done}
+        </p>
+      )}
+      {may && m?.undoable === true && !undo.isSuccess && (
+        <div className="grid justify-start gap-1">
+          <Button
+            size="S"
+            label={W.undo}
+            loading={undo.isPending}
+            onPress={() => {
+              if (sent.current) return;
+              sent.current = true;
+              undo.mutate();
+            }}
+          />
+        </div>
+      )}
+      {error !== null && <UndoLine line={error} />}
+    </>
+  );
+}
+
 /** Which kind of line may be taken back, and the Brain to do it in. The server has the last word (it refuses). */
 function backOf(
   e: HistoryEntry,
@@ -284,6 +360,13 @@ function backOf(
     return { brain, kind: "change" as const, may };
   if (e.kind === "fact" && e.source === "claim_act" && typeof e.detail.claim_id === "string")
     return { brain, kind: "fact" as const, claim: e.detail.claim_id, may };
+  if (
+    e.kind === "decision" &&
+    e.source === "queue_item" &&
+    e.detail.item_kind === "match" &&
+    e.act === "approve"
+  )
+    return { brain, kind: "merge" as const, may };
   return null;
 }
 
@@ -362,6 +445,9 @@ export function LineDetail({
       )}
       {back?.kind === "change" && (
         <ChangeBlock slug={back.brain} id={e.source_id as string} may={back.may} />
+      )}
+      {back?.kind === "merge" && (
+        <MergeBlock slug={back.brain} item={e.source_id as string} may={back.may} />
       )}
       {back?.kind === "fact" && (
         <FactBlock

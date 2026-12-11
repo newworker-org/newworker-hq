@@ -454,6 +454,109 @@ describe("Geçmiş", () => {
       expect(screen.queryByText("Bu zaten geri alınmış.")).toBeNull();
     });
 
+    describe("a merge made with Aynı (T8-5c)", () => {
+      const ITEM = "00000000-0000-0000-0000-0000000000e1";
+      const merged = (over: Partial<HistoryEntry> = {}) =>
+        entry({
+          id: "00000000-0000-0000-0000-0000000000e2",
+          kind: "decision",
+          act: "approve",
+          target: "Bu iki şirket aynı şirket mi?",
+          source: "queue_item",
+          source_id: ITEM,
+          detail: { item_kind: "match", state: "done" },
+          ...over,
+        });
+      const undoMerge = `POST /api/brains/${SLUG}/merges/${ITEM}/undo`;
+      const mergeUrl = `GET /api/brains/${SLUG}/merges/${ITEM}`;
+      const mergeReply = (undoable = true) => ({
+        match_id: "00000000-0000-0000-0000-0000000000e3",
+        state: "merged",
+        a: {
+          id: "00000000-0000-0000-0000-0000000000e5",
+          name: "Örnek Lojistik A.Ş.",
+          source: null,
+        },
+        b: {
+          id: "00000000-0000-0000-0000-0000000000e6",
+          name: "Örnek Lojistik",
+          source: "Örnek.pdf",
+        },
+        undoable,
+      });
+
+      it("Geri al takes the merge back once, says so, and asks the history again", async () => {
+        const { count: asked } = open(`${OWN}/live`, {
+          ...signedIn,
+          [HISTORY]: [200, page([merged()])],
+          [mergeUrl]: [200, mergeReply()],
+          [undoMerge]: [200, { undone: true, match_id: "00000000-0000-0000-0000-0000000000e3" }],
+        });
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        // The line says what the answer did.
+        expect(lines()[0]?.textContent).toContain("Aynı sayıldı");
+        await opened(lines()[0] as HTMLElement);
+        // The two things the card named, each a press to its sheet.
+        expect(await screen.findByRole("button", { name: "Örnek Lojistik A.Ş." })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Örnek Lojistik" })).toBeTruthy();
+        const before = asked(HISTORY);
+        const press = await screen.findByRole("button", { name: "Geri al" });
+        fireEvent.click(press);
+        fireEvent.click(press);
+        expect(await screen.findByText("Geri alındı.")).toBeTruthy();
+        expect(asked(undoMerge)).toBe(1);
+        expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+        await waitFor(() => expect(asked(HISTORY)).toBeGreaterThan(before));
+      });
+
+      it("a refusal says it cannot be taken back", async () => {
+        open(`${OWN}/live`, {
+          ...signedIn,
+          [HISTORY]: [200, page([merged()])],
+          [mergeUrl]: [200, mergeReply()],
+          [undoMerge]: [409, { error: "not_undoable" }],
+        });
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        await opened(lines()[0] as HTMLElement);
+        fireEvent.click(await screen.findByRole("button", { name: "Geri al" }));
+        expect(await screen.findByText("Bu artık geri alınamaz.")).toBeTruthy();
+      });
+
+      const undoLine = entry({
+        id: "00000000-0000-0000-0000-0000000000e4",
+        kind: "undo",
+        act: "merge",
+        source: "queue_item",
+        source_id: ITEM,
+      });
+      it("no Geri al when the server says the merge can no longer be taken back; the names still show", async () => {
+        open(`${OWN}/live`, {
+          ...signedIn,
+          [HISTORY]: [200, page([merged()])],
+          [mergeUrl]: [200, mergeReply(false)],
+        });
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        await opened(lines()[0] as HTMLElement);
+        expect(await screen.findByRole("button", { name: "Örnek Lojistik A.Ş." })).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+      });
+      it.each([
+        ["Farklı", [merged({ act: "dismiss" })], "founder"],
+        ["another kind of card", [merged({ detail: { item_kind: "clash" } })], "founder"],
+        ["a merge an undo line already names", [undoLine, merged()], "founder"],
+        ["a guest", [merged()], "guest"],
+      ] as const)("no Geri al on %s", async (_, shown, role) => {
+        open(`${OWN}/live`, {
+          ...signedIn,
+          "GET /api/me": [200, { ...sample.me, person: { ...sample.me.person, role } }],
+          [HISTORY]: [200, page([...shown])],
+        });
+        await waitFor(() => expect(lines()).toHaveLength(shown.length));
+        await opened(lines()[shown.length - 1] as HTMLElement);
+        expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+      });
+    });
+
     it("cost shows only when the reply carries it", async () => {
       open(`${OWN}/live`, {
         ...signedIn,

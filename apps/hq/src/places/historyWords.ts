@@ -39,6 +39,7 @@ const UNDONE: Record<string, string> = {
   remove_file: "Dosya geri getirildi",
   replace_file: "Eski dosyaya dönüldü",
   resort_file: "Ayırma geri alındı",
+  merge: "Birleştirme geri alındı",
 };
 const SWITCH: Record<string, string> = {
   pause: "Beyin duraklatıldı",
@@ -101,6 +102,12 @@ export function historySentence(e: HistoryEntry): string {
       return e.job && e.steps > 1 ? `${line} · ${e.steps} adım` : line;
     }
     case "decision":
+      // T8-5c: an "Aynı mı?" card says what the answer did: the two were judged the same (merged, unless the pair was merged
+      // already), or stay apart.
+      if (e.detail.item_kind === "match" && e.act === "approve")
+        return withTarget("Aynı sayıldı", e.target);
+      if (e.detail.item_kind === "match" && e.act === "dismiss")
+        return withTarget("Farklı sayıldı", e.target);
       return withTarget("Karar verildi", e.target);
     case "fact":
       return withTarget(FACT[e.act] ?? "Bilgiye işlem yapıldı", e.target);
