@@ -114,6 +114,7 @@ import {
   readReport,
   writeGrade,
 } from "./grades.js";
+import { type HistoryFilter, historyJobSteps, historyPage } from "./history.js";
 import { dueWork, houseCheck, writeLoopBeat } from "./house.js";
 import {
   addJobNote,
@@ -139,7 +140,6 @@ import { extraPassages, linksSeenBy } from "./links.js";
 import { replaceWordPassages, scanRecords } from "./links-scan.js";
 import { type NewLink, writeLink } from "./links-write.js";
 import { liveSteps } from "./live.js";
-import { type HistoryFilter, historyJobSteps, historyPage } from "./history.js";
 import {
   dueHeldTask,
   dueModelTask,
@@ -879,11 +879,15 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           return historyPage(tx, { brainIds: ids.map((r) => r.id) }, f, page, perPage);
         }),
       ofBrain: (slug: string, f: HistoryFilter, page: number, perPage: number) =>
-        work(pool, (tx) => inBrainOf(tx, slug, (id) => historyPage(tx, { brainId: id }, f, page, perPage))),
+        work(pool, (tx) =>
+          inBrainOf(tx, slug, (id) => historyPage(tx, { brainId: id }, f, page, perPage)),
+        ),
       /** A job's steps; brain null: a house job. */
       jobSteps: (slug: string | null, jobId: string) =>
         work(pool, async (tx) =>
-          slug === null ? historyJobSteps(tx, null, jobId) : inBrainOf(tx, slug, (id) => historyJobSteps(tx, id, jobId)),
+          slug === null
+            ? historyJobSteps(tx, null, jobId)
+            : inBrainOf(tx, slug, (id) => historyJobSteps(tx, id, jobId)),
         ),
     },
 

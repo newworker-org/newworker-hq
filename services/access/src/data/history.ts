@@ -182,7 +182,8 @@ export async function historyPage(
   perPage: number,
 ): Promise<HistoryPage> {
   const offset = (page - 1) * perPage;
-  const scopes: (string | null)[] = "brainId" in scope ? [scope.brainId] : [null, ...scope.brainIds];
+  const scopes: (string | null)[] =
+    "brainId" in scope ? [scope.brainId] : [null, ...scope.brainIds];
   let rows: HistoryRow[] = [];
   let total = 0;
   const people = new Map<string, string>();
@@ -200,13 +201,17 @@ export async function historyPage(
     }
   }
   if (scopes.length > 1) {
-    rows.sort((a, b) => b.at.getTime() - a.at.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+    rows.sort(
+      (a, b) => b.at.getTime() - a.at.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+    );
     rows = rows.slice(offset, offset + perPage);
   }
   return {
     rows,
     total,
-    people: [...people].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "tr")),
+    people: [...people]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, "tr")),
     workers: [...workers].sort(),
   };
 }

@@ -7,7 +7,7 @@ export const BUILT = {
    */
   railTeams: false,
   rules: false,
-  brainHistory: false,
+  brainHistory: true,
   settings: true,
   measure: false,
 };

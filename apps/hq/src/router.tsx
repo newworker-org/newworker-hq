@@ -15,8 +15,8 @@ import { Bench } from "./bench/Bench.js";
 import { BUILT } from "./frame/built.js";
 import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
+import { History, type HistorySearch, historySearchOf } from "./places/History.js";
 import { JobPage } from "./places/Job.js";
-import { Live } from "./places/Live.js";
 import { BrainSoon, Rules, Teams } from "./places/Soon.js";
 import { Today } from "./places/Today.js";
 import { TeamPage } from "./places/team/Team.js";
@@ -45,10 +45,13 @@ const brainTab = createRoute({
   getParentRoute: () => root,
   path: "brains/$slug/$tab",
   component: BrainSoon,
-  validateSearch: (search: Record<string, unknown>): { tur?: KindFilter; is?: string } => {
+  // Bekleyen's filter (?tur, ?is) and Geçmiş's view (places/History.tsx) share the tab's address.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { tur?: KindFilter; is?: string } & HistorySearch => {
     const tur = kindOf(search);
     const is = isOf(search);
-    return { ...(tur ? { tur } : {}), ...(is ? { is } : {}) };
+    return { ...historySearchOf(search), ...(tur ? { tur } : {}), ...(is ? { is } : {}) };
   },
 });
 
@@ -139,7 +142,13 @@ const routeTree = root.addChildren([
   review,
   // One job: its steps, its notes, what it waits on (designs/4-agent-area.md, step 4c).
   at("jobs/$id", JobPage),
-  at("live", Live),
+  // Geçmiş at the HQ: every Brain and the house; the view in the address (places/History.tsx).
+  createRoute({
+    getParentRoute: () => root,
+    path: "live",
+    component: () => <History slug={null} />,
+    validateSearch: historySearchOf,
+  }),
   at("ask", AskPage),
   at("teams", Teams),
   at("rules", Rules),

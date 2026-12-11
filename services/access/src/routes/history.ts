@@ -19,8 +19,8 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { seesMoney } from "../auth/money-role.js";
 import type { SignedIn } from "../auth/sign-in.js";
-import type { Data } from "../data/index.js";
 import type { HistoryFilter, HistoryPage, HistoryRow } from "../data/history.js";
+import type { Data } from "../data/index.js";
 
 const ID = z.guid();
 
@@ -50,15 +50,17 @@ export function entryOf(row: HistoryRow, money: boolean): HistoryEntry {
     cost_usd: money && cost > 0 ? cost : null,
     source: row.source,
     source_id: row.source_id,
-    // A model's name is ours: it stays out of the line for a role that does not see money.
-    detail: money ? row.detail : withoutModel(row.detail),
+    // A model's name and a lift's amount are ours: they stay out of the line for a role that does not see money.
+    detail: money ? row.detail : withoutMoney(row.detail),
     brain:
-      row.brain_slug === null ? null : { slug: row.brain_slug, name: row.brain_name ?? row.brain_slug },
+      row.brain_slug === null
+        ? null
+        : { slug: row.brain_slug, name: row.brain_name ?? row.brain_slug },
   };
 }
 
-function withoutModel(detail: Record<string, unknown>): Record<string, unknown> {
-  const { model: _model, ...rest } = detail;
+function withoutMoney(detail: Record<string, unknown>): Record<string, unknown> {
+  const { model: _model, amount_usd: _amount, ...rest } = detail;
   return rest;
 }
 
@@ -71,7 +73,17 @@ function field(v: string | number | null): string {
 }
 
 export function csvOf(entries: HistoryEntry[], money: boolean): string {
-  const head = ["zaman", "beyin", "tür", "ne", "kim", "neyi", "sonuç", "adım", ...(money ? ["usd"] : [])];
+  const head = [
+    "zaman",
+    "beyin",
+    "tür",
+    "ne",
+    "kim",
+    "neyi",
+    "sonuç",
+    "adım",
+    ...(money ? ["usd"] : []),
+  ];
   const lines = entries.map((e) =>
     [
       e.at,
@@ -121,10 +133,17 @@ export function historyRoutes(data: Data) {
     if (asked.csv) {
       const all = await read(asked.filter, 1, HISTORY_EXPORT_MAX);
       if (all === null) return c.json({ error: "not_found" }, 404);
-      return c.body(csvOf(all.rows.map((r) => entryOf(r, money)), money), 200, {
-        "content-type": "text/csv; charset=utf-8",
-        "content-disposition": 'attachment; filename="gecmis.csv"',
-      });
+      return c.body(
+        csvOf(
+          all.rows.map((r) => entryOf(r, money)),
+          money,
+        ),
+        200,
+        {
+          "content-type": "text/csv; charset=utf-8",
+          "content-disposition": 'attachment; filename="gecmis.csv"',
+        },
+      );
     }
     const got = await read(asked.filter, asked.page, HISTORY_PAGE);
     if (got === null) return c.json({ error: "not_found" }, 404);
@@ -150,7 +169,8 @@ export function historyRoutes(data: Data) {
   const steps = async (c: Context<SignedIn>, slug: string | null) => {
     const job = c.req.param("job") ?? "";
     if (!ID.safeParse(job).success) return c.json({ error: "not_found" }, 404);
-    if (slug !== null && !slugShape.safeParse(slug).success) return c.json({ error: "not_found" }, 404);
+    if (slug !== null && !slugShape.safeParse(slug).success)
+      return c.json({ error: "not_found" }, 404);
     const rows = await data.history.jobSteps(slug, job);
     if (rows === null) return c.json({ error: "not_found" }, 404);
     const money = seesMoney(c.get("person").role);

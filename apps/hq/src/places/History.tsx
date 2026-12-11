@@ -1,0 +1,394 @@
+// Geçmiş (plan 4, task G.2): one log of everything that happened, at the HQ (every Brain, with a Brain column) and
+// inside each Brain. The head: the chips that narrow it, search, the count "1 - 50 / 1.284", the view in the address
+// (frame-spec 3.7). A press opens a line in place and Esc folds it; a job is one line that folds its steps. J and K
+// move, / goes to the search. "Dışa aktar" gives the filtered view as a CSV. Cost only for the roles that see money.
+
+import { HISTORY_KINDS, type HistoryEntry, type HistoryKind } from "@hq/contracts";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { api, type HistoryView, historySearch } from "../api/client.js";
+import { meQuery, useAsked } from "../api/queries.js";
+import { costWord, hhmm } from "../shell/stepLine.js";
+import { Page } from "../ui/bits.js";
+import { Button } from "../ui/parts/Button.js";
+import { Chip } from "../ui/parts/Chip.js";
+import { Menu } from "../ui/parts/Menu.js";
+import { ListEmpty, listKeys, Row, RowsLoading } from "../ui/parts/Row.js";
+import { look } from "../ui/parts/state.js";
+import { Failed, failureLine } from "../ui/states.js";
+import { workerWord } from "../ui/words.js";
+import { dayHead, dayWord, historySentence, KIND_WORDS } from "./historyWords.js";
+
+/** The roles that see money (events.md, "Money", rule 7). */
+const MONEY_ROLES: readonly string[] = ["founder", "engineer"];
+/** Page 1 of a view asks again this often, so new lines come in while it is open. */
+export const HISTORY_EVERY_MS = 5_000;
+
+/** The view in the address: ?ne=step,setting&kim=<id or agent>&bas=<day>&son=<day>&ara=<words>&sayfa=<n>. */
+export type HistorySearch = {
+  ne?: string;
+  kim?: string;
+  bas?: string;
+  son?: string;
+  ara?: string;
+  sayfa?: number;
+};
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** Reads the view from the address; anything it does not know is dropped. */
+export function historySearchOf(search: Record<string, unknown>): HistorySearch {
+  const text = (v: unknown, max: number) =>
+    typeof v === "string" && v.trim() !== "" && v.length <= max ? v.trim() : undefined;
+  const kinds =
+    typeof search.ne === "string"
+      ? search.ne
+          .split(",")
+          .filter((k): k is HistoryKind => (HISTORY_KINDS as readonly string[]).includes(k))
+      : [];
+  const page = Number(search.sayfa);
+  const out: HistorySearch = {};
+  if (kinds.length > 0) out.ne = [...new Set(kinds)].join(",");
+  const kim = text(search.kim, 60);
+  if (kim) out.kim = kim;
+  if (typeof search.bas === "string" && DAY.test(search.bas)) out.bas = search.bas;
+  if (typeof search.son === "string" && DAY.test(search.son)) out.son = search.son;
+  const ara = text(search.ara, 100);
+  if (ara) out.ara = ara;
+  if (Number.isInteger(page) && page > 1 && page <= 1000) out.sayfa = page;
+  return out;
+}
+
+const viewOf = (s: HistorySearch): HistoryView => ({
+  ...(s.ne ? { kinds: s.ne.split(",") } : {}),
+  ...(s.kim ? { who: s.kim } : {}),
+  ...(s.bas ? { from: s.bas } : {}),
+  ...(s.son ? { to: s.son } : {}),
+  ...(s.ara ? { q: s.ara } : {}),
+  page: s.sayfa ?? 1,
+});
+
+/** The entries, newest first, in runs of one day, each under its head. */
+export function byDay(entries: readonly HistoryEntry[], now: Date) {
+  const days: { day: string; entries: HistoryEntry[] }[] = [];
+  for (const e of entries) {
+    const day = dayHead(e.at, now);
+    const last = days.at(-1);
+    if (last?.day === day) last.entries.push(e);
+    else days.push({ day, entries: [e] });
+  }
+  return days;
+}
+
+const whoWord = (e: HistoryEntry) =>
+  e.person?.name ?? (e.worker === null ? "Sistem" : workerWord(e.worker));
+
+/** What unfolds under a job: its steps, oldest first. */
+function JobSteps({ slug, job, money }: { slug: string | null; job: string; money: boolean }) {
+  const asked = useAsked({
+    queryKey: ["history-steps", slug, job],
+    queryFn: () => api.historySteps(slug, job),
+  });
+  if (asked.data === undefined) {
+    return asked.code === null ? (
+      <RowsLoading n={2} />
+    ) : (
+      <Failed what={failureLine(asked)} onRetry={asked.again} retrying={asked.asking} />
+    );
+  }
+  return (
+    <ol className="grid">
+      {asked.data.steps.map((s) => (
+        <li key={s.id} className="flex h-8 items-center gap-6 text-grey-6">
+          <span className="num w-14 text-grey-5">{hhmm(s.at)}</span>
+          <span className="min-w-0 truncate">{historySentence(s)}</span>
+          <span className="truncate text-grey-5">{whoWord(s)}</span>
+          {money && <span className="num ml-auto text-grey-5">{costWord(s.cost_usd ?? 0)}</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** What unfolds under any other line: who, when, where, in plain words. */
+function LineDetail({ e }: { e: HistoryEntry }) {
+  return (
+    <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-1 text-grey-6">
+      <dt className="text-grey-5">Kim</dt>
+      <dd>{whoWord(e)}</dd>
+      <dt className="text-grey-5">Ne zaman</dt>
+      <dd className="num">
+        {dayWord(e.at)} {hhmm(e.at)}
+      </dd>
+      <dt className="text-grey-5">Nerede</dt>
+      <dd>{e.brain?.name ?? "HQ"}</dd>
+      <dt className="text-grey-5">Tür</dt>
+      <dd>{KIND_WORDS[e.kind]}</dd>
+    </dl>
+  );
+}
+
+function Line({
+  e,
+  slug,
+  hq,
+  money,
+}: {
+  e: HistoryEntry;
+  slug: string | null;
+  hq: boolean;
+  money: boolean;
+}) {
+  const cells = [
+    <span key="t" className="num inline-block w-14 text-grey-5">
+      {hhmm(e.at)}
+    </span>,
+    <span
+      key="s"
+      className={`inline-block w-[min(720px,48vw)] ${e.result === "failed" ? "text-paper" : ""}`}
+    >
+      {historySentence(e)}
+    </span>,
+    <span key="w" className="inline-block w-40 text-grey-5">
+      {whoWord(e)}
+    </span>,
+    ...(hq
+      ? [
+          <span key="b" className="inline-block w-44 text-grey-6">
+            {e.brain?.name ?? "HQ"}
+          </span>,
+        ]
+      : []),
+    <span key="c">{money ? costWord(e.cost_usd ?? 0) : ""}</span>,
+  ];
+  const where = e.brain?.slug ?? slug;
+  return (
+    <li data-history-line="" data-kind={e.kind}>
+      <Row
+        cells={cells}
+        detail={
+          e.job ? (
+            <JobSteps slug={hq ? (e.brain?.slug ?? null) : where} job={e.id} money={money} />
+          ) : (
+            <LineDetail e={e} />
+          )
+        }
+      />
+    </li>
+  );
+}
+
+export function History({ slug }: { slug: string | null }) {
+  const hq = slug === null;
+  const search = historySearchOf(useSearch({ strict: false }) as Record<string, unknown>);
+  const navigate = useNavigate();
+  const view = viewOf(search);
+  const role = useQuery(meQuery).data?.person.role;
+  const money = role !== undefined && MONEY_ROLES.includes(role);
+  const page = view.page ?? 1;
+  const asked = useAsked({
+    queryKey: ["history", slug, historySearch(view)],
+    queryFn: () => api.history(slug, view),
+    placeholderData: keepPreviousData,
+    refetchInterval: page === 1 ? HISTORY_EVERY_MS : false,
+  });
+  const set = (next: Partial<HistorySearch>) =>
+    navigate({
+      to: ".",
+      search: (old: Record<string, unknown>) => {
+        const merged: Record<string, unknown> = { ...old, ...next };
+        if (!("sayfa" in next)) delete merged.sayfa;
+        for (const k of Object.keys(merged)) if (merged[k] === undefined) delete merged[k];
+        return merged;
+      },
+      replace: true,
+    } as never);
+  const [words, setWords] = useState(search.ara ?? "");
+  useEffect(() => setWords(search.ara ?? ""), [search.ara]);
+  const kinds = search.ne ? search.ne.split(",") : [];
+  const reply = asked.data;
+  const people = reply?.people ?? [];
+  const who =
+    search.kim === undefined
+      ? null
+      : (people.find((p) => p.id === search.kim)?.name ?? workerWord(search.kim));
+  const total = reply?.total ?? 0;
+  const from = total === 0 ? 0 : (page - 1) * 50 + 1;
+  const to = Math.min(total, page * 50);
+  const exportHref = `/api${hq ? "/history" : `/brains/${slug}/history`}?${historySearch(view, true)}`;
+
+  const head = (
+    <div data-part="listhead" className="flex min-h-12 flex-wrap items-center gap-3">
+      <Menu
+        small
+        label="Tür"
+        items={HISTORY_KINDS.map((k) => ({
+          label: KIND_WORDS[k],
+          on: kinds.includes(k),
+          onPick: () =>
+            set({
+              ne:
+                (kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k]).join(",") ||
+                undefined,
+            }),
+        }))}
+      />
+      <Menu
+        small
+        label="Kim"
+        items={[
+          ...people.map((p) => ({
+            label: p.name,
+            current: search.kim === p.id,
+            onPick: () => set({ kim: p.id }),
+          })),
+          ...(reply?.workers ?? []).map((w, i) => ({
+            label: workerWord(w),
+            current: search.kim === w,
+            divider: i === 0 && people.length > 0,
+            onPick: () => set({ kim: w }),
+          })),
+        ]}
+      />
+      <label className="lbl flex items-center gap-2 text-grey-5">
+        Başlangıç
+        <input
+          type="date"
+          value={search.bas ?? ""}
+          onChange={(event) => set({ bas: event.target.value || undefined })}
+          className={`h-6 border border-grey-2 bg-grey-1 px-2 text-paper ${look.focus}`}
+        />
+      </label>
+      <label className="lbl flex items-center gap-2 text-grey-5">
+        Bitiş
+        <input
+          type="date"
+          value={search.son ?? ""}
+          onChange={(event) => set({ son: event.target.value || undefined })}
+          className={`h-6 border border-grey-2 bg-grey-1 px-2 text-paper ${look.focus}`}
+        />
+      </label>
+      {kinds.map((k) => (
+        <Chip
+          key={k}
+          label={KIND_WORDS[k as HistoryKind]}
+          onRemove={() => set({ ne: kinds.filter((x) => x !== k).join(",") || undefined })}
+        />
+      ))}
+      {who !== null && <Chip label={who} onRemove={() => set({ kim: undefined })} />}
+      {search.bas && (
+        <Chip
+          label={`${dayWord(search.bas)} ve sonrası`}
+          onRemove={() => set({ bas: undefined })}
+        />
+      )}
+      {search.son && (
+        <Chip label={`${dayWord(search.son)} ve öncesi`} onRemove={() => set({ son: undefined })} />
+      )}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          set({ ara: words.trim() || undefined });
+        }}
+      >
+        <input
+          type="search"
+          value={words}
+          onChange={(event) => setWords(event.target.value)}
+          onBlur={() =>
+            words.trim() !== (search.ara ?? "") && set({ ara: words.trim() || undefined })
+          }
+          placeholder="Ara"
+          aria-label="Geçmişte ara"
+          className={`h-8 w-[240px] border border-grey-2 bg-grey-1 px-3 text-paper hov:border-grey-3 ${look.focus}`}
+        />
+      </form>
+      <span className="num ml-auto text-grey-5" data-count="">
+        {from.toLocaleString("tr")} - {to.toLocaleString("tr")} / {total.toLocaleString("tr")}
+      </span>
+      <Button
+        kind="icon"
+        size="S"
+        icon="back"
+        label="Önceki sayfa"
+        onPress={() => page > 1 && set({ sayfa: page - 1 > 1 ? page - 1 : undefined })}
+      />
+      <Button
+        kind="icon"
+        size="S"
+        icon="go"
+        label="Sonraki sayfa"
+        onPress={() => to < total && set({ sayfa: page + 1 })}
+      />
+      <Button size="S" label="Dışa aktar" href={exportHref} />
+    </div>
+  );
+
+  let body: React.ReactNode;
+  if (reply === undefined) {
+    body =
+      asked.code === null ? (
+        <RowsLoading n={8} />
+      ) : asked.code === "not_signed_in" ? null : (
+        <Failed what={failureLine(asked)} onRetry={asked.again} retrying={asked.asking} />
+      );
+  } else if (reply.entries.length === 0) {
+    const filtered = Object.keys(search).length > 0;
+    body = filtered ? (
+      <ListEmpty
+        line="Bu süzgeçlere uyan satır yok."
+        action={
+          <Button
+            size="S"
+            label="Süzgeçleri kaldır"
+            onPress={() =>
+              set({ ne: undefined, kim: undefined, bas: undefined, son: undefined, ara: undefined })
+            }
+          />
+        }
+      />
+    ) : (
+      <ListEmpty line="Henüz bir şey olmadı. Bir iş ya da bir karar olunca satırı burada görünür." />
+    );
+  } else {
+    const now = new Date();
+    body = (
+      // biome-ignore lint/a11y/noStaticElementInteractions: J and K move between the rows' own buttons.
+      <div onKeyDown={listKeys} className="grid gap-6">
+        {asked.code !== null && asked.code !== "not_signed_in" && (
+          <p role="status" className="text-grey-6">
+            {failureLine(asked)}
+          </p>
+        )}
+        {byDay(reply.entries, now).map(({ day, entries }) => (
+          <section key={day} aria-label={day} className="grid gap-2">
+            <h2 className="font-medium text-grey-5">{day}</h2>
+            <ol className="border-t border-grey-2">
+              {entries.map((e) => (
+                <Line key={e.id} e={e} slug={slug} hq={hq} money={money} />
+              ))}
+            </ol>
+          </section>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <Page title="Geçmiş" wide>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: / goes to the search from anywhere in the list. */}
+      <div
+        className="grid gap-4"
+        onKeyDown={(event) => {
+          if (event.key === "/" && !(event.target instanceof HTMLInputElement)) {
+            event.currentTarget.querySelector<HTMLInputElement>("input[type=search]")?.focus();
+            event.preventDefault();
+          }
+        }}
+      >
+        {head}
+        {body}
+      </div>
+    </Page>
+  );
+}

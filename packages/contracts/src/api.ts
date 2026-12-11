@@ -5,10 +5,6 @@ import { z } from "zod";
 import { brain, brainSection, person, piiSpan, reportBody, runStep, section } from "./tables.js";
 import {
   ASK_BACK_MAX_CHOICES,
-  HISTORY_KINDS,
-  HISTORY_PAGE,
-  HISTORY_SOURCES,
-  RUN_STEP_STATES as HISTORY_RESULTS,
   BRAIN_UNITS,
   CHANGE_LINE_ACTIONS,
   CHANGE_LINE_STATES,
@@ -33,6 +29,10 @@ import {
   GRADE_SCORES,
   GRADE_WHY_MAX,
   HEALTH_WORDS,
+  HISTORY_KINDS,
+  HISTORY_PAGE,
+  RUN_STEP_STATES as HISTORY_RESULTS,
+  HISTORY_SOURCES,
   JOB_RESULT_KINDS,
   MARK_KINDS,
   MAX_FILE_BYTES,

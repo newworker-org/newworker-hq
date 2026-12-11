@@ -16,12 +16,12 @@ const row: HistoryRow = {
   person_id: null,
   person_name: null,
   worker: "reader",
-  target: "=HYPERLINK(\"x\")",
+  target: '=HYPERLINK("x")',
   result: "failed",
   cost_usd: "0.75",
   source: "run_step",
   source_id: null,
-  detail: { model: "ornek-model", claims: 2 },
+  detail: { model: "ornek-model", amount_usd: 5, claims: 2 },
   brain_slug: "ornek-a",
   brain_name: "Örnek A",
   total: "1",
@@ -30,10 +30,13 @@ const row: HistoryRow = {
 describe("one entry of Geçmiş", () => {
   it("keeps the cost and the model for a role that sees money", () => {
     const e = historyEntry.parse(entryOf(row, true));
-    expect(e).toMatchObject({ cost_usd: 0.75, detail: { model: "ornek-model", claims: 2 } });
+    expect(e).toMatchObject({
+      cost_usd: 0.75,
+      detail: { model: "ornek-model", amount_usd: 5, claims: 2 },
+    });
   });
 
-  it("drops both for a role that does not", () => {
+  it("drops the cost, the model and a lift's amount for a role that does not", () => {
     const e = historyEntry.parse(entryOf(row, false));
     expect(e.cost_usd).toBeNull();
     expect(e.detail).toEqual({ claims: 2 });
