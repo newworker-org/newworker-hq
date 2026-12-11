@@ -167,7 +167,7 @@ export async function ask<T>(
   shape: z.ZodType<T>,
   path: string,
   send?: {
-    method: "POST" | "PUT" | "PATCH";
+    method: "POST" | "PUT" | "PATCH" | "DELETE";
     body?: unknown;
     form?: FormData;
     /** The raw bytes of a part: fetch sets the Content-Length from the blob. */
@@ -392,6 +392,13 @@ export const api = {
     if (slug !== null) brainSlug(slug);
     const path = slug === null ? "/rules" : `/brains/${slug}/rules`;
     return ask(rulesReply, view === "theirs" ? `${path}?gorunum=onlar` : path);
+  },
+  // "geri al": one of the Brain's own rules goes back to the house's (0058). Answers our fresh read.
+  resetRule: async (slug: string, key: string) => {
+    brainSlug(slug);
+    return ask(rulesReply, `/brains/${slug}/rules/${encodeURIComponent(key)}`, {
+      method: "DELETE",
+    });
   },
   // A Brain's package and this month's lifts (api.md, "A Brain's package"; 0038). A lift is for founders only.
   package: async (slug: string) => {

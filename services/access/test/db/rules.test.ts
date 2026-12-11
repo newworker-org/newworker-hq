@@ -98,3 +98,149 @@ describe("GET /api/rules and /api/brains/:slug/rules", () => {
     expect((await bare.call("/api/rules")).status).toBe(503);
   });
 });
+
+describe("PUT and DELETE /api/brains/:slug/rules/:key: the Brain's own rules (0058)", () => {
+  const own = (json: unknown) =>
+    rulesReply
+      .parse(json)
+      .blocks.flatMap((b) => b.lines)
+      .filter((l) => l.own !== null);
+
+  it("three own rules: each line says who and the house's sentence; geri al takes one back; each change one Geçmiş line", async () => {
+    const b = await brain("customer");
+    for (const [key, value] of [
+      ["upkeep.proposals_a_morning", 12],
+      ["upkeep.night_hour", "03:00"],
+      ["keep.copy_days", 60],
+    ] as const) {
+      const put = await founder.call(`/api/brains/${b.slug}/rules/${key}`, {
+        method: "PUT",
+        body: { value },
+      });
+      expect(put.status).toBe(200);
+    }
+    const got = await engineer.call(`/api/brains/${b.slug}/rules`);
+    const lines = own(got.json);
+    expect(lines.map((l) => l.key).sort()).toEqual([
+      "keep.copy_days",
+      "upkeep.night_hour",
+      "upkeep.proposals_a_morning",
+    ]);
+    for (const l of lines) {
+      expect(l.own?.by).toBe("Örnek Kurucu");
+      expect(l.own?.house).not.toBe(l.text);
+    }
+    const hour = lines.find((l) => l.key === "upkeep.night_hour");
+    expect(hour?.text).toContain("03:00");
+    expect(hour?.own?.house).toContain("02:00");
+
+    // The customer's read shows the same own lines, still with no money.
+    const theirs = await founder.call(`/api/brains/${b.slug}/rules?gorunum=onlar`);
+    expect(own(theirs.json).length).toBe(3);
+    expect(JSON.stringify(theirs.json)).not.toMatch(/\$|usd|dolar/i);
+
+    const back = await engineer.call(`/api/brains/${b.slug}/rules/upkeep.night_hour`, {
+      method: "DELETE",
+    });
+    expect(back.status).toBe(200);
+    expect(own(back.json).map((l) => l.key)).not.toContain("upkeep.night_hour");
+    expect(texts(back.json)).toContain("Gece bakımının başlama saati, İstanbul saatiyle 02:00.");
+
+    const audit = await asOwner<{
+      action: string;
+      detail: { key: string; from: string | null; to: string | null };
+    }>(
+      "select act as action, detail from history_line where brain_id = $1 and source = 'brain_rule' order by at, id",
+      [b.id],
+      true,
+    );
+    expect(audit.map((a) => a.action)).toEqual(["rule_set", "rule_set", "rule_set", "rule_reset"]);
+    expect(audit[3]?.detail).toEqual({ key: "upkeep.night_hour", from: "03:00", to: null });
+  });
+
+  it("a second change of the same rule keeps one row and logs the old value", async () => {
+    const b = await brain("customer");
+    const key = "upkeep.asleep_days";
+    await founder.call(`/api/brains/${b.slug}/rules/${key}`, {
+      method: "PUT",
+      body: { value: 30 },
+    });
+    await founder.call(`/api/brains/${b.slug}/rules/${key}`, {
+      method: "PUT",
+      body: { value: 45 },
+    });
+    const got = await founder.call(`/api/brains/${b.slug}/rules`);
+    expect(own(got.json).map((l) => l.key)).toEqual([key]);
+    expect(texts(got.json).join(" ")).toContain("45");
+    const audit = await asOwner<{ detail: { from: string | null; to: string } }>(
+      "select detail from history_line where brain_id = $1 and act = 'rule_set' order by at, id",
+      [b.id],
+      true,
+    );
+    expect(audit.map((a) => [a.detail.from, a.detail.to])).toEqual([
+      [null, "30"],
+      ["30", "45"],
+    ]);
+  });
+
+  it("setting newworker's own value takes the Brain's back instead of keeping a copy", async () => {
+    const b = await brain("customer");
+    const key = "keep.copy_days";
+    await founder.call(`/api/brains/${b.slug}/rules/${key}`, {
+      method: "PUT",
+      body: { value: 60 },
+    });
+    const same = await founder.call(`/api/brains/${b.slug}/rules/${key}`, {
+      method: "PUT",
+      body: { value: 35 },
+    });
+    expect(same.status).toBe(200);
+    expect(own(same.json)).toEqual([]);
+    // Taking back a rule the Brain never changed is no change and no Geçmiş line.
+    const none = await founder.call(`/api/brains/${b.slug}/rules/upkeep.asleep_days`, {
+      method: "DELETE",
+    });
+    expect(none.status).toBe(200);
+    const audit = await asOwner<{ action: string }>(
+      "select act as action from history_line where brain_id = $1 and source = 'brain_rule' order by at, id",
+      [b.id],
+      true,
+    );
+    expect(audit.map((a) => a.action)).toEqual(["rule_set", "rule_reset"]);
+  });
+
+  it("refuses a wrong value, a key that cannot change, an unknown Brain and a closed one", async () => {
+    const b = await brain("customer");
+    const put = (key: string, body: unknown, slug = b.slug) =>
+      founder.call(`/api/brains/${slug}/rules/${key}`, { method: "PUT", body });
+    expect((await put("upkeep.night_hour", { value: "25:00" })).status).toBe(400);
+    expect((await put("keep.copy_days", { value: -1 })).status).toBe(400);
+    expect((await put("keep.copy_days", { value: 3, extra: 1 })).status).toBe(400);
+    expect((await put("gates.leaves_house", { value: 1 })).status).toBe(404);
+    expect((await put("keep.copy_days", { value: 3 }, "ornek-yok-boyle-bir-beyin")).status).toBe(
+      404,
+    );
+    await asOwner("update brain set life = 'archived' where id = $1", [b.id]);
+    expect((await put("keep.copy_days", { value: 3 })).status).toBe(409);
+  });
+
+  it("a person who is not a founder or an engineer cannot change a rule", async () => {
+    const b = await brain("customer");
+    const email = `${unique("kural-misafir")}@example.com`;
+    const guest = harness(devSettings(email), { houseRules });
+    try {
+      await addPerson(guest.data, { email, name: "Örnek Misafir", role: "guest" });
+      const put = await guest.call(`/api/brains/${b.slug}/rules/keep.copy_days`, {
+        method: "PUT",
+        body: { value: 3 },
+      });
+      expect(put.status).toBe(403);
+      const del = await guest.call(`/api/brains/${b.slug}/rules/keep.copy_days`, {
+        method: "DELETE",
+      });
+      expect(del.status).toBe(403);
+    } finally {
+      await guest.end();
+    }
+  });
+});
