@@ -426,6 +426,14 @@ describe("a customer reaches only their own Brain", () => {
     expect((await sahip("/brains")).status).toBe(403);
     expect((await sahip("/live")).status).toBe(403);
   });
+
+  it("a merge's read and its Geri al are not theirs, even in their own Brain (T8-5c, not in FACE)", async () => {
+    const item = crypto.randomUUID();
+    for (const asker of [sahip, uye, usAs("owner"), usAs("member")]) {
+      expect([403, 404]).toContain((await asker(`/brains/${a.slug}/merges/${item}`)).status);
+      expect([403, 404]).toContain((await asker(`/brains/${a.slug}/merges/${item}/undo`, "POST")).status);
+    }
+  });
 });
 
 describe("every write, as Sahip, as Üye and as Onlar", () => {
