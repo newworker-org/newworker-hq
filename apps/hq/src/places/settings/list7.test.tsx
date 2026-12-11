@@ -95,6 +95,21 @@ describe("Ayarlar, contract list 7", () => {
     expect(bar.querySelector("[data-share]")?.getAttribute("data-share")).toBe("82");
   });
 
+  it("reached by Paket ve para'yı aç (#bu-ay), the bar brings itself into view once the package is read", async () => {
+    const seen: Element[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(this);
+    };
+    try {
+      open(`/brains/${SLUG}/settings#bu-ay`, replies(pkg()));
+      const bar = await screen.findByRole("region", { name: "Bu ay" });
+      await waitFor(() => expect(seen).toContain(bar));
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
   it("a full month: the words and the bar turn to the risk colour, the bar stops at 100", async () => {
     open(`/brains/${SLUG}/settings`, replies(pkg({ spent_usd: 525, share: 1.05 })));
     const bar = await screen.findByRole("region", { name: "Bu ay" });

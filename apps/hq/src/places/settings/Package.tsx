@@ -9,7 +9,8 @@
 
 import type { packageReply } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useLocation } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { api, failureCode } from "../../api/client.js";
 import { packageQuery, storageQuery, useAsked } from "../../api/queries.js";
@@ -116,12 +117,19 @@ export function monthWords(reply: PackageReply): string | null {
  * role that sees money (the read sends null to the others).
  */
 function MonthBar({ reply }: { reply: PackageReply }) {
+  // "Paket ve para'yı aç" on a full month comes here with #bu-ay. The router looks for the mark before the
+  // package is read, so the bar brings itself into view once it is drawn.
+  const self = useRef<HTMLElement>(null);
+  const hash = useLocation({ select: (l) => l.hash });
+  useEffect(() => {
+    if (hash === "bu-ay") self.current?.scrollIntoView({ block: "center" });
+  }, [hash]);
   const words = monthWords(reply);
   if (words === null) return null;
   const share = reply.share ?? null;
   const full = share !== null && share >= 1;
   return (
-    <section id="bu-ay" aria-label="Bu ay" data-month-bar="" className="grid gap-2">
+    <section ref={self} id="bu-ay" aria-label="Bu ay" data-month-bar="" className="grid gap-2">
       <p className="flex justify-between gap-4">
         <span className="text-grey-5">Bu ay</span>
         <span className={`num ${full ? "text-risk" : "text-paper"}`}>{words}</span>
