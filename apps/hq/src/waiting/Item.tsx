@@ -3,7 +3,7 @@
 // go (design/README.md, 4). Open, it shows the fact it is about and the one fixed form.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { api, failureCode } from "../api/client.js";
 import { claimQuery, doorQuery, meQuery } from "../api/queries.js";
@@ -30,7 +30,7 @@ import {
 import { useLeftChecked } from "./left.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { QueueLine } from "./types.js";
-import { age, KIND_WORD, MATCH_WORD, parts, refusal, W } from "./words.js";
+import { ALLOWANCE_WORD, age, KIND_WORD, MATCH_WORD, parts, refusal, W } from "./words.js";
 
 /** The mark of a line that needs a person: the one yellow square (design/README.md, 2). */
 export function NeedsMark() {
@@ -271,12 +271,27 @@ export function ItemBody({
           busy={holding}
           message={message}
           files={sides.files}
-          words={match ? MATCH_WORD(match.noun) : undefined}
+          words={
+            match ? MATCH_WORD(match.noun) : line.kind === "allowance" ? ALLOWANCE_WORD : undefined
+          }
           draftKey={key}
           onSend={start}
           question={line.question}
           cap={line.cap}
           mayRaise={mayRaise}
+          lead={
+            line.kind === "allowance" && line.allowance?.level === 100 && slug !== null ? (
+              // The whole month is used: the move left is to look at the package (a lift is made there).
+              <Link
+                to="/brains/$slug/$tab"
+                params={{ slug, tab: "settings" }}
+                hash="bu-ay"
+                className={button(true)}
+              >
+                Paket ve para'yı aç
+              </Link>
+            ) : undefined
+          }
         />
       )}
     </div>

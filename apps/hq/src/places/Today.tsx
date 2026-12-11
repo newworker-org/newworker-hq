@@ -30,15 +30,17 @@ export const CARDS = 4;
 
 /**
  * Why a line waits for the person (A2.3): two sources that disagree (çelişki, first, as in the preview), an
- * approval (onay), a step that asks (soru), a cap that stopped work (sınır). Anything else is an approval.
+ * approval (onay), a step that asks (soru), a cap that stopped work (sınır), a Brain past 80% or 100% of its month
+ * (iş hakkı, contract list 7, line 14). Anything else is an approval.
  */
-export type Reason = "clash" | "approve" | "question" | "cap";
-export const REASONS: readonly Reason[] = ["clash", "approve", "question", "cap"];
+export type Reason = "clash" | "approve" | "question" | "cap" | "allowance";
+export const REASONS: readonly Reason[] = ["clash", "approve", "question", "cap", "allowance"];
 export const REASON_TITLE: Record<Reason, string> = {
   clash: "Çelişki",
   approve: "Onay",
   question: "Soru",
   cap: "Sınır",
+  allowance: "İş hakkı",
 };
 export const reasonOf = (line: QueueLine): Reason =>
   line.kind === "clash"
@@ -47,7 +49,9 @@ export const reasonOf = (line: QueueLine): Reason =>
       ? "cap"
       : line.kind === "question"
         ? "question"
-        : "approve";
+        : line.kind === "allowance"
+          ? "allowance"
+          : "approve";
 /** How long a notice stays before it is cleared. */
 const NOTICE_MS = 6000;
 
