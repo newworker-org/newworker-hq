@@ -1,4 +1,4 @@
-// ROLES1: who may call the nine write routes that name a role (src/auth/roles.ts), as founder, engineer, guest and
+// ROLES1: who may call the ten write paths that name a role (src/auth/roles.ts), as founder, engineer, guest and
 // customer, against the real database. Örnek data only.
 //
 // A guest and a customer never get past sign-in (mayEnter), so each person here comes through a door that sets the
@@ -103,7 +103,7 @@ describe("the table", () => {
   });
 });
 
-describe("nine paths, four roles", () => {
+describe("ten paths, four roles", () => {
   const cases = PATHS.flatMap((p) => ROLES.map((role) => [p, role] as const));
   it.each(cases)("$0.path as $1", async (p, role) => {
     const res = await post(wholeApp[role], p);
