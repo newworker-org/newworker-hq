@@ -4781,7 +4781,45 @@ select pg_temp.same('p703 one open invitation per address in a Brain, real or he
       $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000b', 'ornek-gec@ornek-a.example', 'member', encode(sha256('probe-c3-gec-b'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days') returning 1) select count(*)::text from r$q$],
     $q$select string_agg((revoked_at is not null)::text, ',' order by created_at) from invitation where email = 'ornek-gec@ornek-a.example'$q$),
   'x: ok 1 1 true,false,false');
-
+-- 0068 (R2.1): a research round's events, in the order written. Probes p710 to p714.
+-- Two events in Brain A and one in Brain B, as the owner.
+select set_config('hq.all_brains', 'on', true) as _;
+insert into round_event (brain_id, root_id, task_id, kind, claim_id, record_id, host) values
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c2501', '00000000-0000-0000-0000-0000000c2502', 'fact', '00000000-0000-0000-0000-0000000c2503', '00000000-0000-0000-0000-0000000c2504', 'ornekhavayolu.com.tr'),
+  ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000c2511', '00000000-0000-0000-0000-0000000c2512', 'fact', '00000000-0000-0000-0000-0000000c2513', null, null);
+insert into round_event (brain_id, root_id, task_id, kind, thing_id) values
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c2501', '00000000-0000-0000-0000-0000000c2502', 'topic', '00000000-0000-0000-0000-0000000c2505');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p710 the access service reads the round events of the Brain it named and of no other, and with no Brain named none',
+  pg_temp.own_rows('round_event'), '1 2 0');
+select pg_temp.same('p711 the access service adds an event only in the Brain it named, never sets its time or transaction, and never changes or deletes one; a kind, a host and the ids it names are checked',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'passed', gen_random_uuid())$q$) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id) values ('00000000-0000-0000-0000-00000000000b', gen_random_uuid(), gen_random_uuid(), 'fact', gen_random_uuid())$q$,
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id, at) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'fact', gen_random_uuid(), now() - interval '1 day')$q$,
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id, tx) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'fact', gen_random_uuid(), '1'::xid8)$q$,
+    $q$update round_event set kind = 'thrown'$q$,
+    $q$delete from round_event$q$]) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'read', gen_random_uuid())$q$,
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id, host) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'fact', gen_random_uuid(), 'Örnek Havayolu')$q$,
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id, host) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'fact', gen_random_uuid(), 'https://ornekhavayolu.com.tr/')$q$,
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'topic', gen_random_uuid())$q$,
+    $q$insert into round_event (brain_id, root_id, task_id, kind, thing_id) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'fact', gen_random_uuid())$q$]),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p712 a customer''s session reads and adds no round event, also in its own Brain',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', $q$select count(*)::text from round_event$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'fact', gen_random_uuid())$q$),
+  '0 x: ok');
+select pg_temp.same('p713 the record service and a share link reach no round event; the owner without hq.all_brains sees none',
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array['select count(*) from round_event']) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array['select count(*) from round_event'], 'good-token') || ' ' ||
+  pg_temp.peek(current_user, '', 'select count(*)::text from round_event'),
+  'x: ok x: ok 0');
+select pg_temp.same('p714 the erase right reads and deletes round events',
+  pg_temp.maint_works('x', 'round_event', 3), 'x: ok');
 rollback to savepoint probe_c1;
 
 -- ---------- 6x. a team paused in one Brain, since 0053 (A1.3) ----------
@@ -5230,7 +5268,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, history_line, job_note, look, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, history_line, job_note, look, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, round_event, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
