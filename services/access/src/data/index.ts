@@ -97,6 +97,7 @@ import {
   reasonCounts,
   undoEndDates,
 } from "./end-dates.js";
+import { hiddenOf, memberPlace } from "./face.js";
 import * as fileActions from "./file-actions.js";
 import { readForLevel, writeLevel } from "./file-level.js";
 import { staleFileRecords } from "./file-sync.js";
@@ -139,6 +140,7 @@ import { extraPassages, linksSeenBy } from "./links.js";
 import { replaceWordPassages, scanRecords } from "./links-scan.js";
 import { type NewLink, writeLink } from "./links-write.js";
 import { liveSteps } from "./live.js";
+import { looksOf, noteLook } from "./looks.js";
 import {
   dueHeldTask,
   dueModelTask,
@@ -226,6 +228,7 @@ import {
   endReading,
   findOrMakeThing,
   findThing,
+  foldName,
   keptOfRecord,
   lockThingNames,
   queueReadTask,
@@ -237,6 +240,7 @@ import {
   writeGroupHint,
 } from "./reading.js";
 import { batchFiles, brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
+import { linksOfRecord, relationWords, teachRelation } from "./relations.js";
 import {
   REPLACE_WORKER,
   replaceFacts,
@@ -555,6 +559,19 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         return removed;
       }),
 
+    /** C1.2: the Brain and role of a customer's person, or null (data/face.ts). */
+    memberPlace: (personId: string) => work(pool, (tx) => memberPlace(tx, personId)),
+
+    /** C1.2: the areas, facts and things of a Brain only we see (data/face.ts). Null: no such Brain. */
+    hiddenOf: (slug: string) => work(pool, (tx) => inBrainOf(tx, slug, (id) => hiddenOf(tx, id))),
+
+    /** C1.3: a read of ours in a customer's Brain writes its line first (data/looks.ts). Null: no such Brain. */
+    noteLook: (slug: string, look: { personId: string; name: string; what: string; now: Date }) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => noteLook(tx, id, look))),
+
+    /** C1.3: a Brain's lines of our looks, newest first. Null: no such Brain. */
+    looksOf: (slug: string) => work(pool, (tx) => inBrainOf(tx, slug, (id) => looksOf(tx, id))),
+
     startSession: (input: NewSession) => work(pool, (tx) => startSession(tx, input)),
 
     sessionPerson: (tokenSha256: string, now: Date) =>
@@ -565,13 +582,16 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     brainCards: () => work(pool, (tx) => brainCards(tx)),
 
-    brainPage: (slug: string): Promise<BrainPage | null> => work(pool, (tx) => brainPage(tx, slug)),
+    /** "hide": areas left out of the answer (C1.2, a customer's). */
+    brainPage: (slug: string, hide: readonly string[] = []): Promise<BrainPage | null> =>
+      work(pool, (tx) => brainPage(tx, slug, hide)),
 
     makeBrain: (input: NewBrainRow) => work(pool, (tx) => makeBrain(tx, input)),
     brainOfDomain: (domain: string) => work(pool, (tx) => brainOfDomain(tx, domain)),
 
     // ---------- Phase 3: the Map and the frame (migration 0015) ----------
-    brainMap: (slug: string, perArea: number) => work(pool, (tx) => brainMapOf(tx, slug, perArea)),
+    brainMap: (slug: string, perArea: number, hide: readonly string[] = []) =>
+      work(pool, (tx) => brainMapOf(tx, slug, perArea, hide)),
     brainCompanyCard: (slug: string) => work(pool, (tx) => brainCardOf(tx, slug)),
     // ---------- The sheets behind a dot, and the fix by hand (C3; data/sheets.ts). Null: not found ----------
     sheets: {
@@ -1761,6 +1781,23 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     settleReadRecords: (brainId: string) => work(pool, (tx) => settleReadRecords(tx, brainId)),
     findThing: (brainId: string, name: string, kind: string | string[]) =>
       work(pool, (tx) => findThing(tx, brainId, name, kind)),
+    /** T8-3: the link words this Brain may use (relation_kind, 0055). */
+    relationWords: (brainId: string) => work(pool, (tx) => relationWords(tx, brainId)),
+    /** T8-3: the links the link step wrote for a source before (any state). */
+    linksOfRecord: (brainId: string, recordId: string) =>
+      work(pool, (tx) => linksOfRecord(tx, brainId, recordId)),
+    /** T8-3: a plain link word that fits no key, kept as the Brain's own, held to the task's lease. */
+    teachRelation: (
+      brainId: string,
+      by: { taskId: string; attempts: number },
+      input: { word: string; worker: string },
+    ) =>
+      work(pool, async (tx) => {
+        if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
+          throw new Error("the task is no longer this runner's: no word was written");
+        }
+        return teachRelation(tx, brainId, input);
+      }),
     /** A thing by its exact name, or a new one, held to the task's lease like writeClaims. */
     findOrMakeThing: (
       brainId: string,
@@ -1823,7 +1860,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
               const found = locked ? await look(input.name, kinds) : undefined;
               const id = await findOrMakeThing(tx, brainId, { ...input, locked, found });
               // A new thing, or a type given: read the name again before its next look-up.
-              if (found === null || (found && input.typeKey)) named.delete(input.name);
+              // T8-3: every spelling of the name that folds as it does.
+              if (found === null || (found && input.typeKey)) {
+                for (const n of [...named.keys()])
+                  if (foldName(n) === foldName(input.name)) named.delete(n);
+              }
               return id;
             },
             hint: async (hint) => {
