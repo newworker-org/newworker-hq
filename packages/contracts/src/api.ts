@@ -2043,7 +2043,7 @@ export const brainSectionLine = section
     own: z.object({ name: z.boolean(), color: z.boolean(), definition: z.boolean() }),
     /**
      * Contract list 7, line 15, optional ("Değişti"): when the section last changed and who changed it, from the
-     * newest audit line of an edit or a reset of that letter. Null when it was never changed.
+     * newest Geçmiş line (history_line) of an edit or a reset of that letter. Null when it was never changed since.
      */
     changed: z
       .object({ at: moment, by: z.object({ id, name: z.string() }).nullable() })

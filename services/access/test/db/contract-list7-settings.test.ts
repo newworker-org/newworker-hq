@@ -80,12 +80,18 @@ describe("line 13: a Brain's month spend as a share", () => {
     const reply = packageReply.parse(r.json);
     expect(reply.spent_usd).toBe(3);
     expect(reply.share).toBe(0.2);
+    // Through the real route as a customer sees it (Onlar): no dollars, no share.
+    const theirs = await h.call(`/api/brains/${b.slug}/package`, {
+      headers: { "x-hq-view": "owner" },
+    });
+    expect(theirs.status).toBe(200);
+    expect(theirs.json).toMatchObject({ spent_usd: null, share: null });
   });
 
-  it("gives a share of null to a Brain with no package", async () => {
+  it("gives a spend and a share of null to a Brain with no package", async () => {
     const b = await brain();
     const reply = packageReply.parse((await h.call(`/api/brains/${b.slug}/package`)).json);
-    expect(reply.spent_usd).toBe(0);
+    expect(reply.spent_usd).toBeNull();
     expect(reply.share).toBeNull();
   });
 
@@ -166,5 +172,14 @@ describe("line 16: the delete date and who asked", () => {
       .brains.find((x) => x.slug === b.slug);
     expect(line?.delete_after).toBe(day);
     expect(line?.delete_asked?.by.id).toBe(founderId);
+    // As a customer sees it (Onlar, the same bytes): the day stays, who of us asked is left out.
+    for (const view of ["owner", "member"]) {
+      const r = await h.call(`/api/brains/${b.slug}`, { headers: { "x-hq-view": view } });
+      expect(r.status).toBe(200);
+      const theirs = (r.json as { brain: Record<string, unknown> }).brain;
+      expect(theirs.delete_after).toBe(day);
+      expect("delete_asked" in theirs).toBe(false);
+      expect(JSON.stringify(r.json)).not.toContain("Örnek Kurucu");
+    }
   });
 });
