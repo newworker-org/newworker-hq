@@ -181,7 +181,10 @@ describe("a cap reached, raised, the job goes on (A1.1)", () => {
       .array()
       .parse((list.json as { items: unknown[] }).items)
       .find((l) => l.id === item);
-    expect(line?.cap).toEqual({ cap: "run", raisable: true, waiting: 1 });
+    expect(line?.cap).toMatchObject({ cap: "run", raisable: true, waiting: 1 });
+    // Contract list 7, line 5: a founder also sees the cap and the spend in dollars, as the wrapper wrote them.
+    expect(typeof line?.cap?.cap_usd).toBe("number");
+    expect(typeof line?.cap?.spent_usd).toBe("number");
     // Never taken while it waits.
     expect(await data.takeTask({ workers: [w], leaseSeconds: 60, only: id })).toBeNull();
 
