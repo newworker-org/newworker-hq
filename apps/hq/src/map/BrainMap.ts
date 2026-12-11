@@ -774,7 +774,7 @@ export function createBrainMap(
           ? project(at(C.dot))
           : null;
       if (o) {
-        C.el.setAttribute("x", String(Math.round(o.x + sizeOf(C.dot) / 2 + 4)));
+        C.el.setAttribute("x", String(Math.round(o.x + sizeOf(C.dot) / 2 + 8)));
         C.el.setAttribute("y", String(Math.round(o.y + 4)));
       }
       C.el.setAttribute("visibility", o ? "visible" : "hidden");
