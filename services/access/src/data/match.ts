@@ -626,3 +626,67 @@ export async function undoMergeOfItem(
     return { ok: { match_id: card.match_id } };
   });
 }
+
+export type MergeOfItem = {
+  match_id: string;
+  state: "suggested" | "merged" | "refused";
+  a: { id: string; name: string; source: string | null };
+  b: { id: string; name: string; source: string | null };
+  undoable: boolean;
+};
+
+/**
+ * GET merges/:item_id (T8-5c): the two things an "Aynı mı?" card named, as its Geçmiş line shows them, and whether
+ * Geri al (undoMergeOfItem) would take the merge back now. Null: no such Brain, or no match card there.
+ */
+export async function mergeOfItem(
+  tx: Tx,
+  slug: string,
+  itemId: string,
+): Promise<MergeOfItem | null> {
+  const brain = (
+    await tx.query<{ id: string; life: BrainLife }>(
+      "select id::text, life from brain where slug = $1",
+      [slug],
+    )
+  )[0];
+  if (!brain) return null;
+  return inBrain(tx, brain.id, async () => {
+    const rows = await tx.query<{
+      match_id: string;
+      state: MergeOfItem["state"];
+      a_id: string;
+      a_name: string;
+      a_src: string | null;
+      b_id: string;
+      b_name: string;
+      b_src: string | null;
+      approved: boolean;
+      together: boolean;
+    }>(
+      `select m.id::text as match_id, m.state, ta.id::text as a_id, ta.name as a_name, tb.id::text as b_id,
+              tb.name as b_name,
+              (select r.title from claim c join record r on r.id = c.record_id and r.brain_id = $1
+                where c.brain_id = $1 and c.about_id = ta.id order by c.created_at, c.id limit 1) as a_src,
+              (select r.title from claim c join record r on r.id = c.record_id and r.brain_id = $1
+                where c.brain_id = $1 and c.about_id = tb.id order by c.created_at, c.id limit 1) as b_src,
+              (q.state = 'done' and q.decision = 'approve') as approved,
+              (ta.merged_into = tb.id or tb.merged_into = ta.id) as together
+         from queue_item q
+         join thing_match m on m.brain_id = q.brain_id and m.id::text = q.payload->>'match_id'
+         join thing ta on ta.brain_id = m.brain_id and ta.id = m.a_id
+         join thing tb on tb.brain_id = m.brain_id and tb.id = m.b_id
+        where q.brain_id = $1 and q.id = $2 and q.kind = 'match'`,
+      [brain.id, itemId],
+    );
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      match_id: r.match_id,
+      state: r.state,
+      a: { id: r.a_id, name: r.a_name, source: r.a_src },
+      b: { id: r.b_id, name: r.b_name, source: r.b_src },
+      undoable: r.approved && r.state === "merged" && r.together && !isClosedLife(brain.life),
+    };
+  });
+}

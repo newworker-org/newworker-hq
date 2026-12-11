@@ -468,17 +468,37 @@ describe("Geçmiş", () => {
           ...over,
         });
       const undoMerge = `POST /api/brains/${SLUG}/merges/${ITEM}/undo`;
+      const mergeUrl = `GET /api/brains/${SLUG}/merges/${ITEM}`;
+      const mergeReply = (undoable = true) => ({
+        match_id: "00000000-0000-0000-0000-0000000000e3",
+        state: "merged",
+        a: {
+          id: "00000000-0000-0000-0000-0000000000e5",
+          name: "Örnek Lojistik A.Ş.",
+          source: null,
+        },
+        b: {
+          id: "00000000-0000-0000-0000-0000000000e6",
+          name: "Örnek Lojistik",
+          source: "Örnek.pdf",
+        },
+        undoable,
+      });
 
       it("Geri al takes the merge back once, says so, and asks the history again", async () => {
         const { count: asked } = open(`${OWN}/live`, {
           ...signedIn,
           [HISTORY]: [200, page([merged()])],
+          [mergeUrl]: [200, mergeReply()],
           [undoMerge]: [200, { undone: true, match_id: "00000000-0000-0000-0000-0000000000e3" }],
         });
         await waitFor(() => expect(lines()).toHaveLength(1));
         // The line says what the answer did.
         expect(lines()[0]?.textContent).toContain("Aynı sayıldı, birleştirildi");
         await opened(lines()[0] as HTMLElement);
+        // The two things the card named, each a press to its sheet.
+        expect(await screen.findByRole("button", { name: "Örnek Lojistik A.Ş." })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Örnek Lojistik" })).toBeTruthy();
         const before = asked(HISTORY);
         const press = await screen.findByRole("button", { name: "Geri al" });
         fireEvent.click(press);
@@ -493,6 +513,7 @@ describe("Geçmiş", () => {
         open(`${OWN}/live`, {
           ...signedIn,
           [HISTORY]: [200, page([merged()])],
+          [mergeUrl]: [200, mergeReply()],
           [undoMerge]: [409, { error: "not_undoable" }],
         });
         await waitFor(() => expect(lines()).toHaveLength(1));
@@ -507,6 +528,17 @@ describe("Geçmiş", () => {
         act: "merge",
         source: "queue_item",
         source_id: ITEM,
+      });
+      it("no Geri al when the server says the merge can no longer be taken back; the names still show", async () => {
+        open(`${OWN}/live`, {
+          ...signedIn,
+          [HISTORY]: [200, page([merged()])],
+          [mergeUrl]: [200, mergeReply(false)],
+        });
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        await opened(lines()[0] as HTMLElement);
+        expect(await screen.findByRole("button", { name: "Örnek Lojistik A.Ş." })).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
       });
       it.each([
         ["Farklı", [merged({ act: "dismiss" })], "founder"],

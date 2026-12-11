@@ -2422,6 +2422,18 @@ export const historyStepsReply = z.object({ steps: z.array(historyEntry) });
  */
 export const mergeUndoReply = z.object({ undone: z.literal(true), match_id: id });
 export type MergeUndoReply = z.infer<typeof mergeUndoReply>;
+/**
+ * GET /api/brains/:slug/merges/:item_id (T8-5c): the two things an "Aynı mı?" card named, for its Geçmiş line: a stayed,
+ * b went in (or was offered to), each with the title of its first source. undoable: Geri al would take the merge back now.
+ */
+export const mergeRead = z.object({
+  match_id: id,
+  state: z.enum(["suggested", "merged", "refused"]),
+  a: z.object({ id, name: z.string(), source: z.string().nullable() }),
+  b: z.object({ id, name: z.string(), source: z.string().nullable() }),
+  undoable: z.boolean(),
+});
+export type MergeRead = z.infer<typeof mergeRead>;
 
 // ---------- the link step's reply (0055; page 8 part 4; docs/contracts/worker.md, "The link step") ----------
 

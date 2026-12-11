@@ -2,7 +2,7 @@
 // "Aynı" on an "Aynı mı?" card merged two things; this takes it back, refuses the pair, and writes the Geçmiş line.
 // Against a real database, as hq_access. Örnek data only.
 
-import { mergeUndoReply } from "@hq/contracts";
+import { mergeRead, mergeUndoReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, unique } from "./support.js";
@@ -75,6 +75,16 @@ describe("Geri al on a merge (T8-5c)", () => {
     expect(yes).not.toHaveProperty("refused");
     expect(await mergedInto(c.into)).toBe(c.keep);
 
+    // What the Geçmiş line opens: the two names, and Geri al offered.
+    const read = async () =>
+      mergeRead.parse((await h.call(`/api/brains/${c.slug}/merges/${c.item}`)).json);
+    expect(await read()).toMatchObject({
+      state: "merged",
+      a: { id: c.keep, name: "Örnek Kervan", source: null },
+      b: { id: c.into, name: "ÖRNEK KERVAN" },
+      undoable: true,
+    });
+
     const r = await undo(h, c.slug, c.item);
     expect(r.status).toBe(200);
     const body = mergeUndoReply.parse(r.json);
@@ -95,6 +105,7 @@ describe("Geri al on a merge (T8-5c)", () => {
       ["undo", "merge"],
     ]);
     expect(lines[1]?.person_id).toBe(person);
+    expect(await read()).toMatchObject({ state: "refused", undoable: false });
     // Once only; and the refused pair never gets a card again.
     expect((await undo(h, c.slug, c.item)).json).toEqual({ error: "not_undoable" });
     expect((await h.data.suggestFromList(c.brain, [{ keep: c.keep, into: c.into }], 20)).made).toBe(
@@ -124,6 +135,11 @@ describe("Geri al on a merge (T8-5c)", () => {
     await owner("update thing set merged_into = $2 where id = $1", [later.into, later.keep]);
 
     expect((await undo(guest, later.slug, later.item)).status).toBe(403);
+    expect((await guest.call(`/api/brains/${later.slug}/merges/${later.item}`)).status).toBe(403);
+    expect(
+      (await h.call(`/api/brains/${later.slug}/merges/00000000-0000-4000-8000-000000000000`))
+        .status,
+    ).toBe(404);
     expect((await undo(h, later.slug, later.item, { "x-hq-view": "owner" })).status).toBe(403);
     expect((await undo(h, later.slug, "00000000-0000-4000-8000-000000000000")).status).toBe(404);
     expect((await undo(h, "ornek-yok-boyle-beyin", later.item)).status).toBe(404);

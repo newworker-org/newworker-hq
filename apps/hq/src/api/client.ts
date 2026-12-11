@@ -56,6 +56,7 @@ import {
   type markBody,
   markReply,
   meReply,
+  mergeRead,
   mergeUndoReply,
   monthReply,
   type moveBody,
@@ -695,6 +696,11 @@ export const api = {
     return ask(changeDismissReply, `/brains/${slug}/changes/${anId(id)}/dismiss`, {
       method: "POST",
     });
+  },
+  /** The two things an "Aynı mı?" card named, for its Geçmiş line (T8-5c); id is the card. */
+  merge: async (slug: string, itemId: string) => {
+    brainSlug(slug);
+    return ask(mergeRead, `/brains/${slug}/merges/${anId(itemId)}`);
   },
   /** Geri al on a merge made with "Aynı" on an "Aynı mı?" card (T8-5c); id is the card. */
   undoMerge: async (slug: string, itemId: string) => {
