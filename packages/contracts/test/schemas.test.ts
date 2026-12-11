@@ -23,6 +23,7 @@ import {
   examQuestion,
   FILE_CHANGE_KINDS,
   isNormalKey,
+  linkerReply,
   MAX_FILE_BYTES,
   MAX_UPLOAD_BYTES,
   PAGE_RANGE_PAGES,
@@ -37,6 +38,7 @@ import {
   ROUTING_JOBS,
   RUN_STEP_VERBS,
   recordProblems,
+  relationKindProblems,
   SEEN_MAX_HASHES,
   SORT_REASONS,
   TALLY_ROWS_MAX,
@@ -48,8 +50,6 @@ import {
   UPLOAD_ABORT_DAYS,
   UPLOAD_PART_BYTES,
   UPLOAD_PARTS_AT_ONCE,
-  linkerReply,
-  relationKindProblems,
 } from "../src/index.js";
 
 const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
