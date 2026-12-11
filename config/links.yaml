@@ -1,0 +1,12 @@
+# The link step ("Bağlayıcı", workers/linker.yaml; page 8 of the plan, task T8-3). After the Reader has read a source,
+# the link step reads it again in pieces and writes the links the text states between two named things.
+# It runs only for the Brains named here, by slug; every other Brain has it off. On for our own Brain only
+# (the owner's card, 11 Dec 2026: accept, our Brain only). T8-6 switches it on for others.
+brains: [newworker]
+# A piece: the Reader's own passages, each under its heading line, up to about this many words (T8-1 measured 400).
+words: 400
+# Pieces asked at once.
+at_once: 4
+# The thinking effort of each call. T8-1 met the link gate at "low"; without it the model writes about three times
+# the tokens (reports/T8-3-link-cost.md: 1.42 USD per 100 pages against 0.70).
+effort: low
