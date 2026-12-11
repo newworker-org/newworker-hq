@@ -25,6 +25,7 @@ import { type ReviewConfig, readReviewConfig } from "./review-config.js";
 import type { Handler } from "./run.js";
 import { sorterHandler } from "./sorter.js";
 import { readSorterConfig, type SorterConfig } from "./sorter-config.js";
+import { readThingsConfig, type ThingsConfig } from "./things-config.js";
 
 export const HANDLERS: Record<string, Handler> = { reader, checker, answerer, debriefer };
 
@@ -40,10 +41,11 @@ export function createHandlers(
   review: ReviewConfig = readReviewConfig(),
   close: CloseConfig = readCloseConfig(),
   links: LinksConfig = readLinksConfig(),
+  things: ThingsConfig = readThingsConfig(),
 ): Record<string, Handler> {
   return {
     ...HANDLERS,
-    matcher: matcherHandler(data, shared),
+    matcher: matcherHandler(data, shared, things.subgroupAt),
     sorter: sorterHandler(data, sorter),
     "research-plan": researchPlan(research, close),
     grader: graderHandler(data, grader, release),

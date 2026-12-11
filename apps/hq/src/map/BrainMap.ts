@@ -447,10 +447,10 @@ export function createBrainMap(
       });
     });
     // Every listed thing has a label, shown only while its area is chosen or it is selected
-    // (thingLabelShown): then Gruplar's open list names the same things.
+    // (thingLabelShown): then Gruplar's open list names the same things. An area's rest ball has one too ("+2 aday",
+    // T8-4), named after the area's own things, as Gruplar's last line "ve 2 aday daha" is.
     [...P.things]
-      .filter((t) => t.rest === 0)
-      .sort((a, b) => b.claims - a.claims)
+      .sort((a, b) => Number(a.rest > 0) - Number(b.rest > 0) || b.claims - a.claims)
       .forEach((t) => {
         const el = document.createElementNS(SVGNS, "text");
         el.setAttribute("class", "fill-grey-6 text-num");

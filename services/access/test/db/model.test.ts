@@ -1190,6 +1190,180 @@ describe("the Brain's month: its package, Ask's reserve and the lifts (S3-12)", 
   });
 });
 
+describe("caps in order: the Brain's limits wait, the house month stops (S2.1)", () => {
+  async function packaged(monthUsd: string, reserveUsd: string, perTeamUsd: string | null = null) {
+    const brain = await newBrain();
+    await asOwner(
+      `insert into package (brain_id, month_usd, ask_reserve_usd, per_team_usd, storage_bytes, starts_on)
+       values ($1, $2, $3, $4, 1000000000, '2026-01-01')`,
+      [brain, monthUsd, reserveUsd, perTeamUsd],
+      true,
+    );
+    return brain;
+  }
+  function inBrain(brain: string, worker: string, taskId: string): Ask {
+    return ask(taskId, { task: { id: taskId, brainId: brain, worker } });
+  }
+  function zoned(teamFirsts?: Record<string, string>) {
+    return createModel({
+      data: h.data,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+      monthZone: "Europe/Istanbul",
+      ...(teamFirsts ? { teamFirsts } : {}),
+    });
+  }
+  async function waitOf(taskId: string) {
+    const rows = await asOwner<{
+      state: string;
+      wait_reason: string | null;
+      wait_item: string | null;
+    }>("select state, wait_reason, wait_item::text from task where id = $1", [taskId]);
+    return rows[0];
+  }
+  /** Takes a Brain out of the house reserves for the tests after this one. */
+  async function retire(brain: string) {
+    await asOwner("update brain set life = 'archived' where id = $1", [brain]);
+  }
+
+  it("two calls at 99% of a Brain's month: one passes, one waits for a person; Ask still answers", async () => {
+    // Other work has 0.000444 - 0.0002 = 0.000244: room for one worst case of 0.000122 after the first call's
+    // 0.000120 (49%), not two; the second leaves it at 99%.
+    const brain = await packaged("0.000444", "0.0002");
+    fake.count = 10;
+    fake.usage = { input_tokens: 60, output_tokens: 0 }; // $0.00012
+    const first = await newTask({ brainId: brain });
+    expect((await zoned().ask(inBrain(brain, "ornek-reader", first))).ok).toBe(true);
+    fake.usage = { input_tokens: 61, output_tokens: 0 }; // $0.000122, the worst case exactly
+    fake.waitsMs = 300;
+    const tasks = [await newTask({ brainId: brain }), await newTask({ brainId: brain })];
+    const answers = await Promise.all(
+      tasks.map((t) => zoned().ask(inBrain(brain, "ornek-reader", t))),
+    );
+    fake.waitsMs = 0;
+    expect(answers.filter((a) => a.ok)).toHaveLength(1);
+    const refused = answers.findIndex((a) => !a.ok);
+    expect(answers[refused]).toMatchObject({ ok: false, why: "cap", cap: "brain_month" });
+    expect(await waitOf(tasks[refused] ?? "")).toMatchObject({
+      state: "person",
+      wait_reason: "cap",
+    });
+
+    // Ask may spend the reserve the rest stopped short of.
+    fake.usage = { input_tokens: 1, output_tokens: 0 };
+    const askTask = await newTask({ brainId: brain, worker: ASK_WORKER });
+    const asked = await zoned().ask(inBrain(brain, ASK_WORKER, askTask));
+    expect(asked.ok ? "ok" : asked.reason).toBe("ok");
+    await retire(brain);
+  });
+
+  it("every task stopped at a Brain's month waits on one card; the Answerer never waits", async () => {
+    const brain = await packaged("0.0001", "0");
+    fake.count = 10;
+    const a = await newTask({ brainId: brain });
+    const b = await newTask({ brainId: brain });
+    expect(await zoned().ask(inBrain(brain, "ornek-reader", a))).toMatchObject({
+      cap: "brain_month",
+    });
+    expect(await zoned().ask(inBrain(brain, "ornek-reader", b))).toMatchObject({
+      cap: "brain_month",
+    });
+    const [wa, wb] = [await waitOf(a), await waitOf(b)];
+    expect(wa).toMatchObject({ state: "person", wait_reason: "cap" });
+    expect(wb?.wait_item).toBe(wa?.wait_item);
+    const asker = await newTask({ brainId: brain, worker: ASK_WORKER });
+    expect(await zoned().ask(inBrain(brain, ASK_WORKER, asker))).toMatchObject({
+      cap: "ask_reserve",
+    });
+    expect((await waitOf(asker))?.state).toBe("stopped");
+    await retire(brain);
+  });
+
+  it("a team's month in its Brain: every job of the team counts, the job waits, other teams go on", async () => {
+    const brain = await packaged("1", "0", "0.0003");
+    fake.count = 10;
+    fake.usage = { input_tokens: 150, output_tokens: 0 }; // $0.0003
+    const teams = { "ornek-reader": "ornek-takim" };
+    const one = await newTask({ brainId: brain });
+    expect((await zoned(teams).ask(inBrain(brain, "ornek-reader", one))).ok).toBe(true);
+    const two = await newTask({ brainId: brain });
+    const waits = await zoned(teams).ask(inBrain(brain, "ornek-reader", two));
+    expect(waits).toMatchObject({ ok: false, why: "cap", cap: "team" });
+    expect((await queueOf(two))[0]?.payload).toMatchObject({ cap: "team", team: "ornek-takim" });
+    expect(await waitOf(two)).toMatchObject({ state: "person", wait_reason: "cap" });
+    // A third job of the team waits on the same card.
+    const three = await newTask({ brainId: brain });
+    expect(await zoned(teams).ask(inBrain(brain, "ornek-reader", three))).toMatchObject({
+      cap: "team",
+    });
+    expect((await waitOf(three))?.wait_item).toBe((await waitOf(two))?.wait_item);
+    // A job of no team, in the same Brain, is not held by the team's month.
+    const other = await newTask({ brainId: brain, worker: "ornek-other" });
+    const went = await zoned(teams).ask(inBrain(brain, "ornek-other", other));
+    expect(went.ok ? "ok" : went.reason).toBe("ok");
+    await retire(brain);
+  });
+
+  it("one Brain's Ask never spends another Brain's reserve of the house month", async () => {
+    const a = await packaged("1", "0.0001");
+    const b = await packaged("1", "0.0004");
+    const window = monthWindow(h.clock.now());
+    const spent = await asOwner<{ usd: string }>(
+      `select (select coalesce(sum(cost_usd), 0) from run_step where at >= $1 and at < $2)
+            + (select coalesce(sum(cost_usd), 0) from spend_kept where at >= $1 and at < $2)
+            + (select coalesce(sum(held_usd), 0) from task) as usd`,
+      [window.from, window.to],
+    );
+    // 0.0005 left in the house month: 0.0004 of it is B's Ask reserve, so A's Ask has 0.0001, less than one call.
+    await monthCap(String(Number(spent[0]?.usd ?? 0) + 0.0005));
+    try {
+      fake.count = 10;
+      fake.usage = { input_tokens: 61, output_tokens: 0 };
+      const askA = await newTask({ brainId: a, worker: ASK_WORKER });
+      const refused = await zoned().ask(inBrain(a, ASK_WORKER, askA));
+      expect(refused).toMatchObject({ ok: false, why: "cap", cap: "month" });
+      expect(refused.ok ? "" : refused.reason).toMatch(/less the other Brains' Ask reserves/);
+      const askB = await newTask({ brainId: b, worker: ASK_WORKER });
+      const asked = await zoned().ask(inBrain(b, ASK_WORKER, askB));
+      expect(asked.ok ? "ok" : asked.reason).toBe("ok");
+    } finally {
+      await monthCap("1000");
+      await retire(a);
+      await retire(b);
+    }
+  });
+
+  it("the house month: other work stops short of every Brain's Ask reserve and does not wait; Ask goes on", async () => {
+    const brain = await packaged("1", "0.0004");
+    const window = monthWindow(h.clock.now());
+    const spent = await asOwner<{ usd: string }>(
+      `select (select coalesce(sum(cost_usd), 0) from run_step where at >= $1 and at < $2)
+            + (select coalesce(sum(cost_usd), 0) from spend_kept where at >= $1 and at < $2)
+            + (select coalesce(sum(held_usd), 0) from task) as usd`,
+      [window.from, window.to],
+    );
+    // The house month leaves 0.0005 to spend; 0.0004 of it is this Brain's Ask reserve.
+    await monthCap(String(Number(spent[0]?.usd ?? 0) + 0.0005));
+    try {
+      fake.count = 10;
+      fake.usage = { input_tokens: 61, output_tokens: 0 };
+      const work = await newTask({ brainId: brain });
+      const stopped = await zoned().ask(inBrain(brain, "ornek-reader", work));
+      expect(stopped).toMatchObject({ ok: false, why: "cap", cap: "month" });
+      expect(stopped.ok ? "" : stopped.reason).toMatch(/less every Brain's Ask reserve/);
+      expect((await waitOf(work))?.state).toBe("stopped");
+      const asker = await newTask({ brainId: brain, worker: ASK_WORKER });
+      const asked = await zoned().ask(inBrain(brain, ASK_WORKER, asker));
+      expect(asked.ok ? "ok" : asked.reason).toBe("ok");
+    } finally {
+      await monthCap("1000");
+      await retire(brain);
+    }
+  });
+});
+
 describe("the Brain of a step is its task's", () => {
   it("a call that names another Brain than its task's: a fault, nothing written, no call", async () => {
     const taskId = await newTask();

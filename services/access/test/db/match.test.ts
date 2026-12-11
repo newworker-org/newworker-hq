@@ -115,7 +115,7 @@ describe("the Matcher (E4)", () => {
     );
   }
 
-  async function run(brain: string, dryRun = false) {
+  async function run(brain: string, dryRun = false, subgroupAt?: (slug: string) => number) {
     const task = (
       await asOwner<{ id: string }>(
         `insert into task (brain_id, worker, kind, trigger, budget_usd, dry_run, state)
@@ -129,7 +129,7 @@ describe("the Matcher (E4)", () => {
         provider: new FakeModel(),
         clock,
         log: () => {},
-        handlers: { matcher: matcherHandler(data, SHARED) },
+        handlers: { matcher: matcherHandler(data, SHARED, subgroupAt) },
         settleMs: 100,
       },
       task,
@@ -573,5 +573,39 @@ describe("the Matcher (E4)", () => {
     expect((await run(b)).why).toBe("Merged 0, suggested 0, kept apart 0.");
     expect(await snapshot()).toEqual(before);
     expect(before.t.filter((t) => t.merged_into === null)).toHaveLength(1);
+  });
+
+  it('with the line at two signs (config/things.yaml): no "Aynı mı?" between two candidates, one once a side has two signs', async () => {
+    const b = await newBrain();
+    const twoSigns = () => 2;
+    const a1 = await thing(b, "Örnek Oğuz Denizci", "role");
+    const a2 = await thing(b, "Örnek Oğuz Denizci", "role");
+    await fact(b, a1, null);
+    await fact(b, a2, null);
+    expect((await run(b, false, twoSigns)).why).toBe("Merged 0, suggested 0, kept apart 0.");
+    expect(await matches(b)).toEqual([]);
+    await fact(b, a2, null);
+    expect((await run(b, false, twoSigns)).why).toBe("Merged 0, suggested 1, kept apart 0.");
+    expect(await matches(b)).toMatchObject([{ state: "suggested" }]);
+  });
+
+  it("counts a merged group's signs as the Map does: a link between two of its things is one sign, not two (T8-5)", async () => {
+    const b = await newBrain();
+    const threeSigns = () => 3;
+    const kept = await thing(b, "Örnek Oğuz Denizci", "role");
+    const went = await thing(b, "Örnek Oğuz Denizci Bey", "role");
+    const other = await thing(b, "Örnek Oğuz Denizci", "role");
+    await fact(b, kept, null);
+    await fact(b, other, null);
+    await asOwner(
+      `insert into claim (brain_id, kind, about_id, to_id, relation, section_code, short, body, origin, state)
+       values ($1, 'relation', $2, $3, 'part_of', 'P', 'Örnek kısa', 'Örnek cümle.', 'hand', 'live')`,
+      [b, kept, went],
+      true,
+    );
+    await asOwner("update thing set merged_into = $2 where id = $1", [went, kept], true);
+    // kept: its fact and the one link inside its group = 2 signs, under 3; other has 1. No subgroup, no card.
+    expect((await run(b, false, threeSigns)).why).toBe("Merged 0, suggested 0, kept apart 0.");
+    expect(await matches(b)).toEqual([]);
   });
 });

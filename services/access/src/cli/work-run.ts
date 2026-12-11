@@ -41,6 +41,7 @@ import { type KeepCall, keepWhileBusy } from "../work/keep.js";
 import { poolSizeFor, readSlots, runPool, slotsDoNotFit, slotsTight } from "../work/pool.js";
 import type { Handler } from "../work/run.js";
 import { meaningFromEnv, readSearchConfig } from "../work/search-config.js";
+import { readTeamFirsts } from "../work/team-firsts.js";
 import { readLoopTeams } from "../work/teams-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
@@ -169,7 +170,14 @@ export async function workRun(
           `batch_brains names ${slugs.length} Brain(s); ${brains.length} were found. The others do not batch.`,
         );
       }
-      lane = createBatchLane({ data, door, clock: nodeClock, log: say, brains });
+      lane = createBatchLane({
+        data,
+        door,
+        clock: nodeClock,
+        log: say,
+        brains,
+        monthZone: readMonthZone(),
+      });
       lane.start();
       if (lane.sends) {
         say(
@@ -191,6 +199,8 @@ export async function workRun(
       ...(lane !== null ? { batchLane: lane } : {}),
       tapNextTurn: readAskConfig().tapNextTurn,
       monthZone: readMonthZone(),
+      // S2.1: a team's month counts against the package's per-team allowance.
+      teamFirsts: readTeamFirsts(),
       // A card that lists search_web gets the searcher: config/web-search.yaml, HQ_SERPER_KEY, STORAGE_DIR.
       web: {
         config: readWebSearchConfig(),

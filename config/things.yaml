@@ -1,0 +1,9 @@
+# When a named thing gets its own ball on the Map (page 8 of the plan, part 3; task T8-4).
+# A "sign" is one live fact about the thing or one live link to or from it. A thing with this many signs or more is a
+# subgroup: it gets a ball, the Matcher may ask "Aynı mı?" about it, and links to it are drawn. A thing with fewer is a
+# candidate: it is kept, its facts count in its area's "+N" ball, and it gets a ball the day a second sign comes.
+# A thing with a hard key (a tax, registry or contract number, a work e-mail) or made by a person is a subgroup at once.
+# Worked out when the Map is read, never stored: changing a number here moves nothing and costs nothing.
+subgroup_at: 2
+# Another line for one Brain, by slug. Example: `ornek-gida: 3`.
+brains: {}

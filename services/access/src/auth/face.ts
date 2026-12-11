@@ -108,7 +108,10 @@ const plain: Scrub = (body, h) => clean(body, h) as Obj;
 /** GET /me: their person; never our own Brain. */
 const me: Scrub = (body) => ({ ...body, own_brain: null });
 
-/** A Brain's card without a phase, the gate's next step, Bekleyen, our health word or our level-3 switch. */
+/**
+ * A Brain's card without a phase, the gate's next step, Bekleyen, our health word, our level-3 switch or who of us
+ * asked for its erase.
+ */
 function card(brain: Json): Json {
   if (!isObj(brain)) return brain;
   const {
@@ -116,6 +119,8 @@ function card(brain: Json): Json {
     health: _health,
     waiting: _waiting,
     hold_level3: _hold,
+    // Contract list 7, line 16: the founder of ours who asked for the erase.
+    delete_asked: _asked,
     ...rest
   } = brain;
   return { ...rest, phase: null };
@@ -238,6 +243,10 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
   { path: /^\/brains\/([^/]+)\/rules$/, scrub: plain },
   // C1.3: our looks into their Brain, for their owner (Sahip) only.
   { path: /^\/brains\/([^/]+)\/looks$/, scrub: plain, only: "owner" },
+  // Geçmiş (G.2): only the kinds a customer may see (routes/history.ts, CUSTOMER_KINDS), no CSV; a line about a
+  // fact of an area only we see drops out (its detail names the fact).
+  { path: /^\/brains\/([^/]+)\/history$/, scrub: plain },
+  { path: /^\/brains\/([^/]+)\/history\/jobs\/([^/]+)$/, scrub: plain },
 ];
 
 const isMemberRole = (v: string): v is MemberRole =>
