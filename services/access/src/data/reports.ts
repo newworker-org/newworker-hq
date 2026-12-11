@@ -210,7 +210,12 @@ export async function reportById(
   const rows = await inBrain(tx, brainId, () =>
     tx.query<Row>(
       `select r.id::text, r.scope, r.scope_key, r.edition, r.room, r.frozen, r.written_at, r.written_by, r.body,
-              r.number, r.kind
+              case when $4::boolean
+                   then (select count(*)::int from report x
+                          where x.brain_id = r.brain_id and x.scope = 'brain' and x.kind <> 'our_view'
+                            and x.sensitivity <= $3 and x.number <= r.number)
+                   else r.number end as number,
+              r.kind
          from report r where r.brain_id = $1 and r.id = $2 and r.sensitivity <= $3
           and (not $4::boolean or (r.scope = 'brain' and r.kind <> 'our_view'))`,
       [brainId, id, view.level, theirs],
@@ -224,10 +229,13 @@ export async function reportById(
 
 /**
  * The one statement of the Raporlar list (parameters: brain, level, theirs, limit): every whole-Brain report at or
- * below the asker's level, newest first; for a customer (`theirs`) without "Bizim görüşümüz". Only the lead line of
+ * below the asker's level, newest first; for a customer (`theirs`) without "Bizim görüşümüz", numbered 1, 2, 3 over
+ * only the reports they see, so no gap tells them ours exist (reportById counts the same way). Only the lead line of
  * the body is read.
  */
-export const REPORT_LIST_SQL = `select r.id::text, r.number, r.kind, r.written_at, r.frozen,
+export const REPORT_LIST_SQL = `select r.id::text,
+              case when $3::boolean then (row_number() over (order by r.number))::int else r.number end as number,
+              r.kind, r.written_at, r.frozen,
               case when $3::boolean and exists (
                      select from claim c
                       where c.brain_id = r.brain_id

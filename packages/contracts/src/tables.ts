@@ -1562,9 +1562,9 @@ export const report = z.object({
   frozen: bool,
   written_by: text.min(1),
   written_at: timestamp,
-  /** 0064. 1, 2, 3 … per Brain (shown R-0001), given by the database; only on a whole-Brain report. */
+  /** 0062. 1, 2, 3 … per Brain (shown R-0001), given by the database; only on a whole-Brain report. */
   number: int.min(1).nullable(),
-  /** 0064. REPORT_KINDS; only on a whole-Brain report. */
+  /** 0062. REPORT_KINDS; only on a whole-Brain report. */
   kind: z.enum(REPORT_KINDS).nullable(),
 });
 

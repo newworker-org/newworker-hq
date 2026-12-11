@@ -1,4 +1,4 @@
--- 0064 (plan 4, task P.1; contract list 1 line 6 "A report ID per Brain (R-0001)" and list 3 line 11 "A kind on a
+-- 0062 (plan 4, task P.1; contract list 1 line 6 "A report ID per Brain (R-0001)" and list 3 line 11 "A kind on a
 -- report: guest edition, first report, our view"): every report of the whole Brain gets a number and a kind.
 --
 --   number   1, 2, 3 … per Brain, shown R-0001. Given by the database in the same statement as the insert, in the

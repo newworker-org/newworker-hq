@@ -4702,7 +4702,7 @@ select pg_temp.same('p673 the owner without hq.all_brains sees none of them',
   pg_temp.peek(current_user, '', 'select count(*)::text from brain_rule'), '0');
 rollback to savepoint probe_brain_rule;
 
--- ---------- 0064: a report's number and kind (plan 4, task P.1). Probes p675 to p678. ----------
+-- ---------- 0062: a report's number and kind (plan 4, task P.1). Probes p675 to p678. ----------
 savepoint probe_report_number;
 reset role;
 select set_config('hq.all_brains', 'on', true) as _;

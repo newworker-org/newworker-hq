@@ -199,7 +199,7 @@ export const ALARM_CODES = [
 /** 0017. What a report is about: the whole Brain, a group (a type) or one thing. */
 export const REPORT_SCOPES = ["brain", "group", "thing", "batch"] as const;
 /**
- * 0064. What a whole-Brain report is: the guest edition (the room edition, "Misafir sürümü"), the Brain's first
+ * 0062. What a whole-Brain report is: the guest edition (the room edition, "Misafir sürümü"), the Brain's first
  * report of its own ("İlk araştırma raporu" or "İlk okuma raporu") or every later one ("Bizim görüşümüz", never
  * shown to a customer). A report of a group, a thing or a drop has no kind.
  */

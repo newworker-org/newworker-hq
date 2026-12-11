@@ -61,7 +61,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((NOT room) OR (scope = 'brain'::text)))",
     "CHECK (((NOT room) OR COALESCE(((body -> 'people'::text) = '[]'::jsonb), false)))",
     "CHECK ((written_by <> ''::text))",
-    // 0064. mirrored by report in tables.ts: a number from 1, a number and a kind only on a whole-Brain report, and
+    // 0062. mirrored by report in tables.ts: a number from 1, a number and a kind only on a whole-Brain report, and
     // the guest edition is the room edition
     "CHECK ((number >= 1))",
     "CHECK ((((scope = 'brain'::text) = (number IS NOT NULL)) AND ((scope = 'brain'::text) = (kind IS NOT NULL))))",

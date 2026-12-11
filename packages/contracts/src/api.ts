@@ -780,9 +780,9 @@ export const reportView = z.object({
   written_at: moment,
   written_by: z.string(),
   body: reportBody,
-  /** P.1 (0064): the Brain's number of a whole-Brain report (R-0001), else null. Optional: older readers omit it. */
+  /** P.1 (0062): the Brain's number of a whole-Brain report (R-0001), else null. Optional: older readers omit it. */
   number: z.number().int().min(1).nullable().optional(),
-  /** P.1 (0064): REPORT_KINDS of a whole-Brain report, else null. */
+  /** P.1 (0062): REPORT_KINDS of a whole-Brain report, else null. */
   kind: z.enum(REPORT_KINDS).nullable().optional(),
 });
 export type ReportView = z.infer<typeof reportView>;

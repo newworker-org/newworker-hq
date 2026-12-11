@@ -54,6 +54,7 @@ const seen = {
   claim2: "",
   fromNote: "",
   guest: "",
+  guest2: "",
   first: "",
   group: "",
 };
@@ -169,6 +170,7 @@ function fills(path: string): string[] {
     seen.record,
     seen.fromNote,
     seen.guest,
+    seen.guest2,
     seen.first,
     seen.group,
     ...hiddenIds(),
@@ -329,6 +331,8 @@ beforeAll(async () => {
     [],
     2,
   );
+  // A later guest edition: after our view, so a customer's numbers would show a gap if they were ours.
+  seen.guest2 = await report(true, { ...empty, lead: line("Örnek yeni misafir özeti", []) }, [], 2);
   seen.group = await report(
     false,
     { ...empty, lead: line(`Örnek ${SECRET} grup`, []) },
@@ -453,7 +457,9 @@ describe("what they see is still there, in the contract's shapes", () => {
       const list = await asker(`/brains/${a.slug}/reports`);
       expect(list.status).toBe(200);
       const reports = reportListReply.parse(JSON.parse(list.text)).reports;
+      // Counted only over what they see: our view between them leaves no gap.
       expect(reports.map((r) => [r.number, r.kind])).toEqual([
+        [3, "guest"],
         [2, "first"],
         [1, "guest"],
       ]);
@@ -466,7 +472,15 @@ describe("what they see is still there, in the contract's shapes", () => {
       expect(first.body.notable.map((l) => l.text)).toEqual(["Örnek görünen satır"]);
       expect(first.body.lead).toEqual({ text: "—", claims: [] });
       expect(first.written_by).toBe("newworker");
-      expect(reports.map((r) => r.title)).toEqual(["", "Örnek misafir özeti"]);
+      expect(reports.map((r) => r.title)).toEqual([
+        "Örnek yeni misafir özeti",
+        "",
+        "Örnek misafir özeti",
+      ]);
+      const later = reportReply.parse(
+        JSON.parse((await asker(`/brains/${a.slug}/reports/${seen.guest2}`)).text),
+      ).report;
+      expect(later.number).toBe(3);
       expect(first.kind).toBe("first");
       for (const path of [
         `/brains/${a.slug}/reports/${ourOnly.ourView}`,
@@ -481,7 +495,12 @@ describe("what they see is still there, in the contract's shapes", () => {
     }
     // Our side sees all three, newest first, and every line.
     const ours = reportListReply.parse(JSON.parse((await us(`/brains/${a.slug}/reports`)).text));
-    expect(ours.reports.map((r) => r.kind)).toEqual(["our_view", "first", "guest"]);
+    expect(ours.reports.map((r) => [r.number, r.kind])).toEqual([
+      [4, "guest"],
+      [3, "our_view"],
+      [2, "first"],
+      [1, "guest"],
+    ]);
     const first = reportReply.parse(
       JSON.parse((await us(`/brains/${a.slug}/reports/${seen.first}`)).text),
     ).report;
