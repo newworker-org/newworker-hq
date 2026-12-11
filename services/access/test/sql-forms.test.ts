@@ -25,6 +25,8 @@ const FORBIDDEN: readonly [RegExp, string][] = [
   // At these levels a revoked share link keeps reading, and a writer can keep an old, lower level.
   [/\brepeatable\s+read\b/i, '"repeatable read"'],
   [/\bserializable\b/i, '"serializable"'],
+  // A piece of work that was made read only is never made to write again.
+  [/\bread\s+write\b/i, '"read write"'],
 ];
 
 /** The copy's statement, word for word (data/copies.ts COPY_MOMENT). */
@@ -64,6 +66,7 @@ describe("the Brain and the role are named for one transaction only", () => {
     "select set_config('hq.share_token_sha256', $1,\n  false)",
     "begin isolation level repeatable read",
     "set transaction isolation level serializable",
+    "set transaction read write",
   ])("the test sees: %s", (sql) => {
     expect(problems(sql)).not.toEqual([]);
   });

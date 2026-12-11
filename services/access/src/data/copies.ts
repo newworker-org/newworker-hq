@@ -107,7 +107,7 @@ export const NOT_FILE_KEYS = [
 ] as const;
 
 /** The first statement of the copy's reading: one moment, and nothing written (see the head of this file). */
-export const COPY_MOMENT = "set transaction isolation level repeatable read, read only";
+const COPY_MOMENT = "set transaction isolation level repeatable read, read only";
 
 /** The cover sheet's own name inside a copy's folder. */
 export const COVER = "cover.json";
