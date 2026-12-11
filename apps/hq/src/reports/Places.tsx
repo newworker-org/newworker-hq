@@ -1,15 +1,44 @@
 // The routes' components: whole Brain, a group, a thing, and our own Brain's report.
 
 import { Navigate, useParams, useSearch } from "@tanstack/react-router";
-import { brainsQuery, useAsked } from "../api/queries.js";
+import { brainsQuery, reportListQuery, useAsked } from "../api/queries.js";
+import { useView } from "../frame/View.js";
 import { NotFound } from "../places/Brain.js";
+import { Waiting } from "../sheets/parts.js";
+import { useTitle } from "../ui/bits.js";
 import { Unready } from "../ui/states.js";
+import { OneReport } from "./OneReport.js";
+import { Raporlar } from "./Raporlar.js";
 import { ReportPage } from "./ReportPage.js";
+import { WORDS } from "./words.js";
 
+/** Raporlar: every report of the Brain as cards (P.2). */
 export function BrainReport() {
   const { slug } = useParams({ from: "/brains/$slug/reports" });
   const { baski } = useSearch({ from: "/brains/$slug/reports" });
-  return <ReportPage key={slug} slug={slug} aim={{ scope: "brain" }} baski={baski} />;
+  // An old link to one edition opens that report's own page.
+  if (baski)
+    return <Navigate to="/brains/$slug/reports/$id" params={{ slug, id: baski }} replace />;
+  return <Raporlar key={slug} slug={slug} />;
+}
+
+/** One report on its own page (the window's Tam sayfa): one reading column of 720, centred. An older edition's id
+ * (from an old ?baski= link) opens here too: the service finds it, the list need not hold it. */
+export function OneReportPage() {
+  const { slug, id } = useParams({ from: "/brains/$slug/reports/$id" });
+  const [view] = useView(slug);
+  const list = useAsked(reportListQuery(slug, view));
+  const line = list.data?.reports.find((r) => r.id === id);
+  useTitle(line ? WORDS.number(line.number) : WORDS.list);
+  return (
+    <div className="mx-auto grid w-full max-w-[720px] grid-cols-1 content-start gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter">
+      {list.data === undefined ? (
+        <Waiting asked={list} />
+      ) : (
+        <OneReport key={id} slug={slug} id={id} made={list.data.made} page />
+      )}
+    </div>
+  );
 }
 
 export function GroupReport() {
@@ -36,12 +65,10 @@ export function OwnReport() {
   if (!own) {
     return asked.data ? <NotFound /> : <Unready asked={asked} />;
   }
-  return (
-    <Navigate
-      to="/brains/$slug/reports"
-      params={{ slug: own.slug }}
-      search={baski ? { baski } : {}}
-      replace
-    />
+  // An old link to one edition opens that report's own page.
+  return baski ? (
+    <Navigate to="/brains/$slug/reports/$id" params={{ slug: own.slug, id: baski }} replace />
+  ) : (
+    <Navigate to="/brains/$slug/reports" params={{ slug: own.slug }} replace />
   );
 }

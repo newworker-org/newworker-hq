@@ -198,6 +198,17 @@ export const ALARM_CODES = [
 ] as const;
 /** 0017. What a report is about: the whole Brain, a group (a type) or one thing. */
 export const REPORT_SCOPES = ["brain", "group", "thing", "batch"] as const;
+/**
+ * 0062. What a whole-Brain report is: the guest edition (the room edition, "Misafir sürümü"), the Brain's first
+ * report of its own ("İlk araştırma raporu" or "İlk okuma raporu") or every later one ("Bizim görüşümüz", never
+ * shown to a customer). A report of a group, a thing or a drop has no kind.
+ */
+export const REPORT_KINDS = ["guest", "first", "our_view"] as const;
+export type ReportKind = (typeof REPORT_KINDS)[number];
+/** P.1. The most reports `GET reports` (the list, no scope) gives: the newest ones. */
+export const REPORT_LIST_MAX = 1000;
+/** P.1. The longest a report's title is: its lead line, cut with "…" past this many characters. */
+export const REPORT_TITLE_MAX = 160;
 /** 0017. What a worker makes that is not a report. Only the deck in v1. */
 export const OUTPUT_KINDS = ["deck"] as const;
 /** 0017. A deck is a draft, approved in the Queue by a person, then sent. */
@@ -707,6 +718,24 @@ export const DANGER_ACT_ACTIONS = [
   "erased",
 ] as const;
 export type DangerActAction = (typeof DANGER_ACT_ACTIONS)[number];
+// ---------- 0064. A Brain's copy (plan 3, task U2.1) ----------
+/**
+ * Why a copy was made: by a founder's hand, before a danger act, on a Sunday (the night job), before a re-sort or a
+ * batch of more than 50.
+ */
+export const COPY_WHY = [
+  "hand",
+  "flush",
+  "rebuild",
+  "restore",
+  "erase",
+  "sunday",
+  "resort",
+  "batch",
+] as const;
+export type CopyWhy = (typeof COPY_WHY)[number];
+/** Days a copy is kept, and locked against deletion in its bucket (brain_copy.kept_until). */
+export const COPY_KEEP_DAYS = 35;
 
 // ---------- 0057. Geçmiş: one line for every act (plan 4, G.1) ----------
 /**
@@ -724,6 +753,8 @@ export const HISTORY_KINDS = [
   "danger",
   "lift",
   "night",
+  // 0063: an invitation sent, an invitation taken, a sign-in (the customer's door)
+  "access",
 ] as const;
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 /** The row a line was written from. No key points at it: the line outlives it. */
@@ -738,6 +769,9 @@ export const HISTORY_SOURCES = [
   "brain",
   "brain_section",
   "brain_rule",
+  // 0063: the customer's door
+  "invitation",
+  "session",
 ] as const;
 export type HistorySource = (typeof HISTORY_SOURCES)[number];
 /** A line's act word is at most this long; its target at most HISTORY_TARGET_MAX. */
@@ -773,6 +807,7 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "claim.date_basis": CLAIM_DATE_BASES,
   "thing.kind": THING_KINDS,
   "report.scope": REPORT_SCOPES,
+  "report.kind": REPORT_KINDS,
   "gold_case.reason": REJECT_REASONS,
   "gold_case.state": GOLD_CASE_STATES,
   "measure_result.kind": MEASURE_KINDS,
@@ -786,10 +821,12 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "alarm.code": ALARM_CODES,
   "danger_request.action": DANGER_ACTIONS,
   "danger_act.action": DANGER_ACT_ACTIONS,
+  "brain_copy.why": COPY_WHY,
   "history_line.kind": HISTORY_KINDS,
   "history_line.result": RUN_STEP_STATES,
   "history_line.source": HISTORY_SOURCES,
   "member.role": MEMBER_ROLES,
+  "invitation.role": MEMBER_ROLES,
   "change_set.kind": CHANGE_SET_KINDS,
   "change_set.state": CHANGE_SET_STATES,
   "change_set_line.action": CHANGE_LINE_ACTIONS,

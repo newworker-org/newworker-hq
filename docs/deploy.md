@@ -6,8 +6,8 @@ workflow in GitHub does the rest, and you can run it again whenever you like.
 What runs where: the HQ page and its API run as one Cloudflare Worker. The database is Neon in
 Frankfurt, reached through Cloudflare Hyperdrive: the config `hq-access` for the HQ, and
 `hq-guest` for share links only, both made by the workflow. Cloudflare Access stands in front:
-only the two listed e-mail addresses get in, with a code sent by e-mail. The one way past it is a
-share link's page, on a few paths only (step 7a). Kept files go into one R2 bucket in
+only the two listed e-mail addresses get in, with a code sent by e-mail. The two ways past it are a
+share link's page and a customer's sign-in, each on a few paths only (steps 7a and 7b). Kept files go into one R2 bucket in
 the EU. The file reader (the record service) runs in a Cloudflare container in the EU, with the
 R2 key you make in step 9. A second, small Worker, `hq-record`, keeps that container running.
 It has no address: nobody can call it, and it never calls the HQ. The worker loop, which runs
@@ -154,8 +154,8 @@ fails when it is not.
    Audience (AUD) Tag**. Keep it for step 10 as `CF_ACCESS_AUD`.
 
 The HQ checks the signed token from Access on every request, so a request that goes around
-Access is refused anyway. The one exception is the share link's few paths (step 7a), which ask
-for the link's code instead. Access keeps strangers from even seeing the page.
+Access is refused anyway. The two exceptions are the share link's few paths (step 7a), which ask
+for the link's code instead, and the customer's door (step 7b), which asks for its own sign-in. Access keeps strangers from even seeing the page.
 
 ## 7a. The share link: let a prospect in, and slow down guessing
 
@@ -210,6 +210,46 @@ as long as Cloudflare keeps them. That cannot be turned off. A token alone opens
 needs its code, and a link that is locked (after 10 wrong codes) or past its end date is worth
 nothing.
 
+## 7b. The customer's door: let a customer sign in, and slow down guessing
+
+A customer's person signs in with a six-digit code sent to their address (task C2.2), on paths of
+its own: the page `/c` (`/c/davet/<token>`, `/c/giris`, `/c/bugun`) and the calls under `/api/c/`.
+So Cloudflare Access must let exactly these paths through, as for the share link. The service
+checks the customer's own cookie on every call; our own sign-in never takes it. Do both steps once,
+by hand.
+
+**Step A. Let the customer's door past Access.**
+
+1. On the Cloudflare dashboard, open **Zero Trust**, then **Access controls**, then
+   **Applications**, then **Create new application**, then **Self-hosted and private**.
+2. Name: `HQ customer door`.
+3. Choose **Add public hostname** three times, each with subdomain `hq` and domain
+   `newworker.site`, and these three paths, one on each: `c`, `c/*` and `api/c/*`.
+4. Under **Access policies**, choose **Select existing policies** and take `Share link, everyone`
+   of step 7a (Bypass, Everyone).
+5. Choose **Create**.
+6. Add no other path. The page's built files (`assets/*`, `favicon.svg`) already pass by step 7a.
+   Everything else stays behind the application `HQ` of step 7. A founder's invitation call
+   (`/api/brains/.../invitations`) stays behind it too.
+
+**Step B. A rate limit on the door's calls.**
+
+As step 7a, step B, with rule name `Customer door calls` and **URI Path**, **starts with**,
+`/api/c/`. Same numbers: 30 requests a minute per IP, blocked 10 minutes (Free plan: 5 in 10
+seconds, blocked 10 seconds). The database already sends at most one code a minute to an
+address, and five wrong codes lock that address for 15 minutes. This rule stops one machine from
+trying many addresses, or from locking many addresses on purpose.
+
+**Check it** (2 minutes, in a private window not signed in to Cloudflare):
+
+- `https://hq.newworker.site/c/giris` shows "Giriş yapın", not Cloudflare's sign-in page.
+- `https://hq.newworker.site/api/c/session` answers `{"error":"not_signed_in"}`, as JSON.
+- `https://hq.newworker.site/` and `https://hq.newworker.site/api/me` still go to Cloudflare's
+  sign-in page, and so does `https://hq.newworker.site/cx`.
+
+For staging, do the same with subdomain `hq-staging` (name `HQ staging customer door`). Step B's
+rule already covers both copies.
+
 ## 8. File storage: the R2 bucket, in the EU
 
 Every kept file and the text read from it goes into one bucket. Its place is fixed when it is
@@ -225,6 +265,23 @@ made and cannot be changed later, so choose the EU now.
 The Worker reaches the bucket through its binding named `FILES` (`services/access/wrangler.jsonc`).
 No key is needed for that: the binding is the Worker's own way in. The workflow checks first that
 the bucket is there, and stops before it changes anything when it is not.
+
+## 8b. The bucket for a Brain's copies: `hq-copies`, in the EU, locked 35 days
+
+A copy of a Brain is made before every danger act and by a founder's hand (Ayarlar, Tehlike bölgesi, Kopyala). Copies
+live in their own bucket, never beside the kept files. Each is kept 35 days and cannot be deleted before then.
+
+1. **R2 object storage**, **Overview**, **Create bucket**. Name: `hq-copies`, exactly. **Location**: **Specify
+   jurisdiction**, **European Union (EU)**. Default storage class. **Create bucket**. The place cannot be changed later.
+2. Open `hq-copies`, **Settings**, **Bucket lock rules**, **Add rule**. Name `keep-35-days`, prefix empty (the whole
+   bucket), **Retain for a duration**, 35 days. Save.
+3. Same page, **Object lifecycle rules**, **Add rule**. Name `drop-after-36-days`, the whole bucket, delete objects 36
+   days after upload. Save. A lock wins over a lifecycle rule, so nothing goes before 35 days.
+
+No key: the Worker reaches the bucket through its binding named `COPIES`. The workflow stops before it changes
+anything when the bucket is not there. If the dashboard looks different:
+`wrangler r2 bucket create hq-copies --jurisdiction eu`, then
+`wrangler r2 bucket lock add hq-copies keep-35-days "" --retention-days 35 --jurisdiction eu`.
 
 ## 9. A key for the file reader, for this one bucket only
 
@@ -548,6 +605,19 @@ idle minutes, so since the watcher went live on 10 Dec the database has most lik
 all, at any hour (not seen on Neon's console). On Neon's Free plan the 100 compute hours of a month are used up after about 17 days of
 never sleeping, and the database then stops until the next month: be on the Launch plan.
 
+### The reports' PDFs
+
+Since task P.3 the loop also prints each finished report as a PDF ("PDF" on a report's card and
+window), with a Chromium that now ships in its image. You do nothing for it: the next deploy
+builds the larger image. What changes:
+
+- The image grows by Chromium, about 300 MB more on Cloudflare's disk (4 GB on `basic`).
+- A print takes under a second on a laptop; on `basic` (a quarter of a processor) expect a few
+  seconds, once a minute at most, and only when a new report is finished.
+- Until a report's file is kept, its "PDF" says "PDF hazırlanıyor. Birazdan yeniden deneyin."
+  A print that fails is tried again a minute later; the report itself is never touched.
+- To see it work: open Raporlar in a Brain with a finished report, wait a minute, press "PDF".
+
 ### What the worker loop costs
 
 Read from Cloudflare's pages on 2026-12-08, worked out per month. The file reader already uses
@@ -650,9 +720,12 @@ the repository is public, so the run's log is too.
 2. Pick the branch `main`. Tick "things count". Tick "status only" too, or the run also deploys.
 3. Open the run and read the step "Our Brain's things count (read only, numbers only)".
 
-The names on the merge list are read on a machine of ours, never in a public log:
-`pnpm engine:things newworker --report <file.md>` with `ACCESS_DATABASE_URL` set to the hq_access login.
-Merging is a separate step, by hand, after the owner's yes.
+To read the names and say yes or no, tick "merge cards" on a normal deploy run (not with "status
+only"). Each pair on the merge list becomes an "Aynı mı?" card in Bekleyen, behind the HQ's
+sign-in: at most 20 open at a time, biggest groups first, and never the same pair twice. Nothing is
+merged until someone says yes on a card. A merge can be undone exactly, but the HQ has no button
+for that yet, so say yes only when sure. The log shows only how many
+cards were made. Tick it again after you have answered the cards to get the next ones.
 
 ## See what the worker loop is doing
 
@@ -875,6 +948,7 @@ As step 8, with another name. The name cannot be changed later, and neither can 
 1. **R2 object storage**, **Overview**, **Create bucket**.
 2. Name: `hq-files-staging`, exactly.
 3. **Location**: **Specify jurisdiction**, then **European Union (EU)**. **Create bucket**.
+4. As step 8b, the copies' bucket: `hq-copies-staging`, in the EU, with the same lock and lifecycle rules.
 
 ## S6. A key for the staging file reader, for this bucket only
 

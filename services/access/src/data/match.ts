@@ -6,8 +6,10 @@
 // thing and undo is exact. The level of the thing it was merged into is worked out by the
 // database (migration 0007), never here.
 
+import { type BrainLife, isClosedLife } from "@hq/contracts";
 import type { MatchAction, MatchInput } from "../work/match.js";
 import type { CountInput } from "../work/things-count.js";
+import { writeHistory } from "./history.js";
 import { inBrain, type Tx } from "./tx.js";
 
 type ThingRow = {
@@ -473,5 +475,218 @@ export async function mergeByList(
       out.push({ ...p, outcome: merged ? "merged" : "gone", matchId: row.id });
     }
     return out;
+  });
+}
+
+export type ListCards = {
+  /** Cards made now. */
+  made: number;
+  /** Pairs that have a match row already (a card, a merge or a refusal): never a second card. */
+  there: number;
+  /** Pairs whose thing is no longer there, or merged since the list was made. */
+  gone: number;
+  /** Merge-list cards still open before this run. */
+  waiting: number;
+  /** Pairs left for a later run, over the limit. */
+  later: number;
+};
+
+/**
+ * T8-5: the merge list as "Aynı mı?" cards. Each pair becomes the same suggestion the Matcher makes (a suggested
+ * match row and a card in Bekleyen), by "engine:things". Nothing is merged: a person's yes on the card merges
+ * (decideMatch); undoMerge undoes it exactly. At most `limit` merge-list cards are open at a time, counted with those
+ * still open from before, and a pair that has any match row gets no card again. Pairs go in the order given.
+ */
+export async function suggestFromList(
+  tx: Tx,
+  brainId: string,
+  pairs: { keep: string; into: string }[],
+  limit: number,
+): Promise<ListCards> {
+  return inBrain(tx, brainId, async () => {
+    const open = await tx.query<{ n: string }>(
+      `select count(*)::text as n from queue_item
+        where brain_id = $1 and kind = 'match' and state = 'open' and worker = 'engine:things'`,
+      [brainId],
+    );
+    const waiting = Number(open[0]?.n ?? 0);
+    const out: ListCards = { made: 0, there: 0, gone: 0, waiting, later: 0 };
+    let room = Math.max(0, limit - waiting);
+    for (const p of pairs) {
+      const found = await tx.query<{ id: string }>(
+        `select id::text from thing_match
+          where brain_id = $1 and least(a_id, b_id) = least($2::uuid, $3::uuid)
+            and greatest(a_id, b_id) = greatest($2::uuid, $3::uuid)`,
+        [brainId, p.keep, p.into],
+      );
+      if (found[0]) {
+        out.there += 1;
+        continue;
+      }
+      if (room === 0) {
+        out.later += 1;
+        continue;
+      }
+      const kind = await tx.query<{ kind: string }>(
+        "select kind from thing where brain_id = $1 and id = $2",
+        [brainId, p.keep],
+      );
+      const made = await tx.query<{ id: string }>(
+        `insert into thing_match (brain_id, a_id, b_id, basis, state, by_worker)
+         select $1, a.id, b.id, 'suggested', 'suggested', 'engine:things'
+           from thing a, thing b
+          where a.brain_id = $1 and a.id = $2 and a.merged_into is null
+            and b.brain_id = $1 and b.id = $3 and b.merged_into is null
+         returning id::text`,
+        [brainId, p.keep, p.into],
+      );
+      const row = made[0];
+      if (!row) {
+        out.gone += 1;
+        continue;
+      }
+      await tx.query(
+        `insert into queue_item (brain_id, kind, title, payload, worker)
+         values ($1, 'match', $2, $3::jsonb, 'engine:things')`,
+        [
+          brainId,
+          QUEUE_TITLE[kind[0]?.kind ?? ""] ?? "Bu ikisi aynı şey mi?",
+          JSON.stringify({ match_id: row.id, a_id: p.keep, b_id: p.into }),
+        ],
+      );
+      out.made += 1;
+      room -= 1;
+    }
+    return out;
+  });
+}
+
+export type MergeUndo =
+  | { ok: { match_id: string } }
+  | { refused: "not_found" | "brain_archived" | "not_undoable" };
+
+/**
+ * POST merges/:item_id/undo (contract list 1, line 42; T8-5c): Geri al on a merge a person made with "Aynı" on an
+ * "Aynı mı?" card. The card names the match row; undoMerge takes the thing that went in back out and refuses the pair.
+ * Only while the two are still merged as the row says (once the thing that went in has been merged on into another thing, or the merge was undone
+ * already, it is "not_undoable"; the kept thing merged into a third one does not stop it). Geçmiş gets the "undo" line, with the card as its source, so the decision line shows it taken back.
+ */
+export async function undoMergeOfItem(
+  tx: Tx,
+  slug: string,
+  itemId: string,
+  personId: string,
+): Promise<MergeUndo> {
+  const brain = (
+    await tx.query<{ id: string; life: BrainLife }>(
+      "select id::text, life from brain where slug = $1",
+      [slug],
+    )
+  )[0];
+  if (!brain) return { refused: "not_found" };
+  return inBrain(tx, brain.id, async () => {
+    const card = (
+      await tx.query<{
+        match_id: string | null;
+        title: string;
+        state: string;
+        decision: string | null;
+      }>(
+        `select payload->>'match_id' as match_id, title, state, decision from queue_item
+          where brain_id = $1 and id = $2 and kind = 'match'`,
+        [brain.id, itemId],
+      )
+    )[0];
+    if (!card?.match_id || !/^[0-9a-f-]{36}$/.test(card.match_id)) return { refused: "not_found" };
+    if (isClosedLife(brain.life)) return { refused: "brain_archived" };
+    if (card.state !== "done" || card.decision !== "approve") return { refused: "not_undoable" };
+    // Still merged as the row says: one of the two points straight at the other.
+    const merged = await tx.query<{ id: string }>(
+      `select m.id::text from thing_match m
+         join thing a on a.brain_id = m.brain_id and a.id = m.a_id
+         join thing b on b.brain_id = m.brain_id and b.id = m.b_id
+        where m.brain_id = $1 and m.id = $2 and m.state = 'merged'
+          and (a.merged_into = b.id or b.merged_into = a.id)
+        for update of m`,
+      [brain.id, card.match_id],
+    );
+    if (!merged[0]) return { refused: "not_undoable" };
+    if (!(await undoMerge(tx, brain.id, card.match_id, personId)))
+      return { refused: "not_undoable" };
+    await writeHistory(tx, {
+      brainId: brain.id,
+      kind: "undo",
+      act: "merge",
+      personId,
+      target: card.title,
+      source: "queue_item",
+      sourceId: itemId,
+      detail: { match_id: card.match_id },
+    });
+    return { ok: { match_id: card.match_id } };
+  });
+}
+
+export type MergeOfItem = {
+  match_id: string;
+  state: "suggested" | "merged" | "refused";
+  a: { id: string; name: string; source: string | null };
+  b: { id: string; name: string; source: string | null };
+  undoable: boolean;
+};
+
+/**
+ * GET merges/:item_id (T8-5c): the two things an "Aynı mı?" card named, as its Geçmiş line shows them, and whether
+ * Geri al (undoMergeOfItem) would take the merge back now. Null: no such Brain, or no match card there.
+ */
+export async function mergeOfItem(
+  tx: Tx,
+  slug: string,
+  itemId: string,
+): Promise<MergeOfItem | null> {
+  const brain = (
+    await tx.query<{ id: string; life: BrainLife }>(
+      "select id::text, life from brain where slug = $1",
+      [slug],
+    )
+  )[0];
+  if (!brain) return null;
+  return inBrain(tx, brain.id, async () => {
+    const rows = await tx.query<{
+      match_id: string;
+      state: MergeOfItem["state"];
+      a_id: string;
+      a_name: string;
+      a_src: string | null;
+      b_id: string;
+      b_name: string;
+      b_src: string | null;
+      approved: boolean;
+      together: boolean;
+    }>(
+      `select m.id::text as match_id, m.state, ta.id::text as a_id, ta.name as a_name, tb.id::text as b_id,
+              tb.name as b_name,
+              (select r.title from claim c join record r on r.id = c.record_id and r.brain_id = $1
+                where c.brain_id = $1 and c.about_id = ta.id order by c.created_at, c.id limit 1) as a_src,
+              (select r.title from claim c join record r on r.id = c.record_id and r.brain_id = $1
+                where c.brain_id = $1 and c.about_id = tb.id order by c.created_at, c.id limit 1) as b_src,
+              (q.state = 'done' and q.decision = 'approve') as approved,
+              (ta.merged_into = tb.id or tb.merged_into = ta.id) as together
+         from queue_item q
+         join thing_match m on m.brain_id = q.brain_id and m.id::text = q.payload->>'match_id'
+         join thing ta on ta.brain_id = m.brain_id and ta.id = m.a_id
+         join thing tb on tb.brain_id = m.brain_id and tb.id = m.b_id
+        where q.brain_id = $1 and q.id = $2 and q.kind = 'match'`,
+      [brain.id, itemId],
+    );
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      match_id: r.match_id,
+      state: r.state,
+      a: { id: r.a_id, name: r.a_name, source: r.a_src },
+      b: { id: r.b_id, name: r.b_name, source: r.b_src },
+      undoable: r.approved && r.state === "merged" && r.together && !isClosedLife(brain.life),
+    };
   });
 }

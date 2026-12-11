@@ -10,12 +10,14 @@ export default defineConfig({
     // In development the page asks the access service for everything under /api.
     proxy: { "/api": "http://localhost:8787" },
   },
-  // Two pages: the HQ, and the prospect's page (share.html, served at /p/<token>).
+  // Three pages: the HQ, the prospect's page (share.html, served at /p/<token>), and the customer's door (door.html,
+  // served at /c and under it).
   build: {
     rollupOptions: {
       input: {
         index: resolve(import.meta.dirname, "index.html"),
         share: resolve(import.meta.dirname, "share.html"),
+        door: resolve(import.meta.dirname, "door.html"),
       },
     },
   },

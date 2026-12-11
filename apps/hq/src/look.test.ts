@@ -284,6 +284,7 @@ describe("the source", () => {
       .sort();
     expect(users).toEqual([
       "places/Brain.tsx",
+      "reports/Raporlar.tsx",
       "reports/ReportPage.tsx",
       "research/Rounds.tsx",
       "research/StartWindow.tsx",
@@ -405,7 +406,7 @@ describe("the source", () => {
       // Change sets (B10D): the one square on a set that needs the person or is alive (changes/ChangeCard.tsx Mark).
       "changes/ChangeCard.tsx:38",
       "frame/BrainBar.tsx:27",
-      "frame/Picker.tsx:80",
+      "frame/Picker.tsx:78",
       // The job page (A2.3): the square of a step that runs now (alive) or waits for the person (needs you).
       "places/Job.tsx:365",
       "shell/FrameRail.tsx:163",
@@ -416,9 +417,9 @@ describe("the source", () => {
       // Bekleyen (B8B): the mark of a line that waits for a person, the one square (waiting/Item.tsx NeedsMark).
       "waiting/Item.tsx:37",
       // Ekipler (A2.1): the square of a team card that is Çalışıyor (alive) or Sizi bekliyor (needs you).
-      "ui/parts/Card.tsx:390",
+      "ui/parts/Card.tsx:422",
       // Ekipler (A2.2): the number of a team's jobs that wait for the person (needs you; designs/4-agent-area.md 4c).
-      "ui/parts/Card.tsx:408",
+      "ui/parts/Card.tsx:440",
     ]);
   });
 
@@ -443,6 +444,8 @@ describe("the source", () => {
       "ask/answer/Answer.tsx",
       // Not in either lane of SW5b: the report's lead keeps the answer's 18 px until its own pass.
       "reports/ReportPage.tsx",
+      // P.2: the same lead in the report window, 18 px as on the report page.
+      "reports/OneReport.tsx",
       // The prospect's page (S4C): its summary is the answer's one size, 18 px.
       "share/SharePage.tsx",
     ];

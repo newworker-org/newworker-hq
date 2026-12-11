@@ -18,6 +18,9 @@
 #   8. only when asked: one real test model call (pnpm model:try)
 #   9. only when "things_count" is ticked: our own Brain's count of things and the size of its merge
 #      list, numbers only (scripts/deploy.ts things-count). It reads, merges nothing, prints no name
+#  9b. only when "merge_cards" is ticked, and never with status_only: our own Brain's merge list as
+#      "Aynı mı?" cards in Bekleyen (scripts/deploy.ts things-cards), at most 20 open at a time, never a
+#      card twice. Nothing is merged without a person's yes on a card
 #  10. last: the status of the worker loop and the queues, counts and times only (pnpm loop:status)
 #
 # With "status_only" ticked, only the checkout, the secret check, the install, the database
@@ -53,6 +56,10 @@ on:
         default: false
       things_count:
         description: "Also print our own Brain's things count, numbers only (read only). Tick status_only too to deploy nothing."
+        type: boolean
+        default: false
+      merge_cards:
+        description: "After the deploy: our own Brain's merge list as \"Aynı mı?\" cards in Bekleyen (at most 20 open). Nothing merges without a yes. Not with status_only."
         type: boolean
         default: false
 
@@ -129,6 +136,10 @@ jobs:
         run: |
           pnpm exec wrangler r2 bucket info hq-files --jurisdiction eu > /dev/null || {
             echo "The R2 bucket hq-files in the EU jurisdiction is not there, or the token cannot see it. Make it as docs/deploy.md step 8 says, and give the token Workers R2 Storage Edit (step 3), then run this again."
+            exit 1
+          }
+          pnpm exec wrangler r2 bucket info hq-copies --jurisdiction eu > /dev/null || {
+            echo "The R2 bucket hq-copies in the EU jurisdiction is not there, or the token cannot see it. Make it as docs/deploy.md step 8b says, then run this again."
             exit 1
           }
         env:
@@ -320,6 +331,18 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         run: pnpm exec tsx scripts/deploy.ts things-count
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+
+      # Only when asked (task T8-5), after the deploy and never in a status-only run (that run changes nothing): our
+      # own Brain's merge list as "Aynı mı?" cards in Bekleyen, behind the HQ's sign-in, biggest groups first, at most
+      # 20 open at a time, never a card twice. It merges nothing: a person's yes on a card merges the pair. The log gets numbers only (the repository is public). A report, not a gate.
+      - name: Our Brain's merge list as cards in Bekleyen
+        if: ${{ inputs.merge_cards && !inputs.status_only }}
+        continue-on-error: true
+        timeout-minutes: 3
+        run: pnpm exec tsx scripts/deploy.ts things-cards
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}

@@ -4,6 +4,9 @@
 // data built on their session (memberPool), as C2's door will. Every route the app has is walked, so a new route
 // is checked the day it is added. Örnek data only.
 
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   brainReply,
   claimSheet,
@@ -14,6 +17,8 @@ import {
   packageReply,
   recordPagesReply,
   recordSheet,
+  reportListReply,
+  reportReply,
   teamJobsReply,
   thingClaimsReply,
   thingSheet,
@@ -24,9 +29,10 @@ import { VIEW_HEADER } from "../../src/auth/face.js";
 import type { SignedIn } from "../../src/auth/sign-in.js";
 import { createData } from "../../src/data/index.js";
 import { memberPool } from "../../src/data/tx.js";
-import { nodePool } from "../../src/platform/node.js";
+import { folderStore, nodePool } from "../../src/platform/node.js";
 import { apiRoutes } from "../../src/routes/api.js";
 import type { Team } from "../../src/teams.js";
+import { printRound } from "../../src/work/print.js";
 import { devSettings } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
 
@@ -45,8 +51,18 @@ let a: Made;
 let b: Made;
 let founderId: string;
 /** Ids in Brain A: what they see, and what only we see. */
-const seen = { thing: "", claim: "", record: "", claim2: "", fromNote: "" };
-const ourOnly = { thing: "", claim: "", f: "", record: "", tie: "", note: "" };
+const seen = {
+  thing: "",
+  claim: "",
+  record: "",
+  claim2: "",
+  fromNote: "",
+  guest: "",
+  guest2: "",
+  first: "",
+  group: "",
+};
+const ourOnly = { thing: "", claim: "", f: "", record: "", tie: "", note: "", ourView: "" };
 const hiddenIds = () => [
   ourOnly.thing,
   ourOnly.claim,
@@ -54,6 +70,7 @@ const hiddenIds = () => [
   ourOnly.record,
   ourOnly.tie,
   ourOnly.note,
+  ourOnly.ourView,
 ];
 
 async function brain(name: string): Promise<Made> {
@@ -151,7 +168,17 @@ function banned(text: string): string[] {
 
 /** Each route's path with its parameters filled, once per id the test knows (an id may be any of them). */
 function fills(path: string): string[] {
-  const ids = [seen.thing, seen.claim, seen.record, seen.fromNote, ...hiddenIds()];
+  const ids = [
+    seen.thing,
+    seen.claim,
+    seen.record,
+    seen.fromNote,
+    seen.guest,
+    seen.guest2,
+    seen.first,
+    seen.group,
+    ...hiddenIds(),
+  ];
   let out = [path.replace(/^\/api/, "")];
   const named: Record<string, string> = {
     slug: a.slug,
@@ -192,7 +219,11 @@ beforeAll(async () => {
       steps: [{ id: WORKER, worker: WORKER }],
     },
   ];
-  h = harness(devSettings(founderEmail), { teams });
+  // A folder for kept files: the reports' PDFs (P.3) are kept and read back.
+  h = harness(devSettings(founderEmail), {
+    teams,
+    files: folderStore(mkdtempSync(join(tmpdir(), "hq-face-"))),
+  });
   founderId = (await addPerson(h.data, { email: founderEmail, name: "Örnek Kurucu" })).id;
   a = await brain(`Örnek Yapı ${unique("a")}`);
   b = await brain(`Örnek Başka ${unique("b")}`);
@@ -267,6 +298,59 @@ beforeAll(async () => {
      values ($1, 'relation', $2, $3, 'part_of', 'H', $4, $4, 'hand', 'us') returning id::text`,
     [a.id, seen.thing, ourOnly.thing, `Örnek ${SECRET} bağ`],
   );
+  // Raporlar (P.1): the guest edition, the first report (one line rests on our H fact, one on theirs) and
+  // "Bizim görüşümüz", in that order; and a report of a group, which only opens from inside a report.
+  const line = (text: string, claims: string[]) => ({ text, claims });
+  const report = async (
+    room: boolean,
+    body: object,
+    claims: string[],
+    edition: number,
+    scope = "brain",
+  ) =>
+    one(
+      `with r as (insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, written_by)
+                  values ($1, $4, case when $4 = 'brain' then '' else 'B' end, $6, $2, $3::jsonb, 1, 'reporter')
+                  returning id),
+            l as (insert into report_claim (report_id, brain_id, claim_id, used)
+                  select r.id, $1, x, true from r, unnest($5::uuid[]) as x)
+       select id::text from r`,
+      [a.id, room, JSON.stringify(body), scope, claims, edition],
+    );
+  const empty = { notable: [], people: [], changed: [], gaps: [], next: [] };
+  seen.guest = await report(true, { ...empty, lead: line("Örnek misafir özeti", []) }, [], 1);
+  seen.first = await report(
+    false,
+    {
+      ...empty,
+      // The lead rests on our H fact: a customer gets an empty title and a lead of "—".
+      lead: line(`Örnek ${SECRET} ilk rapor`, [seen.claim, ourOnly.claim]),
+      notable: [
+        line("Örnek görünen satır", [seen.claim]),
+        line(`Örnek ${SECRET} satır`, [ourOnly.claim]),
+      ],
+    },
+    [seen.claim, ourOnly.claim],
+    1,
+  );
+  ourOnly.ourView = await report(
+    false,
+    { ...empty, lead: line(`Örnek ${SECRET} görüş`, []) },
+    [],
+    2,
+  );
+  // A later guest edition: after our view, so a customer's numbers would show a gap if they were ours.
+  seen.guest2 = await report(true, { ...empty, lead: line("Örnek yeni misafir özeti", []) }, [], 2);
+  seen.group = await report(
+    false,
+    { ...empty, lead: line(`Örnek ${SECRET} grup`, []) },
+    [],
+    1,
+    "group",
+  );
+  // The reporter freezes each report as it writes it (data/reports.ts): every one here is a finished report.
+  await asOwner("update report set frozen = true where brain_id = $1", [a.id], true);
+
   // Money: a package with USD, and a job of their team that cost something.
   const put = await h.call(`/api/brains/${a.slug}/package`, {
     method: "PUT",
@@ -311,7 +395,8 @@ describe("every read, as Sahip, as Üye and as Onlar", () => {
         ] as const) {
           const reply = await asker(path);
           if (reply.status === 200) answered++;
-          else expect([400, 403, 404, 503], `${who} GET ${path}`).toContain(reply.status);
+          // 409: a report's PDF not printed yet (P.3), a code and nothing of the Brain.
+          else expect([400, 403, 404, 409, 503], `${who} GET ${path}`).toContain(reply.status);
           for (const what of banned(reply.text)) leaks.push(`${who} GET ${path}: ${what}`);
         }
       }
@@ -378,6 +463,118 @@ describe("what they see is still there, in the contract's shapes", () => {
     expect(meReply.parse(await get("/me")).own_brain).toBeNull();
   });
 
+  it("Raporlar: the guest edition and the first report, never Bizim görüşümüz, and no line on a fact only we see", async () => {
+    for (const asker of [uye, sahip, usAs("member")]) {
+      const list = await asker(`/brains/${a.slug}/reports`);
+      expect(list.status).toBe(200);
+      const reports = reportListReply.parse(JSON.parse(list.text)).reports;
+      // Counted only over what they see: our view between them leaves no gap.
+      expect(reports.map((r) => [r.number, r.kind])).toEqual([
+        [3, "guest"],
+        [2, "first"],
+        [1, "guest"],
+      ]);
+      expect(Object.keys(reports[0] ?? {}).sort()).toEqual(
+        ["frozen", "id", "kind", "number", "pdf", "printing", "title", "written_at"].sort(),
+      );
+      const first = reportReply.parse(
+        JSON.parse((await asker(`/brains/${a.slug}/reports/${seen.first}`)).text),
+      ).report;
+      expect(first.body.notable.map((l) => l.text)).toEqual(["Örnek görünen satır"]);
+      expect(first.body.lead).toEqual({ text: "—", claims: [] });
+      expect(first.written_by).toBe("newworker");
+      expect(reports.map((r) => r.title)).toEqual([
+        "Örnek yeni misafir özeti",
+        "",
+        "Örnek misafir özeti",
+      ]);
+      const later = reportReply.parse(
+        JSON.parse((await asker(`/brains/${a.slug}/reports/${seen.guest2}`)).text),
+      ).report;
+      expect(later.number).toBe(3);
+      expect(first.kind).toBe("first");
+      for (const path of [
+        `/brains/${a.slug}/reports/${ourOnly.ourView}`,
+        `/brains/${a.slug}/reports/${seen.group}`,
+        `/brains/${a.slug}/reports?scope=brain`,
+        `/brains/${a.slug}/reports?scope=group&key=B`,
+      ]) {
+        expect((await asker(path)).status, path).toBe(404);
+      }
+      expect((await asker(`/brains/${a.slug}/reports`, "POST")).status).toBe(403);
+      expect((await asker(`/brains/${a.slug}/groups`)).status).toBe(403);
+    }
+    // Our side sees all three, newest first, and every line.
+    const ours = reportListReply.parse(JSON.parse((await us(`/brains/${a.slug}/reports`)).text));
+    expect(ours.reports.map((r) => [r.number, r.kind])).toEqual([
+      [4, "guest"],
+      [3, "our_view"],
+      [2, "first"],
+      [1, "guest"],
+    ]);
+    const first = reportReply.parse(
+      JSON.parse((await us(`/brains/${a.slug}/reports/${seen.first}`)).text),
+    ).report;
+    expect(first.body.notable.length).toBe(2);
+  });
+
+  it("Raporlar's PDFs (P.3): not ready until printed; then theirs from what they read, ours whole, and none of ours for them", async () => {
+    const pdf = (id: string) => `/brains/${a.slug}/reports/${id}/pdf`;
+    expect((await uye(pdf(seen.first))).status).toBe(409);
+    const before = reportListReply.parse(JSON.parse((await uye(`/brains/${a.slug}/reports`)).text));
+    expect(before.reports.map((r) => [r.pdf, r.printing])).toEqual(
+      before.reports.map(() => [null, true]),
+    );
+    // The loop's round, with a printer that keeps the page's own text, so the test can read what was printed.
+    const print = async (html: string) => new TextEncoder().encode(html);
+    const log: string[] = [];
+    for (let round = 0; round < 200; round++) {
+      const n = await printRound({
+        data: ours,
+        files: h.platform.files,
+        clock: h.platform.clock,
+        log: (l) => log.push(l),
+        print,
+        everyMs: 0,
+      });
+      if (n === 0) break;
+    }
+    expect(log.filter((l) => l.includes(a.id))).toEqual([]);
+    for (const asker of [uye, sahip, usAs("member")]) {
+      const first = await asker(pdf(seen.first));
+      expect(first.status).toBe(200);
+      expect(first.text).toContain("Örnek görünen satır");
+      expect(first.text).not.toContain(SECRET);
+      expect((await asker(pdf(seen.guest2))).status).toBe(200);
+      for (const id of [ourOnly.ourView, ourOnly.ourView.toUpperCase(), seen.group]) {
+        expect((await asker(pdf(id))).status, id).toBe(404);
+      }
+      // An id in capitals is the same report.
+      expect((await asker(pdf(seen.first.toUpperCase()))).status).toBe(200);
+    }
+    const list = reportListReply.parse(JSON.parse((await uye(`/brains/${a.slug}/reports`)).text));
+    // Every side printed: the loop marked printed_at, so the list names the address and stops saying "hazırlanıyor".
+    expect(list.reports.map((r) => [r.pdf, r.printing])).toEqual(
+      list.reports.map((r) => [`/brains/${a.slug}/reports/${r.id}/pdf`, false]),
+    );
+    // Ours: the whole report, our view too.
+    expect((await us(pdf(seen.first))).text).toContain(SECRET);
+    expect((await us(pdf(ourOnly.ourView))).status).toBe(200);
+    // A kept file is never printed again: the round finds nothing left to print in this Brain.
+    const again: string[] = [];
+    await printRound({
+      data: ours,
+      files: h.platform.files,
+      clock: h.platform.clock,
+      log: (l) => again.push(l),
+      print: async () => {
+        throw new Error("printed twice");
+      },
+      everyMs: 0,
+    });
+    expect(again.filter((l) => l.includes(a.id))).toEqual([]);
+  });
+
   it("a thing or a fact only we see answers 404, as one that is not there", async () => {
     for (const path of [
       `/brains/${a.slug}/things/${ourOnly.thing}`,
@@ -423,8 +620,18 @@ describe("a customer reaches only their own Brain", () => {
   it("another Brain's reads answer 404, its lists are refused", async () => {
     expect((await uye(`/brains/${b.slug}`)).status).toBe(404);
     expect((await uye(`/brains/${b.slug}/map`)).status).toBe(404);
+    // P.3: their own report's PDF asked through another Brain's address.
+    expect((await uye(`/brains/${b.slug}/reports/${seen.first}/pdf`)).status).toBe(404);
     expect((await sahip("/brains")).status).toBe(403);
     expect((await sahip("/live")).status).toBe(403);
+  });
+
+  it("a merge's read and its Geri al are refused, even in their own Brain (T8-5c: not in FACE, so 403 before any card is looked up)", async () => {
+    const item = crypto.randomUUID();
+    for (const asker of [sahip, uye, usAs("owner"), usAs("member")]) {
+      expect((await asker(`/brains/${a.slug}/merges/${item}`)).status).toBe(403);
+      expect((await asker(`/brains/${a.slug}/merges/${item}/undo`, "POST")).status).toBe(403);
+    }
   });
 });
 

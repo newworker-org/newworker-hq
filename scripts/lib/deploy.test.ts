@@ -220,6 +220,31 @@ describe("the things count step (T8-5)", () => {
   });
 });
 
+describe("the merge cards step (T8-5)", () => {
+  it("runs only when ticked and never in a status-only run, makes cards for our own Brain, and never merges", () => {
+    const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
+    expect(workflow).toMatch(
+      /\n {6}merge_cards:\n {8}description: .*\n {8}type: boolean\n {8}default: false\n/,
+    );
+    const at = workflow.indexOf("- name: Our Brain's merge list as cards in Bekleyen");
+    expect(at).toBeGreaterThan(0);
+    // After the deploy steps, before the status.
+    expect(at).toBeGreaterThan(workflow.indexOf("- name: Deploy the Worker"));
+    expect(at).toBeLessThan(workflow.indexOf("- name: Status of the worker loop and the queues"));
+    const step = workflow.slice(at, workflow.indexOf("- name:", at + 10));
+    expect(step).toContain(`if: \${{ inputs.merge_cards && !inputs.status_only }}`);
+    expect(step).toContain("continue-on-error: true");
+    expect(step).toContain("run: pnpm exec tsx scripts/deploy.ts things-cards\n");
+    expect(step.slice(step.indexOf("run:"), step.indexOf("env:"))).not.toContain("${{");
+    expect([...step.matchAll(/secrets\.(\w+)/g)].map((m) => m[1])).toEqual([
+      "DATABASE_URL",
+      "HQ_ACCESS_DB_PASSWORD",
+    ]);
+    const script = readFileSync(join(REPO_ROOT, "scripts", "deploy.ts"), "utf8");
+    expect(script).toContain('return engineThings(asAccess(), [OUR_BRAIN, "--suggest"], say);');
+  });
+});
+
 describe("directOrigin", () => {
   it("takes Neon's direct address", () => {
     expect(directOrigin(NEON)).toEqual({

@@ -95,6 +95,7 @@ import {
   tallyRound,
   waitNotes,
 } from "./loop.js";
+import { printRound } from "./print.js";
 import { type ReadingTools, readingTools } from "./reading-tools.js";
 import { type RoundTools, roundTools } from "./round-tools.js";
 import { PLAIN_SEARCH, type SearchConfig } from "./search-setting.js";
@@ -620,6 +621,7 @@ async function tickWith(
     await pausedNotes(deps);
     await reviewRound(deps);
     await reportRound(deps);
+    await printRound({ data: deps.data, files: deps.files, clock: deps.clock, log: deps.log });
     // A tapped question back gets its next turn (config/ask.yaml, off). Never on a tick that takes one named task:
     // that is the exam's way, and its path stays as it was.
     if (!only)

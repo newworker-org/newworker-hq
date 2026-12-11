@@ -5,6 +5,7 @@
 // It is an allow list, so it fails closed. A customer reads only the paths in FACE, each answer passed through its
 // scrub; every other path, and every write, answers 403 not_allowed. A new route is closed to them until it is
 // listed here. The database still holds the wall (0052); this keeps our side's things out of their answers.
+// Their own door's calls (sign-in, sign-out, the Sahip's invitation; C2.2) are listed in DOOR below, and only those.
 //
 // Who is a customer here:
 //   - a person whose role is `customer` (their own door is C2; our door refuses them today). Their Brain and role
@@ -215,6 +216,52 @@ const jobs: Scrub = (body, h) => {
   return { ...out, jobs: kept.map((j) => (isObj(j) ? { ...j, result: null } : j)) };
 };
 
+/**
+ * Raporlar (P.1): the route already leaves out "Bizim görüşümüz" and every report above their level; this holds it
+ * again, and keeps only number, kind, date, title and PDF of each. The read of one scope's editions is ours: 404.
+ */
+const THEIR_KINDS = new Set(["guest", "first"]);
+/** The words of a lead that rests on a fact only we see, as a customer gets it (api.md, "A customer's face"). */
+export const HIDDEN_LEAD = "—";
+const reportList: Scrub = (body) => {
+  if (!Array.isArray(body.reports)) return null;
+  return {
+    made: body.made,
+    reports: body.reports
+      .filter((r) => isObj(r) && THEIR_KINDS.has(r.kind as string))
+      .map((r) => {
+        const { id, number, kind, written_at, title, frozen, pdf, printing } = r as Obj;
+        return { id, number, kind, written_at, title, frozen, pdf, printing };
+      }),
+  };
+};
+
+/**
+ * One report: only a whole-Brain one that is not ours (an `our_view` id answers 404, as a hidden thing does). A line
+ * that rests on a fact of an area only we see drops out, as on Geçmiş; such a lead keeps its place as HIDDEN_LEAD.
+ */
+export const reportOne: Scrub = (body, h) => {
+  const report = body.report;
+  if (!isObj(report) || report.scope !== "brain" || !THEIR_KINDS.has(report.kind as string)) {
+    return null;
+  }
+  const rests = (line: Json) =>
+    isObj(line) && Array.isArray(line.claims) && line.claims.some((x) => h.ids.has(x as string));
+  const reportBody = isObj(report.body) ? report.body : {};
+  const kept: Obj = {};
+  for (const [key, lines] of Object.entries(reportBody)) {
+    // The lead is one line and the contract needs words in it: when it rests on a fact only we see, its words become
+    // HIDDEN_LEAD ("—") and its facts go. The screen draws nothing for it.
+    kept[key] = Array.isArray(lines)
+      ? lines.filter((l) => !rests(l))
+      : rests(lines)
+        ? { text: HIDDEN_LEAD, claims: [] }
+        : lines;
+  }
+  // Who of us wrote it is ours: they read "newworker", as on Kurallar.
+  return clean({ report: { ...report, written_by: "newworker", body: kept } }, h) as Obj;
+};
+
 /** The package: its money is null already (moneyOf); our paper and our lifts are ours. */
 const pack: Scrub = (body) => ({
   ...body,
@@ -223,7 +270,7 @@ const pack: Scrub = (body) => ({
 });
 
 /** The paths a customer may read, each with its scrub. The first group is the Brain's slug, the second an id. */
-const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
+const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole; file?: true }[] = [
   { path: /^\/me$/, scrub: me },
   { path: /^\/brains\/([^/]+)$/, scrub: brainPage },
   { path: /^\/brains\/([^/]+)\/map$/, scrub: map },
@@ -247,7 +294,44 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
   // fact of an area only we see drops out (its detail names the fact).
   { path: /^\/brains\/([^/]+)\/history$/, scrub: plain },
   { path: /^\/brains\/([^/]+)\/history\/jobs\/([^/]+)$/, scrub: plain },
+  // Raporlar (P.1): the guest edition and the first report, never "Bizim görüşümüz" nor a report above their level.
+  // Asking for a report (POST) and the group pages stay ours.
+  { path: /^\/brains\/([^/]+)\/reports$/, scrub: reportList },
+  { path: /^\/brains\/([^/]+)\/reports\/([^/]+)$/, scrub: reportOne },
+  // P.3: its PDF. A file, not JSON: the route itself gives only a report the line above lets through, and only the
+  // file printed from what they read (work/print.ts). Nothing is read back here.
+  { path: /^\/brains\/([^/]+)\/reports\/([^/]+)\/pdf$/, scrub: plain, file: true },
 ];
+
+/**
+ * C2.2: the customer's own door (routes/customer.ts, under /api/c). Besides FACE's reads these are the only calls a
+ * customer's browser reaches, and the only writes: a customer gets none of our write routes (the step above refuses
+ * every call but GET). `who` is who may make the call: anyone (no sign-in yet: the link, the code, sign-in and
+ * sign-out), signed_in (their session), owner (their Brain's Sahip; the database checks it again). routes/customer.ts
+ * registers exactly these, each by its name here (test/door-unit.test.ts); a new door route is closed until it is
+ * listed.
+ */
+export const DOOR = [
+  { method: "GET", path: "/invitations/:token", who: "anyone" },
+  { method: "POST", path: "/code", who: "anyone" },
+  { method: "POST", path: "/sign-in", who: "anyone" },
+  { method: "POST", path: "/sign-out", who: "anyone" },
+  { method: "GET", path: "/session", who: "signed_in" },
+  { method: "POST", path: "/invitations", who: "owner" },
+] as const;
+
+export type DoorRoute = (typeof DOOR)[number];
+
+/** The path of a door route, only when DOOR names it with this method; anything else fails when the app is built. */
+export function doorPath<M extends DoorRoute["method"]>(
+  method: M,
+  path: Extract<DoorRoute, { method: M }>["path"],
+): string {
+  if (!DOOR.some((r) => r.method === method && r.path === path)) {
+    throw new Error(`${method} ${path} is not a route of the customer's door (auth/face.ts DOOR)`);
+  }
+  return path;
+}
 
 const isMemberRole = (v: string): v is MemberRole =>
   (MEMBER_ROLES as readonly string[]).includes(v);
@@ -277,7 +361,8 @@ export function face(data: Data): MiddlewareHandler<SignedIn> {
     const refuse = () => c.json({ error: "not_allowed" }, 403);
     const notFound = () => c.json({ error: "not_found" }, 404);
     if (c.req.method !== "GET") return refuse();
-    const path = c.req.path.replace(/^\/api(?=\/)/, "");
+    // A customer's own door serves these routes under /api/c (routes/customer.ts); ours under /api.
+    const path = c.req.path.replace(/^\/api(?:\/c)?(?=\/)/, "");
     const entry = FACE.find((e) => e.path.test(path));
     if (entry === undefined || (entry.only !== undefined && entry.only !== viewer.role)) {
       return refuse();
@@ -300,6 +385,7 @@ export function face(data: Data): MiddlewareHandler<SignedIn> {
     await next();
     // Only a refusal passes unread: it carries a code, nothing of the Brain.
     if (c.res.status >= 400 || c.res.status === 204 || c.res.status === 304) return;
+    if (entry.file) return;
     const body: Json = await c.res.json();
     const out = isObj(body) ? entry.scrub(body, hidden) : null;
     if (out === null) {

@@ -46,7 +46,9 @@ export async function bundle(out = DEFAULT_OUT) {
     platform: "node",
     format: "esm",
     target: "node22",
-    external: ["pg-native"],
+    // playwright-core (P.3: the reports' PDFs) reads its own files at run time, so it ships beside the bundle as its
+    // package (infra/work/Dockerfile), never inside it.
+    external: ["pg-native", "playwright-core"],
     // CommonJS packages inside an ES module bundle still call require().
     banner: {
       js: 'import { createRequire as __hqRequire } from "node:module"; const require = __hqRequire(import.meta.url);',

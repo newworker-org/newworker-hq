@@ -8,13 +8,15 @@ import {
   GROUPS_MAX,
   groupsReply,
   newBrainReply,
+  REPORT_TITLE_MAX,
+  reportListReply,
   reportReply,
   reportsReply,
   taskStarted,
 } from "@hq/contracts";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { REPORTS_SQL } from "../../src/data/reports.js";
+import { REPORTS_SQL, titleOf } from "../../src/data/reports.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../../src/model/index.js";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
@@ -192,7 +194,8 @@ describe("the scope check", () => {
       "reports?scope=thing",
       "reports?scope=batch",
       "reports?scope=other",
-      "reports",
+      // With no query at all it is Raporlar (P.1); a query without a scope is still refused.
+      "reports?key=x",
     ];
     for (const path of bad) {
       const r = await get(b.slug, path);
@@ -251,6 +254,83 @@ describe("the reads", () => {
       latest: null,
       editions: [],
     });
+  });
+
+  it("Raporlar: a Brain with three rounds lists R-0001 to R-0003, newest first, with kind, date and title", async () => {
+    const b = await made();
+    expect(reportListReply.parse((await get(b.slug, "reports")).json)).toEqual({
+      reports: [],
+      made: "files",
+    });
+    const room = await plant(b.id, {
+      scope: "brain",
+      edition: 1,
+      room: true,
+      at: "2033-01-01T09:00:00Z",
+    });
+    const lead = (text: string) => ({
+      lead: { text, claims: [] },
+      notable: [],
+      people: [],
+      changed: [],
+      gaps: [],
+      next: [],
+    });
+    const ids = [];
+    for (const n of [1, 2, 3]) {
+      ids.push(
+        await plant(b.id, {
+          scope: "brain",
+          edition: n,
+          at: `2033-01-0${n + 1}T10:00:00Z`,
+          body: lead(`Örnek tur ${n}`),
+        }),
+      );
+    }
+    await type(b.id, "orn_rapor");
+    await plant(b.id, { scope: "group", key: "orn_rapor", edition: 1 });
+    const r = await get(b.slug, "reports");
+    expect(r.status).toBe(200);
+    const list = reportListReply.parse(r.json).reports;
+    expect(list.map((x) => [x.number, x.kind, x.title])).toEqual([
+      [4, "our_view", "Örnek tur 3"],
+      [3, "our_view", "Örnek tur 2"],
+      [2, "first", "Örnek tur 1"],
+      [1, "guest", "Örnek özet"],
+    ]);
+    expect(list.map((x) => x.id)).toEqual([...ids].reverse().concat(room));
+    expect(list[0]).toMatchObject({
+      written_at: "2033-01-04T10:00:00.000Z",
+      frozen: true,
+      // P.3: no PDF address until the loop has printed the file (work/print.ts, 0065 printed_at).
+      pdf: null,
+      printing: true,
+    });
+    // A research round started in the Brain names its first report "İlk araştırma raporu" on the screen.
+    await asOwner(
+      "insert into task (brain_id, worker, kind, trigger, state) values ($1, 'research-plan', 'research', 'hand', 'done')",
+      [b.id],
+    );
+    expect(reportListReply.parse((await get(b.slug, "reports")).json).made).toBe("research");
+    // The window's read names the number and the kind; a group report has neither.
+    const one = reportReply.parse((await get(b.slug, `reports/${ids[0]}`)).json).report;
+    expect([one.number, one.kind]).toEqual([2, "first"]);
+    const editions = reportsReply.parse(
+      (await get(b.slug, "reports?scope=group&key=orn_rapor")).json,
+    );
+    expect([editions.latest?.number, editions.latest?.kind]).toEqual([null, null]);
+  });
+
+  it("a report's title is its lead on one line, cut with … past the most", () => {
+    expect(titleOf("  Örnek\n  başlık  ")).toBe("Örnek başlık");
+    expect(titleOf(null)).toBe("");
+    const long = titleOf("ö".repeat(REPORT_TITLE_MAX + 5));
+    expect(long).toHaveLength(REPORT_TITLE_MAX);
+    expect(long.endsWith("…")).toBe(true);
+    // Counted as the contract counts (UTF-16), never cut inside a character.
+    const wide = titleOf("😀".repeat(REPORT_TITLE_MAX));
+    expect(wide.length).toBeLessThanOrEqual(REPORT_TITLE_MAX);
+    expect(wide).toBe(`${"😀".repeat((REPORT_TITLE_MAX - 2) / 2)}…`);
   });
 
   it("an edition at level 3 is left out for level 2 and shown at level 4", async () => {

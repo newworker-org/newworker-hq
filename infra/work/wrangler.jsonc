@@ -60,8 +60,12 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkLoop"] }],
 
-  // The bucket the HQ page and the record service read kept files from.
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "hq-files", "jurisdiction": "eu" }],
+  // The bucket the HQ page and the record service read kept files from, and (plan 3, task U2.1) the bucket of a
+  // Brain's copies, for the Sunday copy of the night job (held for now).
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "hq-files", "jurisdiction": "eu" },
+    { "binding": "COPIES", "bucket_name": "hq-copies", "jurisdiction": "eu" }
+  ],
 
   // The loop's settings that are not secret. The Worker passes only the names in
   // keep.ts LOOP_SETTINGS.
@@ -94,7 +98,8 @@
       },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkLoop"] }],
       "r2_buckets": [
-        { "binding": "FILES", "bucket_name": "hq-files-staging", "jurisdiction": "eu" }
+        { "binding": "FILES", "bucket_name": "hq-files-staging", "jurisdiction": "eu" },
+        { "binding": "COPIES", "bucket_name": "hq-copies-staging", "jurisdiction": "eu" }
       ],
       "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "10", "R2_BUCKET": "hq-files-staging" },
       "observability": { "enabled": true, "logs": { "invocation_logs": false } }

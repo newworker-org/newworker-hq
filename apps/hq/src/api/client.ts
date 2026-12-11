@@ -31,7 +31,12 @@ import {
   clashGroupReply,
   clashItemsReply,
   conversationsReply,
+  copiesReply,
+  copyMadeReply,
   countsReply,
+  type DangerAction,
+  dangerReply,
+  dangerRequestReply,
   type decideBody,
   decideReply,
   extendReply,
@@ -56,6 +61,8 @@ import {
   type markBody,
   markReply,
   meReply,
+  mergeRead,
+  mergeUndoReply,
   monthReply,
   type moveBody,
   moveReply,
@@ -76,6 +83,7 @@ import {
   removeReply,
   type replaceBody,
   replaceReply,
+  reportListReply,
   reportReply,
   reportsReply,
   type researchBody,
@@ -166,6 +174,24 @@ export function viewedAs(page: string, path: string): boolean {
   if (viewAs === null || FRAME_CALL.test(path) || path.startsWith("/queues?")) return false;
   const at = `/brains/${viewAs}`;
   return page === at || page.startsWith(`${at}/`);
+}
+
+/**
+ * P.3: a report's printed file, as bytes. Its address comes from the list (`pdf`); Onlar asks as the customer's Üye,
+ * as every read of the page does. "not_ready": the loop has not printed it yet (409).
+ */
+export async function reportPdf(path: string): Promise<Blob | "not_ready"> {
+  const reply = await fetch(`/api${path}`, {
+    credentials: "same-origin",
+    redirect: "manual",
+    headers: {
+      accept: "application/pdf",
+      ...(viewedAs(window.location.pathname, path) ? { [VIEW_HEADER]: "member" } : {}),
+    },
+  });
+  if (reply.status === 409) return "not_ready";
+  if (!reply.ok) throw new Error(`pdf ${reply.status}`);
+  return reply.blob();
 }
 
 export async function ask<T>(
@@ -396,6 +422,41 @@ export const api = {
     brainSlug(slug);
     return ask(archiveReply, `/brains/${slug}/${move}`, { method: "POST" });
   },
+  // A Brain's copies (api.md, "A Brain's copies"; plan 3, U2.1): the list, and "Şimdi yedek al". Founders only.
+  copies: async (slug: string) => {
+    brainSlug(slug);
+    return ask(copiesReply, `/brains/${slug}/copies`);
+  },
+  makeCopy: async (slug: string) => {
+    brainSlug(slug);
+    return ask(copyMadeReply, `/brains/${slug}/copies`, { method: "POST" });
+  },
+  // The danger acts (api.md, "The danger acts"; plan 6, S4.1): the numbers, an ask with the Brain's name typed, a
+  // second founder's Onayla or Reddet. A copy comes first, so an ask or a confirm may take as long as an upload.
+  danger: async (slug: string) => {
+    brainSlug(slug);
+    return ask(dangerReply, `/brains/${slug}/danger`);
+  },
+  askDanger: async (slug: string, action: DangerAction, name: string) => {
+    brainSlug(slug);
+    return ask(dangerRequestReply, `/brains/${slug}/danger`, {
+      method: "POST",
+      body: { action, name },
+      limitMs: UPLOAD_TIME_LIMIT_MS,
+    });
+  },
+  decideDanger: async (slug: string, id: string, step: "confirm" | "cancel") => {
+    brainSlug(slug);
+    return ask(dangerRequestReply, `/brains/${slug}/danger/${anId(id)}/${step}`, {
+      method: "POST",
+      limitMs: UPLOAD_TIME_LIMIT_MS,
+    });
+  },
+  // Plan 6, S4.3: any founder stops a Brain's wait before its erase; it goes back to archived.
+  stopDeleteWait: async (slug: string) => {
+    brainSlug(slug);
+    return ask(dangerRequestReply, `/brains/${slug}/delete-wait/cancel`, { method: "POST" });
+  },
   // Kurallar (api.md, "Kurallar"): the house (slug null) or one Brain. "theirs": what the customer's person reads.
   rules: async (slug: string | null, view: "ours" | "theirs") => {
     if (slug !== null) brainSlug(slug);
@@ -423,6 +484,11 @@ export const api = {
     brainSlug(slug);
     const tail = key === "" ? "" : `&key=${encodeURIComponent(key)}`;
     return ask(reportsReply, `/brains/${slug}/reports?scope=${scope}${tail}`);
+  },
+  /** Raporlar (P.1): every whole-Brain report, newest first. A customer's view gets only theirs. */
+  reportList: async (slug: string) => {
+    brainSlug(slug);
+    return ask(reportListReply, `/brains/${slug}/reports`);
   },
   report: async (slug: string, id: string) => {
     brainSlug(slug);
@@ -714,6 +780,16 @@ export const api = {
     return ask(changeDismissReply, `/brains/${slug}/changes/${anId(id)}/dismiss`, {
       method: "POST",
     });
+  },
+  /** The two things an "Aynı mı?" card named, for its Geçmiş line (T8-5c); id is the card. */
+  merge: async (slug: string, itemId: string) => {
+    brainSlug(slug);
+    return ask(mergeRead, `/brains/${slug}/merges/${anId(itemId)}`);
+  },
+  /** Geri al on a merge made with "Aynı" on an "Aynı mı?" card (T8-5c); id is the card. */
+  undoMerge: async (slug: string, itemId: string) => {
+    brainSlug(slug);
+    return ask(mergeUndoReply, `/brains/${slug}/merges/${anId(itemId)}/undo`, { method: "POST" });
   },
   undoChange: async (slug: string, id: string) => {
     brainSlug(slug);

@@ -16,6 +16,8 @@ import { AskProvider } from "../ask/store.js";
 import { Bar } from "../frame/Bar.js";
 import { ViewProvider } from "../frame/View.js";
 import { Moved } from "../ui/bits.js";
+import { ToastLayer } from "../ui/parts/Toast.js";
+import { WindowLayer } from "../ui/parts/Window.js";
 import { FrameRail, usePinnedRail } from "./FrameRail.js";
 import { Icon } from "./icons.js";
 import { KeyMap } from "./KeyMap.js";
@@ -113,7 +115,9 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
             Çıkış yapılamadı.
           </p>
         )}
-        <div className="flex min-h-0 flex-1 overflow-clip">
+        {/* The windows (report, P.2) sit over the page box, between the bar and the strip. */}
+        <div className="relative flex min-h-0 flex-1 overflow-clip">
+          <WindowLayer contained />
           <FrameRail />
           <main
             tabIndex={-1}
@@ -125,6 +129,8 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
         </div>
         <Strip />
         <KeyMap />
+        {/* News that answers a press (a closed window offered back, a PDF not printed yet), over the strip. */}
+        <ToastLayer />
       </div>
     </Moved>
   );

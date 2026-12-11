@@ -61,6 +61,11 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((NOT room) OR (scope = 'brain'::text)))",
     "CHECK (((NOT room) OR COALESCE(((body -> 'people'::text) = '[]'::jsonb), false)))",
     "CHECK ((written_by <> ''::text))",
+    // 0062. mirrored by report in tables.ts: a number from 1, a number and a kind only on a whole-Brain report, and
+    // the guest edition is the room edition
+    "CHECK ((number >= 1))",
+    "CHECK ((((scope = 'brain'::text) = (number IS NOT NULL)) AND ((scope = 'brain'::text) = (kind IS NOT NULL))))",
+    "CHECK (((kind IS NULL) OR ((kind = 'guest'::text) = room)))",
   ],
   // 0017. mirrored by output in tables.ts (OUTPUT_KINDS is one word, so PostgreSQL prints it as an equality): level 1 to 4,
   // the first version is 1, an approved or sent output names its person
@@ -263,6 +268,16 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     `CHECK (((jsonb_typeof(counts) = 'object'::text) AND (NOT jsonb_path_exists(counts, '$.*?(@.type() != "number" || @ < 0)'::jsonpath))))`,
     "CHECK ((confirmed_by <> done_by))",
   ],
+  // 0064. mirrored by brainCopy in tables.ts: a plain key of 1 to 500 letters, numbers only, bytes from 0, a hand copy
+  // names who made it.
+  brain_copy: [
+    "CHECK ((((char_length(key) >= 1) AND (char_length(key) <= 500)) AND (key ~ '^[A-Za-z0-9._/-]+$'::text) AND (key !~ '(^|/)\\.\\.?(/|$)'::text)))",
+    `CHECK (((jsonb_typeof(counts) = 'object'::text) AND (NOT jsonb_path_exists(counts, '$.*?(@.type() != "number" || @ < 0)'::jsonpath))))`,
+    "CHECK (((why <> 'hand'::text) OR (made_by IS NOT NULL)))",
+    "CHECK ((bytes >= 0))",
+  ],
+  // 0064. mirrored by erasedId in tables.ts: a table's plain name
+  erased_id: ["CHECK ((row_table ~ '^[a-z_]{1,63}$'::text))"],
   // 0057. mirrored by historyLine in tables.ts: an act of 1 to 60 letters, a target of at most 500, a cost from 0, an
   // object for detail, a person or an agent (never both), and a step names its task and its number (only a step does).
   history_line: [
@@ -275,6 +290,29 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   ],
   // 0052. a removal names who removed and when, both or neither
   member: ["CHECK (((removed_at IS NULL) = (removed_by IS NULL)))"],
+  // 0063. mirrored by invitation in tables.ts: an address in its one form (as person.email), 30 days at most, a use
+  // names its membership, a revoke names who, the token's hash is 64 small hex letters
+  invitation: [
+    "CHECK (((email <> ''::text) AND (email !~ '[ABCDEFGHIJKLMNOPQRSTUVWXYZ \\t\\n\\r\\f\\v]'::text)))",
+    "CHECK (((expires_at > created_at) AND (expires_at <= (created_at + '30 days'::interval))))",
+    "CHECK (((revoked_at IS NULL) = (revoked_by IS NULL)))",
+    "CHECK (((used_at IS NULL) = (member_id IS NULL)))",
+    "CHECK ((token_sha256 ~ '^[0-9a-f]{64}$'::text))",
+  ],
+  // 0063. mirrored by signInCode in tables.ts: 10 minutes, used in time, for one invitation or one membership, a hash
+  sign_in_code: [
+    "CHECK (((email <> ''::text) AND (email !~ '[ABCDEFGHIJKLMNOPQRSTUVWXYZ \\t\\n\\r\\f\\v]'::text)))",
+    "CHECK (((tries >= 0) AND (tries <= 5)))",
+    "CHECK (((used_at IS NULL) OR (used_at < expires_at)))",
+    "CHECK ((code_sha256 ~ '^[0-9a-f]{64}$'::text))",
+    "CHECK ((expires_at = (created_at + '00:10:00'::interval)))",
+    "CHECK ((num_nonnulls(invitation_id, member_id) = 1))",
+  ],
+  // 0063. mirrored by signInLock in tables.ts: the fifth wrong code locks, so the count is 0 to 4
+  sign_in_lock: [
+    "CHECK (((email <> ''::text) AND (email !~ '[ABCDEFGHIJKLMNOPQRSTUVWXYZ \\t\\n\\r\\f\\v]'::text)))",
+    "CHECK (((wrong >= 0) AND (wrong <= 4)))",
+  ],
   // 0056. mirrored by look in tables.ts; a line is one hour: it starts on the hour and its newest read is in it
   look: [
     "CHECK (((char_length(by_name) >= 1) AND (char_length(by_name) <= 200)))",

@@ -18,6 +18,7 @@ import {
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { moneyOf } from "../auth/face.js";
+import { mayMake } from "../auth/roles.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import { type JobRow, uploadState, uploadView } from "../data/jobs.js";
@@ -295,6 +296,7 @@ export function jobRoutes(platform: Pick<Platform, "stuckMinutes" | "teams">, da
   });
 
   api.post("/jobs/:id/end", small, async (c) => {
+    if (!mayMake(c.get("person").role, "endJob")) return c.json({ error: "not_allowed" }, 403);
     const id = c.req.param("id");
     if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
     const ended = await data.jobs.end(id, c.get("person").id);
@@ -305,6 +307,7 @@ export function jobRoutes(platform: Pick<Platform, "stuckMinutes" | "teams">, da
 
   // CA3, "Tekrar dene": a stuck job back in line. Only a stuck one; a second press while it waits is not stuck.
   api.post("/jobs/:id/retry", small, async (c) => {
+    if (!mayMake(c.get("person").role, "retryJob")) return c.json({ error: "not_allowed" }, 403);
     if (!platform.stuckMinutes) return c.json({ error: "teams_not_loaded" }, 503);
     const id = c.req.param("id");
     if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);

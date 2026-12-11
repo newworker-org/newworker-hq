@@ -43,6 +43,7 @@ import {
   CLAIM_WRONG_REASONS,
   CLASH_DECISIONS,
   CLASH_GROUP_STATES,
+  COPY_WHY,
   DANGER_ACT_ACTIONS,
   DANGER_ACTIONS,
   DANGER_SNAPSHOT_KEY_MAX,
@@ -86,6 +87,7 @@ import {
   RECORD_SORTED_BY,
   RECORD_STATES,
   REJECT_REASONS,
+  REPORT_KINDS,
   REPORT_SCOPES,
   RUN_STEP_KINDS,
   RUN_STEP_STATES,
@@ -1211,6 +1213,37 @@ export const dangerAct = z.object({
   keep_until: dateOnly,
 });
 
+// ---------- 0064. A Brain's copy (plan 3, task U2.1) ----------
+/** A key in the copy store: plain parts joined by "/", 1 to 500 letters (brain_copy.key). */
+export const COPY_KEY = /^[A-Za-z0-9._/-]{1,500}$/;
+
+/**
+ * One copy of one Brain: its folder in the copy store (never the store of kept files), why, who made it (empty: the
+ * night job), the rows per table and its size. `kept_until` is the database's: made_at's day (UTC) plus 35.
+ */
+export const brainCopy = z.object({
+  id: uuid,
+  brain_id: uuid,
+  made_at: timestamp,
+  why: z.enum(COPY_WHY),
+  made_by: uuid.nullable(),
+  key: text
+    .regex(COPY_KEY)
+    .refine((k) => !k.split("/").some((p) => p === "." || p === ".."), "plain parts"),
+  counts: dangerCounts,
+  bytes: bigint.pipe(z.number().nonnegative()),
+  kept_until: dateOnly,
+});
+
+/** An id erased from a Brain on purpose, kept apart from the copies so a restore never brings it back. Ids only. */
+export const erasedId = z.object({
+  id: bigint,
+  brain_id: uuid,
+  row_table: text.regex(/^[a-z_]{1,63}$/),
+  row_id: uuid,
+  erased_at: timestamp,
+});
+
 /**
  * 0057: one Geçmiş line for every act. Written once, never changed, and kept after the step logs are removed. An empty
  * brain_id is a house line. A step names its task and its number; no key points at the act's row, the task or the job.
@@ -1262,6 +1295,52 @@ export const look = z.object({
   at: timestamp,
   last_at: timestamp,
   n: z.number().int().min(1),
+});
+
+/** An address in its one form, as person.email keeps it (0003); invitation, sign_in_code and sign_in_lock too (0063). */
+const normalAddress = text.refine((e) => e !== "" && !/[A-Z \t\n\r\f\v]/.test(e), {
+  message: "an e-mail address is kept in small letters, with no spaces",
+});
+
+/**
+ * 0063: an invitation by e-mail to one customer Brain, as Sahip or Üye: only its token's hash, 7 days (at most 30), used
+ * once for the membership it made (both or neither), revoked by someone (both or neither). A person's own press.
+ */
+export const invitation = z.object({
+  id: uuid,
+  brain_id: uuid,
+  email: normalAddress,
+  role: z.enum(MEMBER_ROLES),
+  token_sha256: text, // 64 small hex letters: the database's check invitation_token_hex
+  invited_by: uuid,
+  session_id: uuid,
+  created_at: timestamp,
+  expires_at: timestamp,
+  used_at: timestamp.nullable(),
+  member_id: uuid.nullable(),
+  revoked_at: timestamp.nullable(),
+  revoked_by: uuid.nullable(),
+});
+
+/** 0063: a six-digit sign-in code: only its hash, 10 minutes, once, for one invitation or one membership. */
+export const signInCode = z.object({
+  id: uuid,
+  email: normalAddress,
+  code_sha256: text, // 64 small hex letters: the database's check sign_in_code_hex
+  invitation_id: uuid.nullable(),
+  member_id: uuid.nullable(),
+  created_at: timestamp,
+  expires_at: timestamp,
+  used_at: timestamp.nullable(),
+  tries: int.min(0).max(5),
+});
+
+/** 0063: wrong codes in a row per address (0 to 4); the fifth locks it for 15 minutes. */
+export const signInLock = z.object({
+  email: normalAddress,
+  wrong: int.min(0).max(4),
+  locked_until: timestamp.nullable(),
+  changed_at: timestamp,
 });
 
 /** 0041: the cost and time of a step an erase took away. No Brain, no task, no content: its month keeps the money. */
@@ -1561,6 +1640,12 @@ export const report = z.object({
   frozen: bool,
   written_by: text.min(1),
   written_at: timestamp,
+  /** 0062. 1, 2, 3 … per Brain (shown R-0001), given by the database; only on a whole-Brain report. */
+  number: int.min(1).nullable(),
+  /** 0062. REPORT_KINDS; only on a whole-Brain report. */
+  kind: z.enum(REPORT_KINDS).nullable(),
+  /** 0065 (P.3). When the worker loop kept its PDF; set once, on a frozen whole-Brain report. */
+  printed_at: timestamp.nullable(),
 });
 
 /** Every claim the writer saw, cited (used) or not. The report's level is the highest of them. */
@@ -1803,9 +1888,14 @@ export const tables = {
   package_lift: packageLift,
   danger_request: dangerRequest,
   danger_act: dangerAct,
+  brain_copy: brainCopy,
+  erased_id: erasedId,
   history_line: historyLine,
   member,
   look,
+  invitation,
+  sign_in_code: signInCode,
+  sign_in_lock: signInLock,
   spend_kept: spendKept,
   exam_mark: examMark,
   brain_section: brainSection,
@@ -1824,9 +1914,11 @@ export type BrainSection = z.infer<typeof brainSection>;
 export type BrainRule = z.infer<typeof brainRule>;
 export type DangerRequest = z.infer<typeof dangerRequest>;
 export type DangerAct = z.infer<typeof dangerAct>;
+export type BrainCopy = z.infer<typeof brainCopy>;
 export type HistoryLine = z.infer<typeof historyLine>;
 export type Member = z.infer<typeof member>;
 export type Look = z.infer<typeof look>;
+export type Invitation = z.infer<typeof invitation>;
 export type Question = z.infer<typeof question>;
 export type SectionSummary = z.infer<typeof sectionSummary>;
 /** A source. Named SourceRecord because Record is a TypeScript built-in. */

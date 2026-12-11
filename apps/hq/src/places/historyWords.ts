@@ -16,6 +16,7 @@ export const KIND_WORDS: Record<HistoryKind, string> = {
   danger: "Tehlike",
   lift: "Sınır",
   night: "Gece işi",
+  access: "Erişim",
 };
 
 const FACT: Record<string, string> = {
@@ -39,6 +40,7 @@ const UNDONE: Record<string, string> = {
   remove_file: "Dosya geri getirildi",
   replace_file: "Eski dosyaya dönüldü",
   resort_file: "Ayırma geri alındı",
+  merge: "Birleştirme geri alındı",
 };
 const SWITCH: Record<string, string> = {
   pause: "Beyin duraklatıldı",
@@ -47,6 +49,12 @@ const SWITCH: Record<string, string> = {
   unarchive: "Beyin arşivden çıkarıldı",
   team_pause: "ekibi duraklatıldı",
   team_resume: "ekibi sürdürüldü",
+};
+/** C2.2: the customer's door. An invitation names its address; a join and a sign-in name the person. */
+const ACCESS: Record<string, string> = {
+  invite: "Davet gönderildi",
+  join: "Davet kabul edildi",
+  sign_in: "Giriş yapıldı",
 };
 const DANGER: Record<string, string> = {
   flush: "Beyin boşaltıldı",
@@ -101,6 +109,12 @@ export function historySentence(e: HistoryEntry): string {
       return e.job && e.steps > 1 ? `${line} · ${e.steps} adım` : line;
     }
     case "decision":
+      // T8-5c: an "Aynı mı?" card says what the answer did: the two were judged the same (merged, unless the pair was merged
+      // already), or stay apart.
+      if (e.detail.item_kind === "match" && e.act === "approve")
+        return withTarget("Aynı sayıldı", e.target);
+      if (e.detail.item_kind === "match" && e.act === "dismiss")
+        return withTarget("Farklı sayıldı", e.target);
       return withTarget("Karar verildi", e.target);
     case "fact":
       return withTarget(FACT[e.act] ?? "Bilgiye işlem yapıldı", e.target);
@@ -126,6 +140,8 @@ export function historySentence(e: HistoryEntry): string {
         : "Aylık sınır yükseltildi";
     case "night":
       return withTarget("Gece işi çalıştı", e.target);
+    case "access":
+      return withTarget(ACCESS[e.act] ?? "Erişim değişti", e.target);
   }
 }
 

@@ -152,6 +152,21 @@ export const phaseQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug, "phase"], queryFn: () => api.phase(slug) });
 
 /** What the Brain keeps: GET /api/brains/:slug/storage. Asked again each time the Ekle panel opens. */
+/** A Brain's copies (plan 3, U2.1): founders only, read when the danger zone's Kopyala level is open. */
+export const dangerQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["brains", slug, "danger"],
+    queryFn: () => api.danger(slug),
+    staleTime: 0,
+  });
+
+export const copiesQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["brains", slug, "copies"],
+    queryFn: () => api.copies(slug),
+    staleTime: 0,
+  });
+
 export const storageQuery = (slug: string) =>
   queryOptions({
     queryKey: ["brains", slug, "storage"],
@@ -230,8 +245,17 @@ export const reportsQuery = (slug: string, scope: "brain" | "group" | "thing", k
     queryKey: ["brains", slug, "reports", scope, key],
     queryFn: () => api.reports(slug, scope, key),
   });
-export const reportQuery = (slug: string, id: string) =>
-  queryOptions({ queryKey: ["brains", slug, "report", id], queryFn: () => api.report(slug, id) });
+/** The view is in the key: what Biz saw never stands on the screen in Onlar, not even while Onlar's list comes. */
+export const reportListQuery = (slug: string, view: "our" | "their") =>
+  queryOptions({
+    queryKey: ["brains", slug, "reports", "list", view],
+    queryFn: () => api.reportList(slug),
+  });
+export const reportQuery = (slug: string, id: string, view: "our" | "their" = "our") =>
+  queryOptions({
+    queryKey: ["brains", slug, "report", id, view],
+    queryFn: () => api.report(slug, id),
+  });
 export const groupsQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug, "groups"], queryFn: () => api.groups(slug) });
 

@@ -87,6 +87,7 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { face, hideOf, moneyOf } from "../auth/face.js";
+import { mayMake } from "../auth/roles.js";
 import { type SignedIn, signIn, signOut } from "../auth/sign-in.js";
 import { ChangeRefusal } from "../data/changes.js";
 import type { Data, LiveRow } from "../data/index.js";
@@ -107,10 +108,14 @@ import { type TeamStep, teamOfBrain } from "../teams.js";
 import { readLoopCard } from "../work/card.js";
 import { archiveRoutes } from "./archive.js";
 import { changeRoutes } from "./changes.js";
+import { copyRoutes } from "./copies.js";
+import { dangerRoutes } from "./danger.js";
 import { historyRoutes } from "./history.js";
+import { invitationRoutes } from "./invitations.js";
 import { jobRoutes, jobView } from "./jobs.js";
 import { linkRoutes } from "./links.js";
 import { lookRoutes, lookStep } from "./looks.js";
+import { mergeRoutes } from "./merges.js";
 import { packageRoutes } from "./package.js";
 import { privacyRoutes } from "./privacy.js";
 import { queueRoutes } from "./queue.js";
@@ -217,31 +222,39 @@ export function apiRoutes(
   platform: Platform,
   data: Data,
   signedIn: MiddlewareHandler<SignedIn> = signIn(platform, data),
+  options: { customer?: boolean } = {},
 ) {
   const api = new Hono<SignedIn>();
+  // C2.2: the customer's door (routes/customer.ts) builds these routes on a customer's session, under /api/c. There the
+  // health address, our sign-out and the guest door are not served: the door has its own sign-out.
+  const ours = options.customer !== true;
 
   // The health address (page 7, step 4d). It reads the database: the house beats and the queue (alarm 1), and keeps the
   // alarm log in step. 200 when all is well, 503 with the alarm codes when not, and 503 "database" when the database
   // does not answer. Codes only: no Brain, no name, no text. The outside watcher calls it every 5 minutes. Alarms are
   // judged only in production (HQ_ENV): on a laptop and in tests nothing keeps the loop beating.
-  api.get("/health", async (c) => {
-    try {
-      const house = await data.houseCheck(platform.settings.env === "production");
-      return c.json(house, house.ok ? 200 : 503);
-    } catch (cause) {
-      platform.log(`health: the database did not answer: ${String(cause)}`);
-      return c.json({ ok: false, alarms: ["database"] }, 503);
-    }
-  });
+  if (ours)
+    api.get("/health", async (c) => {
+      try {
+        const house = await data.houseCheck(platform.settings.env === "production");
+        return c.json(house, house.ok ? 200 : 503);
+      } catch (cause) {
+        platform.log(`health: the database did not answer: ${String(cause)}`);
+        return c.json({ ok: false, alarms: ["database"] }, 503);
+      }
+    });
 
   // No sign-in needed: a browser without a session can always sign out.
-  api.post("/sign-out", async (c) => {
-    await signOut(c, platform, data);
-    return c.json(signOutReply.parse({ next: platform.settings.access ? ACCESS_SIGN_OUT : null }));
-  });
+  if (ours)
+    api.post("/sign-out", async (c) => {
+      await signOut(c, platform, data);
+      return c.json(
+        signOutReply.parse({ next: platform.settings.access ? ACCESS_SIGN_OUT : null }),
+      );
+    });
 
   // The guest door: no sign-in, no cookie (src/routes/share.ts). It must stay above the sign-in check.
-  api.route("/", shareRoutes(platform));
+  if (ours) api.route("/", shareRoutes(platform));
 
   // Everything below needs a person.
   api.use("*", signedIn);
@@ -251,6 +264,8 @@ export function apiRoutes(
   // C1.3: a read of ours inside a customer's Brain writes its line first (routes/looks.ts).
   api.use("*", lookStep(platform, data));
   api.route("/", lookRoutes(data));
+  // C2.2: a founder invites a customer's person to a Brain (routes/invitations.ts).
+  api.route("/", invitationRoutes(platform, data));
 
   api.get("/me", async (c) => {
     const { id, name, email, role } = c.get("person");
@@ -274,6 +289,7 @@ export function apiRoutes(
   });
 
   api.post("/brains", small, async (c) => {
+    if (!mayMake(c.get("person").role, "makeBrain")) return c.json({ error: "not_allowed" }, 403);
     const body: unknown = await c.req.json().catch(() => undefined);
     const asked = newBrain.safeParse(body);
     if (!asked.success) return c.json({ error: "bad_request" }, 400);
@@ -539,6 +555,9 @@ export function apiRoutes(
     ["resume", false],
   ] as const) {
     api.post(`/brains/:slug/teams/:team/${path}`, small, async (c) => {
+      if (!mayMake(c.get("person").role, paused ? "pauseTeam" : "resumeTeam")) {
+        return c.json({ error: "not_allowed" }, 403);
+      }
       if (!platform.teams) return c.json({ error: "teams_not_loaded" }, 503);
       const slug = c.req.param("slug");
       const key = c.req.param("team");
@@ -594,6 +613,8 @@ export function apiRoutes(
   api.route("/", workerRoutes(platform, data));
   api.route("/", jobRoutes(platform, data));
   api.route("/", archiveRoutes(platform, data));
+  api.route("/", copyRoutes(platform, data));
+  api.route("/", dangerRoutes(platform, data));
   api.route("/", packageRoutes(platform, data));
   api.route("/", rulesRoutes(platform, data));
 
@@ -665,6 +686,7 @@ export function apiRoutes(
   api.route("/", reportRoutes(platform, data));
   api.route("/", changeRoutes(platform, data));
   api.route("/", historyRoutes(data));
+  api.route("/", mergeRoutes(data));
   api.route("/", linkRoutes(platform, data));
   // ---------- Phases (api.md, "Phases"; migration 0019) ----------
   api.get("/brains/:slug/phase", async (c) => {
@@ -686,6 +708,7 @@ export function apiRoutes(
   });
 
   api.post("/brains/:slug/phase/move", small, async (c) => {
+    if (!mayMake(c.get("person").role, "movePhase")) return c.json({ error: "not_allowed" }, 403);
     const slug = slugOf(c);
     if (slug === null) return notFound(c);
     const asked = moveBody.safeParse(await c.req.json().catch(() => undefined));
@@ -1303,6 +1326,8 @@ export function apiRoutes(
   // Starts a round: the note, the card fields and the round's task, with the depth's cap as its
   // budget. The runner (pnpm work:run) takes the task. The reply does not wait for anything.
   api.post("/brains/:slug/research", researchBodyLimit, async (c) => {
+    if (!mayMake(c.get("person").role, "startResearch"))
+      return c.json({ error: "not_allowed" }, 403);
     const slug = slugOf(c);
     if (slug === null) return notFound(c);
     const asked = researchBody.safeParse(await c.req.json().catch(() => undefined));

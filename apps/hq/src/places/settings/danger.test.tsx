@@ -13,7 +13,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../../test/fixtures.js";
 import { open, type Replies, signedIn } from "../../test/open.js";
-import { type Move, movesFor } from "./Danger.js";
+import { COPY_FAILED, copyText, LIFE_WORD, type Move, movesFor } from "./Danger.js";
 
 const SLUG = "ornek-danismanlik";
 const brainOf = (life: BrainLife) =>
@@ -34,6 +34,7 @@ const replies = (life: BrainLife, role = "founder", more: Replies = {}): Replies
     200,
     { used_bytes: 0, allowance_bytes: 50_000_000_000, level: "ok" },
   ],
+  [`GET /api/brains/${SLUG}/copies`]: [200, { copies: [], store: true }],
   ...more,
 });
 const TO: Record<Move, BrainLife> = {
@@ -147,5 +148,389 @@ describe("Tehlike bölgesi", () => {
     open(`/brains/${SLUG}/settings`, replies("active", "guest"));
     await screen.findByRole("region", { name: "Paket ve para" });
     expect(screen.queryByRole("region", { name: "Tehlike bölgesi" })).toBeNull();
+  });
+});
+
+// Plan 3, task U2.1: the Kopyala level. Founders only; the copies still kept, and "Şimdi yedek al".
+const copy = (n: number, why: string, bytes: number) => ({
+  id: `00000000-0000-4000-8000-0000000000c${n}`,
+  made_at: `2026-12-0${n}T11:0${n}:00.000Z`,
+  why,
+  made_by: n === 3 ? null : { id: "00000000-0000-4000-8000-000000000091", name: "Örnek Kurucu" },
+  bytes,
+  rows: 120 * n,
+  kept_until: `2027-01-0${n}`,
+});
+
+describe("Kopyala", () => {
+  it("one copy is one line: when, why and size", () => {
+    const at = new Date("2026-12-01T11:05:00.000Z");
+    expect(copyText({ made_at: at.toISOString(), why: "flush", bytes: 3_200_000 })).toMatch(
+      /^01\.12\.2026 \d\d:05 · Boşalt öncesi · 3,2 MB$/,
+    );
+  });
+
+  it("a founder with no copy sees so, makes one now, and it is listed first", async () => {
+    const made = copy(4, "hand", 840_000);
+    const { user, calls } = open(
+      `/brains/${SLUG}/settings`,
+      replies("active", "founder", {
+        [`POST /api/brains/${SLUG}/copies`]: [200, { copy: made }],
+      }),
+    );
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    await user.click(within(zone).getByRole("button", { name: "Aç" }));
+    const level = await within(zone).findByRole("region", { name: "Kopyala" });
+    await within(level).findByText("Henüz yedek yok.");
+    await user.click(within(level).getByRole("button", { name: "Şimdi yedek al" }));
+    const list = await within(level).findByRole("list", { name: "Yedekler" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(list.textContent).toContain("Elle · 840 KB");
+    expect(list.textContent).toContain("Kaydedildi");
+    await waitFor(() => expect(list.textContent).not.toContain("Kaydedildi"), { timeout: 3000 });
+    expect(calls.filter((c) => c.call.startsWith("POST")).map((c) => c.call)).toEqual([
+      `POST /api/brains/${SLUG}/copies`,
+    ]);
+  });
+
+  it("lists three copies, newest first, with who made each", async () => {
+    const three = [
+      copy(3, "sunday", 5_100_000_000),
+      copy(2, "flush", 3_200_000),
+      copy(1, "hand", 900),
+    ];
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      replies("archived", "founder", {
+        [`GET /api/brains/${SLUG}/copies`]: [200, { copies: three, store: true }],
+      }),
+    );
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    await user.click(within(zone).getByRole("button", { name: "Aç" }));
+    const list = await within(zone).findByRole("list", { name: "Yedekler" });
+    const rows = within(list)
+      .getAllByRole("listitem")
+      .map((r) => r.textContent);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain("Pazar yedeği · 5,1 GB");
+    expect(rows[0]).toContain("Gece işi");
+    expect(rows[1]).toContain("Boşalt öncesi · 3,2 MB");
+    expect(rows[2]).toContain("Elle · 900 B");
+    expect(rows[2]).toContain("Örnek Kurucu");
+  });
+
+  it("a copy that fails says so in one line, and nothing is listed", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      replies("active", "founder", {
+        [`POST /api/brains/${SLUG}/copies`]: [503, { error: "copy_failed" }],
+      }),
+    );
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    await user.click(within(zone).getByRole("button", { name: "Aç" }));
+    const level = await within(zone).findByRole("region", { name: "Kopyala" });
+    await user.click(within(level).getByRole("button", { name: "Şimdi yedek al" }));
+    expect((await within(level).findByRole("alert")).textContent).toBe(COPY_FAILED);
+    expect(within(level).queryByRole("list")).toBeNull();
+  });
+
+  it("an engineer sees no Kopyala, and nothing asks for the copies", async () => {
+    const { user, calls } = open(`/brains/${SLUG}/settings`, replies("active", "engineer"));
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    await user.click(within(zone).getByRole("button", { name: "Aç" }));
+    await within(zone).findByRole("button", { name: "Duraklat" });
+    expect(within(zone).queryByRole("region", { name: "Kopyala" })).toBeNull();
+    expect(calls.some((c) => c.call.endsWith("/copies"))).toBe(false);
+  });
+});
+
+// Plan 6, task S4.1: the Yok et level. Founders only, closed until opened; each act its numbers, the name box and a
+// button that runs only when the name matches; a customer's Brain waits for a second founder.
+const NUMBERS = { records: 12, facts: 340, things: 41, links: 18, kept_files: 9, bytes: 3_200_000 };
+const flushAct = (closed: "own" | "life" | null = null) => ({
+  action: "flush",
+  numbers: NUMBERS,
+  price_usd: null,
+  wait_days: null,
+  closed,
+});
+const OTHER = { id: "00000000-0000-4000-8000-000000000092", name: "Örnek Ortak" };
+const request = (state: string, asked = OTHER) => ({
+  id: "00000000-0000-4000-8000-0000000000d1",
+  action: "flush",
+  state,
+  asked_by: asked,
+  asked_at: "2026-12-11T10:00:00.000Z",
+  confirmed_by: null,
+  cancelled_by: null,
+  numbers: NUMBERS,
+});
+const brainName = () => (sample.brains[2] as BrainCard).name;
+const dangerReplies = (danger: unknown, more: Replies = {}, role = "founder"): Replies =>
+  replies("active", role, { [`GET /api/brains/${SLUG}/danger`]: [200, danger], ...more });
+async function openDestroy(user: ReturnType<typeof open>["user"]) {
+  const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+  await user.click(within(zone).getByRole("button", { name: "Aç" }));
+  const level = await within(zone).findByRole("region", { name: "Yok et" });
+  return level;
+}
+
+describe("Yok et", () => {
+  it("is closed until opened, then shows each act's numbers, and the button runs only on the right name", async () => {
+    const { user, calls } = open(
+      `/brains/${SLUG}/settings`,
+      dangerReplies(
+        { acts: [flushAct()], second_founder: false, waiting: [] },
+        {
+          [`POST /api/brains/${SLUG}/danger`]: [
+            200,
+            {
+              request: request("done", { id: sample.me.person.id, name: "Örnek Kişi" }),
+              brain: brainOf("active"),
+            },
+          ],
+        },
+      ),
+    );
+    const level = await openDestroy(user);
+    expect(within(level).queryByRole("textbox")).toBeNull();
+    await user.click(within(level).getByRole("button", { name: "Aç" }));
+    const act = await within(level).findByRole("heading", { name: "Boşalt" });
+    const block = act.parentElement as HTMLElement;
+    expect(block.textContent).toContain(
+      "12 kaynak · 9 dosya · 340 bilgi · 41 konu · 18 bağ · 3,2 MB",
+    );
+    const run = within(block).getByRole("button", { name: "Boşalt" });
+    expect(run.dataset.kind).toBe("quiet");
+    await user.click(run);
+    expect((await within(block).findByRole("alert")).textContent).toBe(
+      "Önce Beynin adını aynen yazın.",
+    );
+    const box = within(block).getByRole("textbox");
+    await user.type(box, `${brainName()}x`);
+    await user.click(run);
+    expect(calls.filter((c) => c.call.startsWith("POST"))).toEqual([]);
+    await user.clear(box);
+    await user.type(box, brainName().toLocaleLowerCase("tr-TR"));
+    expect(within(block).getByRole("button", { name: "Boşalt" }).dataset.kind).toBe("danger");
+    await user.click(within(block).getByRole("button", { name: "Boşalt" }));
+    expect(await within(level).findByText("Boşalt yapıldı. Yedeği Kopyala'da.")).toBeTruthy();
+    expect(calls.filter((c) => c.call.startsWith("POST"))).toEqual([
+      {
+        call: `POST /api/brains/${SLUG}/danger`,
+        body: { action: "flush", name: brainName().toLocaleLowerCase("tr-TR") },
+      },
+    ]);
+  });
+
+  it("a copy that fails says the act did not start", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      dangerReplies(
+        { acts: [flushAct()], second_founder: false, waiting: [] },
+        { [`POST /api/brains/${SLUG}/danger`]: [503, { error: "copy_failed" }] },
+      ),
+    );
+    const level = await openDestroy(user);
+    await user.click(within(level).getByRole("button", { name: "Aç" }));
+    await user.type(await within(level).findByRole("textbox"), brainName());
+    await user.click(within(level).getByRole("button", { name: "Boşalt" }));
+    expect((await within(level).findByRole("alert")).textContent).toBe(
+      "Yedek alınamadı; işlem başlamadı.",
+    );
+  });
+
+  it("on a customer's Brain asks for a second founder, who sees Onayla and Reddet", async () => {
+    const { user, calls } = open(
+      `/brains/${SLUG}/settings`,
+      dangerReplies(
+        { acts: [flushAct()], second_founder: true, waiting: [request("waiting")] },
+        {
+          [`POST /api/brains/${SLUG}/danger/${request("waiting").id}/confirm`]: [
+            200,
+            {
+              request: {
+                ...request("done"),
+                confirmed_by: { id: sample.me.person.id, name: "Örnek Kişi" },
+              },
+              brain: brainOf("active"),
+            },
+          ],
+        },
+      ),
+    );
+    const level = await openDestroy(user);
+    const card = await within(level).findByText("Örnek Ortak, Boşalt istedi. Onayınızı bekliyor.");
+    const box = card.parentElement as HTMLElement;
+    expect(within(box).getByRole("button", { name: "Onayla" }).dataset.kind).toBe("main");
+    expect(within(box).getByRole("button", { name: "Reddet" }).dataset.kind).toBe("quiet");
+    await user.click(within(level).getByRole("button", { name: "Aç" }));
+    expect(
+      await within(level).findByRole("button", { name: "Boşalt için onay iste" }),
+    ).toBeTruthy();
+    await user.click(within(box).getByRole("button", { name: "Onayla" }));
+    expect(await within(level).findByText("Boşalt yapıldı. Yedeği Kopyala'da.")).toBeTruthy();
+    expect(calls.filter((c) => c.call.startsWith("POST")).map((c) => c.call)).toEqual([
+      `POST /api/brains/${SLUG}/danger/${request("waiting").id}/confirm`,
+    ]);
+  });
+
+  it("the asker sees the wait and Vazgeç, never Onayla", async () => {
+    const mine = request("waiting", { id: sample.me.person.id, name: "Örnek Kişi" });
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      dangerReplies({ acts: [flushAct()], second_founder: true, waiting: [mine] }),
+    );
+    const level = await openDestroy(user);
+    const card = await within(level).findByText(
+      "Boşalt isteğiniz ikinci bir kurucunun onayını bekliyor.",
+    );
+    const box = card.parentElement as HTMLElement;
+    expect(within(box).getByRole("button", { name: "Vazgeç" })).toBeTruthy();
+    expect(within(box).queryByRole("button", { name: "Onayla" })).toBeNull();
+  });
+
+  it("our own Brain shows the act closed, with no name box", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      dangerReplies({ acts: [flushAct("own")], second_founder: false, waiting: [] }),
+    );
+    const level = await openDestroy(user);
+    await user.click(within(level).getByRole("button", { name: "Aç" }));
+    expect(await within(level).findByText("Kendi Beynimizde bu işlem yapılmaz.")).toBeTruthy();
+    expect(within(level).queryByRole("textbox")).toBeNull();
+  });
+
+  it("an engineer sees no Yok et", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      dangerReplies({ acts: [flushAct()], second_founder: false, waiting: [] }, {}, "engineer"),
+    );
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    await user.click(within(zone).getByRole("button", { name: "Aç" }));
+    await within(zone).findByRole("region", { name: "Durdur" });
+    expect(within(zone).queryByRole("region", { name: "Yok et" })).toBeNull();
+  });
+});
+
+// Plan 6, task S4.3: Kalıcı sil. Its wait is said before the name box; a Brain that waits has "Silmeyi durdur".
+describe("Kalıcı sil", () => {
+  const eraseAct = {
+    action: "erase",
+    numbers: NUMBERS,
+    price_usd: null,
+    wait_days: 14,
+    closed: null,
+  };
+
+  it("says how long the Brain will wait, before the name box", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      dangerReplies({ acts: [eraseAct], second_founder: false, waiting: [] }),
+    );
+    const level = await openDestroy(user);
+    await user.click(within(level).getByRole("button", { name: "Aç" }));
+    const head = await within(level).findByRole("heading", { name: "Kalıcı sil" });
+    expect((head.parentElement as HTMLElement).textContent).toContain(
+      "Beyin silinmeden önce 14 gün bekler. Bu sürede her kurucu durdurabilir.",
+    );
+  });
+
+  it("on an active Brain asks to archive first", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      dangerReplies({
+        acts: [{ ...eraseAct, closed: "life" }],
+        second_founder: false,
+        waiting: [],
+      }),
+    );
+    const level = await openDestroy(user);
+    await user.click(within(level).getByRole("button", { name: "Aç" }));
+    expect(
+      await within(level).findByText(
+        "Kalıcı sil yalnız arşivdeki bir Beyinde açılır. Önce Beyni arşivleyin.",
+      ),
+    ).toBeTruthy();
+    expect(within(level).queryByRole("textbox")).toBeNull();
+  });
+
+  it("a founder stops a Brain's wait; it goes back to the archive", async () => {
+    const waiting = {
+      ...brainOf("to_be_deleted"),
+      delete_after: "2026-12-25",
+      delete_asked: { by: { id: OTHER.id, name: OTHER.name }, at: "2026-12-11T10:00:00.000Z" },
+    };
+    const { user, calls } = open(`/brains/${SLUG}/settings`, {
+      ...replies("to_be_deleted"),
+      [`GET /api/brains/${SLUG}`]: [200, { ...sample.brain, brain: waiting }],
+      [`POST /api/brains/${SLUG}/delete-wait/cancel`]: [
+        200,
+        { request: { ...request("cancelled"), action: "erase" }, brain: brainOf("archived") },
+      ],
+    });
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    expect(
+      within(zone).getByText(
+        /^Silinecek: 25\.12\.2026 · (\d+ gün kaldı|bekleme bitti) · isteyen Örnek Ortak$/,
+      ),
+    ).toBeTruthy();
+    await user.click(within(zone).getByRole("button", { name: "Silmeyi durdur" }));
+    await waitFor(() =>
+      expect(within(zone).queryByRole("button", { name: "Silmeyi durdur" })).toBeNull(),
+    );
+    expect(within(zone).getByText(LIFE_WORD.archived)).toBeTruthy();
+    expect(calls.filter((c) => c.call.startsWith("POST")).map((c) => c.call)).toEqual([
+      `POST /api/brains/${SLUG}/delete-wait/cancel`,
+    ]);
+  });
+
+  it("the news of the wait goes once the wait is stopped", async () => {
+    const news = "Beyin silinmeyi bekliyor. Bekleme bitene kadar her kurucu durdurabilir.";
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      replies("archived", "founder", {
+        [`GET /api/brains/${SLUG}/danger`]: [
+          200,
+          { acts: [eraseAct], second_founder: false, waiting: [] },
+        ],
+        [`POST /api/brains/${SLUG}/danger`]: [
+          200,
+          {
+            request: { ...request("done"), action: "erase" },
+            brain: { ...brainOf("to_be_deleted"), delete_after: "2026-12-25" },
+          },
+        ],
+        [`POST /api/brains/${SLUG}/delete-wait/cancel`]: [
+          200,
+          { request: { ...request("cancelled"), action: "erase" }, brain: brainOf("archived") },
+        ],
+      }),
+    );
+    const level = await openDestroy(user);
+    await user.click(within(level).getByRole("button", { name: "Aç" }));
+    const head = await within(level).findByRole("heading", { name: "Kalıcı sil" });
+    const block = head.parentElement as HTMLElement;
+    await user.type(within(block).getByRole("textbox"), brainName());
+    await user.click(within(block).getByRole("button", { name: "Kalıcı sil" }));
+    const zone = screen.getByRole("region", { name: "Tehlike bölgesi" });
+    expect(await within(zone).findByText(news)).toBeTruthy();
+    await user.click(within(zone).getByRole("button", { name: "Silmeyi durdur" }));
+    await waitFor(() => expect(within(zone).queryByText(news)).toBeNull());
+  });
+
+  it("an engineer sees the wait, not the stop", async () => {
+    open(`/brains/${SLUG}/settings`, {
+      ...replies("to_be_deleted", "engineer"),
+      [`GET /api/brains/${SLUG}`]: [
+        200,
+        { ...sample.brain, brain: { ...brainOf("to_be_deleted"), delete_after: "2026-12-25" } },
+      ],
+    });
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    expect(
+      within(zone).getByText(/^Silinecek: 25\.12\.2026 · (\d+ gün kaldı|bekleme bitti)$/),
+    ).toBeTruthy();
+    expect(within(zone).queryByRole("button", { name: "Silmeyi durdur" })).toBeNull();
   });
 });

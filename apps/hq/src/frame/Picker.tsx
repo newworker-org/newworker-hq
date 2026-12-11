@@ -75,14 +75,14 @@ export function BrainSquare({
   className?: string;
 }) {
   const fill =
-    brain.kind === "own"
-      ? live
-        ? "live-blink border-yellow bg-yellow"
-        : "border-paper bg-paper"
-      : brain.phase
-        ? PHASE_FILL[brain.phase]
-        : "border-grey-3";
+    live && brain.kind === "own" ? "live-blink border-yellow bg-yellow" : squareFill(brain);
   return <i aria-hidden="true" className={`block size-2 flex-none border ${fill} ${className}`} />;
+}
+
+/** The classes of a Brain's square at rest, as the bar draws it; a window's head takes the same. */
+export function squareFill(brain: Pick<BrainCard, "kind" | "phase">): string {
+  if (brain.kind === "own") return "border-paper bg-paper";
+  return brain.phase ? PHASE_FILL[brain.phase] : "border-grey-3";
 }
 
 /** At the HQ the picker is the arrow beside the word HQ: the way into a Brain, and Yeni Beyin, from the bar. */

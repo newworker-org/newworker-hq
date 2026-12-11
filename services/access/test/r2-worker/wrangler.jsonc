@@ -5,5 +5,8 @@
   "name": "hq-r2-store-test",
   "main": "worker.ts",
   "compatibility_date": "2026-11-20",
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "ornek-test-files", "jurisdiction": "eu" }]
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "ornek-test-files", "jurisdiction": "eu" },
+    { "binding": "COPIES", "bucket_name": "ornek-test-copies", "jurisdiction": "eu" }
+  ]
 }
