@@ -251,14 +251,14 @@ export function ReportCard({
               <button
                 type="button"
                 onClick={onPdf}
-                className="lbl relative mt-auto self-start text-grey-5 hover:text-paper hover:underline"
+                className="lbl relative mt-auto self-start text-paper hover:underline"
               >
                 {FORMAT}
               </button>
             ) : (
               <a
                 href={pdf}
-                className="lbl relative mt-auto self-start text-grey-5 hover:text-paper hover:underline"
+                className="lbl relative mt-auto self-start text-paper hover:underline"
               >
                 {FORMAT}
               </a>
