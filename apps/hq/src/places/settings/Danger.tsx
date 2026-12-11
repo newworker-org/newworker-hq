@@ -124,7 +124,7 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
         }}
         title={`${brain.name} arşivlensin mi?`}
         lines={[
-          `Bekleyen ve sıradaki işleri durur. Paylaşılan bağlantıları hemen kapanır.`,
+          "Bekleyen ve sıradaki işler durur. Paylaşılan bağlantılar hemen kapanır.",
           "Beyin yalnız okunur. Bir kurucu arşivden geri çıkarabilir.",
         ]}
         act="Arşivle"
