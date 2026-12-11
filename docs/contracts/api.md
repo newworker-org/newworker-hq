@@ -324,9 +324,8 @@ of JSON lines per table of the Brain (`<table>.jsonl.gz`, and a big table goes o
 16 MB of lines each), and `cover.json` (Brain id, time, why, the last migration, rows per table, each file's size and
 SHA-256, the kept files' keys and fingerprints, original and read text; the kept files themselves are never copied).
 Columns the database builds itself are left out. One `brain_copy` row and one `danger_act` line `copy` (so one Geçmiş
-line), numbers only. Kept 35 days. The reading is at "read committed" like every piece of work: tables are read
-children first, so a copied row finds what it points at, except across a delete during the copy or a circle of
-references (a record and its change set). A restore must accept such a row.
+line), numbers only. Kept 35 days. The reading is one moment: one read-only piece of work at "repeatable read"
+(data.md, "Levels", the one exception), so a row written while the copy reads is not in it.
 
 | Call | Success | Refusals |
 |---|---|---|
@@ -336,7 +335,31 @@ references (a record and its change set). A restore must accept such a row.
 A danger act makes its copy first, the same way, with `why` its own act. A copy that fails answers `503 copy_failed`
 and the act does not start ("Yedek alınamadı; işlem başlamadı.").
 
-Destroy stays out of v1.
+### The danger acts (plan 6, task S4.1; tables of 0041, no migration)
+
+One way for every Yok et act (`flush`, `rebuild`, `restore`, `erase`). Founders only, checked first, and never a
+customer or "Onlar": no path is in FACE. Nothing in the worker loop, the Ask code or a job reaches these routes or
+`data/danger.ts` (test/danger-reach.test.ts), and the database takes `danger_request` and `danger_act` from founders
+only. Our own Brain is never emptied, rebuilt or deleted. An act the server does not list is not built yet; each later
+task (S4.2, S4.3) adds its own.
+
+The name typed must be the Brain's name: trimmed at the ends, compared in Turkish case rules ("i" and "İ", "ı" and
+"I"), nothing else forgiven. Before anything runs a copy is made (why = the act) and its key is written to the
+request's `snapshot_key`; a copy that fails stops it all: 503, no request changed, no act, no line. A prospect's or our
+research Brain runs at once. On a customer's Brain the request waits (`state = waiting`) until another founder
+confirms; nobody confirms their own; any founder may cancel while it waits. Each act writes one `danger_act` line
+(numbers only, who asked, who confirmed) and so one Geçmiş line; an ask that waits and a cancel each write a Geçmiş
+line too (`ask <act>`, `refuse <act>`). The life and the state are read again, locked, after the copy: a Brain that moved out of the act's
+lives, or became a customer's, while its copy was made is refused (`409 not_allowed`). The copy made for a request
+that is then refused (that, or two founders deciding at once) stays: it is kept 35 days like any other, with the act
+as its why. An ask that only waits needs no copy store; its confirm does.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET danger` | `200 { acts: DangerAct[], second_founder, waiting: DangerRequest[] }`. `DangerAct` is `{ action, numbers, price_usd, closed }`: `numbers` is `{ records, facts, things, links, kept_files, bytes }`, numbers only; `price_usd` what running it costs (Yeniden kur), else null; `closed` is `own` (our own Brain), `life` (not from the Brain's life now) or null. `second_founder` is true on a customer's Brain | `403 not_allowed` (not a founder). `404` |
+| `POST danger` `{ action, name }` | `200 { request: DangerRequest, brain: BrainCard }`, `state` `done` (it ran) or `waiting` (a customer's Brain). `DangerRequest` is `{ id, action, state, asked_by, asked_at, confirmed_by, cancelled_by, numbers }` | `400 wrong_name`. `403 not_allowed` (not a founder; our own Brain). `409 not_allowed` (an act not built, or not from this life). `409 in_queue` (a request already waits). `404`. `503 copy_failed` |
+| `POST danger/:id/confirm` | the same, `state = done` | `403 own_request`. `409 already_decided`. `409 not_allowed`. `404`. `503 copy_failed` (the request still waits) |
+| `POST danger/:id/cancel` | the same, `state = cancelled` | `409 already_decided`. `404` |
 
 ## Phase 5: contract PR 2 (migrations 0019 to 0023)
 

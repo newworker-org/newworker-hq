@@ -153,6 +153,13 @@ export const phaseQuery = (slug: string) =>
 
 /** What the Brain keeps: GET /api/brains/:slug/storage. Asked again each time the Ekle panel opens. */
 /** A Brain's copies (plan 3, U2.1): founders only, read when the danger zone's Kopyala level is open. */
+export const dangerQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["brains", slug, "danger"],
+    queryFn: () => api.danger(slug),
+    staleTime: 0,
+  });
+
 export const copiesQuery = (slug: string) =>
   queryOptions({
     queryKey: ["brains", slug, "copies"],
