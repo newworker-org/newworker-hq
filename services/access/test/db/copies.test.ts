@@ -11,7 +11,9 @@ import {
   CopyFailed,
   type Cover,
   DERIVED_TABLES,
+  KEPT_FILE_KEYS,
   NOT_COPIED,
+  NOT_FILE_KEYS,
   packLines,
   sha256Hex,
   unpackLines,
@@ -101,6 +103,18 @@ describe("which tables a copy holds", () => {
     expect(rows.map((r) => r.t)).toEqual(
       [...COPY_TABLES, ...DERIVED_TABLES, ...NOT_COPIED, ...exam].sort(),
     );
+  });
+});
+
+describe("which kept files a cover lists", () => {
+  it("every '_key' column of a copied table is a kept file the cover lists, or names no file", async () => {
+    const rows = await asOwner<{ k: string }>(
+      `select c.table_name || '.' || c.column_name as k from information_schema.columns c
+        where c.table_schema = 'public' and c.column_name like '%\\_key' and c.table_name = any($1::text[])
+        order by 1`,
+      [[...COPY_TABLES]],
+    );
+    expect(rows.map((r) => r.k)).toEqual([...KEPT_FILE_KEYS, ...NOT_FILE_KEYS].sort());
   });
 });
 
@@ -211,6 +225,35 @@ describe("a copy of a fixture Brain", () => {
     const order = cover.files.map((f) => f.name.replace(/(\.\d+)?\.jsonl\.gz$/, ""));
     expect(order.indexOf("passage")).toBeLessThan(order.indexOf("record_part"));
     expect(order.indexOf("passage")).toBeLessThan(order.indexOf("record"));
+  });
+
+  it("reads a table bigger than one batch through the cursor into several parts, every row once", async () => {
+    const b = await fixtureBrain();
+    await asOwner(
+      `insert into thing (brain_id, kind, name, section_code)
+       select $1::uuid, 'topic', 'Örnek konu ' || n, 'B' from generate_series(1, 1200) as n`,
+      [b.id],
+      true,
+    );
+    const made = await h.data.copies.make(store, {
+      brainId: b.id,
+      why: "hand",
+      personId: founderId,
+      partBytes: 64 * 1024,
+    });
+    const folder = join(root, made.key);
+    const cover = JSON.parse(readFileSync(join(folder, "cover.json"), "utf8")) as Cover;
+    const parts = cover.files.filter((f) => /^thing(\.\d+)?\.jsonl\.gz$/.test(f.name));
+    expect(parts.length).toBeGreaterThan(1);
+    const ids: string[] = [];
+    for (const f of parts) {
+      const lines = await unpackLines(new Uint8Array(readFileSync(join(folder, f.name))));
+      expect(lines.length).toBe(f.rows);
+      ids.push(...lines.map((l) => (JSON.parse(l) as { id: string }).id));
+    }
+    expect(ids).toHaveLength(1201);
+    expect(new Set(ids).size).toBe(1201);
+    expect(cover.counts.thing).toBe(1201);
   });
 
   it("puts a table bigger than a part into several files, every row once", async () => {

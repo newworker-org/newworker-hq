@@ -88,6 +88,25 @@ export const DERIVED_TABLES = ["passage_word", "record_seen", "tally", "tally_de
 /** Tables with a Brain that are about copies, not the Brain's own work: never in a copy. */
 export const NOT_COPIED = ["brain_copy", "erased_id"] as const;
 
+/**
+ * Every column of a copied table that names a kept file in the store of kept files: the cover lists them all. Other
+ * columns ending in "_key" name no file (test/db/copies.test.ts holds this list to the database).
+ */
+export const KEPT_FILE_KEYS = [
+  "output.storage_key",
+  "record.storage_key",
+  "record.text_key",
+  "record_part.text_key",
+  "upload.storage_key",
+] as const;
+/** "_key" columns that are not kept files: a copy's own key, and labels. */
+export const NOT_FILE_KEYS = [
+  "danger_request.snapshot_key",
+  "group_hint.label_key",
+  "report.scope_key",
+  "thing.type_key",
+] as const;
+
 /** The cover sheet's own name inside a copy's folder. */
 export const COVER = "cover.json";
 
@@ -280,17 +299,12 @@ async function packTable(
        select (to_jsonb(x) - $2::text[])::text as j from public.${table} x where x.brain_id = $1`,
     [brainId, generated],
   );
+  let failed = false;
   try {
     let rows = 0;
     let part = 1;
-    let left: string[] = [];
     let ended = false;
     const next = async () => {
-      if (left.length > 0) {
-        const batch = left;
-        left = [];
-        return batch;
-      }
       if (ended) return null;
       const got = await tx.query<{ j: string }>(`fetch forward ${ROWS_AT_ONCE} from copy_rows`);
       if (got.length < ROWS_AT_ONCE) ended = true;
@@ -304,8 +318,12 @@ async function packTable(
       if (!packed.more) return rows;
       part += 1;
     }
+  } catch (cause) {
+    failed = true;
+    throw cause;
   } finally {
-    await tx.query("close copy_rows");
+    // After a failed statement the transaction is aborted and a close would fail too, hiding the real cause.
+    if (!failed) await tx.query("close copy_rows");
   }
 }
 
@@ -378,8 +396,13 @@ export async function makeCopy(
           `select storage_key as key, sha256, bytes::text as bytes from record
             where brain_id = $1 and storage_key is not null
            union all
-           select text_key, null, null from record
-            where brain_id = $1 and text_key is not null
+           select text_key, null, null from record where brain_id = $1 and text_key is not null
+           union all
+           select text_key, null, null from record_part where brain_id = $1 and text_key is not null
+           union all
+           select storage_key, null, null from output where brain_id = $1 and storage_key is not null
+           union all
+           select storage_key, null, null from upload where brain_id = $1 and storage_key is not null
            order by 1`,
           [input.brainId],
         );
@@ -466,7 +489,7 @@ export async function copiesOf(tx: Tx, brainId: string, limit: number): Promise<
             to_char(c.kept_until, 'YYYY-MM-DD') as kept_until,
             (select coalesce(sum(v::numeric), 0)::text from jsonb_each_text(c.counts) as e(k, v)) as rows
        from brain_copy c left join person p on p.id = c.made_by
-      where c.brain_id = $1 and c.kept_until >= current_date
+      where c.brain_id = $1 and c.kept_until >= (now() at time zone 'UTC')::date
       order by c.made_at desc, c.id
       limit $2`,
     [brainId, limit],
