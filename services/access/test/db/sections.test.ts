@@ -110,8 +110,11 @@ describe("a Brain's own sections", () => {
 
     const back = await reset(b.slug, "B");
     expect(back.status).toBe(200);
-    expect(brainSectionReply.parse(back.json).section).toEqual(before);
-    expect((await sections(b.slug)).sections.find((s) => s.code === "B")).toEqual(before);
+    // Contract list 7, line 15: as before, but now it says when and who reset it.
+    const { changed, ...rest } = brainSectionReply.parse(back.json).section;
+    expect({ ...rest, changed: null }).toEqual(before);
+    expect(changed?.by?.name).toBe("Örnek Kurucu");
+    expect((await sections(b.slug)).sections.find((s) => s.code === "B")?.changed).toEqual(changed);
     expect(await auditOf(b.id)).toEqual([
       {
         action: "brain.section",
