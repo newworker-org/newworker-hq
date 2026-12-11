@@ -434,8 +434,10 @@ describe("a clash with nothing to compare", () => {
     ["no Brain", { brain: null }],
   ])("shows a plain line and no decision form: %s", async (_name, rest) => {
     const blind = line(1, { kind: "clash", ...rest });
-    const { user } = open("/today?hepsi=1", withQueue({ [FIRST]: [200, page([blind])] }));
+    const { user } = open("/today?hepsi=1", withQueue({ [FIRST]: [200, page([blind, line(2)])] }));
     await user.click(await screen.findByRole("button", { name: /Örnek iş 1/ }));
+    // It waits on no decision of the reader's: the head counts only the other line.
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("1 iş sizi bekliyor.");
     expect(await screen.findByText(/karar verilemez/)).toBeTruthy();
     for (const name of formWords) expect(screen.queryByRole("button", { name })).toBeNull();
     // Its square is grey: nothing waits on a decision. With a Brain it has one move, to open it.

@@ -324,7 +324,10 @@ function Cards() {
   const total =
     read.data?.total !== undefined ? Math.max(0, read.data.total - goneHere) : undefined;
   const count = total ?? open.length;
-  const held = open.filter((l) => heldKeys.has(`item:${l.id}`)).length;
+  // A clash with nothing to compare waits on no decision of the reader's: it is not counted (BEK1).
+  const held =
+    open.filter((l) => heldKeys.has(`item:${l.id}`)).length +
+    open.filter((l) => isBlindClash(l) && !heldKeys.has(`item:${l.id}`)).length;
   const covered = cards.reduce((n, c) => n + (c.type === "group" ? c.n : 1), 0);
   const rest = Math.max(0, count - covered);
   const more = total === undefined && read.data?.next != null;
