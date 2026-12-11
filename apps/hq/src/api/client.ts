@@ -492,6 +492,11 @@ export const api = {
       limitMs: UPLOAD_TIME_LIMIT_MS,
     });
   },
+  // Plan 6, S4.3: any founder stops a Brain's wait before its erase; it goes back to archived.
+  stopDeleteWait: async (slug: string) => {
+    brainSlug(slug);
+    return ask(dangerRequestReply, `/brains/${slug}/delete-wait/cancel`, { method: "POST" });
+  },
   // Kurallar (api.md, "Kurallar"): the house (slug null) or one Brain. "theirs": what the customer's person reads.
   rules: async (slug: string | null, view: "ours" | "theirs") => {
     if (slug !== null) brainSlug(slug);

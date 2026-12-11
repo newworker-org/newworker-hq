@@ -1785,6 +1785,8 @@ export const dangerActView = z.object({
   action: z.enum(DANGER_ACTIONS),
   numbers: dangerNumbers,
   price_usd: z.number().nonnegative().nullable(),
+  /** Plan 6, S4.3: the days the Brain waits after the act (Kalıcı sil), else null. */
+  wait_days: z.number().int().positive().nullable(),
   /** Why it cannot run on this Brain now ("own": our own Brain, "life": not from this life), or null. */
   closed: z.enum(["own", "life"]).nullable(),
 });

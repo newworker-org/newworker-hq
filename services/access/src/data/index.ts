@@ -99,7 +99,15 @@ import {
   writeCloseCard,
 } from "./close.js";
 import { copiesOf, makeCopy } from "./copies.js";
-import { askDanger, cancelDanger, confirmDanger, dangerBrain, dangerRead } from "./danger.js";
+import {
+  askDanger,
+  cancelDanger,
+  cancelDeleteWait,
+  confirmDanger,
+  dangerBrain,
+  dangerRead,
+  type WaitDays,
+} from "./danger.js";
 import {
   askCode,
   brainPeople,
@@ -1327,7 +1335,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     // ---------- the danger acts (src/data/danger.ts; plan 6, task S4.1). Only routes/danger.ts calls these. ----------
     danger: {
       brain: (slug: string) => work(pool, (tx) => dangerBrain(tx, slug)),
-      read: (brain: Parameters<typeof dangerRead>[1]) => dangerRead(pool, brain),
+      read: (brain: Parameters<typeof dangerRead>[1], waits: WaitDays | null) =>
+        dangerRead(pool, brain, waits),
       ask: (copies: FileStore | null, ...rest: Tail<Parameters<typeof askDanger>>) =>
         askDanger(pool, copies, ...rest),
       confirm: (copies: FileStore | null, ...rest: Tail<Parameters<typeof confirmDanger>>) =>
@@ -1335,6 +1344,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       cancel: (
         ...rest: Parameters<typeof cancelDanger> extends [unknown, ...infer R] ? R : never
       ) => cancelDanger(pool, ...rest),
+      cancelWait: (brain: Parameters<typeof cancelDeleteWait>[1], personId: string) =>
+        cancelDeleteWait(pool, brain, { personId }),
     },
 
     // ---------- Bekleyen and the clash groups (src/data/queue.ts) ----------
