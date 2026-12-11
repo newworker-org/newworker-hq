@@ -50,7 +50,7 @@ import {
 } from "./look.js";
 import { forView, type Placed, place } from "./place.js";
 import { type FactRef, topicFacts as factsOf, moreFactsQuery, QuickCard } from "./QuickCard.js";
-import { summarise } from "./summarise.js";
+import { candidatesOf, restWord, summarise } from "./summarise.js";
 import type { MapReply, MapView } from "./types.js";
 
 const fmt = (n: number) => n.toLocaleString("tr-TR");
@@ -405,9 +405,12 @@ export function BrainMapView({ map: whole, view, end }: Props) {
   const total = map.total.claims + holes || 1;
   // The head's count: every topic, listed or only counted as an area's rest.
   // The read's own count per area when it sends one; else what was placed (listed, plus each area's rest).
-  const topics = map.sections.every((s) => s.things !== undefined)
-    ? map.sections.reduce((n, s) => n + (s.things ?? 0), 0)
+  // T8-4 (page 8): the read lists only subgroups; the things it only counts are "aday" (candidates), not konu.
+  const counted = map.sections.every((s) => s.things !== undefined);
+  const topics = counted
+    ? map.things.length
     : indexed.reduce((n, { t }) => n + (t.rest > 0 ? t.rest : 1), 0);
+  const candidates = candidatesOf(map);
   // The search: listed topics whose name holds the words, most bilgi first; null while it is empty.
   const words = query.trim().toLocaleLowerCase("tr");
   const found =
@@ -480,7 +483,8 @@ export function BrainMapView({ map: whole, view, end }: Props) {
             data-map-count=""
             className="num border-grey-2 border-b px-3 py-1 text-lbl text-grey-5"
           >
-            {fmt(map.total.claims)} bilgi · {fmt(topics)} konu · {fmt(holes)} bilinmeyen
+            {fmt(map.total.claims)} bilgi · {fmt(topics)} konu
+            {candidates > 0 ? ` · ${fmt(candidates)} aday` : ""} · {fmt(holes)} bilinmeyen
           </p>
         )}
         {!shut && found !== null && (
@@ -516,7 +520,8 @@ export function BrainMapView({ map: whole, view, end }: Props) {
               const things = mine
                 .filter(({ t }) => t.rest === 0)
                 .sort((x, y) => y.t.claims - x.t.claims || (x.t.name < y.t.name ? -1 : 1));
-              const rest = mine.find(({ t }) => t.rest > 0)?.t.rest ?? 0;
+              const restBall = mine.find(({ t }) => t.rest > 0)?.t;
+              const rest = restBall?.rest ?? 0;
               return (
                 <li key={a.code}>
                   <button
@@ -570,7 +575,7 @@ export function BrainMapView({ map: whole, view, end }: Props) {
                       ))}
                       {rest > 0 && (
                         <li className="num py-1 pr-2.5 pl-3 text-grey-5">
-                          ve {fmt(rest)} konu daha
+                          ve {fmt(rest)} {restWord(restBall?.name ?? "")} daha
                         </li>
                       )}
                     </ul>

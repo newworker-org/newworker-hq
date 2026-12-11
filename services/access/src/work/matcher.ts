@@ -8,7 +8,12 @@ import type { Data, NewStep } from "../data/index.js";
 import { type MatchAction, planMatches } from "./match.js";
 import type { Handler } from "./run.js";
 
-export function matcherHandler(data: Data, sharedLocalParts: ReadonlySet<string>): Handler {
+export function matcherHandler(
+  data: Data,
+  sharedLocalParts: ReadonlySet<string>,
+  /** The subgroup line by a Brain's slug (config/things.yaml). Left out: every thing is a subgroup. */
+  subgroupAt?: (slug: string) => number,
+): Handler {
   return async (task, card, tools) => {
     if (!task.brainId) throw new Error("a Matcher task needs a Brain");
     let decided: MatchAction[] = [];
@@ -76,6 +81,7 @@ export function matcherHandler(data: Data, sharedLocalParts: ReadonlySet<string>
         }
         return out;
       },
+      subgroupAt,
     );
     const count = (kind: MatchAction["kind"]) => decided.filter((a) => a.kind === kind).length;
     // Task B5: new groups for a person, from the Reader's hints. A dry run proposes nothing.

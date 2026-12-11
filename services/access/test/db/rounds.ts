@@ -2358,7 +2358,9 @@ export function roundTests() {
             "research-plan",
           ]);
           const text = plan.map((r) => Object.values(r)[0]).join("\n");
-          expect(text).toContain("task_round");
+          // One of the two partial indexes of root tasks: task_round (brain, newest) or, since 0059, task_worker_root
+          // (worker, newest). With every round of the test in one Brain the planner finds them alike and may take either.
+          expect(text).toMatch(/task_round|task_worker_root/);
           expect(text).not.toMatch(/Seq Scan on task/);
           // Time the statement alone, on a connection that is already open (the bound stays 20 ms).
           const client = new pg.Client({ connectionString: OWNER_URL });
