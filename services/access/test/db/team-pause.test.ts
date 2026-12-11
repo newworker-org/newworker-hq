@@ -4,7 +4,7 @@
 // teams and workers that live in this file only (code steps, no model). Own database (vitest.config.ts): the house
 // check and the loop's paused notes read every pause. Örnek data only.
 
-import { brain, brainTeamsReply, teamPauseReply } from "@hq/contracts";
+import { brain, brainTeamPause, brainTeamsReply, teamPauseReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
@@ -221,8 +221,11 @@ describe("the routes (A1.3)", () => {
       [a.id, TEAM],
     );
     expect(row[0]).toEqual({ first: FIRST, reason: "Örnek: tek satır", by: me });
-    const whole = await asOwner<Record<string, unknown>>("select * from brain where id = $1", [a.id]);
+    const whole = await asOwner<Record<string, unknown>>("select * from brain where id = $1", [
+      a.id,
+    ]);
     expect(brain.safeParse(whole[0]).success).toBe(true);
+    expect(brainTeamPause.safeParse(brain.parse(whole[0]).team_pauses[TEAM]).success).toBe(true);
 
     const teams = await h.call(`/api/brains/${a.slug}/teams`);
     expect(teams.status).toBe(200);
@@ -251,7 +254,9 @@ describe("the routes (A1.3)", () => {
     expect((await post(a.slug, "ornek-yok", "pause", body)).status).toBe(404);
     expect((await post(a.slug, "Not_A_Key", "pause", body)).status).toBe(404);
     expect((await post("ornek-yok-boyle-bir-beyin", TEAM, "pause", body)).status).toBe(404);
-    const rows = await asOwner<{ p: unknown }>("select team_pauses as p from brain where id = $1", [a.id]);
+    const rows = await asOwner<{ p: unknown }>("select team_pauses as p from brain where id = $1", [
+      a.id,
+    ]);
     expect(rows[0]?.p).toEqual({});
   });
 
@@ -264,7 +269,9 @@ describe("the routes (A1.3)", () => {
       [a.id, FIRST, me],
     );
     expect((await post(a.slug, "ornek-eski-ekip", "resume")).status).toBe(200);
-    const rows = await asOwner<{ p: unknown }>("select team_pauses as p from brain where id = $1", [a.id]);
+    const rows = await asOwner<{ p: unknown }>("select team_pauses as p from brain where id = $1", [
+      a.id,
+    ]);
     expect(rows[0]?.p).toEqual({});
     expect((await post("ornek-yok-boyle-bir-beyin", TEAM, "resume")).status).toBe(404);
   });

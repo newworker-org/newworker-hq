@@ -3939,6 +3939,39 @@ select pg_temp.same('p617 a share link never reads a thing''s list page, and the
   'x: ok x: ok');
 rollback to savepoint probe_listed;
 
+-- ---------- 6x. a team paused in one Brain, since 0053 (A1.3) ----------
+-- brain.team_pauses lives on the Brain's row, so it has the walls of hold_level3: the access service reads and
+-- writes it, upkeep reads it, no other role sees it. The record service only asks team_held, about a task of the
+-- Brain it names; a task of another Brain answers no.
+savepoint probe_team_pause;
+select pg_temp.same('p618 of the hq_ roles, only the access service writes a Brain''s team pauses, and upkeep alone reads them besides; the same as hold_level3',
+  (select string_agg(r.rolname || ' ' || concat_ws(' ',
+            case when has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'SELECT') then 'select' end,
+            case when has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'UPDATE') then 'update' end), ', ' order by r.rolname)
+     from pg_roles r
+    where r.rolname like 'hq\_%'
+      and has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'SELECT, UPDATE')
+      and (has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'SELECT') = has_column_privilege(r.oid, 'public.brain', 'hold_level3', 'SELECT'))
+      and (has_column_privilege(r.oid, 'public.brain', 'team_pauses', 'UPDATE') = has_column_privilege(r.oid, 'public.brain', 'hold_level3', 'UPDATE'))),
+  'hq_app select update, hq_maint select');
+select pg_temp.same('p619 a share link and the record service can neither read nor write a team pause',
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array[
+    'select team_pauses from brain',
+    $q$update brain set team_pauses = '{}'::jsonb$q$], 'good-token') || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+    'select team_pauses from brain',
+    $q$update brain set team_pauses = '{}'::jsonb$q$]),
+  'x: ok x: ok');
+update brain set team_pauses = jsonb_build_object('ornek', jsonb_build_object('first', 'parser'))
+ where id in ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000b');
+select pg_temp.same('p620 only the record service may ask team_held, and it answers only about a task of the Brain it names',
+  (select string_agg(rolname, ', ' order by rolname) from pg_roles
+    where rolname like 'hq\_%' and has_function_privilege(oid, 'public.team_held(uuid, uuid)', 'execute'))
+  || ' ' || team_held('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000071')::text
+  || ' ' || team_held('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000071')::text,
+  'hq_ingest true false');
+rollback to savepoint probe_team_pause;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.

@@ -187,8 +187,9 @@ export async function dueWork(tx: Tx): Promise<DueWork> {
                    and exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current'
                                   and w.card ->> 'job' is not null and w.card ->> 'job' <> 'meaning')))
           and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
-          -- A1.3: a paused team's queued steps keep nothing up; one already running does, so it can end cleanly.
-          and (t.state <> 'queued' or ${teamFree("t")})
+          -- A1.3: a paused team's steps keep nothing up, except one running on a live lease, so it can end
+          -- cleanly. A dead runner's step waits like the rest until the team runs again.
+          and ((t.state = 'running' and t.lease_until > now()) or ${teamFree("t")})
           and not exists (select 1 from brain b where b.id = t.brain_id and b.life <> 'active')
      )
      select exists (select 1 from due where loop_task) as loop,

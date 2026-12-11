@@ -56,11 +56,12 @@ export async function pausesOfBrain(tx: Tx, brainId: string): Promise<TeamPauseR
  * Pauses a team in a Brain with one line of reason, or pauses it again (the reason, its first step and who are
  * refreshed).
  * One audit line `team.pause` names the Brain and the team and keeps the reason (the Geçmiş line comes with G.1).
+ * Null when no row changed: nothing is paused and nothing is written.
  */
 export async function pauseTeam(
   tx: Tx,
   input: { brainId: string; team: string; firstWorker: string; reason: string; personId: string },
-): Promise<TeamPauseRow> {
+): Promise<TeamPauseRow | null> {
   const rows = await tx.query<{ at: string }>(
     `update brain
         set team_pauses = team_pauses || jsonb_build_object($2::text, jsonb_build_object(
@@ -69,6 +70,9 @@ export async function pauseTeam(
       returning team_pauses -> $2::text ->> 'at' as at`,
     [input.brainId, input.team, input.firstWorker, input.reason, input.personId],
   );
+  // No row changed (the Brain is gone, or a wall keeps this session off it): nothing is paused, no audit line.
+  const at = rows[0]?.at;
+  if (at === undefined) return null;
   await writeAudit(tx, input.personId, "team.pause", `brain:${input.brainId}`, {
     team: input.team,
     reason: input.reason,
@@ -80,7 +84,7 @@ export async function pauseTeam(
     team: input.team,
     reason: input.reason,
     by: { id: input.personId, name: names[0]?.name ?? "" },
-    at: rows[0]?.at ?? new Date().toISOString(),
+    at,
   };
 }
 

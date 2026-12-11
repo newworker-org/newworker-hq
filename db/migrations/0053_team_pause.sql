@@ -23,12 +23,12 @@ alter table brain add column team_pauses jsonb not null default '{}'::jsonb
 grant update (team_pauses) on brain to hq_app;
 
 -- team_held(brain, root): true when a team is paused in `brain` whose first step is the worker of the job's first
--- task `root`. Read as the owner (brain and task are not sealed). The access service writes the same test in its
+-- task `root`, a task of that same Brain (a task of another Brain answers no, so it tells nothing about it). Read as the owner (brain and task are not sealed). The access service writes the same test in its
 -- own SQL (src/data/team-pause.ts), where the planner sees it.
 create function team_held(brain uuid, root uuid) returns boolean language sql stable security definer
   set search_path = pg_catalog, public, pg_temp as $$
   select exists (select from public.brain b
-                   join public.task r on r.id = root
+                   join public.task r on r.id = root and r.brain_id = b.id
                    cross join lateral jsonb_each(b.team_pauses) e
                   where b.id = brain and b.team_pauses <> '{}'::jsonb and e.value ->> 'first' = r.worker)
 $$;

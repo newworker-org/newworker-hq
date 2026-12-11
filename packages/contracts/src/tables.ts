@@ -150,6 +150,13 @@ export const session = z.object({
 });
 
 // ---------- Brains ----------
+/** 0053 (A1.3): one entry of brain.team_pauses, as src/data/team-pause.ts writes it, under a TEAM_KEY. */
+export const brainTeamPause = z.object({
+  first: z.string().regex(TEAM_FIRST_WORKER),
+  reason: z.string().min(1).max(TEAM_PAUSE_REASON_MAX),
+  by: uuid,
+  at: z.string(),
+});
 export const brain = z.object({
   id: uuid,
   kind: z.enum(BRAIN_KINDS),
@@ -176,17 +183,9 @@ export const brain = z.object({
   copy_ends_on: dateOnly.nullable(),
   // 0049: how many days a step of this Brain waits for a person before it turns "Durdu" (wait_expired).
   person_wait_days: int.min(PERSON_WAIT_DAYS_MIN).max(PERSON_WAIT_DAYS_MAX),
-  // 0053 (A1.3): the teams paused in this Brain ("Duraklat"), by team key: the team's first step, the one line of
-  // reason, who paused it and when. A team that runs has no key. The database checks only that it is an object.
-  team_pauses: z.record(
-    z.string().regex(TEAM_KEY),
-    z.object({
-      first: z.string().regex(TEAM_FIRST_WORKER),
-      reason: z.string().min(1).max(TEAM_PAUSE_REASON_MAX),
-      by: uuid,
-      at: z.string(),
-    }),
-  ),
+  // 0053 (A1.3): the teams paused in this Brain ("Duraklat"), by team key; a team that runs has no key. The
+  // database checks only that it is an object; each entry has the shape of brainTeamPause below.
+  team_pauses: jsonObject,
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */

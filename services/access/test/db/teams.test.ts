@@ -478,6 +478,7 @@ describe("GET /api/brains/:slug/teams (CA1)", () => {
           name: "Örnek ekip her yerde",
           starts: ["upload"],
           open_jobs: 1,
+          paused: null,
         },
         {
           key: `${KEY}-z`,
@@ -485,6 +486,7 @@ describe("GET /api/brains/:slug/teams (CA1)", () => {
           name: "Satış ekibi",
           starts: ["hand", "meeting"],
           open_jobs: 2,
+          paused: null,
         },
       ]);
       // Another Brain: only the crew every Brain has.
@@ -495,6 +497,7 @@ describe("GET /api/brains/:slug/teams (CA1)", () => {
           name: "Örnek ekip her yerde",
           starts: ["upload"],
           open_jobs: 1,
+          paused: null,
         },
       ]);
       // Our own Brain: our team (left without `brains`) and the crew, not the customer's team.
