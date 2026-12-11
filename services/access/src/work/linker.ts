@@ -7,9 +7,10 @@
 //   - the quote is in the piece, and names one end (the other in the quote, or in the piece or its heading line);
 //     the two ends are not one thing (link-step.ts, checkLink, rule "piece");
 //   - the quote is in one passage of the piece, which the link rests on;
-//   - each end is a thing the Brain has already, found by its folded name across kinds (data/reading.ts): the
-//     Reader made it, with its kind. The step makes no thing of its own, but the Brain's own company (a company): a
-//     name with no thing is refused (a person made here as a thing of no kind would sit at the open level);
+//   - each end is looked up by its folded name across kinds (data/reading.ts) and, when new, made as a candidate with
+//     the kind the reply's "things" gives it (the Reader's nine, mapped as the Reader maps them: a person as `role`,
+//     at the person level). The link is its one sign: it is no ball until it has two (page 8 part 3). An end with no
+//     kind is refused, never made kindless. The Brain's own company is always a company;
 //   - the plain relation words are mapped to a key of the Brain's list (relation_kind, 0055); a word that fits none is
 //     kept as said, as the Brain's own word, which waits for a person (the Teach card). Never a code-only word.
 // Each link is a claim of kind `relation`, draft, with its passage and quote: the Checker checks it like a fact (the
@@ -22,7 +23,7 @@ import { BAD_REPLY } from "./fail.js";
 import { newFence } from "./grader-rules.js";
 import { checkLink, fold, type Link, parseLinks } from "./link-step.js";
 import type { LinksConfig } from "./links-config.js";
-import { cutWord, NOT_A_PERSON } from "./reader.js";
+import { cutWord, lookupKinds, NOT_A_PERSON, THING_KINDS } from "./reader.js";
 import { askForText } from "./reply.js";
 import type { Handler, HandlerResult, LoopTask, Tools } from "./run.js";
 
@@ -282,17 +283,30 @@ export function linkerHandler(config: LinksConfig): Handler {
         // The ends of the links that passed, in one piece of work (the Reader's tool): found, or for the Brain's own
         // company only, made as a company. "none": the Brain has no thing of that name.
         const isOwn = (name: string) => own !== "" && fold(name) === fold(own);
+        // The kind the reply gives each named thing, by its folded name; the Brain's own name is a company.
+        const kindOf = new Map<string, string>();
+        for (const th of parsed.things) {
+          const k = THING_KINDS[th.kind as keyof typeof THING_KINDS];
+          if (k && !kindOf.has(fold(th.name))) kindOf.set(fold(th.name), k);
+        }
+        const modelKindOf = (name: string) => (isOwn(name) ? "company" : kindOf.get(fold(name)));
         const ends = await brain.reading.things(
-          passing.flatMap((p) => [p.a, p.b]).filter(isOwn),
+          passing.flatMap((p) => [p.a, p.b]).filter((n) => modelKindOf(n) !== undefined),
           async (t) => {
             const out: [string | null | "none", string | null | "none"][] = [];
             for (const p of passing) {
               const section = areaOf(p.passage.id);
-              const one = async (name: string): Promise<string | null | "none"> =>
-                (await t.findThing(name, ANY_KIND)) ??
-                (isOwn(name)
-                  ? await t.thing({ name, kind: "company", section, alsoKinds: ANY_KIND })
-                  : "none");
+              const one = async (name: string): Promise<string | null | "none"> => {
+                const kind = modelKindOf(name);
+                // No kind: an existing thing of any kind is taken, none is made.
+                if (kind === undefined) return (await t.findThing(name, ANY_KIND)) ?? "none";
+                // A person is found only as a person (data.md rule 6), as the Reader finds one.
+                const kinds = lookupKinds(kind, kind, null, []);
+                return (
+                  (await t.findThing(name, kinds)) ??
+                  (await t.thing({ name, kind, section, alsoKinds: kinds }))
+                );
+              };
               out.push([await one(p.a), await one(p.b)]);
             }
             return out;
@@ -302,7 +316,7 @@ export function linkerHandler(config: LinksConfig): Handler {
         for (const [m, p] of passing.entries()) {
           const [aboutId, toId] = ends[m] ?? [null, null];
           if (aboutId === "none" || toId === "none") {
-            await refuse(target, "end_not_a_thing", aboutId === "none" ? p.a : p.b);
+            await refuse(target, "end_no_kind", aboutId === "none" ? p.a : p.b);
             continue;
           }
           // A dry run makes no thing: nothing to write.

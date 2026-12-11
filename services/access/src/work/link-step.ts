@@ -4,6 +4,21 @@
 /** One link as the link step writes it (contracts: linkerLink). */
 export type Link = { a: string; rel: string; b: string; quote: string };
 
+/** The Reader's nine kinds (contracts: LINK_THING_KINDS). */
+const THING_KIND_WORDS = new Set([
+  "person",
+  "company",
+  "product",
+  "brand",
+  "project",
+  "system",
+  "place",
+  "unit",
+  "document",
+]);
+/** One named thing of the reply with its kind (contracts: linkerThing). */
+export type LinkThing = { name: string; kind: string };
+
 /** Case, the Turkish dotted and dotless i, accents kept apart from letters, and every run of non-letters folded. */
 export function fold(text: string): string {
   return text
@@ -27,7 +42,7 @@ function jsonText(text: string): string {
 /** The reply read item by item: every item with four non-empty strings is kept, the rest counted. */
 export function parseLinks(
   text: string,
-): { ok: true; links: Link[]; bad: number } | { ok: false; why: string } {
+): { ok: true; links: Link[]; bad: number; things: LinkThing[] } | { ok: false; why: string } {
   let value: unknown;
   try {
     value = JSON.parse(jsonText(text));
@@ -60,7 +75,16 @@ export function parseLinks(
     if (link.a && link.b && link.rel && link.quote) links.push(link);
     else bad += 1;
   }
-  return { ok: true, links, bad };
+  // The named things with a kind of the nine; a bare name, or a thing of another kind, gives its end no kind.
+  const things: LinkThing[] = [];
+  const raw = (value as { things?: unknown }).things;
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const t = item as Record<string, unknown>;
+    const name = typeof t?.name === "string" ? t.name.trim() : "";
+    const kind = typeof t?.kind === "string" ? t.kind.trim().toLowerCase() : "";
+    if (name !== "" && THING_KIND_WORDS.has(kind)) things.push({ name, kind });
+  }
+  return { ok: true, links, bad, things };
 }
 
 /** `name` shows in `text` as whole words (both folded). */

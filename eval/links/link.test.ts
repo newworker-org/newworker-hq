@@ -45,6 +45,7 @@ describe("the link measure's pure parts (T8-1)", () => {
       ok: true,
       links: [{ a: "X", rel: "uses", b: "Y", quote: "X uses Y." }],
       bad: 1,
+      things: [],
     });
     expect(parseLinks("no").ok).toBe(false);
     // A broken reply keeps the link objects that parse on their own.
@@ -55,6 +56,7 @@ describe("the link measure's pure parts (T8-1)", () => {
       ok: true,
       links: [{ a: "X", rel: "uses", b: "Y", quote: "X uses Y." }],
       bad: 0,
+      things: [],
     });
   });
 

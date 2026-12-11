@@ -1437,7 +1437,7 @@ export function readerTests() {
       it("on: writes each checked link as a draft relation with its quote, maps plain words, keeps an unknown word as the Brain's own", async () => {
         const rec = await newRecord([
           {
-            body: `${body} Örnek Ayşe Bulut, Örnek Bulut 7 sistemini kullanır.`,
+            body: `${body} Örnek Ayşe Bulut, Örnek Bulut 7 sistemini kullanır. Örnek Depo 3, Örnek Bulut 7 sistemini kullanır.`,
             context: "Örnek belge > Altyapı",
           },
         ]);
@@ -1448,7 +1448,12 @@ export function readerTests() {
           true,
         );
         const said = {
-          things: ["Örnek Şirket", "Örnek Bulut 7", "Örnek Satış Birimi 79"],
+          things: [
+            { name: "Örnek Şirket", kind: "company" },
+            { name: "Örnek Bulut 7", kind: "system" },
+            { name: "Örnek Satış Birimi 79", kind: "unit" },
+            { name: "Örnek Ayşe Bulut", kind: "person" },
+          ],
           links: [
             {
               a: "Örnek Şirket",
@@ -1475,6 +1480,12 @@ export function readerTests() {
               b: "Örnek Bulut 7",
               quote: "Örnek Ayşe Bulut, Örnek Bulut 7 sistemini kullanır.",
             },
+            {
+              a: "Örnek Depo 3",
+              rel: "uses",
+              b: "Örnek Bulut 7",
+              quote: "Örnek Depo 3, Örnek Bulut 7 sistemini kullanır.",
+            },
           ],
         };
         const { id, done } = await link(rec, said, true);
@@ -1486,6 +1497,13 @@ export function readerTests() {
             b: "Örnek Bulut 7",
             trust: "draft",
             quote: "Örnek Şirket, Örnek Bulut 7 hizmetini kullanır.",
+          },
+          {
+            relation: "uses",
+            a: "Örnek Ayşe Bulut",
+            b: "Örnek Bulut 7",
+            trust: "draft",
+            quote: "Örnek Ayşe Bulut, Örnek Bulut 7 sistemini kullanır.",
           },
           {
             relation: "sits in the same building as",
@@ -1514,19 +1532,29 @@ export function readerTests() {
         expect(why.map((w) => w.error.split(":")[1]?.trim())).toEqual([
           "quote_not_in_text",
           "code_only_word",
-          "end_not_a_thing",
+          "end_no_kind",
         ]);
-        // No thing is made for a name the Brain does not have (a person would sit at the open level).
-        const ayse = await asOwner<{ n: number }>(
-          "select count(*)::int as n from thing where brain_id = $1 and name = 'Örnek Ayşe Bulut'",
+        // A missing end is made with the kind the reply gives it: a person as a person, at the person level. Its
+        // one sign is the link (a candidate, no ball until two signs: page 8 part 3). An end with no kind is never made.
+        const made = await asOwner<{
+          name: string;
+          kind: string;
+          sensitivity: number;
+          signs: number;
+        }>(
+          `select t.name, t.kind, t.sensitivity,
+                  (select count(*)::int from claim c where c.about_id = t.id or c.to_id = t.id) as signs
+             from thing t where t.brain_id = $1 and t.name in ('Örnek Ayşe Bulut', 'Örnek Depo 3')`,
           [brain],
           true,
         );
-        expect(ayse[0]?.n).toBe(0);
+        expect(made).toEqual([
+          { name: "Örnek Ayşe Bulut", kind: "role", sensitivity: 3, signs: 1 },
+        ]);
         // A second run on the same source (the Reader drafted more of it) writes no link again.
         const again = await link(rec, said, true);
         expect(again.done).toMatchObject({ state: "done" });
-        expect((await links(rec)).length).toBe(2);
+        expect((await links(rec)).length).toBe(3);
         // One thing per end, the Brain's own name once.
         const named = await asOwner<{ n: number }>(
           "select count(*)::int as n from thing where brain_id = $1 and name = 'Örnek Şirket'",
