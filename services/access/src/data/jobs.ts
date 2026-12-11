@@ -434,7 +434,7 @@ export async function retryJob(
  * The loop puts a step it holds to wait for a person: "Sizi bekliyor", with its reason and, when there is one, the
  * Bekleyen item that asks. The lease goes: a waiting step is never taken. It names the attempt it holds, as every
  * write of the loop does (data/loop.ts). The take is given back when it was the only one, as endLater does, so a
- * step that waits many times is never failed for it. The wait lasts `days`, or its Brain's person_wait_days (0051).
+ * step that waits many times is never failed for it. The wait lasts `days`, or its Brain's person_wait_days (0049).
  * False when the step is no longer the runner's.
  */
 export async function waitForPerson(

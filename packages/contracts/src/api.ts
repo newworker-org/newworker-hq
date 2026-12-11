@@ -1059,7 +1059,7 @@ export const queueLine = z.object({
       b: z.object({ name: z.string(), source: z.string().nullable() }),
     })
     .optional(),
-  /** A1.1 (0051): on a `question` item, what the step asks (questionPayload). Left out on other kinds. */
+  /** A1.1 (0049): on a `question` item, what the step asks (questionPayload). Left out on other kinds. */
   question: z
     .object({
       question: z.string(),
@@ -1075,7 +1075,7 @@ export const queueLine = z.object({
    */
   cap: z.object({ cap: z.string().nullable(), raisable: z.boolean(), waiting: count }).optional(),
 });
-/** A1.1 (0051, R10): a choice's key: lower-case letters, digits and "_", 1 to 32. */
+/** A1.1 (0049, R10): a choice's key: lower-case letters, digits and "_", 1 to 32. */
 export const QUESTION_CHOICE_KEY = /^[a-z0-9_]{1,32}$/;
 /** A1.1: the highest new cap a "spend" card takes, in dollars. */
 export const SPEND_CAP_MAX_USD = 10_000;
@@ -1084,7 +1084,7 @@ const questionChoice = z.object({
   label: z.string().trim().min(1).max(200),
 });
 /**
- * A1.1 (0051; R10, contract list 3 line 17): what a step asks a person, the payload of a `question` item. One shape: the
+ * A1.1 (0049; R10, contract list 3 line 17): what a step asks a person, the payload of a `question` item. One shape: the
  * question, two to six choices (keys differ), the agent's pick among them and its reason. `chosen` is written once, by
  * the person's answer.
  */
@@ -1156,7 +1156,7 @@ export const decideBody = z.object({
       short: z.string().trim().min(1).max(48).optional(),
     })
     .optional(),
-  /** A1.1 (0051): on a `question` item, the key of the choice the person picks (questionPayload.choices). */
+  /** A1.1 (0049): on a `question` item, the key of the choice the person picks (questionPayload.choices). */
   choice: z.string().regex(QUESTION_CHOICE_KEY).optional(),
   /**
    * A1.1: on `approve` of a `spend` item ("Sınırı yükselt"), the new cap in dollars. Needed when steps wait on the cap

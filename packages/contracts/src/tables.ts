@@ -171,7 +171,7 @@ export const brain = z.object({
   delete_after: dateOnly.nullable(),
   copy_of: uuid.nullable(),
   copy_ends_on: dateOnly.nullable(),
-  // 0051: how many days a step of this Brain waits for a person before it turns "Durdu" (wait_expired).
+  // 0049: how many days a step of this Brain waits for a person before it turns "Durdu" (wait_expired).
   person_wait_days: int.min(PERSON_WAIT_DAYS_MIN).max(PERSON_WAIT_DAYS_MAX),
 });
 

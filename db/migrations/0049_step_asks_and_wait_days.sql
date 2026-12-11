@@ -1,4 +1,4 @@
--- 0051 (contract yes of 10 Dec, list 1 line 22, and of 10 Dec, list 3 line 17, R10; page 4 "the agent area",
+-- 0049 (contract yes of 10 Dec, list 1 line 22, and of 10 Dec, list 3 line 17, R10; page 4 "the agent area",
 -- step 4b "the life of a job"; build plan 2, task A1.1): a step asks a person, and a Brain says how long a wait lasts.
 --
 -- A step may end on "Sizi bekliyor" with the reason `question` (soru). What it asks is a Bekleyen item of the new

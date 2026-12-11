@@ -1,4 +1,4 @@
-// A1.1 (0051): how long a step waits for a person before it turns "Durdu" (wait_expired), per Brain.
+// A1.1 (0049): how long a step waits for a person before it turns "Durdu" (wait_expired), per Brain.
 
 import { PERSON_WAIT_DAYS } from "@hq/contracts";
 

@@ -731,7 +731,7 @@ export async function refuse(
   const id = items[0]?.id;
   if (!id) throw new Error("the Queue item was not written");
   // A1.1: a step stopped by a cap a person can raise (RAISABLE_CAPS: its own, its round's) waits for them on this
-  // item ("Sizi bekliyor", reason cap), for its Brain's days (0051). It keeps its take: the run's end gives it back
+  // item ("Sizi bekliyor", reason cap), for its Brain's days (0049). It keeps its take: the run's end gives it back
   // (data/loop.ts, endRun). Any other stop of a task that is still at work names the cap when a cap refused it. A task
   // that already ended keeps its state.
   const cap = refusal.payload.cap;

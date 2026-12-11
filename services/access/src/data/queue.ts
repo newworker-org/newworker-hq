@@ -658,7 +658,7 @@ async function applyDecision(
   return gone;
 }
 
-/** A1.1 (0051, R10): the person's choice on a step's question, one of its choices, kept as payload.chosen. */
+/** A1.1 (0049, R10): the person's choice on a step's question, one of its choices, kept as payload.chosen. */
 async function chooseAnswer(tx: Tx, item: ItemRow, choice: string | undefined): Promise<void> {
   const q = questionPayload.safeParse(item.payload);
   if (!q.success || !q.data.choices.some((c) => c.key === choice)) {

@@ -122,7 +122,7 @@ describe("row schemas", () => {
       delete_after: null,
       copy_of: null,
       copy_ends_on: null,
-      person_wait_days: 7, // 0051
+      person_wait_days: 7, // 0049
     });
     expect(row.created_at).toBeInstanceOf(Date);
     expect(brainProblems({ kind: "own", phase: "P0" })).toHaveLength(1);

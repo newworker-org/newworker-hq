@@ -303,7 +303,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((copy_ends_on IS NULL) OR (copy_of IS NOT NULL)))",
     "CHECK ((copy_of IS DISTINCT FROM id))",
     "CHECK (((kind <> 'own'::text) OR (life = ANY (ARRAY['active'::text, 'paused'::text]))))",
-    // 0051. mirrored by brain.person_wait_days: 1 to 90 days
+    // 0049. mirrored by brain.person_wait_days: 1 to 90 days
     "CHECK (((person_wait_days >= 1) AND (person_wait_days <= 90)))",
   ],
   // 0016. mirrored by thingType in tables.ts: every word is filled in

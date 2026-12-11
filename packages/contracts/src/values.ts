@@ -308,11 +308,11 @@ export const TASK_WAIT_REASONS = ["approve", "question", "cap"] as const;
  */
 export const TASK_STOP_REASONS = ["ended", "cap", "wait_expired", "brain"] as const;
 /**
- * 0040. A waiting step ends after this many days unless the code sets another wait_until. 0051: each Brain has its own
+ * 0040. A waiting step ends after this many days unless the code sets another wait_until. 0049: each Brain has its own
  * number (brain.person_wait_days, 1 to 90); this is its default.
  */
 export const PERSON_WAIT_DAYS = 7;
-/** 0051. The bounds of brain.person_wait_days. */
+/** 0049. The bounds of brain.person_wait_days. */
 export const PERSON_WAIT_DAYS_MIN = 1;
 export const PERSON_WAIT_DAYS_MAX = 90;
 /**
@@ -516,7 +516,7 @@ export const QUEUE_ITEM_KINDS = [
   "answer",
   "spend",
   "match",
-  // 0051 (A1.1, R10): a step's question to a person ("Sizi bekliyor", soru); its payload is questionPayload (api.ts).
+  // 0049 (A1.1, R10): a step's question to a person ("Sizi bekliyor", soru); its payload is questionPayload (api.ts).
   "question",
 ] as const;
 export const QUEUE_ITEM_STATES = ["open", "done", "dismissed"] as const;
@@ -538,7 +538,7 @@ export const DECISIONS_OF = {
   // A1.1: approve is "Sınırı yükselt" (with the new cap, `cap_usd`, when steps wait on the cap); dismiss is "Bitir".
   spend: ["approve", "dismiss"],
   match: ["approve", "dismiss"],
-  // 0051 (A1.1, R10): the person picks one of the question's choices (`choice`). Ending the job is "İşi bitir".
+  // 0049 (A1.1, R10): the person picks one of the question's choices (`choice`). Ending the job is "İşi bitir".
   question: ["choose"],
 } as const satisfies Record<(typeof QUEUE_ITEM_KINDS)[number], readonly string[]>;
 
