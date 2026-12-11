@@ -18,7 +18,8 @@ export type Win = {
   id: string;
   kind: WinKind;
   title: string;
-  brain: { name: string; colour: Colour };
+  /** `fill`: the bar's own square for this Brain (its classes), so the window and the bar agree. */
+  brain: { name: string; colour: Colour; fill?: string };
   pinned?: boolean;
   min?: boolean;
   /** Tam sayfa: the same talk or report as its own page. No address, no button. */
@@ -30,6 +31,13 @@ export type Win = {
 
 /** A little past the 180 ms fade: a closing window is gone by then, faded or not. */
 const CLOSE_MS = 250;
+/** The fallback removals still to run, by window: a window opened again before its old one went keeps them off. */
+const removals = new Map<string, ReturnType<typeof setTimeout>>();
+const cancelRemoval = (id: string) => {
+  const t = removals.get(id);
+  if (t !== undefined) clearTimeout(t);
+  removals.delete(id);
+};
 
 /** At most three windows at once. */
 export const MAX_WINDOWS = 3;
@@ -52,7 +60,15 @@ export const windows = {
     return () => void listeners.delete(listener);
   },
   open(win: Win) {
-    if (open.some((w) => w.id === win.id)) return;
+    const there = open.find((w) => w.id === win.id);
+    if (there) {
+      // Opened again while it fades: it stays.
+      if (there.closing) {
+        cancelRemoval(win.id);
+        set(open.map((w) => (w.id === win.id ? { ...w, closing: false } : w)));
+      }
+      return;
+    }
     let next = [...open, win];
     if (next.length > MAX_WINDOWS) {
       const oldest = next.find((w) => !w.pinned && w.id !== win.id);
@@ -69,9 +85,16 @@ export const windows = {
   close: (id: string) => {
     set(open.map((w) => (w.id === id ? { ...w, closing: true } : w)));
     // The fade's end removes it; where no fade runs (reduced motion, no transition), this does.
-    setTimeout(() => windows.remove(id), CLOSE_MS);
+    cancelRemoval(id);
+    removals.set(
+      id,
+      setTimeout(() => windows.remove(id), CLOSE_MS),
+    );
   },
-  remove: (id: string) => set(open.filter((w) => w.id !== id)),
+  remove: (id: string) => {
+    cancelRemoval(id);
+    set(open.filter((w) => w.id !== id));
+  },
   toggle: (id: string, key: "pinned" | "min") =>
     set(open.map((w) => (w.id === id ? { ...w, [key]: !w[key] } : w))),
   /** Leaving the page: the unpinned ones close; what they held stays in Sohbet or Raporlar. */
@@ -102,7 +125,7 @@ export function WindowFrame({
 }) {
   const place =
     win.kind === "report"
-      ? `top-0 bottom-0 left-1/2 w-[720px] -translate-x-1/2`
+      ? `top-0 left-1/2 w-[720px] -translate-x-1/2 ${win.min ? "" : "bottom-0"}`
       : `bottom-3 ${SIDE[at] ?? "right-3"} w-[400px] ${win.min ? "" : "h-[560px]"}`;
   return (
     <section
@@ -127,7 +150,14 @@ export function WindowFrame({
       } ${resizing ? "border-paper" : "border-grey-3"}`}
     >
       <header className="flex h-8 flex-none items-center gap-2 border-b border-grey-2 pl-3">
-        <Swatch colour={win.brain.colour} />
+        {win.brain.fill ? (
+          <i
+            aria-hidden="true"
+            className={`block size-square flex-none border ${win.brain.fill}`}
+          />
+        ) : (
+          <Swatch colour={win.brain.colour} />
+        )}
         <span className="lbl text-grey-5">{win.brain.name}</span>
         <span className="min-w-0 flex-1 truncate font-medium">{win.title}</span>
         <Button

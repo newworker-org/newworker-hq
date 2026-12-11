@@ -406,7 +406,7 @@ describe("the source", () => {
       // Change sets (B10D): the one square on a set that needs the person or is alive (changes/ChangeCard.tsx Mark).
       "changes/ChangeCard.tsx:38",
       "frame/BrainBar.tsx:27",
-      "frame/Picker.tsx:80",
+      "frame/Picker.tsx:78",
       // The job page (A2.3): the square of a step that runs now (alive) or waits for the person (needs you).
       "places/Job.tsx:365",
       "shell/FrameRail.tsx:163",

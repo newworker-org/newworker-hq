@@ -84,7 +84,7 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
   // Until the Brain has come, its kind is not known, so its tabs wait with it.
   // Raporlar shows its count: the same list the page reads, so it costs one call per Brain.
   const reports = useQuery({
-    ...reportListQuery(slug ?? "-"),
+    ...reportListQuery(slug ?? "-", view),
     enabled: slug !== null && brain !== null,
   }).data?.reports.length;
   const tabs = slug && !brain ? [] : tabsFor(scope, view, undefined, { reports });

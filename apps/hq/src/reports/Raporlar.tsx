@@ -3,13 +3,15 @@
 // was: Esc closes the window and the focus goes back to the card. Onlar shows only what the service gives a
 // customer (the guest edition and the first report).
 
-import type { ReportListLine } from "@hq/contracts";
+import type { BrainCard, ReportListLine } from "@hq/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../api/client.js";
 import { brainQuery, reportListQuery, useAsked } from "../api/queries.js";
+import { squareFill } from "../frame/Picker.js";
 import { useView } from "../frame/View.js";
 import { NotFound } from "../places/Brain.js";
+import { useVerb } from "../shell/keyboard.js";
 import { H1, useTitle } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { cardGrid, ReportCard } from "../ui/parts/Card.js";
@@ -26,20 +28,19 @@ import { GIVE_UP_MS, POLL_MS, WORDS } from "./words.js";
 /** The window of one report: its number and kind in the head, Tam sayfa to its own page. */
 export function openReport(input: {
   slug: string;
-  brain: { id: string; name: string };
+  brain: BrainCard;
   line: Pick<ReportListLine, "id" | "number" | "kind">;
   made: Made;
-  theirs: boolean;
 }) {
-  const { slug, brain, line, made, theirs } = input;
+  const { slug, brain, line, made } = input;
   const id = `report:${line.id}`;
   windows.open({
     id,
     kind: "report",
-    title: `${WORDS.number(line.number)} · ${kindName(line.kind, made)}`,
-    brain: { name: brain.name, colour: colourOf(brain.id) },
+    title: WORDS.head(WORDS.number(line.number), kindName(line.kind, made)),
+    brain: { name: brain.name, colour: colourOf(brain.id), fill: squareFill(brain) },
     href: `/brains/${slug}/reports/${line.id}`,
-    body: <OneReport slug={slug} id={line.id} made={made} theirs={theirs} />,
+    body: <OneReport slug={slug} id={line.id} made={made} />,
   });
   // The window takes the focus, so Esc reaches it at once.
   requestAnimationFrame(() =>
@@ -56,7 +57,7 @@ export function Raporlar({ slug }: { slug: string }) {
   const sending = useRef(false);
   const queries = useQueryClient();
   const list = useAsked({
-    ...reportListQuery(slug),
+    ...reportListQuery(slug, view),
     refetchInterval: writing === null ? false : POLL_MS,
   });
   useTitle(brain.data ? `${WORDS.list} · ${brain.data.brain.name}` : WORDS.list);
@@ -89,6 +90,22 @@ export function Raporlar({ slug }: { slug: string }) {
     return () => clearTimeout(t);
   }, [writing]);
 
+  const request = async () => {
+    if (sending.current || writing !== null) return;
+    sending.current = true;
+    setRefused(null);
+    try {
+      await api.askReport(slug, { scope: "brain" });
+      setWriting({ after: newest });
+      void queries.invalidateQueries({ queryKey: reportListQuery(slug, view).queryKey });
+    } catch (error) {
+      setRefused(refusalWord(error));
+      sending.current = false;
+    }
+  };
+  // Shift+R, as on every report page; only we ask.
+  useVerb("report", () => void request(), list.data !== undefined && !theirs);
+
   if (brain.data === undefined) {
     if (brain.code === "not_found") return <NotFound />;
     return (
@@ -99,19 +116,6 @@ export function Raporlar({ slug }: { slug: string }) {
   }
   const card = brain.data.brain;
 
-  const request = async () => {
-    if (sending.current || writing !== null) return;
-    sending.current = true;
-    setRefused(null);
-    try {
-      await api.askReport(slug, { scope: "brain" });
-      setWriting({ after: newest });
-      void queries.invalidateQueries({ queryKey: reportListQuery(slug).queryKey });
-    } catch (error) {
-      setRefused(refusalWord(error));
-      sending.current = false;
-    }
-  };
   // Only we ask for a report; a customer's view has no button.
   const action = theirs ? null : writing !== null ? (
     <p role="status" className="inline-flex h-7 items-center gap-2 text-name">
@@ -146,10 +150,9 @@ export function Raporlar({ slug }: { slug: string }) {
               pdf={line.pdf}
               href={`/brains/${slug}/reports/${line.id}`}
               selected={open.some((w) => w.id === `report:${line.id}`)}
-              onOpen={() => {
-                const at = document.activeElement;
-                if (at instanceof HTMLElement) openers.current.set(`report:${line.id}`, at);
-                openReport({ slug, brain: card, line, made, theirs });
+              onOpen={(at) => {
+                openers.current.set(`report:${line.id}`, at);
+                openReport({ slug, brain: card, line, made });
               }}
             />
           </li>

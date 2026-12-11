@@ -10,7 +10,8 @@ export const WORDS = {
     first: { research: "İlk araştırma raporu", files: "İlk okuma raporu" },
     our_view: "Bizim görüşümüz",
   },
-  windowLine: (number: string, kind: string, day: string) => `${number} · ${kind} · ${day}`,
+  /** A report's head: its number and kind (the window's head, the page's title). */
+  head: (number: string, kind: string) => (number === "" ? kind : `${number} · ${kind}`),
   title: (name: string) => `Rapor · ${name}`,
   edition: (n: number, day: string, writer: string) => `${n}. baskı · ${day} · ${writer}`,
   rewrite: "Yeniden yaz",

@@ -151,6 +151,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  window.history.replaceState({}, "", "/");
 });
 
 describe("the three pages", () => {
@@ -170,7 +171,7 @@ describe("the three pages", () => {
     link.focus();
     await user.keyboard("{Enter}");
     const win = await screen.findByRole("region", { name: /R-0003 · İlk araştırma raporu/ });
-    expect(await within(win).findByText("R-0003 · İlk araştırma raporu · 03.12.2026")).toBeTruthy();
+    expect(await within(win).findByText("03.12.2026")).toBeTruthy();
     expect(within(win).getByText(/ana müşterimizdir/)).toBeTruthy();
     for (const name of [
       "Öne çıkanlar",
@@ -197,6 +198,102 @@ describe("the three pages", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: /R-0003 ·/ })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(link));
     expect(screen.getByRole("list", { name: "Raporlar" })).toBe(list);
+  });
+
+  it("Raporlar in Onlar: only what the service gives a customer; an open window of ours asks again as Onlar", async () => {
+    const theirs = (init?: RequestInit) => new Headers(init?.headers).get("x-hq-view") === "member";
+    const OURS = uuid(8003);
+    const THEIR_LIST = reportListReply.parse({
+      made: "research",
+      reports: [
+        { ...LIST.reports[0], number: 2, title: "" },
+        { ...LIST.reports[2], number: 1 },
+      ],
+    });
+    const json = (status: number, body: unknown) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    const { user } = open(`/brains/${SLUG}/reports`, {
+      ...base,
+      [`GET /api/brains/${SLUG}`]: [
+        200,
+        { ...sample.brain, brain: { ...sample.brain.brain, phase: "P3" } },
+      ],
+      [`GET ${api}/reports`]: (init) => json(200, theirs(init) ? THEIR_LIST : LIST),
+      [`GET ${api}/reports/${OURS}`]: (init) =>
+        theirs(init)
+          ? json(404, { error: "not_found" })
+          : json(200, {
+              report: view(
+                OURS,
+                1,
+                {
+                  number: 2,
+                  kind: "our_view",
+                  body: body({ lead: line("Örnek yalnız bizim görüşümüz.") }),
+                },
+                "brain",
+                "",
+              ),
+            }),
+      [`GET ${api}/reports/${REPORT}`]: (init) =>
+        json(200, {
+          report: view(
+            REPORT,
+            2,
+            theirs(init)
+              ? { number: 2, kind: "first", body: body({ lead: line("—") }) }
+              : { number: 3, kind: "first" },
+            "brain",
+            "",
+          ),
+        }),
+    });
+    // The service is told "Onlar" by the page's address, which the memory router does not set.
+    window.history.pushState({}, "", `/brains/${SLUG}/reports`);
+    const list = await screen.findByRole("list", { name: "Raporlar" });
+    // Ours, opened in Biz.
+    await user.click(within(list).getAllByRole("link")[1] as HTMLElement);
+    const win = await screen.findByRole("region", { name: /R-0002 · Bizim görüşümüz/ });
+    expect(await within(win).findByText(/yalnız bizim görüşümüz/)).toBeTruthy();
+    expect(within(win).getByRole("region", { name: "Gruplar" })).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Onlar" }));
+    await waitFor(() => expect(screen.queryByText(/yalnız bizim görüşümüz/)).toBeNull());
+    expect(screen.queryByRole("region", { name: "Gruplar" })).toBeNull();
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("list", { name: "Raporlar" }))
+          .getAllByRole("article")
+          .map((c) => c.getAttribute("aria-label")),
+      ).toEqual(["R-0002 İlk araştırma raporu", "R-0001 Örnek misafir özeti"]),
+    );
+    expect(screen.queryByText("Bizim görüşümüz")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rapor hazırla" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Raporlar 2" })).toBeTruthy();
+
+    // Their first report: the lead the service hid is not drawn, and there are no groups.
+    await user.click(
+      within(screen.getByRole("list", { name: "Raporlar" })).getAllByRole("link")[0] as HTMLElement,
+    );
+    const first = await screen.findByRole("region", { name: /R-0002 · İlk araştırma raporu/ });
+    expect(await within(first).findByText("03.12.2026")).toBeTruthy();
+    expect(within(first).queryByText("—")).toBeNull();
+    expect(within(first).queryByRole("region", { name: "Gruplar" })).toBeNull();
+  });
+
+  it("Shift+R on Raporlar asks for a report", async () => {
+    const server = open(`/brains/${SLUG}/reports`, base);
+    await screen.findByRole("list", { name: "Raporlar" });
+    fireEvent.keyDown(document.body, { key: "R", shiftKey: true });
+    await waitFor(() => expect(server.count(`POST ${api}/reports`)).toBe(1));
+  });
+
+  it("an old ?baski= link opens that report's own page", async () => {
+    open(`/brains/${SLUG}/reports?baski=${OLDER}`, base);
+    expect(await screen.findByText(/Eski baskının ilk cümlesi/)).toBeTruthy();
   });
 
   it("Raporlar with none: one sentence and the one action", async () => {

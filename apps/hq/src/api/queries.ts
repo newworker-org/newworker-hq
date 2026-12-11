@@ -230,13 +230,17 @@ export const reportsQuery = (slug: string, scope: "brain" | "group" | "thing", k
     queryKey: ["brains", slug, "reports", scope, key],
     queryFn: () => api.reports(slug, scope, key),
   });
-export const reportListQuery = (slug: string) =>
+/** The view is in the key: what Biz saw never stands on the screen in Onlar, not even while Onlar's list comes. */
+export const reportListQuery = (slug: string, view: "our" | "their") =>
   queryOptions({
-    queryKey: ["brains", slug, "reports", "list"],
+    queryKey: ["brains", slug, "reports", "list", view],
     queryFn: () => api.reportList(slug),
   });
-export const reportQuery = (slug: string, id: string) =>
-  queryOptions({ queryKey: ["brains", slug, "report", id], queryFn: () => api.report(slug, id) });
+export const reportQuery = (slug: string, id: string, view: "our" | "their" = "our") =>
+  queryOptions({
+    queryKey: ["brains", slug, "report", id, view],
+    queryFn: () => api.report(slug, id),
+  });
 export const groupsQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug, "groups"], queryFn: () => api.groups(slug) });
 

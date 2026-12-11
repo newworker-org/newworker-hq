@@ -31,7 +31,7 @@ function Shell({
   onOpen,
   visitor,
 }: {
-  onOpen?: () => void;
+  onOpen?: (from: HTMLElement) => void;
   /** Our team on a public Brain (TeamCard). */
   visitor?: boolean;
   kind: string;
@@ -74,7 +74,7 @@ function Shell({
         onClick={(event) => {
           if (!onOpen) return;
           event.preventDefault();
-          onOpen();
+          onOpen(event.currentTarget);
         }}
       >
         <span className="sr-only">{label}</span>
@@ -123,7 +123,7 @@ export function BrainCard({
   loading?: boolean;
   error?: string;
   selected?: boolean;
-  onOpen?: () => void;
+  onOpen?: (from: HTMLElement) => void;
 }) {
   const busy = loading || force === "loading";
   const failed = error ?? (force === "error" ? "Okunamadı. Sayfayı yenileyin." : undefined);
@@ -204,7 +204,7 @@ export function ReportCard({
   href = "#",
 }: {
   selected?: boolean;
-  onOpen?: () => void;
+  onOpen?: (from: HTMLElement) => void;
   /** The report's number, "R-0001". */
   id: string;
   date: string;
@@ -382,7 +382,7 @@ export function TeamCard({
   href?: string;
   visitor?: boolean;
   force?: State | "point";
-  onOpen?: () => void;
+  onOpen?: (from: HTMLElement) => void;
 }) {
   const busy = force === "loading";
   // The flow shows on point, and only a card that opens can be pointed at.
