@@ -766,6 +766,14 @@ def _joined(group: list[Span]) -> Span:
     return Span(longest.kind, min(s.start for s in group), max(s.end for s in group))
 
 
+# An id written as a UUID: 8-4-4-4-12 hex digits, no hex digit touching either end. The digit
+# groups inside it can pass a card or T.C. check by chance (about 1 in 1,500 random ids), so
+# nothing inside one is a personal value.
+_UUID = re.compile(
+    r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}(?![0-9A-Fa-f])"
+)
+
+
 def find(body: str, *, passes: int = MAX_PASSES) -> list[Span]:
     """Every personal value in `body`, sorted by start, never overlapping, at most 500.
 
@@ -774,7 +782,13 @@ def find(body: str, *, passes: int = MAX_PASSES) -> list[Span]:
     touch" above). `passes` is for tests: how many passes before the whole text is marked.
     """
     n = len(body)
-    found = _one_pass(body)
+    ids = [m.span() for m in _UUID.finditer(body)]
+
+    def outside_ids(spans: Sequence[Span]) -> list[Span]:
+        # A span that lies wholly inside a UUID is not a value (finders.ts, `outsideIds`).
+        return [s for s in spans if not any(lo <= s.start and s.end <= hi for lo, hi in ids)]
+
+    found = outside_ids(_one_pass(body))
     spans = list(found)
     work = body
     touched = _touching_ones(work, found)
@@ -784,10 +798,11 @@ def find(body: str, *, passes: int = MAX_PASSES) -> list[Span]:
         work = _blanked(work, found)
         found = []
         for low, high in _around(touched, n):
-            for s in _one_pass(work[low:high]):
-                if (low > 0 and s.start == 0) or (high < n and s.end == high - low):
+            part = [Span(s.kind, low + s.start, low + s.end) for s in _one_pass(work[low:high])]
+            for s in outside_ids(part):
+                if (low > 0 and s.start == low) or (high < n and s.end == high):
                     continue
-                found.append(Span(s.kind, low + s.start, low + s.end))
+                found.append(s)
         spans.extend(found)
         touched = _touching_ones(work, found)
     if touched:
