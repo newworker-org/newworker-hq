@@ -4524,7 +4524,7 @@ end $$;
 select pg_temp.same('p675 a founder invites by their own press, in an open session of theirs; no session (an agent, a key), someone else''s, an ended one, or a customer outside their own session is refused',
   pg_temp.must_work('x', 'hq_app', '',
     $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'owner', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$) || ' ' ||
-  pg_temp.must_fail('x', '23502', 'hq_app', '',
+  pg_temp.must_fail('x', '42501', 'hq_app', '',
     $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', now() + interval '7 days')$q$) || ' ' ||
   pg_temp.all_fail('x', '42501', 'hq_app', '', array[
     $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bir@ornek-a.example', 'member', 'probe-c2-new', '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days')$q$,
