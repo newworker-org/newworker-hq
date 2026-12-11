@@ -5,6 +5,7 @@
 // Brain whose first step is the worker of its job's first task. A step already running finishes; its follow-ups are made and wait.
 
 import { writeAudit } from "./audit.js";
+import { writeHistory } from "./history.js";
 import type { Tx } from "./tx.js";
 
 /**
@@ -54,7 +55,7 @@ export async function pausesOfBrain(tx: Tx, brainId: string): Promise<TeamPauseR
 /**
  * Pauses a team in a Brain with one line of reason, or pauses it again (the reason, its first step and who are
  * refreshed).
- * One audit line `team.pause` names the Brain and the team and keeps the reason (the Geçmiş line comes with G.1).
+ * One audit line `team.pause` names the Brain and the team and keeps the reason, and one Geçmiş line (0057).
  * Null when no row changed: nothing is paused and nothing is written.
  */
 export async function pauseTeam(
@@ -76,6 +77,16 @@ export async function pauseTeam(
     team: input.team,
     reason: input.reason,
   });
+  await writeHistory(tx, {
+    brainId: input.brainId,
+    kind: "switch",
+    act: "team_pause",
+    personId: input.personId,
+    target: input.team,
+    source: "brain",
+    sourceId: input.brainId,
+    detail: { team: input.team, reason: input.reason },
+  });
   const names = await tx.query<{ name: string }>("select name from person where id = $1", [
     input.personId,
   ]);
@@ -87,7 +98,7 @@ export async function pauseTeam(
   };
 }
 
-/** Resumes a team in a Brain. One audit line `team.resume` when it was paused; false when it was not. */
+/** Resumes a team in a Brain. One audit line `team.resume` and one Geçmiş line when it was paused; false when not. */
 export async function resumeTeam(
   tx: Tx,
   input: { brainId: string; team: string; personId: string },
@@ -99,6 +110,16 @@ export async function resumeTeam(
   if (rows.length === 0) return false;
   await writeAudit(tx, input.personId, "team.resume", `brain:${input.brainId}`, {
     team: input.team,
+  });
+  await writeHistory(tx, {
+    brainId: input.brainId,
+    kind: "switch",
+    act: "team_resume",
+    personId: input.personId,
+    target: input.team,
+    source: "brain",
+    sourceId: input.brainId,
+    detail: { team: input.team },
   });
   return true;
 }

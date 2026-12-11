@@ -44,7 +44,7 @@ async function tasks(c: pg.Client, brainIds: string[], state: string, total: num
   }
 }
 
-it("archives a Brain of 25,000 waiting tasks in at most 6 statements and under 2 s", async () => {
+it("archives a Brain of 25,000 waiting tasks in at most 7 statements and under 2 s", async () => {
   const slug = unique("ornek-zeytin");
   let target = "";
   const others: string[] = [];
@@ -94,7 +94,8 @@ it("archives a Brain of 25,000 waiting tasks in at most 6 statements and under 2
     const ms = performance.now() - t0;
     console.log(`archive of 25,000 tasks: ${ms.toFixed(0)} ms, ${statements} statements`);
     expect(done).toEqual({ stopped: 25_000 });
-    expect(statements).toBeLessThanOrEqual(6);
+    // 0057 added three: the Geçmiş line, written in the archived Brain (name it, add the line, name none again).
+    expect(statements).toBeLessThanOrEqual(7);
     expect(ms).toBeLessThan(2_000);
   } finally {
     await base.end();
