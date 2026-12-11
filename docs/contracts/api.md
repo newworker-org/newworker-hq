@@ -359,6 +359,12 @@ as its why. An ask that only waits needs no copy store; its confirm does.
 | `POST danger` `{ action, name }` | `200 { request: DangerRequest, brain: BrainCard }`, `state` `done` (it ran) or `waiting` (a customer's Brain). `DangerRequest` is `{ id, action, state, asked_by, asked_at, confirmed_by, cancelled_by, numbers }` | `400 wrong_name`. `403 not_allowed` (not a founder; our own Brain). `409 not_allowed` (an act not built, or not from this life). `409 in_queue` (a request already waits). `404`. `503 copy_failed` |
 | `POST danger/:id/confirm` | the same, `state = done` | `403 own_request`. `409 already_decided`. `409 not_allowed`. `404`. `503 copy_failed` (the request still waits) |
 | `POST danger/:id/cancel` | the same, `state = cancelled` | `409 already_decided`. `404` |
+| `POST delete-wait/cancel` (plan 6, S4.3: "Silmeyi durdur") | `200 { request, brain }`: the Brain is archived again, `delete_after` empty; the erase request that started the wait is cancelled when nobody confirmed it (a confirmed one keeps its one end, 0041). One `cancel_delete` line | `403 not_allowed` (not a founder). `409 not_allowed` (the Brain is not waiting). `404` |
+
+**Kalıcı sil (`erase`, plan 6, S4.3).** Only from an archived Brain. After its copy the Brain moves to `to_be_deleted`
+with `delete_after` = today + the house's wait (`config/danger.yaml`: customer 14, sector 14, prospect 14 with an
+uploaded file and 1 without, target 1), and the log line is `to_be_deleted`. `DangerAct.wait_days` gives that number
+for the screen (null for other acts, and when the service read no house rules). The erase itself is the hand job of S5.3.
 
 ## Phase 5: contract PR 2 (migrations 0019 to 0023)
 

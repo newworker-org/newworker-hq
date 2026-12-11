@@ -198,7 +198,7 @@ export const ACT_LINE: Record<DangerAction, string> = {
   flush: "Dosyaları ve bilgileri siler. Ad, bölümler, ayarlar, paket ve kişiler kalır.",
   rebuild: "Dosyalar kalır. Bilgiler silinir ve her dosya yeniden okunur.",
   restore: "Beyni bir yedekten geri yükler.",
-  erase: "Beyni kalıcı olarak siler. Önce bekleme süresi işler; bu sürede vazgeçilebilir.",
+  erase: "Beyni ve içindeki her şeyi kalıcı olarak siler.",
 };
 
 /** What an act would touch, in numbers only: "12 kaynak · 9 dosya · 340 bilgi · 41 konu · 18 bağ · 3,2 MB". */
@@ -246,6 +246,7 @@ function ActBlock({
     action: DangerAction;
     numbers: DangerNumbers;
     price_usd: number | null;
+    wait_days: number | null;
     closed: "own" | "life" | null;
   };
   secondFounder: boolean;
@@ -286,10 +287,19 @@ function ActBlock({
           Tahmini maliyet: {act.price_usd.toFixed(2)} USD
         </p>
       )}
+      {act.wait_days !== null && (
+        <p data-wait="" className="text-grey-6">
+          Beyin silinmeden önce {act.wait_days} gün bekler. Bu sürede her kurucu durdurabilir.
+        </p>
+      )}
       {act.closed === "own" ? (
         <p className="text-grey-5">Kendi Beynimizde bu işlem yapılmaz.</p>
       ) : act.closed === "life" ? (
-        <p className="text-grey-5">Beyin şu an bu işleme uygun değil.</p>
+        <p className="text-grey-5">
+          {act.action === "erase"
+            ? "Kalıcı sil yalnız arşivdeki bir Beyinde açılır. Önce Beyni arşivleyin."
+            : "Beyin şu an bu işleme uygun değil."}
+        </p>
       ) : (
         <div className="grid gap-2">
           <Field
@@ -310,7 +320,9 @@ function ActBlock({
             <span className="text-grey-5">
               {secondFounder
                 ? "Önce yedek alınır. Müşteri Beyni: ikinci bir kurucu onaylayınca çalışır."
-                : "Önce yedek alınır, sonra hemen çalışır."}
+                : act.action === "erase"
+                  ? "Önce yedek alınır, sonra bekleme başlar."
+                  : "Önce yedek alınır, sonra hemen çalışır."}
             </span>
           </div>
         </div>
@@ -407,11 +419,13 @@ export function DestroyLevel({ brain }: { brain: BrainCard }) {
     if (request.state !== "cancelled") setOpen(false);
     const word = ACT_WORD[request.action];
     setNews(
-      request.state === "done"
-        ? `${word} yapıldı. Yedeği Kopyala'da.`
-        : request.state === "waiting"
-          ? `${word} isteği ikinci bir kurucunun onayını bekliyor.`
-          : `${word} isteği kapandı; hiçbir şey değişmedi.`,
+      request.state === "done" && request.action === "erase"
+        ? "Beyin silinmeyi bekliyor. Bekleme bitene kadar her kurucu durdurabilir."
+        : request.state === "done"
+          ? `${word} yapıldı. Yedeği Kopyala'da.`
+          : request.state === "waiting"
+            ? `${word} isteği ikinci bir kurucunun onayını bekliyor.`
+            : `${word} isteği kapandı; hiçbir şey değişmedi.`,
     );
     queries.setQueryData(brainQuery(brain.slug).queryKey, (now) =>
       now ? { ...now, brain: { ...now.brain, ...next } } : now,
@@ -474,6 +488,43 @@ export function DestroyLevel({ brain }: { brain: BrainCard }) {
           </div>
         ))}
     </section>
+  );
+}
+
+/** "Silmeyi durdur": any founder stops the wait before the erase; the Brain goes back to archived, as it was. */
+function StopWait({ slug }: { slug: string }) {
+  const queries = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const stop = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const reply = await api.stopDeleteWait(slug);
+      queries.setQueryData(brainQuery(slug).queryKey, (now) =>
+        now ? { ...now, brain: { ...now.brain, ...reply.brain } } : now,
+      );
+      void queries.invalidateQueries({ queryKey: brainsQuery.queryKey, exact: true });
+      void queries.invalidateQueries({
+        queryKey: ["brains", slug],
+        predicate: (q) => q.queryKey.length > 2,
+      });
+    } catch (e) {
+      setError(dangerRefusal(failureCode(e)));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="grid gap-1 justify-items-start">
+      <Button label="Silmeyi durdur" loading={busy} onPress={() => void stop()} />
+      {error && (
+        <p role="alert" className="text-grey-6">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -542,6 +593,7 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
               {deleteText}
             </p>
           )}
+          {brain.life === "to_be_deleted" && role === "founder" && <StopWait slug={brain.slug} />}
         </div>
         <Button label={open ? "Kapat" : "Aç"} expanded={open} onPress={() => setOpen(!open)} />
       </div>

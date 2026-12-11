@@ -13,7 +13,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../../test/fixtures.js";
 import { open, type Replies, signedIn } from "../../test/open.js";
-import { COPY_FAILED, copyText, type Move, movesFor } from "./Danger.js";
+import { COPY_FAILED, copyText, LIFE_WORD, type Move, movesFor } from "./Danger.js";
 
 const SLUG = "ornek-danismanlik";
 const brainOf = (life: BrainLife) =>
@@ -251,6 +251,7 @@ const flushAct = (closed: "own" | "life" | null = null) => ({
   action: "flush",
   numbers: NUMBERS,
   price_usd: null,
+  wait_days: null,
   closed,
 });
 const OTHER = { id: "00000000-0000-4000-8000-000000000092", name: "Örnek Ortak" };
@@ -409,5 +410,87 @@ describe("Yok et", () => {
     await user.click(within(zone).getByRole("button", { name: "Aç" }));
     await within(zone).findByRole("region", { name: "Durdur" });
     expect(within(zone).queryByRole("region", { name: "Yok et" })).toBeNull();
+  });
+});
+
+// Plan 6, task S4.3: Kalıcı sil. Its wait is said before the name box; a Brain that waits has "Silmeyi durdur".
+describe("Kalıcı sil", () => {
+  const eraseAct = {
+    action: "erase",
+    numbers: NUMBERS,
+    price_usd: null,
+    wait_days: 14,
+    closed: null,
+  };
+
+  it("says how long the Brain will wait, before the name box", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      dangerReplies({ acts: [eraseAct], second_founder: false, waiting: [] }),
+    );
+    const level = await openDestroy(user);
+    await user.click(within(level).getByRole("button", { name: "Aç" }));
+    const head = await within(level).findByRole("heading", { name: "Kalıcı sil" });
+    expect((head.parentElement as HTMLElement).textContent).toContain(
+      "Beyin silinmeden önce 14 gün bekler. Bu sürede her kurucu durdurabilir.",
+    );
+  });
+
+  it("on an active Brain asks to archive first", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      dangerReplies({
+        acts: [{ ...eraseAct, closed: "life" }],
+        second_founder: false,
+        waiting: [],
+      }),
+    );
+    const level = await openDestroy(user);
+    await user.click(within(level).getByRole("button", { name: "Aç" }));
+    expect(
+      await within(level).findByText(
+        "Kalıcı sil yalnız arşivdeki bir Beyinde açılır. Önce Beyni arşivleyin.",
+      ),
+    ).toBeTruthy();
+    expect(within(level).queryByRole("textbox")).toBeNull();
+  });
+
+  it("a founder stops a Brain's wait; it goes back to the archive", async () => {
+    const waiting = {
+      ...brainOf("to_be_deleted"),
+      delete_after: "2026-12-25",
+      delete_asked: { by: { id: OTHER.id, name: OTHER.name }, at: "2026-12-11T10:00:00.000Z" },
+    };
+    const { user, calls } = open(`/brains/${SLUG}/settings`, {
+      ...replies("to_be_deleted"),
+      [`GET /api/brains/${SLUG}`]: [200, { ...sample.brain, brain: waiting }],
+      [`POST /api/brains/${SLUG}/delete-wait/cancel`]: [
+        200,
+        { request: { ...request("cancelled"), action: "erase" }, brain: brainOf("archived") },
+      ],
+    });
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    expect(within(zone).getByText("Silinecek: 25.12.2026 · isteyen Örnek Ortak")).toBeTruthy();
+    await user.click(within(zone).getByRole("button", { name: "Silmeyi durdur" }));
+    await waitFor(() =>
+      expect(within(zone).queryByRole("button", { name: "Silmeyi durdur" })).toBeNull(),
+    );
+    expect(within(zone).getByText(LIFE_WORD.archived)).toBeTruthy();
+    expect(calls.filter((c) => c.call.startsWith("POST")).map((c) => c.call)).toEqual([
+      `POST /api/brains/${SLUG}/delete-wait/cancel`,
+    ]);
+  });
+
+  it("an engineer sees the wait, not the stop", async () => {
+    open(`/brains/${SLUG}/settings`, {
+      ...replies("to_be_deleted", "engineer"),
+      [`GET /api/brains/${SLUG}`]: [
+        200,
+        { ...sample.brain, brain: { ...brainOf("to_be_deleted"), delete_after: "2026-12-25" } },
+      ],
+    });
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    expect(within(zone).getByText("Silinecek: 25.12.2026")).toBeTruthy();
+    expect(within(zone).queryByRole("button", { name: "Silmeyi durdur" })).toBeNull();
   });
 });

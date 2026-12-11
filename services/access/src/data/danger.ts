@@ -15,14 +15,20 @@
 
 import type { BrainLife, DangerAction, DangerNumbers } from "@hq/contracts";
 import type { DbPool, FileStore } from "../platform/types.js";
+import type { HouseRules } from "../rules/house.js";
 import { type CopyMade, makeCopy } from "./copies.js";
 import { writeHistory } from "./history.js";
 import { storageUsed } from "./storage.js";
 import { inBrain, type Tx, work } from "./tx.js";
 
 /** What an act gets when it runs, inside the request's piece of work, with the Brain named. */
+/** config/danger.yaml wait_days: how long a Brain marked for deletion waits, by its state. */
+export type WaitDays = HouseRules["danger"]["wait_days"];
+
 export type DangerContext = {
   brainId: string;
+  /** The house's wait days (Kalıcı sil), or null when this service read none. */
+  waits: WaitDays | null;
   requestId: string;
   askedBy: string;
   confirmedBy: string | null;
@@ -40,10 +46,63 @@ export type DangerRun = {
   run: (tx: Tx, ctx: DangerContext) => Promise<{ after?: After } | undefined>;
   /** What the act costs to run, in USD, for the screen (Yeniden kur). Null: nothing. */
   price?: (tx: Tx, brainId: string) => Promise<number | null>;
+  /** The days a Brain waits after the act (Kalıcı sil), for the screen. Null: no wait. */
+  wait?: (tx: Tx, brainId: string, waits: WaitDays | null) => Promise<number | null>;
+  /** The word of its line in the log of danger acts, when it is not the action's own (erase: to_be_deleted). */
+  logAs?: "to_be_deleted";
 };
 
-/** The acts that are built. S4.2 and S4.3 add theirs. */
-export const DANGER_RUNS: Partial<Record<DangerAction, DangerRun>> = {};
+/**
+ * Kalıcı sil (plan 6, task S4.3): from an archived Brain only. The Brain moves to to_be_deleted with its erase day,
+ * delete_after, the house's wait from today (config/danger.yaml): a customer's or a sector Brain 14 days, a prospect's
+ * 14 with an uploaded file and 1 without, a target's 1. The erase itself is the hand job of S5.3, not here. Any founder
+ * may stop the wait (cancelDeleteWait): the Brain goes back to archived, as it was.
+ */
+export async function eraseWait(
+  tx: Tx,
+  brainId: string,
+  waits: WaitDays | null,
+): Promise<number | null> {
+  if (waits === null) return null;
+  const rows = await tx.query<{ state: string; files: boolean }>(
+    `select b.state,
+            exists (select 1 from record r where r.brain_id = b.id and r.origin = 'upload') as files
+       from brain b where b.id = $1`,
+    [brainId],
+  );
+  const b = rows[0];
+  if (!b) return null;
+  switch (b.state) {
+    case "customer":
+      return waits.customer;
+    case "sector":
+      return waits.sector;
+    case "target":
+      return waits.target;
+    case "prospect":
+      return b.files ? waits.prospect_with_files : waits.prospect_public_only;
+    default:
+      return null; // our own Brain: never deleted
+  }
+}
+
+const ERASE: DangerRun = {
+  from: ["archived"],
+  logAs: "to_be_deleted",
+  wait: eraseWait,
+  run: async (tx, ctx) => {
+    const days = await eraseWait(tx, ctx.brainId, ctx.waits);
+    if (days === null) throw new Error("No wait days for this Brain: it is not deleted.");
+    await tx.query(
+      "update brain set life = 'to_be_deleted', delete_after = current_date + $2::int where id = $1",
+      [ctx.brainId, days],
+    );
+    return undefined;
+  },
+};
+
+/** The acts that are built. S4.2 adds Boşalt and Yeniden kur. */
+export const DANGER_RUNS: Partial<Record<DangerAction, DangerRun>> = { erase: ERASE };
 
 /** The Brain's name as it was typed is its name: the same letters, in Turkish case rules, spaces at the ends aside. */
 export function sameName(typed: string, name: string): boolean {
@@ -166,7 +225,7 @@ export async function waitingOf(tx: Tx, brainId: string): Promise<RequestView[]>
 }
 
 /** GET danger: the acts that are built, with their numbers and price, and the requests that wait. */
-export async function dangerRead(pool: DbPool, brain: DangerBrain) {
+export async function dangerRead(pool: DbPool, brain: DangerBrain, waits: WaitDays | null = null) {
   return work(pool, (tx) =>
     inBrain(tx, brain.id, async () => {
       const numbers = await dangerNumbers(tx, brain.id);
@@ -176,6 +235,7 @@ export async function dangerRead(pool: DbPool, brain: DangerBrain) {
           action,
           numbers,
           price_usd: act.price ? await act.price(tx, brain.id) : null,
+          wait_days: act.wait ? await act.wait(tx, brain.id, waits) : null,
           closed:
             brain.kind === "own"
               ? ("own" as const)
@@ -220,6 +280,7 @@ async function runNow(
     confirmedBy: string | null;
     /** An existing request (a confirm), or null to add it now. */
     requestId: string | null;
+    waits: WaitDays | null;
   },
 ): Promise<DangerDone | DangerRefusal> {
   let copy: CopyMade;
@@ -265,6 +326,7 @@ async function runNow(
       );
       const done = await input.act.run(tx, {
         brainId: brain.id,
+        waits: input.waits,
         requestId,
         askedBy: input.askedBy,
         confirmedBy: input.confirmedBy,
@@ -273,7 +335,13 @@ async function runNow(
       });
       await tx.query(
         `insert into danger_act (brain_id, action, done_by, confirmed_by, counts) values ($1, $2, $3, $4, $5)`,
-        [brain.id, input.action, input.askedBy, input.confirmedBy, JSON.stringify(numbers)],
+        [
+          brain.id,
+          input.act.logAs ?? input.action,
+          input.askedBy,
+          input.confirmedBy,
+          JSON.stringify(numbers),
+        ],
       );
       const row = await requestOf(tx, brain.id, requestId);
       if (!row) throw new Error("The danger request is gone.");
@@ -291,7 +359,7 @@ export async function askDanger(
   pool: DbPool,
   copies: FileStore | null,
   brain: DangerBrain,
-  input: { action: DangerAction; typedName: string; personId: string },
+  input: { action: DangerAction; typedName: string; personId: string; waits?: WaitDays | null },
 ): Promise<DangerDone | DangerRefusal> {
   const act = DANGER_RUNS[input.action];
   if (!act) return "not_built";
@@ -307,6 +375,7 @@ export async function askDanger(
       askedBy: input.personId,
       confirmedBy: null,
       requestId: null,
+      waits: input.waits ?? null,
     });
   }
   return work(pool, (tx) =>
@@ -342,7 +411,7 @@ export async function confirmDanger(
   pool: DbPool,
   copies: FileStore | null,
   brain: DangerBrain,
-  input: { requestId: string; personId: string },
+  input: { requestId: string; personId: string; waits?: WaitDays | null },
 ): Promise<DangerDone | DangerRefusal> {
   const row = await work(pool, (tx) =>
     inBrain(tx, brain.id, () => requestOf(tx, brain.id, input.requestId)),
@@ -360,7 +429,53 @@ export async function confirmDanger(
     askedBy: row.asked_by,
     confirmedBy: input.personId,
     requestId: row.id,
+    waits: input.waits ?? null,
   });
+}
+
+/**
+ * POST delete-wait/cancel: any founder stops a Brain's wait before its erase. It goes back to archived, as it was; one
+ * cancel_delete line in the log of danger acts (and so in Geçmiş). The newest erase request that started the wait is
+ * marked cancelled when nobody confirmed it (the database keeps a confirmed request's end as it is: one end only).
+ */
+export async function cancelDeleteWait(
+  pool: DbPool,
+  brain: DangerBrain,
+  input: { personId: string },
+): Promise<DangerDone | DangerRefusal> {
+  return work(pool, (tx) =>
+    inBrain(tx, brain.id, async () => {
+      const now = await tx.query<{ life: BrainLife }>(
+        "select life from brain where id = $1 for update",
+        [brain.id],
+      );
+      if (now[0]?.life !== "to_be_deleted") return "life" as const;
+      const rows = await tx.query<RequestRow>(
+        `${REQUEST_SELECT}
+          where d.brain_id = $1 and d.action = 'erase' and d.snapshot_key is not null and d.cancelled_by is null
+          order by d.created_at desc, d.id limit 1 for update of d`,
+        [brain.id],
+      );
+      const row = rows[0];
+      if (!row) return "not_found" as const;
+      await tx.query("update brain set life = 'archived', delete_after = null where id = $1", [
+        brain.id,
+      ]);
+      if (row.confirmed_by === null) {
+        await tx.query(
+          "update danger_request set cancelled_by = $3, cancelled_at = now() where brain_id = $1 and id = $2",
+          [brain.id, row.id, input.personId],
+        );
+      }
+      await tx.query(
+        `insert into danger_act (brain_id, action, done_by, counts) values ($1, 'cancel_delete', $2, '{}')`,
+        [brain.id, input.personId],
+      );
+      const after = await requestOf(tx, brain.id, row.id);
+      if (!after) throw new Error("The danger request is gone.");
+      return { request: requestView(after), after: null };
+    }),
+  );
 }
 
 /** POST danger/:id/cancel: any founder's Reddet or Vazgeç while the request waits. One Geçmiş line. */

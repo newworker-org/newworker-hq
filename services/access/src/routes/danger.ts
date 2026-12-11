@@ -64,11 +64,14 @@ export function dangerRoutes(platform: Platform, data: Data) {
     return c.json(dangerRequestReply.parse({ request: done.request, brain: page.brain }));
   };
 
+  /** The house's wait days (config/danger.yaml), when this service read them. */
+  const waits = () => platform.houseRules?.danger.wait_days ?? null;
+
   api.get("/brains/:slug/danger", async (c) => {
     if (!mayMake(c.get("person").role, "readDanger")) return c.json({ error: "not_allowed" }, 403);
     const brain = await brainOf(c);
     if (!brain) return c.json({ error: "not_found" }, 404);
-    return c.json(dangerReply.parse(await data.danger.read(brain)));
+    return c.json(dangerReply.parse(await data.danger.read(brain, waits())));
   });
 
   api.post("/brains/:slug/danger", small, async (c) => {
@@ -85,6 +88,7 @@ export function dangerRoutes(platform: Platform, data: Data) {
         action: body.data.action,
         typedName: body.data.name,
         personId: person.id,
+        waits: waits(),
       }),
     );
   });
@@ -104,10 +108,20 @@ export function dangerRoutes(platform: Platform, data: Data) {
         await data.danger.confirm(platform.copies ?? null, brain, {
           requestId: id,
           personId: person.id,
+          waits: waits(),
         }),
       );
     });
   }
+
+  // Plan 6, S4.3: any founder stops a Brain's wait before its erase; it goes back to archived, as it was.
+  api.post("/brains/:slug/delete-wait/cancel", small, async (c) => {
+    const person = c.get("person");
+    if (!mayMake(person.role, "cancelDanger")) return c.json({ error: "not_allowed" }, 403);
+    const brain = await brainOf(c);
+    if (!brain) return c.json({ error: "not_found" }, 404);
+    return answer(c, await data.danger.cancelWait(brain, person.id));
+  });
 
   return api;
 }
