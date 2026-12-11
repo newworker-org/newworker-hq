@@ -81,7 +81,7 @@ import {
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { seesMoney } from "../auth/money-role.js";
+import { face, moneyOf } from "../auth/face.js";
 import { type SignedIn, signIn, signOut } from "../auth/sign-in.js";
 import { ChangeRefusal } from "../data/changes.js";
 import type { Data, LiveRow } from "../data/index.js";
@@ -201,7 +201,15 @@ function liveStepOf(row: LiveRow) {
 /** The plan line lists at most this many questions (the contract's cap). */
 const PLAN_QUESTIONS_MAX = 100;
 
-export function apiRoutes(platform: Platform, data: Data) {
+/**
+ * "signedIn" is the sign-in step; our own (auth/sign-in.ts) unless given. C1.2's tests give one that lets a customer's
+ * session in with "data" built on it (memberPool), as the customer's door (C2) will.
+ */
+export function apiRoutes(
+  platform: Platform,
+  data: Data,
+  signedIn: MiddlewareHandler<SignedIn> = signIn(platform, data),
+) {
   const api = new Hono<SignedIn>();
 
   // The health address (page 7, step 4d). It reads the database: the house beats and the queue (alarm 1), and keeps the
@@ -228,7 +236,10 @@ export function apiRoutes(platform: Platform, data: Data) {
   api.route("/", shareRoutes(platform));
 
   // Everything below needs a person.
-  api.use("*", signIn(platform, data));
+  api.use("*", signedIn);
+  // C1.2: who the service answers as. A customer (or one of us looking as one, "Onlar") reads only what
+  // auth/face.ts lists, scrubbed; every other call is refused there.
+  api.use("*", face(data));
 
   api.get("/me", async (c) => {
     const { id, name, email, role } = c.get("person");
@@ -307,7 +318,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     return c.json(
       identityReply.parse({
         ...reply,
-        search_usd: seesMoney(person.role) ? reply.search_usd : null,
+        search_usd: moneyOf(c) ? reply.search_usd : null,
       }),
     );
   });
@@ -442,7 +453,7 @@ export function apiRoutes(platform: Platform, data: Data) {
       { before: before ?? null, beforeId: beforeId ?? null, limit: limit.data },
     );
     if (!found) return c.json({ error: "not_found" }, 404);
-    const money = seesMoney(c.get("person").role);
+    const money = moneyOf(c);
     return c.json(
       teamJobsReply.parse({
         jobs: found.jobs.map((j) => {
@@ -468,7 +479,7 @@ export function apiRoutes(platform: Platform, data: Data) {
       team.steps.map((s) => s.worker),
       { ...page, state: state ?? null },
     );
-    return c.json(teamTasksReply.parse(taskLines(rows, next, seesMoney(c.get("person").role))));
+    return c.json(teamTasksReply.parse(taskLines(rows, next, moneyOf(c))));
   });
 
   api.route("/", queueRoutes(platform, data));
@@ -1228,7 +1239,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     const slug = slugOf(c);
     const rounds = slug === null ? null : await data.listRounds(slug);
     if (rounds === null) return notFound(c);
-    const money = seesMoney(c.get("person").role);
+    const money = moneyOf(c);
     return c.json(
       researchReply.parse({
         rounds: rounds.map((r) => ({

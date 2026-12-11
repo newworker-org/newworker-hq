@@ -498,6 +498,15 @@ A package is what a customer signed: a work allowance a month, an allowance per 
 
 Not built yet: the money wrapper does not read the package's month, per-team allowance, Ask reserve or lifts. Tasks wait at a limit from task S3-13 on. Seats, teams and rounds are stored and shown, not enforced.
 
+## A customer's face (contract line 38; task C1.2)
+
+For Sahip and Üye no answer carries USD, an area marked `us_only` (H and F), a phase, our reports on them or exam answers. The service holds this, not the screen (`services/access/src/auth/face.ts`).
+
+- **Who is answered as a customer:** a person with role `customer` (their door is C2; their Brain and role come from `member`, never from the address), and one of us who sends `x-hq-view: owner` or `x-hq-view: member` ("Onlar"). Any other value of the header: `400 bad_request`. Onlar gets the same bytes a real customer of that role gets.
+- **An allow list, closed by default.** A customer reads only: `GET /me` (with `own_brain` null), and in their Brain `GET /brains/:slug`, `/map`, `/map/things/:id/facts`, `/things/:id`, `/things/:id/claims`, `/claims/:id`, `/records/:id`, `/records/:id/pages`, `/counts`, `/teams`, `/teams/:key/jobs`, `/package`. Every other call, and every write, answers `403 not_allowed`. Another Brain's slug answers `404 not_found`.
+- **What each answer leaves out:** the areas marked `us_only`, the things and facts in them, the ties and holes that reach them, and the questions of those areas; the phase (`null`); the card's `next_step`, `health`, `waiting` and `hold_level3`; the thing sheet's `report` (`null`); the fact sheet's `mine`; every money field (`null`, as for any role that does not see money). A thing or a fact only we see answers `404 not_found`, as one that is not there.
+- The screen's Onlar sends the header on the reads of the Brain it shows, as Üye, the narrower role.
+
 ## Later phases
 
 Anything not listed above gets its calls when its task starts. They are added to this page first.

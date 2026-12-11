@@ -126,6 +126,28 @@ export const TIME_LIMIT_MS = 15_000;
 /** A file of 50 MB on a slow line needs longer than a question does. */
 export const UPLOAD_TIME_LIMIT_MS = 120_000;
 
+/**
+ * "Onlar" (task C1.2): the Brain the screen shows as its customer sees it, or null. Each read of that Brain then
+ * carries the view header, and the service answers as a customer's Üye would get it (services/access/src/auth/face.ts).
+ * Only reads: a press in Onlar is still ours.
+ */
+let viewAs: string | null = null;
+
+/** Set by the Biz / Onlar switch (frame/View.tsx). */
+export function setViewAs(slug: string | null): void {
+  viewAs = slug;
+}
+
+/** The header the service reads for "Onlar", and the role it asks for: Üye, the narrower of the two. */
+export const VIEW_HEADER = "x-hq-view";
+
+/** True when "path" is a read of the Brain shown as Onlar. */
+export function viewedAs(path: string, method: string): boolean {
+  if (viewAs === null || method !== "GET") return false;
+  const at = `/brains/${viewAs}`;
+  return path === at || path.startsWith(`${at}/`) || path.startsWith(`${at}?`);
+}
+
 export async function ask<T>(
   shape: z.ZodType<T>,
   path: string,
@@ -158,6 +180,7 @@ export async function ask<T>(
       ...(send?.keepalive ? { keepalive: true } : {}),
       headers: {
         accept: "application/json",
+        ...(viewedAs(path, send?.method ?? "GET") ? { [VIEW_HEADER]: "member" } : {}),
         // A form sets its own content type, with the boundary.
         ...(send?.body === undefined ? {} : { "content-type": "application/json" }),
       },

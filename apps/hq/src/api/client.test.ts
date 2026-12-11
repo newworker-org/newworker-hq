@@ -2,7 +2,7 @@ import { brainReply, brainsReply, meReply, newBrainReply } from "@hq/contracts";
 import { expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { answerWith, hang, redirect } from "../test/open.js";
-import { ApiFailure, api, TIME_LIMIT_MS } from "./client.js";
+import { ApiFailure, api, setViewAs, TIME_LIMIT_MS, VIEW_HEADER, viewedAs } from "./client.js";
 
 const failure = (call: Promise<unknown>) =>
   call.then(
@@ -154,4 +154,22 @@ it("the sheet calls refuse a bad slug or id without calling fetch", async () => 
     expect(await failure(call())).toMatchObject({ code: "not_found", status: null });
   }
   expect(calls).toEqual([]);
+});
+
+it("Onlar (C1.2): only the reads of the Brain shown as its customer's carry the view header", async () => {
+  setViewAs("ornek-yapi");
+  try {
+    expect(viewedAs("/brains/ornek-yapi", "GET")).toBe(true);
+    expect(viewedAs("/brains/ornek-yapi/map?per_area=8", "GET")).toBe(true);
+    expect(viewedAs("/brains/ornek-yapi-2/map", "GET")).toBe(false);
+    expect(viewedAs("/brains/ornek-yapi/marks", "POST")).toBe(false);
+    expect(viewedAs("/me", "GET")).toBe(false);
+    const { fetch } = answerWith({ "GET /api/brains/ornek-yapi": [200, sample.brain] });
+    await api.brain("ornek-yapi");
+    const headers = fetch.mock.calls[0]?.[1]?.headers as Record<string, string>;
+    expect(headers[VIEW_HEADER]).toBe("member");
+  } finally {
+    setViewAs(null);
+  }
+  expect(viewedAs("/brains/ornek-yapi", "GET")).toBe(false);
 });

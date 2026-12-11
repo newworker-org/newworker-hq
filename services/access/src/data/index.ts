@@ -97,6 +97,7 @@ import {
   reasonCounts,
   undoEndDates,
 } from "./end-dates.js";
+import { hiddenOf, memberPlace } from "./face.js";
 import * as fileActions from "./file-actions.js";
 import { readForLevel, writeLevel } from "./file-level.js";
 import { staleFileRecords } from "./file-sync.js";
@@ -545,6 +546,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         }
         return removed;
       }),
+
+    /** C1.2: the Brain and role of a customer's person, or null (data/face.ts). */
+    memberPlace: (personId: string) => work(pool, (tx) => memberPlace(tx, personId)),
+
+    /** C1.2: the areas, facts and things of a Brain only we see (data/face.ts). Null: no such Brain. */
+    hiddenOf: (slug: string) => work(pool, (tx) => inBrainOf(tx, slug, (id) => hiddenOf(tx, id))),
 
     startSession: (input: NewSession) => work(pool, (tx) => startSession(tx, input)),
 
