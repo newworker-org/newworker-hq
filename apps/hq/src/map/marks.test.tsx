@@ -88,6 +88,31 @@ beforeEach(() => {
 });
 
 describe("a question found during a round (R4.3)", () => {
+  it("a listed thing's rows are satır and stay out of the bilgi count; people are çalışan", async () => {
+    const [first, second] = sampleMap.things as [
+      (typeof sampleMap.things)[number],
+      (typeof sampleMap.things)[number],
+    ];
+    const map = {
+      ...sampleMap,
+      brain: { ...sampleMap.brain, slug: SLUG },
+      things: [{ ...first, listed: true }, { ...second, people: 50 }, ...sampleMap.things.slice(2)],
+    };
+    const page = open(`/brains/${SLUG}`, { ...signedIn, [base]: [200, brain] });
+    await waitFor(() => expect(drawn.loads).toEqual([false]));
+    act(() => page.queries.setQueryData(["brains", SLUG, "map"], map));
+    await waitFor(() => expect(drawn.loads.length).toBe(2));
+    const facts = (sampleMap.total.claims - first.claims).toLocaleString("tr-TR");
+    expect(await screen.findByText(new RegExp(`^${facts} bilgi`))).toBeTruthy();
+    const placed = place(map);
+    const listed = placed.things.find((t) => t.id === first.id);
+    act(() => drawn.events?.select(listed?.dot ?? -1));
+    expect(await screen.findByText("satır")).toBeTruthy();
+    const counted = placed.things.find((t) => t.id === second.id);
+    act(() => drawn.events?.select(counted?.dot ?? -1));
+    expect(await screen.findByText("çalışan")).toBeTruthy();
+  });
+
   it("fills its mark in place, yellow, without a reload, and a tap opens the fact's quote and page", async () => {
     const page = open(`/brains/${SLUG}`, {
       ...signedIn,

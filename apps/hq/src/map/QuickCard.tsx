@@ -248,7 +248,9 @@ export function QuickCard({
       <>
         <p className="flex gap-4 text-name text-grey-6">
           <span>
-            <b className="num font-medium text-paper">{fmt(thing.claims)}</b> bilgi
+            {/* R4.3: a listed thing's rows are not facts. */}
+            <b className="num font-medium text-paper">{fmt(thing.claims)}</b>{" "}
+            {thing.listed ? "satır" : "bilgi"}
           </span>
           <span>
             <b className="num font-medium text-paper">{fmt(thing.ties)}</b> bağ
@@ -256,7 +258,7 @@ export function QuickCard({
           {/* R4.3: people are a count, never a name. */}
           {thing.people !== null && (
             <span>
-              <b className="num font-medium text-paper">{fmt(thing.people)}</b> kişi
+              <b className="num font-medium text-paper">{fmt(thing.people)}</b> çalışan
             </span>
           )}
           {/* The holes on the drawing are dealt out, not counted (4b): the count is the sheet's open questions. */}

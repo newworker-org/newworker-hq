@@ -436,9 +436,21 @@ describe("what the Map knows (R4.3)", () => {
     const mark = [...over.dots.shape.keys()].find((d) => over.dots.shape[d] === 2) ?? -1;
     expect(over.dots.size[mark]).toBeGreaterThan(3.5);
     expect(over.things.find((x) => x.id === sampleMap.things[0]?.id)?.over).toBe(true);
+    expect(over.things.find((x) => x.id === sampleMap.things[0]?.id)?.countDot).toBe(mark);
+    expect(over.dots.size[mark]).toBeGreaterThanOrEqual(4 * 3.5);
     expect(place(withPeople(50)).things.find((x) => x.id === sampleMap.things[0]?.id)?.over).toBe(
       false,
     );
+  });
+
+  it("a question's mark is 1.5 times a bilgi dot, so it is found at rest", () => {
+    const p = place(sampleMap);
+    const mark = p.holes[0]?.dot ?? -1;
+    const fact =
+      [...p.dots.hole.keys()].find(
+        (d) => d > 0 && p.dots.hole[d] === -1 && p.dots.level[d] === 2,
+      ) ?? -1;
+    expect(p.dots.size[mark]).toBeCloseTo(1.5 * (p.dots.size[fact] ?? 0));
   });
 
   it("a listed thing's dots are filled squares, apart from a checked fact's round dots", () => {

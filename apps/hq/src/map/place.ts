@@ -46,6 +46,8 @@ export type PlacedThing = {
   people: number | null;
   /** R4.3: more people than the Brain's most: one mark, and the label names the number. */
   over: boolean;
+  /** R4.3: that one mark's dot, which carries the number on the Map; -1 when there is none. */
+  countDot: number;
   /** R4.3: read from a public list: its dots are filled squares. */
   listed: boolean;
   /** Ties to other things: how many, and their weight (the sum of n). */
@@ -114,6 +116,10 @@ export type Placed = {
 
 /** R4.3: the most squares one count draws when the read does not say (P1-5). */
 export const SQUARES_MAX = 60;
+/** R4.3: a question's mark is 1.5 times a bilgi dot (3.5), so it is found at rest (review 1). */
+export const HOLE_SIZE = 5.25;
+/** R4.3: the one mark of a count over the most: clearly bigger than a person's square (3.5). */
+export const COUNT_SIZE = 16;
 /** No more bilgi dots than this. A larger Brain gives each dot several bilgi. (call) */
 export const MAX_DOTS = 12_000;
 /** The gap between two cones, in radians (about 7 degrees). (call) */
@@ -727,7 +733,7 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
         add(p, 2, b.area, i, -1, 3.5);
         return;
       }
-      const dot = add(p, 2, b.area, i, placedHoles.length, 3.5);
+      const dot = add(p, 2, b.area, i, placedHoles.length, HOLE_SIZE);
       if (h.answer) dots.filled[dot] = 1;
       placedHoles.push({
         area: b.area,
@@ -742,10 +748,20 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
       for (let d = first; d < next; d++) if (dots.hole[d] === -1) dots.shape[d] = 1;
     const squares = squaresOf(t);
     const over = !t.rest && (t.people ?? 0) > most;
-    // Over the most, one bigger hollow square sits beside the hub, where no bilgi dot covers it; its label says the number.
-    if (over)
-      dots.shape[add([b.p[0] + b.r * 0.3, b.p[1] + b.r * 0.3, b.p[2]], 2, b.area, i, -1, 11)] = 2;
-    else
+    // Over the most, one bigger hollow square sits beside the hub, where no bilgi dot covers it; the number is
+    // written beside it on the Map (BrainMap.ts) and in its topic's label.
+    let countDot = -1;
+    if (over) {
+      countDot = add(
+        [b.p[0] + b.r * 0.3, b.p[1] + b.r * 0.3, b.p[2]],
+        2,
+        b.area,
+        i,
+        -1,
+        COUNT_SIZE,
+      );
+      dots.shape[countDot] = 2;
+    } else
       fill(b.p, b.r * 0.8, squares, hash(t.id) + 0.5, (p) => {
         dots.shape[add(p, 2, b.area, i, -1, 3.5)] = 2;
       });
@@ -759,6 +775,7 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
       holes: empty.filter((h) => !h.answer).length,
       people: t.rest ? null : (t.people ?? null),
       over,
+      countDot,
       listed: !t.rest && t.listed === true,
       ties: degree[i] as number,
       weight: weight[i] as number,
@@ -776,7 +793,7 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
     fill(b.p, b.r, mine.length, hash(s.code), (p, t) => {
       const h = mine[t];
       if (!h) return;
-      const dot = add(p, 2, a, -1, placedHoles.length, 3.5);
+      const dot = add(p, 2, a, -1, placedHoles.length, HOLE_SIZE);
       if (h.answer) dots.filled[dot] = 1;
       placedHoles.push({
         area: a,

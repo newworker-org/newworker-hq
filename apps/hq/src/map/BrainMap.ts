@@ -90,7 +90,7 @@ uniform float uPx,uD,uDist;varying vec3 vC;varying float vPx;varying float vL;va
 uniform vec3 uDim;
 void main(){vS=st;vH=hole;vQ=shp;vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;
 float per=clamp(uDist/-mv.z,.55,1.9);
-float s=sz*pow(uPx,.62)*1.25*per*uD;float mn=(lv<.5?16.:lv<1.5?6.:1.7)*uD;float mx=(lv<.5?34.:(lv<1.5||(shp>1.5&&sz>5.))?22.:8.)*uD;s=clamp(s,mn,mx);
+float s=sz*pow(uPx,.62)*1.25*per*uD;float mn=(lv<.5?16.:lv<1.5?6.:hole>.5?6.:1.7)*uD;float mx=(lv<.5?34.:(lv<1.5||(shp>1.5&&sz>5.))?22.:8.)*uD;s=clamp(s,mn,mx);
 if(st>1.5)s*=1.3;gl_PointSize=s;vPx=s;vL=lv;vF=clamp((per-.75)/.5,0.,1.);
 vC=st<.5?uDim:col;if(off>.5){gl_PointSize=0.;gl_Position=vec4(2.,2.,2.,1.);}}`;
 // R4.3: vQ 1 a listed thing's filled square, 2 a person's hollow square (a count); 0 the round dot of before.
@@ -100,7 +100,7 @@ if(vQ>1.5&&m<.8-min(.5,2.4*uD/vPx))discard;gl_FragColor=vec4(k,1.);return;}
 float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;vec3 c=mix(mix(vC,uNight,.3),vC,vF);
 if(vL<.5){c=r<.5?vC:r<.72?uNight:r<.9?vC:uNight;}
 else if(vL<1.5){float e=2.*uD/vPx;c=r<.36?mix(vC,uPaper,vS<.5?0.:.75):r<.36+e?uNight:r>1.-e?uNight:c;}
-else if(vH>.5){if(r<1.-min(.55,2.*uD/vPx))discard;}
+else if(vH>.5){if(r<1.-min(.55,1.5*uD/vPx))discard;}
 else if(vPx>5.*uD&&r>1.-1.6*uD/vPx)c=uNight;
 gl_FragColor=vec4(c,1.);}`;
 // A link line (part 13): grey-5 at rest, its strength by how many links it stands for; paper at 90%
@@ -432,8 +432,18 @@ export function createBrainMap(
     gLabels.replaceChildren();
     gPlates.replaceChildren();
     labels = [];
+    counts = [];
     if (!D) return;
     const P = D;
+    // R4.3: a count over the most is one mark with its number beside it, always (review 1).
+    for (const t of P.things) {
+      if (t.countDot < 0 || t.people === null) continue;
+      const el = document.createElementNS(SVGNS, "text");
+      el.setAttribute("class", "fill-paper text-num");
+      el.textContent = t.people.toLocaleString("tr-TR");
+      gLabels.append(el);
+      counts.push({ el, dot: t.countDot });
+    }
     P.areas.forEach((A, ai) => {
       const mine = P.things.filter((t) => t.area === ai);
       const ball = P.emptyBalls[ai];
@@ -485,7 +495,7 @@ export function createBrainMap(
           // R4.3: a count over the most is one mark; the label carries its number.
           w: setText(
             el,
-            t.over ? `${t.name} · ${(t.people ?? 0).toLocaleString("tr-TR")} kişi` : t.name,
+            t.over ? `${t.name} · ${(t.people ?? 0).toLocaleString("tr-TR")} çalışan` : t.name,
             220,
           ),
           dot: t.dot,
@@ -752,9 +762,23 @@ export function createBrainMap(
   });
 
   let labT = 0;
+  /** R4.3: the number beside each over-the-most count mark. */
+  let counts: { el: SVGTextElement; dot: number }[] = [];
   function drawLabels(now: number) {
     if (!D || now - labT < 40) return;
     labT = now;
+    const stC = stOf();
+    for (const C of counts) {
+      const o =
+        layers.names !== "yok" && !hidden(C.dot) && !(stC && (stC[C.dot] ?? 0) < 0.5)
+          ? project(at(C.dot))
+          : null;
+      if (o) {
+        C.el.setAttribute("x", String(Math.round(o.x + sizeOf(C.dot) / 2 + 4)));
+        C.el.setAttribute("y", String(Math.round(o.y + 4)));
+      }
+      C.el.setAttribute("visibility", o ? "visible" : "hidden");
+    }
     const wants: Want[] = [];
     const owners: (typeof labels)[number][] = [];
     for (const L of labels) {
