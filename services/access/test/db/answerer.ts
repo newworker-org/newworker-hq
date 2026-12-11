@@ -391,12 +391,20 @@ export function answerTests() {
             ? [{ text: "Dosyalar bunu söylemiyor." }]
             : [{ text: SRC, citations: [cite(res, 0)] }],
       };
-      const theirs = await ask({ by: customer, sections: ["B"], question: "Teminat mektubu tutarı nedir?" });
+      const theirs = await ask({
+        by: customer,
+        sections: ["B"],
+        question: "Teminat mektubu tutarı nedir?",
+      });
       expect(theirs.answer?.found).toBe(true);
       expect(theirs.sentIds.length).toBeGreaterThan(0);
       // Asked as if with H too (a turn made before the fence): their areas still bound the read, so H is never read.
       const h = await thing("Örnek iç not", "H");
-      await fact("Örnek Yapı A.Ş. iç notu: teminat riski yüksek.", { thing: h, section: "H", record: file });
+      await fact("Örnek Yapı A.Ş. iç notu: teminat riski yüksek.", {
+        thing: h,
+        section: "H",
+        record: file,
+      });
       fake.sent.length = 0;
       const wide = await ask({
         by: customer,
