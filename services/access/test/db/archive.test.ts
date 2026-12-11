@@ -10,13 +10,27 @@ import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
 const email = `${unique("founder")}@example.com`;
+const engineerEmail = `${unique("engineer")}@example.com`;
+const guestEmail = `${unique("guest")}@example.com`;
+const customerEmail = `${unique("customer")}@example.com`;
 let h: ReturnType<typeof harness>;
+let eng: ReturnType<typeof harness>;
+let guest: ReturnType<typeof harness>;
+let customer: ReturnType<typeof harness>;
 
 beforeAll(async () => {
   h = harness(devSettings(email));
   await addPerson(h.data, { email, name: "Örnek Kurucu" });
+  eng = harness(devSettings(engineerEmail));
+  await addPerson(eng.data, { email: engineerEmail, name: "Örnek Mühendis", role: "engineer" });
+  guest = harness(devSettings(guestEmail));
+  await addPerson(guest.data, { email: guestEmail, name: "Örnek Misafir", role: "guest" });
+  customer = harness(devSettings(customerEmail));
+  await customer.data.addPerson({ email: customerEmail, name: "Örnek Müşteri", role: "customer" });
 });
-afterAll(() => h.end());
+afterAll(async () => {
+  await Promise.all([h.end(), eng.end(), guest.end(), customer.end()]);
+});
 
 const archive = (slug: string, headers: Record<string, string> = {}) =>
   h.call(`/api/brains/${slug}/archive`, { method: "POST", headers });
@@ -262,5 +276,84 @@ describe("a Brain's life", () => {
     expect(card.life).toBe("active");
     expect(card.state).toBe("prospect");
     expect(card.phase).toBe("P1");
+  });
+});
+
+// Lead ruling of 11 Dec 2026: pause and resume, founders and engineers; archive and unarchive, founders
+// only; a guest or a customer's person never. A refused call is 403, changes nothing and writes no audit
+// line. A guest and a customer's person (0052) are already stopped at the door (sign-in answers 403
+// not_on_the_list); the route's own check is 403 not_allowed.
+describe("who may move a Brain's life", () => {
+  type Move = "archive" | "pause" | "resume" | "unarchive";
+  // The life each move starts from, so an allowed move really moves.
+  const from: Record<Move, string> = {
+    archive: "active",
+    pause: "active",
+    resume: "paused",
+    unarchive: "archived",
+  };
+  const to: Record<Move, string> = {
+    archive: "archived",
+    pause: "paused",
+    resume: "active",
+    unarchive: "active",
+  };
+  const allowed: Record<"founder" | "engineer" | "guest" | "customer", Move[]> = {
+    founder: ["archive", "pause", "resume", "unarchive"],
+    engineer: ["pause", "resume"],
+    guest: [],
+    customer: [],
+  };
+  const who = () => ({ founder: h, engineer: eng, guest, customer });
+
+  async function brainIn(life: string) {
+    const b = await brainWithTasks("Örnek Kayısı A.Ş.");
+    if (life !== "active") {
+      await asOwner("update brain set life = $2 where id = $1", [b.id, life], true);
+    }
+    return b;
+  }
+  const rowOf = async (id: string) =>
+    (
+      await asOwner<{ life: string; state: string }>(
+        "select life, state from brain where id = $1",
+        [id],
+      )
+    )[0];
+  const linesOf = (id: string) =>
+    asOwner<{ action: string }>(
+      "select action from audit where object = $1 and action like 'brain.%'",
+      [`brain:${id}`],
+    );
+
+  for (const role of ["founder", "engineer", "guest", "customer"] as const) {
+    for (const move of ["archive", "pause", "resume", "unarchive"] as const) {
+      const ok = allowed[role].includes(move);
+      it(`${role} ${move}: ${ok ? "200" : "403, nothing changes"}`, async () => {
+        const b = await brainIn(from[move]);
+        const before = await rowOf(b.id);
+        const tasksBefore = await tasksOf(b.id);
+        const r = await who()[role].call(`/api/brains/${b.slug}/${move}`, { method: "POST" });
+        if (ok) {
+          expect(r.status, JSON.stringify(r.json)).toBe(200);
+          expect(archiveReply.parse(r.json).brain.life).toBe(to[move]);
+          expect((await linesOf(b.id)).map((l) => l.action)).toEqual([`brain.${move}`]);
+        } else {
+          expect(r.status).toBe(403);
+          expect(apiError.parse(r.json).error).toBe(
+            role === "guest" || role === "customer" ? "not_on_the_list" : "not_allowed",
+          );
+          expect(await rowOf(b.id)).toEqual(before);
+          expect(await tasksOf(b.id)).toEqual(tasksBefore);
+          expect(await linesOf(b.id)).toEqual([]);
+        }
+      });
+    }
+  }
+
+  it("an engineer is refused archive even on a slug that does not exist, so the answer tells nothing", async () => {
+    const r = await eng.call("/api/brains/ornek-yok-boyle/archive", { method: "POST" });
+    expect(r.status).toBe(403);
+    expect(apiError.parse(r.json).error).toBe("not_allowed");
   });
 });
