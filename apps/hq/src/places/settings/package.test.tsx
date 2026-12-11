@@ -6,7 +6,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../../test/fixtures.js";
 import { open, type Replies, signedIn } from "../../test/open.js";
-import { amountOf, packageLines, share, sizeWords } from "./Package.js";
+import { amountOf, dollars, packageLines, share, sizeWords } from "./Package.js";
 
 const SLUG = "ornek-danismanlik";
 const GB = 1e9;
@@ -70,8 +70,8 @@ describe("Paket ve para", () => {
   it("shows the package's limits, storage as a share, and this month's lifts with their reasons", async () => {
     open(`/brains/${SLUG}/settings`, replies());
     const b = await block();
-    await waitFor(() => expect(within(b).getByText("$400 · bu ay +$50")).toBeTruthy());
-    expect(within(b).getByText("$100")).toBeTruthy();
+    await waitFor(() => expect(within(b).getByText("400 $ · bu ay +50 $")).toBeTruthy());
+    expect(within(b).getByText("100 $")).toBeTruthy();
     await waitFor(() => expect(within(b).getByText(/%82 dolu/)).toBeTruthy());
     expect(within(b).getByText("01.12.2026 - açık")).toBeTruthy();
     const lifts = within(b).getByRole("region", { name: "Bu ayın yükseltmeleri" });
@@ -83,7 +83,7 @@ describe("Paket ve para", () => {
     open(`/brains/${SLUG}/settings`, replies(none));
     const b = await block();
     expect(
-      await within(b).findByText("Bu Beynin paketi yok. Evin sınırlarıyla çalışır."),
+      await within(b).findByText("Bu Beynin paketi yok. newworker'ın ortak sınırlarıyla çalışır."),
     ).toBeTruthy();
     expect(within(b).queryByRole("button", { name: "Bu ay için yükselt" })).toBeNull();
   });
@@ -103,6 +103,7 @@ describe("Paket ve para", () => {
     await user.click(within(b).getByRole("button", { name: "Yükselt" }));
     expect((await within(b).findByRole("alert")).textContent).toContain("dolar");
     await user.type(within(b).getByRole("textbox", { name: "Tutar ($)" }), "25");
+    expect(within(b).getByText("Bu ayın hakkı 450 $ → 475 $ olur.")).toBeTruthy();
     await user.type(within(b).getByRole("textbox", { name: "Neden" }), "Örnek ek tur");
     await user.click(within(b).getByRole("button", { name: "Yükselt" }));
     await waitFor(() =>
@@ -120,7 +121,7 @@ describe("Paket ve para", () => {
       "GET /api/me": [200, { ...sample.me, person: { ...sample.me.person, role: "engineer" } }],
     });
     const b = await block();
-    await waitFor(() => expect(within(b).getByText("$400 · bu ay +$50")).toBeTruthy());
+    await waitFor(() => expect(within(b).getByText("400 $ · bu ay +50 $")).toBeTruthy());
     expect(within(b).queryByRole("button", { name: "Bu ay için yükselt" })).toBeNull();
   });
 
@@ -143,6 +144,8 @@ describe("Paket ve para", () => {
     expect(share(996, 1000)).toBe(99);
     expect(share(1000, 1000)).toBe(100);
     expect(sizeWords(50_000_000_000)).toBe("50 GB");
+    expect(dollars(1250)).toBe("1.250 $");
+    expect(dollars(12.5)).toBe("12,50 $");
     expect(sizeWords(3_200_000_000)).toBe("3,2 GB");
   });
 });

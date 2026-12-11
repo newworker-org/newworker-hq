@@ -14,7 +14,7 @@ import type { z } from "zod";
 import { api, failureCode } from "../../api/client.js";
 import { packageQuery, storageQuery, useAsked } from "../../api/queries.js";
 import { dayOf } from "../../ask/format.js";
-import { cap } from "../../ui/money.js";
+import { fixed } from "../../ui/money.js";
 import { Button } from "../../ui/parts/Button.js";
 import { Field } from "../../ui/parts/Field.js";
 import { RowsLoading } from "../../ui/parts/Row.js";
@@ -47,6 +47,14 @@ export function sizeWords(bytes: number): string {
   return `${bytes} B`;
 }
 
+/** Dollars in the Turkish form: "400 $", "12,50 $". */
+export function dollars(n: number): string {
+  const cents = fixed(n, 2);
+  const [whole = "0", tail = "00"] = cents.split(".");
+  const w = Number(whole).toLocaleString("tr-TR");
+  return tail === "00" ? `${w} $` : `${w},${tail} $`;
+}
+
 /** A share of a limit, in whole percent, rounded down so 99.6% is never "%100". */
 export const share = (used: number, of: number) =>
   of > 0 ? Math.min(999, Math.floor((used / of) * 100)) : 0;
@@ -66,11 +74,11 @@ export function packageLines(
   if (p?.month_usd != null)
     lines.push([
       "Aylık iş hakkı",
-      `${cap(p.month_usd)}${lifted > 0 ? ` · bu ay +${cap(lifted)}` : ""}`,
+      `${dollars(p.month_usd)}${lifted > 0 ? ` · bu ay +${dollars(lifted)}` : ""}`,
     ]);
-  if (p?.per_team_usd != null) lines.push(["Ekip başına, ayda", cap(p.per_team_usd)]);
+  if (p?.per_team_usd != null) lines.push(["Ekip başına, ayda", dollars(p.per_team_usd)]);
   if (p?.ask_reserve_usd != null && p.ask_reserve_usd > 0)
-    lines.push(["Soru payı", cap(p.ask_reserve_usd)]);
+    lines.push(["Soru payı", dollars(p.ask_reserve_usd)]);
   lines.push(["Depolama", storage]);
   if (p?.seats != null) lines.push(["Koltuk", p.seats.toLocaleString("tr-TR")]);
   if (p?.teams != null) lines.push(["Ekip", p.teams.toLocaleString("tr-TR")]);
@@ -90,7 +98,7 @@ export function amountOf(text: string): number | null {
 }
 
 /** "Bu ay için yükselt": an amount and one line of reason, then one POST. */
-function Lift({ slug, onDone }: { slug: string; onDone: () => void }) {
+function Lift({ slug, month, onDone }: { slug: string; month: number | null; onDone: () => void }) {
   const queries = useQueryClient();
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
@@ -138,6 +146,9 @@ function Lift({ slug, onDone }: { slug: string; onDone: () => void }) {
           onSend={() => void send()}
         />
       </div>
+      {month !== null && usd !== null && (
+        <p className="text-grey-6">{`Bu ayın hakkı ${dollars(month)} → ${dollars(month + usd)} olur.`}</p>
+      )}
       {error && (
         <p role="alert" className="text-grey-6">
           {error}
@@ -168,7 +179,9 @@ export function PackageBlock({ slug, founder }: { slug: string; founder: boolean
   return (
     <div className="grid gap-4">
       {reply.package === null && (
-        <p className="text-grey-5">Bu Beynin paketi yok. Evin sınırlarıyla çalışır.</p>
+        <p className="text-grey-5">
+          Bu Beynin paketi yok. newworker'ın ortak sınırlarıyla çalışır.
+        </p>
       )}
       <dl className="grid grid-cols-[160px_1fr] gap-x-6 gap-y-2">
         {lines.map(([label, value]) => (
@@ -185,7 +198,7 @@ export function PackageBlock({ slug, founder }: { slug: string; founder: boolean
             {reply.lifts.map((l) => (
               <li key={l.id} className="flex gap-4">
                 {l.amount_usd !== null && (
-                  <span className="w-[72px] flex-none text-paper">+{cap(l.amount_usd)}</span>
+                  <span className="w-[72px] flex-none text-paper">+{dollars(l.amount_usd)}</span>
                 )}
                 <span className="truncate text-grey-6">{l.reason}</span>
                 <span className="ml-auto flex-none text-grey-5">
@@ -205,6 +218,12 @@ export function PackageBlock({ slug, founder }: { slug: string; founder: boolean
         <div>
           <Lift
             slug={slug}
+            month={
+              reply.package.month_usd === null
+                ? null
+                : reply.package.month_usd +
+                  reply.lifts.reduce((sum, l) => sum + (l.amount_usd ?? 0), 0)
+            }
             onDone={() => {
               setLifted(true);
               setTimeout(() => setLifted(false), 2000);
