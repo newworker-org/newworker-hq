@@ -314,3 +314,96 @@ export function WaitingCard({
     </div>
   );
 }
+
+/** A team's state, in one word (designs/4-agent-area.md, step 4c). */
+export type TeamState = "working" | "queued" | "idle" | "paused" | "person";
+export const TEAM_STATE_WORD: Record<TeamState, string> = {
+  working: "Çalışıyor",
+  queued: "Sırada",
+  idle: "Boşta",
+  paused: "Duraklatıldı",
+  person: "Sizi bekliyor",
+};
+
+export type TeamCardData = {
+  mark: string;
+  name: string;
+  /** What the team does, in one line. Left out until the read sends it. */
+  line?: string;
+  /** Left out until the read can tell it. */
+  state?: TeamState;
+};
+
+/**
+ * A team card on Ekipler, 320 wide: its mark, name, one line, its state in a word; 160 high once it has
+ * its line, short without one (no empty band). No counts and nothing that blinks (his word, 1829). A
+ * visitor (our team on a public Brain) has a dashed edge. Yellow only while a step of the team runs
+ * now, or when it waits for the person: the same rule as the strip.
+ * Without `href` there is no page to open yet, and the card is not a link.
+ */
+export function TeamCard({
+  team,
+  href,
+  visitor = false,
+  force,
+  onOpen,
+}: {
+  team: TeamCardData;
+  href?: string;
+  visitor?: boolean;
+  force?: State;
+  onOpen?: () => void;
+}) {
+  const busy = force === "loading";
+  const body = busy ? (
+    <Blocks rows={["w-8", "w-40", "w-56"]} />
+  ) : (
+    <>
+      <span
+        aria-hidden="true"
+        className="num grid size-8 flex-none place-items-center border border-grey-3 font-medium text-grey-6"
+      >
+        {team.mark}
+      </span>
+      <p className="text-head font-medium">{team.name}</p>
+      {team.line && <p className="line-clamp-2 text-grey-6">{team.line}</p>}
+      {team.state && (
+        <p data-state={team.state} className="mt-auto flex items-center gap-2 text-grey-5">
+          {(team.state === "working" || team.state === "person") && (
+            <i aria-hidden="true" className="block size-[7px] flex-none bg-yellow" />
+          )}
+          <span className={team.state === "person" ? "text-paper" : undefined}>
+            {TEAM_STATE_WORD[team.state]}
+          </span>
+        </p>
+      )}
+    </>
+  );
+  const edge = `flex w-[320px] flex-col gap-2 p-3 ${team.line || busy ? "h-[160px]" : ""} ${visitor ? "border-dashed border-grey-3" : ""}`;
+  if (href === undefined)
+    return (
+      <article
+        data-part="card.team"
+        data-visitor={visitor || undefined}
+        aria-label={team.name}
+        {...stateAttrs(busy ? "loading" : "rest", force)}
+        className={`relative flex-none border border-grey-2 bg-night text-paper ${edge}`}
+      >
+        {body}
+        {busy && <LoadLine />}
+      </article>
+    );
+  return (
+    <Shell
+      kind="team"
+      href={href}
+      label={team.name}
+      state={busy ? "loading" : "rest"}
+      force={force}
+      onOpen={onOpen}
+      className={edge}
+    >
+      {body}
+    </Shell>
+  );
+}

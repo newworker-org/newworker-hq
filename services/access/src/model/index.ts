@@ -30,7 +30,8 @@
 //   Each piece of work before the call is sent also waits at most POOL_WAIT_MS for a free
 //   connection (src/data/index.ts). Past it the call is not made either ("busy", no step).
 // A refusal at 2, 3, 4 or 6 writes one step "skipped" with the reason, stops the task and opens a
-// "spend" item in the Queue, all in one piece of work.
+// "spend" item in the Queue, all in one piece of work. A1.1: over a cap a person can raise from that
+// item (the run's, the round's: RAISABLE_CAPS), the task waits for them on it instead of stopping.
 //
 // After a call: exactly one step, before this returns. The tokens exactly as the provider gave
 // them, the cost from the price row of the model that answered, how long it took. The step puts

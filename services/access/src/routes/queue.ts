@@ -15,6 +15,7 @@ import {
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
+import { seesMoney } from "../auth/money-role.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import { readCursor } from "../data/queue.js";
@@ -79,6 +80,10 @@ export function queueRoutes(_platform: Platform, data: Data) {
     if (!ID.safeParse(id).success) return notFound(c);
     const body = decideBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return badRequest(c);
+    // A1.1: a new cap is money. Only a person who sees money sets one (founder, engineer).
+    if (body.data.cap_usd !== undefined && !seesMoney(c.get("person").role)) {
+      return refusal(c, { refused: "not_allowed" });
+    }
     const done = await data.queue.decide(id, c.get("person").id, body.data);
     if ("refused" in done) return refusal(c, done);
     return c.json(decideReply.parse({ item: done.ok }));
