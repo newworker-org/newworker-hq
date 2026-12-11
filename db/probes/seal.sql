@@ -4365,16 +4365,18 @@ reset role;
 set local role hq_ingest;
 select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
 insert into run_step (task_id, n, brain_id, worker, kind, verb, state) values
-  ('00000000-0000-0000-0000-000000000071', 903, '00000000-0000-0000-0000-00000000000a', 'parser', 'tool', 'probe_step', 'ok');
+  ('00000000-0000-0000-0000-000000000071', 903, '00000000-0000-0000-0000-00000000000a', 'parser', 'tool', 'probe_step', 'ok'),
+  ('00000000-0000-0000-0000-000000000071', 904, '00000000-0000-0000-0000-00000000000a', 'parser', 'tool', '', 'ok');
 reset role;
 select set_config('hq.brain', '', true) as _;
 delete from run_step where verb = 'probe_step';
 select set_config('hq.all_brains', 'on', true) as _;
-select pg_temp.same('p658 a step that ends writes one line with its job, step, result and cost, and the line stays when the step log is removed',
+select pg_temp.same('p658 a step that ends writes one line with its job, step, result and cost (a step with no verb is named by its kind), and the line stays when the step log is removed',
   (select string_agg(concat_ws('/', kind, worker, result, cost_usd::text, right(job_id::text, 2), step_n::text, target), ' ' order by step_n)
      from history_line where act = 'probe_step') || ' ' ||
-  (select count(*) from run_step where verb = 'probe_step')::text,
-  'step/reader/ok/0.25/72/901/Örnek sayfa step/reader/failed/0/72/902 step/parser/ok/0/71/903 0');
+  (select count(*) from run_step where verb = 'probe_step')::text || ' ' ||
+  (select string_agg(act, ',') from history_line where step_n = 904),
+  'step/reader/ok/0.25/72/901/Örnek sayfa step/reader/failed/0/72/902 step/parser/ok/0/71/903 0 tool');
 -- One of every act the database writes a line for, as the owner (the triggers fire for every role).
 insert into queue_item (id, brain_id, kind, title) values
   ('00000000-0000-0000-0000-0000000057d1', '00000000-0000-0000-0000-00000000000a', 'clash', 'Örnek karar'),
@@ -4383,6 +4385,15 @@ update queue_item set state = 'done', decision = 'keep_a', decided_by = '0000000
  where id = '00000000-0000-0000-0000-0000000057d1';
 update queue_item set state = 'dismissed', decision = 'superseded', decided_by = '00000000-0000-0000-0000-000000000091', decided_at = now()
  where id = '00000000-0000-0000-0000-0000000057d2';
+-- One decision that closes two items at once (a clash group) is one line; a wait that ran out (no person) is none.
+insert into queue_item (id, brain_id, kind, title) values
+  ('00000000-0000-0000-0000-0000000057d3', '00000000-0000-0000-0000-00000000000a', 'clash', 'Örnek grup 1'),
+  ('00000000-0000-0000-0000-0000000057d4', '00000000-0000-0000-0000-00000000000a', 'clash', 'Örnek grup 2'),
+  ('00000000-0000-0000-0000-0000000057d5', '00000000-0000-0000-0000-00000000000a', 'clash', 'Örnek süresi doldu');
+update queue_item set state = 'done', decision = 'keep_b', decided_by = '00000000-0000-0000-0000-000000000091', decided_at = now()
+ where id in ('00000000-0000-0000-0000-0000000057d3', '00000000-0000-0000-0000-0000000057d4');
+update queue_item set state = 'dismissed', decision = 'expired', decided_at = now()
+ where id = '00000000-0000-0000-0000-0000000057d5';
 insert into change_set (id, brain_id, kind, state, record_id, made_by) values
   ('00000000-0000-0000-0000-0000000057e1', '00000000-0000-0000-0000-00000000000a', 'resort_file', 'proposed', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-000000000091');
 update change_set set state = 'applying', decided_by = '00000000-0000-0000-0000-000000000091', decided_at = now() where id = '00000000-0000-0000-0000-0000000057e1';
@@ -4397,11 +4408,12 @@ insert into danger_act (brain_id, action, done_by, confirmed_by) values
   ('00000000-0000-0000-0000-00000000000a', 'pause', '00000000-0000-0000-0000-000000000091', null);
 insert into package_lift (brain_id, month, amount_usd, reason, created_by) values
   ('00000000-0000-0000-0000-00000000000a', '2026-12-01', 10, 'Örnek neden', '00000000-0000-0000-0000-000000000091');
-select pg_temp.same('p659 each act writes exactly one line: a decision (none for one put aside), a change applied and undone, an act on a fact and its undo, a danger act (none for a pause: the life move writes it), a lift',
+select pg_temp.same('p659 each act writes exactly one line: a decision (one for two items closed at once, none for one put aside or run out), a change applied and undone, an act on a fact and its undo, a danger act (none for a pause: the life move writes it), a lift',
   (select string_agg(kind || ':' || act || ':' || source || ':' || right(coalesce(person_id::text, '-'), 2), ' ' order by kind, act, source)
      from history_line where brain_id = '00000000-0000-0000-0000-00000000000a' and source <> 'run_step' and act <> 'probe'
-      and person_id = '00000000-0000-0000-0000-000000000091'),
-  'change:resort_file:change_set:91 danger:flush:danger_act:91 decision:keep_a:queue_item:91 fact:close:claim_act:91 lift:package_lift:package_lift:91 undo:close:claim_act_undo:91 undo:resort_file:change_set:91');
+      and person_id = '00000000-0000-0000-0000-000000000091') || ' ' ||
+  (select count(*) from history_line where source = 'queue_item' and person_id is null)::text,
+  'change:resort_file:change_set:91 danger:flush:danger_act:91 decision:keep_a:queue_item:91 decision:keep_b:queue_item:91 fact:close:claim_act:91 lift:package_lift:package_lift:91 undo:close:claim_act_undo:91 undo:resort_file:change_set:91 0');
 insert into brain (id, kind, slug, name) values ('00000000-0000-0000-0000-0000000057ba', 'company', 'ornek-gecmis', 'Örnek Geçmiş');
 insert into history_line (brain_id, kind, act, source) values ('00000000-0000-0000-0000-0000000057ba', 'setting', 'probe_gone', 'brain');
 delete from brain where id = '00000000-0000-0000-0000-0000000057ba';

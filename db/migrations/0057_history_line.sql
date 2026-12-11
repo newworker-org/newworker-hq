@@ -99,7 +99,7 @@ begin
                                    step_n, source, source_id, detail)
   values (p_brain, coalesce(p_at, now()), p_kind, left(p_act, 60), p_person, p_worker, left(p_target, 500),
           coalesce(p_result, 'ok'), coalesce(p_cost, 0),
-          (select t.root_id from public.task t where t.id = p_task), p_task, p_step, p_source, p_source_id,
+          (select t.root_id from public.task t where t.id = p_task and t.brain_id is not distinct from p_brain), p_task, p_step, p_source, p_source_id,
           coalesce(jsonb_strip_nulls(p_detail), '{}'));
   perform set_config('hq.all_brains', before, true);
 end $$;
@@ -109,7 +109,7 @@ revoke execute on function history_write(uuid, text, text, uuid, text, text, tex
 create function history_from_step() returns trigger language plpgsql security definer
   set search_path = pg_catalog, public, pg_temp as $$
 begin
-  perform public.history_write(new.brain_id, 'step', new.verb, null, new.worker, new.target, new.state, new.cost_usd,
+  perform public.history_write(new.brain_id, 'step', coalesce(nullif(new.verb, ''), new.kind), null, new.worker, new.target, new.state, new.cost_usd,
     new.task_id, new.n, 'run_step', null,
     jsonb_build_object('step_kind', new.kind, 'model', new.model, 'ms', new.ms, 'claims', new.claims,
                        'reason', new.reason),
@@ -122,11 +122,28 @@ create trigger history_from_step after insert on run_step
 
 create function history_from_queue() returns trigger language plpgsql security definer
   set search_path = pg_catalog, public, pg_temp as $$
+declare
+  before text;
+  seen boolean;
 begin
-  if old.state = 'open' and new.state in ('done', 'dismissed') and new.decision is distinct from 'superseded' then
-    perform public.history_write(new.brain_id, 'decision', coalesce(new.decision, new.state), new.decided_by, null,
-      new.title, 'ok', 0, new.task_id, null, 'queue_item', new.id,
-      jsonb_build_object('item_kind', new.kind, 'state', new.state, 'reason', new.reason), new.decided_at);
+  -- Only a person's decision. An item closed by the engine (a wait that ran out, the Matcher's merge, one put aside)
+  -- has no decided_by: its step line already says what happened.
+  if old.state = 'open' and new.state in ('done', 'dismissed') and new.decision is distinct from 'superseded'
+     and new.decided_by is not null then
+    -- One act is one line: a decision that closes many items at once (a clash group and its twins) writes one line,
+    -- the first item's; detail.group names the group.
+    before := coalesce(current_setting('hq.all_brains', true), '');
+    perform set_config('hq.all_brains', 'on', true);
+    seen := exists (select from public.history_line h
+                     where h.brain_id = new.brain_id and h.source = 'queue_item' and h.person_id = new.decided_by
+                       and h.at = coalesce(new.decided_at, now()) and h.act = left(coalesce(new.decision, new.state), 60));
+    perform set_config('hq.all_brains', before, true);
+    if not seen then
+      perform public.history_write(new.brain_id, 'decision', coalesce(new.decision, new.state), new.decided_by, null,
+        new.title, 'ok', 0, new.task_id, null, 'queue_item', new.id,
+        jsonb_build_object('item_kind', new.kind, 'state', new.state, 'reason', new.reason, 'group', new.group_id),
+        new.decided_at);
+    end if;
   end if;
   return null;
 end $$;
