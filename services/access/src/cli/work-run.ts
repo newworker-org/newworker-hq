@@ -41,6 +41,7 @@ import { type KeepCall, keepWhileBusy } from "../work/keep.js";
 import { poolSizeFor, readSlots, runPool, slotsDoNotFit, slotsTight } from "../work/pool.js";
 import type { Handler } from "../work/run.js";
 import { meaningFromEnv, readSearchConfig } from "../work/search-config.js";
+import { readTeamFirsts } from "../work/team-firsts.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 /** How long the loop sleeps when nothing is due. */
@@ -188,6 +189,8 @@ export async function workRun(
       ...(lane !== null ? { batchLane: lane } : {}),
       tapNextTurn: readAskConfig().tapNextTurn,
       monthZone: readMonthZone(),
+      // S2.1: a team's month counts against the package's per-team allowance.
+      teamFirsts: readTeamFirsts(),
       // A card that lists search_web gets the searcher: config/web-search.yaml, HQ_SERPER_KEY, STORAGE_DIR.
       web: {
         config: readWebSearchConfig(),

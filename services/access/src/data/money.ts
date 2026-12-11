@@ -51,6 +51,20 @@ export type Spend = {
    * has no open package (a prospect's Brain runs on the house numbers), or no month was given.
    */
   brain: BrainSpend | null;
+  /**
+   * S2.1. The task's team in its Brain's month: the package's per-team allowance (per_team_usd) and what every job of
+   * the team in this Brain spent in the Brain's month plus what it holds now. A job is the team's when its first task's
+   * worker is the team's first step (the rule of the team pause, 0053). Null when the task has no team, no Brain month
+   * was read, or its package sets no per-team allowance.
+   */
+  team: TeamSpend | null;
+  /**
+   * S2.1. What is left of Ask's reserve in every Brain this month, summed: each Brain's reserve (the package in force
+   * today) less what its Ask spent and holds in the Brain's month, never below 0. Work other than Ask stops at the
+   * house month less this, so every Brain's Ask still answers when the house month is nearly gone. "0" when it was
+   * not asked for (Ask's own calls, and reads with no Brain month).
+   */
+  houseReserveUsd: string;
 };
 
 /** A Brain's month as its package counts it. Exact decimal text. */
@@ -59,7 +73,31 @@ export type BrainSpend = {
   liftUsd: string;
   askReserveUsd: string;
   spentUsd: string;
+  /** The package's allowance for one team in one month; null when it sets none. */
+  perTeamUsd: string | null;
 };
+
+/** A team's month in one Brain (Spend.team). Exact decimal text. */
+export type TeamSpend = {
+  /** The team's first step (the worker of its jobs' first task). */
+  first: string;
+  /** The team's key in config/teams.yaml. */
+  key: string;
+  capUsd: string;
+  spentUsd: string;
+};
+
+/**
+ * S2.1. What the caps need besides the task: which teams there are, by their first step (worker -> team key), and
+ * whether the call is Ask's (Ask stops at the whole house month, so the house reserves are not read for it).
+ */
+export type CapInput = {
+  teamFirsts?: Readonly<Record<string, string>>;
+  ask?: boolean;
+};
+
+/** The worker that answers Ask. Its calls may use the Brain's Ask reserve (model/index.ts, ASK_WORKER). */
+const ASK_WORKER = "answerer";
 
 /**
  * A Brain's calendar month (ruling P42): [from, to) in the month's time zone, its first day as
@@ -171,6 +209,7 @@ export async function spendOf(
   /** The task's round when the caller knows it (null: none). Left out: it is looked up. */
   known?: RoundRoot | null,
   brainMonth?: BrainMonth,
+  caps: CapInput = {},
 ): Promise<Spend> {
   const rows = await tx.query<{ task: string; month: string; cap: string | null }>(
     `select
@@ -184,6 +223,13 @@ export async function spendOf(
   );
   const row = rows[0];
   const root = known === undefined ? await roundOf(tx, taskId) : known;
+  // The house reserves first: reading them names other Brains, one at a time, for this transaction. brainSpend then
+  // names the task's own Brain, as the rest of the call's work expects.
+  const houseReserveUsd =
+    brainMonth === undefined || caps.ask === true || row?.cap == null
+      ? "0"
+      : await houseReserve(tx, brainMonth);
+  const brain = brainMonth === undefined ? null : await brainSpend(tx, taskId, brainMonth);
   return {
     task: row?.task ?? "0",
     month: row?.month ?? "0",
@@ -193,8 +239,91 @@ export async function spendOf(
       root === null
         ? null
         : { taskId: root.id, capUsd: root.capUsd, spentUsd: await roundSpend(tx, root.id) },
-    brain: brainMonth === undefined ? null : await brainSpend(tx, taskId, brainMonth),
+    brain,
+    team:
+      brain === null || brain.perTeamUsd === null || brainMonth === undefined
+        ? null
+        : await teamSpend(tx, taskId, brain.perTeamUsd, brainMonth, caps.teamFirsts ?? {}),
+    houseReserveUsd,
   };
+}
+
+/**
+ * S2.1. The task's team and its month in the task's Brain (TeamSpend), or null when the job's first task is no team's
+ * first step. `task` and `run_step` are not sealed: no Brain is named. Holds count as the house month counts them.
+ */
+async function teamSpend(
+  tx: Tx,
+  taskId: string,
+  capUsd: string,
+  month: BrainMonth,
+  teamFirsts: Readonly<Record<string, string>>,
+): Promise<TeamSpend | null> {
+  const firsts = Object.keys(teamFirsts);
+  if (firsts.length === 0) return null;
+  const rows = await tx.query<{ first: string; spent: string }>(
+    `with me as (select t.brain_id, r.worker as first from task t join task r on r.id = t.root_id
+                  where t.id = $1 and t.brain_id is not null and r.worker = any($2::text[])),
+          jobs as (select j.id from task j, me where j.brain_id = me.brain_id and j.worker = me.first and j.id = j.root_id)
+     select me.first,
+            ((select coalesce(sum(s.cost_usd), 0) from run_step s join task t on t.id = s.task_id
+               where t.root_id in (select id from jobs) and s.brain_id = me.brain_id and s.at >= $3 and s.at < $4)
+             + (select coalesce(sum(greatest(t.held_usd - coalesce(
+                         (select sum(coalesce(a.detail->>'kept_usd', a.detail->>'held_usd')::numeric)
+                            from audit a
+                           where a.action = $5 and a.object = 'task:' || t.id::text
+                             and not (a.at >= $3 and a.at < $4)), 0), 0)), 0)
+                  from task t where t.root_id in (select id from jobs) and t.held_usd > 0))::text as spent
+       from me`,
+    [taskId, firsts, month.from, month.to, UNRECORDED],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return { first: row.first, key: teamFirsts[row.first] ?? row.first, capUsd, spentUsd: row.spent };
+}
+
+/**
+ * S2.1. What is left of every Brain's Ask reserve this month, summed (Spend.houseReserveUsd). `package` is sealed, so
+ * each Brain is named in turn, for this transaction only (set_config(..., true)), and the name it had is put back. A
+ * customer's session names only its own Brain (0052): there only that Brain's reserve is read. What each Brain's Ask
+ * spent comes from `run_step` and `task`, which are not sealed, in one statement.
+ */
+async function houseReserve(tx: Tx, month: BrainMonth): Promise<string> {
+  const member = memberBrainOf(tx);
+  const brains = await tx.query<{ id: string; ask: string }>(
+    `select b.id::text as id,
+            ((select coalesce(sum(s.cost_usd), 0) from run_step s
+               where s.brain_id = b.id and s.worker = $1 and s.at >= $2 and s.at < $3)
+             + (select coalesce(sum(t.held_usd), 0) from task t
+                 where t.brain_id = b.id and t.worker = $1 and t.held_usd > 0))::text as ask
+       from brain b
+      where b.life in ('active', 'paused') and ($4::uuid is null or b.id = $4::uuid)
+      order by b.id`,
+    [ASK_WORKER, month.from, month.to, member],
+  );
+  if (brains.length === 0) return "0";
+  const before = await tx.query<{ v: string | null }>(
+    "select current_setting('hq.brain', true) as v",
+  );
+  const parts: string[] = [];
+  for (const b of brains) {
+    await tx.query("select set_config('hq.brain', $1, true)", [b.id]);
+    const left = await tx.query<{ left: string }>(
+      `select greatest(p.ask_reserve_usd - $2::numeric, 0)::text as left
+         from package p
+        where p.brain_id = $1 and p.starts_on <= $3::date and (p.ends_on is null or p.ends_on > $3::date)
+        order by p.starts_on desc limit 1`,
+      [b.id, b.ask, month.today],
+    );
+    if (left[0]) parts.push(left[0].left);
+  }
+  await tx.query("select set_config('hq.brain', $1, true)", [before[0]?.v ?? ""]);
+  if (parts.length === 0) return "0";
+  const sum = await tx.query<{ usd: string }>(
+    "select coalesce(sum(x::numeric), 0)::text as usd from unnest($1::text[]) x",
+    [parts],
+  );
+  return sum[0]?.usd ?? "0";
 }
 
 /**
@@ -234,8 +363,10 @@ export async function brainMonthSpend(
     lift: string;
     reserve: string;
     spent: string;
+    per_team: string | null;
   }>(
     `select p.month_usd::text as month, p.ask_reserve_usd::text as reserve,
+            p.per_team_usd::text as per_team,
             (select coalesce(sum(l.amount_usd), 0) from package_lift l
               where l.brain_id = p.brain_id and l.month = $2::date)::text as lift,
             ((select coalesce(sum(s.cost_usd), 0) from run_step s
@@ -263,6 +394,7 @@ export async function brainMonthSpend(
     liftUsd: row.lift,
     askReserveUsd: row.reserve,
     spentUsd: row.spent,
+    perTeamUsd: row.per_team,
   };
 }
 
@@ -275,6 +407,7 @@ export async function moneyPlan(
     month: MonthWindow;
     round?: RoundRoot | null;
     brainMonth?: BrainMonth;
+    caps?: CapInput;
   },
 ): Promise<MoneyPlan> {
   // First the holds whose runner is gone, so that no cap counts them against this call.
@@ -295,7 +428,7 @@ export async function moneyPlan(
     task: tasks[0] ? (task as TaskForMoney) : null,
     model,
     price,
-    spend: await spendOf(tx, input.taskId, input.month, input.round, input.brainMonth),
+    spend: await spendOf(tx, input.taskId, input.month, input.round, input.brainMonth, input.caps),
     holdLevel3,
   };
 }
@@ -402,6 +535,7 @@ export async function reserve(
     lockWaitMs: number;
     round?: RoundRoot | null;
     brainMonth?: BrainMonth;
+    caps?: CapInput;
   },
   decide: (view: ReserveView) => Decision,
 ): Promise<Reserved> {
@@ -429,7 +563,7 @@ export async function reserve(
   const row = rows[0];
   if (!row) throw new Error(`there is no task ${input.taskId}`);
   const view = {
-    ...(await spendOf(tx, input.taskId, input.month, input.round, input.brainMonth)),
+    ...(await spendOf(tx, input.taskId, input.month, input.round, input.brainMonth, input.caps)),
     state: row.state,
     budgetUsd: row.budget_usd,
     holdLevel3: row.hold_level3,
@@ -702,19 +836,43 @@ export type Refusal = {
   runFull?: { run: string; capUsd: string };
 };
 
+/**
+ * S2.1. The caps at which a step waits for a person (A1.1's wait, reason cap) instead of stopping: the two a person
+ * raises from the card (RAISABLE_CAPS: the step's own, its round's), and the Brain's own limits, which a lift, a new
+ * package or the new month lifts (S2.2): the Brain's month and a team's month. The card's cap, a named run's and the
+ * house month stop the step for good, and so does Ask's reserve (the Answerer never waits: NEVER_WAITS_AT_CAP).
+ */
+export const WAITS_AT_CAP = [...RAISABLE_CAPS, "brain_month", "team"] as const;
+
+/** S2.1. The caps one card stands for in a Brain, whichever task reached them: the Brain's month and a team's month. */
+export const BRAIN_CAPS = ["brain_month", "team"] as const;
+
+/** The one card a refusal shares, with the lock that makes its look and write one thing; null: a card of its own. */
+function sharedCard(
+  payload: Refusal["payload"],
+  brainId: string | null,
+): { lock: string; team: string } | null {
+  if (typeof payload.round === "string") return { lock: payload.round, team: "" };
+  if (brainId === null || !(BRAIN_CAPS as readonly unknown[]).includes(payload.cap)) return null;
+  const team = typeof payload.team === "string" ? payload.team : "";
+  return { lock: `${brainId}:${String(payload.cap)}:${team}`, team };
+}
+
 export async function refuse(
   tx: Tx,
   refusal: Refusal,
 ): Promise<WrittenStep & { queueItem: string }> {
   const written = await writeStep(tx, refusal.step);
   // A round's cap is one cap for many tasks: one "spend" item for the round, not one for each task
-  // it stops. The lock makes the look and the write one thing, also for a refusal made outside the
+  // it stops. So are the Brain's month and a team's month in a Brain (S2.1): one card for each, which a lift or a new
+  // month closes (S2.2). The lock makes the look and the write one thing, also for a refusal made outside the
   // month's lock (the first, cheap check). It is taken after writeStep, which locks the task's row:
   // every path takes the task's row first and the round's lock second, so none waits in a circle.
   const round = refusal.payload.round;
-  if (typeof round === "string") {
+  const shared = sharedCard(refusal.payload, written.brain_id);
+  if (shared !== null) {
     await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
-      `spend-item:${round}`,
+      `spend-item:${shared.lock}`,
     ]);
   }
   const open =
@@ -727,7 +885,15 @@ export async function refuse(
               and payload->>'round' = $1 limit 1 for update`,
           [round, written.brain_id],
         )
-      : [];
+      : shared !== null
+        ? await tx.query<{ id: string }>(
+            // S2.1: the Brain's month, or one team's month, in this Brain: locked as a round's card is.
+            `select id::text from queue_item
+              where brain_id = $1 and kind = 'spend' and state = 'open'
+                and payload->>'cap' = $2 and coalesce(payload->>'team', '') = $3 limit 1 for update`,
+            [written.brain_id, String(refusal.payload.cap), shared.team],
+          )
+        : [];
   const items =
     open.length > 0
       ? open
@@ -752,7 +918,7 @@ export async function refuse(
   const waits =
     refusal.payload.why === "cap" &&
     typeof cap === "string" &&
-    (RAISABLE_CAPS as readonly string[]).includes(cap) &&
+    (WAITS_AT_CAP as readonly string[]).includes(cap) &&
     !(NEVER_WAITS_AT_CAP as readonly string[]).includes(refusal.step.worker)
       ? await tx.query(
           `update task set state = 'person', lease_until = null, wait_reason = 'cap', wait_since = now(),

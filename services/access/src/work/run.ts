@@ -359,6 +359,8 @@ export type LoopDeps = {
   log: (line: string) => void;
   /** Where a Brain's month turns (config/packages.yaml, month_time_zone: readMonthZone). Left out: UTC. */
   monthZone?: string;
+  /** S2.1. The teams by their first step, worker -> team key (teamFirstsOf over config/teams.yaml). Left out: no team cap. */
+  teamFirsts?: Readonly<Record<string, string>>;
   handlers: Record<string, Handler>;
   /**
    * There is no model key (pnpm work:run, src/model/off.ts): only the workers whose card calls no model are taken, and
@@ -914,6 +916,7 @@ async function runTakenInner(
     ...(deps.stopping ? { signal: deps.stopping } : {}),
     // Where a Brain's month turns (config/packages.yaml, month_time_zone).
     ...(deps.monthZone ? { monthZone: deps.monthZone } : {}),
+    ...(deps.teamFirsts ? { teamFirsts: deps.teamFirsts } : {}),
     ...(deps.batchLane ? { lane: deps.batchLane } : {}),
   });
   // With no meaning server the rewrites would be paid for and never searched: they are off.

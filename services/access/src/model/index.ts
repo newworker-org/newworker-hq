@@ -259,6 +259,12 @@ export type ModelDeps = {
    */
   monthZone?: string;
   /**
+   * S2.1. The teams by their first step: worker -> team key (config/teams.yaml). A job is a team's when its first
+   * task's worker is the team's first step; its calls count against the package's per-team allowance. Left out: no
+   * team cap.
+   */
+  teamFirsts?: Readonly<Record<string, string>>;
+  /**
    * The batch door (CA4; ./batch.ts): one lane for the whole loop process, shared by every task. Left out: askInBatch
    * asks the normal way.
    */
@@ -535,6 +541,8 @@ type Cap = {
   run?: OpenRun;
   /** A research round's name ("research:<task id>"): its refusals are one Queue item for the round. */
   round?: string;
+  /** S2.1. The team's key, for the team's cap: its refusals are one Queue item for the team in the Brain. */
+  team?: string;
 };
 
 /** A cap that would be passed. "runFull": the open run's cap, which is full from now on. */
@@ -804,6 +812,10 @@ export function createModel(deps: ModelDeps) {
     const known = {
       ...(input.task.round === undefined ? {} : { round: input.task.round }),
       brainMonth,
+      caps: {
+        ...(deps.teamFirsts ? { teamFirsts: deps.teamFirsts } : {}),
+        ask: input.task.worker === ASK_WORKER,
+      },
     };
     const plan = await data.moneyPlan({
       taskId: input.task.id,
@@ -938,7 +950,12 @@ export function createModel(deps: ModelDeps) {
     /** What the searches cost at most: every search the call may make, paid on top of the tokens. */
     const searchWorst = BigInt(searches) * perSearch;
 
-    /** The caps, with what is spent and held against each. Null: there is no month cap. */
+    /**
+     * The caps in their one order (S2.1), with what is spent and held against each, all read in one piece of work
+     * (spendOf; under the month's lock in reserve): the card's, the task's, the open named run's, the round's, the
+     * team's, the Brain's month, the house month. The first one a call would pass refuses it. Null: there is no month
+     * cap.
+     */
     const capsOf = (spend: Spend) => {
       if (spend.monthCapUsd === null) return null;
       const caps: Cap[] = [];
@@ -987,6 +1004,16 @@ export function createModel(deps: ModelDeps) {
           round: name,
         });
       }
+      // The team's month in its Brain (S2.1): the package's per-team allowance, for every job of the team.
+      if (spend.team !== null) {
+        caps.push({
+          cap: "team",
+          name: `the team "${spend.team.key}"'s month`,
+          limit: usdToAtto(spend.team.capUsd, "down"),
+          spent: usdToAtto(spend.team.spentUsd, "up"),
+          team: spend.team.key,
+        });
+      }
       // The Brain's month (S3-12): its package's allowance and this month's lifts. Ask may spend all
       // of it; every other worker stops short of Ask's reserve, so Ask still answers when the rest
       // waits (ruling P21). When Ask too reaches the end, it stops and says so (ruling P41).
@@ -1011,12 +1038,25 @@ export function createModel(deps: ModelDeps) {
               },
         );
       }
-      caps.push({
-        cap: "month",
-        name: "the month's cap",
-        limit: usdToAtto(spend.monthCapUsd, "down"),
-        spent: usdToAtto(spend.month, "up"),
-      });
+      // The house month (S2.1): Ask may spend all of it; every other worker stops short of what is left of every
+      // Brain's Ask reserve, so each Brain's Ask still answers. It never waits: no one lifts it from a card.
+      const house = usdToAtto(spend.monthCapUsd, "down");
+      const houseReserve = usdToAtto(spend.houseReserveUsd, "up");
+      caps.push(
+        houseReserve === 0n
+          ? {
+              cap: "month",
+              name: "the month's cap",
+              limit: house,
+              spent: usdToAtto(spend.month, "up"),
+            }
+          : {
+              cap: "month",
+              name: "the month's cap, less every Brain's Ask reserve,",
+              limit: house > houseReserve ? house - houseReserve : 0n,
+              spent: usdToAtto(spend.month, "up"),
+            },
+      );
       return caps;
     };
     const overCap = (caps: Cap[], more: bigint, words: string): Over | null => {
@@ -1036,6 +1076,7 @@ export function createModel(deps: ModelDeps) {
               spent_usd: attoToUsd(c.spent),
               worst_usd: attoToUsd(more),
               ...(c.round === undefined ? {} : { round: c.round }),
+              ...(c.team === undefined ? {} : { team: c.team }),
             },
           };
         }

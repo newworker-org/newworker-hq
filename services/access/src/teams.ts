@@ -200,3 +200,16 @@ export function stuckMinutesFromText(text: string): number {
   }
   return parsed.data;
 }
+
+/**
+ * S2.1. The teams by their first step: worker -> team key. A job is a team's when its first task's worker is the
+ * team's first step (the rule of the team pause, 0053). A first step two teams share names the first of them.
+ */
+export function teamFirstsOf(teams: readonly Team[]): Record<string, string> {
+  const firsts: Record<string, string> = {};
+  for (const team of teams) {
+    const first = team.steps[0]?.worker;
+    if (first !== undefined && !(first in firsts)) firsts[first] = team.key;
+  }
+  return firsts;
+}
