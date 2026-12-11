@@ -441,6 +441,14 @@ export async function mergeByList(
         row = { id: made[0].id, state: "suggested" };
       }
       const merged = await decideMatch(tx, brainId, row.id, personId, true);
+      // A "Aynı mı?" card that waited for this pair is done. A card a person already closed stays as they left it.
+      if (merged) {
+        await tx.query(
+          `update queue_item set state = 'done', decision = 'merged from the merge list'
+            where brain_id = $1 and kind = 'match' and state = 'open' and payload->>'match_id' = $2`,
+          [brainId, row.id],
+        );
+      }
       out.push({ ...p, outcome: merged ? "merged" : "gone", matchId: row.id });
     }
     return out;

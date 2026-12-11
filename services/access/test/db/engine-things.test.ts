@@ -124,6 +124,43 @@ describe("pnpm engine:things (T8-5)", () => {
     expect(await mergedInto(two)).toBeNull();
   });
 
+  it('a pair that waited as an "Aynı mı?" card is merged on its own row, and its card is done', async () => {
+    const b = await brain();
+    const keep = await thing(b.id, "Örnek Liman", "org", 2, "2026-12-01T10:00:00Z");
+    const into = await thing(b.id, "ÖRNEK LİMAN", "org", 1, "2026-12-02T10:00:00Z");
+    const m =
+      (
+        await asOwner<{ id: string }>(
+          `insert into thing_match (brain_id, a_id, b_id, basis, state, by_worker)
+           values ($1, $2, $3, 'suggested', 'suggested', 'matcher') returning id::text`,
+          [b.id, keep, into],
+          true,
+        )
+      )[0]?.id ?? "";
+    await asOwner(
+      `insert into queue_item (brain_id, kind, title, payload)
+       values ($1, 'match', 'Bu iki şirket aynı şirket mi?', jsonb_build_object('match_id', $2::text))`,
+      [b.id, m],
+      true,
+    );
+    const file = join(mkdtempSync(join(tmpdir(), "things-")), "list.json");
+    await run([b.slug, "--list", file]);
+    expect((await run([b.slug, "--apply", file, "--by", email])).text).toContain("Merged 1 of 1.");
+    expect(await mergedInto(into)).toBe(keep);
+    const rows = await asOwner<{ id: string; state: string }>(
+      "select id::text, state from thing_match where brain_id = $1",
+      [b.id],
+      true,
+    );
+    expect(rows).toEqual([{ id: m, state: "merged" }]);
+    const card = await asOwner<{ state: string }>(
+      "select state from queue_item where brain_id = $1 and kind = 'match'",
+      [b.id],
+      true,
+    );
+    expect(card).toEqual([{ state: "done" }]);
+  });
+
   it("refuses a list of another Brain, and an e-mail of no person", async () => {
     const b = await brain();
     const file = join(mkdtempSync(join(tmpdir(), "things-")), "list.json");
