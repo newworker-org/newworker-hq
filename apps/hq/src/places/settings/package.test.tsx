@@ -86,6 +86,20 @@ describe("Paket ve para", () => {
       await within(b).findByText("Bu Beynin paketi yok. newworker'ın ortak sınırlarıyla çalışır."),
     ).toBeTruthy();
     expect(within(b).queryByRole("button", { name: "Bu ay için yükselt" })).toBeNull();
+    await waitFor(() => expect(within(b).getByText(/50 GB · %/)).toBeTruthy());
+  });
+
+  it("a reply with no money draws the lifts and the limits without a dollar", async () => {
+    const hidden = packageReply.parse({
+      ...pkg,
+      package: { ...pkg.package, month_usd: null, per_team_usd: null, ask_reserve_usd: null },
+      lifts: pkg.lifts.map((l) => ({ ...l, amount_usd: null })),
+    });
+    open(`/brains/${SLUG}/settings`, replies(hidden));
+    const b = await block();
+    expect(await within(b).findByText("Örnek Lojistik ek araştırma istedi")).toBeTruthy();
+    expect(b.textContent).not.toContain("$");
+    expect(b.textContent).not.toContain("null");
   });
 
   it("a founder lifts this month with an amount and one line of reason: one POST", async () => {

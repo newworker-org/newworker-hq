@@ -9,7 +9,7 @@
 import type { BrainCard, BrainSectionLine, DataColor, SectionColor } from "@hq/contracts";
 import { DATA_COLORS, isClosedLife } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { api, type FailureCode, failureCode } from "../api/client.js";
 import { brainQuery, meQuery, sectionsQuery, useAsked } from "../api/queries.js";
 import { frameKind, PHASE_WORD } from "../frame/kind.js";
@@ -137,6 +137,7 @@ function SectionDetail({
   const [busy, setBusy] = useState<"save" | "reset" | null>(null);
   const [error, setError] = useState<string | undefined>();
   const [saved, setSaved] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
 
   if (!mayEdit)
     return (
@@ -160,6 +161,11 @@ function SectionDetail({
           }
         : now,
     );
+    // The Brain's read and its Map carry the section names and colours too.
+    void queries.invalidateQueries({
+      queryKey: ["brains", slug],
+      predicate: (q) => q.queryKey[2] !== "sections",
+    });
     setName(reply.section.name);
     setColour(reply.section.color);
     setDefinition(reply.section.definition ?? "");
@@ -167,7 +173,7 @@ function SectionDetail({
   const run = async (which: "save" | "reset") => {
     if (busy) return;
     if (which === "save" && name.trim() === "") {
-      setError("Ad boş kalamaz. Bir ad yazın, ya da Geri al ile eski adına dönün.");
+      setError("Ad boş kalamaz. Bir ad yazın.");
       return;
     }
     setBusy(which);
@@ -181,6 +187,12 @@ function SectionDetail({
       );
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
+      // Geri al leaves with the change it took back: the row's own button keeps the focus.
+      if (which === "reset")
+        box.current
+          ?.closest("[data-part='row']")
+          ?.querySelector<HTMLElement>("[data-row]")
+          ?.focus();
     } catch (e) {
       setError(refusal(failureCode(e)));
     } finally {
@@ -189,9 +201,15 @@ function SectionDetail({
   };
 
   return (
-    <div className="grid gap-4 pt-2">
+    <div ref={box} className="grid gap-4 pt-2">
       <div className="grid grid-cols-[1fr_auto] items-end gap-3">
-        <Field label="Ad" value={name} onChange={setName} saved={saved && !dirty} />
+        <Field
+          label="Ad"
+          value={name}
+          onChange={setName}
+          onSend={() => dirty && void run("save")}
+          saved={saved && !dirty}
+        />
         {section.us_only ? (
           <p className="flex h-8 items-center gap-2 text-grey-5">
             <Square colour={section.color} />
@@ -246,10 +264,17 @@ function SectionDetail({
 }
 
 /** Alanlar: the Brain's sections, the changed ones first. */
-function Areas({ slug, mayEdit }: { slug: string; mayEdit: boolean }) {
+function Areas({ slug, mayEdit, closed }: { slug: string; mayEdit: boolean; closed: boolean }) {
   const asked = useAsked(sectionsQuery(slug));
   const sections = asked.data?.sections;
   const n = sections?.filter(changed).length ?? 0;
+  // The order is set once a visit, when the sections first come: a save or a Geri al never moves an open row.
+  const order = useRef<string[] | null>(null);
+  if (sections && order.current === null) order.current = inOrder(sections).map((s) => s.code);
+  const rank = (code: string) => {
+    const at = order.current?.indexOf(code) ?? -1;
+    return at < 0 ? Number.MAX_SAFE_INTEGER : at;
+  };
   return (
     <Block title="Alanlar" aside={n > 0 ? `${n} alan değişti` : undefined}>
       {sections === undefined ? (
@@ -259,31 +284,40 @@ function Areas({ slug, mayEdit }: { slug: string; mayEdit: boolean }) {
           <Unready asked={asked} />
         )
       ) : (
-        <div className="border-t border-grey-2">
-          {inOrder(sections).map((s) => (
-            <Row
-              key={s.code}
-              cells={[
-                <span key="name" className="flex w-[200px] items-center gap-3">
-                  <Square colour={s.color} />
-                  <span className="w-4 flex-none text-grey-5">{s.code}</span>
-                  <span className="truncate">{s.name}</span>
-                </span>,
-                <span key="definition" className="text-grey-5">
-                  {s.definition ?? "Tanım yok"}
-                </span>,
-                changed(s) ? "Değişti" : "",
-              ]}
-              detail={
-                <SectionDetail
-                  slug={slug}
-                  section={s}
-                  others={sections.filter((o) => o.code !== s.code)}
-                  mayEdit={mayEdit}
+        <div className="grid gap-3">
+          {closed && (
+            <p className="text-grey-5">
+              Bu Beyin kapalı. Alanları değiştirmek için önce arşivden çıkarın.
+            </p>
+          )}
+          <div className="border-t border-grey-2">
+            {[...sections]
+              .sort((a, b) => rank(a.code) - rank(b.code))
+              .map((s) => (
+                <Row
+                  key={s.code}
+                  cells={[
+                    <span key="name" className="flex w-[200px] items-center gap-3">
+                      <Square colour={s.color} />
+                      <span className="w-4 flex-none text-grey-5">{s.code}</span>
+                      <span className="truncate">{s.name}</span>
+                    </span>,
+                    <span key="definition" className="text-grey-5">
+                      {s.definition ?? "Tanım yok"}
+                    </span>,
+                    changed(s) ? "Değişti" : "",
+                  ]}
+                  detail={
+                    <SectionDetail
+                      slug={slug}
+                      section={s}
+                      others={sections.filter((o) => o.code !== s.code)}
+                      mayEdit={mayEdit}
+                    />
+                  }
                 />
-              }
-            />
-          ))}
+              ))}
+          </div>
         </div>
       )}
     </Block>
@@ -293,18 +327,17 @@ function Areas({ slug, mayEdit }: { slug: string; mayEdit: boolean }) {
 function SettingsOf({ brain }: { brain: BrainCard }) {
   useTitle(`Ayarlar · ${frameKind(brain) === "own" ? "newworker" : brain.name}`);
   const role = useQuery(meQuery).data?.person.role;
-  const mayEdit = (role === "founder" || role === "engineer") && !isClosedLife(brain.life);
+  const editor = role === "founder" || role === "engineer";
+  const closed = isClosedLife(brain.life);
+  const mayEdit = editor && !closed;
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto grid w-full max-w-[720px] grid-cols-1 content-start gap-10 px-gutter py-6">
         <H1 className="sr-only">Ayarlar</H1>
         <Identity brain={brain} />
-        <Areas slug={brain.slug} mayEdit={mayEdit} />
+        <Areas slug={brain.slug} mayEdit={mayEdit} closed={editor && closed} />
         <Block title="Paket ve para">
-          <PackageBlock
-            slug={brain.slug}
-            founder={role === "founder" && !isClosedLife(brain.life)}
-          />
+          <PackageBlock slug={brain.slug} founder={role === "founder" && !closed} />
         </Block>
         {seesZone(role) && (
           <Block title="Tehlike bölgesi">

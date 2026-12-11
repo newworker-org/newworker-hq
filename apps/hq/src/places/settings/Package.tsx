@@ -9,7 +9,7 @@
 
 import type { packageReply } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { z } from "zod";
 import { api, failureCode } from "../../api/client.js";
 import { packageQuery, storageQuery, useAsked } from "../../api/queries.js";
@@ -172,6 +172,7 @@ export function PackageBlock({ slug, founder }: { slug: string; founder: boolean
   const asked = useAsked(packageQuery(slug));
   const storage = useQuery(storageQuery(slug));
   const [lifted, setLifted] = useState(false);
+  const shown = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const reply = asked.data;
   if (reply === undefined)
     return asked.code === null ? <RowsLoading n={4} /> : <Unready asked={asked} />;
@@ -226,7 +227,8 @@ export function PackageBlock({ slug, founder }: { slug: string; founder: boolean
             }
             onDone={() => {
               setLifted(true);
-              setTimeout(() => setLifted(false), 2000);
+              clearTimeout(shown.current);
+              shown.current = setTimeout(() => setLifted(false), 2000);
             }}
           />
         </div>
