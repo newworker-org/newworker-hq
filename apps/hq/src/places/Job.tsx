@@ -10,7 +10,7 @@
 import type { jobView } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import type { z } from "zod";
 import { api } from "../api/client.js";
 import { jobQuery, meQuery, taskTraceQuery, useAsked } from "../api/queries.js";
@@ -23,6 +23,7 @@ import { Button } from "../ui/parts/Button.js";
 import { Dialog } from "../ui/parts/Dialog.js";
 import { Field } from "../ui/parts/Field.js";
 import { PageLoading } from "../ui/parts/PageState.js";
+import { look } from "../ui/parts/state.js";
 import { Unready } from "../ui/states.js";
 import { workerWord } from "../ui/words.js";
 import { NeedsMark } from "../waiting/Item.js";
@@ -184,32 +185,51 @@ const countLink =
 export function DropFacts({ job }: { job: Job }) {
   const up = job.upload;
   const slug = job.brain?.slug;
-  if (!up || up.facts_added === undefined || up.facts_waiting === undefined || !slug) return null;
+  if (!up || !slug || (up.facts_added === undefined && up.facts_waiting === undefined)) return null;
   const batch = job.result?.kind === "batch" ? job.result.id : null;
-  const added = `${up.facts_added.toLocaleString("tr-TR")} bilgi eklendi`;
-  const waiting = `${up.facts_waiting.toLocaleString("tr-TR")} onay bekliyor`;
-  return (
-    <p data-drop-facts="" className="text-grey-6">
-      {batch && up.facts_added > 0 ? (
-        <Link to="/brains/$slug/uploads/$batch" params={{ slug, batch }} className={countLink}>
+  const parts: ReactNode[] = [];
+  if (up.facts_added !== undefined) {
+    const added = `${up.facts_added.toLocaleString("tr-TR")} bilgi eklendi`;
+    parts.push(
+      batch && up.facts_added > 0 ? (
+        <Link
+          key="added"
+          to="/brains/$slug/uploads/$batch"
+          params={{ slug, batch }}
+          className={countLink}
+        >
           {added}
         </Link>
       ) : (
-        <span className="num">{added}</span>
-      )}
-      {" · "}
-      {up.facts_waiting > 0 ? (
+        <span key="added" className="num">
+          {added}
+        </span>
+      ),
+    );
+  }
+  if (up.facts_waiting !== undefined) {
+    const waiting = `${up.facts_waiting.toLocaleString("tr-TR")} onay bekliyor`;
+    // The whole of the Brain's Bekleyen: a waiting fact may stand in a clash as well as in an approval.
+    parts.push(
+      up.facts_waiting > 0 ? (
         <Link
+          key="waiting"
           to="/brains/$slug/$tab"
           params={{ slug, tab: "today" }}
-          search={{ tur: "approve" }}
           className={countLink}
         >
           {waiting}
         </Link>
       ) : (
-        <span className="num">{waiting}</span>
-      )}
+        <span key="waiting" className="num">
+          {waiting}
+        </span>
+      ),
+    );
+  }
+  return (
+    <p data-drop-facts="" className="text-grey-6">
+      {parts.flatMap((p, i) => (i === 0 ? [p] : [" · ", p]))}
     </p>
   );
 }
@@ -308,21 +328,21 @@ function NeedsYou({ job, now }: { job: Job; now: number }) {
 }
 
 /** A step's own log, read when it is opened: one line each, its time, its sentence and its cost for us. */
-function StepLog({ id }: { id: string }) {
+function StepLog({ id, logId }: { id: string; logId: string }) {
   const read = useQuery(taskTraceQuery(id));
   if (read.isError) return <p className="px-3 py-2 text-grey-6">Kayıt okunamadı.</p>;
   if (!read.data) return <p className="px-3 py-2 text-grey-5">Okunuyor…</p>;
   const lines = read.data.task.steps;
   if (lines.length === 0) return <p className="px-3 py-2 text-grey-5">Bu adımın kaydı yok.</p>;
   return (
-    <ol aria-label="Adımın kaydı" className="grid border-l-2 border-l-grey-3 py-1">
+    <ol id={logId} aria-label="Adımın kaydı" className="grid border-l-2 border-l-grey-3 py-1">
       {lines.map((l) => (
         <li
           key={l.n}
           data-log-line=""
-          className="grid grid-cols-[64px_minmax(0,1fr)_96px] items-center gap-4 px-3 py-1"
+          className="grid grid-cols-[136px_minmax(0,1fr)_96px] items-center gap-4 px-3 py-1"
         >
-          <span className="num text-grey-5">{hhmm(l.at)}</span>
+          <span className="num text-grey-5">{when(l.at)}</span>
           <span className={`truncate ${l.state === "ok" ? "text-grey-6" : "text-risk"}`}>
             {stepLine(l)}
           </span>
@@ -337,6 +357,7 @@ function StepLog({ id }: { id: string }) {
 
 function StepRow({ step, jobOpen, stuck }: { step: Step; jobOpen: boolean; stuck: boolean }) {
   const [open, setOpen] = useState(false);
+  const logId = useId();
   const cost = step.cost_usd === null ? "" : dollars(step.cost_usd);
   const notYet = step.state === "queued" || step.state === "waiting";
   const alive = !stuck && (step.state === "running" || step.state === "person");
@@ -363,13 +384,14 @@ function StepRow({ step, jobOpen, stuck }: { step: Step; jobOpen: boolean; stuck
         <button
           type="button"
           aria-expanded={open}
+          aria-controls={open ? logId : undefined}
           onClick={() => setOpen((o) => !o)}
-          className={`${grid} cursor-pointer hover:bg-grey-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-paper`}
+          className={`${grid} cursor-pointer hov:bg-grey-1 ${look.motion} ${look.focus} -outline-offset-2`}
         >
           {cells}
         </button>
       )}
-      {open && <StepLog id={step.id} />}
+      {open && <StepLog id={step.id} logId={logId} />}
     </li>
   );
 }

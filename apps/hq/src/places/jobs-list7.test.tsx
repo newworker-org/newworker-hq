@@ -3,7 +3,7 @@
 // replies (Örnek names), parsed through the contract's own shapes. A role that may not see money sees no dollars.
 
 import { brainTeamsReply, jobReply, taskTrace, teamJobsReply } from "@hq/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { jobName, tileName } from "../shell/jobs.js";
 import { countedLine } from "../shell/stepLine.js";
@@ -107,8 +107,28 @@ describe("the job page, contract list 7", () => {
       `/brains/ornek-lojistik/uploads/${guid(600)}`,
     );
     expect(within(line).getByRole("link", { name: "3 onay bekliyor" }).getAttribute("href")).toBe(
-      "/brains/ornek-lojistik/today?tur=approve",
+      "/brains/ornek-lojistik/today",
     );
+  });
+
+  it("a not-yet step has no button; an opened log closes again from the keyboard", async () => {
+    const { user } = page(
+      job({
+        state: "running",
+        ended_at: null,
+        steps: [step(1), step(2, { state: "queued", last: null })],
+      }),
+      { [`GET /api/tasks/${guid(101)}`]: [200, trace(0.1)] },
+    );
+    await screen.findByRole("button", { name: /14 bilgi yazıldı/ });
+    expect(document.querySelectorAll('[data-step="queued"] button')).toHaveLength(0);
+    const row = screen.getByRole("button", { name: /14 bilgi yazıldı/ });
+    row.focus();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("list", { name: "Adımın kaydı" });
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Adımın kaydı" })).toBeNull());
   });
 
   it("a drop without the counts draws no fact line", async () => {
@@ -152,6 +172,9 @@ describe("the words of list 7 on jobs", () => {
   const base = job().job;
   it("a step's count goes before its word; without one the word alone", () => {
     expect(countedLine({ verb: "read", count: 14, unit: "sayfa" })).toBe("14 sayfa okundu");
+    // The count is the whole step's facts: the word comes from the unit, not from the last line's verb.
+    expect(countedLine({ verb: "asked", count: 14, unit: "bilgi" })).toBe("14 bilgi yazıldı");
+    expect(countedLine({ verb: "judged", count: 3, unit: "bilgi" })).toBe("3 bilgi yazıldı");
     expect(countedLine({ verb: "read" })).toBe("okundu");
     expect(countedLine({ verb: "read", count: 0, unit: "bilgi" })).toBe("okundu");
   });
@@ -170,6 +193,8 @@ describe("the words of list 7 on jobs", () => {
       subject: { kind: "meeting" as const, id: guid(9), name: "Örnek görüşme", files: null },
     };
     expect(tileName(meeting, "ornek-lojistik")).toBe("Özet · Örnek görüşme");
+    // At the HQ a meeting keeps its Brain beside it.
+    expect(jobName(meeting)).toBe("Özet · Örnek görüşme · Örnek Lojistik");
     const drop = {
       ...base,
       kind: "upload" as const,
@@ -236,6 +261,19 @@ describe("Bütün Beyinlerde on our own team's page", () => {
     expect(row.getAttribute("href")).toBe(`/jobs/${guid(50)}`);
     expect(row.textContent).toContain("Araştırma · Örnek Kimya A.Ş.");
     expect(row.textContent).toContain("1,20 $");
+  });
+
+  it("an engineer sees it too; a refusal draws nothing", async () => {
+    open("/brains/ornek-sirket/teams/arastirma", team("engineer"));
+    expect(await screen.findByRole("list", { name: "Bütün Beyinlerde" })).toBeTruthy();
+    cleanup();
+    open("/brains/ornek-sirket/teams/arastirma", {
+      ...team("founder"),
+      "GET /api/teams/arastirma/jobs": [403, { error: "not_allowed" }],
+    });
+    await screen.findByText("Bu ekibin bu Beyinde henüz işi yok.");
+    await new Promise((done) => setTimeout(done, 100));
+    expect(screen.queryByText("Bütün Beyinlerde")).toBeNull();
   });
 
   it("a guest is not asked, and sees no list and no money", async () => {

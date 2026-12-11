@@ -96,13 +96,15 @@ function dropWord(job: JobLine): string | null {
 }
 
 /**
- * Line 1 of a tile: the job, then what it is about ("Araştırma · Örnek Kimya", "Toplantı · Örnek görüşme"), else its
- * Brain ("Ekle · 3 dosya · Örnek Gıda").
+ * Line 1 of a tile: the job, then what it is about, then its Brain: "Araştırma · Örnek Kimya" (a round's company is its
+ * Brain), "Özet · Örnek görüşme · Örnek Gıda", "Ekle · 3 dosya · Örnek Gıda".
  */
 export function jobName(job: JobLine): string {
   const what = dropWord(job) ?? KIND_WORD[job.kind];
-  const about = subjectWord(job) ?? job.brain?.name;
-  return about ? `${what} · ${about}` : what;
+  const about = subjectWord(job);
+  // A round's company is its Brain, said better; a meeting or a file keeps its Brain beside it.
+  const parts = [what, about, job.subject?.kind === "company" && about ? null : job.brain?.name];
+  return parts.filter(Boolean).join(" · ");
 }
 
 /**

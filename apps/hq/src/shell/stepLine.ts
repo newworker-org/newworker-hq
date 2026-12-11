@@ -282,14 +282,23 @@ export function stepLine(
   return more === null ? said : `${said}: ${more}`;
 }
 
+/** What a counted thing had done to it: facts are written, pages and files are read. */
+const COUNT_DONE: Readonly<Record<string, string>> = {
+  bilgi: "yazıldı",
+  sayfa: "okundu",
+  dosya: "okundu",
+};
+
 /**
- * A step's last line with its count (contract list 7, line 7): "14 bilgi yazıldı", "14 sayfa okundu". Without a count
- * (the read gives one only when the step's log holds it), the step's word alone, as before.
+ * A step's last line with its count (contract list 7, line 7): "14 bilgi yazıldı", "14 sayfa okundu". The count is of
+ * the whole step (its log's facts), not of its last line, so the word comes from the unit, never from the last verb.
+ * Without a count (the read gives one only when the step's log holds it), the step's word alone, as before.
  */
 export function countedLine(last: { verb: string; count?: number; unit?: string }): string {
-  const word = STEP_VERB_WORDS[last.verb] ?? "işlem yapıldı";
-  if (last.count === undefined || last.unit === undefined || last.count <= 0) return word;
-  return `${last.count.toLocaleString("tr-TR")} ${last.unit} ${word}`;
+  const done = last.unit === undefined ? undefined : COUNT_DONE[last.unit];
+  if (last.count === undefined || done === undefined || last.count <= 0)
+    return STEP_VERB_WORDS[last.verb] ?? "işlem yapıldı";
+  return `${last.count.toLocaleString("tr-TR")} ${last.unit} ${done}`;
 }
 
 /** The hour of a step in the browser's own time, "11:13", everywhere. */
