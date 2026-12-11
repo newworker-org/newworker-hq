@@ -733,6 +733,9 @@ export type HistorySource = (typeof HISTORY_SOURCES)[number];
 /** A line's act word is at most this long; its target at most HISTORY_TARGET_MAX. */
 export const HISTORY_ACT_MAX = 60;
 export const HISTORY_TARGET_MAX = 500;
+/** Entries in one page of Geçmiş ("1 - 50 / 1.284"), and the most rows one CSV export holds. */
+export const HISTORY_PAGE = 50;
+export const HISTORY_EXPORT_MAX = 10_000;
 /** A line of the log is kept this many years (its `keep_until`, set by the database). */
 export const DANGER_ACT_KEEP_YEARS = 3;
 /** Where the copy made before a Yok et action is kept: at most this many letters. */

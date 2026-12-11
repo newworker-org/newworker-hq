@@ -105,6 +105,7 @@ import { type TeamStep, teamOfBrain } from "../teams.js";
 import { readLoopCard } from "../work/card.js";
 import { archiveRoutes } from "./archive.js";
 import { changeRoutes } from "./changes.js";
+import { historyRoutes } from "./history.js";
 import { jobRoutes, jobView } from "./jobs.js";
 import { linkRoutes } from "./links.js";
 import { packageRoutes } from "./package.js";
@@ -591,6 +592,7 @@ export function apiRoutes(platform: Platform, data: Data) {
   api.route("/", sheetRoutes(platform, data));
   api.route("/", reportRoutes(platform, data));
   api.route("/", changeRoutes(platform, data));
+  api.route("/", historyRoutes(data));
   api.route("/", linkRoutes(platform, data));
   // ---------- Phases (api.md, "Phases"; migration 0019) ----------
   api.get("/brains/:slug/phase", async (c) => {
