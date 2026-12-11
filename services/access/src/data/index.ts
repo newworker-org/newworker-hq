@@ -140,6 +140,7 @@ import { extraPassages, linksSeenBy } from "./links.js";
 import { replaceWordPassages, scanRecords } from "./links-scan.js";
 import { type NewLink, writeLink } from "./links-write.js";
 import { liveSteps } from "./live.js";
+import { looksOf, noteLook } from "./looks.js";
 import {
   dueHeldTask,
   dueModelTask,
@@ -562,6 +563,13 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     /** C1.2: the areas, facts and things of a Brain only we see (data/face.ts). Null: no such Brain. */
     hiddenOf: (slug: string) => work(pool, (tx) => inBrainOf(tx, slug, (id) => hiddenOf(tx, id))),
+
+    /** C1.3: a read of ours in a customer's Brain writes its line first (data/looks.ts). Null: no such Brain. */
+    noteLook: (slug: string, look: { personId: string; name: string; what: string; now: Date }) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => noteLook(tx, id, look))),
+
+    /** C1.3: a Brain's lines of our looks, newest first. Null: no such Brain. */
+    looksOf: (slug: string) => work(pool, (tx) => inBrainOf(tx, slug, (id) => looksOf(tx, id))),
 
     startSession: (input: NewSession) => work(pool, (tx) => startSession(tx, input)),
 

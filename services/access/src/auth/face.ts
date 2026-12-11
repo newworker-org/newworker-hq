@@ -213,7 +213,7 @@ const pack: Scrub = (body) => ({
 });
 
 /** The paths a customer may read, each with its scrub. The first group is the Brain's slug, the second an id. */
-const FACE: readonly { path: RegExp; scrub: Scrub }[] = [
+const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
   { path: /^\/me$/, scrub: me },
   { path: /^\/brains\/([^/]+)$/, scrub: brainPage },
   { path: /^\/brains\/([^/]+)\/map$/, scrub: map },
@@ -229,6 +229,8 @@ const FACE: readonly { path: RegExp; scrub: Scrub }[] = [
   // K.1: Kurallar. The route itself gives a customer the customer's read (no Sınırlar, no money, no model name).
   { path: /^\/rules$/, scrub: plain },
   { path: /^\/brains\/([^/]+)\/rules$/, scrub: plain },
+  // C1.3: our looks into their Brain, for their owner (Sahip) only.
+  { path: /^\/brains\/([^/]+)\/looks$/, scrub: plain, only: "owner" },
 ];
 
 const isMemberRole = (v: string): v is MemberRole =>
@@ -261,7 +263,9 @@ export function face(data: Data): MiddlewareHandler<SignedIn> {
     if (c.req.method !== "GET") return refuse();
     const path = c.req.path.replace(/^\/api(?=\/)/, "");
     const entry = FACE.find((e) => e.path.test(path));
-    if (entry === undefined) return refuse();
+    if (entry === undefined || (entry.only !== undefined && entry.only !== viewer.role)) {
+      return refuse();
+    }
     const [, slug, askedId] = entry.path.exec(path) ?? [];
     // An id may come in capitals (z.guid takes them); the database and the hidden list hold small letters.
     const id = askedId?.toLowerCase();

@@ -107,6 +107,7 @@ import { archiveRoutes } from "./archive.js";
 import { changeRoutes } from "./changes.js";
 import { jobRoutes, jobView } from "./jobs.js";
 import { linkRoutes } from "./links.js";
+import { lookRoutes, lookStep } from "./looks.js";
 import { packageRoutes } from "./package.js";
 import { privacyRoutes } from "./privacy.js";
 import { queueRoutes } from "./queue.js";
@@ -244,6 +245,9 @@ export function apiRoutes(
   // C1.2: who the service answers as. A customer (or one of us looking as one, "Onlar") reads only what
   // auth/face.ts lists, scrubbed; every other call is refused there.
   api.use("*", face(data));
+  // C1.3: a read of ours inside a customer's Brain writes its line first (routes/looks.ts).
+  api.use("*", lookStep(platform, data));
+  api.route("/", lookRoutes(data));
 
   api.get("/me", async (c) => {
     const { id, name, email, role } = c.get("person");
