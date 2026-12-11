@@ -307,8 +307,20 @@ export const TASK_WAIT_REASONS = ["approve", "question", "cap"] as const;
  * wait_until (wait_expired), the Brain was paused, archived or erased (brain). Null on older stops.
  */
 export const TASK_STOP_REASONS = ["ended", "cap", "wait_expired", "brain"] as const;
-/** 0040. A waiting step ends after this many days unless the code sets another wait_until. */
+/**
+ * 0040. A waiting step ends after this many days unless the code sets another wait_until. 0049: each Brain has its own
+ * number (brain.person_wait_days, 1 to 90); this is its default.
+ */
 export const PERSON_WAIT_DAYS = 7;
+/** 0049. The bounds of brain.person_wait_days. */
+export const PERSON_WAIT_DAYS_MIN = 1;
+export const PERSON_WAIT_DAYS_MAX = 90;
+/**
+ * A1.1. The caps a person raises from their "spend" card ("Sınırı yükselt"): the step's own cap (task.budget_usd) and a
+ * research round's cap (the round root's budget_usd). A step stopped by one of these waits for the person (reason cap);
+ * any other cap (the card's, a named run's, the Brain's month, the month) stops it, with the stop reason cap.
+ */
+export const RAISABLE_CAPS = ["run", "round"] as const;
 
 export const RUN_STEP_KINDS = ["model", "tool", "action", "note"] as const;
 export const RUN_STEP_STATES = ["ok", "failed", "skipped", "blocked"] as const;
@@ -504,6 +516,8 @@ export const QUEUE_ITEM_KINDS = [
   "answer",
   "spend",
   "match",
+  // 0049 (A1.1, R10): a step's question to a person ("Sizi bekliyor", soru); its payload is questionPayload (api.ts).
+  "question",
 ] as const;
 export const QUEUE_ITEM_STATES = ["open", "done", "dismissed"] as const;
 /**
@@ -521,8 +535,11 @@ export const DECISIONS_OF = {
   sort: ["approve", "dismiss"],
   correction: ["approve", "dismiss"],
   answer: ["approve", "dismiss"],
+  // A1.1: approve is "Sınırı yükselt" (with the new cap, `cap_usd`, when steps wait on the cap); dismiss is "Bitir".
   spend: ["approve", "dismiss"],
   match: ["approve", "dismiss"],
+  // 0049 (A1.1, R10): the person picks one of the question's choices (`choice`). Ending the job is "İşi bitir".
+  question: ["choose"],
 } as const satisfies Record<(typeof QUEUE_ITEM_KINDS)[number], readonly string[]>;
 
 /**

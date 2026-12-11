@@ -13,6 +13,8 @@ export const DECISION_WORD: Record<string, string> = {
   both_true: "İkisi de doğru",
   right: "Doğru",
   wrong: "Yanlış",
+  // A1.1: a step's question. The choices themselves come with the job page (A2.3).
+  choose: "Seç",
 };
 
 /** The five reasons of a "no", in the order of the contract (REJECT_REASONS). */
