@@ -1,5 +1,8 @@
 // Dollars on the screen. Every figure is a sum of run_step.cost_usd (events.md, "Money", rule 7).
 
+/** The roles that see money (events.md, "Money", rule 7). The service sends no dollars to any other. */
+export const MONEY_ROLES: readonly string[] = ["founder", "engineer"];
+
 /**
  * A dollar amount with this many decimals, half up, as the decimal the service sent.
  * A number such as 1.005 is held by the browser as 1.00499999…, so toFixed(2) gives "1.00".

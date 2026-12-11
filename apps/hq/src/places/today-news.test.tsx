@@ -196,7 +196,7 @@ describe("Bugün, contract list 7", () => {
       points_at: null,
       cap: { cap: "job", raisable: true, waiting: 1, cap_usd: null, spent_usd: null },
     });
-    open(
+    const { count } = open(
       "/today",
       replies({
         "GET /api/me": [200, { ...sample.me, person: { ...sample.me.person, role: "guest" } }],
@@ -212,6 +212,24 @@ describe("Bugün, contract list 7", () => {
     expect(document.querySelector("[data-cap-dollars]")).toBeNull();
     expect(screen.queryByRole("list", { name: "Önerilen" })).toBeNull();
     expect(document.body.textContent).not.toMatch(/\d \$/);
+    // Neither money read is asked for a role it does not serve.
+    expect(count(SUGGEST)).toBe(0);
+    expect(count("GET /api/month")).toBe(0);
+  });
+
+  it("Başlat opens the window at the depth suggested", async () => {
+    const deep = suggestionsReply.parse({
+      lines: [{ ...suggestions.lines[0], title: "Araştırma turu (derin)", depth: "deep" }],
+    });
+    const { user } = open("/today", replies({ [SUGGEST]: [200, deep] }));
+    const list = await screen.findByRole("list", { name: "Önerilen" });
+    await user.click(within(list).getByRole("button", { name: "Başlat" }));
+    const window = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(
+        (within(window).getByRole("radio", { name: /Derin/ }) as HTMLInputElement).checked,
+      ).toBe(true),
+    );
   });
 });
 
@@ -233,9 +251,11 @@ describe("the words of list 7", () => {
     expect(capDollars(cap)).toBeNull();
   });
 
-  it("time: hh:mm today, 'dün hh:mm' yesterday", () => {
-    const today = new Date(2026, 11, 11, 15, 0);
-    expect(newsTime(new Date(2026, 11, 11, 9, 5).toISOString(), today)).toBe("09:05");
-    expect(newsTime(new Date(2026, 11, 10, 18, 40).toISOString(), today)).toBe("dün 18:40");
+  it("time: 'dün hh:mm' in the first day after the read's start, else hh:mm", () => {
+    const from = "2026-12-09T21:00:00Z"; // 10.12.2026 00:00 Istanbul
+    const yesterday = "2026-12-10T15:40:00Z";
+    const today = "2026-12-11T06:05:00Z";
+    expect(newsTime(yesterday, from)).toMatch(/^dün \d\d:\d\d$/);
+    expect(newsTime(today, from)).toMatch(/^\d\d:\d\d$/);
   });
 });

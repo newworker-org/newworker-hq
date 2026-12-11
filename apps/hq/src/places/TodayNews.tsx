@@ -7,14 +7,14 @@
 // A read that fails or comes back empty draws nothing: these blocks are news, never a wall.
 
 import type { HistoryEntry, SinceYesterdayReply, SuggestionLine } from "@hq/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { sinceYesterdayQuery, suggestionsQuery } from "../api/queries.js";
+import { meQuery, sinceYesterdayQuery, suggestionsQuery } from "../api/queries.js";
 import { StartWindow } from "../research/StartWindow.js";
 import { hhmm } from "../shell/stepLine.js";
 import { button, Note } from "../ui/bits.js";
-import { dollars } from "../ui/money.js";
+import { dollars, MONEY_ROLES } from "../ui/money.js";
 import { Button } from "../ui/parts/Button.js";
 import { historySentence } from "./historyWords.js";
 
@@ -35,7 +35,7 @@ export function newsSentence(line: NewsLine): string {
     person: line.person,
     worker: line.worker,
     target: line.target,
-    result: line.result as HistoryEntry["result"],
+    result: line.result,
     cost_usd: null,
     source: "run_step",
     source_id: null,
@@ -45,16 +45,19 @@ export function newsSentence(line: NewsLine): string {
   return historySentence(entry);
 }
 
-/** "14:20" today, "dün 18:40" yesterday (the read starts yesterday 00:00, so nothing is older). */
-export function newsTime(moment: string, now: Date = new Date()): string {
-  const at = new Date(moment);
-  return at.toDateString() === now.toDateString() ? hhmm(moment) : `dün ${hhmm(moment)}`;
+/**
+ * "14:20" today, "dün 18:40" yesterday. The read starts at yesterday 00:00 Istanbul (`from`): a line in the first
+ * 24 hours after it is yesterday's, whatever the browser's own clock zone.
+ */
+export function newsTime(moment: string, from: string): string {
+  const yesterday = Date.parse(moment) - Date.parse(from) < 24 * 60 * 60_000;
+  return yesterday ? `dün ${hhmm(moment)}` : hhmm(moment);
 }
 
 const lineLook =
   "flex min-h-10 w-full min-w-0 items-center gap-3 border-b border-grey-2 px-1 py-2 text-left hover:bg-grey-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper";
 
-function NewsRow({ news }: { news: News }) {
+function NewsRow({ news, from }: { news: News; from: string }) {
   const newest = news.newest[0];
   const inner = (
     <>
@@ -64,7 +67,7 @@ function NewsRow({ news }: { news: News }) {
         {newest ? newsSentence(newest) : ""}
       </span>
       <span className="num flex-none text-grey-5">
-        {n(news.lines)} satır{newest ? ` · ${newsTime(newest.at)}` : ""}
+        {n(news.lines)} satır{newest ? ` · ${newsTime(newest.at, from)}` : ""}
       </span>
     </>
   );
@@ -89,8 +92,9 @@ function NewsRow({ news }: { news: News }) {
 
 /** "Dünden beri": what each Brain did since yesterday, newest activity first. */
 export function SinceYesterday() {
-  const brains = useQuery(sinceYesterdayQuery).data?.brains ?? [];
-  if (brains.length === 0) return null;
+  const read = useQuery(sinceYesterdayQuery).data;
+  const brains = read?.brains ?? [];
+  if (!read || brains.length === 0) return null;
   return (
     <section data-block="since" aria-labelledby="dunden-beri" className="grid gap-3">
       <h2 id="dunden-beri" className="lbl flex gap-2 text-grey-5">
@@ -98,7 +102,7 @@ export function SinceYesterday() {
       </h2>
       <ul aria-label="Dünden beri" className="grid">
         {brains.map((b) => (
-          <NewsRow key={b.brain?.id ?? "hq"} news={b} />
+          <NewsRow key={b.brain?.id ?? "hq"} news={b} from={read.from} />
         ))}
       </ul>
     </section>
@@ -156,7 +160,11 @@ function SuggestionCard({
 
 /** "Önerilen": the next jobs the Brains suggest, with their cost. */
 export function Suggestions() {
-  const lines = useQuery(suggestionsQuery).data?.lines ?? [];
+  const queries = useQueryClient();
+  const role = useQuery(meQuery).data?.person.role;
+  // Only a role the read serves is asked: anyone else would get a 403 on every visit.
+  const allowed = role !== undefined && MONEY_ROLES.includes(role);
+  const lines = useQuery({ ...suggestionsQuery, enabled: allowed }).data?.lines ?? [];
   const [open, setOpen] = useState<SuggestionLine | null>(null);
   const [said, setSaid] = useState("");
   if (lines.length === 0) return null;
@@ -179,7 +187,11 @@ export function Suggestions() {
         brain={open ? { slug: open.brain.slug, name: open.brain.name } : null}
         startDepth={open?.depth ?? undefined}
         onClose={() => setOpen(null)}
-        onStarted={(done) => setSaid(`Araştırma başladı: ${done.word}.`)}
+        onStarted={(done) => {
+          setSaid(`Araştırma başladı: ${done.word}.`);
+          // A started round is no longer a suggestion.
+          void queries.invalidateQueries({ queryKey: suggestionsQuery.queryKey });
+        }}
       />
     </section>
   );

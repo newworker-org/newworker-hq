@@ -36,7 +36,7 @@ import {
 } from "../api/queries.js";
 import { scopeSlug } from "../frame/scope.js";
 import { useView } from "../frame/View.js";
-import { dollars } from "../ui/money.js";
+import { dollars, MONEY_ROLES } from "../ui/money.js";
 import { workerWord } from "../ui/words.js";
 import { age } from "../waiting/words.js";
 import {
@@ -229,7 +229,14 @@ function Numbers({ scope }: { scope: string | undefined }) {
   const brains = useQuery(brainsQuery).data?.brains;
   // Contract list 7, line 3: what today cost, the house's, so at the HQ only. The service sends null to a role
   // that may not see money, and then nothing is drawn.
-  const today = useQuery({ ...monthQuery, enabled: scope === undefined }).data?.today_usd;
+  // Asked only of a money role, and again each minute so the figure keeps up with the day.
+  const role = useQuery(meQuery).data?.person.role;
+  const money = role !== undefined && MONEY_ROLES.includes(role);
+  const today = useQuery({
+    ...monthQuery,
+    enabled: scope === undefined && money,
+    refetchInterval: 60_000,
+  }).data?.today_usd;
   const parts: { key: string; n: number | string; word: string }[] = [];
   if (scope === undefined) {
     if (brains) {

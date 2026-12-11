@@ -150,7 +150,7 @@ export function LineCard({
     <li data-card={line.id} className={cardLook(leaving)}>
       <Head line={line} quiet={holding} />
       <Sentence line={line} />
-      {line.kind === "clash" && line.sides && !holding && <ClashSides sides={line.sides} />}
+      {clash && line.sides && !holding && <ClashSides sides={line.sides} />}
       {holding && middle === null ? (
         <HoldStrip holdKey={key} hold={hold} />
       ) : clash ? (
