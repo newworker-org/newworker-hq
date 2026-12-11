@@ -48,6 +48,15 @@ export function ViewProvider({ children }: { children: ReactNode }) {
   return <ViewContext.Provider value={value}>{children}</ViewContext.Provider>;
 }
 
+/**
+ * C2.3: a customer's own frame. Their one Brain is always seen as theirs, and there is no switch: the service answers
+ * them as their role whatever the page asks (services/access/src/auth/face.ts).
+ */
+export function TheirViewProvider({ slug, children }: { slug: string; children: ReactNode }) {
+  const value = useMemo<Value>(() => ({ chosen: { slug, view: "their" }, choose: () => {} }), [slug]);
+  return <ViewContext.Provider value={value}>{children}</ViewContext.Provider>;
+}
+
 /** The view of one Brain, and how to change it. Biz until the person says Onlar. */
 export function useView(slug: string | null): [View, (view: View) => void] {
   const { chosen, choose } = useContext(ViewContext);

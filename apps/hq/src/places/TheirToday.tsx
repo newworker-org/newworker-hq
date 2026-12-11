@@ -1,0 +1,211 @@
+// Task C2.3: Bugün in a customer's own frame (design page 5, section 4; section 6: "The first screen is the next step,
+// never an empty page. No open text bars."). One job: the next step, with one main action. Under it what the Brain
+// holds now (each block opens its place), the package as what is used of it (never money), and the newest lines of
+// their Geçmiş. Every read is one the service already gives them (auth/face.ts FACE).
+//
+// The next step, in order:
+//   no facts yet, Sahip   invite the team (places/Invite.tsx): the files are read meanwhile
+//   no facts yet, Üye     the Brain is being made; the rules can be read meanwhile
+//   facts                 open the Brain (the Map): every fact goes to its source
+// Not here yet: "İlk sorunuzu sorun" with three questions. Asking (POST ask) is not open to a customer's session: the
+// face refuses every write, and opening it is a contract change (money, and the Answerer's areas).
+
+import type { HistoryEntry } from "@hq/contracts";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { api } from "../api/client.js";
+import { brainTeamsQuery, packageQuery, storageQuery, useBrainMap } from "../api/queries.js";
+import { H1, useTitle } from "../ui/bits.js";
+import { Button } from "../ui/parts/Button.js";
+import { PageLoading } from "../ui/parts/PageState.js";
+import { Tile } from "../ui/parts/Tile.js";
+import { Unready } from "../ui/states.js";
+import { dayWord, historySentence } from "./historyWords.js";
+
+/** Days to the proof (design page 5, section 6: set per Brain, default 10). No Brain sets it yet. */
+export const FIRST_DAYS = 10;
+
+/** The newest Geçmiş lines Bugün shows; the rest are one press away. */
+const NEWEST = 5;
+
+export const TODAY = {
+  title: "Bugün",
+  day: (n: number) => (n <= FIRST_DAYS ? `Gün ${n} / ${FIRST_DAYS}` : `Gün ${n}`),
+  dayLabel: "İlk on gün: dosyalarınızdan ilk cevaplara.",
+  next: "Sıradaki adım",
+  inviteHead: "Ekibinizi davet edin",
+  inviteLine:
+    "İki ile beş iş arkadaşınızı e-postayla çağırın. Dosyalarınız okunurken Beyin burada dolmaya başlar.",
+  inviteGo: "Davet et",
+  waitHead: "Beyniniz hazırlanıyor",
+  waitLine:
+    "İlk dosyalarınız okununca bilgiler burada görünür. O zamana kadar Beyinde neyin nasıl tutulduğunu okuyabilirsiniz.",
+  waitGo: "Kuralları açın",
+  openHead: (n: number) => `Beyninizde ${n.toLocaleString("tr-TR")} bilgi var`,
+  openLine:
+    "Haritada açın: her konu bir nokta, her bilgi kendi kaynağına, dosyanızın sayfasına gider.",
+  openGo: "Beyni açın",
+  holds: "Beyinde şimdi",
+  facts: "Bilgi",
+  topics: "Konu",
+  holes: "Henüz bilinmeyen",
+  teams: "Ekip",
+  openMap: "Haritada",
+  openTeams: "Ekipler",
+  pack: "Paketiniz",
+  storage: (used: string, all: string, share: number) =>
+    `Depolama: ${used} / ${all} · yüzde ${share} kullanıldı`,
+  seats: (n: number) => `${n} kişilik`,
+  since: "Son olanlar",
+  none: "Henüz bir şey olmadı. İlk dosyalarınız gelince burada görünür.",
+  allHistory: "Geçmiş",
+} as const;
+
+/** "1,2 GB", "340 MB": a size as people say it. */
+export function sizeWord(bytes: number): string {
+  const units = ["bayt", "KB", "MB", "GB", "TB"];
+  let n = bytes;
+  let u = 0;
+  while (n >= 1024 && u < units.length - 1) {
+    n /= 1024;
+    u++;
+  }
+  const shown = u === 0 || n >= 10 ? Math.round(n).toString() : n.toFixed(1).replace(".", ",");
+  return `${shown} ${units[u]}`;
+}
+
+/** The day of the package, counted from its first day as day 1 (in the viewer's clock). */
+export function dayOfPackage(startsOn: string, now: Date): number {
+  const [y, m, d] = startsOn.split("-").map(Number);
+  const start = new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.max(1, Math.round((today.getTime() - start.getTime()) / 86_400_000) + 1);
+}
+
+export function TheirToday({
+  slug,
+  role,
+  now = new Date(),
+}: {
+  slug: string;
+  role: "owner" | "member";
+  now?: Date;
+}) {
+  useTitle(TODAY.title);
+  const navigate = useNavigate();
+  const go = (tab: "today" | "teams" | "live" | "rules" | "davet") =>
+    void navigate({ to: "/brains/$slug/$tab", params: { slug, tab } });
+  const openMap = () => void navigate({ to: "/brains/$slug", params: { slug } });
+  const map = useBrainMap(slug);
+  const pack = useQuery(packageQuery(slug)).data;
+  const storage = useQuery(storageQuery(slug)).data;
+  const teams = useQuery(brainTeamsQuery(slug)).data?.teams;
+  const history = useQuery({
+    queryKey: ["history", slug, "newest"],
+    queryFn: () => api.history(slug, {}),
+  }).data;
+
+  if (map.data === undefined) {
+    return (
+      <div className="p-gutter">
+        {map.code === null ? (
+          <PageLoading blocks={["h-8 w-[240px]", "h-[160px] w-[720px]", "h-[72px] w-[720px]"]} />
+        ) : (
+          <Unready asked={map} />
+        )}
+      </div>
+    );
+  }
+  const facts = map.data.total.claims;
+  const topics = map.data.sections.reduce((n, s) => n + (s.things ?? 0), 0) || map.data.things.length;
+  const step =
+    facts > 0
+      ? { head: TODAY.openHead(facts), line: TODAY.openLine, go: TODAY.openGo, press: openMap }
+      : role === "owner"
+        ? { head: TODAY.inviteHead, line: TODAY.inviteLine, go: TODAY.inviteGo, press: () => go("davet") }
+        : { head: TODAY.waitHead, line: TODAY.waitLine, go: TODAY.waitGo, press: () => go("rules") };
+  const day = pack?.package ? dayOfPackage(pack.package.starts_on, now) : null;
+  const lines: HistoryEntry[] = history?.entries.slice(0, NEWEST) ?? [];
+
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto grid w-full max-w-[1040px] grid-cols-1 content-start gap-8 px-gutter py-6">
+        <div className="grid gap-1">
+          <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">{TODAY.title}</H1>
+          {day !== null && (
+            <p className="text-grey-6">
+              <span data-day="" className="font-medium text-paper">
+                {TODAY.day(day)}
+              </span>{" "}
+              · {TODAY.dayLabel}
+            </p>
+          )}
+        </div>
+
+        <section aria-label={TODAY.next} className="grid max-w-[720px] gap-3 border border-grey-2 bg-grey-1 p-6">
+          <h2 className="lbl text-grey-5">{TODAY.next}</h2>
+          <p className="text-head font-medium">{step.head}</p>
+          <p className="leading-normal text-grey-6">{step.line}</p>
+          <div className="pt-2">
+            <Button kind="main" label={step.go} onPress={step.press} />
+          </div>
+        </section>
+
+        <section aria-label={TODAY.holds} className="grid gap-3">
+          <h2 className="lbl text-grey-5">{TODAY.holds}</h2>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3">
+            <Tile word={TODAY.facts} count={facts} note={TODAY.openMap} onPress={openMap} />
+            <Tile word={TODAY.topics} count={topics} note={TODAY.openMap} onPress={openMap} />
+            <Tile word={TODAY.holes} count={map.data.total.holes} note={TODAY.openMap} onPress={openMap} />
+            <Tile
+              word={TODAY.teams}
+              count={teams?.length ?? 0}
+              note={TODAY.openTeams}
+              onPress={() => go("teams")}
+            />
+          </div>
+        </section>
+
+        <div className="grid grid-cols-1 gap-8 desk:grid-cols-2">
+          <section aria-label={TODAY.since} className="grid content-start gap-3">
+            <h2 className="lbl text-grey-5">{TODAY.since}</h2>
+            {history === undefined ? null : lines.length === 0 ? (
+              <p className="text-grey-5">{TODAY.none}</p>
+            ) : (
+              <ul className="border-t border-grey-2">
+                {lines.map((e) => (
+                  <li
+                    key={e.id}
+                    className="grid grid-cols-[96px_1fr] gap-3 border-b border-grey-2 py-2 text-name"
+                  >
+                    <span className="text-grey-5">{dayWord(e.at)}</span>
+                    <span className="truncate text-grey-6">{historySentence(e)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div>
+              <Button size="S" label={TODAY.allHistory} onPress={() => go("live")} />
+            </div>
+          </section>
+
+          <section aria-label={TODAY.pack} className="grid content-start gap-3">
+            <h2 className="lbl text-grey-5">{TODAY.pack}</h2>
+            <ul className="grid gap-2 border-t border-grey-2 pt-3 text-grey-6">
+              {storage && (
+                <li data-share="">
+                  {TODAY.storage(
+                    sizeWord(storage.used_bytes),
+                    sizeWord(storage.allowance_bytes),
+                    Math.min(100, Math.round((storage.used_bytes / storage.allowance_bytes) * 100)),
+                  )}
+                </li>
+              )}
+              {pack?.package?.seats != null && <li>{TODAY.seats(pack.package.seats)}</li>}
+            </ul>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

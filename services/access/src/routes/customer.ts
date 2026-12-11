@@ -47,6 +47,7 @@ import {
   addressRefusal,
   invitationLink,
   invitationRefusal,
+  noSeat,
   sendInvitation,
 } from "./invitations.js";
 
@@ -172,7 +173,7 @@ export function customerRoutes(platform: Platform, data: Data) {
   // The Brain's Sahip invites an Üye. The Brain is their session's; the database takes it only from their Sahip. The
   // answer is the same bytes whoever the address belongs to (one of us, a guest, a member of a Brain, nobody yet), and
   // the mail goes after the reply: a Sahip learns nothing of an address that is not theirs to see. Only a refusal that
-  // does not depend on the address is told (not signed in, not the Sahip, a body out of shape).
+  // does not depend on the address is told (not signed in, not the Sahip, a body out of shape, every seat taken).
   api.post(doorPath("POST", "/invitations"), small, async (c) => {
     const who = await customerOf(c, platform, data);
     if (who === null) return c.json({ error: "not_signed_in" }, 401);
@@ -206,6 +207,8 @@ export function customerRoutes(platform: Platform, data: Data) {
       throw cause;
     }
     if (made === null) return c.json({ error: "not_allowed" }, 403);
+    // The seats come before the address is looked at, so this refusal says nothing of who was typed.
+    if ("full" in made.made) return noSeat(c, made.made.seats);
     if ("refused" in made.made) return quiet(made.made.refused);
     later(
       c,

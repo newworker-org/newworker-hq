@@ -1,17 +1,16 @@
 // The customer's door (task C2.2; design page 5, sections 4 and 6): the invitation's link, the e-mail, the six-digit
 // code, then their Brain's first screen. Two boxes only, the e-mail and the code: no open text bar. Their frame (tabs,
-// Bugün's blocks) is task C2.3; until then the first screen is one plain line under their Brain's name.
+// Bugün and the other places) is task C2.3: door/routes.tsx, every other address under /c (door/main.tsx).
 //
 //   /c/davet/<token>   an invitation: the company's name, then the e-mail
 //   /c/giris           the sign-in: the e-mail
-//   /c/bugun           their first screen
-//   /c                 the first screen when signed in, else the sign-in
+//   /c                 their first screen (/c/bugun) when signed in, else the sign-in
 
 import { type ReactNode, useEffect, useState } from "react";
 import { Lockup } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { Field } from "../ui/parts/Field.js";
-import { askCode, DoorError, invitation, type Place, signIn, signOut, where } from "./api.js";
+import { askCode, DoorError, invitation, signIn, where } from "./api.js";
 import { fromTime, W } from "./words.js";
 
 const SAY: Record<string, string> = {
@@ -42,7 +41,6 @@ const looksLikeEmail = (v: string) => /^[^@\s]+@[^@\s]+$/.test(v.trim());
 export function DoorPage({ path, go }: { path: string; go: (to: string) => void }) {
   const token = /^\/c\/davet\/([A-Za-z0-9_-]{43})\/?$/.exec(path)?.[1] ?? null;
   if (path.startsWith("/c/davet/")) return <Invited token={token} go={go} />;
-  if (path === "/c/bugun" || path === "/c/bugun/") return <Today go={go} />;
   if (path === "/c" || path === "/c/") return <Home go={go} />;
   return <SignIn invitation={null} title={W.signIn} help={W.signInHelp} go={go} />;
 }
@@ -269,47 +267,4 @@ function Home({ go }: { go: (to: string) => void }) {
       </Frame>
     );
   return <SignIn invitation={null} title={W.signIn} help={W.signInHelp} go={go} />;
-}
-
-/** Their first screen until C2.3 builds their frame: their Brain's name, one plain line, and the way out. */
-function Today({ go }: { go: (to: string) => void }) {
-  const [place, setPlace] = useState<Place | null>(null);
-  const [gone, setGone] = useState<string | null>(null);
-  const [leaving, setLeaving] = useState(false);
-  useEffect(() => {
-    let live = true;
-    where().then(
-      (p) => live && setPlace(p),
-      (err) => live && setGone(say(err)),
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-  if (gone !== null)
-    return <SignIn invitation={null} title={W.signIn} help={W.signInHelp} go={go} first={gone} />;
-  if (place === null)
-    return (
-      <Frame>
-        <Line>{W.loading}</Line>
-      </Frame>
-    );
-  return (
-    <Frame>
-      <h1 className="text-title font-medium">{W.brain(place.brain.name)}</h1>
-      <p className="mt-1 text-name text-grey-5">{place.role === "owner" ? W.owner : W.member}</p>
-      <Line>{W.welcome}</Line>
-      <div className="mt-8">
-        <Button
-          kind="quiet"
-          label={W.signOut}
-          loading={leaving}
-          onPress={() => {
-            setLeaving(true);
-            signOut().finally(() => go("/c/giris"));
-          }}
-        />
-      </div>
-    </Frame>
-  );
 }

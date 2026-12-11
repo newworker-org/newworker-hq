@@ -3,6 +3,7 @@
 
 import {
   codeAskReply,
+  customerInviteReply,
   customerSignInReply,
   customerSignOutReply,
   invitationReply,
@@ -19,6 +20,8 @@ export type Refusal =
   | "no_access"
   | "not_signed_in"
   | "bad_request"
+  | "no_seat"
+  | "not_allowed"
   | "offline"
   | "failed";
 
@@ -26,10 +29,13 @@ export class DoorError extends Error {
   readonly refusal: Refusal;
   /** With "locked": when the lock ends, as the service said it (the same for any address). */
   readonly until: Date | null;
-  constructor(refusal: Refusal, until: Date | null = null) {
+  /** With "no_seat": the package's seats, as the service said them. */
+  readonly seats: number | null;
+  constructor(refusal: Refusal, until: Date | null = null, seats: number | null = null) {
     super(refusal);
     this.refusal = refusal;
     this.until = until;
+    this.seats = seats;
   }
 }
 
@@ -40,6 +46,8 @@ const KNOWN: readonly Refusal[] = [
   "no_access",
   "not_signed_in",
   "bad_request",
+  "no_seat",
+  "not_allowed",
 ];
 
 async function ask(path: string, init: RequestInit = {}): Promise<unknown> {
@@ -63,10 +71,15 @@ async function ask(path: string, init: RequestInit = {}): Promise<unknown> {
     throw new DoorError("failed");
   }
   if (res.ok) return body;
-  const { error: code, until } = (body ?? {}) as { error?: unknown; until?: unknown };
+  const {
+    error: code,
+    until,
+    seats,
+  } = (body ?? {}) as { error?: unknown; until?: unknown; seats?: unknown };
   const end =
     typeof until === "string" && !Number.isNaN(Date.parse(until)) ? new Date(until) : null;
-  throw new DoorError(KNOWN.includes(code as Refusal) ? (code as Refusal) : "failed", end);
+  const room = typeof seats === "number" && Number.isInteger(seats) && seats >= 0 ? seats : null;
+  throw new DoorError(KNOWN.includes(code as Refusal) ? (code as Refusal) : "failed", end, room);
 }
 
 const post = (path: string, body: unknown) =>
@@ -95,4 +108,12 @@ export const where = async (): Promise<Place> => shaped(customerSignInReply, awa
 
 export const signOut = async (): Promise<void> => {
   shaped(customerSignOutReply, await post("/sign-out", {}));
+};
+
+/**
+ * C2.3: the Sahip invites an Üye of their own Brain. The answer is the same for every address (the service tells no
+ * address apart); only a refusal that does not depend on the address comes back: every seat taken, not the Sahip.
+ */
+export const invite = async (email: string): Promise<void> => {
+  shaped(customerInviteReply, await post("/invitations", { email }));
 };

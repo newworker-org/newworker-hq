@@ -8,6 +8,7 @@
 import type { MemberRole } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
 import { writeHistory } from "./history.js";
+import { openPackage } from "./package.js";
 import { startSession } from "./people.js";
 import { memberBrainOf, type Tx } from "./tx.js";
 
@@ -44,14 +45,42 @@ export type NewInvitation = {
 
 export type InviteRefusal = "already_member" | "not_a_customer";
 
+/** Every seat of the Brain's package is taken: its open members and its open invitations. */
+export type NoSeat = { full: true; seats: number };
+
 /**
- * Writes one invitation, its Geçmiş line and its audit line. Refuses an address that is one of us or a guest, and one
- * that already belongs to a Brain (one e-mail, one Brain). The database refuses everything else it must (0063).
+ * The seats of the Brain's open package (0038) against the people it holds: its open members and its invitations
+ * that are still open (not used, not revoked, not run out). Null seats, or no package, set no limit. Two invitations
+ * at the same moment wait for each other here (the lock ends with the transaction), so the last seat is taken once.
+ * It looks at no address: the answer is the same whoever is invited.
+ */
+export async function seatsLeft(
+  tx: Tx,
+  brainId: string,
+  now: Date,
+): Promise<{ seats: number | null; taken: number }> {
+  await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`seats:${brainId}`]);
+  const seats = (await openPackage(tx, brainId))?.seats ?? null;
+  const rows = await tx.query<{ taken: number }>(
+    `select ((select count(*) from member where brain_id = $1 and removed_at is null)
+           + (select count(*) from invitation
+               where brain_id = $1 and used_at is null and revoked_at is null and expires_at > $2))::int as taken`,
+    [brainId, now],
+  );
+  return { seats, taken: rows[0]?.taken ?? 0 };
+}
+
+/**
+ * Writes one invitation, its Geçmiş line and its audit line. Refuses past the package's seats first (seatsLeft: the
+ * same for every address), then an address that is one of us or a guest, and one that already belongs to a Brain
+ * (one e-mail, one Brain). The database refuses everything else it must (0063).
  */
 export async function invite(
   tx: Tx,
   input: NewInvitation,
-): Promise<{ id: string; expires_at: Date } | { refused: InviteRefusal }> {
+): Promise<{ id: string; expires_at: Date } | { refused: InviteRefusal } | NoSeat> {
+  const room = await seatsLeft(tx, input.brainId, input.now);
+  if (room.seats !== null && room.taken >= room.seats) return { full: true, seats: room.seats };
   const who = await tx.query<{ role: string; member: boolean }>(
     `select p.role, exists (select from member m where m.person_id = p.id and m.removed_at is null) as member
        from person p where p.email = $1`,

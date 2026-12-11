@@ -14,6 +14,7 @@ import {
   thingQuery,
   useAsked,
 } from "../api/queries.js";
+import { useView } from "../frame/View.js";
 import { Cut, Waiting } from "../sheets/parts.js";
 import { WORDS as SHEET_WORDS } from "../sheets/words.js";
 import { useVerb } from "../shell/keyboard.js";
@@ -111,7 +112,13 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
     // that comes before React has redrawn still holds the old closure, where writing is null.
   };
   const first = latest === null;
-  useVerb(first ? "report" : "rewrite", () => void request(), reports.data !== undefined);
+  // Seen as the customer sees it (Onlar, or their own frame, C2.3): reports are read, never asked for.
+  const theirs = useView(slug)[0] === "their";
+  useVerb(
+    first ? "report" : "rewrite",
+    () => void request(),
+    reports.data !== undefined && !theirs,
+  );
 
   if (reports.data === undefined) {
     return (
@@ -158,8 +165,7 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
           );
   const newest = editions.find((e) => !e.room)?.id ?? null;
 
-  const action =
-    writing !== null ? (
+  const action = theirs ? null : writing !== null ? (
       <p role="status" className="inline-flex h-7 items-center gap-2 text-name">
         <Alive className="live-blink" />
         {WORDS.writing}

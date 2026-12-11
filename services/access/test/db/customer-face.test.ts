@@ -394,6 +394,74 @@ describe("what they see is still there, in the contract's shapes", () => {
   });
 });
 
+describe("Raporlar (C2.3)", () => {
+  it("gives them only a report that saw nothing of ours, and never the newest of ours in its place", async () => {
+    const report = async (edition: number, lead: string, claims: string[]) => {
+      const id = await one(
+        `insert into report (brain_id, scope, scope_key, edition, body, sensitivity, written_by)
+         values ($1, 'brain', '', $2, $3, 1, 'reporter') returning id::text`,
+        [
+          a.id,
+          edition,
+          JSON.stringify({
+            lead: { text: lead, claims: [] },
+            notable: [],
+            people: [],
+            changed: [],
+            gaps: [],
+            next: [],
+          }),
+        ],
+      );
+      for (const claim of claims) {
+        await asOwner(
+          "insert into report_claim (report_id, brain_id, claim_id, used) values ($1, $2, $3, true)",
+          [id, a.id, claim],
+          true,
+        );
+      }
+      return id;
+    };
+    const theirs = await report(1, "Örnek okuma: projeleriniz.", [seen.claim, seen.claim2]);
+    // Saw one fact of H: ours as a whole, whatever its lead says.
+    const oursH = await report(2, `Örnek ${SECRET} rapor`, [seen.claim, ourOnly.claim]);
+    // Saw a fact that came from a note we typed: ours too.
+    const oursNote = await report(3, "Örnek not raporu.", [seen.fromNote]);
+    for (const asker of [uye, sahip, usAs("member")]) {
+      const list = await asker(`/brains/${a.slug}/reports?scope=brain`);
+      expect(list.status).toBe(200);
+      const read = JSON.parse(list.text) as { latest: unknown; editions: { id: string }[] };
+      // The newest edition is ours: theirs is not shown in its place as the newest.
+      expect(read.latest).toBeNull();
+      expect(read.editions.map((e) => e.id)).toEqual([theirs]);
+      expect(list.text).not.toContain(SECRET);
+      const one = await asker(`/brains/${a.slug}/reports/${theirs}`);
+      expect(one.status).toBe(200);
+      expect(one.text).toContain("Örnek okuma");
+      for (const id of [oursH, oursNote]) {
+        expect((await asker(`/brains/${a.slug}/reports/${id}`)).status, id).toBe(404);
+      }
+    }
+    // We still read every edition.
+    const ours = JSON.parse((await us(`/brains/${a.slug}/reports?scope=brain`)).text) as {
+      editions: unknown[];
+    };
+    expect(ours.editions.length).toBe(3);
+    await asOwner("delete from report_claim where brain_id = $1", [a.id], true);
+    await asOwner("delete from report where brain_id = $1", [a.id], true);
+  });
+
+  it("the storage of their package: sizes and a level word, no money", async () => {
+    const reply = await uye(`/brains/${a.slug}/storage`);
+    expect(reply.status).toBe(200);
+    expect(Object.keys(JSON.parse(reply.text)).sort()).toEqual([
+      "allowance_bytes",
+      "level",
+      "used_bytes",
+    ]);
+  });
+});
+
 describe("Onlar is a true view as", () => {
   it("gives the same answer as a real Üye on every read, refused or answered", async () => {
     const reads = routes(realApp).filter((r) => r.method === "GET");

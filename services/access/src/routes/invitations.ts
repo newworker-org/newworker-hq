@@ -71,6 +71,12 @@ export function invitationRefusal(c: Context, cause: unknown): Response | null {
   return null;
 }
 
+/**
+ * C2.3: every seat of the package is taken (data/door.ts, seatsLeft). Told to a founder and to the Sahip alike: it does
+ * not depend on the address. `seats` is the package's number, which the Sahip sees on their own package.
+ */
+export const noSeat = (c: Context, seats: number) => c.json({ error: "no_seat", seats }, 409);
+
 export const REFUSAL_STATUS: Record<InviteRefusal, 409> = {
   already_member: 409,
   not_a_customer: 409,
@@ -114,6 +120,7 @@ export function invitationRoutes(platform: Platform, data: Data) {
         throw cause;
       }
       if (made === null) return c.json({ error: "not_found" }, 404);
+      if ("full" in made) return noSeat(c, made.seats);
       if ("refused" in made) return c.json({ error: made.refused }, REFUSAL_STATUS[made.refused]);
 
       const company = (await data.brainName(slug)) ?? slug;

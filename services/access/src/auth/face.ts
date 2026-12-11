@@ -244,6 +244,13 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
   { path: /^\/brains\/([^/]+)\/rules$/, scrub: plain },
   // C1.3: our looks into their Brain, for their owner (Sahip) only.
   { path: /^\/brains\/([^/]+)\/looks$/, scrub: plain, only: "owner" },
+  // C2.3: what of the package's storage is used: two sizes and a level word. No money, nothing of another Brain.
+  { path: /^\/brains\/([^/]+)\/storage$/, scrub: plain },
+  // C2.3: Raporlar (plan 4's pick). The route gives a customer only the reports whose every seen claim is in an area
+  // they see and from a source of theirs (data/reports.ts, theirReports); no room edition. A report that saw anything
+  // of ours is not theirs at all: 404 by id, left out of the list.
+  { path: /^\/brains\/([^/]+)\/reports$/, scrub: plain },
+  { path: /^\/brains\/([^/]+)\/reports\/([^/]+)$/, scrub: plain },
   // Geçmiş (G.2): only the kinds a customer may see (routes/history.ts, CUSTOMER_KINDS), no CSV; a line about a
   // fact of an area only we see drops out (its detail names the fact).
   { path: /^\/brains\/([^/]+)\/history$/, scrub: plain },

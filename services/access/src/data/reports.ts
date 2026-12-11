@@ -180,6 +180,36 @@ export async function reportsOf(
   return { latest, editions, unreadable };
 }
 
+/**
+ * C2.3: which of these reports a customer may read: not a room edition, and every claim the writer saw is in an area
+ * they see (`view.sections`) and none comes from a source we made (`ours`: crawl, typed, lookup; data/face.ts). A
+ * report is written from every claim it saw, so one that saw a single claim of ours is ours as a whole: its words may
+ * speak of it, and no scrub of its lines can take that out.
+ */
+export async function theirReports(
+  tx: Tx,
+  brainId: string,
+  ids: readonly string[],
+  view: AskerView,
+  ours: readonly string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{ id: string }>(
+      `select r.id::text from report r
+        where r.brain_id = $1 and r.id = any($2::uuid[]) and not r.room
+          and not exists (
+            select 1 from report_claim rc
+              join claim c on c.brain_id = rc.brain_id and c.id = rc.claim_id
+              left join record d on d.brain_id = c.brain_id and d.id = c.record_id
+             where rc.brain_id = r.brain_id and rc.report_id = r.id
+               and (not (c.section_code = any($3::text[])) or d.origin = any($4::text[])))`,
+      [brainId, ids, view.sections, ours],
+    ),
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
 /** One report of this Brain at or below the asker's level (any scope, room editions included). Null: not found. */
 export async function reportById(
   tx: Tx,

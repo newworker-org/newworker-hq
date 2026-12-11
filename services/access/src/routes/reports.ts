@@ -12,6 +12,7 @@ import {
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
+import { viewOf } from "../auth/face.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
@@ -47,7 +48,15 @@ export function reportRoutes(platform: Platform, data: Data) {
     }
     const asked = readQuery.safeParse(once);
     if (!asked.success) return badRequest(c);
-    const found = await data.reports.list(slug, asked.data.scope, asked.data.key);
+    // A customer (and Onlar) reads only the reports that saw nothing of ours (C2.3; data/reports.ts, theirReports).
+    const view = viewOf(c);
+    const found = await data.reports.list(
+      slug,
+      asked.data.scope,
+      asked.data.key,
+      view,
+      view !== null,
+    );
     if (found === "bad") return badRequest(c);
     if (found === null) return notFound(c);
     if (found.unreadable !== null) {
@@ -60,7 +69,8 @@ export function reportRoutes(platform: Platform, data: Data) {
     const slug = slugOf(c);
     const id = c.req.param("id") ?? "";
     if (slug === null || !ID.safeParse(id).success) return notFound(c);
-    const found = await data.reports.byId(slug, id);
+    const view = viewOf(c);
+    const found = await data.reports.byId(slug, id, view, view !== null);
     if (found === null) return notFound(c);
     if (found.report === null) {
       platform.log(`report ${id} has a body that does not read`);
