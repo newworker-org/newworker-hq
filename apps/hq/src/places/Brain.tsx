@@ -40,6 +40,10 @@ export function NotFound() {
   );
 }
 
+/** While a round runs, the Map is read again at most this often (R2.3). */
+const MAP_EVERY_MS = 20_000;
+const MAP_AFTER_MS = 6_000;
+
 export function Brain() {
   const { slug } = useParams({ from: "/brains/$slug" });
   const asked = useAsked(brainQuery(slug));
@@ -99,6 +103,21 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   const item = job?.state === "person" && halt === "person" ? job.wait?.item_id : null;
   const answer = item ? `/brains/${brain.slug}/today?is=${item}` : null;
   const live = { ...polled, halt, answer };
+
+  // While a round runs, ask for the Map again at most once in MAP_EVERY_MS when its facts came: new topics take
+  // their place, and the pops that landed are drawn by the Map itself (Pops drops its copies).
+  const roundFacts = polled.events.filter((e) => !e.standing && e.kind === "fact").length;
+  const mapAsked = useRef({ facts: 0, at: 0 });
+  useEffect(() => {
+    if (roundFacts <= mapAsked.current.facts) return;
+    // Not before the newest pops had their 4 s of yellow on the layer.
+    const wait = Math.max(MAP_AFTER_MS, mapAsked.current.at + MAP_EVERY_MS - Date.now());
+    const t = setTimeout(() => {
+      mapAsked.current = { facts: roundFacts, at: Date.now() };
+      void queries.invalidateQueries({ queryKey: ["brains", brain.slug] });
+    }, wait);
+    return () => clearTimeout(t);
+  }, [roundFacts, queries, brain.slug]);
 
   // New bilgi has landed: ask for the Map again, and let it answer once (no loop).
   const seen = useRef(upload.claims);

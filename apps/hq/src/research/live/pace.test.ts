@@ -16,7 +16,12 @@ import {
 
 type Ev = PaceEvent & { at: number };
 
-const HOSTS = ["orneklojistik.com.tr", "ornek-haber.com.tr", "ornek-ekonomi.com", "ornek-sicil.gov.tr"];
+const HOSTS = [
+  "orneklojistik.com.tr",
+  "ornek-haber.com.tr",
+  "ornek-ekonomi.com",
+  "ornek-sicil.gov.tr",
+];
 
 /** A recorded round: 2 topics a minute, a fact every 1.5 s, a link now and then, verdicts, and a burst at 3 min. */
 export function recordedRound(): Ev[] {
@@ -31,10 +36,21 @@ export function recordedRound(): Ev[] {
       add({ at: t, kind: "topic", host: null, topic_id: id });
     }
     const topic = topics[(t / 1_500) % topics.length] as string;
-    add({ at: t, kind: "fact", host: HOSTS[(t / 1_500) % HOSTS.length] as string, topic_id: topic });
+    add({
+      at: t,
+      kind: "fact",
+      host: HOSTS[(t / 1_500) % HOSTS.length] as string,
+      topic_id: topic,
+    });
     if (t % 12_000 === 0 && topics.length > 1)
       add({ at: t, kind: "link", host: null, topic_id: topics[0] as string });
-    if (t % 9_000 === 0) add({ at: t + 400, kind: t % 27_000 === 0 ? "thrown" : "passed", host: null, topic_id: topic });
+    if (t % 9_000 === 0)
+      add({
+        at: t + 400,
+        kind: t % 27_000 === 0 ? "thrown" : "passed",
+        host: null,
+        topic_id: topic,
+      });
   }
   // The burst: 90 facts in one answer, two sites and two topics.
   for (let i = 0; i < 90; i++)
@@ -60,7 +76,8 @@ function replay(round: Ev[], frameMs = 16) {
   for (let now = 0; now <= end; now += frameMs) {
     const due: Ev[] = [];
     // The feed is asked every 2 s: what was written since comes in one answer.
-    if (now % 2_000 < frameMs) while (next < round.length && (round[next] as Ev).at <= now) due.push(round[next++] as Ev);
+    if (now % 2_000 < frameMs)
+      while (next < round.length && (round[next] as Ev).at <= now) due.push(round[next++] as Ev);
     if (due.length) pace.push(due);
     for (const l of landing.filter((x) => x.at <= now)) {
       pace.land(l.id);
@@ -83,7 +100,9 @@ describe("the pace of the pops", () => {
     for (let i = 4; i < births.length; i++)
       expect((births[i] as number) - (births[i - 4] as number)).toBeGreaterThanOrEqual(1_000);
     for (let i = 1; i < births.length; i++)
-      expect((births[i] as number) - (births[i - 1] as number)).toBeGreaterThanOrEqual(BIRTH_GAP_MS);
+      expect((births[i] as number) - (births[i - 1] as number)).toBeGreaterThanOrEqual(
+        BIRTH_GAP_MS,
+      );
     expect(mostInFlight).toBeLessThanOrEqual(MOST_IN_FLIGHT);
   });
 
@@ -94,7 +113,9 @@ describe("the pace of the pops", () => {
     expect(released.filter((e) => e.kind === "link")).toHaveLength(
       round.filter((e) => e.kind === "link").length,
     );
-    expect(released.map((e) => e.seq)).toEqual(round.filter((e) => e.kind !== "fact").map((e) => e.seq));
+    expect(released.map((e) => e.seq)).toEqual(
+      round.filter((e) => e.kind !== "fact").map((e) => e.seq),
+    );
     expect(pace.waiting).toBe(0);
   });
 

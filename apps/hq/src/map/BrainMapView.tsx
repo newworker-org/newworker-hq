@@ -105,6 +105,12 @@ function mapFactsQuery(slug: string, id: string, wanted: readonly string[]) {
 }
 
 /** Who a dot is, for the tip and the card. */
+/** A --nw-* colour token's value, as the drawing reads it. */
+function cssToken(name: string): string {
+  if (typeof document === "undefined") return "";
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
 export function dotName(map: MapReply, placed: Placed, dot: number): { name: string; sub: string } {
   if (dot === 0) return { name: map.brain.name, sub: "" };
   const hole = placed.dots.hole[dot] ?? -1;
@@ -333,6 +339,27 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
     handle.setPadLeft((liveOn || !shut) && !narrow() ? width + 16 : 0);
   }, [handle, shut, liveOn]);
 
+  // Where a pop lands (R2.3): its topic's hub as drawn this frame, in its area's colour. A topic not on the Map (new
+  // since the Map was read, or folded into an area's rest) lands on its area's first hub, else on the centre.
+  const popTarget = useMemo(() => {
+    const byTopic = new Map(placed.things.map((t) => [t.id, t]));
+    const areaAt = new Map(placed.areas.map((a, i) => [a.code, i]));
+    const firstHub = new Map<number, number>();
+    for (const t of placed.things) if (!firstHub.has(t.area)) firstHub.set(t.area, t.dot);
+    const colours = [1, 2, 3, 4, 5, 6].map((i) => cssToken(`--nw-data-${i}`));
+    const rest = cssToken("--nw-grey-5");
+    return (topicId: string | null, area: string | null) => {
+      if (!handle) return null;
+      const thing = topicId ? byTopic.get(topicId) : undefined;
+      const a = thing ? thing.area : area ? (areaAt.get(area) ?? -1) : -1;
+      const dot = thing ? thing.dot : (firstHub.get(a) ?? 0);
+      const p = handle.pointOf(dot);
+      if (!p) return null;
+      const c = placed.areas[a]?.colour ?? 7;
+      return { ...p, colour: c >= 1 && c <= 6 ? (colours[c - 1] as string) : rest };
+    };
+  }, [handle, placed]);
+
   // A site pressed in "Okunan siteler" lights its topics. Lit again as its facts come and when the Map loads
   // again (this effect runs after the load above); let go when the live screen leaves, so the Map never stays dim.
   const [litHost, setLitHost] = useState<string | null>(null);
@@ -469,7 +496,13 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
       )}
 
       {liveOn && live ? (
-        <LiveRound state={live} left={groups} lit={litHost} onLight={setLitHost} />
+        <LiveRound
+          state={live}
+          left={groups}
+          lit={litHost}
+          onLight={setLitHost}
+          target={popTarget}
+        />
       ) : (
         <>
           {/* The groups panel: its own piece, areas with dropdowns. */}

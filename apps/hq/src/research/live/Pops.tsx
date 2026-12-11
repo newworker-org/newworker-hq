@@ -10,7 +10,10 @@ import { flightMs, glideMs, lineMs, Pace } from "./pace.js";
 import type { LiveEvent } from "./useLiveRound.js";
 
 /** Where a topic stands on the Map now, and its area's colour token; null while it is behind the eye. */
-export type Target = (topicId: string | null, area: string | null) => { x: number; y: number; colour: string } | null;
+export type Target = (
+  topicId: string | null,
+  area: string | null,
+) => { x: number; y: number; colour: string } | null;
 
 const BIRTH = 220;
 const HOLD = 120;
@@ -38,7 +41,7 @@ type Ring = { topic: string | null; area: string | null; at: number; ms: number;
 type Line = { a: string | null; b: string | null; area: string | null; at: number };
 
 function token(name: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#000";
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
 /** A deterministic small offset, so the facts of one topic stand around its point and not on one pixel. */
@@ -121,7 +124,8 @@ export function Pops({
     };
 
     const apply = (e: LiveEvent, now: number) => {
-      if (e.kind === "link") lines.current.push({ a: e.topic_id, b: e.to_topic_id, area: e.area, at: now });
+      if (e.kind === "link")
+        lines.current.push({ a: e.topic_id, b: e.to_topic_id, area: e.area, at: now });
       if (e.kind === "passed" || e.kind === "thrown") {
         const f = flats.current.find((x) => e.claim_id && x.claims.includes(e.claim_id));
         if (f && e.kind === "passed") f.passedAt = now;
@@ -172,7 +176,9 @@ export function Pops({
       ctx.globalAlpha = 1;
 
       // Landed facts.
-      flats.current = flats.current.filter((f) => f.thrownAt === null || now - f.thrownAt < THROW_MS);
+      flats.current = flats.current.filter(
+        (f) => f.thrownAt === null || now - f.thrownAt < THROW_MS,
+      );
       for (const f of flats.current) {
         const p = at(f.topic, f.area);
         if (!p) continue;
@@ -196,7 +202,7 @@ export function Pops({
       }
       ctx.globalAlpha = 1;
 
-      // Rings: a new topic's ring draws itself; a landing pulses its topic once.
+      // Circles: a new topic's circle draws itself; a landing pulses its topic once.
       rings.current = rings.current.filter((r) => now - r.at < r.ms);
       for (const r of rings.current) {
         const p = at(r.topic, r.area);
@@ -239,8 +245,8 @@ export function Pops({
         } else if (age >= BIRTH + HOLD) {
           const t = EASE(Math.min(1, (age - BIRTH - HOLD) / glide));
           // A shallow arc: bent to one side by 12% of the distance.
-          const mx = (fl.from.x + to.x) / 2 + ((to.y - fl.from.y) * 0.12);
-          const my = (fl.from.y + to.y) / 2 - ((to.x - fl.from.x) * 0.12);
+          const mx = (fl.from.x + to.x) / 2 + (to.y - fl.from.y) * 0.12;
+          const my = (fl.from.y + to.y) / 2 - (to.x - fl.from.x) * 0.12;
           x = (1 - t) ** 2 * fl.from.x + 2 * (1 - t) * t * mx + t * t * to.x;
           y = (1 - t) ** 2 * fl.from.y + 2 * (1 - t) * t * my + t * t * to.y;
         }
@@ -273,6 +279,16 @@ export function Pops({
       frame.current = 0;
     };
   }, []);
+
+  // The Map read again (its dots changed): it now draws what had landed, so the flat copies go; flights keep going.
+  const firstTarget = useRef(target);
+  useEffect(() => {
+    if (firstTarget.current === target) return;
+    firstTarget.current = target;
+    flats.current = [];
+    lines.current = [];
+    perTopic.current.clear();
+  }, [target]);
 
   // New events: what stood before the page opened is left alone; the rest goes to the pace in the order written.
   useEffect(() => {

@@ -67,7 +67,9 @@ export class Pace<E extends PaceEvent> {
 
   /** The other events whose earlier facts have all landed, in the order written. */
   release(): E[] {
-    const open = [...this.line.flat(), ...[...this.flying.values()].flat()].map((e) => BigInt(e.seq));
+    const open = [...this.line.flat(), ...[...this.flying.values()].flat()].map((e) =>
+      BigInt(e.seq),
+    );
     const first = open.length === 0 ? null : open.reduce((a, b) => (a < b ? a : b));
     const out: E[] = [];
     while (this.others.length > 0) {

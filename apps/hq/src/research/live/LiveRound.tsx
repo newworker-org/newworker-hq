@@ -5,9 +5,14 @@
 
 import { type Ref, useEffect, useState } from "react";
 import { Foot, Middle } from "./Foot.js";
+import { Pops, type Target } from "./Pops.js";
 import { Sites } from "./Sites.js";
 import { TopLine } from "./TopLine.js";
 import { type LiveState, useLiveRound } from "./useLiveRound.js";
+import { words } from "./words.js";
+
+/** How long the top line says what Denetle threw out. */
+export const THROWN_MS = 4_000;
 
 /** The topics a site's facts are about, from the round's events (ids only). */
 export function topicsOf(events: LiveState["events"], host: string): string[] {
@@ -33,6 +38,7 @@ export function LiveRound({
   left,
   lit,
   onLight,
+  target,
 }: {
   state: LiveState;
   /** The left column's box: the Map keeps this much room free on its left. */
@@ -41,13 +47,29 @@ export function LiveRound({
   lit: string | null;
   /** A site pressed, or null to let go. */
   onLight: (host: string | null) => void;
+  /** Where a topic stands on the Map now (the Map's view reads it from the drawing); none draws no pops. */
+  target?: Target;
 }) {
   const now = useMinute();
+  // "Denetçi N bilgiyi attı" stands in the top line for 4 s after Denetle throws facts out.
+  const [thrown, setThrown] = useState<{ n: number; at: number } | null>(null);
+  useEffect(() => {
+    if (!thrown) return;
+    const t = setTimeout(() => setThrown(null), THROWN_MS);
+    return () => clearTimeout(t);
+  }, [thrown]);
   const reply = state.reply;
   if (!reply) return null;
   const { round, sites } = reply;
   return (
     <>
+      {target && (
+        <Pops
+          events={state.events}
+          target={target}
+          onThrown={(n) => setThrown((was) => ({ n: (was?.n ?? 0) + n, at: Date.now() }))}
+        />
+      )}
       <div className="pointer-events-none absolute top-4 right-gutter bottom-[100px] left-gutter z-10 flex items-start gap-2">
         <div
           ref={left}
@@ -57,7 +79,12 @@ export function LiveRound({
           {sites.length > 0 && <Sites sites={sites} lit={lit} onLight={onLight} />}
         </div>
         <div className="pointer-events-auto min-w-0">
-          <TopLine round={round} note={null} halt={state.halt} answer={state.answer ?? null} />
+          <TopLine
+            round={round}
+            note={thrown ? words.thrown(thrown.n) : null}
+            halt={state.halt}
+            answer={state.answer ?? null}
+          />
         </div>
       </div>
       <div className="pointer-events-none absolute inset-x-0 top-1/2 z-10 flex -translate-y-1/2 justify-center [&>*]:pointer-events-auto">
