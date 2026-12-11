@@ -1,5 +1,5 @@
 // Bugün at the HQ (/today): what waits for the person, across every Brain, as cards, oldest first. At
-// most four of each reason (onay, soru, sınır), then "N daha", which opens the whole list (Bekleyen) on the same address with ?hepsi=1.
+// most four of each reason (çelişki, onay, soru, sınır), then "N daha", which opens the whole list (Bekleyen) on the same address with ?hepsi=1.
 // A card is decided in place with the one fixed form, held with "Geri al" first (waiting/hold.ts). A
 // clash opens in the middle (sheets/ClashWindow.tsx), where it is decided; a clash group opens in the
 // whole list, where it is decided once. A press on a card's sentence opens what the item points at.
@@ -136,10 +136,11 @@ export function LineCard({
         </div>
       ) : null}
       {line.kind === "clash" && !clash && !holding && (
-        // A clash with no fact to compare here is never decided blind: it opens in the whole list.
-        <div>
+        // No fact to compare is said plainly; the line opens in the whole list, never as blind buttons here.
+        <div className="grid justify-items-start gap-2">
+          <p className="text-grey-6">Karşılaştırılacak bilgi yok.</p>
           <Link to="/today" search={{ hepsi: 1, is: line.id }} className={button(true)}>
-            Karşılaştır
+            Listede aç
           </Link>
         </div>
       )}

@@ -298,16 +298,23 @@ describe("Bugün at the HQ", () => {
     ).toEqual([guid(1005)]);
   });
 
-  it("a clash with no fact to compare is never decided blind: Karşılaştır opens it in the whole list", async () => {
-    open("/today", queue([line(5, { kind: "clash", points_at: null })]));
-    await waitFor(() => expect(cards().length).toBe(1));
-    const card = within(cards()[0] as HTMLElement);
-    expect(card.getByRole("link", { name: "Karşılaştır" }).getAttribute("href")).toBe(
-      `/today?hepsi=1&is=${guid(1005)}`,
-    );
-    expect(card.queryByRole("button", { name: "Eskisi kalsın" })).toBeNull();
-    expect(card.queryByRole("button", { name: "Yenisi geçsin" })).toBeNull();
-  });
+  it.each([
+    ["no fact", { points_at: null }],
+    ["no Brain", { brain: null, points_at: { type: "claim", id: guid(5005) } }],
+  ])(
+    "a clash with %s to compare is never decided blind here: it says so and opens in the list",
+    async (_, rest) => {
+      open("/today", queue([line(5, { kind: "clash", ...rest })]));
+      await waitFor(() => expect(cards().length).toBe(1));
+      const card = within(cards()[0] as HTMLElement);
+      expect(card.getByText("Karşılaştırılacak bilgi yok.")).toBeTruthy();
+      expect(card.getByRole("link", { name: "Listede aç" }).getAttribute("href")).toBe(
+        `/today?hepsi=1&is=${guid(1005)}`,
+      );
+      expect(card.queryByRole("button", { name: "Eskisi kalsın" })).toBeNull();
+      expect(card.queryByRole("button", { name: "Karşılaştır" })).toBeNull();
+    },
+  );
 
   it("groups what waits by reason: Onay, Soru, Sınır, each oldest first", async () => {
     open("/today", queue([line(1), question(2), spend(3), line(4)]));
