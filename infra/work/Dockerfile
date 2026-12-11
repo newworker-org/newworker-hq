@@ -4,8 +4,9 @@
 #   docker build -f infra/work/Dockerfile -t hq-work .        from the repository's root
 #
 # What is in it: Node, the loop bundled into one file (infra/work/bundle.mjs), config/ and the
-# worker cards, and the system's CA file (for sslmode=verify-full to the database). Nothing else:
-# no pnpm, npm, yarn or corepack, no node_modules, no source. No setting and no secret:
+# worker cards, the system's CA file (for sslmode=verify-full to the database), and Chromium with
+# the playwright-core package that drives it (the reports' PDFs, P.3). Nothing else:
+# no pnpm, npm, yarn or corepack, no node_modules but playwright-core, no source. No setting and no secret:
 # Cloudflare hands them to the container when it starts. Build arguments are never used.
 #
 # Who runs what:
@@ -32,18 +33,24 @@ RUN corepack enable \
 COPY packages/contracts/src packages/contracts/src
 COPY services/access/src services/access/src
 COPY infra/work/bundle.mjs infra/work/
-RUN node infra/work/bundle.mjs /build/out/work-run.mjs
+RUN node infra/work/bundle.mjs /build/out/work-run.mjs \
+ && cp -rL services/access/node_modules/playwright-core /build/out/playwright-core
 
 FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 # The CA file the database address names (sslrootcert=/etc/ssl/certs/ca-certificates.crt).
 # Then the package installers go: the loop never installs anything.
+# Chromium prints the reports' PDFs (P.3, src/work/print.ts), through the one launcher in src/deck/measure.ts.
 RUN apt-get update \
- && apt-get install --yes --no-install-recommends ca-certificates \
+ && apt-get install --yes --no-install-recommends ca-certificates chromium \
  && rm -rf /var/lib/apt/lists/* \
  && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
     /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-* \
     /usr/local/bin/docker-entrypoint.sh
 COPY --from=build --chmod=a+rX,go-w /build/out/work-run.mjs /app/services/access/dist/cli/work-run.mjs
+COPY --from=build --chmod=a+rX,go-w /build/out/playwright-core /app/node_modules/playwright-core
+# The system's Chromium, not Playwright's download. Its sandbox needs powers the container's user does not have, so
+# it runs without one (measure.ts); it only ever opens a page we wrote, with no script, from text kept escaped.
+ENV HQ_CHROMIUM=/usr/bin/chromium
 COPY --chmod=a+rX,go-w config /app/config
 COPY --chmod=a+rX,go-w workers /app/workers
 USER node

@@ -235,7 +235,7 @@ export async function reportById(
  */
 export const REPORT_LIST_SQL = `select r.id::text,
               case when $3::boolean then (row_number() over (order by r.number))::int else r.number end as number,
-              r.kind, r.written_at, r.frozen,
+              r.kind, r.written_at, r.frozen, r.printed_at is not null as printed,
               case when $3::boolean and exists (
                      select from claim c
                       where c.brain_id = r.brain_id
@@ -270,6 +270,8 @@ export async function reportList(
   brainId: string,
   view: AskerView,
   theirs: boolean,
+  /** The Brain's slug, for each report's PDF address. */
+  slug: string,
 ): Promise<{ reports: ReportListLine[]; made: "research" | "files" }> {
   const research = await tx.query<{ yes: boolean }>(
     "select exists (select from task where brain_id = $1 and kind = 'research') as yes",
@@ -282,6 +284,7 @@ export async function reportList(
       kind: ReportKind;
       written_at: unknown;
       frozen: boolean;
+      printed: boolean;
       lead: string | null;
     }>(REPORT_LIST_SQL, [brainId, view.level, theirs, REPORT_LIST_MAX]),
   );
@@ -292,7 +295,9 @@ export async function reportList(
     written_at: moment(r.written_at),
     title: titleOf(r.lead),
     frozen: r.frozen,
-    pdf: null,
+    // P.3 (0065): the file's address once the loop kept it; until then a frozen report is "PDF hazırlanıyor".
+    pdf: r.printed ? `/brains/${slug}/reports/${r.id}/pdf` : null,
+    printing: r.frozen && !r.printed,
   }));
   return { reports, made: research[0]?.yes ? "research" : "files" };
 }
@@ -1058,4 +1063,15 @@ export async function monthRoom(tx: Tx, month: MonthWindow, lockWaitMs: number):
     [room.month, budgetUsd, room.monthCapUsd],
   );
   return fits[0]?.fits === true;
+}
+
+/** P.3 (0065): the loop kept this frozen whole-Brain report's files. Once; a second call changes nothing. */
+export async function markPrinted(tx: Tx, brainId: string, id: string): Promise<void> {
+  await inBrain(tx, brainId, () =>
+    tx.query(
+      `update report set printed_at = now()
+        where brain_id = $1 and id = $2::uuid and scope = 'brain' and frozen and printed_at is null`,
+      [brainId, id],
+    ),
+  );
 }
