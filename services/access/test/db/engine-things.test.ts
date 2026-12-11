@@ -109,19 +109,39 @@ describe("pnpm engine:things (T8-5)", () => {
       true,
     );
     expect(rows).toMatchObject([{ state: "merged", decided_by: person, a_id: keep, b_id: two }]);
-    // Again: merged before, nothing changes.
-    expect((await run([b.slug, "--apply", file, "--by", email])).text).toContain(
-      "Merged 0 of 1. Merged before: 1.",
-    );
+    // Again: the pair is no longer on the list (merged), so nothing is done.
+    const again = await run([b.slug, "--apply", file, "--by", email]);
+    expect(again.status).toBe(1);
+    expect(again.text).toContain("not on the merge list as it stands now");
 
     // "Geri al": exact.
     expect(await data.undoMerge(b.id, rows[0]?.id ?? "", person)).toBe(true);
     expect(await mergedInto(two)).toBeNull();
-    // A refused pair is never merged by the list.
+    // A refused pair is never merged by the list, nor is a pair added by hand (a different legal form).
     expect((await run([b.slug, "--apply", file, "--by", email])).text).toContain(
-      "Refused by a person before: 1.",
+      "Nothing was merged.",
     );
     expect(await mergedInto(two)).toBeNull();
+    const [as, ltd] = (
+      await asOwner<{ id: string }>(
+        "select id::text from thing where brain_id = $1 and name like 'Örnek Gıda%' order by name",
+        [b.id],
+        true,
+      )
+    ).map((r) => r.id);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        brain: b.slug,
+        groups: [
+          { keep: { id: as, name: "x", kind: "org" }, into: [{ id: ltd, name: "y", kind: "org" }] },
+        ],
+      }),
+    );
+    expect((await run([b.slug, "--apply", file, "--by", email])).text).toContain(
+      "Nothing was merged.",
+    );
+    expect(await mergedInto(ltd ?? "")).toBeNull();
   });
 
   it('a pair that waited as an "Aynı mı?" card is merged on its own row, and its card is done', async () => {
@@ -172,5 +192,8 @@ describe("pnpm engine:things (T8-5)", () => {
       "No person with the e-mail",
     );
     expect((await run([b.slug, "--apply", file])).status).toBe(2);
+    expect((await run([b.slug, "--aply", file])).status).toBe(2);
+    expect((await run([b.slug, "--apply", "--by", email])).status).toBe(2);
+    expect((await run([b.id])).text).toContain("No Brain with the slug");
   });
 });

@@ -42,10 +42,15 @@ export async function engineThings(
     const at = args.indexOf(name);
     return at < 0 ? undefined : (args[at + 1] ?? "");
   };
+  const known = new Set(["--list", "--apply", "--by"]);
+  const odd = args
+    .slice(1)
+    .filter((a, i, all) => (a.startsWith("--") ? !known.has(a) : !known.has(all[i - 1] ?? "")));
   const list = flag("--list");
   const apply = flag("--apply");
   const by = flag("--by");
-  if (!which || which.startsWith("--") || list === "" || apply === "" || by === "") {
+  const bad = (v: string | undefined) => v === "" || v?.startsWith("--");
+  if (!which || which.startsWith("--") || odd.length > 0 || bad(list) || bad(apply) || bad(by)) {
     say("Use: pnpm engine:things <brain> [--list <file>] [--apply <file> --by <e-mail>]");
     return 2;
   }
@@ -62,9 +67,10 @@ export async function engineThings(
   try {
     const data = createData(pool);
     await data.checkLogin();
-    const brain = await data.brainIdOf(which);
+    // By slug only: the subgroup line and the list file name a Brain by its slug.
+    const brain = ID.test(which) ? null : await data.brainIdOf(which);
     if (!brain) {
-      say(`No Brain called "${which}".`);
+      say(`No Brain with the slug "${which}".`);
       return 1;
     }
 
@@ -88,6 +94,20 @@ export async function engineThings(
       const pairs = parsed.data.groups.flatMap((g) =>
         g.into.map((t) => ({ keep: g.keep.id, into: t.id })),
       );
+      // A person may leave pairs out, never add one: every pair must be on the list this command makes now (same name,
+      // a person only with a person, never A.Ş. with Ltd., never a refused pair).
+      const allowed = new Set(
+        mergeList(await data.readForCount(brain)).flatMap((g) =>
+          g.into.map((t) => `${g.keep.id}|${t.id}`),
+        ),
+      );
+      const odd = pairs.filter((p) => !allowed.has(`${p.keep}|${p.into}`));
+      if (odd.length > 0) {
+        say(
+          `${odd.length} pair(s) in ${apply} are not on the merge list as it stands now (added by hand, or merged or refused since). Nothing was merged. Make the list again with --list.`,
+        );
+        return 1;
+      }
       const done = await data.mergeByList(brain, pairs, person.id);
       const n = (o: string) => done.filter((d) => d.outcome === o).length;
       say(

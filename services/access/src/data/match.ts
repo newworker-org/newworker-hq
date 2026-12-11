@@ -356,7 +356,8 @@ export async function readForCount(tx: Tx, brainId: string): Promise<CountInput>
        )
        select t.id::text, t.name, t.kind, coalesce(g.n, 0) as signs,
               (t.made_by is not null or coalesce(g.keyed, false)) as anchored,
-              (extract(epoch from t.created_at) * 1000)::bigint::text as created_ms
+              -- the order decideMatch keeps (created_at, id), as a rank: the older stays
+              (row_number() over (order by t.created_at, t.id))::text as created_ms
          from thing t left join signs g on g.id = t.id
         where t.brain_id = $1 and t.merged_into is null
         order by t.created_at, t.id`,
