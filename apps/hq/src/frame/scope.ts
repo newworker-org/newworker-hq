@@ -78,6 +78,9 @@ export function activeTab(tabs: readonly Tab[], path: string): number {
   const clean = path.length > 1 ? path.replace(/\/+$/, "") : path;
   const at = tabs.findIndex((t) => t.to === clean);
   if (at >= 0) return at;
+  // A team's page belongs to the tab Ekipler.
+  const teams = tabs.findIndex((t) => t.name === "Ekipler");
+  if (teams >= 0 && /^\/brains\/[^/]+\/teams\/[^/]+$/.test(clean)) return teams;
   // A group's or a thing's report belongs to the tab Raporlar.
   const reports = tabs.findIndex((t) => t.name === "Raporlar");
   if (reports >= 0 && /\/reports(\/|$)/.test(clean)) return reports;

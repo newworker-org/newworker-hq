@@ -203,6 +203,7 @@ export async function startRound(
         depth,
         note_record_id: noteId,
         make_deck: input.body.make_deck ?? false,
+        ...(input.body.only ? { only: input.body.only } : {}),
       }),
       cap,
     ],

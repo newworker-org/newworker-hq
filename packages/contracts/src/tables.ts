@@ -21,6 +21,7 @@ import {
   BRAIN_LIVES,
   BRAIN_STATES,
   BRAIN_TYPE_STATES,
+  BRAIN_UNITS,
   CHANGE_LINE_ACTIONS,
   CHANGE_LINE_STATES,
   CHANGE_SET_KINDS,
@@ -55,12 +56,14 @@ import {
   FLAG_REASONS,
   GOLD_CASE_STATES,
   HOUSE_PARTS,
+  IDENTITY_STATES,
   JOB_RESULT_KINDS,
   MARK_KINDS,
   MEASURE_DECISIONS,
   MEASURE_KINDS,
   MEASURE_STARTS,
   MEASURE_VERDICTS,
+  MEMBER_ROLES,
   MODEL_BATCH_STATES,
   OUTPUT_STATES,
   PERSON_ROLES,
@@ -89,6 +92,9 @@ import {
   TASK_STOP_REASONS,
   TASK_TRIGGERS,
   TASK_WAIT_REASONS,
+  TEAM_FIRST_WORKER,
+  TEAM_KEY,
+  TEAM_PAUSE_REASON_MAX,
   THING_KINDS,
   THING_MATCH_BASES,
   THING_MATCH_STATES,
@@ -147,6 +153,13 @@ export const session = z.object({
 });
 
 // ---------- Brains ----------
+/** 0053 (A1.3): one entry of brain.team_pauses, as src/data/team-pause.ts writes it, under a TEAM_KEY. */
+export const brainTeamPause = z.object({
+  first: z.string().regex(TEAM_FIRST_WORKER),
+  reason: z.string().min(1).max(TEAM_PAUSE_REASON_MAX),
+  by: uuid,
+  at: z.string(),
+});
 export const brain = z.object({
   id: uuid,
   kind: z.enum(BRAIN_KINDS),
@@ -173,6 +186,20 @@ export const brain = z.object({
   copy_ends_on: dateOnly.nullable(),
   // 0049: how many days a step of this Brain waits for a person before it turns "Durdu" (wait_expired).
   person_wait_days: int.min(PERSON_WAIT_DAYS_MIN).max(PERSON_WAIT_DAYS_MAX),
+  // 0051 (task R3.1): the identity a person confirmed at "Bu mu?": the domain, the legal name with where it was read and
+  // the outside host that confirms it, the unit, and "this company since". Written once, with the Brain.
+  domain: text.nullable(),
+  identity_state: z.enum(IDENTITY_STATES),
+  identity_at: timestamp.nullable(),
+  identity_by: uuid.nullable(),
+  legal_name: text.nullable(),
+  legal_read_at: text.nullable(),
+  legal_outside: text.nullable(),
+  unit: z.enum(BRAIN_UNITS).nullable(),
+  since: dateOnly.nullable(),
+  // 0053 (A1.3): the teams paused in this Brain ("Duraklat"), by team key; a team that runs has no key. The
+  // database checks only that it is an object; each entry has the shape of brainTeamPause below.
+  team_pauses: jsonObject,
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */
@@ -284,6 +311,11 @@ export const record = z.object({
   // them and a share link does not read them.
   removed_at: timestamp.nullable(),
   removed_by: uuid.nullable(),
+  // 0054. A web page read from the web is keyed by its address in compared form: one record per address in a Brain, set
+  // when written, never changed. same_text_as: the first page of this Brain whose text this page repeats (one origin), set
+  // once by code. The record service has no grant on either and a share link does not read them.
+  address: text.nullable(),
+  same_text_as: uuid.nullable(),
 });
 
 /** One span of personal data in a passage's `body`: the kind and the offsets (start included, end not). */
@@ -1161,6 +1193,21 @@ export const dangerAct = z.object({
   keep_until: dateOnly,
 });
 
+/**
+ * 0052: who belongs to which customer Brain, as Sahip (owner) or Üye (member). One open row per person. Removed, never
+ * deleted. A customer's session names its Brain from here, never from the address.
+ */
+export const member = z.object({
+  id: uuid,
+  brain_id: uuid,
+  person_id: uuid,
+  role: z.enum(MEMBER_ROLES),
+  added_by: uuid.nullable(),
+  added_at: timestamp,
+  removed_at: timestamp.nullable(),
+  removed_by: uuid.nullable(),
+});
+
 /** 0041: the cost and time of a step an erase took away. No Brain, no task, no content: its month keeps the money. */
 export const spendKept = z.object({
   id: bigint,
@@ -1700,6 +1747,7 @@ export const tables = {
   package_lift: packageLift,
   danger_request: dangerRequest,
   danger_act: dangerAct,
+  member,
   spend_kept: spendKept,
   exam_mark: examMark,
   brain_section: brainSection,
@@ -1716,6 +1764,7 @@ export type Section = z.infer<typeof section>;
 export type BrainSection = z.infer<typeof brainSection>;
 export type DangerRequest = z.infer<typeof dangerRequest>;
 export type DangerAct = z.infer<typeof dangerAct>;
+export type Member = z.infer<typeof member>;
 export type Question = z.infer<typeof question>;
 export type SectionSummary = z.infer<typeof sectionSummary>;
 /** A source. Named SourceRecord because Record is a TypeScript built-in. */

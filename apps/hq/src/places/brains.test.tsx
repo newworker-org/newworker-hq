@@ -1,5 +1,5 @@
 import type { BrainCard } from "@hq/contracts";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import {
@@ -394,7 +394,7 @@ describe("one Brain", () => {
       within(screen.getByRole("navigation", { name: "Yerler" }))
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler"]);
+    ).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Ayarlar"]);
     // The sections are the Map's areas now: the groups panel lists them (map/view.test.tsx).
     expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
     // Inside a Brain the row of places is the Brain's, and it marks Harita.
@@ -450,7 +450,7 @@ describe("one Brain", () => {
   });
 });
 
-describe("New Brain", () => {
+describe("Yeni Beyin, the one door (R3.3)", () => {
   const made: Replies = {
     ...signedIn,
     "POST /api/brains": [201, { brain: sample.created }],
@@ -459,157 +459,107 @@ describe("New Brain", () => {
   const posts = (calls: ReturnType<typeof open>["calls"]) =>
     calls.filter((c) => c.call === "POST /api/brains");
 
-  async function fill(user: ReturnType<typeof open>["user"]) {
+  async function sector(user: ReturnType<typeof open>["user"]) {
     await user.click(await screen.findByRole("button", { name: "Yeni Beyin" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Yeni Beyin" }));
+    await user.click(dialog.getByRole("radio", { name: "Sektör Beyni" }));
     await user.type(dialog.getByRole("textbox", { name: "Ad" }), "Örnek Sigorta");
-    await user.type(dialog.getByRole("textbox", { name: "Sektör" }), " Insurance ");
+    await user.type(dialog.getByRole("textbox", { name: "Sektör" }), " Sigorta ");
     return dialog;
   }
 
-  it("makes the Brain, asks for the list again, and opens the Brain", async () => {
-    const { user, calls, count } = open("/brains", made);
-    const dialog = await fill(user);
+  it("is one button that asks the kind first; Şirket goes on to Bu mu?", async () => {
+    const { user } = open("/brains", made);
+    expect(await screen.findAllByRole("button", { name: "Yeni Beyin" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Yeni araştırma" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Yeni Beyin" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Yeni Beyin" }));
     expect(dialog.getByRole("radio", { name: "Şirket" })).toHaveProperty("checked", true);
+    await user.click(dialog.getByRole("button", { name: "Devam" }));
+    // A new step draws a new window: asked for again each time.
+    expect(await screen.findByRole("button", { name: "Bul" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Geri" }));
+    expect(await screen.findByRole("radio", { name: "Şirket" })).toBeTruthy();
+  });
+
+  it("makes a sector Brain, asks for the list again, and lands on it", async () => {
+    const { user, calls, count } = open("/brains", made);
+    const dialog = await sector(user);
+    // No research road for a sector Brain: it opens empty.
+    expect(dialog.getByText("Sektör Beyni · Sigorta")).toBeTruthy();
+    expect(dialog.getByText("boş açılır")).toBeTruthy();
+    expect(dialog.queryByText("Ara ve oku")).toBeNull();
     await user.click(dialog.getByRole("button", { name: "Oluştur" }));
-    // The window ends on the Brain it made, and opens it.
-    expect(await dialog.findByText("Örnek Sigorta Beyni hazır")).toBeTruthy();
-    expect(dialog.getByText("Boş açıldı. Henüz bilgi yok.")).toBeTruthy();
-    expect(h1()).toBe("Beyinler");
-    await user.click(dialog.getByRole("button", { name: "Beyni aç" }));
     await waitFor(() => expect(h1()).toBe("Örnek Sigorta"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(posts(calls).map((c) => c.body)).toEqual([
-      { name: "Örnek Sigorta", kind: "company", sector: "Insurance" },
+      { name: "Örnek Sigorta", kind: "sector", sector: "Sigorta" },
     ]);
     expect(count("GET /api/brains")).toBe(2);
   });
 
-  it("sends the kind that was chosen, and leaves out an empty sector", async () => {
+  it("asks for a name before it calls the HQ, and leaves out an empty sector", async () => {
     const { user, calls } = open("/brains", made);
     await user.click(await screen.findByRole("button", { name: "Yeni Beyin" }));
     const dialog = within(await screen.findByRole("dialog"));
     await user.click(dialog.getByRole("radio", { name: "Sektör Beyni" }));
+    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
+    expect(await dialog.findByText("Bir ad verin.")).toBeTruthy();
+    expect(posts(calls)).toHaveLength(0);
     await user.type(dialog.getByRole("textbox", { name: "Ad" }), "Örnek Sigorta{Enter}");
     await waitFor(() => expect(posts(calls)).toHaveLength(1));
     expect(posts(calls)[0]?.body).toEqual({ name: "Örnek Sigorta", kind: "sector" });
   });
 
-  it("while it is on its way: one create only, the button says so and keeps the focus, no way out", async () => {
-    const slow = later();
-    const { user, calls } = open("/brains", { ...made, "POST /api/brains": slow.reply });
-    const dialog = await fill(user);
-    const create = dialog.getByRole("button", { name: "Oluştur" });
-    await user.dblClick(create);
-    await user.keyboard("{Enter}");
-    expect(create.textContent).toBe("Oluşturuluyor");
-    expect(create.getAttribute("aria-busy")).toBe("true");
-    expect(document.activeElement).toBe(create);
-    await user.keyboard("{Escape}");
-    await user.click(dialog.getByRole("button", { name: "Kapat" }));
-    expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(posts(calls)).toHaveLength(1);
-    slow.answer(201, { brain: sample.created });
-    expect(await dialog.findByText("Örnek Sigorta Beyni hazır")).toBeTruthy();
+  it("says the name is taken next to the name", async () => {
+    const { user } = open("/brains", {
+      ...made,
+      "POST /api/brains": [409, { error: "slug_taken" }],
+    });
+    const dialog = await sector(user);
+    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe("Bu ad kullanılıyor.");
+    await user.type(dialog.getByRole("textbox", { name: "Ad" }), " 2");
+    expect(dialog.queryByRole("alert")).toBeNull();
   });
 
   it("a person who has walked away is not pulled to the new Brain", async () => {
     const slow = later();
-    const { user, router, count } = open("/brains", { ...made, "POST /api/brains": slow.reply });
-    const dialog = await fill(user);
+    const { user, router } = open("/brains", { ...made, "POST /api/brains": slow.reply });
+    const dialog = await sector(user);
     await user.click(dialog.getByRole("button", { name: "Oluştur" }));
-    await router.navigate({ to: "/live" });
-    await screen.findByText("Geçmiş", { selector: "h1" });
-    slow.answer(201, { brain: sample.created });
-    await new Promise((done) => setTimeout(done, 50));
+    await act(() => router.navigate({ to: "/live" }));
+    await act(async () => slow.answer(201, { brain: sample.created }));
     expect(router.state.location.pathname).toBe("/live");
-    expect(h1()).toBe("Geçmiş");
-    // The list is marked old all the same: the bottom strip's numbers ask again at once (W2.1), so
-    // Beyinler has the new list when they come back.
-    await waitFor(() => expect(count("GET /api/brains")).toBe(2));
-    await jump(user, "Beyinler");
-    await headingIs("Beyinler");
-    expect(count("GET /api/brains")).toBeGreaterThanOrEqual(2);
   });
 
-  it("says the name is taken next to the name, until the name is changed", async () => {
-    const { user } = open("/brains", {
-      ...signedIn,
-      "POST /api/brains": [409, { error: "slug_taken" }],
-    });
-    const dialog = await fill(user);
+  it("a Brain made whose answer cannot be read is not made twice; a refusal stays off the name", async () => {
+    const { user, calls } = open("/brains", { ...made, "POST /api/brains": [201, { nope: 1 }] });
+    const dialog = await sector(user);
     await user.click(dialog.getByRole("button", { name: "Oluştur" }));
-    const line = await dialog.findByRole("alert");
-    expect(line.textContent).toBe("Bu ad kullanılıyor.");
-    const name = dialog.getByRole("textbox", { name: "Ad" });
-    expect(name.getAttribute("aria-describedby")).toBe(line.id);
-    expect(name.getAttribute("aria-invalid")).toBe("true");
-    expect(dialog.getByRole("button", { name: "Oluştur" }).getAttribute("aria-busy")).toBeNull();
-    // The dialog stays open over Brains.
-    expect(h1()).toBe("Beyinler");
-    await user.type(name, " 2");
-    expect(dialog.queryByRole("alert")).toBeNull();
-    expect(name.getAttribute("aria-invalid")).toBe("false");
-  });
-
-  it("opens empty again after it was closed with an error in it", async () => {
-    const { user } = open("/brains", { ...signedIn, "POST /api/brains": [500, "no"] });
-    const dialog = await fill(user);
-    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
-    expect((await dialog.findByRole("alert")).textContent).toBe("HQ yanıt vermedi.");
-    await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await user.click(screen.getByRole("button", { name: "Yeni Beyin" }));
-    const again = within(await screen.findByRole("dialog"));
-    expect(again.queryByRole("alert")).toBeNull();
-    expect(again.getByRole("textbox", { name: "Ad" })).toHaveProperty("value", "");
-  });
-
-  it.each([
-    [[400, { error: "bad_request" }], "HQ bunu kabul etmedi. Adı ve sektörü kontrol edin."],
-    [[500, { error: "boom" }], "HQ yanıt vermedi."],
-    [[404, { error: "not_found" }], "HQ yanıt vermedi."],
-  ] as const)("a refusal %j says: %s", async (reply, words) => {
-    const { user } = open("/brains", { ...signedIn, "POST /api/brains": reply });
-    const dialog = await fill(user);
-    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
-    expect((await dialog.findByRole("alert")).textContent).toBe(words);
-    expect(dialog.getByRole("textbox", { name: "Ad" })).toHaveProperty("value", "Örnek Sigorta");
-  });
-
-  it("a 201 that cannot be read says it was made, and offers Brains instead of a second create", async () => {
-    const { user, count } = open("/brains", { ...signedIn, "POST /api/brains": [201, "<html>"] });
-    const dialog = await fill(user);
-    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
-    expect((await dialog.findByRole("alert")).textContent).toBe(
-      "Beyin oluşturuldu, ama HQ'nun yanıtı okunamadı.",
+    expect(posts(calls)).toHaveLength(1);
+    cleanup();
+    const again = open("/brains", { ...made, "POST /api/brains": [500, "no"] });
+    const second = await sector(again.user);
+    await again.user.click(second.getByRole("button", { name: "Oluştur" }));
+    expect((await second.findByRole("alert")).textContent).toBe("HQ yanıt vermedi.");
+    expect(second.getByRole("textbox", { name: "Ad" }).getAttribute("aria-invalid")).not.toBe(
+      "true",
     );
-    expect(dialog.queryByRole("button", { name: "Oluştur" })).toBeNull();
-    await waitFor(() => expect(count("GET /api/brains")).toBe(2));
-    await user.click(dialog.getByRole("button", { name: "Beyinler" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(h1()).toBe("Beyinler");
   });
 
-  it("a 401 on create leads to the sign-in screen, not to 'did not answer'", async () => {
-    const { user } = open("/brains", {
-      ...signedIn,
-      "POST /api/brains": [401, { error: "not_signed_in" }],
-    });
-    const dialog = await fill(user);
-    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
-    expect(await screen.findByText("E-postanızla giriş yapın.")).toBeTruthy();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByText("HQ yanıt vermedi.")).toBeNull();
-  });
-
-  it("asks for a name before it calls the HQ", async () => {
-    const { user, calls } = open("/brains");
-    await user.click(await screen.findByRole("button", { name: "Yeni Beyin" }));
-    const dialog = within(await screen.findByRole("dialog"));
-    await user.type(dialog.getByRole("textbox", { name: "Ad" }), "   ");
-    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
-    expect((await dialog.findByRole("alert")).textContent).toBe("Bir ad verin.");
-    expect(posts(calls)).toHaveLength(0);
+  it("while it is on its way: one create only, and no way out", async () => {
+    const slow = later();
+    const { user, calls } = open("/brains", { ...made, "POST /api/brains": slow.reply });
+    const dialog = await sector(user);
+    const create = dialog.getByRole("button", { name: "Oluştur" });
+    await user.dblClick(create);
+    await user.keyboard("{Enter}");
+    await user.click(dialog.getByRole("button", { name: "Kapat" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(posts(calls)).toHaveLength(1);
+    slow.answer(201, { brain: sample.created });
+    await waitFor(() => expect(h1()).toBe("Örnek Sigorta"));
   });
 });

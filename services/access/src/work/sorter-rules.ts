@@ -86,12 +86,17 @@ export function changeKindOf(d: {
   return "new_fact";
 }
 
-/** The decision for one new fact, from its columns, its brain's rules and what the model said. */
+/**
+ * The decision for one new fact, from its columns, its brain's rules and what the model said. `sameOrigin`: the
+ * records of older facts whose page is one origin with this fact's page (one text under two addresses, task R1.2):
+ * an older fact there that says the same is the same source said twice, never a confirmation.
+ */
 export function decideFact(
   fact: SortFact,
   judged: Judged[],
   config: Pick<SorterConfig, "lowConfidence">,
   areas: AreaSets,
+  sameOrigin: ReadonlySet<string> = new Set(),
 ): Decision {
   const has = new Set<Reason>();
   const others: string[] = [];
@@ -136,7 +141,7 @@ export function decideFact(
     clashesWith: [...new Set(clashesWith)],
     changeKind: changeKindOf({
       reasons,
-      judged,
+      judged: judged.filter((j) => !(j.relation === "same" && sameOrigin.has(j.old.recordId))),
       closesGap: fact.closesGap,
       newThing: fact.newThing,
     }),

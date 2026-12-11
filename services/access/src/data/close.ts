@@ -124,22 +124,33 @@ export function closeSample(
 }
 
 /** The statement of closeSources: $1 the Brain, $2 the sample's record ids. */
-export const CLOSE_SOURCES_SQL = `select id::text, origin, url from record
-      where brain_id = $1 and id = any($2::uuid[])`;
+export const CLOSE_SOURCES_SQL = `select r.id::text, r.origin, r.url,
+       (select x->>'date' from record l
+               cross join lateral jsonb_array_elements(
+                 case when jsonb_typeof(l.meta->'results') = 'array' then l.meta->'results' else '[]'::jsonb end) x
+         where l.brain_id = $1 and l.origin = 'lookup' and r.url is not null
+           and rtrim(x->>'url', '/') = rtrim(r.url, '/') and x->>'date' is not null
+         order by l.fetched_at limit 1) as page_date
+       from record r
+      where r.brain_id = $1 and r.id = any($2::uuid[])`;
 
 /**
  * The records the sample's facts stand on (brief R4): id, origin and address, for at most the record ids given, in one
- * statement inside the seal. The close decides from them where each fact stands (work/site-rules.ts).
+ * statement inside the seal, and the date the search that found the page gave it (0051), when one did. The close
+ * decides from them where each fact stands (work/site-rules.ts).
  */
 export function closeSources(
   tx: Tx,
   brainId: string,
   recordIds: readonly string[],
-): Promise<{ id: string; origin: string; url: string | null }[]> {
+): Promise<{ id: string; origin: string; url: string | null; page_date: string | null }[]> {
   const ids = [...new Set(recordIds)];
   if (ids.length === 0) return Promise.resolve([]);
   return inBrain(tx, brainId, () =>
-    tx.query<{ id: string; origin: string; url: string | null }>(CLOSE_SOURCES_SQL, [brainId, ids]),
+    tx.query<{ id: string; origin: string; url: string | null; page_date: string | null }>(
+      CLOSE_SOURCES_SQL,
+      [brainId, ids],
+    ),
   );
 }
 

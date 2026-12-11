@@ -1,10 +1,10 @@
-// "Yeni araştırma", "Araştır" and İş ver: one research round, started in the flow window (api.md, C5).
+// "Yeni Beyin" (the one door), "Araştır" and İş ver: one research round, started in the flow window (api.md, C5).
 // A new company is two calls (the Brain, then the round); if the second is refused the window keeps
 // the Brain and its next press sends only the round. Every way in goes through startRound, so a
 // round started from Beyinler and one started from İş ver are the same job.
 
 import { Dialog } from "@base-ui/react/dialog";
-import { researchBody } from "@hq/contracts";
+import { newBrain, researchBody } from "@hq/contracts";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Search } from "lucide-react";
@@ -19,13 +19,14 @@ import {
   useState,
 } from "react";
 import type { z } from "zod";
-import { api, failureCode } from "../api/client.js";
+import { api, failureCode, type NewBrain } from "../api/client.js";
 import {
   brainsQuery,
   brainTeamsQuery,
   cardQuery,
   jobsQuery,
   monthQuery,
+  researchPlanQuery,
   roundsQuery,
 } from "../api/queries.js";
 import { useView } from "../frame/View.js";
@@ -39,6 +40,7 @@ import { Alive } from "../upload/Alive.js";
 import { STEP_GATE, STEP_LINE, STEPS as UPLOAD_STEPS } from "../upload/steps.js";
 import { webAddress } from "./address.js";
 import { CardRows, type Row } from "./CardRows.js";
+import { type Confirmed, Identity, who } from "./Identity.js";
 import { isOpen, type Round, Rounds, roundStuck } from "./Rounds.js";
 import {
   DEPTH_ORDER,
@@ -56,6 +58,8 @@ const fold = (text: string) => text.trim().toLocaleLowerCase("tr-TR");
 const n = (value: number) => value.toLocaleString("tr-TR");
 /** Dollars as Turkish writes them: "12,00". */
 const usd = (value: number) => fixed(value, 2).replace(".", ",");
+/** A cap as every line says it, in the one form the footer uses: "12,00". */
+const capWord = (value: number) => usd(value);
 /**
  * What a Brain's own team can start from İş ver, by its starts_on (config/teams.yaml): only what a
  * screen can start today. A starter with no screen is not drawn (a control that does nothing).
@@ -89,6 +93,17 @@ export const say = {
   which: "Hangi iş başlasın?",
   ask: "Ne araştırılsın?",
   stepJob: "İş",
+  stepKind: "Tür",
+  sectorKind: "Sektör Beyni",
+  sectorEmpty: "boş açılır",
+  kindQuestion: "Ne için bir Beyin?",
+  next: "Devam",
+  make: "Oluştur",
+  sectorName: "Ad",
+  sectorField: "Sektör",
+  sectorHint: "İsteğe bağlı",
+  noName: "Bir ad verin.",
+  tooLong: "Adı ya da sektörü kısaltın.",
   stepAsk: "İstek",
   stepWork: "Araştırma",
   stepEnd: "Sonuç",
@@ -102,12 +117,26 @@ export const say = {
   map: "Haritada gör",
   learned: (brain: string, claims: number, gaps: number) =>
     `${brain} Beyni ${n(claims)} yeni bilgi öğrendi. ${n(gaps)} soru açık kaldı.`,
-  road: [
-    ["Ara", "açık kaynaklar taranır"],
-    ["Oku", "sayfalar okunur"],
-    ["Yaz", "her bilgi alıntısıyla yazılır"],
-    ["Denetle", "alıntısı tutmayan silinir"],
-  ] as const,
+  /** The round's road, by depth: every depth reads open questions a second time (passes 2 and up); Derin adds the team proposals and the critic. */
+  road: {
+    light: [
+      ["Ara ve oku", "açık kaynaklar taranır, açık kalanlar ikinci kez"],
+      ["Yaz", "her bilgi alıntısıyla yazılır"],
+      ["Denetle", "alıntısı tutmayan silinir"],
+    ],
+    standard: [
+      ["Ara ve oku", "açık kaynaklar taranır, açık kalanlar ikinci kez"],
+      ["Yaz", "her bilgi alıntısıyla yazılır"],
+      ["Denetle", "alıntısı tutmayan silinir"],
+    ],
+    deep: [
+      ["Ara ve oku", "açık kaynaklar taranır, açık kalanlar ikinci kez"],
+      ["Yaz", "her bilgi alıntısıyla yazılır"],
+      ["Ekip önerileri", "işe uyan ekipler önerilir"],
+      ["Eleştirmen", "zayıf yerler işaretlenir"],
+      ["Denetle", "alıntısı tutmayan silinir"],
+    ],
+  } as const,
   gate: "siz onaylamadan dışarı çıkmaz",
   draft: "Taslak rapor",
   draftLine: "onayınızla yayına girer",
@@ -119,7 +148,7 @@ export const say = {
   planBrainLine: "şirketin adıyla açılır",
   planCard: "Kart",
   planCardLine: (count: number) => `${n(count)} alan Bizden olarak girer`,
-  planRoundLine: (word: string, q: number, cap: number) => `${word} · ${q} soru · en çok ${cap} $`,
+  planRoundLine: (word: string, q: number, cap: string) => `${word} · ${q} soru · en çok ${cap} $`,
   planDeck: "Sunum",
   planDeckLine: "tur bitince hazırlanır",
   answered: "soru yanıtlandı",
@@ -170,8 +199,20 @@ export async function startRound(
   return { task: task_id };
 }
 
-/** Where the window stands: picking the job, asking for the round, or the round started. */
-type Phase = "job" | "ask" | "run";
+/**
+ * Where the window stands: picking the job, "Bu mu?" for a new company, asking for the round, or the round
+ * started.
+ */
+type Phase = "job" | "kind" | "who" | "ask" | "run";
+
+/** The one place in the HQ that makes a Brain (R3.3: one door). A test keeps it the only caller. */
+const makeBrain = (body: NewBrain) => api.newBrain(body);
+
+const KINDS = [
+  { value: "company", label: "Şirket" },
+  { value: "sector", label: "Sektör Beyni" },
+] as const;
+type Kind = (typeof KINDS)[number]["value"];
 
 /** A round's state as the flow window draws it. */
 function flowOf(round: Round | undefined): FlowState {
@@ -202,6 +243,15 @@ function Window({
   // True from the press on Başlat until the answer. A ref, because two presses can land before the
   // page has drawn the first one. No way out meanwhile: a Brain made cannot be taken back.
   const sending = useRef(false);
+  // Gone from the screen (the person walked away): an answer that comes later moves nobody.
+  const onScreen = useRef(true);
+  useEffect(
+    () => () => {
+      onScreen.current = false;
+    },
+    [],
+  );
+  const [sectorRefused, setSectorRefused] = useState<string | null>(null);
   // A Brain made here outlives the window: closing then goes to it, where Araştır starts the round.
   const made = useRef<Target>(null);
   const [madeName, setMadeName] = useState<Target>(null);
@@ -212,7 +262,14 @@ function Window({
   const [view] = useView(brain?.slug ?? null);
   const ownTeams = useQuery({ ...brainTeamsQuery(brain?.slug ?? ""), enabled: pickJob }).data
     ?.teams;
-  const [phase, setPhase] = useState<Phase>(pickJob ? "job" : "ask");
+  const [kind, setKind] = useState<Kind>("company");
+  const [sector, setSector] = useState("");
+  const [kindLine, setKindLine] = useState<string | null>(null);
+  const [phase, setPhase] = useState<Phase>(pickJob ? "job" : brain ? "ask" : "kind");
+  // What the person confirmed at "Bu mu?": the new Brain's name and identity (R3.1).
+  const [identity, setIdentity] = useState<Confirmed | null>(null);
+  // The name field again after "Bu mu?", when the name it gave is already a Brain's.
+  const [rename, setRename] = useState(false);
   const [started, setStarted] = useState<Started | null>(null);
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
@@ -289,10 +346,21 @@ function Window({
     if (known !== null && !touched.current) setAddress(known);
   }, [known]);
 
+  // The plan line (R3.2): what each depth asks and may spend, and the questions in the round's order, all read from
+  // config through the service. A Brain made by this window keeps the new company's plan.
+  const planRead = useQuery(researchPlanQuery(brain?.slug ?? null));
+  const plans = planRead.data;
+  const capOf = (d: Depth) => plans?.depths[d].cap_usd ?? 0;
+  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
+  const [planOpen, setPlanOpen] = useState(false);
+  const listed = plans?.questions.slice(0, plans.depths[depth].questions) ?? [];
+  const ticked = listed.filter((q) => !unticked.has(q.key));
+  const areas = new Set(ticked.map((q) => q.area)).size;
+
   const room =
     month && month.cap_usd !== null ? Math.max(0, month.cap_usd - month.spent_usd) : null;
   const noCap = month !== undefined && month.cap_usd === null;
-  const fits = (d: Depth) => room === null || room >= DEPTHS[d].cap;
+  const fits = (d: Depth) => room === null || plans === undefined || room >= capOf(d);
   const nothingFits = month !== undefined && !DEPTH_ORDER.some(fits);
   // The depth chosen may not fit the month: the deepest shallower one that does is taken, else any.
   useEffect(() => {
@@ -351,6 +419,14 @@ function Window({
       return;
     }
     if (noCap || nothingFits) return;
+    if (!plans) {
+      setRefused(words.planDown);
+      return;
+    }
+    if (ticked.length === 0) {
+      setRefused(words.noneTicked);
+      return;
+    }
 
     const cardBody: Record<string, string> = {};
     if (where && where !== known) cardBody[WEB_LABEL] = where;
@@ -360,6 +436,8 @@ function Window({
       ...(note.trim() ? { note: note.trim() } : {}),
       ...(Object.keys(cardBody).length > 0 ? { card: cardBody } : {}),
       ...(deckOn ? { make_deck: true } : {}),
+      // Always the list the person saw: the round asks these and no other.
+      only: ticked.map((q) => q.key),
     });
     if (!body.success) {
       setRefused(words.refused.bad_request);
@@ -375,7 +453,11 @@ function Window({
       const isNew = !brain;
       const madeNow = slug === undefined;
       if (slug === undefined) {
-        const { brain: fresh } = await api.newBrain({ name: typed, kind: "company" });
+        const { brain: fresh } = await makeBrain({
+          name: typed,
+          kind: "company",
+          ...(identity ? { identity: identity.identity } : {}),
+        });
         made.current = { slug: fresh.slug, name: fresh.name };
         setMadeName(made.current);
         slug = fresh.slug;
@@ -392,7 +474,7 @@ function Window({
         slug,
         isNew,
         word: DEPTHS[depth].word,
-        questions: DEPTHS[depth].questions,
+        questions: ticked.length,
         task: result.task,
       };
       made.current = null;
@@ -403,6 +485,8 @@ function Window({
     } catch (error) {
       const code = failureCode(error);
       if (step === "brain" && code === "slug_taken") {
+        // Two companies may share a name: the name comes back to be changed, the identity stays.
+        setRename(true);
         setWrong({ rows: new Map(), name: words.taken });
         focusWrong.current = true;
       } else {
@@ -433,14 +517,19 @@ function Window({
   };
 
   const plain = !noCap && !nothingFits && !running;
-  const off = pickJob ? 1 : 0;
+  // Steps before the request: the job (İş ver), and "Bu mu?" for a new company.
+  const off = (pickJob ? 1 : 0) + (brain ? 0 : 2);
   const flow: FlowState = phase === "run" ? flowOf(round) : "step";
   const ended = flow === "result" || flow === "failed";
   const shown: Depth = phase === "run" && ranAt ? ranAt : depth;
-  const capText = usd(DEPTHS[shown].cap);
+  const capText = usd(capOf(shown));
+  // While it runs, the count is the one it was started with.
+  const askedNow = phase === "run" && started ? started.questions : ticked.length;
+  // The address "Bu mu?" confirmed is the Brain's identity, not a field the person added.
+  const fromIdentity = identity !== null && address === `https://${identity.identity.domain}`;
   const filled =
     rows.filter((r) => r.label.trim() && r.value.trim()).length +
-    (touched.current && address.trim() && address !== known ? 1 : 0);
+    (touched.current && address.trim() && address !== known && !fromIdentity ? 1 : 0);
 
   const plan: PlanNode[] = [
     ...(!target ? [{ name: say.planBrain, line: say.planBrainLine, past: phase === "run" }] : []),
@@ -449,18 +538,18 @@ function Window({
       : []),
     {
       name: say.job,
-      line: say.planRoundLine(DEPTHS[shown].word, DEPTHS[shown].questions, DEPTHS[shown].cap),
+      line: say.planRoundLine(DEPTHS[shown].word, askedNow, capWord(capOf(shown))),
       value: round ? `${n(round.questions_answered)}/${n(round.questions_asked)}` : undefined,
       on: phase === "run" && !ended,
       past: flow === "result",
       stuck: flow === "failed",
     },
     // What the money buys: the round's four steps, the gate, and the draft it ends on.
-    ...say.road.map(([step, line], i) => ({
+    ...say.road[shown].map(([step, line], i, road) => ({
       name: step,
       line,
       past: flow === "result",
-      gate: i === say.road.length - 1 ? say.gate : undefined,
+      gate: i === road.length - 1 ? say.gate : undefined,
     })),
     ...(deckOn ? [{ name: say.planDeck, line: say.planDeckLine }] : []),
     // The road ends on the draft: the Brain it lands in is named in the window's head.
@@ -468,9 +557,23 @@ function Window({
   ];
 
   const steps = [
-    ...(off
+    ...(pickJob
       ? [{ name: say.stepJob, chose: phase === "job" ? undefined : `${say.team} · ${say.job}` }]
       : []),
+    ...(brain
+      ? []
+      : [
+          {
+            name: say.stepKind,
+            chose: phase === "kind" ? undefined : KINDS.find((k) => k.value === kind)?.label,
+          },
+          {
+            name: who.step,
+            chose: identity
+              ? who.chose(identity.identity.domain, identity.identity.unit)
+              : undefined,
+          },
+        ]),
     // While the job is being chosen only step 1 shows: the rest are the chosen job's own steps.
     ...(phase === "job"
       ? []
@@ -529,6 +632,14 @@ function Window({
       ]
     : null;
   const label = <Dialog.Title aria-label={title} className="sr-only" />;
+  // After Başlat the window folds into its job's tile once, by itself (R3.3); the tile then leads to the Brain.
+  const foldNow = useRef<(() => void) | null>(null);
+  const foldedOnce = useRef(false);
+  useEffect(() => {
+    if (phase !== "run" || foldedOnce.current || !foldNow.current) return;
+    foldedOnce.current = true;
+    foldNow.current();
+  });
 
   const common = {
     open: true,
@@ -557,10 +668,212 @@ function Window({
       </JobPick>
     );
 
+  // A sector Brain: made empty, and the person lands on it. Research is for companies.
+  async function makeSector() {
+    if (sending.current || kind !== "sector") return;
+    setSectorRefused(null);
+    const typed = name.trim();
+    const body = newBrain.safeParse({
+      name: typed,
+      kind: "sector",
+      sector: sector.trim() || undefined,
+    });
+    if (!body.success) {
+      setKindLine(typed ? say.tooLong : say.noName);
+      return;
+    }
+    sending.current = true;
+    setBusy(true);
+    try {
+      const { brain: fresh } = await makeBrain(body.data);
+      void queries.invalidateQueries({ queryKey: brainsQuery.queryKey });
+      sending.current = false;
+      if (onScreen.current) onClose(fresh.slug);
+    } catch (error) {
+      const code = failureCode(error);
+      void queries.invalidateQueries({ queryKey: brainsQuery.queryKey });
+      if (code === "slug_taken") setKindLine(words.taken);
+      // Made, but the answer could not be read: the Brain is there, on Beyinler. No second create.
+      else if (code === "bad_reply") {
+        sending.current = false;
+        if (onScreen.current) onClose(null);
+      }
+      // The sign-in screen takes over; nothing to say here.
+      else if (code !== "not_signed_in")
+        setSectorRefused(
+          code in words.refused
+            ? words.refused[code as keyof typeof words.refused]
+            : words.refused.other,
+        );
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+
+  // A Brain that already has the site opens; nothing is made.
+  const openBrain = (slug: string) => {
+    if (onOpen) onOpen(slug);
+    else {
+      onClose(null);
+      void navigate({ to: "/brains/$slug", params: { slug } });
+    }
+  };
+
+  // A sector Brain is made empty: no research road, no team, two steps.
+  const sectorWay =
+    kind === "sector"
+      ? {
+          team: undefined,
+          steps: [{ name: say.stepKind }, { name: say.stepEnd }],
+          plan: [
+            {
+              name: say.planBrain,
+              line: sector.trim() ? `${say.sectorKind} · ${sector.trim()}` : say.sectorKind,
+            },
+            { name: name.trim() || words.headNew, line: say.sectorEmpty, end: true },
+          ],
+        }
+      : {};
+  if (phase === "kind")
+    return (
+      <Flow
+        {...common}
+        {...sectorWay}
+        at={0}
+        state="step"
+        question={say.kindQuestion}
+        sum={[]}
+        actions={
+          kind === "company" ? (
+            <Button kind="main" label={say.next} icon="go" onPress={() => setPhase("who")} />
+          ) : (
+            <Button
+              kind="main"
+              label={say.make}
+              loading={busy}
+              onPress={() => form.current?.requestSubmit()}
+            />
+          )
+        }
+      >
+        {label}
+        <form
+          ref={form}
+          noValidate
+          autoComplete="off"
+          className="w-full border-t border-grey-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (kind === "sector") void makeSector();
+            else setPhase("who");
+          }}
+          // Enter in a field makes it, as the window's own button does.
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
+            event.preventDefault();
+            if (kind === "sector" && event.target.type !== "radio") void makeSector();
+          }}
+        >
+          <fieldset className="grid grid-cols-2 border-b border-grey-2">
+            <legend className="sr-only">{say.stepKind}</legend>
+            {KINDS.map((k, i) => (
+              <label
+                key={k.value}
+                className={`lbl flex h-9 cursor-pointer items-center border-y-2 border-transparent px-pad text-grey-5 -outline-offset-2 outline-paper has-checked:border-b-paper has-checked:bg-grey-3 has-checked:text-paper has-focus-visible:outline-2 ${i > 0 ? "border-l border-l-grey-2" : ""}`}
+              >
+                <input
+                  type="radio"
+                  name="kind"
+                  value={k.value}
+                  checked={kind === k.value}
+                  disabled={busy}
+                  onChange={() => {
+                    setKind(k.value);
+                    setKindLine(null);
+                    setSectorRefused(null);
+                  }}
+                  className="sr-only"
+                />
+                {k.label}
+              </label>
+            ))}
+          </fieldset>
+          {kind === "sector" && (
+            <>
+              <div className={field}>
+                <label htmlFor={`${id}sname`} className="lbl text-grey-6">
+                  {say.sectorName}
+                </label>
+                <input
+                  id={`${id}sname`}
+                  value={name}
+                  maxLength={120}
+                  spellCheck={false}
+                  aria-invalid={kindLine !== null}
+                  aria-describedby={kindLine === null ? undefined : `${id}sline`}
+                  className={`${input} text-head leading-[1.3] font-medium`}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setKindLine(null);
+                  }}
+                />
+                {kindLine !== null && (
+                  <p id={`${id}sline`} role="alert">
+                    {kindLine}
+                  </p>
+                )}
+              </div>
+              <div className={field}>
+                <label htmlFor={`${id}sector`} className="lbl text-grey-6">
+                  {say.sectorField}
+                </label>
+                <input
+                  id={`${id}sector`}
+                  value={sector}
+                  maxLength={80}
+                  spellCheck={false}
+                  placeholder={say.sectorHint}
+                  className={input}
+                  onChange={(e) => setSector(e.target.value)}
+                />
+              </div>
+              {sectorRefused !== null && (
+                <div className="p-pad">
+                  <p role="alert">{sectorRefused}</p>
+                </div>
+              )}
+            </>
+          )}
+        </form>
+      </Flow>
+    );
+
+  if (phase === "who")
+    return (
+      <Identity
+        common={common}
+        at={1}
+        onConfirm={(done) => {
+          setIdentity(done);
+          setName(done.name);
+          touched.current = true;
+          setAddress(`https://${done.identity.domain}`);
+          setPhase("ask");
+        }}
+        onOpen={openBrain}
+        onBack={() => setPhase("kind")}
+      >
+        {label}
+      </Identity>
+    );
+
   if (phase === "run" && started)
     return (
       <Flow
         {...common}
+        // Folded, the window hands the Brain over: its page opens on the Map, the job in its tile.
+        onFold={() => onClose(started.slug)}
         at={off + (ended && flow === "result" ? 2 : 1)}
         state={flow}
         question={flow === "result" ? say.ended : flow === "failed" ? say.failed : say.started}
@@ -577,8 +890,9 @@ function Window({
               : undefined
         }
         sum={[say.questions(started.questions), say.cap(capText)]}
-        actions={(foldIt) =>
-          !ended ? (
+        actions={(foldIt) => {
+          foldNow.current = foldIt ?? null;
+          return !ended ? (
             // While it runs the one way out is to fold it: the job goes on in its tile.
             foldIt ? (
               <Button kind="main" label={say.fold} icon="shrink" onPress={foldIt} />
@@ -594,8 +908,8 @@ function Window({
             </>
           ) : (
             <Button kind="main" label={onOpen ? say.open : say.done} onPress={openIt} />
-          )
-        }
+          );
+        }}
       >
         {label}
         {figures && <FlowFigures items={figures} />}
@@ -613,14 +927,17 @@ function Window({
         noCap
           ? []
           : [
-              say.questions(DEPTHS[shown].questions),
+              say.questions(askedNow),
               say.cap(capText),
               ...(room === null ? [] : [say.room(usd(room))]),
             ]
       }
       actions={
         <>
-          {off > 0 && <Button label={say.back} icon="back" onPress={() => setPhase("job")} />}
+          {pickJob && <Button label={say.back} icon="back" onPress={() => setPhase("job")} />}
+          {!brain && !madeName && (
+            <Button label={say.back} icon="back" onPress={() => setPhase("who")} />
+          )}
           {plain && (
             <Button
               kind="main"
@@ -652,7 +969,7 @@ function Window({
           </div>
         ) : (
           <>
-            {!target && (
+            {!target && (!identity || rename) && (
               <div className={field}>
                 <label htmlFor={`${id}name`} className="lbl text-grey-6">
                   {words.name}
@@ -679,33 +996,35 @@ function Window({
               </div>
             )}
 
-            <div className={field}>
-              <label htmlFor={`${id}address`} className="lbl text-grey-6">
-                {words.address}
-              </label>
-              <input
-                ref={addressBox}
-                id={`${id}address`}
-                value={address}
-                maxLength={300}
-                inputMode="url"
-                spellCheck={false}
-                placeholder={words.addressHint}
-                aria-invalid={wrong.address !== undefined}
-                aria-describedby={wrong.address === undefined ? undefined : `${id}addressline`}
-                className={input}
-                onChange={(e) => {
-                  touched.current = true;
-                  setAddress(e.target.value);
-                  if (wrong.address) setWrong({ ...wrong, address: undefined });
-                }}
-              />
-              {wrong.address !== undefined && (
-                <p id={`${id}addressline`} role="alert">
-                  {wrong.address}
-                </p>
-              )}
-            </div>
+            {!identity && (
+              <div className={field}>
+                <label htmlFor={`${id}address`} className="lbl text-grey-6">
+                  {words.address}
+                </label>
+                <input
+                  ref={addressBox}
+                  id={`${id}address`}
+                  value={address}
+                  maxLength={300}
+                  inputMode="url"
+                  spellCheck={false}
+                  placeholder={words.addressHint}
+                  aria-invalid={wrong.address !== undefined}
+                  aria-describedby={wrong.address === undefined ? undefined : `${id}addressline`}
+                  className={input}
+                  onChange={(e) => {
+                    touched.current = true;
+                    setAddress(e.target.value);
+                    if (wrong.address) setWrong({ ...wrong, address: undefined });
+                  }}
+                />
+                {wrong.address !== undefined && (
+                  <p id={`${id}addressline`} role="alert">
+                    {wrong.address}
+                  </p>
+                )}
+              </div>
+            )}
 
             <fieldset className="border-b border-grey-2">
               {/* Floated, so the legend stands as the other fields' labels do, in the field's padding. */}
@@ -730,19 +1049,78 @@ function Window({
                         onChange={() => {
                           picked.current = true;
                           setDepth(d);
+                          // Another depth lists other questions: what was unticked on one is not carried, unseen, to the next.
+                          setUnticked(new Set());
                           if (d === "light") setDeck(false);
                         }}
                       />
                       <span className="font-medium">{DEPTHS[d].word}</span>
-                      <span className="num text-grey-6">
-                        {words.depthLine(DEPTHS[d].questions, DEPTHS[d].cap)}
-                      </span>
+                      <span className="text-grey-6">{DEPTHS[d].gives}</span>
                       {full && <span className="text-grey-5">{words.noRoom}</span>}
                     </label>
                   );
                 })}
               </div>
             </fieldset>
+
+            {/* The plan line (R3.2): one line, opened to untick questions. */}
+            <div className={field}>
+              {plans === undefined ? (
+                <p className="text-grey-6">
+                  {planRead.isError ? words.refused.other : words.planLoading}
+                </p>
+              ) : (
+                <>
+                  <span className="grid justify-start">
+                    <Button
+                      label={words.planLine(ticked.length, areas, capWord(capOf(depth)))}
+                      icon="down"
+                      expanded={planOpen}
+                      onPress={() => setPlanOpen(!planOpen)}
+                    />
+                  </span>
+                  <p className="num text-grey-6">
+                    {words.perPass(
+                      plans.depths[depth].passes,
+                      usd(capOf(depth) / plans.depths[depth].passes),
+                    )}
+                  </p>
+                  {planOpen && (
+                    <ul aria-label={words.questionsHead} className="grid gap-1 pt-1">
+                      {listed.map((q) => (
+                        <li key={q.key}>
+                          <span className="flex items-baseline gap-2">
+                            <Button
+                              kind="icon"
+                              size="S"
+                              icon={unticked.has(q.key) ? "plus" : "check"}
+                              label={q.text}
+                              pressed={!unticked.has(q.key)}
+                              onPress={() => {
+                                const next = new Set(unticked);
+                                if (next.has(q.key)) next.delete(q.key);
+                                else next.add(q.key);
+                                setUnticked(next);
+                                setRefused(null);
+                              }}
+                            />
+                            <span className="num w-8 flex-none text-grey-5">
+                              {q.key.startsWith("gap-") ? "" : q.key}
+                            </span>
+                            <span
+                              className={`min-w-0 flex-1 ${unticked.has(q.key) ? "text-grey-5" : ""}`}
+                            >
+                              {q.text}
+                            </span>
+                            <span className="flex-none text-grey-5">{q.area_name}</span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </div>
 
             <div className={field}>
               <label htmlFor={`${id}note`} className="lbl text-grey-6">
@@ -772,36 +1150,33 @@ function Window({
             </div>
 
             <div className={`${field} grid-cols-[auto_1fr] items-center gap-x-3`}>
-              <label className="flex cursor-pointer items-center gap-2 has-disabled:cursor-default has-disabled:text-grey-5">
-                <input
-                  type="checkbox"
-                  checked={deckOn}
-                  disabled={depth === "light"}
-                  onChange={(e) => {
-                    picked.current = true;
-                    setDeck(e.target.checked);
-                  }}
-                  className="size-3.5 accent-paper"
-                />
-                {words.deck}
-              </label>
-              {depth === "light" && <span className="text-grey-6">{words.deckNeeds}</span>}
+              {depth === "light" ? (
+                <span className="col-span-2 text-grey-6">{words.deckNeeds}</span>
+              ) : (
+                <span className="flex items-center gap-2">
+                  <Button
+                    kind="icon"
+                    size="S"
+                    icon={deckOn ? "check" : "plus"}
+                    label={words.deck}
+                    pressed={deckOn}
+                    onPress={() => {
+                      picked.current = true;
+                      setDeck(!deckOn);
+                    }}
+                  />
+                  <span aria-hidden="true">{words.deck}</span>
+                </span>
+              )}
             </div>
 
             <div className="grid gap-3 p-pad">
               {noCap ? (
                 <p>{words.noCap}</p>
+              ) : nothingFits ? (
+                <p>{words.refused.budget_reached}</p>
               ) : (
-                <>
-                  <p className="num text-grey-6">
-                    {words.cap(capText, room === null ? null : usd(room))}
-                  </p>
-                  {nothingFits ? (
-                    <p>{words.refused.budget_reached}</p>
-                  ) : (
-                    refused !== null && <p role="alert">{refused}</p>
-                  )}
-                </>
+                refused !== null && <p role="alert">{refused}</p>
               )}
             </div>
           </>
@@ -941,7 +1316,7 @@ export function StartWindow({
   );
 }
 
-/** "Yeni araştırma" on Beyinler: a new company. `startOpen` is the address /brains?arastir=1. */
+/** "Yeni Beyin" on Beyinler, the one door (R3.3): kind, "Bu mu?", plan line, Başlat. `startOpen` is /brains?yeni=1 or ?arastir=1. */
 export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const [said, setSaid] = useState("");
@@ -958,9 +1333,7 @@ export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
   };
   return (
     <>
-      <button type="button" className={button()} onClick={() => setOpen(true)}>
-        {words.openNew}
-      </button>
+      <Button kind="main" label={words.openNew} onPress={() => setOpen(true)} />
       <span className="sr-only">
         <Note live>{said}</Note>
       </span>
@@ -984,6 +1357,7 @@ export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
 export function BrainResearch({ brain }: { brain: { slug: string; name: string } }) {
   const [open, setOpen] = useState<"job" | "ask" | null>(null);
   const [said, setSaid] = useState("");
+  const navigate = useNavigate();
   // While the window is open, the key does nothing: it would wipe what is typed or sent.
   useVerb("send-agent", () => setOpen((now) => now ?? "job"));
   // Asked again every 10 s only while the newest round is open; this component lives on the Brain's page.
@@ -1017,7 +1391,11 @@ export function BrainResearch({ brain }: { brain: { slug: string; name: string }
         open={open !== null}
         brain={brain}
         pickTeam={open === "job"}
-        onClose={() => setOpen(null)}
+        onClose={(made) => {
+          setOpen(null);
+          // Folded after Başlat: the Brain's Map, the round in its job tile (R3.3).
+          if (made !== null) void navigate({ to: "/brains/$slug", params: { slug: made } });
+        }}
         onStarted={(done) => setSaid(words.started(done.word, done.questions))}
       />
     </>

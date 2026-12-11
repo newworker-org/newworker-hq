@@ -309,7 +309,7 @@ describe("config/teams.yaml", () => {
     expect(research?.steps.find((s) => s.id === "close")?.loop).toEqual({
       to: "plan",
       when: "gaps_left",
-      limit: { light: 1, standard: 2, deep: 4 },
+      limit: { light: 1, standard: 2, deep: 3 },
     });
     expect(research?.steps.find((s) => s.id === "close")?.branch?.team).toBe("sunum");
     // Close may ask the reporter: a conditional edge, not the next step in the list.
@@ -408,7 +408,7 @@ describe("config/teams.yaml", () => {
     refused(
       (t) =>
         t.replace(
-          "loop: {to: plan, when: gaps_left, limit: {light: 1, standard: 2, deep: 4}}",
+          "loop: {to: plan, when: gaps_left, limit: {light: 1, standard: 2, deep: 3}}",
           "loop: {to: plan, when: gaps_left}",
         ),
       /limit/,

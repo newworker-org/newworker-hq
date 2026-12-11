@@ -11,7 +11,9 @@ import {
   jobRetryReply,
   jobsReply,
   queuesReply,
+  REASON_CODES,
   slug as slugShape,
+  taskTrace,
 } from "@hq/contracts";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -186,7 +188,18 @@ export function jobView(job: JobRow, money: boolean) {
   };
 }
 
-export function jobRoutes(platform: Pick<Platform, "stuckMinutes">, data: Data) {
+/** A step's place in its team's flow (config/teams.yaml): the id of the first step that names its worker. */
+export function stationOf(teams: Platform["teams"], worker: string): string {
+  for (const team of teams ?? []) {
+    const step = team.steps.find((s) => s.worker === worker);
+    if (step) return step.id;
+  }
+  return worker;
+}
+
+const REASONS: ReadonlySet<string> = new Set(REASON_CODES);
+
+export function jobRoutes(platform: Pick<Platform, "stuckMinutes" | "teams">, data: Data) {
   const api = new Hono<SignedIn>();
   const small = bodyLimit({
     maxSize: 8 * 1024,
@@ -230,6 +243,34 @@ export function jobRoutes(platform: Pick<Platform, "stuckMinutes">, data: Data) 
     const job = await data.jobs.read(id);
     if (!job) return c.json({ error: "not_found" }, 404);
     return c.json(jobReply.parse({ job: jobView(job, seesMoney(c.get("person").role)) }));
+  });
+
+  // GET /api/tasks/:id (api.md): one task and its trace, in order, with the stops and their reason. Money for us only.
+  api.get("/tasks/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+    const task = await data.jobs.trace(id);
+    if (!task) return c.json({ error: "not_found" }, 404);
+    const money = seesMoney(c.get("person").role);
+    return c.json(
+      taskTrace.parse({
+        task: {
+          ...task,
+          steps: task.steps.map((s) => ({
+            n: s.n,
+            station: stationOf(platform.teams, s.worker),
+            verb: s.verb,
+            state: s.state,
+            target: s.target,
+            ms: s.ms,
+            claims: s.claims,
+            cost_usd: money ? Number(s.cost_usd) : null,
+            at: s.at,
+            reason: s.reason !== null && REASONS.has(s.reason) ? s.reason : null,
+          })),
+        },
+      }),
+    );
   });
 
   api.post("/jobs/:id/notes", small, async (c) => {
