@@ -24,7 +24,7 @@ import { Unready } from "../../ui/states.js";
 import { openEkle } from "../../upload/ekleWindow.js";
 import { NotFound } from "../Brain.js";
 import { TeamFlow } from "./TeamFlow.js";
-import { TeamJobs } from "./TeamJobs.js";
+import { AllBrainsJobs, TeamJobs } from "./TeamJobs.js";
 import { W } from "./words.js";
 
 export type TeamLine = z.infer<typeof brainTeamLine>;
@@ -148,7 +148,11 @@ function TeamOf({
       {tab === "akis" ? (
         <TeamFlow brain={brain} team={team} step={step} />
       ) : (
-        <TeamJobs brain={brain} team={team} />
+        <>
+          <TeamJobs brain={brain} team={team} />
+          {/* Our teams work in the Brains they serve: our own Brain's İşler is near empty without this. */}
+          {kind === "own" && <AllBrainsJobs team={team} />}
+        </>
       )}
     </div>
   );

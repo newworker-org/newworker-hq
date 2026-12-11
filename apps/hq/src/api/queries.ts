@@ -77,6 +77,20 @@ export const teamJobsQuery = (slug: string, key: string) =>
       last.next && last.next_id ? { before: last.next, before_id: last.next_id } : null,
     refetchInterval: 15_000,
   });
+/** Contract list 7, line 9: one of our teams' jobs in every Brain, newest first, paged. Founders and engineers only. */
+export const ourTeamJobsQuery = (key: string) =>
+  infiniteQueryOptions({
+    queryKey: ["jobs", "team", "*", key],
+    queryFn: ({ pageParam }) => api.ourTeamJobs(key, pageParam ?? undefined),
+    initialPageParam: null as { before: string; before_id: string } | null,
+    getNextPageParam: (last) =>
+      last.next && last.next_id ? { before: last.next, before_id: last.next_id } : null,
+    refetchInterval: 30_000,
+    retry: false,
+  });
+/** One step's log (GET /api/tasks/:id), read when the person opens the step on the job page. */
+export const taskTraceQuery = (id: string) =>
+  queryOptions({ queryKey: ["tasks", id], queryFn: () => api.taskTrace(id) });
 /** A step's agent card (contract list 6, A2-R3). A card changes rarely: asked once a page. */
 export const workerCardQuery = (worker: string) =>
   queryOptions({
