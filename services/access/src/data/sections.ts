@@ -33,9 +33,10 @@ const LINES = `
 type Changed = NonNullable<BrainSectionLine["changed"]>;
 
 /**
- * Contract list 7, line 15. When each section of the Brain last changed and who changed it: the newest audit line of
- * an edit (`brain.section`) or a reset (`brain.section_reset`) of that letter, read by `audit_action_object`. `code`
- * narrows to one letter. A letter never changed has none.
+ * Contract list 7, line 15. When each section of the Brain last changed and who changed it: the newest Geçmiş line
+ * (history_line, 0057) of an edit or a reset of that letter, as setBrainSection and resetBrainSection write it (kind
+ * "setting", source "brain_section", target the letter). Sealed: the caller has named the Brain. `code` narrows to one
+ * letter. A letter never changed since Geçmiş began has none.
  */
 async function changesOf(
   tx: Tx,
@@ -48,12 +49,12 @@ async function changesOf(
     by_id: string | null;
     by_name: string | null;
   }>(
-    `select distinct on (a.detail->>'code') a.detail->>'code' as code, to_json(a.at)#>>'{}' as at,
-            a.person_id::text as by_id, p.name as by_name
-       from audit a left join person p on p.id = a.person_id
-      where a.action in ('brain.section', 'brain.section_reset') and a.object = 'brain:' || $1::text
-        and ($2::text is null or a.detail->>'code' = $2::text)
-      order by a.detail->>'code', a.at desc, a.id desc`,
+    `select distinct on (h.target) h.target as code, to_json(h.at)#>>'{}' as at,
+            h.person_id::text as by_id, p.name as by_name
+       from history_line h left join person p on p.id = h.person_id
+      where h.brain_id = $1 and h.source = 'brain_section' and h.kind = 'setting'
+        and ($2::text is null or h.target = $2::text)
+      order by h.target, h.at desc, h.id desc`,
     [brainId, code],
   );
   return new Map(
