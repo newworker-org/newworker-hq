@@ -142,6 +142,8 @@ export const CHANGE_SET_STATES = [
 export const CHANGE_LINE_ACTIONS = ["retire", "replace"] as const;
 export const CHANGE_LINE_STATES = ["waiting", "applied", "undone"] as const;
 export const GOLD_CASE_STATES = ["active", "retired"] as const;
+/** 0061 (A3.2). A team's case: open for its test run, or put aside. */
+export const TEAM_CASE_STATES = ["active", "retired"] as const;
 /** 0032. What a result row measured (page 2: measuring). How often it runs is the set's name, not a kind. */
 export const MEASURE_KINDS = [
   "answers",
@@ -538,7 +540,9 @@ export const QUEUE_ITEM_STATES = ["open", "done", "dismissed"] as const;
  * A reason is refused with any other decision.
  */
 export const DECISIONS_OF = {
-  approve: ["approve", "dismiss"],
+  // A3.2: a team's gate (an `approve` item with `team_gate` in its payload) takes GATE_DECISIONS instead: Onayla, Düzelt,
+  // Geri gönder, Reddet. Any other approval takes approve and dismiss only (decisionsOf).
+  approve: ["approve", "dismiss", "fix", "send_back", "reject"],
   clash: ["keep_old", "take_new", "both_true"],
   score: ["right", "wrong"],
   proposal: ["approve", "dismiss"],
@@ -552,6 +556,23 @@ export const DECISIONS_OF = {
   // 0049 (A1.1, R10): the person picks one of the question's choices (`choice`). Ending the job is "İşi bitir".
   question: ["choose"],
 } as const satisfies Record<(typeof QUEUE_ITEM_KINDS)[number], readonly string[]>;
+
+/**
+ * A3.2. The four answers of a team's gate: Onayla (it passes as it is), Düzelt (the person's edited draft passes), Geri
+ * gönder (back to a step the runner names, with a note that reaches it), Reddet (a reason of REJECT_REASONS; the draft
+ * becomes a case of the team, 0061).
+ */
+export const GATE_DECISIONS = ["approve", "fix", "send_back", "reject"] as const;
+export type GateDecision = (typeof GATE_DECISIONS)[number];
+
+/** The decisions an item takes: a team's gate takes GATE_DECISIONS, any other approval approve and dismiss. */
+export function decisionsOf(
+  kind: (typeof QUEUE_ITEM_KINDS)[number],
+  gate = false,
+): readonly string[] {
+  if (kind !== "approve") return DECISIONS_OF[kind];
+  return gate ? GATE_DECISIONS : ["approve", "dismiss"];
+}
 
 /**
  * 0020 (contract PR 2). The fixed reasons for a person's "no" on a fact (dismiss of a waiting fact, "wrong" on a spot
@@ -766,6 +787,8 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "report.scope": REPORT_SCOPES,
   "gold_case.reason": REJECT_REASONS,
   "gold_case.state": GOLD_CASE_STATES,
+  "team_case.reason": REJECT_REASONS,
+  "team_case.state": TEAM_CASE_STATES,
   "measure_result.kind": MEASURE_KINDS,
   "measure_result.started_how": MEASURE_STARTS,
   "measure_result.verdict": MEASURE_VERDICTS,

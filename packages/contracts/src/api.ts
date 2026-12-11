@@ -22,6 +22,7 @@ import {
   CLASH_DECISIONS,
   CLASH_GROUP_STATES,
   DECISIONS_OF,
+  decisionsOf,
   FILE_FILTERS,
   FLAG_REASONS,
   GATE_OWNERS,
@@ -1300,6 +1301,35 @@ export const analysisReply = z.object({ weeks: z.array(analysisWeek) });
 export const ANALYSIS_WEEKS_MAX = 52;
 
 // C7. Bekleyen.
+/** A3.2: the most characters of a gate's draft (before or after) and of the edited draft a person sends. */
+export const GATE_TEXT_MAX = 8000;
+/** A3.2: a step's id in a team file (config/teams.yaml). */
+export const TEAM_STEP_ID = /^[a-z][a-z0-9-]{0,31}$/;
+/**
+ * A3.2: what a team's gate card shows, in a fixed form: the draft before and after the step, its sources, the grader's
+ * score (0 to 1) and what the agent was unsure of, and the steps "Geri gönder" may name. Kept in the gate item's
+ * payload under `team_gate` (the team runner writes it); facts only, no selling words.
+ */
+export const gateView = z.object({
+  team: z.string().min(1).max(24),
+  team_name: z.string().min(1).max(80),
+  step: z.string().regex(TEAM_STEP_ID),
+  /** The file's words for the gate, if it has a gate of its own. */
+  label: z.string().max(200).nullable(),
+  /** The floor of gates' reasons, in plain words; empty when only the file put the gate here. */
+  floor: z.array(z.string().max(200)).max(6),
+  before: z.string().max(GATE_TEXT_MAX).nullable(),
+  after: z.string().min(1).max(GATE_TEXT_MAX),
+  sources: z.array(z.string().min(1).max(300)).max(20),
+  score: z.number().min(0).max(1).nullable(),
+  unsure: z.array(z.string().min(1).max(500)).max(20),
+  /** The steps it may go back to (this one and those before it), by id, with the worker's name. */
+  back_to: z
+    .array(z.object({ id: z.string().regex(TEAM_STEP_ID), label: z.string().min(1).max(80) }))
+    .max(20),
+});
+export type GateView = z.infer<typeof gateView>;
+
 export const queueLine = z.object({
   id,
   kind: z.enum(QUEUE_ITEM_KINDS),
@@ -1355,6 +1385,8 @@ export const queueLine = z.object({
    * steps wait on it. No dollars here. Left out on other kinds.
    */
   cap: z.object({ cap: z.string().nullable(), raisable: z.boolean(), waiting: count }).optional(),
+  /** A3.2: on a team's gate, what the card shows (gateView). Left out on any other item. */
+  gate: gateView.optional(),
 });
 /** A1.1 (0049, R10): a choice's key: lower-case letters, digits and "_", 1 to 32. */
 export const QUESTION_CHOICE_KEY = /^[a-z0-9_]{1,32}$/;
@@ -1444,15 +1476,22 @@ export const decideBody = z.object({
    * (RAISABLE_CAPS), above the cap that stopped them; refused anywhere else.
    */
   cap_usd: z.number().positive().finite().max(SPEND_CAP_MAX_USD).optional(),
+  /** A3.2: on `fix` of a team's gate (Düzelt), the draft as the person edited it. Needed there; refused anywhere else. */
+  draft: z.string().trim().min(1).max(GATE_TEXT_MAX).optional(),
+  /**
+   * A3.2: on `send_back` of a team's gate (Geri gönder), the step it goes back to: one the gate names (gate.back_to).
+   * Needed there, with a `note` for that step; refused anywhere else.
+   */
+  back_to: z.string().regex(TEAM_STEP_ID).optional(),
 });
 /**
  * The decide body for one kind of item (api.md C7). `fact` is true for a waiting fact (kind `approve` with a claim: the
  * Sorter's item), the only `approve` item whose "dismiss" rejects a fact and so needs a reason. A decision the kind does not
  * take, a reason that is missing where it is needed, and a reason where none belongs are all refused (`400 bad_request`).
  */
-export const decideBodyFor = (kind: QueueItemKind, fact = kind === "approve") =>
+export const decideBodyFor = (kind: QueueItemKind, fact = kind === "approve", gate = false) =>
   decideBody.superRefine((body, ctx) => {
-    const takes = DECISIONS_OF[kind] as readonly string[];
+    const takes = decisionsOf(kind, gate && kind === "approve");
     if (!takes.includes(body.decision)) {
       ctx.addIssue({
         code: "custom",
@@ -1462,14 +1501,16 @@ export const decideBodyFor = (kind: QueueItemKind, fact = kind === "approve") =>
       return;
     }
     const needs =
-      (kind === "score" && body.decision === "wrong") || (fact && body.decision === "dismiss");
+      (kind === "score" && body.decision === "wrong") ||
+      (fact && body.decision === "dismiss") ||
+      (gate && body.decision === "reject");
     if (needs && body.reason === undefined) {
       ctx.addIssue({ code: "custom", path: ["reason"], message: "a reason is needed" });
     }
     if (!needs && body.reason !== undefined) {
       ctx.addIssue({ code: "custom", path: ["reason"], message: "a reason is not taken here" });
     }
-    if (!needs && body.fix !== undefined) {
+    if ((!needs || gate) && body.fix !== undefined) {
       ctx.addIssue({ code: "custom", path: ["fix"], message: "a fix is not taken here" });
     }
     if (kind === "question" && body.choice === undefined) {
@@ -1480,6 +1521,25 @@ export const decideBodyFor = (kind: QueueItemKind, fact = kind === "approve") =>
     }
     if (body.cap_usd !== undefined && !(kind === "spend" && body.decision === "approve")) {
       ctx.addIssue({ code: "custom", path: ["cap_usd"], message: "a new cap is not taken here" });
+    }
+    // A3.2: Düzelt carries the edited draft; Geri gönder a step and a note for it.
+    const fixing = gate && body.decision === "fix";
+    const sending = gate && body.decision === "send_back";
+    if (fixing && body.draft === undefined) {
+      ctx.addIssue({ code: "custom", path: ["draft"], message: "the edited draft is needed" });
+    }
+    if (!fixing && body.draft !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["draft"], message: "a draft is not taken here" });
+    }
+    if (sending && (body.back_to === undefined || body.note === undefined || body.note === "")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["back_to"],
+        message: "a step and a note for it are needed",
+      });
+    }
+    if (!sending && body.back_to !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["back_to"], message: "a step is not taken here" });
     }
   });
 export const decideReply = z.object({ item: queueLine });

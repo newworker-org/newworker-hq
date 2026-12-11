@@ -29,6 +29,7 @@ import {
   DECISIONS_OF,
   decideBody,
   decideBodyFor,
+  decisionsOf,
   fileLine,
   filesQuery,
   filesReply,
@@ -644,7 +645,9 @@ describe("phases (contract PR 2, part 2)", () => {
 
 describe("decisions, groups and clash groups (contract PR 2, part 3)", () => {
   it("every kind of item takes its own decisions and no others", () => {
-    for (const [kind, words] of Object.entries(DECISIONS_OF)) {
+    for (const kind of Object.keys(DECISIONS_OF)) {
+      // A3.2: an approval that is not a team's gate takes approve and dismiss only.
+      const words = decisionsOf(kind as QueueItemKind);
       for (const word of DECISION_WORDS) {
         const body = decideBodyFor(kind as QueueItemKind, false);
         const needsReason = kind === "score" && word === "wrong";
@@ -658,6 +661,34 @@ describe("decisions, groups and clash groups (contract PR 2, part 3)", () => {
           (words as readonly string[]).includes(word),
         );
       }
+    }
+  });
+  it("A3.2: a team's gate takes its four answers, each with what it needs, and nothing else", () => {
+    const gate = decideBodyFor("approve", false, true);
+    const ok = (body: Record<string, unknown>) => gate.safeParse(body).success;
+    expect(ok({ decision: "approve" })).toBe(true);
+    expect(ok({ decision: "dismiss" })).toBe(false);
+    expect(ok({ decision: "fix", draft: "Örnek: düzeltilmiş taslak." })).toBe(true);
+    expect(ok({ decision: "fix" })).toBe(false);
+    expect(ok({ decision: "send_back", back_to: "debrief", note: "Örnek: yalnız 2025." })).toBe(
+      true,
+    );
+    expect(ok({ decision: "send_back", back_to: "debrief" })).toBe(false);
+    expect(ok({ decision: "send_back", note: "Örnek" })).toBe(false);
+    expect(ok({ decision: "send_back", back_to: "Geri", note: "Örnek" })).toBe(false);
+    expect(ok({ decision: "reject", reason: "misread" })).toBe(true);
+    expect(ok({ decision: "reject" })).toBe(false);
+    // What one answer carries is refused on another.
+    expect(ok({ decision: "approve", draft: "Örnek" })).toBe(false);
+    expect(ok({ decision: "approve", back_to: "debrief" })).toBe(false);
+    expect(ok({ decision: "reject", reason: "misread", fix: { body: "Örnek" } })).toBe(false);
+    // An approval that is no gate takes none of them.
+    const plain = decideBodyFor("approve", false);
+    for (const decision of ["fix", "send_back", "reject"]) {
+      expect(
+        plain.safeParse({ decision, draft: "x", back_to: "a", note: "x", reason: "misread" })
+          .success,
+      ).toBe(false);
     }
   });
   it("A1.1: a question takes one choice; a new cap only on approve of a spend item", () => {

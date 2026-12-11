@@ -96,6 +96,7 @@ import {
   TASK_STOP_REASONS,
   TASK_TRIGGERS,
   TASK_WAIT_REASONS,
+  TEAM_CASE_STATES,
   TEAM_FIRST_WORKER,
   TEAM_KEY,
   TEAM_PAUSE_REASON_MAX,
@@ -772,6 +773,28 @@ export const goldCase = z.object({
   made_by: uuid,
   made_at: timestamp,
   state: z.enum(GOLD_CASE_STATES),
+});
+
+/**
+ * 0061 (A3.2). A team's case: a draft a person rejected at the team's gate, with the reason. Written once by the access
+ * service; the team's test run reads the open ones. Sealed.
+ */
+export const teamCase = z.object({
+  id: uuid,
+  brain_id: uuid,
+  // The keys' shapes are the checks of 0061, in checks.ts.
+  team: text.max(24),
+  step: text.max(32),
+  worker: text,
+  card_n: int,
+  queue_item_id: uuid,
+  job_id: uuid,
+  reason: z.enum(REJECT_REASONS),
+  draft: text.min(1).max(8000),
+  note: text.min(1).max(2000).nullable(),
+  made_by: uuid,
+  made_at: timestamp,
+  state: z.enum(TEAM_CASE_STATES),
 });
 
 /**
@@ -1810,6 +1833,7 @@ export const tables = {
   exam_mark: examMark,
   brain_section: brainSection,
   brain_rule: brainRule,
+  team_case: teamCase,
   house_beat: houseBeat,
   alarm,
 } as const;
