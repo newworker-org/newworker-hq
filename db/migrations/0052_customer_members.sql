@@ -15,7 +15,12 @@
 --                                that lets only that Brain's rows through, for reading and for writing.
 --                              - share links, their opens and the audit trail read nothing; person and session read
 --                                only the asker, the asker's sessions and the people of the asker's Brain.
---                              - member rows are read for the asker's own Brain only and never written.
+--                              - member rows are read for the asker's own Brain only and never written; the brain row
+--                                is read, never changed; an audit line names the asker.
+--                              - a row it writes may point only at rows it can see (a key of one column is checked
+--                                past the rules).
+--                              - the house's tables (batch door, beats, caps, routes, prices, kept spend, alarms) give
+--                                nothing; agent cards and switches are read only.
 --                            An unknown, ended, expired or someone else's session, a switched-off person, a removed
 --                            membership: the session names no Brain, so nothing is read and nothing is written.
 --   A removed membership ends every session of that person in the same statement.
@@ -26,7 +31,7 @@
 --
 -- What it does not stop: a statement that never names the session. That is the access service's one data module
 -- (services/access/src/data/tx.ts): a customer's work names the session first, and refuses another Brain before it
--- names one. Config tables with no Brain (model routes, prices, budgets, worker cards) get no rule here.
+-- names one. Tables of settings anyone may read (section, question, thing_type) stay as they are.
 --
 -- The file names sealed tables (it adds rules to them), so it says so first. No row of a sealed table changes.
 set local hq.all_brains = 'on';
@@ -62,6 +67,9 @@ begin
   end if;
   if tg_op = 'UPDATE' and old.removed_at is not null then
     raise exception 'a removed membership stays removed' using errcode = '23514';
+  end if;
+  if tg_op = 'UPDATE' then
+    return new;   -- a removal is never held back by the person's or the Brain's later changes
   end if;
   if not exists (select from public.person p where p.id = new.person_id and p.role = 'customer') then
     raise exception 'only a customer''s person is a member' using errcode = '23514';
@@ -111,11 +119,12 @@ create function member_person() returns uuid language sql stable security define
      and p.disabled_at is null and p.role = 'customer'
 $$;
 
--- The Brain of that person's open membership. Null for anything else.
+-- The Brain of that person's open membership, while the Brain is active or paused (not archived, not to be deleted).
+-- Null for anything else.
 create function member_brain() returns uuid language sql stable security definer
   set search_path = pg_catalog, public, pg_temp as $$
-  select m.brain_id from public.member m
-   where m.person_id = public.member_person() and m.removed_at is null
+  select m.brain_id from public.member m join public.brain b on b.id = m.brain_id
+   where m.person_id = public.member_person() and m.removed_at is null and b.life in ('active', 'paused')
 $$;
 
 -- The Brain this transaction works in. With a customer's session named, only the Brain of its membership.
@@ -127,7 +136,8 @@ create or replace function current_brain() returns uuid language sql stable
 $$;
 
 revoke all on function session_named(), named_session(), member_person(), member_brain() from public;
-grant execute on function session_named(), named_session(), member_person(), member_brain() to hq_app, hq_ingest;
+grant execute on function session_named(), named_session(), member_person(), member_brain() to hq_app;
+grant execute on function session_named(), member_brain() to hq_ingest;   -- current_brain() asks them
 
 -- ---------- 4. the wall on every table with a Brain ----------
 -- share_link had no row rules (0002): the grant was the right. It gets rules that keep exactly that for every role.
@@ -160,6 +170,8 @@ end $$;
 create policy brain_member_wall on brain as restrictive for all to hq_app
   using ((select public.session_named()) is not true or id = (select public.member_brain()))
   with check ((select public.session_named()) is not true or id = (select public.member_brain()));
+create policy brain_member_no_change on brain as restrictive for update to hq_app
+  using (not (select public.session_named()));
 create policy share_link_member_none on share_link as restrictive for all to hq_app
   using (not (select public.session_named())) with check (not (select public.session_named()));
 create policy share_open_member_wall on share_open as restrictive for all to hq_app
@@ -194,8 +206,90 @@ create policy audit_app on audit for all to hq_app using (true) with check (true
 create policy audit_maint on audit for insert to hq_maint with check (true);
 create policy audit_member_wall on audit as restrictive for select to hq_app
   using (not (select public.session_named()));
+create policy audit_member_wall_add on audit as restrictive for insert to hq_app
+  with check (not (select public.session_named()) or person_id = (select public.member_person()));
 
--- ---------- 5. the two functions hq_app runs as their owner ----------
+
+-- A session ends its own sessions, and changes nothing else in them.
+create policy session_member_wall_change on session as restrictive for update to hq_app
+  using (true) with check (not (select public.session_named()) or ended_at is not null);
+
+-- ---------- 5. rows tied to a Brain by another row, and the house's own tables ----------
+-- A key of one column (task.parent_id, queue_item.claim_id, worker_beat.task_id ...) is checked by the database as the
+-- table's owner, past every rule. So a session could point a row of its own Brain at a row of another Brain. With a
+-- session named, a new or changed row may point only at a row the session can see.
+-- member_owns(table, id): the row is in the Brain of the named session. It reads as its owner, so a key to a row of the
+-- same table (task.parent_id, claim.replaces) asks no rule of its own table again. The table name is fixed in each rule;
+-- the id is a parameter.
+create function member_owns(of_table text, of_id uuid) returns boolean language plpgsql volatile security definer
+  set search_path = pg_catalog, public, pg_temp as $$
+declare
+  before text := coalesce(current_setting('hq.all_brains', true), '');
+  mine uuid := public.member_brain();
+  found_it boolean;
+begin
+  if mine is null then return false; end if;
+  perform set_config('hq.all_brains', 'on', true);
+  if of_table = 'brain' then
+    found_it := of_id = mine;
+  else
+    execute format('select exists (select from public.%I r where r.id = $1 and r.brain_id = $2)', of_table)
+      into found_it using of_id, mine;
+  end if;
+  perform set_config('hq.all_brains', before, true);
+  return found_it;
+end $$;
+revoke all on function member_owns(text, uuid) from public;
+grant execute on function member_owns(text, uuid) to hq_app;
+
+alter table model_batch enable row level security;
+create policy model_batch_app on model_batch for all to hq_app using (true) with check (true);
+do $$
+declare k record;
+begin
+  for k in select cl.relname as t, a.attname as col, rc.relname as ref
+             from pg_catalog.pg_constraint c
+             join pg_catalog.pg_class cl on cl.oid = c.conrelid
+             join pg_catalog.pg_class rc on rc.oid = c.confrelid
+             join pg_catalog.pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+            where c.contype = 'f' and array_length(c.conkey, 1) = 1 and cl.relnamespace = 'public'::regnamespace
+              and cl.relrowsecurity and a.attname <> 'brain_id'
+              and (rc.relname = 'brain' or exists (select from pg_catalog.pg_attribute b
+                                                   where b.attrelid = rc.oid and b.attname = 'brain_id' and not b.attisdropped))
+            order by 1, 2 loop
+    execute format('create policy %I on public.%I as restrictive for all to hq_app using (true) '
+                   'with check ((select public.session_named()) is not true or %I is null '
+                   'or public.member_owns(%L, %I))',
+                   k.t || '_' || k.col || '_member_ref', k.t, k.col, k.ref, k.col);
+  end loop;
+end $$;
+
+-- The house's own tables carry no Brain but run every Brain: the batch door, the beats, money caps, routes and prices,
+-- kept spend, alarms. A session reads and writes none of them. Agent cards and switches it may read, never change.
+alter table budget enable row level security;
+create policy budget_app on budget for all to hq_app using (true) with check (true);
+alter table model_route enable row level security;
+create policy model_route_app on model_route for all to hq_app using (true) with check (true);
+alter table model_price enable row level security;
+create policy model_price_app on model_price for all to hq_app using (true) with check (true);
+alter table spend_kept enable row level security;
+create policy spend_kept_app on spend_kept for select to hq_app using (true);
+do $$
+declare t text;
+begin
+  foreach t in array array['model_batch', 'worker_beat', 'budget', 'model_route', 'model_price', 'spend_kept',
+                           'alarm', 'house_beat'] loop
+    execute format('create policy %I on public.%I as restrictive for all to hq_app '
+                   'using (not (select public.session_named())) with check (not (select public.session_named()))',
+                   t || '_member_none', t);
+  end loop;
+  foreach t in array array['worker_card', 'worker_switch'] loop
+    execute format('create policy %I on public.%I as restrictive for all to hq_app '
+                   'using (true) with check (not (select public.session_named()))', t || '_member_read_only', t);
+  end loop;
+end $$;
+
+-- ---------- 6. the two functions hq_app runs as their owner ----------
 -- share_extend reads and writes share_link as its owner. A customer's session never extends a link.
 create or replace function share_extend(of_link uuid, by_person uuid) returns timestamptz language plpgsql volatile security definer
   set search_path = pg_catalog, public, pg_temp as $$

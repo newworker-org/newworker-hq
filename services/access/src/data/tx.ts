@@ -208,7 +208,7 @@ export async function asLogin<T>(pool: DbPool, run: (tx: Tx) => Promise<T>): Pro
 export async function nameBrain(tx: Tx, brainId: string): Promise<void> {
   // A customer's work names only the Brain of its session, and is refused before it names another (0052).
   const mine = memberBrains.get(tx);
-  if (mine !== undefined && mine !== brainId) throw new NotYourBrain();
+  if (mine !== undefined && mine !== brainId.toLowerCase()) throw new NotYourBrain();
   // Another Brain named inside an inBrain: the inner inBrain calls must name their own again.
   if (named.has(tx) && named.get(tx) !== brainId) named.delete(tx);
   await tx.query("select set_config('hq.brain', $1, true)", [brainId]);

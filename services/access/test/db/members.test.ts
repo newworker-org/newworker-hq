@@ -141,6 +141,24 @@ describe("a customer's session reaches only its own Brain", () => {
     await expect(cem.data.brainCards()).rejects.toBeInstanceOf(NoMembership);
   });
 
+  it("a session past its end, or of a switched-off person, does no work", async () => {
+    const eda = await customer(a, "member");
+    const past = new Date(Date.now() - 60_000);
+    const late = await ours.startSession({
+      personId: eda.person.id,
+      tokenSha256: unique("token"),
+      now: new Date(past.getTime() - 60_000),
+      expiresAt: past,
+      ip: null,
+      agent: null,
+    });
+    await expect(createData(memberPool(pool, late)).brainCards()).rejects.toBeInstanceOf(
+      NoMembership,
+    );
+    await ours.switchOffPerson(eda.person.email, new Date());
+    await expect(eda.data.brainCards()).rejects.toBeInstanceOf(NoMembership);
+  });
+
   it("a customer's person never enters through our door, and only a customer's person is a member", async () => {
     const deniz = await customer(a, "member");
     expect(mayEnter(deniz.person)).toBe(false);

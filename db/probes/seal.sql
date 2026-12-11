@@ -20,7 +20,7 @@
 -- Probes 513 to 522 came with migration 0037 (a Brain's life) and stand at the end of part 6j.
 -- Probes 543 and up came with migration 0040 (the job and the wait for a person) and stand together in part 6k.
 -- Probes 558 to 587 came with migration 0041 (the danger zone and the erase) and stand together in part 6m.
--- Probes 614 to 627 came with migration 0052 (who belongs to which Brain) and stand together before part 7.
+-- Probes 614 to 631 came with migration 0052 (who belongs to which Brain) and stand together before part 7.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -3914,13 +3914,15 @@ insert into person (id, email, name, role) values
   ('00000000-0000-0000-0000-0000000c1003', 'ornek-bora@ornek-b.example',  'Örnek Bora',  'customer'),
   ('00000000-0000-0000-0000-0000000c1004', 'ornek-cem@ornek-a.example',   'Örnek Cem',   'customer'),
   ('00000000-0000-0000-0000-0000000c1005', 'ornek-deniz@ornek-a.example', 'Örnek Deniz', 'customer'),
-  ('00000000-0000-0000-0000-0000000c1006', 'ornek-kurucu@newworker.example', 'Örnek Kurucu', 'founder');
+  ('00000000-0000-0000-0000-0000000c1006', 'ornek-kurucu@newworker.example', 'Örnek Kurucu', 'founder'),
+  ('00000000-0000-0000-0000-0000000c1007', 'ornek-ezgi@ornek-c.example',  'Örnek Ezgi',  'customer');
 insert into member (brain_id, person_id, role) values
   ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1001', 'owner'),
   ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1002', 'member'),
   ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000c1003', 'owner'),
   ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1004', 'member'),
-  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1005', 'member');
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1005', 'member'),
+  ('00000000-0000-0000-0000-00000000000c', '00000000-0000-0000-0000-0000000c1007', 'owner');
 update person set disabled_at = now() where id = '00000000-0000-0000-0000-0000000c1005';
 insert into session (id, token_sha256, person_id, expires_at, ended_at) values
   ('00000000-0000-0000-0000-0000000c1101', 'probe-c1-ayse',    '00000000-0000-0000-0000-0000000c1001', now() + interval '1 hour', null),
@@ -3930,7 +3932,8 @@ insert into session (id, token_sha256, person_id, expires_at, ended_at) values
   ('00000000-0000-0000-0000-0000000c1105', 'probe-c1-expired', '00000000-0000-0000-0000-0000000c1001', now() - interval '1 minute', null),
   ('00000000-0000-0000-0000-0000000c1106', 'probe-c1-cem',     '00000000-0000-0000-0000-0000000c1004', now() + interval '1 hour', null),
   ('00000000-0000-0000-0000-0000000c1107', 'probe-c1-deniz',   '00000000-0000-0000-0000-0000000c1005', now() + interval '1 hour', null),
-  ('00000000-0000-0000-0000-0000000c1108', 'probe-c1-kurucu',  '00000000-0000-0000-0000-0000000c1006', now() + interval '1 hour', null);
+  ('00000000-0000-0000-0000-0000000c1108', 'probe-c1-kurucu',  '00000000-0000-0000-0000-0000000c1006', now() + interval '1 hour', null),
+  ('00000000-0000-0000-0000-0000000c1109', 'probe-c1-ezgi',    '00000000-0000-0000-0000-0000000c1007', now() + interval '1 hour', null);
 -- Rows of both Brains in the tables that are not sealed, so the probes below have something to miss.
 insert into task (id, brain_id, worker, kind, trigger, state) values
   ('00000000-0000-0000-0000-0000000c1201', '00000000-0000-0000-0000-00000000000a', 'reader', 'manual', 'hand', 'done'),
@@ -4146,7 +4149,51 @@ select pg_temp.same('p627 the tables without a Brain that a session must not rea
       and permissive = 'RESTRICTIVE' and qual like '%session_named()%') || '|' ||
   (select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.prosecdef and has_function_privilege('hq_app', p.oid, 'execute')),
-  'audit, brain, person, session, share_link, share_open|member_brain, member_person, share_extend, tally_compact');
+  'audit, brain, person, session, share_link, share_open|member_brain, member_owns, member_person, share_extend, tally_compact');
+select pg_temp.same('p628 a session reads and writes none of the house''s tables, and changes no agent card or switch',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$select (select count(*) from budget) + (select count(*) from model_route) + (select count(*) from model_price)
+            + (select count(*) from model_batch) + (select count(*) from worker_beat) + (select count(*) from spend_kept)
+            + (select count(*) from alarm) + (select count(*) from house_beat)$q$) || ' ' ||
+  pg_temp.c1_read('', '', $q$select (select count(*) from budget) > 0 and (select count(*) from model_route) > 0$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into worker_beat (worker, task_id, state) values ('reader', '00000000-0000-0000-0000-0000000c1202', 'working')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
+    $q$insert into budget (scope, usd) values ('probe', 1)$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
+    $q$insert into worker_switch (worker, paused) values ('reader', true)$q$),
+  '0 true x: ok x: ok x: ok');
+select pg_temp.same('p629 a row a session writes in its own Brain points at no row of another Brain: a step of B''s job, B''s fact on a queue item',
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into task (brain_id, worker, kind, trigger, state, parent_id) values ('00000000-0000-0000-0000-00000000000a', 'reader', 'manual', 'hand', 'done', '00000000-0000-0000-0000-0000000c1202')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into queue_item (brain_id, kind, title, task_id) values ('00000000-0000-0000-0000-00000000000a', 'proposal', 'Örnek', '00000000-0000-0000-0000-0000000c1202')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$update queue_item set task_id = '00000000-0000-0000-0000-0000000c1202' where brain_id = '00000000-0000-0000-0000-00000000000a' and title = 'Örnek'$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with r as (insert into queue_item (brain_id, kind, title, task_id) values ('00000000-0000-0000-0000-00000000000a', 'proposal', 'Örnek', '00000000-0000-0000-0000-0000000c1201') returning 1) select count(*) from r$q$),
+  'x: ok x: ok x: ok 1');
+select pg_temp.same('p630 every key of one column from a table with rules to a table with a Brain has its rule for a session; a session only ends its sessions',
+  (select string_agg(cl.relname || '.' || a.attname, ', ' order by 1) from pg_constraint c
+     join pg_class cl on cl.oid = c.conrelid join pg_class rc on rc.oid = c.confrelid
+     join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+    where c.contype = 'f' and array_length(c.conkey, 1) = 1 and cl.relnamespace = 'public'::regnamespace
+      and a.attname <> 'brain_id'
+      and (rc.relname = 'brain' or exists (select from pg_attribute b where b.attrelid = rc.oid and b.attname = 'brain_id' and not b.attisdropped))
+      and not exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = cl.relname
+                        and p.policyname = cl.relname || '_' || a.attname || '_member_ref')) || '|' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '',
+    $q$with u as (update session set ended_at = null where id = '00000000-0000-0000-0000-0000000c1104' returning 1) select count(*) from u$q$),
+  null);
+select pg_temp.same('p631 a session changes no Brain row, writes an audit line only in its own name, and a member of an archived Brain reaches nothing',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update brain set name = 'Örnek X' returning 1) select count(*) from u$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
+    $q$insert into audit (person_id, action, object) values ('00000000-0000-0000-0000-0000000c1006', 'probe.c1', 'x')$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '',
+    $q$with a as (insert into audit (person_id, action, object) values ('00000000-0000-0000-0000-0000000c1001', 'probe.c1', 'x') returning 1) select count(*) from a$q$) || ' ' ||
+  coalesce(pg_temp.c1_read('00000000-0000-0000-0000-0000000c1109', '00000000-0000-0000-0000-00000000000c', $q$select public.member_brain()::text$q$), 'none'),
+  '0 x: ok 1 none');
 rollback to savepoint probe_c1;
 
 -- ---------- 7. the shape of the database ----------
