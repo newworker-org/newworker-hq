@@ -112,3 +112,14 @@ export function mergeList(input: CountInput): MergeGroup[] {
     (a, b) => foldName(a.keep.name).localeCompare(foldName(b.keep.name)) || older(a.keep, b.keep),
   );
 }
+
+/** Cards at a time from the merge list (the lead's ruling, 11 Dec 2026): a person is not handed more than this. */
+export const CARDS_AT_A_TIME = 20;
+
+/** The merge list as pairs for cards: the biggest groups first, then the list's own order. Same list, same order. */
+export function cardOrder(groups: MergeGroup[]): { keep: string; into: string }[] {
+  return groups
+    .map((g, i) => ({ g, i }))
+    .sort((x, y) => y.g.into.length - x.g.into.length || x.i - y.i)
+    .flatMap(({ g }) => g.into.map((t) => ({ keep: g.keep.id, into: t.id })));
+}

@@ -176,6 +176,7 @@ import {
   mergeByList,
   queueMatchTask,
   readForCount,
+  suggestFromList,
   undoMerge,
 } from "./match.js";
 import {
@@ -2042,6 +2043,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** T8-5: a person's yes to the merge list, all pairs or none; each undone exactly by undoMerge. */
     mergeByList: (brainId: string, pairs: { keep: string; into: string }[], personId: string) =>
       work(pool, (tx) => mergeByList(tx, brainId, pairs, personId)),
+    suggestFromList: (brainId: string, pairs: { keep: string; into: string }[], limit: number) =>
+      work(pool, (tx) => suggestFromList(tx, brainId, pairs, limit)),
     /** A Matcher task that waits to be taken, for pnpm engine:match. Answers its id. */
     queueMatchTask: (brainId: string) => work(pool, (tx) => queueMatchTask(tx, brainId)),
     brainIdOf: (slugOrId: string) =>

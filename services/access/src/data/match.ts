@@ -475,3 +475,82 @@ export async function mergeByList(
     return out;
   });
 }
+
+export type ListCards = {
+  /** Cards made now. */
+  made: number;
+  /** Pairs that have a match row already (a card, a merge or a refusal): never a second card. */
+  there: number;
+  /** Pairs whose thing is no longer there, or merged since the list was made. */
+  gone: number;
+  /** Merge-list cards still open before this run. */
+  waiting: number;
+  /** Pairs left for a later run, over the limit. */
+  later: number;
+};
+
+/**
+ * T8-5: the merge list as "Aynı mı?" cards. Each pair becomes the same suggestion the Matcher makes (a suggested
+ * match row and a card in Bekleyen), by "engine:things". Nothing is merged: a person's yes on the card merges
+ * (decideMatch), and "Geri al" undoes it. At most `limit` merge-list cards are open at a time, counted with those
+ * still open from before, and a pair that has any match row gets no card again. Pairs go in the order given.
+ */
+export async function suggestFromList(
+  tx: Tx,
+  brainId: string,
+  pairs: { keep: string; into: string }[],
+  limit: number,
+): Promise<ListCards> {
+  return inBrain(tx, brainId, async () => {
+    const open = await tx.query<{ n: string }>(
+      `select count(*)::text as n from queue_item
+        where brain_id = $1 and kind = 'match' and state = 'open' and worker = 'engine:things'`,
+      [brainId],
+    );
+    const waiting = Number(open[0]?.n ?? 0);
+    const out: ListCards = { made: 0, there: 0, gone: 0, waiting, later: 0 };
+    let room = Math.max(0, limit - waiting);
+    for (const p of pairs) {
+      const found = await tx.query<{ id: string }>(
+        `select id::text from thing_match
+          where brain_id = $1 and least(a_id, b_id) = least($2::uuid, $3::uuid)
+            and greatest(a_id, b_id) = greatest($2::uuid, $3::uuid)`,
+        [brainId, p.keep, p.into],
+      );
+      if (found[0]) {
+        out.there += 1;
+        continue;
+      }
+      if (room === 0) {
+        out.later += 1;
+        continue;
+      }
+      const made = await tx.query<{ id: string; kind: string }>(
+        `insert into thing_match (brain_id, a_id, b_id, basis, state, by_worker)
+         select $1, a.id, b.id, 'suggested', 'suggested', 'engine:things'
+           from thing a, thing b
+          where a.brain_id = $1 and a.id = $2 and a.merged_into is null
+            and b.brain_id = $1 and b.id = $3 and b.merged_into is null
+         returning id::text, (select kind from thing where id = $2) as kind`,
+        [brainId, p.keep, p.into],
+      );
+      const row = made[0];
+      if (!row) {
+        out.gone += 1;
+        continue;
+      }
+      await tx.query(
+        `insert into queue_item (brain_id, kind, title, payload, worker)
+         values ($1, 'match', $2, $3::jsonb, 'engine:things')`,
+        [
+          brainId,
+          QUEUE_TITLE[row.kind] ?? "Bu ikisi aynı şey mi?",
+          JSON.stringify({ match_id: row.id, a_id: p.keep, b_id: p.into }),
+        ],
+      );
+      out.made += 1;
+      room -= 1;
+    }
+    return out;
+  });
+}

@@ -8,6 +8,10 @@
 // pnpm engine:things <brain> --numbers               the count and the size of the merge list as numbers only: no
 //                                                    thing's name or kind. For a public log (the deploy workflow:
 //                                                    the repository is public, so its run logs are too).
+// pnpm engine:things <brain> --suggest               the merge list as "Aynı mı?" cards in Bekleyen, biggest groups
+//                                                    first, at most 20 open at a time, never a card twice. Nothing is
+//                                                    merged: a person's yes on a card merges, "Geri al" undoes it.
+//                                                    Prints numbers only, like --numbers.
 // pnpm engine:things <brain> --apply <file> --by <e-mail>
 //                                                    a person's yes: merges every pair left in <file>, as a person
 //                                                    merges an "Aynı mı?" card. Each merge is undone exactly by "Geri
@@ -22,7 +26,13 @@ import { z } from "zod";
 import { createData } from "../data/index.js";
 import { nodePool } from "../platform/node.js";
 import { readThingsConfig } from "../work/things-config.js";
-import { type CountThing, countThings, mergeList } from "../work/things-count.js";
+import {
+  CARDS_AT_A_TIME,
+  type CountThing,
+  cardOrder,
+  countThings,
+  mergeList,
+} from "../work/things-count.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -49,9 +59,10 @@ export async function engineThings(
   };
   const known = new Set(["--list", "--apply", "--by", "--report"]);
   const numbers = args.slice(1).includes("--numbers");
+  const suggest = args.slice(1).includes("--suggest");
   const odd = args
     .slice(1)
-    .filter((a) => a !== "--numbers")
+    .filter((a) => a !== "--numbers" && a !== "--suggest")
     .filter((a, i, all) => (a.startsWith("--") ? !known.has(a) : !known.has(all[i - 1] ?? "")));
   const list = flag("--list");
   const report = flag("--report");
@@ -68,15 +79,19 @@ export async function engineThings(
     bad(report)
   ) {
     say(
-      "Use: pnpm engine:things <brain> [--list <file>] [--report <file.md>] [--numbers] [--apply <file> --by <e-mail>]",
+      "Use: pnpm engine:things <brain> [--list <file>] [--report <file.md>] [--numbers | --suggest] [--apply <file> --by <e-mail>]",
     );
     return 2;
   }
   if (
-    numbers &&
-    (list !== undefined || report !== undefined || apply !== undefined || by !== undefined)
+    (numbers || suggest) &&
+    (numbers === suggest ||
+      list !== undefined ||
+      report !== undefined ||
+      apply !== undefined ||
+      by !== undefined)
   ) {
-    say("--numbers goes alone: it prints numbers only, writes nothing and merges nothing.");
+    say("--numbers and --suggest each go alone. Neither merges anything.");
     return 2;
   }
   if (apply !== undefined && (by === undefined || list !== undefined || report !== undefined)) {
@@ -147,6 +162,15 @@ export async function engineThings(
     const input = await data.readForCount(brain);
     const line = readThingsConfig().subgroupAt(which);
     const c = countThings(input, line);
+    if (suggest) {
+      // Numbers only, every line fixed text: the names are on the cards, behind the HQ's sign-in.
+      const r = await data.suggestFromList(brain, cardOrder(mergeList(input)), CARDS_AT_A_TIME);
+      say(
+        `"Aynı mı?" cards made: ${r.made}. Still open from before: ${r.waiting}. Had a card or an answer already: ${r.there}. No longer there: ${r.gone}. Left for a later run: ${r.later}.`,
+      );
+      say("Nothing was merged. A person's yes on a card merges the pair; Geri al undoes it.");
+      return 0;
+    }
     if (numbers) {
       // Numbers only, every line fixed text: no name, kind or other text read from the Brain.
       const groups = mergeList(input);
