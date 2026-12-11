@@ -17,6 +17,10 @@ const WORKERS: Record<string, string> = {
   replacer: "Düzeltici",
   reporter: "Raporcu",
   "research-plan": "Araştırma planı",
+  "research-close": "Araştırma kapanışı",
+  debriefer: "Toplantı özetçisi",
+  deck: "Sunum hazırlayıcı",
+  critic: "Eleştirmen",
   "change-apply": "Değişiklik uygulayıcı",
   "change-applier": "Değişiklik uygulayıcı",
 };

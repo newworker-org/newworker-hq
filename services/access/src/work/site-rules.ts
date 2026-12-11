@@ -83,3 +83,61 @@ export function standing(origin: string, url: string | null, given: GivenSite | 
     ? "given"
     : "unconfirmed";
 }
+
+const MONTH_WORDS: Record<string, number> = {
+  jan: 1,
+  oca: 1,
+  feb: 2,
+  şub: 2,
+  sub: 2,
+  mar: 3,
+  apr: 4,
+  nis: 4,
+  may: 5,
+  jun: 6,
+  haz: 6,
+  jul: 7,
+  tem: 7,
+  aug: 8,
+  ağu: 8,
+  agu: 8,
+  sep: 9,
+  eyl: 9,
+  oct: 10,
+  eki: 10,
+  nov: 11,
+  kas: 11,
+  dec: 12,
+  ara: 12,
+};
+
+/**
+ * The day a search engine gives a page, as yyyy-mm-dd: "2019-03-12", "12.03.2019", "12 Mar 2019", "Mar 12, 2019",
+ * "12 Mart 2019". Null for anything else, "3 gün önce" too (a page that new is never before a company's start).
+ */
+export function pageDay(text: string | null): string | null {
+  if (text === null) return null;
+  const t = text.trim().toLocaleLowerCase("tr-TR");
+  const day = (y: number, m: number, d: number) => {
+    if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+    return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  };
+  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return day(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = t.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
+  if (m) return day(Number(m[3]), Number(m[2]), Number(m[1]));
+  m = t.match(/^(\d{1,2})\s+(\p{L}{3})\p{L}*\.?\s+(\d{4})$/u);
+  if (m) return day(Number(m[3]), MONTH_WORDS[m[2] as string] ?? 0, Number(m[1]));
+  m = t.match(/^(\p{L}{3})\p{L}*\.?\s+(\d{1,2}),?\s+(\d{4})$/u);
+  if (m) return day(Number(m[3]), MONTH_WORDS[m[1] as string] ?? 0, Number(m[2]));
+  return null;
+}
+
+/**
+ * Whether a page is dated before "this company since" (0051, ruling R1): such a page is about an earlier company, so
+ * it is not a source about this one. False when either date is not known.
+ */
+export function beforeSince(pageDate: string | null, since: string | null): boolean {
+  const day = pageDay(pageDate);
+  return day !== null && since !== null && day < since;
+}

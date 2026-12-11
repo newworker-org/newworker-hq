@@ -5,6 +5,7 @@ import { z } from "zod";
 import { brain, brainSection, person, piiSpan, reportBody, runStep, section } from "./tables.js";
 import {
   ASK_BACK_MAX_CHOICES,
+  BRAIN_UNITS,
   CHANGE_LINE_ACTIONS,
   CHANGE_LINE_STATES,
   CHANGE_SET_EXAMPLES,
@@ -113,6 +114,11 @@ export const API_ERROR_CODES = [
   // Contract line CA3 (10 Dec): "Tekrar dene" on a job that is not stuck, or whose open steps a runner holds.
   "not_stuck",
   "held",
+  // "Bu mu?" (task R3.1, 0051): the door is not built here; another Brain has this domain.
+  "identity_down",
+  // R3.2: GET /api/research/plan when config/research.yaml is not given to this service.
+  "research_down",
+  "domain_taken",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -193,19 +199,119 @@ export const NEW_BRAIN_STATES = {
   sector: ["sector"],
 } as const;
 
+/** A web host as a Brain's identity keeps it (0051): small letters, no scheme, no "www.". */
+export const domain = z
+  .string()
+  .max(253)
+  .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/)
+  .refine((d) => !d.startsWith("www."), { message: "a domain has no www." });
+
+/**
+ * The identity a person confirmed at "Bu mu?" (0051, task R3.1), sent with a new company Brain. `legal_read_at` is the
+ * address the legal name was read on; `legal_outside` the host of a page outside the site that writes the same name.
+ */
+export const brainIdentity = z
+  .object({
+    domain,
+    legal_name: z.string().trim().min(1).max(300).nullable(),
+    legal_read_at: z
+      .string()
+      .max(600)
+      .regex(/^https?:\/\//)
+      .nullable(),
+    legal_outside: domain.nullable(),
+    unit: z.enum(BRAIN_UNITS),
+    since: day.nullable(),
+  })
+  .refine((i) => (i.legal_name === null) === (i.legal_read_at === null), {
+    message: "a legal name says where it was read",
+    path: ["legal_read_at"],
+  })
+  .refine((i) => i.legal_outside === null || i.legal_name !== null, {
+    message: "only a legal name is confirmed outside",
+    path: ["legal_outside"],
+  });
+export type BrainIdentity = z.infer<typeof brainIdentity>;
+
 export const newBrain = z
   .object({
     name: z.string().trim().min(1).max(120),
     kind: z.enum(["company", "sector"]),
     state: brain.shape.state.optional(),
     sector: z.string().trim().min(1).max(80).optional(),
+    // 0051: a company Brain made through "Bu mu?" carries the identity the person confirmed.
+    identity: brainIdentity.optional(),
   })
   .refine(
     (b) =>
       b.state === undefined || (NEW_BRAIN_STATES[b.kind] as readonly string[]).includes(b.state),
     { message: "this kind of Brain cannot start in that state", path: ["state"] },
-  );
+  )
+  .refine((b) => b.identity === undefined || b.kind === "company", {
+    message: "only a company Brain has an identity",
+    path: ["identity"],
+  });
 export const newBrainReply = z.object({ brain: brainCard });
+
+/**
+ * "Bu mu?" (task R3.1): a name, a site, or both. The service reads the site (and at most three found by the name),
+ * runs at most one web search, and calls no model.
+ */
+export const identityBody = z
+  .object({
+    name: z.string().trim().max(120).optional(),
+    site: z.string().trim().max(300).optional(),
+  })
+  .refine((b) => (b.name ?? "") !== "" || (b.site ?? "") !== "", {
+    message: "a name or a site",
+    path: ["name"],
+  });
+
+/** One company "Bu mu?" shows. Text read from the web is data, cut to length. */
+export const identityCandidate = z.object({
+  domain,
+  /** The address that was read: https://<domain>/ or where it led. */
+  address: z.string().max(600),
+  /** The site's title. */
+  title: z.string().max(200).nullable(),
+  /** The name the site gives itself (og:site_name, the organisation's name), else null. */
+  name: z.string().max(200).nullable(),
+  /** The sector, from config/identity.yaml's words, else null. */
+  sector: z.string().max(80).nullable(),
+  /** The letter mark: one capital letter. Never a picture from the site. */
+  letter: z.string().min(1).max(2),
+  /** The legal name with where it was read and the host outside the site that writes it too (null: none). */
+  legal: z
+    .object({
+      name: z.string().max(300),
+      read_at: z.string().max(600),
+      outside: domain.nullable(),
+    })
+    .nullable(),
+  /** The newest date the site shows: a dated line, or the copyright year (how "year"). */
+  fresh: z.object({ date: day, how: z.enum(["date", "year"]) }).nullable(),
+  /** "this company since", as read on the site (a founding year is its 1 January), else null. */
+  since: day.nullable(),
+  /** The site reads as a brand, a franchisor or a group: "Hangi birim?" is asked. */
+  units: z.boolean(),
+  /** The name typed is on the site (title, name, legal name or domain). */
+  named: z.boolean(),
+  /** A Brain already has this domain. */
+  brain: z.object({ slug, name: z.string() }).nullable(),
+});
+export type IdentityCandidate = z.infer<typeof identityCandidate>;
+
+/**
+ * "one": the site given carries the name (or no name was given). "some": up to three to pick from. "none": bulunamadı.
+ * `searched`: a web search was made (it costs `search_usd`, null for a role that may not see money).
+ */
+export const identityReply = z.object({
+  found: z.enum(["one", "some", "none"]),
+  candidates: z.array(identityCandidate).max(3),
+  searched: z.boolean(),
+  search_usd: z.number().nonnegative().nullable(),
+});
+export type IdentityReply = z.infer<typeof identityReply>;
 
 /**
  * One run_step row as JSON: without the kept request and reply and without the call's id, plus
@@ -742,14 +848,19 @@ export const replaceReply = z.object({ claim: claimRef.extend({ replaces: id }) 
 // C5. A research round.
 export const RESEARCH_DEPTHS = ["light", "standard", "deep"] as const;
 export const researchDepth = z.enum(RESEARCH_DEPTHS);
-/** Questions in a round, by depth. The cap in dollars is the budget row run:<depth>. */
-export const RESEARCH_QUESTIONS = { light: 6, standard: 14, deep: 24 } as const;
+/**
+ * A question a round may ask, by its key: a question's code ("B3"), or "gap-" and eight hex signs for a gap the Brain
+ * left open (task R3.2). How many a depth asks is in config/research.yaml, read through GET /api/research/plan.
+ */
+export const questionKey = z.string().regex(/^([A-Z][0-9]{1,3}|gap-[0-9a-f]{8})$/);
 export const researchBody = z
   .object({
     depth: researchDepth,
     note: z.string().trim().min(1).max(20000).optional(),
     card: z.record(z.string(), z.string().nullable()).optional(),
     make_deck: z.boolean().optional(),
+    // R3.2: the questions the person left ticked on the plan line. Given, the round asks only these.
+    only: z.array(questionKey).min(1).max(100).optional(),
   })
   .refine((b) => !b.make_deck || b.depth !== "light", {
     message: "a deck needs the standard or the deep round",
@@ -759,7 +870,37 @@ export const researchInput = z.object({
   depth: researchDepth,
   note_record_id: id.nullable(),
   make_deck: z.boolean(),
+  /** R3.2: the ticked questions, when the person unticked any. */
+  only: z.array(questionKey).max(100).optional(),
 });
+/**
+ * R3.2, GET /api/research/plan?brain=<slug>: what each depth asks and may spend (config/research.yaml and the budget
+ * rows run:<depth>, a cap that covers the whole round, its checks included), and the questions a round would take,
+ * in its order: a Brain's own, or for a new company those of its kind. The screen draws the plan line from it.
+ */
+export const researchPlanDepth = z.object({
+  questions: count,
+  passes: z.number().int().positive(),
+  cap_usd: z.number().nonnegative(),
+});
+export const researchPlanReply = z.object({
+  depths: z.object({
+    light: researchPlanDepth,
+    standard: researchPlanDepth,
+    deep: researchPlanDepth,
+  }),
+  questions: z
+    .array(
+      z.object({
+        key: questionKey,
+        area: z.string(),
+        area_name: z.string(),
+        text: z.string(),
+      }),
+    )
+    .max(100),
+});
+export type ResearchPlanReply = z.infer<typeof researchPlanReply>;
 export const taskStarted = z.object({ task_id: id });
 /** Contract PR 4 (C13, W5C): POST research answers 202 and says whether a round of the Brain was already open. */
 export const researchStarted = taskStarted.extend({ already_open: z.boolean().optional() });

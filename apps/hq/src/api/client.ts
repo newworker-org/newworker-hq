@@ -3,6 +3,7 @@
 
 import {
   type API_ERROR_CODES,
+  agentCardReply,
   answerReply,
   apiError,
   type askBody,
@@ -32,6 +33,7 @@ import {
   extendReply,
   filesReply,
   groupsReply,
+  identityReply,
   jobEndReply,
   jobNoteReply,
   jobReply,
@@ -68,6 +70,7 @@ import {
   reportReply,
   reportsReply,
   type researchBody,
+  researchPlanReply,
   researchReply,
   type resortBody,
   seenReply,
@@ -77,6 +80,7 @@ import {
   stepsReply,
   storageReply,
   taskStarted,
+  teamJobsReply,
   teamsReply,
   thingClaimsReply,
   thingSheet,
@@ -197,6 +201,9 @@ export type QueueFilter = {
   before_id?: string;
   limit?: number;
 };
+/** A team's key and a worker's name as config/teams.yaml and the service write them; anything else names none. */
+const TEAM_KEY = /^[a-z][a-z0-9-]{0,39}$/;
+const WORKER_KEY = /^[a-z][a-z0-9-]{0,39}$/;
 const brainSlugOf = (slug: string): string => {
   brainSlug(slug);
   return slug;
@@ -212,6 +219,18 @@ export const api = {
     return ask(brainReply, `/brains/${slug}`);
   },
   newBrain: (body: NewBrain) => ask(newBrainReply, "/brains", { method: "POST", body }),
+  // "Bu mu?": the site and the name read, before any Brain is made (R3.1). No model is called.
+  // R3.2: the plan line: each depth's questions and cap, and the questions a round would take.
+  researchPlan: (slug: string | null) => {
+    if (slug !== null && !slugShape.safeParse(slug).success)
+      throw new ApiFailure("not_found", null);
+    return ask(
+      researchPlanReply,
+      slug === null ? "/research/plan" : `/research/plan?brain=${slug}`,
+    );
+  },
+  identity: (body: { name?: string; site?: string }) =>
+    ask(identityReply, "/identity", { method: "POST", body }),
   // The cursor is only ever one the service sent (LIVE_CURSOR). Anything else asks with none.
   live: (after: string | null) =>
     ask(liveReply, after !== null && LIVE_CURSOR.test(after) ? `/live?after=${after}` : "/live"),
@@ -481,6 +500,24 @@ export const api = {
   brainTeams: async (slug: string) => {
     brainSlug(slug);
     return ask(brainTeamsReply, `/brains/${slug}/teams`);
+  },
+  // One team's jobs in one Brain, newest first (contract list 6, A2-R2). The page after is asked with the
+  // `next` and `next_id` the service sent, never with a moment made here.
+  teamJobs: async (slug: string, key: string, page?: { before: string; before_id: string }) => {
+    brainSlug(slug);
+    if (!TEAM_KEY.test(key)) throw new ApiFailure("not_found", null);
+    const q = new URLSearchParams();
+    if (page) {
+      q.set("before", page.before);
+      q.set("before_id", anId(page.before_id));
+    }
+    const tail = page ? `?${q}` : "";
+    return ask(teamJobsReply, `/brains/${slug}/teams/${key}/jobs${tail}`);
+  },
+  // A step's agent card in plain fields (contract list 6, A2-R3). The cap comes only to a role that sees money.
+  workerCard: (worker: string) => {
+    if (!WORKER_KEY.test(worker)) throw new ApiFailure("not_found", null);
+    return ask(agentCardReply, `/workers/${worker}/card`);
   },
   // "Tekrar dene" on a stuck job (CA3): its held steps go back in line.
   retryJob: (id: string) => ask(jobRetryReply, `/jobs/${anId(id)}/retry`, { method: "POST" }),
