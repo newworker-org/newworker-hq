@@ -547,17 +547,23 @@ describe("the two doors", () => {
       expect(sentTo(email).length, email).toBe(before.get(email));
     }
     expect(sentTo(nobody).length).toBe((before.get(nobody) ?? 0) + 1);
-    // Only the address that was nobody's has an invitation; the log names a reason, never an address.
-    const made = await asOwner<{ email: string }>(
-      "select email from invitation where brain_id = $1 and email = any($2)",
+    // C2.3 (0066): every address has an invitation, so each takes a seat alike; the three that are not nobody's are
+    // held (no mail, never used). The log names a reason, never an address.
+    const made = await asOwner<{ email: string; held: boolean }>(
+      "select email, held from invitation where brain_id = $1 and email = any($2) order by created_at",
       [brainB.id, asked],
     );
-    expect(made.map((m) => m.email)).toEqual([nobody]);
-    const said = h.logs.slice(logsBefore).filter((l) => l.startsWith("sahip invitation not made"));
-    expect(said.sort()).toEqual([
-      "sahip invitation not made: already_member",
-      "sahip invitation not made: not_a_customer",
-      "sahip invitation not made: not_a_customer",
+    expect(made).toEqual([
+      { email: founderEmail, held: true },
+      { email: guest, held: true },
+      { email: elsewhere, held: true },
+      { email: nobody, held: false },
+    ]);
+    const said = h.logs.slice(logsBefore).filter((l) => l.startsWith("sahip invitation"));
+    expect(said).toEqual([
+      "sahip invitation held: no mail",
+      "sahip invitation held: no mail",
+      "sahip invitation held: no mail",
     ]);
     for (const email of asked) expect(h.logs.slice(logsBefore).join("\n")).not.toContain(email);
   });

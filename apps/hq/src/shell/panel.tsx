@@ -126,6 +126,13 @@ export type Panel = {
 
 const PanelContext = createContext<Panel | null>(null);
 
+/** C2.3: true in the customer's frame, which has no conversation: nothing there offers to ask ("Sor"). */
+const NoTalkContext = createContext(false);
+export const NoTalkProvider = ({ children }: { children: ReactNode }) => (
+  <NoTalkContext.Provider value={true}>{children}</NoTalkContext.Provider>
+);
+export const useNoTalk = () => useContext(NoTalkContext);
+
 export function PanelProvider({ children }: { children: ReactNode }) {
   const [state, send] = useReducer(panelReducer, closedPanel);
   const panel = useMemo<Panel>(

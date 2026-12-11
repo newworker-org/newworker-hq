@@ -110,8 +110,10 @@ import {
 } from "./danger.js";
 import {
   askCode,
+  brainPeople,
   invitationState,
   invite,
+  inviteAgain,
   type NewInvitation,
   ownerPlace,
   tryCode,
@@ -627,6 +629,21 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         if (place === null) return null;
         const made = await invite(tx, { ...input, brainId: place.brainId, role: "member" });
         return { made, company: place.name };
+      }),
+    /** C2.3: a founder sends an open invitation again. Null: no such Brain, or no such open invitation. */
+    inviteAgain: (
+      slug: string,
+      id: string,
+      input: Omit<NewInvitation, "brainId" | "email" | "role">,
+    ) => work(pool, (tx) => inBrainOf(tx, slug, (brainId) => inviteAgain(tx, brainId, id, input))),
+    /** C2.3: a Brain's people and open invitations, for a founder. Null: no such Brain. */
+    people: (slug: string, now: Date) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (brainId) => brainPeople(tx, brainId, now))),
+    /** C2.3: their Brain's people, for its Sahip, on data built on their session. Null: not their Brain's Sahip. */
+    peopleAsOwner: (personId: string, now: Date) =>
+      work(pool, async (tx) => {
+        const place = await ownerPlace(tx, personId);
+        return place === null ? null : brainPeople(tx, place.brainId, now);
       }),
     /** The name of the Brain of this slug, for the invitation mail. */
     brainName: async (slug: string) =>
