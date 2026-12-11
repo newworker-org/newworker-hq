@@ -13,9 +13,6 @@ import type { Tx } from "./tx.js";
 /** The handover of a task the archive stopped. Fixed words, no Brain words. */
 export const ARCHIVED_HANDOVER = "brain archived";
 
-/** S2.3. A stopped task's log line, so the stop is a Geçmiş line of its own (0057's trigger on run_step). */
-export const ARCHIVED_LINE = "Stopped: the Brain was archived.";
-
 export type ArchiveResult = "not_found" | "own" | { stopped: number; brainId: string };
 
 type LockedBrain = { id: string; kind: string; life: BrainLife };
@@ -41,25 +38,20 @@ export async function archiveBrain(tx: Tx, slug: string, personId: string): Prom
        update task set state = 'stopped', handover = $2, lease_until = null, stop_reason = 'brain',
                        wait_reason = null, wait_since = null, wait_until = null, wait_item = null
        where brain_id = $1 and state in ('queued', 'waiting', 'person')
-       returning id, brain_id, worker, (select o.wait_item from task o where o.id = task.id) as wait_item
+       returning id, brain_id, worker
      ),
      -- S2.3: the cards the stopped tasks waited on close, as a wait that ran out closes its card (endExpiredWaits):
-     -- no step waits on them now, so an answer after an unarchive would put nothing back.
+     -- no step waits on them now, so an answer after an unarchive would put nothing back. (Every part of the statement
+     -- reads the tasks as they were before it.)
      c as (
        update queue_item q set state = 'dismissed', decision = 'archived', decided_at = now()
-        where q.id in (select wait_item from s where wait_item is not null) and q.state = 'open'
-       returning 1
-     ),
-     -- S2.3: one log line for each task stopped (a hand-over line), as the round of waits that ran out writes.
-     l as (
-       insert into run_step (task_id, n, brain_id, worker, kind, verb, state, error, at)
-       select s.id, (select coalesce(max(r.n), 0) + 1 from run_step r where r.task_id = s.id), s.brain_id, s.worker,
-              'note', 'brain_archived', 'skipped', $3, clock_timestamp()
-         from s
+        where q.id in (select t.wait_item from task t
+                        where t.brain_id = $1 and t.state = 'person' and t.wait_item is not null)
+          and q.state = 'open'
        returning 1
      )
      select count(*)::int as n from s`,
-    [brain.id, ARCHIVED_HANDOVER, ARCHIVED_LINE],
+    [brain.id, ARCHIVED_HANDOVER],
   );
   const n = stopped[0]?.n ?? 0;
   await writeAudit(tx, personId, "brain.archive", `brain:${brain.id}`, { stopped: n });

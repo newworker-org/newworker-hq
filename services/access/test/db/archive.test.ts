@@ -164,28 +164,21 @@ describe("archive a Brain", () => {
     expect(await auditOf(b.id)).toHaveLength(1);
   });
 
-  it("mid-task (S2.3): the running step goes on; each stopped task gets one hand-over line, which is its Geçmiş line", async () => {
+  it("mid-task (S2.3): the running step goes on; the stop is one Geçmiş line, not one for each task", async () => {
     const b = await brainWithTasks("Örnek Zeytin A.Ş.");
     expect((await archive(b.slug)).status).toBe(200);
-    const lines = await asOwner<{ verb: string; state: string; error: string; n: number }>(
-      `select s.verb, s.state, s.error, count(*)::int as n from run_step s
-        where s.brain_id = $1 group by 1, 2, 3 order by 1`,
-      [b.id],
-    );
-    expect(lines).toEqual([
-      { verb: "brain_archived", state: "skipped", error: "Stopped: the Brain was archived.", n: 5 },
-    ]);
     const running = await asOwner<{ n: number }>(
       "select count(*)::int as n from task where brain_id = $1 and state = 'running'",
       [b.id],
     );
     expect(running[0]?.n).toBe(1);
-    const history = await asOwner<{ n: number }>(
-      "select count(*)::int as n from history_line where brain_id = $1 and act = 'brain_archived'",
+    expect(await asOwner("select 1 from run_step where brain_id = $1", [b.id])).toEqual([]);
+    const history = await asOwner<{ source: string; n: number }>(
+      "select source, count(*)::int as n from history_line where brain_id = $1 group by 1 order by 1",
       [b.id],
       true,
     );
-    expect(history[0]?.n).toBe(5);
+    expect(history).toEqual([{ source: "brain", n: 1 }]); // the life move, with stopped: 5
   });
 
   it("mid-wait (S2.3): the card a stopped task waited on closes with it", async () => {
