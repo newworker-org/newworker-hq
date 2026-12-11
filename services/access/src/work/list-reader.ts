@@ -1,4 +1,4 @@
-// The list reader (task R1.1, backlog P1-13; contract list 3 line 7, migration 0049). Pure: no database, no
+// The list reader (task R1.1, backlog P1-13; contract list 3 line 7, migration 0050). Pure: no database, no
 // network, no model.
 //
 // When a company's site has a countable public list (offices, branches, projects, stores), each row is read by code
@@ -211,16 +211,27 @@ export function* elements(el: El): Generator<El> {
 
 const BLOCK = /^(p|div|li|tr|td|th|h[1-6]|br)$/;
 
-/** The words of an element, spaces made one. `skip` leaves an element and all under it out. */
-function wordsOf(el: El, skip: (e: El) => boolean = () => false): string {
+/**
+ * The words of an element, spaces made one. `skip` leaves an element and all under it out. With `most`, the walk stops
+ * after that many characters or elements: enough for a row, and a row nested in rows never costs its whole subtree.
+ */
+function wordsOf(
+  el: El,
+  skip: (e: El) => boolean = () => false,
+  most: { chars: number; nodes: number } = { chars: Infinity, nodes: Infinity },
+): string {
   const parts: string[] = [];
   const todo: (Node | " ")[] = [...el.kids].reverse();
-  while (todo.length > 0) {
+  let chars = 0;
+  let nodes = 0;
+  while (todo.length > 0 && chars < most.chars && nodes < most.nodes) {
     const k = todo.pop() as Node | " ";
     if (typeof k === "string") {
       parts.push(k);
+      chars += k.length;
       continue;
     }
+    nodes += 1;
     if (RAW.has(k.tag) || skip(k)) continue;
     if (BLOCK.test(k.tag)) todo.push(" ");
     for (let i = k.kids.length - 1; i >= 0; i -= 1) todo.push(k.kids[i] as Node);
@@ -249,6 +260,18 @@ export type ListRow = {
 /** The longest a row's name and words are kept, in characters. */
 export const NAME_CHARS = 200;
 export const ROW_CHARS = 400;
+/** How far a row's words and parts are walked: a row is short, so a hostile page's deep rows cost little. */
+const ROW_WALK = { chars: 4 * ROW_CHARS, nodes: 2000 };
+const rowText = (el: El) => wordsOf(el, undefined, ROW_WALK);
+/** The first `n` elements under an element. */
+function* firstElements(el: El, n: number): Generator<El> {
+  let seen = 0;
+  for (const e of elements(el)) {
+    if (seen >= n) return;
+    seen += 1;
+    yield e;
+  }
+}
 /** A group of fewer like elements is not a list. */
 export const MIN_ROWS = 3;
 
@@ -291,20 +314,20 @@ export function resolve(href: string | undefined, base: string): string | null {
 const hostOfKey = (key: string) => new URL(key).hostname.replace(/^www\./, "");
 
 function rowOf(el: El, base: string): ListRow | null {
-  const text = textOf(el);
+  const text = rowText(el);
   // A row of a page bar ("1", "2", "»") or an empty box is not a row.
   if (Array.from(text).length < 3 || /^[\d\s.,›»«‹<>|-]*$/.test(text)) return null;
   const named = (t: string) => Array.from(t).length >= 2 && !GENERIC.test(t);
   let name = "";
   let link: string | null = null;
-  for (const e of elements(el)) {
-    if (name === "" && /^h[1-6]$/.test(e.tag) && named(textOf(e))) name = textOf(e);
+  for (const e of firstElements(el, ROW_WALK.nodes)) {
+    if (name === "" && /^h[1-6]$/.test(e.tag) && named(rowText(e))) name = rowText(e);
     if (link === null && e.tag === "a") link = resolve(e.attrs.href, base);
   }
   if (name === "") {
-    for (const e of elements(el)) {
+    for (const e of firstElements(el, ROW_WALK.nodes)) {
       if (e.tag === "strong" || e.tag === "b" || e.tag === "a") {
-        const t = textOf(e);
+        const t = rowText(e);
         if (named(t)) {
           name = t;
           break;
@@ -314,7 +337,7 @@ function rowOf(el: El, base: string): ListRow | null {
   }
   if (name === "") {
     for (const k of el.kids) {
-      const t = typeof k === "string" ? k.replace(/\s+/g, " ").trim() : textOf(k);
+      const t = typeof k === "string" ? k.replace(/\s+/g, " ").trim() : rowText(k);
       if (named(t)) {
         name = t;
         break;
@@ -714,7 +737,7 @@ export const LIST_DONE = "round list";
 
 /**
  * The records the list step queued to be read into passages only (a list's pages, never the site's first page). A
- * pass that picks one of them queues it for a Reader as any page: the list step's copy is not its read.
+ * pass never counts one of them as its read: the page is already known, so no Reader reads it in this round.
  */
 export function listOnlyIds(steps: { verb: string; target: string | null; message: unknown }[]) {
   const out = new Set<string>();

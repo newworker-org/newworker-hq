@@ -534,7 +534,7 @@ export async function roundPage(
 export type ListedRow = { name: string; kind: string; sectionCode: string; typeKey: string | null };
 
 /**
- * Task R1.1: writes the rows of a list page as listed things (migration 0049), once each: a row whose name the page
+ * Task R1.1: writes the rows of a list page as listed things (migration 0050), once each: a row whose name the page
  * listed already is skipped. Returns how many were new.
  */
 export async function roundKeepListed(

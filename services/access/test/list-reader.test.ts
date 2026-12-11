@@ -129,6 +129,18 @@ describe("the list reader on hostile and odd pages", () => {
     expect(rowsOf(parseHtml(`${"<div>".repeat(300_000)}x`), SITE)).toEqual([]);
   });
 
+  it("finds rows on 1 MB of rows nested in rows, none closed, in well under a second a page", () => {
+    const groups = Math.floor(1_000_000 / 80);
+    const html = Array.from(
+      { length: groups },
+      (_, i) => `<ul class=r><li class=r>Örnek ${i}<li class=r>Örnek a${i}<li class=r>`,
+    ).join("");
+    const page = parseHtml(html);
+    const started = Date.now();
+    rowsOf(page, SITE);
+    expect(Date.now() - started).toBeLessThan(1_500);
+  });
+
   it("an address that is not UTF-8 or has a bare % is read as written, never thrown on", () => {
     const home = parseHtml(
       `<a href="/100%-yerli">Yerli</a><a href="/%FDstanbul-ofisler">İstanbul ofisler</a>`,

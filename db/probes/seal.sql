@@ -3901,7 +3901,7 @@ select pg_temp.same('p613 a batch price is above 0 and at most 100 percent of th
   'x: ok x: ok');
 rollback to savepoint probe_ca4;
 
--- ---------- 0049: a listed thing (contract list 3 line 7, task R1.1) ----------
+-- ---------- 0050: a listed thing (contract list 3 line 7, task R1.1) ----------
 -- A row of a public list is a thing whose source is the list's web page, in its own Brain, set once.
 savepoint probe_listed;
 select set_config('hq.all_brains', 'off', true) as _;

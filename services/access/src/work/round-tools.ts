@@ -44,7 +44,7 @@ export type RoundTools = {
       final_url: string | null;
     }[]
   >;
-  /** Task R1.1: writes a list page's rows as listed things (migration 0049); how many were new. */
+  /** Task R1.1: writes a list page's rows as listed things (migration 0050); how many were new. */
   keepListed(listRecordId: string, rows: ListedRow[]): Promise<number>;
   /** The text of each of these questions, as the Brain keeps it. */
   texts(questions: RoundQuestion[]): Promise<{ key: string; text: string }[]>;

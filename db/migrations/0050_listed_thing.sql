@@ -1,6 +1,6 @@
 set local hq.all_brains = 'on';
 
--- 0049: a "listed" thing (contract list 3 line 7, ruled by Muhammed on 10 Dec 2026, 10:07 PM, "Yes to all 19";
+-- 0050: a "listed" thing (contract list 3 line 7, ruled by Muhammed on 10 Dec 2026, 10:07 PM, "Yes to all 19";
 -- task R1.1, backlog P1-13). No row of a sealed table changes here; the file names sealed tables, so it says so first.
 --
 -- A row read by code from a company's public list (an office, a branch, a project) becomes a thing whose source is
