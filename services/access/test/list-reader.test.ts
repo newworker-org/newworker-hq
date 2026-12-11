@@ -129,17 +129,32 @@ describe("the list reader on hostile and odd pages", () => {
     expect(rowsOf(parseHtml(`${"<div>".repeat(300_000)}x`), SITE)).toEqual([]);
   });
 
-  it("finds rows on 1 MB of rows nested in rows, none closed, in well under a second a page", () => {
-    const groups = Math.floor(1_000_000 / 80);
-    const html = Array.from(
-      { length: groups },
-      (_, i) => `<ul class=r><li class=r>Örnek ${i}<li class=r>Örnek a${i}<li class=r>`,
-    ).join("");
-    const page = parseHtml(html);
-    const started = Date.now();
-    rowsOf(page, SITE);
-    expect(Date.now() - started).toBeLessThan(1_500);
-  });
+  it("finds rows on 1 MB of rows nested in rows, none closed, in time in proportion to the page", () => {
+    // Wall time on a shared CI machine swings (1.5 s once, against 0.45 s here), so the page is compared
+    // with one a quarter its size, read the same way: here the walk takes about 3.5 times as long, a walk
+    // that goes back over the rows above each row far more. The median of three runs evens out a pause.
+    // The 5 s ceiling is honest room (about 10 times what it takes here); a walk without its caps takes
+    // 6 s here on this page alone.
+    const nested = (bytes: number) =>
+      parseHtml(
+        Array.from(
+          { length: Math.floor(bytes / 80) },
+          (_, i) => `<ul class=r><li class=r>Örnek ${i}<li class=r>Örnek a${i}<li class=r>`,
+        ).join(""),
+      );
+    const timed = (page: ReturnType<typeof parseHtml>) => {
+      const runs = [0, 1, 2].map(() => {
+        const started = performance.now();
+        rowsOf(page, SITE);
+        return performance.now() - started;
+      });
+      return runs.sort((a, b) => a - b)[1] ?? 0;
+    };
+    const small = timed(nested(250_000));
+    const big = timed(nested(1_000_000));
+    expect(big).toBeLessThan(9 * Math.max(small, 5));
+    expect(big).toBeLessThan(5_000);
+  }, 60_000);
 
   it("an address that is not UTF-8 or has a bare % is read as written, never thrown on", () => {
     const home = parseHtml(
