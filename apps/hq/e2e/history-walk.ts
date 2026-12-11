@@ -70,9 +70,19 @@ function line(n: number): HistoryEntry {
         person: kisi,
         target: `${(base.brain ?? brains[0])?.name}: depo sayısı 4`,
         source: "claim_act",
+        source_id: id(7000 + n),
+        detail: { claim_id: id(8000 + n) },
       };
     case 3:
-      return { ...base, kind: "change", act: "fix", person: kisi, source: "change_set" };
+      return {
+        ...base,
+        kind: "change",
+        act: "fix",
+        person: kisi,
+        source: "change_set",
+        source_id: id(7500 + n),
+        detail: { lines: 3 },
+      };
     case 4:
       return {
         ...base,
@@ -103,7 +113,15 @@ function line(n: number): HistoryEntry {
         person: kisi,
         target: "B",
         source: "brain_section",
-        detail: { code: "B", before: { name: "Satış" }, after: { name: "Satış ve teklif" } },
+        detail: {
+          code: "B",
+          before: { name: "Satış", color: null, definition: "Satılan her şey." },
+          after: {
+            name: "Satış ve teklif",
+            color: "data-2",
+            definition: "Satılan ve teklif edilen her şey.",
+          },
+        },
       };
     default:
       return {
@@ -132,6 +150,82 @@ function reply(url: URL): { status: number; body: unknown } {
       brain: { ...sample.brain.brain, slug: "ornek-sirket", name: "Örnek Şirket" },
     });
   if (p.startsWith("/api/live")) return ok({ steps: [], cursor: "1", reset: false });
+  // G.3: an opened fact asks its acts (this one may be taken back); an opened fix asks its set and its facts.
+  const acts = p.match(/^\/api\/brains\/[^/]+\/claims\/([^/]+)\/acts$/);
+  if (acts) {
+    const n = Number.parseInt((acts[1] ?? "").slice(-12), 16) - 8000;
+    return ok({
+      acts: [
+        {
+          id: id(7000 + n),
+          act: "confirm",
+          reason: null,
+          true_to: null,
+          from_thing: null,
+          to_thing: null,
+          by: null,
+          at: new Date(NOW - 3_600_000).toISOString(),
+          undone: null,
+          undoable: true,
+        },
+      ],
+    });
+  }
+  const claim = p.match(/^\/api\/brains\/[^/]+\/claims\/([^/]+)$/);
+  if (claim) {
+    const n = Number.parseInt((claim[1] ?? "").slice(-1), 16);
+    const short = [
+      "Örnek Şirket'in depo sayısı 4",
+      "Örnek Şirket'in şube sayısı 12",
+      "Örnek Şirket 1998'de kuruldu",
+    ][n % 3];
+    return ok({
+      claim: {
+        id: claim[1],
+        kind: "fact",
+        short,
+        body: short,
+        state: "live",
+        trust: "draft",
+        section_code: "M",
+        true_from: null,
+        true_to: null,
+        quote: null,
+        passage: null,
+        source: null,
+        check_verdict: null,
+        marks: 0,
+      },
+    });
+  }
+  const set = p.match(/^\/api\/brains\/[^/]+\/changes\/([^/]+)$/);
+  if (set) {
+    return ok({
+      set: {
+        id: set[1],
+        kind: "fix",
+        state: "applied",
+        record_id: null,
+        new_record_id: null,
+        lines: 3,
+        made_at: new Date(NOW - 7_200_000).toISOString(),
+        decided_at: new Date(NOW - 7_000_000).toISOString(),
+        applied_at: new Date(NOW - 6_900_000).toISOString(),
+        undo_until: new Date(NOW + 29 * 86_400_000).toISOString(),
+        undone_at: null,
+        note: null,
+      },
+      by_action: { retire: 0, replace: 3 },
+      examples: [1, 2, 3].map((i) => ({
+        n: i,
+        claim_id: id(0xb0 + i),
+        action: "replace",
+        new_claim_id: null,
+        before_state: "live",
+        state: "applied",
+      })),
+    });
+  }
   if (/\/history\/jobs\//.test(p)) {
     // The job of line 0: its steps add up to its head (2 steps, 4 facts, 0,04 $).
     const head = line(0);
@@ -235,6 +329,15 @@ async function run() {
       await page.locator("[data-history-line] [data-row]").first().click();
       await wait(page, 900);
       await shot("05-job-opened");
+      // G.3: an act on a fact and a fix, opened: who, when, and Geri al.
+      await go("many", "/brains/ornek-sirket/live");
+      await page.getByText("Bilgi onaylandı").first().click();
+      await wait(page, 700);
+      await shot("10-fact-opened");
+      await go("many", "/brains/ornek-sirket/live");
+      await page.getByText("Düzeltme uygulandı").first().click();
+      await wait(page, 700);
+      await shot("11-fix-opened");
       await go("many", "/live?sayfa=2");
       await shot("06-page-2");
       await go("many", "/live?ne=setting,decision&ara=Örnek");
