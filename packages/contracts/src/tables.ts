@@ -61,6 +61,7 @@ import {
   MEASURE_KINDS,
   MEASURE_STARTS,
   MEASURE_VERDICTS,
+  MEMBER_ROLES,
   MODEL_BATCH_STATES,
   OUTPUT_STATES,
   PERSON_ROLES,
@@ -1119,6 +1120,21 @@ export const dangerAct = z.object({
   keep_until: dateOnly,
 });
 
+/**
+ * 0052: who belongs to which customer Brain, as Sahip (owner) or Üye (member). One open row per person. Removed, never
+ * deleted. A customer's session names its Brain from here, never from the address.
+ */
+export const member = z.object({
+  id: uuid,
+  brain_id: uuid,
+  person_id: uuid,
+  role: z.enum(MEMBER_ROLES),
+  added_by: uuid.nullable(),
+  added_at: timestamp,
+  removed_at: timestamp.nullable(),
+  removed_by: uuid.nullable(),
+});
+
 /** 0041: the cost and time of a step an erase took away. No Brain, no task, no content: its month keeps the money. */
 export const spendKept = z.object({
   id: bigint,
@@ -1657,6 +1673,7 @@ export const tables = {
   package_lift: packageLift,
   danger_request: dangerRequest,
   danger_act: dangerAct,
+  member,
   spend_kept: spendKept,
   exam_mark: examMark,
   brain_section: brainSection,
@@ -1673,6 +1690,7 @@ export type Section = z.infer<typeof section>;
 export type BrainSection = z.infer<typeof brainSection>;
 export type DangerRequest = z.infer<typeof dangerRequest>;
 export type DangerAct = z.infer<typeof dangerAct>;
+export type Member = z.infer<typeof member>;
 export type Question = z.infer<typeof question>;
 export type SectionSummary = z.infer<typeof sectionSummary>;
 /** A source. Named SourceRecord because Record is a TypeScript built-in. */

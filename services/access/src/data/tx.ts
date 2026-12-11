@@ -56,6 +56,53 @@ async function connect(pool: DbPool, waitMs?: number) {
 }
 
 /**
+ * A customer's work: a pool that carries the sign-in session of a customer's person (0052). Every piece of work on it
+ * names that session to the database first, takes the session's Brain from the members table, and refuses any other
+ * Brain before it names it. The database refuses too: with the session named, current_brain() and the rules on every
+ * table with a Brain let only that Brain through. An ended, expired or switched-off session, or a removed membership,
+ * does no work at all.
+ *
+ * Built once per request by the customer's sign-in (C2), from the session it found. Data made on it
+ * (createData(memberPool(pool, session))) is the customer's whole reach.
+ */
+export function memberPool(pool: DbPool, sessionId: string): DbPool {
+  if (!SESSION_ID.test(sessionId)) throw new Error("A customer's session is named by its id.");
+  const held: DbPool = { connect: () => pool.connect() };
+  memberSessions.set(held, sessionId);
+  return held;
+}
+
+/** A session id, in the one form the database reads (named_session(), 0052). */
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The customer's session a pool carries. A pool that is not in here is ours. */
+const memberSessions = new WeakMap<DbPool, string>();
+
+/** The Brain of the customer's session, per piece of work. A piece of work that is not in here is ours. */
+const memberBrains = new WeakMap<Tx, string>();
+
+/** A customer's work asked for a Brain that is not theirs. Nothing was named. */
+export class NotYourBrain extends Error {
+  readonly code = "not_your_brain";
+  constructor() {
+    super("This Brain is not the Brain of the customer's session.");
+  }
+}
+
+/** A customer's session that may do no work: ended, past its end, switched off, or no longer a member. */
+export class NoMembership extends Error {
+  readonly code = "no_membership";
+  constructor() {
+    super("The customer's session belongs to no Brain.");
+  }
+}
+
+/** The Brain of this piece of work's customer session, or null when the work is ours. */
+export function memberBrainOf(tx: Tx): string | null {
+  return memberBrains.get(tx) ?? null;
+}
+
+/**
  * Runs "work" in one transaction as hq_app. Commits when it returns, rolls back when it throws.
  * The isolation level is said out loud, so a default changed on the server cannot raise it.
  * Never a higher level: data.md says why, and test/sql-forms.test.ts checks it.
@@ -77,6 +124,17 @@ export async function work<T>(
       query: async <R>(sql: string, values?: unknown[]) =>
         (await client.query<R>(sql, values)).rows,
     };
+    const session = memberSessions.get(pool);
+    if (session !== undefined) {
+      // A customer's work: the session first, for this transaction only, then its Brain from the members table.
+      await client.query("select set_config('hq.session', $1, true)", [session]);
+      const rows = await tx.query<{ brain_id: string | null }>(
+        "select public.member_brain()::text as brain_id",
+      );
+      const brainId = rows[0]?.brain_id ?? null;
+      if (brainId === null) throw new NoMembership();
+      memberBrains.set(tx, brainId);
+    }
     const result = await run(tx);
     // A transaction in which a statement failed cannot commit: PostgreSQL answers "commit" with
     // ROLLBACK and no error. That happens when a failure was caught and not passed on.
@@ -148,6 +206,9 @@ export async function asLogin<T>(pool: DbPool, run: (tx: Tx) => Promise<T>): Pro
  * it: the rules ask for the Brain again in every statement.
  */
 export async function nameBrain(tx: Tx, brainId: string): Promise<void> {
+  // A customer's work names only the Brain of its session, and is refused before it names another (0052).
+  const mine = memberBrains.get(tx);
+  if (mine !== undefined && mine !== brainId) throw new NotYourBrain();
   // Another Brain named inside an inBrain: the inner inBrain calls must name their own again.
   if (named.has(tx) && named.get(tx) !== brainId) named.delete(tx);
   await tx.query("select set_config('hq.brain', $1, true)", [brainId]);

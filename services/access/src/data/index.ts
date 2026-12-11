@@ -9,7 +9,14 @@
 // into hq_share and names the link with set_config('hq.share_token_sha256', $1, true). That is a second pool
 // and a second "work" function of its own, in src/data/guest.ts, used only by src/routes/share.ts.
 
-import type { BrainState, ClaimActBody, Person, PersonRole, Phase } from "@hq/contracts";
+import type {
+  BrainState,
+  ClaimActBody,
+  MemberRole,
+  Person,
+  PersonRole,
+  Phase,
+} from "@hq/contracts";
 import { type BrainLife, isClosedLife } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import type { Mark } from "../replace/types.js";
@@ -185,9 +192,11 @@ import {
   timeLifted,
 } from "./passages.js";
 import {
+  addMember,
   addPerson,
   endSession,
   personByEmail,
+  removeMember,
   sessionPerson,
   startSession,
   switchOffPerson,
@@ -491,6 +500,35 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           });
         }
         return result;
+      }),
+
+    /** 0052: a customer's person joins one company Brain. Our side only; a customer's session is refused. */
+    addMember: (input: {
+      brainId: string;
+      personId: string;
+      role: MemberRole;
+      addedBy: string | null;
+      now: Date;
+    }) =>
+      work(pool, async (tx) => {
+        const added = await addMember(tx, input);
+        await writeAudit(tx, input.addedBy, "member.add", `member:${added.id}`, {
+          brain_id: added.brain_id,
+          role: added.role,
+        });
+        return added;
+      }),
+
+    /** 0052: a person leaves their Brain and loses every session at once. */
+    removeMember: (input: { personId: string; removedBy: string; now: Date }) =>
+      work(pool, async (tx) => {
+        const removed = await removeMember(tx, input);
+        if (removed) {
+          await writeAudit(tx, input.removedBy, "member.remove", `member:${removed.id}`, {
+            brain_id: removed.brain_id,
+          });
+        }
+        return removed;
       }),
 
     startSession: (input: NewSession) => work(pool, (tx) => startSession(tx, input)),
