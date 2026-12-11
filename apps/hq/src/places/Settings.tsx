@@ -3,8 +3,9 @@
 // each with its letter, colour, name and definition; the ones this Brain changed come first, with "Değişti",
 // and "Geri al" takes one back to its kind's. Founders and engineers change them; anyone else reads.
 //
-// Not drawn yet: subgroups (task S6.1), Ekipler and Erişim (they wait for reads from plans 2 and 5), Paket ve
-// para (S1.2) and Tehlike bölgesi (S1.3). A Brain with nothing changed is a short page.
+// Paket ve para is its own file (settings/Package.tsx). Not drawn yet: subgroups (task S6.1), Ekipler and
+// Erişim (they wait for reads from plans 2 and 5) and Tehlike bölgesi (S1.3). A Brain with nothing changed is a
+// short page.
 
 import type { BrainCard, BrainSectionLine, DataColor, SectionColor } from "@hq/contracts";
 import { DATA_COLORS, isClosedLife } from "@hq/contracts";
@@ -20,6 +21,7 @@ import { Menu } from "../ui/parts/Menu.js";
 import { Row, RowsLoading } from "../ui/parts/Row.js";
 import { Unready } from "../ui/states.js";
 import { NotFound } from "./Brain.js";
+import { PackageBlock } from "./settings/Package.js";
 
 /** The colour words on screen, one per data colour. */
 export const COLOUR_WORD: Record<DataColor, string> = {
@@ -298,6 +300,12 @@ function SettingsOf({ brain }: { brain: BrainCard }) {
         <H1 className="sr-only">Ayarlar</H1>
         <Identity brain={brain} />
         <Areas slug={brain.slug} mayEdit={mayEdit} />
+        <Block title="Paket ve para">
+          <PackageBlock
+            slug={brain.slug}
+            founder={role === "founder" && !isClosedLife(brain.life)}
+          />
+        </Block>
       </div>
     </div>
   );
