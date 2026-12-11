@@ -32,12 +32,12 @@ An event is a name in a card's `starts_on`. When a task ends, it may raise one, 
 
 | Event | Who sends it | When | Starts today |
 |---|---|---|---|
-| `claims.drafted` | The Reader | Once at the end of each run that read a source and kept at least one fact. A run that kept none raises nothing. Input `{ record_id }` | The Checker |
+| `claims.drafted` | The Reader; since 0055 also the link step (`linker`) | Once at the end of each run that read a source and kept at least one fact (the link step: wrote at least one link). A run that kept none raises nothing. Input `{ record_id }` | The Checker (and, for the Reader's, the link step) |
 | `claims.checked` | The Checker | Once at the end of each run, for the source whose drafts it checked, also when it checked none (no drafts left, or its model calls failed). Input `{ record_id }` | The Matcher, the Sorter |
 
 A run that fails or is stopped, and a dry run, raise none. A round's close is not an event: `research-close` is queued by code when a round's root ends `done` (`worker.md`, contract PR 4).
 
-**Jobs.** `report` is a job since v1 (`ROUTING_JOBS`, G1): the `reporter` and the `deck` worker name it, and `config/models.yaml` routes it (`report: claude-sonnet-5-5`). `search` is a job since contract PR 2: a web search goes through the money wrapper under it (`config/web-search.yaml`, `claude.job`), routed to the same small model as `read`. A search's own price stays in that file, per engine, with its date.
+**Jobs.** `report` is a job since v1 (`ROUTING_JOBS`, G1): the `reporter` and the `deck` worker name it, and `config/models.yaml` routes it (`report: claude-sonnet-5-5`). `search` is a job since contract PR 2: a web search goes through the money wrapper under it (`config/web-search.yaml`, `claude.job`), routed to the same small model as `read`. A search's own price stays in that file, per engine, with its date. `link` is a job since 0055 (page 8, T8-2): the link step (`linker`) names it, and `config/models.yaml` routes it to the model `report` names, the one T8-1 met the link gate on.
 
 ## Alive
 
