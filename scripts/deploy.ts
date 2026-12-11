@@ -21,9 +21,10 @@
 //   cards       writes the worker cards of workers/ into the database (pnpm workers:sync), signed in
 //               as hq_access. Without a current card the loop never takes a worker's tasks
 //   model-try   one real model call (pnpm model:try), signed in as hq_access
-//   merge-list <file>
-//               our own Brain's count of things and its merge list (pnpm engine:things newworker --report <file>),
-//               signed in as hq_access. Read only: it merges nothing
+//   things-count
+//               our own Brain's count of things and the size of its merge list, numbers only (pnpm engine:things
+//               newworker --numbers), signed in as hq_access. Read only: it merges nothing and prints no name, because
+//               the repository and so its run logs are public
 //
 // DEPLOY_TARGET=staging (set by .github/workflows/deploy-staging.yml) points the cloudflare and
 // front steps at the staging copy: the Hyperdrive configs hq-staging and hq-guest-staging, the
@@ -163,14 +164,12 @@ async function main(step: string | undefined, file: string | undefined): Promise
       return workersSync(asAccess(), say);
     case "model-try":
       return modelTry(asAccess(), say);
-    case "merge-list": {
-      if (!file || !isAbsolute(file)) throw new DeployError("merge-list needs a full file path.");
-      // Only --report: the count and the list, read only. A merge needs a person's yes (--apply), never this step.
-      return engineThings(asAccess(), [OUR_BRAIN, "--report", file], say);
-    }
+    case "things-count":
+      // Only --numbers: read only, and no name in a public log. Merging needs a person's yes, never this step.
+      return engineThings(asAccess(), [OUR_BRAIN, "--numbers"], say);
     default:
       console.error(
-        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|record-secrets <file>|work-secrets <file>|front|model-try|merge-list <file>",
+        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|record-secrets <file>|work-secrets <file>|front|model-try|things-count",
       );
       return 2;
   }
