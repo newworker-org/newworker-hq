@@ -245,7 +245,7 @@ beforeEach(() => {
         server.peak = Math.max(server.peak, server.active);
         if (server.holdParts) await new Promise<void>((go) => server.partWaiting.push(go));
         await new Promise((r) => setTimeout(r, server.partDelay));
-        if (sentIn !== generation) return json(200, { n: k, bytes: (init?.body as Blob).size });
+        if (sentIn !== generation) return json(200, { n: k, bytes: 0 });
         server.active -= 1;
         const left = server.partFails.get(k) ?? 0;
         if (left > 0) {
