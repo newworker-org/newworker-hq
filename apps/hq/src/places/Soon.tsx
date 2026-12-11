@@ -1,5 +1,5 @@
-// Kurallar and a Brain's Geçmiş: places whose pages come in a later set. Ekipler has its page (Teams.tsx), Ayarlar
-// its own (Settings.tsx). Until frame/built.ts turns one
+// A Brain's Geçmiş: a place whose page comes in a later set. Ekipler has its page (Teams.tsx), Ayarlar its own
+// (Settings.tsx), Kurallar its own (Rules.tsx). Until frame/built.ts turns one
 // on, its address is the not-found page; once on, a quiet page says so.
 // Bugün has its page (waiting/Bekleyen.tsx): in a customer's Brain it is the Onlar tab Bugün.
 
@@ -9,6 +9,7 @@ import { BRAIN_PLACES, type BrainPlaceKey, PLACE_NAME } from "../frame/scope.js"
 import { H1, useTitle } from "../ui/bits.js";
 import { Bekleyen } from "../waiting/Bekleyen.js";
 import { NotFound } from "./Brain.js";
+import { HouseRules, Rules as RulesOf } from "./Rules.js";
 import { Settings } from "./Settings.js";
 import { OurTeams, Teams as TeamsOf } from "./Teams.js";
 
@@ -27,7 +28,7 @@ export function Soon({ name }: { name: string }) {
 // A place that is not built has no address either: it is the not-found page, until BUILT turns it on.
 // "/teams", the HQ's old address of the teams, is our own Brain's Ekipler.
 export const Teams = () => (BUILT.teams ? <OurTeams /> : <NotFound />);
-export const Rules = () => (BUILT.rules ? <Soon name="Kurallar" /> : <NotFound />);
+export const Rules = () => (BUILT.rules ? <HouseRules /> : <NotFound />);
 
 /** A tab of one Brain that has no page yet: /brains/<slug>/<today | teams | live | rules | settings>. */
 export function BrainSoon() {
@@ -36,6 +37,7 @@ export function BrainSoon() {
   if (tab === "today") return <Bekleyen key={slug} brain={slug} />;
   if (tab === "teams" && BUILT.teams) return <TeamsOf slug={slug} />;
   if (tab === "settings" && BUILT.settings) return <Settings key={slug} slug={slug} />;
+  if (tab === "rules" && BUILT.rules) return <RulesOf key={slug} slug={slug} />;
   const built = {
     teams: BUILT.teams,
     rules: BUILT.rules,

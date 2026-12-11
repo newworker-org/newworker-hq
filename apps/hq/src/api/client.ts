@@ -80,6 +80,7 @@ import {
   researchPlanReply,
   researchReply,
   type resortBody,
+  rulesReply,
   seenReply,
   signOutReply,
   slug as slugShape,
@@ -385,6 +386,12 @@ export const api = {
   life: async (slug: string, move: "pause" | "resume" | "archive" | "unarchive") => {
     brainSlug(slug);
     return ask(archiveReply, `/brains/${slug}/${move}`, { method: "POST" });
+  },
+  // Kurallar (api.md, "Kurallar"): the house (slug null) or one Brain. "theirs": what the customer's person reads.
+  rules: async (slug: string | null, view: "ours" | "theirs") => {
+    if (slug !== null) brainSlug(slug);
+    const path = slug === null ? "/rules" : `/brains/${slug}/rules`;
+    return ask(rulesReply, view === "theirs" ? `${path}?gorunum=onlar` : path);
   },
   // A Brain's package and this month's lifts (api.md, "A Brain's package"; 0038). A lift is for founders only.
   package: async (slug: string) => {
