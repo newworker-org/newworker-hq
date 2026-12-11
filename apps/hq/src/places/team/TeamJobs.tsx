@@ -6,7 +6,7 @@ import type { BrainCard } from "@hq/contracts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { meQuery, teamJobsQuery } from "../../api/queries.js";
-import { type JobLine, tileName } from "../../shell/jobs.js";
+import { type JobLine, jobName, tileName } from "../../shell/jobs.js";
 import { Button } from "../../ui/parts/Button.js";
 import { PageEmpty, PageError } from "../../ui/parts/PageState.js";
 import { RowsLoading } from "../../ui/parts/Row.js";
@@ -26,17 +26,22 @@ function Sign({ job, now }: { job: JobLine; now: number }) {
   return <i aria-hidden="true" className="block size-square flex-none" />;
 }
 
+/**
+ * What a job is about. An upload names its files ("Ekle · 3 dosya"); a job of another Brain names that
+ * Brain. The read sends no subject of its own yet (the company a round of our Brain researched, a
+ * meeting's name): asked of the lead.
+ */
+export const about = (job: JobLine, slug: string): string =>
+  job.brain && job.brain.slug !== slug ? jobName(job) : tileName(job, slug);
+
 export function JobRow({
   job,
   slug,
-  teamName,
   me,
   now,
 }: {
   job: JobLine;
   slug: string;
-  /** A job named as its team is says nothing new: that cell stays empty. */
-  teamName: string;
   me: string | undefined;
   now: number;
 }) {
@@ -53,14 +58,15 @@ export function JobRow({
           <Sign job={job} now={now} />
           <span className="truncate">{jobWord(job, now, me)}</span>
         </span>
-        <span className="w-48 flex-none truncate">
-          {tileName(job, slug) === teamName ? "" : tileName(job, slug)}
-        </span>
+        <span className="w-72 flex-none truncate text-paper">{about(job, slug)}</span>
         <span className="truncate">{startedBy(job, me)}</span>
         <span className="num ml-auto flex-none text-grey-5">
           {when(job.started_at, new Date(now))}
         </span>
-        {cost && <span className="num w-20 flex-none text-right text-grey-5">{cost}</span>}
+        {/* A role that sees money keeps the column, so the times line up; one that does not gets none. */}
+        {job.cost_usd !== null && (
+          <span className="num w-20 flex-none text-right text-grey-5">{cost}</span>
+        )}
       </Link>
     </li>
   );
@@ -88,7 +94,7 @@ export function TeamJobs({ brain, team }: { brain: BrainCard; team: TeamLine }) 
     <section aria-label={W.jobs} className="grid justify-items-start gap-3">
       <ol className="w-full border-t border-grey-2">
         {jobs.map((job) => (
-          <JobRow key={job.id} job={job} slug={brain.slug} teamName={team.name} me={me} now={now} />
+          <JobRow key={job.id} job={job} slug={brain.slug} me={me} now={now} />
         ))}
       </ol>
       {read.hasNextPage && (

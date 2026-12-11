@@ -5,7 +5,7 @@
 // names), each parsed through the contract's own shape.
 
 import { agentCardReply, type BrainCard, brainTeamsReply, teamJobsReply } from "@hq/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { me } from "../test/fixtures.js";
@@ -45,7 +45,7 @@ const ARASTIRMA = {
     s("match", "matcher"),
     s("close", "research-close", {
       next: { to: "report", when: "report_asked" },
-      loop: { to: "plan", when: "gaps_left", limit: { light: 1, standard: 2, deep: 4 } },
+      loop: { to: "plan", when: "gaps_left", limit: { light: 1, standard: 2, deep: 3 } },
       branch: { team: "sunum", when: "deck_ticked" },
     }),
     s("report", "reporter"),
@@ -197,6 +197,26 @@ describe("the team page, İşler", () => {
   });
 });
 
+describe("the team page's address and a failed read", () => {
+  it("an unknown tab is İşler, and a step id that is not one opens no card", async () => {
+    open("/brains/ornek-sirket/teams/arastirma?sekme=ornek&adim=read", replies());
+    await headingIs("Araştırma");
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    expect(screen.queryByRole("complementary")).toBeNull();
+    cleanup();
+    open("/brains/ornek-sirket/teams/arastirma?sekme=akis&adim=Bad%20Step", replies());
+    await screen.findByRole("list", { name: "Akış" });
+    expect(screen.queryByRole("complementary")).toBeNull();
+  });
+
+  it("a team's jobs that cannot be read say so, with Tekrar dene", async () => {
+    open("/brains/ornek-sirket/teams/arastirma", replies({ [JOBS]: [500, { error: "server" }] }));
+    await headingIs("Araştırma");
+    expect(await screen.findByText("İşler okunamadı.", {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Tekrar dene|Yeniden dene/ })).toBeTruthy();
+  });
+});
+
 describe("the team page, Akış", () => {
   it("draws the team file: every step in order, the loop, the condition, the branch, the record step", async () => {
     open("/brains/ornek-sirket/teams/arastirma?sekme=akis", replies());
@@ -210,7 +230,7 @@ describe("the team page, Akış", () => {
     expect(within(close).getByText("Raporcu adımına geçer · rapor istendiyse")).toBeTruthy();
     expect(
       within(close).getByText(
-        "Araştırma planı adımına döner · eksik kaldıysa · en çok 1, 2 ya da 4 kez (hafif, standart, derin)",
+        "Araştırma planı adımına döner · eksik kaldıysa · hafif 2, standart 3, derin 4 geçiş",
       ),
     ).toBeTruthy();
     expect(within(close).getByText("Sunum ekibine geçer · sunum istendiyse")).toBeTruthy();
@@ -219,7 +239,7 @@ describe("the team page, Akış", () => {
     expect(within(plan).getByText("Araştırma kapanışı buraya döner")).toBeTruthy();
     // The record service's step has no card to open.
     const fetch = flow.querySelector("[data-step='fetch']") as HTMLElement;
-    expect(within(fetch).getByText("Kayıt servisi yapar")).toBeTruthy();
+    expect(within(fetch).getByText("Sayfaları indirir")).toBeTruthy();
     expect(fetch.querySelector("a")).toBeNull();
     // Nothing of the file is shown as the code writes it.
     expect(flow.textContent).not.toMatch(/gaps_left|report_asked|deck_ticked|research-|light/);

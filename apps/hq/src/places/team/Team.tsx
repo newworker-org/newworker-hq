@@ -7,11 +7,13 @@
 
 import type { BrainCard, brainTeamLine } from "@hq/contracts";
 import { isClosedLife } from "@hq/contracts";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import type { z } from "zod";
 import { brainQuery, brainTeamsQuery, useAsked } from "../../api/queries.js";
 import { frameKind } from "../../frame/kind.js";
+import { useView } from "../../frame/View.js";
 import { StartWindow } from "../../research/StartWindow.js";
 import { words as researchWords } from "../../research/words.js";
 import { H1, Note, useTitle } from "../../ui/bits.js";
@@ -34,16 +36,24 @@ export type TeamTab = "isler" | "akis";
  * upload opens the Brain's Ekle window. A team no screen can start has no Başlat: no button that does
  * nothing.
  */
-export function startOf(team: TeamLine, brain: BrainCard): "research" | "add" | null {
+export function startOf(
+  team: TeamLine,
+  brain: BrainCard,
+  view: "our" | "their" = "our",
+): "research" | "add" | null {
   if (isClosedLife(brain.life)) return null;
   const kind = frameKind(brain);
-  if (team.key === "arastirma" && (kind === "own" || brain.kind === "company")) return "research";
+  // As on the Brain's page: a company Brain is researched only in Biz.
+  if (team.key === "arastirma" && (kind === "own" || (brain.kind === "company" && view === "our")))
+    return "research";
   if (team.starts.includes("upload")) return "add";
   return null;
 }
 
 function Start({ team, brain }: { team: TeamLine; brain: BrainCard }) {
-  const how = startOf(team, brain);
+  const [view] = useView(brain.slug);
+  const how = startOf(team, brain, frameKind(brain) === "customer" ? view : "our");
+  const queries = useQueryClient();
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState("");
   const navigate = useNavigate();
@@ -61,16 +71,20 @@ function Start({ team, brain }: { team: TeamLine; brain: BrainCard }) {
           void navigate({ to: "/brains/$slug", params: { slug: brain.slug } });
         }}
       />
-      <span className="sr-only">
+      <div className="sr-only">
         <Note live>{said}</Note>
-      </span>
+      </div>
       {how === "research" && (
         <StartWindow
           open={open}
           // On our own Brain a round researches a new company; on a company Brain, that company.
           brain={own ? null : { slug: brain.slug, name: brain.name }}
           onClose={() => setOpen(false)}
-          onStarted={(done) => setSaid(researchWords.started(done.word, done.questions))}
+          onStarted={(done) => {
+            setSaid(researchWords.started(done.word, done.questions));
+            // The cards' open jobs and last job's time move with it.
+            void queries.invalidateQueries({ queryKey: ["brains", brain.slug, "teams"] });
+          }}
           onOpen={
             own
               ? (slug) => {
@@ -157,7 +171,15 @@ export function TeamPage() {
   const teams = useAsked(brainTeamsQuery(slug));
   if (brain.code === "not_found" || teams.code === "not_found") return <NotFound />;
   if (brain.data === undefined || teams.data === undefined) {
-    const failed = brain.data === undefined ? brain : teams;
+    // A read that failed is said before one still on its way.
+    const failed =
+      brain.code !== null
+        ? brain
+        : teams.code !== null
+          ? teams
+          : brain.data === undefined
+            ? brain
+            : teams;
     if (failed.code === null) return <Loading />;
     return (
       <div className="p-gutter">

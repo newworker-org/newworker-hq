@@ -52,7 +52,12 @@ export const brainQueuesQuery = (slug: string) =>
   });
 /** A Brain's own teams and their open jobs (GET /api/brains/:slug/teams, CA1). */
 export const brainTeamsQuery = (slug: string) =>
-  queryOptions({ queryKey: ["brains", slug, "teams"], queryFn: () => api.brainTeams(slug) });
+  queryOptions({
+    queryKey: ["brains", slug, "teams"],
+    queryFn: () => api.brainTeams(slug),
+    // What waits for the person moves while Ekipler is open: asked again like the jobs.
+    refetchInterval: 15_000,
+  });
 /**
  * One team's jobs in one Brain (contract list 6, A2-R2), a page at a time, newest first. Under ["jobs"], so a
  * decision or a start that refreshes the jobs refreshes these too.

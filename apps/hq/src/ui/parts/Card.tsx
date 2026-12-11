@@ -340,7 +340,7 @@ export type TeamCardData = {
   /** When its newest job started, in words ("Son iş 14:32"). Left out when it has none. */
   last?: string;
   /** How many of its jobs wait for the person, and where the longest-waiting one opens. */
-  waiting?: { n: number; href: string };
+  waiting?: { n: number; href: string; onOpen?: () => void };
   /** Its steps by name, in order: shown while the card is pointed at. */
   flow?: readonly string[];
 };
@@ -381,26 +381,7 @@ export function TeamCard({
         {team.mark}
       </span>
       <p className="text-head font-medium">{team.name}</p>
-      {team.line && (
-        <p className={`line-clamp-2 text-grey-6 ${flow ? "in-data-[point]:hidden" : ""}`.trim()}>
-          {team.line}
-        </p>
-      )}
-      {flow && (
-        <ol
-          aria-label={`${team.name} akışı`}
-          data-flow=""
-          className="hidden flex-wrap gap-x-2 text-grey-6 in-data-[point]:flex"
-        >
-          {flow.map((name, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a step's place in the flow is its key.
-            <li key={i} className="flex items-center gap-2 whitespace-nowrap">
-              {i > 0 && <i aria-hidden="true" className="block h-px w-2 bg-grey-4" />}
-              {name}
-            </li>
-          ))}
-        </ol>
-      )}
+      {team.line && <p className="line-clamp-2 text-grey-6">{team.line}</p>}
       {(team.state || team.last || team.waiting) && (
         <div className="mt-auto flex items-center gap-2 text-grey-5">
           {team.state && (
@@ -417,6 +398,11 @@ export function TeamCard({
           {team.waiting && team.waiting.n > 0 && (
             <a
               href={team.waiting.href}
+              onClick={(event) => {
+                if (!team.waiting?.onOpen || event.metaKey || event.ctrlKey) return;
+                event.preventDefault();
+                team.waiting.onOpen();
+              }}
               data-waiting=""
               aria-label={`${team.waiting.n.toLocaleString("tr")} iş sizi bekliyor`}
               className={`num relative z-10 ml-auto flex h-5 min-w-5 items-center justify-center bg-yellow px-1 font-medium text-night ${look.focus}`}
@@ -426,9 +412,25 @@ export function TeamCard({
           )}
         </div>
       )}
+      {flow && (
+        <ol
+          aria-label={`${team.name} akışı`}
+          data-flow=""
+          // Under the card, on the float layer the pointed card is on: the cards around it do not move.
+          className="absolute top-full -right-px -left-px hidden flex-wrap gap-x-2 gap-y-1 border border-t-0 border-grey-2 bg-grey-1 p-3 text-grey-6 in-data-[point]:flex"
+        >
+          {flow.map((name, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a step's place in the flow is its key.
+            <li key={i} className="flex items-center gap-2 whitespace-nowrap">
+              {i > 0 && <i aria-hidden="true" className="block h-px w-2 bg-grey-4" />}
+              {name}
+            </li>
+          ))}
+        </ol>
+      )}
     </>
   );
-  const edge = `flex w-[320px] flex-col gap-2 p-3 ${team.line || busy ? "h-[160px] data-[point]:h-auto data-[point]:min-h-[160px]" : ""} ${visitor ? "border-dashed border-grey-3" : ""}`;
+  const edge = `flex w-[320px] flex-col gap-2 p-3 ${team.line || busy ? "h-[160px]" : ""} ${visitor ? "border-dashed border-grey-3" : ""}`;
   if (href === undefined)
     return (
       <article

@@ -76,6 +76,18 @@ export const teamCard = (
   };
 };
 
+/** The yellow number opens its job inside the app, not by loading the page again. */
+const withWaitOpen = (card: TeamCardData, open: (id: string) => void): TeamCardData =>
+  card.waiting
+    ? {
+        ...card,
+        waiting: {
+          ...card.waiting,
+          onOpen: () => open(card.waiting?.href.split("/").pop() ?? ""),
+        },
+      }
+    : card;
+
 /** The address of a team's page in a Brain. */
 export const teamHref = (slug: string, key: string) => `/brains/${slug}/teams/${key}`;
 
@@ -208,7 +220,10 @@ function TeamsOf({ brain }: { brain: BrainCard }) {
             {teams.map((team) => (
               <TeamCard
                 key={team.key}
-                team={teamCard(team, running)}
+                team={withWaitOpen(
+                  teamCard(team, running),
+                  (id) => void navigate({ to: "/jobs/$id", params: { id } }),
+                )}
                 href={teamHref(brain.slug, team.key)}
                 onOpen={() =>
                   void navigate({

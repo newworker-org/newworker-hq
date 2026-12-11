@@ -70,7 +70,13 @@ export const W = {
   noJobs: "Bu ekibin bu Beyinde henüz işi yok.",
   more: "Daha eski işler",
   planned: "Henüz kurulmadı",
-  record: "Kayıt servisi yapar",
+  /** A step the record service does, said by what it does. */
+  record: (worker: string) =>
+    worker === "fetcher"
+      ? "Sayfaları indirir"
+      : worker === "parser"
+        ? "Dosyaları açar"
+        : "Kendiliğinden çalışır",
   reads: "Okur",
   writes: "Yazar",
   cap: "Bir işte en çok",
@@ -86,10 +92,13 @@ export const W = {
   goesTo: (step: string, when: string) => `${step} adımına geçer · ${when}`,
   branch: (team: string | null, when: string) =>
     `${team === null ? "Başka bir ekibe" : `${team} ekibine`} geçer · ${when}`,
-  /** A loop's limit: one number, or one per research depth. */
+  /**
+   * A loop's limit as passes, the way the research window says depth: the first pass plus the loops
+   * (config/teams.yaml holds the loops one fewer than config/research.yaml's passes).
+   */
   times: (limit: number | { light: number; standard: number; deep: number }) =>
     typeof limit === "number"
-      ? `en çok ${limit} kez`
-      : `en çok ${limit.light}, ${limit.standard} ya da ${limit.deep} kez (hafif, standart, derin)`,
+      ? `en çok ${limit + 1} geçiş`
+      : `hafif ${limit.light + 1}, standart ${limit.standard + 1}, derin ${limit.deep + 1} geçiş`,
   gate: (what: string) => `Siz karar verirsiniz · ${what}`,
 } as const;

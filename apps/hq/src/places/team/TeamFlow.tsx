@@ -6,11 +6,11 @@
 
 import type { BrainCard, QueueItemKind } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { brainTeamsQuery, useAsked, workerCardQuery } from "../../api/queries.js";
 import { TEAMS } from "../../shell/teams.js";
-import { Button } from "../../ui/parts/Button.js";
+import { Sheet } from "../../ui/parts/Sheet.js";
 import { look } from "../../ui/parts/state.js";
 import { Unready } from "../../ui/states.js";
 import { workerWord } from "../../ui/words.js";
@@ -43,7 +43,7 @@ export function stepLines(
     if (from.loop?.to === step.id && from.id !== step.id)
       lines.push({ kind: "back", text: W.comesBack(workerWord(from.worker)) });
   if (step.planned) lines.push({ kind: "planned", text: W.planned });
-  if (step.service === "record") lines.push({ kind: "record", text: W.record });
+  if (step.service === "record") lines.push({ kind: "record", text: W.record(step.worker) });
   if (step.next?.when)
     lines.push({ kind: "next", text: W.goesTo(name(step.next.to), whenWord(step.next.when)) });
   if (step.loop)
@@ -108,11 +108,16 @@ function StepBox({
               key={`${line.kind}-${i}`}
               data-turn={line.kind}
               className={
-                line.kind === "gate" ? "flex items-center gap-2 text-paper" : "text-grey-6"
+                line.kind === "gate" ? "flex items-center gap-2 text-grey-6" : "text-grey-6"
               }
             >
               {line.kind === "gate" && (
-                <i aria-hidden="true" className="block size-square flex-none border border-paper" />
+                // The gate mark of the flow window (ui/parts/Flow.tsx): a filled square on the line.
+                <span aria-hidden="true" className="flex flex-none items-center">
+                  <i className="block h-px w-3 bg-grey-4" />
+                  <i className="block size-[9px] bg-paper" />
+                  <i className="block h-px w-3 bg-grey-4" />
+                </span>
               )}
               {line.text}
             </li>
@@ -133,43 +138,42 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** The card of the step that is open, beside the flow. */
-function AgentCard({ step, close }: { step: Step; close: string }) {
+function AgentCard({ step, onClose }: { step: Step; onClose: () => void }) {
   const asked = useAsked(workerCardQuery(step.worker));
   const card = asked.data?.card;
   const does = doesWord(step.worker);
   return (
-    <aside
-      aria-label={workerWord(step.worker)}
-      data-card={step.worker}
-      className="grid w-[400px] flex-none content-start gap-4 border border-grey-2 p-4"
+    // Docked on the right like the sheets: the flow stays where it is, and the next step replaces it.
+    <Sheet
+      title={workerWord(step.worker)}
+      kind="Ajan"
+      onClose={onClose}
+      loading={card === undefined && asked.code === null}
     >
-      <header className="flex items-start gap-2">
-        <div className="grid min-w-0 flex-1 gap-1">
-          <p className="lbl text-grey-5">Ajan</p>
-          <p className="text-head font-medium">{workerWord(step.worker)}</p>
-        </div>
-        <Button kind="icon" size="S" icon="close" label={W.close} href={close} />
-      </header>
-      {card === undefined ? (
-        asked.code === "not_found" ? (
-          <p className="text-grey-6">{W.noCard}</p>
+      <div data-card={step.worker} className="grid content-start gap-4">
+        {card === undefined ? (
+          asked.code === "not_found" ? (
+            <p className="text-grey-6">{W.noCard}</p>
+          ) : asked.code === null ? null : (
+            <Unready asked={asked} />
+          )
         ) : (
-          <Unready asked={asked} />
-        )
-      ) : (
-        <dl className="grid gap-4">
-          {does && <p className="text-grey-6">{does}</p>}
-          <Fact label={W.reads}>{tableWords(card.reads).join(", ") || W.readsNone}</Fact>
-          <Fact label={W.writes}>{tableWords(card.writes).join(", ") || W.writesNone}</Fact>
-          {card.cap_usd !== null && card.cap_usd > 0 && (
-            <Fact label={W.cap}>
-              <span className="num">{dollars(card.cap_usd)}</span>
-            </Fact>
-          )}
-          <Fact label={W.tools}>{toolWords(card.tools).join(", ") || W.noTools}</Fact>
-        </dl>
-      )}
-    </aside>
+          <>
+            {does && <p className="text-grey-6">{does}</p>}
+            <dl className="grid gap-4">
+              <Fact label={W.reads}>{tableWords(card.reads).join(", ") || W.readsNone}</Fact>
+              <Fact label={W.writes}>{tableWords(card.writes).join(", ") || W.writesNone}</Fact>
+              {card.cap_usd !== null && card.cap_usd > 0 && (
+                <Fact label={W.cap}>
+                  <span className="num">{dollars(card.cap_usd)}</span>
+                </Fact>
+              )}
+              <Fact label={W.tools}>{toolWords(card.tools).join(", ") || W.noTools}</Fact>
+            </dl>
+          </>
+        )}
+      </div>
+    </Sheet>
   );
 }
 
@@ -187,7 +191,13 @@ export function TeamFlow({
     others.find((t) => t.key === key)?.name ?? TEAMS.find((t) => t.key === key)?.name ?? null;
   const steps = team.steps ?? [];
   const open = steps.find((s) => s.id === step && hasCard(s));
-  const close = `/brains/${brain.slug}/teams/${team.key}?sekme=akis`;
+  const navigate = useNavigate();
+  const close = () =>
+    void navigate({
+      to: "/brains/$slug/teams/$key",
+      params: { slug: brain.slug, key: team.key },
+      search: { sekme: "akis" },
+    });
   if (steps.length === 0) return <p className="text-grey-5">Bu ekibin akışı okunamadı.</p>;
   return (
     <div className="flex items-start gap-gutter">
@@ -204,7 +214,7 @@ export function TeamFlow({
           />
         ))}
       </ol>
-      {open && <AgentCard key={open.id} step={open} close={close} />}
+      {open && <AgentCard key={open.id} step={open} onClose={close} />}
     </div>
   );
 }
