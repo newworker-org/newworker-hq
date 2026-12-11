@@ -35,6 +35,9 @@ import {
   copiesReply,
   copyMadeReply,
   countsReply,
+  type DangerAction,
+  dangerReply,
+  dangerRequestReply,
   type decideBody,
   decideReply,
   extendReply,
@@ -449,6 +452,27 @@ export const api = {
   makeCopy: async (slug: string) => {
     brainSlug(slug);
     return ask(copyMadeReply, `/brains/${slug}/copies`, { method: "POST" });
+  },
+  // The danger acts (api.md, "The danger acts"; plan 6, S4.1): the numbers, an ask with the Brain's name typed, a
+  // second founder's Onayla or Reddet. A copy comes first, so an ask or a confirm may take as long as an upload.
+  danger: async (slug: string) => {
+    brainSlug(slug);
+    return ask(dangerReply, `/brains/${slug}/danger`);
+  },
+  askDanger: async (slug: string, action: DangerAction, name: string) => {
+    brainSlug(slug);
+    return ask(dangerRequestReply, `/brains/${slug}/danger`, {
+      method: "POST",
+      body: { action, name },
+      limitMs: UPLOAD_TIME_LIMIT_MS,
+    });
+  },
+  decideDanger: async (slug: string, id: string, step: "confirm" | "cancel") => {
+    brainSlug(slug);
+    return ask(dangerRequestReply, `/brains/${slug}/danger/${anId(id)}/${step}`, {
+      method: "POST",
+      limitMs: UPLOAD_TIME_LIMIT_MS,
+    });
   },
   // Kurallar (api.md, "Kurallar"): the house (slug null) or one Brain. "theirs": what the customer's person reads.
   rules: async (slug: string | null, view: "ours" | "theirs") => {
