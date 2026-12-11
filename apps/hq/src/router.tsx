@@ -45,7 +45,7 @@ const brainTab = createRoute({
   getParentRoute: () => root,
   path: "brains/$slug/$tab",
   component: BrainSoon,
-  // Bekleyen's filter (?tur, ?is) and Geçmiş's view (places/History.tsx) share the tab's address.
+  // Bekleyen's chips (?tur, ?is) and Geçmiş's view (places/History.tsx) share the tab's address.
   validateSearch: (
     search: Record<string, unknown>,
   ): { tur?: KindFilter; is?: string } & HistorySearch => {

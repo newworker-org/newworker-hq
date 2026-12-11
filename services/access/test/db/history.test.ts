@@ -1,5 +1,5 @@
 // Geçmiş (migration 0057; plan 4, task G.1): every act writes exactly one line, from the service's side, against a
-// real database, as hq_access. The database's own writers are proved by the seal probes p643 to p649; here the acts go
+// real database, as hq_access. The database's own writers are proved by the seal probes p655 to p661; here the acts go
 // through the real calls. Örnek data only.
 
 import { historyLine } from "@hq/contracts";
