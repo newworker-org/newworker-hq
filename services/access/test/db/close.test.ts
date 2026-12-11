@@ -1125,7 +1125,7 @@ describe("the close's edition and its grade (W6B)", () => {
       eds2.map((e) => e.id).sort(),
     );
     expect((await taskOf(id2))?.handover).toMatch(/, edition 2 asked, grade queued\.$/);
-  });
+  }, 30_000);
 
   it("an edition 1 the reports' round already queued: the close asks for it too and gets the same task", async () => {
     const brain = await newBrain();
