@@ -229,7 +229,9 @@ class Data:
         untouched, until it is switched on again (worker.md, loop step 2). That holds for a
         task whose runner died while the switch was off, too: it stays `running`, with its
         lease run out and no beat, so Live shows it as stuck until the switch goes on and
-        the next runner takes it again.
+        the next runner takes it again. A team paused in one Brain (`brain.team_pauses`,
+        0053) holds its jobs' tasks there the same way: `team_held(brain_id, root_id)` says
+        yes or no without the runner seeing the job's first task or the reason.
 
         A Brain that is not active (paused, archived or to be deleted: `brain.life`, 0037)
         has its files left alone: none of its tasks is taken, the same rule as the access
@@ -262,6 +264,7 @@ class Data:
                               and (q.lease_until is null or q.lease_until < now())))
                         and not exists (select 1 from public.worker_switch s
                                          where s.worker = q.worker and s.paused)
+                        and not public.team_held(q.brain_id, q.root_id)
                         and not exists (select 1 from public.brain b
                                          where b.id = q.brain_id and b.life <> 'active')
                       order by q.wake_at, q.created_at

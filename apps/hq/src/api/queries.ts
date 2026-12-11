@@ -132,6 +132,14 @@ export const storageQuery = (slug: string) =>
     staleTime: 0,
   });
 
+/** A Brain's own sections, laid over its kind's (GET /api/brains/:slug/sections; Ayarlar, Alanlar). */
+export const sectionsQuery = (slug: string) =>
+  queryOptions({ queryKey: ["brains", slug, "sections"], queryFn: () => api.sections(slug) });
+
+/** A Brain's package, storage in force and this month's lifts (GET /api/brains/:slug/package; Ayarlar). */
+export const packageQuery = (slug: string) =>
+  queryOptions({ queryKey: ["brains", slug, "package"], queryFn: () => api.package(slug) });
+
 /** The Brain's newest research rounds (C5), at most 20. */
 export const roundsQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug, "research"], queryFn: () => api.rounds(slug) });

@@ -1,4 +1,5 @@
-// Kurallar and a Brain's Geçmiş: places whose pages come in a later set. Ekipler has its page (Teams.tsx). Until frame/built.ts turns one
+// Kurallar and a Brain's Geçmiş: places whose pages come in a later set. Ekipler has its page (Teams.tsx), Ayarlar
+// its own (Settings.tsx). Until frame/built.ts turns one
 // on, its address is the not-found page; once on, a quiet page says so.
 // Bugün has its page (waiting/Bekleyen.tsx): in a customer's Brain it is the Onlar tab Bugün.
 
@@ -8,6 +9,7 @@ import { BRAIN_PLACES, type BrainPlaceKey, PLACE_NAME } from "../frame/scope.js"
 import { H1, useTitle } from "../ui/bits.js";
 import { Bekleyen } from "../waiting/Bekleyen.js";
 import { NotFound } from "./Brain.js";
+import { Settings } from "./Settings.js";
 import { OurTeams, Teams as TeamsOf } from "./Teams.js";
 
 export function Soon({ name }: { name: string }) {
@@ -33,6 +35,7 @@ export function BrainSoon() {
   if (!(BRAIN_PLACES as readonly string[]).includes(tab)) return <NotFound />;
   if (tab === "today") return <Bekleyen key={slug} brain={slug} />;
   if (tab === "teams" && BUILT.teams) return <TeamsOf slug={slug} />;
+  if (tab === "settings" && BUILT.settings) return <Settings key={slug} slug={slug} />;
   const built = {
     teams: BUILT.teams,
     rules: BUILT.rules,
