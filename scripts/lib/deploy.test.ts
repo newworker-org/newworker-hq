@@ -184,6 +184,35 @@ describe("the deploy's first step names each missing secret", () => {
   });
 });
 
+describe("the merge list step (T8-5)", () => {
+  it("runs only when ticked, only the read-only report, for our own Brain, and never applies a list", () => {
+    const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
+    expect(workflow).toMatch(
+      /\n {6}merge_list:\n {8}description: .*\n {8}type: boolean\n {8}default: false\n/,
+    );
+    const at = workflow.indexOf("- name: Our Brain's things count and merge list (read only)");
+    expect(at).toBeGreaterThan(0);
+    const step = workflow.slice(at, workflow.indexOf("- name:", at + 10));
+    expect(step).toContain("if: ${{ inputs.merge_list }}");
+    // A report, not a gate: the status after it runs either way.
+    expect(step).toContain("continue-on-error: true");
+    expect(step).toContain('pnpm exec tsx scripts/deploy.ts merge-list "$page"');
+    // Only the two values the hq_access sign-in needs; no Cloudflare token, no model key.
+    expect([...step.matchAll(/secrets\.(\w+)/g)].map((m) => m[1])).toEqual([
+      "DATABASE_URL",
+      "HQ_ACCESS_DB_PASSWORD",
+    ]);
+    expect(workflow).not.toContain("--apply");
+    expect(workflow).not.toContain("engine:things");
+    const script = readFileSync(join(REPO_ROOT, "scripts", "deploy.ts"), "utf8");
+    expect(script).toContain(
+      'return engineThings(asAccess(), [OUR_BRAIN, "--report", file], say);',
+    );
+    expect(script).toContain('const OUR_BRAIN = "newworker";');
+    expect(script).not.toContain('"--apply"');
+  });
+});
+
 describe("directOrigin", () => {
   it("takes Neon's direct address", () => {
     expect(directOrigin(NEON)).toEqual({
@@ -829,7 +858,8 @@ describe("the status of the worker loop in the deploy workflow", () => {
     ]) {
       expect(names).toContain(name);
     }
-    // Every other step is checkout, the secret check, setup, the install, the address check or the status.
+    // Every other step is checkout, the secret check, setup, the install, the address check, the merge list when
+    // ticked (read only, T8-5) or the status.
     const runs = steps.filter((s) => !skipped.includes(s)).map((s) => s.name);
     expect(
       runs.filter((n) => !/^(actions|pnpm)\/(checkout|action-setup|setup-node)@/.test(n)),
@@ -837,6 +867,7 @@ describe("the status of the worker loop in the deploy workflow", () => {
       "Stop if a secret is missing",
       "pnpm install --frozen-lockfile",
       "Check the database address",
+      "Our Brain's things count and merge list (read only)",
       "Status of the worker loop and the queues",
     ]);
     for (const name of KEPT) expect(names).not.toContain(name);

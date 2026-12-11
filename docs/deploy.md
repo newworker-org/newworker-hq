@@ -639,6 +639,19 @@ workers:sync`), right after the logins. Before 10 Dec 2026 no step did this, so 
 the loop was up and took nothing: files stopped after "Okundu" and a research round stayed on
 "Sırada". The status below shows it as "queued task(s) have no current card".
 
+## See our Brain's merge list
+
+Use this before saying yes to merging things in our own Brain (page 8, task T8-5). It only reads.
+It merges nothing and prints thing names and counts, no address and no secret.
+
+1. On GitHub, open Actions, then "deploy", then Run workflow.
+2. Pick the branch `main`. Tick "merge list". Tick "status only" too when you want nothing else
+   to run.
+3. Open the run. The step "Our Brain's things count and merge list (read only)" prints the count
+   and the list, and the run's summary page shows the same as a table.
+
+Merging is a separate step, by hand, after your yes.
+
 ## See what the worker loop is doing
 
 Use this when research or file reading does not move. It only reads. It changes nothing and
