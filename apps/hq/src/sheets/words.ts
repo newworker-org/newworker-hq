@@ -103,7 +103,7 @@ export const WORDS = {
   meaningOf: (word: string) => `${word} ne demek?`,
   meaning: {
     Güven:
-      "Bu bilgiye ne kadar dayanabileceğiniz. Önce taslaktır; denetçi çürütmeye çalışır, sonra bir kişi onaylar.",
+      "Bu bilgiye ne kadar dayanabileceğiniz. Önce onaysızdır; denetçi çürütmeye çalışır, sonra bir kişi onaylar.",
     Kanıt: "Bilginin alındığı yer: belgenin kendi cümlesi ve sayfası.",
     "Ne zaman":
       "Bilginin hangi tarihten hangi tarihe kadar doğru olduğu. Öğrenildiği gün ayrıca yazılır.",

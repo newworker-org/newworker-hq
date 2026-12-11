@@ -338,7 +338,7 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
                 key={w.word}
                 type="button"
                 onClick={w.open}
-                className="cursor-pointer text-grey-6 hover:text-paper hover:underline"
+                className="cursor-pointer text-grey-6 underline decoration-grey-4 underline-offset-4 hover:text-paper hover:decoration-paper"
               >
                 <b className="num font-medium text-paper">{w.n.toLocaleString("tr-TR")}</b> {w.word}
               </button>
