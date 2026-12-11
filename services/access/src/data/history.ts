@@ -92,7 +92,8 @@ const FILTERED = `
      and ($3::text is null or h.person_id::text = $3::text or h.worker = $3::text)
      and ($4::date is null or h.at >= ($4::date)::timestamp at time zone 'Europe/Istanbul')
      and ($5::date is null or h.at < ($5::date + 1)::timestamp at time zone 'Europe/Istanbul')
-     and ($6::text is null or strpos(lower(h.act || ' ' || coalesce(h.target, '')), lower($6::text)) > 0)`;
+     and ($6::text is null or strpos(lower(h.act || ' ' || coalesce(h.target, '') || ' ' || coalesce(h.worker, '')), lower($6::text)) > 0
+          or exists (select from person p where p.id = h.person_id and strpos(lower(p.name), lower($6::text)) > 0))`;
 
 // Entries: a job's steps fold into one entry keyed by the job; every other line is its own. Newest first.
 // An entry shows its newest line's words; a job adds its step count, the sum of its cost and of its facts (claims),
