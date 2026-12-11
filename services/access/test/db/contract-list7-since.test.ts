@@ -84,6 +84,7 @@ describe("line 1: Dünden beri", () => {
         person: { id: founderId, name: "Örnek Kurucu" },
         worker: null,
         target: "Örnek hedef",
+        target_name: null,
         result: "ok",
       },
       expect.objectContaining({ act: "okudu", worker: "reader", person: null }),
@@ -92,6 +93,28 @@ describe("line 1: Dünden beri", () => {
     // No money in it: the lines' cost is never read.
     expect(JSON.stringify(r.json)).not.toContain("cost");
     expect(JSON.stringify(r.json)).not.toContain("0.25");
+  });
+
+  it("names a changed section by the name the Brain gives it now, its kind's until it has its own", async () => {
+    const a = await brain();
+    const [sec] = await owner<{ code: string; name: string }>(
+      "select code, name from section where brain_kind = 'company' order by pos, code limit 1",
+    );
+    await owner(
+      `insert into history_line (brain_id, at, kind, act, person_id, target, source)
+       values ($1, '2026-11-27T08:00:00Z', 'setting', 'section', $2, $3, 'brain_section')`,
+      [a.id, founderId, sec?.code],
+    );
+    const read = async () =>
+      sinceYesterdayReply
+        .parse((await h.call("/api/live/since-yesterday")).json)
+        .brains.find((x) => x.brain?.id === a.id)?.newest[0];
+    expect(await read()).toMatchObject({ target: sec?.code, target_name: sec?.name });
+    await owner(
+      "insert into brain_section (brain_id, code, name) values ($1, $2, 'Örnek alan adı')",
+      [a.id, sec?.code],
+    );
+    expect((await read())?.target_name).toBe("Örnek alan adı");
   });
 
   it("is not on a customer's face: a customer of a Brain gets 403 and nothing of any Brain", async () => {

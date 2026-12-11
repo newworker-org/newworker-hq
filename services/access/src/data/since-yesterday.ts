@@ -14,6 +14,8 @@ export type SinceLine = {
   person: { id: string; name: string } | null;
   worker: string | null;
   target: string | null;
+  /** A section's change (source brain_section): the name the Brain gives that section now. Null on other lines. */
+  target_name: string | null;
   result: "ok" | "failed" | "skipped" | "blocked";
 };
 
@@ -43,11 +45,17 @@ async function scopeOf(tx: Tx, brainId: string | null, from: Date) {
     person_name: string | null;
     worker: string | null;
     target: string | null;
+    target_name: string | null;
     result: SinceLine["result"];
   }>(
     `select to_char(h.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at, h.kind, h.act,
-            h.person_id::text, p.name as person_name, h.worker, h.target, h.result
+            h.person_id::text, p.name as person_name, h.worker, h.target, h.result,
+            -- A section's line names it by its letter; the screen says its name, the Brain's own or its kind's.
+            case when h.source = 'brain_section' then coalesce(bs.name, s.name) end as target_name
        from history_line h left join person p on p.id = h.person_id
+       left join brain b on b.id = h.brain_id
+       left join section s on h.source = 'brain_section' and s.brain_kind = b.kind and s.code = h.target
+       left join brain_section bs on bs.brain_id = h.brain_id and bs.code = s.code
       where ${SCOPE}
       order by h.at desc, h.id desc limit $3`,
     [brainId, from, NEWEST],
@@ -62,6 +70,7 @@ async function scopeOf(tx: Tx, brainId: string | null, from: Date) {
       person: r.person_id === null ? null : { id: r.person_id, name: r.person_name ?? "" },
       worker: r.worker,
       target: r.target,
+      target_name: r.target_name,
       result: r.result,
     })),
   };
