@@ -16,9 +16,9 @@ import { Chip } from "../ui/parts/Chip.js";
 import { Field } from "../ui/parts/Field.js";
 import { Menu } from "../ui/parts/Menu.js";
 import { ListEmpty, listKeys, Row, RowsLoading } from "../ui/parts/Row.js";
-import { look } from "../ui/parts/state.js";
 import { Failed, failureLine } from "../ui/states.js";
 import { workerWord } from "../ui/words.js";
+import { LineDetail, whoWord } from "./HistoryDetail.js";
 import { dayHead, dayWord, historySentence, KIND_WORDS } from "./historyWords.js";
 
 /** The roles that see money (events.md, "Money", rule 7). */
@@ -83,9 +83,6 @@ export function byDay(entries: readonly HistoryEntry[], now: Date) {
   return days;
 }
 
-const whoWord = (e: HistoryEntry) =>
-  e.person?.name ?? (e.worker === null ? "Sistem" : workerWord(e.worker));
-
 /**
  * A list page is full width with fixed columns; the sentence takes the rest (design/README 11.2). The rest is the
  * page less its sides (48), the rail (48), the time (56), Kim (160), the Brain (176, HQ only), the cost (72) and gaps.
@@ -131,24 +128,6 @@ function JobSteps({
         </li>
       ))}
     </ol>
-  );
-}
-
-/** What unfolds under any other line: who, when, where, in plain words. */
-function LineDetail({ e }: { e: HistoryEntry }) {
-  return (
-    <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-1 text-grey-6">
-      <dt className="text-grey-5">Kim</dt>
-      <dd>{whoWord(e)}</dd>
-      <dt className="text-grey-5">Ne zaman</dt>
-      <dd className="num">
-        {dayWord(e.at)} {hhmm(e.at)}
-      </dd>
-      <dt className="text-grey-5">Nerede</dt>
-      <dd>{e.brain?.name ?? "HQ"}</dd>
-      <dt className="text-grey-5">Tür</dt>
-      <dd>{KIND_WORDS[e.kind]}</dd>
-    </dl>
   );
 }
 
@@ -202,11 +181,15 @@ function Line({
   slug,
   hq,
   money,
+  role,
+  undone,
 }: {
   e: HistoryEntry;
   slug: string | null;
   hq: boolean;
   money: boolean;
+  role: string | undefined;
+  undone: ReadonlySet<string>;
 }) {
   const cells = [
     <span key="t" className="num inline-block w-14 text-grey-5">
@@ -244,7 +227,7 @@ function Line({
               hq={hq}
             />
           ) : (
-            <LineDetail e={e} />
+            <LineDetail e={e} slug={slug} role={role} undone={undone} />
           )
         }
       />
@@ -417,6 +400,12 @@ export function History({ slug }: { slug: string | null }) {
     );
   } else {
     const now = new Date();
+    // An "undo" line names the act it took back by the same source id: those acts show no Geri al.
+    const undone = new Set(
+      reply.entries.flatMap((x) =>
+        x.kind === "undo" && x.source_id !== null ? [x.source_id] : [],
+      ),
+    );
     body = (
       // biome-ignore lint/a11y/noStaticElementInteractions: J and K move between the rows' own buttons.
       <div onKeyDown={listKeys} className="grid gap-6">
@@ -430,7 +419,15 @@ export function History({ slug }: { slug: string | null }) {
             <h2 className="font-medium text-grey-5">{day}</h2>
             <ol className="border-t border-grey-2">
               {entries.map((e) => (
-                <Line key={e.id} e={e} slug={slug} hq={hq} money={money} />
+                <Line
+                  key={e.id}
+                  e={e}
+                  slug={slug}
+                  hq={hq}
+                  money={money}
+                  role={role}
+                  undone={undone}
+                />
               ))}
             </ol>
           </section>

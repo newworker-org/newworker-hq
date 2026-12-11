@@ -5,6 +5,7 @@
 import { QUEUE_ITEM_KINDS, slug } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
+import { CONDITION_NAMES, isCondition } from "./work/team-runner.js";
 
 const KEY = /^[a-z][a-z0-9-]{0,23}$/;
 const STEP_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -61,6 +62,11 @@ const teamSchema = z.strictObject({
    * out: our own Brain only (the Brain of kind `own`).
    */
   brains: z.union([z.literal("all"), z.array(slug).min(1)]).optional(),
+  /**
+   * A3.1: the team runner (src/work/team-runner.ts) moves its jobs from step to step by this file: its next, loop and
+   * gate. Left out: its steps start each other by events (a card's starts_on), as before.
+   */
+  runner: z.literal(true).optional(),
 });
 
 export const teamsFileSchema = z.strictObject({
@@ -168,11 +174,37 @@ export function parseTeams(raw: unknown, known?: KnownWorkers): Team[] {
             `${where}: step ${s.id} loops forward to "${s.loop.to}"; a loop goes back`,
           );
       }
+      for (const when of [
+        s.next !== undefined && typeof s.next !== "string" ? s.next.when : null,
+        s.loop?.when ?? null,
+        s.branch?.when ?? null,
+      ]) {
+        if (when !== null && !isCondition(when)) {
+          throw new Error(
+            `${where}: step ${s.id} names the condition "${when}", which is not one of ${CONDITION_NAMES.join(", ")}`,
+          );
+        }
+      }
+      if (team.runner === true && s.service !== undefined) {
+        throw new Error(
+          `${where}: step ${s.id} is a record service step, which the runner cannot start`,
+        );
+      }
+      if (team.runner === true && s.branch !== undefined) {
+        throw new Error(`${where}: step ${s.id} branches, which the runner does not do yet`);
+      }
       if (s.branch !== undefined && (!keys.has(s.branch.team) || s.branch.team === team.key)) {
         throw new Error(
           `${where}: step ${s.id} branches to "${s.branch.team}", which is not another team of the file`,
         );
       }
+    }
+    if (team.runner === true) {
+      // The runner finds a step by its worker: a worker is one step of the team.
+      dup(
+        steps.map((s) => s.worker),
+        `${where}: worker`,
+      );
     }
     return { ...team, steps };
   });
