@@ -30,6 +30,7 @@ import { PageEmpty, PageLoading } from "../ui/parts/PageState.js";
 import { Picker } from "../ui/parts/Picker.js";
 import { colourOf } from "../ui/parts/Swatch.js";
 import { Tabs } from "../ui/parts/Tabs.js";
+import { WindowLayer } from "../ui/parts/Window.js";
 import { Unready } from "../ui/states.js";
 import { DoorError, type Place, signOut, where } from "./api.js";
 import { SignIn } from "./DoorPage.js";
@@ -141,7 +142,20 @@ function Bars({ here }: { here: Here }) {
   const owner = here.role === "owner";
   const inviting = shown === `${BASE}/brains/${here.slug}/davet`;
   return (
-    <div className="flex h-full flex-col overflow-clip" data-frame="customer">
+    <div
+      className="flex h-full flex-col overflow-clip"
+      data-frame="customer"
+      // The HQ's own places write their links as ours (/brains/...). In their frame such a link goes through their
+      // router, so it stays under /c. Anything else (a file, a mail link) is left to the browser.
+      onClickCapture={(event) => {
+        const link = (event.target as Element).closest?.("a[href]");
+        const href = link?.getAttribute("href") ?? "";
+        if (!href.startsWith("/brains/") || event.defaultPrevented) return;
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+        event.preventDefault();
+        void navigate({ to: href });
+      }}
+    >
       <header className="relative z-30 flex-none border-b border-grey-2 bg-night">
         <div className="grid h-bar grid-cols-[1fr_auto_1fr] items-center gap-6 px-3">
           <div className="flex min-w-0 items-center gap-2">
@@ -175,7 +189,9 @@ function Bars({ here }: { here: Here }) {
           </div>
         </div>
       </header>
-      <div className="flex min-h-0 flex-1 overflow-clip">
+      {/* The windows (a report, P.2) sit over the page box, as in ours. */}
+      <div className="relative flex min-h-0 flex-1 overflow-clip">
+        <WindowLayer contained />
         <main
           tabIndex={-1}
           className="min-h-0 min-w-0 flex-1 overflow-auto outline-none [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]"

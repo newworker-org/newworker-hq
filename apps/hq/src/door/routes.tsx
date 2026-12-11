@@ -8,7 +8,8 @@
 //   /c/brains/<slug>/teams            Ekipler (their teams), and one team at /teams/<key>
 //   /c/brains/<slug>/live             Geçmiş (their side)
 //   /c/brains/<slug>/rules            Kurallar
-//   /c/brains/<slug>/reports          Raporlar (places/TheirReports.tsx: the guest edition and the first report)
+//   /c/brains/<slug>/reports          Raporlar (reports/Raporlar.tsx, P.2: the guest edition and the first report, as
+//                                     cards; one opens in a window), and one report at /reports/<id>
 //   /c/brains/<slug>/davet            the Sahip's invitations (places/Invite.tsx); an Üye has no such place
 //
 // The slug in the address only draws: the service takes their Brain from their membership, and answers 404 for any
@@ -26,9 +27,10 @@ import { History, historySearchOf } from "../places/History.js";
 import { Invite } from "../places/Invite.js";
 import { Rules } from "../places/Rules.js";
 import { Teams } from "../places/Teams.js";
-import { TheirReports } from "../places/TheirReports.js";
 import { TheirToday } from "../places/TheirToday.js";
 import { TeamPage } from "../places/team/Team.js";
+import { OneReportPage } from "../reports/Places.js";
+import { Raporlar } from "../reports/Raporlar.js";
 import { CustomerFrame, TheirMap, TheirNotFound, usePlace } from "./Frame.js";
 
 const STEP_ID = /^[a-z][a-z0-9_-]{0,39}$/;
@@ -81,7 +83,12 @@ const routeTree = root.addChildren([
   createRoute({
     getParentRoute: () => root,
     path: "brains/$slug/reports",
-    component: () => <TheirReports slug={useParams({ from: "/brains/$slug/reports" }).slug} />,
+    component: () => <Raporlar slug={useParams({ from: "/brains/$slug/reports" }).slug} />,
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "brains/$slug/reports/$id",
+    component: OneReportPage,
   }),
 ]);
 

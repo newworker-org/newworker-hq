@@ -247,3 +247,43 @@ describe("no text field can be opened in their frame", () => {
     expect(screen.queryByText("Bu adreste bir sayfa yok.")).toBeNull();
   });
 });
+
+describe("their Raporlar (P.2 cards)", () => {
+  it("shows their reports as cards with no button to ask for one, and a card's own page stays under /c", async () => {
+    const id = "00000000-0000-4000-8000-0000000000a1";
+    const { user, router } = openFrame(
+      `/c/brains/${SLUG}/reports`,
+      at("member", {
+        [`GET /api/c/brains/${SLUG}/reports`]: [
+          200,
+          {
+            made: "files",
+            reports: [
+              {
+                id,
+                number: 1,
+                kind: "first",
+                written_at: "2026-12-09T09:00:00+03:00",
+                title: "Örnek Yapı ilk okuma",
+                frozen: false,
+                pdf: null,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const list = await screen.findByRole("list", { name: "Raporlar" });
+    expect(within(list).getByText("Örnek Yapı ilk okuma")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Rapor hazırla/ })).toBeNull();
+    // A link written as ours goes through their router.
+    const link = document.createElement("a");
+    link.setAttribute("href", `/brains/${SLUG}/reports/${id}`);
+    (document.querySelector("main") as HTMLElement).append(link);
+    await user.click(link);
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/brains/${SLUG}/reports/${id}`),
+    );
+    expect(router.history.location.pathname).toBe(`/c/brains/${SLUG}/reports/${id}`);
+  });
+});
