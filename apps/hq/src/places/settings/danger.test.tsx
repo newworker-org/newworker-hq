@@ -435,6 +435,45 @@ describe("Boşalt", () => {
   });
 });
 
+// Plan 6, task S4.2: Yeniden kur is priced before the name box, and says the files are read again.
+describe("Yeniden kur", () => {
+  it("shows the most reading again can cost before the name box, then the news", async () => {
+    const rebuildAct = { ...flushAct(), action: "rebuild", price_usd: 2.75 };
+    const { user, calls } = open(
+      `/brains/${SLUG}/settings`,
+      dangerReplies(
+        { acts: [rebuildAct], second_founder: false, waiting: [] },
+        {
+          [`POST /api/brains/${SLUG}/danger`]: [
+            200,
+            { request: { ...request("done"), action: "rebuild" }, brain: brainOf("active") },
+          ],
+        },
+      ),
+    );
+    const level = await openDestroy(user);
+    await user.click(within(level).getByRole("button", { name: "Aç" }));
+    const head = await within(level).findByRole("heading", { name: "Yeniden kur" });
+    const block = head.parentElement as HTMLElement;
+    const price = within(block).getByText(/^Okunmuş kaynakları yeniden okumak en çok/);
+    expect(price.textContent).toBe(
+      "Okunmuş kaynakları yeniden okumak en çok 2,75 $ tutar. Bu tutar ayın para sınırından düşer.",
+    );
+    const box = within(block).getByRole("textbox");
+    expect(price.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.type(box, brainName());
+    await user.click(within(block).getByRole("button", { name: "Yeniden kur" }));
+    expect(
+      await within(level).findByText(
+        "Bilgiler silindi; dosyalar yeniden okunuyor. Yedeği Kopyala'da.",
+      ),
+    ).toBeTruthy();
+    expect(calls.filter((c) => c.call.startsWith("POST")).map((c) => c.body)).toEqual([
+      { action: "rebuild", name: brainName() },
+    ]);
+  });
+});
+
 // Plan 6, task S4.3: Kalıcı sil. Its wait is said before the name box; a Brain that waits has "Silmeyi durdur".
 describe("Kalıcı sil", () => {
   const eraseAct = {

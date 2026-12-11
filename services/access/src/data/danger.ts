@@ -107,12 +107,6 @@ const ERASE: DangerRun = {
   },
 };
 
-/**
- * Boşalt (plan 6, task S4.2): through the door danger_clear (migration 0067), which checks everything again under the
- * Brain's lock, deletes the Brain's knowledge and keeps its shell, and writes the line in the log of danger acts. The
- * kept files it answers are removed from the store after the commit. The copy made first holds the rows; it does not
- * hold the files (data/copies.ts: their keys and fingerprints only).
- */
 /** A failure after the act whose message holds counts only, so the route may log it as it is. */
 export class CountedFailure extends Error {
   override name = "CountedFailure";
@@ -121,6 +115,12 @@ export class CountedFailure extends Error {
 /** Only a key under the Brain's own folder is removed: a key of another Brain is never touched. */
 const ownKey = (brainId: string, key: string) => key.startsWith(`brains/${brainId}/`);
 
+/**
+ * Boşalt (plan 6, task S4.2): through the door danger_clear (migration 0067), which checks everything again under the
+ * Brain's lock, deletes the Brain's knowledge and keeps its shell, and writes the line in the log of danger acts. The
+ * kept files it answers are removed from the store after the commit. The copy made first holds the rows; it does not
+ * hold the files (data/copies.ts: their keys and fingerprints only).
+ */
 const FLUSH: DangerRun = {
   from: ["active", "paused"],
   logsItself: true,
@@ -145,8 +145,59 @@ const FLUSH: DangerRun = {
   },
 };
 
-/** The acts that are built. Yeniden kur comes next (S4.2, priced first). */
-export const DANGER_RUNS: Partial<Record<DangerAction, DangerRun>> = { flush: FLUSH, erase: ERASE };
+/**
+ * The files Yeniden kur reads again: every record of the Brain that is kept and was read into passages. Each is one
+ * Reader task, so the most it can cost is the files times the Reader's budget (its current card, worker_card).
+ */
+async function filesToRead(tx: Tx, brainId: string) {
+  const rows = await tx.query<{ files: number; usd: string | null }>(
+    `select (select count(*)::int from record r
+              where r.brain_id = $1 and r.removed_at is null
+                and exists (select 1 from passage p where p.brain_id = r.brain_id and p.record_id = r.id)) as files,
+            (select card->'budget'->>'usd' from worker_card where worker = 'reader' and status = 'current') as usd`,
+    [brainId],
+  );
+  return { files: rows[0]?.files ?? 0, usd: rows[0]?.usd ?? null };
+}
+
+/**
+ * Yeniden kur (plan 6, task S4.2), priced first: the most it can cost is the files to read times the Reader's
+ * budget (null when the Reader has no card: then it is not offered as priced and is refused). Through the same door,
+ * it deletes the facts and what hangs on them; files, passages and things stay. Then every read file gets one Reader
+ * task, queued as a hand task with the card's budget, the way pnpm engine:read queues one.
+ */
+export async function rebuildPrice(tx: Tx, brainId: string): Promise<number | null> {
+  const { files, usd } = await filesToRead(tx, brainId);
+  if (usd === null) return null;
+  return Math.round(files * Number(usd) * 100) / 100;
+}
+
+const REBUILD: DangerRun = {
+  from: ["active", "paused"],
+  logsItself: true,
+  price: rebuildPrice,
+  run: async (tx, ctx) => {
+    const { usd } = await filesToRead(tx, ctx.brainId);
+    if (usd === null) throw new Error("The Reader has no current card: nothing can be read again.");
+    await tx.query("select 1 from danger_clear($1::uuid)", [ctx.requestId]);
+    await tx.query(
+      `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state)
+       select $1, 'reader', 'research', 'hand', jsonb_build_object('record_id', r.id::text), $2::numeric, 'queued'
+         from record r
+        where r.brain_id = $1 and r.removed_at is null
+          and exists (select 1 from passage p where p.brain_id = r.brain_id and p.record_id = r.id)`,
+      [ctx.brainId, usd],
+    );
+    return undefined;
+  },
+};
+
+/** The acts that are built, in the screen's order. */
+export const DANGER_RUNS: Partial<Record<DangerAction, DangerRun>> = {
+  flush: FLUSH,
+  rebuild: REBUILD,
+  erase: ERASE,
+};
 
 /** The Brain's name as it was typed is its name: the same letters, in Turkish case rules, spaces at the ends aside. */
 export function sameName(typed: string, name: string): boolean {
@@ -395,6 +446,13 @@ async function runNow(
   );
 }
 
+/** An act that is priced (Yeniden kur) runs only when its price is known. */
+async function priced(pool: DbPool, brainId: string, act: DangerRun): Promise<boolean> {
+  const price = act.price;
+  if (!price) return true;
+  return (await work(pool, (tx) => inBrain(tx, brainId, () => price(tx, brainId)))) !== null;
+}
+
 /**
  * POST danger: a founder asks for an act. Refused before anything is written: an act that is not built, our own
  * Brain, a life the act does not start from, a name that is not the Brain's, a request that already waits. A
@@ -411,8 +469,9 @@ export async function askDanger(
   if (brain.kind === "own") return "own";
   if (!act.from.includes(brain.life)) return "life";
   if (!sameName(input.typedName, brain.name)) return "wrong_name";
-  // An act that waits needs the house's wait days: refused before any copy is made.
+  // An act that waits needs the house's wait days, a priced act its price: refused before any copy is made.
   if (act.wait && (input.waits ?? null) === null) return "not_built";
+  if (!(await priced(pool, brain.id, act))) return "not_built";
   if (!needsSecond(brain)) {
     const open = await work(pool, (tx) => inBrain(tx, brain.id, () => waitingOf(tx, brain.id)));
     if (open.length > 0) return "waiting";
@@ -469,6 +528,7 @@ export async function confirmDanger(
   const act = DANGER_RUNS[row.action];
   if (!act) return "not_built";
   if (act.wait && (input.waits ?? null) === null) return "not_built";
+  if (!(await priced(pool, brain.id, act))) return "not_built";
   if (brain.kind === "own") return "own";
   if (!act.from.includes(brain.life)) return "life";
   return runNow(pool, copies, brain, {
