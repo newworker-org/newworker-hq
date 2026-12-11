@@ -143,7 +143,7 @@ export const say = {
   fold: "Sola al",
   questions: (q: number) => `${n(q)} soru`,
   cap: (cap: string) => `en çok ${cap} $`,
-  room: (room: string) => `bu ay kalan ${room} $`,
+  room: (room: string) => `HQ'da bu ay kalan ${room} $`,
   planBrain: "Beyin",
   planBrainLine: "şirketin adıyla açılır",
   planCard: "Kart",
@@ -228,12 +228,14 @@ function Window({
   onClose,
   onStarted,
   onOpen,
+  startDepth,
 }: {
   brain: Target;
   pickTeam: boolean;
   onClose: (made: string | null) => void;
   onStarted: (done: Started) => void;
   onOpen?: (slug: string) => void;
+  startDepth?: Depth;
 }) {
   const id = useId();
   const queries = useQueryClient();
@@ -274,7 +276,7 @@ function Window({
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const touched = useRef(false);
-  const [depth, setDepth] = useState<Depth>("standard");
+  const [depth, setDepth] = useState<Depth>(startDepth ?? "standard");
   // The depth the round was started with: once it runs, the window shows that one, not the radio's.
   const [ranAt, setRanAt] = useState<Depth | null>(null);
   const [note, setNote] = useState("");
@@ -314,7 +316,8 @@ function Window({
   // "Bir tur daha" starts from the newest round's depth, once: from a list read since the window opened
   // (a cached one may be stale), and never over a depth or Sunum the person has already picked.
   const seeded = useRef(false);
-  const picked = useRef(false);
+  // A depth given by the way in (Bugün's Önerilen) is a pick: the newest round's depth does not replace it.
+  const picked = useRef(startDepth !== undefined);
   const readNow = read.isFetchedAfterMount && !read.isError;
   useEffect(() => {
     if (seeded.current || picked.current || !readNow || !newest) return;
@@ -1294,6 +1297,7 @@ export function StartWindow({
   onClose,
   onStarted,
   onOpen,
+  startDepth,
 }: {
   open: boolean;
   brain: Target;
@@ -1303,6 +1307,8 @@ export function StartWindow({
   onStarted: (done: Started) => void;
   /** "Beyni aç" once the round started; without it the button is "Tamam" and the window closes. */
   onOpen?: (slug: string) => void;
+  /** The depth the window opens on (Bugün's Önerilen); without it Standart, or the newest round's. */
+  startDepth?: Depth;
 }) {
   if (!open) return null;
   return (
@@ -1312,6 +1318,7 @@ export function StartWindow({
       onClose={onClose}
       onStarted={onStarted}
       onOpen={onOpen}
+      startDepth={startDepth}
     />
   );
 }

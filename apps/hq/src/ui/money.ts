@@ -1,5 +1,8 @@
 // Dollars on the screen. Every figure is a sum of run_step.cost_usd (events.md, "Money", rule 7).
 
+/** The roles that see money (events.md, "Money", rule 7). The service sends no dollars to any other. */
+export const MONEY_ROLES: readonly string[] = ["founder", "engineer"];
+
 /**
  * A dollar amount with this many decimals, half up, as the decimal the service sent.
  * A number such as 1.005 is held by the browser as 1.00499999…, so toFixed(2) gives "1.00".
@@ -41,4 +44,12 @@ export function spent(usd: number): string {
 export function cap(usd: number): string {
   const cents = fixed(usd, 2);
   return cents.endsWith(".00") ? `$${cents.slice(0, -3)}` : `$${cents}`;
+}
+
+/** Dollars as Turkish writes them on the screen: "400 $", "12,50 $", "1.200 $". Rounded like spent. */
+export function dollars(usd: number): string {
+  const cents = fixed(usd, 2);
+  const [whole = "0", tail = "00"] = cents.split(".");
+  const w = Number(whole).toLocaleString("tr-TR");
+  return tail === "00" ? `${w} $` : `${w},${tail} $`;
 }

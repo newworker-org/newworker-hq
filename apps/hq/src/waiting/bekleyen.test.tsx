@@ -90,6 +90,7 @@ describe("the one fixed form", () => {
         busy={false}
         message={null}
         onSend={() => {}}
+        mayRaise
         question={{
           choices: [
             { key: "y2025", label: "2025" },

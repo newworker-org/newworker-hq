@@ -467,7 +467,7 @@ describe("the cap line", () => {
     expect(screen.getByRole("radio", { name: /Hafif/ })).toHaveProperty("checked", true);
     // The footer alone says the money: the cap and the month's room, in one form.
     expect(screen.getByText("en çok 3,00 $")).toBeTruthy();
-    expect(screen.getByText("bu ay kalan 10,00 $")).toBeTruthy();
+    expect(screen.getByText("HQ'da bu ay kalan 10,00 $")).toBeTruthy();
     expect(screen.queryByText(/harcar/)).toBeNull();
   });
 
