@@ -30,6 +30,9 @@ import {
   GRADE_WHY_MAX,
   HEALTH_WORDS,
   HISTORY_KINDS,
+  HISTORY_PAGE,
+  RUN_STEP_STATES as HISTORY_RESULTS,
+  HISTORY_SOURCES,
   JOB_RESULT_KINDS,
   MARK_KINDS,
   MAX_FILE_BYTES,
@@ -2351,6 +2354,60 @@ export const claimRests = z.object({
 });
 export type ClaimRests = z.infer<typeof claimRests>;
 export const claimRestsReply = z.object({ rests: claimRests });
+
+// ---------- Geçmiş: the log (plan 4, task G.2; table history_line, 0057) ----------
+/**
+ * GET /api/history (every Brain and the house) and GET /api/brains/:slug/history (one Brain). The filters of the view,
+ * each kept in the page's address: kinds (comma list), who (a person's id or an agent's key), from and to (days,
+ * Istanbul), q (words in the line), page (from 1, HISTORY_PAGE entries each).
+ */
+export const historyQuery = z.object({
+  kinds: z
+    .string()
+    .transform((v) => v.split(","))
+    .pipe(z.array(z.enum(HISTORY_KINDS)).min(1).max(HISTORY_KINDS.length))
+    .optional(),
+  who: z.string().trim().min(1).max(60).optional(),
+  from: day.optional(),
+  to: day.optional(),
+  q: z.string().trim().min(1).max(100).optional(),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+});
+export type HistoryQuery = z.infer<typeof historyQuery>;
+/**
+ * One entry of the log: a line, or a job that folds its steps (job: true, steps: how many; the newest step's words,
+ * the sum of the cost, the worst result). cost_usd is null for a role that does not see money, and on a line that has
+ * none. brain is null on a house line.
+ */
+export const historyEntry = z.object({
+  id,
+  job: z.boolean(),
+  steps: count,
+  at: moment,
+  kind: z.enum(HISTORY_KINDS),
+  act: z.string(),
+  person: who.nullable(),
+  worker: z.string().nullable(),
+  target: z.string().nullable(),
+  result: z.enum(HISTORY_RESULTS),
+  cost_usd: z.number().nonnegative().nullable(),
+  source: z.enum(HISTORY_SOURCES),
+  source_id: id.nullable(),
+  detail: z.record(z.string(), z.unknown()),
+  brain: z.object({ slug: z.string(), name: z.string() }).nullable(),
+});
+export type HistoryEntry = z.infer<typeof historyEntry>;
+export const historyReply = z.object({
+  entries: z.array(historyEntry).max(HISTORY_PAGE),
+  total: count,
+  page: z.number().int().min(1),
+  per_page: z.literal(HISTORY_PAGE),
+  /** Who acted in this view, for the who chip: people by id and name, agents by key. */
+  people: z.array(who),
+  workers: z.array(z.string()),
+});
+/** GET .../history/jobs/:job_id: the steps a job's entry folds, oldest first. */
+export const historyStepsReply = z.object({ steps: z.array(historyEntry) });
 
 // ---------- the link step's reply (0055; page 8 part 4; docs/contracts/worker.md, "The link step") ----------
 
