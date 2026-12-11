@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { setApiRoot } from "../api/client.js";
 import { makeQueryClient } from "../api/queries.js";
 import { pace } from "../ask/store.js";
+import { THEIR_ASK_BACK } from "../ask/Turn.js";
 import { TODAY } from "../places/TheirToday.js";
 import * as sample from "../test/fixtures.js";
 import { answerWith, type Replies } from "../test/open.js";
@@ -38,7 +39,7 @@ const starter = (text: string, n: number) => ({
   ref: { kind: "thing", id: id(n) },
 });
 
-const answer = (state: "working" | "ready") => ({
+const answer = (state: "working" | "ready", back: unknown = null) => ({
   answer: {
     id: id(2),
     task_id: id(1),
@@ -77,7 +78,7 @@ const answer = (state: "working" | "ready") => ({
     kept: null,
     changed_at: null,
     flags: [],
-    ask_back: null,
+    ask_back: back,
   },
 });
 
@@ -175,20 +176,21 @@ describe("their Sor (C2.4)", () => {
     vi.stubEnv("DEV", false);
     pace.pollMs = 5;
     const app = openFrame(`/c/brains/${SLUG}/sor`, asked());
-    const field = await screen.findByPlaceholderText("Beyin'e sor");
+    const field = await screen.findByPlaceholderText("Örnek Yapı Beynine sorun");
     expect(document.querySelector("[data-brain]")).toBeNull();
     await app.user.type(field, `${QUESTION}{Enter}`);
     expect((await screen.findAllByText(SENTENCE)).length).toBeGreaterThan(0);
-    await app.user.click(
-      (await screen.findAllByRole("button", { name: "Daha fazla" })).at(-1) as HTMLElement,
-    );
-    expect(await screen.findByRole("menuitem", { name: "Ayrıntılar" })).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: /Sakla/ })).toBeNull();
+    // One count, in their words; Ayrıntılar beside Kopyala, and no "…" with our marks behind it.
+    expect(screen.getAllByRole("button", { name: /^1 dosya$/ }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Daha fazla" })).toBeNull();
     expect(screen.queryByText("İşaretle")).toBeNull();
-    await app.user.click(screen.getByRole("menuitem", { name: "Ayrıntılar" }));
+    await app.user.click(
+      screen.getAllByRole("button", { name: "Ayrıntılar" }).at(-1) as HTMLElement,
+    );
     expect(await screen.findByText("Toplam süre")).toBeTruthy();
-    for (const word of ["Maliyet", "Model", "Kaydedildi"])
+    for (const word of ["Maliyet", "Kaydedildi", "Model soruldu"])
       expect(screen.queryByText(word)).toBeNull();
+    expect(screen.getByText("3 bilgiye bakıldı · 1'i cevapta")).toBeTruthy();
     // Their rail names their Brain; it never asks our counts, our list of Brains or who we are.
     expect(app.count(`GET ${BRAIN}/counts`)).toBe(0);
     expect(app.calls.some((c) => /\/api\/c\/(brains|me)$/.test(c.call.split(" ")[1] ?? ""))).toBe(
@@ -203,12 +205,42 @@ describe("their Sor (C2.4)", () => {
       `/c/brains/${SLUG}/sor`,
       at({ [`POST ${BRAIN}/ask`]: [429, { error: "budget_reached" }] }),
     );
-    const field = await screen.findByPlaceholderText("Beyin'e sor");
+    const field = await screen.findByPlaceholderText("Örnek Yapı Beynine sorun");
     await app.user.type(field, `${QUESTION}{Enter}`);
     expect(
-      await screen.findByText("Bu ayın soru hakkı doldu. Yazdığınız burada duruyor."),
+      await screen.findByText(
+        /^Bu ayın soru hakkı doldu\. 1 \S+ yeniden açılır\. Yazdığınız burada duruyor\.$/,
+      ),
     ).toBeTruthy();
     expect(screen.queryByText(/bütçe/)).toBeNull();
     expect((field as HTMLTextAreaElement).value).toBe(QUESTION);
+  });
+
+  it("a question back shows them the question and how to go on, never a choice they cannot send", async () => {
+    vi.stubEnv("DEV", false);
+    pace.pollMs = 5;
+    const back = {
+      question: "Hangi Örnek Konut projesini soruyorsunuz?",
+      choices: [
+        { n: 1, label: "Örnek Konut 1", thing_id: null },
+        { n: 2, label: "Örnek Konut 2", thing_id: null },
+      ],
+      picked: null,
+      picked_at: null,
+      open: true,
+    };
+    const app = openFrame(
+      `/c/brains/${SLUG}/sor`,
+      asked({ [`GET ${BRAIN}/answers/${id(2)}`]: [200, answer("ready", back)] }),
+    );
+    await app.user.type(
+      await screen.findByPlaceholderText("Örnek Yapı Beynine sorun"),
+      `${QUESTION}{Enter}`,
+    );
+    expect(await screen.findByText(THEIR_ASK_BACK)).toBeTruthy();
+    expect(screen.getAllByText("Hangi Örnek Konut projesini soruyorsunuz?").length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.queryByRole("button", { name: "Örnek Konut 1" })).toBeNull();
   });
 });

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Icon } from "../../shell/icons.js";
 import { usePanel } from "../../shell/panel.js";
 import { Tip } from "../../ui/bits.js";
-import { FLAG_WORDS, KIND_WORDS } from "../format.js";
+import { FLAG_WORDS, KIND_WORDS, theirSourceCount } from "../format.js";
 import { useAsk } from "../store.js";
 import type { Answer, FlagReason, Turn } from "../types.js";
 import { Dot } from "./Answer.js";
@@ -15,6 +15,7 @@ import { documents, inkOf, inkOfDocument } from "./colours.js";
 
 /** "N kaynak, M belge" and the list it opens. */
 export function Sources({ answer, open }: { answer: Answer; open: (n: number) => void }) {
+  const ask = useAsk();
   const [shown, setShown] = useState(false);
   const docs = documents(answer);
   if (answer.sources.length === 0) return null;
@@ -36,7 +37,10 @@ export function Sources({ answer, open }: { answer: Answer; open: (n: number) =>
           ))}
         </span>
         <span className="tabular-nums">
-          {answer.sources.length} kaynak, {docs.length} belge
+          {/* A customer reads one count (C2.4): "2 dosya", or "2 kaynak" when one is not a file. */}
+          {ask.theirs
+            ? theirSourceCount(answer)
+            : `${answer.sources.length} kaynak, ${docs.length} belge`}
         </span>
         <Icon
           name="chevron"
@@ -95,8 +99,7 @@ export function Actions({
   const copied = ask.local[answer.id]?.last === "copy";
   const flagged = answer.flags.length > 0;
   // A question back has nothing to reuse, so it cannot be kept (C2, section 3).
-  // Keep and flag stay ours (C2.4): a customer's "…" holds Ayrıntılar only.
-  const canKeep = answer.ask_back === null && turn.refusal !== "no_access" && !ask.theirs;
+  const canKeep = answer.ask_back === null && turn.refusal !== "no_access";
   return (
     <div className="ml-auto flex gap-0.5 max-[640px]:ml-0 max-[640px]:w-full">
       <button
@@ -112,66 +115,82 @@ export function Actions({
         <span>{copied ? "Kopyalandı" : "Kopyala"}</span>
         <Tip name="Kopyala" keys="c" align="left" above />
       </button>
-      <Menu.Root
-        open={moreOpen}
-        onOpenChange={(next) => {
-          setMoreOpen(next);
-        }}
-      >
-        <Menu.Trigger aria-label="Daha fazla" className={act}>
-          <span aria-hidden="true">…</span>
-          <Tip name="Daha fazla" align="left" above />
-        </Menu.Trigger>
-        <Menu.Portal>
-          <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-30">
-            <Menu.Popup className="min-w-[200px] border border-grey-3 bg-grey-2 py-1.5 outline-none">
-              {ask.theirs ? null : flagged ? (
-                // A flag that stands is taken back from the same place.
+      {ask.theirs && (
+        // A customer has one thing behind "…" (C2.4): it stands beside Kopyala instead.
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            panel.open("details", { about: answer.id });
+          }}
+          className={act}
+        >
+          <Icon name="info" size={14} />
+          <span>Ayrıntılar</span>
+        </button>
+      )}
+      {!ask.theirs && (
+        <Menu.Root
+          open={moreOpen}
+          onOpenChange={(next) => {
+            setMoreOpen(next);
+          }}
+        >
+          <Menu.Trigger aria-label="Daha fazla" className={act}>
+            <span aria-hidden="true">…</span>
+            <Tip name="Daha fazla" align="left" above />
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-30">
+              <Menu.Popup className="min-w-[200px] border border-grey-3 bg-grey-2 py-1.5 outline-none">
+                {flagged ? (
+                  // A flag that stands is taken back from the same place.
+                  <Menu.Item
+                    onClick={() => ask.undo(answer.id, "flag")}
+                    className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-name -outline-offset-2 data-[highlighted]:bg-grey-3"
+                  >
+                    <Icon name="flag" size={14} filled />
+                    İşareti kaldır
+                  </Menu.Item>
+                ) : (
+                  <>
+                    <p className="px-3.5 pt-1.5 pb-1 text-num font-medium text-grey-5">İşaretle</p>
+                    {(Object.keys(FLAG_WORDS) as FlagReason[]).map((reason) => (
+                      <Menu.Item
+                        key={reason}
+                        onClick={() => ask.flag(answer.id, reason)}
+                        className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-name -outline-offset-2 data-[highlighted]:bg-grey-3"
+                      >
+                        <Icon name="flag" size={14} />
+                        {FLAG_WORDS[reason]}
+                      </Menu.Item>
+                    ))}
+                  </>
+                )}
+                <div className="my-1.5 border-t border-grey-3" />
+                {canKeep && (
+                  // Sakla is not one of the three actions under an answer (design/README.md, section 5):
+                  // it lives here, with its key `k` (SW5, M14).
+                  <Menu.Item
+                    onClick={() => ask.keep(answer.id)}
+                    className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-name -outline-offset-2 data-[highlighted]:bg-grey-3"
+                  >
+                    <Icon name="keep" size={14} filled={kept} />
+                    {kept ? "Saklamayı bırak" : "Sakla"}
+                  </Menu.Item>
+                )}
                 <Menu.Item
-                  onClick={() => ask.undo(answer.id, "flag")}
+                  onClick={() => panel.open("details", { about: answer.id })}
                   className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-name -outline-offset-2 data-[highlighted]:bg-grey-3"
                 >
-                  <Icon name="flag" size={14} filled />
-                  İşareti kaldır
+                  <Icon name="info" size={14} />
+                  Ayrıntılar
                 </Menu.Item>
-              ) : (
-                <>
-                  <p className="px-3.5 pt-1.5 pb-1 text-num font-medium text-grey-5">İşaretle</p>
-                  {(Object.keys(FLAG_WORDS) as FlagReason[]).map((reason) => (
-                    <Menu.Item
-                      key={reason}
-                      onClick={() => ask.flag(answer.id, reason)}
-                      className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-name -outline-offset-2 data-[highlighted]:bg-grey-3"
-                    >
-                      <Icon name="flag" size={14} />
-                      {FLAG_WORDS[reason]}
-                    </Menu.Item>
-                  ))}
-                </>
-              )}
-              {!ask.theirs && <div className="my-1.5 border-t border-grey-3" />}
-              {canKeep && (
-                // Sakla is not one of the three actions under an answer (design/README.md, section 5):
-                // it lives here, with its key `k` (SW5, M14).
-                <Menu.Item
-                  onClick={() => ask.keep(answer.id)}
-                  className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-name -outline-offset-2 data-[highlighted]:bg-grey-3"
-                >
-                  <Icon name="keep" size={14} filled={kept} />
-                  {kept ? "Saklamayı bırak" : "Sakla"}
-                </Menu.Item>
-              )}
-              <Menu.Item
-                onClick={() => panel.open("details", { about: answer.id })}
-                className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-name -outline-offset-2 data-[highlighted]:bg-grey-3"
-              >
-                <Icon name="info" size={14} />
-                Ayrıntılar
-              </Menu.Item>
-            </Menu.Popup>
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      )}
     </div>
   );
 }

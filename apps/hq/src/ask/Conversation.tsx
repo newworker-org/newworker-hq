@@ -113,8 +113,12 @@ function Empty() {
         <button
           key={starter.text}
           type="button"
-          onClick={() => ask.send(starter.text)}
-          className="group flex cursor-pointer items-center justify-between gap-3 border-t border-grey-2 px-0.5 py-2.5 text-left text-name text-grey-6 hover:text-paper focus-visible:text-paper"
+          // While asking waits (the month is full, or no engine), the rows are drawn closed: they would only fail.
+          aria-disabled={ask.asking !== "ok" || undefined}
+          onClick={() => {
+            if (ask.asking === "ok") ask.send(starter.text);
+          }}
+          className={`group flex items-center justify-between gap-3 border-t border-grey-2 px-0.5 py-2.5 text-left text-name ${ask.asking === "ok" ? "cursor-pointer text-grey-6 hover:text-paper focus-visible:text-paper" : "text-grey-5"}`}
         >
           <span>{starter.text}</span>
           <Icon name="go" className="group-hover:text-paper" />

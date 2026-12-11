@@ -51,9 +51,9 @@ export const TODAY = {
     "Haritada açın: her konu bir nokta, her bilgi kendi kaynağına, dosyanızın sayfasına gider.",
   openGo: "Beyni açın",
   askHead: "İlk sorunuzu sorun",
-  askLine:
-    "Beyniniz dosyalarınızdan cevap verir. Her cevap kendi kaynağını, dosyanızın sayfasını gösterir.",
-  askGo: "Sor",
+  // The answer names the file it rests on; the page is not in the answer yet, so it is not promised.
+  askLine: "Beyniniz dosyalarınızdan cevap verir. Her cevap hangi dosyanızdan geldiğini gösterir.",
+  askGo: "Kendi sorunuzu yazın",
   holds: "Beyinde şimdi",
   facts: "Bilgi",
   topics: "Konu",
@@ -190,7 +190,12 @@ export function TheirToday({
             </ul>
           )}
           <div className="pt-2">
-            <Button kind="main" label={step.go} onPress={step.press} />
+            {/* The question rows ask; the button only opens Sor, so it is the plain kind there (C2.4 pictures). */}
+            <Button
+              kind={firstQuestions.length > 0 ? undefined : "main"}
+              label={step.go}
+              onPress={step.press}
+            />
           </div>
         </section>
 

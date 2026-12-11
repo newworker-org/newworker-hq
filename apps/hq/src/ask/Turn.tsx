@@ -54,35 +54,43 @@ function AskBack({ answer }: { answer: Answer }) {
   return (
     <div className="grid max-w-[640px] gap-3.5 bg-grey-1 px-5 py-[18px]">
       <p className="text-head leading-[1.6] text-paper">{back.question}</p>
-      <fieldset className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0">
-        <legend className="sr-only">{back.question}</legend>
-        {back.choices.map((choice) => {
-          const chosen = back.picked === choice.n;
-          const quiet = taken && !chosen;
-          return (
-            <button
-              key={choice.n}
-              type="button"
-              aria-pressed={chosen}
-              aria-disabled={!back.open || undefined}
-              onClick={() => ask.pick(answer.id, choice.n)}
-              className={`inline-flex max-w-full items-center gap-2 px-3.5 py-2 text-left text-name ${
-                chosen
-                  ? "bg-paper font-medium text-night"
-                  : quiet
-                    ? "bg-grey-1 text-grey-5"
-                    : "cursor-pointer bg-grey-2 text-paper hover:bg-grey-3"
-              }`}
-            >
-              <span className="truncate">{choice.label}</span>
-              {chosen && <Icon name="check" size={13} />}
-            </button>
-          );
-        })}
-      </fieldset>
+      {ask.theirs ? (
+        // A pick is ours to send (POST pick stays ours, C2.4): a customer gets the question and how to go on.
+        <p className="text-name text-grey-6">{THEIR_ASK_BACK}</p>
+      ) : (
+        <fieldset className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0">
+          <legend className="sr-only">{back.question}</legend>
+          {back.choices.map((choice) => {
+            const chosen = back.picked === choice.n;
+            const quiet = taken && !chosen;
+            return (
+              <button
+                key={choice.n}
+                type="button"
+                aria-pressed={chosen}
+                aria-disabled={!back.open || undefined}
+                onClick={() => ask.pick(answer.id, choice.n)}
+                className={`inline-flex max-w-full items-center gap-2 px-3.5 py-2 text-left text-name ${
+                  chosen
+                    ? "bg-paper font-medium text-night"
+                    : quiet
+                      ? "bg-grey-1 text-grey-5"
+                      : "cursor-pointer bg-grey-2 text-paper hover:bg-grey-3"
+                }`}
+              >
+                <span className="truncate">{choice.label}</span>
+                {chosen && <Icon name="check" size={13} />}
+              </button>
+            );
+          })}
+        </fieldset>
+      )}
     </div>
   );
 }
+
+/** Under a question back, for a customer: they cannot pick, so they ask again with more. */
+export const THEIR_ASK_BACK = "Sorunuzu biraz daha açık yazıp yeniden sorabilirsiniz.";
 
 /** Said in the answer face when no sentence of the answer was checked against a source. */
 export const NO_CHECKED = "Kaynaklarla doğrulanmış bir cümle yok.";
