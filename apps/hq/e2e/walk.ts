@@ -140,6 +140,7 @@ const NEW_BRAIN: Partial<Record<LiveSample, number>> = {
   queued: 0,
   first: 0,
   mid: 31,
+  nomoney: 31,
   cap: 31,
   stuck: 0,
 };
@@ -199,16 +200,24 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
     });
   if (p === "/api/jobs") {
     const first = made.jobs[0];
-    if (!halted || !first) return ok({ jobs: made.jobs });
+    if (!(halted || rootPerson) || !first) return ok({ jobs: made.jobs });
     const since = new Date(now - 4 * 60_000).toISOString();
     const until = new Date(now + 2 * 86_400_000).toISOString();
+    // The round's job, started by someone else: it is no tile on the left strip, so the strip stays as in the others.
     const round = {
       ...first,
       id: LIVE_ROOT,
       state: "person" as const,
-      wait: { step_id: LIVE_ROOT, reason: "cap" as const, since, until, item_id: null },
+      started_by: { id: "00000000-0000-4000-8000-0000000000b2", name: "Örnek Başkası" },
+      wait: {
+        step_id: LIVE_ROOT,
+        reason: halted ? ("cap" as const) : ("question" as const),
+        since,
+        until,
+        item_id: halted ? null : w.IDS.fact,
+      },
     };
-    return ok({ jobs: [round, ...made.jobs] });
+    return ok({ jobs: [...made.jobs, round] });
   }
   const job = p.match(/^\/api\/jobs\/([^/]+)$/);
   if (job) {
@@ -315,10 +324,10 @@ const LIVE_STATES: State[] = (
     ["stuck", "takildi", true],
     ["nomoney", "parasiz-rol", false],
     // A step the cap stopped, seen by a role with no money: the round's job says so (GET /api/jobs).
-    ["nomoney", "parasiz-rol-sinirda", false],
+    ["nomoney", "parasiz-rol-sinirda", true],
     ["many", "120-site", false],
     // The round's root waits for a person: it stands still, Durdur stays.
-    ["mid", "sizi-bekliyor", false],
+    ["mid", "sizi-bekliyor", true],
     // A second round over today's full Map: the one case where a full Map is true while a round runs.
     ["mid", "ikinci-tur", false],
   ] as const
@@ -346,7 +355,7 @@ const LIVE_STATES: State[] = (
         await page.goto(`${base}/brains/${SLUG}`);
         await wait(page, 3500);
         await shot(name);
-        if (kind === "mid" && fresh) {
+        if (word === "tur-ortasi") {
           // A site pressed: its facts lit on the Map.
           await page
             .getByRole("button", { name: /ornek-haber\.com\.tr/ })

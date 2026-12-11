@@ -95,7 +95,10 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
         ? ("cap" as const)
         : ("person" as const)
       : null;
-  const live = { ...polled, halt };
+  // A round waiting for a person on a card (not its cap) offers Cevapla: that card, opened in Bugün.
+  const item = job?.state === "person" && halt === "person" ? job.wait?.item_id : null;
+  const answer = item ? `/brains/${brain.slug}/today?is=${item}` : null;
+  const live = { ...polled, halt, answer };
 
   // New bilgi has landed: ask for the Map again, and let it answer once (no loop).
   const seen = useRef(upload.claims);
