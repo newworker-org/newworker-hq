@@ -13,22 +13,29 @@ import type { Clock, FileStore } from "../platform/types.js";
 
 /** Once a minute: a new report waits at most that long, plus its print. */
 export const PRINT_EVERY_MS = 60_000;
-/** At most this many prints a round, failed ones too, so a round never holds the loop long. */
-export const PRINT_PER_ROUND = 4;
-/** Each round looks at a Brain's newest reports; once an hour at all of them (older ones, or ones that failed). */
+/** At most this many prints a round, failed ones too, so a round holds the loop's other jobs a minute at most. */
+export const PRINT_PER_ROUND = 2;
+/**
+ * Each round looks at a Brain's newest reports that wait for a print ("PDF hazırlanıyor"); once an hour at all of them,
+ * printed ones too, so their file is printed again when what a customer may see has changed.
+ */
 export const PRINT_LOOK_BACK = 50;
 export const PRINT_ALL_EVERY_MS = 60 * 60_000;
-/** One print may take this long; then it is given up and tried again later. */
-export const PRINT_LIMIT_MS = 60_000;
+/** One print may take this long; then its browser is closed, and it is tried again later. */
+export const PRINT_LIMIT_MS = 30_000;
+/** A file that failed to print waits this long before it is tried again, so it never holds the others back. */
+export const PRINT_RETRY_MS = 10 * 60_000;
 
 const THEIR_KINDS = new Set(["guest", "first"]);
 const printLast = new WeakMap<object, number>();
 const printAllLast = new WeakMap<object, number>();
+/** Per loop: when a file that failed may be tried again, by its key. */
+const printRetry = new WeakMap<object, Map<string, number>>();
 
-export type Print = (html: string, footer: string) => Promise<Uint8Array>;
+export type Print = (html: string, footer: string, limitMs: number) => Promise<Uint8Array>;
 
-const chromiumPrint: Print = async (html, footer) =>
-  (await import("../deck/measure.js")).printPdf(html, footer);
+const chromiumPrint: Print = async (html, footer, limitMs) =>
+  (await import("../deck/measure.js")).printPdf(html, footer, limitMs);
 
 async function keep(files: FileStore, key: string, pdf: Uint8Array): Promise<void> {
   const body = new ReadableStream<Uint8Array>({
@@ -66,6 +73,13 @@ export async function printRound(deps: {
   const all = now - (printAllLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) >= PRINT_ALL_EVERY_MS;
   if (all) printAllLast.set(deps.data, now);
   const print = deps.print ?? chromiumPrint;
+  const limit = deps.limitMs ?? PRINT_LIMIT_MS;
+  let retry = printRetry.get(deps.data);
+  if (retry === undefined) {
+    retry = new Map();
+    printRetry.set(deps.data, retry);
+  }
+  for (const [key, at] of retry) if (at <= now) retry.delete(key);
   // Prints tried this round, kept or not: a broken browser costs a round at most PRINT_PER_ROUND tries.
   let tried = 0;
   let kept = 0;
@@ -78,6 +92,7 @@ export async function printRound(deps: {
       const lines = all ? list.reports : list.reports.slice(0, PRINT_LOOK_BACK);
       for (const line of lines) {
         if (!line.frozen) continue;
+        if (!all && !line.printing) continue;
         const sides: Side[] = THEIR_KINDS.has(line.kind) ? ["our", "their"] : ["our"];
         // Every side's file is there (kept now or before): the report is marked printed (0065), and its card says PDF.
         let done = 0;
@@ -87,7 +102,6 @@ export async function printRound(deps: {
             const p = await printable(deps.data, b.slug, line.id, side);
             if (p === null) {
               // A side with nothing to print (a customer may not read this report) has no file to wait for.
-              deps.log(`print: report ${line.id} of Brain ${b.id} (${side}) has nothing to print`);
               done += 1;
               continue;
             }
@@ -95,12 +109,18 @@ export async function printRound(deps: {
               done += 1;
               continue;
             }
+            if (retry.has(p.key)) continue;
             tried += 1;
-            const pdf = await inTime(
-              print(reportPage(p.report, made, b.name), reportFooter(p.report, made, b.name)),
-              deps.limitMs ?? PRINT_LIMIT_MS,
-            );
-            await keep(files, p.key, pdf);
+            try {
+              const pdf = await inTime(
+                print(reportPage(p.report, made, b.name), reportFooter(p.report, made, b.name), limit),
+                limit + 5_000,
+              );
+              await keep(files, p.key, pdf);
+            } catch (error) {
+              retry.set(p.key, now + PRINT_RETRY_MS);
+              throw error;
+            }
             kept += 1;
             done += 1;
           } catch (error) {

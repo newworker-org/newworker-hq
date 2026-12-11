@@ -11,7 +11,7 @@
 import { reportOne } from "../auth/face.js";
 import type { Data } from "../data/index.js";
 import { reportPdfKey } from "../storage-keys.js";
-import { HIDDEN_LEAD, type PrintReport } from "./report-page.js";
+import { HIDDEN_LEAD, type PrintReport } from "./report-shape.js";
 
 export type Side = "our" | "their";
 type Line = { text: string; claims: readonly string[] };

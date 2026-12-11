@@ -5,14 +5,10 @@
 // A guest edition ("Misafir sürümü") goes to people outside the company: its PDF holds no person's name, so its
 // İnsanlar lines are never printed, and no page says who of us wrote a report.
 
-import type { ReportBody } from "@hq/contracts";
 import { fontFaceCss } from "./fonts.js";
+import { HIDDEN_LEAD, type Made, type PrintKind, type PrintReport } from "./report-shape.js";
 
-export type PrintKind = "guest" | "first" | "our_view";
-export type Made = "research" | "files";
-
-/** The words a customer gets for a lead that rests on a fact only we see (auth/face.ts): nothing is drawn for it. */
-export const HIDDEN_LEAD = "—";
+export { HIDDEN_LEAD, type Made, type PrintKind, type PrintReport };
 
 export const KIND_NAME = (kind: PrintKind, made: Made): string =>
   kind === "guest"
@@ -30,13 +26,6 @@ const SECTIONS = [
   ["next", "Sıradaki adımlar"],
   ["gaps", "Bilmediklerimiz"],
 ] as const;
-
-export type PrintReport = {
-  number: number | null;
-  kind: PrintKind;
-  written_at: string;
-  body: ReportBody;
-};
 
 /** gün.ay.yıl in Istanbul's day, as the screen writes it. */
 export function dotDay(at: string): string {
