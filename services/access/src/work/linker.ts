@@ -212,6 +212,7 @@ export function linkerHandler(config: LinksConfig): Handler {
               ],
               messages: [{ role: "user", content: linkRequest(own, rec.title, piece) }],
               maxTokens: MAX_TOKENS,
+              effort: config.effort,
             },
             { target: targetOf(i) },
           ),

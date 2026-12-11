@@ -6,3 +6,6 @@ brains: []
 words: 400
 # Pieces asked at once.
 at_once: 4
+# The thinking effort of each call. T8-1 met the link gate at "low"; without it the model writes about three times
+# the tokens (reports/T8-3-link-cost.md: 1.42 USD per 100 pages against 0.70).
+effort: low

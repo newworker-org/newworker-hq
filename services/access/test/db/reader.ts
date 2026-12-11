@@ -1488,8 +1488,12 @@ export function readerTests() {
             },
           ],
         };
+        const sentBefore = fake.sent.length;
         const { id, done } = await link(rec, said, true);
         expect(done).toMatchObject({ state: "done" });
+        // The call carries the effort the link gate was measured with (config/links.yaml; T8-1: low).
+        expect(fake.sent.length).toBe(sentBefore + 1);
+        expect(fake.sent.at(-1)?.output_config).toMatchObject({ effort: "low" });
         expect(await links(rec)).toEqual([
           {
             relation: "uses",
