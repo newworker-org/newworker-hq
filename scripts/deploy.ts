@@ -16,6 +16,9 @@
 //   work-secrets <file>
 //               writes the secrets of the Worker hq-work (the worker loop's container) to <file>,
 //               readable by this user only. HQ_SERPER_KEY is in it only when GitHub gives one
+//   worker-secrets <file>
+//               writes the secrets of the Worker hq-access (HQ_SERPER_KEY, MAIL_API_KEY, MAIL_FROM) to <file>,
+//               only the ones GitHub gives, and writes no file when it gives none. Never prints a value
 //   front       after the deploy: a request without a sign-in goes to Cloudflare Access
 //   status      the worker loop and the queues, as counts and times (pnpm loop:status), signed in as hq_access
 //   cards       writes the worker cards of workers/ into the database (pnpm workers:sync), signed in
@@ -56,6 +59,7 @@ import {
   ensureHyperdrive,
   recordSecrets,
   targetOf,
+  workerSecrets,
   workSecrets,
 } from "./lib/deploy.js";
 import { loginUrl } from "./lib/logins.js";
@@ -142,6 +146,15 @@ async function main(step: string | undefined, file: string | undefined): Promise
         say(
           "work-secrets: no HQ_SERPER_KEY from GitHub; the one set in Cloudflare on hq-work stays",
         );
+      return 0;
+    }
+    case "worker-secrets": {
+      if (!file || !isAbsolute(file))
+        throw new DeployError("worker-secrets needs a full file path.");
+      const secrets = workerSecrets(process.env);
+      const count = Object.keys(secrets).length;
+      if (count > 0) writeFileSync(file, JSON.stringify(secrets), { mode: 0o600, flag: "wx" });
+      say(`worker-secrets: ${count} secret${count === 1 ? "" : "s"} for the Worker`);
       return 0;
     }
     case "front": {

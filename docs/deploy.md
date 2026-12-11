@@ -303,6 +303,7 @@ The table of values, for 10a and 10b alike:
 | `R2_ACCESS_KEY_ID` | secret | step 9, the Access Key ID. For the file reader |
 | `R2_SECRET_ACCESS_KEY` | secret | step 9, the Secret Access Key. Also for the file reader |
 | `HQ_SERPER_KEY` | secret, optional | serper.dev, for the worker loop's web search. See "The worker loop" below. Leave it out if you set it in Cloudflare by hand |
+| `MAIL_API_KEY`, `MAIL_FROM` | secret, optional | Resend (task C2.1): the key, and the sending address on the verified domain. They reach the Worker `hq-access` as Worker secrets. Without them the HQ holds every mail and sends none |
 | `CF_ACCESS_TEAM_DOMAIN` | variable | step 7.1, like `newworker.cloudflareaccess.com` |
 | `CF_ACCESS_AUD` | variable | step 7.8 |
 
@@ -953,6 +954,7 @@ repository public: not recommended), and then do this step.
    | `STAGING_R2_ACCESS_KEY_ID` | secret | S6 |
    | `STAGING_R2_SECRET_ACCESS_KEY` | secret | S6 |
    | `STAGING_HQ_SERPER_KEY` | secret, optional | a second serper key, so it can be stopped alone. Or set `HQ_SERPER_KEY` by hand on `hq-work-staging` in Cloudflare, as under "The worker loop": the deploy leaves it alone when this one is empty |
+   | `STAGING_MAIL_API_KEY`, `STAGING_MAIL_FROM` | secret, optional | the staging copy's Resend key and sending address (task C2.1). Both or neither: one without the other stops the deploy. Without them staging holds every mail |
    | `STAGING_NEON_API_KEY` | secret | S2 |
    | `STAGING_NEON_PROJECT_ID` | secret | S2 |
    | `STAGING_NEON_BRANCH_ID` | secret | S2 |

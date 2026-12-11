@@ -19,6 +19,7 @@ import type { ExecutionContext } from "hono";
 import { buildApp } from "./app.js";
 import { createData } from "./data/index.js";
 import type { IdentityConfig } from "./identity/config.js";
+import { mailFromSettings } from "./mail/index.js";
 import type { DbPool } from "./platform/types.js";
 import { bindingWake, type WakeBinding } from "./platform/wake.js";
 import {
@@ -29,7 +30,7 @@ import {
 } from "./platform/worker.js";
 import type { HouseRules } from "./rules/house.js";
 import { readSerperKey, type WebSearchConfig } from "./search/config-text.js";
-import { readSettings, SettingsError } from "./settings.js";
+import { readMailSettings, readSettings, SettingsError } from "./settings.js";
 import type { Team } from "./teams.js";
 import type { ResearchConfig } from "./work/research-config-text.js";
 import type { ThingsConfig } from "./work/things-config-text.js";
@@ -137,6 +138,8 @@ async function start(
       search: serperKey === null ? null : { web: identity.web, serperKey },
     };
   }
+  // The mail sender (task C2.1): MAIL_API_KEY and MAIL_FROM are Worker secrets; without them mail is held.
+  platform.mail = mailFromSettings(readMailSettings(textValues(env)), log);
   if (houseRules) platform.houseRules = houseRules;
   if (things) platform.things = things;
   const data = createData(platform.db);

@@ -21,6 +21,7 @@ import {
   PLACEHOLDER_ID,
   recordDatabaseUrl,
   recordSecrets,
+  workerSecrets,
   workSecrets,
 } from "./deploy.js";
 
@@ -955,6 +956,60 @@ describe("the press wake's order (task G7E)", () => {
     expect(staging).toContain('{ "binding": "RECORD_WAKE", "service": "hq-record-staging" }');
     for (const part of [production, staging]) {
       expect(part).toContain('"triggers": { "crons": ["*/5 * * * *"] }');
+    }
+  });
+});
+
+describe("workerSecrets (the Worker's own secrets, task C2.1)", () => {
+  const KEY = "re_ornek_0123abcd";
+  const FROM = "newworker <davet@ornek.example>";
+  const message = (env: NodeJS.ProcessEnv) => {
+    try {
+      workerSecrets(env);
+    } catch (cause) {
+      return cause instanceof DeployError ? cause.message : "not a DeployError";
+    }
+    return "";
+  };
+
+  it("is empty when GitHub gives nothing, and never an empty string", () => {
+    for (const value of [undefined, "", "  ", "\n"]) {
+      expect(
+        workerSecrets({ MAIL_API_KEY: value, MAIL_FROM: value, HQ_SERPER_KEY: value }),
+      ).toEqual({});
+    }
+  });
+
+  it("carries a good pair and a serper key, trimmed", () => {
+    expect(
+      workerSecrets({
+        MAIL_API_KEY: ` ${KEY}\n`,
+        MAIL_FROM: ` ${FROM} `,
+        HQ_SERPER_KEY: " ornek1 ",
+      }),
+    ).toEqual({ HQ_SERPER_KEY: "ornek1", MAIL_API_KEY: KEY, MAIL_FROM: FROM });
+  });
+
+  it("stops on a key with a space or a non-ASCII sign, naming it and never its value", () => {
+    for (const name of ["MAIL_API_KEY", "HQ_SERPER_KEY"]) {
+      for (const bad of ["ornek key", "örnek-anahtar"]) {
+        const text = message({ [name]: bad, MAIL_FROM: FROM });
+        expect(text).toContain(name);
+        expect(text).not.toContain("ornek key");
+        expect(text).not.toContain("nahtar");
+      }
+    }
+  });
+
+  it("stops when only one of the pair is set, and on a line break in the address", () => {
+    expect(message({ MAIL_API_KEY: KEY })).toContain("MAIL_FROM");
+    expect(message({ MAIL_FROM: FROM })).toContain("MAIL_API_KEY");
+    expect(message({ MAIL_API_KEY: KEY, MAIL_FROM: "a@ornek.example\nBcc: x" })).toContain(
+      "line break",
+    );
+    for (const env of [{ MAIL_API_KEY: KEY }, { MAIL_FROM: FROM }]) {
+      expect(message(env)).not.toContain(KEY);
+      expect(message(env)).not.toContain("davet@");
     }
   });
 });

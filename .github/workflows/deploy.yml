@@ -268,16 +268,18 @@ jobs:
         if: ${{ !inputs.status_only }}
         working-directory: services/access
         run: |
-          if [ -n "$HQ_SERPER_KEY" ]; then
-            folder="$(mktemp -d)"
-            trap 'rm -rf "$folder"' EXIT
-            node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ HQ_SERPER_KEY: process.env.HQ_SERPER_KEY }), { mode: 0o600, flag: "wx" })' "$folder/secrets.json"
-            env -u HQ_SERPER_KEY pnpm exec wrangler deploy --config wrangler.deploy.jsonc --secrets-file "$folder/secrets.json"
-          else
-            pnpm exec wrangler deploy --config wrangler.deploy.jsonc
-          fi
+          folder="$(mktemp -d)"
+          trap 'rm -rf "$folder"' EXIT
+          secrets=()
+          # Writes only the names GitHub has a value for, and no file when there are none.
+          (cd ../.. && pnpm exec tsx scripts/deploy.ts worker-secrets "$folder/secrets.json")
+          if [ -f "$folder/secrets.json" ]; then secrets=(--secrets-file "$folder/secrets.json"); fi
+          env -u HQ_SERPER_KEY -u MAIL_API_KEY -u MAIL_FROM pnpm exec wrangler deploy --config wrangler.deploy.jsonc "${secrets[@]}"
         env:
           HQ_SERPER_KEY: ${{ secrets.HQ_SERPER_KEY }}
+          # The mail sender (task C2.1). Optional: without them the Worker holds every mail.
+          MAIL_API_KEY: ${{ secrets.MAIL_API_KEY }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
