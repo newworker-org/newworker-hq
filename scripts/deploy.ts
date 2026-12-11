@@ -24,6 +24,10 @@
 //   cards       writes the worker cards of workers/ into the database (pnpm workers:sync), signed in
 //               as hq_access. Without a current card the loop never takes a worker's tasks
 //   model-try   one real model call (pnpm model:try), signed in as hq_access
+//   things-count
+//               our own Brain's count of things and the size of its merge list, numbers only (pnpm engine:things
+//               newworker --numbers), signed in as hq_access. Read only: it merges nothing and prints no name, because
+//               the repository and so its run logs are public
 //
 // DEPLOY_TARGET=staging (set by .github/workflows/deploy-staging.yml) points the cloudflare and
 // front steps at the staging copy: the Hyperdrive configs hq-staging and hq-guest-staging, the
@@ -34,6 +38,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { engineThings } from "../services/access/src/cli/engine-things.js";
 import { loopStatusCommand } from "../services/access/src/cli/loop-status.js";
 import { modelTry } from "../services/access/src/cli/model-try.js";
 import { people } from "../services/access/src/cli/people.js";
@@ -56,6 +61,9 @@ import {
 import { loginUrl } from "./lib/logins.js";
 
 const say = (line: string) => console.log(line);
+
+/** Our own Brain (config/links.yaml names it too). */
+const OUR_BRAIN = "newworker";
 
 function need(name: string): string {
   const value = process.env[name]?.trim();
@@ -169,9 +177,12 @@ async function main(step: string | undefined, file: string | undefined): Promise
       return workersSync(asAccess(), say);
     case "model-try":
       return modelTry(asAccess(), say);
+    case "things-count":
+      // Only --numbers: read only, and no name in a public log. Merging needs a person's yes, never this step.
+      return engineThings(asAccess(), [OUR_BRAIN, "--numbers"], say);
     default:
       console.error(
-        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|record-secrets <file>|work-secrets <file>|front|model-try",
+        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|record-secrets <file>|work-secrets <file>|front|model-try|things-count",
       );
       return 2;
   }

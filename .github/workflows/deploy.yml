@@ -16,10 +16,13 @@
 #      there first. Then the outside watcher hq-watch (infra/watch/), which binds the Worker
 #   7. checks that a visitor without a sign-in is sent to Cloudflare Access
 #   8. only when asked: one real test model call (pnpm model:try)
-#   9. last: the status of the worker loop and the queues, counts and times only (pnpm loop:status)
+#   9. only when "things_count" is ticked: our own Brain's count of things and the size of its merge
+#      list, numbers only (scripts/deploy.ts things-count). It reads, merges nothing, prints no name
+#  10. last: the status of the worker loop and the queues, counts and times only (pnpm loop:status)
 #
 # With "status_only" ticked, only the checkout, the secret check, the install, the database
-# address check and step 9 run. Nothing is changed: no migration, seed, login, build or deploy.
+# address check and step 10 run (and step 9 when ticked). Nothing is changed: no migration, seed,
+# login, build or deploy.
 #
 # It runs only from main: picked on any other branch, it stops with a plain message and gets no
 # secret. The secrets are in the environment "production" when the plan has environments, or
@@ -46,6 +49,10 @@ on:
         default: false
       status_only:
         description: "Only print the status of the worker loop and the queues. Changes nothing."
+        type: boolean
+        default: false
+      things_count:
+        description: "Also print our own Brain's things count, numbers only (read only). Tick status_only too to deploy nothing."
         type: boolean
         default: false
 
@@ -303,6 +310,19 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+      # Only when asked (task T8-5), before the status: our own Brain's count of things and the size of the list of
+      # things the engine would merge. Numbers only: the repository is public, so this log is too, and no name read
+      # from the Brain goes in it. It reads and merges nothing. A report, not a gate: when it fails, the status
+      # still runs.
+      - name: Our Brain's things count (read only, numbers only)
+        if: ${{ inputs.things_count }}
+        continue-on-error: true
+        timeout-minutes: 3
+        run: pnpm exec tsx scripts/deploy.ts things-count
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
 
       # Last, and only when every step before it passed (or was skipped by status_only). It reads
       # counts and times and nothing else: no name, no text, no address (pnpm loop:status).

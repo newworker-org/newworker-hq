@@ -10,7 +10,7 @@ import {
   REJECT_REASONS,
   type RejectReason,
 } from "@hq/contracts";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { button } from "../ui/bits.js";
 import { dollars } from "../ui/money.js";
@@ -39,6 +39,7 @@ export function DecideForm({
   question,
   cap,
   mayRaise = false,
+  lead,
 }: {
   kind: QueueItemKind;
   /** A waiting fact: kind approve with a claim and no change set. */
@@ -60,6 +61,8 @@ export function DecideForm({
   cap?: CapLine;
   /** A spend item: whether this person may raise the cap (only a role that sees money). Else only "İşi bitir". */
   mayRaise?: boolean;
+  /** A move that stands first in the row of buttons (a link, such as "Paket ve para'yı aç" on a full month). */
+  lead?: ReactNode;
 }) {
   // A question with no choices to show takes no decision here (the service would refuse one without a choice).
   if (kind === "question")
@@ -80,6 +83,7 @@ export function DecideForm({
       files={files}
       words={words}
       draftKey={draftKey}
+      lead={lead}
     />
   );
 }
@@ -230,12 +234,14 @@ function FixedForm({
   files,
   words,
   draftKey,
+  lead,
 }: SendProps & {
   kind: QueueItemKind;
   fact: boolean;
   files?: { old: string; new: string };
   words?: Record<string, string>;
   draftKey?: string;
+  lead?: ReactNode;
 }) {
   const takes: readonly string[] = DECISIONS_OF[kind];
   // What was typed before (a reload, a sign-in, Geri al) is still there.
@@ -274,7 +280,7 @@ function FixedForm({
     return word;
   };
   const fullLabel = (decision: string): string => {
-    const word = DECISION_WORD[decision] ?? decision;
+    const word = words?.[decision] ?? DECISION_WORD[decision] ?? decision;
     if (files && decision === "keep_old") return `${word}: ${files.old}`;
     if (files && decision === "take_new") return `${word}: ${files.new}`;
     return word;
@@ -317,6 +323,7 @@ function FixedForm({
         </p>
       )}
       <fieldset ref={row} aria-label="Karar" className="flex min-w-0 flex-wrap gap-2">
+        {lead}
         {takes.map((decision) => (
           <button
             key={decision}
