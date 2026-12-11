@@ -45,7 +45,8 @@ export async function keepLookup(tx: Tx, record: LookupRecord): Promise<string> 
   });
 }
 
-export type FetchAddress = { url: string };
+/** An address to fetch. `passagesOnly`: read into passages only, no Reader after it (the list reader's pages, R1.1). */
+export type FetchAddress = { url: string; passagesOnly?: boolean };
 export type QueuedFetch = { url: string; recordId: string; taskId: string };
 /** An address the Brain has as a "web" record already, and the task that queued it (its meta.found_by_task). */
 export type KnownFetch = { url: string; recordId: string; foundBy: string | null };
@@ -127,7 +128,7 @@ export async function queueFetches(
   const known: string[] = [];
   const knownRecords: KnownFetch[] = [];
   await inBrain(tx, input.brainId, async () => {
-    for (const [i, { url }] of input.addresses.entries()) {
+    for (const [i, { url, passagesOnly }] of input.addresses.entries()) {
       const key = keys[i] ?? null;
       const there = key === null ? undefined : have.get(key);
       if (key === null || there !== undefined) {
@@ -143,7 +144,16 @@ export async function queueFetches(
         `insert into record (brain_id, kind, origin, title, url, sensitivity, state, meta)
          values ($1, 'web', 'crawl', $2, $3, 1, 'received', $4::jsonb)
          returning id`,
-        [input.brainId, url, key, JSON.stringify({ found_by_task: input.foundBy })],
+        [
+          input.brainId,
+          url,
+          key,
+          JSON.stringify({
+            found_by_task: input.foundBy,
+            // The record service starts no Reader after such a page (data.md, record.meta passages_only).
+            ...(passagesOnly === true ? { passages_only: "yes" } : {}),
+          }),
+        ],
       );
       const recordId = records[0]?.id;
       if (!recordId) throw new Error("the placeholder record was not written");

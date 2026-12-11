@@ -75,6 +75,7 @@ import {
   MODEL_WAIT_WORDS,
   modelWaitSeconds,
 } from "./fail.js";
+import { decodePage } from "./list-reader.js";
 import {
   abortRound,
   archiveRound,
@@ -195,8 +196,16 @@ export type WebTools = {
    * counts toward three errors in a row.
    */
   search(input: { query: string; options?: SearchOptions }): Promise<SearchAnswer>;
-  /** Queues these addresses to read: under the round's root when the task is one (src/data/search.ts). */
-  queueAddresses(addresses: string[]): Promise<QueueAnswer>;
+  /**
+   * Queues these addresses to read: under the round's root when the task is one (src/data/search.ts). `passagesOnly`:
+   * the record service reads them into passages and starts no Reader (task R1.1, the list reader's pages).
+   */
+  queueAddresses(addresses: string[], options?: { passagesOnly?: boolean }): Promise<QueueAnswer>;
+  /**
+   * Task R1.1: a fetched web page of this Brain as kept (its HTML, at most `maxBytes`): undefined while it is not
+   * fetched yet, null when it could not be fetched or read back.
+   */
+  pageOf(recordId: string, maxBytes: number): Promise<string | null | undefined>;
 };
 
 /** The three tools a handler gets. None of them takes a Brain: each is bound to the task's. */
@@ -935,7 +944,7 @@ async function runTakenInner(
           counted(!answer.ok);
           return answer;
         },
-        async queueAddresses(addresses) {
+        async queueAddresses(addresses, options) {
           await ready();
           if (task.dryRun) {
             return {
@@ -951,10 +960,20 @@ async function runTakenInner(
               taskId,
               ...(root ? { rootId: root.id } : {}),
               addresses,
+              ...(options?.passagesOnly === true ? { passagesOnly: true } : {}),
             }),
           );
           counted(false);
           return done;
+        },
+        async pageOf(recordId, maxBytes) {
+          await ready();
+          const files = deps.web?.files;
+          const page = await track(data.roundPage(brainId(), recordId));
+          if (page === null || page.state === "received") return page === null ? null : undefined;
+          if (page.storageKey === null || files?.read === undefined) return null;
+          const bytes = await track(files.read(page.storageKey, maxBytes));
+          return bytes === null ? null : decodePage(bytes);
         },
       }
     : undefined;

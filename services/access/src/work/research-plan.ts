@@ -29,10 +29,11 @@ import { resultLine, type SearchResult } from "../search/types.js";
 import type { LoopCard } from "./card.js";
 import { readCloseConfig } from "./close-config.js";
 import { newFence } from "./grader-rules.js";
+import { listStep } from "./list-reader.js";
 import { askForText } from "./reply.js";
 import type { ResearchConfig } from "./research-config.js";
 import type { Handler, HandlerResult, LoopTask, Tools, WebTools } from "./run.js";
-import { givenHost } from "./site-rules.js";
+import { givenHost, givenSite } from "./site-rules.js";
 
 /** The longest a question is told to the model, in characters. */
 const QUESTION_CHARS = 300;
@@ -525,6 +526,36 @@ export function researchPlan(
       return later(
         `Pass ${pass}: ${planned.length} questions, ${count} pages queued. Looking again later.`,
       );
+    }
+
+    // ---------- the list step (task R1.1): before the first pass, the given site's public lists, by code ----------
+    const listSite = stored.success ? givenSite(stored.data, site) : null;
+    if (
+      pending === null &&
+      lastPass === null &&
+      config.lists.on &&
+      listSite !== null &&
+      listSite.path === null
+    ) {
+      const listed = await listStep(
+        {
+          steps,
+          pages: async (ids) =>
+            (await round.records(ids)).map((r) => ({ id: r.id, url: r.url, state: r.state })),
+          pageOf: (id) => web.pageOf(id, config.lists.pageBytes),
+          queue: async (urls, passagesOnly) => {
+            const q = await web.queueAddresses(urls, { passagesOnly });
+            return [...q.queued.map((x) => x.recordId), ...q.knownRecords.map((x) => x.recordId)];
+          },
+          keepListed: (listId, rows) => round.keepListed(listId, rows),
+          step: (input) => tools.step(input),
+          now: () => tools.now(),
+        },
+        listSite.host,
+        config.lists,
+        config.settleMaxMinutes * 60_000,
+      );
+      if (listed.kind === "wait") return later(listed.handover);
     }
 
     // ---------- what to do with this take ----------

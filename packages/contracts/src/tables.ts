@@ -348,6 +348,8 @@ export const thing = z.object({
   // 0016: the thing's type (a key of its Brain's own types, its pack or core). When set, the database sets
   // section_code to the type's area and kind to the type's base; a value written for them is ignored.
   type_key: text.nullable(),
+  // 0049: the web page of a public list this thing is a row of (a "listed" thing: no fact, no quote). Set once.
+  listed_from: uuid.nullable(),
 });
 
 /**

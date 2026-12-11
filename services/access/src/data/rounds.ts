@@ -482,15 +482,77 @@ export async function roundRecords(
   tx: Tx,
   brainId: string,
   ids: string[],
-): Promise<{ id: string; title: string; state: string; origin: string }[]> {
+): Promise<{ id: string; title: string; state: string; origin: string; url: string | null }[]> {
   if (ids.length === 0) return [];
   return inBrain(tx, brainId, () =>
     tx.query(
-      `select id::text, title, state, origin from record
+      `select id::text, title, state, origin, url from record
         where brain_id = $1 and id = any($2::uuid[])`,
       [brainId, ids],
     ),
   );
+}
+
+/**
+ * Task R1.1: one web page record of the Brain, for the list reader: its state and where its raw copy is kept. A page
+ * the record service skipped as a copy of another (meta.duplicate_of) gives that one's copy. Null: no such page.
+ */
+export async function roundPage(
+  tx: Tx,
+  brainId: string,
+  id: string,
+): Promise<{ state: string; storageKey: string | null } | null> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{
+      state: string;
+      storage_key: string | null;
+      copy_key: string | null;
+    }>(
+      `select r.state, r.storage_key,
+              (select o.storage_key from record o
+                where o.brain_id = r.brain_id and o.id::text = r.meta ->> 'duplicate_of') as copy_key
+         from record r
+        where r.brain_id = $1 and r.id = $2 and r.kind = 'web'`,
+      [brainId, id],
+    );
+    const r = rows[0];
+    if (!r) return null;
+    return { state: r.state, storageKey: r.storage_key ?? r.copy_key };
+  });
+}
+
+/** One row of a public list, as the list reader writes it (task R1.1): a thing with no fact, its source the list page. */
+export type ListedRow = { name: string; kind: string; sectionCode: string; typeKey: string | null };
+
+/**
+ * Task R1.1: writes the rows of a list page as listed things (migration 0049), once each: a row whose name the page
+ * listed already is skipped. Returns how many were new.
+ */
+export async function roundKeepListed(
+  tx: Tx,
+  brainId: string,
+  listRecordId: string,
+  rows: ListedRow[],
+): Promise<number> {
+  if (rows.length === 0) return 0;
+  return inBrain(tx, brainId, async () => {
+    const written = await tx.query<{ id: string }>(
+      `insert into thing (brain_id, kind, name, section_code, type_key, listed_from)
+       select $1, r.kind, r.name, r.section_code, r.type_key, $2
+         from unnest($3::text[], $4::text[], $5::text[], $6::text[]) as r(name, kind, section_code, type_key)
+       on conflict (brain_id, listed_from, name) where listed_from is not null do nothing
+       returning id::text`,
+      [
+        brainId,
+        listRecordId,
+        rows.map((r) => r.name),
+        rows.map((r) => r.kind),
+        rows.map((r) => r.sectionCode),
+        rows.map((r) => r.typeKey),
+      ],
+    );
+    return written.length;
+  });
 }
 
 /** What a pass's plan record holds, in the Brain: per question key, the queries planned for it. */
