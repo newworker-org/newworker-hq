@@ -1,5 +1,5 @@
 // My jobs and the starters on the left strip (work area W1.3): never more than five tiles, then "+N";
-// a stuck job's minutes in the risk colour; Ekle and İş ver only where the screen can do them.
+// a stuck job's minutes in the risk colour; Ekle and İş ver everywhere (at the HQ level they ask which Brain).
 
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -130,11 +130,33 @@ describe("the strip", () => {
     expect(screen.queryByRole("list", { name: "İşlerim" })).toBeNull();
   });
 
-  it("Sor is everywhere; Ekle is not drawn where the screen cannot add", async () => {
-    open("/live");
+  it("at the HQ level Ekle and İş ver are there too: a press asks which Brain, a pick goes in and opens Ekle", async () => {
+    const { user } = open("/live");
     await headingIs("Geçmiş");
     expect(rail().getByRole("button", { name: "Sor" })).toBeTruthy();
-    expect(rail().queryByRole("button", { name: "Beyne ekle" })).toBeNull();
+    expect(await rail().findByRole("button", { name: "İş ver" })).toBeTruthy();
+    await user.click(rail().getByRole("button", { name: "Beyne ekle" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByText("Hangi Beyne eklensin?")).toBeTruthy();
+    // The archived Brain is not offered.
+    expect(within(menu).queryByRole("menuitem", { name: "Örnek Arşiv" })).toBeNull();
+    await user.click(within(menu).getByRole("menuitem", { name: "Örnek Şirket" }));
+    // The Brain's page opens with its Ekle window over it, aimed at that Brain.
+    const ekle = await screen.findByRole("region", { name: "Ekle" });
+    expect(ekle.textContent).toContain("Örnek Şirket");
+    // Its foot holds İleri, closed until files are picked.
+    expect(within(ekle).getByRole("button", { name: /İleri/ }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("at the HQ level İş ver offers only company Brains, the ones whose page can take it", async () => {
+    const { user } = open("/live");
+    await headingIs("Geçmiş");
+    await user.click(await rail().findByRole("button", { name: "İş ver" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByText("Hangi Beyinde iş verilsin?")).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: "Örnek Enerji" })).toBeTruthy();
+    expect(within(menu).queryByRole("menuitem", { name: "Örnek Şirket" })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: "Örnek Sektör" })).toBeNull();
   });
 
   it("inside a Brain, Ekle on the strip opens the page's own Ekle panel", async () => {

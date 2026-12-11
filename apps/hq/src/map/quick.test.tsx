@@ -13,12 +13,15 @@ import { factDots } from "./bind.js";
 import { place } from "./place.js";
 import { sampleMap } from "./sample.js";
 
-const drawn = vi.hoisted(() => ({ events: null as MapEvents | null }));
+// `ready`: the page has handed the drawing its dots (load), which also clears any selection.
+const drawn = vi.hoisted(() => ({ events: null as MapEvents | null, ready: false }));
 vi.mock("./BrainMap.js", () => ({
   createBrainMap: (_c: unknown, _w: unknown, _o: unknown, on: MapEvents) => {
     drawn.events = on;
     return {
-      load: () => {},
+      load: () => {
+        drawn.ready = true;
+      },
       select: (dot: number) => on.select(dot),
       setFilter: () => {},
       fit: () => {},
@@ -116,12 +119,13 @@ function openMap(more: Replies = {}) {
 
 beforeEach(() => {
   drawn.events = null;
+  drawn.ready = false;
 });
 
 describe("the quick card", () => {
   it("opens a topic's card with three numbers and Ayrıntı", async () => {
     openMap();
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     drawn.events?.select(kimya.dot);
     const card = await screen.findByRole("region", { name: "Örnek Kimya" });
     await waitFor(() => expect(card.textContent).toContain("1 açık soru"));
@@ -131,7 +135,7 @@ describe("the quick card", () => {
 
   it("counts each linked topic once: the head, the list and its rest agree (part 13)", async () => {
     openMap();
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     drawn.events?.select(kimya.dot);
     const card = await screen.findByRole("region", { name: "Örnek Kimya" });
     const list = within(card).getByRole("list", { name: "Bağlı olduğu" });
@@ -143,7 +147,7 @@ describe("the quick card", () => {
 
   it("gives ten different small dots of one topic ten different facts", async () => {
     openMap();
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     expect(dots.length).toBeGreaterThanOrEqual(10);
     const seen: string[] = [];
     for (let n = 0; n < 10; n++) {
@@ -158,7 +162,7 @@ describe("the quick card", () => {
 
   it("gives another's fact one action, Düzelt, and no Onayla; Ayrıntı opens its sheet", async () => {
     const page = openMap();
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     drawn.events?.select(dots[0] as number);
     const card = await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 0." });
     const words = within(card)
@@ -174,7 +178,7 @@ describe("the quick card", () => {
 
   it("Onayla on one's own fact opens the sheet at Bu onay ne değiştirir and sends nothing (W5.4)", async () => {
     const page = openMap({ [`${base}/claims/${uuid(5000)}`]: [200, claimOf(0, { mine: true })] });
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     drawn.events?.select(dots[0] as number);
     const card = await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 0." });
     await page.user.click(await within(card).findByRole("button", { name: "Onayla" }));
@@ -203,7 +207,7 @@ describe("the quick card", () => {
         }),
       ],
     });
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     drawn.events?.select(dots[0] as number);
     let card = await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 0." });
     await page.user.click(within(card).getByRole("button", { name: "Düzelt" }));
@@ -238,7 +242,7 @@ describe("the quick card", () => {
         }),
       ],
     });
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     drawn.events?.select(dots[0] as number);
     let card = await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 0." });
     await page.user.click(within(card).getByRole("button", { name: "Düzelt" }));
@@ -259,7 +263,7 @@ describe("the quick card", () => {
 
   it("Düzelt opens the fact's sheet with its fix form already open (W5.1)", async () => {
     const page = openMap();
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     drawn.events?.select(dots[0] as number);
     const card = await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 0." });
     await page.user.click(within(card).getByRole("button", { name: "Düzelt" }));
@@ -286,7 +290,7 @@ describe("the quick card", () => {
         },
       ]),
     });
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     drawn.events?.select(dots[1] as number);
     const card = await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 1." });
     expect(await within(card).findByRole("button", { name: "Çelişkiyi çöz" })).toBeTruthy();
@@ -302,7 +306,7 @@ describe("the quick card", () => {
         { claims: [ref(FIRST)], next: null },
       ],
     });
-    await waitFor(() => expect(drawn.events).not.toBeNull());
+    await waitFor(() => expect(drawn.ready).toBe(true));
     drawn.events?.select(dots[0] as number);
     await screen.findByRole("region", { name: "Örnek Kimya hakkında bilgi 0." });
     expect(page.calls.some((c) => c.call.includes("/claims?after="))).toBe(false);

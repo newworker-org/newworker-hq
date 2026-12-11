@@ -6,8 +6,10 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { api } from "../api/client.js";
 import { claimQuery, queueQuery } from "../api/queries.js";
+import { CompanyWindow } from "../frame/CompanyWindow.js";
 import { openConfirming, openFixing } from "../sheets/intent.js";
 import { usePanel } from "../shell/panel.js";
 import { Button } from "../ui/parts/Button.js";
@@ -15,7 +17,7 @@ import { TRUST_WORD } from "../ui/wordlist.js";
 import { NeedsMark } from "../waiting/Item.js";
 import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
 import type { Placed } from "./place.js";
-import type { MapReply } from "./types.js";
+import type { MapReply, MapView } from "./types.js";
 
 type ThingSheet = Awaited<ReturnType<typeof api.thing>>;
 
@@ -23,6 +25,22 @@ const fmt = (n: number) => n.toLocaleString("tr-TR");
 
 /** One fact as the sheet's list gives it. */
 export type FactRef = { id: string; kind: string; short: string; trust: keyof typeof TRUST_WORD };
+
+/**
+ * The lead as whole sentences that fit the card's two lines (about 110 letters), so a cut never
+ * falls just after a full stop. A first sentence longer than that is left to the two-line clamp.
+ */
+export function wholeSentences(lead: string, room = 110): string {
+  // A sentence ends at a stop before a space and a capital: "18.000" is one number.
+  const sentences = lead.trim().split(/(?<=[.!?])\s+(?=\p{Lu})/u);
+  let out = "";
+  for (const s of sentences) {
+    const next = out === "" ? s : `${out} ${s}`;
+    if (out !== "" && next.length > room) break;
+    out = next;
+  }
+  return out;
+}
 
 /** What a topic's card and its dots need: its facts in the sheet's order, its ties, its lead. */
 export type TopicFacts = {
@@ -76,6 +94,10 @@ type Props = {
   onClose(): void;
   onSheet(): void;
   onArea(area: number): void;
+  /** Biz or Onlar: the company card opened from the middle shows what this view may show. */
+  view: MapView;
+  /** Every topic, listed or only counted as an area's rest: the Map head's own number. */
+  topics: number;
 };
 
 export function QuickCard({
@@ -88,8 +110,11 @@ export function QuickCard({
   onClose,
   onSheet,
   onArea,
+  view,
+  topics,
 }: Props) {
   const panel = usePanel();
+  const [company, setCompany] = useState(false);
   const slug = map.brain.slug;
   const areaIndex = placed.dots.area[dot] ?? -1;
   const area = placed.areas[areaIndex];
@@ -150,9 +175,12 @@ export function QuickCard({
     body = (
       <p className="text-name text-grey-6">
         <b className="num font-medium text-paper">{fmt(placed.areas.length)}</b> grup,{" "}
-        <b className="num font-medium text-paper">{fmt(map.things.length)}</b> konu.
+        <b className="num font-medium text-paper">{fmt(topics)}</b> konu.
       </p>
     );
+    // The mark in the middle is the company itself: its card is one press away, as in the band.
+    if (map.brain.kind === "company")
+      foot = <Button kind="quiet" size="S" label="Şirket kartı" onPress={() => setCompany(true)} />;
   } else if (rest) {
     kind = area?.name ?? "";
     title = rest.name;
@@ -211,7 +239,9 @@ export function QuickCard({
             </span>
           )}
         </p>
-        {topic?.lead && <p className="mt-2 line-clamp-2 text-name text-grey-6">{topic.lead}</p>}
+        {topic?.lead && (
+          <p className="mt-2 line-clamp-2 text-name text-grey-6">{wholeSentences(topic.lead)}</p>
+        )}
         <h3 className="lbl mt-3 text-grey-5">Bağlı olduğu</h3>
         {ties || <p className="mt-1 text-grey-5">Bağı yok</p>}
       </>
@@ -220,9 +250,20 @@ export function QuickCard({
   }
 
   return (
-    <Shell title={title} kind={kind} colour={area?.colour} onClose={onClose} foot={foot}>
-      {body}
-    </Shell>
+    <>
+      <Shell title={title} kind={kind} colour={area?.colour} onClose={onClose} foot={foot}>
+        {body}
+      </Shell>
+      {company && (
+        <CompanyWindow
+          slug={slug}
+          name={map.brain.name}
+          view={view}
+          open
+          onOpenChange={setCompany}
+        />
+      )}
+    </>
   );
 }
 

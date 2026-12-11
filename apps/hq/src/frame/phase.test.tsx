@@ -84,7 +84,11 @@ describe("the rules of a phase (phases.ts)", () => {
 describe("the phase panel", () => {
   it("shows the squares and the name as one button, never a Sıradaki line; the panel lists the gate", async () => {
     const { win } = await panel(<Harness phase="P0" />);
-    expect(within(win).getByRole("heading", { name: "Aday → Görüşüldü" })).toBeTruthy();
+    expect(within(win).getByRole("heading", { name: /Yol · aşamalar/ })).toBeTruthy();
+    expect(within(win).getByRole("region", { name: "Şu an burada" }).textContent).toContain("Aday");
+    expect(within(win).getByRole("region", { name: "Geçince ne olur" }).textContent).toContain(
+      "Görüşüldü aşamasına geç",
+    );
     const items = within(win).getByRole("list", { name: "Geçiş listesi" });
     expect(within(items).getAllByRole("listitem")).toHaveLength(3);
     expect(document.querySelector("[data-phase=P0]")?.textContent).toBe("Aday");
@@ -112,7 +116,7 @@ describe("the phase panel", () => {
     const full: Ticks = Object.fromEntries(GATES.P1.map((i) => [i.id, system()]));
     const { user, win } = await panel(<Harness phase="P1" start={full} move={move} />);
     expect(screen.getByRole("button", { name: "Yol: Görüşüldü", hidden: true })).toBeTruthy();
-    await user.click(within(win).getByRole("button", { name: "Sonraki aşamaya geç" }));
+    await user.click(within(win).getByRole("button", { name: "Açıldı aşamasına geç" }));
     const sure = await screen.findByRole("dialog", { name: /Görüşüldü → Açıldı/ });
     // Leaving P1 ends the share link: the confirm says it.
     expect(within(sure).getByText("Paylaşım bağlantısı kapanır, hesaplar açılır.")).toBeTruthy();
@@ -125,7 +129,7 @@ describe("the phase panel", () => {
     const move = vi.fn();
     const start: Ticks = { "p1-hesap": system() };
     const { user, win } = await panel(<Harness phase="P1" start={start} move={move} />);
-    await user.click(within(win).getByRole("button", { name: "Eksiklerle geç" }));
+    await user.click(within(win).getByRole("button", { name: "Eksiklerle Açıldı aşamasına geç" }));
     const sure = await screen.findByRole("dialog", { name: /Görüşüldü → Açıldı/ });
     const missing = within(sure).getByRole("region", { name: "Eksik olanlar" });
     expect(
@@ -142,10 +146,9 @@ describe("the phase panel", () => {
     expect(skipped.map((i) => i.id)).toEqual(["p1-siparis", "p1-veri"]);
   });
 
-  it("Aşama seç lists all six; a move back says nothing is deleted and misses nothing", async () => {
+  it("the road lists all six; a move back says nothing is deleted and misses nothing", async () => {
     const move = vi.fn();
     const { user, win } = await panel(<Harness phase="P3" move={move} />);
-    await user.click(within(win).getByRole("button", { name: "Aşama seç" }));
     const phases = within(win).getByRole("list", { name: "Aşamalar" });
     expect(within(phases).getAllByRole("button")).toHaveLength(6);
     expect(
@@ -163,7 +166,9 @@ describe("the phase panel", () => {
     const move = vi.fn();
     const start: Ticks = { "p4-kabul": { by: "hand", note: "elle · ÖK · 5 Ara" } };
     const { user, win } = await panel(<Harness phase="P4" start={start} move={move} />);
-    await user.click(within(win).getByRole("button", { name: "Eksiklerle geç" }));
+    await user.click(
+      within(win).getByRole("button", { name: "Eksiklerle Çalışıyor aşamasına geç" }),
+    );
     const sure = await screen.findByRole("dialog", { name: /Sınanıyor → Çalışıyor/ });
     expect(within(sure).getByText(/Sınav geçti/)).toBeTruthy();
     expect(sure.textContent).not.toMatch(/ikinci|onay/i);
@@ -175,7 +180,9 @@ describe("the phase panel", () => {
     const { win } = await panel(<Harness phase="P5" />);
     expect(within(win).getByText("Son aşama. Geçilecek bir şey kalmadı.")).toBeTruthy();
     expect(within(win).queryByRole("button", { name: /geç/ })).toBeNull();
-    expect(within(win).getByRole("button", { name: "Aşama seç" })).toBeTruthy();
+    expect(within(win).getAllByRole("button", { name: /^(Aday|Görüşüldü|Açıldı)$/ })).toHaveLength(
+      3,
+    );
   });
 
   it("with no call to read ticks and to move, only the squares and the name are drawn: no control that does nothing", () => {
