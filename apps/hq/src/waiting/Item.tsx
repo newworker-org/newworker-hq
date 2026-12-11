@@ -3,7 +3,7 @@
 // go (design/README.md, 4). Open, it shows the fact it is about and the one fixed form.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { api, failureCode } from "../api/client.js";
 import { claimQuery, doorQuery } from "../api/queries.js";
@@ -257,6 +257,19 @@ export function ItemBody({
       {changeSet && slug !== null && line.points_at !== null && (
         <ChangeCard slug={slug} id={line.points_at.id} />
       )}
+      {line.kind === "allowance" && line.allowance?.level === 100 && slug !== null && (
+        // The whole month is used: the one move left is to look at the package (a lift is made there).
+        <div>
+          <Link
+            to="/brains/$slug/$tab"
+            params={{ slug, tab: "settings" }}
+            hash="bu-ay"
+            className={button(true)}
+          >
+            Paket ve para'yı aç
+          </Link>
+        </div>
+      )}
       {inGroup && holding ? (
         <HoldStrip holdKey={key} hold={hold} />
       ) : !checked ? (
@@ -280,8 +293,6 @@ export function ItemBody({
     </div>
   );
 }
-
-/** An allowance notice (0060) takes one decision, "seen". */
 
 /** How long a pointer must rest on a line before it opens. */
 export const REST_MS = 140;

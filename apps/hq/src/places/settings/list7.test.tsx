@@ -101,7 +101,7 @@ describe("Ayarlar, contract list 7", () => {
     expect(within(bar).getByText("525 $ / 500 $ · %105").className).toContain("text-risk");
     const track = bar.querySelector("[data-share]");
     expect(track?.getAttribute("data-share")).toBe("100");
-    expect(track?.firstElementChild?.className).toContain("bg-risk");
+    expect(track?.className).toContain("progress-value]:bg-risk");
   });
 
   it("a role that may not see money gets no bar and no dollars at all", async () => {
@@ -220,6 +220,7 @@ describe("Bugün, the 80% and 100% notices", () => {
     expect(within(section).getByRole("heading", { name: "İş hakkı" })).toBeTruthy();
     expect(within(section).getByRole("button", { name: "Gördüm" })).toBeTruthy();
     expect(within(section).queryByRole("button", { name: "Reddet" })).toBeNull();
+    expect(within(section).queryByRole("link", { name: "Paket ve para'yı aç" })).toBeNull();
     expect(
       within(section).getByRole("button", { name: "Gördüm" }).getAttribute("title"),
     ).toBeNull();
@@ -246,5 +247,8 @@ describe("Bugün, the 80% and 100% notices", () => {
       return el as HTMLElement;
     });
     expect(within(section).getByRole("button", { name: "Gördüm" })).toBeTruthy();
+    // At 100% there is a move left: the package, at its month bar.
+    const go = within(section).getByRole("link", { name: "Paket ve para'yı aç" });
+    expect(go.getAttribute("href")).toBe(`/brains/${SLUG}/settings#bu-ay`);
   });
 });

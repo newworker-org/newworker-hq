@@ -121,23 +121,24 @@ function MonthBar({ reply }: { reply: PackageReply }) {
   const share = reply.share ?? null;
   const full = share !== null && share >= 1;
   return (
-    <section aria-label="Bu ay" data-month-bar="" className="grid gap-2">
+    <section id="bu-ay" aria-label="Bu ay" data-month-bar="" className="grid gap-2">
       <p className="flex justify-between gap-4">
         <span className="text-grey-5">Bu ay</span>
         <span className={`num ${full ? "text-risk" : "text-paper"}`}>{words}</span>
       </p>
       {share !== null && (
         // The words above say the share; the bar is its picture.
-        <div
+        <progress
           aria-hidden="true"
           data-share={Math.min(100, percentOf(share))}
-          className="h-1 bg-grey-2"
-        >
-          <div
-            className={`h-full ${full ? "bg-risk" : "bg-paper"}`}
-            style={{ width: `${Math.min(100, share * 100)}%` }}
-          />
-        </div>
+          value={Math.min(100, percentOf(share))}
+          max={100}
+          className={`block h-1 w-full appearance-none bg-grey-2 [&::-webkit-progress-bar]:bg-grey-2 ${
+            full
+              ? "[&::-moz-progress-bar]:bg-risk [&::-webkit-progress-value]:bg-risk"
+              : "[&::-moz-progress-bar]:bg-paper [&::-webkit-progress-value]:bg-paper"
+          }`}
+        />
       )}
     </section>
   );
