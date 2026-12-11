@@ -318,7 +318,28 @@ export const thing: z.input<typeof thingSheet> = {
     { question_code: "B3", label: "Yıllık taşıma bütçesi ne kadar?" },
     { question_code: "B7", label: "Kararı kim veriyor?" },
   ],
-  report: null,
+  // Its latest report: the lead is two sentences, each citing the bilgi it rests on.
+  report: {
+    id: uuid(9801),
+    scope: "thing",
+    scope_key: IDS.thing,
+    edition: 2,
+    room: false,
+    frozen: false,
+    written_at: "2026-12-10T07:00:00.000Z",
+    written_by: "reporter",
+    body: {
+      lead: {
+        text: "Örnek Kimya, 2021'den beri Örnek Lojistik'in müşterisi ve yılda 18.000 ton taşıtıyor. Sözleşmenin yenileme tarihi iki belgede farklı yazıyor.",
+        claims: [uuid(5011), uuid(5003), IDS.fact, IDS.older],
+      },
+      notable: [],
+      people: [],
+      changed: [],
+      gaps: [],
+      next: [],
+    },
+  },
 };
 
 /** Each fact's file, for the source window. */

@@ -521,9 +521,11 @@ describe("a customer's Brain: card and pin", () => {
     for (const g of ["Kim", "Biçim", "Ne yapar", "Nasıl çalışır"]) {
       expect(within(win).getByRole("region", { name: g })).toBeTruthy();
     }
-    expect(within(win).getAllByRole("img", { name: "Onaylı" }).length).toBeGreaterThan(0);
-    expect(within(win).getAllByRole("img", { name: "Bizden" }).length).toBeGreaterThan(0);
-    expect(within(win).getAllByRole("img", { name: "Bulundu" }).length).toBeGreaterThan(0);
+    expect(within(win).getAllByText("Onaylı", { exact: true }).length).toBeGreaterThan(0);
+    expect(within(win).getAllByText("Bizden", { exact: true }).length).toBeGreaterThan(0);
+    expect(within(win).getAllByText("Bulundu", { exact: true }).length).toBeGreaterThan(0);
+    // The foot: back to the Map (Yeni araştırma turu shows only where the Brain's page can start one).
+    expect(within(win).getByRole("button", { name: "Haritada gör" })).toBeTruthy();
     expect(within(win).getByText("Kendi sözleriyle")).toBeTruthy();
     expect(win.querySelector("[data-initials]")?.textContent).toBe("ÖT");
     expect(within(win).getByRole("region", { name: "Bizim için" })).toBeTruthy();

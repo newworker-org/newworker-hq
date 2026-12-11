@@ -15,6 +15,7 @@ import {
   Maximize,
   Pause,
   Play,
+  Search,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -133,6 +134,7 @@ export function BrainMapView({ map: whole, view, end }: Props) {
   const [alone, setFilterState] = useState(-1);
   const [open, setOpen] = useState(-1);
   const [shut, setShut] = useState(narrow);
+  const [query, setQuery] = useState("");
   // The thing sheet is open for the selected thing: the card gives way, the dot stays selected.
   const [sheet, setSheet] = useState(false);
   const [turning, setTurning] = useState(() => !reducedMotion() && turnSaved());
@@ -401,6 +403,20 @@ export function BrainMapView({ map: whole, view, end }: Props) {
   // The kept sums of the reply (under Onlar, forView sums the areas they see): never a list's length.
   const holes = map.total.holes;
   const total = map.total.claims + holes || 1;
+  // The head's count: every topic, listed or only counted as an area's rest.
+  // The read's own count per area when it sends one; else what was placed (listed, plus each area's rest).
+  const topics = map.sections.every((s) => s.things !== undefined)
+    ? map.sections.reduce((n, s) => n + (s.things ?? 0), 0)
+    : indexed.reduce((n, { t }) => n + (t.rest > 0 ? t.rest : 1), 0);
+  // The search: listed topics whose name holds the words, most bilgi first; null while it is empty.
+  const words = query.trim().toLocaleLowerCase("tr");
+  const found =
+    words === ""
+      ? null
+      : indexed
+          .filter(({ t }) => t.rest === 0 && t.name.toLocaleLowerCase("tr").includes(words))
+          .sort((x, y) => y.t.claims - x.t.claims)
+          .slice(0, 30);
   const focus = alone >= 0 ? alone : selected > 0 ? (placed.dots.area[selected] ?? -1) : -1;
   const selThing = selected > 0 ? (placed.dots.thing[selected] ?? -1) : -1;
 
@@ -429,7 +445,25 @@ export function BrainMapView({ map: whole, view, end }: Props) {
         className="absolute top-4 left-gutter z-10 flex max-h-[calc(100%-100px)] w-[232px] flex-col border border-grey-3 bg-grey-1 opacity-[.999] data-[shut]:w-auto max-[700px]:max-h-[60%]"
       >
         <div className="flex items-center gap-2 border-grey-2 py-1.5 pr-1.5 pl-3 not-data-[shut]:border-b in-data-[shut]:p-0">
-          {!shut && <span className="lbl flex-1 text-grey-5">Gruplar</span>}
+          {!shut && (
+            <label className="flex min-w-0 flex-1 items-center gap-2 text-grey-5">
+              <Search aria-hidden="true" size={14} strokeWidth={1.4} className="flex-none" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && query !== "") {
+                    e.stopPropagation();
+                    setQuery("");
+                  }
+                }}
+                placeholder="Haritada ara"
+                aria-label="Haritada ara"
+                className="min-w-0 flex-1 bg-transparent text-name text-paper outline-none placeholder:text-grey-5"
+              />
+            </label>
+          )}
           <button
             type="button"
             aria-label="Grupları aç veya kapat"
@@ -442,6 +476,39 @@ export function BrainMapView({ map: whole, view, end }: Props) {
           </button>
         </div>
         {!shut && (
+          <p
+            data-map-count=""
+            className="num border-grey-2 border-b px-3 py-1 text-lbl text-grey-5"
+          >
+            {fmt(map.total.claims)} bilgi · {fmt(topics)} konu · {fmt(holes)} bilinmeyen
+          </p>
+        )}
+        {!shut && found !== null && (
+          <ul aria-label="Arama sonuçları" className="overflow-auto py-1">
+            {found.length === 0 && <li className="px-3 py-1 text-num text-grey-5">Bulunamadı</li>}
+            {found.map(({ t, at }) => {
+              const a = placed.areas[t.area];
+              return (
+                <li key={t.id}>
+                  <button
+                    type="button"
+                    aria-pressed={selThing === at}
+                    onClick={() => select(t.dot, true)}
+                    className="flex w-full cursor-pointer items-center gap-2 py-1 pr-2.5 pl-3 text-num text-grey-6 hover:bg-grey-2 hover:text-paper aria-pressed:bg-grey-2 aria-pressed:text-paper"
+                  >
+                    <i
+                      aria-hidden="true"
+                      className={`size-1.5 flex-none ${a ? pick(AREA_BG, a.colour) : ""}`}
+                    />
+                    <span className="flex-1 truncate text-left">{t.name}</span>
+                    <span className="num text-grey-5">{t.claims ? fmt(t.claims) : "boş"}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {!shut && found === null && (
           <ul aria-label="Gruplar" className="overflow-auto py-1">
             {order.map(({ a, i, n }) => {
               const isOpen = open === i;

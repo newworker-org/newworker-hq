@@ -22,7 +22,9 @@ const here = import.meta.dirname;
 const SLUG = w.WORK_BRAIN.slug;
 const now = Date.now();
 const made = w.work(now);
-const cust = { ...(sample.brains[4] as (typeof sample.brains)[number]), phase: "P2" };
+// The customer is in P2; the brains list says what waits in each Brain (Bugün's four lines).
+const cust = { ...(sample.brains[4] as (typeof sample.brains)[number]), phase: "P2", waiting: 3 };
+const energy = { ...(sample.brains[3] as (typeof sample.brains)[number]), phase: "P0", waiting: 1 };
 
 const phaseRead = {
   phase: "P2",
@@ -50,7 +52,9 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   if (p === "/api/me") return ok(sample.me);
   if (p === "/api/month") return ok(sample.month);
   if (p === "/api/brains")
-    return ok({ brains: [...sample.brains.slice(0, 4), cust, ...sample.brains.slice(5)] });
+    return ok({
+      brains: [...sample.brains.slice(0, 3), energy, cust, ...sample.brains.slice(5)],
+    });
   if (p === `/api/brains/${SLUG}`) return ok({ ...sample.brain, brain: cust });
   if (p.startsWith("/api/live"))
     return ok({ steps: w.liveSteps(Date.now()), cursor: "1", reset: false });

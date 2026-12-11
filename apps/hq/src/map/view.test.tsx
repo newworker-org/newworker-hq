@@ -93,6 +93,24 @@ describe("the groups panel", () => {
   });
 });
 
+describe("the head: search and count (part 12.5)", () => {
+  it("shows the count under the search, and a search lists the topics whose name holds the words", async () => {
+    const { user } = await openMap();
+    const count = document.querySelector("[data-map-count]")?.textContent ?? "";
+    expect(count).toMatch(/bilgi · .* konu · .* bilinmeyen/);
+    const name = placed.things.find((t) => t.rest === 0)?.name as string;
+    await user.type(screen.getByRole("searchbox", { name: "Haritada ara" }), name);
+    const found = screen.getByRole("list", { name: "Arama sonuçları" });
+    expect(screen.queryByRole("list", { name: "Gruplar" })).toBeNull();
+    await user.click(within(found).getAllByRole("button")[0] as HTMLElement);
+    expect(drawn.calls.some((c) => c.startsWith("select "))).toBe(true);
+    // Esc in the search empties it, and the groups come back.
+    await user.click(screen.getByRole("searchbox", { name: "Haritada ara" }));
+    await user.keyboard("{Escape}");
+    expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
+  });
+});
+
 describe("the size chart", () => {
   it("shows each area's count and Boşluk", async () => {
     await openMap();

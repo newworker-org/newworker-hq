@@ -7,11 +7,15 @@
 // Keyboard (focus by keyboard inside opens it and keeps it open; a press that left focus behind does not) and touch (the chevron) reach it too. Under 760 px there is no
 // rail column: the same list is in the menu of the bar (RailList is used there as well).
 
+import { Menu as BaseMenu } from "@base-ui/react/menu";
+import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { meQuery, teamsQuery } from "../api/queries.js";
+import { brainsQuery, meQuery, teamsQuery } from "../api/queries.js";
 import { BUILT } from "../frame/built.js";
+import { LAYER } from "../ui/layers.js";
+import { MenuRow, popupBox } from "../ui/parts/Menu.js";
 import { Icon } from "./icons.js";
 import { useJobNamer } from "./jobNamer.js";
 import { jobTiles, queuedLine, queuedSince, type Tile, useJobs } from "./jobs.js";
@@ -201,22 +205,48 @@ const row =
   "flex h-10 w-full cursor-pointer items-center gap-3 px-2 text-left -outline-offset-2 hover:bg-grey-2";
 
 /**
- * The three starters at the top: Sor, Ekle, İş ver. Sor is everywhere, as its key (",") is. Ekle and İş ver
- * are drawn only where the screen on show can do them (it gave their verb a handler), so a press never lands
- * on nothing.
+ * A verb picked at the HQ level, waiting for the Brain's page that handles it. Starters runs it once
+ * the page has given the verb its handler, then forgets it.
+ */
+let pendingVerb: string | null = null;
+
+/** The Brains a starter at the HQ level can go into: those not closed, in the list's order. */
+function useOpenBrains() {
+  const brains = useQuery(brainsQuery).data?.brains ?? [];
+  return brains.filter((b) => !isClosedLife(b.life));
+}
+
+/**
+ * The three starters at the top: Sor, Ekle, İş ver. Sor is everywhere, as its key (",") is. Where the
+ * screen on show can do Ekle or İş ver (it gave their verb a handler), a press does it. At the HQ
+ * level, where no Brain is open, the press opens the list of Brains: a pick goes into that Brain and
+ * opens its Ekle or İş ver there. So a press never lands on nothing.
  */
 export function Starters({ wide }: { wide: boolean }) {
   const panel = usePanel();
   const keyboard = useKeyboard();
+  const navigate = useNavigate();
   const canAdd = useHandled("add");
   const canSend = useHandled("send-agent");
+  const brains = useOpenBrains();
+  useEffect(() => {
+    const verb = pendingVerb;
+    if ((verb === "add" && canAdd) || (verb === "send-agent" && canSend)) {
+      pendingVerb = null;
+      keyboard.run(verb);
+    }
+  }, [canAdd, canSend, keyboard]);
   const ask = () => {
     if (panel.state.open && panel.state.current?.kind === "conversation") {
       document.querySelector<HTMLElement>("[data-ask-field]")?.focus();
     } else panel.open("conversation", { text: "" });
   };
+  const into = (verb: string, slug: string) => {
+    pendingVerb = verb;
+    void navigate({ to: "/brains/$slug", params: { slug } });
+  };
   const starters = [
-    { id: "ask", word: "Sor", label: "Sor", icon: "ask" as const, run: ask, shown: true },
+    { id: "ask", word: "Sor", label: "Sor", icon: "ask" as const, run: ask, here: true },
     {
       id: "add",
       word: "Ekle",
@@ -224,7 +254,7 @@ export function Starters({ wide }: { wide: boolean }) {
       label: "Beyne ekle",
       icon: "plus" as const,
       run: () => keyboard.run("add"),
-      shown: canAdd,
+      here: canAdd,
     },
     {
       id: "send-agent",
@@ -232,30 +262,77 @@ export function Starters({ wide }: { wide: boolean }) {
       label: "İş ver",
       icon: "go" as const,
       run: () => keyboard.run("send-agent"),
-      shown: canSend,
+      here: canSend,
     },
-  ].filter((s) => s.shown);
+  ];
   return (
     <ul data-starters="" className="flex flex-none flex-col border-b border-grey-2 py-1">
-      {starters.map((s) => (
-        <li key={s.id}>
-          <button
-            type="button"
-            data-starter={s.id}
-            aria-label={s.label}
-            title={wide ? undefined : s.word}
-            onClick={s.run}
-            className={row}
-          >
+      {starters.map((s) => {
+        const face = (
+          <>
             <span aria-hidden="true" className={`${box} text-paper`}>
               <Icon name={s.icon} />
             </span>
             <span className={`min-w-0 flex-1 truncate font-medium ${wide ? "" : "sr-only"}`}>
               {s.word}
             </span>
-          </button>
-        </li>
-      ))}
+          </>
+        );
+        if (s.here)
+          return (
+            <li key={s.id}>
+              <button
+                type="button"
+                data-starter={s.id}
+                aria-label={s.label}
+                title={wide ? undefined : s.word}
+                onClick={s.run}
+                className={row}
+              >
+                {face}
+              </button>
+            </li>
+          );
+        // At the HQ level: which Brain first. With no Brain open to go into, nothing is drawn.
+        if (brains.length === 0) return null;
+        return (
+          <li key={s.id}>
+            <BaseMenu.Root>
+              <BaseMenu.Trigger
+                data-starter={s.id}
+                aria-label={s.label}
+                title={wide ? undefined : s.word}
+                className={`${row} data-[popup-open]:bg-grey-2`}
+              >
+                {face}
+              </BaseMenu.Trigger>
+              <BaseMenu.Portal>
+                <BaseMenu.Positioner
+                  side="right"
+                  sideOffset={4}
+                  align="start"
+                  className={LAYER.menu}
+                >
+                  <BaseMenu.Popup className={popupBox}>
+                    <p className="lbl flex h-6 items-center px-3 text-grey-5">
+                      {s.id === "add" ? "Hangi Beyne eklensin?" : "Hangi Beyinde iş verilsin?"}
+                    </p>
+                    <div className="max-h-[288px] overflow-y-auto">
+                      {brains.map((b) => (
+                        <BaseMenu.Item
+                          key={b.slug}
+                          onClick={() => into(s.id, b.slug)}
+                          render={<MenuRow>{b.name}</MenuRow>}
+                        />
+                      ))}
+                    </div>
+                  </BaseMenu.Popup>
+                </BaseMenu.Positioner>
+              </BaseMenu.Portal>
+            </BaseMenu.Root>
+          </li>
+        );
+      })}
     </ul>
   );
 }
