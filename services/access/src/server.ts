@@ -12,6 +12,7 @@ import { guardedFetch } from "./identity/guard-node.js";
 import { readMonthZone } from "./model/month-zone.js";
 import { realProvider } from "./model/real.js";
 import { nodePlatform, storageDir } from "./platform/node.js";
+import { readHouseRules } from "./rules/house-file.js";
 import { readSerperKey, readWebSearchConfig } from "./search/config.js";
 import { readModelSettings, readSettings, SettingsError } from "./settings.js";
 import { readStuckMinutes, readTeams } from "./teams-file.js";
@@ -61,6 +62,9 @@ const platform = nodePlatform({
 
 // The plan line (task R3.2): how many questions each depth asks, from config/research.yaml.
 platform.research = readResearchConfig();
+
+// Kurallar (plan 4, K.1): the house values of config/, given as plain rules.
+platform.houseRules = readHouseRules();
 
 // "Bu mu?" (task R3.1): config/identity.yaml, and its one search when HQ_SERPER_KEY is set here.
 {

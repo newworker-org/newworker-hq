@@ -84,7 +84,7 @@ import {
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { seesMoney } from "../auth/money-role.js";
+import { face, hideOf, moneyOf } from "../auth/face.js";
 import { type SignedIn, signIn, signOut } from "../auth/sign-in.js";
 import { ChangeRefusal } from "../data/changes.js";
 import type { Data, LiveRow } from "../data/index.js";
@@ -108,10 +108,12 @@ import { changeRoutes } from "./changes.js";
 import { historyRoutes } from "./history.js";
 import { jobRoutes, jobView } from "./jobs.js";
 import { linkRoutes } from "./links.js";
+import { lookRoutes, lookStep } from "./looks.js";
 import { packageRoutes } from "./package.js";
 import { privacyRoutes } from "./privacy.js";
 import { queueRoutes } from "./queue.js";
 import { reportRoutes } from "./reports.js";
+import { rulesRoutes } from "./rules.js";
 import { sectionRoutes } from "./sections.js";
 import { shareRoutes } from "./share.js";
 import { sheetRoutes } from "./sheets.js";
@@ -205,7 +207,15 @@ function liveStepOf(row: LiveRow) {
 /** The plan line lists at most this many questions (the contract's cap). */
 const PLAN_QUESTIONS_MAX = 100;
 
-export function apiRoutes(platform: Platform, data: Data) {
+/**
+ * "signedIn" is the sign-in step; our own (auth/sign-in.ts) unless given. C1.2's tests give one that lets a customer's
+ * session in with "data" built on it (memberPool), as the customer's door (C2) will.
+ */
+export function apiRoutes(
+  platform: Platform,
+  data: Data,
+  signedIn: MiddlewareHandler<SignedIn> = signIn(platform, data),
+) {
   const api = new Hono<SignedIn>();
 
   // The health address (page 7, step 4d). It reads the database: the house beats and the queue (alarm 1), and keeps the
@@ -232,7 +242,13 @@ export function apiRoutes(platform: Platform, data: Data) {
   api.route("/", shareRoutes(platform));
 
   // Everything below needs a person.
-  api.use("*", signIn(platform, data));
+  api.use("*", signedIn);
+  // C1.2: who the service answers as. A customer (or one of us looking as one, "Onlar") reads only what
+  // auth/face.ts lists, scrubbed; every other call is refused there.
+  api.use("*", face(data));
+  // C1.3: a read of ours inside a customer's Brain writes its line first (routes/looks.ts).
+  api.use("*", lookStep(platform, data));
+  api.route("/", lookRoutes(data));
 
   api.get("/me", async (c) => {
     const { id, name, email, role } = c.get("person");
@@ -245,7 +261,7 @@ export function apiRoutes(platform: Platform, data: Data) {
   api.get("/brains/:slug", async (c) => {
     const slug = c.req.param("slug");
     if (!slugShape.safeParse(slug).success) return c.json({ error: "not_found" }, 404);
-    const page = await data.brainPage(slug);
+    const page = await data.brainPage(slug, hideOf(c));
     if (!page) return c.json({ error: "not_found" }, 404);
     return c.json(brainReply.parse(page));
   });
@@ -311,7 +327,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     return c.json(
       identityReply.parse({
         ...reply,
-        search_usd: seesMoney(person.role) ? reply.search_usd : null,
+        search_usd: moneyOf(c) ? reply.search_usd : null,
       }),
     );
   });
@@ -451,7 +467,7 @@ export function apiRoutes(platform: Platform, data: Data) {
       { before: before ?? null, beforeId: beforeId ?? null, limit: limit.data },
     );
     if (!found) return c.json({ error: "not_found" }, 404);
-    const money = seesMoney(c.get("person").role);
+    const money = moneyOf(c);
     return c.json(
       teamJobsReply.parse({
         jobs: found.jobs.map((j) => {
@@ -518,7 +534,7 @@ export function apiRoutes(platform: Platform, data: Data) {
       team.steps.map((s) => s.worker),
       { ...page, state: state ?? null },
     );
-    return c.json(teamTasksReply.parse(taskLines(rows, next, seesMoney(c.get("person").role))));
+    return c.json(teamTasksReply.parse(taskLines(rows, next, moneyOf(c))));
   });
 
   api.route("/", queueRoutes(platform, data));
@@ -528,6 +544,7 @@ export function apiRoutes(platform: Platform, data: Data) {
   api.route("/", jobRoutes(platform, data));
   api.route("/", archiveRoutes(platform, data));
   api.route("/", packageRoutes(platform, data));
+  api.route("/", rulesRoutes(platform, data));
 
   // ---------- Phase 2: Ask and the frame (api.md; migration 0013) ----------
   // A slug or an id that cannot name a row answers 404, like one that names nothing.
@@ -569,7 +586,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     const slug = slugOf(c);
     const query = mapQuery.safeParse(c.req.query());
     if (!query.success) return c.json({ error: "bad_request" }, 400);
-    const map = slug === null ? null : await data.brainMap(slug, query.data.per_area);
+    const map = slug === null ? null : await data.brainMap(slug, query.data.per_area, hideOf(c));
     if (map === null) return notFound(c);
     return c.json(mapReply.parse(map));
   });
@@ -1279,7 +1296,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     const slug = slugOf(c);
     const rounds = slug === null ? null : await data.listRounds(slug);
     if (rounds === null) return notFound(c);
-    const money = seesMoney(c.get("person").role);
+    const money = moneyOf(c);
     return c.json(
       researchReply.parse({
         rounds: rounds.map((r) => ({

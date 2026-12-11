@@ -29,15 +29,15 @@ const listing: Replies = {
     {
       brains: [
         { ...sample.own, files: 5 },
-        withPhase("Örnek Danışmanlık", { phase: "P2", sector: "Consulting", files: 3, holes: 4 }),
+        withPhase("Örnek Danışmanlık", { phase: "P2", sector: "Danışmanlık", files: 3, holes: 4 }),
         withPhase("Örnek Enerji", {
           phase: "P1",
-          sector: "Energy",
+          sector: "Enerji",
           claims: 23000,
           waiting: 2,
           next_step: { item: "p1-siparis", owner: "them", since: day(6) },
         }),
-        withPhase("Örnek Lojistik", { phase: "P4", sector: "Logistics", waiting: 1 }),
+        withPhase("Örnek Lojistik", { phase: "P4", sector: "Lojistik", waiting: 1 }),
         withPhase("Örnek Arşiv", { life: "archived", phase: "P3" }),
       ],
     },
@@ -72,10 +72,10 @@ describe("Brains", () => {
     expect(screen.queryByText("Örnek Arşiv")).toBeNull();
   });
 
-  it("says in one line how many companies are on their way and how many wait for me", async () => {
+  it("says in one line how many Brains are on their way, as the phase tiles count them, and how many wait for me", async () => {
     open("/brains", listing);
     await screen.findByRole("table");
-    expect(screen.getByText("3 şirket yolda. 2 tanesi kararınızı bekliyor.")).toBeTruthy();
+    expect(screen.getByText("3 Beyin yolda. 2 tanesi kararınızı bekliyor.")).toBeTruthy();
   });
 
   it("leaves out the second sentence when none waits", async () => {
@@ -86,7 +86,7 @@ describe("Brains", () => {
         { brains: [sample.own, withPhase("Örnek Enerji", { phase: "P1", waiting: 0 })] },
       ],
     });
-    expect(await screen.findByText("1 şirket yolda.")).toBeTruthy();
+    expect(await screen.findByText("1 Beyin yolda.")).toBeTruthy();
   });
 
   it("has the columns in the brief's order and no Sağlık column", async () => {
@@ -110,7 +110,7 @@ describe("Brains", () => {
     await screen.findByRole("table");
     const enerji = cellsOf("Örnek Enerji");
     expect(enerji[0]).toBe("Örnek Enerji");
-    expect(enerji[1]).toBe("Energy");
+    expect(enerji[1]).toBe("Enerji");
     expect(enerji.slice(2, 5)).toEqual(["23.000", "—", "—"]);
     expect(enerji[5]).toBe("Sipariş formu imzasıonlarda6 gün");
     expect(enerji[7]).toBe("2 karar");
@@ -182,13 +182,13 @@ describe("Brains", () => {
     await user.click(screen.getByRole("button", { name: "Sektör: hepsi" }));
     expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual([
       "Hepsi",
-      "Consulting",
-      "Energy",
-      "Logistics",
+      "Danışmanlık",
+      "Enerji",
+      "Lojistik",
     ]);
-    await user.click(screen.getByRole("menuitem", { name: "Energy" }));
+    await user.click(screen.getByRole("menuitem", { name: "Enerji" }));
     expect(screen.getByText("1 / 3 Beyin")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Sektör: Energy" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sektör: Enerji" })).toBeTruthy();
   });
 
   it("a group folds on a press and unfolds on the next", async () => {
@@ -394,7 +394,7 @@ describe("one Brain", () => {
       within(screen.getByRole("navigation", { name: "Yerler" }))
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Geçmiş", "Ayarlar"]);
+    ).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Geçmiş", "Kurallar", "Ayarlar"]);
     // The sections are the Map's areas now: the groups panel lists them (map/view.test.tsx).
     expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
     // Inside a Brain the row of places is the Brain's, and it marks Harita.

@@ -114,7 +114,9 @@ describe("the bar with the service behind it", () => {
     const win = await screen.findByRole("dialog");
     const lists = count("GET /api/brains");
     const brainReads = count("GET /api/brains/ornek-tekstil");
-    await user.click(within(win).getByRole("button", { name: "Eksiklerle geç" }));
+    await user.click(
+      within(win).getByRole("button", { name: "Eksiklerle Görüşüldü aşamasına geç" }),
+    );
     await user.click(await screen.findByRole("button", { name: "Yine de geç" }));
     await waitFor(() =>
       expect(calls.find((c) => c.call.endsWith("phase/move"))?.body).toEqual({ to: "P1" }),

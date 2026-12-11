@@ -10,6 +10,7 @@ import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "rea
 import type { z } from "zod";
 import { api } from "../api/client.js";
 import { batchesQuery, useAsked } from "../api/queries.js";
+import { Icon } from "../shell/icons.js";
 import { useJobs } from "../shell/jobs.js";
 import { useLiveState } from "../shell/liveFeed.js";
 import { useBrainWait } from "../shell/wait.js";
@@ -613,6 +614,7 @@ export function EklePanel({
             over ? "border-paper bg-grey-2" : "border-grey-4"
           }`}
         >
+          <DropDrawing />
           <p className="text-grey-6">Dosyaları ya da bir klasörü buraya bırakın.</p>
           <div className="flex gap-2">
             <Button
@@ -630,7 +632,18 @@ export function EklePanel({
       </>
     );
     sum = ["Henüz dosya yok"];
-    actions = null;
+    // The next step's button stands where it will be, closed until files are picked (then Kontrol opens).
+    actions = (
+      <button
+        type="button"
+        disabled
+        title="Önce dosya seçin"
+        className="lbl inline-flex h-8 cursor-default items-center gap-2 border border-grey-3 px-3 text-grey-4"
+      >
+        İleri
+        <Icon name="go" />
+      </button>
+    );
   }
 
   // The drop's job on the left strip (one job a drop, its result the drop): the window folds into its tile.
@@ -656,5 +669,30 @@ export function EklePanel({
     >
       {children}
     </Flow>
+  );
+}
+
+/** The drop area's drawing: files going into a box. Lines only, as the preview draws it. */
+function DropDrawing() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="148"
+      height="52"
+      viewBox="0 0 148 52"
+      fill="none"
+      className="text-grey-6"
+    >
+      {[10, 26, 42].map((y) => (
+        <g key={y}>
+          <rect x="2" y={y - 2} width="4" height="4" fill="currentColor" />
+          <path d={`M10 ${y} H40 V26`} stroke="currentColor" />
+        </g>
+      ))}
+      <path d="M40 26 H74" stroke="currentColor" />
+      <path d="M70 22 L74 26 L70 30" stroke="currentColor" />
+      <rect x="84.5" y="1.5" width="61" height="49" stroke="currentColor" />
+      <rect x="90.5" y="7.5" width="49" height="37" stroke="currentColor" />
+    </svg>
   );
 }

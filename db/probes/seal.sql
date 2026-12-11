@@ -22,8 +22,9 @@
 -- Probes 558 to 587 came with migration 0041 (the danger zone and the erase) and stand together in part 6m.
 -- Probes 621 to 638 came with migration 0052 (who belongs to which Brain) and stand together before part 7.
 -- Probes 648 to 654 came with migration 0055 (links and who made a thing) and stand after 0054's.
--- Probes 655 to 661 came with migration 0057 (Geçmiş, one line for every act): 655 to 660 inside 0052's savepoint after
--- p638, and 661 with the erase, after p561.
+-- Probes 655 to 658 came with migration 0056 (our looks into a customer's Brain) inside 0052's savepoint.
+-- Probes 659 to 665 came with migration 0057 (Geçmiş, one line for every act): 659 to 664 inside 0052's savepoint after
+-- 0056's, and 665 with the erase, after p561.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -3406,7 +3407,7 @@ begin
              on b.table_schema = c.table_schema and b.table_name = c.table_name
             where c.table_schema = 'public' and c.column_name = 'brain_id' and b.table_type = 'BASE TABLE'
             order by 1 loop
-    -- 0057: the erase writes one house line in Geçmiş (its danger act 'erased'), which belongs to no Brain. p656 holds it.
+    -- 0057: the erase writes one house line in Geçmiş (its danger act 'erased'), which belongs to no Brain. p660 holds it.
     execute format('select count(*) from public.%I where brain_id is distinct from $1', t)
       || case when t = 'history_line' then ' and not (brain_id is null and act = ''erased'')' else '' end into n using gone;
     out := out || t || ':' || n || ' ';
@@ -3547,8 +3548,8 @@ select pg_temp.same('p560 after the erase no table holds a row of the Brain, exc
   pg_temp.rows_of('00000000-0000-0000-0000-0000000d4000'), 'danger_act:2 ');
 select pg_temp.same('p561 every other Brain keeps every row it had',
   pg_temp.rows_but('00000000-0000-0000-0000-0000000d4000'), current_setting('probe.danger_others'));
--- 0057 (p661 stands with the erase): an erased Brain's lines go with it, and its 'erased' act leaves one house line.
-select pg_temp.same('p661 the erase leaves one house line in Geçmiş that names the erased Brain, and none of its own lines',
+-- 0057 (p665 stands with the erase): an erased Brain's lines go with it, and its 'erased' act leaves one house line.
+select pg_temp.same('p665 the erase leaves one house line in Geçmiş that names the erased Brain, and none of its own lines',
   pg_temp.read_as('hq_maint', '', $q$select string_agg(kind || ':' || act || ':' || coalesce(brain_id::text, 'house') || ':' || (detail->>'brain'), ' ') from history_line where act = 'erased' or brain_id = '00000000-0000-0000-0000-0000000d4000'$q$),
   'danger:erased:house:00000000-0000-0000-0000-0000000d4000');
 select pg_temp.same('p584 the erase leaves the month''s money as it was: the cost of the steps it took is kept, with no Brain and no task',
@@ -4314,7 +4315,46 @@ select pg_temp.same('p639 a person of Örnek A reads no team pause of Örnek B, 
     $q$with u as (update brain set team_pauses = '{"ornek": {"first": "parser"}}'::jsonb where id = '00000000-0000-0000-0000-00000000000a' returning 1) select count(*) from u$q$),
   '0 0 0 0');
 
--- ---------- 0057: Geçmiş, one line for every act (plan 4, task G.1). Probes p655 to p660; p661 stands after p561. ----------
+
+-- 0056 (task C1.3): the lines of our looks into a customer's Brain. One line of our founder's in each Brain.
+select set_config('hq.all_brains', 'on', true) as _;
+insert into look (brain_id, by_person, by_name, what, at, last_at) values
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1006', 'Örnek Kurucu', 'map', date_trunc('hour', now()), now()),
+  ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000c1006', 'Örnek Kurucu', 'map', date_trunc('hour', now()), now());
+select set_config('hq.all_brains', '', true) as _;
+select pg_temp.same('p655 a session reads the lines of our looks into its own Brain, and none of another''s',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', $q$select count(*) from look$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b', $q$select count(*) from look$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1103', '00000000-0000-0000-0000-00000000000b', $q$select count(*) from look where brain_id = '00000000-0000-0000-0000-00000000000a'$q$),
+  '1 0 0');
+select pg_temp.same('p656 a session adds, counts up and deletes no line of our looks, even in its own Brain',
+  pg_temp.c1_fail('add', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into look (brain_id, by_person, by_name, what, at, last_at)
+       values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c1006', 'Örnek Kurucu', 'files', date_trunc('hour', now()), now())$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', $q$with u as (update look set n = n + 1 returning 1) select count(*) from u$q$) || ' ' ||
+  pg_temp.c1_fail('delete', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', $q$delete from look$q$),
+  'add: ok 0 delete: ok');
+select pg_temp.same('p657 the access service reads, adds and counts up lines of looks, never deletes or rewrites one; the erase right reads and deletes; the record service and a share link get nothing',
+  (select string_agg(r || ':' || p, ' ' order by r, p)
+     from (values ('hq_app'), ('hq_ingest'), ('hq_share'), ('hq_maint')) v(r),
+          (values ('select'), ('insert'), ('update'), ('delete'), ('truncate')) w(p)
+    where has_table_privilege(r, 'public.look', p)) || ' | ' ||
+  (select string_agg(a.attname, ', ' order by a.attname) from pg_attribute a
+    where a.attrelid = 'public.look'::regclass and a.attnum > 0 and not a.attisdropped
+      and has_column_privilege('hq_app', 'public.look', a.attname, 'update')),
+  'hq_app:insert hq_app:select hq_maint:delete hq_maint:select | last_at, n');
+-- n starts at 1 here, so its check (n >= 1) would catch a count going back by itself; start it at 3 first.
+select set_config('hq.all_brains', 'on', true) as _;
+update look set n = 3 where brain_id = '00000000-0000-0000-0000-00000000000a';
+select set_config('hq.all_brains', '', true) as _;
+select pg_temp.same('p658 a line of looks only counts up: its count and newest time never go back',
+  pg_temp.all_fail('back', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update look set n = n - 1$q$,
+    $q$update look set last_at = last_at - interval '1 second'$q$
+  ]) || ' ' ||
+  pg_temp.must_work('up', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$update look set n = n + 1$q$),
+  'back: ok up: ok');
+-- ---------- 0057: Geçmiş, one line for every act (plan 4, task G.1). Probes p659 to p664; p665 stands after p561. ----------
 -- Inside the savepoint of 0052, so Ayşe's session (Örnek A) still holds. Three lines to read: one of Örnek A, one of
 -- Örnek B and one of the house.
 select set_config('hq.all_brains', 'on', true) as _;
@@ -4323,7 +4363,7 @@ insert into history_line (id, brain_id, kind, act, source) values
   ('00000000-0000-0000-0000-0000000057b1', '00000000-0000-0000-0000-00000000000b', 'setting', 'probe', 'brain'),
   ('00000000-0000-0000-0000-0000000057c1', null, 'night', 'probe', 'brain');
 select set_config('hq.all_brains', '', true) as _;
-select pg_temp.same('p655 a Brain''s lines are read in that Brain only, a house line by our side only; the record service and a share link read none',
+select pg_temp.same('p659 a Brain''s lines are read in that Brain only, a house line by our side only; the record service and a share link read none',
   pg_temp.read_as('hq_app', '00000000-0000-0000-0000-00000000000a', $q$select string_agg(right(id::text, 3), ',' order by id) from history_line where act = 'probe'$q$) || ' ' ||
   pg_temp.read_as('hq_app', '', $q$select string_agg(right(id::text, 3), ',' order by id) from history_line where act = 'probe'$q$) || ' ' ||
   pg_temp.read_as('hq_app', '00000000-0000-0000-0000-00000000000b', $q$select string_agg(right(id::text, 3), ',' order by id) from history_line where act = 'probe'$q$) || ' ' ||
@@ -4332,7 +4372,7 @@ select pg_temp.same('p655 a Brain''s lines are read in that Brain only, a house 
   pg_temp.read_as('hq_maint', '', $q$select count(*)::text from history_line where act = 'probe'$q$) || ' ' ||
   (select count(*) from history_line where act = 'probe')::text,
   '7a1,7c1 7c1 7b1,7c1 error 42501 error 42501 3 0');
-select pg_temp.same('p656 the access service adds a line in the Brain it named or a house line, never one of another Brain, and never changes or deletes a line',
+select pg_temp.same('p660 the access service adds a line in the Brain it named or a house line, never one of another Brain, and never changes or deletes a line',
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into history_line (brain_id, kind, act, source) values ('00000000-0000-0000-0000-00000000000a', 'switch', 'pause', 'brain')$q$) || ' ' ||
   pg_temp.must_work('x', 'hq_app', '',
@@ -4346,7 +4386,7 @@ select pg_temp.same('p656 the access service adds a line in the Brain it named o
   pg_temp.must_fail('x', '42501', 'hq_app', '',
     $q$insert into history_line (brain_id, kind, act, source) values ('00000000-0000-0000-0000-00000000000a', 'switch', 'pause', 'brain')$q$),
   'x: ok x: ok x: ok x: ok x: ok');
-select pg_temp.same('p657 a customer''s session reads its own Brain''s lines and no house line, and adds no house line and none of another Brain',
+select pg_temp.same('p661 a customer''s session reads its own Brain''s lines and no house line, and adds no house line and none of another Brain',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$select string_agg(right(id::text, 3), ',' order by id) from history_line where act = 'probe'$q$) || ' ' ||
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
@@ -4371,7 +4411,7 @@ reset role;
 select set_config('hq.brain', '', true) as _;
 delete from run_step where verb = 'probe_step';
 select set_config('hq.all_brains', 'on', true) as _;
-select pg_temp.same('p658 a step that ends writes one line with its job, step, result and cost (a step with no verb is named by its kind), and the line stays when the step log is removed',
+select pg_temp.same('p662 a step that ends writes one line with its job, step, result and cost (a step with no verb is named by its kind), and the line stays when the step log is removed',
   (select string_agg(concat_ws('/', kind, worker, result, cost_usd::text, right(job_id::text, 2), step_n::text, target), ' ' order by step_n)
      from history_line where act = 'probe_step') || ' ' ||
   (select count(*) from run_step where verb = 'probe_step')::text || ' ' ||
@@ -4408,7 +4448,7 @@ insert into danger_act (brain_id, action, done_by, confirmed_by) values
   ('00000000-0000-0000-0000-00000000000a', 'pause', '00000000-0000-0000-0000-000000000091', null);
 insert into package_lift (brain_id, month, amount_usd, reason, created_by) values
   ('00000000-0000-0000-0000-00000000000a', '2026-12-01', 10, 'Örnek neden', '00000000-0000-0000-0000-000000000091');
-select pg_temp.same('p659 each act writes exactly one line: a decision (one for two items closed at once, none for one put aside or run out), a change applied and undone, an act on a fact and its undo, a danger act (none for a pause: the life move writes it), a lift',
+select pg_temp.same('p663 each act writes exactly one line: a decision (one for two items closed at once, none for one put aside or run out), a change applied and undone, an act on a fact and its undo, a danger act (none for a pause: the life move writes it), a lift',
   (select string_agg(kind || ':' || act || ':' || source || ':' || right(coalesce(person_id::text, '-'), 2), ' ' order by kind, act, source)
      from history_line where brain_id = '00000000-0000-0000-0000-00000000000a' and source <> 'run_step' and act <> 'probe'
       and person_id = '00000000-0000-0000-0000-000000000091') || ' ' ||
@@ -4418,7 +4458,7 @@ insert into brain (id, kind, slug, name) values ('00000000-0000-0000-0000-000000
 insert into history_line (brain_id, kind, act, source) values ('00000000-0000-0000-0000-0000000057ba', 'setting', 'probe_gone', 'brain');
 delete from brain where id = '00000000-0000-0000-0000-0000000057ba';
 select set_config('hq.all_brains', '', true) as _;
-select pg_temp.same('p660 the erase right reads and deletes lines, a Brain''s lines go with it, and the owner reads none without hq.all_brains',
+select pg_temp.same('p664 the erase right reads and deletes lines, a Brain''s lines go with it, and the owner reads none without hq.all_brains',
   pg_temp.must_work('x', 'hq_maint', '', $q$delete from history_line where id = '00000000-0000-0000-0000-0000000057b1'$q$) || ' ' ||
   pg_temp.read_as('hq_maint', '', $q$select count(*)::text from history_line where act = 'probe_gone'$q$) || ' ' ||
   (select count(*) from history_line)::text,
@@ -4640,7 +4680,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, history_line, job_note, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, history_line, job_note, look, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',

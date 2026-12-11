@@ -1,7 +1,8 @@
 // The phase, for newworker only: Yol, the band's tile (frame/Band.tsx), six squares and the phase's
 // name, which are one button when the source can tick and move, and the panel it opens: the gate's list with the system's ticks and the hand
-// ticks ("elle"), the move to the next phase, the picker (any phase, backwards too, nothing is
-// deleted) and the confirm window that lists what is missing. The rules are in phases.ts.
+// ticks ("elle"), drawn as a road of the six phases (a press on one asks to move there, backwards
+// too, nothing is deleted), "Şu an burada" with what the phase asks, "Geçince ne olur" with the move,
+// and the confirm window that lists what is missing. The rules are in phases.ts.
 //
 // What the screen can read and write is a PhaseSource. The app's source is usePhaseSource: the
 // service's GET phase, POST phase/ticks and POST phase/move (docs/contracts/api.md, "Phases"). A
@@ -26,6 +27,8 @@ import {
   missingFor,
   missingOf,
   nextPhase,
+  ON_ENTER,
+  PHASE_LINE,
   phaseName,
   type Tick,
   type Ticks,
@@ -187,7 +190,7 @@ function Confirm({
                 ))}
               </ul>
               <p className="mt-3 text-grey-6">
-                Geçiş Geçmiş’e yazılır. Eksikler, Beyin’in açık işleri olarak kalır.
+                Geçiş Geçmiş’e yazılır. Eksikler, Beynin açık işleri olarak kalır.
               </p>
             </section>
           )}
@@ -214,6 +217,51 @@ function Confirm({
   );
 }
 
+/** The six phases as a road: done, here, ahead. A press on another phase asks to move there. */
+function Road({ phase, onPick }: { phase: Phase; onPick: (p: Phase) => void }) {
+  const at = PHASE_LIST.indexOf(phase);
+  return (
+    <ol aria-label="Aşamalar" className="grid grid-cols-6 border-b border-grey-2">
+      {PHASE_LIST.map((p, i) => {
+        const here = i === at;
+        const done = i < at;
+        return (
+          <li key={p} className="relative">
+            {/* The road: a line from this square to the next one. */}
+            {i < PHASE_LIST.length - 1 && (
+              <i
+                aria-hidden="true"
+                className={`absolute top-[23px] right-0 left-[34px] block h-px ${done ? "bg-paper" : "bg-grey-3"}`}
+              />
+            )}
+            <button
+              type="button"
+              data-road={p}
+              aria-label={phaseName(p)}
+              aria-current={here ? "step" : undefined}
+              disabled={here}
+              onClick={() => onPick(p)}
+              className={`relative grid w-full cursor-pointer justify-items-start gap-1 pt-4 pb-3 text-left hover:bg-grey-2 disabled:cursor-default disabled:hover:bg-transparent ${here ? "border-b-2 border-paper" : "border-b-2 border-transparent"}`}
+            >
+              <span
+                aria-hidden="true"
+                className={`grid size-4 place-items-center border ${done ? "border-paper bg-paper text-night" : here ? "border-paper" : "border-grey-4"}`}
+              >
+                {done && <Icon name="check" size={12} />}
+                {here && <i className={`block size-1.5 ${PHASE_FILL[p]}`} />}
+              </span>
+              <span className="num text-lbl text-grey-5">{p}</span>
+              <span className={`font-medium ${i > at ? "text-grey-5" : "text-paper"}`}>
+                {phaseName(p)}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 function Panel({
   brain,
   source,
@@ -228,7 +276,6 @@ function Panel({
   const phase = brain.phase;
   const next = nextPhase(phase);
   const missing = missingOf(phase, source.ticks);
-  const [picking, setPicking] = useState(false);
   const [to, setTo] = useState<Phase | null>(null);
   return (
     <>
@@ -237,11 +284,12 @@ function Panel({
           <Dialog.Backdrop className="fixed inset-0 z-40 bg-night opacity-80" />
           <Dialog.Popup
             data-phase-panel=""
-            className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100%-48px)] w-[min(520px,calc(100%-32px))] -translate-1/2 overflow-auto border border-grey-3 bg-grey-1 outline-none"
+            className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100%-48px)] w-[min(1080px,calc(100%-32px))] -translate-1/2 overflow-auto border border-grey-3 bg-grey-1 outline-none"
           >
             <div className="flex items-center justify-between gap-4 border-b border-grey-2 py-3 pr-2 pl-5">
-              <Dialog.Title className="text-head font-medium">
-                {next ? `${phaseName(phase)} → ${phaseName(next)}` : phaseName(phase)}
+              <Dialog.Title className="flex items-baseline gap-3">
+                <span className="text-head font-medium">{brain.name}</span>
+                <span className="text-name text-grey-5">Yol · aşamalar</span>
               </Dialog.Title>
               <Dialog.Close
                 aria-label="Kapat"
@@ -250,48 +298,48 @@ function Panel({
                 <Icon name="close" />
               </Dialog.Close>
             </div>
-            <div className="px-5 py-3">
-              {phase === "P5" ? (
-                <p className="py-2 text-grey-6">Son aşama. Geçilecek bir şey kalmadı.</p>
-              ) : (
-                <ul aria-label="Geçiş listesi">
-                  {GATES[phase].map((item) => (
-                    <Item key={item.id} item={item} source={source} />
-                  ))}
-                </ul>
-              )}
+            <div className="px-5">
+              <Road phase={phase} onPick={setTo} />
             </div>
-            {picking && (
-              <ul aria-label="Aşamalar" className="mx-5 mb-3 border border-grey-2">
-                {PHASE_LIST.map((p) => (
-                  <li key={p} className="border-b border-grey-2 last:border-b-0">
-                    <button
-                      type="button"
-                      aria-current={p === phase ? "true" : undefined}
-                      disabled={p === phase}
-                      onClick={() => setTo(p)}
-                      className="flex h-8 w-full cursor-pointer items-center px-3 text-left hover:bg-grey-2 disabled:cursor-default disabled:text-grey-5 disabled:hover:bg-transparent"
-                    >
-                      {phaseName(p)}
-                    </button>
-                  </li>
-                ))}
-                <li className="px-3 py-2 text-grey-5">Hiçbir şey silinmez.</li>
-              </ul>
-            )}
-            <div className="flex items-center justify-between gap-2 border-t border-grey-2 px-5 py-3">
-              <button
-                type="button"
-                aria-expanded={picking}
-                className={button}
-                onClick={() => setPicking(!picking)}
-              >
-                Aşama seç
-              </button>
+            <div className="grid gap-6 px-5 py-5 desk:grid-cols-[1fr_320px]">
+              <section aria-label="Şu an burada" className="min-w-0">
+                <h3 className="lbl text-grey-5">Şu an burada</h3>
+                <p className="mt-1 text-title font-medium">{phaseName(phase)}</p>
+                <p className="mt-1 text-grey-6">{PHASE_LINE[phase]}</p>
+                {phase !== "P5" && (
+                  <>
+                    <h3 className="lbl mt-5 mb-1 text-grey-5">Bu aşama ne ister</h3>
+                    <ul aria-label="Geçiş listesi" className="border-t border-grey-2">
+                      {GATES[phase].map((item) => (
+                        <Item key={item.id} item={item} source={source} />
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </section>
+              {!next && (
+                <p className="self-start border border-grey-2 p-4 text-grey-6">
+                  Son aşama. Geçilecek bir şey kalmadı.
+                </p>
+              )}
               {next && (
-                <button type="button" className={main} onClick={() => setTo(next)}>
-                  {missing.length === 0 ? "Sonraki aşamaya geç" : "Eksiklerle geç"}
-                </button>
+                <section
+                  aria-label="Geçince ne olur"
+                  className="grid content-start gap-3 border border-grey-2 p-4"
+                >
+                  <h3 className="lbl text-grey-5">Geçince ne olur</h3>
+                  <p className="text-grey-7">{ON_ENTER[next as Exclude<Phase, "P0">]}</p>
+                  <button type="button" className={main} onClick={() => setTo(next)}>
+                    {missing.length === 0
+                      ? `${phaseName(next)} aşamasına geç`
+                      : `Eksiklerle ${phaseName(next)} aşamasına geç`}
+                  </button>
+                  {missing.length > 0 && (
+                    <p className="text-num text-grey-5">
+                      {missing.length} istek açık; geçerseniz Beynin açık işleri olarak kalır.
+                    </p>
+                  )}
+                </section>
               )}
             </div>
           </Dialog.Popup>
@@ -304,10 +352,7 @@ function Panel({
           source={source}
           onClose={(moved) => {
             setTo(null);
-            if (moved) {
-              setPicking(false);
-              onOpenChange(false);
-            }
+            if (moved) onOpenChange(false);
           }}
         />
       )}
@@ -317,7 +362,7 @@ function Panel({
 
 /**
  * Yol, the phase's tile in the band (frame/Band.tsx): the six squares and the phase's name, and under
- * them what the gate still asks ("1 istek kaldı · Kabul imzası"). With a source that can tick and move
+ * them what the gate still asks ("1 istek kaldı: Kabul imzası"). With a source that can tick and move
  * the tile is a button that opens the panel in the middle of the screen; without one it is plain, as in
  * the bar before (a control that does nothing is never drawn).
  */
@@ -344,7 +389,7 @@ export function PhaseTile({
               ? brain.phase === "P5"
                 ? "Son aşama"
                 : "İstekler tamam"
-              : `${missing.length} istek kaldı · ${missing[0]?.text}`}
+              : `${missing.length} istek kaldı: ${missing[0]?.text}`}
           </span>
         )}
       </span>

@@ -1,5 +1,6 @@
-// The counts readout in the bar: bilgi, bağ, boşluk and what waits, for the scope. No money. One number
-// for one thing (A3):
+// The counts readout in the bar: what waits, for the scope. No money. One number for one thing (A3).
+// Since 11 Dec the bar shows only "bekliyor": bilgi, bağ and boşluk stand in the Map's head (part 12.5),
+// so the bar no longer repeats them. countParts still takes a Map for the places that show one:
 //   bilgi, bağ, boşluk  the Map of the scope's Brain (GET /api/brains/:slug/map, total), in the Onlar view
 //                       without the parts that are ours alone (map/place.ts forView). Only inside a
 //                       Brain: the HQ has no Map of its own.
@@ -9,8 +10,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
-import { mapQuery, queueQuery } from "../api/queries.js";
-import { forView } from "../map/place.js";
+import { queueQuery } from "../api/queries.js";
 import type { MapReply } from "../map/types.js";
 import type { Scope, View } from "./scope.js";
 
@@ -56,17 +56,16 @@ export function waitingCount(reply: {
 
 const isToday = (path: string) => path === "/today" || /^\/brains\/[^/]+\/today$/.test(path);
 
-export function useCountParts(scope: Scope, view: View): CountPart[] {
+export function useCountParts(scope: Scope, _view: View): CountPart[] {
   const path = useLocation({ select: (l) => l.pathname });
-  const slug = scope.type === "brain" ? scope.slug : null;
-  const showMap = slug !== null;
-  const map = useQuery({ ...mapQuery(slug ?? "-"), enabled: showMap }).data;
   const queue = useQuery({
     ...queueQuery(scope.type === "brain" ? { brain: scope.slug } : {}),
     enabled: !isToday(path),
   }).data;
+  // bilgi, bağ, boşluk left the bar (the lead's ruling on gap line 6, 11 Dec): the Map's head says
+  // them, so the view no longer changes the bar. It stays in the signature for the callers.
   return countParts(
-    map && showMap ? forView(map, view) : undefined,
+    undefined,
     queue && !isToday(path) ? waitingCount(queue) : null,
     scope.type === "brain" ? undefined : ALL_BRAINS,
   );
