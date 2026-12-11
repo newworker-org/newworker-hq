@@ -3552,13 +3552,6 @@ select pg_temp.same('p561 every other Brain keeps every row it had',
 select pg_temp.same('p665 the erase leaves one house line in Geçmiş that names the erased Brain, and none of its own lines',
   pg_temp.read_as('hq_maint', '', $q$select string_agg(kind || ':' || act || ':' || coalesce(brain_id::text, 'house') || ':' || (detail->>'brain'), ' ') from history_line where act = 'erased' or brain_id = '00000000-0000-0000-0000-0000000d4000'$q$),
   'danger:erased:house:00000000-0000-0000-0000-0000000d4000');
--- 0061: the house reserve is read with the caller's own rights, by hq_app only.
-select pg_temp.same('p666 house_reserve runs with the caller''s rights (never as its owner), and only hq_app may run it',
-  (select p.prosecdef::text || ' ' || has_function_privilege('hq_app', p.oid, 'execute')::text || ' '
-          || has_function_privilege('hq_ingest', p.oid, 'execute')::text || ' '
-          || has_function_privilege('hq_share', p.oid, 'execute')::text
-     from pg_proc p where p.proname = 'house_reserve' and p.pronamespace = 'public'::regnamespace),
-  'false true false false');
 select pg_temp.same('p584 the erase leaves the month''s money as it was: the cost of the steps it took is kept, with no Brain and no task',
   ((select coalesce(sum(cost_usd), 0) from run_step) + (select coalesce(sum(cost_usd), 0) from spend_kept))::text || ' ' ||
   (select count(*)::text from information_schema.columns where table_schema = 'public' and table_name = 'spend_kept'
@@ -4277,6 +4270,16 @@ select pg_temp.same('p635 a session reads and writes none of the house''s tables
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
     $q$insert into worker_switch (worker, paused) values ('reader', true)$q$),
   '0 true x: ok x: ok x: ok');
+-- 0062: the house reserve is read with the caller's own rights, by hq_app only, never in a customer's session.
+select pg_temp.same('p674 house_reserve runs with the caller''s rights (never as its owner), only hq_app may run it, and a customer''s session is refused',
+  (select p.prosecdef::text || ' ' || has_function_privilege('hq_app', p.oid, 'execute')::text || ' '
+          || has_function_privilege('hq_ingest', p.oid, 'execute')::text || ' '
+          || has_function_privilege('hq_share', p.oid, 'execute')::text
+     from pg_proc p where p.proname = 'house_reserve' and p.pronamespace = 'public'::regnamespace) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$select house_reserve(now() - interval '1 day', now(), current_date, 'answerer')$q$) || ' ' ||
+  pg_temp.c1_read('', '', $q$select house_reserve(now() - interval '1 day', now(), current_date, 'answerer') >= 0$q$),
+  'false true false false x: ok true');
 select pg_temp.same('p636 a row a session writes in its own Brain points at no row of another Brain: a step of B''s job, B''s fact on a queue item',
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$insert into task (brain_id, worker, kind, trigger, state, parent_id) values ('00000000-0000-0000-0000-00000000000a', 'reader', 'manual', 'hand', 'done', '00000000-0000-0000-0000-0000000c1202')$q$) || ' ' ||

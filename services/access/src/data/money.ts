@@ -285,9 +285,11 @@ async function teamSpend(
 /**
  * S2.1. What is left of every Brain's Ask reserve this month, summed (Spend.houseReserveUsd): one call of
  * house_reserve (0062), which runs with this transaction's own rights and names each Brain in turn through the seal.
- * A customer's session sees only its own Brain's package there.
+ * A customer's session may not call it (the database refuses it): there no reserve is read, and the call counts the
+ * whole house month.
  */
 async function houseReserve(tx: Tx, month: BrainMonth): Promise<string> {
+  if (memberBrainOf(tx) !== null) return "0";
   const rows = await tx.query<{ usd: string }>(
     "select house_reserve($1, $2, $3::date, $4)::text as usd",
     [month.from, month.to, month.today, ASK_WORKER],

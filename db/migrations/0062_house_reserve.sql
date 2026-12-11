@@ -9,8 +9,8 @@
 -- house_reserve runs with the caller's own rights (security invoker, as team_paused in 0053): no new owner-run
 -- function, so probe p634 stands. `package` is sealed, so it names each Brain in turn for this transaction only
 -- (set_config(..., true)), reads that Brain's package through the seal, and puts back the Brain that was named
--- before. A customer's session (0052) can name only its own Brain: there the seal answers only that Brain's package,
--- and the reserves of the others are not seen. One statement for the caller, so the money wrapper's work under the
+-- before. It answers one house total, never a row per Brain. A customer's session (0052, hq.session named) may not
+-- call it at all: it is refused (42501), and the wrapper never asks it there. One statement for the caller, so the money wrapper's work under the
 -- month's lock stays the same size however many Brains there are. `task` and `run_step` are not sealed.
 -- The runner asks for this line in any file that names a sealed table; this file changes no row.
 set local hq.all_brains = 'on';
@@ -24,6 +24,9 @@ declare
   total numeric := 0;
   one numeric;
 begin
+  if coalesce(current_setting('hq.session', true), '') <> '' then
+    raise exception 'house_reserve is not for a customer''s session' using errcode = '42501';
+  end if;
   for b in
     select x.id,
            (select coalesce(sum(s.cost_usd), 0) from public.run_step s
