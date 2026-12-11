@@ -6,11 +6,12 @@
 import type { RuleBlock, RulesReply } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { type Asked, brainQuery, meQuery, rulesQuery, useAsked } from "../api/queries.js";
+import { dayOf } from "../ask/format.js";
 import { frameKind } from "../frame/kind.js";
 import { useView } from "../frame/View.js";
 import { H1, useTitle } from "../ui/bits.js";
 import { RowsLoading } from "../ui/parts/Row.js";
-import { Unready } from "../ui/states.js";
+import { Failed, Unready } from "../ui/states.js";
 import { NotFound } from "./Brain.js";
 
 export const BLOCK_TITLE: Record<RuleBlock, string> = {
@@ -23,10 +24,25 @@ export const BLOCK_TITLE: Record<RuleBlock, string> = {
 
 type Line = RulesReply["blocks"][number]["lines"][number];
 
-/** gün.ay.yıl */
+/** gün.ay.yıl, the day in Istanbul. */
 const day = (iso: string) => {
-  const [y, m, d] = iso.slice(0, 10).split("-");
+  const [y, m, d] = dayOf(iso).split("-");
   return `${d}.${m}.${y}`;
+};
+
+/** What stands at the right of a line: this Brain's own mark, and "henüz uygulanmıyor" while the rule is not built. */
+export const lineNote = (line: Line): string =>
+  [
+    line.own === null ? null : `bu Beyne özel · ${line.own.by} · ${day(line.own.at)}`,
+    line.live ? null : "henüz uygulanmıyor",
+  ]
+    .filter((x) => x !== null)
+    .join(" · ");
+
+/** The line under the heading: how many rules this Brain set for itself, or nothing. */
+export const ownCount = (rules: RulesReply): string | null => {
+  const n = rules.blocks.reduce((sum, b) => sum + b.lines.filter((l) => l.own !== null).length, 0);
+  return n === 0 ? null : `${n} kural bu Beyne özel.`;
 };
 
 /** The Brain's own lines first, each set in the order the house gives. */
@@ -39,20 +55,16 @@ function RuleLine({ line }: { line: Line }) {
   return (
     <li className="flex min-h-8 items-center gap-6 border-b border-grey-2 px-3 py-1">
       <span className="text-grey-6">{line.text}</span>
-      <span className="ml-auto flex-none text-grey-5">
-        {line.own !== null
-          ? `bu Beyne özel · ${line.own.by} · ${day(line.own.at)}`
-          : line.live
-            ? ""
-            : "henüz uygulanmıyor"}
-      </span>
+      <span className="ml-auto flex-none text-grey-5">{lineNote(line)}</span>
     </li>
   );
 }
 
 function Blocks({ asked }: { asked: Asked<RulesReply> }) {
   if (asked.data === undefined) {
-    return asked.code === null ? <RowsLoading n={12} /> : <Unready asked={asked} />;
+    if (asked.code === null) return <RowsLoading n={12} />;
+    if (asked.code === "not_signed_in") return null;
+    return <Failed what="Kurallar yüklenemedi." onRetry={asked.again} retrying={asked.asking} />;
   }
   return (
     <>
@@ -79,7 +91,12 @@ function Page({ slug, title }: { slug: string | null; title: string }) {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto grid w-full max-w-[720px] grid-cols-1 content-start gap-10 px-gutter py-6">
-        <H1 className="sr-only">Kurallar</H1>
+        <div className="grid gap-2">
+          <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">Kurallar</H1>
+          {asked.data && ownCount(asked.data) && (
+            <p className="leading-normal text-grey-6">{ownCount(asked.data)}</p>
+          )}
+        </div>
         <Blocks asked={asked} />
       </div>
     </div>

@@ -46,7 +46,8 @@ const ours = rulesReply.parse({
           "upkeep.proposals_a_morning",
           "Bakım her sabah en fazla 12 öneri getirir, kalanı bekler.",
           {
-            own: { by: "Örnek Kurucu", at: "2026-12-11T09:30:00Z" },
+            live: false,
+            own: { by: "Örnek Kurucu", at: "2026-12-10T22:30:00Z" },
           },
         ),
       ],
@@ -92,8 +93,11 @@ describe("Kurallar", () => {
       .getAllByRole("listitem")
       .map((li) => li.textContent ?? "");
     expect(items[0]).toContain("12 öneri");
-    expect(items[0]).toContain("bu Beyne özel · Örnek Kurucu · 11.12.2026");
+    // Its own value is no more built than the house's: both marks. The day is Istanbul's (01:30 on 11.12).
+    expect(items[0]).toContain("bu Beyne özel · Örnek Kurucu · 11.12.2026 · henüz uygulanmıyor");
     expect(items[1]).toContain("henüz uygulanmıyor");
+    // The head counts this Brain's own rules.
+    expect(screen.getByText("1 kural bu Beyne özel.")).toBeTruthy();
     // Read only: nothing to press.
     expect(within(bakim).queryAllByRole("button")).toEqual([]);
   });
@@ -107,11 +111,34 @@ describe("Kurallar", () => {
     expect(document.body.textContent).not.toContain("$");
   });
 
+  it("a Brain with nothing of its own has no count under the heading", async () => {
+    const plain = rulesReply.parse({
+      ...ours,
+      blocks: ours.blocks.map((b) => ({ ...b, lines: b.lines.map((l) => ({ ...l, own: null })) })),
+    });
+    open(`/brains/${SLUG}/rules`, replies({ [`GET /api/brains/${SLUG}/rules`]: [200, plain] }));
+    await screen.findByText("Yüklenen dosyalar Beyin silinene kadar saklanır.");
+    expect(screen.queryByText(/bu Beyne özel/)).toBeNull();
+  });
+
+  it("a customer's person always asks for the customer's read, with no switch to press", async () => {
+    const { calls } = open(
+      `/brains/${SLUG}/rules`,
+      replies({
+        "GET /api/me": [200, { ...sample.me, person: { ...sample.me.person, role: "customer" } }],
+      }),
+    );
+    await screen.findByText("Yüklenen dosyalar Beyin silinene kadar saklanır.");
+    expect(screen.queryByRole("region", { name: "Sınırlar" })).toBeNull();
+    expect(calls.some((c) => c.call === `GET /api/brains/${SLUG}/rules?gorunum=onlar`)).toBe(true);
+  });
+
   it("an error says what went wrong and offers to try again", async () => {
     open(
       `/brains/${SLUG}/rules`,
       replies({ [`GET /api/brains/${SLUG}/rules`]: [500, { error: "x" }] }),
     );
     expect(await screen.findByRole("button", { name: "Yeniden dene" })).toBeTruthy();
+    expect(screen.getByText("Kurallar yüklenemedi.")).toBeTruthy();
   });
 });

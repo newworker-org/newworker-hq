@@ -196,9 +196,27 @@ describe("the frame", () => {
     expect(within(banner).getByRole("button", { name: "Örnek Kişi" })).toBeTruthy();
   });
 
-  it("/rules is the house's Kurallar: heading and title, no tab in the house", async () => {
-    open("/rules", { ...signedIn, "GET /api/rules": [500, { error: "x" }] });
+  it("/rules is the house's Kurallar: it reads GET rules, heading and title, no tab in the house", async () => {
+    const house = {
+      brain: null,
+      view: "ours",
+      blocks: [
+        {
+          key: "saklama",
+          lines: [
+            {
+              key: "keep.files",
+              text: "Yüklenen dosyalar Beyin silinene kadar saklanır.",
+              live: true,
+              own: null,
+            },
+          ],
+        },
+      ],
+    };
+    open("/rules", { ...signedIn, "GET /api/rules": [200, house] });
     await headingIs("Kurallar");
+    expect(await screen.findByRole("region", { name: "Saklama" })).toBeTruthy();
     expect(document.title).toBe("Kurallar · HQ");
     expect(within(screen.getByRole("banner")).queryByRole("link", { name: "Kurallar" })).toBeNull();
   });

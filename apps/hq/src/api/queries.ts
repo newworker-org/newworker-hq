@@ -138,7 +138,11 @@ export const sectionsQuery = (slug: string) =>
 
 /** Kurallar: the house (null) or one Brain, as we read it or as its customer's person does. */
 export const rulesQuery = (slug: string | null, view: "ours" | "theirs") =>
-  queryOptions({ queryKey: ["rules", slug, view], queryFn: () => api.rules(slug, view) });
+  queryOptions({
+    // Under the Brain's key, so a change to its package (Ayarlar) asks Sınırlar again.
+    queryKey: slug === null ? ["rules", view] : ["brains", slug, "rules", view],
+    queryFn: () => api.rules(slug, view),
+  });
 
 /** A Brain's package, storage in force and this month's lifts (GET /api/brains/:slug/package; Ayarlar). */
 export const packageQuery = (slug: string) =>
