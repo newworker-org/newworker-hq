@@ -9,7 +9,7 @@
 
 import type { BrainCard, BrainLife, PersonRole } from "@hq/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, failureCode } from "../../api/client.js";
 import { brainQuery, brainsQuery } from "../../api/queries.js";
 import { Button } from "../../ui/parts/Button.js";
@@ -62,6 +62,16 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
   const [error, setError] = useState<string | undefined>();
   const [asking, setAsking] = useState(false);
   const moves = movesFor(brain, role);
+  // After a move its button is gone (Duraklat turns into Sürdür): the focus goes to the first move of the new state.
+  const movesBox = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
+  const life = brain.life;
+  useEffect(() => {
+    // Runs when the life changes; `life` is read so the effect follows it.
+    if (!refocus.current || !life) return;
+    refocus.current = false;
+    setTimeout(() => movesBox.current?.querySelector<HTMLElement>("button")?.focus(), 0);
+  }, [life]);
 
   const run = async (move: Move) => {
     if (busy) return;
@@ -73,7 +83,15 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
         now ? { ...now, brain: { ...now.brain, ...reply.brain } } : now,
       );
       void queries.invalidateQueries({ queryKey: brainsQuery.queryKey, exact: true });
+      // Archiving stops the Brain's queued and waiting work: every read of it, the jobs and the queues are asked again.
+      void queries.invalidateQueries({
+        queryKey: ["brains", brain.slug],
+        predicate: (q) => q.queryKey.length > 2,
+      });
+      for (const key of ["jobs", "queues", "queue"])
+        void queries.invalidateQueries({ queryKey: [key] });
       setAsking(false);
+      refocus.current = true;
     } catch (e) {
       const code = failureCode(e);
       setError(
@@ -89,7 +107,9 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
   return (
     <div className="grid gap-3">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-grey-6">{LIFE_WORD[brain.life]}</p>
+        <p aria-live="polite" className="text-grey-6">
+          {LIFE_WORD[brain.life]}
+        </p>
         <Button label={open ? "Kapat" : "Aç"} expanded={open} onPress={() => setOpen(!open)} />
       </div>
       {open && (
@@ -97,14 +117,18 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
           {moves.length === 0 ? (
             <p className="text-grey-5">Bu Beyinde sizin yapabileceğiniz bir adım yok.</p>
           ) : (
-            <div className="flex flex-wrap gap-3">
+            <div ref={movesBox} className="flex flex-wrap gap-3">
               {moves.map((move) => (
                 <Button
                   key={move}
                   kind={move === "archive" ? "danger" : "quiet"}
                   label={MOVE_WORD[move]}
                   loading={busy === move}
-                  onPress={() => (move === "archive" ? setAsking(true) : void run(move))}
+                  onPress={() => {
+                    if (move !== "archive") return void run(move);
+                    setError(undefined);
+                    setAsking(true);
+                  }}
                 />
               ))}
             </div>

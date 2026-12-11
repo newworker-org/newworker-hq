@@ -83,6 +83,7 @@ describe("Tehlike bölgesi", () => {
       `POST /api/brains/${SLUG}/pause`,
     ]);
     expect(within(zone).getByRole("button", { name: "Sürdür" })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Sürdür"));
   });
 
   it("Arşivle asks first in a dialog; Vazgeç sends nothing, Arşivle sends one POST", async () => {
@@ -103,6 +104,9 @@ describe("Tehlike bölgesi", () => {
     dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Arşivle" }));
     await waitFor(() => expect(within(zone).getByText(/Beyin arşivde/)).toBeTruthy());
+    expect(calls.filter((c) => c.call.startsWith("POST")).map((c) => c.call)).toEqual([
+      `POST /api/brains/${SLUG}/archive`,
+    ]);
     expect(within(zone).getByRole("button", { name: "Arşivden çıkar" })).toBeTruthy();
   });
 
@@ -118,6 +122,25 @@ describe("Tehlike bölgesi", () => {
     expect(within(zone).queryByRole("button", { name: "Arşivle" })).toBeNull();
     await user.click(within(zone).getByRole("button", { name: "Sürdür" }));
     expect((await within(zone).findByRole("alert")).textContent).toContain("bu adıma geçemez");
+  });
+
+  it("a refused archive shows its line in the dialog, and an old error never opens with it", async () => {
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      replies("active", "founder", {
+        [`POST /api/brains/${SLUG}/pause`]: [409, { error: "not_allowed" }],
+        [`POST /api/brains/${SLUG}/archive`]: [500, { error: "server_error" }],
+      }),
+    );
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    await user.click(within(zone).getByRole("button", { name: "Aç" }));
+    await user.click(within(zone).getByRole("button", { name: "Duraklat" }));
+    await within(zone).findByRole("alert");
+    await user.click(within(zone).getByRole("button", { name: "Arşivle" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Arşivle" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("Yeniden deneyin");
   });
 
   it("a guest sees no zone", async () => {
