@@ -68,6 +68,8 @@ const LINE = `select q.id::text as id, q.kind, q.title, q.state, ${ISO} as creat
        case when q.kind in ('clash', 'approve') then q.payload->'other_claim_ids' end as other_ids,
        case when q.kind = 'question' then q.payload end as question,
        case when q.kind = 'spend' then q.payload->>'cap' end as cap,
+       case when q.kind = 'spend' then q.payload->>'cap_usd' end as cap_usd,
+       case when q.kind = 'spend' then q.payload->>'spent_usd' end as cap_spent_usd,
        case when q.kind = 'spend' then (select count(*)::int from task w
                                           where w.state = 'person' and w.wait_item = q.id) end as cap_waiting
   from queue_item q left join brain b on b.id = q.brain_id`;
@@ -88,6 +90,8 @@ type LineRow = {
   question: unknown;
   cap: string | null;
   cap_waiting: number | null;
+  cap_usd: string | null;
+  cap_spent_usd: string | null;
 };
 
 /**
@@ -217,15 +221,74 @@ async function wordsOf(tx: Tx, rows: LineRow[]): Promise<Map<string, string>> {
   return out;
 }
 
+type Side = { body: string; source: string | null; at: string };
+
+/**
+ * Contract list 7, line 4. The two sides of each clash line: its own fact (the new one) and the first of its older
+ * facts (`other_claim_ids`, kept only when it is the line's own Brain's), each with its text, the title of the file or
+ * page it rests on, and when it was written. Read per Brain, in that Brain, by key. A line whose two facts are not
+ * both found gets none.
+ */
+async function sidesOf(
+  tx: Tx,
+  rows: LineRow[],
+  own: Map<string, Set<string>>,
+): Promise<Map<string, [Side, Side]>> {
+  const pairs = new Map<string, { brain: string; a: string; b: string }>();
+  for (const r of rows) {
+    if (r.kind !== "clash" || r.brain_id === null || r.at_type !== "claim" || r.at_id === null)
+      continue;
+    const other = olderIds(r.other_ids).find((id) => own.get(r.brain_id ?? "")?.has(id) === true);
+    if (other !== undefined && UUID.test(r.at_id)) {
+      pairs.set(r.id, { brain: r.brain_id, a: r.at_id, b: other });
+    }
+  }
+  const byBrain = new Map<string, Set<string>>();
+  for (const p of pairs.values()) {
+    const ids = byBrain.get(p.brain) ?? new Set<string>();
+    ids.add(p.a);
+    ids.add(p.b);
+    byBrain.set(p.brain, ids);
+  }
+  const facts = new Map<string, Side>();
+  for (const [brainId, ids] of byBrain) {
+    const found = await inBrain(tx, brainId, () =>
+      tx.query<{ id: string; body: string; source: string | null; at: string }>(
+        `select c.id::text as id, c.body, r.title as source, to_json(c.created_at)#>>'{}' as at
+           from claim c left join record r on r.id = c.record_id and r.brain_id = c.brain_id
+          where c.brain_id = $1::uuid and c.id = any($2::uuid[])`,
+        [brainId, [...ids]],
+      ),
+    );
+    for (const f of found) facts.set(f.id, { body: f.body, source: f.source, at: f.at });
+  }
+  const out = new Map<string, [Side, Side]>();
+  for (const [line, p] of pairs) {
+    const a = facts.get(p.a);
+    const b = facts.get(p.b);
+    if (a && b) out.set(line, [a, b]);
+  }
+  return out;
+}
+
 async function linesOf(tx: Tx, rows: LineRow[]): Promise<QueueLine[]> {
   const own = await ownIds(tx, rows);
   const words = await wordsOf(tx, rows);
+  const sides = await sidesOf(tx, rows, own);
   return rows.map((r) => {
     const line = lineOf(r, own);
     const title = words.get(r.id);
+    const two = sides.get(r.id);
     // A stored title that is not packed is one part too: it never holds U+001F either.
-    return { ...line, title: title ?? part(r.title) };
+    return { ...line, title: title ?? part(r.title), ...(two ? { sides: two } : {}) };
   });
+}
+
+/** A dollar figure the payload holds as text, as a number; null when it holds none or no number. */
+function usdOf(text: string | null): number | null {
+  if (text === null) return null;
+  const n = Number(text);
+  return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
 function lineOf(r: LineRow, own: Map<string, Set<string>>): QueueLine {
@@ -250,6 +313,10 @@ function lineOf(r: LineRow, own: Map<string, Set<string>>): QueueLine {
             cap: r.cap,
             raisable: r.cap !== null && (RAISABLE_CAPS as readonly string[]).includes(r.cap),
             waiting: r.cap_waiting ?? 0,
+            // Contract list 7, line 5: the cap and what was spent or held against it when the work stopped, as the
+            // money wrapper wrote them in the card's payload. The route takes them out for a role without money.
+            cap_usd: usdOf(r.cap_usd),
+            spent_usd: usdOf(r.cap_spent_usd),
           },
         }
       : {}),

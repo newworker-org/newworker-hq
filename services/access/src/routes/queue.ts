@@ -34,6 +34,14 @@ function queryOf(c: Context): Record<string, string> | null {
   return out;
 }
 
+type Line = { cap?: { cap_usd?: number | null; spent_usd?: number | null } | undefined };
+
+/** Contract list 7, line 5: a cap card's dollars go only to a role that sees money; any other gets null in them. */
+export function capForRole<L extends Line>(line: L, money: boolean): L {
+  if (money || line.cap === undefined) return line;
+  return { ...line, cap: { ...line.cap, cap_usd: null, spent_usd: null } };
+}
+
 export function queueRoutes(_platform: Platform, data: Data) {
   const api = new Hono<SignedIn>();
   const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
@@ -72,7 +80,10 @@ export function queueRoutes(_platform: Platform, data: Data) {
       limit: q.data.limit,
     });
     if (page === null) return badRequest(c); // an unknown Brain slug
-    return c.json(queueReply.parse(page));
+    const money = seesMoney(c.get("person").role);
+    return c.json(
+      queueReply.parse({ ...page, items: page.items.map((i) => capForRole(i, money)) }),
+    );
   });
 
   api.post("/queue/:id/decide", small, async (c) => {
@@ -86,7 +97,9 @@ export function queueRoutes(_platform: Platform, data: Data) {
     }
     const done = await data.queue.decide(id, c.get("person").id, body.data);
     if ("refused" in done) return refusal(c, done);
-    return c.json(decideReply.parse({ item: done.ok }));
+    return c.json(
+      decideReply.parse({ item: capForRole(done.ok, seesMoney(c.get("person").role)) }),
+    );
   });
 
   api.get("/brains/:slug/clash-groups/:id", async (c) => {

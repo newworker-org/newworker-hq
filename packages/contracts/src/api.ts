@@ -364,6 +364,11 @@ export const monthReply = z.object({
   month: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/),
   spent_usd: z.number().nonnegative(),
   cap_usd: z.number().nonnegative().nullable(),
+  /**
+   * Contract list 7, line 3, optional: dollars spent today (the steps since 00:00 Europe/Istanbul, the day
+   * GET /api/live/today counts). Null for a role that may not see money.
+   */
+  today_usd: z.number().nonnegative().nullable().optional(),
 });
 export type MonthReply = z.infer<typeof monthReply>;
 
@@ -1321,9 +1326,30 @@ export const queueLine = z.object({
     .optional(),
   /**
    * A1.1: on a `spend` item, the cap that stopped the work, whether a new number lifts it (RAISABLE_CAPS) and how many
-   * steps wait on it. No dollars here. Left out on other kinds.
+   * steps wait on it. Left out on other kinds. Contract list 7, line 5, optional: `cap_usd`, the cap in dollars, and
+   * `spent_usd`, what was spent or held against it when the work stopped, as the money wrapper wrote them on the card;
+   * null when the card holds none, and always null for a role that may not see money.
    */
-  cap: z.object({ cap: z.string().nullable(), raisable: z.boolean(), waiting: count }).optional(),
+  cap: z
+    .object({
+      cap: z.string().nullable(),
+      raisable: z.boolean(),
+      waiting: count,
+      cap_usd: z.number().nonnegative().nullable().optional(),
+      spent_usd: z.number().nonnegative().nullable().optional(),
+    })
+    .optional(),
+  /**
+   * Contract list 7, line 4: on a `clash` item, its two sides: its own (new) fact first, then the first of its older
+   * facts (`other_claim_ids`), each `{ body, source, at }`: the fact's text, the title of the file or page it rests on
+   * (null when none), and when it was written. Left out on other kinds, and when either fact is not found.
+   */
+  sides: z
+    .tuple([
+      z.object({ body: z.string(), source: z.string().nullable(), at: moment }),
+      z.object({ body: z.string(), source: z.string().nullable(), at: moment }),
+    ])
+    .optional(),
 });
 /** A1.1 (0049, R10): a choice's key: lower-case letters, digits and "_", 1 to 32. */
 export const QUESTION_CHOICE_KEY = /^[a-z0-9_]{1,32}$/;

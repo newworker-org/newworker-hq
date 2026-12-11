@@ -334,13 +334,17 @@ export function apiRoutes(platform: Platform, data: Data) {
 
   // The month's money for the top bar, in the window the money wrapper counts its caps in.
   api.get("/month", async (c) => {
-    const window = monthWindow(platform.clock.now());
+    const now = platform.clock.now();
+    const window = monthWindow(now);
     const { spentUsd, capUsd } = await data.monthMoney(window);
+    // Contract list 7, line 3: today's spend, only for a role that sees money.
+    const money = seesMoney(c.get("person").role);
     return c.json(
       monthReply.parse({
         month: window.from.toISOString().slice(0, 7),
         spent_usd: Number(spentUsd),
         cap_usd: capUsd === null ? null : Number(capUsd),
+        today_usd: money ? Number(await data.spentToday(now)) : null,
       }),
     );
   });

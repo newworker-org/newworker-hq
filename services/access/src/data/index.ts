@@ -187,6 +187,7 @@ import {
   releaseDeadHolds,
   reserve,
   spentBetween,
+  spentToday,
   writeStep,
 } from "./money.js";
 import { ownerRead, ownerTags, recordsForOwner, writeOwners } from "./owner.js";
@@ -1274,6 +1275,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     // ---------- the month's money, for the top bar ----------
     /** The month's steps' cost and its cap. "month" is the wrapper's own window (monthWindow). */
     monthMoney: (month: MonthWindow) => work(pool, (tx) => monthMoney(tx, month)),
+    /** Contract list 7, line 3: today's spend, Istanbul day. */
+    spentToday: (now: Date) => work(pool, (tx) => spentToday(tx, now)),
 
     // ---------- money: only the model wrapper (src/model/) calls these ----------
     // Work before a call is sent may give up: its wait for a connection ends after poolWaitMs
