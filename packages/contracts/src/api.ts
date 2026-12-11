@@ -36,6 +36,7 @@ import {
   JOB_RESULT_KINDS,
   MARK_KINDS,
   MAX_FILE_BYTES,
+  MEMBER_ROLES,
   OUTPUT_STATES,
   PACKAGE_LIFT_REASON_MAX,
   PACKAGE_PAPER_MAX,
@@ -2514,3 +2515,55 @@ export const lookLine = z.object({
   n: z.number().int().min(1),
 });
 export const looksReply = z.object({ looks: z.array(lookLine).max(LOOKS_MAX) });
+
+// Contract list 1, line 31 (migration 0063; task C2.2): the customer's door, on its own path beside Cloudflare's wall.
+/** How long an invitation lives, a code lives, a wrong-code lock holds, and a customer's device stays signed in. */
+export const INVITATION_DAYS = 7;
+export const CODE_MINUTES = 10;
+export const CODE_LOCK_MINUTES = 15;
+export const CUSTOMER_SESSION_DAYS = 30;
+/** An address as typed: trimmed, at most 254 characters, one "@" with something on each side. The service keeps it in its one form. */
+export const typedEmail = z
+  .string()
+  .trim()
+  .min(3)
+  .max(254)
+  .regex(/^[^@\s]+@[^@\s]+$/);
+/** An invitation's token as the link holds it: 32 random bytes in base64url. */
+export const invitationToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+/** POST /api/brains/:slug/invitations (a founder): whom, and as what. */
+export const inviteBody = z.object({ email: typedEmail, role: z.enum(MEMBER_ROLES) }).strict();
+/** POST /api/c/invitations (the Brain's Sahip): an Üye of their own Brain. */
+export const customerInviteBody = z.object({ email: typedEmail }).strict();
+/** Both invite calls. `mail` says whether the invitation mail went out; "not_sent" means it did not. */
+export const inviteReply = z.object({
+  invitation: z.object({
+    id,
+    email: z.string(),
+    role: z.enum(MEMBER_ROLES),
+    expires_at: moment,
+  }),
+  mail: z.enum(["sent", "not_sent"]),
+});
+/**
+ * GET /api/c/invitations/:token: what the link opens. "open" names the company; "used" goes on to the sign-in;
+ * "closed" (ran out, revoked, its Brain closed, or no such link) names nothing.
+ */
+export const invitationReply = z.object({
+  state: z.enum(["open", "used", "closed"]),
+  brain: z.object({ name: z.string() }).nullable(),
+});
+/** POST /api/c/code: a code to this address. The same answer for every address, known or not. */
+export const codeAskBody = z
+  .object({ email: typedEmail, invitation: invitationToken.optional() })
+  .strict();
+export const codeAskReply = z.object({ ok: z.literal(true) });
+/** POST /api/c/sign-in: the address and the code it got. */
+export const customerSignInBody = z
+  .object({ email: typedEmail, code: z.string().regex(/^\d{6}$/) })
+  .strict();
+export const customerSignInReply = z.object({
+  brain: z.object({ slug: z.string(), name: z.string() }),
+  role: z.enum(MEMBER_ROLES),
+});
+export const customerSignOutReply = z.object({ ok: z.literal(true) });

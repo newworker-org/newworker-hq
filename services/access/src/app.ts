@@ -9,6 +9,7 @@ import { createData } from "./data/index.js";
 import type { Platform } from "./platform/types.js";
 import { wakeStep } from "./platform/wake.js";
 import { apiRoutes } from "./routes/api.js";
+import { customerRoutes } from "./routes/customer.js";
 import { pageRoute } from "./routes/page.js";
 import { guestHeaders } from "./share/headers.js";
 import { redactPath } from "./share/path.js";
@@ -17,8 +18,10 @@ export function buildApp(platform: Platform) {
   const data = createData(platform.db);
   const app = new Hono();
 
-  // Every reply under /api/p/ (the guest door) is not indexed, not cached and sends no Referer.
+  // Every reply under /api/p/ (the guest door) and /api/c/ (the customer's door) is not indexed, not cached and sends
+  // no Referer.
   app.use("/api/p/*", guestHeaders);
+  app.use("/api/c/*", guestHeaders);
 
   // The press wake (task G7E): a change the HQ took wakes the worker loop, and the file reader when it made a file task.
   // After the answer is made, and never in its way: on the Worker the wake runs on after the reply (waitUntil).
@@ -32,6 +35,9 @@ export function buildApp(platform: Platform) {
     return next();
   });
 
+  // C2.2: the customer's door, on its own path and with its own cookie. Before ours, so /api/c/* never reaches our
+  // sign-in (routes/customer.ts).
+  app.route("/api/c", customerRoutes(platform, data));
   app.route("/api", apiRoutes(platform, data));
   app.get("*", pageRoute(platform));
   app.all("*", (c) => c.text("Not found", 404));

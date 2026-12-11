@@ -108,6 +108,7 @@ import { readLoopCard } from "../work/card.js";
 import { archiveRoutes } from "./archive.js";
 import { changeRoutes } from "./changes.js";
 import { historyRoutes } from "./history.js";
+import { invitationRoutes } from "./invitations.js";
 import { jobRoutes, jobView } from "./jobs.js";
 import { linkRoutes } from "./links.js";
 import { lookRoutes, lookStep } from "./looks.js";
@@ -217,31 +218,39 @@ export function apiRoutes(
   platform: Platform,
   data: Data,
   signedIn: MiddlewareHandler<SignedIn> = signIn(platform, data),
+  options: { customer?: boolean } = {},
 ) {
   const api = new Hono<SignedIn>();
+  // C2.2: the customer's door (routes/customer.ts) builds these routes on a customer's session, under /api/c. There the
+  // health address, our sign-out and the guest door are not served: the door has its own sign-out.
+  const ours = options.customer !== true;
 
   // The health address (page 7, step 4d). It reads the database: the house beats and the queue (alarm 1), and keeps the
   // alarm log in step. 200 when all is well, 503 with the alarm codes when not, and 503 "database" when the database
   // does not answer. Codes only: no Brain, no name, no text. The outside watcher calls it every 5 minutes. Alarms are
   // judged only in production (HQ_ENV): on a laptop and in tests nothing keeps the loop beating.
-  api.get("/health", async (c) => {
-    try {
-      const house = await data.houseCheck(platform.settings.env === "production");
-      return c.json(house, house.ok ? 200 : 503);
-    } catch (cause) {
-      platform.log(`health: the database did not answer: ${String(cause)}`);
-      return c.json({ ok: false, alarms: ["database"] }, 503);
-    }
-  });
+  if (ours)
+    api.get("/health", async (c) => {
+      try {
+        const house = await data.houseCheck(platform.settings.env === "production");
+        return c.json(house, house.ok ? 200 : 503);
+      } catch (cause) {
+        platform.log(`health: the database did not answer: ${String(cause)}`);
+        return c.json({ ok: false, alarms: ["database"] }, 503);
+      }
+    });
 
   // No sign-in needed: a browser without a session can always sign out.
-  api.post("/sign-out", async (c) => {
-    await signOut(c, platform, data);
-    return c.json(signOutReply.parse({ next: platform.settings.access ? ACCESS_SIGN_OUT : null }));
-  });
+  if (ours)
+    api.post("/sign-out", async (c) => {
+      await signOut(c, platform, data);
+      return c.json(
+        signOutReply.parse({ next: platform.settings.access ? ACCESS_SIGN_OUT : null }),
+      );
+    });
 
   // The guest door: no sign-in, no cookie (src/routes/share.ts). It must stay above the sign-in check.
-  api.route("/", shareRoutes(platform));
+  if (ours) api.route("/", shareRoutes(platform));
 
   // Everything below needs a person.
   api.use("*", signedIn);
@@ -251,6 +260,8 @@ export function apiRoutes(
   // C1.3: a read of ours inside a customer's Brain writes its line first (routes/looks.ts).
   api.use("*", lookStep(platform, data));
   api.route("/", lookRoutes(data));
+  // C2.2: a founder invites a customer's person to a Brain (routes/invitations.ts).
+  api.route("/", invitationRoutes(platform, data));
 
   api.get("/me", async (c) => {
     const { id, name, email, role } = c.get("person");

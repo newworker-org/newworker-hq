@@ -3,6 +3,7 @@ import { heldMail } from "./fake.js";
 import { resendMail } from "./resend.js";
 import type { Mail } from "./types.js";
 
+export { codeMail } from "./code.js";
 export { FakeMail, heldMail } from "./fake.js";
 export { invitationMail } from "./invitation.js";
 export { MailError, resendMail } from "./resend.js";

@@ -1,0 +1,126 @@
+// C2.2: a founder invites a customer's person to one company Brain (POST /api/brains/:slug/invitations). The Brain's
+// Sahip invites an Üye through their own door (routes/customer.ts). No agent and no key: the database takes an
+// invitation only with the open sign-in session it came through (0063), and this route hands it the request's own.
+//
+// The mail holds the company, who invited, the link and its 7 days: nothing of the Brain (mail/invitation.ts).
+
+import { INVITATION_DAYS, inviteBody, inviteReply, slug as slugShape } from "@hq/contracts";
+import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import type { SignedIn } from "../auth/sign-in.js";
+import type { InviteRefusal } from "../data/door.js";
+import type { Data } from "../data/index.js";
+import { normalEmail } from "../email.js";
+import { invitationMail } from "../mail/index.js";
+import type { Platform } from "../platform/types.js";
+
+const BODY_LIMIT_BYTES = 2 * 1024;
+
+/** The address an invitation's link opens: /c/davet/<token> on this service's own origin. */
+export function invitationLink(c: Context, token: string): string {
+  return `${new URL(c.req.url).origin}/c/davet/${token}`;
+}
+
+/**
+ * Sends the invitation mail. "not_sent" when the sender holds it (no key) or fails: the inviter is told so. The log
+ * says only that it did not go and why in one word, never the address.
+ */
+export async function sendInvitation(
+  platform: Platform,
+  input: { to: string; company: string; inviter: string; link: string },
+): Promise<"sent" | "not_sent"> {
+  if (!platform.mail) {
+    platform.log("invitation mail not sent: no mail sender");
+    return "not_sent";
+  }
+  const { subject, text } = invitationMail({
+    company: input.company,
+    inviter: input.inviter,
+    link: input.link,
+  });
+  try {
+    await platform.mail.send(input.to, subject, text);
+    return "sent";
+  } catch (cause) {
+    platform.log(`invitation mail not sent: ${cause instanceof Error ? cause.name : "error"}`);
+    return "not_sent";
+  }
+}
+
+/** A refusal of the database's own rules (0063), as an answer. Anything else passes on. */
+export function invitationRefusal(c: Context, cause: unknown): Response | null {
+  const code = (cause as { code?: unknown } | null)?.code;
+  if (code === "23514") return c.json({ error: "brain_closed" }, 409);
+  if (code === "42501") return c.json({ error: "not_allowed" }, 403);
+  if (code === "23505") return c.json({ error: "already_invited" }, 409);
+  return null;
+}
+
+export const REFUSAL_STATUS: Record<InviteRefusal, 409> = {
+  already_member: 409,
+  not_a_customer: 409,
+};
+
+export function invitationRoutes(platform: Platform, data: Data) {
+  const api = new Hono<SignedIn>();
+
+  api.post(
+    "/brains/:slug/invitations",
+    bodyLimit({
+      maxSize: BODY_LIMIT_BYTES,
+      onError: (c) => c.json({ error: "bad_request" }, 400),
+    }),
+    async (c) => {
+      const person = c.get("person");
+      // Founders only (design page 5, section 6: "Who may invite: Sahip, and us"; a Brain's Sahip has their own door).
+      if (person.role !== "founder") return c.json({ error: "not_allowed" }, 403);
+      const slug = c.req.param("slug");
+      if (!slugShape.safeParse(slug).success) return c.json({ error: "not_found" }, 404);
+      const body = inviteBody.safeParse(await c.req.json().catch(() => undefined));
+      const email = body.success ? normalEmail(body.data.email) : null;
+      if (!body.success || email === null) return c.json({ error: "bad_request" }, 400);
+
+      const token = platform.crypto.randomToken();
+      let made: Awaited<ReturnType<Data["invite"]>>;
+      try {
+        made = await data.invite(slug, {
+          email,
+          role: body.data.role,
+          tokenSha256: await platform.crypto.sha256Hex(token),
+          invitedBy: person.id,
+          sessionId: c.get("session"),
+          now: platform.clock.now(),
+          days: INVITATION_DAYS,
+        });
+      } catch (cause) {
+        const refusal = invitationRefusal(c, cause);
+        if (refusal) return refusal;
+        throw cause;
+      }
+      if (made === null) return c.json({ error: "not_found" }, 404);
+      if ("refused" in made) return c.json({ error: made.refused }, REFUSAL_STATUS[made.refused]);
+
+      const company = (await data.brainName(slug)) ?? slug;
+      const mail = await sendInvitation(platform, {
+        to: email,
+        company,
+        inviter: person.name || person.email,
+        link: invitationLink(c, token),
+      });
+      return c.json(
+        inviteReply.parse({
+          invitation: {
+            id: made.id,
+            email,
+            role: body.data.role,
+            expires_at: made.expires_at.toISOString(),
+          },
+          mail,
+        }),
+        201,
+      );
+    },
+  );
+
+  return api;
+}

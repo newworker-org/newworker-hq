@@ -1,0 +1,31 @@
+// Every sentence of the customer's door (design page 5, section 6). Plain Turkish, "siz".
+
+export const W = {
+  title: "Giriş",
+  signIn: "Giriş yapın",
+  signInHelp: "E-posta adresinizi yazın. Size 6 haneli bir kod gönderelim. Şifre yok.",
+  invited: (company: string) => `${company} Beyni hazır`,
+  invitedHelp: "Davet edildiğiniz e-posta adresini yazın. Size 6 haneli bir kod gönderelim.",
+  email: "E-posta",
+  sendCode: "Kod gönder",
+  badEmail: "Bu bir e-posta adresine benzemiyor.",
+  codeSent: "Bu adres kayıtlıysa bir kod gönderdik. Kod 10 dakika geçerlidir.",
+  code: "Kod",
+  enter: "Giriş yap",
+  otherEmail: "Başka bir adres yaz",
+  codeShape: "Kod 6 rakamdır.",
+  wrong: "Kod yanlış ya da süresi dolmuş. Yeniden deneyin ya da yeni kod isteyin.",
+  locked: "Çok fazla yanlış kod. Bu adres 15 dakika kilitli; sonra yeniden deneyin.",
+  invitationClosed:
+    "Bu davetin süresi dolmuş ya da geri alınmış. Sizi davet eden kişiden yeni bir davet isteyin.",
+  noAccess: "Bu adresin erişimi kapalı. Sizi davet eden kişiyle konuşun.",
+  ended: "Oturumunuz kapandı. Yeniden giriş yapın.",
+  offline: "Çevrimdışısınız. Bağlantınızı kontrol edip yeniden deneyin.",
+  failed: "Şu an olmadı. Biraz sonra yeniden deneyin.",
+  loading: "Açılıyor",
+  brain: (name: string) => `${name} Beyni`,
+  welcome: "Hoş geldiniz. Bugün sayfanız hazırlanıyor; ilk adımlarınız burada görünecek.",
+  owner: "Sahip",
+  member: "Üye",
+  signOut: "Çıkış",
+} as const;

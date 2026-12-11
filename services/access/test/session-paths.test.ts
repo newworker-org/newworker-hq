@@ -32,8 +32,13 @@ describe("the sign-in session reaches an act only through a person's press", () 
   });
 
   it("only the sign-in step sets the session, and only the act route reads it", () => {
-    expect(where(/\.set\(\s*"session"/)).toEqual(["auth/sign-in.ts"]);
-    expect(where(/\.get\(\s*"session"\s*\)/)).toEqual(["routes/sheets.ts"]);
+    // C2.2: the customer's door has its own sign-in step (auth/customer.ts).
+    expect(where(/\.set\(\s*"session"/)).toEqual(["auth/customer.ts", "auth/sign-in.ts"]);
+    // C2.2: an invitation is a person's own press too, and names its session to the database (0063).
+    expect(where(/\.get\(\s*"session"\s*\)/)).toEqual([
+      "routes/invitations.ts",
+      "routes/sheets.ts",
+    ]);
   });
 
   it("only the act route calls an act, and only claim_act's one writer names session_id", () => {

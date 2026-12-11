@@ -277,7 +277,8 @@ export function face(data: Data): MiddlewareHandler<SignedIn> {
     const refuse = () => c.json({ error: "not_allowed" }, 403);
     const notFound = () => c.json({ error: "not_found" }, 404);
     if (c.req.method !== "GET") return refuse();
-    const path = c.req.path.replace(/^\/api(?=\/)/, "");
+    // A customer's own door serves these routes under /api/c (routes/customer.ts); ours under /api.
+    const path = c.req.path.replace(/^\/api(?:\/c)?(?=\/)/, "");
     const entry = FACE.find((e) => e.path.test(path));
     if (entry === undefined || (entry.only !== undefined && entry.only !== viewer.role)) {
       return refuse();

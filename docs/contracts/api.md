@@ -549,6 +549,27 @@ The shape is `rulesReply` in `packages/contracts`. A line is one sentence of at 
 
 - `GET /api/brains/:slug/looks` → `looksReply`: at most 200 lines, newest first: `{ at, last_at, by, what, n }`. For us, and for the Brain's Sahip (`x-hq-view: owner` too). Üye: `403 not_allowed`. data.md, "Our looks", says which reads write a line. A read of ours whose line cannot be written answers `500 look_not_written` instead of what it read.
 
+## The customer's door (contract list 1, line 31; migration 0063; task C2.2)
+
+A customer's person signs in with a six-digit code sent to their address, on a path of its own beside Cloudflare's wall: the page `/c` (`/c/davet/<token>`, `/c/giris`, `/c/bugun`) and the calls under `/api/c`. Cloudflare Access lets exactly these two paths through (a Bypass rule, like the share link's); everything else stays behind it.
+
+- **Its own cookie:** `__Host-hq_customer` in production, `hq_customer` on a laptop. HttpOnly, SameSite Lax, 30 days (`CUSTOMER_SESSION_DAYS`). Our door never reads it; this door never reads ours, and refuses any session whose person is not a `customer`. Our door refuses a customer's session under its own cookie (`mayEnter`).
+- **No passwords.** A code lives 10 minutes and works once; only the newest code of an address counts; one code a minute per address. Five wrong codes in a row lock the address for 15 minutes, known or not; while locked even the right code answers `423`. An unknown address gets the same answer as a known one, and the code mail goes after the reply.
+- **The Brain comes from `member`, never from the address.** Every call of a signed-in customer runs on their session (`memberPool`, data.md "Who belongs to which Brain") behind the customer's face (above): `/api/c/me`, `/api/c/brains/:slug/…` answer exactly as `/api/…` does for Sahip or Üye, and every other call or write answers `403 not_allowed`. Our health address, our sign-out and the guest door are not served under `/api/c`.
+- Every reply under `/api/c/` carries the guest door's headers (no index, no Referer, no store, no frame). A call that changes something must come from the page itself (`403 cross_site`), as everywhere.
+
+| Call | Who | Success | Refusals |
+|---|---|---|---|
+| `POST /api/brains/:slug/invitations` `{ email, role }` | a founder (our door) | `201 inviteReply`: the invitation (`id`, `email`, `role`, `expires_at`, 7 days) and `mail`: `sent` or `not_sent` (the mail did not go out: say so, never "sent"). The mail holds the company, who invited and the link `/c/davet/<token>`, nothing of the Brain. A Geçmiş line (`access`, `invite`) | `403 not_allowed` (not a founder, or Onlar). `400 bad_request`. `404`. `409 not_a_customer` (one of us or a guest), `409 already_member` (one e-mail, one Brain), `409 brain_closed` (not an open company Brain) |
+| `POST /api/c/invitations` `{ email }` | the Brain's Sahip (their door) | As above, as Üye (`member`) of their own Brain | `401 not_signed_in`. `403 not_allowed` (an Üye). `409` as above |
+| `GET /api/c/invitations/:token` | anyone with the link | `200 invitationReply`: `open` with the company's name, `used` (go on to the sign-in), or `closed` (ran out, revoked, its Brain closed, or no such link) with no name | none |
+| `POST /api/c/code` `{ email, invitation? }` | anyone | `200 { ok: true }`, always the same. A code goes to the address only for an open invitation of that address (with its token) or an open membership of an open Brain; never to one of us, a guest, a switched-off or removed person, or a locked address | `400 bad_request` |
+| `POST /api/c/sign-in` `{ email, code }` | anyone | `200 customerSignInReply` `{ brain: { slug, name }, role }`, and the session cookie. On an invitation's first use the person (a `customer`) and the membership are made and the invitation is marked used. Geçmiş lines `access` `join` (first use) and `sign_in` | `403 wrong_code` (counted). `423 locked`. `410 invitation_closed` (the right code, but the invitation ran out or was revoked since). `403 no_access` (the right code, but the person was removed or switched off, or the Brain closed) |
+| `GET /api/c/session` | a signed-in customer | `200 customerSignInReply`: where this browser is signed in | `401 not_signed_in`. `403 no_access` |
+| `POST /api/c/sign-out` | anyone | `200 { ok: true }`; the session ends and the cookie goes | none but `403 cross_site` |
+
+A removed person's sessions end at once (0052); their next call answers `401 not_signed_in`, and the page says "Oturumunuz kapandı". The shapes are in `packages/contracts/src/api.ts`.
+
 ## Later phases
 
 Anything not listed above gets its calls when its task starts. They are added to this page first.

@@ -99,6 +99,14 @@ import {
   writeCloseCard,
 } from "./close.js";
 import {
+  askCode,
+  invitationState,
+  invite,
+  type NewInvitation,
+  ownerPlace,
+  tryCode,
+} from "./door.js";
+import {
   applyEndDates,
   type EndRefusal,
   endCounts,
@@ -222,6 +230,7 @@ import {
 import {
   addMember,
   addPerson,
+  endCustomerSession,
   endSession,
   personByEmail,
   removeMember,
@@ -585,6 +594,36 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         }
         return removed;
       }),
+
+    // ---------- C2.2: the customer's door (migration 0063; data/door.ts) ----------
+    /** What an invitation's link opens: by its token's hash, before any Brain is named. */
+    invitationState: (tokenSha256: string) => work(pool, (tx) => invitationState(tx, tokenSha256)),
+    /** A founder's invitation to the Brain of this slug. Null: no such Brain. */
+    invite: (slug: string, input: Omit<NewInvitation, "brainId">) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (brainId) => invite(tx, { ...input, brainId }))),
+    /**
+     * The Sahip's invitation of an Üye, on data built on their session (memberPool): the Brain is the session's.
+     * Null: they are not their Brain's Sahip.
+     */
+    inviteAsOwner: (input: Omit<NewInvitation, "brainId" | "role">) =>
+      work(pool, async (tx) => {
+        const place = await ownerPlace(tx, input.invitedBy);
+        if (place === null) return null;
+        const made = await invite(tx, { ...input, brainId: place.brainId, role: "member" });
+        return { made, company: place.name };
+      }),
+    /** The name of the Brain of this slug, for the invitation mail. */
+    brainName: async (slug: string) =>
+      (
+        await work(pool, (tx) =>
+          tx.query<{ name: string }>("select name from brain where slug = $1", [slug]),
+        )
+      )[0]?.name ?? null,
+    askCode: (email: string, codeSha256: string, invitationSha256: string | null) =>
+      work(pool, (tx) => askCode(tx, email, codeSha256, invitationSha256)),
+    tryCode: (input: Parameters<typeof tryCode>[1]) => work(pool, (tx) => tryCode(tx, input)),
+    endCustomerSession: (tokenSha256: string, now: Date) =>
+      work(pool, (tx) => endCustomerSession(tx, tokenSha256, now)),
 
     /** C1.2: the Brain and role of a customer's person, or null (data/face.ts). */
     memberPlace: (personId: string) => work(pool, (tx) => memberPlace(tx, personId)),

@@ -724,6 +724,8 @@ export const HISTORY_KINDS = [
   "danger",
   "lift",
   "night",
+  // 0063: an invitation sent, an invitation taken, a sign-in (the customer's door)
+  "access",
 ] as const;
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 /** The row a line was written from. No key points at it: the line outlives it. */
@@ -738,6 +740,9 @@ export const HISTORY_SOURCES = [
   "brain",
   "brain_section",
   "brain_rule",
+  // 0063: the customer's door
+  "invitation",
+  "session",
 ] as const;
 export type HistorySource = (typeof HISTORY_SOURCES)[number];
 /** A line's act word is at most this long; its target at most HISTORY_TARGET_MAX. */
@@ -790,6 +795,7 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "history_line.result": RUN_STEP_STATES,
   "history_line.source": HISTORY_SOURCES,
   "member.role": MEMBER_ROLES,
+  "invitation.role": MEMBER_ROLES,
   "change_set.kind": CHANGE_SET_KINDS,
   "change_set.state": CHANGE_SET_STATES,
   "change_set_line.action": CHANGE_LINE_ACTIONS,

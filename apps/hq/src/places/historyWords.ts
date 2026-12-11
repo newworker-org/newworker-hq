@@ -16,6 +16,7 @@ export const KIND_WORDS: Record<HistoryKind, string> = {
   danger: "Tehlike",
   lift: "Sınır",
   night: "Gece işi",
+  access: "Erişim",
 };
 
 const FACT: Record<string, string> = {
@@ -47,6 +48,12 @@ const SWITCH: Record<string, string> = {
   unarchive: "Beyin arşivden çıkarıldı",
   team_pause: "ekibi duraklatıldı",
   team_resume: "ekibi sürdürüldü",
+};
+/** C2.2: the customer's door. An invitation names its address; a join and a sign-in name the person. */
+const ACCESS: Record<string, string> = {
+  invite: "Davet gönderildi",
+  join: "Davet kabul edildi",
+  sign_in: "Giriş yapıldı",
 };
 const DANGER: Record<string, string> = {
   flush: "Beyin boşaltıldı",
@@ -126,6 +133,8 @@ export function historySentence(e: HistoryEntry): string {
         : "Aylık sınır yükseltildi";
     case "night":
       return withTarget("Gece işi çalıştı", e.target);
+    case "access":
+      return withTarget(ACCESS[e.act] ?? "Erişim değişti", e.target);
   }
 }
 
