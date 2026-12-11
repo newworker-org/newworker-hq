@@ -35,11 +35,12 @@ teams:
       - {id: check, worker: checker}
       - {id: match, worker: matcher}
       # Asks the reporter when the round asked for a report. A loop back to the plan runs for the gaps
-      # left; how often depends on the depth of the round.
+      # left; how often depends on the depth of the round: one fewer than the depth's passes in
+      # config/research.yaml (the first plan is pass 1). teams-text.test.ts holds the two together.
       - id: close
         worker: research-close
         next: {to: report, when: report_asked}
-        loop: {to: plan, when: gaps_left, limit: {light: 1, standard: 2, deep: 4}}
+        loop: {to: plan, when: gaps_left, limit: {light: 1, standard: 2, deep: 3}}
         branch: {team: sunum, when: deck_ticked}
       - {id: report, worker: reporter}
       - {id: grade, worker: grader}

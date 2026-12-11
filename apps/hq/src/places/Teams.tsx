@@ -1,16 +1,17 @@
-// Ekipler inside a Brain (designs/4-agent-area.md, step 4c; build plan 2, task A2.1): one card per
-// team of this Brain, from GET /api/brains/:slug/teams. On a public Brain our own teams come after,
-// drawn apart, as visitors.
+// Ekipler inside a Brain (designs/4-agent-area.md, step 4c; build plan 2, tasks A2.1 and A2.2): one card
+// per team of this Brain, from GET /api/brains/:slug/teams. A card opens the team's page; it carries the
+// team's line, its last job's time, and in yellow how many of its jobs wait for the person (that number
+// opens the job that has waited longest). Pointed at, it shows its flow. On a public Brain our own teams
+// come after, drawn apart, as visitors; they open on our own Brain, where they live.
 //
-// What the read does not send yet is not drawn (reported to the lead, 11 Dec): the team's one line,
-// its steps (the flow on point), how many of its jobs wait for a person, its last job's time, and
-// Duraklatıldı. "Yeni ekip iste" waits for its item kind. The state follows the strip's rule: a team
-// is Çalışıyor (yellow) only while a step of its workers runs in this Brain now; with an open job that
-// does not run now it is Sırada; with none, Boşta.
+// Not drawn yet: Duraklatıldı (comes with A1.3) and "Yeni ekip iste" (waits for its item kind). The state
+// follows the strip's rule: a team waits for the person (Sizi bekliyor) while a job of it does; it is
+// Çalışıyor (yellow) while a step of its workers runs in this Brain now; with an open job that does not
+// run now it is Sırada; with none, Boşta.
 
 import type { BrainCard } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { Navigate } from "@tanstack/react-router";
+import { Navigate, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { brainQuery, brainsQuery, brainTeamsQuery, roundsQuery, useAsked } from "../api/queries.js";
 import { frameKind } from "../frame/kind.js";
@@ -23,21 +24,72 @@ import { Button } from "../ui/parts/Button.js";
 import { cardGrid, TeamCard, type TeamCardData } from "../ui/parts/Card.js";
 import { PageEmpty, PageLoading } from "../ui/parts/PageState.js";
 import { Unready } from "../ui/states.js";
+import { workerWord } from "../ui/words.js";
 import { NotFound } from "./Brain.js";
+import { when } from "./Job.js";
 
-type TeamLine = { key: string; mark: string; name: string; open_jobs: number };
+type TeamLine = {
+  key: string;
+  mark: string;
+  name: string;
+  open_jobs: number;
+  line?: string | null;
+  steps?: readonly { worker: string }[];
+  waiting?: number;
+  oldest_waiting?: { job_id: string } | null;
+  last_job_at?: string | null;
+};
 
-/** A team of this Brain as a card. `running`: the workers with a step running in this Brain now. */
-export const teamCard = (team: TeamLine, running: ReadonlySet<string>): TeamCardData => ({
-  mark: team.mark,
-  name: team.name,
-  state:
-    team.open_jobs === 0
-      ? "idle"
-      : (TEAM_WORKERS[team.key] ?? []).some((w) => running.has(w))
-        ? "working"
-        : "queued",
-});
+/** The workers of a team: from the read when it sends its steps, else the fixed copy. */
+const workersOf = (team: TeamLine): readonly string[] =>
+  team.steps ? team.steps.map((s) => s.worker) : (TEAM_WORKERS[team.key] ?? []);
+
+/**
+ * A team of this Brain as a card. `running`: the workers with a step running in this Brain now. What
+ * the read does not send is left out.
+ */
+export const teamCard = (
+  team: TeamLine,
+  running: ReadonlySet<string>,
+  now: Date = new Date(),
+): TeamCardData => {
+  const waiting = team.waiting ?? 0;
+  return {
+    mark: team.mark,
+    name: team.name,
+    ...(team.line ? { line: team.line } : {}),
+    state:
+      waiting > 0
+        ? "person"
+        : team.open_jobs === 0
+          ? "idle"
+          : workersOf(team).some((w) => running.has(w))
+            ? "working"
+            : "queued",
+    ...(team.last_job_at ? { last: `Son iş ${when(team.last_job_at, now)}` } : {}),
+    ...(waiting > 0 && team.oldest_waiting
+      ? { waiting: { n: waiting, href: `/jobs/${team.oldest_waiting.job_id}` } }
+      : {}),
+    ...(team.steps && team.steps.length > 0
+      ? { flow: team.steps.map((s) => workerWord(s.worker)) }
+      : {}),
+  };
+};
+
+/** The yellow number opens its job inside the app, not by loading the page again. */
+const withWaitOpen = (card: TeamCardData, open: (id: string) => void): TeamCardData =>
+  card.waiting
+    ? {
+        ...card,
+        waiting: {
+          ...card.waiting,
+          onOpen: () => open(card.waiting?.href.split("/").pop() ?? ""),
+        },
+      }
+    : card;
+
+/** The address of a team's page in a Brain. */
+export const teamHref = (slug: string, key: string) => `/brains/${slug}/teams/${key}`;
 
 /** The workers with a step running in this Brain now, by the strip's rule (shell/Deck.tsx workingNow). */
 function useRunning(slug: string): ReadonlySet<string> {
@@ -67,7 +119,16 @@ export function visitorCards(
     .filter((t) => !has.has(t.key))
     .map((t) => ({
       key: t.key,
-      ...teamCard({ ...t, open_jobs: t.key === "arastirma" && researching ? 1 : 0 }, running),
+      // What waits and when it last worked belong to our own Brain, not to this one.
+      ...teamCard(
+        {
+          ...t,
+          open_jobs: t.key === "arastirma" && researching ? 1 : 0,
+          waiting: 0,
+          last_job_at: null,
+        },
+        running,
+      ),
     }));
 }
 
@@ -87,6 +148,7 @@ function Visitors({ brain, own }: { brain: BrainCard; own: readonly TeamLine[] }
   const ours = read.data?.teams;
   const rounds = useQuery(roundsQuery(brain.slug)).data?.rounds;
   const running = useRunning(brain.slug);
+  const navigate = useNavigate();
   // A failed read says so in one line: "no visitors" and "not read" must not look the same.
   if (brains.isError || read.isError)
     return (
@@ -110,7 +172,21 @@ function Visitors({ brain, own }: { brain: BrainCard; own: readonly TeamLine[] }
       <h2 className="lbl text-grey-5">newworker ekipleri</h2>
       <div className={cardGrid}>
         {cards.map((team) => (
-          <TeamCard key={team.key} team={team} visitor />
+          <TeamCard
+            key={team.key}
+            team={team}
+            visitor
+            href={ourSlug ? teamHref(ourSlug, team.key) : undefined}
+            onOpen={
+              ourSlug
+                ? () =>
+                    void navigate({
+                      to: "/brains/$slug/teams/$key",
+                      params: { slug: ourSlug, key: team.key },
+                    })
+                : undefined
+            }
+          />
         ))}
       </div>
     </section>
@@ -120,6 +196,7 @@ function Visitors({ brain, own }: { brain: BrainCard; own: readonly TeamLine[] }
 function TeamsOf({ brain }: { brain: BrainCard }) {
   const asked = useAsked(brainTeamsQuery(brain.slug));
   const running = useRunning(brain.slug);
+  const navigate = useNavigate();
   const kind = frameKind(brain);
   useTitle(`Ekipler · ${kind === "own" ? "newworker" : brain.name}`);
   const teams = asked.data?.teams;
@@ -141,7 +218,20 @@ function TeamsOf({ brain }: { brain: BrainCard }) {
         ) : (
           <Grid label="Ekipler">
             {teams.map((team) => (
-              <TeamCard key={team.key} team={teamCard(team, running)} />
+              <TeamCard
+                key={team.key}
+                team={withWaitOpen(
+                  teamCard(team, running),
+                  (id) => void navigate({ to: "/jobs/$id", params: { id } }),
+                )}
+                href={teamHref(brain.slug, team.key)}
+                onOpen={() =>
+                  void navigate({
+                    to: "/brains/$slug/teams/$key",
+                    params: { slug: brain.slug, key: team.key },
+                  })
+                }
+              />
             ))}
           </Grid>
         )}
