@@ -96,13 +96,19 @@ export function allowanceOf(reply: PackageReply): number | null {
   return month + reply.lifts.reduce((sum, l) => sum + (l.amount_usd ?? 0), 0);
 }
 
+/**
+ * A share the server sends as a fraction (four decimals), in whole percent, rounded down. Rounded to the server's
+ * four places first, so 0.29 is "%29" and not the float's "%28".
+ */
+export const percentOf = (fraction: number) => Math.floor(Math.round(fraction * 10_000) / 100);
+
 /** "9,40 $ / 400 $ · %82": the spend, the allowance and the share, each as far as the read gives it. */
 export function monthWords(reply: PackageReply): string | null {
   if (reply.spent_usd == null) return null;
   const of = allowanceOf(reply);
   const spent = dollars(reply.spent_usd);
   if (of === null || reply.share == null) return spent;
-  return `${spent} / ${dollars(of)} · %${Math.floor(reply.share * 100).toLocaleString("tr-TR")}`;
+  return `${spent} / ${dollars(of)} · %${percentOf(reply.share).toLocaleString("tr-TR")}`;
 }
 
 /**
@@ -124,7 +130,7 @@ function MonthBar({ reply }: { reply: PackageReply }) {
         // The words above say the share; the bar is its picture.
         <div
           aria-hidden="true"
-          data-share={Math.min(100, Math.floor(share * 100))}
+          data-share={Math.min(100, percentOf(share))}
           className="h-1 bg-grey-2"
         >
           <div

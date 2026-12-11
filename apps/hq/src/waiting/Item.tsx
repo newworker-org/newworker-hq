@@ -29,7 +29,7 @@ import {
 import { useLeftChecked } from "./left.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { QueueLine } from "./types.js";
-import { age, KIND_WORD, MATCH_WORD, parts, refusal, W } from "./words.js";
+import { ALLOWANCE_WORD, age, KIND_WORD, MATCH_WORD, parts, refusal, W } from "./words.js";
 
 /** The mark of a line that needs a person: the one yellow square (design/README.md, 2). */
 export function NeedsMark() {
@@ -282,7 +282,6 @@ export function ItemBody({
 }
 
 /** An allowance notice (0060) takes one decision, "seen". */
-const ALLOWANCE_WORD = { dismiss: "Gördüm" };
 
 /** How long a pointer must rest on a line before it opens. */
 export const REST_MS = 140;

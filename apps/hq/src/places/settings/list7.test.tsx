@@ -14,10 +14,11 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../../test/fixtures.js";
 import { open, type Replies, signedIn } from "../../test/open.js";
+import { KIND_WORD } from "../../waiting/words.js";
 import { changedWord } from "../Settings.js";
 import { REASON_TITLE, reasonOf } from "../Today.js";
 import { deleteLine } from "./Danger.js";
-import { monthWords } from "./Package.js";
+import { monthWords, percentOf } from "./Package.js";
 
 const SLUG = "ornek-danismanlik";
 const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -94,11 +95,32 @@ describe("Ayarlar, contract list 7", () => {
     expect(bar.querySelector("[data-share]")?.getAttribute("data-share")).toBe("82");
   });
 
-  it("a role that may not see money gets no bar and no dollars of the month", async () => {
-    open(`/brains/${SLUG}/settings`, replies(pkg({ spent_usd: null, share: null })));
-    await screen.findByRole("region", { name: "Paket ve para" });
+  it("a full month: the words and the bar turn to the risk colour, the bar stops at 100", async () => {
+    open(`/brains/${SLUG}/settings`, replies(pkg({ spent_usd: 525, share: 1.05 })));
+    const bar = await screen.findByRole("region", { name: "Bu ay" });
+    expect(within(bar).getByText("525 $ / 500 $ · %105").className).toContain("text-risk");
+    const track = bar.querySelector("[data-share]");
+    expect(track?.getAttribute("data-share")).toBe("100");
+    expect(track?.firstElementChild?.className).toContain("bg-risk");
+  });
+
+  it("a role that may not see money gets no bar and no dollars at all", async () => {
+    const guestPkg = pkg({ spent_usd: null, share: null });
+    const money = {
+      ...guestPkg,
+      package: guestPkg.package && {
+        ...guestPkg.package,
+        month_usd: null,
+        per_team_usd: null,
+        ask_reserve_usd: null,
+      },
+      lifts: guestPkg.lifts.map((l) => ({ ...l, amount_usd: null })),
+    };
+    open(`/brains/${SLUG}/settings`, replies(packageReply.parse(money)));
+    const block = await screen.findByRole("region", { name: "Paket ve para" });
     await new Promise((done) => setTimeout(done, 100));
     expect(screen.queryByRole("region", { name: "Bu ay" })).toBeNull();
+    expect(block.textContent).not.toMatch(/\$/);
   });
 
   it("a changed section says when and who", async () => {
@@ -106,7 +128,42 @@ describe("Ayarlar, contract list 7", () => {
     expect(await screen.findByText(/^Değişti · \d\d\.\d\d\.2026 · Örnek Kurucu$/)).toBeTruthy();
   });
 
+  it("a Brain marked for deletion shows the day and who asked in Tehlike bölgesi", async () => {
+    const marked = {
+      ...customer,
+      life: "to_be_deleted",
+      delete_after: "2026-12-25",
+      delete_asked: { by: { id: guid(1), name: "Örnek Kurucu" }, at: "2026-12-11T09:00:00Z" },
+    };
+    open(`/brains/${SLUG}/settings`, {
+      ...replies(pkg()),
+      [`GET /api/brains/${SLUG}`]: [200, { ...sample.brain, brain: marked }],
+    });
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    expect(within(zone).getByText("Silinecek: 25.12.2026 · isteyen Örnek Kurucu")).toBeTruthy();
+  });
+
+  it("the share is read to the server's four places: 0.29 is %29, not %28", () => {
+    expect(percentOf(0.29)).toBe(29);
+    expect(percentOf(0.57)).toBe(57);
+    expect(percentOf(1.13)).toBe(113);
+    expect(percentOf(0.9999)).toBe(99);
+    expect(monthWords(pkg({ spent_usd: 145, share: 0.29 }))).toBe("145 $ / 500 $ · %29");
+  });
+
   it("the words: Değişti, the month, the delete day", () => {
+    // Put back to its default: Geçmiş has a line, but the section is not changed.
+    expect(
+      changedWord(
+        section({ own: { name: false, color: false, definition: false } }) as BrainSectionLine,
+      ),
+    ).toBe("");
+    // The day is Istanbul's: 22:30 UTC on the 11th is the 12th there.
+    expect(
+      changedWord(
+        section({ changed: { at: "2026-12-11T22:30:00Z", by: null } }) as BrainSectionLine,
+      ),
+    ).toBe("Değişti · 12.12.2026");
     expect(changedWord(section({ changed: null }) as BrainSectionLine)).toBe("Değişti");
     expect(
       changedWord(
@@ -163,6 +220,31 @@ describe("Bugün, the 80% and 100% notices", () => {
     expect(within(section).getByRole("heading", { name: "İş hakkı" })).toBeTruthy();
     expect(within(section).getByRole("button", { name: "Gördüm" })).toBeTruthy();
     expect(within(section).queryByRole("button", { name: "Reddet" })).toBeNull();
+    expect(
+      within(section).getByRole("button", { name: "Gördüm" }).getAttribute("title"),
+    ).toBeNull();
     expect(section.textContent).not.toMatch(/\$/);
+    expect(KIND_WORD("allowance")).toBe("İş hakkı");
+  });
+
+  it("the 100% notice stands the same way", async () => {
+    const full = {
+      ...notice,
+      id: guid(1002),
+      allowance: { level: 100 as const, month: "2026-12-01" },
+    };
+    open("/today", {
+      ...signedIn,
+      "GET /api/queue?state=open&limit=50": [
+        200,
+        queueReply.parse({ items: [full], next: null, next_id: null }),
+      ],
+    });
+    const section = await waitFor(() => {
+      const el = document.querySelector('[data-reason="allowance"]');
+      if (!el) throw new Error("not yet");
+      return el as HTMLElement;
+    });
+    expect(within(section).getByRole("button", { name: "Gördüm" })).toBeTruthy();
   });
 });

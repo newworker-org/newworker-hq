@@ -12,6 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { api, type FailureCode, failureCode } from "../api/client.js";
 import { brainQuery, meQuery, sectionsQuery, useAsked } from "../api/queries.js";
+import { dayOf } from "../ask/format.js";
 import { frameKind, PHASE_WORD } from "../frame/kind.js";
 import { H1, useTitle } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
@@ -80,22 +81,15 @@ export function refusal(code: FailureCode): string {
 
 /**
  * "Değişti · 11.12.2026 · Örnek Kurucu" (contract list 7, line 15): when and by whom, as the read says. A section
- * changed before Geçmiş began has no date: "Değişti" alone. Unchanged: nothing.
+ * changed before Geçmiş began has no date: "Değişti" alone. Unchanged, or put back to its default: nothing.
  */
 export function changedWord(s: BrainSectionLine): string {
   const own = s.own.name || s.own.color || s.own.definition;
-  if (!own && !s.changed) return "";
+  if (!own) return "";
   if (!s.changed) return "Değişti";
-  const day = dayText(localDay(s.changed.at));
+  const day = dayText(dayOf(s.changed.at));
   return s.changed.by ? `Değişti · ${day} · ${s.changed.by.name}` : `Değişti · ${day}`;
 }
-
-/** A moment's day in the browser's own time, "2026-12-11". */
-const localDay = (moment: string) => {
-  const at = new Date(moment);
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
-};
 
 function Square({ colour }: { colour: SectionColor }) {
   return <i aria-hidden="true" className={`block size-square flex-none ${SQUARE[colour]}`} />;

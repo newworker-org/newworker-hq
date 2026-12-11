@@ -38,6 +38,9 @@ export const FILTER_WORD: Record<KindFilter, string> = {
 };
 
 /** The word on the mark of a line. */
+/** The one press on an allowance notice (80% or 100% of the month): it only says the notice was seen. */
+export const ALLOWANCE_WORD: Record<string, string> = { dismiss: "Gördüm" };
+
 export const KIND_WORD = (kind: QueueItemKind): string =>
   kind === "clash"
     ? FILTER_WORD.clash

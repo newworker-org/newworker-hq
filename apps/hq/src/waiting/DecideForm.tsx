@@ -240,7 +240,7 @@ function FixedForm({
     return word;
   };
   const fullLabel = (decision: string): string => {
-    const word = DECISION_WORD[decision] ?? decision;
+    const word = words?.[decision] ?? DECISION_WORD[decision] ?? decision;
     if (files && decision === "keep_old") return `${word}: ${files.old}`;
     if (files && decision === "take_new") return `${word}: ${files.new}`;
     return word;

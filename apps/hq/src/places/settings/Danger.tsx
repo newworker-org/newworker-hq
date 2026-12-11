@@ -76,6 +76,7 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
   const [busy, setBusy] = useState<Move | null>(null);
   const [error, setError] = useState<string | undefined>();
   const [asking, setAsking] = useState(false);
+  const deleteText = deleteLine(brain);
   const moves = movesFor(brain, role);
   // After a move its button is gone (Duraklat turns into Sürdür): the focus goes to the first move of the new state.
   const movesBox = useRef<HTMLDivElement>(null);
@@ -126,9 +127,9 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
           <p aria-live="polite" className="text-grey-6">
             {LIFE_WORD[brain.life]}
           </p>
-          {deleteLine(brain) && (
+          {deleteText && (
             <p data-delete-line="" className="num text-grey-5">
-              {deleteLine(brain)}
+              {deleteText}
             </p>
           )}
         </div>
