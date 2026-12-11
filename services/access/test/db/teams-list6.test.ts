@@ -105,10 +105,12 @@ beforeAll(async () => {
     [slug],
   );
   brainId = brain[0]?.id ?? "";
-  // Three jobs of the team, oldest first; two of them wait for a person, the older one since 2003-01-02.
+  // Three jobs of the team, oldest first; two of them wait for a person, the older one since 2003-01-02. Their roots
+  // are queued, not running: an old running task would be the oldest running one of the shared database
+  // (loop-status.test.ts reads it).
   first = await job(PLAN, "done", "2003-01-01T10:00:00.001Z");
-  second = await job(PLAN, "running", "2003-01-02T10:00:00.002Z");
-  third = await job(PLAN, "running", "2003-01-03T10:00:00.003Z");
+  second = await job(PLAN, "queued", "2003-01-02T10:00:00.002Z");
+  third = await job(PLAN, "queued", "2003-01-03T10:00:00.003Z");
   await waits(second, "2003-01-02T11:00:00Z");
   await waits(third, "2003-01-03T11:00:00Z");
   await asOwner(
