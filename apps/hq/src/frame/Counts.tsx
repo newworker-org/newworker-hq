@@ -56,14 +56,14 @@ export function waitingCount(reply: {
 
 const isToday = (path: string) => path === "/today" || /^\/brains\/[^/]+\/today$/.test(path);
 
-export function useCountParts(scope: Scope, view: View): CountPart[] {
+export function useCountParts(scope: Scope, _view: View): CountPart[] {
   const path = useLocation({ select: (l) => l.pathname });
   const queue = useQuery({
     ...queueQuery(scope.type === "brain" ? { brain: scope.slug } : {}),
     enabled: !isToday(path),
   }).data;
-  // bilgi, bağ, boşluk left the bar (the lead's ruling on gap line 6, 11 Dec): the Map's head says them.
-  void view;
+  // bilgi, bağ, boşluk left the bar (the lead's ruling on gap line 6, 11 Dec): the Map's head says
+  // them, so the view no longer changes the bar. It stays in the signature for the callers.
   return countParts(
     undefined,
     queue && !isToday(path) ? waitingCount(queue) : null,

@@ -190,7 +190,7 @@ function Confirm({
                 ))}
               </ul>
               <p className="mt-3 text-grey-6">
-                Geçiş Geçmiş’e yazılır. Eksikler, Beyin’in açık işleri olarak kalır.
+                Geçiş Geçmiş’e yazılır. Eksikler, Beynin açık işleri olarak kalır.
               </p>
             </section>
           )}
@@ -336,7 +336,7 @@ function Panel({
                   </button>
                   {missing.length > 0 && (
                     <p className="text-num text-grey-5">
-                      {missing.length} istek açık; geçerseniz Beyin’in açık işleri olarak kalır.
+                      {missing.length} istek açık; geçerseniz Beynin açık işleri olarak kalır.
                     </p>
                   )}
                 </section>

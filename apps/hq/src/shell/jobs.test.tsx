@@ -148,6 +148,17 @@ describe("the strip", () => {
     expect(within(ekle).getByRole("button", { name: /İleri/ }).hasAttribute("disabled")).toBe(true);
   });
 
+  it("at the HQ level İş ver offers only company Brains, the ones whose page can take it", async () => {
+    const { user } = open("/live");
+    await headingIs("Geçmiş");
+    await user.click(await rail().findByRole("button", { name: "İş ver" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByText("Hangi Beyinde iş verilsin?")).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: "Örnek Enerji" })).toBeTruthy();
+    expect(within(menu).queryByRole("menuitem", { name: "Örnek Şirket" })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: "Örnek Sektör" })).toBeNull();
+  });
+
   it("inside a Brain, Ekle on the strip opens the page's own Ekle panel", async () => {
     const { user } = open(OWN);
     await headingIs("Örnek Şirket");

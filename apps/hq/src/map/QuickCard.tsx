@@ -17,7 +17,7 @@ import { TRUST_WORD } from "../ui/wordlist.js";
 import { NeedsMark } from "../waiting/Item.js";
 import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
 import type { Placed } from "./place.js";
-import type { MapReply } from "./types.js";
+import type { MapReply, MapView } from "./types.js";
 
 type ThingSheet = Awaited<ReturnType<typeof api.thing>>;
 
@@ -94,6 +94,10 @@ type Props = {
   onClose(): void;
   onSheet(): void;
   onArea(area: number): void;
+  /** Biz or Onlar: the company card opened from the middle shows what this view may show. */
+  view: MapView;
+  /** Every topic, listed or only counted as an area's rest: the Map head's own number. */
+  topics: number;
 };
 
 export function QuickCard({
@@ -106,6 +110,8 @@ export function QuickCard({
   onClose,
   onSheet,
   onArea,
+  view,
+  topics,
 }: Props) {
   const panel = usePanel();
   const [company, setCompany] = useState(false);
@@ -169,7 +175,7 @@ export function QuickCard({
     body = (
       <p className="text-name text-grey-6">
         <b className="num font-medium text-paper">{fmt(placed.areas.length)}</b> grup,{" "}
-        <b className="num font-medium text-paper">{fmt(map.things.length)}</b> konu.
+        <b className="num font-medium text-paper">{fmt(topics)}</b> konu.
       </p>
     );
     // The mark in the middle is the company itself: its card is one press away, as in the band.
@@ -252,7 +258,7 @@ export function QuickCard({
         <CompanyWindow
           slug={slug}
           name={map.brain.name}
-          view="our"
+          view={view}
           open
           onOpenChange={setCompany}
         />

@@ -689,6 +689,8 @@ export function BrainMapView({ map: whole, view, end }: Props) {
                 onSelect={(d) => select(d, true)}
                 onClose={() => select(-1)}
                 onSheet={() => setSheet(true)}
+                view={view}
+                topics={topics}
                 onArea={(i) => {
                   setShut(false);
                   setOpen(i);
