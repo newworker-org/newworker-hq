@@ -26,6 +26,7 @@ import type {
 import type { z } from "zod";
 import { CAPITALS, LATIN_FROM, LATIN_TO, SMALLS } from "../work/fold.js";
 import { queueAnswer } from "./answer.js";
+import { OUR_ORIGINS } from "./face.js";
 import { inBrain, type Tx } from "./tx.js";
 
 type AnswerReply = z.infer<typeof answerReply>;
@@ -159,25 +160,31 @@ function conversationLine(row: ConversationRow, viewer: Viewer): ConversationLin
   };
 }
 
-/** The Brain's conversations, newest first, older than "before". Only conversations that hold a turn. */
+/**
+ * The Brain's conversations, newest first, older than "before". Only conversations that hold a turn. `mineOnly`
+ * (C2.4, a customer): only the viewer's own; no line, and no count, of anyone else's.
+ */
 export async function conversations(
   tx: Tx,
   brainId: string,
   viewer: Viewer,
   page: { before: Date | null; limit: number },
+  mineOnly = false,
 ): Promise<{ conversations: ConversationLine[]; next: string | null; total: number }> {
+  const only = mineOnly ? viewer.id : null;
   const rows = await tx.query<ConversationRow>(
     `select ${CONVERSATION_COLUMNS} from conversation c ${CONVERSATION_TURNS}
       where c.brain_id = $1 and s.turns > 0 and ($2::timestamptz is null or c.created_at < $2)
+        and ($4::uuid is null or c.started_by = $4)
       order by c.created_at desc, c.id desc limit $3`,
-    [brainId, page.before, page.limit],
+    [brainId, page.before, page.limit, only],
   );
   const total = await tx.query<{ n: number }>(
     `select count(*)::int as n from conversation c
-      where c.brain_id = $1
+      where c.brain_id = $1 and ($2::uuid is null or c.started_by = $2)
         and exists (select from answer a where a.brain_id = c.brain_id and a.conversation_id = c.id
                       and a.conversation_id is not null)`,
-    [brainId],
+    [brainId, only],
   );
   const last = rows.at(-1);
   return {
@@ -573,6 +580,65 @@ export async function askedAsOf(
   return { level: 4, sections: rows.map((r) => r.code) };
 }
 
+/**
+ * C2.4: the areas a customer's person may ask about in this Brain: every area that is not ours only (`us_only`: H, F),
+ * and none at all unless they hold an open membership of this very Brain. Null: the person is one of us. A person
+ * row this work cannot read (a customer's session reads only its own) counts as a customer with no area: the side
+ * that shows less.
+ */
+export async function customerAreas(
+  tx: Tx,
+  brainId: string,
+  personId: string,
+): Promise<string[] | null> {
+  const people = await tx.query<{ role: string }>("select role from person where id = $1", [
+    personId,
+  ]);
+  const role = people[0]?.role;
+  if (role !== undefined && role !== "customer") return null;
+  const areas = await tx.query<{ code: string }>(
+    `select s.code from section s join brain b on b.kind = s.brain_kind
+      where b.id = $1 and not s.us_only
+        and exists (select from member m where m.brain_id = b.id and m.person_id = $2 and m.removed_at is null)
+      order by s.pos, s.code`,
+    [brainId, personId],
+  );
+  return areas.map((a) => a.code);
+}
+
+/**
+ * C2.4: what a question is answered from, by who asks it. One of us: askedAsOf. A customer: every level, only their
+ * areas (customerAreas), as the face shows them their Brain (auth/face.ts).
+ */
+export async function askerViewOf(
+  tx: Tx,
+  brainId: string,
+  personId: string,
+): Promise<{ level: number; sections: string[] }> {
+  const theirs = await customerAreas(tx, brainId, personId);
+  return theirs === null ? askedAsOf(tx, brainId) : { level: 4, sections: theirs };
+}
+
+/**
+ * C2.4: whether the question of this task was asked by a customer, and then the areas they may see. Null: one of us
+ * asked, or no one did (the exam, the measure). The Answerer's tools read it from the answer row, never from the
+ * task's input, and fence every read with it (work/run.ts).
+ */
+export async function customerAskerOf(
+  tx: Tx,
+  brainId: string,
+  taskId: string,
+): Promise<{ sections: string[] } | null> {
+  const rows = await tx.query<{ asked_by: string | null }>(
+    "select asked_by::text from answer where brain_id = $1 and task_id = $2 limit 1",
+    [brainId, taskId],
+  );
+  const by = rows[0]?.asked_by ?? null;
+  if (by === null) return null;
+  const sections = await customerAreas(tx, brainId, by);
+  return sections === null ? null : { sections };
+}
+
 export type QueueTurnResult =
   | { kind: "queued"; task_id: string; answer_id: string; conversation_id: string; turn: number }
   | { kind: "not_found" }
@@ -616,7 +682,8 @@ export async function queueTurn(
     );
     turn = (last[0]?.turn ?? 0) + 1;
   }
-  const askedAs = await askedAsOf(tx, brainId);
+  // C2.4: a customer's question is answered only from what they see (no H, no F); ours from the whole Brain.
+  const askedAs = await askerViewOf(tx, brainId, input.personId);
   const queued = await queueAnswer(
     tx,
     brainId,
@@ -933,59 +1000,87 @@ export type StarterPick = {
  * What the starters are made from, by code, no model (api.md, GET starters): the thing turns used most, the newest
  * source, a fact in a live clash, the newest hole, and the thing with the most checked facts. "empty": the Brain
  * has no source yet. Live facts only; every pick is one the "us" view may see (level 4, every area).
+ *
+ * C2.4: for a customer ("theirs": the areas they see) every pick is theirs: a thing, a fact or a hole of their areas
+ * only, and a source of their own files only (not one we made, OUR_ORIGINS, and none that feeds a fact of an area they
+ * do not see). The order puts their own files first: the newest file, then the topics with the most checked facts.
  */
 export async function starterPicks(
   tx: Tx,
   brainId: string,
+  theirs: { sections: string[] } | null = null,
 ): Promise<{ picks: StarterPick[]; empty: boolean }> {
   const any = await tx.query("select 1 from record where brain_id = $1 limit 1", [brainId]);
   if (any.length === 0) return { picks: [], empty: true };
   const picks: StarterPick[] = [];
+  // $2: their areas, or null for ours. $3: the origins of the sources we made (none for ours).
+  const areas = theirs === null ? null : theirs.sections;
+  const made = theirs === null ? [] : [...OUR_ORIGINS];
   const one = async (from: StarterFrom, kind: StarterPick["ref"]["kind"], sql: string) => {
-    const rows = await tx.query<{ id: string; name: string }>(sql, [brainId]);
+    // Each statement names $1 and $2; only the source's names $3.
+    const values = sql.includes("$3") ? [brainId, areas, made] : [brainId, areas];
+    const rows = await tx.query<{ id: string; name: string }>(sql, values);
     const r = rows[0];
     if (r && r.name.trim().length > 0) picks.push({ from, ref: { kind, id: r.id }, name: r.name });
   };
-  await one(
-    "most_used",
-    "thing",
-    `select t.id::text, t.name from answer_fact f
-       join answer a on a.brain_id = f.brain_id and a.id = f.answer_id and a.conversation_id is not null
-       join claim c on c.brain_id = f.brain_id and c.id = f.claim_id
-       join thing t on t.brain_id = c.brain_id and t.id = c.about_id
-      where f.brain_id = $1 and f.use = 'used' and c.state = 'live' and t.merged_into is null
-      group by t.id, t.name order by count(*) desc, t.name limit 1`,
-  );
-  await one(
-    "newest_source",
-    "record",
-    `select id::text, title as name from record
-      where brain_id = $1 and state in ('parsed', 'sorted', 'read') and origin <> 'lookup' and removed_at is null
-        and not exists (select 1 from change_set s where s.brain_id = record.brain_id and s.instruction_record_id = record.id)
-      order by fetched_at desc, id limit 1`,
-  );
-  await one(
-    "clash",
-    "claim",
-    `select a.id::text, a.short as name from claim_tie t
-       join claim a on a.brain_id = t.brain_id and a.id = t.from_id
-       join claim b on b.brain_id = t.brain_id and b.id = t.to_id
-      where t.brain_id = $1 and t.tie = 'clashes' and a.state = 'live' and b.state = 'live'
-      order by a.created_at desc, a.id limit 1`,
-  );
-  await one(
-    "newest_gap",
-    "claim",
-    `select id::text, short as name from claim
-      where brain_id = $1 and kind = 'gap' and state = 'live' order by created_at desc, id limit 1`,
-  );
-  await one(
-    "most_checked",
-    "thing",
-    `select t.id::text, t.name from claim c join thing t on t.brain_id = c.brain_id and t.id = c.about_id
-      where c.brain_id = $1 and c.state = 'live' and c.trust in ('checked', 'confirmed')
-        and t.merged_into is null
-      group by t.id, t.name order by count(*) desc, t.name limit 1`,
-  );
+  const inAreas = (column: string) => `($2::text[] is null or ${column} = any($2::text[]))`;
+  const mostUsed = () =>
+    one(
+      "most_used",
+      "thing",
+      `select t.id::text, t.name from answer_fact f
+         join answer a on a.brain_id = f.brain_id and a.id = f.answer_id and a.conversation_id is not null
+         join claim c on c.brain_id = f.brain_id and c.id = f.claim_id
+         join thing t on t.brain_id = c.brain_id and t.id = c.about_id
+        where f.brain_id = $1 and f.use = 'used' and c.state = 'live' and t.merged_into is null
+          and ${inAreas("c.section_code")} and ${inAreas("t.section_code")}
+        group by t.id, t.name order by count(*) desc, t.name limit 1`,
+    );
+  const newestSource = () =>
+    one(
+      "newest_source",
+      "record",
+      `select id::text, title as name from record
+        where brain_id = $1 and state in ('parsed', 'sorted', 'read') and origin <> 'lookup' and removed_at is null
+          and origin <> all($3::text[])
+          and ($2::text[] is null or not exists (
+                select from claim c where c.brain_id = record.brain_id and c.record_id = record.id
+                   and not (c.section_code = any($2::text[]))))
+          and not exists (select 1 from change_set s where s.brain_id = record.brain_id and s.instruction_record_id = record.id)
+        order by fetched_at desc, id limit 1`,
+    );
+  const clash = () =>
+    one(
+      "clash",
+      "claim",
+      `select a.id::text, a.short as name from claim_tie t
+         join claim a on a.brain_id = t.brain_id and a.id = t.from_id
+         join claim b on b.brain_id = t.brain_id and b.id = t.to_id
+        where t.brain_id = $1 and t.tie = 'clashes' and a.state = 'live' and b.state = 'live'
+          and ${inAreas("a.section_code")} and ${inAreas("b.section_code")}
+        order by a.created_at desc, a.id limit 1`,
+    );
+  const newestGap = () =>
+    one(
+      "newest_gap",
+      "claim",
+      `select id::text, short as name from claim
+        where brain_id = $1 and kind = 'gap' and state = 'live' and ${inAreas("section_code")}
+        order by created_at desc, id limit 1`,
+    );
+  const mostChecked = () =>
+    one(
+      "most_checked",
+      "thing",
+      `select t.id::text, t.name from claim c join thing t on t.brain_id = c.brain_id and t.id = c.about_id
+        where c.brain_id = $1 and c.state = 'live' and c.trust in ('checked', 'confirmed')
+          and t.merged_into is null and ${inAreas("c.section_code")} and ${inAreas("t.section_code")}
+        group by t.id, t.name order by count(*) desc, t.name limit 1`,
+    );
+  const order =
+    theirs === null
+      ? [mostUsed, newestSource, clash, newestGap, mostChecked]
+      : [newestSource, mostChecked, mostUsed, newestGap, clash];
+  for (const pick of order) await pick();
   return { picks, empty: false };
 }
