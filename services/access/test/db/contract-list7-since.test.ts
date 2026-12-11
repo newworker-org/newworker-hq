@@ -1,0 +1,144 @@
+// Contract list 7, line 1 (Dünden beri, GET /api/live/since-yesterday), signed in to the database as hq_access. The
+// test clock stands on 27 Nov 2026 09:00 UTC, 12:00 in Istanbul, so "since yesterday" starts 26 Nov 00:00 Istanbul,
+// which is 25 Nov 21:00 UTC. Lines are written as the owner, the way the database's own writers write them. Örnek data.
+
+import { sinceYesterdayReply } from "@hq/contracts";
+import { Hono, type MiddlewareHandler } from "hono";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { SignedIn } from "../../src/auth/sign-in.js";
+import { createData } from "../../src/data/index.js";
+import { memberPool } from "../../src/data/tx.js";
+import { nodePool } from "../../src/platform/node.js";
+import { apiRoutes } from "../../src/routes/api.js";
+import { devSettings, ORIGIN } from "../support/platform.js";
+import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
+
+const owner = <R extends Record<string, unknown> = Record<string, unknown>>(
+  sql: string,
+  values: unknown[] = [],
+) => asOwner<R>(sql, values, true);
+
+const founder = `${unique("founder")}@example.com`;
+let h: ReturnType<typeof harness>;
+let founderId: string;
+
+async function brain() {
+  const slug = unique("ornek-dun");
+  const rows = await owner<{ id: string }>(
+    `insert into brain (kind, slug, name, state) values ('company', $1, $2, 'prospect') returning id::text`,
+    [slug, `Örnek Dün ${slug}`],
+  );
+  return { id: rows[0]?.id ?? "", slug, name: `Örnek Dün ${slug}` };
+}
+
+async function line(
+  brainId: string,
+  at: string,
+  kind: string,
+  act: string,
+  who: { person?: string; worker?: string } = {},
+) {
+  await owner(
+    `insert into history_line (brain_id, at, kind, act, person_id, worker, target, source, cost_usd)
+     values ($1, $2, $3, $4, $5, $6, 'Örnek hedef', 'brain', 0.25)`,
+    [brainId, at, kind, act, who.person ?? null, who.worker ?? null],
+  );
+}
+
+beforeAll(async () => {
+  h = harness(devSettings(founder));
+  founderId = (await addPerson(h.data, { email: founder, name: "Örnek Kurucu", role: "founder" }))
+    .id;
+});
+afterAll(() => h.end());
+
+describe("line 1: Dünden beri", () => {
+  it("counts each Brain's lines by kind since yesterday 00:00 Istanbul, with its three newest", async () => {
+    const a = await brain();
+    const b = await brain();
+    const quiet = await brain();
+    await line(a.id, "2026-11-25T20:59:59Z", "step", "eski"); // before the start: not counted
+    await line(a.id, "2026-11-25T21:00:00Z", "step", "ilk", { worker: "reader" });
+    await line(a.id, "2026-11-26T10:00:00Z", "decision", "onayladı", { person: founderId });
+    await line(a.id, "2026-11-27T07:00:00Z", "step", "okudu", { worker: "reader" });
+    await line(a.id, "2026-11-27T08:00:00Z", "setting", "değiştirdi", { person: founderId });
+    await line(b.id, "2026-11-27T08:30:00Z", "fact", "onayladı", { person: founderId });
+    await line(quiet.id, "2026-11-20T08:00:00Z", "step", "eski");
+
+    const r = await h.call("/api/live/since-yesterday");
+    expect(r.status).toBe(200);
+    const reply = sinceYesterdayReply.parse(r.json);
+    expect(reply.from).toBe("2026-11-25T21:00:00.000Z");
+    const mine = reply.brains.filter((x) => [a.id, b.id, quiet.id].includes(x.brain?.id ?? ""));
+    // Newest activity first; the quiet Brain is left out.
+    expect(mine.map((x) => x.brain?.id)).toEqual([b.id, a.id]);
+    const ofA = mine[1];
+    expect(ofA?.brain).toEqual({ id: a.id, slug: a.slug, name: a.name });
+    expect(ofA?.lines).toBe(4);
+    expect(ofA?.kinds).toEqual({ step: 2, decision: 1, setting: 1 });
+    expect(ofA?.newest).toEqual([
+      {
+        at: "2026-11-27T08:00:00.000000Z",
+        kind: "setting",
+        act: "değiştirdi",
+        person: { id: founderId, name: "Örnek Kurucu" },
+        worker: null,
+        target: "Örnek hedef",
+        result: "ok",
+      },
+      expect.objectContaining({ act: "okudu", worker: "reader", person: null }),
+      expect.objectContaining({ act: "onayladı", kind: "decision" }),
+    ]);
+    // No money in it: the lines' cost is never read.
+    expect(JSON.stringify(r.json)).not.toContain("cost");
+    expect(JSON.stringify(r.json)).not.toContain("0.25");
+  });
+
+  it("is not on a customer's face: a customer of a Brain gets 403 and nothing of any Brain", async () => {
+    const a = await brain();
+    await line(a.id, "2026-11-27T08:00:00Z", "step", "okudu", { worker: "reader" });
+    const pool = nodePool(ACCESS_URL, () => {});
+    const ours = createData(pool);
+    const app2 = harness(devSettings(founder));
+    try {
+      const { person } = await ours.addPerson({
+        email: `${unique("ornek-musteri")}@example.com`,
+        name: "Örnek Müşteri",
+        role: "customer",
+      });
+      const now = new Date();
+      await ours.addMember({
+        brainId: a.id,
+        personId: person.id,
+        role: "owner",
+        addedBy: founderId,
+        now,
+      });
+      const session = await ours.startSession({
+        personId: person.id,
+        tokenSha256: unique("token"),
+        now,
+        expiresAt: new Date(now.getTime() + 60 * 60 * 1000),
+        ip: null,
+        agent: null,
+      });
+      const door: MiddlewareHandler<SignedIn> = async (c, next) => {
+        c.set("person", person);
+        c.set("session", session);
+        return next();
+      };
+      const app = new Hono();
+      app.route("/api", apiRoutes(app2.platform, createData(memberPool(pool, session)), door));
+      const reply = await app.request(`${ORIGIN}/api/live/since-yesterday`, {
+        headers: { accept: "application/json", "sec-fetch-site": "same-origin" },
+      });
+      expect(reply.status).toBe(403);
+      const text = await reply.text();
+      expect(text).not.toContain(a.slug);
+      expect(text).not.toContain("okudu");
+    } finally {
+      await app2.end();
+      await pool.end();
+    }
+  });
+});
