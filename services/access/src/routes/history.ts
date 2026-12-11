@@ -10,6 +10,7 @@ import {
   HISTORY_EXPORT_MAX,
   HISTORY_PAGE,
   type HistoryEntry,
+  type HistoryKind,
   historyQuery,
   historyReply,
   historyStepsReply,
@@ -17,12 +18,24 @@ import {
 } from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-import { seesMoney } from "../auth/money-role.js";
+import { moneyOf } from "../auth/face.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { HistoryFilter, HistoryPage, HistoryRow } from "../data/history.js";
 import type { Data } from "../data/index.js";
 
 const ID = z.guid();
+
+/**
+ * What a customer sees of their Brain's Geçmiş: the work on it (steps), decisions, acts on facts, fixes and their
+ * undo. Not our settings, life moves, danger acts, lifts (money) or night jobs.
+ */
+export const CUSTOMER_KINDS: readonly HistoryKind[] = [
+  "step",
+  "decision",
+  "fact",
+  "change",
+  "undo",
+];
 
 /** Every query value once: a name given twice is refused (null). */
 function queryOf(c: Context): Record<string, string> | null {
@@ -129,7 +142,15 @@ export function historyRoutes(data: Data) {
   ) => {
     const asked = filterOf(c);
     if (asked === null) return c.json({ error: "bad_request" }, 400);
-    const money = seesMoney(c.get("person").role);
+    // A customer (or Onlar) sees only the kinds about their own work, and gets no CSV (auth/face.ts).
+    if (c.get("viewer").side === "customer") {
+      if (asked.csv) return c.json({ error: "not_allowed" }, 403);
+      asked.filter = {
+        ...asked.filter,
+        kinds: (asked.filter.kinds ?? CUSTOMER_KINDS).filter((k) => CUSTOMER_KINDS.includes(k)),
+      };
+    }
+    const money = moneyOf(c);
     if (asked.csv) {
       const all = await read(asked.filter, 1, HISTORY_EXPORT_MAX);
       if (all === null) return c.json({ error: "not_found" }, 404);
@@ -173,7 +194,7 @@ export function historyRoutes(data: Data) {
       return c.json({ error: "not_found" }, 404);
     const rows = await data.history.jobSteps(slug, job);
     if (rows === null || rows.length === 0) return c.json({ error: "not_found" }, 404);
-    const money = seesMoney(c.get("person").role);
+    const money = moneyOf(c);
     return c.json(historyStepsReply.parse({ steps: rows.map((r) => entryOf(r, money)) }));
   };
   api.get("/history/jobs/:job", (c) => steps(c, null));

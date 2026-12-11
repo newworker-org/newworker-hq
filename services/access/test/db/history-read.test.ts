@@ -4,6 +4,7 @@
 
 import { HISTORY_PAGE, historyReply, historyStepsReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { VIEW_HEADER } from "../../src/auth/face.js";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, unique } from "./support.js";
 
@@ -128,6 +129,35 @@ describe("a Brain's Geçmiş", () => {
     expect(rows[0]).toBe('"zaman","beyin","tür","ne","kim","neyi","sonuç","adım","usd"');
     expect(rows).toHaveLength(4);
     expect(text).toContain(`"'=1+1"`);
+  });
+});
+
+describe("a customer's Geçmiş (Onlar, auth/face.ts)", () => {
+  it("shows only the work on their Brain, with no money and no CSV; the HQ's list is closed", async () => {
+    const b = await newBrain();
+    const jobId = await plant(b.id, 2); // two setting lines and a job of three steps
+    await owner(
+      `insert into history_line (brain_id, kind, act, target, source, cost_usd, detail)
+       values ($1, 'lift', 'package_lift', 'Örnek neden', 'package_lift', 0, '{"amount_usd": 10}'),
+              ($1, 'switch', 'pause', null, 'brain', 0, '{}')`,
+      [b.id],
+    );
+    const as = { headers: { [VIEW_HEADER]: "member" } };
+    const got = historyReply.parse((await h.call(`/api/brains/${b.slug}/history`, as)).json);
+    expect(got.entries.map((e) => e.kind)).toEqual(["step"]);
+    expect(got.total).toBe(1);
+    expect(got.entries[0]?.cost_usd).toBeNull();
+    expect(got.entries[0]?.detail.model).toBeUndefined();
+    const asked = historyReply.parse(
+      (await h.call(`/api/brains/${b.slug}/history?kinds=lift,setting`, as)).json,
+    );
+    expect(asked.total).toBe(0);
+    const steps = historyStepsReply.parse(
+      (await h.call(`/api/brains/${b.slug}/history/jobs/${jobId}`, as)).json,
+    );
+    expect(steps.steps.map((s) => s.cost_usd)).toEqual([null, null, null]);
+    expect((await h.call(`/api/brains/${b.slug}/history?format=csv`, as)).status).toBe(403);
+    expect((await h.call("/api/history", as)).status).toBe(403);
   });
 });
 

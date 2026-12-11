@@ -509,7 +509,9 @@ One list of every act: a step of a job, a decision, an act on a fact, a change a
 | The same with `format=csv` | `200`, a CSV file `gecmis.csv` of the filtered view, at most `HISTORY_EXPORT_MAX` (10,000) entries. A field that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a `'` in front, so a sheet does not run it | as above |
 | `GET /api/history/jobs/:job` and `GET /api/brains/:slug/history/jobs/:job` | `200 { steps }`: the job's steps, oldest first | `404` (no such job in that place, or a job with no steps there) |
 
-**Money (C10).** `cost_usd`, and a step's `model` and a lift's `amount_usd` in `detail`, go only to a role that sees money (`founder`, `engineer`). Any other role gets `null` and no such keys, and the CSV has no money column.
+**A customer (C1.2's face).** In their own Brain a customer, and Onlar, read `GET /api/brains/:slug/history` and its `jobs/:job`, and only the kinds `step`, `decision`, `fact`, `change` and `undo` (`CUSTOMER_KINDS` in `routes/history.ts`; a `kinds` asked for outside them gives none). A line about a fact of an area only we see drops out. No money, no CSV (`403 not_allowed`), and not the HQ's `GET /api/history` (`403`).
+
+**Money (C10).** `cost_usd`, and a step's `model` and a lift's `amount_usd` in `detail`, go only to a role that sees money (`founder`, `engineer`), and never through Onlar. Any other role gets `null` and no such keys, and the CSV has no money column.
 
 ## A customer's face (contract line 38; task C1.2)
 

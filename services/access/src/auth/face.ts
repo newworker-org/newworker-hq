@@ -231,6 +231,10 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
   { path: /^\/brains\/([^/]+)\/rules$/, scrub: plain },
   // C1.3: our looks into their Brain, for their owner (Sahip) only.
   { path: /^\/brains\/([^/]+)\/looks$/, scrub: plain, only: "owner" },
+  // Geçmiş (G.2): only the kinds a customer may see (routes/history.ts, CUSTOMER_KINDS), no CSV; a line about a
+  // fact of an area only we see drops out (its detail names the fact).
+  { path: /^\/brains\/([^/]+)\/history$/, scrub: plain },
+  { path: /^\/brains\/([^/]+)\/history\/jobs\/([^/]+)$/, scrub: plain },
 ];
 
 const isMemberRole = (v: string): v is MemberRole =>
