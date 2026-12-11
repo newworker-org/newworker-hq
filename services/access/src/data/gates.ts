@@ -9,7 +9,7 @@
 //
 // Words a person types are kept only in sealed tables (job_note, team_case), never on the item: queue_item is not
 // sealed (api.md, "A note on one item is accepted and not kept").
-//   reject     the draft and the reason become one case of the team in the Brain (team_case, 0061), which the team's
+//   reject     the draft and the reason become one case of the team in the Brain (team_case, 0062), which the team's
 //              test run reads.
 //
 // The decision itself is its Geçmiş line (0057's queue trigger); nothing here writes a second one.

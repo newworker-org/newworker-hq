@@ -1,5 +1,5 @@
 set local hq.all_brains = 'on';
--- 0061 (plan 2, task A3.2; contract list 1 item 24, a team's records owned by a Brain): a team's cases.
+-- 0062 (plan 2, task A3.2; contract list 1 item 24, a team's records owned by a Brain): a team's cases.
 --
 -- A person answers a team's gate (the team runner, src/work/team-step.ts) with Reddet and one of the five reasons of a
 -- "no" (REJECT_REASONS). The step's draft and the reason become one case of that team in that Brain: what the team

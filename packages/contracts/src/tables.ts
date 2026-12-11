@@ -776,13 +776,13 @@ export const goldCase = z.object({
 });
 
 /**
- * 0061 (A3.2). A team's case: a draft a person rejected at the team's gate, with the reason. Written once by the access
+ * 0062 (A3.2). A team's case: a draft a person rejected at the team's gate, with the reason. Written once by the access
  * service; the team's test run reads the open ones. Sealed.
  */
 export const teamCase = z.object({
   id: uuid,
   brain_id: uuid,
-  // The keys' shapes are the checks of 0061, in checks.ts.
+  // The keys' shapes are the checks of 0062, in checks.ts.
   team: text.max(24),
   step: text.max(32),
   worker: text,

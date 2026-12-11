@@ -142,7 +142,7 @@ export const CHANGE_SET_STATES = [
 export const CHANGE_LINE_ACTIONS = ["retire", "replace"] as const;
 export const CHANGE_LINE_STATES = ["waiting", "applied", "undone"] as const;
 export const GOLD_CASE_STATES = ["active", "retired"] as const;
-/** 0061 (A3.2). A team's case: open for its test run, or put aside. */
+/** 0062 (A3.2). A team's case: open for its test run, or put aside. */
 export const TEAM_CASE_STATES = ["active", "retired"] as const;
 /** 0032. What a result row measured (page 2: measuring). How often it runs is the set's name, not a kind. */
 export const MEASURE_KINDS = [
@@ -560,7 +560,7 @@ export const DECISIONS_OF = {
 /**
  * A3.2. The four answers of a team's gate: Onayla (it passes as it is), Düzelt (the person's edited draft passes), Geri
  * gönder (back to a step the runner names, with a note that reaches it), Reddet (a reason of REJECT_REASONS; the draft
- * becomes a case of the team, 0061).
+ * becomes a case of the team, 0062).
  */
 export const GATE_DECISIONS = ["approve", "fix", "send_back", "reject"] as const;
 export type GateDecision = (typeof GATE_DECISIONS)[number];

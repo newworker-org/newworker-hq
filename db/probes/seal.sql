@@ -4692,8 +4692,8 @@ select pg_temp.same('p673 the owner without hq.all_brains sees none of them',
   pg_temp.peek(current_user, '', 'select count(*)::text from brain_rule'), '0');
 rollback to savepoint probe_brain_rule;
 
--- ---------- 6z. a team's cases, since 0061 (A3.2; contract list 1 item 24) ----------
--- Probe ids are provisional until 0061's turn: they follow main's PROBES then.
+-- ---------- 6z. a team's cases, since 0062 (A3.2; contract list 1 item 24) ----------
+-- Probe ids are provisional until 0062's turn: they follow main's PROBES then.
 savepoint probe_team_case;
 select set_config('hq.all_brains', 'on', true) as _;
 insert into task (id, brain_id, worker, kind, trigger) values

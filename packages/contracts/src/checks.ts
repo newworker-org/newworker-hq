@@ -377,7 +377,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((jsonb_typeof(value) = 'number'::text) OR ((jsonb_typeof(value) = 'string'::text) AND ((char_length((value #>> '{}'::text[])) >= 1) AND (char_length((value #>> '{}'::text[])) <= 40)))))",
     "CHECK (((key ~ '^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$'::text) AND (char_length(key) <= 80)))",
   ],
-  // 0061. mirrored by teamCase in tables.ts: a draft of 1 to 8,000, a note of 1 to 2,000 or none, keys as the team file's
+  // 0062. mirrored by teamCase in tables.ts: a draft of 1 to 8,000, a note of 1 to 2,000 or none, keys as the team file's
   team_case: [
     "CHECK (((char_length(draft) >= 1) AND (char_length(draft) <= 8000)))",
     "CHECK (((note IS NULL) OR ((char_length(note) >= 1) AND (char_length(note) <= 2000))))",
