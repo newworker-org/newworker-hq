@@ -5,11 +5,12 @@
 // works out which alarms hold now, and keeps the `alarm` log in step: a new alarm opens a row, one still there is seen
 // again, one gone is closed. Everything is worked out by the database's clock, in one transaction.
 //
-// It reads task, worker_card, worker_switch, worker_beat, brain.hold_level3, house_beat and alarm: none holds a Brain's
+// It reads task, worker_card, worker_switch, brain.team_pauses (A1.3), worker_beat, brain.hold_level3, house_beat and alarm: none holds a Brain's
 // knowledge, so no Brain is named. What it gives back is codes only: no Brain, no name, no text (what leaves the house carries no content).
 // SQL takes parameters only.
 
 import { RECORD_SERVICE_WORKERS } from "@hq/contracts";
+import { teamFree } from "./team-pause.js";
 import type { Tx } from "./tx.js";
 
 /** A part that wrote no beat for this long, while it should be awake, is silent (page 7: 15 minutes). */
@@ -101,6 +102,7 @@ export async function houseFacts(tx: Tx): Promise<HouseFacts> {
           and (t.worker = any ($2::text[]) or t.worker = any ($3::text[]))
           and not coalesce(b.hold_level3, false)
           and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
+          and ${teamFree("t")}
      ),
      beats as (
        select worker = any ($2::text[]) as loop_beat, max(at) as at from worker_beat
@@ -185,6 +187,9 @@ export async function dueWork(tx: Tx): Promise<DueWork> {
                    and exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current'
                                   and w.card ->> 'job' is not null and w.card ->> 'job' <> 'meaning')))
           and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
+          -- A1.3: a paused team's steps keep nothing up, except one running on a live lease, so it can end
+          -- cleanly. A dead runner's step waits like the rest until the team runs again.
+          and ((t.state = 'running' and t.lease_until > now()) or ${teamFree("t")})
           and not exists (select 1 from brain b where b.id = t.brain_id and b.life <> 'active')
      )
      select exists (select 1 from due where loop_task) as loop,

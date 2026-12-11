@@ -34,6 +34,8 @@ export const OWN_DATABASE = [
   "test/db/file-actions.test.ts",
   "test/db/loop-upkeep.test.ts",
   "test/db/loop-wait.test.ts",
+  // A1.3: Duraklat per team per Brain; the house check and the loop's paused notes read every pause.
+  "test/db/team-pause.test.ts",
   // A1.1: the life of a job, with its own route, price and the month's cap.
   "test/db/job-life.test.ts",
   "test/db/match.test.ts",

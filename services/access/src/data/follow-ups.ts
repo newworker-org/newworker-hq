@@ -39,6 +39,7 @@
 
 import { writeAudit } from "./audit.js";
 import { LockWaitEnded, lockTimedOut, MONTH_LOCK, type MonthWindow, monthSpend } from "./money.js";
+import { teamFree } from "./team-pause.js";
 import type { Tx } from "./tx.js";
 
 /** The audit line of a follow-up task given its card's budget. */
@@ -99,6 +100,7 @@ export async function fundFollowUps(
         and (w.card -> 'starts_on') ? 'record.parsed'
         and (not (w.card ? 'job') or jsonb_typeof(w.card -> 'budget' -> 'usd') in ('number', 'string'))
         and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
+        and ${teamFree("t")}
       order by t.created_at, t.id
       limit $1
       for update of t skip locked`,

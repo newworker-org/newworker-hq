@@ -1,5 +1,5 @@
 // Geçmiş (migration 0057; plan 4, task G.1): every act writes exactly one line, from the service's side, against a
-// real database, as hq_access. The database's own writers are proved by the seal probes p639 to p645; here the acts go
+// real database, as hq_access. The database's own writers are proved by the seal probes p643 to p649; here the acts go
 // through the real calls. Örnek data only.
 
 import { historyLine } from "@hq/contracts";
@@ -53,6 +53,21 @@ describe("one Geçmiş line for every act", () => {
     ]);
     expect(lines.every((l) => l.person_id !== null && l.worker === null)).toBe(true);
     expect(lines[0]?.detail).toEqual({ from: "active", to: "paused" });
+  });
+
+  it("a team paused and resumed in a Brain each write one switch line naming the team", async () => {
+    const b = await newBrain();
+    const pause = await post(`/api/brains/${b.slug}/teams/arastirma/pause`, {
+      reason: "Örnek: veriler gözden geçiriliyor",
+    });
+    expect(pause.status, JSON.stringify(pause.json)).toBe(200);
+    expect((await post(`/api/brains/${b.slug}/teams/arastirma/resume`)).status).toBe(200);
+    const lines = await linesOf(b.id);
+    expect(lines.map((l) => `${l.kind}:${l.act}:${l.target}`)).toEqual([
+      "switch:team_pause:arastirma",
+      "switch:team_resume:arastirma",
+    ]);
+    expect(lines[0]?.detail).toEqual({ team: "arastirma", reason: "Örnek: veriler gözden geçiriliyor" });
   });
 
   it("a section changed and put back each write one setting line with before and after", async () => {
