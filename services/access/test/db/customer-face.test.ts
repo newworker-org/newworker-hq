@@ -651,6 +651,17 @@ describe("a customer reaches only their own Brain", () => {
   });
 });
 
+describe("a research round as it runs (R2.1)", () => {
+  it("is ours: its live read is refused to Sahip, Üye and Onlar, even in their own Brain (not in FACE)", async () => {
+    const round = crypto.randomUUID();
+    for (const asker of [sahip, uye, usAs("owner"), usAs("member")]) {
+      const reply = await asker(`/brains/${a.slug}/research/${round}/live`);
+      expect(reply.status).toBe(403);
+      expect(reply.text).toContain("not_allowed");
+    }
+  });
+});
+
 describe("every write, as Sahip, as Üye and as Onlar", () => {
   it("is refused (the lead's list: pause, resume, archive, unarchive and every route with no role check)", async () => {
     // C2.4: POST ask is the one write open to a real customer (customer-ask.test.ts); Onlar is still refused below.

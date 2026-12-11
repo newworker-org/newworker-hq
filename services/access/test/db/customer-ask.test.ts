@@ -36,6 +36,10 @@ let noPackage: { id: string; slug: string };
 let ayse = "";
 let ayseId = "";
 let mehmet = "";
+/** A Brain whose Ask reserve is 1 USD, and its customer: the reserve tests hold little money, so other tests on the
+ * shared database never see a full house. */
+let small: { id: string; slug: string };
+let zeynep = "";
 
 async function brain(name: string) {
   const reply = await h.call("/api/brains", {
@@ -150,6 +154,13 @@ beforeAll(async () => {
   ayse = a.cookie;
   ayseId = a.id;
   mehmet = (await walkIn(noPackage.slug, `${unique("ornek-mehmet")}@ornek.example`)).cookie;
+  small = await brain(`Örnek Küçük ${unique("c")}`);
+  const smallPut = await h.call(`/api/brains/${small.slug}/package`, {
+    method: "PUT",
+    body: { month_usd: 10, ask_reserve_usd: 1, storage_bytes: 1024 ** 3 },
+  });
+  expect(smallPut.status, smallPut.text).toBe(200);
+  zeynep = (await walkIn(small.slug, `${unique("ornek-zeynep")}@ornek.example`)).cookie;
 });
 
 afterAll(async () => {
@@ -207,29 +218,26 @@ describe("POST ask, as a customer", () => {
   });
 
   it("stops at the Brain's Ask reserve for the month: what Ask holds counts", async () => {
-    const queued = askReply.parse((await ask(ayse, withReserve.slug)).json);
-    // The reserve is 50 USD. A hold of 50 USD on this Brain's Ask spends it all.
-    await asOwner("update task set held_usd = 50 where id = $1", [queued.task_id]);
+    // The reserve is 1 USD; the card's budget is 0.5. One ask not started leaves 0.5.
+    const queued = askReply.parse((await ask(zeynep, small.slug)).json);
+    // A hold of 1 USD on it spends the reserve.
+    await asOwner("update task set held_usd = 1 where id = $1", [queued.task_id]);
     try {
-      const reply = await ask(ayse, withReserve.slug);
+      const reply = await ask(zeynep, small.slug);
       expect(reply.status).toBe(429);
       expect(reply.json).toEqual({ error: "budget_reached" });
     } finally {
       await asOwner("update task set held_usd = 0 where id = $1", [queued.task_id]);
     }
-    expect((await ask(ayse, withReserve.slug)).status).toBe(202);
+    expect((await ask(zeynep, small.slug)).status).toBe(202);
   });
 
   it("counts the budget of asks not started yet, so asks sent at once cannot pass the reserve", async () => {
-    const queued = askReply.parse((await ask(ayse, withReserve.slug)).json);
-    // Still queued and holding nothing (the stub runner starts nothing): its budget counts against the reserve.
-    await asOwner("update task set budget_usd = 50 where id = $1", [queued.task_id]);
-    try {
-      const reply = await ask(ayse, withReserve.slug);
-      expect(reply.status).toBe(429);
-    } finally {
-      await asOwner("update task set budget_usd = 0.5 where id = $1", [queued.task_id]);
-    }
+    // The two asks of the test before are still queued and hold nothing (the stub runner starts nothing): their
+    // budgets, 2 x 0.5, are the whole reserve of 1 USD.
+    const reply = await ask(zeynep, small.slug);
+    expect(reply.status).toBe(429);
+    expect(reply.json).toEqual({ error: "budget_reached" });
   });
 
   it("is refused for another Brain, to one of us looking as them, and every other write stays ours", async () => {

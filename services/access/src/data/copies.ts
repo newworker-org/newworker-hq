@@ -70,6 +70,7 @@ export const COPY_TABLES = [
   "relation_kind",
   "report",
   "report_claim",
+  "round_event",
   "run_step",
   "section_summary",
   "share_link",
