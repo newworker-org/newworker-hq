@@ -115,7 +115,7 @@ describe("the Matcher (E4)", () => {
     );
   }
 
-  async function run(brain: string, dryRun = false) {
+  async function run(brain: string, dryRun = false, subgroupAt?: (slug: string) => number) {
     const task = (
       await asOwner<{ id: string }>(
         `insert into task (brain_id, worker, kind, trigger, budget_usd, dry_run, state)
@@ -129,7 +129,7 @@ describe("the Matcher (E4)", () => {
         provider: new FakeModel(),
         clock,
         log: () => {},
-        handlers: { matcher: matcherHandler(data, SHARED) },
+        handlers: { matcher: matcherHandler(data, SHARED, subgroupAt) },
         settleMs: 100,
       },
       task,
@@ -573,5 +573,19 @@ describe("the Matcher (E4)", () => {
     expect((await run(b)).why).toBe("Merged 0, suggested 0, kept apart 0.");
     expect(await snapshot()).toEqual(before);
     expect(before.t.filter((t) => t.merged_into === null)).toHaveLength(1);
+  });
+
+  it('with the line at two signs (config/things.yaml): no "Aynı mı?" between two candidates, one once a side has two signs', async () => {
+    const b = await newBrain();
+    const twoSigns = () => 2;
+    const a1 = await thing(b, "Örnek Oğuz Denizci", "role");
+    const a2 = await thing(b, "Örnek Oğuz Denizci", "role");
+    await fact(b, a1, null);
+    await fact(b, a2, null);
+    expect((await run(b, false, twoSigns)).why).toBe("Merged 0, suggested 0, kept apart 0.");
+    expect(await matches(b)).toEqual([]);
+    await fact(b, a2, null);
+    expect((await run(b, false, twoSigns)).why).toBe("Merged 0, suggested 1, kept apart 0.");
+    expect(await matches(b)).toMatchObject([{ state: "suggested" }]);
   });
 });

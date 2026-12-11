@@ -334,6 +334,7 @@ export async function brainMap(
   brainId: string,
   kind: BrainKind,
   perArea: number,
+  subgroupAt = 0,
 ): Promise<Omit<MapReply, "brain">> {
   const holes = await tx.query<MapReply["holes"][number]>(
     `select q.section_code, q.code as question_code, q.label ${HOLES_FROM}
@@ -342,18 +343,34 @@ export async function brainMap(
   );
   const counted = await sectionCounts(tx, brainId, kind);
   const codes = counted.map((s) => s.code);
-  // Every thing that is not merged, with its live claims, ranked in its section: most claims,
+  // Every thing that is not merged, with its live claims, ranked in its section: subgroups first, then most claims,
   // then name, then id. Used by the three reads below; it holds no values, they are parameters.
-  const ranked = `ranked as (
+  // A subgroup (page 8 part 3, T8-4): $4 signs or more (a sign is a live claim about it or a live link to it), a hard
+  // key on a live claim about it, or made by a person. Only a subgroup is listed ("shown"); every other thing counts
+  // in its area's rest, and a tie is drawn only between two shown things. $4 = 0: every thing is a subgroup.
+  const ranked = `signs as (
+      select x.id, count(distinct x.cid)::int as n
+        from (select c.about_id as id, c.id as cid from claim c
+               where c.brain_id = $1 and c.state = 'live' and c.about_id is not null
+              union all
+              select c.to_id, c.id from claim c
+               where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation' and c.to_id is not null) x
+       group by x.id
+    ), scored as (
       select t.id, t.name, t.section_code, t.kind, count(c.id)::int as claims,
              max(c.created_at) as latest,
              (count(c.id) filter (where c.trust in ('checked', 'confirmed')))::int as checked,
-             row_number() over (partition by t.section_code
-                                order by count(c.id) desc, t.name, t.id) as rk
+             (t.made_by is not null or coalesce(bool_or(c.key_kind is not null), false)
+              or coalesce(max(g.n), 0) >= $4) as subgroup
         from thing t
         left join claim c on c.brain_id = t.brain_id and c.about_id = t.id and c.state = 'live'
+        left join signs g on g.id = t.id
        where t.brain_id = $1 and t.merged_into is null and t.section_code = any($2::text[])
        group by t.id
+    ), ranked as (
+      select *, subgroup and row_number() over (partition by section_code
+                                                order by subgroup desc, claims desc, name, id) <= $3 as shown
+        from scored
     )`;
   const things = await tx.query<{
     id: string;
@@ -366,9 +383,9 @@ export async function brainMap(
   }>(
     `with ${ranked}
      select id::text, name, section_code, kind, claims, latest, checked
-       from ranked where rk <= $3
+       from ranked where shown
       order by claims desc, name, id`,
-    [brainId, codes, perArea],
+    [brainId, codes, perArea, subgroupAt],
   );
   const totals = await tx.query<{
     section_code: string;
@@ -378,10 +395,10 @@ export async function brainMap(
   }>(
     `with ${ranked}
      select section_code, count(*)::int as things,
-            (count(*) filter (where rk > $3))::int as rest_things,
-            (coalesce(sum(claims) filter (where rk > $3), 0))::int as rest_claims
+            (count(*) filter (where not shown))::int as rest_things,
+            (coalesce(sum(claims) filter (where not shown), 0))::int as rest_claims
        from ranked group by section_code`,
-    [brainId, codes, perArea],
+    [brainId, codes, perArea, subgroupAt],
   );
   const tied = await tx.query<{
     a: string;
@@ -391,7 +408,7 @@ export async function brainMap(
   }>(
     `with ${ranked},
      pairs as (
-       select x.rk <= $3 as lx, y.rk <= $3 as ly,
+       select x.shown as lx, y.shown as ly,
               x.id as xi, y.id as yi, x.section_code as xs, y.section_code as ys
          from claim c
          join ranked x on x.id = c.about_id
@@ -412,7 +429,7 @@ export async function brainMap(
      select a, b, section_code, count(*)::int as n
        from shaped group by a, b, section_code
       order by a, b nulls last, section_code`,
-    [brainId, codes, perArea],
+    [brainId, codes, perArea, subgroupAt],
   );
   const bySection = new Map(totals.map((r) => [r.section_code, r]));
   const sections = counted.map((s) => {
@@ -450,13 +467,21 @@ export async function brainMap(
 }
 
 /** The Map of the Brain with this slug, or null when there is none. */
-export async function brainMapOf(tx: Tx, slug: string, perArea: number): Promise<MapReply | null> {
+export async function brainMapOf(
+  tx: Tx,
+  slug: string,
+  perArea: number,
+  /** The subgroup line of a Brain by its slug (config/things.yaml). 0, or none given: every thing is shown. */
+  subgroupAt: (slug: string) => number = () => 0,
+): Promise<MapReply | null> {
   const rows = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain where slug = $1`, [
     slug,
   ]);
   const row = rows[0];
   if (!row) return null;
-  const map = await inBrain(tx, row.id, () => brainMap(tx, row.id, row.kind, perArea));
+  const map = await inBrain(tx, row.id, () =>
+    brainMap(tx, row.id, row.kind, perArea, subgroupAt(row.slug)),
+  );
   return { brain: { slug: row.slug, name: row.name, kind: row.kind, phase: row.phase }, ...map };
 }
 
