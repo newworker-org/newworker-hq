@@ -158,6 +158,22 @@ export async function spentBetween(tx: Tx, from: Date, to: Date): Promise<string
 }
 
 /**
+ * Contract list 7, line 3. Dollars spent today: the steps written (with spend_kept) since today's 00:00 in
+ * Europe/Istanbul, up to `now`, the day GET /api/live/today counts its lines in. Exact text, as spentBetween gives it.
+ */
+export async function spentToday(tx: Tx, now: Date): Promise<string> {
+  const rows = await tx.query<{ start: Date }>(
+    `select (($1::timestamptz at time zone 'Europe/Istanbul')::date::timestamp
+              at time zone 'Europe/Istanbul') as start`,
+    [now],
+  );
+  const start = rows[0]?.start;
+  if (!start) throw new Error("the day was not worked out");
+  // The end is just past now, so a step written at this moment counts.
+  return spentBetween(tx, start, new Date(now.getTime() + 1));
+}
+
+/**
  * The month's money as the top bar shows it (api.md, GET /api/month): the cost of the steps
  * written in the month's window (with spend_kept, 0041), and the month's cap. Only steps' cost: never what tasks
  * hold or have put in task.spent_usd (events.md, "Money", rule 7). Exact decimal text.

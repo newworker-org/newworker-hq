@@ -30,7 +30,7 @@ const gateItems = (phase: Phase | null): string[] =>
 
 type SectionCount = ReturnType<typeof sectionCount.parse>;
 
-type BrainRow = {
+export type BrainRow = {
   id: string;
   kind: BrainKind;
   slug: string;
@@ -47,7 +47,7 @@ type BrainRow = {
   delete_after: string | null;
 };
 
-const BRAIN_COLUMNS = `id, kind, slug, name, state, life, sector,
+export const BRAIN_COLUMNS = `id, kind, slug, name, state, life, sector,
   to_char(next_meeting, 'YYYY-MM-DD') as next_meeting, summary, created_at, phase, hold_level3,
   to_char(delete_after, 'YYYY-MM-DD') as delete_after`;
 

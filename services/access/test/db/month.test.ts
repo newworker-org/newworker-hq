@@ -108,9 +108,9 @@ describe("GET /api/month", () => {
     });
   });
 
-  it("the reply's shape: the month, the spend, and the cap as a number or null", async () => {
+  it("the reply's shape: the month, the spend, and the cap as a number or null, and today (list 7, line 3)", async () => {
     const got = await monthAt("2001-02-15T09:00:00.000Z");
-    expect(Object.keys(got)).toEqual(["month", "spent_usd", "cap_usd"]);
+    expect(Object.keys(got)).toEqual(["month", "spent_usd", "cap_usd", "today_usd"]);
     expect(got.cap_usd === null || typeof got.cap_usd === "number").toBe(true);
   });
 
