@@ -481,8 +481,8 @@ export function apiRoutes(
 
   // Contract list 7, line 9: one team's jobs across every Brain the team has, for the roles that see money only.
   api.get("/teams/:key/jobs", async (c) => {
-    // A customer or a guest never reads across Brains: refused before anything is read.
-    if (!seesMoney(c.get("person").role)) return c.json({ error: "not_allowed" }, 403);
+    // A customer, a guest, or one of us looking as a customer ("Onlar") never reads across Brains: refused first.
+    if (!moneyOf(c)) return c.json({ error: "not_allowed" }, 403);
     if (!platform.teams) return c.json({ error: "teams_not_loaded" }, 503);
     const limit = LIMIT.safeParse(one(c, "limit"));
     const before = one(c, "before");

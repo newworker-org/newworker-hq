@@ -71,10 +71,10 @@ async function root(
   return rows[0]?.id ?? "";
 }
 
-async function as(email: string, path: string) {
+async function as(email: string, path: string, headers: Record<string, string> = {}) {
   const h = harness(devSettings(email), { teams: TEAMS });
   try {
-    return await h.call(path);
+    return await h.call(path, { headers });
   } finally {
     await h.end();
   }
@@ -249,6 +249,14 @@ describe("line 9: GET /api/teams/:key/jobs, one team's jobs across Brains", () =
       apiError.parse(r.json);
       const text = JSON.stringify(r.json);
       for (const id of [jobA, jobB, brainB.slug, "Örnek Yapı"]) expect(text).not.toContain(id);
+    }
+  });
+
+  it("gives one of us looking as a customer (Onlar) nothing either", async () => {
+    for (const view of ["owner", "member"]) {
+      const r = await as(founder, `/api/teams/${KEY}/jobs`, { "x-hq-view": view });
+      expect(r.status).toBe(403);
+      expect(JSON.stringify(r.json)).not.toContain(jobB);
     }
   });
 
