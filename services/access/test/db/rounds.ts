@@ -1413,6 +1413,30 @@ export function roundTests() {
         }
       });
 
+      it("asks only the ticked questions: the plan sees no other candidate (R3.2)", async () => {
+        const { id: brain } = await newBrain();
+        const codes = (
+          await owner<{ code: string }>(
+            `select q.code from question q join section s on s.brain_kind = q.brain_kind and s.code = q.section_code
+              where q.brain_kind = 'company' and not s.us_only order by s.pos, q.pos limit 3`,
+          )
+        ).map((r) => r.code);
+        const [first, second, third] = codes as [string, string, string];
+        const root = await newRound(brain, { depth: "standard", only: [second, third] });
+        const before = fake.sent.length;
+        await turn(root);
+        const plan = fake.sent
+          .slice(before)
+          .map(lastUser)
+          .find((t) => /^STEP: PLAN/.test(t));
+        expect(plan).toBeDefined();
+        const listed = (plan ?? "").split("Candidates:")[1] ?? "";
+        expect(listed).toContain(second);
+        expect(listed).toContain(third);
+        expect(listed).not.toMatch(new RegExp(`(^|\\W)${first}(\\W|$)`));
+        expect(plan).toContain("Choose at most 2 questions");
+      });
+
       it("reads the given site's public list by code before the first pass: 200 / 200 satır, listed things with no fact (R1.1)", async () => {
         const { id: brain } = await newBrain();
         await owner("update brain set card = $2::jsonb where id = $1", [
@@ -1493,28 +1517,6 @@ export function roundTests() {
             { name: OFFICES[0]?.name ?? "", kind: "place", sectionCode: "N", typeKey: null },
           ]),
         ).toBe(0);
-      it("asks only the ticked questions: the plan sees no other candidate (R3.2)", async () => {
-        const { id: brain } = await newBrain();
-        const codes = (
-          await owner<{ code: string }>(
-            `select q.code from question q join section s on s.brain_kind = q.brain_kind and s.code = q.section_code
-              where q.brain_kind = 'company' and not s.us_only order by s.pos, q.pos limit 3`,
-          )
-        ).map((r) => r.code);
-        const [first, second, third] = codes as [string, string, string];
-        const root = await newRound(brain, { depth: "standard", only: [second, third] });
-        const before = fake.sent.length;
-        await turn(root);
-        const plan = fake.sent
-          .slice(before)
-          .map(lastUser)
-          .find((t) => /^STEP: PLAN/.test(t));
-        expect(plan).toBeDefined();
-        const listed = (plan ?? "").split("Candidates:")[1] ?? "";
-        expect(listed).toContain(second);
-        expect(listed).toContain(third);
-        expect(listed).not.toMatch(new RegExp(`(^|\\W)${first}(\\W|$)`));
-        expect(plan).toContain("Choose at most 2 questions");
       });
 
       it("NEXT gives no query: the round ends, and says so", async () => {
