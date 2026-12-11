@@ -847,25 +847,31 @@ function Window({
                     <ul aria-label={words.questionsHead} className="grid gap-1 pt-1">
                       {listed.map((q) => (
                         <li key={q.key}>
-                          <label className="flex cursor-pointer items-baseline gap-2">
-                            <input
-                              type="checkbox"
-                              checked={!unticked.has(q.key)}
-                              onChange={(e) => {
+                          <span className="flex items-baseline gap-2">
+                            <Button
+                              kind="icon"
+                              size="S"
+                              icon={unticked.has(q.key) ? "plus" : "check"}
+                              label={q.text}
+                              pressed={!unticked.has(q.key)}
+                              onPress={() => {
                                 const next = new Set(unticked);
-                                if (e.target.checked) next.delete(q.key);
+                                if (next.has(q.key)) next.delete(q.key);
                                 else next.add(q.key);
                                 setUnticked(next);
                                 setRefused(null);
                               }}
-                              className="size-3.5 flex-none accent-paper"
                             />
                             <span className="num w-8 flex-none text-grey-5">
                               {q.key.startsWith("gap-") ? "" : q.key}
                             </span>
-                            <span className="min-w-0 flex-1">{q.text}</span>
+                            <span
+                              className={`min-w-0 flex-1 ${unticked.has(q.key) ? "text-grey-5" : ""}`}
+                            >
+                              {q.text}
+                            </span>
                             <span className="flex-none text-grey-5">{q.area_name}</span>
-                          </label>
+                          </span>
                         </li>
                       ))}
                     </ul>

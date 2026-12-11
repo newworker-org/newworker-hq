@@ -141,11 +141,14 @@ describe("the plan line", () => {
     const { user, calls } = window_(ok, here);
     await user.click(await screen.findByRole("button", { name: "14 soru · 8 alan · en çok 12 $" }));
     const list = screen.getByRole("list", { name: "Sorular" });
-    const boxes = within(list).getAllByRole("checkbox");
+    const boxes = within(list).getAllByRole("button", { pressed: true });
     expect(boxes).toHaveLength(14);
-    await user.click(within(list).getByRole("checkbox", { name: /Örnek soru 1\?/ }));
-    await user.click(within(list).getByRole("checkbox", { name: /Örnek soru 9\?/ }));
+    await user.click(within(list).getByRole("button", { name: /Örnek soru 1\?/ }));
+    await user.click(within(list).getByRole("button", { name: /Örnek soru 9\?/ }));
     // I1 and I2 were the Kimlik questions among the first 14: the area goes with them.
+    expect(
+      within(list).getByRole("button", { name: /Örnek soru 1\?/, pressed: false }),
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: "12 soru · 7 alan · en çok 12 $" })).toBeTruthy();
     await press(user);
     await waitFor(() => expect(sent(calls, RESEARCH)).toHaveLength(1));
@@ -159,16 +162,14 @@ describe("the plan line", () => {
   it("sends no list when nothing was unticked, and refuses a round with none ticked", async () => {
     const { user, calls } = window_(ok, here);
     await user.click(await screen.findByRole("button", { name: /^14 soru/ }));
-    for (const box of within(screen.getByRole("list", { name: "Sorular" })).getAllByRole(
-      "checkbox",
-    ))
+    for (const box of within(screen.getByRole("list", { name: "Sorular" })).getAllByRole("button"))
       await user.click(box);
     await press(user);
     expect(await screen.findByText("En az bir soru bırakın.")).toBeTruthy();
     expect(sent(calls, RESEARCH)).toHaveLength(0);
     await user.click(
       within(screen.getByRole("list", { name: "Sorular" })).getAllByRole(
-        "checkbox",
+        "button",
       )[0] as HTMLElement,
     );
     await press(user);
