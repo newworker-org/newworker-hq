@@ -23,6 +23,7 @@ import { Button } from "../ui/parts/Button.js";
 import { Dialog } from "../ui/parts/Dialog.js";
 import { Field } from "../ui/parts/Field.js";
 import { PageLoading } from "../ui/parts/PageState.js";
+import { Row } from "../ui/parts/Row.js";
 import { look } from "../ui/parts/state.js";
 import { Unready } from "../ui/states.js";
 import { workerWord } from "../ui/words.js";
@@ -328,14 +329,14 @@ function NeedsYou({ job, now }: { job: Job; now: number }) {
 }
 
 /** A step's own log, read when it is opened: one line each, its time, its sentence and its cost for us. */
-function StepLog({ id, logId }: { id: string; logId: string }) {
+function StepLog({ id }: { id: string }) {
   const read = useQuery(taskTraceQuery(id));
   if (read.isError) return <p className="px-3 py-2 text-grey-6">Kayıt okunamadı.</p>;
   if (!read.data) return <p className="px-3 py-2 text-grey-5">Okunuyor…</p>;
   const lines = read.data.task.steps;
   if (lines.length === 0) return <p className="px-3 py-2 text-grey-5">Bu adımın kaydı yok.</p>;
   return (
-    <ol id={logId} aria-label="Adımın kaydı" className="grid border-l-2 border-l-grey-3 py-1">
+    <ol aria-label="Adımın kaydı" className="grid border-l-2 border-l-grey-3 py-1">
       {lines.map((l) => (
         <li
           key={l.n}
@@ -356,45 +357,41 @@ function StepLog({ id, logId }: { id: string; logId: string }) {
 }
 
 function StepRow({ step, jobOpen, stuck }: { step: Step; jobOpen: boolean; stuck: boolean }) {
-  const [open, setOpen] = useState(false);
-  const logId = useId();
   const cost = step.cost_usd === null ? "" : dollars(step.cost_usd);
   const notYet = step.state === "queued" || step.state === "waiting";
   const alive = !stuck && (step.state === "running" || step.state === "person");
-  const cells = (
-    <>
-      <span className="flex items-center gap-2 truncate">
-        {alive && <i aria-hidden="true" className="block size-[7px] flex-none bg-yellow" />}
-        {stuck && <i aria-hidden="true" className="block size-[7px] flex-none bg-risk" />}
-        {workerWord(step.worker)}
-      </span>
-      <span className={stuck ? "text-risk" : "text-grey-6"}>{stepWord(step, jobOpen, stuck)}</span>
-      <span className="num text-grey-5">{notYet ? "" : when(step.started_at)}</span>
-      <span className="truncate text-grey-6">{stepSentence(step, jobOpen)}</span>
-      <span className="num text-right text-grey-5">{notYet ? "" : cost}</span>
-    </>
-  );
-  const grid =
-    "grid h-8 w-full grid-cols-[200px_140px_160px_minmax(0,1fr)_96px] items-center gap-4 px-3 text-left";
+  const cells = [
+    <span key="who" className="flex items-center gap-2 truncate text-paper">
+      {alive && <i aria-hidden="true" className="block size-[7px] flex-none bg-yellow" />}
+      {stuck && <i aria-hidden="true" className="block size-[7px] flex-none bg-risk" />}
+      {workerWord(step.worker)}
+    </span>,
+    <span key="state" className={stuck ? "text-risk" : "text-grey-6"}>
+      {stepWord(step, jobOpen, stuck)}
+    </span>,
+    <span key="when" className="num text-grey-5">
+      {notYet ? "" : when(step.started_at)}
+    </span>,
+    <span key="what" className="truncate text-grey-6">
+      {stepSentence(step, jobOpen)}
+    </span>,
+    <span key="cost">{notYet ? "" : cost}</span>,
+  ];
+  // A step that has not begun has no log: it is a plain line, in the same columns.
   return (
-    <li data-step={stuck ? "stuck" : step.state} className="border-b border-grey-2">
+    <li data-step={stuck ? "stuck" : step.state}>
       {notYet ? (
-        <div className={grid}>{cells}</div>
-      ) : (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={open ? logId : undefined}
-          onClick={() => setOpen((o) => !o)}
-          className={`${grid} cursor-pointer hov:bg-grey-1 ${look.motion} ${look.focus} -outline-offset-2`}
-        >
+        <div className={`grid ${STEP_COLUMNS} h-8 items-center gap-4 border-b border-grey-2 px-3`}>
           {cells}
-        </button>
+        </div>
+      ) : (
+        <Row columns={STEP_COLUMNS} cells={cells} detail={<StepLog id={step.id} />} />
       )}
-      {open && <StepLog id={step.id} logId={logId} />}
     </li>
   );
 }
+
+const STEP_COLUMNS = "grid-cols-[200px_140px_160px_minmax(0,1fr)_96px]";
 
 function NoteRow({ note }: { note: Note }) {
   return (
