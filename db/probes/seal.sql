@@ -4270,6 +4270,16 @@ select pg_temp.same('p635 a session reads and writes none of the house''s tables
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '',
     $q$insert into worker_switch (worker, paused) values ('reader', true)$q$),
   '0 true x: ok x: ok x: ok');
+-- 0061: the house reserve is read with the caller's own rights, by hq_app only, never in a customer's session.
+select pg_temp.same('p674 house_reserve runs with the caller''s rights (never as its owner), only hq_app may run it, a customer''s session is refused, and the Brain named before is named after',
+  (select p.prosecdef::text || ' ' || has_function_privilege('hq_app', p.oid, 'execute')::text || ' '
+          || has_function_privilege('hq_ingest', p.oid, 'execute')::text || ' '
+          || has_function_privilege('hq_share', p.oid, 'execute')::text
+     from pg_proc p where p.proname = 'house_reserve' and p.pronamespace = 'public'::regnamespace) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$select house_reserve(now() - interval '1 day', now(), current_date, 'answerer', null, 'task.unrecorded')$q$) || ' ' ||
+  pg_temp.c1_read('', '00000000-0000-0000-0000-00000000000a', $q$select (house_reserve(now() - interval '1 day', now(), current_date, 'answerer', null, 'task.unrecorded') >= 0)::text || ' ' || current_setting('hq.brain')$q$),
+  'false true false false x: ok true 00000000-0000-0000-0000-00000000000a');
 select pg_temp.same('p636 a row a session writes in its own Brain points at no row of another Brain: a step of B''s job, B''s fact on a queue item',
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$insert into task (brain_id, worker, kind, trigger, state, parent_id) values ('00000000-0000-0000-0000-00000000000a', 'reader', 'manual', 'hand', 'done', '00000000-0000-0000-0000-0000000c1202')$q$) || ' ' ||
@@ -4693,7 +4703,7 @@ select pg_temp.same('p673 the owner without hq.all_brains sees none of them',
 rollback to savepoint probe_brain_rule;
 
 -- ---------- 6z. a team's cases, since 0062 (A3.2; contract list 1 item 24) ----------
--- Probe ids are provisional until 0062's turn: they follow main's PROBES then.
+-- Probe ids follow 0061's (S2.1).
 savepoint probe_team_case;
 select set_config('hq.all_brains', 'on', true) as _;
 insert into task (id, brain_id, worker, kind, trigger) values
@@ -4707,19 +4717,19 @@ insert into team_case (brain_id, team, step, worker, card_n, queue_item_id, job_
   ('00000000-0000-0000-0000-00000000000b', 'toplanti', 'grade', 'grader', 1, '00000000-0000-0000-0000-000000000b62', '00000000-0000-0000-0000-000000000b61', 'misread', 'Örnek taslak', '00000000-0000-0000-0000-000000000091'),
   ('00000000-0000-0000-0000-00000000000a', 'toplanti', 'grade', 'grader', 1, '00000000-0000-0000-0000-000000000a62', '00000000-0000-0000-0000-000000000a61', 'misread', 'Örnek taslak', '00000000-0000-0000-0000-000000000091');
 select set_config('hq.all_brains', 'off', true) as _;
-select pg_temp.must_work('p674 the access service writes a case of a team in the Brain it names', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.must_work('p675 the access service writes a case of a team in the Brain it names', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$insert into team_case (brain_id, team, step, worker, card_n, queue_item_id, job_id, reason, draft, note, made_by)
      values (current_brain(), 'toplanti', 'grade', 'grader', 1, '00000000-0000-0000-0000-000000000a63', '00000000-0000-0000-0000-000000000a61', 'outdated', 'Örnek taslak', 'Örnek not', '00000000-0000-0000-0000-000000000091')$q$);
-select pg_temp.same('p675 a Brain reads its own team cases, never another Brain''s, and with no Brain named none',
+select pg_temp.same('p676 a Brain reads its own team cases, never another Brain''s, and with no Brain named none',
   pg_temp.own_rows('team_case'), '1 1 0');
-select pg_temp.all_fail('p676 a case has a reason of the five, a team and a step as the team file writes them, a draft of 1 to 8,000 and a note of 1 to 2,000 or none', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.all_fail('p677 a case has a reason of the five, a team and a step as the team file writes them, a draft of 1 to 8,000 and a note of 1 to 2,000 or none', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   array[$q$insert into team_case (brain_id, team, step, worker, card_n, queue_item_id, job_id, reason, draft, made_by) values (current_brain(), 'toplanti', 'grade', 'grader', 1, '00000000-0000-0000-0000-000000000a63', '00000000-0000-0000-0000-000000000a61', 'tired', 'Örnek', '00000000-0000-0000-0000-000000000091')$q$,
         $q$insert into team_case (brain_id, team, step, worker, card_n, queue_item_id, job_id, reason, draft, made_by) values (current_brain(), 'Toplantı', 'grade', 'grader', 1, '00000000-0000-0000-0000-000000000a63', '00000000-0000-0000-0000-000000000a61', 'misread', 'Örnek', '00000000-0000-0000-0000-000000000091')$q$,
         $q$insert into team_case (brain_id, team, step, worker, card_n, queue_item_id, job_id, reason, draft, made_by) values (current_brain(), 'toplanti', 'Grade', 'grader', 1, '00000000-0000-0000-0000-000000000a63', '00000000-0000-0000-0000-000000000a61', 'misread', 'Örnek', '00000000-0000-0000-0000-000000000091')$q$,
         $q$insert into team_case (brain_id, team, step, worker, card_n, queue_item_id, job_id, reason, draft, made_by) values (current_brain(), 'toplanti', 'grade', 'grader', 1, '00000000-0000-0000-0000-000000000a63', '00000000-0000-0000-0000-000000000a61', 'misread', '', '00000000-0000-0000-0000-000000000091')$q$,
         $q$insert into team_case (brain_id, team, step, worker, card_n, queue_item_id, job_id, reason, draft, made_by) values (current_brain(), 'toplanti', 'grade', 'grader', 1, '00000000-0000-0000-0000-000000000a63', '00000000-0000-0000-0000-000000000a61', 'misread', repeat('a', 8001), '00000000-0000-0000-0000-000000000091')$q$,
         $q$insert into team_case (brain_id, team, step, worker, card_n, queue_item_id, job_id, reason, draft, note, made_by) values (current_brain(), 'toplanti', 'grade', 'grader', 1, '00000000-0000-0000-0000-000000000a63', '00000000-0000-0000-0000-000000000a61', 'misread', 'Örnek', '', '00000000-0000-0000-0000-000000000091')$q$]);
-select pg_temp.same('p677 one case for one answer, of a job of its own Brain; the access service writes none in another Brain and changes or deletes none',
+select pg_temp.same('p678 one case for one answer, of a job of its own Brain; the access service writes none in another Brain and changes or deletes none',
   pg_temp.must_fail('x', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into team_case (brain_id, team, step, worker, card_n, queue_item_id, job_id, reason, draft, made_by) values (current_brain(), 'toplanti', 'grade', 'grader', 1, '00000000-0000-0000-0000-000000000a62', '00000000-0000-0000-0000-000000000a61', 'misread', 'Örnek', '00000000-0000-0000-0000-000000000091')$q$) || ' ' ||
   pg_temp.must_fail('x', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
@@ -4729,9 +4739,9 @@ select pg_temp.same('p677 one case for one answer, of a job of its own Brain; th
           $q$update team_case set reason = 'outdated'$q$,
           'delete from team_case']),
   'x: ok x: ok x: ok');
-select pg_temp.same('p678 the record service and a share link read no team cases; the erase right reads and deletes them',
+select pg_temp.same('p679 the record service and a share link read no team cases; the erase right reads and deletes them',
   pg_temp.no_access('x', 'team_case') || ' ' || pg_temp.maint_works('x', 'team_case', 2), 'x: ok x: ok');
-select pg_temp.same('p679 the owner without hq.all_brains sees none of them',
+select pg_temp.same('p680 the owner without hq.all_brains sees none of them',
   pg_temp.peek(current_user, '', 'select count(*)::text from team_case'), '0');
 rollback to savepoint probe_team_case;
 
