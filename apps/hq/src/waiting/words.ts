@@ -49,7 +49,9 @@ export const KIND_WORD = (kind: QueueItemKind): string =>
           ? "Soru"
           : kind === "spend"
             ? "Sınır"
-            : FILTER_WORD.other;
+            : kind === "allowance"
+              ? "İş hakkı"
+              : FILTER_WORD.other;
 
 export const W = {
   empty: "Sizi bekleyen iş yok.",

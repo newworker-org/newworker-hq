@@ -21,7 +21,7 @@ import { Row, RowsLoading } from "../ui/parts/Row.js";
 import { Unready } from "../ui/states.js";
 import { NotFound } from "./Brain.js";
 import { DangerBlock, seesZone } from "./settings/Danger.js";
-import { PackageBlock } from "./settings/Package.js";
+import { dayText, PackageBlock } from "./settings/Package.js";
 
 /** The colour words on screen, one per data colour. */
 export const COLOUR_WORD: Record<DataColor, string> = {
@@ -77,6 +77,25 @@ export function refusal(code: FailureCode): string {
   if (code === "bad_request") return "Bu değer kaydedilemez. Adı 60, tanımı 2.000 harfte tutun.";
   return "Kaydedilemedi. Yeniden deneyin.";
 }
+
+/**
+ * "Değişti · 11.12.2026 · Örnek Kurucu" (contract list 7, line 15): when and by whom, as the read says. A section
+ * changed before Geçmiş began has no date: "Değişti" alone. Unchanged: nothing.
+ */
+export function changedWord(s: BrainSectionLine): string {
+  const own = s.own.name || s.own.color || s.own.definition;
+  if (!own && !s.changed) return "";
+  if (!s.changed) return "Değişti";
+  const day = dayText(localDay(s.changed.at));
+  return s.changed.by ? `Değişti · ${day} · ${s.changed.by.name}` : `Değişti · ${day}`;
+}
+
+/** A moment's day in the browser's own time, "2026-12-11". */
+const localDay = (moment: string) => {
+  const at = new Date(moment);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+};
 
 function Square({ colour }: { colour: SectionColor }) {
   return <i aria-hidden="true" className={`block size-square flex-none ${SQUARE[colour]}`} />;
@@ -284,7 +303,7 @@ function Areas({ slug, mayEdit, closed }: { slug: string; mayEdit: boolean; clos
           <Unready asked={asked} />
         )
       ) : (
-        <div className="grid gap-3">
+        <div className="grid grid-cols-1 gap-3">
           {closed && (
             <p className="text-grey-5">
               Bu Beyin kapalı. Alanları değiştirmek için önce arşivden çıkarın.
@@ -305,7 +324,9 @@ function Areas({ slug, mayEdit, closed }: { slug: string; mayEdit: boolean; clos
                     <span key="definition" className="text-grey-5">
                       {s.definition ?? "Tanım yok"}
                     </span>,
-                    changed(s) ? "Değişti" : "",
+                    <span key="changed" className="whitespace-nowrap">
+                      {changedWord(s)}
+                    </span>,
                   ]}
                   detail={
                     <SectionDetail

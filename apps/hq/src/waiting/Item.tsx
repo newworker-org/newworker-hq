@@ -268,7 +268,9 @@ export function ItemBody({
           busy={holding}
           message={message}
           files={sides.files}
-          words={match ? MATCH_WORD(match.noun) : undefined}
+          words={
+            match ? MATCH_WORD(match.noun) : line.kind === "allowance" ? ALLOWANCE_WORD : undefined
+          }
           draftKey={key}
           onSend={start}
           question={line.question}
@@ -278,6 +280,9 @@ export function ItemBody({
     </div>
   );
 }
+
+/** An allowance notice (0060) takes one decision, "seen". */
+const ALLOWANCE_WORD = { dismiss: "Gördüm" };
 
 /** How long a pointer must rest on a line before it opens. */
 export const REST_MS = 140;
