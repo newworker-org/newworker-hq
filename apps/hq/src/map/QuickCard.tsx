@@ -1,13 +1,14 @@
 // The quick card of a pressed dot (W4.3, part 12 point 1): a small card beside the dot, about
 // 320 wide, with what the dot is and what it is tied to, and "Ayrıntı" for the full sheet on the
-// right. A fact's card has one action that exists today: Düzelt, or "Çelişkiyi çöz" while an
-// open clash points at it. Onayla waits for contract line C3, so it is not drawn.
+// right. A fact's card has one main action: Düzelt, or "Çelişkiyi çöz" while an open clash points
+// at it. On a fact the reader wrote (live, not yet confirmed) Onayla stands too: it opens the sheet at
+// "Bu onay ne değiştirir" and never lands from the card (his ruling of 10 Dec, 11:36 PM).
 
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { api } from "../api/client.js";
 import { claimQuery, queueQuery } from "../api/queries.js";
-import { openFixing } from "../sheets/intent.js";
+import { openConfirming, openFixing } from "../sheets/intent.js";
 import { usePanel } from "../shell/panel.js";
 import { Button } from "../ui/parts/Button.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
@@ -323,6 +324,12 @@ function FactCard({
       (i.points_at?.type === "claim" && i.points_at.id === fact.id) ||
       (i.other_claim_ids ?? []).includes(fact.id),
   );
+  // One's own fact is confirmed only after the sheet shows what it changes.
+  const ownToConfirm =
+    clash === undefined &&
+    sheet?.mine === true &&
+    sheet.state === "live" &&
+    sheet.trust !== "confirmed";
   const openSheet = () => {
     panel.open("fact", { slug, id: fact.id });
     onSheet();
@@ -348,16 +355,29 @@ function FactCard({
               }
             />
           ) : (
-            // The fix itself is done in place in the sheet (Düzelt there).
-            <Button
-              kind="quiet"
-              size="S"
-              label="Düzelt"
-              onPress={() => {
-                openFixing(panel, slug, fact.id);
-                onSheet();
-              }}
-            />
+            <>
+              {ownToConfirm && (
+                <Button
+                  kind="main"
+                  size="S"
+                  label="Onayla"
+                  onPress={() => {
+                    openConfirming(panel, slug, fact.id);
+                    onSheet();
+                  }}
+                />
+              )}
+              {/* The fix itself is done in place in the sheet (Düzelt there). */}
+              <Button
+                kind="quiet"
+                size="S"
+                label="Düzelt"
+                onPress={() => {
+                  openFixing(panel, slug, fact.id);
+                  onSheet();
+                }}
+              />
+            </>
           )}
           <Button kind="quiet" size="S" label="Ayrıntı" onPress={openSheet} />
         </>

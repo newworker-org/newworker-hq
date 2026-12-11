@@ -2,7 +2,8 @@
 // top answers "what is this and can I trust it" without scrolling: the topic, the sentence, its marks,
 // the clash when there is one, and Güven. Then Kanıt (the source's exact words, marked in their
 // lines), Ne zaman, Buna dayananlar, Geçmişi and Kim görür. A block is drawn only when its data exists.
-// Düzelt, Yanlış, Eski and taşı work in place; Onayla at once; each act has Geri al (acts.tsx, C3, C4).
+// Düzelt, Yanlış, Eski and taşı work in place; Onayla at once, but on one's own fact only after
+// "Bu onay ne değiştirir"; each act has Geri al (acts.tsx, C3, C4).
 // A clash and the source open as windows in the middle. GET claims/:id.
 
 import { isClosedLife } from "@hq/contracts";
@@ -33,6 +34,7 @@ import {
   type ActMode,
   actLine,
   actsQuery,
+  ConfirmOwn,
   Rests,
   restsQuery,
   Touch,
@@ -43,7 +45,7 @@ import { Block, MarkedText, Trust, trustWhy } from "./blocks.js";
 import { ClashWindow } from "./ClashWindow.js";
 import { useClash } from "./clash.js";
 import { FixForm } from "./FixForm.js";
-import { onFixing, takeFixing } from "./intent.js";
+import { hasWish, onFixing, takeConfirming, takeFixing } from "./intent.js";
 import { Cut, label, tidy, Waiting } from "./parts.js";
 import { findQuote } from "./quote.js";
 import { RunBar } from "./RunBar.js";
@@ -70,29 +72,44 @@ export function FactSheet({
   const asked = useAsked(claimQuery(slug, id));
   const shown = useAsked(brainQuery(slug)).data;
   const archived = shown !== undefined && isClosedLife(shown.brain.life);
-  const [fixing, setFixing] = useState(() => takeFixing(id) || fixFirst === true);
+  const [fixing, setFixing] = useState(fixFirst === true);
   // A form opened by a wish (not by a press here) waits for the read: a fact that cannot be fixed
   // drops it. A form the person opened stays, whatever the next read says, so what they typed stays.
   const wished = useRef(fixing);
   const [telling, setTelling] = useState(false);
   const [acting, setActing] = useState<ActMode | null>(null);
+  // Onayla on one's own fact first shows what it changes; the quick card may ask for that at once.
+  const [confirming, setConfirming] = useState(false);
+  const confirmWish = useRef(false);
+  const ownStep = useRef(false);
+  // A wish from the quick card (intent.ts) is taken after the screen settles, by the sheet that stays:
+  // on mount, and on each new wish heard while this sheet is shown.
+  const [heard, setHeard] = useState(0);
   const [middle, setMiddle] = useState<Middle>(null);
   const closeMiddle = useCallback(() => setMiddle(null), []);
   const fixes = useRef(false);
   const readyRef = useRef(false);
   const claim = asked.data?.claim;
-  // The quick card asked for this very fact while its sheet was already on screen.
+  // The quick card asked for this fact: maybe this very sheet, maybe a new one about to replace it.
   useEffect(
     () =>
       onFixing(() => {
-        if (!takeFixing(id)) return;
-        // A fact already read that cannot be fixed (a draft waiting, an archived Brain) keeps its sheet as it is.
-        if (fixes.current === false && readyRef.current) return;
-        wished.current = true;
-        setFixing(true);
+        if (hasWish(id)) setHeard((n) => n + 1);
       }),
     [id],
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each wish heard is taken once, after the screen settles
+  useEffect(() => {
+    if (takeConfirming(id)) {
+      if (readyRef.current) setConfirming(ownStep.current);
+      else confirmWish.current = true;
+    }
+    if (!takeFixing(id)) return;
+    // A fact already read that cannot be fixed (a draft waiting, an archived Brain) keeps its sheet as it is.
+    if (fixes.current === false && readyRef.current) return;
+    wished.current = true;
+    setFixing(true);
+  }, [id, heard]);
   // Focus goes back to Düzelt, the button that opened the form, when the form is let go of by
   // Vazgeç, Esc or Kaydet (a fix opens the new bilgi, whose own Düzelt takes it). Without this
   // the focus would fall to the page and the next Esc would close the whole panel.
@@ -102,12 +119,6 @@ export function FactSheet({
   const tellButton = useRef<HTMLButtonElement>(null);
   const refocusTell = useRef(false);
   const ready = claim !== undefined;
-  useEffect(() => {
-    if (ready && !fixing && acting === null && refocus.current) {
-      refocus.current = false;
-      fixButton.current?.focus();
-    }
-  }, [ready, fixing, acting]);
   useEffect(() => {
     if (ready && !telling && refocusTell.current) {
       refocusTell.current = false;
@@ -131,13 +142,40 @@ export function FactSheet({
   const canFix = claim?.state === "live" && !archived;
   // A fact still waiting in Bekleyen can be told to the Düzeltici too (not fixed by hand: that needs a live one).
   const canTell = (claim?.state === "live" || claim?.state === "proposed") && !archived;
-  const editing = fixing || telling || acting !== null;
+  // "Bu onay ne değiştirir" opens only on one's own live fact not yet confirmed, and stands only
+  // while Onayla could land: a clash or a Bekleyen item read later takes it away.
+  const own =
+    ready &&
+    claim?.mine === true &&
+    canFix &&
+    claim?.trust !== "confirmed" &&
+    clash === null &&
+    item === null;
+  ownStep.current = own;
+  const ownConfirm = confirming && own;
+  const editing = fixing || telling || acting !== null || ownConfirm;
   // The person's acts (C3) and what rests on the fact (C4), read once the fact is.
   const actor = useActs(slug, id);
   const acts = useQuery({ ...actsQuery(slug, id), enabled: ready }).data;
   const rests = useQuery({ ...restsQuery(slug, id), enabled: ready }).data;
   const lastUndoable = acts?.find((a) => a.undoable) ?? null;
   const me = useQuery({ ...meQuery, enabled: ready }).data;
+  useEffect(() => {
+    if (!ready || !confirmWish.current) return;
+    confirmWish.current = false;
+    setConfirming(own);
+  }, [ready, own]);
+  // Once the step cannot stand (a clash or a Bekleyen item read later, a refusal in_queue), it is let
+  // go of for good: it never comes back unasked.
+  useEffect(() => {
+    if (confirming && ready && (!own || actor.code === "in_queue")) setConfirming(false);
+  }, [confirming, ready, own, actor.code]);
+  useEffect(() => {
+    if (ready && !fixing && acting === null && !ownConfirm && refocus.current) {
+      refocus.current = false;
+      fixButton.current?.focus();
+    }
+  }, [ready, fixing, acting, ownConfirm]);
   useEffect(() => {
     if (!ready || !wished.current) return;
     wished.current = false;
@@ -282,10 +320,10 @@ export function FactSheet({
     Boolean,
   );
 
-  // Onayla is offered on a live fact not yet confirmed. On one's own fact the service refuses it for
-  // now; his ruling of 10 Dec (11:36 PM) lets a person confirm their own after a "what it changes"
-  // step, which waits for migration 0047 and a task of its own.
+  // Onayla is offered on a live fact not yet confirmed, one's own too (`mine` never hides it). On
+  // one's own it first shows "Bu onay ne değiştirir" (his ruling of 10 Dec, 11:36 PM; migration 0047).
   const canConfirm = canFix && claim.trust !== "confirmed";
+  const mine = claim.mine === true;
   const toItem = item !== null && clash === null ? item : null;
   const itemHref =
     toItem !== null ? `/today?beyin=${encodeURIComponent(slug)}&is=${toItem.id}` : null;
@@ -295,7 +333,10 @@ export function FactSheet({
   };
   const confirm = () => {
     if (clash !== null || toItem !== null) decideThere();
-    else void actor.send({ act: "confirm" });
+    else if (mine) {
+      actor.clearError();
+      setConfirming(true);
+    } else void actor.send({ act: "confirm" });
   };
   const wrong = () => {
     if (clash !== null || toItem !== null) decideThere();
@@ -312,6 +353,9 @@ export function FactSheet({
         ...(lastUndoable !== null && !archived ? { z: undoLast } : {}),
       };
   const removed = claim.state === "rejected";
+  // The Geri al beside "Onaylandı." at the top; Geçmişi then shows that row as a record only.
+  const topUndo =
+    actor.done !== null && lastUndoable?.id === actor.done.id && !removed && !archived;
   // Who confirmed it and when, from Geçmişi's newest standing Onayla ("siz" for the reader).
   const standing =
     claim.trust === "confirmed"
@@ -360,7 +404,8 @@ export function FactSheet({
               type="button"
               aria-keyshortcuts="E"
               onClick={() => setFixing(true)}
-              className={tall(clash === null && itemHref === null && !canConfirm)}
+              // Plain always: once Onayla is gone nothing waits on the reader, so nothing is filled.
+              className={tall(false)}
             >
               {WORDS.fix}
             </button>
@@ -504,7 +549,7 @@ export function FactSheet({
       {actor.done !== null && acting === null && (
         <p role="status" className="flex flex-wrap items-center gap-3 text-name text-paper">
           {ACT_WORDS.doneSay(actLine(actor.done))}
-          {lastUndoable?.id === actor.done.id && !removed && !archived && (
+          {topUndo && (
             <Button
               kind="quiet"
               size="S"
@@ -515,7 +560,7 @@ export function FactSheet({
           )}
         </p>
       )}
-      {actor.error !== null && acting === null && (
+      {actor.error !== null && acting === null && !ownConfirm && (
         <p role="alert" className="text-name text-paper">
           {actor.error}
         </p>
@@ -588,7 +633,8 @@ export function FactSheet({
         <Trust
           trust={claim.trust}
           edited={edited}
-          why={confirmedBy !== null ? confirmedBy : trustWhy(claim, edited)}
+          replacing={older !== null}
+          why={confirmedBy !== null ? confirmedBy : trustWhy(claim, edited, older !== null)}
         />
       </Block>
 
@@ -673,8 +719,17 @@ export function FactSheet({
               busy={actor.busy}
               archived={archived}
               onUndo={(act) => void actor.undo(act)}
+              me={me?.person.id ?? null}
+              undoShownFor={topUndo ? (actor.done?.id ?? null) : null}
             />
-            {edited && <li>{WORDS.handMade}</li>}
+            {edited && (
+              <li className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="text-paper">
+                  {claim.mine === true ? WORDS.handMadeYou : WORDS.handMade}
+                </span>
+                {learned !== null && <span className="num text-num text-grey-5">{learned}</span>}
+              </li>
+            )}
             {older !== null && (
               <li>
                 <button
@@ -708,7 +763,26 @@ export function FactSheet({
         </Block>
       )}
 
-      {foot}
+      {/* While the step stands it takes the foot's place, at the bottom. */}
+      {ownConfirm ? (
+        <ConfirmOwn
+          slug={slug}
+          claim={claim}
+          older={older}
+          busy={actor.busy}
+          error={actor.error}
+          onConfirm={async () => {
+            if (await actor.send({ act: "confirm" })) setConfirming(false);
+          }}
+          onCancel={() => {
+            actor.clearError();
+            refocus.current = true;
+            setConfirming(false);
+          }}
+        />
+      ) : (
+        foot
+      )}
 
       {middle?.kind === "source" && (
         <SourceWindow

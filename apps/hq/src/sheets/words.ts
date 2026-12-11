@@ -73,6 +73,7 @@ export const WORDS = {
   marks: (n: number) => `${n.toLocaleString("tr-TR")} işaret`,
   fix: "Düzelt",
   edited: "Elle düzeltildi",
+  written: "Elle yazıldı",
   old: "Önceki hâli",
   replaced: "Bu bilgi düzeltildi.",
   newer: "Yeni hâli",
@@ -102,6 +103,8 @@ export const WORDS = {
   whoSees: "Kim görür",
   learned: "Öğrenildiği gün",
   whyHand: "Bir kişi elle düzeltti; yenisi eskisinin yerine geçti.",
+  /** A hand fact that replaces nothing: it was written, not corrected. */
+  whyWritten: "Bir kişi elle yazdı; henüz kimse onaylamadı.",
   whyConfirmed: "Bir kişi onayladı.",
   whyChecked: "Denetçi çürütmeye çalıştı, bilgi tuttu. Henüz bir kişi onaylamadı.",
   whyBroken: "Denetçi bilginin tutmadığını buldu. Bir kişinin bakması gerek.",
@@ -112,7 +115,11 @@ export const WORDS = {
   clashWith: "Bununla çelişiyor",
   solve: "Çelişkiyi çöz",
   clashTitle: "Çelişki",
-  handMade: "Bir kişi elle yazdı.",
+  handMade: "Bir kişi elle yazdı",
+  /** The same row when the reader wrote it: the sheet names one person one way. */
+  handMadeYou: "Siz elle yazdınız",
+  /** Geçmişi names the reader so, as Güven's "Onaylayan: siz" does. */
+  youInHistory: "Siz",
   stepWords: (at: number, of: number) => `${at} / ${of}`,
   stepLabel: (at: number, of: number) => `Konunun bilgileri: ${at} / ${of}`,
   stepLabelOpen: (at: number) => `Konunun bilgileri: ${at}`,
@@ -237,8 +244,29 @@ export const ACT_WORDS = {
   inQueue: "Bu bilgi Bekleyen'de bir karar bekliyor. Onayla ve Yanlış oradan verilir.",
   openItem: "Bekleyen'de aç",
   removedNote: "Kaldırılan bilgi geçmişte durur.",
-  refusedConfirm:
-    "Onaylanamadı. Ya bu bilgiyi siz yazdınız, ya da Bekleyen'de bunun için açık bir karar var.",
+  refusedConfirm: "Onaylanamadı. Bilgi bu arada değişmiş olabilir. Sayfa yeniden okundu.",
+  /** An act's refusal, by the contract's code (C3). */
+  refusedBy: {
+    own_fact:
+      "Onaylanamadı. Kendi yazdığınız bilgiyi yalnız kendi girişinizle, kendiniz basarak onaylayabilirsiniz. Sayfayı yenileyip yeniden deneyin.",
+    in_queue: "Onaylanamadı. Bekleyen'de bunun için açık bir karar var; oradan verin.",
+    not_live: "Bu işlem yapılamadı: bilgi artık geçerli değil. Sayfa yeniden okundu.",
+    no_change: "Bu zaten böyle. Sayfa yeniden okundu.",
+    brain_archived: "Bu Beyin arşivde; bilgisi değiştirilemez.",
+  } as Partial<Record<string, string>>,
+  // Onayla on one's own fact: what it changes, before it lands (his ruling of 10 Dec, 11:36 PM).
+  change: "Bu onay ne değiştirir",
+  adds: "Yeni bir bilgi ekler. Hiçbir bilginin yerine geçmez.",
+  topicLine: (name: string) => `Konu: ${name}`,
+  noTopicLine: "Bir konuya bağlı değil.",
+  replacesWhat: "Şu bilginin yerine geçer:",
+  oldOne: "Eskisi",
+  oldUnread: "Eski bilgi okunamadı.",
+  newOne: "Yenisi",
+  onOld: (parts: string) => `Eskisine dayananlar: ${parts}.`,
+  nothingOnOld: "Eskisine dayanan bir şey yok.",
+  fixReports: (n: number) => `${n.toLocaleString("tr-TR")} rapor`,
+  fixFacts: (n: number) => `${n.toLocaleString("tr-TR")} bilgi`,
   refused: "Bu işlem yapılamadı: bilgi bu arada değişmiş olabilir. Sayfa yeniden okundu.",
   cannotUndo: "Geri alınamadı: bilgi bu arada değişti.",
   badDayRange: "Bu gün olmaz: bilginin başladığı günden önce ya da bugünden sonra.",

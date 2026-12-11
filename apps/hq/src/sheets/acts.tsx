@@ -14,15 +14,16 @@ import {
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ApiFailure, ask } from "../api/client.js";
-import { mapQuery, queueQuery } from "../api/queries.js";
+import { claimQuery, mapQuery, queueQuery } from "../api/queries.js";
 import { useKeyboard } from "../shell/keyboard.js";
 import { Button } from "../ui/parts/Button.js";
 import { Field } from "../ui/parts/Field.js";
+import { readDates } from "../ui/read-dates.js";
 import type { QueueLine } from "../waiting/types.js";
 import { Block } from "./blocks.js";
 import { clashOf } from "./clash.js";
 import { readDay } from "./FixForm.js";
-import { dayWords, ACT_WORDS as W } from "./words.js";
+import { dayWords, period, ACT_WORDS as W, WORDS } from "./words.js";
 
 const at = (slug: string, id: string) =>
   `/brains/${encodeURIComponent(slug)}/claims/${encodeURIComponent(id)}`;
@@ -53,15 +54,21 @@ export function useActs(slug: string, id: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<ClaimActView | null>(null);
+  /** The code of the last refusal, so the sheet can act on it (in_queue lets go of the Onayla step). */
+  const [code, setCode] = useState<string | null>(null);
+  // One call at a time, held in a ref: two quick presses come before `busy` has drawn.
+  const sending = useRef(false);
   const fresh = () =>
     Promise.all([
       client.invalidateQueries({ queryKey: ["brains", slug] }),
       client.invalidateQueries({ queryKey: ["queue"] }),
     ]);
   const send = async (body: ClaimActBody): Promise<boolean> => {
-    if (busy) return false;
+    if (sending.current) return false;
+    sending.current = true;
     setBusy(true);
     setError(null);
+    setCode(null);
     try {
       const reply = await ask(claimActReply, `${at(slug, id)}/acts`, { method: "POST", body });
       setDone(reply.act);
@@ -69,19 +76,23 @@ export function useActs(slug: string, id: string) {
       return true;
     } catch (failed) {
       setError(refusal(failed, body.act));
+      if (failed instanceof ApiFailure) setCode(failed.code);
       if (failed instanceof ApiFailure && failed.status === 409) {
-        // The refusal's word does not reach the screen yet (contract PR 281); the reads say what changed.
+        // The refusal says its own words (by its code); the reads say what changed.
         await fresh();
       }
       return false;
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
   const undo = async (act: string): Promise<boolean> => {
-    if (busy) return false;
+    if (sending.current) return false;
+    sending.current = true;
     setBusy(true);
     setError(null);
+    setCode(null);
     try {
       await ask(claimActReply, `${at(slug, id)}/acts/${encodeURIComponent(act)}/undo`, {
         method: "POST",
@@ -94,6 +105,7 @@ export function useActs(slug: string, id: string) {
       await fresh();
       return false;
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
@@ -102,16 +114,21 @@ export function useActs(slug: string, id: string) {
     undo,
     busy,
     error,
+    code,
     done,
     clearDone: () => setDone(null),
-    clearError: () => setError(null),
+    clearError: () => {
+      setError(null);
+      setCode(null);
+    },
   };
 }
 
 function refusal(failed: unknown, act: ClaimActBody["act"]): string {
   if (!(failed instanceof ApiFailure)) return W.failed;
   if (failed.status === 400) return W.badDayRange;
-  if (failed.status === 409) return act === "confirm" ? W.refusedConfirm : W.refused;
+  if (failed.status === 409)
+    return W.refusedBy[failed.code] ?? (act === "confirm" ? W.refusedConfirm : W.refused);
   if (failed.status === 404) return W.gone;
   return W.failed;
 }
@@ -207,12 +224,18 @@ export function ActList({
   busy,
   archived,
   onUndo,
+  me = null,
+  undoShownFor = null,
 }: {
   acts: readonly ClaimActView[];
   busy: boolean;
   /** An archived Brain takes no act and no Geri al. */
   archived: boolean;
   onUndo: (act: string) => void;
+  /** The reader's person id: their own rows say "Siz". */
+  me?: string | null;
+  /** The act whose Geri al already stands at the top of the sheet: its row is a record only. */
+  undoShownFor?: string | null;
 }) {
   return (
     <>
@@ -220,10 +243,15 @@ export function ActList({
         <li key={a.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className={a.undone !== null ? "line-through" : "text-paper"}>{actLine(a)}</span>
           <span className="num text-num text-grey-5">
-            {[a.by?.name, dayWords(a.at.slice(0, 10))].filter(Boolean).join(" · ")}
+            {[
+              a.by === null ? null : a.by.id === me ? WORDS.youInHistory : a.by.name,
+              dayWords(a.at.slice(0, 10)),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
           {a.undone !== null && <span className="text-num text-grey-5">{W.undone}</span>}
-          {a.undoable && !archived && (
+          {a.undoable && !archived && a.id !== undoShownFor && (
             <Button
               kind="quiet"
               size="S"
@@ -377,6 +405,117 @@ export function ActForm({
             onPress={submit}
           />
         )}
+        <Button kind="quiet" label={W.cancel} onPress={onCancel} />
+      </div>
+    </section>
+  );
+}
+
+/** What rests on a fact, from its rests read's `fix` counts, zero counts left out. */
+export function fixParts(rests: ClaimRests): string[] {
+  const f = rests.fix;
+  return [
+    f.answers > 0 ? W.restAnswers(f.answers) : null,
+    f.reports > 0 ? W.fixReports(f.reports) : null,
+    f.card_fields > 0 ? W.restCard(f.card_fields) : null,
+    f.outputs > 0 ? W.restOutputs(f.outputs) : null,
+    f.facts > 0 ? W.fixFacts(f.facts) : null,
+    f.items > 0 ? W.touchItems(f.items) : null,
+  ].filter((x): x is string => x !== null);
+}
+
+/**
+ * "Bu onay ne değiştirir": Onayla on a fact the reader wrote does not land at once (his ruling of
+ * 10 Dec, 11:36 PM). In place of the foot: what the fact adds (its sentence and topic), or what it
+ * replaces (the old sentence struck through above the new one, with their dates, and what rests on
+ * the old one). Onayla here sends the act; Vazgeç and Esc send nothing.
+ */
+export function ConfirmOwn({
+  slug,
+  claim,
+  older,
+  busy,
+  error,
+  onConfirm,
+  onCancel,
+}: {
+  slug: string;
+  claim: {
+    body: string;
+    true_from: string | null;
+    true_to: string | null;
+    about?: { id: string; name: string } | null;
+  };
+  /** The fact this one replaces, or null. */
+  older: string | null;
+  busy: boolean;
+  error: string | null;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const { pin } = useKeyboard();
+  const cancel = useRef(onCancel);
+  cancel.current = onCancel;
+  useEffect(() => pin(() => cancel.current()), [pin]);
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    box.current?.querySelector<HTMLElement>("button")?.focus();
+  }, []);
+  const oldRead = useQuery({ ...claimQuery(slug, older ?? ""), enabled: older !== null });
+  const old = oldRead.data?.claim;
+  const oldRests = useQuery({ ...restsQuery(slug, older ?? ""), enabled: older !== null }).data;
+  const parts = oldRests === undefined ? null : fixParts(oldRests);
+  return (
+    <section
+      ref={box}
+      aria-label={W.change}
+      className="sticky -bottom-pad z-10 -mb-pad grid gap-3 border-t border-grey-2 bg-night pt-3 pb-pad"
+    >
+      <h4 className="lbl text-grey-5">{W.change}</h4>
+      {older === null ? (
+        <div className="grid gap-1">
+          <p className="text-name text-grey-6">{W.adds}</p>
+          <p className="text-name leading-normal text-paper">{readDates(claim.body)}</p>
+          <p className="text-num text-grey-5">
+            {claim.about != null ? W.topicLine(claim.about.name) : W.noTopicLine}
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-2">
+          <p className="text-name text-grey-6">{W.replacesWhat}</p>
+          {old === undefined && oldRead.isError && (
+            <p className="text-name text-grey-6">{W.oldUnread}</p>
+          )}
+          {old !== undefined && (
+            <div className="grid gap-0.5">
+              <span className="lbl text-grey-5">{W.oldOne}</span>
+              <p className="text-name leading-normal text-grey-6 line-through">
+                {readDates(old.body)}
+              </p>
+              <span className="num text-num text-grey-5">{period(old.true_from, old.true_to)}</span>
+            </div>
+          )}
+          <div className="grid gap-0.5">
+            <span className="lbl text-grey-5">{W.newOne}</span>
+            <p className="text-name leading-normal text-paper">{readDates(claim.body)}</p>
+            <span className="num text-num text-grey-5">
+              {period(claim.true_from, claim.true_to)}
+            </span>
+          </div>
+          {parts !== null && (
+            <p className="text-name text-grey-6">
+              {parts.length > 0 ? W.onOld(parts.join(", ")) : W.nothingOnOld}
+            </p>
+          )}
+        </div>
+      )}
+      {error !== null && (
+        <p role="alert" className="text-name text-paper">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button kind="main" label={W.confirm} loading={busy} onPress={onConfirm} />
         <Button kind="quiet" label={W.cancel} onPress={onCancel} />
       </div>
     </section>
