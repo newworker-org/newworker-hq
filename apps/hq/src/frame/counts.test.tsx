@@ -10,6 +10,8 @@ import { headingIs, OWN, open, signedIn } from "../test/open.js";
 import { countParts } from "./Counts.js";
 
 const line = () => document.querySelector("[data-counts]")?.textContent;
+/** The Map's head: its count line under the search (part 12.5). */
+const head = () => document.querySelector("[data-map-count]")?.textContent;
 const f = (n: number) => n.toLocaleString("tr-TR");
 const total = sampleMap.total;
 /** A queue reply of n items, from the invented ones. `next` set means more wait. */
@@ -42,18 +44,15 @@ describe("what the count readout is made of", () => {
     ).toEqual(["bilgi", "bağ", "boşluk"]);
   });
 
-  it("our own Brain is a Brain like any other: its Map's three and its own open items", async () => {
+  it("our own Brain is a Brain like any other: its own open items in the bar, its bilgi in the Map's head", async () => {
     const { calls } = open(OWN, {
       ...signedIn,
       "GET /api/queue?state=open": [200, queue(13)],
       "GET /api/queue?state=open&brain=ornek-sirket": [200, queue(2)],
     });
     await headingIs("Örnek Şirket");
-    await waitFor(() =>
-      expect(line()).toBe(
-        `${f(total.claims)} bilgi · ${f(total.ties)} bağ · ${f(total.holes)} boşluk · 2 bekliyor`,
-      ),
-    );
+    await waitFor(() => expect(line()).toBe("2 bekliyor"));
+    await waitFor(() => expect(head()).toMatch(new RegExp(`^${f(total.claims)} bilgi`)));
     expect(calls.some((c) => c.call === "GET /api/queue?state=open")).toBe(false);
   });
 
@@ -82,37 +81,29 @@ describe("what the count readout is made of", () => {
   it("a failed queue read leaves the bar whole: no bekliyor, no error text", async () => {
     open(OWN, { ...signedIn, "GET /api/queue?state=open": [500, { error: "x" }] });
     await headingIs("Örnek Şirket");
-    await waitFor(() =>
-      expect(line()).toBe(
-        `${f(total.claims)} bilgi · ${f(total.ties)} bağ · ${f(total.holes)} boşluk`,
-      ),
-    );
-    expect(line()).not.toMatch(/bekliyor/);
+    await waitFor(() => expect(head()).toMatch(/bilgi/));
+    expect(line()).toBeUndefined();
     expect(document.body.textContent).not.toMatch(/hata|alınamadı|error/i);
   });
 
   it("until the queue answers there is no bekliyor, and no money anywhere", async () => {
     open(OWN, signedIn);
     await headingIs("Örnek Şirket");
-    await waitFor(() => expect(line()).toMatch(/boşluk$/));
-    expect(line()).not.toMatch(/bekliyor|\$/);
+    await waitFor(() => expect(head()).toMatch(/bilinmeyen$/));
+    expect(line() ?? "").not.toMatch(/bekliyor|\$/);
   });
 
-  it("inside a Brain: the Brain's own three, and the open items of that Brain asked with brain=<slug>", async () => {
+  it("inside a Brain the bar says only what waits in that Brain, asked with brain=<slug>; bilgi, bağ, boşluk are not repeated there", async () => {
     const { calls } = open("/brains/ornek-danismanlik", {
       ...signedIn,
       "GET /api/queue?state=open&brain=ornek-danismanlik": [200, queue(4)],
     });
     await headingIs(sample.brain.brain.name);
-    await waitFor(() =>
-      expect(line()).toBe(
-        `${f(total.claims)} bilgi · ${f(total.ties)} bağ · ${f(total.holes)} boşluk · 4 bekliyor`,
-      ),
-    );
+    await waitFor(() => expect(line()).toBe("4 bekliyor"));
     expect(calls.some((c) => c.call === "GET /api/queue?state=open")).toBe(false);
   });
 
-  it("in a customer's Brain Onlar counts without what is ours alone, and Biz counts all of it", async () => {
+  it("in a customer's Brain the Map's head counts without what is ours alone in Onlar, and all of it in Biz", async () => {
     const cust = {
       ...sample.brains[4],
       slug: "ornek-tekstil",
@@ -124,8 +115,7 @@ describe("what the count readout is made of", () => {
       "GET /api/brains/ornek-tekstil": [200, { ...sample.brain, brain: cust }],
     });
     await headingIs("Örnek Tekstil");
-    const say = (t: { claims: number; ties: number; holes: number }) =>
-      `${f(t.claims)} bilgi · ${f(t.ties)} bağ · ${f(t.holes)} boşluk`;
+    const say = (t: { claims: number }) => new RegExp(`^${f(t.claims)} bilgi · `);
     // Make the first area of the sample one that only we see, for this test.
     const area = sampleMap.sections[0];
     if (!area) throw new Error("the sample has no area");
@@ -134,11 +124,11 @@ describe("what the count readout is made of", () => {
       const theirs = forView(sampleMap, "their").total;
       expect(theirs.claims).toBe(total.claims - area.claims);
       expect(theirs).not.toEqual(total);
-      await waitFor(() => expect(line()).toBe(say(total)));
+      await waitFor(() => expect(head()).toMatch(say(total)));
       await user.click(screen.getByRole("button", { name: "Onlar" }));
-      await waitFor(() => expect(line()).toBe(say(theirs)));
+      await waitFor(() => expect(head()).toMatch(say(theirs)));
       await user.click(screen.getByRole("button", { name: "Biz" }));
-      await waitFor(() => expect(line()).toBe(say(total)));
+      await waitFor(() => expect(head()).toMatch(say(total)));
     } finally {
       area.us_only = false;
     }

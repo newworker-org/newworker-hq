@@ -479,7 +479,11 @@ describe("Yeni Beyin", () => {
 
 describe("the phone menu and the counts in it", () => {
   it("holds the counts and the rail; Esc and a press outside close it", async () => {
-    const { user } = open("/brains/ornek-tekstil", replies);
+    // The bar's count inside a Brain is what waits there (bilgi, bağ, boşluk stand in the Map's head).
+    const { user } = open("/brains/ornek-tekstil", {
+      ...replies,
+      "GET /api/queue?state=open&brain=ornek-tekstil": [200, { items: [], next: null }],
+    });
     await headingIs("Örnek Tekstil");
     const button = () => screen.getByRole("button", { name: "Menü" });
     await user.click(button());
