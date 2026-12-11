@@ -22,6 +22,7 @@ import {
   CLASH_DECISIONS,
   CLASH_GROUP_STATES,
   COPY_WHY,
+  DANGER_ACTIONS,
   DECISIONS_OF,
   FILE_FILTERS,
   FLAG_REASONS,
@@ -133,6 +134,10 @@ export const API_ERROR_CODES = [
   // U2.1: a Brain's copy could not be made (no copy store, or the store failed). Nothing was kept, and no danger act
   // that needed it started ("Yedek alınamadı; işlem başlamadı.").
   "copy_failed",
+  // S4.1: a danger act's typed name is not the Brain's name; nothing was asked.
+  "wrong_name",
+  // S4.1: a founder confirms their own danger request; nobody confirms their own act.
+  "own_request",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -1753,6 +1758,53 @@ export type CopyLine = z.infer<typeof copyLine>;
 export const copiesReply = z.object({ copies: z.array(copyLine).max(50), store: z.boolean() });
 /** POST /api/brains/:slug/copies: "Şimdi yedek al". */
 export const copyMadeReply = z.object({ copy: copyLine });
+
+// Plan 6, task S4.1: the danger request, one way for every Yok et act (api.md, "The danger acts"). Founders only,
+// never a customer (not in FACE). Numbers only: never a name, a fact or a file name.
+/** What an act would remove or touch, in numbers. */
+export const dangerNumbers = z.object({
+  records: z.number().int().nonnegative(),
+  facts: z.number().int().nonnegative(),
+  things: z.number().int().nonnegative(),
+  links: z.number().int().nonnegative(),
+  kept_files: z.number().int().nonnegative(),
+  bytes: z.number().int().nonnegative(),
+});
+export type DangerNumbers = z.infer<typeof dangerNumbers>;
+/** One act of the Yok et level as the screen draws it. `price_usd`: what it costs to run (Yeniden kur), else null. */
+export const dangerActView = z.object({
+  action: z.enum(DANGER_ACTIONS),
+  numbers: dangerNumbers,
+  price_usd: z.number().nonnegative().nullable(),
+  /** Why it cannot run on this Brain now ("own": our own Brain, "life": not from this life), or null. */
+  closed: z.enum(["own", "life"]).nullable(),
+});
+export const DANGER_REQUEST_STATES = ["waiting", "done", "cancelled"] as const;
+/** One danger request: who asked, what, when, and where it stands. */
+export const dangerRequestView = z.object({
+  id: z.guid(),
+  action: z.enum(DANGER_ACTIONS),
+  state: z.enum(DANGER_REQUEST_STATES),
+  asked_by: z.object({ id: z.guid(), name: z.string() }),
+  asked_at: moment,
+  confirmed_by: z.object({ id: z.guid(), name: z.string() }).nullable(),
+  cancelled_by: z.object({ id: z.guid(), name: z.string() }).nullable(),
+  numbers: dangerNumbers,
+});
+export type DangerRequestView = z.infer<typeof dangerRequestView>;
+/** GET /api/brains/:slug/danger: the acts that are built, whether a second founder confirms, the requests waiting. */
+export const dangerReply = z.object({
+  acts: z.array(dangerActView),
+  second_founder: z.boolean(),
+  waiting: z.array(dangerRequestView).max(10),
+});
+/** POST /api/brains/:slug/danger: the act and the Brain's name, typed. */
+export const dangerAskBody = z.object({
+  action: z.enum(DANGER_ACTIONS),
+  name: z.string().max(300),
+});
+/** The answer of an ask, a confirm or a cancel: the request, and the Brain as it is now. */
+export const dangerRequestReply = z.object({ request: dangerRequestView, brain: brainCard });
 
 // ---------- Phase 5: contract PR 2 (migrations 0019 to 0023) ----------
 // docs/contracts/api.md, "Phase 5: contract PR 2". A list read has a limit and a key, never an offset.
