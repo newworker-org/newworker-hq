@@ -95,7 +95,8 @@ export function Actions({
   const copied = ask.local[answer.id]?.last === "copy";
   const flagged = answer.flags.length > 0;
   // A question back has nothing to reuse, so it cannot be kept (C2, section 3).
-  const canKeep = answer.ask_back === null && turn.refusal !== "no_access";
+  // Keep and flag stay ours (C2.4): a customer's "…" holds Ayrıntılar only.
+  const canKeep = answer.ask_back === null && turn.refusal !== "no_access" && !ask.theirs;
   return (
     <div className="ml-auto flex gap-0.5 max-[640px]:ml-0 max-[640px]:w-full">
       <button
@@ -124,7 +125,7 @@ export function Actions({
         <Menu.Portal>
           <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-30">
             <Menu.Popup className="min-w-[200px] border border-grey-3 bg-grey-2 py-1.5 outline-none">
-              {flagged ? (
+              {ask.theirs ? null : flagged ? (
                 // A flag that stands is taken back from the same place.
                 <Menu.Item
                   onClick={() => ask.undo(answer.id, "flag")}
@@ -148,7 +149,7 @@ export function Actions({
                   ))}
                 </>
               )}
-              <div className="my-1.5 border-t border-grey-3" />
+              {!ask.theirs && <div className="my-1.5 border-t border-grey-3" />}
               {canKeep && (
                 // Sakla is not one of the three actions under an answer (design/README.md, section 5):
                 // it lives here, with its key `k` (SW5, M14).

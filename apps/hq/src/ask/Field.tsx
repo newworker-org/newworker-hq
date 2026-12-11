@@ -9,7 +9,7 @@ import { Menu } from "@base-ui/react/menu";
 import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import type { FormEvent, KeyboardEvent } from "react";
-import { brainsQuery, meQuery } from "../api/queries.js";
+import { brainQuery, brainsQuery, meQuery } from "../api/queries.js";
 import { Icon } from "../shell/icons.js";
 import { Mark } from "../ui/bits.js";
 import { useAsk } from "./store.js";
@@ -31,11 +31,18 @@ export function useAskable() {
   return brains.filter((b) => !isClosedLife(b.life));
 }
 
-/** The name of the Brain asked: from the list, else GET me's own Brain. */
+/**
+ * The name of the Brain asked: from the list, else GET me's own Brain. A customer's face gives neither (C2.4): their
+ * one Brain's name comes from GET brains/:slug, which their frame reads anyway.
+ */
 export function useBrainName(): string {
   const ask = useAsk();
-  const own = useQuery(meQuery).data?.own_brain;
-  const listed = useQuery(brainsQuery).data?.brains.find((b) => b.slug === ask.brain);
+  const own = useQuery({ ...meQuery, enabled: !ask.theirs }).data?.own_brain;
+  const listed = useQuery({ ...brainsQuery, enabled: !ask.theirs }).data?.brains.find(
+    (b) => b.slug === ask.brain,
+  );
+  const theirs = useQuery({ ...brainQuery(ask.brain ?? ""), enabled: ask.theirs }).data?.brain;
+  if (ask.theirs) return theirs?.name ?? "Beyin";
   return listed?.name ?? (own?.slug === ask.brain ? own?.name : undefined) ?? "Beyin";
 }
 
@@ -109,9 +116,12 @@ export function Field({ size }: { size: "panel" | "page" }) {
   const paused =
     ask.asking === "model_down"
       ? "Soru sorma şimdilik bekliyor. Yazdığınız burada duruyor."
-      : ask.asking === "budget_reached"
-        ? "Bu ayın bütçesi doldu. Soru sorma duruyor, yazdığınız burada duruyor. Bir yönetici açabilir."
-        : null;
+      : ask.asking === "budget_reached" && ask.theirs
+        ? // C2.4: a customer is never told about money, only that this month's questions are used up.
+          "Bu ayın soru hakkı doldu. Yazdığınız burada duruyor."
+        : ask.asking === "budget_reached"
+          ? "Bu ayın bütçesi doldu. Soru sorma duruyor, yazdığınız burada duruyor. Bir yönetici açabilir."
+          : null;
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
@@ -137,9 +147,12 @@ export function Field({ size }: { size: "panel" | "page" }) {
           data-field=""
           className={`flex items-end gap-1 border border-grey-3 py-[5px] pr-[5px] pl-1.5 transition-colors focus-within:border-grey-5 ${size === "panel" ? "bg-night" : "bg-grey-1"}`}
         >
-          <div className="flex h-[34px] flex-none items-center">
-            <BrainPick />
-          </div>
+          {/* A customer asks their one Brain: no picker (C2.4). */}
+          {!ask.theirs && (
+            <div className="flex h-[34px] flex-none items-center">
+              <BrainPick />
+            </div>
+          )}
           <label className="sr-only" htmlFor="ask-field">
             Beyin'e sor
           </label>

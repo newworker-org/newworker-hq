@@ -94,8 +94,9 @@ export function DetailsView({ about }: { about: string }) {
           ))}
         </dd>
       </div>
-      {row("Maliyet", stepCost(answer.cost_usd) || "—")}
-      {row("Model", model ?? "—")}
+      {/* No money, no model and no marks for a customer (C2.4, auth/face.ts). */}
+      {!ask.theirs && row("Maliyet", stepCost(answer.cost_usd) || "—")}
+      {!ask.theirs && row("Model", model ?? "—")}
       {row(
         "Bakılan bilgi",
         answer.searched === null
@@ -103,7 +104,7 @@ export function DetailsView({ about }: { about: string }) {
           : `${answer.seen} / ${answer.searched} görüldü · ${answer.used} kullanıldı`,
       )}
       {row("En eski bilgi", answer.oldest_fact ?? "—")}
-      {row("Kaydedildi", answer.kept === null ? "Hayır" : "Evet")}
+      {!ask.theirs && row("Kaydedildi", answer.kept === null ? "Hayır" : "Evet")}
       {answer.sources.length > 0 && (
         <div className="grid gap-1 border-t border-grey-2 pt-3">
           <dt className={label}>Kaynaklar · {answer.sources.length}</dt>

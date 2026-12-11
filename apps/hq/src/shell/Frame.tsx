@@ -19,12 +19,11 @@ import { Moved } from "../ui/bits.js";
 import { ToastLayer } from "../ui/parts/Toast.js";
 import { WindowLayer } from "../ui/parts/Window.js";
 import { FrameRail, usePinnedRail } from "./FrameRail.js";
-import { Icon } from "./icons.js";
 import { KeyMap } from "./KeyMap.js";
 import { KeyboardProvider } from "./keyboard.js";
 import { LiveProvider } from "./liveFeed.js";
 import { PanelProvider, usePanel } from "./panel.js";
-import { RailProvider, useRail } from "./rail.js";
+import { RailButton, RailProvider } from "./rail.js";
 import { SidePanel } from "./SidePanel.js";
 import { Strip } from "./Strip.js";
 import { useSignOut } from "./signOut.js";
@@ -56,23 +55,6 @@ function PersonMenu({ person, out }: { person: Person; out: ReturnType<typeof us
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
-  );
-}
-
-/** On a phone, on the Ask page: opens the rail of questions as a drawer, and closes it again. */
-function RailButton() {
-  const rail = useRail();
-  return (
-    <button
-      type="button"
-      aria-label="Sorular"
-      aria-expanded={rail.open}
-      aria-controls="ask-rail"
-      onClick={() => rail.setOpen(!rail.open)}
-      className="grid size-[34px] flex-none cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper aria-expanded:bg-grey-2 aria-expanded:text-paper desk:hidden"
-    >
-      <Icon name="menu" />
-    </button>
   );
 }
 

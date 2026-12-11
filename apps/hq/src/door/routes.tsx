@@ -5,6 +5,7 @@
 //   /c/bugun                          their first screen: forwards to their Brain's Bugün
 //   /c/brains/<slug>/today            Bugün: the next step, and what the Brain holds now
 //   /c/brains/<slug>                  Beyin: the Map
+//   /c/brains/<slug>/sor              Sor (C2.4): their questions to their Brain (ask/AskPage.tsx, theirs)
 //   /c/brains/<slug>/teams            Ekipler (their teams), and one team at /teams/<key>
 //   /c/brains/<slug>/live             Geçmiş (their side)
 //   /c/brains/<slug>/rules            Kurallar
@@ -23,6 +24,7 @@ import {
   type RouterHistory,
   useParams,
 } from "@tanstack/react-router";
+import { AskPage } from "../ask/AskPage.js";
 import { History, historySearchOf } from "../places/History.js";
 import { Invite } from "../places/Invite.js";
 import { Rules } from "../places/Rules.js";
@@ -48,6 +50,7 @@ function Tab() {
   const { slug, tab } = useParams({ from: "/brains/$slug/$tab" });
   const place = usePlace();
   if (tab === "today") return <TheirToday key={slug} slug={slug} role={place.role} />;
+  if (tab === "sor") return <AskPage />;
   if (tab === "teams") return <Teams slug={slug} />;
   if (tab === "live") return <History key={slug} slug={slug} />;
   if (tab === "rules") return <Rules key={slug} slug={slug} />;

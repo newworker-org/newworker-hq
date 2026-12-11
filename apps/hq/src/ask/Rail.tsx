@@ -41,7 +41,8 @@ function BrainLine() {
   const counts = useQuery({
     queryKey: ["ask", "counts", ask.brain],
     queryFn: () => api.counts(ask.brain as string),
-    enabled: ask.brain !== undefined,
+    // A customer's face does not give the counts (C2.4): their rail names their Brain only.
+    enabled: ask.brain !== undefined && !ask.theirs,
   }).data;
   return (
     <div data-rail-brain="" className="mt-auto flex-none p-3 text-num text-grey-5">
