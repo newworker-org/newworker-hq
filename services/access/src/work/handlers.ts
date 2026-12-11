@@ -12,6 +12,8 @@ import { duzelticiHandler } from "./duzeltici.js";
 import { type DuzelticiConfig, readDuzelticiConfig } from "./duzeltici-config.js";
 import { graderHandler, type Release } from "./grader.js";
 import { type GraderConfig, readGraderConfig } from "./grader-config.js";
+import { linkerHandler } from "./linker.js";
+import { type LinksConfig, readLinksConfig } from "./links-config.js";
 import { readSharedLocalParts } from "./match-config.js";
 import { matcherHandler } from "./matcher.js";
 import { reader } from "./reader.js";
@@ -37,6 +39,7 @@ export function createHandlers(
   duzeltici: DuzelticiConfig = readDuzelticiConfig(),
   review: ReviewConfig = readReviewConfig(),
   close: CloseConfig = readCloseConfig(),
+  links: LinksConfig = readLinksConfig(),
   things: ThingsConfig = readThingsConfig(),
 ): Record<string, Handler> {
   return {
@@ -49,5 +52,7 @@ export function createHandlers(
     duzeltici: duzelticiHandler(data, duzeltici),
     reporter: reporterHandler(data, review),
     "research-close": researchClose(data, close),
+    // T8-3: the link step, after the Reader, only for the Brains config/links.yaml names (none as shipped).
+    linker: linkerHandler(links),
   };
 }
