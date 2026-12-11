@@ -17,7 +17,7 @@ import {
   isClosedLife,
   type QueueItemKind,
   questionPayload,
-  type queueLine,
+  queueLine,
   RAISABLE_CAPS,
   sortItemPayload,
 } from "@hq/contracts";
@@ -68,6 +68,7 @@ const LINE = `select q.id::text as id, q.kind, q.title, q.state, ${ISO} as creat
        case when q.kind in ('clash', 'approve') then q.payload->'other_claim_ids' end as other_ids,
        case when q.kind = 'question' then q.payload end as question,
        case when q.kind = 'spend' then q.payload->>'cap' end as cap,
+       case when q.kind = 'allowance' then q.payload end as allowance,
        case when q.kind = 'spend' then (select count(*)::int from task w
                                           where w.state = 'person' and w.wait_item = q.id) end as cap_waiting
   from queue_item q left join brain b on b.id = q.brain_id`;
@@ -88,6 +89,7 @@ type LineRow = {
   question: unknown;
   cap: string | null;
   cap_waiting: number | null;
+  allowance: unknown;
 };
 
 /**
@@ -244,6 +246,7 @@ function lineOf(r: LineRow, own: Map<string, Set<string>>): QueueLine {
     ...(r.group_id === null ? {} : { group_id: r.group_id }),
     ...(otherIds.length === 0 ? {} : { other_claim_ids: otherIds }),
     ...questionOf(r),
+    ...allowanceOf(r),
     ...(r.kind === "spend"
       ? {
           cap: {
@@ -254,6 +257,13 @@ function lineOf(r: LineRow, own: Map<string, Set<string>>): QueueLine {
         }
       : {}),
   };
+}
+
+/** 0060: an allowance item's level and month, when its payload has the shape. */
+function allowanceOf(r: LineRow): Pick<QueueLine, "allowance"> {
+  if (r.kind !== "allowance") return {};
+  const a = queueLine.shape.allowance.unwrap().safeParse(r.allowance);
+  return a.success ? { allowance: a.data } : {};
 }
 
 /** A1.1: a question item's question, choices, pick, reason and the choice made, when its payload has the shape. */
