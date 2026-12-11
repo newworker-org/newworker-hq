@@ -13,6 +13,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { button } from "../ui/bits.js";
+import { Button } from "../ui/parts/Button.js";
+import { Field } from "../ui/parts/Field.js";
 import { type Draft, readDraft, writeDraft } from "./draft.js";
 import { takeRefocus } from "./hold.js";
 import { cutTitle, DECISION_WORD, REASON_WORD, W } from "./words.js";
@@ -32,6 +34,8 @@ export function DecideForm({
   files,
   words,
   draftKey,
+  question,
+  cap,
 }: {
   kind: QueueItemKind;
   /** A waiting fact: kind approve with a claim and no change set. */
@@ -46,6 +50,144 @@ export function DecideForm({
   /** Words of the buttons that replace the fixed ones (a match: "Aynı şirket"). */
   words?: Record<string, string>;
   /** Where what the person typed is kept (sessionStorage), and read back when the form shows again. */
+  draftKey?: string;
+  /** A question item (A1.1): one button per choice; the agent's pick is the main one. */
+  question?: { choices: { key: string; label: string }[]; pick: string };
+  /** A spend item (A1.1): whether a new cap lifts it, and how many steps wait on it. */
+  cap?: { raisable: boolean; waiting: number };
+}) {
+  if (kind === "question" && question)
+    return <ChoiceRow question={question} busy={busy} message={message} onSend={onSend} />;
+  if (kind === "spend") return <CapRow cap={cap} busy={busy} message={message} onSend={onSend} />;
+  return (
+    <FixedForm
+      kind={kind}
+      fact={fact}
+      busy={busy}
+      message={message}
+      onSend={onSend}
+      files={files}
+      words={words}
+      draftKey={draftKey}
+    />
+  );
+}
+
+type SendProps = {
+  busy: boolean;
+  message: string | null;
+  onSend: (body: DecideBody, decision: string, words: string) => void;
+};
+
+function Refused({ message }: { message: string | null }) {
+  if (message === null) return null;
+  return (
+    <p role="alert" className="leading-normal text-grey-6">
+      {message}
+    </p>
+  );
+}
+
+/** A step's question: the person picks one of its choices; that is the whole decision. */
+function ChoiceRow({
+  question,
+  busy,
+  message,
+  onSend,
+}: SendProps & { question: { choices: { key: string; label: string }[]; pick: string } }) {
+  return (
+    <div className="grid gap-3">
+      <fieldset aria-label="Karar" className="flex min-w-0 flex-wrap gap-2">
+        {question.choices.map((c) => (
+          <Button
+            key={c.key}
+            kind={c.key === question.pick ? "main" : "quiet"}
+            size="S"
+            label={c.label}
+            loading={busy}
+            onPress={() => onSend({ decision: "choose", choice: c.key }, "choose", c.label)}
+          />
+        ))}
+      </fieldset>
+      <Refused message={message} />
+    </div>
+  );
+}
+
+/** The new cap is a whole number of dollars above nothing; the service refuses one not above the old cap. */
+export const capOf = (typed: string): number | null => {
+  const n = Number(typed.trim().replace(",", "."));
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+/** A cap stopped the work: raise it (with the new number, when steps wait on it), or end the work. */
+function CapRow({
+  cap,
+  busy,
+  message,
+  onSend,
+}: SendProps & { cap?: { raisable: boolean; waiting: number } }) {
+  const needsNumber = cap?.raisable === true && cap.waiting > 0;
+  const [asking, setAsking] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [wrong, setWrong] = useState<string | undefined>(undefined);
+  const raise = () => {
+    if (!needsNumber) return onSend({ decision: "approve" }, "approve", "Sınırı yükselt");
+    const n = capOf(typed);
+    if (n === null) return setWrong("Bir sayı yazın.");
+    setWrong(undefined);
+    onSend({ decision: "approve", cap_usd: n }, "approve", "Sınırı yükselt");
+  };
+  return (
+    <div className="grid gap-3">
+      <fieldset aria-label="Karar" className="flex min-w-0 flex-wrap gap-2">
+        <Button
+          size="S"
+          label="Sınırı yükselt"
+          pressed={asking}
+          loading={busy}
+          onPress={() => (needsNumber ? setAsking((a) => !a) : raise())}
+        />
+        <Button
+          size="S"
+          label="Bitir"
+          loading={busy}
+          onPress={() => onSend({ decision: "dismiss" }, "dismiss", "Bitir")}
+        />
+      </fieldset>
+      {asking && (
+        <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+          <Field
+            label="Yeni sınır (USD)"
+            example="Örnek: 5"
+            value={typed}
+            onChange={setTyped}
+            onSend={raise}
+            error={wrong}
+          />
+          <Button kind="main" size="S" label="Gönder" loading={busy} onPress={raise} />
+        </div>
+      )}
+      <Refused message={message} />
+    </div>
+  );
+}
+
+/** Every other kind: the fixed buttons of DECISIONS_OF, and a reason first where a "no" rejects a fact. */
+function FixedForm({
+  kind,
+  fact,
+  busy,
+  message,
+  onSend,
+  files,
+  words,
+  draftKey,
+}: SendProps & {
+  kind: QueueItemKind;
+  fact: boolean;
+  files?: { old: string; new: string };
+  words?: Record<string, string>;
   draftKey?: string;
 }) {
   const takes: readonly string[] = DECISIONS_OF[kind];

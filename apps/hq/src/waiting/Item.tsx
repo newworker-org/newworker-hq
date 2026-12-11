@@ -107,6 +107,22 @@ function Fact({ line, slug }: { line: QueueLine; slug: string }) {
   );
 }
 
+/** A step's question: what it asks, and why the agent leans to its pick. */
+function QuestionBody({
+  question,
+  title,
+}: {
+  question: NonNullable<QueueLine["question"]>;
+  title: string;
+}) {
+  return (
+    <div className="grid gap-1">
+      {question.question !== title && <p className="leading-normal">{question.question}</p>}
+      <p className="leading-normal text-grey-6">{question.why}</p>
+    </div>
+  );
+}
+
 /** A match: the question, the two things side by side, and where each one was met. */
 function MatchBody({ line }: { line: QueueLine }) {
   const m = parts(line).match;
@@ -237,6 +253,7 @@ export function ItemBody({
           <Fact line={line} slug={slug} />
         ))}
       {match && <MatchBody line={line} />}
+      {line.question && <QuestionBody question={line.question} title={parts(line).headline} />}
       {changeSet && slug !== null && line.points_at !== null && (
         <ChangeCard slug={slug} id={line.points_at.id} />
       )}
@@ -254,6 +271,8 @@ export function ItemBody({
           words={match ? MATCH_WORD(match.noun) : undefined}
           draftKey={key}
           onSend={start}
+          question={line.question}
+          cap={line.cap}
         />
       )}
     </div>

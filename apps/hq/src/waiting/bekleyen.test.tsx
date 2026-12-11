@@ -73,7 +73,11 @@ const lineTitles = () =>
   );
 
 describe("the one fixed form", () => {
-  const wordsOf = (kind: QueueItemKind) => DECISIONS_OF[kind].map((d) => DECISION_WORD[d]);
+  // A spend item (A1.1, A2.3): its approve raises the cap and its dismiss ends the work.
+  const wordsOf = (kind: QueueItemKind) =>
+    kind === "spend"
+      ? ["Sınırı yükselt", "Bitir"]
+      : DECISIONS_OF[kind].map((d) => DECISION_WORD[d]);
 
   it.each(QUEUE_ITEM_KINDS)("a %s item shows exactly its decisions", (kind) => {
     const { unmount } = render(

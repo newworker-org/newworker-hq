@@ -120,6 +120,8 @@ describe("the strip", () => {
     expect(first.querySelector(".text-risk")?.textContent).toBe("Takıldı · 14 dk");
     // A flow window folds into the tile that names its job.
     expect(first.closest("li")?.getAttribute("data-job-id")).toBe(jobs[0]?.id);
+    // A tile opens its job's page.
+    expect(first.getAttribute("href")).toBe(`/jobs/${jobs[0]?.id}`);
   });
 
   it("with no jobs draws no job list", async () => {

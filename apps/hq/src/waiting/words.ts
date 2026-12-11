@@ -13,7 +13,7 @@ export const DECISION_WORD: Record<string, string> = {
   both_true: "İkisi de doğru",
   right: "Doğru",
   wrong: "Yanlış",
-  // A1.1: a step's question. The choices themselves come with the job page (A2.3).
+  // A1.1: a step's question. Its choices are buttons of their own (DecideForm, A2.3).
   choose: "Seç",
 };
 
@@ -45,7 +45,11 @@ export const KIND_WORD = (kind: QueueItemKind): string =>
       ? FILTER_WORD.approve
       : kind === "score"
         ? FILTER_WORD.score
-        : FILTER_WORD.other;
+        : kind === "question"
+          ? "Soru"
+          : kind === "spend"
+            ? "Sınır"
+            : FILTER_WORD.other;
 
 export const W = {
   empty: "Sizi bekleyen iş yok.",
