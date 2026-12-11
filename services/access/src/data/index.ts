@@ -142,6 +142,7 @@ import {
   readTaskTrace,
   retryJob,
   stuckJobs,
+  teamJobsAll,
   teamJobsOfBrain,
   waitForPerson,
 } from "./jobs.js";
@@ -1143,6 +1144,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           if (!brain || !team.has({ slug: brain.slug, kind: brain.kind })) return null;
           return teamJobsOfBrain(tx, brain.id, team.workers, page);
         }),
+      /** Contract list 7, line 9: one team's jobs in every Brain the team has, newest first. */
+      ofTeamAll: (
+        workers: string[],
+        brains: Parameters<typeof teamJobsAll>[2],
+        page: { before: string | null; beforeId: string | null; limit: number },
+      ) => work(pool, (tx) => teamJobsAll(tx, workers, brains, page)),
       /** GET /api/tasks/:id: one task and its log lines. Null: no such task. */
       trace: (id: string) => work(pool, (tx) => readTaskTrace(tx, id)),
       /** The loop's sweep of waits that ran out. */
