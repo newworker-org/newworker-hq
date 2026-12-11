@@ -241,7 +241,8 @@ async function runNow(
         [brain.id],
       );
       if (!now[0] || !input.act.from.includes(now[0].life)) return "life" as const;
-      if (input.confirmedBy === null && now[0].state === "customer") return "second_needed" as const;
+      if (input.confirmedBy === null && now[0].state === "customer")
+        return "second_needed" as const;
       const numbers = await dangerNumbers(tx, brain.id);
       let requestId = input.requestId;
       if (requestId === null) {
