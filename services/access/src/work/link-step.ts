@@ -93,7 +93,10 @@ export function checkLink(
   const q = fold(link.quote);
   if (q === "" || !` ${fold(piece)} `.includes(` ${q} `)) return "quote_not_in_text";
   if (sameName(link.a, link.b)) return "same_thing";
-  const inQuote = (name: string) => hasName(link.quote, name) || sameName(name, own);
+  // The own name only when it is that name, folded: a longer or shorter name is no licence to skip the quote.
+  const ownFold = fold(own);
+  const inQuote = (name: string) =>
+    hasName(link.quote, name) || (ownFold !== "" && fold(name) === ownFold);
   const a = inQuote(link.a);
   const b = inQuote(link.b);
   if (a && b) return null;

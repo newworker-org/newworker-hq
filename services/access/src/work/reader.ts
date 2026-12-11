@@ -8,6 +8,7 @@
 
 import { z } from "zod";
 import type { AllowedType, PassageRow, WorkerClaim } from "../data/index.js";
+import { foldName } from "../data/reading.js";
 import type { Answer } from "../model/index.js";
 import type { LoopCard } from "./card.js";
 import { BAD_REPLY, type CallFailure } from "./fail.js";
@@ -316,7 +317,9 @@ export function pickType(raw: unknown, types: AllowedType[]): AllowedType | null
  * base is not "role" is dropped: the type would set the kind and turn a person into a company at level 1.
  */
 export function typeForKind(picked: AllowedType | null, modelKind: string): AllowedType | null {
-  return picked && modelKind === "role" && picked.base !== "role" ? null : picked;
+  // A person's type only for a person, and a person only under a person's type: one way or the other the lookup
+  // would miss the thing it wrote, and every later fact would make it again.
+  return picked && (modelKind === "role") !== (picked.base === "role") ? null : picked;
 }
 
 /**
@@ -717,7 +720,9 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
         await refuse(checked.why, fact.quote);
         continue;
       }
-      if (name !== "" && !nameIsInText(name, checked.passage, rec.title)) {
+      // The Brain's own name needs not be written out: its papers say "we" ("biz", "şirketimiz"), as the card says.
+      const isOwn = own !== "" && foldName(name) === foldName(own);
+      if (name !== "" && !isOwn && !nameIsInText(name, checked.passage, rec.title)) {
         await refuse("thing_not_in_text", name);
         continue;
       }
@@ -734,7 +739,8 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
         for (const p of passing) {
           // T8-3: a fact about no thing: about_id empty, nothing to find or make.
           if (p.name === "") {
-            const key = `${p.checked.passage.id}|${normal(p.checked.quote).text}|`;
+            // Two facts of one quote that name no thing are two facts: their statements keep them apart.
+            const key = `${p.checked.passage.id}|${normal(p.checked.quote).text}||${normal(p.fact.statement).text}`;
             if (seenHere.has(key)) out.push({ already: true });
             else {
               seenHere.add(key);

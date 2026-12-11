@@ -156,7 +156,8 @@ const SPACE = /[ \t\n\r\f\v]+/g;
 /** A name in its folded form (T8-3). */
 export function foldName(name: string): string {
   let out = "";
-  for (const ch of name.replace(SPACE, " ").trim()) {
+  // Only spaces are trimmed, as btrim(…, ' ') does in SQL: String.trim would also take a no-break space.
+  for (const ch of name.replace(SPACE, " ").replace(/^ +| +$/g, "")) {
     const at = FOLD_FROM.indexOf(ch);
     out += at < 0 ? ch : (FOLD_TO[at] as string);
   }

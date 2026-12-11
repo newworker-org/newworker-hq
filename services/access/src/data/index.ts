@@ -222,7 +222,7 @@ import {
   writeGroupHint,
 } from "./reading.js";
 import { batchFiles, brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
-import { relationWords, teachRelation } from "./relations.js";
+import { linksOfRecord, relationWords, teachRelation } from "./relations.js";
 import {
   REPLACE_WORKER,
   replaceFacts,
@@ -1652,6 +1652,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => findThing(tx, brainId, name, kind)),
     /** T8-3: the link words this Brain may use (relation_kind, 0055). */
     relationWords: (brainId: string) => work(pool, (tx) => relationWords(tx, brainId)),
+    /** T8-3: the links the link step wrote for a source before (any state). */
+    linksOfRecord: (brainId: string, recordId: string) =>
+      work(pool, (tx) => linksOfRecord(tx, brainId, recordId)),
     /** T8-3: a plain link word that fits no key, kept as the Brain's own, held to the task's lease. */
     teachRelation: (
       brainId: string,

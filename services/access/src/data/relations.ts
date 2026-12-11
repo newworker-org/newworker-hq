@@ -48,3 +48,25 @@ export async function teachRelation(
     return input.word;
   });
 }
+
+/** One link the link step wrote for a source before: its two ends and its word (any state). */
+export type LinkOfRecord = { about_id: string; relation: string; to_id: string };
+
+/**
+ * The links the link step wrote for this source before, in any state: a later run of the step on the same source
+ * (the Reader drafted more facts of it) writes none of them again.
+ */
+export async function linksOfRecord(
+  tx: Tx,
+  brainId: string,
+  recordId: string,
+): Promise<LinkOfRecord[]> {
+  return inBrain(tx, brainId, () =>
+    tx.query<LinkOfRecord>(
+      `select about_id::text, relation, to_id::text from claim
+        where brain_id = $1 and record_id = $2 and kind = 'relation' and origin = 'worker'
+          and worker = 'linker' and about_id is not null and to_id is not null`,
+      [brainId, recordId],
+    ),
+  );
+}

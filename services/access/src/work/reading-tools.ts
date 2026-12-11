@@ -2,7 +2,7 @@
 // the one thing it may make. Like every tool here, each is bound to the task's Brain.
 
 import type { AllowedType, Data, KeptClaim, RecordInfo } from "../data/index.js";
-import type { RelationWord } from "../data/relations.js";
+import type { LinkOfRecord, RelationWord } from "../data/relations.js";
 
 export type ReadingTools = {
   record(recordId: string): Promise<RecordInfo | null>;
@@ -43,6 +43,8 @@ export type ReadingTools = {
   things<T>(names: string[], run: (t: BatchThings) => Promise<T>): Promise<T>;
   /** T8-3: the link words the task's Brain may use: core's, its pack's, its own (relation_kind, 0055). */
   relationWords(): Promise<RelationWord[]>;
+  /** T8-3: the links the link step wrote for this source before, in any state. */
+  linksOf(recordId: string): Promise<LinkOfRecord[]>;
   /** T8-3: a plain link word that fits no key, kept as the Brain's own; answers its key. A dry run writes nothing. */
   teach(word: string, worker: string): Promise<string>;
 };
@@ -124,6 +126,10 @@ export function readingTools(args: {
     async relationWords() {
       await ready();
       return data.relationWords(args.brainId());
+    },
+    async linksOf(recordId) {
+      await ready();
+      return data.linksOfRecord(args.brainId(), recordId);
     },
     async teach(word, worker) {
       await ready();

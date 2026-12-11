@@ -92,6 +92,9 @@ describe("typeForKind and lookupKinds", () => {
     expect(typeForKind(KISI, "role")).toBe(KISI);
     expect(typeForKind(KURUM, "company")).toBe(KURUM);
     expect(typeForKind(null, "role")).toBeNull();
+    // T8-3 review: a person's type on a thing the model calls a company is dropped too, so the thing is written
+    // under the kind it is later looked for under
+    expect(typeForKind(KISI, "company")).toBeNull();
   });
 
   it("looks under the model's kind, the kinds a type may have set, and every base but role", () => {
