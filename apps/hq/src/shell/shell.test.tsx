@@ -303,7 +303,7 @@ describe("our own Brain", () => {
 
 describe("a session that ends, and an HQ that stops answering, while a page is open", () => {
   it("a page's call answered 401: the sign-in screen at once, never 'did not answer'", async () => {
-    const { user, replies, count, queries } = open("/live");
+    const { user, replies, count, queries } = open("/nowhere");
     await heading();
     replies["GET /api/brains"] = [401, { error: "not_signed_in" }];
     const shown = everShown();

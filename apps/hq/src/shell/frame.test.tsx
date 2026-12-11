@@ -461,8 +461,9 @@ describe("the panel and the page", () => {
   });
 
   it("from 1600 px the middle is left-aligned, so nothing slides when the panel opens", async () => {
-    open("/live");
-    await headingIs("Geçmiş");
+    // Geçmiş is a list page and takes the whole width (Page full); the not-found page keeps the middle.
+    open("/nowhere");
+    await headingIs("Sayfa bulunamadı");
     expect(
       screen.getByRole("heading", { level: 1 }).closest("div.max-w-page")?.className,
     ).toContain("wide:page-left");

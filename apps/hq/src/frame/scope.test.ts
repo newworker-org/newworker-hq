@@ -28,8 +28,8 @@ const brain = (kind: "customer" | "public" | "own"): Scope => ({
 const HQ: Scope = { type: "hq" };
 
 describe("the two levels: the tabs of the HQ and of a Brain", () => {
-  it("built today: the HQ has Bugün, Beyinler, Geçmiş; a Brain Bugün, Harita, Raporlar, Ekipler, Kurallar, Ayarlar", () => {
-    expect(BUILT).toEqual({ ...off, teams: true, rules: true, settings: true });
+  it("built today: the HQ has Bugün, Beyinler, Geçmiş; a Brain Bugün, Harita, Raporlar, Ekipler, Geçmiş, Kurallar, Ayarlar", () => {
+    expect(BUILT).toEqual({ ...off, teams: true, rules: true, settings: true, brainHistory: true });
     expect(names(HQ, "our")).toEqual(["Bugün", "Beyinler", "Geçmiş"]);
     expect(tabsFor(HQ, "our").map((t) => t.to)).toEqual(["/today", "/brains", "/live"]);
     for (const kind of ["own", "customer", "public"] as const) {
@@ -38,11 +38,18 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
         "Harita",
         "Raporlar",
         "Ekipler",
+        "Geçmiş",
         "Kurallar",
         "Ayarlar",
       ]);
     }
-    expect(names(brain("customer"), "their")).toEqual(["Bugün", "Beyin", "Ekipler", "Kurallar"]);
+    expect(names(brain("customer"), "their")).toEqual([
+      "Bugün",
+      "Beyin",
+      "Ekipler",
+      "Geçmiş",
+      "Kurallar",
+    ]);
     expect(names(brain("customer"), "their", off)).toEqual(["Bugün", "Beyin"]);
   });
 
@@ -87,6 +94,7 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
       "/brains/ornek-x",
       "/brains/ornek-x/reports",
       "/brains/ornek-x/teams",
+      "/brains/ornek-x/live",
       "/brains/ornek-x/rules",
       "/brains/ornek-x/settings",
     ]);
@@ -94,7 +102,7 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
   });
 
   it("the Onlar view is a customer's only: our own and a public Brain keep their tabs", () => {
-    const ours = ["Bugün", "Harita", "Raporlar", "Ekipler", "Kurallar", "Ayarlar"];
+    const ours = ["Bugün", "Harita", "Raporlar", "Ekipler", "Geçmiş", "Kurallar", "Ayarlar"];
     expect(names(brain("own"), "their")).toEqual(ours);
     expect(names(brain("public"), "their")).toEqual(ours);
   });
