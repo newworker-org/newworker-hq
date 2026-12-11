@@ -46,6 +46,10 @@ function window_(replies: Replies, onOpen = vi.fn()) {
   );
   return { ...server, onOpen, user: userEvent.setup() };
 }
+/** The door's first step: Şirket is chosen, Devam goes on to "Bu mu?" (R3.3). */
+async function pastKind(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Devam" }));
+}
 const sent = (calls: { call: string; body: unknown }[], call: string) =>
   calls.filter((c) => c.call === call).map((c) => c.body);
 
@@ -73,6 +77,7 @@ describe("Bu mu?", () => {
     const { user, calls, count } = window_({
       [IDENTITY]: [200, { found: "some", candidates: three, searched: true, search_usd: 0.001 }],
     });
+    await pastKind(user);
     await user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Yapı");
     await user.click(screen.getByRole("button", { name: "Bul" }));
     expect(await screen.findByRole("heading", { name: "Hangisi?" })).toBeTruthy();
@@ -112,6 +117,7 @@ describe("Bu mu?", () => {
     const { user, count } = window_({
       [IDENTITY]: [200, { found: "none", candidates: [], searched: true, search_usd: 0.001 }],
     });
+    await pastKind(user);
     await user.type(await screen.findByLabelText("Şirketin adı"), "Örnek Yok");
     await user.click(screen.getByRole("button", { name: "Bul" }));
     expect(await screen.findByText("Bulunamadı.")).toBeTruthy();
@@ -126,6 +132,7 @@ describe("Bu mu?", () => {
     const { user, calls, count } = window_({
       [IDENTITY]: [200, { found: "one", candidates: [group], searched: false, search_usd: 0 }],
     });
+    await pastKind(user);
     await user.type(await screen.findByLabelText("Sitesi"), "ornek-holding.com.tr");
     await user.click(screen.getByRole("button", { name: "Bul" }));
     expect(await screen.findByRole("group", { name: "Hangi birim?" })).toBeTruthy();
@@ -161,6 +168,7 @@ describe("Bu mu?", () => {
     const { user, onOpen, count } = window_({
       [IDENTITY]: [200, { found: "one", candidates: [had], searched: false, search_usd: 0 }],
     });
+    await pastKind(user);
     await user.type(await screen.findByLabelText("Sitesi"), "ornek-cam.com.tr");
     await user.click(screen.getByRole("button", { name: "Bul" }));
     expect(await screen.findByText("Bu site zaten Örnek Cam Beyninde.")).toBeTruthy();
@@ -175,6 +183,7 @@ describe("Bu mu?", () => {
     const { user, count } = window_({
       [IDENTITY]: [200, { found: "one", candidates: [one], searched: false, search_usd: 0 }],
     });
+    await pastKind(user);
     await user.type(await screen.findByLabelText("Sitesi"), "ftp://ornek");
     await user.click(screen.getByRole("button", { name: "Bul" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Bu bir site adresi değil.");

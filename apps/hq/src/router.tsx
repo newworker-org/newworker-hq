@@ -100,7 +100,7 @@ const team = createRoute({
       : {},
 });
 
-// "/brains?yeni=1" opens the New Brain dialog (the picker's "Yeni Beyin").
+// "/brains?yeni=1" (the picker's "Yeni Beyin") and "/brains?arastir=1" open the one door, Yeni Beyin (R3.3).
 const brains = createRoute({
   getParentRoute: () => root,
   path: "brains",
