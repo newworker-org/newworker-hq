@@ -87,6 +87,7 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { face, hideOf, moneyOf } from "../auth/face.js";
+import { mayMake } from "../auth/roles.js";
 import { type SignedIn, signIn, signOut } from "../auth/sign-in.js";
 import { ChangeRefusal } from "../data/changes.js";
 import type { Data, LiveRow } from "../data/index.js";
@@ -274,6 +275,7 @@ export function apiRoutes(
   });
 
   api.post("/brains", small, async (c) => {
+    if (!mayMake(c.get("person").role, "makeBrain")) return c.json({ error: "not_allowed" }, 403);
     const body: unknown = await c.req.json().catch(() => undefined);
     const asked = newBrain.safeParse(body);
     if (!asked.success) return c.json({ error: "bad_request" }, 400);
@@ -686,6 +688,7 @@ export function apiRoutes(
   });
 
   api.post("/brains/:slug/phase/move", small, async (c) => {
+    if (!mayMake(c.get("person").role, "movePhase")) return c.json({ error: "not_allowed" }, 403);
     const slug = slugOf(c);
     if (slug === null) return notFound(c);
     const asked = moveBody.safeParse(await c.req.json().catch(() => undefined));
@@ -1303,6 +1306,8 @@ export function apiRoutes(
   // Starts a round: the note, the card fields and the round's task, with the depth's cap as its
   // budget. The runner (pnpm work:run) takes the task. The reply does not wait for anything.
   api.post("/brains/:slug/research", researchBodyLimit, async (c) => {
+    if (!mayMake(c.get("person").role, "startResearch"))
+      return c.json({ error: "not_allowed" }, 403);
     const slug = slugOf(c);
     if (slug === null) return notFound(c);
     const asked = researchBody.safeParse(await c.req.json().catch(() => undefined));

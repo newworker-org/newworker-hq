@@ -10,6 +10,7 @@ import {
 } from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { mayMake } from "../auth/roles.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import type { Platform } from "../platform/types.js";
@@ -26,6 +27,7 @@ export function linkRoutes(platform: Platform, data: Data) {
   const small = bodyLimit({ maxSize: BODY_LIMIT_BYTES, onError: (c) => badRequest(c) });
 
   api.post("/brains/:slug/links", small, async (c) => {
+    if (!mayMake(c.get("person").role, "makeLink")) return c.json({ error: "not_allowed" }, 403);
     const slug = c.req.param("slug") ?? "";
     if (!slugShape.safeParse(slug).success) return notFound(c);
     const body = linkBody.safeParse(await c.req.json().catch(() => undefined));
@@ -50,6 +52,7 @@ export function linkRoutes(platform: Platform, data: Data) {
   });
 
   api.post("/links/:id/extend", async (c) => {
+    if (!mayMake(c.get("person").role, "extendLink")) return c.json({ error: "not_allowed" }, 403);
     const done = await data.links.extend(c.req.param("id") ?? "", c.get("person").id);
     if (done === "not_found") return notFound(c);
     if (done === "already_decided") return c.json({ error: "already_decided" }, 409);
