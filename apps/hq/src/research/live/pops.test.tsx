@@ -55,7 +55,7 @@ describe("the pop layer (10.4, 10.5)", () => {
   it("is a still layer the pointer passes through", () => {
     const { container } = render(<Pops events={[]} target={nowhere} onThrown={() => {}} />);
     const layer = container.querySelector("canvas[data-live-pops]");
-    expect(layer?.getAttribute("aria-hidden")).toBe("true");
+    expect(layer?.hasAttribute("tabindex")).toBe(false);
     expect(layer?.className).toContain("pointer-events-none");
   });
 

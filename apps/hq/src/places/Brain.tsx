@@ -113,11 +113,15 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   });
   const factsNow = useRef(roundFacts);
   factsNow.current = roundFacts;
-  // A new round on this page counts from nothing; leaving the page drops a pending read.
-  useEffect(() => {
+  // Leaving the page drops a pending read.
+  useEffect(() => () => clearTimeout(mapAsked.current.timer), []);
+  // A new round on this page counts from nothing.
+  const askedFor = useRef(openRound);
+  if (askedFor.current !== openRound) {
+    askedFor.current = openRound;
+    clearTimeout(mapAsked.current.timer);
     mapAsked.current = { facts: 0, at: 0 };
-    return () => clearTimeout(mapAsked.current.timer);
-  }, [openRound]);
+  }
   // A throttle: once set, the timer fires even while more facts come; it reads the Map with all of them.
   useEffect(() => {
     const asked = mapAsked.current;
