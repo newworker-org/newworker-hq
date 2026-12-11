@@ -382,7 +382,8 @@ type GateAsk = "fix" | "send_back" | "reject" | null;
  */
 function GateForm({ gate, busy, message, onSend }: SendProps & { gate: GateView }) {
   const [asking, setAsking] = useState<GateAsk>(null);
-  const [draft, setDraft] = useState(gate.after.slice(0, GATE_FIX_MAX));
+  // The whole draft, never cut: a longer one is said so and not sent.
+  const [draft, setDraft] = useState(gate.after);
   // Nothing is picked for the person: no step and no reason until they choose one.
   const [to, setTo] = useState<string | null>(null);
   const [note, setNote] = useState("");
@@ -426,7 +427,10 @@ function GateForm({ gate, busy, message, onSend }: SendProps & { gate: GateView 
             onSend({ decision: "approve" }, "approve", DECISION_WORD.approve ?? "Onayla")
           }
         />
-        {(["fix", "send_back", "reject"] as const).map((d) => (
+        {(gate.fix === false
+          ? (["send_back", "reject"] as const)
+          : (["fix", "send_back", "reject"] as const)
+        ).map((d) => (
           <Button
             key={d}
             size="S"
@@ -438,12 +442,12 @@ function GateForm({ gate, busy, message, onSend }: SendProps & { gate: GateView 
         ))}
       </fieldset>
       {asking === "fix" && (
-        <Field
-          kind="many"
-          label={GATE_WORD.edit}
-          value={draft}
-          onChange={(v) => setDraft(v.slice(0, GATE_FIX_MAX))}
-        />
+        <Field kind="many" label={GATE_WORD.edit} value={draft} onChange={setDraft} />
+      )}
+      {asking === "fix" && draft.length > GATE_FIX_MAX && (
+        <p role="status" className="text-grey-6">
+          {GATE_WORD.tooLong(draft.length)}
+        </p>
       )}
       {asking === "send_back" && (
         <>

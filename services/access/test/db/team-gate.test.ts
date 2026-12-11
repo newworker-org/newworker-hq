@@ -62,10 +62,13 @@ const DRAFT = {
   unsure: ["Örnek: tarih yazılmamış."],
 };
 
-/** Two steps, a gate on the second: draft, then grade (gated), then the job ends. */
-async function setUp() {
+/**
+ * Two steps, a gate on the second: draft, then grade (gated), then the job ends. With `next`, a third step (after)
+ * follows the gate, so an edit has a step to read it.
+ */
+async function setUp(o: { next?: boolean } = {}) {
   const b = await newBrain();
-  const [draft, grade] = [await newWorker(), await newWorker()];
+  const [draft, grade, after] = [await newWorker(), await newWorker(), await newWorker()];
   const teams = teamsFromText(`
 teams:
   - key: ornek
@@ -75,7 +78,7 @@ teams:
     runner: true
     steps:
       - {id: draft, worker: ${draft}}
-      - {id: grade, worker: ${grade}, gate: {item: approve, label: Örnek onay}}
+      - {id: grade, worker: ${grade}, gate: {item: approve, label: Örnek onay}}${o.next ? `\n      - {id: after, worker: ${after}}` : ""}
 `);
   const ran: string[] = [];
   const notes: string[][] = [];
@@ -91,7 +94,11 @@ teams:
     provider: {} as LoopDeps["provider"],
     clock,
     log: () => {},
-    handlers: { [draft]: handler(draft), [grade]: handler(grade, { draft: DRAFT }) },
+    handlers: {
+      [draft]: handler(draft),
+      [grade]: handler(grade, { draft: DRAFT }),
+      [after]: handler(after),
+    },
     teams,
     settleMs: 2_000,
     stepRetryMs: [0, 0],
@@ -109,7 +116,7 @@ teams:
   const item = (
     await asOwner<{ wait_item: string }>("select wait_item::text from task where id = $1", [gated])
   )[0]?.wait_item as string;
-  return { b, d, root, gated, item, ran, notes, draft, grade };
+  return { b, d, root, gated, item, ran, notes, draft, grade, after };
 }
 
 const decide = (item: string, body: Record<string, unknown>) =>
@@ -140,7 +147,10 @@ describe("a team's gate card (A3.2)", () => {
       ...DRAFT,
     });
     expect(gate.back_to.map((s) => s.id)).toEqual(["draft", "grade"]);
-    // An approval that is no gate never takes the gate's answers; a gate never takes a plain dismiss.
+    // The gate is the team's last step: no step reads an edit, so Düzelt is not offered, and refused.
+    expect(gate.fix).toBe(false);
+    expect((await decide(item, { decision: "fix", draft: "Örnek" })).status).toBe(400);
+    // A gate never takes a plain dismiss.
     expect((await decide(item, { decision: "dismiss" })).status).toBe(400);
   });
 });
@@ -154,8 +164,8 @@ describe("the four answers of a team's gate (A3.2)", () => {
     expect(await children(gated)).toEqual([]);
   });
 
-  it("Düzelt: the edited draft is kept, passes, and reaches the next steps as a note", async () => {
-    const { b, d, root, gated, item } = await setUp();
+  it("Düzelt: the edited draft is kept, passes, and reaches the next step as a note", async () => {
+    const { b, d, root, gated, item, ran, notes, after } = await setUp({ next: true });
     expect((await decide(item, { decision: "fix" })).status).toBe(400);
     const sent = await decide(item, {
       decision: "fix",
@@ -171,8 +181,14 @@ describe("the four answers of a team's gate (A3.2)", () => {
     expect(kept[0]?.state).toBe("done");
     expect(kept[0]?.gate).toContain('"fixed": true');
     expect(kept[0]?.gate).not.toContain("düzeltildi");
-    const notes = await data.jobs.notes(root, b.id);
-    expect(JSON.stringify(notes)).toContain("Örnek: iki bilgi önerisi, düzeltildi.");
+    const jobNotes = await data.jobs.notes(root, b.id);
+    expect(JSON.stringify(jobNotes)).toContain("Örnek: iki bilgi önerisi, düzeltildi.");
+    // The step after the gate runs, and the edited draft is on top of its input.
+    const next = (await children(gated))[0];
+    expect(next?.worker).toBe(after);
+    expect(await tick(d, next?.id as string, { rounds: false })).toMatchObject({ state: "done" });
+    expect(ran.at(-1)).toBe(after);
+    expect(JSON.stringify(notes.at(-1))).toContain("Örnek: iki bilgi önerisi, düzeltildi.");
   });
 
   it("Geri gönder: the step the person names runs again, with their note on top of its input", async () => {
