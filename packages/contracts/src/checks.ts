@@ -276,7 +276,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((why <> 'hand'::text) OR (made_by IS NOT NULL)))",
     "CHECK ((bytes >= 0))",
   ],
-  // 0069. mirrored by roundEvent in tables.ts: a plain host of at most 253; a topic names its thing, any other kind
+  // 0068. mirrored by roundEvent in tables.ts: a plain host of at most 253; a topic names its thing, any other kind
   // its fact
   round_event: [
     "CHECK ((((kind = 'topic'::text) AND (thing_id IS NOT NULL) AND (claim_id IS NULL)) OR ((kind <> 'topic'::text) AND (claim_id IS NOT NULL) AND (thing_id IS NULL))))",

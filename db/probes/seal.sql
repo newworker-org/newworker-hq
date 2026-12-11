@@ -4780,7 +4780,7 @@ select pg_temp.same('p703 one open invitation per address in a Brain, real or he
       $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000b', 'ornek-gec@ornek-a.example', 'member', encode(sha256('probe-c3-gec-b'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days') returning 1) select count(*)::text from r$q$],
     $q$select string_agg((revoked_at is not null)::text, ',' order by created_at) from invitation where email = 'ornek-gec@ornek-a.example'$q$),
   'x: ok 1 1 true,false,false');
--- 0069 (R2.1): a research round's events, in the order written. Probes p704 to p708.
+-- 0068 (R2.1): a research round's events, in the order written. Probes p704 to p708.
 -- Two events in Brain A and one in Brain B, as the owner.
 select set_config('hq.all_brains', 'on', true) as _;
 insert into round_event (brain_id, root_id, task_id, kind, claim_id, record_id, host) values

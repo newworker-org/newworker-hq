@@ -39,7 +39,7 @@ const SAMPLES: Record<string, Samples> = {
   int2: { good: [1], bad: ["1", "x", 1.5] },
   int4: { good: [1], bad: ["1", "x", 1.5] },
   int8: { good: ["1"], bad: ["x", "1.5", true] }, // the driver returns bigint as text
-  xid8: { good: ["1"], bad: ["x", "1.5", true] }, // a transaction id (0069), as text like int8
+  xid8: { good: ["1"], bad: ["x", "1.5", true] }, // a transaction id (0068), as text like int8
   numeric: { good: ["1.50"], bad: ["x", true] }, // the driver returns numeric as text
   float4: { good: [0.5], bad: ["0.5", "x"] },
   bool: { good: [true], bad: ["true", 1] },

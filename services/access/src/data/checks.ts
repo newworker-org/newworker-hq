@@ -141,7 +141,7 @@ export async function writeVerdicts(
               ],
             );
           }
-          // R2.1 (0069): under a research round, a fact passed or thrown out is an event of the round.
+          // R2.1 (0068): under a research round, a fact passed or thrown out is an event of the round.
           if (v.verdict === "holds" || v.verdict === "broken") {
             await noteRoundEvents(tx, brainId, by.taskId, [
               {

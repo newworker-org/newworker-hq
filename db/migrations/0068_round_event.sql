@@ -1,5 +1,5 @@
 set local hq.all_brains = 'on';
--- 0069 (contract list 5, lines L5 and L7, his yes of 11 Dec 11:10 AM; plan 1, task R2.1): a research round's events,
+-- 0068 (contract list 5, lines L5 and L7, his yes of 11 Dec 11:10 AM; plan 1, task R2.1): a research round's events,
 -- in the order they were written, for the live research screen (design 1, part 10).
 --
 -- One row is one thing a round did that the screen draws: a fact written, a topic made, a link written, a fact passed
@@ -41,7 +41,7 @@ create table round_event (
 );
 create index round_event_root on round_event (root_id, seq);
 comment on table round_event is
-  'A research round''s events in the order written (0069): fact, topic, link, passed, thrown. Ids, a host, a time.';
+  'A research round''s events in the order written (0068): fact, topic, link, passed, thrown. Ids, a host, a time.';
 
 alter table round_event enable row level security;
 alter table round_event force row level security;

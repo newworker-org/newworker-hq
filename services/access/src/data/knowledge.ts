@@ -131,7 +131,7 @@ export async function writeClaims(
     // Fewer rows: a file was removed (record.removed_at). A removed file takes no new fact; the work rolls back.
     if ((rows[0]?.n ?? 0) !== claims.length)
       throw new Error("the claim was not written: its file is removed");
-    // R2.1 (0069): under a research round, each fact and link is an event of the round, in the order written.
+    // R2.1 (0068): under a research round, each fact and link is an event of the round, in the order written.
     await noteRoundEvents(
       tx,
       brainId,

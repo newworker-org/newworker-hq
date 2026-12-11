@@ -9,12 +9,12 @@
 //                    before it, and the loop's last beat (house_beat) plus its timer for the next start.
 //   L3 now, L4 sites the round's pages: the records its fetcher tasks name, by host. Facts per page from the round's own
 //                    events (fact and link, less thrown). Read in the Brain (inBrain): record and claim are sealed.
-//   L5 events        round_event (0069) after the cursor, joined to the fact's topic, area and question, and the topic's
+//   L5 events        round_event (0068) after the cursor, joined to the fact's topic, area and question, and the topic's
 //                    name, in the Brain. Ids from the event; no text is ever written there.
 //   L6, L7           the root's budget_usd (the cap) beside the spend of every task under the root (task.root_id); links are the round's facts of kind relation.
 //
 // The cursor is "<seq>.<xmin>": the highest event number sent, and the oldest transaction still open when it was read
-// (pg_snapshot_xmin). Each event carries the transaction that wrote it (tx, 0069). An answer sends only events whose
+// (pg_snapshot_xmin). Each event carries the transaction that wrote it (tx, 0068). An answer sends only events whose
 // transaction has ended (tx < the xmin now), so a long transaction that took a low number and saves late is not
 // skipped: its rows wait until it ends, and then come because their tx is at or past the cursor's xmin. When no event
 // of this round has the number seq any more, or the xmin is ahead of the database (it was restored), the answer is

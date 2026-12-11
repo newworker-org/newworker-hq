@@ -1,4 +1,4 @@
-// A research round's events, in the order written (migration 0069; plan 1, task R2.1; design 1, part 10).
+// A research round's events, in the order written (migration 0068; plan 1, task R2.1; design 1, part 10).
 //
 // The writers call noteRoundEvents in the same piece of work as what they record, so an event exists exactly when
 // its fact, topic, link or verdict does:
