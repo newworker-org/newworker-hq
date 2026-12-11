@@ -35,5 +35,16 @@ do $$
 begin
   execute format('create policy brain_rule_owner on public.brain_rule for all to %I using ((select public.all_brains())) with check ((select public.all_brains()))', current_user);
 end $$;
+-- The wall of 0052: a customer's session reads only its own Brain's rules (it never writes them: the service refuses).
+create policy brain_rule_member_wall on brain_rule as restrictive for all to hq_app
+  using (coalesce(current_setting('hq.session', true), '') = '' or brain_id = (select public.member_brain()))
+  with check (coalesce(current_setting('hq.session', true), '') = '' or brain_id = (select public.member_brain()));
 grant select, insert, update, delete on brain_rule to hq_app;
 grant select, delete on brain_rule to hq_maint;
+
+-- Each change of a Brain's own rule writes its Geçmiş line (0057), from the access service: source 'brain_rule'.
+-- The check is set again with one more word; no line changes.
+alter table history_line drop constraint history_line_source;
+alter table history_line add constraint history_line_source check (source in (
+  'run_step', 'queue_item', 'change_set', 'claim_act', 'claim_act_undo', 'danger_act', 'package_lift',
+  'brain', 'brain_section', 'brain_rule'));

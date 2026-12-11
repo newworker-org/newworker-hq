@@ -1,9 +1,9 @@
 // A Brain's own rules (migration 0058; plan 4, K.1): where it differs from Kurallar. Every query names its Brain and
-// works inside inBrain: brain_rule is sealed. Parameters only. Each set and each take-back writes one audit line with
-// the key and both values (no content); the Geçmiş line (history_line, G.1) replaces it once G.1 is on main.
+// works inside inBrain: brain_rule is sealed. Parameters only. Each set and each take-back writes its one Geçmiş line
+// (history_line, 0057: kind 'setting', source 'brain_rule') with the key and both values, in the same piece of work.
 
 import type { OwnRule } from "../rules/house.js";
-import { writeAudit } from "./audit.js";
+import { writeHistory } from "./history.js";
 import { inBrain, type Tx } from "./tx.js";
 
 type Row = { key: string; value: unknown; set_at: Date; by: string };
@@ -44,10 +44,14 @@ export async function setOwnRule(
        on conflict (brain_id, key) do update set value = excluded.value, set_by = excluded.set_by, set_at = now()`,
       [brainId, key, JSON.stringify(value), personId],
     );
-    await writeAudit(tx, personId, "brain_rule.set", `brain:${brainId}`, {
-      key,
-      from: detail(before[0]?.value),
-      to: String(value),
+    await writeHistory(tx, {
+      brainId,
+      kind: "setting",
+      act: "rule_set",
+      personId,
+      target: key,
+      source: "brain_rule",
+      detail: { key, from: detail(before[0]?.value), to: String(value) },
     });
   });
 }
@@ -65,10 +69,14 @@ export async function resetOwnRule(
       [brainId, key],
     );
     if (gone.length === 0) return false;
-    await writeAudit(tx, personId, "brain_rule.reset", `brain:${brainId}`, {
-      key,
-      from: detail(gone[0]?.value),
-      to: null,
+    await writeHistory(tx, {
+      brainId,
+      kind: "setting",
+      act: "rule_reset",
+      personId,
+      target: key,
+      source: "brain_rule",
+      detail: { key, from: detail(gone[0]?.value), to: null },
     });
     return true;
   });

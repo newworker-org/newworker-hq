@@ -106,7 +106,7 @@ describe("PUT and DELETE /api/brains/:slug/rules/:key: the Brain's own rules (00
       .blocks.flatMap((b) => b.lines)
       .filter((l) => l.own !== null);
 
-  it("three own rules: each line says who and the house's sentence; geri al takes one back; each change one audit line", async () => {
+  it("three own rules: each line says who and the house's sentence; geri al takes one back; each change one Geçmiş line", async () => {
     const b = await brain("customer");
     for (const [key, value] of [
       ["upkeep.proposals_a_morning", 12],
@@ -150,15 +150,11 @@ describe("PUT and DELETE /api/brains/:slug/rules/:key: the Brain's own rules (00
       action: string;
       detail: { key: string; from: string | null; to: string | null };
     }>(
-      "select action, detail from audit where object = $1 and action like 'brain_rule.%' order by id",
-      [`brain:${b.id}`],
+      "select act as action, detail from history_line where brain_id = $1 and source = 'brain_rule' order by at, id",
+      [b.id],
+      true,
     );
-    expect(audit.map((a) => a.action)).toEqual([
-      "brain_rule.set",
-      "brain_rule.set",
-      "brain_rule.set",
-      "brain_rule.reset",
-    ]);
+    expect(audit.map((a) => a.action)).toEqual(["rule_set", "rule_set", "rule_set", "rule_reset"]);
     expect(audit[3]?.detail).toEqual({ key: "upkeep.night_hour", from: "03:00", to: null });
   });
 
@@ -177,8 +173,9 @@ describe("PUT and DELETE /api/brains/:slug/rules/:key: the Brain's own rules (00
     expect(own(got.json).map((l) => l.key)).toEqual([key]);
     expect(texts(got.json).join(" ")).toContain("45");
     const audit = await asOwner<{ detail: { from: string | null; to: string } }>(
-      "select detail from audit where object = $1 and action = 'brain_rule.set' order by id",
-      [`brain:${b.id}`],
+      "select detail from history_line where brain_id = $1 and act = 'rule_set' order by at, id",
+      [b.id],
+      true,
     );
     expect(audit.map((a) => [a.detail.from, a.detail.to])).toEqual([
       [null, "30"],
@@ -199,16 +196,17 @@ describe("PUT and DELETE /api/brains/:slug/rules/:key: the Brain's own rules (00
     });
     expect(same.status).toBe(200);
     expect(own(same.json)).toEqual([]);
-    // Taking back a rule the Brain never changed is no change and no audit line.
+    // Taking back a rule the Brain never changed is no change and no Geçmiş line.
     const none = await founder.call(`/api/brains/${b.slug}/rules/upkeep.asleep_days`, {
       method: "DELETE",
     });
     expect(none.status).toBe(200);
     const audit = await asOwner<{ action: string }>(
-      "select action from audit where object = $1 and action like 'brain_rule.%' order by id",
-      [`brain:${b.id}`],
+      "select act as action from history_line where brain_id = $1 and source = 'brain_rule' order by at, id",
+      [b.id],
+      true,
     );
-    expect(audit.map((a) => a.action)).toEqual(["brain_rule.set", "brain_rule.reset"]);
+    expect(audit.map((a) => a.action)).toEqual(["rule_set", "rule_reset"]);
   });
 
   it("refuses a wrong value, a key that cannot change, an unknown Brain and a closed one", async () => {
