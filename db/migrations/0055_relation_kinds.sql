@@ -65,6 +65,11 @@ create policy relation_kind_app_change on relation_kind for update to hq_app
   using (brain_id = (select public.current_brain())) with check (brain_id = (select public.current_brain()));
 create policy relation_kind_maint on relation_kind for select to hq_maint using (true);
 create policy relation_kind_maint_erase on relation_kind for delete to hq_maint using (brain_id is not null);
+-- The wall for a customer's session (0052): it sees the shared words and its own Brain's, and writes only its own.
+create policy relation_kind_member_wall on relation_kind as restrictive for all to hq_app
+  using (coalesce(current_setting('hq.session', true), '') = '' or brain_id is null
+         or brain_id = (select public.member_brain()))
+  with check (coalesce(current_setting('hq.session', true), '') = '' or brain_id = (select public.member_brain()));
 do $$ begin
   execute format('create policy relation_kind_owner on public.relation_kind for all to %I
                     using ((select public.all_brains())) with check ((select public.all_brains()))', current_user);
