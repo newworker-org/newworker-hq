@@ -372,6 +372,11 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((char_length(definition) >= 1) AND (char_length(definition) <= 2000)))",
     "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 60)))",
   ],
+  // 0058. mirrored by brainRule in tables.ts: a dotted lower-case key of at most 80, a number or a text of 1 to 40
+  brain_rule: [
+    "CHECK (((jsonb_typeof(value) = 'number'::text) OR ((jsonb_typeof(value) = 'string'::text) AND ((char_length((value #>> '{}'::text[])) >= 1) AND (char_length((value #>> '{}'::text[])) <= 40)))))",
+    "CHECK (((key ~ '^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$'::text) AND (char_length(key) <= 80)))",
+  ],
   // 0012. mirrored by recordSeen.level (1 to 4) and recordSeen.areas (never empty)
   record_seen: ["CHECK (((level >= 1) AND (level <= 4)))", "CHECK ((cardinality(areas) > 0))"],
   // mirrored by runStep.cost_usd: never below zero, and a real number (not NaN, not infinite)

@@ -2303,14 +2303,25 @@ export type RuleBlock = (typeof RULE_BLOCKS)[number];
 export const RULE_LINE_MAX = 90;
 /**
  * One rule in plain Turkish. `live` is false for a rule that is ruled but not yet built. `own` is set when this Brain
- * differs from the house on it: who changed it and when (null until the Brain's own table lands, and on the house read).
+ * differs from the house on it: who changed it, when, and the house's sentence (null on the house read).
  */
 export const ruleLine = z.object({
   key: z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$/),
   text: z.string().min(1).max(RULE_LINE_MAX),
   live: z.boolean(),
-  own: z.object({ by: z.string().min(1), at: moment }).nullable(),
+  own: z
+    .object({
+      by: z.string().min(1),
+      at: moment,
+      /** The house's sentence for the same rule. */
+      house: z.string().min(1).max(RULE_LINE_MAX),
+    })
+    .nullable(),
 });
+/** PUT brains/:slug/rules/:key (0058): a Brain's own value for one rule; the access service checks it per key. */
+export const ownRuleBody = z
+  .object({ value: z.union([z.number(), z.string().min(1).max(40)]) })
+  .strict();
 /**
  * GET rules (the house) and GET brains/:slug/rules (one Brain; `?gorunum=onlar` gives what its customer's person
  * reads). `view` "theirs": no `sinirlar`, no money, no model name (a test holds it).
