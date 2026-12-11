@@ -639,6 +639,20 @@ workers:sync`), right after the logins. Before 10 Dec 2026 no step did this, so 
 the loop was up and took nothing: files stopped after "Okundu" and a research round stayed on
 "Sırada". The status below shows it as "queued task(s) have no current card".
 
+## See our Brain's things count
+
+Use this to see how many things, subgroups and candidates our own Brain has, and how long its merge
+list is (page 8, task T8-5). It only reads and merges nothing. It prints numbers only, never a name:
+the repository is public, so the run's log is too.
+
+1. On GitHub, open Actions, then "deploy", then Run workflow.
+2. Pick the branch `main`. Tick "things count". Tick "status only" too, or the run also deploys.
+3. Open the run and read the step "Our Brain's things count (read only, numbers only)".
+
+The names on the merge list are read on a machine of ours, never in a public log:
+`pnpm engine:things newworker --report <file.md>` with `ACCESS_DATABASE_URL` set to the hq_access login.
+Merging is a separate step, by hand, after the owner's yes.
+
 ## See what the worker loop is doing
 
 Use this when research or file reading does not move. It only reads. It changes nothing and
