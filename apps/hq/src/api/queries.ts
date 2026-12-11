@@ -19,6 +19,12 @@ export const meQuery = queryOptions({ queryKey: ["me"], queryFn: api.me });
 export const brainsQuery = queryOptions({ queryKey: ["brains"], queryFn: api.brains });
 /** The month's money for the top bar. Live asks it again when it sees a new step. */
 export const monthQuery = queryOptions({ queryKey: ["month"], queryFn: api.month });
+/** R3.2: the plan line's read, for a Brain or for a company not made yet (null). */
+export const researchPlanQuery = (slug: string | null) =>
+  queryOptions({
+    queryKey: ["research-plan", slug],
+    queryFn: () => api.researchPlan(slug),
+  });
 /** The teams and what each holds now (C6). Absent until the route is built: readers leave the numbers out. */
 export const teamsQuery = queryOptions({ queryKey: ["teams"], queryFn: api.teams });
 /** The left strip's jobs (GET /api/jobs), asked again every 15 s while the page is open. */

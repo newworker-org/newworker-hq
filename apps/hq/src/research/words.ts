@@ -1,18 +1,18 @@
 // Every sentence of the research start window, and the three depths.
 
-import { RESEARCH_QUESTIONS, type researchDepth } from "@hq/contracts";
+import type { researchDepth } from "@hq/contracts";
 import type { z } from "zod";
 
 export type Depth = z.infer<typeof researchDepth>;
 
 /**
- * The questions are the contract's. The cap in dollars is the mirror of config/budgets.yaml
- * (run:light, run:standard, run:deep): the service has no read for it, and start.test.ts pins it.
+ * A depth is named by what comes out of it (design page 1 part 4 step 2). How many questions it asks and what it may
+ * spend are not here: the screen reads them from config through GET /api/research/plan (task R3.2).
  */
-export const DEPTHS: Record<Depth, { word: string; questions: number; cap: number }> = {
-  light: { word: "Hafif", questions: RESEARCH_QUESTIONS.light, cap: 3 },
-  standard: { word: "Standart", questions: RESEARCH_QUESTIONS.standard, cap: 12 },
-  deep: { word: "Derin", questions: RESEARCH_QUESTIONS.deep, cap: 40 },
+export const DEPTHS: Record<Depth, { word: string; gives: string }> = {
+  light: { word: "Hafif", gives: "kimlik, açık listeler, dijital iz" },
+  standard: { word: "Standart", gives: "+ sorular, ikinci okuma" },
+  deep: { word: "Derin", gives: "+ ekip önerileri, eleştirmen" },
 };
 export const DEPTH_ORDER = ["light", "standard", "deep"] as const;
 
@@ -32,7 +32,16 @@ export const words = {
   address: "Web adresi (isteğe bağlı)",
   addressHint: "ornek.com.tr",
   depth: "Derinlik",
-  depthLine: (questions: number, cap: number) => `${questions} soru · en çok ${cap} $`,
+  /** The plan line: "14 soru · 8 alan · en çok 12 $". */
+  planLine: (questions: number, areas: number, cap: string) =>
+    `${questions} soru · ${areas} alan · en çok ${cap} $`,
+  /** The cap covers the checks too, and each pass gets its share. */
+  perPass: (passes: number, each: string) =>
+    `${passes} geçiş · geçiş başına yaklaşık ${each} $, denetim dahil`,
+  questionsHead: "Sorular",
+  noneTicked: "En az bir soru bırakın.",
+  planLoading: "Plan okunuyor",
+  planDown: "Plan okunamadı; tur başlamaz. Biraz sonra yeniden deneyin.",
   noRoom: "Bu ay yer yok",
   note: "Talimat (isteğe bağlı)",
   noteHint: "Neye bakılsın, neye bakılmasın?",
@@ -52,8 +61,6 @@ export const words = {
   twice: "Bu alan iki kez yazıldı.",
   confirmed: "Onaylı alan: değişmez.",
   noCap: "Aylık sınır tanımlı değil; tur başlamaz.",
-  cap: (cap: string, room: string | null) =>
-    `Bu tur en çok ${cap} $ harcar. Bu ay kalan: ${room === null ? "…" : `${room} $`}.`,
   headAgain: (name: string) => `Bir tur daha · ${name}`,
   again: "Bir tur daha",
   againNote: "Yeni tur açık sorulardan başlar; okunmuş sayfalar yeniden okunmaz.",

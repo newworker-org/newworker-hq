@@ -70,6 +70,7 @@ import {
   reportReply,
   reportsReply,
   type researchBody,
+  researchPlanReply,
   researchReply,
   type resortBody,
   seenReply,
@@ -219,6 +220,15 @@ export const api = {
   },
   newBrain: (body: NewBrain) => ask(newBrainReply, "/brains", { method: "POST", body }),
   // "Bu mu?": the site and the name read, before any Brain is made (R3.1). No model is called.
+  // R3.2: the plan line: each depth's questions and cap, and the questions a round would take.
+  researchPlan: (slug: string | null) => {
+    if (slug !== null && !slugShape.safeParse(slug).success)
+      throw new ApiFailure("not_found", null);
+    return ask(
+      researchPlanReply,
+      slug === null ? "/research/plan" : `/research/plan?brain=${slug}`,
+    );
+  },
   identity: (body: { name?: string; site?: string }) =>
     ask(identityReply, "/identity", { method: "POST", body }),
   // The cursor is only ever one the service sent (LIVE_CURSOR). Anything else asks with none.

@@ -151,3 +151,60 @@ export const steps: Step[] = [
     cost_usd: 0.42,
   }),
 ];
+
+/** R3.2, GET /api/research/plan: each depth's questions and cap, and 24 questions over 8 areas, in a round's order. */
+const AREAS: [string, string][] = [
+  ["I", "Kimlik"],
+  ["B", "Pazar"],
+  ["D", "Operasyon"],
+  ["N", "Ağ"],
+  ["P", "İnsanlar"],
+  ["Y", "Para ve kurallar"],
+  ["H", "Sorunlar"],
+  ["F", "Uygunluk"],
+];
+const QUESTION_TEXTS = [
+  "Şirketin tam unvanı ve kuruluş yılı ne?",
+  "Başlıca müşteri grupları kimler?",
+  "Kaç tesisi ya da ofisi var, nerede?",
+  "Hangi tedarikçilerle çalışıyor?",
+  "Şirketin ortakları kimler?",
+  "Son iki yılın cirosu ne?",
+  "Son bir yılda hangi şikâyetler öne çıktı?",
+  "Hangi belgelere ve izinlere sahip?",
+  "Hangi markaları ve ürünleri var?",
+  "En yakın rakipleri kimler?",
+  "Üretim ya da hizmet nasıl yürüyor?",
+  "Hangi kurumlarla ortaklığı var?",
+  "Yönetimde kimler var?",
+  "Kâr ve borç durumu nasıl?",
+  "Hangi işlerde gecikme yaşıyor?",
+  "Hangi kurallara uymak zorunda?",
+  "Şirket hangi sektörde ve hangi işte?",
+  "Pazar payı ne kadar?",
+  "Hangi yazılımları ve araçları kullanıyor?",
+  "Hangi derneklerin üyesi?",
+  "Kaç kişi çalışıyor?",
+  "Hangi teşvikleri ve destekleri aldı?",
+  "Hangi davalar ya da cezalar var?",
+  "Verileri nasıl koruyor?",
+];
+export const researchPlan = {
+  depths: {
+    light: { questions: 6, passes: 2, cap_usd: 3 },
+    standard: { questions: 14, passes: 3, cap_usd: 12 },
+    deep: { questions: 24, passes: 4, cap_usd: 40 },
+  },
+  questions: Array.from({ length: 24 }, (_, i) => {
+    const [area, area_name] = AREAS[i % 8] as [string, string];
+    return {
+      key: `${area}${Math.floor(i / 8) + 1}`,
+      area,
+      area_name,
+      text: QUESTION_TEXTS[i] as string,
+    };
+  }),
+};
+/** The keys the plan line lists, and so sends as `only`, for a depth of `researchPlan`. */
+export const planKeys = (depth: keyof typeof researchPlan.depths) =>
+  researchPlan.questions.slice(0, researchPlan.depths[depth].questions).map((q) => q.key);

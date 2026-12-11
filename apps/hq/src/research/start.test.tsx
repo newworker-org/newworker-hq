@@ -1,9 +1,6 @@
 // The research start window: depths and caps, the address, the body sent, a new company in two calls,
 // one press for two clicks, the cap line, the refusals, and where it opens. fetch is answered from a table.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { RESEARCH_QUESTIONS } from "@hq/contracts";
 import { notifyManager, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -13,7 +10,6 @@ import * as sample from "../test/fixtures.js";
 import { answerWith, later, open, type Replies, signedIn } from "../test/open.js";
 import { webAddress } from "./address.js";
 import { StartWindow } from "./StartWindow.js";
-import { DEPTHS } from "./words.js";
 
 const TASK = "00000000-0000-4000-8000-0000000000aa";
 const BRAIN = "ornek-danismanlik";
@@ -107,43 +103,119 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("the depths", () => {
-  it("shows questions and caps, and the caps equal config/budgets.yaml", async () => {
-    window_(ok, here);
-    for (const text of ["6 soru · en çok 3 $", "14 soru · en çok 12 $", "24 soru · en çok 40 $"]) {
-      expect(await screen.findByText(text)).toBeTruthy();
-    }
+describe("the plan line", () => {
+  const PLAN = "GET /api/research/plan?brain=ornek-danismanlik";
+  it("names each depth by what comes out, and reads its questions and cap from the service", async () => {
+    const { user } = window_(ok, here);
+    expect(await screen.findByText("+ sorular, ikinci okuma")).toBeTruthy();
+    expect(screen.getByText("kimlik, açık listeler, dijital iz")).toBeTruthy();
+    expect(screen.getByText("+ ekip önerileri, eleştirmen")).toBeTruthy();
     expect(screen.getByRole("radio", { name: /Standart/ })).toHaveProperty("checked", true);
     expect(screen.getByRole("group", { name: "Derinlik" })).toBeTruthy();
     expect(screen.getByText("Derinlik").className).not.toMatch(/sr-only/);
-    const yaml = readFileSync(join(import.meta.dirname, "../../../../config/budgets.yaml"), "utf8");
-    const cap = (key: string) =>
-      Number(new RegExp(`run:${key}[^\\n]*?(\\d+(\\.\\d+)?)`).exec(yaml)?.[1]);
-    expect({ light: cap("light"), standard: cap("standard"), deep: cap("deep") }).toEqual({
-      light: DEPTHS.light.cap,
-      standard: DEPTHS.standard.cap,
-      deep: DEPTHS.deep.cap,
-    });
-    expect(RESEARCH_QUESTIONS).toEqual({
-      light: DEPTHS.light.questions,
-      standard: DEPTHS.standard.questions,
-      deep: DEPTHS.deep.questions,
-    });
+    expect(
+      await screen.findByRole("button", { name: "14 soru · 8 alan · en çok 12,00 $" }),
+    ).toBeTruthy();
+    // The cap covers the checks, and each pass gets its share.
+    expect(screen.getByText("3 geçiş · geçiş başına yaklaşık 4,00 $, denetim dahil")).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: /Hafif/ }));
+    expect(screen.getByRole("button", { name: "6 soru · 6 alan · en çok 3,00 $" })).toBeTruthy();
+  });
+
+  it("draws Ne olacak by the depth: Derin adds the team proposals and the critic", async () => {
+    const { user } = window_(ok, here);
+    await screen.findByRole("button", { name: /^14 soru/ });
+    const plan = () => document.querySelector("[data-plan]") as HTMLElement;
+    expect(
+      within(plan()).getByText("açık kaynaklar taranır, açık kalanlar ikinci kez"),
+    ).toBeTruthy();
+    expect(within(plan()).queryByText("Eleştirmen")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: /Derin/ }));
+    expect(within(plan()).getByText("Ekip önerileri")).toBeTruthy();
+    expect(within(plan()).getByText("Eleştirmen")).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: /Hafif/ }));
+    expect(within(plan()).queryByText("Eleştirmen")).toBeNull();
+  });
+
+  it("follows the config: another cap or count from the read is what the screen says", async () => {
+    const changed = {
+      ...sample.researchPlan,
+      depths: {
+        ...sample.researchPlan.depths,
+        standard: { questions: 10, passes: 2, cap_usd: 15 },
+      },
+    };
+    window_({ ...ok, [PLAN]: [200, changed] }, here);
+    expect(
+      await screen.findByRole("button", { name: "10 soru · 8 alan · en çok 15,00 $" }),
+    ).toBeTruthy();
+    expect(screen.getByText("2 geçiş · geçiş başına yaklaşık 7,50 $, denetim dahil")).toBeTruthy();
+  });
+
+  it("opens to untick questions, and the round is sent only the ticked ones", async () => {
+    const { user, calls } = window_(ok, here);
+    await user.click(
+      await screen.findByRole("button", { name: "14 soru · 8 alan · en çok 12,00 $" }),
+    );
+    const list = screen.getByRole("list", { name: "Sorular" });
+    const boxes = within(list).getAllByRole("button", { pressed: true });
+    expect(boxes).toHaveLength(14);
+    await user.click(within(list).getByRole("button", { name: /tam unvanı/ }));
+    await user.click(within(list).getByRole("button", { name: /markaları/ }));
+    // I1 and I2 were the Kimlik questions among the first 14: the area goes with them.
+    expect(within(list).getByRole("button", { name: /tam unvanı/, pressed: false })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "12 soru · 7 alan · en çok 12,00 $" })).toBeTruthy();
+    await press(user);
+    await waitFor(() => expect(sent(calls, RESEARCH)).toHaveLength(1));
+    const body = sent(calls, RESEARCH)[0] as { only: string[] };
+    expect(body.only).toHaveLength(12);
+    expect(body.only).not.toContain("I1");
+    expect(body.only).not.toContain("I2");
+    expect(body.only[0]).toBe("B1");
+  });
+
+  it("says why Başlat does nothing when the plan cannot be read", async () => {
+    const { user, calls } = window_({ ...ok, [PLAN]: [503, { error: "research_down" }] }, here);
+    await screen.findByRole("button", { name: "Başlat" });
+    await press(user);
+    expect(
+      await screen.findByText("Plan okunamadı; tur başlamaz. Biraz sonra yeniden deneyin."),
+    ).toBeTruthy();
+    expect(sent(calls, RESEARCH)).toHaveLength(0);
+  });
+
+  it("refuses a round with none ticked, and sends the one ticked again", async () => {
+    const { user, calls } = window_(ok, here);
+    await user.click(await screen.findByRole("button", { name: /^14 soru/ }));
+    for (const box of within(screen.getByRole("list", { name: "Sorular" })).getAllByRole("button"))
+      await user.click(box);
+    await press(user);
+    expect(await screen.findByText("En az bir soru bırakın.")).toBeTruthy();
+    expect(sent(calls, RESEARCH)).toHaveLength(0);
+    await user.click(
+      within(screen.getByRole("list", { name: "Sorular" })).getAllByRole(
+        "button",
+      )[0] as HTMLElement,
+    );
+    await press(user);
+    await waitFor(() => expect(sent(calls, RESEARCH)).toHaveLength(1));
+    expect(sent(calls, RESEARCH)[0]).toEqual({ depth: "standard", only: ["I1"] });
   });
 });
 
 describe("Sunum", () => {
   it("is off with Hafif, and never sent with it", async () => {
     const { user, calls } = window_(ok, here);
-    const tick = await screen.findByRole("checkbox", { name: "Sunum da hazırlansın" });
+    const tick = await screen.findByRole("button", { name: "Sunum da hazırlansın" });
     await user.click(tick);
-    expect(tick).toHaveProperty("checked", true);
+    expect(tick.getAttribute("aria-pressed")).toBe("true");
     await user.click(screen.getByRole("radio", { name: /Hafif/ }));
-    expect(tick).toHaveProperty("checked", false);
-    expect(tick).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("button", { name: "Sunum da hazırlansın" })).toBeNull();
     expect(screen.getByText("Sunum için Standart ya da Derin seçin.")).toBeTruthy();
     await press(user);
-    await waitFor(() => expect(sent(calls, RESEARCH)).toEqual([{ depth: "light" }]));
+    await waitFor(() =>
+      expect(sent(calls, RESEARCH)).toEqual([{ depth: "light", only: sample.planKeys("light") }]),
+    );
   });
 });
 
@@ -184,7 +256,11 @@ describe("the body", () => {
     await press(user);
     await waitFor(() =>
       expect(sent(calls, RESEARCH)).toEqual([
-        { depth: "standard", card: { "Web sitesi": "https://ornek.com.tr", Ürün: "Örme kumaş" } },
+        {
+          depth: "standard",
+          card: { "Web sitesi": "https://ornek.com.tr", Ürün: "Örme kumaş" },
+          only: sample.planKeys("standard"),
+        },
       ]),
     );
     expect(started).toHaveBeenCalledWith(
@@ -200,7 +276,11 @@ describe("the body", () => {
     await user.type(screen.getByLabelText("Değer"), "1990");
     expect(await screen.findByText("Onaylı alan: değişmez.")).toBeTruthy();
     await press(user);
-    await waitFor(() => expect(sent(calls, RESEARCH)).toEqual([{ depth: "standard" }]));
+    await waitFor(() =>
+      expect(sent(calls, RESEARCH)).toEqual([
+        { depth: "standard", only: sample.planKeys("standard") },
+      ]),
+    );
   });
 
   it("stops on a label written twice", async () => {
@@ -226,7 +306,11 @@ describe("the body", () => {
       expect((screen.getByLabelText(/Web adresi/) as HTMLInputElement).value).toBe(stored),
     );
     await press(user);
-    await waitFor(() => expect(sent(calls, RESEARCH)).toEqual([{ depth: "standard" }]));
+    await waitFor(() =>
+      expect(sent(calls, RESEARCH)).toEqual([
+        { depth: "standard", only: sample.planKeys("standard") },
+      ]),
+    );
     expect(screen.queryByText("Geçerli bir web adresi yazın.")).toBeNull();
   });
 
@@ -376,7 +460,7 @@ describe("pressed twice", () => {
 });
 
 describe("the cap line", () => {
-  it("disables a depth with no room, and says the cap and the room", async () => {
+  it("disables a depth with no room, and the footer says the cap and the room", async () => {
     window_({ "GET /api/month": [200, { month: "2026-12", spent_usd: 140, cap_usd: 150 }] }, here);
     await waitFor(() =>
       expect(screen.getByRole("radio", { name: /Derin/ })).toHaveProperty("disabled", true),
@@ -386,7 +470,10 @@ describe("the cap line", () => {
     expect(screen.getAllByText("Bu ay yer yok")).toHaveLength(2);
     // The chosen Standart gave way to the one that fits.
     expect(screen.getByRole("radio", { name: /Hafif/ })).toHaveProperty("checked", true);
-    expect(screen.getByText("Bu tur en çok 3,00 $ harcar. Bu ay kalan: 10,00 $.")).toBeTruthy();
+    // The footer alone says the money: the cap and the month's room, in one form.
+    expect(screen.getByText("en çok 3,00 $")).toBeTruthy();
+    expect(screen.getByText("bu ay kalan 10,00 $")).toBeTruthy();
+    expect(screen.queryByText(/harcar/)).toBeNull();
   });
 
   it("says the month is full and draws no Başlat when no depth fits", async () => {
@@ -617,12 +704,11 @@ describe("the end", () => {
     expect(screen.queryByRole("button", { name: "Raporu aç" })).toBeNull();
   });
 
-  it("shows what the money buys before Başlat: the four steps, the gate and the draft", async () => {
+  it("shows what the money buys before Başlat: the steps, the gate and the draft", async () => {
     window_({}, here);
     await screen.findByRole("button", { name: "Başlat" });
     for (const text of [
-      "Ara",
-      "Oku",
+      "Ara ve oku",
       "Yaz",
       "Denetle",
       "siz onaylamadan dışarı çıkmaz",
@@ -678,10 +764,14 @@ describe("one job, two ways in", () => {
     await screen.findByRole("heading", { name: "Araştırma başladı" });
     const second = job();
 
-    expect(firstBody).toEqual([{ depth: "standard" }]);
+    expect(firstBody).toEqual([{ depth: "standard", only: sample.planKeys("standard") }]);
     // The same round; a new company's card also gets the site confirmed at "Bu mu?".
     expect(sent(fromBrains.calls, `POST /api/brains/${slug}/research`)).toEqual([
-      { depth: "standard", card: { "Web sitesi": `https://${SITE}` } },
+      {
+        depth: "standard",
+        card: { "Web sitesi": `https://${SITE}` },
+        only: sample.planKeys("standard"),
+      },
     ]);
     expect(second).toEqual(first);
     expect(first.state).toBe("running");
@@ -739,6 +829,7 @@ describe("at scale", () => {
         {
           depth: "standard",
           card: { "Yeni 0": "v0", "Yeni 2": "v2", "Yeni 4": "v4", "Yeni 6": "v6" },
+          only: sample.planKeys("standard"),
         },
       ]),
     );
