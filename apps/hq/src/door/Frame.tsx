@@ -18,6 +18,7 @@ import {
 } from "@tanstack/react-router";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { brainQuery, doorQuery, useAsked, useBrainMap } from "../api/queries.js";
+import { RailButton } from "../ask/Rail.js";
 import { AskProvider } from "../ask/store.js";
 import { customerTabs } from "../frame/scope.js";
 import { TheirViewProvider } from "../frame/View.js";
@@ -25,7 +26,7 @@ import { BrainMapView } from "../map/BrainMapView.js";
 import { KeyboardProvider } from "../shell/keyboard.js";
 import { NoLiveProvider } from "../shell/liveFeed.js";
 import { NoTalkProvider, PanelProvider } from "../shell/panel.js";
-import { RailButton, RailProvider } from "../shell/rail.js";
+import { RailProvider } from "../shell/rail.js";
 import { SidePanel } from "../shell/SidePanel.js";
 import { H1, middle, useTitle } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";

@@ -15,8 +15,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { api } from "../api/client.js";
 import { brainTeamsQuery, packageQuery, storageQuery, useBrainMap } from "../api/queries.js";
+import { QuestionRows } from "../ask/Conversation.js";
 import { useAskIfAny } from "../ask/store.js";
-import { Icon } from "../shell/icons.js";
 import { H1, useTitle } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { PageLoading } from "../ui/parts/PageState.js";
@@ -174,20 +174,9 @@ export function TheirToday({
           <p className="text-head font-medium">{step.head}</p>
           <p className="leading-normal text-grey-6">{step.line}</p>
           {firstQuestions.length > 0 && (
-            <ul data-first-questions="" className="grid border-b border-grey-2">
-              {firstQuestions.map((starter) => (
-                <li key={starter.text}>
-                  <button
-                    type="button"
-                    onClick={() => openAsk(starter.text)}
-                    className="group flex w-full cursor-pointer items-center justify-between gap-3 border-t border-grey-2 px-0.5 py-2.5 text-left text-name text-grey-6 hover:text-paper focus-visible:text-paper"
-                  >
-                    <span>{starter.text}</span>
-                    <Icon name="go" className="group-hover:text-paper" />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <div data-first-questions="" className="grid border-b border-grey-2">
+              <QuestionRows questions={firstQuestions.map((s) => s.text)} onPick={openAsk} />
+            </div>
           )}
           <div className="pt-2">
             {/* The question rows ask; the button only opens Sor, so it is the plain kind there (C2.4 pictures). */}
