@@ -216,7 +216,7 @@ describe("pnpm engine:things (T8-5)", () => {
     expect((await run([b.id])).text).toContain("No Brain with the slug");
   });
 
-  it('--suggest: the list as "Aynı mı?" cards, biggest groups first, at most the limit open, never twice; a yes merges and Geri al undoes', async () => {
+  it('--suggest: the list as "Aynı mı?" cards, biggest groups first, at most the limit open, never twice; a yes merges and undoMerge undoes', async () => {
     const b = await brain();
     const big = await thing(b.id, "Örnek Depo", "org", 3, "2026-01-01");
     const big2 = await thing(b.id, "ÖRNEK DEPO", "org", 1, "2026-01-02");
@@ -269,7 +269,20 @@ describe("pnpm engine:things (T8-5)", () => {
     expect(all[0]?.title).toBe("Bu iki şirket aynı şirket mi?");
     expect(await mergedInto(big2)).toBeNull();
 
-    // A person's yes on a card merges the pair; Geri al undoes it exactly.
+    // The card as the HQ reads it (Bekleyen): its title and what it points at, with no task behind it.
+    const listed = await data.queue.list({
+      brainSlug: b.slug,
+      kind: null,
+      before: null,
+      beforeId: null,
+      limit: 50,
+    });
+    const line = listed?.items.find((x) => x.id === all[0]?.id);
+    expect(line?.kind).toBe("match");
+    expect(line?.title).toContain("Örnek Depo");
+    expect(line?.points_at).toMatchObject({ type: "thing_match" });
+
+    // A person's yes on a card merges the pair; undoMerge undoes it exactly.
     const card = all.find((c) => c.b === big2);
     const yes = await data.queue.decide(card?.id ?? "", person, { decision: "approve" });
     expect(yes).not.toHaveProperty("refused");
@@ -292,5 +305,49 @@ describe("pnpm engine:things (T8-5)", () => {
     // --suggest goes alone.
     for (const other of [["--numbers"], ["--report", "x"], ["--list", "x"], ["--apply", "x"]])
       expect((await run([b.slug, "--suggest", ...other])).status).toBe(2);
+  });
+
+  it('--suggest: no card where a pair has a row in either order or a Matcher card, and "Farklı" ends a pair for good', async () => {
+    const b = await brain();
+    const a1 = await thing(b.id, "Örnek Fırın", "org", 2, "2026-02-01");
+    const a2 = await thing(b.id, "ÖRNEK FIRIN", "org", 1, "2026-02-02");
+    const c1 = await thing(b.id, "Örnek Han", "org", 2, "2026-02-03");
+    const c2 = await thing(b.id, "ÖRNEK HAN", "org", 1, "2026-02-04");
+    // A Matcher card for the first pair already, with its row the other way round.
+    const m = (
+      await asOwner<{ id: string }>(
+        `insert into thing_match (brain_id, a_id, b_id, basis, state, by_worker)
+         values ($1, $2, $3, 'suggested', 'suggested', 'matcher') returning id::text`,
+        [b.id, a2, a1],
+        true,
+      )
+    )[0]?.id;
+    await asOwner(
+      `insert into queue_item (brain_id, kind, title, payload, worker)
+       values ($1, 'match', 'Bu iki şirket aynı şirket mi?', $2::jsonb, 'matcher')`,
+      [b.id, JSON.stringify({ match_id: m, a_id: a2, b_id: a1 })],
+      true,
+    );
+    const r = await run([b.slug, "--suggest"]);
+    expect(r.text).toContain(
+      "cards made: 1. Still open from before: 0. Had a card or an answer already: 1.",
+    );
+    const mine = await asOwner<{ id: string; b: string }>(
+      `select id::text, payload->>'b_id' as b from queue_item
+        where brain_id = $1 and kind = 'match' and worker = 'engine:things'`,
+      [b.id],
+      true,
+    );
+    expect(mine.map((x) => x.b)).toEqual([c2]);
+    // "Farklı" on it: refused, and no run makes it again.
+    const no = await data.queue.decide(mine[0]?.id ?? "", person, { decision: "dismiss" });
+    expect(no).not.toHaveProperty("refused");
+    expect(await mergedInto(c2)).toBeNull();
+    const after = await run([b.slug, "--suggest"]);
+    // The refused pair is off the list itself now; the Matcher's pair still has its card.
+    expect(after.text).toContain(
+      "cards made: 0. Still open from before: 0. Had a card or an answer already: 1.",
+    );
+    expect(c1).not.toBe(c2);
   });
 });

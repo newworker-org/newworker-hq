@@ -492,7 +492,7 @@ export type ListCards = {
 /**
  * T8-5: the merge list as "Aynı mı?" cards. Each pair becomes the same suggestion the Matcher makes (a suggested
  * match row and a card in Bekleyen), by "engine:things". Nothing is merged: a person's yes on the card merges
- * (decideMatch), and "Geri al" undoes it. At most `limit` merge-list cards are open at a time, counted with those
+ * (decideMatch); undoMerge undoes it exactly. At most `limit` merge-list cards are open at a time, counted with those
  * still open from before, and a pair that has any match row gets no card again. Pairs go in the order given.
  */
 export async function suggestFromList(
@@ -525,13 +525,17 @@ export async function suggestFromList(
         out.later += 1;
         continue;
       }
-      const made = await tx.query<{ id: string; kind: string }>(
+      const kind = await tx.query<{ kind: string }>(
+        "select kind from thing where brain_id = $1 and id = $2",
+        [brainId, p.keep],
+      );
+      const made = await tx.query<{ id: string }>(
         `insert into thing_match (brain_id, a_id, b_id, basis, state, by_worker)
          select $1, a.id, b.id, 'suggested', 'suggested', 'engine:things'
            from thing a, thing b
           where a.brain_id = $1 and a.id = $2 and a.merged_into is null
             and b.brain_id = $1 and b.id = $3 and b.merged_into is null
-         returning id::text, (select kind from thing where id = $2) as kind`,
+         returning id::text`,
         [brainId, p.keep, p.into],
       );
       const row = made[0];
@@ -544,7 +548,7 @@ export async function suggestFromList(
          values ($1, 'match', $2, $3::jsonb, 'engine:things')`,
         [
           brainId,
-          QUEUE_TITLE[row.kind] ?? "Bu ikisi aynı şey mi?",
+          QUEUE_TITLE[kind[0]?.kind ?? ""] ?? "Bu ikisi aynı şey mi?",
           JSON.stringify({ match_id: row.id, a_id: p.keep, b_id: p.into }),
         ],
       );

@@ -652,7 +652,8 @@ the repository is public, so the run's log is too.
 To read the names and say yes or no, tick "merge cards" on a normal deploy run (not with "status
 only"). Each pair on the merge list becomes an "Aynı mı?" card in Bekleyen, behind the HQ's
 sign-in: at most 20 open at a time, biggest groups first, and never the same pair twice. Nothing is
-merged until someone says yes on a card, and Geri al undoes a merge. The log shows only how many
+merged until someone says yes on a card. A merge can be undone exactly, but the HQ has no button
+for that yet, so say yes only when sure. The log shows only how many
 cards were made. Tick it again after you have answered the cards to get the next ones.
 
 ## See what the worker loop is doing

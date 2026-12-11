@@ -10,7 +10,7 @@
 //                                                    the repository is public, so its run logs are too).
 // pnpm engine:things <brain> --suggest               the merge list as "Aynı mı?" cards in Bekleyen, biggest groups
 //                                                    first, at most 20 open at a time, never a card twice. Nothing is
-//                                                    merged: a person's yes on a card merges, "Geri al" undoes it.
+//                                                    merged: a person's yes on a card merges the pair.
 //                                                    Prints numbers only, like --numbers.
 // pnpm engine:things <brain> --apply <file> --by <e-mail>
 //                                                    a person's yes: merges every pair left in <file>, as a person
@@ -155,7 +155,9 @@ export async function engineThings(
       say(
         `Merged ${n("merged")} of ${pairs.length}. Merged before: ${n("already")}. Refused by a person before: ${n("refused")}. No longer there: ${n("gone")}.`,
       );
-      say('Each merge is undone exactly with "Geri al" on the thing, or by its match row.');
+      say(
+        "Each merge can be undone exactly by its match row (undoMerge); the HQ has no button for it yet.",
+      );
       return 0;
     }
 
@@ -168,7 +170,7 @@ export async function engineThings(
       say(
         `"Aynı mı?" cards made: ${r.made}. Still open from before: ${r.waiting}. Had a card or an answer already: ${r.there}. No longer there: ${r.gone}. Left for a later run: ${r.later}.`,
       );
-      say("Nothing was merged. A person's yes on a card merges the pair; Geri al undoes it.");
+      say("Nothing was merged. A person's yes on a card merges the pair.");
       return 0;
     }
     if (numbers) {
@@ -245,7 +247,7 @@ export async function engineThings(
           : []),
         "## Merge list",
         "",
-        `${groups.length} groups, ${pairs} merges. Same name with case, İ/ı, accents, punctuation and spaces folded; a person only with a person; never A.Ş. with Ltd.; never a pair a person refused. The first line of each group stays; the others go into it. Each merge can be undone exactly with "Geri al".`,
+        `${groups.length} groups, ${pairs} merges. Same name with case, İ/ı, accents, punctuation and spaces folded; a person only with a person; never A.Ş. with Ltd.; never a pair a person refused. The first line of each group stays; the others go into it. Each merge can be undone exactly by its match row (undoMerge); the HQ has no button for it yet.`,
         "",
         ...groups.flatMap((g, i) => [
           `### ${i + 1}. ${g.keep.name}`,
