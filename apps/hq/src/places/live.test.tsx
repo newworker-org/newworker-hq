@@ -1,8 +1,8 @@
 import { screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EVERY_MS, type LiveStep, takeAnswer } from "../shell/liveFeed.js";
 import * as sample from "../test/fixtures.js";
-import { headingIs, jump, open, type Replies, type Reply, signedIn } from "../test/open.js";
-import { EVERY_MS, KEEP, type LiveStep, takeAnswer } from "./Live.js";
+import { headingIs, jump, open, type Reply, signedIn } from "../test/open.js";
 
 const steps = (...seqs: number[]) => seqs.map((seq) => sample.step(seq) as LiveStep);
 const range = (from: number, to: number) =>
@@ -81,24 +81,8 @@ describe("taking one answer of /api/live", () => {
 
 const json = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status });
-/** A reply that answers in turn from a list, the last one for good. */
-function inTurn(...answers: (readonly [number, unknown?])[]): Reply {
-  let i = 0;
-  return () => {
-    const [status, body] = answers[Math.min(i, answers.length - 1)] ?? [500];
-    i += 1;
-    return json(status, body);
-  };
-}
 
 const wait = { timeout: EVERY_MS * 4 };
-/** Each line of the page: its direct children's text, [time, step and worker, Brain, cost]. */
-const rows = () =>
-  Array.from(document.querySelectorAll("[data-live-step]"), (li) =>
-    Array.from(li.children, (c) => c.textContent),
-  );
-const listed = () =>
-  waitFor(() => expect(document.querySelector("[data-live-step]")).not.toBeNull());
 
 let hidden = false;
 Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
@@ -113,84 +97,32 @@ afterEach(() => {
 /** Waits this long, in real time: long enough for two or three asks. */
 const pause = () => new Promise((done) => setTimeout(done, EVERY_MS * 2.5));
 
-describe("Live", () => {
-  // The sample steps are from 27 Nov 2026, 14:00, in the browser's own time. On any other day
-  // they would show "27 Nov" in place of the clock, so the day is fixed here. The time zone is
-  // fixed for every test of the app in vite.config.ts. setTimeout stays real.
+// The feed is the frame's, for the strip and Ekipler on every page. Geçmiş reads the log (places/History.tsx);
+// how the feed keeps its steps is held by takeAnswer above. Here: when and how often it asks.
+describe("the live feed asks /api/live from every page", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 15, 0, 0) });
   });
 
-  it("shows the steps newest first: time, Brain, worker, step and cost", async () => {
-    open("/live", {
-      ...signedIn,
-      "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
-    });
-    await headingIs("Geçmiş");
-    await listed();
-    // One head for the day, and no checkbox: time on the left, then the line, the Brain and the cost.
-    expect(screen.getByRole("heading", { level: 2, name: "Bugün" })).toBeTruthy();
-    expect(document.querySelector("input[type=checkbox]")).toBeNull();
-    expect(rows()).toEqual([
-      ["14:00", "Annual report 2025 yazıldı: 2 bilgiAjan", "Örnek Danışmanlık", "0,42 $"],
-      ["14:00", "Okundu" + "Model denemesi", "Örnek Şirket", "< 0,01 $"],
-      ["14:00", "Sıraya alındıModel denemesi", "Örnek Şirket", ""],
-    ]);
-  });
-
-  it("money shows only to the roles that may see it", async () => {
-    open("/live", {
-      ...signedIn,
-      "GET /api/me": [200, { ...sample.me, person: { ...sample.me.person, role: "guest" } }],
-      "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
-    });
-    await headingIs("Geçmiş");
-    await listed();
-    expect(rows().every((r) => r.length === 3)).toBe(true);
-    expect(document.body.textContent).not.toMatch(/\$/);
-  });
-
-  it("no steps at all: one quiet line, as before", async () => {
-    open("/live", {
-      ...signedIn,
-      "GET /api/live": [200, { steps: [], cursor: "0", reset: false }],
-    });
-    expect(
-      await screen.findByText(
-        "Şu anda çalışan bir şey yok. Bir iş başlayınca satırlar burada görünür.",
-      ),
-    ).toBeTruthy();
-    expect(document.querySelector("[data-live-step]")).toBeNull();
-  });
-
-  it("asks again every second with the cursor it got, and shows a step only once", async () => {
-    const { count } = open("/live", {
+  it("asks again every second with the cursor it got", async () => {
+    const { count } = open("/today", {
       ...signedIn,
       "GET /api/live": [200, { steps: sample.steps.slice(0, 2), cursor: "2", reset: false }],
-      // The overlap: step 2 comes again with step 3.
       "GET /api/live?after=2": [200, { steps: sample.steps.slice(1), cursor: "3", reset: false }],
       "GET /api/live?after=3": [200, { steps: sample.steps.slice(2), cursor: "3", reset: false }],
     });
-    await listed();
-    expect(rows()).toHaveLength(2);
-    await waitFor(() => expect(rows()).toHaveLength(3), wait);
     await waitFor(() => expect(count("GET /api/live?after=3")).toBeGreaterThanOrEqual(1), wait);
-    expect(rows().map((r) => r[1]?.replace(/(Ajan|Model denemesi)$/, ""))).toEqual([
-      "Annual report 2025 yazıldı: 2 bilgi",
-      "Okundu",
-      "Sıraya alındı",
-    ]);
     expect(count("GET /api/live")).toBe(1);
     expect(count("GET /api/live?after=2")).toBe(1);
   });
 
   it("asks nothing while the tab is hidden, and asks at once when it is seen again", async () => {
-    const { count } = open("/live", {
+    const { count } = open("/today", {
       ...signedIn,
       "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
       "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
     });
-    await listed();
+    await waitFor(() => expect(count("GET /api/live?after=3")).toBeGreaterThanOrEqual(1), wait);
     showTab(false);
     const before = count("GET /api/live?after=3");
     await pause();
@@ -200,12 +132,11 @@ describe("Live", () => {
   });
 
   it("not signed in: the sign-in screen, and no more asks", async () => {
-    const { count } = open("/live", {
+    const { count } = open("/today", {
       ...signedIn,
       "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
       "GET /api/live?after=3": [401, { error: "not_signed_in" }],
     });
-    await listed();
     await waitFor(
       () =>
         expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
@@ -218,8 +149,8 @@ describe("Live", () => {
     expect(count("GET /api/live?after=3")).toBe(asked);
   });
 
-  it("a failure keeps the last steps and says so, then the next answer clears it", async () => {
-    const replies: Replies = {
+  it("a failure is asked again, and the next answer goes on from its cursor", async () => {
+    const { count } = open("/today", {
       ...signedIn,
       "GET /api/live": [200, { steps: sample.steps.slice(0, 2), cursor: "2", reset: false }],
       "GET /api/live?after=2": inTurn(
@@ -227,42 +158,18 @@ describe("Live", () => {
         [200, { steps: sample.steps.slice(2), cursor: "3", reset: false }],
       ),
       "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
-    };
-    open("/live", replies);
-    await listed();
-    const line =
-      "HQ yanıt vermedi. HQ'nun son gönderdiği satırlar gösteriliyor. Yeniden soruluyor.";
-    expect(await screen.findByText(line, {}, wait)).toBeTruthy();
-    expect(rows()).toHaveLength(2);
-    await waitFor(() => expect(rows()).toHaveLength(3), wait);
-    expect(screen.queryByText(line)).toBeNull();
-  });
-
-  it("a failure before any answer says so and keeps asking", async () => {
-    open("/live", {
-      ...signedIn,
-      "GET /api/live": inTurn(
-        [500, { error: "server_error" }],
-        [200, { steps: [], cursor: "0", reset: false }],
-      ),
     });
-    expect(await screen.findByText("HQ yanıt vermedi. Yeniden soruluyor.")).toBeTruthy();
-    expect(
-      await screen.findByText(
-        "Şu anda çalışan bir şey yok. Bir iş başlayınca satırlar burada görünür.",
-        {},
-        wait,
-      ),
-    ).toBeTruthy();
+    await waitFor(() => expect(count("GET /api/live?after=3")).toBeGreaterThanOrEqual(1), wait);
+    expect(count("GET /api/live?after=2")).toBe(2);
   });
 
   it("goes on asking from every page, because the strip is on every page", async () => {
-    const { count, user } = open("/live", {
+    const { count, user } = open("/today", {
       ...signedIn,
       "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
       "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
     });
-    await listed();
+    await waitFor(() => expect(count("GET /api/live?after=3")).toBeGreaterThanOrEqual(1), wait);
     await jump(user, "Beyinler");
     await headingIs("Beyinler");
     const after = count("GET /api/live?after=3");
@@ -270,59 +177,22 @@ describe("Live", () => {
     expect(count("GET /api/live?after=3")).toBeGreaterThan(after);
   });
 
-  it("the second answer adds the new step only, not the older ones it sends again", async () => {
-    open("/live", {
-      ...signedIn,
-      "GET /api/live": [200, answer(range(48, 50))],
-      "GET /api/live?after=50": [200, answer(range(1, 51))],
-      "GET /api/live?after=51": [200, answer(range(1, 51))],
-    });
-    await listed();
-    await waitFor(() => expect(rows()).toHaveLength(4), wait);
-    await pause();
-    expect(rows()).toHaveLength(4);
-  });
-
-  it("a database made again: the old steps go and the new ones show", async () => {
-    open("/live", {
-      ...signedIn,
-      "GET /api/live": [200, answer(range(4998, 5000))],
-      // The service answers a cursor above every step like no cursor: here, an empty database.
-      "GET /api/live?after=5000": [200, answer([], 0, true)],
-      "GET /api/live?after=0": inTurn([200, answer([], 0)], [200, answer(steps(1))]),
-      "GET /api/live?after=1": [200, answer(steps(1))],
-    });
-    await listed();
-    expect(rows()).toHaveLength(3);
-    expect(
-      await screen.findByText(
-        "Şu anda çalışan bir şey yok. Bir iş başlayınca satırlar burada görünür.",
-        {},
-        wait,
-      ),
-    ).toBeTruthy();
-    await waitFor(() => expect(rows()).toHaveLength(1), wait);
-  });
-
   it("opened in a hidden tab: asks nothing until the tab is seen", async () => {
     hidden = true;
-    const { count } = open("/live");
-    await headingIs("Geçmiş");
+    const { count } = open("/today");
     await pause();
     expect(count("GET /api/live")).toBe(0);
     showTab(true);
-    expect(
-      await screen.findByText(
-        "Şu anda çalışan bir şey yok. Bir iş başlayınca satırlar burada görünür.",
-      ),
-    ).toBeTruthy();
-    expect(count("GET /api/live")).toBe(1);
-  });
-
-  it("keeps at most KEEP steps in memory, the newest", async () => {
-    open("/live", { ...signedIn, "GET /api/live": [200, answer(range(1, KEEP + 50))] });
-    await listed();
-    expect(rows()).toHaveLength(KEEP);
-    expect(rows()[0]?.[0]).toBe("14:00"); // seq 250: 250 % 60 seconds
+    await waitFor(() => expect(count("GET /api/live")).toBe(1));
   });
 });
+
+/** A reply that answers in turn from a list, the last one for good. */
+function inTurn(...answers: (readonly [number, unknown?])[]): Reply {
+  let i = 0;
+  return () => {
+    const [status, body] = answers[Math.min(i, answers.length - 1)] ?? [500];
+    i += 1;
+    return json(status, body);
+  };
+}

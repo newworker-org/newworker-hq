@@ -502,6 +502,20 @@ A package is what a customer signed: a work allowance a month, an allowance per 
 
 Not built yet: the money wrapper does not read the package's month, per-team allowance, Ask reserve or lifts. Tasks wait at a limit from task S3-13 on. Seats, teams and rounds are stored and shown, not enforced.
 
+## Geçmiş: the log of every act (plan 4; migration 0057; task G.2)
+
+One list of every act: a step of a job, a decision, an act on a fact, a change applied or undone, a setting, a life move, a danger act, a lift. The table is `history_line` (`data.md`, "Geçmiş"). The shapes are `historyQuery`, `historyEntry`, `historyReply` and `historyStepsReply` in `packages/contracts/src/api.ts`. Steps of one job come as one entry (`job: true`, `steps`: how many); its steps are asked for when it is opened. Newest first. Days are Istanbul days.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET /api/history` and `GET /api/brains/:slug/history`, with any of `kinds` (a comma list of `HISTORY_KINDS`), `who` (a person's id or an agent's name), `from` and `to` (days, `YYYY-MM-DD`), `q` (words in the act, the target, the agent's key or the person's name; the database's own lower case, so a Turkish capital such as Ö matches only as typed), `page` (1 to 1000) | `200 { entries, total, page, per_page, people, workers }`: at most `HISTORY_PAGE` (50) entries, how many match, and the people and agents that appear, for the "Kim" menu. The HQ's list holds every Brain's lines and the house's; each entry names its Brain (`brain`, or null for a house line) | `400 bad_request` (a value that is not one of these, or a name given twice). `404` (no such Brain) |
+| The same with `format=csv` | `200`, a CSV file `gecmis.csv` of the filtered view, at most `HISTORY_EXPORT_MAX` (10,000) entries. A field that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a `'` in front, so a sheet does not run it | as above |
+| `GET /api/history/jobs/:job` and `GET /api/brains/:slug/history/jobs/:job` | `200 { steps }`: the job's steps, oldest first | `404` (no such job in that place, or a job with no steps there) |
+
+**A customer (C1.2's face).** In their own Brain a customer, and Onlar, read `GET /api/brains/:slug/history` and its `jobs/:job`, and only the kinds `step`, `decision`, `fact`, `change` and `undo` (`CUSTOMER_KINDS` in `routes/history.ts`; a `kinds` asked for outside them gives none). A line about a fact of an area only we see drops out. No money, no CSV (`403 not_allowed`), and not the HQ's `GET /api/history` (`403`).
+
+**Money (C10).** `cost_usd`, and a step's `model` and a lift's `amount_usd` in `detail`, go only to a role that sees money (`founder`, `engineer`), and never through Onlar. Any other role gets `null` and no such keys, and the CSV has no money column.
+
 ## A customer's face (contract line 38; task C1.2)
 
 For Sahip and Üye no answer carries USD, an area marked `us_only` (H and F), a phase, our reports on them or exam answers. The service holds this, not the screen (`services/access/src/auth/face.ts`).

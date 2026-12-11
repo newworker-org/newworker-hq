@@ -1,0 +1,146 @@
+// The words of Geçmiş (plan 4, task G.2): one sentence a line, in plain Turkish, "siz". No model names, no money
+// unless the reply carries it (only a role that sees money gets a cost).
+
+import type { HistoryEntry, HistoryKind } from "@hq/contracts";
+import { STEP_NOUN_WORDS, stepLine } from "../shell/stepLine.js";
+
+/** The kinds, for the "Tür" chip, in the order a person thinks of them. */
+export const KIND_WORDS: Record<HistoryKind, string> = {
+  step: "Adım",
+  decision: "Karar",
+  fact: "Bilgi",
+  change: "Değişiklik",
+  undo: "Geri alma",
+  setting: "Ayar",
+  switch: "Anahtar",
+  danger: "Tehlike",
+  lift: "Sınır",
+  night: "Gece işi",
+};
+
+const FACT: Record<string, string> = {
+  confirm: "Bilgi onaylandı",
+  wrong: "Bilgi yanlış sayıldı",
+  close: "Bilgi eski sayıldı",
+  move: "Bilgi başka konuya taşındı",
+};
+const CHANGE: Record<string, string> = {
+  fix: "Düzeltme uygulandı",
+  remove_file: "Dosya kaldırıldı",
+  replace_file: "Dosya yenisiyle değiştirildi",
+  resort_file: "Dosya yeniden ayrıldı",
+};
+const UNDONE: Record<string, string> = {
+  confirm: "Onay geri alındı",
+  wrong: "Yanlış işareti geri alındı",
+  close: "Eski işareti geri alındı",
+  move: "Taşıma geri alındı",
+  fix: "Düzeltme geri alındı",
+  remove_file: "Dosya geri getirildi",
+  replace_file: "Eski dosyaya dönüldü",
+  resort_file: "Ayırma geri alındı",
+};
+const SWITCH: Record<string, string> = {
+  pause: "Beyin duraklatıldı",
+  resume: "Beyin sürdürüldü",
+  archive: "Beyin arşivlendi",
+  unarchive: "Beyin arşivden çıkarıldı",
+  team_pause: "ekibi duraklatıldı",
+  team_resume: "ekibi sürdürüldü",
+};
+const DANGER: Record<string, string> = {
+  flush: "Beyin boşaltıldı",
+  rebuild: "Beyin yeniden kuruldu",
+  restore: "Beyin bir kopyadan geri yüklendi",
+  erase: "Kalıcı silme onaylandı",
+  erased: "Beyin kalıcı olarak silindi",
+  to_be_deleted: "Beyin silinmek üzere ayrıldı",
+  cancel_delete: "Silme iptal edildi",
+  export: "Beyin dışa aktarıldı",
+  copy: "Beyin çoğaltıldı",
+};
+
+/** What a step could not do, said of its target ("Örnek fatura.xlsx sıralanamadı"). Others say "okuma olmadı". */
+const NOT_DONE: Record<string, string> = {
+  read: "okunamadı",
+  wrote: "yazılamadı",
+  sorted: "sıralanamadı",
+  fetched: "indirilemedi",
+  found: "bulunamadı",
+  checked: "kontrol edilemedi",
+  merged: "birleştirilemedi",
+  answered: "cevaplanamadı",
+  sent: "gönderilemedi",
+};
+
+/** A section's name as the line kept it ("Satış"), else its letter ("B alanı"). */
+function sectionName(e: HistoryEntry): string {
+  const side = (k: string) => {
+    const v = e.detail[k];
+    return v !== null && typeof v === "object" ? (v as Record<string, unknown>).name : undefined;
+  };
+  const name = side("after") ?? side("before");
+  return typeof name === "string" && name !== "" ? name : `${e.target ?? ""}`.trim() || "Bir";
+}
+
+const withTarget = (start: string, target: string | null) =>
+  target === null || target === "" ? start : `${start}: ${target}`;
+
+/** The line's one sentence. A job says its newest step and how many steps it holds. */
+export function historySentence(e: HistoryEntry): string {
+  switch (e.kind) {
+    case "step": {
+      if (e.result === "failed" && e.target) {
+        const end = e.job && e.steps > 1 ? ` · ${e.steps} adım` : "";
+        const not = NOT_DONE[e.act];
+        if (not) return `${e.target} ${not}${end}`;
+        return `${e.target}: ${STEP_NOUN_WORDS[e.act] ?? "bir adım"} olmadı${end}`;
+      }
+      const claims = typeof e.detail.claims === "number" ? e.detail.claims : 0;
+      const line = stepLine({ verb: e.act, target: e.target, state: e.result, claims });
+      return e.job && e.steps > 1 ? `${line} · ${e.steps} adım` : line;
+    }
+    case "decision":
+      return withTarget("Karar verildi", e.target);
+    case "fact":
+      return withTarget(FACT[e.act] ?? "Bilgiye işlem yapıldı", e.target);
+    case "change":
+      return CHANGE[e.act] ?? "Değişiklik uygulandı";
+    case "undo":
+      return withTarget(UNDONE[e.act] ?? "Geri alındı", e.target);
+    case "setting": {
+      const name = sectionName(e);
+      return e.act === "section_reset"
+        ? `${name} alanı türün ayarına döndü`
+        : `${name} alanı değişti`;
+    }
+    case "switch":
+      return e.act.startsWith("team_")
+        ? `${e.target ?? "Bir"} ${SWITCH[e.act] ?? "ekibi değişti"}`
+        : (SWITCH[e.act] ?? "Beyin anahtarı değişti");
+    case "danger":
+      return DANGER[e.act] ?? "Tehlikeli bir işlem yapıldı";
+    case "lift":
+      return typeof e.detail.amount_usd === "number"
+        ? `Aylık sınır ${e.detail.amount_usd.toLocaleString("tr")} $ yükseltildi`
+        : "Aylık sınır yükseltildi";
+    case "night":
+      return withTarget("Gece işi çalıştı", e.target);
+  }
+}
+
+/** "11.12.2026": a day as gün.ay.yıl, in the browser's own time. */
+export function dayWord(moment: string): string {
+  const at = new Date(moment);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(at.getDate())}.${two(at.getMonth() + 1)}.${at.getFullYear()}`;
+}
+
+/** A day's head: "Bugün", "Dün", else gün.ay.yıl. */
+export function dayHead(moment: string, now: Date): string {
+  const at = new Date(moment);
+  if (at.toDateString() === now.toDateString()) return "Bugün";
+  const before = new Date(now);
+  before.setDate(before.getDate() - 1);
+  return at.toDateString() === before.toDateString() ? "Dün" : dayWord(moment);
+}
