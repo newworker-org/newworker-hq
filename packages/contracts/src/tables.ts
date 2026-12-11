@@ -89,6 +89,9 @@ import {
   TASK_STOP_REASONS,
   TASK_TRIGGERS,
   TASK_WAIT_REASONS,
+  TEAM_FIRST_WORKER,
+  TEAM_KEY,
+  TEAM_PAUSE_REASON_MAX,
   THING_KINDS,
   THING_MATCH_BASES,
   THING_MATCH_STATES,
@@ -1331,6 +1334,16 @@ export const workerSwitch = z.object({
   paused: bool,
 });
 
+/** 0053 (A1.3). A team paused in one Brain ("Duraklat"); the row goes when it resumes. Not a knowledge table. */
+export const teamPause = z.object({
+  brain_id: uuid,
+  team: z.string().regex(TEAM_KEY),
+  first_worker: z.string().regex(TEAM_FIRST_WORKER),
+  reason: z.string().min(1).max(TEAM_PAUSE_REASON_MAX),
+  paused_by: uuid,
+  paused_at: timestamp,
+});
+
 export const modelRoute = z.object({
   // One of ROUTING_JOBS. The database takes any text.
   job: text,
@@ -1628,6 +1641,7 @@ export const tables = {
   worker_beat: workerBeat,
   worker_card: workerCard,
   worker_switch: workerSwitch,
+  team_pause: teamPause,
   model_route: modelRoute,
   model_price: modelPrice,
   model_batch: modelBatch,
@@ -1704,6 +1718,7 @@ export type RunStep = z.infer<typeof runStep>;
 export type WorkerBeat = z.infer<typeof workerBeat>;
 export type WorkerCard = z.infer<typeof workerCard>;
 export type WorkerSwitch = z.infer<typeof workerSwitch>;
+export type TeamPause = z.infer<typeof teamPause>;
 export type ModelRoute = z.infer<typeof modelRoute>;
 export type ModelPrice = z.infer<typeof modelPrice>;
 export type ModelBatch = z.infer<typeof modelBatch>;

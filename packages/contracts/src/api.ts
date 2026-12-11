@@ -59,6 +59,7 @@ import {
   TASK_STATES,
   TASK_STOP_REASONS,
   TASK_WAIT_REASONS,
+  TEAM_PAUSE_REASON_MAX,
   THING_KINDS,
   THING_SHEET_CLAIMS,
   UPLOAD_PART_BYTES,
@@ -803,13 +804,27 @@ export const teamsReply = z.object({ teams: z.array(teamLine) });
  * config/teams.yaml writes it: the jobs the team can start. `open_jobs`: this Brain's open jobs whose first task's
  * worker is one of the team's steps.
  */
+/** 0053 (A1.3): a team paused in a Brain ("Duraklatıldı"): the one line of reason, who paused it and when. */
+export const teamPauseView = z.object({
+  reason: z.string(),
+  by: z.object({ id, name: z.string() }),
+  at: moment,
+});
 export const brainTeamLine = z.object({
   key: z.string(),
   mark: z.string().length(2),
   name: z.string(),
   starts: z.array(z.string()),
   open_jobs: count,
+  /** 0053 (A1.3), optional: set while the team is paused in this Brain; null when it runs. */
+  paused: teamPauseView.nullable().optional(),
 });
+/** 0053 (A1.3): POST /api/brains/:slug/teams/:team/pause asks one line of reason. */
+export const teamPauseBody = z.object({
+  reason: z.string().trim().min(1).max(TEAM_PAUSE_REASON_MAX),
+});
+/** 0053: the team's state in the Brain after pause or resume. */
+export const teamPauseReply = z.object({ paused: teamPauseView.nullable() });
 export const brainTeamsReply = z.object({ teams: z.array(brainTeamLine) });
 export const taskLine = z.object({
   id,

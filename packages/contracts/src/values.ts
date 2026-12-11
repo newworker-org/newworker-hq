@@ -954,3 +954,10 @@ export const storageLevel = (
 export const PACKAGE_LIFT_REASON_MAX = 500;
 /** The paper a package comes from (a file name or a reference): at most this many letters. */
 export const PACKAGE_PAPER_MAX = 500;
+
+/** 0053 (A1.3). A team's key, as config/teams.yaml writes it and team_pause keeps it. */
+export const TEAM_KEY = /^[a-z][a-z0-9_-]{0,39}$/;
+/** 0053. The one line of reason a person gives when a team is paused in a Brain. */
+export const TEAM_PAUSE_REASON_MAX = 200;
+/** 0053. A team's first step, a worker's name as cards write it (team_pause.first_worker). */
+export const TEAM_FIRST_WORKER = /^[a-z][a-z0-9-]{0,47}$/;

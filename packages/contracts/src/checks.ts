@@ -205,6 +205,12 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((ended_at >= started_at))",
     "CHECK ((jsonb_typeof(counts) = 'object'::text))",
   ],
+  // 0053 (A1.3). mirrored by teamPause in tables.ts (TEAM_KEY, TEAM_FIRST_WORKER, TEAM_PAUSE_REASON_MAX)
+  team_pause: [
+    "CHECK ((first_worker ~ '^[a-z][a-z0-9-]{0,47}$'::text))",
+    "CHECK (((reason <> ''::text) AND (char_length(reason) <= 200)))",
+    "CHECK ((team ~ '^[a-z][a-z0-9_-]{0,39}$'::text))",
+  ],
   // 0048 (CA4). mirrored by modelBatch in tables.ts and written by src/data/batch.ts in the access service: a target
   // and a model, money never below zero, a hash of 64 hex letters, a provider id of safe letters; across columns: a
   // send key from "sending" on, a provider id and a send time once open, an end time once ended, told only once ended

@@ -3949,7 +3949,7 @@ select pg_temp.same('p72 every table with brain_id is sealed, or is on the writt
   (select string_agg(c.relname, ', ' order by c.relname) from pg_class c join pg_attribute a on a.attrelid = c.oid
     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and a.attname = 'brain_id' and not a.attisdropped
       and not (c.relrowsecurity and c.relforcerowsecurity)),
-  'queue_item, run_step, share_link, task');
+  'queue_item, run_step, share_link, task, team_pause');  -- 0053: a team paused in a Brain, read by every take
 select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
   (select string_agg(c.relname, ', ' order by c.relname) from pg_class c
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity

@@ -265,7 +265,8 @@ export async function pausedNotes(deps: {
   let wrote = 0;
   try {
     for (const task of await deps.data.duePausedTasks()) {
-      const key = `paused:${task.worker}`;
+      // A1.3: a worker paused everywhere and a team paused in one Brain each get their note: the key names the Brain.
+      const key = `paused:${task.worker}:${task.brainId}`;
       if (now.getTime() - (last.get(key) ?? Number.NEGATIVE_INFINITY) < WAIT_NOTE_MS) continue;
       try {
         await writeNote(deps.data, task, "paused", now);
