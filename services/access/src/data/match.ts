@@ -568,8 +568,8 @@ export type MergeUndo =
 /**
  * POST merges/:item_id/undo (contract list 1, line 42; T8-5c): Geri al on a merge a person made with "Aynı" on an
  * "Aynı mı?" card. The card names the match row; undoMerge takes the thing that went in back out and refuses the pair.
- * Only while the two are still merged as the row says (a later merge into either of them, or one undone already, is
- * "not_undoable"). Geçmiş gets the "undo" line, with the card as its source, so the decision line shows it taken back.
+ * Only while the two are still merged as the row says (once the thing that went in has been merged on into another thing, or the merge was undone
+ * already, it is "not_undoable"; the kept thing merged into a third one does not stop it). Geçmiş gets the "undo" line, with the card as its source, so the decision line shows it taken back.
  */
 export async function undoMergeOfItem(
   tx: Tx,

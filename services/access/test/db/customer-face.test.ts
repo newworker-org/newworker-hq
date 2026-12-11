@@ -427,13 +427,11 @@ describe("a customer reaches only their own Brain", () => {
     expect((await sahip("/live")).status).toBe(403);
   });
 
-  it("a merge's read and its Geri al are not theirs, even in their own Brain (T8-5c, not in FACE)", async () => {
+  it("a merge's read and its Geri al are refused, even in their own Brain (T8-5c: not in FACE, so 403 before any card is looked up)", async () => {
     const item = crypto.randomUUID();
     for (const asker of [sahip, uye, usAs("owner"), usAs("member")]) {
-      expect([403, 404]).toContain((await asker(`/brains/${a.slug}/merges/${item}`)).status);
-      expect([403, 404]).toContain(
-        (await asker(`/brains/${a.slug}/merges/${item}/undo`, "POST")).status,
-      );
+      expect((await asker(`/brains/${a.slug}/merges/${item}`)).status).toBe(403);
+      expect((await asker(`/brains/${a.slug}/merges/${item}/undo`, "POST")).status).toBe(403);
     }
   });
 });

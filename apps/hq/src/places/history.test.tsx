@@ -494,7 +494,7 @@ describe("Geçmiş", () => {
         });
         await waitFor(() => expect(lines()).toHaveLength(1));
         // The line says what the answer did.
-        expect(lines()[0]?.textContent).toContain("Aynı sayıldı, birleştirildi");
+        expect(lines()[0]?.textContent).toContain("Aynı sayıldı");
         await opened(lines()[0] as HTMLElement);
         // The two things the card named, each a press to its sheet.
         expect(await screen.findByRole("button", { name: "Örnek Lojistik A.Ş." })).toBeTruthy();

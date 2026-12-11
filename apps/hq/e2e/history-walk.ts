@@ -365,10 +365,7 @@ async function run() {
       await shot("11-fix-opened");
       // T8-5c: a merge made with "Aynı", opened, then Geri al pressed.
       await go("many", "/brains/ornek-sirket/live");
-      await page
-        .getByText("Aynı sayıldı, birleştirildi: Bu iki şirket aynı şirket mi?")
-        .first()
-        .click();
+      await page.getByText("Aynı sayıldı: Bu iki şirket aynı şirket mi?").first().click();
       await wait(page, 700);
       await shot("12-merge-opened");
       await page.getByRole("button", { name: "Geri al" }).first().click();

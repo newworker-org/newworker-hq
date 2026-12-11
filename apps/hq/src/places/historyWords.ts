@@ -102,9 +102,10 @@ export function historySentence(e: HistoryEntry): string {
       return e.job && e.steps > 1 ? `${line} · ${e.steps} adım` : line;
     }
     case "decision":
-      // T8-5c: an "Aynı mı?" card says what the answer did: two things became one, or stay apart.
+      // T8-5c: an "Aynı mı?" card says what the answer did: the two were judged the same (merged, unless the pair was merged
+      // already), or stay apart.
       if (e.detail.item_kind === "match" && e.act === "approve")
-        return withTarget("Aynı sayıldı, birleştirildi", e.target);
+        return withTarget("Aynı sayıldı", e.target);
       if (e.detail.item_kind === "match" && e.act === "dismiss")
         return withTarget("Farklı sayıldı", e.target);
       return withTarget("Karar verildi", e.target);
