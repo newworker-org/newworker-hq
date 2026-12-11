@@ -95,6 +95,19 @@ describe("a Brain's Geçmiş", () => {
     expect((await read("who=reader")).total).toBe(1);
     expect((await read("q=%C3%96RNEK%202")).entries.map((e) => e.target)).toEqual(["Örnek 2"]);
     expect((await read("from=2000-01-01&to=2000-01-02")).total).toBe(0);
+    // Words find a person's name too, and an agent's key.
+    await owner(
+      `insert into history_line (brain_id, kind, act, person_id, source)
+       select $1, 'switch', 'pause', p.id, 'brain' from person p where p.name = 'Örnek Kurucu'`,
+      [b.id],
+    );
+    expect((await read("q=Kurucu")).entries.map((e) => e.act)).toEqual(["pause"]);
+    expect((await read("q=reader")).total).toBe(1);
+    // A job that is not there, or not this Brain's, is not found.
+    const other = await newBrain();
+    const job = (await read("kinds=step")).entries[0]?.id as string;
+    expect((await h.call(`/api/brains/${other.slug}/history/jobs/${job}`)).status).toBe(404);
+    expect((await h.call(`/api/history/jobs/${job}`)).status).toBe(404);
     expect((await read("")).workers).toEqual(["reader"]);
     expect((await h.call(`/api/brains/${b.slug}/history?kinds=nope`)).status).toBe(400);
     expect((await h.call(`/api/brains/${b.slug}/history?page=1&page=2`)).status).toBe(400);

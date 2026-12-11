@@ -68,7 +68,7 @@ function withoutMoney(detail: Record<string, unknown>): Record<string, unknown> 
 function field(v: string | number | null): string {
   if (v === null) return "";
   const text = String(v);
-  const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
@@ -172,7 +172,7 @@ export function historyRoutes(data: Data) {
     if (slug !== null && !slugShape.safeParse(slug).success)
       return c.json({ error: "not_found" }, 404);
     const rows = await data.history.jobSteps(slug, job);
-    if (rows === null) return c.json({ error: "not_found" }, 404);
+    if (rows === null || rows.length === 0) return c.json({ error: "not_found" }, 404);
     const money = seesMoney(c.get("person").role);
     return c.json(historyStepsReply.parse({ steps: rows.map((r) => entryOf(r, money)) }));
   };

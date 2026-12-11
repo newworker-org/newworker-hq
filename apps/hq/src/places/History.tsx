@@ -25,6 +25,8 @@ import { dayHead, dayWord, historySentence, KIND_WORDS } from "./historyWords.js
 const MONEY_ROLES: readonly string[] = ["founder", "engineer"];
 /** Page 1 of a view asks again this often, so new lines come in while it is open. */
 export const HISTORY_EVERY_MS = 5_000;
+/** The HQ's list reads every Brain, so it asks again less often. */
+export const HISTORY_HQ_EVERY_MS = 30_000;
 
 /** The view in the address: ?ne=step,setting&kim=<id or agent>&bas=<day>&son=<day>&ara=<words>&sayfa=<n>. */
 export type HistorySearch = {
@@ -245,7 +247,7 @@ export function History({ slug }: { slug: string | null }) {
     queryKey: ["history", slug, historySearch(view)],
     queryFn: () => api.history(slug, view),
     placeholderData: keepPreviousData,
-    refetchInterval: page === 1 ? HISTORY_EVERY_MS : false,
+    refetchInterval: page === 1 ? (hq ? HISTORY_HQ_EVERY_MS : HISTORY_EVERY_MS) : false,
   });
   const set = (next: Partial<HistorySearch>) =>
     navigate({
