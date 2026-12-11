@@ -592,6 +592,8 @@ export const sinceYesterdayLine = z.object({
   person: z.object({ id: z.guid(), name: z.string() }).nullable(),
   worker: z.string().nullable(),
   target: z.string().nullable(),
+  /** A section's change: the section's name as the Brain shows it now (its letter is `target`). Null otherwise. */
+  target_name: z.string().nullable().optional(),
   result: z.enum(RUN_STEP_STATES),
 });
 export const sinceYesterdayReply = z.object({
