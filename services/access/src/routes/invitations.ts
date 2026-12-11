@@ -16,7 +16,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { mayMake } from "../auth/roles.js";
 import type { SignedIn } from "../auth/sign-in.js";
-import type { BrainPerson, InviteRefusal } from "../data/door.js";
+import { type BrainPerson, InviteAgainRefused, type InviteRefusal } from "../data/door.js";
 import type { Data } from "../data/index.js";
 import { normalEmail } from "../email.js";
 import { invitationMail } from "../mail/index.js";
@@ -192,6 +192,12 @@ export function invitationRoutes(platform: Platform, data: Data) {
         days: INVITATION_DAYS,
       });
     } catch (cause) {
+      if (cause instanceof InviteAgainRefused) {
+        const r = cause.refusal;
+        return "full" in r
+          ? noSeat(c, r.seats)
+          : c.json({ error: r.refused }, REFUSAL_STATUS[r.refused]);
+      }
       const refusal = invitationRefusal(c, cause);
       if (refusal) return refusal;
       throw cause;

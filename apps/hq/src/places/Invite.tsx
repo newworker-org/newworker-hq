@@ -18,7 +18,7 @@ export const peopleQuery = { queryKey: ["door", "people"], queryFn: people } as 
 
 export const INVITE = {
   title: "Ekibinizi davet edin",
-  help: "İş arkadaşlarınızı e-postayla davet edin. Her biri e-postasına gelen kodla giriş yapar; şifre yoktur.",
+  help: "İş arkadaşlarınızı e-postayla davet edin. Her biri e-postasına gelen kodla giriş yapar.",
   left: (n: number) => `${n} kişi daha davet edebilirsiniz.`,
   email: "E-posta",
   send: "Davet gönder",
@@ -117,13 +117,16 @@ export function Invite({ slug: _slug }: { slug: string }) {
                 </div>
               </form>
             )}
-            <p
-              role={line?.refused ? "alert" : "status"}
-              data-refused={line?.refused ? "" : undefined}
-              className="min-h-5 text-name text-grey-6"
-            >
-              {line?.text}
-            </p>
+            {/* When every seat is taken the full line says it all: no other line beside it. */}
+            {!full && (
+              <p
+                role={line?.refused ? "alert" : "status"}
+                data-refused={line?.refused ? "" : undefined}
+                className="min-h-5 text-name text-grey-6"
+              >
+                {line?.text}
+              </p>
+            )}
           </>
         )}
       </div>

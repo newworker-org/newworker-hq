@@ -174,6 +174,14 @@ export async function invite(
   return made;
 }
 
+/** The new invitation of "Yeniden gönder" was refused; thrown so the old one's revoke rolls back. */
+export class InviteAgainRefused extends Error {
+  override name = "InviteAgainRefused";
+  constructor(readonly refusal: { refused: InviteRefusal } | NoSeat) {
+    super("an invitation sent again was refused");
+  }
+}
+
 /**
  * A founder sends an open invitation again (its mail did not go): the old one is revoked and a new one, with the same
  * address and role and a new token, takes its place in the same piece of work. Null: no such open invitation of ours
@@ -200,7 +208,8 @@ export async function inviteAgain(
   const was = open[0];
   if (!was) return null;
   const made = await invite(tx, { ...input, brainId, email: was.email, role: was.role });
-  if (!("id" in made)) throw new Error("an invitation sent again was refused");
+  // Refused (every seat taken, or the address is no longer one to invite): the revoke is undone with the work.
+  if (!("id" in made)) throw new InviteAgainRefused(made);
   return { ...made, email: was.email, role: was.role };
 }
 

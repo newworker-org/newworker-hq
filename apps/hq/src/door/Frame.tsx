@@ -22,7 +22,7 @@ import { TheirViewProvider } from "../frame/View.js";
 import { BrainMapView } from "../map/BrainMapView.js";
 import { KeyboardProvider } from "../shell/keyboard.js";
 import { NoLiveProvider } from "../shell/liveFeed.js";
-import { PanelProvider } from "../shell/panel.js";
+import { NoTalkProvider, PanelProvider } from "../shell/panel.js";
 import { SidePanel } from "../shell/SidePanel.js";
 import { H1, middle, useTitle } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
@@ -102,13 +102,15 @@ export function CustomerFrame() {
   return (
     <PlaceContext.Provider value={here}>
       <PanelProvider>
-        <KeyboardProvider quiet>
-          <NoLiveProvider>
-            <TheirViewProvider slug={here.slug}>
-              <Bars here={here} />
-            </TheirViewProvider>
-          </NoLiveProvider>
-        </KeyboardProvider>
+        <NoTalkProvider>
+          <KeyboardProvider quiet>
+            <NoLiveProvider>
+              <TheirViewProvider slug={here.slug}>
+                <Bars here={here} />
+              </TheirViewProvider>
+            </NoLiveProvider>
+          </KeyboardProvider>
+        </NoTalkProvider>
       </PanelProvider>
     </PlaceContext.Provider>
   );

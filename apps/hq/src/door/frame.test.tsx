@@ -218,6 +218,18 @@ describe("the Sahip's invitations", () => {
     expect(screen.queryByLabelText(INVITE.email)).toBeNull();
   });
 
+  it("the invitation that takes the last seat leaves only the full line", async () => {
+    const { user } = openFrame(
+      `/c/brains/${SLUG}/davet`,
+      at("owner", crew(3, ["ornek-ali@ornek.example"])),
+    );
+    await user.type(await screen.findByLabelText(INVITE.email), "ornek-son@ornek.example");
+    await user.click(screen.getByRole("button", { name: INVITE.send }));
+    expect(await screen.findByText(INVITE.full(3))).toBeTruthy();
+    expect(screen.queryByText(INVITE.sent)).toBeNull();
+    expect(screen.queryByLabelText(INVITE.email)).toBeNull();
+  });
+
   it("a person past the seats, if the form was open, is refused by the service with one plain line", async () => {
     const { user } = openFrame(
       `/c/brains/${SLUG}/davet`,

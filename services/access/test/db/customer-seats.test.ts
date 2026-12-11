@@ -327,6 +327,23 @@ describe("Kişiler on our side", () => {
     expect(invite.status).toBe(403);
   });
 
+  it("sending again that is refused answers the 409 and leaves the old invitation open", async () => {
+    const b = await brain(`Örnek Ret ${unique("k")}`, 3);
+    const email = `${unique("ornek-sonra")}@ornek.example`;
+    const first = inviteReply.parse((await founderInvites(b.slug, email)).json);
+    // Since the invitation, the address became a guest's.
+    await addPerson(h.data, { email, name: "Örnek Misafir", role: "guest" });
+    const again = await h.call(`/api/brains/${b.slug}/invitations/${first.invitation.id}/again`, {
+      method: "POST",
+    });
+    expect([again.status, again.json]).toEqual([409, { error: "not_a_customer" }]);
+    const rows = await asOwner<{ open: boolean }>(
+      "select revoked_at is null as open from invitation where brain_id = $1",
+      [b.id],
+    );
+    expect(rows.map((r) => r.open)).toEqual([true]);
+  });
+
   it("sends an invitation again: the old one is revoked, a new one goes, the seat is the same", async () => {
     const b = await brain(`Örnek Yeniden ${unique("k")}`, 1);
     const email = `${unique("ornek-yeniden")}@ornek.example`;
