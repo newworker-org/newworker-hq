@@ -3,6 +3,7 @@
 // in packages/contracts (api.ts, jobReply, jobNoteReply, jobEndReply).
 
 import {
+  type JOB_WHY_REASONS,
   jobEndReply,
   jobNoteBody,
   jobNoteReply,
@@ -45,6 +46,73 @@ export function jobState(
   return "queued" as const;
 }
 
+type JobWhy = (typeof JOB_WHY_REASONS)[number];
+/** The loop's wait-note reasons (src/work/loop.ts, WAIT_WORDS) that the jobs read names as they are. */
+const NOTE_WHY: ReadonlySet<string> = new Set<JobWhy>([
+  "model_down",
+  "cap",
+  "no_room",
+  "held_back",
+  "paused",
+]);
+
+/**
+ * A1.2: how long a loop's wait note still names why a step waits: twice the loop's WAIT_NOTE_MS (src/work/loop.ts, not
+ * imported here: the app runs on a Worker; test/with-notes.test.ts pins the two). The loop writes one at most that often while
+ * the cause lasts, so an older one may name a cause that has passed (a worker resumed, the model back).
+ */
+export const WAIT_NOTE_FRESH_MS = 600_000;
+
+/**
+ * A1.2: why an open job does not run now, and since when (api.ts, jobWhy). Only for a job that is `queued` or `person`:
+ * a running one is working, an ended one waits for nothing. `person`: its oldest step that waits for a person. Else
+ * each open step not held by a runner says why it waits, since its last log line that was not a wait note (its start
+ * when it has none): the reason of a loop's wait note written after that and in the last WAIT_NOTE_FRESH_MS, else
+ * `money` for a follow-up waiting for its money, `later` while it is not due yet, else `turn`. The one that has waited
+ * longest names the job's. The loop writes its wait notes on one task a Brain (or a worker), so other steps that wait
+ * for the same cause say `turn`. An upload job's steps are its drop's, not its own: it has no why (null).
+ */
+export function jobWhy(
+  job: Pick<JobRow, "steps">,
+  state: ReturnType<typeof jobState>,
+  now: number = Date.now(),
+): { step_id: string; reason: JobWhy; since: string; until: string | null } | null {
+  if (state === "person") {
+    const p = job.steps
+      .filter((s) => s.state === "person" && s.wait_since)
+      .sort((a, b) => (a.wait_since ?? "").localeCompare(b.wait_since ?? ""))[0];
+    return p?.wait_since
+      ? { step_id: p.id, reason: "person", since: p.wait_since, until: p.wait_until }
+      : null;
+  }
+  if (state !== "queued") return null;
+  const at = (t: string | null) => (t === null ? Number.NEGATIVE_INFINITY : Date.parse(t));
+  let best: { step_id: string; reason: JobWhy; since: string; until: string | null } | null = null;
+  for (const s of job.steps) {
+    if (!["queued", "waiting", "running"].includes(s.state) || s.lease_held) continue;
+    const since = at(s.did_at) > at(s.started_at) ? (s.did_at as string) : s.started_at;
+    const noteAt = at(s.wait_note_at);
+    let reason: JobWhy = "turn";
+    let until: string | null = null;
+    if (
+      s.wait_note &&
+      NOTE_WHY.has(s.wait_note) &&
+      noteAt >= Date.parse(since) &&
+      noteAt >= now - WAIT_NOTE_FRESH_MS
+    ) {
+      reason = s.wait_note as JobWhy;
+    } else if (s.state === "waiting") reason = "money";
+    else if (s.state === "queued" && s.wake_at && Date.parse(s.wake_at) > now) {
+      reason = "later";
+      until = s.wake_at;
+    }
+    if (best === null || Date.parse(since) < Date.parse(best.since)) {
+      best = { step_id: s.id, reason, since, until };
+    }
+  }
+  return best;
+}
+
 export function jobView(job: JobRow, money: boolean) {
   const state = jobState(job);
   const waiting = job.steps
@@ -81,6 +149,7 @@ export function jobView(job: JobRow, money: boolean) {
           item_id: waiting.wait_item,
         }
       : null,
+    why: jobWhy(job, state),
     at:
       open && newest
         ? {
