@@ -129,16 +129,15 @@ import { liveSteps } from "./live.js";
 import {
   dueHeldTask,
   dueModelTask,
+  endCapRun,
   endLater,
   endRun,
-  endWaiting,
   type FollowUpRound,
   holdTask,
   keepLease,
   startFollowUps,
   stepsOfTask,
   stillOurs,
-  stopCapWait,
   takeTask,
   taskWorker,
 } from "./loop.js";
@@ -1350,12 +1349,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       state: "done" | "failed" | "stopped",
       handover: string,
     ) => work(pool, (tx) => endRun(tx, task, state, handover)),
-    /** A1.1: ends a run whose step waits for a person on a cap. False: it does not wait, or is not this runner's. */
-    endWaiting: (task: { id: string; attempts: number }, handover: string) =>
-      work(pool, (tx) => endWaiting(tx, task, handover)),
-    /** A1.1: a step waiting on a cap stops instead (a worker that holds other work). False: it does not wait. */
-    stopCapWait: (task: { id: string; attempts: number }) =>
-      work(pool, (tx) => stopCapWait(tx, task)),
+    /** A1.1: ends a run the money wrapper stopped at a cap: it waits for a person, stops, or was lost. */
+    endCapRun: (task: { id: string; attempts: number }, handover: string, stop: boolean) =>
+      work(pool, (tx) => endCapRun(tx, task, handover, stop)),
     stepsOfTask: (taskId: string) => work(pool, (tx) => stepsOfTask(tx, taskId)),
     /** Ends a run that comes back later: queued again with wake_at, its first take given back. False: not running any more. */
     endLater: (

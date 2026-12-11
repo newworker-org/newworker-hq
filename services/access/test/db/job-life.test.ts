@@ -191,15 +191,15 @@ describe("a cap reached, raised, the job goes on (A1.1)", () => {
     expect((await decide(item, { decision: "approve", cap_usd: 1 }, guest)).status).toBe(403);
     expect((await taskRow(id))?.state).toBe("person");
 
-    const raised = await decide(item, { decision: "approve", cap_usd: 1 });
+    const raised = await decide(item, { decision: "approve", cap_usd: 0.4 });
     expect(raised.status, JSON.stringify(raised.json)).toBe(200);
-    expect(await taskRow(id)).toMatchObject({ state: "queued", wait_item: null, budget_usd: "1" });
+    expect(await taskRow(id)).toMatchObject({ state: "queued", wait_item: null, budget_usd: "0.4" });
     const audit = await asOwner<{ person: string; detail: Record<string, string> }>(
       "select person_id::text as person, detail from audit where action = 'job.cap_raised' and object = $1",
       [`task:${id}`],
     );
     expect(audit).toEqual([
-      { person: me, detail: { item, cap: "run", from_usd: "0.000001", to_usd: "1" } },
+      { person: me, detail: { item, cap: "run", from_usd: "0.000001", to_usd: "0.4" } },
     ]);
 
     const second = await tick(deps({ [w]: counted }), id, { rounds: false });
@@ -293,6 +293,86 @@ describe("a cap reached, raised, the job goes on (A1.1)", () => {
     expect((await taskRow(root))?.budget_usd).toBe("5");
     for (const s of steps)
       expect(await taskRow(s)).toMatchObject({ state: "queued", budget_usd: "0.5" });
+  });
+});
+
+describe("caps that stop rather than wait (A1.1, review)", () => {
+  it("a worker that holds other work for its result (a giveUp) stops at its own cap with the reason cap", async () => {
+    const b = await newBrain();
+    const w = await newWorker();
+    const id = await newTask(w, b.id, "0.000001");
+    let gaveUp = 0;
+    const holds = Object.assign(once, {}) as Handler & { giveUp?: () => Promise<void> };
+    const withGiveUp: Handler = Object.assign(((t, c, tools) => holds(t, c, tools)) as Handler, {
+      giveUp: async () => {
+        gaveUp += 1;
+      },
+    });
+    expect(await tick(deps({ [w]: withGiveUp }), id, { rounds: false })).toMatchObject({
+      state: "stopped",
+    });
+    expect(await taskRow(id)).toMatchObject({
+      state: "stopped",
+      stop_reason: "cap",
+      wait_item: null,
+    });
+    expect(gaveUp).toBe(1);
+  });
+
+  it("the Answerer never waits at a cap: Ask and the exam wait for the answer now", async () => {
+    const b = await newBrain();
+    await asOwner(
+      `insert into worker_card (worker, n, card, status) values ('answerer', 1, $1::jsonb, 'current')
+       on conflict do nothing`,
+      [
+        JSON.stringify({
+          worker: "answerer",
+          job: JOB,
+          budget: { usd: "0.5", seconds: 10 },
+          writes: [],
+          starts_on: ["hand"],
+          keep_messages: false,
+          instructions: "Örnek.",
+        }),
+      ],
+    );
+    const id = await newTask("answerer", b.id, "0.000001");
+    expect(await tick(deps({ answerer: once }), id, { rounds: false })).toMatchObject({
+      state: "stopped",
+    });
+    expect(await taskRow(id)).toMatchObject({ state: "stopped", stop_reason: "cap" });
+  });
+
+  it("a step's own cap is raised only up to its card's cap, and says so", async () => {
+    const b = await newBrain();
+    const w = await newWorker();
+    const id = await newTask(w, b.id, "0.000001");
+    await tick(deps({ [w]: once }), id, { rounds: false });
+    const item = (await taskRow(id))?.wait_item as string;
+    const over = await decide(item, { decision: "approve", cap_usd: 0.6 });
+    expect(over.status).toBe(400);
+    expect(JSON.stringify(over.json)).toContain("card caps one run at 0.5 dollars");
+    expect((await decide(item, { decision: "approve", cap_usd: 0.5 })).status).toBe(200);
+  });
+
+  it("answered before its run ended: the old run writes nothing more, and the step runs once more", async () => {
+    const b = await newBrain();
+    const w = await newWorker();
+    const id = await newTask(w, b.id, "0.000001");
+    const quick: Data = {
+      ...data,
+      endCapRun: async (task, handover, stop) => {
+        const item = (await taskRow(task.id))?.wait_item as string;
+        expect((await decide(item, { decision: "approve", cap_usd: 0.5 })).status).toBe(200);
+        return data.endCapRun(task, handover, stop);
+      },
+    };
+    const first = await tick({ ...deps({ [w]: once }), data: quick }, id, { rounds: false });
+    expect(first).toMatchObject({ state: "lost" });
+    // Only the refusal's own line: no "stopped" line from the old run.
+    expect(await stepsOf(id)).toEqual([{ kind: "note", verb: "skipped", state: "skipped" }]);
+    expect((await taskRow(id))?.state).toBe("queued");
+    expect(await tick(deps({ [w]: once }), id, { rounds: false })).toMatchObject({ state: "done" });
   });
 });
 

@@ -1431,15 +1431,24 @@ async function runTakenInner(
       return await waitForModel(`Waiting: ${last.words}. The loop takes it again.`, last);
     }
     // A1.1: a cap a person can raise put the step to wait for them (data/money.ts, refuse). Nothing more stops: the
-    // round's other tasks go on or wait on the same card, and nothing is given up.
-    // A worker that holds other work for its result (a giveUp: the grader) stops as before, so nothing stays held.
-    const holdsWork = typeof (handler as Handler & { giveUp?: GiveUp }).giveUp === "function";
-    if (s?.why === "budget" && holdsWork) await data.stopCapWait(own);
-    if (s?.why === "budget" && !holdsWork) {
+    // round's other tasks go on or wait on the same card, and nothing is given up. A worker that holds other work for
+    // its result (a giveUp: the grader, the Reader, the Düzeltici) stops as before, so nothing stays held for days.
+    if (s?.why === "budget") {
+      const holdsWork = typeof (handler as Handler & { giveUp?: GiveUp }).giveUp === "function";
       const handover = `Waiting for a person: ${s.message}.`;
-      if (await data.endWaiting(own, handover)) {
+      const end = await data.endCapRun(own, handover, holdsWork);
+      if (end === "person") {
         log(`task ${task.id}: waits for a person to raise the cap`);
         return { state: "person", why: handover, task: task.id, followUps: [] };
+      }
+      if (end === "lost") {
+        log(`task ${task.id}: answered at once and back in line; this run writes nothing more`);
+        return {
+          state: "lost",
+          why: "the task is no longer this runner's",
+          task: task.id,
+          followUps: [],
+        };
       }
     }
     if (s) {

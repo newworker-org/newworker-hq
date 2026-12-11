@@ -16,7 +16,7 @@ import { writeAudit } from "./audit.js";
 import { type RoundRoot, roundOf, roundSpend } from "./rounds.js";
 import { type OpenRun, openRun, RUN_FULL, RUN_WARNED } from "./runs.js";
 import type { Tx } from "./tx.js";
-import { waitDaysOf } from "./wait-days.js";
+import { NEVER_WAITS_AT_CAP, waitDaysOf } from "./wait-days.js";
 
 export type TaskForMoney = {
   id: string;
@@ -706,9 +706,11 @@ export async function refuse(
   const open =
     typeof round === "string"
       ? await tx.query<{ id: string }>(
+          // A1.1: locked, so a decision on it at this moment either comes first (then it is closed and a new card is
+          // written, and no step waits on a decided card) or waits for this one (then it puts this step back too).
           `select id::text from queue_item
             where brain_id = $2 and kind = 'spend' and state = 'open'
-              and payload->>'round' = $1 limit 1`,
+              and payload->>'round' = $1 limit 1 for update`,
           [round, written.brain_id],
         )
       : [];
@@ -736,7 +738,8 @@ export async function refuse(
   const waits =
     refusal.payload.why === "cap" &&
     typeof cap === "string" &&
-    (RAISABLE_CAPS as readonly string[]).includes(cap)
+    (RAISABLE_CAPS as readonly string[]).includes(cap) &&
+    !(NEVER_WAITS_AT_CAP as readonly string[]).includes(refusal.step.worker)
       ? await tx.query(
           `update task set state = 'person', lease_until = null, wait_reason = 'cap', wait_since = now(),
                            wait_until = now() + make_interval(days => ${waitDaysOf("task")}), wait_item = $2

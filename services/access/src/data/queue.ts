@@ -725,6 +725,24 @@ async function decideCap(tx: Tx, item: ItemRow, personId: string, body: DecideBo
   if (!row.higher) {
     throw new QueueRefusal("bad_request", "the new cap must be above the one that was reached");
   }
+  // A step's own cap is held by its card's cap too (model/index.ts, cap "worker"): a number above the card's would be
+  // refused at the next call, so it is refused here, in words.
+  if (item.payload.cap === "run") {
+    const cards = await tx.query<{ card_usd: string | null; above: boolean | null }>(
+      `select w.card->'budget'->>'usd' as card_usd,
+              $2::numeric > (w.card->'budget'->>'usd')::numeric as above
+         from task t join worker_card w on w.worker = t.worker and w.status = 'current'
+        where t.id = $1::uuid`,
+      [target, String(body.cap_usd)],
+    );
+    const card = cards[0];
+    if (card?.above === true) {
+      throw new QueueRefusal(
+        "bad_request",
+        `the worker's card caps one run at ${card.card_usd} dollars; a higher number needs a new card version`,
+      );
+    }
+  }
   await tx.query("update task set budget_usd = $2::numeric where id = $1::uuid", [
     target,
     String(body.cap_usd),
@@ -760,6 +778,16 @@ export async function decideItem(
                   from queue_item q left join brain b on b.id = q.brain_id where q.id = $1::uuid`;
   const first = (await tx.query<ItemRow>(ITEM, [id]))[0];
   if (!first) throw new QueueRefusal("not_found");
+  // A1.1: a cap card takes the rows of its tasks first (the one whose budget is the cap, and the steps that wait on
+  // it), in the order of their ids, and only then the card: the money wrapper holds a task's row when it reaches the
+  // card (data/money.ts, refuse), so taking the card first could wait on it in a circle.
+  if (first.kind === "spend") {
+    await tx.query(
+      `select id from task where id = $1::uuid or (state = 'person' and wait_item = $2::uuid)
+        order by id for update`,
+      [capTask(first), first.id],
+    );
+  }
   // An item of a clash group first takes its group for share: a decision on the whole group (which locks the group
   // for update) and this one take turns. Then the item is read again, locked, so what is written is what is open.
   if (first.group_id !== null && first.brain_id !== null) {

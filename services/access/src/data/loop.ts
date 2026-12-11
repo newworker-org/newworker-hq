@@ -168,39 +168,39 @@ export async function endRun(
 }
 
 /**
- * A1.1. Ends a run whose step the money wrapper put to wait for a person (a cap they can raise; data/money.ts, refuse):
- * the handover, and the take given back when it was the only one, as waitForPerson does. The step stays in "Sizi
- * bekliyor". False when the step does not wait for a person, or is no longer this runner's.
+ * A1.1. Ends a run that the money wrapper stopped at a cap (StopRun "budget"). A step it put to wait for a person (a
+ * cap a number lifts; data/money.ts, refuse) keeps waiting, with the handover and its take given back when it was the
+ * only one, as waitForPerson does: "person". With `stop` (a worker that holds other work for its result, a handler
+ * with a giveUp), the wait becomes a stop with the reason cap: "stopped", and the run ends as any stop. "other": the
+ * wrapper stopped it already, so the run ends as any stop. "lost": a person answered at once and the step went back in
+ * line, or another runner holds it: this run writes nothing more.
  */
-export async function endWaiting(
+export async function endCapRun(
   tx: Tx,
   task: { id: string; attempts: number },
   handover: string,
-): Promise<boolean> {
-  const rows = await tx.query(
-    `update task set handover = $3, attempts = case when attempts = 1 then 0 else attempts end
-      where id = $1 and attempts = $2 and state = 'person' returning id`,
-    [task.id, task.attempts, handover.slice(0, 1000)],
+  stop: boolean,
+): Promise<"person" | "stopped" | "other" | "lost"> {
+  const rows = await tx.query<{ state: "person" | "stopped" }>(
+    `update task set handover = $3,
+                     attempts = case when $4 or attempts <> 1 then attempts else 0 end,
+                     state = case when $4 then 'stopped' else state end,
+                     stop_reason = case when $4 then 'cap' end,
+                     wait_reason = case when $4 then null else wait_reason end,
+                     wait_since = case when $4 then null else wait_since end,
+                     wait_until = case when $4 then null else wait_until end,
+                     wait_item = case when $4 then null else wait_item end
+      where id = $1 and attempts = $2 and state = 'person' and wait_reason = 'cap'
+      returning state`,
+    [task.id, task.attempts, handover.slice(0, 1000), stop],
   );
-  return rows.length === 1;
-}
-
-/**
- * A1.1. A step that waits on a cap, turned into a stop with the reason cap: for a worker that holds other work for its
- * result (a handler with a giveUp, the grader), which must not stay held while nobody answers. Its run then ends as any
- * stop (endRun keeps "stopped"). False when it does not wait, or is not this runner's.
- */
-export async function stopCapWait(
-  tx: Tx,
-  task: { id: string; attempts: number },
-): Promise<boolean> {
-  const rows = await tx.query(
-    `update task set state = 'stopped', stop_reason = 'cap',
-                     wait_reason = null, wait_since = null, wait_until = null, wait_item = null
-      where id = $1 and attempts = $2 and state = 'person' and wait_reason = 'cap' returning id`,
-    [task.id, task.attempts],
+  if (rows[0]) return rows[0].state;
+  const now = await tx.query<{ state: string; attempts: number }>(
+    "select state, attempts from task where id = $1",
+    [task.id],
   );
-  return rows.length === 1;
+  const row = now[0];
+  return row && row.state === "stopped" && row.attempts === task.attempts ? "other" : "lost";
 }
 
 /**
