@@ -1260,6 +1260,8 @@ export const roundEvent = z
     root_id: uuid,
     task_id: uuid,
     at: timestamp,
+    /** The writing transaction (xid8, as text): the live read sends a row once it has ended. */
+    tx: bigint,
     kind: z.enum(ROUND_EVENT_KINDS),
     claim_id: uuid.nullable(),
     thing_id: uuid.nullable(),
