@@ -4525,6 +4525,37 @@ select pg_temp.same('p654 a pack change never takes a Brain''s link words from u
   (select case when prosrc like '%order by r.brain_id is null desc%' then 'x: ok' else 'x: no order' end from pg_proc where proname = 'claim_relation_listed'),
   'x: ok x: ok x: ok');
 rollback to savepoint probe_links;
+-- ---------- 6y. a Brain's own rules, where it differs from Kurallar, since 0058 (K.1b; contract list 1 item 17) ----------
+-- Probe ids are provisional until 0058's turn: they follow main's PROBES then.
+savepoint probe_brain_rule;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into brain_rule (brain_id, key, value, set_by) values
+  ('00000000-0000-0000-0000-00000000000a', 'upkeep.proposals_a_morning', '12', '00000000-0000-0000-0000-000000000091'),
+  ('00000000-0000-0000-0000-00000000000a', 'upkeep.night_hour', '"03:00"', '00000000-0000-0000-0000-000000000091'),
+  ('00000000-0000-0000-0000-00000000000b', 'keep.copy_days', '60', '00000000-0000-0000-0000-000000000091');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p659 a Brain reads its own rules, never another Brain''s, and with no Brain named none',
+  pg_temp.own_rows('brain_rule'), '1 2 0');
+select pg_temp.all_fail('p660 a key is dotted lower-case words; a value is a number or a short text, never empty, a list or an object', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into brain_rule (brain_id, key, value, set_by) values (current_brain(), 'Keep.copy_days', '1', '00000000-0000-0000-0000-000000000091')$q$,
+        $q$insert into brain_rule (brain_id, key, value, set_by) values (current_brain(), 'keep', '1', '00000000-0000-0000-0000-000000000091')$q$,
+        $q$insert into brain_rule (brain_id, key, value, set_by) values (current_brain(), 'keep.copy_days', '""', '00000000-0000-0000-0000-000000000091')$q$,
+        $q$insert into brain_rule (brain_id, key, value, set_by) values (current_brain(), 'keep.copy_days', '[1]', '00000000-0000-0000-0000-000000000091')$q$,
+        $q$insert into brain_rule (brain_id, key, value, set_by) values (current_brain(), 'keep.copy_days', '{"a": 1}', '00000000-0000-0000-0000-000000000091')$q$]);
+select pg_temp.all_fail('p661 the access service writes no rule of another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into brain_rule (brain_id, key, value, set_by) values ('00000000-0000-0000-0000-00000000000b', 'keep.copy_days', '1', '00000000-0000-0000-0000-000000000091')$q$,
+        $q$update brain_rule set brain_id = '00000000-0000-0000-0000-00000000000b' where key = 'upkeep.night_hour'$q$]);
+select pg_temp.must_fail('p662 a share link reads none of them', '42501', 'hq_share', '',
+  'select count(*) from brain_rule', 'good-token');
+select pg_temp.must_fail('p663 the record service reads none of them', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  'select count(*) from brain_rule');
+select pg_temp.must_work('p664 the access service takes its own Brain''s rules back to the house (deletes its rows), and only those', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  'delete from brain_rule', 2);
+select pg_temp.same('p665 the erase right reads and deletes them',
+  pg_temp.maint_works('x', 'brain_rule', 3), 'x: ok');
+select pg_temp.same('p666 the owner without hq.all_brains sees none of them',
+  pg_temp.peek(current_user, '', 'select count(*)::text from brain_rule'), '0');
+rollback to savepoint probe_brain_rule;
 
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
@@ -4545,7 +4576,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, job_note, look, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_rule, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, job_note, look, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',

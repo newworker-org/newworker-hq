@@ -269,6 +269,7 @@ import {
   roundSpend,
   stopRoundQueued,
 } from "./rounds.js";
+import { ownRules, resetOwnRule, setOwnRule } from "./rules.js";
 import {
   lastRunName,
   openRun,
@@ -956,6 +957,15 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => inBrain(tx, brainId, () => storageUsed(tx, brainId))),
     /** The storage in force: the open package's, or STORAGE_ALLOWANCE_BYTES (data/package.ts). */
     storageAllowance: (brainId: string) => work(pool, (tx) => storageAllowance(tx, brainId)),
+
+    // ---------- a Brain's own rules, where it differs from Kurallar (migration 0058) ----------
+    ownRules: (brainId: string) => work(pool, (tx) => ownRules(tx, brainId)),
+    /** One own value set; one audit line with both values. */
+    setOwnRule: (brainId: string, personId: string, key: string, value: number | string) =>
+      work(pool, (tx) => setOwnRule(tx, brainId, personId, key, value)),
+    /** One own value taken back to the house's. False when the Brain had none. */
+    resetOwnRule: (brainId: string, personId: string, key: string) =>
+      work(pool, (tx) => resetOwnRule(tx, brainId, personId, key)),
 
     // ---------- a Brain's package and its lifts (migration 0038) ----------
     /** GET package: the open package, the storage in force, this UTC month and its lifts. */

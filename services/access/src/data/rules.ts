@@ -1,0 +1,73 @@
+// A Brain's own rules (migration 0058; plan 4, K.1): where it differs from Kurallar. Every query names its Brain and
+// works inside inBrain: brain_rule is sealed. Parameters only. Each set and each take-back writes one audit line with
+// the key and both values (no content); the Geçmiş line (history_line, G.1) replaces it once G.1 is on main.
+
+import type { OwnRule } from "../rules/house.js";
+import { writeAudit } from "./audit.js";
+import { inBrain, type Tx } from "./tx.js";
+
+type Row = { key: string; value: unknown; set_at: Date; by: string };
+
+/** The Brain's own values, with who set each (their name) and when. */
+export async function ownRules(tx: Tx, brainId: string): Promise<OwnRule[]> {
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<Row>(
+      `select r.key, r.value, r.set_at, p.name as by
+         from brain_rule r join person p on p.id = r.set_by
+        where r.brain_id = $1
+        order by r.key`,
+      [brainId],
+    ),
+  );
+  return rows.map((r) => ({ key: r.key, value: r.value, by: r.by, at: r.set_at.toISOString() }));
+}
+
+const detail = (v: unknown) => (v === undefined || v === null ? null : String(v));
+
+/** Sets one own value (a new one or a change). One audit line, `brain_rule.set`, with the old and the new value. */
+export async function setOwnRule(
+  tx: Tx,
+  brainId: string,
+  personId: string,
+  key: string,
+  value: number | string,
+): Promise<void> {
+  await inBrain(tx, brainId, async () => {
+    const before = await tx.query<{ value: unknown }>(
+      "select value from brain_rule where brain_id = $1 and key = $2 for update",
+      [brainId, key],
+    );
+    await tx.query(
+      `insert into brain_rule (brain_id, key, value, set_by) values ($1, $2, $3::jsonb, $4)
+       on conflict (brain_id, key) do update set value = excluded.value, set_by = excluded.set_by, set_at = now()`,
+      [brainId, key, JSON.stringify(value), personId],
+    );
+    await writeAudit(tx, personId, "brain_rule.set", `brain:${brainId}`, {
+      key,
+      from: detail(before[0]?.value),
+      to: String(value),
+    });
+  });
+}
+
+/** Takes one own value back to the house's (deletes its row). False when the Brain had none. */
+export async function resetOwnRule(
+  tx: Tx,
+  brainId: string,
+  personId: string,
+  key: string,
+): Promise<boolean> {
+  return inBrain(tx, brainId, async () => {
+    const gone = await tx.query<{ value: unknown }>(
+      "delete from brain_rule where brain_id = $1 and key = $2 returning value",
+      [brainId, key],
+    );
+    if (gone.length === 0) return false;
+    await writeAudit(tx, personId, "brain_rule.reset", `brain:${brainId}`, {
+      key,
+      from: detail(gone[0]?.value),
+      to: null,
+    });
+    return true;
+  });
+}

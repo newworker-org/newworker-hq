@@ -519,8 +519,10 @@ The rules a Brain works under, in plain Turkish, in five blocks: `saklama` (what
 |---|---|---|
 | `GET rules` | anyone signed in | The house rules: every kind of Brain's wait before deletion, the house caps |
 | `GET brains/:slug/rules` | anyone signed in | One Brain: its own wait, its package's limits (money null for a role that does not see money). `?gorunum=onlar` gives what the customer's person reads; a customer's person always gets that |
+| `PUT brains/:slug/rules/:key` `{value}` | founder, engineer | Sets one of the Brain's own rules (`brain_rule`, 0058) and answers the Brain's fresh read. `400 bad_request` for a value out of shape, `404 not_found` for a key that cannot change, `409 brain_archived` on a closed Brain |
+| `DELETE brains/:slug/rules/:key` | founder, engineer | "geri al": the rule goes back to the house's. Answers the fresh read |
 
-The shape is `rulesReply` in `packages/contracts`. A line is one sentence of at most 90 characters, with a key, `live` (false: ruled, not yet built) and `own` (who changed it for this Brain, and when; null until the Brain's own table lands). The customer's read (`view: "theirs"`) has no `sinirlar`, no money and no model name. `503 rules_not_loaded` when the service started without the house values.
+The shape is `rulesReply` in `packages/contracts`. A line is one sentence of at most 90 characters, with a key, `live` (false: ruled, not yet built) and `own` (null, or who changed it for this Brain, when, and `house`: the house's sentence for the same line). The customer's read (`view: "theirs"`) has no `sinirlar`, no money and no model name. `503 rules_not_loaded` when the service started without the house values. The keys that can change are the ones with a number or an hour in `keep` and `upkeep` (`OWN_KEYS` in `services/access/src/rules/house.ts`); gates, levels and money never change per Brain here. Each set and each take-back writes one `audit` line (`brain_rule.set`, `brain_rule.reset`) with the key and both values.
 
 ## Our looks (contract list 1, line 35; migration 0056; task C1.3)
 
