@@ -124,6 +124,7 @@ import {
   readReport,
   writeGrade,
 } from "./grades.js";
+import { type HistoryFilter, historyJobSteps, historyPage } from "./history.js";
 import { dueWork, houseCheck, writeLoopBeat } from "./house.js";
 import {
   addJobNote,
@@ -916,6 +917,27 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** One audit line for a whole drop: counts and the batch, never a file name. */
     noteDrop: (brainId: string, detail: Record<string, string | number | null>) =>
       work(pool, (tx) => writeAudit(tx, null, "files.keep", `brain:${brainId}`, detail)),
+
+    // ---------- Geçmiş (src/data/history.ts, 0057). Null: no Brain with this slug ----------
+    history: {
+      /** Every Brain, one by one, and the house's lines, merged newest first. */
+      ofHq: (f: HistoryFilter, page: number, perPage: number) =>
+        work(pool, async (tx) => {
+          const ids = await tx.query<{ id: string }>("select id::text from brain order by id");
+          return historyPage(tx, { brainIds: ids.map((r) => r.id) }, f, page, perPage);
+        }),
+      ofBrain: (slug: string, f: HistoryFilter, page: number, perPage: number) =>
+        work(pool, (tx) =>
+          inBrainOf(tx, slug, (id) => historyPage(tx, { brainId: id }, f, page, perPage)),
+        ),
+      /** A job's steps; brain null: a house job. */
+      jobSteps: (slug: string | null, jobId: string) =>
+        work(pool, async (tx) =>
+          slug === null
+            ? historyJobSteps(tx, null, jobId)
+            : inBrainOf(tx, slug, (id) => historyJobSteps(tx, id, jobId)),
+        ),
+    },
 
     // ---------- Live ----------
     liveSteps: (after: string | null) => work(pool, (tx) => liveSteps(tx, after)),

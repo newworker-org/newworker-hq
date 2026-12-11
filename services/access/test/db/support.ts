@@ -103,6 +103,7 @@ export function harness(settings: Settings, parts: Partial<Platform> = {}) {
     return {
       status: response.status,
       json,
+      text,
       headers: response.headers,
       setCookie: setCookieOf(response),
     };
