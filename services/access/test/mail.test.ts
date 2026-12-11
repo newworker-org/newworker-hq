@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   FakeMail,
   heldMail,
   invitationMail,
+  MailHeld,
   mailFromSettings,
   resendMail,
 } from "../src/mail/index.js";
@@ -83,6 +86,58 @@ describe("the real sender", () => {
   });
 });
 
+describe("the real sender lets go of the answer and does not wait for ever", () => {
+  function answer(status: number) {
+    const state = { cancelled: false };
+    const body = new ReadableStream({
+      pull(c) {
+        c.enqueue(new TextEncoder().encode("x"));
+      },
+      cancel() {
+        state.cancelled = true;
+      },
+    });
+    return { state, res: new Response(body, { status }) };
+  }
+
+  it.each([200, 500])("cancels the body of a %i answer", async (status) => {
+    const { state, res } = answer(status);
+    await resendMail(KEY, FROM, (async () => res) as unknown as typeof fetch)
+      .send("kisi@ornek.example", "K", "M")
+      .catch(() => undefined);
+    expect(state.cancelled).toBe(true);
+  });
+
+  it("throws on a timeout, naming neither key, address nor body", async () => {
+    const fetcher = (_url: string, init: RequestInit) =>
+      new Promise<Response>((_ok, fail) => {
+        init.signal?.addEventListener("abort", () => fail(init.signal?.reason));
+      });
+    const error = await resendMail(KEY, FROM, fetcher as unknown as typeof fetch, 20)
+      .send("kisi@ornek.example", "K", "Gizli metin")
+      .then(
+        () => null,
+        (e: Error) => e,
+      );
+    expect(error?.name).toBe("MailError");
+    expect(error?.message).toContain("did not answer");
+    for (const secret of [KEY, "kisi@ornek.example", "Gizli metin"]) {
+      expect(error?.message).not.toContain(secret);
+    }
+  });
+
+  it("passes a timeout signal to fetch", async () => {
+    const fetcher = vi.fn(async () => new Response("{}", { status: 200 }));
+    await resendMail(KEY, FROM, fetcher as unknown as typeof fetch).send(
+      "a@ornek.example",
+      "K",
+      "M",
+    );
+    const init = (fetcher.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+});
+
 describe("mail settings and the rule when there is no key", () => {
   it("reads a key and an address", () => {
     expect(readMailSettings({ MAIL_API_KEY: KEY, MAIL_FROM: FROM })).toEqual({
@@ -107,7 +162,9 @@ describe("mail settings and the rule when there is no key", () => {
       (l) => lines.push(l),
       fetcher as unknown as typeof fetch,
     );
-    await mail.send("kisi@ornek.example", "Konu", "Gizli metin");
+    await expect(mail.send("kisi@ornek.example", "Konu", "Gizli metin")).rejects.toBeInstanceOf(
+      MailHeld,
+    );
     expect(fetcher).not.toHaveBeenCalled();
     expect(lines).toEqual([`mail held: ${why}`]);
     expect(lines.join()).not.toContain("kisi@ornek.example");
@@ -131,10 +188,25 @@ describe("mail settings and the rule when there is no key", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
-  it("heldMail logs only the reason", async () => {
+  it("heldMail logs only the reason and throws MailHeld, with no address or text in either", async () => {
     const lines: string[] = [];
-    await heldMail((l) => lines.push(l)).send("kisi@ornek.example", "K", "M");
+    const error = await heldMail((l) => lines.push(l))
+      .send("kisi@ornek.example", "Konu", "Gizli metin")
+      .then(
+        () => null,
+        (e: Error) => e,
+      );
     expect(lines).toEqual(["mail held: no key"]);
+    expect(error).toBeInstanceOf(MailHeld);
+    expect(error?.message).toBe("The mail was not sent: no key.");
+  });
+
+  it("both entries build the sender from the settings the same way", () => {
+    for (const file of ["server.ts", "worker-start.ts"]) {
+      const text = readFileSync(join(__dirname, "..", "src", file), "utf8");
+      expect(text, file).toContain("mailFromSettings(");
+      expect(text, file).toContain("readMailSettings(");
+    }
   });
 });
 

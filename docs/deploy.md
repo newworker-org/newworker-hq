@@ -937,6 +937,7 @@ repository public: not recommended), and then do this step.
    | `STAGING_R2_ACCESS_KEY_ID` | secret | S6 |
    | `STAGING_R2_SECRET_ACCESS_KEY` | secret | S6 |
    | `STAGING_HQ_SERPER_KEY` | secret, optional | a second serper key, so it can be stopped alone. Or set `HQ_SERPER_KEY` by hand on `hq-work-staging` in Cloudflare, as under "The worker loop": the deploy leaves it alone when this one is empty |
+   | `STAGING_MAIL_API_KEY`, `STAGING_MAIL_FROM` | secret, optional | the staging copy's Resend key and sending address (task C2.1). Both or neither: one without the other stops the deploy. Without them staging holds every mail |
    | `STAGING_NEON_API_KEY` | secret | S2 |
    | `STAGING_NEON_PROJECT_ID` | secret | S2 |
    | `STAGING_NEON_BRANCH_ID` | secret | S2 |

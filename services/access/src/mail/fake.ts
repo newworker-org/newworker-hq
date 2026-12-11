@@ -11,14 +11,23 @@ export class FakeMail implements Mail {
   }
 }
 
+/** Thrown by the held sender: the mail was not sent. The message holds no address, subject or text. */
+export class MailHeld extends Error {
+  override name = "MailHeld";
+  constructor(why: string) {
+    super(`The mail was not sent: ${why}.`);
+  }
+}
+
 /**
- * For a laptop and for a copy with no key: sends nothing, and says only that a mail was held.
- * The line never holds the address, the subject or the text.
+ * For a laptop and for a copy with no key: sends nothing, logs only "mail held: <why>" (never the address,
+ * the subject or the text), and throws MailHeld, so a caller can tell the inviter the mail did not go out.
  */
 export function heldMail(log: (line: string) => void, why = "no key"): Mail {
   return {
     async send(): Promise<void> {
       log(`mail held: ${why}`);
+      throw new MailHeld(why);
     },
   };
 }
