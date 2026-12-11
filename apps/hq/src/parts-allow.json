@@ -20,7 +20,6 @@
   "frame/Picker.tsx",
   "map/BrainMapView.tsx",
   "places/Brain.tsx",
-  "places/NewBrain.tsx",
   "reports/Editions.tsx",
   "reports/Lines.tsx",
   "reports/ReportPage.tsx",
