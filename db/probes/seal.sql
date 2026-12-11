@@ -3990,6 +3990,12 @@ select pg_temp.same('p621 a share link never reads a page''s address or origin, 
     $q$update record set address = 'https://ornek.example/i' where id = '00000000-0000-0000-0000-0000000000a1'$q$,
     $q$update record set same_text_as = '00000000-0000-0000-0000-0000000e5401' where id = '00000000-0000-0000-0000-0000000e5403'$q$]),
   'x: ok x: ok');
+select pg_temp.same('p622 erasing the first page of an origin clears the page that named it, and nothing else may clear it',
+  pg_temp.must_work('x', 'hq_maint', '00000000-0000-0000-0000-00000000000a',
+    $q$delete from record where id = '00000000-0000-0000-0000-0000000e5401'$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_maint', '00000000-0000-0000-0000-00000000000a',
+    $q$delete from record where id = '00000000-0000-0000-0000-0000000e5401'; select 1 / (select count(*)::int from record where id = '00000000-0000-0000-0000-0000000e5402' and same_text_as is null)$q$),
+  'x: ok x: ok');
 rollback to savepoint probe_source;
 
 -- ---------- 7. the shape of the database ----------

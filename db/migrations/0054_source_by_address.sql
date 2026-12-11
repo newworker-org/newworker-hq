@@ -16,6 +16,8 @@ set local hq.all_brains = 'on';
 --                         (the Sorter compares the two pages' passages), never changed or cleared after; never the
 --                         page itself, never a page of another Brain, and always the first page of its origin: the
 --                         page it names repeats no other, and a page that another names never takes one itself.
+--                         Writers of one Brain take it in turn (a lock in the rule). When the page it names is erased,
+--                         the key clears it.
 --
 -- The record service never writes either column (its column grants do not name them). A share link never reads them
 -- (its column grant of 0002 does not name them). The fact rules do not change; the Sorter reads the origin when it says
@@ -24,7 +26,7 @@ set local hq.all_brains = 'on';
 alter table record add column address text;
 alter table record add column same_text_as uuid;
 alter table record add constraint record_same_text_same_brain
-  foreign key (brain_id, same_text_as) references record (brain_id, id);
+  foreign key (brain_id, same_text_as) references record (brain_id, id) on delete set null (same_text_as);
 alter table record add constraint record_same_text_not_itself check (same_text_as <> id);
 create unique index record_one_address on record (brain_id, address) where address is not null;
 create index record_same_text on record (brain_id, same_text_as) where same_text_as is not null;
@@ -39,11 +41,17 @@ begin
      and (new.kind <> 'web' or new.origin <> 'crawl' or new.url is null or new.address = '') then
     raise exception 'an address keys a web page read from the web' using errcode = '23514';
   end if;
+  -- Cleared only when the page it names is gone (an erase: the key sets it to null).
   if tg_op = 'UPDATE' and old.same_text_as is not null
-     and new.same_text_as is distinct from old.same_text_as then
+     and new.same_text_as is distinct from old.same_text_as
+     and not (new.same_text_as is null
+              and not exists (select from public.record g where g.brain_id = old.brain_id and g.id = old.same_text_as)) then
     raise exception 'a page''s origin is set once and never changed' using errcode = '23514';
   end if;
   if new.same_text_as is not null and (tg_op = 'INSERT' or old.same_text_as is null) then
+    -- One writer at a time per Brain: two pages that name each other, or a chain, at the same moment are never both
+    -- taken (the checks below see only what others committed).
+    perform pg_advisory_xact_lock(hashtextextended('record-origin:' || new.brain_id::text, 0));
     if new.kind <> 'web' or new.origin <> 'crawl' or not exists (
          select from public.record r
           where r.brain_id = new.brain_id and r.id = new.same_text_as

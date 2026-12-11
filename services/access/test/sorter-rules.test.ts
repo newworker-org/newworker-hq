@@ -59,6 +59,7 @@ function older(over: Partial<OlderFact> = {}): OlderFact {
   return {
     recordWeb: false,
     recordRoot: recordId,
+    recordHost: null,
     id: id(),
     aboutId: id(),
     thingName: "Örnek Yapı A.Ş.",

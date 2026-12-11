@@ -74,6 +74,7 @@ export type OlderFact = {
   /** Task R1.2: the older fact's page is a web page read from the web, and the first page of its origin. */
   recordWeb: boolean;
   recordRoot: string;
+  recordHost: string | null;
 };
 
 /** An older fact with the group of new facts it was read for (see `groupOf`). */
@@ -119,11 +120,13 @@ export async function sortPage(
       web: boolean;
       root: string;
       named: boolean;
+      host: string | null;
     }>(
       `select title, coalesce(doc_date, (file_date at time zone 'UTC')::date)::text as date,
               batch_id::text, (kind = 'web' and origin = 'crawl') as web,
               coalesce(same_text_as, id)::text as root,
-              exists (select 1 from record c where c.brain_id = r.brain_id and c.same_text_as = r.id) as named
+              exists (select 1 from record c where c.brain_id = r.brain_id and c.same_text_as = r.id) as named,
+              lower(substring(coalesce(r.address, r.url) from '^[A-Za-z]+://([^/:?#]+)')) as host
          from record r where brain_id = $1 and id = $2`,
       [brainId, input.recordId],
     );
@@ -184,7 +187,7 @@ export async function sortPage(
             title: rec[0].title,
             date: rec[0].date,
             batchId: rec[0].batch_id,
-            origin: { web: rec[0].web, root: rec[0].root, named: rec[0].named },
+            origin: { web: rec[0].web, root: rec[0].root, named: rec[0].named, host: rec[0].host },
           }
         : null,
       brainKind,
@@ -268,6 +271,7 @@ type OlderSql = {
   date: string | null;
   web: boolean | null;
   root: string | null;
+  host: string | null;
 };
 
 /** The title of the source of a fact a person typed, which has no file. Words for the model only; never stored. */
@@ -316,6 +320,7 @@ export async function sortCandidates(
                   coalesce(r.title, $4::text) as title,
                   coalesce(r.kind = 'web' and r.origin = 'crawl', false) as web,
                   coalesce(r.same_text_as, r.id)::text as root,
+                  lower(substring(coalesce(r.address, r.url) from '^[A-Za-z]+://([^/:?#]+)')) as host,
                   coalesce(r.doc_date, (r.file_date at time zone 'UTC')::date,
                            (c.created_at at time zone 'UTC')::date)::text as date
              from claim c
@@ -362,6 +367,7 @@ export async function sortCandidates(
         date: r.date,
         recordWeb: r.web === true,
         recordRoot: r.root ?? r.record_id ?? "",
+        recordHost: r.host,
       })),
     };
   });
@@ -645,6 +651,8 @@ export type PageOrigin = {
   root: string;
   /** Another page already names this one as the page it repeats. */
   named: boolean;
+  /** The host of its address, small letters; null when it has none. */
+  host: string | null;
 };
 
 /** At most this many characters of a page's passages are read to tell its origin. */

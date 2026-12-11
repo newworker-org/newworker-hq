@@ -17,7 +17,7 @@ import { BAD_REPLY } from "./fail.js";
 import { levelFile } from "./file-level.js";
 import { askForText } from "./reply.js";
 import type { Handler, Tools } from "./run.js";
-import { oneOrigin } from "./same-text.js";
+import { oneOriginRuns, runsOf, twoOutlets } from "./same-text.js";
 import type { SorterConfig } from "./sorter-config.js";
 import {
   buildCalls,
@@ -191,8 +191,11 @@ export type OriginState = {
   web: boolean;
   root: string;
   named: boolean;
+  host: string | null;
   /** Pages already compared by text, by id: one origin with this page or not. */
   compared: Map<string, boolean>;
+  /** This page's runs of words, read once (same-text.ts). */
+  runs?: Set<string>;
 };
 
 /**
@@ -221,19 +224,26 @@ export async function originsOf(
   const ask: OlderFact[] = [];
   for (const o of olds.values()) {
     if (o.recordRoot === state.root) same.add(o.recordId);
-    else if (state.web && o.recordWeb && !state.compared.has(o.recordId)) ask.push(o);
+    else if (
+      state.web &&
+      o.recordWeb &&
+      twoOutlets(state.host, o.recordHost) &&
+      !state.compared.has(o.recordId)
+    )
+      ask.push(o);
   }
   if (ask.length > 0) {
     const passages = await data.sorting.passages(brainId, [
-      recordId,
+      ...(state.runs ? [] : [recordId]),
       ...ask.map((o) => o.recordId),
     ]);
-    const mine = passages.get(recordId) ?? [];
+    state.runs ??= runsOf(passages.get(recordId) ?? []);
     for (const o of ask) {
-      const one = oneOrigin(mine, passages.get(o.recordId) ?? []);
+      const one = oneOriginRuns(state.runs, runsOf(passages.get(o.recordId) ?? []));
       state.compared.set(o.recordId, one);
-      // Kept once: the first page this one repeats, unless it has an origin already or another page names it.
-      if (one && keep && state.root === recordId && !state.named) {
+      // Kept once, and only when compared with the first page of its origin itself: the first page this one repeats,
+      // unless it has an origin already or another page names it.
+      if (one && keep && o.recordRoot === o.recordId && state.root === recordId && !state.named) {
         if (await data.sorting.keepOrigin(brainId, recordId, o.recordRoot))
           state.root = o.recordRoot;
       }
@@ -356,6 +366,7 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
         web: page.record?.origin.web ?? false,
         root: page.record?.origin.root ?? recordId,
         named: page.record?.origin.named ?? false,
+        host: page.record?.origin.host ?? null,
         compared: new Map(),
       };
       const sameOrigin = await originsOf(data, brainId, recordId, origin, judged, !task.dryRun);

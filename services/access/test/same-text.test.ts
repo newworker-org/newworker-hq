@@ -1,7 +1,7 @@
 // Task R1.2: one text under two addresses is one origin (src/work/same-text.ts). Made-up "Örnek" text only.
 
 import { describe, expect, it } from "vitest";
-import { MIN_RUNS, oneOrigin, runsOf, sharedShare } from "../src/work/same-text.js";
+import { MIN_RUNS, oneOrigin, runsOf, sharedShare, twoOutlets } from "../src/work/same-text.js";
 import { decideFact, type Judged } from "../src/work/sorter-rules.js";
 
 const RELEASE = [
@@ -31,6 +31,46 @@ describe("one origin for one text (R1.2)", () => {
       "Örnek Ajans ile konuşan Örnek Kişi şirketin bu yılki büyümesini anlattı ve müşteri sayısının yüz kişiyi bulduğunu, hedefin ise gelecek yıl iki katına çıkmak olduğunu söyledi. Görüşmede sektördeki rekabet, enerji maliyetleri ve yeni yatırımlar da konuşuldu.",
     ];
     expect(oneOrigin(RELEASE, own)).toBe(false);
+  });
+
+  it("a long page that holds two texts (a digest) is one origin with neither, so the two never become one", () => {
+    const other = [
+      "Örnek Tekstil yeni sezon koleksiyonunu İzmir fuarında tanıttı ve ihracat hedefini bu yıl yüzde yirmi artırdığını açıkladı. Firma yöneticileri Avrupa pazarındaki talebin güçlü olduğunu ve yeni bir boyahane yatırımının planlandığını belirtti.",
+      "Örnek Tekstil ayrıca iki yüz kişilik yeni bir üretim hattı kuracağını ve hattın gelecek yıl devreye gireceğini duyurdu.",
+    ];
+    const digest = ["Örnek Bülten haftanın haberleri", ...RELEASE, ...other];
+    expect(oneOrigin(RELEASE, digest)).toBe(false);
+    expect(oneOrigin(other, digest)).toBe(false);
+    expect(oneOrigin(RELEASE, other)).toBe(false);
+  });
+
+  it("two short articles of one site that share its cookie line and its related-news block are never compared", () => {
+    const clutter = [
+      "Bu site çerezleri kullanır; siteyi kullanmaya devam ederek çerez politikamızı kabul etmiş sayılırsınız.",
+      "İlgili haberler: Örnek Haber ekonomi bülteni, Örnek Haber hava durumu, Örnek Haber spor özetleri ve daha fazlası için abone olun.",
+    ];
+    const one = [
+      "Örnek Lojistik yeni deposunu Bursa'da açtı ve depoda elli kişinin çalışacağını açıkladı.",
+      ...clutter,
+    ];
+    const two = [
+      "Örnek Gıda yılın ilk yarısında satışlarını yüzde on beş artırdığını ve iki yeni ürün çıkardığını duyurdu.",
+      ...clutter,
+    ];
+    // By text alone they look alike: so pages of one site are never compared, only pages of two outlets.
+    expect(oneOrigin(one, two)).toBe(true);
+    expect(twoOutlets("ornek-haber.example", "www.ornek-haber.example")).toBe(false);
+    expect(twoOutlets("ornek-haber.example", "ornek-gazete.example")).toBe(true);
+    expect(twoOutlets(null, "ornek-gazete.example")).toBe(false);
+  });
+
+  it("a long article that quotes a few sentences of a release is a source of its own", () => {
+    const article = [
+      "Örnek Ajans muhabiri bölgede yaptığı incelemede lojistik sektöründeki son gelişmeleri değerlendirdi. Bölgedeki firmaların depo kapasitelerini hızla büyüttüğü, kira bedellerinin ise son bir yılda neredeyse iki katına çıktığı görüldü.",
+      `Şirketin açıklamasında şöyle denildi: ${RELEASE[0]}`,
+      "Sektör temsilcileri ise yeni yatırımların istihdama katkı sağlayacağını, ancak altyapı eksiklerinin giderilmesi gerektiğini vurguladı. Uzmanlar enerji maliyetlerinin ve nitelikli işgücü açığının önümüzdeki dönemde en büyük sorunlar olacağını belirtti.",
+    ];
+    expect(oneOrigin(RELEASE, article)).toBe(false);
   });
 
   it("a page too short to tell apart from a quote is never one origin by its text", () => {
