@@ -125,6 +125,18 @@ export async function sessionPerson(
   return { person: person.parse(row), sessionId: row.session_id };
 }
 
+/** C2.2: ends a customer's session with this token, if open. Only a customer's: ours end through our door. */
+export async function endCustomerSession(tx: Tx, tokenSha256: string, now: Date): Promise<boolean> {
+  const rows = await tx.query(
+    `update session s set ended_at = $2
+      where s.token_sha256 = $1 and s.ended_at is null
+        and exists (select from person p where p.id = s.person_id and p.role = 'customer')
+      returning s.id`,
+    [tokenSha256, now],
+  );
+  return rows.length > 0;
+}
+
 /** Ends the session with this token, if it is open. */
 export async function endSession(tx: Tx, tokenSha256: string, now: Date): Promise<boolean> {
   const rows = await tx.query(

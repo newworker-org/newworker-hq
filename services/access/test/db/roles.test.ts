@@ -1,4 +1,4 @@
-// ROLES1: who may call the twelve write paths that name a role (src/auth/roles.ts), as founder, engineer, guest and
+// ROLES1: who may call the thirteen write paths that name a role (src/auth/roles.ts), as founder, engineer, guest and
 // customer, against the real database. Örnek data only.
 //
 // A guest and a customer never get past sign-in (mayEnter), so each person here comes through a door that sets the
@@ -15,6 +15,7 @@ import type { SignedIn } from "../../src/auth/sign-in.js";
 import { createData } from "../../src/data/index.js";
 import { apiRoutes } from "../../src/routes/api.js";
 import { changeRoutes } from "../../src/routes/changes.js";
+import { invitationRoutes } from "../../src/routes/invitations.js";
 import { jobRoutes } from "../../src/routes/jobs.js";
 import { linkRoutes } from "../../src/routes/links.js";
 import { workerRoutes } from "../../src/routes/workers.js";
@@ -30,6 +31,7 @@ const PATHS: Path[] = [
   { action: "startResearch", path: "/brains/ornek-yok-boyle/research", body: {} },
   { action: "makeLink", path: "/brains/ornek-yok-boyle/links", body: {} },
   { action: "extendLink", path: `/links/${ID}/extend` },
+  { action: "invite", path: "/brains/ornek-yok-boyle/invitations", body: {} },
   { action: "pauseWorker", path: "/workers/ornek-yok-boyle/pause" },
   { action: "resumeWorker", path: "/workers/ornek-yok-boyle/resume" },
   { action: "movePhase", path: "/brains/ornek-yok-boyle/phase/move", body: {} },
@@ -76,7 +78,7 @@ beforeAll(async () => {
     whole[role] = a;
     const b = new Hono<SignedIn>();
     b.use("*", door(role));
-    for (const routes of [linkRoutes, workerRoutes, jobRoutes, changeRoutes]) {
+    for (const routes of [linkRoutes, workerRoutes, jobRoutes, changeRoutes, invitationRoutes]) {
       b.route("/api", routes(h.platform, data));
     }
     files[role] = b as unknown as Hono;
@@ -109,7 +111,7 @@ describe("the table", () => {
   });
 });
 
-describe("twelve paths, four roles", () => {
+describe("thirteen paths, four roles", () => {
   const cases = PATHS.flatMap((p) => ROLES.map((role) => [p, role] as const));
   it.each(cases)("$0.path as $1", async (p, role) => {
     const res = await post(wholeApp[role], p);

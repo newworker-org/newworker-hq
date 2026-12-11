@@ -17,6 +17,9 @@ function cacheFor(path: string): string {
 /** The prospect's page: /p/<token> and nothing deeper. */
 const SHARE_PATH = /^\/p\/[^/]+\/?$/;
 
+/** The customer's page: /c and every address under it (a file under /c/ does not exist). */
+const DOOR_PATH = /^\/c(\/.*)?$/;
+
 /** What share.html may do: its own files only, no frames, no form posted out, no base tag, no plug-ins. */
 export const SHARE_CSP =
   "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -49,6 +52,15 @@ export function pageRoute(platform: Platform) {
     }
     // Everything else under /p/ is the guest's 404, never the HQ's index.html.
     if (path.startsWith("/p/")) return guestNotFound(c);
+    // C2.2: the customer's door (/c, /c/giris, /c/davet/<token>, /c/bugun): its own page, never the HQ's index.html.
+    if (DOOR_PATH.test(path)) {
+      const door = await platform.assets.get("/door.html");
+      if (!door) return guestNotFound(c);
+      const headers = new Headers(door.headers);
+      for (const [name, value] of Object.entries(GUEST_HEADERS)) headers.set(name, value);
+      headers.set("content-security-policy", SHARE_CSP);
+      return new Response(door.body, { status: 200, headers });
+    }
     if (path !== "/" && path !== "/index.html") {
       const file = await platform.assets.get(path);
       if (file) return withHeaders(file, path);

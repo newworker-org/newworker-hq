@@ -35,9 +35,12 @@ const READER_PATHS = [
   /^\/api\/jobs\/[^/]+\/retry$/,
 ];
 
-/** Calls that change something but make no work: the guest door, signing out, an upload's single parts. */
+/** Calls that change something but make no work: the guest door, the customer's door, signing out, an invitation, an upload's single parts. */
 const NO_WORK_PATHS = [
   /^\/api\/p\//,
+  // C2.2: the customer's door, and a founder's invitation: no work for the loop.
+  /^\/api\/c\//,
+  /^\/api\/brains\/[^/]+\/invitations$/,
   /^\/api\/sign-out$/,
   /^\/api\/brains\/[^/]+\/uploads\/[^/]+\/parts\/[^/]+$/,
 ];
