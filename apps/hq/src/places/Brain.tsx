@@ -40,6 +40,10 @@ export function NotFound() {
   );
 }
 
+/** While a round runs, the Map is read again at most this often (R2.3). */
+const MAP_EVERY_MS = 20_000;
+const MAP_AFTER_MS = 6_000;
+
 export function Brain() {
   const { slug } = useParams({ from: "/brains/$slug" });
   const asked = useAsked(brainQuery(slug));
@@ -99,6 +103,36 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   const item = halt === "person" ? job?.wait?.item_id : null;
   const answer = item ? `/brains/${brain.slug}/today?is=${item}` : null;
   const live = { ...polled, halt, answer };
+
+  // While a round runs, ask for the Map again at most once in MAP_EVERY_MS when its facts came: new topics take
+  // their place, and the pops that landed are drawn by the Map itself (Pops drops its copies).
+  const roundFacts = polled.events.filter((e) => !e.standing && e.kind === "fact").length;
+  const mapAsked = useRef<{ facts: number; at: number; timer?: ReturnType<typeof setTimeout> }>({
+    facts: 0,
+    at: 0,
+  });
+  const factsNow = useRef(roundFacts);
+  factsNow.current = roundFacts;
+  // Leaving the page drops a pending read.
+  useEffect(() => () => clearTimeout(mapAsked.current.timer), []);
+  // A new round on this page counts from nothing.
+  const askedFor = useRef(openRound);
+  if (askedFor.current !== openRound) {
+    askedFor.current = openRound;
+    clearTimeout(mapAsked.current.timer);
+    mapAsked.current = { facts: 0, at: 0 };
+  }
+  // A throttle: once set, the timer fires even while more facts come; it reads the Map with all of them.
+  useEffect(() => {
+    const asked = mapAsked.current;
+    if (roundFacts <= asked.facts || asked.timer !== undefined) return;
+    // Not before the newest pops had their 4 s of yellow on the layer.
+    const wait = Math.max(MAP_AFTER_MS, asked.at + MAP_EVERY_MS - Date.now());
+    asked.timer = setTimeout(() => {
+      mapAsked.current = { facts: factsNow.current, at: Date.now() };
+      void queries.invalidateQueries({ queryKey: ["brains", brain.slug] });
+    }, wait);
+  }, [roundFacts, queries, brain.slug]);
 
   // New bilgi has landed: ask for the Map again, and let it answer once (no loop).
   const seen = useRef(upload.claims);
