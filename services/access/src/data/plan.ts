@@ -12,12 +12,11 @@ export type PlanRead = {
   questions: { key: string; area: string; area_name: string; text: string }[];
 };
 
-/** Null when the slug names no Brain that research can start in (not a company, or not there). */
-export async function researchPlanRead(
-  tx: Tx,
-  slug: string | null,
-  input: { limit: number; gapMaxLevel: number },
-): Promise<PlanRead | null> {
+/**
+ * Each depth's cap, from the budget rows run:<depth> (config/budgets.yaml, loaded by db:seed), as exact decimal text.
+ * The plan line and Önerilen (data/suggestions.ts) both read it here, so no price is copied into code.
+ */
+export async function runCaps(tx: Tx): Promise<PlanRead["caps"]> {
   const rows = await tx.query<{ scope: string; usd: string }>(
     "select scope, usd::text from budget where scope = any($1::text[])",
     [RESEARCH_DEPTHS.map((d) => `run:${d}`)],
@@ -27,7 +26,16 @@ export async function researchPlanRead(
     if (!row) throw new Error(`the budget table has no row "run:${d}"`);
     return row.usd;
   };
-  const caps = { light: cap("light"), standard: cap("standard"), deep: cap("deep") };
+  return { light: cap("light"), standard: cap("standard"), deep: cap("deep") };
+}
+
+/** Null when the slug names no Brain that research can start in (not a company, or not there). */
+export async function researchPlanRead(
+  tx: Tx,
+  slug: string | null,
+  input: { limit: number; gapMaxLevel: number },
+): Promise<PlanRead | null> {
+  const caps = await runCaps(tx);
   const names = new Map(
     (
       await tx.query<{ code: string; name: string }>(

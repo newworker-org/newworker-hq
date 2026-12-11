@@ -132,6 +132,7 @@ import {
   askPerson,
   endExpiredWaits,
   endJob,
+  gateOfTask,
   jobStatsOfBrain,
   notesOfJob,
   notesOfStep,
@@ -153,6 +154,7 @@ import { type NewLink, writeLink } from "./links-write.js";
 import { liveSteps } from "./live.js";
 import { looksOf, noteLook } from "./looks.js";
 import {
+  chainOfTask,
   dueHeldTask,
   dueModelTask,
   endCapRun,
@@ -200,6 +202,7 @@ import {
   releaseDeadHolds,
   reserve,
   spentBetween,
+  spentToday,
   writeStep,
 } from "./money.js";
 import { ownerRead, ownerTags, recordsForOwner, writeOwners } from "./owner.js";
@@ -302,6 +305,7 @@ import {
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import * as shareLinks from "./share-links.js";
 import * as sheets from "./sheets.js";
+import { sinceYesterday } from "./since-yesterday.js";
 import {
   keepOrigin,
   lockSorterWrites,
@@ -313,6 +317,7 @@ import {
 } from "./sorting.js";
 import { loopStatus } from "./status.js";
 import { roomFor, storageUsed } from "./storage.js";
+import { suggestions } from "./suggestions.js";
 import { setPaused, workerKnown } from "./switches.js";
 import { pausesOfBrain, pauseTeam, resumeTeam } from "./team-pause.js";
 import { teamCounts, teamTasks } from "./teams.js";
@@ -880,6 +885,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** R3.2: the plan line's caps and questions, for a Brain or for a company not made yet. */
     researchPlan: (slug: string | null, input: Parameters<typeof researchPlanRead>[2]) =>
       work(pool, (tx) => researchPlanRead(tx, slug, input)),
+    /** Contract list 7, line 1 (Dünden beri): the Geçmiş lines since yesterday 00:00 Istanbul, per Brain. */
+    sinceYesterday: (now: Date) => work(pool, (tx) => sinceYesterday(tx, now)),
+    /** Contract list 7, line 2 (Önerilen): the next steps the HQ suggests, read only. */
+    suggestions: (input: Parameters<typeof suggestions>[1]) =>
+      work(pool, (tx) => suggestions(tx, input)),
     roundCandidates: (brainId: string, input: Parameters<typeof roundCandidates>[2]) =>
       work(pool, (tx) => roundCandidates(tx, brainId, input)),
     roundOwnGaps: (brainId: string, rootId: string, input: Parameters<typeof roundOwnGaps>[3]) =>
@@ -1093,6 +1103,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       ask: (input: Parameters<typeof askPerson>[1]) => work(pool, (tx) => askPerson(tx, input)),
       /** A1.1: the answers a step has had (its questions, approvals and caps), oldest first. */
       answers: (taskId: string) => work(pool, (tx) => answersOf(tx, taskId)),
+      /** A3.1: the newest team gate a step asked at, answered or not. */
+      gateOf: (taskId: string) => work(pool, (tx) => gateOfTask(tx, taskId)),
       /** The notes of a job, oldest first, for its next step. */
       notes: (rootId: string, brainId: string | null) =>
         work(pool, (tx) => notesOfJob(tx, rootId, brainId)),
@@ -1354,6 +1366,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     // ---------- the month's money, for the top bar ----------
     /** The month's steps' cost and its cap. "month" is the wrapper's own window (monthWindow). */
     monthMoney: (month: MonthWindow) => work(pool, (tx) => monthMoney(tx, month)),
+    /** Contract list 7, line 3: today's spend, Istanbul day. */
+    spentToday: (now: Date) => work(pool, (tx) => spentToday(tx, now)),
 
     // ---------- money: only the model wrapper (src/model/) calls these ----------
     // Work before a call is sent may give up: its wait for a connection ends after poolWaitMs
@@ -1553,6 +1567,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     endCapRun: (task: { id: string; attempts: number }, handover: string, stop: boolean) =>
       work(pool, (tx) => endCapRun(tx, task, handover, stop)),
     stepsOfTask: (taskId: string) => work(pool, (tx) => stepsOfTask(tx, taskId)),
+    /** A3.1: the workers of the job's chain up to this task, its first task first. */
+    chainOfTask: (taskId: string) => work(pool, (tx) => chainOfTask(tx, taskId)),
     /** Ends a run that comes back later: queued again with wake_at, its first take given back. False: not running any more. */
     endLater: (
       task: { id: string; attempts: number },
