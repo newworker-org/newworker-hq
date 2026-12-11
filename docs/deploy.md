@@ -6,8 +6,8 @@ workflow in GitHub does the rest, and you can run it again whenever you like.
 What runs where: the HQ page and its API run as one Cloudflare Worker. The database is Neon in
 Frankfurt, reached through Cloudflare Hyperdrive: the config `hq-access` for the HQ, and
 `hq-guest` for share links only, both made by the workflow. Cloudflare Access stands in front:
-only the two listed e-mail addresses get in, with a code sent by e-mail. The one way past it is a
-share link's page, on a few paths only (step 7a). Kept files go into one R2 bucket in
+only the two listed e-mail addresses get in, with a code sent by e-mail. The two ways past it are a
+share link's page and a customer's sign-in, each on a few paths only (steps 7a and 7b). Kept files go into one R2 bucket in
 the EU. The file reader (the record service) runs in a Cloudflare container in the EU, with the
 R2 key you make in step 9. A second, small Worker, `hq-record`, keeps that container running.
 It has no address: nobody can call it, and it never calls the HQ. The worker loop, which runs
@@ -154,8 +154,8 @@ fails when it is not.
    Audience (AUD) Tag**. Keep it for step 10 as `CF_ACCESS_AUD`.
 
 The HQ checks the signed token from Access on every request, so a request that goes around
-Access is refused anyway. The one exception is the share link's few paths (step 7a), which ask
-for the link's code instead. Access keeps strangers from even seeing the page.
+Access is refused anyway. The two exceptions are the share link's few paths (step 7a), which ask
+for the link's code instead, and the customer's door (step 7b), which asks for its own sign-in. Access keeps strangers from even seeing the page.
 
 ## 7a. The share link: let a prospect in, and slow down guessing
 
@@ -209,6 +209,46 @@ address is not written there. But Cloudflare's security logs (the blocked calls 
 as long as Cloudflare keeps them. That cannot be turned off. A token alone opens nothing: it also
 needs its code, and a link that is locked (after 10 wrong codes) or past its end date is worth
 nothing.
+
+## 7b. The customer's door: let a customer sign in, and slow down guessing
+
+A customer's person signs in with a six-digit code sent to their address (task C2.2), on paths of
+its own: the page `/c` (`/c/davet/<token>`, `/c/giris`, `/c/bugun`) and the calls under `/api/c/`.
+So Cloudflare Access must let exactly these paths through, as for the share link. The service
+checks the customer's own cookie on every call; our own sign-in never takes it. Do both steps once,
+by hand.
+
+**Step A. Let the customer's door past Access.**
+
+1. On the Cloudflare dashboard, open **Zero Trust**, then **Access controls**, then
+   **Applications**, then **Create new application**, then **Self-hosted and private**.
+2. Name: `HQ customer door`.
+3. Choose **Add public hostname** three times, each with subdomain `hq` and domain
+   `newworker.site`, and these three paths, one on each: `c`, `c/*` and `api/c/*`.
+4. Under **Access policies**, choose **Select existing policies** and take `Share link, everyone`
+   of step 7a (Bypass, Everyone).
+5. Choose **Create**.
+6. Add no other path. The page's built files (`assets/*`, `favicon.svg`) already pass by step 7a.
+   Everything else stays behind the application `HQ` of step 7. A founder's invitation call
+   (`/api/brains/.../invitations`) stays behind it too.
+
+**Step B. A rate limit on the door's calls.**
+
+As step 7a, step B, with rule name `Customer door calls` and **URI Path**, **starts with**,
+`/api/c/`. Same numbers: 30 requests a minute per IP, blocked 10 minutes (Free plan: 5 in 10
+seconds, blocked 10 seconds). The database already sends at most one code a minute to an
+address, and five wrong codes lock that address for 15 minutes. This rule stops one machine from
+trying many addresses, or from locking many addresses on purpose.
+
+**Check it** (2 minutes, in a private window not signed in to Cloudflare):
+
+- `https://hq.newworker.site/c/giris` shows "Giriş yapın", not Cloudflare's sign-in page.
+- `https://hq.newworker.site/api/c/session` answers `{"error":"not_signed_in"}`, as JSON.
+- `https://hq.newworker.site/` and `https://hq.newworker.site/api/me` still go to Cloudflare's
+  sign-in page, and so does `https://hq.newworker.site/cx`.
+
+For staging, do the same with subdomain `hq-staging` (name `HQ staging customer door`). Step B's
+rule already covers both copies.
 
 ## 8. File storage: the R2 bucket, in the EU
 

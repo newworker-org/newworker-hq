@@ -20,6 +20,7 @@ export const mayDo = {
   startResearch: FOUNDER, // POST /brains/:slug/research
   makeLink: FOUNDER, // POST /brains/:slug/links
   extendLink: FOUNDER, // POST /links/:id/extend
+  invite: FOUNDER, // POST /brains/:slug/invitations (C2.2; a Brain's Sahip invites an Üye from their own door)
   pauseWorker: FOUNDER, // POST /workers/:worker/pause
   resumeWorker: FOUNDER, // POST /workers/:worker/resume
   // Everyday corrections inside one Brain: founders and engineers.

@@ -5,6 +5,7 @@
 // It is an allow list, so it fails closed. A customer reads only the paths in FACE, each answer passed through its
 // scrub; every other path, and every write, answers 403 not_allowed. A new route is closed to them until it is
 // listed here. The database still holds the wall (0052); this keeps our side's things out of their answers.
+// Their own door's calls (sign-in, sign-out, the Sahip's invitation; C2.2) are listed in DOOR below, and only those.
 //
 // Who is a customer here:
 //   - a person whose role is `customer` (their own door is C2; our door refuses them today). Their Brain and role
@@ -299,6 +300,36 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
   { path: /^\/brains\/([^/]+)\/reports\/([^/]+)$/, scrub: reportOne },
 ];
 
+/**
+ * C2.2: the customer's own door (routes/customer.ts, under /api/c). Besides FACE's reads these are the only calls a
+ * customer's browser reaches, and the only writes: a customer gets none of our write routes (the step above refuses
+ * every call but GET). `who` is who may make the call: anyone (no sign-in yet: the link, the code, sign-in and
+ * sign-out), signed_in (their session), owner (their Brain's Sahip; the database checks it again). routes/customer.ts
+ * registers exactly these, each by its name here (test/door-unit.test.ts); a new door route is closed until it is
+ * listed.
+ */
+export const DOOR = [
+  { method: "GET", path: "/invitations/:token", who: "anyone" },
+  { method: "POST", path: "/code", who: "anyone" },
+  { method: "POST", path: "/sign-in", who: "anyone" },
+  { method: "POST", path: "/sign-out", who: "anyone" },
+  { method: "GET", path: "/session", who: "signed_in" },
+  { method: "POST", path: "/invitations", who: "owner" },
+] as const;
+
+export type DoorRoute = (typeof DOOR)[number];
+
+/** The path of a door route, only when DOOR names it with this method; anything else fails when the app is built. */
+export function doorPath<M extends DoorRoute["method"]>(
+  method: M,
+  path: Extract<DoorRoute, { method: M }>["path"],
+): string {
+  if (!DOOR.some((r) => r.method === method && r.path === path)) {
+    throw new Error(`${method} ${path} is not a route of the customer's door (auth/face.ts DOOR)`);
+  }
+  return path;
+}
+
 const isMemberRole = (v: string): v is MemberRole =>
   (MEMBER_ROLES as readonly string[]).includes(v);
 
@@ -327,7 +358,8 @@ export function face(data: Data): MiddlewareHandler<SignedIn> {
     const refuse = () => c.json({ error: "not_allowed" }, 403);
     const notFound = () => c.json({ error: "not_found" }, 404);
     if (c.req.method !== "GET") return refuse();
-    const path = c.req.path.replace(/^\/api(?=\/)/, "");
+    // A customer's own door serves these routes under /api/c (routes/customer.ts); ours under /api.
+    const path = c.req.path.replace(/^\/api(?:\/c)?(?=\/)/, "");
     const entry = FACE.find((e) => e.path.test(path));
     if (entry === undefined || (entry.only !== undefined && entry.only !== viewer.role)) {
       return refuse();

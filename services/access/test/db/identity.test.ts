@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readIdentityConfig } from "../../src/identity/config-file.js";
 import { IDENTITY_WORKER } from "../../src/identity/search.js";
 import { readWebSearchConfig } from "../../src/search/config.js";
-import { devSettings } from "../support/platform.js";
+import { devSettings, TestClock } from "../support/platform.js";
 import { addPerson, asOwner, harness, unique } from "./support.js";
 
 const email = `${unique("founder")}@example.com`;
@@ -57,6 +57,9 @@ let founderId: string;
 
 beforeAll(async () => {
   h = harness(devSettings(email), {
+    // A month of its own: the other tests in its shard spend in this month too, and the one priced search must not
+    // meet the house month's cap they used up (0061 counts every Brain's Ask reserve against it).
+    clock: new TestClock(Date.parse("2031-03-10T09:00:00Z")),
     identity: {
       config: readIdentityConfig(),
       search: { web: readWebSearchConfig(), serperKey: "ornek-test-key" },

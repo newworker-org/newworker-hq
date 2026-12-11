@@ -1265,6 +1265,52 @@ export const look = z.object({
   n: z.number().int().min(1),
 });
 
+/** An address in its one form, as person.email keeps it (0003); invitation, sign_in_code and sign_in_lock too (0063). */
+const normalAddress = text.refine((e) => e !== "" && !/[A-Z \t\n\r\f\v]/.test(e), {
+  message: "an e-mail address is kept in small letters, with no spaces",
+});
+
+/**
+ * 0063: an invitation by e-mail to one customer Brain, as Sahip or Üye: only its token's hash, 7 days (at most 30), used
+ * once for the membership it made (both or neither), revoked by someone (both or neither). A person's own press.
+ */
+export const invitation = z.object({
+  id: uuid,
+  brain_id: uuid,
+  email: normalAddress,
+  role: z.enum(MEMBER_ROLES),
+  token_sha256: text, // 64 small hex letters: the database's check invitation_token_hex
+  invited_by: uuid,
+  session_id: uuid,
+  created_at: timestamp,
+  expires_at: timestamp,
+  used_at: timestamp.nullable(),
+  member_id: uuid.nullable(),
+  revoked_at: timestamp.nullable(),
+  revoked_by: uuid.nullable(),
+});
+
+/** 0063: a six-digit sign-in code: only its hash, 10 minutes, once, for one invitation or one membership. */
+export const signInCode = z.object({
+  id: uuid,
+  email: normalAddress,
+  code_sha256: text, // 64 small hex letters: the database's check sign_in_code_hex
+  invitation_id: uuid.nullable(),
+  member_id: uuid.nullable(),
+  created_at: timestamp,
+  expires_at: timestamp,
+  used_at: timestamp.nullable(),
+  tries: int.min(0).max(5),
+});
+
+/** 0063: wrong codes in a row per address (0 to 4); the fifth locks it for 15 minutes. */
+export const signInLock = z.object({
+  email: normalAddress,
+  wrong: int.min(0).max(4),
+  locked_until: timestamp.nullable(),
+  changed_at: timestamp,
+});
+
 /** 0041: the cost and time of a step an erase took away. No Brain, no task, no content: its month keeps the money. */
 export const spendKept = z.object({
   id: bigint,
@@ -1811,6 +1857,9 @@ export const tables = {
   history_line: historyLine,
   member,
   look,
+  invitation,
+  sign_in_code: signInCode,
+  sign_in_lock: signInLock,
   spend_kept: spendKept,
   exam_mark: examMark,
   brain_section: brainSection,
@@ -1832,6 +1881,7 @@ export type DangerAct = z.infer<typeof dangerAct>;
 export type HistoryLine = z.infer<typeof historyLine>;
 export type Member = z.infer<typeof member>;
 export type Look = z.infer<typeof look>;
+export type Invitation = z.infer<typeof invitation>;
 export type Question = z.infer<typeof question>;
 export type SectionSummary = z.infer<typeof sectionSummary>;
 /** A source. Named SourceRecord because Record is a TypeScript built-in. */
