@@ -338,15 +338,13 @@ export function Brains() {
     const everyone = own ? [own, ...others] : others;
     // A card that never sends `waiting` has nothing to count: the button and the marks stay away.
     const showWaiting = everyone.some((b) => b.waiting !== undefined);
-    const companies = others.filter((b) => b.kind === "company");
-    const waitingCompanies = companies.filter((b) => waitingOf(b) > 0).length;
-    if (companies.length > 0)
+    // The line counts what the phase tiles under it count: every Brain but our own.
+    const waitingOthers = others.filter((b) => waitingOf(b) > 0).length;
+    if (others.length > 0)
       status = (
         <p className="num text-grey-6">
-          {tr(companies.length)} şirket yolda.
-          {showWaiting &&
-            waitingCompanies > 0 &&
-            ` ${tr(waitingCompanies)} tanesi kararınızı bekliyor.`}
+          {tr(others.length)} Beyin yolda.
+          {showWaiting && waitingOthers > 0 && ` ${tr(waitingOthers)} tanesi kararınızı bekliyor.`}
         </p>
       );
     body = (

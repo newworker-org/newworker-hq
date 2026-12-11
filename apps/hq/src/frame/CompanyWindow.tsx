@@ -1,13 +1,17 @@
 // The company window: the card drawing in the Brain bar opens it (frame round 3, coModal).
-// Tags, then Kim / Biçim / Ne yapar / Nasıl çalışır with each field's state mark (Bulundu, Bizden,
-// Onaylı), their own words, and "Bizim için", which the Onlar view never shows. Esc closes it.
+// Tags, then Kim / Biçim / Ne yapar / Nasıl çalışır with each field's state word (Bulundu, Bizden,
+// Onaylı), their own words, and "Bizim için", which the Onlar view never shows. At the foot "Yeni
+// araştırma turu" and "Haritada gör". Esc closes it.
 
 import { Dialog } from "@base-ui/react/dialog";
 import type { CardField, CompanyCard, FieldState } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { cardQuery } from "../api/queries.js";
 import type { MapView } from "../map/types.js";
 import { Icon } from "../shell/icons.js";
+import { useHandled, useKeyboard } from "../shell/keyboard.js";
+import { Button } from "../ui/parts/Button.js";
 import { HoldSwitch } from "./HoldSwitch.js";
 
 const GROUP_NAME: Record<CompanyCard["groups"][number]["key"], string> = {
@@ -22,33 +26,30 @@ export const STATE_WORD: Record<FieldState, string> = {
   ours: "Bizden",
   confirmed: "Onaylı",
 };
-/** Bulundu: an empty square. Bizden: a grey one. Onaylı: a filled data colour, as the preview. */
-const STATE_MARK: Record<FieldState, string> = {
-  found: "border border-grey-5",
-  ours: "bg-grey-5",
-  confirmed: "bg-data-5",
+/** Bulundu: grey, a guess still. Bizden: lighter, we wrote it. Onaylı: paper, a person confirmed it. */
+const STATE_TONE: Record<FieldState, string> = {
+  found: "text-grey-5",
+  ours: "text-grey-6",
+  confirmed: "text-paper",
 };
 
-function StateMark({ state }: { state: FieldState }) {
+/** The field's state as its word, at the right of the row (part 11: the word, not a square). */
+function StateWord({ state }: { state: FieldState }) {
   return (
-    <i
-      role="img"
-      aria-label={STATE_WORD[state]}
-      title={STATE_WORD[state]}
-      data-state={state}
-      className={`block size-2 flex-none self-center ${STATE_MARK[state]}`}
-    />
+    <span data-state={state} className={`text-lbl ${STATE_TONE[state]}`}>
+      {STATE_WORD[state]}
+    </span>
   );
 }
 
 function Field({ field }: { field: CardField }) {
   return (
-    <div className="grid grid-cols-[96px_1fr_12px] items-baseline gap-2.5 py-1 text-name desk:grid-cols-[110px_1fr_12px]">
+    <div className="grid grid-cols-[96px_1fr_56px] items-baseline gap-2.5 py-1 text-name desk:grid-cols-[110px_1fr_56px]">
       <span className="text-grey-5">{field.label}</span>
       <span className={field.value === null ? "text-grey-5" : "text-paper"}>
         {field.value ?? "Bilinmiyor"}
       </span>
-      {field.value !== null && field.state !== null ? <StateMark state={field.state} /> : <i />}
+      {field.value !== null && field.state !== null ? <StateWord state={field.state} /> : <i />}
     </div>
   );
 }
@@ -77,11 +78,13 @@ function Body({
   name,
   card,
   view,
+  onClose,
 }: {
   slug: string;
   name: string;
   card: CompanyCard;
   view: MapView;
+  onClose: () => void;
 }) {
   return (
     <>
@@ -142,15 +145,41 @@ function Body({
         </section>
       )}
       {view === "our" && <HoldSwitch slug={slug} />}
-      <p className="flex gap-4 px-6 py-3 text-num text-grey-5">
-        {(["found", "ours", "confirmed"] as const).map((state) => (
-          <span key={state} className="flex items-center gap-1.5">
-            <i aria-hidden="true" className={`block size-2 ${STATE_MARK[state]}`} />
-            {STATE_WORD[state]}
-          </span>
-        ))}
-      </p>
+      <Foot slug={slug} view={view} onClose={onClose} />
     </>
+  );
+}
+
+/**
+ * The foot: a new research round (only where the Brain's page can start one: a company Brain, in Biz)
+ * and the way back to the Map. Each closes the card first.
+ */
+function Foot({ slug, view, onClose }: { slug: string; view: MapView; onClose: () => void }) {
+  const keyboard = useKeyboard();
+  const canResearch = useHandled("research");
+  const navigate = useNavigate();
+  return (
+    <div className="flex justify-end gap-2 px-6 py-3">
+      {view === "our" && canResearch && (
+        <Button
+          label="Yeni araştırma turu"
+          icon="find"
+          onPress={() => {
+            onClose();
+            keyboard.run("research");
+          }}
+        />
+      )}
+      <Button
+        kind="main"
+        label="Haritada gör"
+        icon="go"
+        onPress={() => {
+          onClose();
+          void navigate({ to: "/brains/$slug", params: { slug } });
+        }}
+      />
+    </div>
   );
 }
 
@@ -175,7 +204,13 @@ export function CompanyWindow({
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-night opacity-80" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100%-48px)] w-[min(760px,calc(100%-32px))] -translate-1/2 overflow-auto border border-grey-3 bg-grey-1 outline-none">
           {card ? (
-            <Body slug={slug} name={name} card={card} view={view} />
+            <Body
+              slug={slug}
+              name={name}
+              card={card}
+              view={view}
+              onClose={() => onOpenChange(false)}
+            />
           ) : (
             <div className="flex items-center justify-between gap-4 py-4 pr-3 pl-6">
               <Dialog.Title className="text-title font-medium">{name}</Dialog.Title>

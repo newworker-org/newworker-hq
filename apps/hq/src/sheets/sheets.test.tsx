@@ -12,12 +12,14 @@ import { brain } from "../test/fixtures.js";
 import { later, open, type Replies, signedIn } from "../test/open.js";
 import { runs } from "./run.js";
 
-const drawn = vi.hoisted(() => ({ events: null as MapEvents | null }));
+const drawn = vi.hoisted(() => ({ events: null as MapEvents | null, ready: false }));
 vi.mock("../map/BrainMap.js", () => ({
   createBrainMap: (_c: unknown, _w: unknown, _o: unknown, on: MapEvents) => {
     drawn.events = on;
     return {
-      load: () => {},
+      load: () => {
+        drawn.ready = true;
+      },
       select: (dot: number) => on.select(dot),
       setFilter: () => {},
       fit: () => {},
@@ -130,7 +132,7 @@ async function openThing(replies: Replies, user?: ReturnType<typeof open>) {
   const page =
     user ?? open(`/brains/${SLUG}`, { ...signedIn, [base]: [200, ownBrain], ...replies });
   await screen.findByRole("list", { name: "Gruplar" });
-  await waitFor(() => expect(drawn.events).not.toBeNull());
+  await waitFor(() => expect(drawn.ready).toBe(true));
   drawn.events?.select(kimya.dot);
   const card = await screen.findByRole("region", { name: "Örnek Kimya" });
   await page.user.click(within(card).getByRole("button", { name: "Ayrıntı" }));
@@ -140,6 +142,7 @@ const side = () => screen.getByRole("complementary", { name: "Yan panel" });
 
 beforeEach(() => {
   drawn.events = null;
+  drawn.ready = false;
 });
 
 describe("Aç and the thing sheet", () => {

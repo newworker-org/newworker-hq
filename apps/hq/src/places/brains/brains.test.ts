@@ -158,7 +158,7 @@ describe("words", () => {
     expect(daysSince(new Date(2026, 11, 11).toISOString(), now)).toBe(0);
     expect(lastMove(new Date(2026, 11, 10, 2, 0).toISOString(), now)).toBe("bugün 02.00");
     expect(lastMove(new Date(2026, 11, 9, 13, 10).toISOString(), now)).toBe("dün 13.10");
-    expect(lastMove(new Date(2026, 10, 27, 9, 0).toISOString(), now)).toBe("27 Kas");
-    expect(lastMove(new Date(2025, 10, 27, 9, 0).toISOString(), now)).toBe("27 Kas 2025");
+    expect(lastMove(new Date(2026, 10, 27, 9, 0).toISOString(), now)).toBe("27.11.2026");
+    expect(lastMove(new Date(2025, 10, 27, 9, 0).toISOString(), now)).toBe("27.11.2025");
   });
 });
