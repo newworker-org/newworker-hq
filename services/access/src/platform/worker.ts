@@ -285,6 +285,8 @@ export function workerPlatform(options: {
   guestHyperdrive?: HyperdriveBinding;
   assets: AssetsBinding;
   files: R2BucketBinding;
+  /** COPIES: the bucket of a Brain's copies (plan 3, task U2.1). Left out: no copy store. */
+  copies?: R2BucketBinding;
   log?: (line: string) => void;
   pool?: DbPool;
   guestPool?: DbPool;
@@ -309,6 +311,7 @@ export function workerPlatform(options: {
     accessKeys: options.settings.access ? remoteAccessKeys(options.settings.access) : null,
     assets: bindingAssets(options.assets),
     files: r2Store(options.files),
+    ...(options.copies ? { copies: r2Store(options.copies) } : {}),
     neverLoad: NEVER_LOAD_LIST,
     log,
     ...(options.teams ? { teams: options.teams } : {}),

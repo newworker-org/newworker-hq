@@ -69,9 +69,15 @@ describe("passage search depth (D4)", () => {
       const c = new pg.Client({ connectionString: OWNER_URL });
       await c.connect();
       try {
+        // An HNSW index is approximate and its graph is built with chance in it: with the default links (m 16) a read
+        // of 150 of 160 points once left two of the true 150 out (CI, 11 Dec: 148 the same as the exact pass). With
+        // 64 links a point, the graph of 160 points links nearly every point to every other, so a read that goes as
+        // deep as it is asked to finds them all. The test is about the depth (150 rows, the same ones as the exact
+        // pass), not about how well the default graph recalls.
         await c.query(
           `create index ${c.escapeIdentifier(meaningIndexName(brain))} on passage
-             using hnsw ((meaning::halfvec(1024)) halfvec_cosine_ops) where brain_id = ${c.escapeLiteral(brain)}`,
+             using hnsw ((meaning::halfvec(1024)) halfvec_cosine_ops) with (m = 64, ef_construction = 200)
+             where brain_id = ${c.escapeLiteral(brain)}`,
         );
       } finally {
         await c.end();

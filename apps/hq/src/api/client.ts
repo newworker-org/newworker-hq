@@ -12,6 +12,7 @@ import {
   batchesReply,
   batchRead,
   batchReply,
+  brainPeopleReply,
   brainReply,
   type brainSectionBody,
   brainSectionReply,
@@ -31,7 +32,12 @@ import {
   clashGroupReply,
   clashItemsReply,
   conversationsReply,
+  copiesReply,
+  copyMadeReply,
   countsReply,
+  type DangerAction,
+  dangerReply,
+  dangerRequestReply,
   type decideBody,
   decideReply,
   extendReply,
@@ -40,6 +46,7 @@ import {
   historyReply,
   historyStepsReply,
   identityReply,
+  inviteReply,
   jobEndReply,
   jobNoteReply,
   jobReply,
@@ -125,6 +132,11 @@ export class ApiFailure extends Error {
     readonly status: number | null,
     /** On 409 parts_missing: the parts the Brain has not taken (at most 100 listed). */
     readonly missing?: number[],
+    /**
+     * C2.3: the refusal's own word when the contract's list does not name it yet (the invitation's 409s:
+     * already_member, not_a_customer, brain_closed, already_invited, no_seat), and the seats of no_seat.
+     */
+    readonly said?: { error: string; seats?: number },
   ) {
     super(code);
     this.name = "ApiFailure";
@@ -149,6 +161,17 @@ export const UPLOAD_TIME_LIMIT_MS = 120_000;
  */
 let viewAs: string | null = null;
 
+/**
+ * Where the calls go: "/api" for the HQ, "/api/c" on the customer's own page (door/main.tsx, task C2.3). The customer's
+ * door serves the same reads under its own path, on their own session; the service answers them as their role.
+ */
+let root = "/api";
+
+/** Set once, by the page that starts the app. */
+export function setApiRoot(next: "/api" | "/api/c"): void {
+  root = next;
+}
+
 /** Set by the Biz / Onlar switch (frame/View.tsx). */
 export function setViewAs(slug: string | null): void {
   viewAs = slug;
@@ -169,6 +192,24 @@ export function viewedAs(page: string, path: string): boolean {
   if (viewAs === null || FRAME_CALL.test(path) || path.startsWith("/queues?")) return false;
   const at = `/brains/${viewAs}`;
   return page === at || page.startsWith(`${at}/`);
+}
+
+/**
+ * P.3: a report's printed file, as bytes. Its address comes from the list (`pdf`); Onlar asks as the customer's Üye,
+ * as every read of the page does. "not_ready": the loop has not printed it yet (409).
+ */
+export async function reportPdf(path: string): Promise<Blob | "not_ready"> {
+  const reply = await fetch(`/api${path}`, {
+    credentials: "same-origin",
+    redirect: "manual",
+    headers: {
+      accept: "application/pdf",
+      ...(viewedAs(window.location.pathname, path) ? { [VIEW_HEADER]: "member" } : {}),
+    },
+  });
+  if (reply.status === 409) return "not_ready";
+  if (!reply.ok) throw new Error(`pdf ${reply.status}`);
+  return reply.blob();
 }
 
 export async function ask<T>(
@@ -194,7 +235,7 @@ export async function ask<T>(
   stop?.addEventListener("abort", () => limit.abort(), { once: true });
   const timer = setTimeout(() => limit.abort(), send?.limitMs ?? TIME_LIMIT_MS);
   try {
-    reply = await fetch(`/api${path}`, {
+    reply = await fetch(`${root}${path}`, {
       method: send?.method ?? "GET",
       credentials: "same-origin",
       // A redirect is Cloudflare sending the page to its sign-in. It is never followed.
@@ -225,10 +266,17 @@ export async function ask<T>(
   if (!reply.ok) {
     const refusal = apiError.safeParse(data);
     const gaps = reply.status === 409 ? partsMissing.safeParse(data) : null;
+    const word = (data ?? {}) as { error?: unknown; seats?: unknown };
     throw new ApiFailure(
       refusal.success ? refusal.data.error : "no_answer",
       reply.status,
       gaps?.success ? gaps.data.missing : undefined,
+      typeof word.error === "string"
+        ? {
+            error: word.error,
+            ...(typeof word.seats === "number" ? { seats: word.seats } : {}),
+          }
+        : undefined,
     );
   }
   const parsed = shape.safeParse(data);
@@ -257,6 +305,21 @@ const brainSlugOf = (slug: string): string => {
 
 export const api = {
   me: () => ask(meReply, "/me"),
+  // C2.3: a founder invites a customer's person to a company Brain, as Sahip or Üye (routes/invitations.ts).
+  invite: (slug: string, body: { email: string; role: "owner" | "member" }) => {
+    brainSlug(slug);
+    return ask(inviteReply, `/brains/${slug}/invitations`, { method: "POST", body });
+  },
+  // C2.3: a Brain's people and open invitations, and its seats (founders only).
+  people: (slug: string) => {
+    brainSlug(slug);
+    return ask(brainPeopleReply, `/brains/${slug}/people`);
+  },
+  // C2.3: an invitation whose mail did not go, sent again (a new token; the old one is revoked).
+  inviteAgain: (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(inviteReply, `/brains/${slug}/invitations/${anId(id)}/again`, { method: "POST" });
+  },
   signOut: () => ask(signOutReply, "/sign-out", { method: "POST" }),
   brains: () => ask(brainsReply, "/brains"),
   // A slug without the contract's shape names no Brain. It is never put in an address.
@@ -398,6 +461,41 @@ export const api = {
   life: async (slug: string, move: "pause" | "resume" | "archive" | "unarchive") => {
     brainSlug(slug);
     return ask(archiveReply, `/brains/${slug}/${move}`, { method: "POST" });
+  },
+  // A Brain's copies (api.md, "A Brain's copies"; plan 3, U2.1): the list, and "Şimdi yedek al". Founders only.
+  copies: async (slug: string) => {
+    brainSlug(slug);
+    return ask(copiesReply, `/brains/${slug}/copies`);
+  },
+  makeCopy: async (slug: string) => {
+    brainSlug(slug);
+    return ask(copyMadeReply, `/brains/${slug}/copies`, { method: "POST" });
+  },
+  // The danger acts (api.md, "The danger acts"; plan 6, S4.1): the numbers, an ask with the Brain's name typed, a
+  // second founder's Onayla or Reddet. A copy comes first, so an ask or a confirm may take as long as an upload.
+  danger: async (slug: string) => {
+    brainSlug(slug);
+    return ask(dangerReply, `/brains/${slug}/danger`);
+  },
+  askDanger: async (slug: string, action: DangerAction, name: string) => {
+    brainSlug(slug);
+    return ask(dangerRequestReply, `/brains/${slug}/danger`, {
+      method: "POST",
+      body: { action, name },
+      limitMs: UPLOAD_TIME_LIMIT_MS,
+    });
+  },
+  decideDanger: async (slug: string, id: string, step: "confirm" | "cancel") => {
+    brainSlug(slug);
+    return ask(dangerRequestReply, `/brains/${slug}/danger/${anId(id)}/${step}`, {
+      method: "POST",
+      limitMs: UPLOAD_TIME_LIMIT_MS,
+    });
+  },
+  // Plan 6, S4.3: any founder stops a Brain's wait before its erase; it goes back to archived.
+  stopDeleteWait: async (slug: string) => {
+    brainSlug(slug);
+    return ask(dangerRequestReply, `/brains/${slug}/delete-wait/cancel`, { method: "POST" });
   },
   // Kurallar (api.md, "Kurallar"): the house (slug null) or one Brain. "theirs": what the customer's person reads.
   rules: async (slug: string | null, view: "ours" | "theirs") => {

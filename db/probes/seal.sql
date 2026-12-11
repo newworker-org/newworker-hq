@@ -26,6 +26,7 @@
 -- Probes 659 to 665 came with migration 0057 (Geçmiş, one line for every act): 659 to 664 inside 0052's savepoint after
 -- 0056's, and 665 with the erase, after p561.
 -- Probes 675 to 688 came with migration 0063 (the customer's door) inside 0052's savepoint, after 0057's.
+-- Probes 693 to 697 came with migration 0064 (a Brain's copies) inside 0052's savepoint, after 0063's.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -4697,6 +4698,89 @@ select pg_temp.same('p692 the erase right reads and deletes invitations (their c
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into history_line (brain_id, kind, act, person_id, source, source_id) values ('00000000-0000-0000-0000-00000000000a', 'access', 'invite', '00000000-0000-0000-0000-0000000c1006', 'invitation', '00000000-0000-0000-0000-0000000c2301')$q$),
   'x: ok x: ok x: ok x: ok');
+-- 0064 (U2.1): a Brain's copies and the ids erased on purpose. One copy and one erased id in Brain A, as the owner.
+select set_config('hq.all_brains', 'on', true) as _;
+insert into brain_copy (id, brain_id, why, made_by, key, counts, bytes) values
+  ('00000000-0000-0000-0000-0000000c2401', '00000000-0000-0000-0000-00000000000a', 'hand', '00000000-0000-0000-0000-000000000091',
+   'brains/00000000-0000-0000-0000-00000000000a/00000000-0000-0000-0000-0000000c2401', '{"claim": 3}', 1200);
+insert into erased_id (brain_id, row_table, row_id) values
+  ('00000000-0000-0000-0000-00000000000a', 'claim', '00000000-0000-0000-0000-0000000c2402');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p693 the access service reads the copies and erased ids of the Brain it named and of no other; the keep day is the made day plus 35',
+  pg_temp.c1_read('', '00000000-0000-0000-0000-00000000000a',
+    $q$select count(*)::text || ' ' || bool_and(kept_until = (made_at at time zone 'UTC')::date + 35)::text || ' ' || (select count(*) from erased_id)::text from brain_copy$q$) || ' ' ||
+  pg_temp.c1_read('', '00000000-0000-0000-0000-00000000000b',
+    $q$select (select count(*) from brain_copy)::text || ' ' || (select count(*) from erased_id)::text$q$),
+  '1 true 1 0 0');
+select pg_temp.same('p694 the access service adds a copy and an erased id only in the Brain it named; it never changes or deletes one, nor writes the keep day',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into brain_copy (brain_id, why, made_by, key, bytes) values ('00000000-0000-0000-0000-00000000000a', 'flush', '00000000-0000-0000-0000-000000000091', 'brains/a/c2', 10)$q$) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into brain_copy (brain_id, why, made_by, key, bytes) values ('00000000-0000-0000-0000-00000000000b', 'hand', '00000000-0000-0000-0000-000000000091', 'brains/b/c3', 10)$q$,
+    $q$update brain_copy set bytes = 0$q$,
+    $q$delete from brain_copy$q$,
+    $q$insert into erased_id (brain_id, row_table, row_id) values ('00000000-0000-0000-0000-00000000000b', 'claim', gen_random_uuid())$q$,
+    $q$update erased_id set row_table = 'record'$q$,
+    $q$delete from erased_id$q$]) || ' ' ||
+  pg_temp.must_fail('x', '428C9', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into brain_copy (brain_id, why, made_by, key, bytes, kept_until) values ('00000000-0000-0000-0000-00000000000a', 'hand', '00000000-0000-0000-0000-000000000091', 'brains/a/c4', 10, '2099-01-01')$q$),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p695 a copy names a plain key, numbers only, and a hand copy names who made it',
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into brain_copy (brain_id, why, key, bytes) values ('00000000-0000-0000-0000-00000000000a', 'hand', 'brains/a/c5', 10)$q$,
+    $q$insert into brain_copy (brain_id, why, made_by, key, bytes) values ('00000000-0000-0000-0000-00000000000a', 'hand', '00000000-0000-0000-0000-000000000091', 'brains/../c6', 10)$q$,
+    $q$insert into brain_copy (brain_id, why, made_by, key, bytes, counts) values ('00000000-0000-0000-0000-00000000000a', 'hand', '00000000-0000-0000-0000-000000000091', 'brains/a/c7', 10, '{"claim": "3"}')$q$,
+    $q$insert into brain_copy (brain_id, why, made_by, key, bytes) values ('00000000-0000-0000-0000-00000000000a', 'whim', '00000000-0000-0000-0000-000000000091', 'brains/a/c8', 10)$q$]),
+  'x: ok');
+select pg_temp.same('p696 a customer''s session reads and adds no copy and no erased id, also in its own Brain',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$select (select count(*) from brain_copy)::text || ' ' || (select count(*) from erased_id)::text$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into brain_copy (brain_id, why, made_by, key, bytes) values ('00000000-0000-0000-0000-00000000000a', 'hand', '00000000-0000-0000-0000-000000000091', 'brains/a/c9', 10)$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into erased_id (brain_id, row_table, row_id) values ('00000000-0000-0000-0000-00000000000a', 'claim', gen_random_uuid())$q$),
+  '0 0 x: ok x: ok');
+select pg_temp.same('p697 the erase right reads and deletes copies and erased ids; the record service and a share link reach neither',
+  pg_temp.must_work('x', 'hq_maint', '', $q$delete from brain_copy where id = '00000000-0000-0000-0000-0000000c2401'$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_maint', '', $q$delete from erased_id where brain_id = '00000000-0000-0000-0000-00000000000a'$q$) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+    array['select count(*) from brain_copy', 'select count(*) from erased_id']) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array['select count(*) from brain_copy', 'select count(*) from erased_id'], 'good-token'),
+  'x: ok x: ok x: ok x: ok');
+-- ---------- 0066: a held invitation, one open invitation per address in a Brain (plan 5, C2.3). Probes p701 to p703. ----------
+select pg_temp.same('p701 the Sahip''s invitation of one of us or of another Brain''s member is held by the database: made, and marked; an address already in her own Brain is refused; nobody writes held by hand',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-kurucu@newworker.example', 'member', encode(sha256('probe-c3-ours'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days') returning held) select held::text from r$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bora@ornek-b.example', 'member', encode(sha256('probe-c3-bora'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days') returning held) select held::text from r$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-uc@ornek-a.example', 'member', encode(sha256('probe-c3-uc'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days') returning held) select held::text from r$q$) || ' ' ||
+  pg_temp.c1_fail('x', '23514', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-ali@ornek-a.example', 'member', encode(sha256('probe-c3-ali'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '23514', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at, held) values ('00000000-0000-0000-0000-00000000000a', 'ornek-dort@ornek-a.example', 'member', encode(sha256('probe-c3-dort'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days', true)$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '',
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-bora@ornek-b.example', 'member', encode(sha256('probe-c3-bora'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$),
+  'true true false x: ok x: ok x: ok');
+select pg_temp.same('p702 a held invitation is never used and never stops being held',
+  pg_temp.c2_steps(
+    $q$with s as (select set_config('hq.session', '00000000-0000-0000-0000-0000000c1101', true)) insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) select '00000000-0000-0000-0000-00000000000a', 'ornek-bora@ornek-b.example', 'member', encode(sha256('probe-c3-held'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1001', '00000000-0000-0000-0000-0000000c1101', now() + interval '7 days' from s$q$,
+    array[
+      $q$select held::text from invitation where token_sha256 = encode(sha256('probe-c3-held'::bytea), 'hex')$q$],
+    $q$select pg_temp.must_fail('x', '23514', 'hq_app', '', 'update invitation set used_at = now(), member_id = (select id from member where person_id = ''00000000-0000-0000-0000-0000000c1003'') where token_sha256 = encode(sha256(''probe-c3-held''::bytea), ''hex'')') || ' ' ||
+             pg_temp.must_fail('x', '23514', current_user::text, '', 'update invitation set held = false where token_sha256 = encode(sha256(''probe-c3-held''::bytea), ''hex'')')
+        from (select set_config('hq.session', '', true)) as z$q$),
+  'true x: ok x: ok');
+select pg_temp.same('p703 one open invitation per address in a Brain, real or held: a second is refused; one that only ran out is closed by the next, and the same address may be invited to another Brain',
+  pg_temp.must_fail('x', '23505', 'hq_app', '',
+    $q$insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000b', 'ornek-yeni@ornek-b.example', 'member', encode(sha256('probe-c3-iki'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days')$q$) || ' ' ||
+  pg_temp.c2_steps(null,
+    array[
+      $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000a', 'ornek-gec@ornek-a.example', 'member', encode(sha256('probe-c3-gec'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days') returning 1) select count(*)::text from r$q$,
+      $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000b', 'ornek-gec@ornek-a.example', 'member', encode(sha256('probe-c3-gec-b'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days') returning 1) select count(*)::text from r$q$],
+    $q$select string_agg((revoked_at is not null)::text, ',' order by created_at) from invitation where email = 'ornek-gec@ornek-a.example'$q$),
+  'x: ok 1 1 true,false,false');
+
 rollback to savepoint probe_c1;
 
 -- ---------- 6x. a team paused in one Brain, since 0053 (A1.3) ----------
@@ -4967,6 +5051,35 @@ select pg_temp.same('p678 a number is one per Brain and never changes, nor does 
   'x: ok x: ok 1 1');
 rollback to savepoint probe_report_number;
 
+-- ---------- 0065: when a report's PDF was kept (plan 4, task P.3). Probes p698 to p700. ----------
+savepoint probe_report_printed;
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into report (id, brain_id, scope, scope_key, edition, room, body, sensitivity, written_by) values
+  ('00000000-0000-0000-0000-0000000065a1', '00000000-0000-0000-0000-00000000000a', 'brain', '', 71, false, '{}', 1, 'reporter'),
+  ('00000000-0000-0000-0000-0000000065a2', '00000000-0000-0000-0000-00000000000a', 'brain', '', 72, false, '{}', 1, 'reporter'),
+  ('00000000-0000-0000-0000-0000000065a3', '00000000-0000-0000-0000-00000000000a', 'group', 'B', 71, false, '{}', 1, 'reporter');
+update report set frozen = true where id in ('00000000-0000-0000-0000-0000000065a1', '00000000-0000-0000-0000-0000000065a3');
+select pg_temp.same('p698 a report is never written already printed; it starts not printed',
+  pg_temp.must_fail('x', '23514', current_user, '',
+    $q$insert into report (brain_id, scope, edition, body, sensitivity, written_by, printed_at) values ('00000000-0000-0000-0000-00000000000a', 'brain', 73, '{}', 1, 'reporter', now())$q$) || ' ' ||
+  (select count(*)::text from report where id::text like '%65a_' and printed_at is null),
+  'x: ok 3');
+select pg_temp.same('p699 the data module marks a frozen whole-Brain report printed, once',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a1' returning 1) select count(*)::text from u$q$),
+  '1');
+-- peek undoes its own write: mark 65a1 for real, so p700 tries to change a set mark.
+update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a1';
+select pg_temp.same('p700 printed_at never changes once set, is never cleared, and is never set on a report not frozen or not of the whole Brain, even by the owner',
+  pg_temp.all_fail('x', '23514', current_user, '',
+    array[$q$update report set printed_at = now() + interval '1 day' where id = '00000000-0000-0000-0000-0000000065a1'$q$,
+          $q$update report set printed_at = null where id = '00000000-0000-0000-0000-0000000065a1'$q$,
+          $q$update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a2'$q$,
+          $q$update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a3'$q$]),
+  'x: ok');
+rollback to savepoint probe_report_printed;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -4988,7 +5101,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_rule, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, history_line, job_note, look, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, history_line, job_note, look, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',

@@ -59,7 +59,25 @@ export function viewOf(c: Context<SignedIn>): AskerView | null {
 }
 
 /** What of one Brain only we see (data/face.ts). */
-type Hidden = Pick<HiddenOfBrain, "codes" | "ids">;
+type Hidden = Pick<HiddenOfBrain, "codes" | "ids" | "people">;
+
+/**
+ * C2.3: the fields that name a person ({ id, name }). One of us (anyone who is not a member of their Brain) reads
+ * "newworker", as `written_by` and Kurallar already do: our people's names never reach a customer.
+ */
+const WHO_KEYS = new Set([
+  "by",
+  "asked_by",
+  "started_by",
+  "ended_by",
+  "created_by",
+  "made_by",
+  "person",
+]);
+/** No person: the id of "newworker" in a customer's reply. */
+export const US_ID = "00000000-0000-0000-0000-000000000000";
+const isWho = (v: Json): v is { id: string; name: string } =>
+  isObj(v) && Object.keys(v).length === 2 && typeof v.id === "string" && typeof v.name === "string";
 type Json = unknown;
 type Obj = Record<string, Json>;
 /** A scrubbed answer, or null for 404: the thing asked for is ours only. */
@@ -99,6 +117,10 @@ function clean(v: Json, h: Hidden): Json {
   if (!isObj(v)) return v;
   const out: Obj = {};
   for (const [key, x] of Object.entries(v)) {
+    if (WHO_KEYS.has(key) && isWho(x) && !h.people.has(x.id)) {
+      out[key] = { id: US_ID, name: "newworker" };
+      continue;
+    }
     out[key] = isHidden(x, h) || (typeof x === "string" && h.ids.has(x)) ? null : clean(x, h);
   }
   return out;
@@ -230,8 +252,8 @@ const reportList: Scrub = (body) => {
     reports: body.reports
       .filter((r) => isObj(r) && THEIR_KINDS.has(r.kind as string))
       .map((r) => {
-        const { id, number, kind, written_at, title, frozen, pdf } = r as Obj;
-        return { id, number, kind, written_at, title, frozen, pdf };
+        const { id, number, kind, written_at, title, frozen, pdf, printing } = r as Obj;
+        return { id, number, kind, written_at, title, frozen, pdf, printing };
       }),
   };
 };
@@ -240,7 +262,7 @@ const reportList: Scrub = (body) => {
  * One report: only a whole-Brain one that is not ours (an `our_view` id answers 404, as a hidden thing does). A line
  * that rests on a fact of an area only we see drops out, as on Geçmiş; such a lead keeps its place as HIDDEN_LEAD.
  */
-const reportOne: Scrub = (body, h) => {
+export const reportOne: Scrub = (body, h) => {
   const report = body.report;
   if (!isObj(report) || report.scope !== "brain" || !THEIR_KINDS.has(report.kind as string)) {
     return null;
@@ -270,7 +292,7 @@ const pack: Scrub = (body) => ({
 });
 
 /** The paths a customer may read, each with its scrub. The first group is the Brain's slug, the second an id. */
-const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
+const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole; file?: true }[] = [
   { path: /^\/me$/, scrub: me },
   { path: /^\/brains\/([^/]+)$/, scrub: brainPage },
   { path: /^\/brains\/([^/]+)\/map$/, scrub: map },
@@ -290,6 +312,8 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
   { path: /^\/brains\/([^/]+)\/rules$/, scrub: plain },
   // C1.3: our looks into their Brain, for their owner (Sahip) only.
   { path: /^\/brains\/([^/]+)\/looks$/, scrub: plain, only: "owner" },
+  // C2.3: what of the package's storage is used: two sizes and a level word. No money, nothing of another Brain.
+  { path: /^\/brains\/([^/]+)\/storage$/, scrub: plain },
   // Geçmiş (G.2): only the kinds a customer may see (routes/history.ts, CUSTOMER_KINDS), no CSV; a line about a
   // fact of an area only we see drops out (its detail names the fact).
   { path: /^\/brains\/([^/]+)\/history$/, scrub: plain },
@@ -298,6 +322,9 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole }[] = [
   // Asking for a report (POST) and the group pages stay ours.
   { path: /^\/brains\/([^/]+)\/reports$/, scrub: reportList },
   { path: /^\/brains\/([^/]+)\/reports\/([^/]+)$/, scrub: reportOne },
+  // P.3: its PDF. A file, not JSON: the route itself gives only a report the line above lets through, and only the
+  // file printed from what they read (work/print.ts). Nothing is read back here.
+  { path: /^\/brains\/([^/]+)\/reports\/([^/]+)\/pdf$/, scrub: plain, file: true },
 ];
 
 /**
@@ -315,6 +342,8 @@ export const DOOR = [
   { method: "POST", path: "/sign-out", who: "anyone" },
   { method: "GET", path: "/session", who: "signed_in" },
   { method: "POST", path: "/invitations", who: "owner" },
+  // C2.3: who is in their Brain or invited, and the seats, for its Sahip.
+  { method: "GET", path: "/people", who: "owner" },
 ] as const;
 
 export type DoorRoute = (typeof DOOR)[number];
@@ -368,7 +397,7 @@ export function face(data: Data): MiddlewareHandler<SignedIn> {
     // An id may come in capitals (z.guid takes them); the database and the hidden list hold small letters.
     const id = askedId?.toLowerCase();
 
-    let hidden: Hidden = { codes: new Set(), ids: new Set() };
+    let hidden: Hidden = { codes: new Set(), ids: new Set(), people: new Set() };
     if (slug !== undefined) {
       // A real customer's Brain is their membership's, never the address's.
       if (viewer.slug !== null && slug !== viewer.slug) return notFound();
@@ -382,6 +411,7 @@ export function face(data: Data): MiddlewareHandler<SignedIn> {
     await next();
     // Only a refusal passes unread: it carries a code, nothing of the Brain.
     if (c.res.status >= 400 || c.res.status === 204 || c.res.status === 304) return;
+    if (entry.file) return;
     const body: Json = await c.res.json();
     const out = isObj(body) ? entry.scrub(body, hidden) : null;
     if (out === null) {

@@ -183,6 +183,12 @@ export interface Platform {
   /** Kept files: the folder on Node, R2 on the Worker. */
   files: FileStore;
   /**
+   * A Brain's copies (plan 3, task U2.1): the bucket hq-copies on the Worker (the COPIES binding, EU, locked 35 days),
+   * the folder COPIES_DIR on Node. Never the store of kept files. Missing: no copy can be made, and no act that needs
+   * one starts.
+   */
+  copies?: FileStore;
+  /**
    * The folders the load never takes (config/exam-folders.yaml), as their names. The upload call
    * refuses a dropped path that holds one. Node reads the file; the Worker has the generated copy in
    * src/never-load-list.ts, which a test pins to the file.

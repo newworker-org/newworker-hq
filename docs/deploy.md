@@ -266,6 +266,23 @@ The Worker reaches the bucket through its binding named `FILES` (`services/acces
 No key is needed for that: the binding is the Worker's own way in. The workflow checks first that
 the bucket is there, and stops before it changes anything when it is not.
 
+## 8b. The bucket for a Brain's copies: `hq-copies`, in the EU, locked 35 days
+
+A copy of a Brain is made before every danger act and by a founder's hand (Ayarlar, Tehlike bölgesi, Kopyala). Copies
+live in their own bucket, never beside the kept files. Each is kept 35 days and cannot be deleted before then.
+
+1. **R2 object storage**, **Overview**, **Create bucket**. Name: `hq-copies`, exactly. **Location**: **Specify
+   jurisdiction**, **European Union (EU)**. Default storage class. **Create bucket**. The place cannot be changed later.
+2. Open `hq-copies`, **Settings**, **Bucket lock rules**, **Add rule**. Name `keep-35-days`, prefix empty (the whole
+   bucket), **Retain for a duration**, 35 days. Save.
+3. Same page, **Object lifecycle rules**, **Add rule**. Name `drop-after-36-days`, the whole bucket, delete objects 36
+   days after upload. Save. A lock wins over a lifecycle rule, so nothing goes before 35 days.
+
+No key: the Worker reaches the bucket through its binding named `COPIES`. The workflow stops before it changes
+anything when the bucket is not there. If the dashboard looks different:
+`wrangler r2 bucket create hq-copies --jurisdiction eu`, then
+`wrangler r2 bucket lock add hq-copies keep-35-days "" --retention-days 35 --jurisdiction eu`.
+
 ## 9. A key for the file reader, for this one bucket only
 
 The file reader runs in a container, not in the Worker, so it gets a key of its own. It works
@@ -587,6 +604,19 @@ once. Neon: the outside watcher asks `/api/health` every 5 minutes, day and nigh
 idle minutes, so since the watcher went live on 10 Dec the database has most likely not slept at
 all, at any hour (not seen on Neon's console). On Neon's Free plan the 100 compute hours of a month are used up after about 17 days of
 never sleeping, and the database then stops until the next month: be on the Launch plan.
+
+### The reports' PDFs
+
+Since task P.3 the loop also prints each finished report as a PDF ("PDF" on a report's card and
+window), with a Chromium that now ships in its image. You do nothing for it: the next deploy
+builds the larger image. What changes:
+
+- The image grows by Chromium, about 300 MB more on Cloudflare's disk (4 GB on `basic`).
+- A print takes under a second on a laptop; on `basic` (a quarter of a processor) expect a few
+  seconds, once a minute at most, and only when a new report is finished.
+- Until a report's file is kept, its "PDF" says "PDF hazırlanıyor. Birazdan yeniden deneyin."
+  A print that fails is tried again a minute later; the report itself is never touched.
+- To see it work: open Raporlar in a Brain with a finished report, wait a minute, press "PDF".
 
 ### What the worker loop costs
 
@@ -918,6 +948,7 @@ As step 8, with another name. The name cannot be changed later, and neither can 
 1. **R2 object storage**, **Overview**, **Create bucket**.
 2. Name: `hq-files-staging`, exactly.
 3. **Location**: **Specify jurisdiction**, then **European Union (EU)**. **Create bucket**.
+4. As step 8b, the copies' bucket: `hq-copies-staging`, in the EU, with the same lock and lifecycle rules.
 
 ## S6. A key for the staging file reader, for this bucket only
 

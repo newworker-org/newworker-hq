@@ -21,6 +21,8 @@ import {
   CLAIM_WRONG_REASONS,
   CLASH_DECISIONS,
   CLASH_GROUP_STATES,
+  COPY_WHY,
+  DANGER_ACTIONS,
   DECISIONS_OF,
   FILE_FILTERS,
   FLAG_REASONS,
@@ -129,6 +131,20 @@ export const API_ERROR_CODES = [
   // R3.2: GET /api/research/plan when config/research.yaml is not given to this service.
   "research_down",
   "domain_taken",
+  // U2.1: a Brain's copy could not be made (no copy store, or the store failed). Nothing was kept, and no danger act
+  // that needed it started ("Yedek alınamadı; işlem başlamadı.").
+  "copy_failed",
+  // S4.1: a danger act's typed name is not the Brain's name; nothing was asked.
+  "wrong_name",
+  // S4.1: a founder confirms their own danger request; nobody confirms their own act.
+  "own_request",
+  // C2.2 (0063): a founder's invitation refused (only a founder is told these; the Sahip's door answers 201).
+  "already_member",
+  "not_a_customer",
+  "brain_closed",
+  "already_invited",
+  // C2.3 (plan 5, lead's yes of 11 Dec): every seat of the package is taken; `seats` comes with it. Both doors.
+  "no_seat",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -802,7 +818,8 @@ export const reportsReply = z.object({
 export const reportReply = z.object({ report: reportView });
 /**
  * P.1: one line of Raporlar, every whole-Brain report of a Brain. `title` is the report's lead line (at most
- * REPORT_TITLE_MAX characters). `pdf` is the address of its printed file once P.3 prints it, else null.
+ * REPORT_TITLE_MAX characters). `pdf` (P.3, 0065) is the address of its printed file once the worker loop kept it
+ * (`printed_at` set), else null; `printing` is true while a frozen report waits for its file ("PDF hazırlanıyor").
  */
 export const reportListLine = z.object({
   id,
@@ -812,6 +829,7 @@ export const reportListLine = z.object({
   title: z.string().max(REPORT_TITLE_MAX),
   frozen: z.boolean(),
   pdf: z.string().nullable(),
+  printing: z.boolean(),
 });
 export type ReportListLine = z.infer<typeof reportListLine>;
 /** How a Brain was made, which names its first report: by a research round, or from a customer's files. */
@@ -1733,6 +1751,72 @@ export const sharedClaimReply = z.object({
 // C12. Archive a Brain.
 export const archiveReply = z.object({ brain: brainCard });
 
+// Plan 3, task U2.1 (migration 0064): a Brain's copies, for the danger zone's Kopyala level. Founders only, never a
+// customer (not in FACE). No name, no content: when, why, who made it, the size, the rows, until when it is kept.
+export const copyLine = z.object({
+  id: z.guid(),
+  made_at: moment,
+  why: z.enum(COPY_WHY),
+  made_by: z.object({ id: z.guid(), name: z.string() }).nullable(),
+  bytes: z.number().int().nonnegative(),
+  rows: z.number().int().nonnegative(),
+  kept_until: day,
+});
+export type CopyLine = z.infer<typeof copyLine>;
+/** GET /api/brains/:slug/copies. `store`: false when this service has no copy store (no copy can be made). */
+export const copiesReply = z.object({ copies: z.array(copyLine).max(50), store: z.boolean() });
+/** POST /api/brains/:slug/copies: "Şimdi yedek al". */
+export const copyMadeReply = z.object({ copy: copyLine });
+
+// Plan 6, task S4.1: the danger request, one way for every Yok et act (api.md, "The danger acts"). Founders only,
+// never a customer (not in FACE). Numbers only: never a name, a fact or a file name.
+/** What an act would remove or touch, in numbers. */
+export const dangerNumbers = z.object({
+  records: z.number().int().nonnegative(),
+  facts: z.number().int().nonnegative(),
+  things: z.number().int().nonnegative(),
+  links: z.number().int().nonnegative(),
+  kept_files: z.number().int().nonnegative(),
+  bytes: z.number().int().nonnegative(),
+});
+export type DangerNumbers = z.infer<typeof dangerNumbers>;
+/** One act of the Yok et level as the screen draws it. `price_usd`: what it costs to run (Yeniden kur), else null. */
+export const dangerActView = z.object({
+  action: z.enum(DANGER_ACTIONS),
+  numbers: dangerNumbers,
+  price_usd: z.number().nonnegative().nullable(),
+  /** Plan 6, S4.3: the days the Brain waits after the act (Kalıcı sil), else null. */
+  wait_days: z.number().int().positive().nullable(),
+  /** Why it cannot run on this Brain now ("own": our own Brain, "life": not from this life), or null. */
+  closed: z.enum(["own", "life"]).nullable(),
+});
+export const DANGER_REQUEST_STATES = ["waiting", "done", "cancelled"] as const;
+/** One danger request: who asked, what, when, and where it stands. */
+export const dangerRequestView = z.object({
+  id: z.guid(),
+  action: z.enum(DANGER_ACTIONS),
+  state: z.enum(DANGER_REQUEST_STATES),
+  asked_by: z.object({ id: z.guid(), name: z.string() }),
+  asked_at: moment,
+  confirmed_by: z.object({ id: z.guid(), name: z.string() }).nullable(),
+  cancelled_by: z.object({ id: z.guid(), name: z.string() }).nullable(),
+  numbers: dangerNumbers,
+});
+export type DangerRequestView = z.infer<typeof dangerRequestView>;
+/** GET /api/brains/:slug/danger: the acts that are built, whether a second founder confirms, the requests waiting. */
+export const dangerReply = z.object({
+  acts: z.array(dangerActView),
+  second_founder: z.boolean(),
+  waiting: z.array(dangerRequestView).max(10),
+});
+/** POST /api/brains/:slug/danger: the act and the Brain's name, typed. */
+export const dangerAskBody = z.object({
+  action: z.enum(DANGER_ACTIONS),
+  name: z.string().max(300),
+});
+/** The answer of an ask, a confirm or a cancel: the request, and the Brain as it is now. */
+export const dangerRequestReply = z.object({ request: dangerRequestView, brain: brainCard });
+
 // ---------- Phase 5: contract PR 2 (migrations 0019 to 0023) ----------
 // docs/contracts/api.md, "Phase 5: contract PR 2". A list read has a limit and a key, never an offset.
 
@@ -2625,3 +2709,26 @@ export const customerSignOutReply = z.object({ ok: z.literal(true) });
  * us, a guest, a member of a Brain, nobody yet). It never says whether a mail went out: that would tell.
  */
 export const customerInviteReply = z.object({ ok: z.literal(true) });
+/** POST /api/brains/:slug/invitations and POST /api/c/invitations past the package's seats (C2.3): 409. */
+export const noSeatReply = z.object({
+  error: z.literal("no_seat"),
+  seats: z.number().int().nonnegative(),
+});
+/**
+ * C2.3: a Brain's people as its Sahip (GET /api/c/people) and a founder (GET /api/brains/:slug/people) see them: its
+ * open members ("joined"), then its open invitations ("invited", with their end). A held invitation (0066) is a line
+ * like any other, and nothing says whether a mail went. `seats` is the package's number, or null (no limit).
+ */
+export const brainPersonLine = z.object({
+  name: z.string().nullable(),
+  email: z.string(),
+  role: z.enum(MEMBER_ROLES),
+  state: z.enum(["joined", "invited"]),
+  expires_at: moment.nullable(),
+});
+export type BrainPersonLine = z.infer<typeof brainPersonLine>;
+export const brainPeopleReply = z.object({
+  seats: z.number().int().nonnegative().nullable(),
+  people: z.array(brainPersonLine),
+});
+export type BrainPeopleReply = z.infer<typeof brainPeopleReply>;

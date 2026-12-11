@@ -47,7 +47,13 @@
   // Kept files: the R2 bucket hq-files in the EU jurisdiction (docs/deploy.md, step 8). Made
   // once by hand; the deploy stops when it is not there. The keys are the ones in
   // src/storage-keys.ts. On a laptop "wrangler dev" gives a local bucket under .wrangler/.
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "hq-files", "jurisdiction": "eu" }],
+  // COPIES: a Brain's copies (plan 3, task U2.1), in their own bucket hq-copies in the EU, locked against deletion
+  // for 35 days. Made once by hand before the first deploy that carries it (the brief's hand step). No key: only the
+  // Workers reach it, through this binding.
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "hq-files", "jurisdiction": "eu" },
+    { "binding": "COPIES", "bucket_name": "hq-copies", "jurisdiction": "eu" }
+  ],
 
   // The press wake (src/platform/wake.ts, task G7E): a change that makes work wakes the worker loop
   // (hq-work) and the file reader (hq-record) through these two bindings. A wake carries nothing;
@@ -102,7 +108,8 @@
         { "binding": "HYPERDRIVE_GUEST", "id": "00000000000000000000000000000000" }
       ],
       "r2_buckets": [
-        { "binding": "FILES", "bucket_name": "hq-files-staging", "jurisdiction": "eu" }
+        { "binding": "FILES", "bucket_name": "hq-files-staging", "jurisdiction": "eu" },
+        { "binding": "COPIES", "bucket_name": "hq-copies-staging", "jurisdiction": "eu" }
       ],
       "services": [
         { "binding": "WORK_WAKE", "service": "hq-work-staging" },

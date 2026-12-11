@@ -51,7 +51,17 @@ const KeyboardContext = createContext<Keyboard | null>(null);
 /** How long `g` waits for its letter. */
 export const CHORD_MS = 1500;
 
-export function KeyboardProvider({ children }: { children: ReactNode }) {
+/**
+ * `quiet` (C2.3, the customer's frame): only Esc works (it lets go, in the same order). No `,` (no Sor), no `/`, no
+ * `?`, no `g` jumps and no verbs' keys: their frame has no command bar, no conversation and no key map.
+ */
+export function KeyboardProvider({
+  children,
+  quiet = false,
+}: {
+  children: ReactNode;
+  quiet?: boolean;
+}) {
   const [keyMapOpen, setKeyMapOpen] = useState(false);
   const [gitOpen, setGitOpen] = useState(false);
   const bar = useRef<HTMLInputElement>(null);
@@ -108,6 +118,7 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
         }
         return;
       }
+      if (quiet) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       // Dead while the cursor is in a place that takes text.
       if (typingIn(event.target)) return;
@@ -178,7 +189,7 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
       stopChord();
       document.removeEventListener("keydown", onKey);
     };
-  }, []);
+  }, [quiet]);
 
   const value = useMemo<Keyboard>(
     () => ({

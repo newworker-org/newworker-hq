@@ -245,11 +245,35 @@ describe("a Brain's own rules", () => {
       pack: null,
       own: [{ key: "keep.copy_days", value: 60, by: "Örnek Kurucu", at }],
     });
-    expect(ownLines(r).length).toBe(1);
-    // It names us, never one of our people.
-    expect(ownLines(r)[0]?.own?.by).toBe("newworker");
+    // C2.3: every rule a Brain may set for itself is one not applied yet, so the customer's read leaves it out; it
+    // never names one of our people either way.
+    expect(ownLines(r).length).toBe(0);
     const all = JSON.stringify(r);
+    expect(all).not.toContain("Örnek Kurucu");
     expect(all).not.toMatch(MONEY);
     for (const name of modelNames()) expect(all).not.toContain(name);
+  });
+});
+
+describe("the customer's read (C2.3)", () => {
+  it("holds only rules that apply today; ours keeps the ones not built yet", () => {
+    const ours = rulesRead(house, {
+      brain: { slug: "ornek", state: "customer" },
+      view: "ours",
+      pack: null,
+    });
+    const theirs = rulesRead(house, {
+      brain: { slug: "ornek", state: "customer" },
+      view: "theirs",
+      pack: null,
+    });
+    expect(ours.blocks.some((b) => b.lines.some((l) => !l.live))).toBe(true);
+    expect(theirs.blocks.every((b) => b.lines.length > 0 && b.lines.every((l) => l.live))).toBe(
+      true,
+    );
+    const built = ours.blocks
+      .filter((b) => b.key !== "sinirlar")
+      .flatMap((b) => b.lines.filter((l) => l.live).map((l) => l.key));
+    expect(keys(theirs)).toEqual(built);
   });
 });
