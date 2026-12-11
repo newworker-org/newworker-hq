@@ -7,6 +7,7 @@
 import { INVITATION_DAYS, inviteBody, inviteReply, slug as slugShape } from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { mayMake } from "../auth/roles.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { InviteRefusal } from "../data/door.js";
 import type { Data } from "../data/index.js";
@@ -72,8 +73,9 @@ export function invitationRoutes(platform: Platform, data: Data) {
     }),
     async (c) => {
       const person = c.get("person");
-      // Founders only (design page 5, section 6: "Who may invite: Sahip, and us"; a Brain's Sahip has their own door).
-      if (person.role !== "founder") return c.json({ error: "not_allowed" }, 403);
+      // Who may invite from our door: auth/roles.ts (design page 5, section 6: "Who may invite: Sahip, and us"). A
+      // Brain's Sahip invites from their own door (routes/customer.ts), checked there by their membership's role.
+      if (!mayMake(person.role, "invite")) return c.json({ error: "not_allowed" }, 403);
       const slug = c.req.param("slug");
       if (!slugShape.safeParse(slug).success) return c.json({ error: "not_found" }, 404);
       const body = inviteBody.safeParse(await c.req.json().catch(() => undefined));
