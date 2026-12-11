@@ -4782,7 +4782,7 @@ select pg_temp.same('p703 one open invitation per address in a Brain, real or he
     $q$select string_agg((revoked_at is not null)::text, ',' order by created_at) from invitation where email = 'ornek-gec@ornek-a.example'$q$),
   'x: ok 1 1 true,false,false');
 
--- ---------- 0072: a customer's question writes its own task (plan 5, C2.4). Probes p710 to p712. ----------
+-- ---------- 0070: a customer's question writes its own task (plan 5, C2.4). Probes p710 to p712. ----------
 -- Inside the savepoint of 0052: Ayşe (Sahip of Örnek A, session c1101), Cem (removed from A, session c1106). Task 71
 -- is Örnek A's, task 73 Örnek B's.
 select pg_temp.same('p710 a customer''s session writes a first task in its own Brain, its own root, and a step below a task of its own Brain, in that task''s job',

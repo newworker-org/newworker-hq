@@ -1,4 +1,4 @@
--- 0072: a customer's question writes its own task (plan 5, task C2.4: customer Sor; the lead's yes of 11 Dec 2026).
+-- 0070: a customer's question writes its own task (plan 5, task C2.4: customer Sor; the lead's yes of 11 Dec 2026).
 --
 -- POST ask writes, in the customer's own session, a conversation, the Answerer's task and the answer row. 0052 holds
 -- every key of one column for a session (`<table>_<column>_member_ref`): a new row may point only at a row the session
