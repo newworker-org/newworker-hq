@@ -473,8 +473,8 @@ async function runNow(
 // ---------- the cards (0072, S4.1b) ----------
 /** The words of a card's title: fixed Turkish, no Brain words (the screen writes the sentence). */
 const CARD_TITLE = {
-  danger: "İkinci kurucunun onayı bekleniyor",
-  danger_day: "Bekleme bitti",
+  danger: "Tehlikeli adım onay bekliyor",
+  danger_day: "Silme bekleyişi bitti",
 } as const;
 
 /** A request that waits for a second founder gets its card on Bugün and in the bar's count, once. */
@@ -520,6 +520,8 @@ export async function dangerDayCards(tx: Tx, today: string): Promise<number> {
        from brain b
       where b.life = 'to_be_deleted' and b.delete_after is not null
         and b.delete_after <= $2::date
+        -- Stopping the wait locks the Brain's row: the two take turns, so a stopped wait never gets a card.
+        for share of b
      on conflict (brain_id, (payload->>'day')) where kind = 'danger_day' do nothing
      returning id`,
     [CARD_TITLE.danger_day, today],

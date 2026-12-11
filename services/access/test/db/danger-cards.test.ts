@@ -131,6 +131,23 @@ describe("the second founder's card", () => {
   });
 });
 
+describe("who sees the cards", () => {
+  it("an engineer neither sees nor counts a danger card", async () => {
+    const email = `${unique("muhendis")}@example.com`;
+    const eng = harness(devSettings(email), { copies: store, houseRules });
+    await addPerson(eng.data, { email, name: "Örnek Mühendis", role: "engineer" });
+    try {
+      const c = await brain("active");
+      await ask(c.slug, c.name, "flush");
+      const got = queueReply.parse((await eng.call(`/api/queue?brain=${c.slug}`)).json);
+      expect(got.items.some((l) => l.kind === "danger")).toBe(false);
+      expect(got.total).toBe(0);
+    } finally {
+      await eng.end();
+    }
+  });
+});
+
 describe("the day card", () => {
   it("comes once when a Brain's deletion day came, and goes when the wait is stopped", async () => {
     const c = await brain("archived");
@@ -170,12 +187,31 @@ describe("the day card", () => {
     )[0]?.day as string;
     await a.data.danger.dayCards(before);
     expect(await cardsOf(c.id)).toEqual([]);
-    expect(await a.data.danger.dayCards(next)).toBeGreaterThanOrEqual(1);
-    await a.data.danger.dayCards(next);
+    // This file has its own database: the only Brain whose day came is this one.
+    expect(await a.data.danger.dayCards(next)).toBe(1);
+    expect(await a.data.danger.dayCards(next)).toBe(0);
     expect((await cardsOf(c.id)).map((x) => [x.kind, x.state])).toEqual([["danger_day", "open"]]);
     expect(await cardsOf(later.id)).toEqual([]);
     const line = (await linesOf(c.slug)).find((l) => l.kind === "danger_day");
     expect(line?.danger_day).toBe(day);
+    // Gördüm works on a Brain marked for deletion (it changes nothing else); here on a second Brain whose day came.
+    const seen = await brain("archived");
+    await asOwner(
+      `update brain set life = 'to_be_deleted', delete_after = (now() at time zone 'Europe/Istanbul')::date + 2
+        where id = $1::uuid`,
+      [seen.id],
+      true,
+    );
+    await a.data.danger.dayCards(next);
+    const seenLine = (await linesOf(seen.slug)).find((l) => l.kind === "danger_day");
+    const press = await a.call(`/api/queue/${seenLine?.id}/decide`, {
+      method: "POST",
+      body: { decision: "dismiss" },
+    });
+    expect(press.status, JSON.stringify(press.json)).toBe(200);
+    expect((await cardsOf(seen.id)).map((x) => [x.kind, x.state])).toEqual([
+      ["danger_day", "dismissed"],
+    ]);
     const stop = await a.call(`/api/brains/${c.slug}/delete-wait/cancel`, { method: "POST" });
     expect(stop.status, JSON.stringify(stop.json)).toBe(200);
     expect((await cardsOf(c.id)).map((x) => [x.kind, x.state])).toEqual([

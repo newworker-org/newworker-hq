@@ -407,18 +407,26 @@ export async function openTotal(
   return sum + Number(loose[0]?.n ?? 0);
 }
 
-/** 0072: the open danger cards of requests the person asked for (one Brain, or all): not theirs to decide. */
-async function ownDangerOpen(
+/**
+ * 0072: the open danger cards that are not the reader's to decide (one Brain, or all), which the count leaves out:
+ * for a founder, those of requests they asked for themselves; for anyone else, every danger and day card.
+ */
+async function notMineOpen(
   tx: Tx,
   brainId: string | null,
-  filter: Pick<QueueFilter, "kind" | "personId">,
+  filter: Pick<QueueFilter, "kind" | "personId" | "seesDanger">,
 ): Promise<number> {
-  if (!filter.personId || (filter.kind !== null && filter.kind !== "danger")) return 0;
+  const sees = filter.seesDanger !== false;
+  if (filter.kind !== null && filter.kind !== "danger" && (sees || filter.kind !== "danger_day"))
+    return 0;
+  if (sees && !filter.personId) return 0;
   const rows = await tx.query<{ n: string }>(
     `select count(*)::text as n from queue_item
-      where kind = 'danger' and state = 'open' and payload->>'asked_by' = $1::text
-        and ($2::uuid is null or brain_id = $2::uuid)`,
-    [filter.personId, brainId],
+      where state = 'open' and ($2::uuid is null or brain_id = $2::uuid)
+        and ($3::text is null or kind = $3::text)
+        and (case when $4::boolean then kind = 'danger' and payload->>'asked_by' = $1::text
+                  else kind in ('danger', 'danger_day') end)`,
+    [filter.personId ?? null, brainId, filter.kind, sees],
   );
   return Number(rows[0]?.n ?? 0);
 }
@@ -432,6 +440,8 @@ export type QueueFilter = {
   limit: number;
   /** 0072: the person reading. Their own danger request waits on another founder, so it is shown, not counted. */
   personId?: string | null;
+  /** 0072: only a founder sees the danger cards (the danger acts are founders' only). False: left out, not counted. */
+  seesDanger?: boolean;
 };
 
 /**
@@ -472,6 +482,7 @@ export async function queueList(
     `${LINE}
       where q.state = 'open' and ($1::uuid is null or q.brain_id = $1::uuid)
         and ($2::text is null or q.kind = $2::text) ${after}
+        and (${filter.seesDanger === false ? "q.kind not in ('danger', 'danger_day')" : "true"})
       order by q.created_at desc, q.id desc
       limit $${limitAt}::int`,
     values,
@@ -483,7 +494,7 @@ export async function queueList(
     items: await linesOf(tx, page),
     next: more ? last.created_at : null,
     next_id: more ? last.id : null,
-    total: (await openTotal(tx, brainId, filter.kind)) - (await ownDangerOpen(tx, brainId, filter)),
+    total: (await openTotal(tx, brainId, filter.kind)) - (await notMineOpen(tx, brainId, filter)),
   };
 }
 
@@ -928,7 +939,8 @@ export async function decideItem(
   const item = (await tx.query<ItemRow>(`${ITEM} for update of q`, [id]))[0];
   if (!item) throw new QueueRefusal("not_found");
   if (item.state !== "open") throw new QueueRefusal("already_decided");
-  if (item.brain_life !== null && isClosedLife(item.brain_life))
+  // 0072: a day card is written only for a Brain marked for deletion; marking it seen changes nothing else.
+  if (item.brain_life !== null && isClosedLife(item.brain_life) && item.kind !== "danger_day")
     throw new QueueRefusal("brain_archived");
   const changeSet = typeof item.payload.change_set_id === "string";
   const fact = item.kind === "approve" && item.claim_id !== null && !changeSet;

@@ -9,6 +9,7 @@
 -- queue_danger_once      one card per request.
 -- queue_danger_day_once  one day card per Brain and day.
 -- queue_danger_open      the open danger cards, for the waiting count (a person's own are not counted for them).
+-- Requests already waiting get their cards at the end of the file.
 --
 -- No row of a sealed table changes here: queue_item is not sealed. The kind list names the word of a sealed table
 -- (answer), so the file says so first, as 0049 and 0060 do.
@@ -24,3 +25,11 @@ create unique index queue_danger_day_once on queue_item (brain_id, (payload->>'d
 
 -- The open danger cards, few, read by the waiting count: a person's own requests are shown to them, not counted.
 create index queue_danger_open on queue_item (brain_id) where kind = 'danger' and state = 'open';
+
+-- A request already waiting for a second founder gets its card now, as a new one does.
+insert into queue_item (brain_id, kind, title, payload, created_at)
+select d.brain_id, 'danger', 'Tehlikeli adım onay bekliyor',
+       jsonb_build_object('request_id', d.id::text, 'action', d.action, 'asked_by', d.asked_by::text), d.created_at
+  from danger_request d
+ where d.cancelled_by is null and d.snapshot_key is null
+on conflict ((payload->>'request_id')) where kind = 'danger' do nothing;
