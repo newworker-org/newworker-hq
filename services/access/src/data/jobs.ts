@@ -19,6 +19,10 @@ import { MAX_TAKES } from "./loop.js";
 import { inBrain, type Tx } from "./tx.js";
 import { waitDaysOf } from "./wait-days.js";
 
+/** A1.2: a wait note of the loop (src/work/loop.ts, waitNotes and pausedNotes): it says why a step waits, not work. */
+const WAIT_NOTE =
+  "r.kind = 'note' and r.verb = 'skipped' and r.state = 'skipped' and r.reason is not null";
+
 /** The states a step is still open in: it may run again or is running. */
 const OPEN = "('queued', 'running', 'waiting', 'person')";
 
@@ -39,6 +43,13 @@ export type JobStepRow = {
   last_verb: string | null;
   last_at: string | null;
   cost_usd: string;
+  /** A1.2: when a queued step is due (task.wake_at). */
+  wake_at: string | null;
+  /** A1.2: the newest of the loop's wait notes on the step (run_step note, verb "skipped"): its reason and when. */
+  wait_note: string | null;
+  wait_note_at: string | null;
+  /** A1.2: the step's newest log line that is not a wait note: when it last did something. */
+  did_at: string | null;
 };
 
 export type JobRow = {
@@ -182,10 +193,15 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
             to_json(t.created_at)#>>'{}' as started_at,
             case when t.state in ('done', 'failed', 'stopped')
                  then to_json(coalesce(s.last_at, t.created_at))#>>'{}' end as ended_at,
-            s.last_verb, to_json(s.last_at)#>>'{}' as last_at, coalesce(s.cost, 0)::text as cost_usd
+            s.last_verb, to_json(s.last_at)#>>'{}' as last_at, coalesce(s.cost, 0)::text as cost_usd,
+            case when t.state = 'queued' then to_json(t.wake_at)#>>'{}' end as wake_at,
+            s.wait_note, to_json(s.wait_note_at)#>>'{}' as wait_note_at, to_json(s.did_at)#>>'{}' as did_at
        from task t
        left join lateral (
-         select (array_agg(r.verb order by r.n desc))[1] as last_verb, max(r.at) as last_at, sum(r.cost_usd) as cost
+         select (array_agg(r.verb order by r.n desc))[1] as last_verb, max(r.at) as last_at, sum(r.cost_usd) as cost,
+                (array_agg(r.reason order by r.n desc) filter (where ${WAIT_NOTE}))[1] as wait_note,
+                max(r.at) filter (where ${WAIT_NOTE}) as wait_note_at,
+                max(r.at) filter (where not (${WAIT_NOTE})) as did_at
            from run_step r where r.task_id = t.id) s on true
       where t.root_id = $1
       order by t.created_at, t.id
@@ -329,6 +345,31 @@ export async function addJobNote(
   // The audit line names the job and no words: the words are the note's.
   await writeAudit(tx, personId, "job.note", `task:${id}`);
   return { id: note.id, by: { id: personId, name: names[0]?.name ?? "" }, body, at: note.at };
+}
+
+/**
+ * A1.2: the notes of the job a task belongs to, oldest first, for the loop to put on top of the step's input. The job
+ * and its Brain come from the task's own row (task_root); the notes are read in that Brain. Empty with no Brain. With
+ * `madeBefore`, only the notes written before the task was made: a call at the batch door is built again in a later
+ * run, and must be the same then, so a note written while it is out reaches the next step, not that call.
+ */
+export async function notesOfStep(tx: Tx, taskId: string, madeBefore = false): Promise<string[]> {
+  const rows = await tx.query<{ root_id: string; brain_id: string | null; made: string }>(
+    "select root_id::text, brain_id::text, to_json(created_at)#>>'{}' as made from task where id = $1",
+    [taskId],
+  );
+  const row = rows[0];
+  if (!row || row.brain_id === null) return [];
+  const brainId = row.brain_id;
+  const notes = await inBrain(tx, brainId, () =>
+    tx.query<{ body: string }>(
+      `select body from job_note
+        where brain_id = $1 and job_id = $2 and ($4::timestamptz is null or created_at <= $4::timestamptz)
+        order by created_at, id limit $3`,
+      [brainId, row.root_id, JOB_NOTES_MAX, madeBefore ? row.made : null],
+    ),
+  );
+  return notes.map((n) => n.body);
 }
 
 /** The notes of a job, oldest first, for its next step (the loop puts them on top). Empty with no Brain. */

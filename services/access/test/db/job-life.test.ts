@@ -603,3 +603,220 @@ describe("a wait that runs out (A1.1)", () => {
     await expect(newBrain(91)).rejects.toThrow();
   });
 });
+
+describe("a note reaches the next step (A1.2)", () => {
+  /** The text blocks of the first message of each call the fake model was sent. */
+  const firstTexts = () =>
+    fake.sent.map((r) => {
+      const first = r.messages[0];
+      if (!first || typeof first.content === "string") return [String(first?.content ?? "")];
+      return first.content.map((c) => ("text" in c ? String(c.text) : ""));
+    });
+
+  it("a note written on a job is on top of its next step's input, oldest first, and its own input follows", async () => {
+    const b = await newBrain();
+    const w = await newWorker();
+    const root = await newTask(w, b.id);
+    await asOwner("update task set state = 'done' where id = $1", [root]);
+    const step = (
+      await asOwner<{ id: string }>(
+        `insert into task (brain_id, worker, kind, trigger, parent_id, state, budget_usd)
+         values ($1, $2, 'research', 'event', $3, 'queued', 1) returning id::text`,
+        [b.id, w, root],
+      )
+    )[0]?.id as string;
+    for (const body of ["Örnek: yalnız 2025 rakamları", "Örnek: kısa yaz"]) {
+      const r = await h.call(`/api/jobs/${root}/notes`, { method: "POST", body: { body } });
+      expect(r.status).toBe(201);
+    }
+    let read: readonly string[] = [];
+    const reads: Handler = async (task, card, tools) => {
+      read = await tools.notes();
+      return once(task, card, tools);
+    };
+    expect(await tick(deps({ [w]: reads }), step, { rounds: false })).toMatchObject({
+      kind: "ran",
+      state: "done",
+    });
+    expect(read).toEqual(["Örnek: yalnız 2025 rakamları", "Örnek: kısa yaz"]);
+    const texts = firstTexts();
+    expect(texts).toHaveLength(1);
+    expect(texts[0]?.[0]).toMatch(/^Notes a person wrote on this job/);
+    expect(texts[0]?.[0]).toContain("1. Örnek: yalnız 2025 rakamları");
+    expect(texts[0]?.[0]).toContain("2. Örnek: kısa yaz");
+    expect(texts[0]?.[1]).toBe("Örnek.");
+  });
+
+  it("at the batch door a step carries only the notes written before it was made, so its request stays the same", async () => {
+    const b = await newBrain();
+    const w = await newWorker();
+    const root = await newTask(w, b.id);
+    const before = await h.call(`/api/jobs/${root}/notes`, {
+      method: "POST",
+      body: { body: "Örnek: önce" },
+    });
+    expect(before.status).toBe(201);
+    const step = (
+      await asOwner<{ id: string }>(
+        `insert into task (brain_id, worker, kind, trigger, parent_id, state, budget_usd)
+         values ($1, $2, 'research', 'event', $3, 'queued', 1) returning id::text`,
+        [b.id, w, root],
+      )
+    )[0]?.id as string;
+    await h.call(`/api/jobs/${root}/notes`, { method: "POST", body: { body: "Örnek: sonra" } });
+    expect(await data.jobs.notesOfStep(step)).toEqual(["Örnek: önce", "Örnek: sonra"]);
+    expect(await data.jobs.notesOfStep(step, true)).toEqual(["Örnek: önce"]);
+  });
+
+  it("a job with no note: the call goes as the step made it", async () => {
+    const b = await newBrain();
+    const w = await newWorker();
+    const id = await newTask(w, b.id);
+    expect(await tick(deps({ [w]: once }), id, { rounds: false })).toMatchObject({
+      state: "done",
+    });
+    expect(fake.sent[0]?.messages).toEqual([{ role: "user", content: "Örnek." }]);
+  });
+});
+
+describe("why a job waits, and since when (A1.2)", () => {
+  type Line = {
+    id: string;
+    state: string;
+    why: { step_id: string; reason: string; since: string; until: string | null } | null;
+  };
+  const lineOf = async (id: string): Promise<Line | undefined> => {
+    const r = await h.call("/api/jobs");
+    expect(r.status).toBe(200);
+    const body = r.json as { jobs: Line[] };
+    return body.jobs.find((j) => j.id === id);
+  };
+
+  const waitNote = (id: string, worker: string, reason: "paused" | "no_room", at: Date) =>
+    data.writeStep({
+      taskId: id,
+      worker,
+      workerVersion: null,
+      kind: "note",
+      verb: "skipped",
+      target: null,
+      state: "skipped",
+      model: null,
+      tokensIn: null,
+      tokensOut: null,
+      tokensCacheRead: null,
+      tokensCacheWrite: null,
+      tokensCacheWrite1h: null,
+      costUsd: "0",
+      ms: null,
+      error: null,
+      message: null,
+      at,
+      reason,
+    });
+
+  it("queued and due: its turn, since it was made", async () => {
+    const b = await newBrain();
+    const id = await newTask(await newWorker(), b.id);
+    const line = await lineOf(id);
+    expect(line?.state).toBe("queued");
+    expect(line?.why).toMatchObject({ step_id: id, reason: "turn", until: null });
+    const made = await asOwner<{ at: string }>(
+      "select to_json(created_at)#>>'{}' as at from task where id = $1",
+      [id],
+    );
+    expect(Date.parse(line?.why?.since ?? "")).toBe(Date.parse(made[0]?.at ?? ""));
+  });
+
+  it("asked to come back later: later, until its wake", async () => {
+    const b = await newBrain();
+    const id = await newTask(await newWorker(), b.id);
+    await asOwner("update task set wake_at = now() + interval '1 hour' where id = $1", [id]);
+    const line = await lineOf(id);
+    expect(line?.why?.reason).toBe("later");
+    expect(Date.parse(line?.why?.until ?? "")).toBeGreaterThan(Date.now());
+  });
+
+  it("a wait note of the loop after its last work names the reason; a step that worked since does not", async () => {
+    const b = await newBrain();
+    const w = await newWorker();
+    const id = await newTask(w, b.id);
+    const step = (verb: string, state: "ok" | "skipped", reason: "paused" | null, at: Date) =>
+      data.writeStep({
+        taskId: id,
+        worker: w,
+        workerVersion: null,
+        kind: "note",
+        verb,
+        target: null,
+        state,
+        model: null,
+        tokensIn: null,
+        tokensOut: null,
+        tokensCacheRead: null,
+        tokensCacheWrite: null,
+        tokensCacheWrite1h: null,
+        costUsd: "0",
+        ms: null,
+        error: null,
+        message: null,
+        at,
+        ...(reason ? { reason } : {}),
+      });
+    const worked = new Date(Date.now() + 1_000);
+    await step("checked", "ok", null, worked);
+    await step("skipped", "skipped", "paused", new Date(Date.now() + 2_000));
+    const paused = await lineOf(id);
+    expect(paused?.why?.reason).toBe("paused");
+    // Since its last work, not since the newest wait note: the wait began when it stopped doing things.
+    expect(Date.parse(paused?.why?.since ?? "")).toBe(worked.getTime());
+    await step("checked", "ok", null, new Date(Date.now() + 3_000));
+    expect((await lineOf(id))?.why?.reason).toBe("turn");
+  });
+
+  it("a follow-up waiting for its money: money, never person; no_room when the loop said the month has none", async () => {
+    const b = await newBrain();
+    const w = await newWorker();
+    const id = await newTask(w, b.id);
+    await asOwner("update task set state = 'waiting' where id = $1", [id]);
+    expect((await lineOf(id))?.why?.reason).toBe("money");
+    await waitNote(id, w, "no_room", new Date(Date.now() + 1_000));
+    expect((await lineOf(id))?.why?.reason).toBe("no_room");
+  });
+
+  it("a wait note older than twice the loop's spacing names nothing: the cause may have passed", async () => {
+    const b = await newBrain();
+    const w = await newWorker();
+    const id = await newTask(w, b.id);
+    await asOwner("update task set created_at = now() - interval '1 hour' where id = $1", [id]);
+    await waitNote(id, w, "paused", new Date(Date.now() - 11 * 60_000));
+    expect((await lineOf(id))?.why?.reason).toBe("turn");
+  });
+
+  it("waiting for a person: person, since its wait began, until its end; a running job has no why", async () => {
+    const b = await newBrain();
+    const w = await newWorker();
+    const id = await newTask(w, b.id, "0.000001");
+    expect(await tick(deps({ [w]: once }), id, { rounds: false })).toMatchObject({
+      state: "person",
+    });
+    const line = await lineOf(id);
+    expect(line?.state).toBe("person");
+    const row = await asOwner<{ since: string; until: string }>(
+      "select to_json(wait_since)#>>'{}' as since, to_json(wait_until)#>>'{}' as until from task where id = $1",
+      [id],
+    );
+    expect(line?.why).toMatchObject({ step_id: id, reason: "person" });
+    expect(Date.parse(line?.why?.since ?? "")).toBe(Date.parse(row[0]?.since ?? ""));
+    expect(Date.parse(line?.why?.until ?? "")).toBe(Date.parse(row[0]?.until ?? ""));
+
+    const running = await newTask(w, b.id);
+    await asOwner(
+      "update task set state = 'running', lease_until = now() + interval '5 minutes' where id = $1",
+      [running],
+    );
+    const busy = await lineOf(running);
+    expect(busy?.state).toBe("running");
+    expect(busy?.why).toBeNull();
+  });
+});
