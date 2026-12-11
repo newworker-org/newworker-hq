@@ -84,7 +84,15 @@ describe("pnpm engine:things (T8-5)", () => {
     expect(count.text).toContain("Nothing was merged.");
     expect(await mergedInto(two)).toBeNull();
 
-    const file = join(mkdtempSync(join(tmpdir(), "things-")), "list.json");
+    const dir = mkdtempSync(join(tmpdir(), "things-"));
+    const page = join(dir, "list.md");
+    expect((await run([b.slug, "--report", page])).status).toBe(0);
+    const md = readFileSync(page, "utf8");
+    expect(md).toContain("- Named as the Brain itself: 3 (one is right)");
+    expect(md).toContain("| stays | Örnek İşçi | company | 3 |");
+    expect(md).toContain("| goes in | ÖRNEK IŞÇI | product | 1 |");
+    expect(await mergedInto(two)).toBeNull();
+    const file = join(dir, "list.json");
     expect((await run([b.slug, "--list", file])).status).toBe(0);
     const list = JSON.parse(readFileSync(file, "utf8"));
     expect(list.groups).toHaveLength(1);

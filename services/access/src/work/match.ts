@@ -269,12 +269,15 @@ export function planMatches(input: MatchInput): MatchAction[] {
       (members.get(b) ?? []).some((n) => refused.has(pairKey(m, n))),
     );
 
-  // A subgroup (page 8 part 3): its own signs reach the line, or it is anchored (a hard key or made by a person). As the
-  // Map counts it (data/brains.ts): the thing itself, not the things merged into it. Line 0: every thing is one.
+  // A subgroup (page 8 part 3): the signs of a thing and of the things merged into it reach the line, or one of them
+  // is anchored (a hard key or made by a person). As the Map counts it since T8-5 (data/brains.ts: facts and links of
+  // a merged thing count on the thing it went into). Line 0: every thing is one.
   const line = input.subgroupAt ?? 0;
   const isSubgroup = (r: string) => {
-    const t = thing.get(r);
-    return line === 0 || !!t?.anchored || (t?.signs ?? line) >= line;
+    if (line === 0) return true;
+    const all = (members.get(r) ?? []).map((m) => thing.get(m));
+    if (all.some((t) => t?.anchored)) return true;
+    return all.reduce((n, t) => n + (t?.signs ?? line), 0) >= line;
   };
   /** The legal forms the names of a root's things carry (name and aliases). */
   const formsOf = (r: string) =>

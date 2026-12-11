@@ -3,6 +3,8 @@
 //                                                    name as more than one ball. Then the merge list, as text.
 // pnpm engine:things <brain> --list <file>           the same, and the merge list written to <file> (JSON) for a
 //                                                    person to read. Remove a group or a line to leave it out.
+// pnpm engine:things <brain> --report <file.md>      the same, and the count and the list written to <file.md> as
+//                                                    a page a person reads before saying yes. Nothing is merged.
 // pnpm engine:things <brain> --apply <file> --by <e-mail>
 //                                                    a person's yes: merges every pair left in <file>, as a person
 //                                                    merges an "Aynı mı?" card. Each merge is undone exactly by "Geri
@@ -42,20 +44,33 @@ export async function engineThings(
     const at = args.indexOf(name);
     return at < 0 ? undefined : (args[at + 1] ?? "");
   };
-  const known = new Set(["--list", "--apply", "--by"]);
+  const known = new Set(["--list", "--apply", "--by", "--report"]);
   const odd = args
     .slice(1)
     .filter((a, i, all) => (a.startsWith("--") ? !known.has(a) : !known.has(all[i - 1] ?? "")));
   const list = flag("--list");
+  const report = flag("--report");
   const apply = flag("--apply");
   const by = flag("--by");
   const bad = (v: string | undefined) => v === "" || v?.startsWith("--");
-  if (!which || which.startsWith("--") || odd.length > 0 || bad(list) || bad(apply) || bad(by)) {
-    say("Use: pnpm engine:things <brain> [--list <file>] [--apply <file> --by <e-mail>]");
+  if (
+    !which ||
+    which.startsWith("--") ||
+    odd.length > 0 ||
+    bad(list) ||
+    bad(apply) ||
+    bad(by) ||
+    bad(report)
+  ) {
+    say(
+      "Use: pnpm engine:things <brain> [--list <file>] [--report <file.md>] [--apply <file> --by <e-mail>]",
+    );
     return 2;
   }
-  if (apply !== undefined && (by === undefined || list !== undefined)) {
-    say("--apply needs --by <e-mail> (the person who said yes), and goes without --list.");
+  if (apply !== undefined && (by === undefined || list !== undefined || report !== undefined)) {
+    say(
+      "--apply needs --by <e-mail> (the person who said yes), and goes without --list or --report.",
+    );
     return 2;
   }
   const url = env.ACCESS_DATABASE_URL?.trim();
@@ -140,6 +155,61 @@ export async function engineThings(
     for (const g of groups) {
       say(`  keep ${said(g.keep)}`);
       for (const t of g.into) say(`    + ${said(t)}`);
+    }
+    if (report !== undefined) {
+      const row = (t: CountThing) => `| ${t.name.replace(/\|/g, "/")} | ${t.kind} | ${t.signs} |`;
+      const page = [
+        `# Our own Brain: count and merge list (${which})`,
+        "",
+        `Made by \`pnpm engine:things ${which} --report\` on ${new Date().toISOString().slice(0, 10)}. Read only: nothing was merged. The subgroup line is ${line} signs (config/things.yaml).`,
+        "",
+        "## Count",
+        "",
+        `- Things (not merged): ${c.things}`,
+        `- Subgroups (a ball): ${c.subgroups}`,
+        `- Candidates (no ball yet): ${c.candidates}`,
+        `- With one sign: ${c.oneSign}`,
+        `- Named as a source's title: ${c.titles.length}`,
+        `- Named as the Brain itself: ${c.ownBalls.length}${c.ownBalls.length > 1 ? " (one is right)" : ""}`,
+        "",
+        ...(c.titles.length > 0
+          ? [
+              "### Named as a source's title",
+              "",
+              "| Name | Kind | Signs |",
+              "|---|---|---|",
+              ...c.titles.map(row),
+              "",
+            ]
+          : []),
+        ...(c.ownBalls.length > 0
+          ? [
+              "### Named as the Brain itself",
+              "",
+              "| Name | Kind | Signs |",
+              "|---|---|---|",
+              ...c.ownBalls.map(row),
+              "",
+            ]
+          : []),
+        "## Merge list",
+        "",
+        `${groups.length} groups, ${pairs} merges. Same name with case, İ/ı, accents, punctuation and spaces folded; a person only with a person; never A.Ş. with Ltd.; never a pair a person refused. The first line of each group stays; the others go into it. Each merge can be undone exactly with "Geri al".`,
+        "",
+        ...groups.flatMap((g, i) => [
+          `### ${i + 1}. ${g.keep.name}`,
+          "",
+          "| | Name | Kind | Signs |",
+          "|---|---|---|---|",
+          `| stays | ${g.keep.name.replace(/\|/g, "/")} | ${g.keep.kind} | ${g.keep.signs} |`,
+          ...g.into.map(
+            (t) => `| goes in | ${t.name.replace(/\|/g, "/")} | ${t.kind} | ${t.signs} |`,
+          ),
+          "",
+        ]),
+      ];
+      writeFileSync(report, `${page.join("\n")}\n`);
+      say(`The count and the list are written to ${report}.`);
     }
     if (list !== undefined) {
       const shape = (t: CountThing) => ({ id: t.id, name: t.name, kind: t.kind, signs: t.signs });

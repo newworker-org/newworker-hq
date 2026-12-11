@@ -344,18 +344,24 @@ export async function readForCount(tx: Tx, brainId: string): Promise<CountInput>
       anchored: boolean;
       created_ms: string;
     }>(
-      `with signs as (
+      `with recursive tree (id, root, made_by) as (
+         select t.id, t.id, t.made_by from thing t where t.brain_id = $1 and t.merged_into is null
+         union all
+         select t.id, tr.root, t.made_by from thing t join tree tr on t.merged_into = tr.id where t.brain_id = $1
+       ), signs as (
+         -- as the Map counts them (data/brains.ts): a merged thing's facts and links count on the thing it went into
          select x.id, count(distinct x.cid)::int as n, bool_or(x.keyed) as keyed
-           from (select c.about_id as id, c.id as cid, c.key_kind is not null as keyed from claim c
-                  where c.brain_id = $1 and c.state = 'live' and c.about_id is not null
+           from (select tr.root as id, c.id as cid, c.key_kind is not null as keyed
+                   from claim c join tree tr on tr.id = c.about_id
+                  where c.brain_id = $1 and c.state = 'live'
                  union all
-                 select c.to_id, c.id, false from claim c
-                  where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation'
-                    and c.to_id is not null) x
+                 select tr.root, c.id, false from claim c join tree tr on tr.id = c.to_id
+                  where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation') x
           group by x.id
        )
        select t.id::text, t.name, t.kind, coalesce(g.n, 0) as signs,
-              (t.made_by is not null or coalesce(g.keyed, false)) as anchored,
+              (exists (select 1 from tree m where m.root = t.id and m.made_by is not null)
+               or coalesce(g.keyed, false)) as anchored,
               -- the order decideMatch keeps (created_at, id), as a rank: the older stays
               (row_number() over (order by t.created_at, t.id))::text as created_ms
          from thing t left join signs g on g.id = t.id
