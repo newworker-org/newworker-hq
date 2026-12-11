@@ -77,12 +77,12 @@ export const brain: z.input<typeof brainReply> = {
   brain: brains[2] as BrainCard,
   summary: null,
   sections: [
-    section("H", "Pain", "#E57C84", 5),
-    section("I", "Identity", "#E8A562", 1, 7),
-    section("F", "Fit", "#58C795", 6),
-    section("B", "Business", "#C097E6", 2, 4),
-    section("D", "Data", "#6BA6F2", 4),
-    section("P", "People", "#FFFFFF", 3),
+    section("H", "Sorun", "#E57C84", 5),
+    section("I", "Kimlik", "#E8A562", 1, 7),
+    section("F", "Uyum", "#58C795", 6),
+    section("B", "İş", "#C097E6", 2, 4),
+    section("D", "Veri", "#6BA6F2", 4),
+    section("P", "Kişiler", "#FFFFFF", 3),
   ],
 };
 

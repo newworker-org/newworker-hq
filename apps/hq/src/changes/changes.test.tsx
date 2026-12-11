@@ -560,7 +560,7 @@ describe("Düzeltici'ye anlat", () => {
       screen.getByLabelText(/Ne yanlış, doğrusu ne\?/),
       "Örnek Kimya'nın yenileme günü 30 Mart, 31 Mart değil.",
     );
-    await screen.findByRole("option", { name: "Fit" });
+    await screen.findByRole("option", { name: "Uyum" });
     expect((screen.getByLabelText("Alan") as HTMLSelectElement).value).toBe("F");
     await user.click(screen.getByRole("button", { name: "Öneri iste" }));
     expect(await screen.findByText("Düzeltici çalışıyor.")).toBeTruthy();
@@ -1168,7 +1168,7 @@ describe("the sheets", () => {
     await user.click(screen.getByRole("button", { name: "Daha" }));
     await user.click(await screen.findByRole("menuitem", { name: "Düzeltici'ye anlat" }));
     expect(screen.getByRole("form", { name: "Düzeltici'ye anlat" })).toBeTruthy();
-    await screen.findByRole("option", { name: "Fit" });
+    await screen.findByRole("option", { name: "Uyum" });
     expect((screen.getByLabelText("Alan") as HTMLSelectElement).value).toBe("F");
     // Esc in the field leaves the field and keeps the form (and what was typed).
     await user.keyboard("{Escape}");
