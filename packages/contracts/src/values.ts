@@ -737,6 +737,14 @@ export type CopyWhy = (typeof COPY_WHY)[number];
 /** Days a copy is kept, and locked against deletion in its bucket (brain_copy.kept_until). */
 export const COPY_KEEP_DAYS = 35;
 
+// ---------- 0068. A research round's events, in the order written (plan 1, task R2.1) ----------
+/**
+ * What a round did that the live screen draws: a fact written, a topic made, a link written, a fact passed or thrown
+ * out by the second reader (round_event.kind).
+ */
+export const ROUND_EVENT_KINDS = ["fact", "topic", "link", "passed", "thrown"] as const;
+export type RoundEventKind = (typeof ROUND_EVENT_KINDS)[number];
+
 // ---------- 0057. Geçmiş: one line for every act (plan 4, G.1) ----------
 /**
  * What kind of act a Geçmiş line is: a step ended, a person's decision, an act on a fact, a change applied, an undo, a
@@ -822,6 +830,7 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "danger_request.action": DANGER_ACTIONS,
   "danger_act.action": DANGER_ACT_ACTIONS,
   "brain_copy.why": COPY_WHY,
+  "round_event.kind": ROUND_EVENT_KINDS,
   "history_line.kind": HISTORY_KINDS,
   "history_line.result": RUN_STEP_STATES,
   "history_line.source": HISTORY_SOURCES,
