@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { stuckMinutesFromText, teamOfBrain, teamsFromText } from "../src/teams.js";
+import { readResearchConfig } from "../src/work/research-config.js";
 
 // The Worker has no workers/ folder: it parses the bundled text without the cards check.
 describe("config/teams.yaml as text, as the Worker reads it", () => {
@@ -12,6 +13,18 @@ describe("config/teams.yaml as text, as the Worker reads it", () => {
 
   it("parses to the four teams without a list of cards", () => {
     expect(teamsFromText(text).map((t) => t.mark)).toEqual(["AR", "TO", "SU", "BE"]);
+  });
+
+  it("loops Araştırma back one time fewer than each depth's passes in config/research.yaml", () => {
+    const close = teamsFromText(text)
+      .find((t) => t.key === "arastirma")
+      ?.steps.find((s) => s.id === "close");
+    const { depths } = readResearchConfig();
+    expect(close?.loop?.limit).toEqual({
+      light: depths.light.passes - 1,
+      standard: depths.standard.passes - 1,
+      deep: depths.deep.passes - 1,
+    });
   });
 
   it("still refuses a wrong edge", () => {
