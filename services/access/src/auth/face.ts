@@ -198,11 +198,16 @@ const mapFacts: Scrub = (body, h) => {
   };
 };
 
-/** A team's jobs: no link to a report of ours. */
+/**
+ * A team's jobs: no link to a report of ours. Contract list 7, line 8: a job whose subject is a record of ours (a page
+ * we fetched, a note we typed) keeps its line, without the subject. It goes first, so clean() never drops the job.
+ */
 const jobs: Scrub = (body, h) => {
-  const out = clean(body, h) as Obj;
-  const list = Array.isArray(out.jobs) ? out.jobs : [];
-  return { ...out, jobs: list.map((j) => (isObj(j) ? { ...j, result: null } : j)) };
+  const list = Array.isArray(body.jobs) ? body.jobs : [];
+  const bare = list.map((j) => (isObj(j) && isHidden(j.subject, h) ? { ...j, subject: null } : j));
+  const out = clean({ ...body, jobs: bare }, h) as Obj;
+  const kept = Array.isArray(out.jobs) ? out.jobs : [];
+  return { ...out, jobs: kept.map((j) => (isObj(j) ? { ...j, result: null } : j)) };
 };
 
 /** The package: its money is null already (moneyOf); our paper and our lifts are ours. */

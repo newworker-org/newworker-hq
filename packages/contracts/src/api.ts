@@ -1064,6 +1064,8 @@ export const jobWhy = z.object({
   since: moment,
   until: moment.nullable(),
 });
+/** Contract list 7, line 7: what a step's count counts: pages, facts or files. */
+export const STEP_COUNT_UNITS = ["sayfa", "bilgi", "dosya"] as const;
 export const jobStep = z.object({
   id,
   parent_id: id.nullable(),
@@ -1074,8 +1076,19 @@ export const jobStep = z.object({
   stop_reason: z.enum(TASK_STOP_REASONS).nullable(),
   started_at: moment,
   ended_at: moment.nullable(),
-  /** Its last log line: what it did last and when (run_step). Null before its first. */
-  last: z.object({ verb: z.string(), at: moment }).nullable(),
+  /**
+   * Its last log line: what it did last and when (run_step). Null before its first. Contract list 7, line 7, optional:
+   * `count` and `unit` say how much the step did, only when its log holds a count (today the facts it wrote, unit
+   * `bilgi`); absent otherwise, never guessed.
+   */
+  last: z
+    .object({
+      verb: z.string(),
+      at: moment,
+      count: count.optional(),
+      unit: z.enum(STEP_COUNT_UNITS).optional(),
+    })
+    .nullable(),
   cost_usd: money,
 });
 export const jobNoteView = z.object({
@@ -1101,13 +1114,29 @@ export const jobAt = z.object({
 export const jobResult = z.object({ kind: z.enum(JOB_RESULT_KINDS), id });
 /**
  * 0042 (C6). Where an upload job's drop stands, from its counts (one keyed read): its files, how many are at rest,
- * how many wait for a person, how many had a problem (refused, failed, unreadable).
+ * how many wait for a person, how many had a problem (refused, failed, unreadable). Contract list 7, line 6: the facts
+ * written from its files that are live (`facts:live`) and that wait in Bekleyen (`facts:proposed`); optional, so a
+ * screen's older samples still read. The server always sends them.
  */
 export const jobUpload = z.object({
   files: count,
   at_rest: count,
   needs_you: count,
   problems: count,
+  facts_added: count.optional(),
+  facts_waiting: count.optional(),
+});
+/**
+ * Contract list 7, line 8. What a job is about: `company` a research round's company (the Brain's legal name, else its
+ * name), `meeting` or `file` the title of the record its first task names, `drop` a drop (`files` its file count).
+ */
+export const JOB_SUBJECT_KINDS = ["company", "meeting", "file", "drop"] as const;
+export const jobSubject = z.object({
+  kind: z.enum(JOB_SUBJECT_KINDS),
+  /** The record's id for `meeting` and `file`; null for the rest. */
+  id: id.nullable(),
+  name: z.string().nullable(),
+  files: count.nullable(),
 });
 export const jobView = z.object({
   id,
@@ -1135,6 +1164,8 @@ export const jobView = z.object({
   result: jobResult.nullable().optional(),
   /** 0042 (C6), optional: only on an upload job, where its drop stands. */
   upload: jobUpload.optional(),
+  /** Contract list 7, line 8, optional: what the job is about; null when its first task's input names nothing. */
+  subject: jobSubject.nullable().optional(),
 });
 export const jobReply = z.object({ job: jobView });
 /** GET /api/jobs: a job without its steps and notes. */
