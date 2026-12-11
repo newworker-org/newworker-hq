@@ -3,16 +3,19 @@
 
 import type { BrainCard } from "@hq/contracts";
 import { isClosedLife } from "@hq/contracts";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useParams } from "@tanstack/react-router";
 import { type DragEvent, useEffect, useRef, useState } from "react";
-import { brainQuery, brainsQuery, useAsked, useBrainMap } from "../api/queries.js";
+import { brainQuery, brainsQuery, roundsQuery, useAsked, useBrainMap } from "../api/queries.js";
 import { AskBar } from "../frame/AskBar.js";
 import { frameKind } from "../frame/kind.js";
 import { useView } from "../frame/View.js";
 import { BrainMapView } from "../map/BrainMapView.js";
 import type { MapView } from "../map/types.js";
+import { useLiveRound } from "../research/live/useLiveRound.js";
+import { notEnded } from "../research/Rounds.js";
 import { BrainResearch } from "../research/StartWindow.js";
+import { useJobs } from "../shell/jobs.js";
 import { useVerb } from "../shell/keyboard.js";
 import { useWait } from "../shell/wait.js";
 import { button, H1, middle, Page, useTitle } from "../ui/bits.js";
@@ -79,6 +82,23 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   useVerb("add", () => setPanel(true), canAdd);
   // Only a company Brain is researched, and only in Biz.
   const canResearch = canAdd && brain.kind === "company" && view === "our";
+  // The newest open round, from the list BrainResearch keeps asked (the same query): while it runs, the Map shows it.
+  const rounds = useQuery({ ...roundsQuery(brain.slug), enabled: canResearch }).data?.rounds;
+  // A round waiting for a person (its cap, a gate) has not ended: the Map keeps showing it, standing still.
+  const openRound = canResearch ? (rounds?.find(notEnded)?.task_id ?? null) : null;
+  const polled = useLiveRound(brain.slug, openRound);
+  // Why it stands still comes from its job: a step a cap stopped waits for a person (every role reads the jobs).
+  const job = useJobs()?.find((j) => j.id === openRound);
+  const halt =
+    job?.state === "person"
+      ? job.wait?.reason === "cap"
+        ? ("cap" as const)
+        : ("person" as const)
+      : null;
+  // A round waiting for a person on a card (not its cap) offers Cevapla: that card, opened in Bugün.
+  const item = halt === "person" ? job?.wait?.item_id : null;
+  const answer = item ? `/brains/${brain.slug}/today?is=${item}` : null;
+  const live = { ...polled, halt, answer };
 
   // New bilgi has landed: ask for the Map again, and let it answer once (no loop).
   const seen = useRef(upload.claims);
@@ -128,6 +148,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
             <BrainMapView
               map={map}
               view={view}
+              live={openRound ? live : undefined}
               end={
                 <>
                   {canResearch && <BrainResearch brain={brain} />}
