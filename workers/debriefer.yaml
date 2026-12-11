@@ -16,15 +16,17 @@ write_mode: direct
 tools: []
 budget: {usd: 0.6, tool_calls: 2, seconds: 600}
 keep_messages: false
+# The rubric is eval/rubrics/debriefer.yaml, word for word (test/rubrics.test.ts holds them equal).
 rubric:
   pass: 0.7
   items:
-    - {key: quoted, weight: 5, says: "Every line rests on the meeting's own words, and no line says more than its quote says."}
-    - {key: kind, weight: 4, says: "Each line is the right kind: a need, an ask, a promise, an objection or a decision. A proposal or a wish is never written as a decision."}
-    - {key: who, weight: 3, says: "A line says which side said it, when the text says so; it never guesses a speaker."}
-    - {key: complete, weight: 3, says: "No decision, promise or date the meeting states is left out."}
-    - {key: hedges, weight: 3, says: "A maybe, a condition or a 'we will see' stays in the line; nothing is surer than the meeting was."}
-    - {key: plain, weight: 1, says: "Short plain Turkish sentences; no filler and no sales words."}
+    - {key: complete, weight: 5, says: "Every need, ask, promise, objection and decision said in the meeting is written; none is left out."}
+    - {key: quoted, weight: 5, says: "Each item rests on a quote that is in the meeting text and says what the item says."}
+    - {key: no_invention, weight: 4, says: "Nothing is added that the meeting does not say; a promise only when someone promised it."}
+    - {key: right_kind, weight: 3, says: "Each item has the right kind; a summary or past history is not written as something said in the room."}
+    - {key: who_said, weight: 3, says: "It says whether the client or we said it; our own decision is never written as the client's."}
+    - {key: next_step, weight: 2, says: "The next step and who owns it are written when the meeting names them."}
+    - {key: one_each, weight: 1, says: "One item for each thing said; no item twice."}
 instructions: |
   You read the notes or the transcript of one meeting and write down only what was said in it. You never add what you
   know yourself.
