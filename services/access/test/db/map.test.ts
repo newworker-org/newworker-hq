@@ -91,7 +91,7 @@ describe("GET /api/brains/:slug/map", () => {
     ]);
   });
 
-  it("counts live claims per thing, leaves merged things out, ties one row per pair", async () => {
+  it("counts live claims per thing, a merged thing's on the thing it went into, ties one row per pair", async () => {
     const brain = await made("prospect");
     const other = await made();
     const a = await thing(brain.id, "Örnek Proje", "P");
@@ -127,7 +127,7 @@ describe("GET /api/brains/:slug/map", () => {
       name: "Örnek Proje",
       section_code: "P",
       kind: "other",
-      claims: 3, // two facts and a -> b
+      claims: 5, // two facts and a -> b, and gone's fact and gone -> b (T8-5: gone went into a)
     });
     expect(byId[b]?.claims).toBe(2); // one fact and b -> a
     expect(byId[c]?.claims).toBe(2); // c -> b and c -> c
@@ -137,9 +137,10 @@ describe("GET /api/brains/:slug/map", () => {
     const tie = (p: string, q: string, n: number) =>
       p < q ? { a: p, b: q, n } : { a: q, b: p, n };
     const key = (t: { a: string; b: string }) => `${t.a} ${t.b}`;
-    const want = [tie(a, b, 2), tie(b, c, 1)].sort((p, q) => (key(p) < key(q) ? -1 : 1));
+    // gone -> b is drawn as a -> b (T8-5).
+    const want = [tie(a, b, 3), tie(b, c, 1)].sort((p, q) => (key(p) < key(q) ? -1 : 1));
     expect(map.ties).toEqual(want);
-    expect(map.total.ties).toBe(3);
+    expect(map.total.ties).toBe(4);
 
     const sections = await asOwner<{ code: string }>(
       "select code from section where brain_kind = 'company' order by pos",
@@ -327,5 +328,106 @@ describe("GET /api/brains/:slug/map: only subgroups get a ball (page 8 part 3, T
     expect(map.things.map((t) => t.id)).toEqual([c]);
     expect(map.sections.find((x) => x.code === "B")?.rest).toEqual({ things: 1, claims: 0 });
     expect(none).not.toBe(c);
+  });
+});
+
+describe("GET /api/brains/:slug/map: a merge moves facts and links onto the kept ball, Geri al moves them back (T8-5)", () => {
+  it("rolls up through a chain of merges, and an undo puts each fact back on its own thing", async () => {
+    const brain = await made();
+    const keep = await thing(brain.id, "Örnek İşçi", "B");
+    const mid = await thing(brain.id, "ÖRNEK IŞÇI", "B");
+    const last = await thing(brain.id, "Örnek-İşçi", "B");
+    const other = await thing(brain.id, "Örnek Ortak", "B");
+    await claim(brain.id, { about: keep });
+    await claim(brain.id, { about: mid });
+    await claim(brain.id, { about: last });
+    await claim(brain.id, { about: last, to: other });
+    await claim(brain.id, { about: other, to: mid });
+    await claim(brain.id, { about: mid, to: keep }); // a link inside the merged group: no line
+    const person =
+      (await asOwner<{ id: string }>("select id::text from person where email = $1", [email]))[0]
+        ?.id ?? "";
+    const pair = async (a: string, b: string) =>
+      (
+        await asOwner<{ id: string }>(
+          `insert into thing_match (brain_id, a_id, b_id, basis, state, decided_by, decided_at)
+           values ($1, $2, $3, 'suggested', 'merged', $4, now()) returning id::text`,
+          [brain.id, a, b, person],
+          true,
+        )
+      )[0]?.id ?? "";
+    // last went into mid, mid into keep: a chain.
+    await asOwner("update thing set merged_into = $2 where id = $1", [last, mid], true);
+    const m2 = await pair(mid, last);
+    await asOwner("update thing set merged_into = $2 where id = $1", [mid, keep], true);
+    const m1 = await pair(keep, mid);
+
+    const read = async () => mapReply.parse((await h.call(`/api/brains/${brain.slug}/map`)).json);
+    const merged = await read();
+    const by = Object.fromEntries(merged.things.map((t) => [t.id, t.claims]));
+    expect(Object.keys(by).sort()).toEqual([keep, other].sort());
+    // keep: its fact, mid's fact and mid -> keep, last's fact and last -> other. other: other -> mid.
+    expect(by[keep]).toBe(5);
+    expect(by[other]).toBe(1);
+    const t = keep < other ? { a: keep, b: other } : { a: other, b: keep };
+    expect(merged.ties).toEqual([{ ...t, n: 2 }]);
+
+    // "Geri al" on the first merge (data/match.ts undoMerge): mid and last come back as one ball.
+    expect(await h.data.undoMerge(brain.id, m1, person)).toBe(true);
+    const half = await read();
+    const byHalf = Object.fromEntries(half.things.map((x) => [x.id, x.claims]));
+    expect(byHalf).toEqual({ [keep]: 1, [mid]: 4, [other]: 1 });
+    // And on the second: every thing on its own again, as before the merges.
+    expect(await h.data.undoMerge(brain.id, m2, person)).toBe(true);
+    const back = await read();
+    expect(Object.fromEntries(back.things.map((x) => [x.id, x.claims]))).toEqual({
+      [keep]: 1,
+      [mid]: 2,
+      [last]: 2,
+      [other]: 1,
+    });
+  });
+
+  it("a thing under the line becomes a ball once a merge brings it signs, and Geri al sends it back to the rest", async () => {
+    const lined = harness(devSettings(email), { things: { subgroupAt: () => 3 } });
+    try {
+      const brain = await made();
+      const keep = await thing(brain.id, "Örnek Ambar", "B");
+      const gone = await thing(brain.id, "ÖRNEK AMBAR", "B");
+      await claim(brain.id, { about: keep });
+      await claim(brain.id, { about: gone });
+      await claim(brain.id, { about: gone, to: keep }); // one sign, counted once although both ends are in the group
+      const read = async () =>
+        mapReply.parse((await lined.call(`/api/brains/${brain.slug}/map`)).json);
+      // Apart: keep has 2 signs (its fact, the link to it), gone has 2 (its fact, its link). Both under 3.
+      const apart = await read();
+      expect(apart.things).toEqual([]);
+      expect(apart.sections.find((x) => x.code === "B")?.rest).toEqual({ things: 2, claims: 3 });
+
+      const person =
+        (await asOwner<{ id: string }>("select id::text from person where email = $1", [email]))[0]
+          ?.id ?? "";
+      await asOwner("update thing set merged_into = $2 where id = $1", [gone, keep], true);
+      const m =
+        (
+          await asOwner<{ id: string }>(
+            `insert into thing_match (brain_id, a_id, b_id, basis, state, decided_by, decided_at)
+           values ($1, $2, $3, 'suggested', 'merged', $4, now()) returning id::text`,
+            [brain.id, keep, gone, person],
+            true,
+          )
+        )[0]?.id ?? "";
+      // Together: 3 signs on keep (two facts and the link), so it is a ball and the rest is empty.
+      const together = await read();
+      expect(together.things.map((t) => [t.id, t.claims])).toEqual([[keep, 3]]);
+      expect(together.sections.find((x) => x.code === "B")?.rest).toEqual({ things: 0, claims: 0 });
+
+      expect(await lined.data.undoMerge(brain.id, m, person)).toBe(true);
+      const back = await read();
+      expect(back.things).toEqual([]);
+      expect(back.sections.find((x) => x.code === "B")?.rest).toEqual({ things: 2, claims: 3 });
+    } finally {
+      await lined.end();
+    }
   });
 });
