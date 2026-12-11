@@ -38,6 +38,7 @@ export function DecideForm({
   draftKey,
   question,
   cap,
+  mayRaise = false,
 }: {
   kind: QueueItemKind;
   /** A waiting fact: kind approve with a claim and no change set. */
@@ -57,6 +58,8 @@ export function DecideForm({
   question?: { choices: { key: string; label: string }[]; pick: string };
   /** A spend item (A1.1): whether a new cap lifts it, and how many steps wait on it; and its dollars (list 7, line 5). */
   cap?: CapLine;
+  /** A spend item: whether this person may raise the cap (only a role that sees money). Else only "İşi bitir". */
+  mayRaise?: boolean;
 }) {
   // A question with no choices to show takes no decision here (the service would refuse one without a choice).
   if (kind === "question")
@@ -65,7 +68,8 @@ export function DecideForm({
     ) : (
       <Refused message={message} />
     );
-  if (kind === "spend") return <CapRow cap={cap} busy={busy} message={message} onSend={onSend} />;
+  if (kind === "spend")
+    return <CapRow cap={cap} busy={busy} message={message} onSend={onSend} mayRaise={mayRaise} />;
   return (
     <FixedForm
       kind={kind}
@@ -144,8 +148,17 @@ export const capOf = (typed: string): number | null => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 
-/** A cap stopped the work: raise it (with the new number, when steps wait on it), or end the work. */
-function CapRow({ cap, busy, message, onSend }: SendProps & { cap?: CapLine }) {
+/**
+ * A cap stopped the work: raise it (with the new number, when steps wait on it), or end the work. Only a role that
+ * sees money may raise a cap; the others can only end the work.
+ */
+function CapRow({
+  cap,
+  busy,
+  message,
+  onSend,
+  mayRaise,
+}: SendProps & { cap?: CapLine; mayRaise: boolean }) {
   const money = capDollars(cap);
   const needsNumber = cap?.raisable === true && cap.waiting > 0;
   const [asking, setAsking] = useState(false);
@@ -167,13 +180,15 @@ function CapRow({ cap, busy, message, onSend }: SendProps & { cap?: CapLine }) {
         </p>
       )}
       <fieldset aria-label="Karar" className="flex min-w-0 flex-wrap gap-2">
-        <Button
-          size="S"
-          label="Sınırı yükselt"
-          pressed={asking}
-          loading={busy}
-          onPress={() => (needsNumber ? setAsking((a) => !a) : raise())}
-        />
+        {mayRaise && (
+          <Button
+            size="S"
+            label="Sınırı yükselt"
+            pressed={asking}
+            loading={busy}
+            onPress={() => (needsNumber ? setAsking((a) => !a) : raise())}
+          />
+        )}
         <Button size="S" label="İşi bitir" loading={busy} onPress={() => setEnding(true)} />
       </fieldset>
       <Dialog
@@ -188,7 +203,7 @@ function CapRow({ cap, busy, message, onSend }: SendProps & { cap?: CapLine }) {
           onSend({ decision: "dismiss" }, "dismiss", "İşi bitir");
         }}
       />
-      {asking && (
+      {asking && mayRaise && (
         <div className="grid grid-cols-[1fr_auto] items-end gap-2">
           <Field
             label="Yeni sınır ($)"

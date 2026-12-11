@@ -143,7 +143,7 @@ export const say = {
   fold: "Sola al",
   questions: (q: number) => `${n(q)} soru`,
   cap: (cap: string) => `en çok ${cap} $`,
-  room: (room: string) => `bu ay kalan ${room} $`,
+  room: (room: string) => `HQ'da bu ay kalan ${room} $`,
   planBrain: "Beyin",
   planBrainLine: "şirketin adıyla açılır",
   planCard: "Kart",

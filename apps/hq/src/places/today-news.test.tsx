@@ -132,7 +132,7 @@ describe("Bugün, contract list 7", () => {
     const { calls, user } = open("/today", replies());
     const list = await screen.findByRole("list", { name: "Önerilen" });
     const round = within(list).getByText("Araştırma turu (standart)").closest("li") as HTMLElement;
-    expect(within(round).getByText("en fazla 12 $")).toBeTruthy();
+    expect(within(round).getByText("en çok 12 $")).toBeTruthy();
     expect(within(round).getByText("7 açık soru")).toBeTruthy();
     const reread = within(list).getByText("14 dosyayı yeniden oku").closest("li") as HTMLElement;
     expect(within(reread).getByText("yaklaşık 0,90 $")).toBeTruthy();
@@ -210,6 +210,9 @@ describe("Bugün, contract list 7", () => {
     await new Promise((done) => setTimeout(done, 200));
     expect(document.querySelector("[data-today-spend]")).toBeNull();
     expect(document.querySelector("[data-cap-dollars]")).toBeNull();
+    // A role that may not see money may not raise a cap either: it can only end the work.
+    expect(await screen.findByRole("button", { name: "İşi bitir" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sınırı yükselt" })).toBeNull();
     expect(screen.queryByRole("list", { name: "Önerilen" })).toBeNull();
     expect(document.body.textContent).not.toMatch(/\d \$/);
     // Neither money read is asked for a role it does not serve.
@@ -234,9 +237,9 @@ describe("Bugün, contract list 7", () => {
 });
 
 describe("the words of list 7", () => {
-  it("cost: 'en fazla' for a cap, 'yaklaşık' for a guess, nothing when unknown", () => {
+  it("cost: 'en çok' for a cap, 'yaklaşık' for a guess, nothing when unknown", () => {
     const base = suggestions.lines[0] as (typeof suggestions.lines)[number];
-    expect(costLine(base)).toBe("en fazla 12 $");
+    expect(costLine(base)).toBe("en çok 12 $");
     expect(costLine({ ...base, cost_usd: 0.9, cost_kind: "about" })).toBe("yaklaşık 0,90 $");
     expect(costLine({ ...base, cost_usd: null, cost_kind: null })).toBeNull();
   });

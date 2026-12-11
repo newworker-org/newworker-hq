@@ -109,10 +109,10 @@ export function SinceYesterday() {
   );
 }
 
-/** The cost as the read gives it: "en fazla 12 $" for a cap, "yaklaşık 0,90 $" for a guess; nothing when unknown. */
+/** The cost as the read gives it: "en çok 12 $" for a cap (the start window's word), "yaklaşık 0,90 $" for a guess; nothing when unknown. */
 export function costLine(line: SuggestionLine): string | null {
   if (line.cost_usd === null || line.cost_kind === null) return null;
-  return `${line.cost_kind === "at_most" ? "en fazla" : "yaklaşık"} ${dollars(line.cost_usd)}`;
+  return `${line.cost_kind === "at_most" ? "en çok" : "yaklaşık"} ${dollars(line.cost_usd)}`;
 }
 
 /** The line under the title: what the suggestion rests on. */
