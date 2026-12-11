@@ -11,6 +11,7 @@ The tables are in `db/migrations/`. Those files are the contract. This page says
 | Passage | `passage` | The exact span of a record that a claim rests on |
 | Thing | `thing` | Something claims are about: an organisation, a role, a project, a system |
 | Listed thing | `thing` with `listed_from` | A row read by code from a company's public list (an office, a branch, a project). Its source is the list's web page; it has no fact and no quote, and it is counted apart from checked facts. People are never listed (migration 0050) |
+| Source, origin | `record` with `address`, `same_text_as` | A web page read from the web is one source per address: `address` is its compared form (`search/address.ts`), one record per address in a Brain, set once. One text under two addresses (one press release on two news sites) is one origin: the later page's `same_text_as` names the first page, set once by the Sorter, which compares the two pages' passages. A fact on a page of the same origin never confirms one on the other (`change_kind` is not `confirms`) (migration 0054) |
 | Claim, a dot | `claim` | One statement with a kind, an origin, a grade, a level, and the period it was true |
 | Line | `claim` with kind `relation` | "A funds B". A line is a claim, so it has a source and can be opened |
 | Tie | `claim_tie` | How claims act on each other: closes, scores right, scores wrong, clashes, rests on |
@@ -287,7 +288,7 @@ Screen limits (not contract): at most 8 groups per Brain, most bilgi first, the 
 | `risky_area` | Riskli alan | the Sorter, on a fact | it is in the area of money and rules, or of people |
 | `low_confidence` | Düşük güven | the Sorter, on a fact | the Checker or the Reader was not sure |
 | `updated` | Güncellenen | the Sorter, on a fact | it replaces an older fact |
-| `confirms` | Doğrulayan | the Sorter, on a fact | it says what a live fact already says |
+| `confirms` | Doğrulayan | the Sorter, on a fact | it says what a live fact already says, and the two pages are not one origin (0054: a page and the page whose text it repeats never confirm each other) |
 | `closes_gap` | Kapanan boşluk | the Sorter, on a fact | it answers a hole or a `gap` fact |
 | `new_thing` | Yeni şey | the Sorter, on a fact | it is about a thing the Brain did not have |
 | `new_fact` | Yeni bilgi | the Sorter, on a fact | none of the above |

@@ -17,6 +17,7 @@ import { BAD_REPLY } from "./fail.js";
 import { levelFile } from "./file-level.js";
 import { askForText } from "./reply.js";
 import type { Handler, Tools } from "./run.js";
+import { oneOrigin } from "./same-text.js";
 import type { SorterConfig } from "./sorter-config.js";
 import {
   buildCalls,
@@ -185,6 +186,66 @@ async function keepJudged(
   });
 }
 
+/** What the Sorter knows of this page's origin while it runs (task R1.2): read once, kept across its pages. */
+export type OriginState = {
+  web: boolean;
+  root: string;
+  named: boolean;
+  /** Pages already compared by text, by id: one origin with this page or not. */
+  compared: Map<string, boolean>;
+};
+
+/**
+ * The records of older facts judged "the same" whose page is one origin with this record's page (task R1.2). One
+ * already kept (record.same_text_as) is read from the page; otherwise two web pages' passages are compared by code
+ * (same-text.ts) and, when `keep`, the first match is kept on this record, so later pages and later runs read it.
+ * Notes, files and pages already known need no read at all.
+ */
+export async function originsOf(
+  data: Pick<Data, "sorting">,
+  brainId: string,
+  recordId: string,
+  state: OriginState,
+  judged: Map<string, Judged[]>,
+  keep: boolean,
+): Promise<Set<string>> {
+  const olds = new Map<string, OlderFact>();
+  for (const list of judged.values()) {
+    for (const j of list) {
+      if (j.relation === "same" && j.old.recordId !== "" && j.old.recordId !== recordId) {
+        olds.set(j.old.recordId, j.old);
+      }
+    }
+  }
+  const same = new Set<string>();
+  const ask: OlderFact[] = [];
+  for (const o of olds.values()) {
+    if (o.recordRoot === state.root) same.add(o.recordId);
+    else if (state.web && o.recordWeb && !state.compared.has(o.recordId)) ask.push(o);
+  }
+  if (ask.length > 0) {
+    const passages = await data.sorting.passages(brainId, [
+      recordId,
+      ...ask.map((o) => o.recordId),
+    ]);
+    const mine = passages.get(recordId) ?? [];
+    for (const o of ask) {
+      const one = oneOrigin(mine, passages.get(o.recordId) ?? []);
+      state.compared.set(o.recordId, one);
+      // Kept once: the first page this one repeats, unless it has an origin already or another page names it.
+      if (one && keep && state.root === recordId && !state.named) {
+        if (await data.sorting.keepOrigin(brainId, recordId, o.recordRoot))
+          state.root = o.recordRoot;
+      }
+    }
+  }
+  for (const o of olds.values()) {
+    if (state.compared.get(o.recordId) === true || o.recordRoot === state.root)
+      same.add(o.recordId);
+  }
+  return same;
+}
+
 /** Calls in a row that could never pass, before the task ends failed (third review R2, finding 4). */
 export const NOT_JUDGED_IN_ROW = 3;
 
@@ -217,6 +278,7 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
     // request-shape bug of ours the provider refuses, every reply cut) stops the task at NOT_JUDGED_IN_ROW, as three
     // errors in a row did before task R2. A call that answered resets it.
     let notJudgedInRow = 0;
+    let origin: OriginState | undefined;
     for (;;) {
       const page = await data.sorting.read(brainId, {
         recordId,
@@ -288,8 +350,17 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
         }
         await keepJudged(tools, recordId, call, null, before);
       }
+      // Task R1.2: an older fact the model called "the same", on a page that repeats this page's text (one release
+      // under two addresses), is one origin: it never confirms this one.
+      origin ??= {
+        web: page.record?.origin.web ?? false,
+        root: page.record?.origin.root ?? recordId,
+        named: page.record?.origin.named ?? false,
+        compared: new Map(),
+      };
+      const sameOrigin = await originsOf(data, brainId, recordId, origin, judged, !task.dryRun);
       const decisions: Decision[] = page.facts.map((f) =>
-        decideFact(f, judged.get(f.id) ?? [], config, areas),
+        decideFact(f, judged.get(f.id) ?? [], config, areas, sameOrigin),
       );
 
       // Write: a dry run decides and writes nothing but its steps.

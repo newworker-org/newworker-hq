@@ -55,7 +55,10 @@ function fact(over: Partial<SortFact> = {}): SortFact {
 }
 
 function older(over: Partial<OlderFact> = {}): OlderFact {
+  const recordId = over.recordId ?? id();
   return {
+    recordWeb: false,
+    recordRoot: recordId,
     id: id(),
     aboutId: id(),
     thingName: "Örnek Yapı A.Ş.",
@@ -66,7 +69,7 @@ function older(over: Partial<OlderFact> = {}): OlderFact {
     trueTo: null,
     trust: "checked",
     state: "live",
-    recordId: id(),
+    recordId,
     title: "Örnek eski belge",
     date: "2026-01-02",
     ...over,

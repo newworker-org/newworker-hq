@@ -1008,6 +1008,51 @@ export function searchTests() {
         expect(await placeholders(brain)).toHaveLength(1);
       });
 
+      it("two saves of one address give one source: the page is keyed by its address, and a second key is refused (R1.2)", async () => {
+        const brain = await newBrain();
+        const taskId = await newTask("5", brain);
+        const s = searcherFor();
+        const first = await s.queueAddresses({
+          brainId: brain,
+          taskId,
+          addresses: ["https://Ornek-Kaynak.example.com/basin/bulten-1/"],
+        });
+        expect(first.queued).toHaveLength(1);
+        const again = await s.queueAddresses({
+          brainId: brain,
+          taskId,
+          addresses: ["https://ornek-kaynak.example.com/basin/bulten-1#ust"],
+        });
+        expect(again.queued).toEqual([]);
+        const rows = await owner<{ id: string; url: string; address: string }>(
+          "select id, url, address from record where brain_id = $1 and origin = 'crawl'",
+          [brain],
+        );
+        expect(rows).toEqual([
+          {
+            id: first.queued[0]?.recordId,
+            url: "https://ornek-kaynak.example.com/basin/bulten-1",
+            address: "https://ornek-kaynak.example.com/basin/bulten-1",
+          },
+        ]);
+        // Any writer meets the key: a second record of one address is refused by the database.
+        await expect(
+          owner(
+            `insert into record (brain_id, kind, origin, title, url, address, sensitivity)
+             values ($1, 'web', 'crawl', 'x', $2, $2, 1)`,
+            [brain, "https://ornek-kaynak.example.com/basin/bulten-1"],
+          ),
+        ).rejects.toMatchObject({ code: "23505" });
+        // Another Brain keeps its own source for the same address.
+        const other = await newBrain();
+        const theirs = await s.queueAddresses({
+          brainId: other,
+          taskId: await newTask("5", other),
+          addresses: ["https://ornek-kaynak.example.com/basin/bulten-1"],
+        });
+        expect(theirs.queued).toHaveLength(1);
+      });
+
       it("the seal: Brain A never skips for Brain B's records, and never sees its lookups", async () => {
         const a = await newBrain();
         const b = await newBrain();

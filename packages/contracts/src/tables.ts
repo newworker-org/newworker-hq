@@ -284,6 +284,11 @@ export const record = z.object({
   // them and a share link does not read them.
   removed_at: timestamp.nullable(),
   removed_by: uuid.nullable(),
+  // 0054. A web page read from the web is keyed by its address in compared form: one record per address in a Brain, set
+  // when written, never changed. same_text_as: the first page of this Brain whose text this page repeats (one origin), set
+  // once by code. The record service has no grant on either and a share link does not read them.
+  address: text.nullable(),
+  same_text_as: uuid.nullable(),
 });
 
 /** One span of personal data in a passage's `body`: the kind and the offsets (start included, end not). */
