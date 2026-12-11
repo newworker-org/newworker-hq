@@ -2543,6 +2543,62 @@ export function roundTests() {
 
     // ---------- the seal ----------
 
+    describe("looked, not there; blocked (R4.2)", () => {
+      /** A page the round queued, fetched or refused. */
+      async function placeOf(brain: string, host: string, state: string, meta: object) {
+        const r = await owner<{ id: string }>(
+          `insert into record (brain_id, kind, origin, title, url, state, sensitivity, meta)
+           values ($1, 'web', 'crawl', 'Örnek sayfa', $2, $3, 1, $4::jsonb) returning id::text`,
+          [brain, `https://www.${host}/a/b?c=1`, state, JSON.stringify(meta)],
+        );
+        return r[0]?.id ?? "";
+      }
+      const rowsOf = (brain: string) =>
+        owner<{ question: string; state: string; places: string[] }>(
+          "select question, state, places from looked where brain_id = $1 order by question",
+          [brain],
+        );
+
+      it("a question whose pages a portal refused is blocked; one read and not found is none; hosts only", async () => {
+        const { id: brain } = await newBrain();
+        const root = await newRound(brain);
+        const refused = await placeOf(brain, "portal.ornek.example.com", "failed", { http_status: 403 });
+        const robots = await placeOf(brain, "kayit.ornek.example.com", "skipped", { reason: "robots" });
+        const read = await placeOf(brain, "ornek-haber.example.com", "parsed", {});
+        const down = await placeOf(brain, "yavas.ornek.example.com", "failed", { reason: "timeout" });
+        expect(
+          await data.roundLooked(brain, root, [
+            { question: "I3", pages: [read, refused] },
+            { question: "B3", pages: [read, down] },
+            { question: "K1", pages: [robots] },
+            { question: "S2", pages: [] },
+          ]),
+        ).toBe(4);
+        const rows = await rowsOf(brain);
+        expect(rows.map((r) => [r.question, r.state])).toEqual([
+          ["B3", "none"],
+          ["I3", "blocked"],
+          ["K1", "blocked"],
+          ["S2", "none"],
+        ]);
+        expect(rows.find((r) => r.question === "I3")?.places.sort()).toEqual([
+          "ornek-haber.example.com",
+          "portal.ornek.example.com",
+        ]);
+        expect(rows.find((r) => r.question === "S2")?.places).toEqual([]);
+        // Written once a round: the same round again adds nothing.
+        expect(await data.roundLooked(brain, root, [{ question: "I3", pages: [] }])).toBe(0);
+      });
+
+      it("another Brain's round cannot be written into, and reads none of it", async () => {
+        const { id: brain } = await newBrain();
+        const { id: other } = await newBrain();
+        const root = await newRound(brain);
+        await expect(data.roundLooked(other, root, [{ question: "I3", pages: [] }])).rejects.toThrow();
+        expect(await rowsOf(other)).toEqual([]);
+      });
+    });
+
     describe("the seal", () => {
       it("a round in one Brain never reads another Brain's gaps, lookups, addresses or pages", async () => {
         const a = await newBrain();

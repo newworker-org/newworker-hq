@@ -261,6 +261,7 @@ export async function roundClosed(
         `select distinct c.question_code as code from claim c
            left join record r on r.brain_id = c.brain_id and r.id = c.record_id
           where c.brain_id = $1 and c.state = 'live' and c.question_code = any($2::text[]) and ${shownOk("c")}
+            and c.kind <> 'target'
             and (coalesce(c.true_from, r.doc_date) is null
                  or ($3::jsonb ->> c.question_code) is null
                  or coalesce(c.true_from, r.doc_date)
@@ -436,6 +437,48 @@ export async function roundCheck(
     waiting: r?.waiting ?? 0,
     costUsd: cost[0]?.usd ?? "0",
   };
+}
+
+/**
+ * R4.2 (0071): a page that refused us. A rule of the site (robots.txt) or an answer of "not allowed" (401, 403, 429,
+ * 451) is "engellendi", never "kamuya açık değil": the record service keeps the reason and the status in meta.
+ */
+export const BLOCKED_PAGE_SQL = `(r.state in ('failed', 'skipped')
+   and (r.meta ->> 'reason' = 'robots' or (r.meta ->> 'http_status') in ('401', '403', '429', '451')))`;
+
+/** The statement of roundLooked: $1 the Brain, $2 the round's root, $3 questions, $4 their page ids as JSON arrays. */
+export const ROUND_LOOKED_SQL = `insert into looked (brain_id, task_id, question, state, places)
+  select $1, $2, q.question,
+         case when bool_or(coalesce(${BLOCKED_PAGE_SQL}, false)) then 'blocked' else 'none' end,
+         coalesce((array_agg(distinct lower(substring(r.url from '^https?://(?:www[.])?([^/:?#]+)')))
+                    filter (where r.url is not null))[1:20], '{}')
+    from unnest($3::text[], $4::jsonb[]) as q(question, pages)
+    left join lateral jsonb_array_elements_text(q.pages) p(id) on true
+    left join record r on r.brain_id = $1 and r.id = p.id::uuid
+   group by q.question
+  on conflict (brain_id, task_id, question) do nothing
+  returning 1`;
+
+/**
+ * R4.2 (0071, list 3 line 8): the round's questions left without an answer, each with the pages read for it: "bakıldı,
+ * yok" with the hosts looked at, or "engellendi" when one of them refused us. Written once a round, at its end.
+ */
+export async function roundLooked(
+  tx: Tx,
+  brainId: string,
+  rootId: string,
+  open: { question: string; pages: string[] }[],
+): Promise<number> {
+  if (open.length === 0) return 0;
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query(ROUND_LOOKED_SQL, [
+      brainId,
+      rootId,
+      open.map((o) => o.question),
+      open.map((o) => JSON.stringify(o.pages)),
+    ]);
+    return rows.length;
+  });
 }
 
 /** The second reader's worker name (workers/checker.yaml). */

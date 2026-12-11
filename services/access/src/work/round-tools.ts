@@ -60,6 +60,8 @@ export type RoundTools = {
   /** The round's still queued tasks are stopped, with a reason. */
   stopQueued(why: string): Promise<number>;
   counts(recordIds: string[]): Promise<RoundCounts>;
+  /** R4.2: writes the round's open questions as looked (none) or blocked, each with the pages read for it. */
+  looked(open: { question: string; pages: string[] }[]): Promise<number>;
   /** R4.1: what the second reader did to the facts of these page records, and what the round's checks cost. */
   check(recordIds: string[]): Promise<RoundCheck>;
   /** The round's cap and what its tasks have spent or hold. */
@@ -146,6 +148,10 @@ export function roundTools(args: {
     async counts(recordIds) {
       await ready();
       return data.roundCounts(args.brainId(), taskId, recordIds);
+    },
+    async looked(open) {
+      await ready();
+      return data.roundLooked(args.brainId(), taskId, open);
     },
     async check(recordIds) {
       await ready();

@@ -683,6 +683,16 @@ export function researchPlan(
       const closed = lastPass
         ? await round.closed([...asked.values()], config.questionWindows)
         : new Set<string>();
+      // R4.2: every question left open is kept as "bakıldı, yok" or "engellendi", with the pages read for it.
+      const open = [...asked.values()].filter((q) => !closed.has(q.key));
+      if (open.length > 0) {
+        await round.looked(
+          open.map((q) => ({
+            question: q.kind === "hole" ? (q.code ?? q.key) : (q.claim_id ?? q.key),
+            pages: [...new Set(passes.flatMap((p) => p.reads[q.key] ?? []))],
+          })),
+        );
+      }
       return { handover: `Stopped: ${why}. Answered ${closed.size} of ${asked.size} questions.` };
     };
 

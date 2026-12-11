@@ -6,6 +6,7 @@
 // refusal is a step with its reason, so it can be counted. Source text goes into the request
 // inside one marked data block and is never an instruction.
 
+import { CLAIM_SCOPES, RULE_STATUSES, TIME_KINDS } from "@hq/contracts";
 import { z } from "zod";
 import type { AllowedType, PassageRow, WorkerClaim } from "../data/index.js";
 import { foldName } from "../data/reading.js";
@@ -133,7 +134,34 @@ const factItem = z.object({
   replaces_ref: z.unknown().optional(),
   // Task W4: the key of the research round's question this fact answers. Loose here, so a slip never loses the fact.
   answers: z.unknown().optional(),
+  // R4.2 (0071): whom it is about, a target told apart, a rule's state, a measure or an event. Loose: a word outside
+  // the list is "not said", and never loses the fact (carried).
+  scope: z.unknown().optional(),
+  target: z.unknown().optional(),
+  rule_status: z.unknown().optional(),
+  time_kind: z.unknown().optional(),
 });
+
+/** R4.2: a word of the list, or null ("not said"). */
+const oneOf = <T extends string>(list: readonly T[], value: unknown): T | null =>
+  typeof value === "string" && (list as readonly string[]).includes(value.trim())
+    ? (value.trim() as T)
+    : null;
+
+/** R4.2: what a fact carries, from the model's loose words: its kind (a target is its own), scope, rule state, time. */
+export function carried(fact: {
+  scope?: unknown;
+  target?: unknown;
+  rule_status?: unknown;
+  time_kind?: unknown;
+}): Pick<WorkerClaim, "kind" | "scope" | "ruleStatus" | "timeKind"> {
+  return {
+    kind: fact.target === true ? "target" : "fact",
+    scope: oneOf(CLAIM_SCOPES, fact.scope),
+    ruleStatus: oneOf(RULE_STATUSES, fact.rule_status),
+    timeKind: oneOf(TIME_KINDS, fact.time_kind),
+  };
+}
 const gapItem = z.object({ text: z.string(), section: z.string() });
 type Fact = z.infer<typeof factItem>;
 type Gap = z.infer<typeof gapItem>;
@@ -839,7 +867,7 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
       const answered =
         typeof fact.answers === "string" ? roundKeys.get(fact.answers.trim()) : undefined;
       claims.push({
-        kind: "fact",
+        ...carried(fact),
         ...(answered?.kind === "hole" && answered.code ? { questionCode: answered.code } : {}),
         ...(answered?.kind === "gap" && answered.claim_id ? { closesId: answered.claim_id } : {}),
         section: fact.section,
