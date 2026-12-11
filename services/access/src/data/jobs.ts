@@ -50,6 +50,11 @@ export type JobStepRow = {
   wait_note_at: string | null;
   /** A1.2: the step's newest log line that is not a wait note: when it last did something. */
   did_at: string | null;
+  /**
+   * Contract list 7, line 7: the facts the step wrote, the sum of its log lines' `claims` (run_step). The only count a
+   * log line holds today: no line keeps pages or files. 0 when it wrote none.
+   */
+  facts: number;
 };
 
 export type JobRow = {
@@ -70,7 +75,62 @@ export type JobRow = {
   result: { kind: "batch" | "report" | "output"; id: string } | null;
   /** 0042 (C6): only on an upload job, its drop's counts as tally_sum keeps them. */
   upload_counts: Record<string, number> | null;
+  /** Contract list 7, line 8: what the job is about, from the ids of its first task's input; null when none says. */
+  subject: JobSubject | null;
 };
+
+/**
+ * Contract list 7, line 8. What a job is about: a research round's company (the Brain's legal name, else its name), a
+ * meeting's or a file's title (the record its input names, read in the job's own Brain), a drop's file count.
+ */
+export type JobSubject = {
+  kind: "company" | "meeting" | "file" | "drop";
+  /** The record's id for a meeting or a file, so a customer's face can hide one of ours (auth/face.ts); else null. */
+  id: string | null;
+  name: string | null;
+  files: number | null;
+};
+
+/** Contract list 7, line 8. The subject of a job's first task, from its input's ids; reads only in its own Brain. */
+async function subjectOf(
+  tx: Tx,
+  root: {
+    brain_id: string | null;
+    kind: string;
+    brain_name: string | null;
+    legal_name: string | null;
+    record_id: string | null;
+  },
+  uploadCounts: Record<string, number> | null,
+): Promise<JobSubject | null> {
+  if (uploadCounts !== null) {
+    return { kind: "drop", id: null, name: null, files: uploadCounts["upload:sent"] ?? 0 };
+  }
+  if (root.brain_id === null) return null;
+  if (root.record_id !== null) {
+    const brainId = root.brain_id;
+    const recordId = root.record_id;
+    const rows = await inBrain(tx, brainId, () =>
+      tx.query<{ kind: string; title: string }>(
+        "select kind, title from record where brain_id = $1 and id = $2::uuid",
+        [brainId, recordId],
+      ),
+    );
+    const record = rows[0];
+    if (!record) return null;
+    return {
+      kind: record.kind === "meeting" ? "meeting" : "file",
+      id: recordId,
+      name: record.title,
+      files: null,
+    };
+  }
+  if (root.kind === "research") {
+    const name = root.legal_name ?? root.brain_name;
+    return name === null ? null : { kind: "company", id: null, name, files: null };
+  }
+  return null;
+}
 
 /** 0042 (C6). The worker and kind of a drop's job. */
 export const UPLOAD_WORKER = "upload";
@@ -117,7 +177,11 @@ export function uploadState(
   return "done";
 }
 
-/** 0042 (C6). The four numbers an upload job's tile shows. */
+/**
+ * 0042 (C6). The numbers an upload job's tile shows. Contract list 7, line 6: `facts_added` and `facts_waiting` are the
+ * drop's `facts:live` and `facts:proposed` (the facts written from its files that are live, and those that wait in
+ * Bekleyen), as GET batches/:id gives them in `counts`.
+ */
 export function uploadView(counts: Record<string, number>) {
   const files = counts["upload:sent"] ?? 0;
   const moving = NOT_AT_REST.reduce((n, key) => n + (counts[key] ?? 0), 0);
@@ -135,6 +199,8 @@ export function uploadView(counts: Record<string, number>) {
     at_rest: Math.max(files - moving, 0),
     needs_you: counts["file:needs_you"] ?? 0,
     problems,
+    facts_added: counts["facts:live"] ?? 0,
+    facts_waiting: counts["facts:proposed"] ?? 0,
   };
 }
 
@@ -172,8 +238,13 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
     started_at: string;
     result_kind: "batch" | "report" | "output" | null;
     result_id: string | null;
+    legal_name: string | null;
+    record_id: string | null;
   }>(
     `select t.id::text, t.brain_id::text, t.worker, t.kind, t.state, b.slug, b.name as brain_name,
+            b.legal_name,
+            case when t.input->>'record_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                 then t.input->>'record_id' end as record_id,
             t.asked_by::text, pa.name as asked_name, t.stop_reason, t.ended_by::text, pe.name as ended_name,
             to_json(t.created_at)#>>'{}' as started_at, t.result_kind, t.result_id::text
        from task t
@@ -195,13 +266,15 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
                  then to_json(coalesce(s.last_at, t.created_at))#>>'{}' end as ended_at,
             s.last_verb, to_json(s.last_at)#>>'{}' as last_at, coalesce(s.cost, 0)::text as cost_usd,
             case when t.state = 'queued' then to_json(t.wake_at)#>>'{}' end as wake_at,
-            s.wait_note, to_json(s.wait_note_at)#>>'{}' as wait_note_at, to_json(s.did_at)#>>'{}' as did_at
+            s.wait_note, to_json(s.wait_note_at)#>>'{}' as wait_note_at, to_json(s.did_at)#>>'{}' as did_at,
+            coalesce(s.facts, 0) as facts
        from task t
        left join lateral (
          select (array_agg(r.verb order by r.n desc))[1] as last_verb, max(r.at) as last_at, sum(r.cost_usd) as cost,
                 (array_agg(r.reason order by r.n desc) filter (where ${WAIT_NOTE}))[1] as wait_note,
                 max(r.at) filter (where ${WAIT_NOTE}) as wait_note_at,
-                max(r.at) filter (where not (${WAIT_NOTE})) as did_at
+                max(r.at) filter (where not (${WAIT_NOTE})) as did_at,
+                coalesce(sum(r.claims), 0)::int as facts
            from run_step r where r.task_id = t.id) s on true
       where t.root_id = $1
       order by t.created_at, t.id
@@ -249,6 +322,7 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
     result:
       root.result_kind && root.result_id ? { kind: root.result_kind, id: root.result_id } : null,
     upload_counts: uploadCounts,
+    subject: await subjectOf(tx, root, uploadCounts),
   };
 }
 
@@ -812,6 +886,41 @@ export async function teamJobsOfBrain(
   }
   // The cursor is the last row's moment as the database wrote it (microseconds kept) and its id, so a job made in
   // the same moment as the last one of a page is on the next page, never lost.
+  const last = roots.length > limit ? roots[limit - 1] : undefined;
+  return { jobs, next: last?.at ?? null, next_id: last?.id ?? null };
+}
+
+/**
+ * Contract list 7, line 9. One team's jobs in every Brain the team has (`brains`: `all`, the slugs, or `own` for our
+ * own Brain only, as teamOfBrain judges it), by the worker of their first task, finished ones too, newest first, paged
+ * as teamJobsOfBrain pages. `task` is not sealed; each job is read as readJob reads it, so its sealed parts (notes, the
+ * record of its subject, a drop's counts) are read in that job's own Brain.
+ */
+export async function teamJobsAll(
+  tx: Tx,
+  workers: string[],
+  brains: { all: true } | { own: true } | { slugs: string[] },
+  page: { before: string | null; beforeId: string | null; limit: number },
+): Promise<{ jobs: JobRow[]; next: string | null; next_id: string | null }> {
+  const limit = Math.min(Math.max(page.limit, 1), TEAM_JOBS_MAX);
+  const which = "all" in brains ? "all" : "own" in brains ? "own" : "slugs";
+  const slugs = "slugs" in brains ? brains.slugs : [];
+  const roots = await tx.query<{ id: string; at: string }>(
+    `select t.id::text, to_json(t.created_at)#>>'{}' as at
+       from task t join brain b on b.id = t.brain_id
+      where t.parent_id is null and t.worker = any($1::text[])
+        and ($2 = 'all' or ($2 = 'own' and b.kind = 'own') or ($2 = 'slugs' and b.slug = any($3::text[])))
+        and ($4::timestamptz is null or t.created_at < $4::timestamptz
+             or ($5::uuid is not null and t.created_at = $4::timestamptz and t.id < $5::uuid))
+      order by t.created_at desc, t.id desc
+      limit $6`,
+    [workers, which, slugs, page.before, page.beforeId, limit + 1],
+  );
+  const jobs: JobRow[] = [];
+  for (const r of roots.slice(0, limit)) {
+    const job = await readJob(tx, r.id);
+    if (job) jobs.push(job);
+  }
   const last = roots.length > limit ? roots[limit - 1] : undefined;
   return { jobs, next: last?.at ?? null, next_id: last?.id ?? null };
 }
