@@ -12,11 +12,10 @@ import { Lockup } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { Field } from "../ui/parts/Field.js";
 import { askCode, DoorError, invitation, type Place, signIn, signOut, where } from "./api.js";
-import { W } from "./words.js";
+import { fromTime, W } from "./words.js";
 
 const SAY: Record<string, string> = {
   wrong_code: W.wrong,
-  locked: W.locked,
   invitation_closed: W.invitationClosed,
   no_access: W.noAccess,
   not_signed_in: W.ended,
@@ -24,7 +23,18 @@ const SAY: Record<string, string> = {
   offline: W.offline,
   failed: W.failed,
 };
-const say = (err: unknown) => SAY[err instanceof DoorError ? err.refusal : "failed"] ?? W.failed;
+const LOCK_MINUTES = 15;
+const hhmm = (d: Date) =>
+  `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+/** The plain line for a refusal. A lock says when it opens, in the viewer's own clock. */
+function say(err: unknown): string {
+  if (err instanceof DoorError && err.refusal === "locked") {
+    const until = err.until ?? new Date(Date.now() + LOCK_MINUTES * 60_000);
+    return W.locked(fromTime(hhmm(until)));
+  }
+  return SAY[err instanceof DoorError ? err.refusal : "failed"] ?? W.failed;
+}
 
 /** One address, typed: something, one "@", something. The service checks it again. */
 const looksLikeEmail = (v: string) => /^[^@\s]+@[^@\s]+$/.test(v.trim());
@@ -87,8 +97,11 @@ function Invited({ token, go }: { token: string | null; go: (to: string) => void
   if (state.at === "closed")
     return (
       <Frame>
-        <h1 className="text-title font-medium">{W.title}</h1>
+        <h1 className="text-title font-medium">{W.invitationGone}</h1>
         <Line>{W.invitationClosed}</Line>
+        <div className="mt-8 flex gap-3">
+          <Button kind="quiet" label={W.signIn} onPress={() => go("/c/giris")} />
+        </div>
       </Frame>
     );
   if (state.at === "error")
@@ -120,7 +133,10 @@ export function SignIn({
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [again, setAgain] = useState(false);
   const [line, setLine] = useState<string | undefined>(first);
+  // A lock or a closed access ends the code step: no box and no "Giriş yap", only the line and another address.
+  const [stopped, setStopped] = useState(false);
 
   const send = async () => {
     if (busy) return;
@@ -140,6 +156,22 @@ export function SignIn({
     }
   };
 
+  // The code request again, for the same address: the same answer as the first (the database sends at most one a
+  // minute to an address).
+  const sendAgain = async () => {
+    if (again || sentTo === null) return;
+    setAgain(true);
+    setLine(undefined);
+    try {
+      await askCode(sentTo, token);
+      setCode("");
+    } catch (err) {
+      setLine(say(err));
+    } finally {
+      setAgain(false);
+    }
+  };
+
   const enter = async () => {
     if (busy || sentTo === null) return;
     const typed = code.replace(/\s/g, "");
@@ -154,14 +186,24 @@ export function SignIn({
       go("/c/bugun");
     } catch (err) {
       setLine(say(err));
+      setStopped(
+        err instanceof DoorError && (err.refusal === "locked" || err.refusal === "no_access"),
+      );
       setBusy(false);
     }
+  };
+
+  const otherAddress = () => {
+    setSentTo(null);
+    setCode("");
+    setLine(undefined);
+    setStopped(false);
   };
 
   return (
     <Frame>
       <h1 className="text-title font-medium">{title}</h1>
-      <Line>{sentTo === null ? help : W.codeSent}</Line>
+      <Line>{sentTo === null ? help : W.codeSent(sentTo)}</Line>
       {sentTo === null ? (
         <form
           className="mt-8 flex flex-col gap-3"
@@ -171,8 +213,14 @@ export function SignIn({
           }}
         >
           <Field label={W.email} value={email} onChange={setEmail} onSend={() => void send()} />
-          <Button kind="main" type="submit" label={W.sendCode} loading={busy} />
+          <div className="flex gap-3">
+            <Button kind="main" type="submit" label={W.sendCode} loading={busy} />
+          </div>
         </form>
+      ) : stopped ? (
+        <div className="mt-8 flex gap-3">
+          <Button kind="quiet" label={W.otherEmail} onPress={otherAddress} />
+        </div>
       ) : (
         <form
           className="mt-8 flex flex-col gap-3"
@@ -182,17 +230,15 @@ export function SignIn({
           }}
         >
           <Field label={W.code} value={code} onChange={setCode} onSend={() => void enter()} />
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <Button kind="main" type="submit" label={W.enter} loading={busy} />
             <Button
               kind="quiet"
-              label={W.otherEmail}
-              onPress={() => {
-                setSentTo(null);
-                setCode("");
-                setLine(undefined);
-              }}
+              label={W.newCode}
+              loading={again}
+              onPress={() => void sendAgain()}
             />
+            <Button kind="quiet" label={W.otherEmail} onPress={otherAddress} />
           </div>
         </form>
       )}

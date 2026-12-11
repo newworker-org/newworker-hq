@@ -126,7 +126,8 @@ export async function askCode(
 
 export type CodeTry =
   | { answer: "ok"; sessionId: string; brain: { slug: string; name: string }; role: MemberRole }
-  | { answer: "wrong" | "locked" | "invitation_closed" | "no_access" };
+  | { answer: "locked"; until: Date }
+  | { answer: "wrong" | "invitation_closed" | "no_access" };
 
 /**
  * One try of a code. On "ok": a person and a membership on the first use of an invitation, then a session; each with
@@ -148,13 +149,19 @@ export async function tryCode(
     answer: "ok" | "wrong" | "locked" | "closed";
     invitation_id: string | null;
     member_id: string | null;
-  }>("select answer, invitation_id::text, member_id::text from sign_in_code_try($1, $2)", [
-    input.email,
-    input.codeSha256,
-  ]);
+    locked_until: Date | null;
+  }>(
+    "select answer, invitation_id::text, member_id::text, locked_until from sign_in_code_try($1, $2)",
+    [input.email, input.codeSha256],
+  );
   const one = tried[0];
   if (!one || one.answer === "wrong") return { answer: "wrong" };
-  if (one.answer === "locked") return { answer: "locked" };
+  if (one.answer === "locked") {
+    return {
+      answer: "locked",
+      until: one.locked_until ?? new Date(input.now.getTime() + 15 * 60_000),
+    };
+  }
   if (one.answer === "closed") {
     return { answer: one.invitation_id !== null ? "invitation_closed" : "no_access" };
   }

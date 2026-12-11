@@ -24,9 +24,12 @@ export type Refusal =
 
 export class DoorError extends Error {
   readonly refusal: Refusal;
-  constructor(refusal: Refusal) {
+  /** With "locked": when the lock ends, as the service said it (the same for any address). */
+  readonly until: Date | null;
+  constructor(refusal: Refusal, until: Date | null = null) {
     super(refusal);
     this.refusal = refusal;
+    this.until = until;
   }
 }
 
@@ -60,8 +63,10 @@ async function ask(path: string, init: RequestInit = {}): Promise<unknown> {
     throw new DoorError("failed");
   }
   if (res.ok) return body;
-  const code = (body as { error?: unknown } | null)?.error;
-  throw new DoorError(KNOWN.includes(code as Refusal) ? (code as Refusal) : "failed");
+  const { error: code, until } = (body ?? {}) as { error?: unknown; until?: unknown };
+  const end =
+    typeof until === "string" && !Number.isNaN(Date.parse(until)) ? new Date(until) : null;
+  throw new DoorError(KNOWN.includes(code as Refusal) ? (code as Refusal) : "failed", end);
 }
 
 const post = (path: string, body: unknown) =>

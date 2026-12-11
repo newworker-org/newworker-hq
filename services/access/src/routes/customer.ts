@@ -135,7 +135,7 @@ export function customerRoutes(platform: Platform, data: Data) {
       case "wrong":
         return c.json({ error: "wrong_code" }, 403);
       case "locked":
-        return c.json({ error: "locked" }, 423);
+        return c.json({ error: "locked", until: tried.until.toISOString() }, 423);
       case "invitation_closed":
         return c.json({ error: "invitation_closed" }, 410);
       case "no_access":

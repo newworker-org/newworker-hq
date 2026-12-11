@@ -5,7 +5,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DoorPage } from "./DoorPage.js";
-import { W } from "./words.js";
+import { fromTime, W } from "./words.js";
 
 const TOKEN = "A".repeat(43);
 type Answer = { status: number; body: unknown };
@@ -48,7 +48,7 @@ describe("the invitation's link", () => {
     render(<DoorPage path={`/c/davet/${TOKEN}`} go={go} />);
     expect(await screen.findByRole("heading", { name: W.invited("Örnek Yapı") })).toBeTruthy();
     await typeAndSend(W.email, "ornek-ayse@ornek.example", W.sendCode);
-    expect(await screen.findByText(W.codeSent)).toBeTruthy();
+    expect(await screen.findByText(W.codeSent("ornek-ayse@ornek.example"))).toBeTruthy();
     expect(sent.find((s) => s.key === "POST /api/c/code")?.body).toEqual({
       email: "ornek-ayse@ornek.example",
       invitation: TOKEN,
@@ -63,9 +63,13 @@ describe("the invitation's link", () => {
     serve({
       [`GET /api/c/invitations/${TOKEN}`]: { status: 200, body: { state: "closed", brain: null } },
     });
-    render(<DoorPage path={`/c/davet/${TOKEN}`} go={vi.fn()} />);
-    expect(await screen.findByText(W.invitationClosed)).toBeTruthy();
+    const go = vi.fn();
+    render(<DoorPage path={`/c/davet/${TOKEN}`} go={go} />);
+    expect(await screen.findByRole("heading", { name: W.invitationGone })).toBeTruthy();
+    expect(screen.getByText(W.invitationClosed)).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: W.signIn }));
+    expect(go).toHaveBeenCalledWith("/c/giris");
   });
 
   it("a used invitation goes on to the sign-in", async () => {
@@ -86,27 +90,54 @@ describe("the code", () => {
     });
     render(<DoorPage path="/c/giris" go={vi.fn()} />);
     await typeAndSend(W.email, "ornek-ali@ornek.example", W.sendCode);
-    await screen.findByText(W.codeSent);
+    await screen.findByText(W.codeSent("ornek-ali@ornek.example"));
   };
 
-  it("a wrong code, five wrong codes, a removed person: each its own plain line", async () => {
+  it("a wrong code says so and keeps the box; the right code then goes in", async () => {
     await reach([
       { status: 403, body: { error: "wrong_code" } },
-      { status: 423, body: { error: "locked" } },
-      { status: 403, body: { error: "no_access" } },
       { status: 410, body: { error: "invitation_closed" } },
     ]);
     await typeAndSend(W.code, "111111", W.enter);
     expect(await screen.findByText(W.wrong)).toBeTruthy();
     await userEvent.clear(screen.getByLabelText(W.code));
     await typeAndSend(W.code, "111111", W.enter);
-    expect(await screen.findByText(W.locked)).toBeTruthy();
-    await userEvent.clear(screen.getByLabelText(W.code));
+    expect(await screen.findByText(W.invitationClosed)).toBeTruthy();
+  });
+
+  it("five wrong codes: says when the address opens, in the viewer's clock, and hides the box", async () => {
+    const until = new Date(Date.UTC(2026, 11, 11, 14, 5));
+    await reach([{ status: 423, body: { error: "locked", until: until.toISOString() } }]);
+    await typeAndSend(W.code, "111111", W.enter);
+    const hhmm = `${String(until.getHours()).padStart(2, "0")}:${String(until.getMinutes()).padStart(2, "0")}`;
+    expect(await screen.findByText(W.locked(fromTime(hhmm)))).toBeTruthy();
+    expect(screen.queryByLabelText(W.code)).toBeNull();
+    expect(screen.queryByRole("button", { name: W.enter })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: W.otherEmail }));
+    expect(screen.getByLabelText(W.email)).toBeTruthy();
+  });
+
+  it("a removed person: one plain line, no box", async () => {
+    await reach([{ status: 403, body: { error: "no_access" } }]);
     await typeAndSend(W.code, "111111", W.enter);
     expect(await screen.findByText(W.noAccess)).toBeTruthy();
-    await userEvent.clear(screen.getByLabelText(W.code));
-    await typeAndSend(W.code, "111111", W.enter);
-    expect(await screen.findByText(W.invitationClosed)).toBeTruthy();
+    expect(screen.queryByLabelText(W.code)).toBeNull();
+    expect(screen.getByRole("button", { name: W.otherEmail })).toBeTruthy();
+  });
+
+  it("a new code asks again for the same address", async () => {
+    const sent = serve({
+      "POST /api/c/code": { status: 200, body: { ok: true } },
+    });
+    render(<DoorPage path="/c/giris" go={vi.fn()} />);
+    await typeAndSend(W.email, "ornek-ali@ornek.example", W.sendCode);
+    await screen.findByText(W.codeSent("ornek-ali@ornek.example"));
+    await userEvent.click(screen.getByRole("button", { name: W.newCode }));
+    await waitFor(() => expect(sent.filter((x) => x.key === "POST /api/c/code")).toHaveLength(2));
+    expect(sent.map((x) => x.body)).toEqual([
+      { email: "ornek-ali@ornek.example" },
+      { email: "ornek-ali@ornek.example" },
+    ]);
   });
 
   it("is six digits: anything else sends nothing", async () => {
@@ -143,5 +174,20 @@ describe("their first screen", () => {
     render(<DoorPage path="/c/bugun" go={vi.fn()} />);
     expect(await screen.findByText(W.ended)).toBeTruthy();
     expect(screen.getByLabelText(W.email)).toBeTruthy();
+  });
+});
+
+describe("a clock time, as it is read", () => {
+  it("takes the ending of its last word", () => {
+    expect(fromTime("14:05")).toBe("14:05'ten");
+    expect(fromTime("09:30")).toBe("09:30'dan");
+    expect(fromTime("14:00")).toBe("14:00'ten");
+    expect(fromTime("12:40")).toBe("12:40'tan");
+    expect(fromTime("10:00")).toBe("10:00'dan");
+    expect(fromTime("08:21")).toBe("08:21'den");
+    expect(fromTime("08:26")).toBe("08:26'dan");
+    expect(fromTime("00:00")).toBe("00:00'dan");
+    expect(fromTime("20:00")).toBe("20:00'den");
+    expect(fromTime("18:09")).toBe("18:09'dan");
   });
 });

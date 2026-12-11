@@ -267,7 +267,7 @@ end $$;
 -- back to 0), 'closed' (it matches, but what it signs in to closed since), 'wrong' (counted), or 'locked' (the fifth wrong code in a row locks the address for 15 minutes; while
 -- locked even the right code is refused and nothing is counted). With 'ok' it names what the code signs in to.
 create function sign_in_code_try(p_email text, p_code_sha256 text)
-  returns table (answer text, invitation_id uuid, member_id uuid)
+  returns table (answer text, invitation_id uuid, member_id uuid, locked_until timestamptz)
   language plpgsql volatile security definer
   set search_path = pg_catalog, public, pg_temp as $$
 declare
@@ -281,7 +281,7 @@ begin
   insert into public.sign_in_lock as l (email) values (p_email) on conflict (email) do nothing;
   select l.* into held from public.sign_in_lock l where l.email = p_email for update;
   if held.locked_until > at then
-    return query select 'locked'::text, null::uuid, null::uuid;
+    return query select 'locked'::text, null::uuid, null::uuid, held.locked_until;
     return;
   end if;
   select c.* into code from public.sign_in_code c
@@ -303,10 +303,10 @@ begin
           select from public.member m join public.person p on p.id = m.person_id join public.brain b on b.id = m.brain_id
            where m.id = code.member_id and m.removed_at is null and p.role = 'customer' and p.disabled_at is null
              and b.life in ('active', 'paused'))) then
-      return query select 'closed'::text, code.invitation_id, code.member_id;
+      return query select 'closed'::text, code.invitation_id, code.member_id, null::timestamptz;
       return;
     end if;
-    return query select 'ok'::text, code.invitation_id, code.member_id;
+    return query select 'ok'::text, code.invitation_id, code.member_id, null::timestamptz;
     return;
   end if;
   if code.id is not null then
@@ -318,7 +318,8 @@ begin
          changed_at = at
    where l.email = p_email
    returning l.* into held;
-  return query select (case when held.locked_until > at then 'locked' else 'wrong' end)::text, null::uuid, null::uuid;
+  return query select (case when held.locked_until > at then 'locked' else 'wrong' end)::text, null::uuid, null::uuid,
+    (case when held.locked_until > at then held.locked_until end);
 end $$;
 revoke all on function sign_in_code_new(text, text, text), sign_in_code_try(text, text) from public;
 grant execute on function sign_in_code_new(text, text, text), sign_in_code_try(text, text) to hq_app;

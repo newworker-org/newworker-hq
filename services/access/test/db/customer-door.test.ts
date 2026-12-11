@@ -321,9 +321,21 @@ describe("a code", () => {
       expect([r.status, r.json]).toEqual([403, { error: "wrong_code" }]);
     }
     const fifth = await signIn(email, wrong);
-    expect([fifth.status, fifth.json]).toEqual([423, { error: "locked" }]);
+    expect(fifth.status).toBe(423);
+    const lockEnd = (fifth.json as { error: string; until: string }).until;
+    expect(fifth.json).toEqual({ error: "locked", until: lockEnd });
+    const minutes = (Date.parse(lockEnd) - Date.now()) / 60_000;
+    expect(minutes).toBeGreaterThan(14);
+    expect(minutes).toBeLessThanOrEqual(15);
+    // While locked, even the right code: the same answer, the same end.
     const right = await signIn(email, code);
-    expect([right.status, right.json]).toEqual([423, { error: "locked" }]);
+    expect([right.status, right.json]).toEqual([423, { error: "locked", until: lockEnd }]);
+    // An address nobody has locks the same way, with the same kind of answer.
+    const nobody = `${unique("ornek-yok")}@ornek.example`;
+    let last = await signIn(nobody, wrong);
+    for (let i = 0; i < 4; i++) last = await signIn(nobody, wrong);
+    expect(last.status).toBe(423);
+    expect(Object.keys(last.json as object).sort()).toEqual(["error", "until"]);
     const until = await asOwner<{ minutes: number }>(
       "select extract(epoch from locked_until - clock_timestamp()) / 60 as minutes from sign_in_lock where email = $1",
       [email],
