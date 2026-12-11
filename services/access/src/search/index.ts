@@ -421,9 +421,11 @@ export function createSearcher(deps: SearcherDeps) {
     /** The research round's root task: each fetcher task is queued under it and counts in its cap. */
     rootId?: string | null;
     addresses: string[];
+    /** Read into passages only: no Reader, no model money (the list reader's pages, task R1.1). */
+    passagesOnly?: boolean;
   }): Promise<QueueAnswer> {
     const skipped: QueueAnswer["skipped"] = [];
-    const fresh: { url: string }[] = [];
+    const fresh: { url: string; passagesOnly?: boolean }[] = [];
     const seen = new Set<string>();
     for (const raw of input.addresses) {
       const checked = checkAddress(raw, config.neverHosts);
@@ -436,7 +438,10 @@ export function createSearcher(deps: SearcherDeps) {
         continue;
       }
       seen.add(checked.url);
-      fresh.push({ url: checked.url });
+      fresh.push({
+        url: checked.url,
+        ...(input.passagesOnly === true ? { passagesOnly: true } : {}),
+      });
     }
     if (fresh.length === 0) return { queued: [], skipped, knownRecords: [] };
     const done = await data.queueFetches({

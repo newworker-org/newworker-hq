@@ -6,6 +6,7 @@ import type { Data } from "../data/index.js";
 import type {
   Candidate,
   KeptLookup,
+  ListedRow,
   PlannedQueries,
   RoundCounts,
   RoundQuestion,
@@ -33,7 +34,18 @@ export type RoundTools = {
    */
   questions(): Promise<(RoundQuestion & { text: string })[]>;
   /** Titles and states of records of this Brain by id: the queries run and the pages queued. */
-  records(ids: string[]): Promise<{ id: string; title: string; state: string; origin: string }[]>;
+  records(ids: string[]): Promise<
+    {
+      id: string;
+      title: string;
+      state: string;
+      origin: string;
+      url: string | null;
+      final_url: string | null;
+    }[]
+  >;
+  /** Task R1.1: writes a list page's rows as listed things (migration 0050); how many were new. */
+  keepListed(listRecordId: string, rows: ListedRow[]): Promise<number>;
   /** The text of each of these questions, as the Brain keeps it. */
   texts(questions: RoundQuestion[]): Promise<{ key: string; text: string }[]>;
   /** Tasks of the round, besides the root, that are queued, running or waiting. */
@@ -105,6 +117,10 @@ export function roundTools(args: {
     async records(ids) {
       await ready();
       return data.roundRecords(args.brainId(), ids);
+    },
+    async keepListed(listRecordId, rows) {
+      await ready();
+      return data.roundKeepListed(args.brainId(), listRecordId, rows);
     },
     async texts(questions) {
       await ready();
