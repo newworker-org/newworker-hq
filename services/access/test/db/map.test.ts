@@ -266,3 +266,66 @@ describe("GET /api/brains/:slug/card", () => {
     );
   });
 });
+
+describe("GET /api/brains/:slug/map: only subgroups get a ball (page 8 part 3, T8-4)", () => {
+  let lowered = "";
+  let g: ReturnType<typeof harness>;
+  beforeAll(async () => {
+    // config/things.yaml as shipped (two signs), and one Brain with its own line of one.
+    g = harness(devSettings(email), {
+      things: { subgroupAt: (slug) => (slug === lowered ? 1 : 2) },
+    });
+  });
+  afterAll(() => g.end());
+
+  async function keyed(brainId: string, about: string) {
+    await asOwner(
+      `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, state, key_kind, key_value)
+       values ($1, 'fact', $2, 'B', 'Örnek kısa', 'Örnek cümle.', 'hand', 'live', 'tax_no', '1234567890')`,
+      [brainId, about],
+      true,
+    );
+  }
+
+  it("two signs, or a hard key, make a ball; links to a candidate count in the rest; lines only between balls", async () => {
+    const brain = await made();
+    const s = await thing(brain.id, "Örnek Sistem", "B");
+    const c = await thing(brain.id, "Örnek Aday", "B");
+    const d = await thing(brain.id, "Örnek Depo", "B");
+    const e = await thing(brain.id, "Örnek Uç", "B");
+    const k = await thing(brain.id, "Örnek Vergi", "B");
+    await claim(brain.id, { about: s });
+    await claim(brain.id, { about: s }); // s: two facts
+    await claim(brain.id, { about: c }); // c: one fact, a candidate
+    await claim(brain.id, { about: d });
+    await claim(brain.id, { about: d, to: s }); // d: a fact and a link; s: a third sign
+    await claim(brain.id, { about: s, to: e }); // e: one link, a candidate
+    await claim(brain.id, { about: c, state: "superseded" }); // not live: no sign
+    await keyed(brain.id, k); // k: one fact with a tax number
+
+    const map = mapReply.parse((await g.call(`/api/brains/${brain.slug}/map`)).json);
+    expect(map.things.map((t) => t.id).sort()).toEqual([s, d, k].sort());
+    expect(map.ties).toEqual([d < s ? { a: d, b: s, n: 1 } : { a: s, b: d, n: 1 }]);
+    expect(map.rest_ties).toEqual([{ a: s, section_code: "B", n: 1 }]);
+    const b = map.sections.find((x) => x.code === "B");
+    expect(b?.things).toBe(5);
+    expect(b?.rest).toEqual({ things: 2, claims: 1 }); // c's fact; e has none of its own
+    expect(map.total.ties).toBe(2);
+
+    // The same Brain read without the file (a platform that gives none): every thing, as before T8-4.
+    const all = mapReply.parse((await h.call(`/api/brains/${brain.slug}/map`)).json);
+    expect(all.things.map((t) => t.id).sort()).toEqual([s, c, d, e, k].sort());
+  });
+
+  it("the line is a per-Brain setting: a Brain with its own line of one shows every thing with a sign", async () => {
+    const brain = await made();
+    lowered = brain.slug;
+    const c = await thing(brain.id, "Örnek Tek", "B");
+    const none = await thing(brain.id, "Örnek Boş", "B");
+    await claim(brain.id, { about: c });
+    const map = mapReply.parse((await g.call(`/api/brains/${brain.slug}/map`)).json);
+    expect(map.things.map((t) => t.id)).toEqual([c]);
+    expect(map.sections.find((x) => x.code === "B")?.rest).toEqual({ things: 1, claims: 0 });
+    expect(none).not.toBe(c);
+  });
+});

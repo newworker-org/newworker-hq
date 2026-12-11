@@ -11,6 +11,7 @@ import type { WebSearchConfig } from "../search/config-text.js";
 import type { Settings } from "../settings.js";
 import type { Team } from "../teams.js";
 import type { ResearchConfig } from "../work/research-config-text.js";
+import type { ThingsConfig } from "../work/things-config-text.js";
 import type { Wake } from "./wake.js";
 
 /** One connection taken from the pool. "pg" gives exactly this shape. */
@@ -221,6 +222,11 @@ export interface Platform {
    * from disk on Node; bundled into the Worker as text. Missing: the two rules calls answer 503 rules_not_loaded.
    */
   houseRules?: HouseRules;
+  /**
+   * config/things.yaml: the signs that make a thing a subgroup, per Brain (page 8 part 3, T8-4). Read from disk on
+   * Node; bundled into the Worker as text. Missing (a test that gives none): the Map shows every thing.
+   */
+  things?: ThingsConfig;
   /**
    * "Bu mu?" (task R3.1): config/identity.yaml, and the one search's engine when a serper key is set here
    * (config/web-search.yaml, HQ_SERPER_KEY). Missing: POST /api/identity answers 503 identity_down. With no key it reads

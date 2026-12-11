@@ -7,6 +7,9 @@
 //     a registry or contract number. A name alone is never a key.
 //   - Everything else is a suggestion for a person. A pair a person refused is never suggested.
 //   - A merge keeps each fact on its first thing (merged_into only), so undo is exact.
+//   - "Aynı mı?" only when at least one side is a subgroup, never between two candidates (page 8 part 3, T8-4).
+//   - Two companies whose names carry different legal forms (A.Ş. and Ltd.) never merge without a person,
+//     whatever key they share (page 8 part 3, T8-4).
 
 import { fold as foldCase, latin } from "./fold.js";
 
@@ -39,6 +42,10 @@ export type MatchThing = {
   mergedInto: string | null;
   /** Milliseconds. The older thing keeps its place when two merge. */
   createdMs: number;
+  /** Its live facts and live links (page 8 part 3). Left out: counted as enough to be a subgroup. */
+  signs?: number;
+  /** A hard key on a live fact about it, or made by a person: a subgroup whatever its signs. */
+  anchored?: boolean;
 };
 
 export type MatchKey = {
@@ -70,6 +77,8 @@ export type MatchInput = {
   existing: MatchExisting[];
   /** The part before the "@" of addresses that belong to a team, folded. */
   sharedLocalParts: ReadonlySet<string>;
+  /** The signs that make a thing a subgroup (config/things.yaml). 0 or left out: every thing is one. */
+  subgroupAt?: number;
 };
 
 export type MatchAction =
@@ -103,6 +112,28 @@ function isShared(address: string, list: ReadonlySet<string>): boolean {
   const part = at < 0 ? address : address.slice(0, at);
   const words = fold(part.replace(/\d+/g, " ")).split(" ").filter(Boolean);
   return list.has(words.join("")) || (words[0] !== undefined && list.has(words[0]));
+}
+
+/**
+ * The legal forms a folded name ends with, as one word each (A.Ş., Ltd. Şti., and a few foreign ones). A name with
+ * none says nothing: "Örnek Gıda" may be either firm.
+ */
+const LEGAL_FORMS: readonly (readonly [string, readonly string[]])[] = [
+  ["A.Ş.", ["a s", "as", "anonim sirketi", "anonim sirket"]],
+  ["Ltd.", ["ltd sti", "ltd s", "ltd", "limited sirketi", "limited sirket", "limited"]],
+  ["Inc.", ["inc"]],
+  ["LLC", ["llc"]],
+  ["GmbH", ["gmbh"]],
+  ["PLC", ["plc"]],
+];
+
+/** The legal form a name ends with, or null. */
+export function legalForm(name: string): string | null {
+  const n = ` ${fold(name)}`;
+  for (const [form, endings] of LEGAL_FORMS) {
+    if (endings.some((e) => n.endsWith(` ${e}`))) return form;
+  }
+  return null;
 }
 
 const kindOf = (id: string) => id.split("|")[1]?.split(":")[0] ?? "";
@@ -238,6 +269,30 @@ export function planMatches(input: MatchInput): MatchAction[] {
       (members.get(b) ?? []).some((n) => refused.has(pairKey(m, n))),
     );
 
+  // A subgroup (page 8 part 3): its own signs reach the line, or it is anchored (a hard key or made by a person). As the
+  // Map counts it (data/brains.ts): the thing itself, not the things merged into it. Line 0: every thing is one.
+  const line = input.subgroupAt ?? 0;
+  const isSubgroup = (r: string) => {
+    const t = thing.get(r);
+    return line === 0 || !!t?.anchored || (t?.signs ?? line) >= line;
+  };
+  /** The legal forms the names of a root's things carry (name and aliases). */
+  const formsOf = (r: string) =>
+    new Set(
+      (members.get(r) ?? []).flatMap((m) => {
+        const t = thing.get(m);
+        return t
+          ? [t.name, ...t.aliases].map(legalForm).filter((f): f is string => f !== null)
+          : [];
+      }),
+    );
+  /** Both sides name a legal form, and no form is on both. */
+  const formsDiffer = (a: string, b: string) => {
+    const fa = formsOf(a);
+    const fb = formsOf(b);
+    return fa.size > 0 && fb.size > 0 && ![...fa].some((f) => fb.has(f));
+  };
+
   // Candidate pairs: same key value, or near names. Sorted, so the answer does not depend on order.
   const candidates = new Map<string, { a: string; b: string }>();
   const add = (x: string, y: string) => {
@@ -310,7 +365,9 @@ export function planMatches(input: MatchInput): MatchAction[] {
       ? "a person refused a match between these two groups of things"
       : differ.length > 0
         ? "numbers of the same kind that differ"
-        : null;
+        : c === "company" && formsDiffer(a, b)
+          ? `the legal forms differ (${[...formsOf(a)].sort().join(", ")} and ${[...formsOf(b)].sort().join(", ")})`
+          : null;
     // Linked by names alone, and a person refused a pair between the two groups: they stay apart.
     // With a key in common it is new evidence, and a person is asked.
     if (!hard && shared.length === 0 && refusedBetween(a, b)) {
@@ -352,6 +409,8 @@ export function planMatches(input: MatchInput): MatchAction[] {
       continue;
     }
     if (before) continue; // a suggestion that already waits stays as it is
+    // "Aynı mı?" never between two candidates: the pair is looked at again once one of them is a subgroup.
+    if (!isSubgroup(a) && !isSubgroup(b)) continue;
 
     // A person decides: a key that is not safe to merge on, differing numbers, or near names.
     const viaKey = shared.length > 0;
