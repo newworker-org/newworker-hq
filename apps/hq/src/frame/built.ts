@@ -8,6 +8,6 @@ export const BUILT = {
   railTeams: false,
   rules: false,
   brainHistory: false,
-  settings: false,
+  settings: true,
   measure: false,
 };
