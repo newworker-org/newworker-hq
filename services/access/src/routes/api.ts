@@ -123,6 +123,7 @@ import { packageRoutes } from "./package.js";
 import { privacyRoutes } from "./privacy.js";
 import { queueRoutes } from "./queue.js";
 import { reportRoutes } from "./reports.js";
+import { resectionRoutes } from "./resections.js";
 import { rulesRoutes } from "./rules.js";
 import { sectionRoutes } from "./sections.js";
 import { shareRoutes } from "./share.js";
@@ -621,6 +622,7 @@ export function apiRoutes(
   api.route("/", queueRoutes(platform, data));
   api.route("/", privacyRoutes(platform, data));
   api.route("/", sectionRoutes(platform, data));
+  api.route("/", resectionRoutes(platform, data));
   api.route("/", workerRoutes(platform, data));
   api.route("/", jobRoutes(platform, data));
   api.route("/", archiveRoutes(platform, data));

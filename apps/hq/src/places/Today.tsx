@@ -17,6 +17,7 @@ import { Button } from "../ui/parts/Button.js";
 import { readDates } from "../ui/read-dates.js";
 import { Failed, Loading } from "../ui/states.js";
 import { Bekleyen } from "../waiting/Bekleyen.js";
+import { useAskedByMe } from "../waiting/DangerCard.js";
 import { HoldStrip } from "../waiting/HoldStrip.js";
 import { useHeldKeys } from "../waiting/hold.js";
 import {
@@ -40,14 +41,22 @@ export const CARDS = 4;
  * approval (onay), a step that asks (soru), a cap that stopped work (sınır), a Brain past 80% or 100% of its month
  * (iş hakkı, contract list 7, line 14). Anything else is an approval.
  */
-export type Reason = "clash" | "approve" | "question" | "cap" | "allowance";
-export const REASONS: readonly Reason[] = ["clash", "approve", "question", "cap", "allowance"];
+export type Reason = "clash" | "approve" | "question" | "cap" | "allowance" | "danger";
+export const REASONS: readonly Reason[] = [
+  "clash",
+  "approve",
+  "question",
+  "cap",
+  "allowance",
+  "danger",
+];
 export const REASON_TITLE: Record<Reason, string> = {
   clash: "Çelişki",
   approve: "Onay",
   question: "Soru",
   cap: "Sınır",
   allowance: "İş hakkı",
+  danger: "Tehlike",
 };
 export const reasonOf = (line: QueueLine): Reason =>
   line.kind === "clash"
@@ -58,7 +67,9 @@ export const reasonOf = (line: QueueLine): Reason =>
         ? "question"
         : line.kind === "allowance"
           ? "allowance"
-          : "approve";
+          : line.kind === "danger" || line.kind === "danger_day"
+            ? "danger"
+            : "approve";
 /** How long a notice stays before it is cleared. */
 const NOTICE_MS = 6000;
 
@@ -76,10 +87,13 @@ function targetOf(line: QueueLine): { kind: PanelKind; slug: string; id: string 
 }
 
 /** The card's top line: the mark, its kind, its Brain and how long it has waited. */
-function Head({ line, quiet }: { line: QueueLine; quiet: boolean }) {
+function Head({ line, quiet, other }: { line: QueueLine; quiet: boolean; other?: boolean }) {
   return (
     <p className="flex min-w-0 items-center gap-2">
-      {quiet ? (
+      {other ? (
+        // Waits on someone else (the asker's own danger request): a grey square, so the row lines up.
+        <i aria-hidden="true" data-mark="other" className="block size-square flex-none bg-grey-4" />
+      ) : quiet ? (
         <i aria-hidden="true" className="block size-square flex-none" />
       ) : isBlindClash(line) ? (
         <QuietMark />
@@ -156,6 +170,8 @@ export function LineCard({
   onGone: (id: string, notice?: string) => void;
 }) {
   const panel = usePanel();
+  // The asker's own danger request waits for another founder: it is not theirs, so its card is quiet.
+  const askedByMe = useAskedByMe(line);
   const key = `item:${line.id}`;
   const hold = useDecisionOutcome(key, { done: (notice) => onGone(line.id, notice) });
   const holding = hold !== null && hold.phase !== "failed";
@@ -165,7 +181,7 @@ export function LineCard({
   const clash = line.kind === "clash" && line.points_at?.type === "claim" && slug !== null;
   return (
     <li data-card={line.id} className={cardLook(leaving)}>
-      <Head line={line} quiet={holding} />
+      <Head line={line} quiet={holding} other={askedByMe && !holding} />
       <Sentence line={line} />
       {clash && line.sides && !holding && <ClashSides sides={line.sides} />}
       {holding && middle === null ? (

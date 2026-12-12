@@ -17,6 +17,8 @@ import { defineConfig } from "vitest/config";
 export const OWN_DATABASE = [
   // Task G7E: the wake timer's question reads every task, and a test sets every open task done.
   "test/db/wake-due.test.ts",
+  // S4.1b (0072): the day round writes a card for every Brain marked for deletion whose day came.
+  "test/db/danger-cards.test.ts",
   "test/db/model.test.ts",
   // Split out of model.test.ts (task 3.3), for the same reasons.
   "test/db/model-loop.test.ts",
@@ -52,6 +54,15 @@ export const OWN_DATABASE = [
   // The oldest running task, the oldest queued one and the counts of the last hour are the whole database's: in the
   // shared one another file's older running task stood first and "the lease ran out" was false (CI, 11 Dec).
   "test/db/loop-status.test.ts",
+  // SF2 (the unsteady tests left by FLAKE2). research-plan-read raises the budget row run:light, so a start in another
+  // file met "budget_reached" (429), and its own start reads the month's shared sum. identity expects the month's search
+  // spend and got 0: the house month cap counts holds other files leave open (likely cause, not proven). The two
+  // contract-list7 files read whole replies: another file's text once showed "0.25" in since's, and suggestions' reads
+  // depend on the Brains and allowances around them.
+  "test/db/research-plan-read.test.ts",
+  "test/db/identity.test.ts",
+  "test/db/contract-list7-since.test.ts",
+  "test/db/contract-list7-suggestions.test.ts",
 ];
 
 // A file whose assertions are wall-clock budgets on heavy work runs alone instead: after every other file of the

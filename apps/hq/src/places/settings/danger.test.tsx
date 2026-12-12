@@ -87,6 +87,17 @@ describe("Tehlike bölgesi", () => {
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Sürdür"));
   });
 
+  it("comes open from a danger card on Bugün (#tehlike)", async () => {
+    open(`/brains/${SLUG}/settings#tehlike`, replies("active"));
+    const zone = await screen.findByRole("region", { name: "Tehlike bölgesi" });
+    await waitFor(() =>
+      expect(
+        within(zone).getByRole("button", { name: "Kapat" }).getAttribute("aria-expanded"),
+      ).toBe("true"),
+    );
+    expect(within(zone).getByRole("button", { name: "Duraklat" })).toBeTruthy();
+  });
+
   it("Arşivle asks first in a dialog; Vazgeç sends nothing, Arşivle sends one POST", async () => {
     const { user, calls } = open(
       `/brains/${SLUG}/settings`,
@@ -368,7 +379,17 @@ describe("Yok et", () => {
     expect(
       await within(level).findByRole("button", { name: "Boşalt için onay iste" }),
     ).toBeTruthy();
-    await user.click(within(box).getByRole("button", { name: "Onayla" }));
+    // Onayla stays closed until the second founder has typed the Brain's name too.
+    const yes = within(box).getByRole("button", { name: "Onayla" });
+    expect(yes.getAttribute("aria-disabled")).toBe("true");
+    await user.click(yes);
+    expect(calls.some((c) => c.call.startsWith("POST"))).toBe(false);
+    await user.type(
+      within(box).getByLabelText(/^Onaylamak için Beynin adını yazın/),
+      brainOf("active").name,
+    );
+    expect(yes.getAttribute("aria-disabled")).not.toBe("true");
+    await user.click(yes);
     expect(await within(level).findByText("Boşalt yapıldı. Yedeği Kopyala'da.")).toBeTruthy();
     expect(calls.filter((c) => c.call.startsWith("POST")).map((c) => c.call)).toEqual([
       `POST /api/brains/${SLUG}/danger/${request("waiting").id}/confirm`,

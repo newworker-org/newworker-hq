@@ -107,6 +107,7 @@ import {
   cancelDeleteWait,
   confirmDanger,
   dangerBrain,
+  dangerDayCards,
   dangerRead,
   type WaitDays,
 } from "./danger.js";
@@ -294,6 +295,17 @@ import {
 } from "./replace.js";
 import * as reports from "./reports.js";
 import { listRounds, startRound } from "./research.js";
+import {
+  draftResection,
+  failResection,
+  finishResection,
+  keepResectionAnswers,
+  listResections,
+  previewResection,
+  readResection,
+  resectionFacts,
+  resectionRun,
+} from "./resection.js";
 import * as review from "./review.js";
 import { liveRound } from "./round-live.js";
 import {
@@ -1409,9 +1421,41 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         work(pool, (tx) => inBrain(tx, brainId, () => copiesOf(tx, brainId, limit))),
     },
 
+    // ---------- a re-sort's preview (src/data/resection.ts; plan 6, S3.1; 0073). Founders only: never in FACE ----------
+    resections: {
+      /** The Brain a re-sort call names: its id and life. Null: no such Brain. */
+      brain: (slug: string) =>
+        work(pool, async (tx) => {
+          const b = await brainBySlug(tx, slug);
+          return b ? { id: b.id, life: b.life } : null;
+        }),
+      /** POST /api/brains/:slug/resections: a draft, priced. Nothing live changes. */
+      draft: (brainId: string, ...rest: Tail<Parameters<typeof draftResection>>) =>
+        workAgain(pool, (tx) => draftResection(tx, brainId, ...rest)),
+      /** POST /api/brains/:slug/resections/:id/preview ("Önizle"): queues the one run. */
+      preview: (brainId: string, ...rest: Tail<Parameters<typeof previewResection>>) =>
+        workAgain(pool, (tx) => previewResection(tx, brainId, ...rest)),
+      /** GET /api/brains/:slug/resections/:id: the draft, its counts and its first ten moves. */
+      read: (brainId: string, id: string) => work(pool, (tx) => readResection(tx, brainId, id)),
+      /** GET /api/brains/:slug/resections: the newest drafts. */
+      list: (brainId: string) => work(pool, (tx) => listResections(tx, brainId)),
+      /** The run (work/resection.ts): the draft's areas, the live facts, its end. */
+      run: (brainId: string, id: string) => work(pool, (tx) => resectionRun(tx, brainId, id)),
+      facts: (brainId: string) => work(pool, (tx) => resectionFacts(tx, brainId)),
+      finish: (brainId: string, ...rest: Tail<Parameters<typeof finishResection>>) =>
+        workAgain(pool, (tx) => finishResection(tx, brainId, ...rest)),
+      fail: (brainId: string, id: string, taskId: string) =>
+        workAgain(pool, (tx) => failResection(tx, brainId, id, taskId)),
+      /** One finished call's answers, kept so a run taken again does not send that call again. */
+      keep: (brainId: string, ...rest: Tail<Parameters<typeof keepResectionAnswers>>) =>
+        workAgain(pool, (tx) => keepResectionAnswers(tx, brainId, ...rest)),
+    },
+
     // ---------- the danger acts (src/data/danger.ts; plan 6, task S4.1). Only routes/danger.ts calls these. ----------
     danger: {
       brain: (slug: string) => work(pool, (tx) => dangerBrain(tx, slug)),
+      /** 0072 (S4.1b): the loop's upkeep writes the day cards of Brains whose deletion day came (work/loop.ts). */
+      dayCards: (today: string) => work(pool, (tx) => dangerDayCards(tx, today)),
       read: (brain: Parameters<typeof dangerRead>[1], waits: WaitDays | null) =>
         dangerRead(pool, brain, waits),
       ask: (copies: FileStore | null, ...rest: Tail<Parameters<typeof askDanger>>) =>
