@@ -26,6 +26,7 @@ import type {
   PersonRole,
 } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { api, failureCode } from "../../api/client.js";
 import { brainQuery, brainsQuery, copiesQuery, dangerQuery, meQuery } from "../../api/queries.js";
@@ -193,6 +194,11 @@ export function CopyLevel({ slug }: { slug: string }) {
   );
 }
 
+/** The mark a danger card on Bugün opens Ayarlar with: the danger block, its Yok et level open. */
+export const DANGER_HASH = "tehlike";
+/** How long the danger block is kept in view while the page above it is still being read. */
+const SETTLE_MS = 2000;
+
 /** The acts, in the screen's words. */
 export const ACT_WORD: Record<DangerAction, string> = {
   flush: "Boşalt",
@@ -356,19 +362,24 @@ function ActBlock({
 /** A request waiting for a second founder. The asker sees the wait and Vazgeç; another founder sees Onayla and Reddet. */
 function WaitingCard({
   slug,
+  name,
   request,
   mine,
   onDone,
 }: {
   slug: string;
+  /** The Brain's name: the second founder types it before Onayla opens, as the asker did. */
+  name: string;
   request: DangerRequestView;
   mine: boolean;
   onDone: (request: DangerRequestView, brain: BrainCard) => void;
 }) {
   const [busy, setBusy] = useState<"confirm" | "cancel" | null>(null);
   const [error, setError] = useState<string | undefined>();
+  const [typed, setTyped] = useState("");
+  const matches = sameName(typed, name);
   const decide = async (step: "confirm" | "cancel") => {
-    if (busy) return;
+    if (busy || (step === "confirm" && !matches)) return;
     setBusy(step);
     setError(undefined);
     try {
@@ -401,8 +412,19 @@ function WaitingCard({
           />
         ) : (
           <>
+            <div className="basis-full">
+              <Field
+                label={`Onaylamak için Beynin adını yazın: ${name}`}
+                value={typed}
+                onChange={(next) => {
+                  setTyped(next);
+                  setError(undefined);
+                }}
+              />
+            </div>
             <Button
               kind="main"
+              closed={!matches}
               label="Onayla"
               loading={busy === "confirm"}
               onPress={() => void decide("confirm")}
@@ -478,6 +500,7 @@ export function DestroyLevel({ brain }: { brain: BrainCard }) {
           <WaitingCard
             key={r.id}
             slug={brain.slug}
+            name={brain.name}
             request={r}
             mine={r.asked_by.id === myId}
             onDone={done}
@@ -565,6 +588,32 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
   const movesBox = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
   const life = brain.life;
+  // A danger card on Bugün comes here with #tehlike: the Yok et level opens and the block comes into view.
+  const self = useRef<HTMLDivElement>(null);
+  const hash = useLocation({ select: (l) => l.hash });
+  useEffect(() => {
+    if (hash !== DANGER_HASH) return;
+    setOpen(true);
+    // The blocks above are read on their own and grow as they come: the block is kept in view while the page
+    // settles (at most SETTLE_MS), and left alone once the person moves the page themselves.
+    // The block's own section (its heading with it), and the column of blocks it sits in, which is what grows.
+    const block = self.current?.closest("section") ?? self.current;
+    const bring = () => block?.scrollIntoView?.({ block: "start" });
+    bring();
+    const grows = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(bring);
+    if (block?.parentElement) grows?.observe(block.parentElement);
+    const stop = () => {
+      grows?.disconnect();
+      for (const kind of ["wheel", "touchstart", "keydown"]) window.removeEventListener(kind, stop);
+    };
+    for (const kind of ["wheel", "touchstart", "keydown"])
+      window.addEventListener(kind, stop, { passive: true });
+    const done = setTimeout(stop, SETTLE_MS);
+    return () => {
+      clearTimeout(done);
+      stop();
+    };
+  }, [hash]);
   useEffect(() => {
     // Runs when the life changes; `life` is read so the effect follows it.
     if (!refocus.current || !life) return;
@@ -604,7 +653,7 @@ export function DangerBlock({ brain, role }: { brain: BrainCard; role: PersonRol
   };
 
   return (
-    <div className="grid gap-3">
+    <div ref={self} id={DANGER_HASH} className="grid gap-3">
       <div className="flex items-center justify-between gap-3">
         <div className="grid gap-1">
           <p aria-live="polite" className="text-grey-6">

@@ -71,6 +71,9 @@ const LINE = `select q.id::text as id, q.kind, q.title, q.state, ${ISO} as creat
        case when q.kind = 'spend' then q.payload->>'cap_usd' end as cap_usd,
        case when q.kind = 'spend' then q.payload->>'spent_usd' end as cap_spent_usd,
        case when q.kind = 'allowance' then q.payload end as allowance,
+       case when q.kind in ('danger', 'danger_day') then q.payload end as danger,
+       case when q.kind = 'danger' then (select p.name from person p where p.id::text = q.payload->>'asked_by')
+       end as danger_asker,
        case when q.kind = 'spend' then (select count(*)::int from task w
                                           where w.state = 'person' and w.wait_item = q.id) end as cap_waiting
   from queue_item q left join brain b on b.id = q.brain_id`;
@@ -94,6 +97,8 @@ type LineRow = {
   cap_usd: string | null;
   cap_spent_usd: string | null;
   allowance: unknown;
+  danger: unknown;
+  danger_asker: string | null;
 };
 
 /**
@@ -310,6 +315,7 @@ function lineOf(r: LineRow, own: Map<string, Set<string>>): QueueLine {
     ...(otherIds.length === 0 ? {} : { other_claim_ids: otherIds }),
     ...questionOf(r),
     ...allowanceOf(r),
+    ...dangerOf(r),
     ...(r.kind === "spend"
       ? {
           cap: {
@@ -331,6 +337,29 @@ function allowanceOf(r: LineRow): Pick<QueueLine, "allowance"> {
   if (r.kind !== "allowance") return {};
   const a = queueLine.shape.allowance.unwrap().safeParse(r.allowance);
   return a.success ? { allowance: a.data } : {};
+}
+
+/** 0072: a danger item's request and asker, or a day item's day, when its payload has the shape. */
+const dangerPayload = z.object({
+  request_id: z.string().uuid(),
+  action: queueLine.shape.danger.unwrap().shape.action,
+  asked_by: z.string().uuid(),
+});
+function dangerOf(r: LineRow): Pick<QueueLine, "danger" | "danger_day"> {
+  if (r.kind === "danger_day") {
+    const d = z.object({ day: queueLine.shape.danger_day.unwrap() }).safeParse(r.danger);
+    return d.success ? { danger_day: d.data.day } : {};
+  }
+  if (r.kind !== "danger") return {};
+  const d = dangerPayload.safeParse(r.danger);
+  if (!d.success) return {};
+  return {
+    danger: {
+      request_id: d.data.request_id,
+      action: d.data.action,
+      asked_by: { id: d.data.asked_by, name: r.danger_asker ?? "" },
+    },
+  };
 }
 
 /** A1.1: a question item's question, choices, pick, reason and the choice made, when its payload has the shape. */
@@ -378,6 +407,30 @@ export async function openTotal(
   return sum + Number(loose[0]?.n ?? 0);
 }
 
+/**
+ * 0072: the open danger cards that are not the reader's to decide (one Brain, or all), which the count leaves out:
+ * for a founder, those of requests they asked for themselves; for anyone else, every danger and day card.
+ */
+async function notMineOpen(
+  tx: Tx,
+  brainId: string | null,
+  filter: Pick<QueueFilter, "kind" | "personId" | "seesDanger">,
+): Promise<number> {
+  const sees = filter.seesDanger !== false;
+  if (filter.kind !== null && filter.kind !== "danger" && (sees || filter.kind !== "danger_day"))
+    return 0;
+  if (sees && !filter.personId) return 0;
+  const rows = await tx.query<{ n: string }>(
+    `select count(*)::text as n from queue_item
+      where state = 'open' and ($2::uuid is null or brain_id = $2::uuid)
+        and ($3::text is null or kind = $3::text)
+        and (case when $4::boolean then kind = 'danger' and payload->>'asked_by' = $1::text
+                  else kind in ('danger', 'danger_day') end)`,
+    [filter.personId ?? null, brainId, filter.kind, sees],
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
 // ---------- the list ----------
 export type QueueFilter = {
   brainSlug: string | null;
@@ -385,6 +438,10 @@ export type QueueFilter = {
   before: string | null;
   beforeId: string | null;
   limit: number;
+  /** 0072: the person reading. Their own danger request waits on another founder, so it is shown, not counted. */
+  personId?: string | null;
+  /** 0072: only a founder sees the danger cards (the danger acts are founders' only). False: left out, not counted. */
+  seesDanger?: boolean;
 };
 
 /**
@@ -425,6 +482,7 @@ export async function queueList(
     `${LINE}
       where q.state = 'open' and ($1::uuid is null or q.brain_id = $1::uuid)
         and ($2::text is null or q.kind = $2::text) ${after}
+        and (${filter.seesDanger === false ? "q.kind not in ('danger', 'danger_day')" : "true"})
       order by q.created_at desc, q.id desc
       limit $${limitAt}::int`,
     values,
@@ -436,7 +494,7 @@ export async function queueList(
     items: await linesOf(tx, page),
     next: more ? last.created_at : null,
     next_id: more ? last.id : null,
-    total: await openTotal(tx, brainId, filter.kind),
+    total: (await openTotal(tx, brainId, filter.kind)) - (await notMineOpen(tx, brainId, filter)),
   };
 }
 
@@ -881,7 +939,8 @@ export async function decideItem(
   const item = (await tx.query<ItemRow>(`${ITEM} for update of q`, [id]))[0];
   if (!item) throw new QueueRefusal("not_found");
   if (item.state !== "open") throw new QueueRefusal("already_decided");
-  if (item.brain_life !== null && isClosedLife(item.brain_life))
+  // 0072: a day card is written only for a Brain marked for deletion; marking it seen changes nothing else.
+  if (item.brain_life !== null && isClosedLife(item.brain_life) && item.kind !== "danger_day")
     throw new QueueRefusal("brain_archived");
   const changeSet = typeof item.payload.change_set_id === "string";
   const fact = item.kind === "approve" && item.claim_id !== null && !changeSet;

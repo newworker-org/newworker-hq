@@ -2,7 +2,7 @@
 // Each function names the Brain for its own statements only (inBrain), so the seal decides row
 // by row. A worker reaches these through src/work/run.ts, bound to its task's Brain.
 
-import type { ClaimKind } from "@hq/contracts";
+import type { CLAIM_SCOPES, ClaimKind, RULE_STATUSES, TIME_KINDS } from "@hq/contracts";
 import { noteRoundEvents } from "./round-events.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -52,6 +52,10 @@ export type WorkerClaim = {
   /** T8-3: a link (kind "relation"): its second end and its word, a key of the Brain's relation_kind list (0055). */
   toId?: string | null;
   relation?: string | null;
+  /** R4.2 (0071): whom the fact is about, a rule's state, a measure or an event. Empty: not said. */
+  scope?: (typeof CLAIM_SCOPES)[number] | null;
+  ruleStatus?: (typeof RULE_STATUSES)[number] | null;
+  timeKind?: (typeof TIME_KINDS)[number] | null;
 };
 
 /** Writes the claims, all or none, in this Brain. Answers their ids. */
@@ -86,18 +90,20 @@ export async function writeClaims(
       `with x as (
          select * from unnest($2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::uuid[], $8::uuid[],
                               $9::uuid[], $10::date[], $11::text[], $12::text[], $13::text[], $14::text[],
-                              $15::smallint[], $16::text[], $20::uuid[], $21::text[])
+                              $15::smallint[], $16::text[], $20::uuid[], $21::text[], $22::text[], $23::text[],
+                              $24::text[])
            with ordinality as u(id, kind, section_code, short, body, record_id, passage_id, about_id, true_from,
                                 date_basis, quote, key_kind, key_value, sensitivity_stated, question_code, to_id,
-                                relation, n)),
+                                relation, scope, rule_status, time_kind, n)),
        kept as (
          insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id,
                             passage_id, about_id, task_id, worker, worker_version, true_from,
                             date_basis, quote, trust, key_kind, key_value, sensitivity_stated,
-                            question_code, to_id, relation)
+                            question_code, to_id, relation, scope, rule_status, time_kind)
          select x.id, $1::uuid, x.kind, x.section_code, x.short, x.body, 'worker', x.record_id, x.passage_id,
                 x.about_id, $17::uuid, $18, $19::int, x.true_from, x.date_basis, x.quote, 'draft', x.key_kind,
-                x.key_value, x.sensitivity_stated, x.question_code, x.to_id, x.relation
+                x.key_value, x.sensitivity_stated, x.question_code, x.to_id, x.relation, x.scope, x.rule_status,
+                x.time_kind
            from x
           where not exists (select 1 from record rr where rr.brain_id = $1 and rr.id = x.record_id
                               and rr.removed_at is not null)
@@ -126,6 +132,9 @@ export async function writeClaims(
         by.version,
         col((c) => c.toId ?? null),
         col((c) => c.relation ?? null),
+        col((c) => c.scope ?? null),
+        col((c) => c.ruleStatus ?? null),
+        col((c) => c.timeKind ?? null),
       ],
     );
     // Fewer rows: a file was removed (record.removed_at). A removed file takes no new fact; the work rolls back.
