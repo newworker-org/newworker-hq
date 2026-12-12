@@ -190,6 +190,14 @@ export const rulesQuery = (slug: string | null, view: "ours" | "theirs") =>
 export const packageQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug, "package"], queryFn: () => api.package(slug) });
 
+/** One re-sort draft and its preview (S3.3). Asked again every 3 s while the run is going. */
+export const resectionQuery = (slug: string, id: string) =>
+  queryOptions({
+    queryKey: ["brains", slug, "resections", id],
+    queryFn: ({ signal }) => api.resection(slug, id, signal),
+    refetchInterval: (q) => (q.state.data?.resection.state === "running" ? 3000 : false),
+  });
+
 /** The Brain's newest research rounds (C5), at most 20. */
 export const roundsQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug, "research"], queryFn: () => api.rounds(slug) });

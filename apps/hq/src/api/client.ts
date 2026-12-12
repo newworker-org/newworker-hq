@@ -91,6 +91,8 @@ import {
   type researchBody,
   researchPlanReply,
   researchReply,
+  type resectionBody,
+  resectionReply,
   type resortBody,
   roundLiveReply,
   rulesReply,
@@ -116,7 +118,7 @@ import {
   uploadReply,
   uploadStartReply,
 } from "@hq/contracts";
-import type { z } from "zod";
+import { z } from "zod";
 import { HUBS_PER_AREA } from "../map/summarise.js";
 
 /**
@@ -284,6 +286,16 @@ export async function ask<T>(
   if (!parsed.success) throw new ApiFailure("bad_reply", reply.status);
   return parsed.data;
 }
+
+/**
+ * S3.2's apply and undo answer `ok` and the Geçmiş line's id. The routes are built in parallel with this screen, so
+ * the reply is read loosely: only `ok` is needed, the line's id is kept if it comes under either name.
+ */
+export const resectionActReply = z.looseObject({
+  ok: z.boolean(),
+  history_id: z.string().nullish(),
+  history_line_id: z.string().nullish(),
+});
 
 export type NewBrain = z.input<typeof newBrain>;
 export type StartResearch = z.input<typeof researchBody>;
@@ -530,6 +542,35 @@ export const api = {
   lift: async (slug: string, body: z.input<typeof liftBody>) => {
     brainSlug(slug);
     return ask(liftReply, `/brains/${slug}/package/lifts`, { method: "POST", body });
+  },
+  // Re-sort preview (api.md, "A re-sort's preview"; S3.1). Founders only. Apply and undo are S3.2's routes.
+  makeResection: async (slug: string, body: z.input<typeof resectionBody>) => {
+    brainSlug(slug);
+    return ask(resectionReply, `/brains/${slug}/resections`, { method: "POST", body });
+  },
+  resection: async (slug: string, id: string, stop?: AbortSignal) => {
+    brainSlug(slug);
+    return ask(resectionReply, `/brains/${slug}/resections/${anId(id)}`, undefined, stop);
+  },
+  previewResection: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(resectionReply, `/brains/${slug}/resections/${anId(id)}/preview`, {
+      method: "POST",
+    });
+  },
+  applyResection: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(resectionActReply, `/brains/${slug}/resections/${anId(id)}/apply`, {
+      method: "POST",
+      limitMs: UPLOAD_TIME_LIMIT_MS,
+    });
+  },
+  undoResection: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(resectionActReply, `/brains/${slug}/resections/${anId(id)}/undo`, {
+      method: "POST",
+      limitMs: UPLOAD_TIME_LIMIT_MS,
+    });
   },
   // Reports (C4) and the Brain's groups. `key` is empty for the whole Brain.
   reports: async (slug: string, scope: "brain" | "group" | "thing", key = "") => {

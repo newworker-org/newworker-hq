@@ -1,0 +1,386 @@
+// Alan önizleme (designs/3-brain-settings.md, "Sections"; build plan 6, task S3.3). Opens from Alanlar when a section's
+// definition is written as a draft: the price first, "Önizle" to read every live fact once with the new definitions,
+// then the counts of each section before and after, ten examples out of and into each, and "Uygula". One line in
+// Geçmiş, and "Geri al" puts every fact back. Nothing moves until Uygula.
+//
+// Ours only: founders. The price is in USD and is never drawn for a customer (the access service sends this to no
+// one else). A move into an area only we see (H, F: `us_only`) or into one whose lowest level is 3 (P: `floor`) is
+// said in plain words before Uygula.
+
+import type { ResectionLine } from "@hq/contracts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { ApiFailure, api } from "../../api/client.js";
+import { resectionQuery, sectionsQuery, useAsked } from "../../api/queries.js";
+import { LoadLine } from "../../ui/parts/Busy.js";
+import { Button } from "../../ui/parts/Button.js";
+import { Row, RowsLoading } from "../../ui/parts/Row.js";
+import { Unready } from "../../ui/states.js";
+import { dollars } from "./Package.js";
+
+type Count = NonNullable<ResectionLine["counts"]>[number];
+type Example = ResectionLine["examples"][number];
+
+const SQUARE: Record<string, string> = {
+  "data-1": "bg-data-1",
+  "data-2": "bg-data-2",
+  "data-3": "bg-data-3",
+  "data-4": "bg-data-4",
+  "data-5": "bg-data-5",
+  "data-6": "bg-data-6",
+  "grey-4": "bg-grey-4",
+  "grey-5": "bg-grey-5",
+};
+
+const n = (x: number) => x.toLocaleString("tr-TR");
+
+/** The word a refused call came back with: the contract's own, or the one the service wrote (over_cap, busy, ...). */
+export function wordOf(error: unknown): string {
+  if (!(error instanceof ApiFailure)) return "no_answer";
+  return error.said?.error ?? error.code;
+}
+
+/** What a refusal says, in plain Turkish: what went wrong, what to do. `price` is the new price, when it is known. */
+export function refusalWords(word: string, price?: number): string {
+  switch (word) {
+    case "over_cap":
+      return `Yeni fiyat${price === undefined ? "" : ` ${dollars(price)}`} ve bu iş için konan üst sınırı aşıyor. Önizleme başlamadı, para harcanmadı. Bilgi sayısı artmış olabilir; kurucularla konuşun.`;
+    case "busy":
+      return "Bu Beyinde başka bir önizleme sürüyor. O bitince yeniden deneyin.";
+    case "no_price":
+    case "no_card":
+      return "Bu iş için fiyat ya da ajan kartı tanımlı değil. Önizleme başlamadı, para harcanmadı.";
+    case "stale":
+      return "Alanlar bu taslaktan sonra değişti. Bu taslak uygulanamaz. Yeni bir taslak yapın.";
+    case "not_draft":
+      return "Bu taslak daha önce çalıştı. Yeni bir taslak yapın.";
+    case "brain_archived":
+      return "Bu Beyin arşivde. Alanları değiştirmek için önce arşivden çıkarın.";
+    case "not_allowed":
+      return "Bunu yalnız kurucular yapabilir.";
+    default:
+      return "Olmadı. Yeniden deneyin.";
+  }
+}
+
+/** What a move into this section does to the fact, in words. Empty when it does nothing special or nothing comes in. */
+export function warnings(c: Count): string[] {
+  if (c.in === 0) return [];
+  const out: string[] = [];
+  if (c.us_only)
+    out.push(`${c.code} ${c.name}: ${n(c.in)} bilgi buraya gelir ve bizde kalır. Müşteri görmez.`);
+  if (c.floor >= 3)
+    out.push(`${c.code} ${c.name}: ${n(c.in)} bilgi buraya gelir ve seviye 3 olur.`);
+  return out;
+}
+
+/** "214 bilgi buradan çıkar, 37 bilgi buraya gelir". */
+export const moveWords = (c: Pick<Count, "out" | "in">) =>
+  `${n(c.out)} bilgi buradan çıkar, ${n(c.in)} bilgi buraya gelir`;
+
+function Square({ colour }: { colour: string }) {
+  return <i aria-hidden="true" className={`block size-square flex-none ${SQUARE[colour] ?? ""}`} />;
+}
+
+function Examples({ title, list, total }: { title: string; list: Example[]; total: number }) {
+  return (
+    <div className="grid content-start gap-2">
+      <h4 className="text-name text-grey-5">
+        {title}
+        <span className="num"> · {n(total)}</span>
+      </h4>
+      {list.length === 0 ? (
+        <p className="text-grey-5">Yok.</p>
+      ) : (
+        <ul className="grid gap-2">
+          {list.map((e) => (
+            <li key={e.claim_id} className="grid gap-0.5">
+              <p className="flex gap-2">
+                <span className="num flex-none text-grey-5">
+                  {e.from} → {e.to}
+                </span>
+                <span className="truncate text-paper">{e.short}</span>
+              </p>
+              <p className="line-clamp-2 text-grey-5">{e.body}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {total > list.length && (
+        <p className="text-grey-5">{`İlk ${n(list.length)} örnek gösteriliyor.`}</p>
+      )}
+    </div>
+  );
+}
+
+const COLUMNS = "grid-cols-[minmax(0,1fr)_72px_72px_96px_96px]";
+
+/** The counts: a row a section, before and after, out and in; a row with moves opens to its examples. */
+function Counts({ counts, changed }: { counts: Count[]; changed: string[] }) {
+  return (
+    <section aria-label="Alanların önce ve sonra sayıları" className="grid gap-0">
+      <div className={`grid ${COLUMNS} gap-4 px-3 pb-1 text-name text-grey-5`}>
+        <span>Alan</span>
+        <span className="text-right">Önce</span>
+        <span className="text-right">Sonra</span>
+        <span className="text-right">Çıkar</span>
+        <span className="text-right">Gelir</span>
+      </div>
+      <div className="border-t border-grey-2">
+        {counts.map((c) => {
+          const cells = [
+            <span key="name" className="flex items-center gap-3">
+              <Square colour={c.color} />
+              <span className="w-4 flex-none text-grey-5">{c.code}</span>
+              <span className="truncate">{c.name}</span>
+              {changed.includes(c.code) && <span className="text-grey-5">taslak</span>}
+            </span>,
+            <span key="before" className="num block text-right">
+              {n(c.before)}
+            </span>,
+            <span key="after" className="num block text-right text-paper">
+              {n(c.after)}
+            </span>,
+            <span key="out" className="num block text-right">
+              {c.out > 0 ? `−${n(c.out)}` : "0"}
+            </span>,
+            <span key="in" className="num block text-right">
+              {c.in > 0 ? `+${n(c.in)}` : "0"}
+            </span>,
+          ];
+          return (
+            <Row
+              key={c.code}
+              columns={COLUMNS}
+              cells={cells}
+              detail={
+                c.out + c.in === 0 ? undefined : (
+                  <div className="grid gap-4">
+                    <p className="text-grey-6">{moveWords(c)}.</p>
+                    {warnings(c).map((w) => (
+                      <p key={w} className="text-paper">
+                        {w}
+                      </p>
+                    ))}
+                    <div className="grid grid-cols-2 gap-6">
+                      <Examples title="Buradan çıkar" list={c.examples_out} total={c.out} />
+                      <Examples title="Buraya gelir" list={c.examples_in} total={c.in} />
+                    </div>
+                  </div>
+                )
+              }
+            />
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** The headline of a ready set: what moves in the sections the draft changed, and in all. */
+function Headline({ r }: { r: ResectionLine }) {
+  const counts = r.counts ?? [];
+  const changed = counts.filter((c) => c.code in r.definitions);
+  if ((r.moves ?? 0) === 0)
+    return (
+      <p className="text-paper">
+        Hiçbir bilgi yer değiştirmez. Uygularsanız yeni tanım yalnız bundan sonra okunan bilgilere
+        işler.
+      </p>
+    );
+  return (
+    <div className="grid gap-1">
+      <p className="text-paper">{`${n(r.moves ?? 0)} bilgi yer değiştirir.`}</p>
+      {changed.map((c) => (
+        <p key={c.code} className="text-grey-6">
+          {`${c.code} ${c.name}: ${moveWords(c)}.`}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The screen. `id` is a draft made by POST resections. It asks for the draft and, while it runs, asks again every few
+ * seconds. `onClose` leaves the screen (the draft stays a draft, or a ready set, until it is applied or let go).
+ */
+export function Resection({
+  slug,
+  id,
+  onClose,
+}: {
+  slug: string;
+  id: string;
+  onClose: () => void;
+}) {
+  const queries = useQueryClient();
+  const asked = useAsked(resectionQuery(slug, id));
+  const names = useQuery(sectionsQuery(slug)).data?.sections;
+  const [busy, setBusy] = useState<"preview" | "apply" | "undo" | null>(null);
+  const [problem, setProblem] = useState<string | undefined>();
+  const [acted, setActed] = useState<"applied" | "undone" | null>(null);
+  const r = asked.data?.resection;
+  if (r === undefined)
+    return (
+      <div className="grid gap-3">
+        {asked.code === null ? <RowsLoading n={4} /> : <Unready asked={asked} />}
+      </div>
+    );
+
+  const key = resectionQuery(slug, id).queryKey;
+  const take = (next: ResectionLine) => queries.setQueryData(key, { resection: next });
+  const state = acted ?? r.state;
+  const letters = Object.keys(r.definitions).sort();
+  const nameOf = (code: string) => names?.find((s) => s.code === code)?.name;
+
+  const preview = async () => {
+    if (busy) return;
+    setBusy("preview");
+    setProblem(undefined);
+    try {
+      take((await api.previewResection(slug, id)).resection);
+    } catch (e) {
+      const word = wordOf(e);
+      setProblem(word);
+      // The draft keeps the new price when it is over the cap: ask for it, so the words can say it.
+      await queries.invalidateQueries({ queryKey: key });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const act = async (which: "apply" | "undo") => {
+    if (busy) return;
+    setBusy(which);
+    setProblem(undefined);
+    try {
+      await (which === "apply" ? api.applyResection(slug, id) : api.undoResection(slug, id));
+      setActed(which === "apply" ? "applied" : "undone");
+      // The sections' definitions, the Brain's card, the Map and Geçmiş all read what moved.
+      await queries.invalidateQueries({ queryKey: ["brains", slug] });
+      await queries.invalidateQueries({ queryKey: ["history"] });
+    } catch (e) {
+      setProblem(wordOf(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const stale = r.stale && (state === "draft" || state === "ready" || state === "running");
+  const warns = (r.counts ?? []).flatMap(warnings);
+
+  return (
+    <section
+      aria-label="Alan önizleme"
+      data-resection={state}
+      className="rise-in grid gap-4 border border-grey-3 p-4"
+    >
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-head font-medium">Alan önizleme</h3>
+        <p className="text-name text-grey-5">
+          {letters.map((l) => `${l}${nameOf(l) ? ` ${nameOf(l)}` : ""}`).join(", ")} · taslak
+        </p>
+      </div>
+
+      {state === "draft" && (
+        <p className="text-grey-6">
+          {`Önizleme, Beyindeki ${n(r.facts)} canlı bilgiyi yeni tanımla bir kez okur. Tahmini fiyat `}
+          <b className="num font-medium text-paper">{dollars(r.est_usd)}</b>
+          {". Önizle'ye basana kadar hiçbir şey okunmaz, hiçbir bilgi yerinden oynamaz."}
+        </p>
+      )}
+
+      {state === "running" && (
+        <div role="status" className="relative grid gap-1 pb-2">
+          <p className="font-medium">Bilgiler yeni tanımla okunuyor.</p>
+          <p className="text-grey-6">
+            {`${n(r.facts)} bilgi okunur. Tahmini fiyat ${dollars(r.est_usd)}. Bu birkaç dakika sürebilir; sayfayı kapatabilirsiniz, sonuç burada bekler.`}
+          </p>
+          <LoadLine />
+        </div>
+      )}
+
+      {state === "ready" && r.counts && (
+        <>
+          <Headline r={r} />
+          <Counts counts={r.counts} changed={letters} />
+          <p className="num text-grey-5">
+            {`${n(r.seen ?? 0)} bilgi okundu${(r.skipped ?? 0) > 0 ? `, ${n(r.skipped ?? 0)} bilgi okunamadı ve yerinde kaldı` : ""}. Fiyat ${r.cost_usd === null ? dollars(r.est_usd) : dollars(r.cost_usd)}.`}
+          </p>
+          {warns.length > 0 && (
+            <div role="note" className="grid gap-1 border-l border-grey-4 pl-3">
+              <p className="font-medium">Dikkat</p>
+              {warns.map((w) => (
+                <p key={w} className="text-grey-6">
+                  {w}
+                </p>
+              ))}
+            </div>
+          )}
+          {!stale && (
+            <p className="text-grey-5">
+              Uygula Geçmiş'e tek satır yazar. Oradaki Geri al her bilgiyi yerine koyar.
+            </p>
+          )}
+        </>
+      )}
+
+      {state === "failed" && (
+        <p role="alert" className="text-grey-6">
+          Önizleme sonuç vermedi. Hiçbir bilgi yerinden oynamadı.
+          {r.cost_usd !== null && r.cost_usd > 0 ? ` Harcanan ${dollars(r.cost_usd)}.` : ""} Yeni
+          bir taslak yapıp yeniden deneyin.
+        </p>
+      )}
+
+      {state === "applied" && (
+        <p role="status" className="text-paper">
+          Uygulandı. Geçmiş'te tek satır var; oradan ya da buradan Geri al ile her bilgiyi yerine
+          koyabilirsiniz.
+        </p>
+      )}
+      {state === "undone" && (
+        <p role="status" className="text-paper">
+          Geri alındı. Her bilgi eski yerinde.
+        </p>
+      )}
+      {state === "dropped" && <p className="text-grey-6">Bu taslak bırakıldı.</p>}
+
+      {stale && (
+        <p role="alert" className="text-grey-6">
+          {refusalWords("stale")}
+        </p>
+      )}
+      {problem && (
+        <p role="alert" className="text-grey-6">
+          {refusalWords(problem, r.est_usd)}
+        </p>
+      )}
+
+      <div className="flex gap-3">
+        {state === "draft" && !stale && (
+          <Button
+            kind="main"
+            label="Önizle"
+            loading={busy === "preview"}
+            onPress={() => void preview()}
+          />
+        )}
+        {state === "ready" && !stale && (
+          <Button
+            kind="main"
+            label="Uygula"
+            loading={busy === "apply"}
+            onPress={() => void act("apply")}
+          />
+        )}
+        {state === "applied" && (
+          <Button label="Geri al" loading={busy === "undo"} onPress={() => void act("undo")} />
+        )}
+        <Button
+          label={state === "draft" || state === "ready" ? "Vazgeç" : "Kapat"}
+          onPress={onClose}
+        />
+      </div>
+    </section>
+  );
+}

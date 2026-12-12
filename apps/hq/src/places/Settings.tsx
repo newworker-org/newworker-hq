@@ -24,6 +24,7 @@ import { NotFound } from "./Brain.js";
 import { DangerBlock, seesZone } from "./settings/Danger.js";
 import { dayText, PackageBlock } from "./settings/Package.js";
 import { PeopleBlock } from "./settings/People.js";
+import { Resection, refusalWords, wordOf } from "./settings/Resection.js";
 
 /** The colour words on screen, one per data colour. */
 export const COLOUR_WORD: Record<DataColor, string> = {
@@ -137,18 +138,21 @@ function SectionDetail({
   section,
   others,
   mayEdit,
+  onDraft,
 }: {
   slug: string;
   section: BrainSectionLine;
   /** The Brain's other sections: a colour one of them has is marked in the picker. */
   others: readonly BrainSectionLine[];
   mayEdit: boolean;
+  /** S3.3: a draft of this section's new definition was made; the Alanlar block opens its preview. */
+  onDraft: (id: string, code: string) => void;
 }) {
   const queries = useQueryClient();
   const [name, setName] = useState(section.name);
   const [colour, setColour] = useState(section.color);
   const [definition, setDefinition] = useState(section.definition ?? "");
-  const [busy, setBusy] = useState<"save" | "reset" | null>(null);
+  const [busy, setBusy] = useState<"save" | "reset" | "draft" | null>(null);
   const [error, setError] = useState<string | undefined>();
   const [saved, setSaved] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -214,6 +218,30 @@ function SectionDetail({
     }
   };
 
+  // S3.3: a changed definition can be tried first. The draft moves nothing; the preview says what would move.
+  const definitionNew =
+    definition.trim() !== (section.definition ?? "") && definition.trim() !== "";
+  const draft = async () => {
+    if (busy) return;
+    setBusy("draft");
+    setError(undefined);
+    try {
+      const made = await api.makeResection(slug, {
+        definitions: { [section.code]: definition.trim() },
+      });
+      onDraft(made.resection.id, section.code);
+    } catch (e) {
+      const word = wordOf(e);
+      setError(
+        word === "no_change"
+          ? "Bu tanım zaten kullanılıyor. Önce tanımı değiştirin."
+          : refusalWords(word),
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <div ref={box} className="grid gap-4 pt-2">
       <div className="grid grid-cols-[1fr_auto] items-end gap-3">
@@ -265,6 +293,13 @@ function SectionDetail({
           loading={busy === "save"}
           onPress={() => dirty && void run("save")}
         />
+        {definitionNew && (
+          <Button
+            label="Taslak yap ve önizle"
+            loading={busy === "draft"}
+            onPress={() => void draft()}
+          />
+        )}
         {changed(section) && (
           <Button
             label={`Geri al: ${section.default.name}`}
@@ -282,6 +317,8 @@ function Areas({ slug, mayEdit, closed }: { slug: string; mayEdit: boolean; clos
   const asked = useAsked(sectionsQuery(slug));
   const sections = asked.data?.sections;
   const n = sections?.filter(changed).length ?? 0;
+  // S3.3: the draft being previewed, and the letters it changes (their rows say "taslak").
+  const [draft, setDraft] = useState<{ id: string; codes: string[] } | null>(null);
   // The order is set once a visit, when the sections first come: a save or a Geri al never moves an open row.
   const order = useRef<string[] | null>(null);
   if (sections && order.current === null) order.current = inOrder(sections).map((s) => s.code);
@@ -320,7 +357,9 @@ function Areas({ slug, mayEdit, closed }: { slug: string; mayEdit: boolean; clos
                       {s.definition ?? "Tanım yok"}
                     </span>,
                     <span key="changed" className="whitespace-nowrap">
-                      {changedWord(s)}
+                      {[draft?.codes.includes(s.code) ? "taslak" : "", changedWord(s)]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>,
                   ]}
                   detail={
@@ -329,11 +368,15 @@ function Areas({ slug, mayEdit, closed }: { slug: string; mayEdit: boolean; clos
                       section={s}
                       others={sections.filter((o) => o.code !== s.code)}
                       mayEdit={mayEdit}
+                      onDraft={(id, code) => setDraft({ id, codes: [code] })}
                     />
                   }
                 />
               ))}
           </div>
+          {draft && (
+            <Resection key={draft.id} slug={slug} id={draft.id} onClose={() => setDraft(null)} />
+          )}
         </div>
       )}
     </Block>
