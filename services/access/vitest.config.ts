@@ -17,6 +17,8 @@ import { defineConfig } from "vitest/config";
 export const OWN_DATABASE = [
   // Task G7E: the wake timer's question reads every task, and a test sets every open task done.
   "test/db/wake-due.test.ts",
+  // S4.1b (0072): the day round writes a card for every Brain marked for deletion whose day came.
+  "test/db/danger-cards.test.ts",
   "test/db/model.test.ts",
   // Split out of model.test.ts (task 3.3), for the same reasons.
   "test/db/model-loop.test.ts",
