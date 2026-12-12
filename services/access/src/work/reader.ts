@@ -148,6 +148,20 @@ const oneOf = <T extends string>(list: readonly T[], value: unknown): T | null =
     ? (value.trim() as T)
     : null;
 
+/**
+ * R4.2: the question a fact answers: a hole's code or the gap it closes. A target (a goal, a plan, a forecast) is kept,
+ * but it never answers a hole or closes a gap.
+ */
+export function answerOf(
+  kind: string,
+  answered: { kind: string; code?: string | null; claim_id?: string | null } | undefined,
+): { questionCode?: string; closesId?: string } {
+  if (kind === "target" || !answered) return {};
+  if (answered.kind === "hole" && answered.code) return { questionCode: answered.code };
+  if (answered.kind === "gap" && answered.claim_id) return { closesId: answered.claim_id };
+  return {};
+}
+
 /** R4.2: what a fact carries, from the model's loose words: its kind (a target is its own), scope, rule state, time. */
 export function carried(fact: {
   scope?: unknown;
@@ -866,10 +880,10 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
       // Task W4: a key only when it is one of this round's. A hole's key is its code; a gap's key closes the gap.
       const answered =
         typeof fact.answers === "string" ? roundKeys.get(fact.answers.trim()) : undefined;
+      const carries = carried(fact);
       claims.push({
-        ...carried(fact),
-        ...(answered?.kind === "hole" && answered.code ? { questionCode: answered.code } : {}),
-        ...(answered?.kind === "gap" && answered.claim_id ? { closesId: answered.claim_id } : {}),
+        ...carries,
+        ...answerOf(carries.kind, answered),
         section: fact.section,
         short: cutWord(
           name === "" ? fact.statement.trim() : `${name}: ${fact.statement.trim()}`,

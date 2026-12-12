@@ -106,7 +106,7 @@ const gapOpen = (brain: number, level: number) =>
   `c.brain_id = $${brain} and c.kind = 'gap' and c.state = 'live' and c.sensitivity <= $${level}
   and not exists (select 1 from claim_tie t join claim x on x.id = t.from_id and x.brain_id = t.brain_id
                    where t.brain_id = c.brain_id and t.to_id = c.id and t.tie = 'closes' and x.state = 'live'
-                     and ${shownOk("x")})`;
+                     and x.kind <> 'target' and ${shownOk("x")})`;
 
 /**
  * R4.1: a question of the kind ("q") answered: a live fact of the Brain that the second reader passed (or that is not
@@ -284,7 +284,7 @@ export async function roundClosed(
             and (g.state <> 'live'
                  or exists (select 1 from claim_tie t join claim x on x.id = t.from_id and x.brain_id = t.brain_id
                              where t.brain_id = g.brain_id and t.to_id = g.id and t.tie = 'closes'
-                               and x.state = 'live' and ${shownOk("x")}))`,
+                               and x.state = 'live' and x.kind <> 'target' and ${shownOk("x")}))`,
         [brainId, gaps],
       );
       for (const r of rows) closed.add(gapKey(r.id));
@@ -456,11 +456,14 @@ export const BLOCKED_PAGE_SQL = `(r.state in ('failed', 'skipped')
 export const ROUND_LOOKED_SQL = `insert into looked (brain_id, task_id, question, state, places)
   select $1, $2, q.question,
          case when bool_or(coalesce(${BLOCKED_PAGE_SQL}, false)) then 'blocked' else 'none' end,
-         coalesce((array_agg(distinct lower(substring(r.url from '^https?://(?:www[.])?([^/:?#]+)')))
-                    filter (where r.url is not null))[1:20], '{}')
+         coalesce((array_agg(distinct h.host) filter (where h.host ~ '^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$'))[1:20],
+                  '{}')
     from unnest($3::text[], $4::jsonb[]) as q(question, pages)
     left join lateral jsonb_array_elements_text(q.pages) p(id) on true
     left join record r on r.brain_id = $1 and r.id = p.id::uuid
+    left join lateral (select lower(substring(r.url from '^https?://(?:[^/?#@]*@)?(?:www[.])?([^/:?#@]+)')) as host) h
+           on true
+   where q.question ~ '^[A-Za-z0-9._-]{1,40}$'
    group by q.question
   on conflict (brain_id, task_id, question) do nothing
   returning 1`;
