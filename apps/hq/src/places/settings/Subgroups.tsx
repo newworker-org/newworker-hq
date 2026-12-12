@@ -33,10 +33,19 @@ export const SEARCH_FROM = 12;
 
 const n = (v: number) => v.toLocaleString("tr-TR");
 
-/** "6 bilgi ve bağ · elle": the signs, and why it is a subgroup without them. */
+/**
+ * "38 bilgi · 2 bağ · elle": its facts and its links apart, a count of 0 left out ("1 bilgi", "1 bağ"; nothing at all:
+ * "0 bilgi"), and why it is a subgroup without them.
+ */
 export function signWords(item: SubgroupItem): string {
-  const why = item.by_hand ? " · elle" : item.keyed ? " · kimlik no" : "";
-  return `${n(item.signs)} bilgi ve bağ${why}`;
+  const parts = [
+    ...(item.facts > 0 ? [`${n(item.facts)} bilgi`] : []),
+    ...(item.links > 0 ? [`${n(item.links)} bağ`] : []),
+  ];
+  if (parts.length === 0) parts.push("0 bilgi");
+  if (item.by_hand) parts.push("elle");
+  else if (item.keyed) parts.push("kimlik no");
+  return parts.join(" · ");
 }
 
 /** The line in words: "2 bilgi ya da bağ". */

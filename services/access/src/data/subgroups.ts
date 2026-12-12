@@ -35,19 +35,22 @@ const SCORED = `with recursive tree (id, root, made_by) as (
       union all
       select t.id, tr.root, t.made_by from thing t join tree tr on t.merged_into = tr.id where t.brain_id = $1
     ), facts as (
-      select tr.root as id, c.id as cid, c.key_kind
+      select tr.root as id, c.id as cid, c.key_kind, c.kind = 'relation' as link
         from claim c join tree tr on tr.id = c.about_id
        where c.brain_id = $1 and c.state = 'live'
     ), signs as (
-      select x.id, count(distinct x.cid)::int as n
-        from (select id, cid from facts
+      -- A sign is a fact about it or a link from or to it, each claim once. "links": the signs that are links.
+      select x.id, count(distinct x.cid)::int as n, (count(distinct x.cid) filter (where x.link))::int as links
+        from (select id, cid, link from facts
               union all
-              select tr.root, c.id from claim c join tree tr on tr.id = c.to_id
+              select tr.root, c.id, true from claim c join tree tr on tr.id = c.to_id
                where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation') x
        group by x.id
     ), scored as (
       select t.id, t.name, t.kind, t.section_code, t.created_at,
              coalesce(max(g.n), 0) as signs,
+             coalesce(max(g.n) - max(g.links), 0) as facts,
+             coalesce(max(g.links), 0) as links,
              exists (select 1 from tree m where m.root = t.id and m.made_by is not null) as by_hand,
              coalesce(bool_or(f.key_kind is not null), false) as keyed
         from thing t
@@ -81,6 +84,9 @@ export type SubgroupItem = {
   name: string;
   kind: string;
   signs: number;
+  /** Its signs apart: facts about it, and links from or to it (signs = facts + links). */
+  facts: number;
+  links: number;
   /** Why it is a subgroup without its signs: made by a person, or a hard key. */
   by_hand: boolean;
   keyed: boolean;
@@ -107,7 +113,7 @@ export async function sectionSubgroups(
   const pick = (subgroup: boolean, limit: number) =>
     tx.query<Row>(
       `${SCORED}
-       select id::text, name, kind, signs, by_hand, keyed, created_at as at, subgroup,
+       select id::text, name, kind, signs, facts, links, by_hand, keyed, created_at as at, subgroup,
               (count(*) over ())::int as total
          from ranked where subgroup = $4
         order by signs desc, name, id limit $5`,
@@ -118,6 +124,8 @@ export async function sectionSubgroups(
     name: r.name,
     kind: r.kind,
     signs: r.signs,
+    facts: r.facts,
+    links: r.links,
     by_hand: r.by_hand,
     keyed: r.keyed,
     form: legalForm(r.name),

@@ -1,5 +1,6 @@
 // Pictures of Alt gruplar in Ayarlar, Alanlar (task S6.1): the Pazar section unfolded with 0, 12 and 300 subgroups,
-// one subgroup opened with "Aynı mı?" asked, the candidates under the line, and the line raised to 3, at 1536 × 864
+// "Aynı mı?" asked about one name with two legal forms, the candidates under the line, the line raised to 3, and the
+// result of each act (Aynı, its Geçmiş line, Alt grup yap, a rename), at 1536 × 864
 // and 2570 × 1300. Every /api call is answered here from made-up "Örnek" replies (src/test/fixtures-subgroups.ts); it
 // reads no real data and checks nothing.
 //
@@ -7,10 +8,17 @@
 
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { BrainCard, HistoryEntry } from "@hq/contracts";
 import { chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
+import type { SubgroupItem } from "../src/api/subgroups.js";
 import * as sample from "../src/test/fixtures.js";
-import { countsSample, sectionSample } from "../src/test/fixtures-subgroups.js";
+import {
+  countsSample,
+  pazarThings,
+  readOf,
+  sectionSample,
+} from "../src/test/fixtures-subgroups.js";
 import { findChromium } from "./bench-chromium.js";
 
 const here = import.meta.dirname;
@@ -39,11 +47,43 @@ const sections = {
   })),
 };
 
-/** How many subgroups Pazar holds now, and the line in force. */
+/** Pazar's things now (a merge or "Alt grup yap" changes them), the line in force, and the Geçmiş lines. */
+let things: SubgroupItem[] = pazarThings(12);
 let count = 12;
 let line = { value: 2, house: 2, own: false };
+let undoOf: SubgroupItem[] | null = null;
+let history: HistoryEntry[] = [];
+const MATCH = "00000000-0000-4000-8000-000000009001";
+const us = { id: "00000000-0000-0000-0000-000000000091", name: "Örnek Kurucu" };
 
-function reply(url: URL): { status: number; body: unknown } {
+function wrote(act: string, target: string, detail: Record<string, unknown>, sourceId: string) {
+  history = [
+    {
+      id: `00000000-0000-0000-0000-0000000000${(0xe0 + history.length).toString(16)}`,
+      job: false,
+      steps: 1,
+      at: new Date().toISOString(),
+      kind: "setting",
+      act,
+      person: us,
+      worker: null,
+      target,
+      result: "ok",
+      cost_usd: null,
+      source: "brain_section",
+      source_id: sourceId,
+      detail,
+      brain: { slug: SLUG, name: (sample.brains[2] as BrainCard).name },
+    },
+    ...history,
+  ];
+}
+
+function reply(
+  method: string,
+  url: URL,
+  body: Record<string, unknown>,
+): { status: number; body: unknown } {
   const p = url.pathname;
   const ok = (body: unknown) => ({ status: 200, body });
   if (p === "/api/me") return ok(sample.me);
@@ -56,12 +96,67 @@ function reply(url: URL): { status: number; body: unknown } {
     return ok({ package: null, storage_bytes: 50_000_000_000, month: "2026-12-01", lifts: [] });
   if (p === `/api/brains/${SLUG}/storage`)
     return ok({ used_bytes: 3_200_000_000, allowance_bytes: 50_000_000_000, level: "ok" });
-  if (p === `/api/brains/${SLUG}/subgroups` || p === `/api/brains/${SLUG}/subgroups/line`)
-    return ok(countsSample(count, line));
+  if (p === `/api/brains/${SLUG}/history`)
+    return ok({
+      entries: history,
+      total: history.length,
+      page: 1,
+      per_page: 50,
+      people: history.length ? [us] : [],
+      workers: [],
+    });
+  if (p === `/api/brains/${SLUG}/subgroups/line`) {
+    line =
+      method === "PUT"
+        ? { value: Number(body.value), house: 2, own: true }
+        : { value: 2, house: 2, own: false };
+    return ok(countsSample(count, line, things));
+  }
+  if (p === `/api/brains/${SLUG}/subgroups/merge`) {
+    const a = things.find((t) => t.id === body.a) as SubgroupItem;
+    const b = things.find((t) => t.id === body.b) as SubgroupItem;
+    const [kept, merged] = a.at < b.at ? [a, b] : [b, a];
+    undoOf = things;
+    // One row: the kept one counts the facts and links of both.
+    things = things
+      .filter((t) => t.id !== merged.id)
+      .map((t) =>
+        t.id === kept.id
+          ? {
+              ...t,
+              facts: t.facts + merged.facts,
+              links: t.links + merged.links,
+              signs: t.signs + merged.signs,
+            }
+          : t,
+      );
+    wrote(
+      "subgroup_merge",
+      `${merged.name} → ${kept.name}`,
+      { section_code: "B", match_id: MATCH, kept: kept.id, merged: merged.id },
+      MATCH,
+    );
+    return ok({ match_id: MATCH, kept: kept.id, merged: merged.id });
+  }
+  if (p === `/api/brains/${SLUG}/subgroups/merges/${MATCH}/undo`) {
+    if (undoOf) things = undoOf;
+    undoOf = null;
+    return ok({ undone: true, match_id: MATCH });
+  }
+  const act = p.match(/^\/api\/brains\/[^/]+\/subgroups\/things\/([^/]+)\/(name|make)$/);
+  if (act) {
+    const [, thing, what] = act;
+    if (what === "make") things = things.map((t) => (t.id === thing ? { ...t, by_hand: true } : t));
+    else things = things.map((t) => (t.id === thing ? { ...t, name: String(body.name) } : t));
+    return ok(what === "make" ? { id: thing } : { id: thing, name: body.name });
+  }
+  if (p === `/api/brains/${SLUG}/subgroups`) return ok(countsSample(count, line, things));
   const one = p.match(/^\/api\/brains\/[^/]+\/subgroups\/([A-Z])$/);
   if (one) {
     const code = one[1] ?? "B";
-    return ok(code === "B" ? sectionSample("B", count) : sectionSample(code, 3, 5));
+    return ok(
+      code === "B" ? readOf("B", things, line.value) : sectionSample(code, 0, 0, line.value),
+    );
   }
   return { status: 404, body: { error: "not_found" } };
 }
@@ -98,7 +193,9 @@ async function run() {
       await page.route(
         (u) => u.pathname.startsWith("/api/"),
         async (route) => {
-          const { status, body } = reply(new URL(route.request().url()));
+          const req = route.request();
+          const sent = req.postData() ? (req.postDataJSON() as Record<string, unknown>) : {};
+          const { status, body } = reply(req.method(), new URL(req.url()), sent);
           await route.fulfill({
             status,
             contentType: "application/json",
@@ -109,17 +206,37 @@ async function run() {
       page.on("pageerror", (e) => console.log(`page error: ${e.message}`));
       const shot = (name: string) =>
         page.screenshot({ path: join(shots, `s61-${name}-${width}.png`) });
-      /** Ayarlar with Pazar unfolded, scrolled so its Alt gruplar block heads the page. */
+      /** Ayarlar with Pazar unfolded, framed like the line picture: the line at the top, then Pazar's row. */
       const go = async (n: number) => {
         count = n;
+        things = pazarThings(n);
         line = { value: 2, house: 2, own: false };
+        history = [];
+        undoOf = null;
         await page.goto(`${base}/brains/${SLUG}/settings`);
         await wait(page, 1800);
         await page.getByRole("button", { name: /Pazar/ }).first().click();
         await wait(page, 900);
-        // The line at the top, then Pazar's row, its fields and its Alt gruplar block.
-        await page.locator("[data-subgroups=B] h3").evaluate((h) => h.scrollIntoView());
+        await frame();
+      };
+      const frame = async () => {
+        await page.locator("[data-subgroup-line]").evaluate((h) => h.scrollIntoView());
+        // The pointer off the rows, so no row shows a hover.
+        await page.mouse.move(8, 400);
         await wait(page, 300);
+      };
+      /** Opens a subgroup's row by its name. */
+      const openRow = async (name: string) => {
+        await page.locator("[data-subgroups=B] [data-row]", { hasText: name }).first().click();
+        await wait(page, 500);
+      };
+      /** "Aynı mı?" asked from Örnek Liman Ltd. about Örnek Liman A.Ş.: one name, two legal forms. */
+      const askSame = async () => {
+        await openRow("Örnek Liman Ltd.");
+        await page.getByRole("button", { name: "Aynı mı?" }).click();
+        await wait(page, 400);
+        await page.getByText(/^Örnek Liman A\.Ş\. ·/).click();
+        await wait(page, 500);
       };
       await go(0);
       await shot("01-0-subgroups");
@@ -127,32 +244,54 @@ async function run() {
       await shot("02-12-subgroups");
       await go(300);
       await shot("03-300-subgroups");
-      // 12: one subgroup opened, "Aynı mı?" asked about two legal forms.
       await go(12);
-      await page.locator("[data-subgroups=B] [data-row]").nth(2).click();
-      await wait(page, 500);
-      await page.getByRole("button", { name: "Aynı mı?" }).click();
-      await wait(page, 400);
-      await page.getByText(/^Örnek Liman 2 A\.Ş\. ·/).click();
-      await wait(page, 500);
-      await page.locator("[data-same]").scrollIntoViewIfNeeded();
+      await askSame();
+      await frame();
       await shot("04-12-same-asked");
       // The candidates under the line, unfolded.
       await go(12);
       await page.getByRole("button", { name: /40 aday/ }).click();
       await wait(page, 600);
+      await frame();
       await shot("05-12-candidates");
-      // The line raised to 3: fewer subgroups at once, "Değişti" and "Geri al: 2".
+      // The line raised to 3: the nine subgroups with 2 signs go under it (12 → 3, 40 → 49 aday).
       await go(12);
-      count = 3;
-      line = { value: 3, house: 2, own: true };
-      await page.locator("[data-subgroup-line]").scrollIntoViewIfNeeded();
       await page.getByRole("button", { name: /2 bilgi ya da bağ/ }).click();
       await wait(page, 300);
       await page.getByText("3 bilgi ya da bağ", { exact: true }).click();
       await wait(page, 1200);
-      await page.locator("[data-subgroup-line]").evaluate((h) => h.scrollIntoView());
+      await frame();
       await shot("06-line-3");
+      // After "Aynı": one row with both counts, and Geri al in sight.
+      await go(12);
+      await askSame();
+      await page.getByRole("button", { name: "Aynı", exact: true }).click();
+      await wait(page, 1200);
+      await frame();
+      await shot("07-12-after-same");
+      // The same merge's one line in Geçmiş, opened, with its Geri al.
+      await page.goto(`${base}/brains/${SLUG}/live`);
+      await wait(page, 2500);
+      await page.locator("[data-history-line] [data-row]").first().click();
+      await wait(page, 700);
+      await shot("08-history-line");
+      // After "Alt grup yap" on the first candidate: 13 alt grup · 39 aday.
+      await go(12);
+      await page.getByRole("button", { name: /40 aday/ }).click();
+      await wait(page, 600);
+      await page.getByRole("button", { name: "Alt grup yap" }).first().click();
+      await wait(page, 1200);
+      await frame();
+      await shot("09-12-after-make");
+      // After a rename and Kaydet.
+      await go(12);
+      await openRow("Örnek Kervan");
+      const name = page.locator("[data-subgroups=B]").getByRole("textbox", { name: "Ad" });
+      await name.fill("Örnek Kervan Lojistik");
+      await page.locator("[data-subgroups=B]").getByRole("button", { name: "Kaydet" }).click();
+      await wait(page, 1200);
+      await frame();
+      await shot("10-12-after-rename");
       await page.close();
     }
   } finally {

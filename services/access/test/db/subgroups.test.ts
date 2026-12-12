@@ -127,7 +127,14 @@ const section = async (slug: string) => {
   expect(r.status).toBe(200);
   return r.json as {
     line: number;
-    subgroups: { id: string; name: string; signs: number; form: string | null }[];
+    subgroups: {
+      id: string;
+      name: string;
+      signs: number;
+      facts: number;
+      links: number;
+      form: string | null;
+    }[];
     candidates: { total: number; items: { id: string; name: string; signs: number }[] };
   };
 };
@@ -145,10 +152,10 @@ describe("Alt gruplar (S6.1)", SLOW, () => {
       sections: [{ code: "B", subgroups: 3, candidates: 2 }],
     });
     const s = await section(f.slug);
-    expect(s.subgroups.map((x) => [x.name, x.signs, x.form])).toEqual([
-      ["Örnek Kervan A.Ş.", 4, "A.Ş."],
-      ["Örnek Kervan Ltd.", 2, "Ltd."],
-      ["Örnek Liman", 2, null],
+    expect(s.subgroups.map((x) => [x.name, x.signs, x.facts, x.links, x.form])).toEqual([
+      ["Örnek Kervan A.Ş.", 4, 3, 1, "A.Ş."],
+      ["Örnek Kervan Ltd.", 2, 2, 0, "Ltd."],
+      ["Örnek Liman", 2, 1, 1, null],
     ]);
     expect(s.candidates.total).toBe(2);
     expect(s.candidates.items.map((x) => [x.name, x.signs])).toEqual([
@@ -400,6 +407,15 @@ describe("Alt gruplar (S6.1)", SLOW, () => {
     });
     expect(back.status).toBe(200);
     expect(await lineOf()).toMatchObject({ own: null });
+    // The customer's read of Kurallar has no subgroup line: subgroups are ours only.
+    const theirs = await h.call(`/api/brains/${f.slug}/rules?gorunum=onlar`);
+    expect(theirs.status).toBe(200);
+    expect(
+      rulesReply
+        .parse(theirs.json)
+        .blocks.flatMap((b) => b.lines)
+        .some((l) => l.key === "things.subgroup_at"),
+    ).toBe(false);
     expect((await counts(f.slug)).line).toEqual({ value: 2, house: 2, own: false });
     // Kurallar sets it too, within its bounds.
     const set = await h.call(`/api/brains/${f.slug}/rules/things.subgroup_at`, {

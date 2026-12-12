@@ -2662,6 +2662,9 @@ export const subgroupItem = z.object({
   name: z.string(),
   kind: z.string(),
   signs: z.number().int(),
+  // Its signs apart: facts about it, and links from or to it (signs = facts + links).
+  facts: z.number().int(),
+  links: z.number().int(),
   by_hand: z.boolean(),
   keyed: z.boolean(),
   form: z.string().nullable(),

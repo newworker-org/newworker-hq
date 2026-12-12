@@ -423,7 +423,9 @@ function limitLines(
 export function rulesRead(houseRules: HouseRules, at: RulesFor): RulesReply {
   const { house, took, line: ownLine } = withOwn(houseRules, at.own ?? []);
   const upkeep = upkeepLines(house);
-  if (at.subgroupAt !== undefined) upkeep.push(subgroupLine(ownLine ?? at.subgroupAt));
+  // S6.1: subgroups are ours only (Ayarlar → Alanlar), like Sınırlar: the customer's read has no subgroup line.
+  if (at.subgroupAt !== undefined && at.view === "ours")
+    upkeep.push(subgroupLine(ownLine ?? at.subgroupAt));
   const blocks: { key: RuleBlock; lines: Line[] }[] = [
     { key: "saklama", lines: keepLines(house, at.brain) },
     { key: "kim", lines: seeLines(house) },
