@@ -509,4 +509,45 @@ describe("a re-sort's preview (S3.1)", () => {
     );
     expect(n?.n).toBe(0);
   });
+
+  it("refuses Önizle when the new price is over the card's cap, and keeps the new price on the draft", async () => {
+    const b = await made();
+    await fact(b.id, "B", "Örnek satış");
+    const drafted = await h.call(`/api/brains/${b.slug}/resections`, {
+      method: "POST",
+      body: { definitions: { N: DRAFT } },
+    });
+    const draft = resectionReply.parse(drafted.json).resection;
+    for (let i = 0; i < 20; i++) await fact(b.id, "B", `Örnek yeni satış ${i}`);
+    // The card's cap at $0.0001 for this test only (the tests of this file run one after the other).
+    const cap = (usd: string) =>
+      owner(
+        `update worker_card set card = jsonb_set(card, '{budget,usd}', to_jsonb($1::numeric))
+          where worker = 'resection' and status = 'current'`,
+        [usd],
+      );
+    const [was] = await owner<{ usd: string }>(
+      "select card->'budget'->>'usd' as usd from worker_card where worker = 'resection' and status = 'current'",
+    );
+    await cap("0.0001");
+    try {
+      const refused = await h.call(`/api/brains/${b.slug}/resections/${draft.id}/preview`, {
+        method: "POST",
+      });
+      expect(refused.status).toBe(409);
+      expect((refused.json as { error: string }).error).toBe("over_cap");
+      const shown = resectionReply.parse(refused.json).resection;
+      expect(shown).toMatchObject({ state: "draft", facts: 21 });
+      expect(shown.est_usd).toBeGreaterThan(0.0001);
+      expect(shown.est_usd).toBeGreaterThan(draft.est_usd);
+      const [kept] = await owner<{ facts: number; est_usd: string; task_id: string | null }>(
+        "select facts, est_usd::text, task_id::text from resection where id = $1",
+        [draft.id],
+      );
+      expect(kept).toMatchObject({ facts: 21, task_id: null });
+      expect(Number(kept?.est_usd)).toBe(shown.est_usd);
+    } finally {
+      await cap(was?.usd ?? "2");
+    }
+  });
 });
