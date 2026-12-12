@@ -103,7 +103,7 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
         <div className="relative flex min-h-0 flex-1 overflow-clip">
           <WindowLayer contained />
           {/* A research round of mine that ends opens its first report here, over whatever page is open (R5.1). */}
-          <RoundReport />
+          <RoundReport me={person.id} />
           <FrameRail />
           <main
             tabIndex={-1}

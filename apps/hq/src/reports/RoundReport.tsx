@@ -28,12 +28,21 @@ type Watched = { id: string; slug: string; since: number };
 export function endedRounds(
   jobs: readonly JobLine[],
   open: Map<string, string>,
+  me: string | undefined,
 ): { ended: { id: string; slug: string }[]; open: Map<string, string> } {
   const next = new Map<string, string>();
   const ended: { id: string; slug: string }[] = [];
   const byId = new Map(jobs.map((j) => [j.id, j]));
+  // Only my own rounds: the read also lists another person's job while it waits for a person.
   for (const j of jobs)
-    if (j.worker === ROUND_WORKER && j.brain && OPEN.has(j.state)) next.set(j.id, j.brain.slug);
+    if (
+      j.worker === ROUND_WORKER &&
+      j.brain &&
+      OPEN.has(j.state) &&
+      me !== undefined &&
+      j.started_by?.id === me
+    )
+      next.set(j.id, j.brain.slug);
   for (const [id, slug] of open) {
     if (next.has(id)) continue;
     const now = byId.get(id);
@@ -43,13 +52,13 @@ export function endedRounds(
   return { ended, open: next };
 }
 
-export function RoundReport() {
+export function RoundReport({ me }: { me: string | undefined }) {
   const jobs = useJobs();
   const open = useRef(new Map<string, string>());
   const [watched, setWatched] = useState<Watched[]>([]);
   useEffect(() => {
     if (!jobs) return;
-    const { ended, open: next } = endedRounds(jobs, open.current);
+    const { ended, open: next } = endedRounds(jobs, open.current, me);
     open.current = next;
     if (ended.length === 0) return;
     const since = Date.now();
@@ -57,7 +66,7 @@ export function RoundReport() {
       ...was,
       ...ended.filter((e) => !was.some((w) => w.id === e.id)).map((e) => ({ ...e, since })),
     ]);
-  }, [jobs]);
+  }, [jobs, me]);
   const done = (id: string) => setWatched((was) => was.filter((w) => w.id !== id));
   return (
     <>
@@ -75,13 +84,26 @@ function Watch({ round, onDone }: { round: Watched; onDone: () => void }) {
   const mine = rounds?.find((r) => r.task_id === round.id);
   const reportId = mine?.close?.report_id ?? null;
   const closeState = mine?.close?.state;
+  // The time limit runs on its own clock: a poll that brings the same reply draws nothing new.
+  const left = useRef(onDone);
+  left.current = onDone;
+  useEffect(() => {
+    const t = setTimeout(
+      () => {
+        if (finished.current) return;
+        finished.current = true;
+        left.current();
+      },
+      Math.max(0, GIVE_UP_MS - (Date.now() - round.since)),
+    );
+    return () => clearTimeout(t);
+  }, [round.since]);
   useEffect(() => {
     if (finished.current) return;
     const stop = () => {
       finished.current = true;
       onDone();
     };
-    if (Date.now() - round.since > GIVE_UP_MS) return stop();
     if (rounds === undefined) return;
     // Not in the newest rounds any more, or it did not end done: there is no report of this round to open.
     if (!mine || (!OPEN.has(mine.state) && mine.state !== "done")) return stop();

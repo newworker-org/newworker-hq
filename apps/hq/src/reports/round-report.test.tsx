@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { open, type Replies, signedIn } from "../test/open.js";
 import { windows } from "../ui/parts/Window.js";
-import { endedRounds } from "./RoundReport.js";
+import { endedRounds, GIVE_UP_MS, WATCH_MS } from "./RoundReport.js";
 
 const SLUG = "ornek-danismanlik";
 const api = `/api/brains/${SLUG}`;
@@ -15,14 +15,16 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0
 const ROUND = uuid(9101);
 const REPORT = uuid(9201);
 const here = { slug: SLUG, name: "Örnek Danışmanlık" };
+const ME = sample.me.person.id;
+const OTHER = uuid(9301);
 
 type State = "queued" | "running" | "waiting" | "person" | "done" | "failed" | "stopped";
-const job = (state: State) => ({
+const job = (state: State, by = ME) => ({
   id: ROUND,
   worker: "research-plan",
   kind: "research",
   brain: here,
-  started_by: { id: sample.me.person.id, name: "Örnek Kişi" },
+  started_by: { id: by, name: "Örnek Kişi" },
   state,
   wait: null,
   at: null,
@@ -164,20 +166,71 @@ describe("the report at the round's end", () => {
   });
 });
 
+describe("rounds that open nothing", () => {
+  it("a round that failed opens nothing and its Brain is not asked", async () => {
+    const { at, replies } = world();
+    const app = open("/today", replies);
+    await seen(app);
+    at.jobs = [job("failed")];
+    at.round = round("failed", { state: "done", report_id: REPORT });
+    await act(() => app.queries.invalidateQueries({ queryKey: ["jobs"] }));
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    expect(app.count(`GET ${api}/research`)).toBe(0);
+    expect(screen.queryByRole("region", { name: /R-0001/ })).toBeNull();
+  });
+
+  it("the report opens once, however often the round is read again", async () => {
+    const { at, replies } = world();
+    const app = open("/today", replies);
+    await seen(app);
+    at.jobs = [];
+    at.round = round("done", { state: "done", report_id: REPORT });
+    await act(() => app.queries.invalidateQueries({ queryKey: ["jobs"] }));
+    const win = await screen.findByRole("region", { name: /R-0001/ });
+    await act(() => within(win).getByRole("button", { name: /Kapat/ }).click());
+    await waitFor(() => expect(screen.queryByRole("region", { name: /R-0001/ })).toBeNull());
+    await act(() => app.queries.invalidateQueries());
+    await act(() => new Promise((done) => setTimeout(done, 300)));
+    expect(screen.queryByRole("region", { name: /R-0001/ })).toBeNull();
+  });
+
+  it("stops asking after GIVE_UP_MS when the close never names a report", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { at, replies } = world();
+    const app = open("/today", replies);
+    await seen(app);
+    at.jobs = [];
+    at.round = round("done", { state: "running", report_id: null });
+    await act(() => app.queries.invalidateQueries({ queryKey: ["jobs"] }));
+    await waitFor(() => expect(app.count(`GET ${api}/research`)).toBeGreaterThan(0));
+    await act(() => vi.advanceTimersByTimeAsync(GIVE_UP_MS + WATCH_MS));
+    const asked = app.count(`GET ${api}/research`);
+    await act(() => vi.advanceTimersByTimeAsync(WATCH_MS * 6));
+    expect(app.count(`GET ${api}/research`)).toBe(asked);
+  });
+});
+
 describe("endedRounds", () => {
   const open = new Map([[ROUND, SLUG]]);
   it("names a round seen open that left the read or ended done", () => {
-    expect(endedRounds([], open).ended).toEqual([{ id: ROUND, slug: SLUG }]);
-    expect(endedRounds([job("done") as never], open).ended).toEqual([{ id: ROUND, slug: SLUG }]);
+    expect(endedRounds([], open, ME).ended).toEqual([{ id: ROUND, slug: SLUG }]);
+    expect(endedRounds([job("done") as never], open, ME).ended).toEqual([
+      { id: ROUND, slug: SLUG },
+    ]);
   });
   it("leaves out a round that failed or was stopped, and one still open", () => {
-    expect(endedRounds([job("failed") as never], open).ended).toEqual([]);
-    expect(endedRounds([job("stopped") as never], open).ended).toEqual([]);
-    const still = endedRounds([job("person") as never], open);
+    expect(endedRounds([job("failed") as never], open, ME).ended).toEqual([]);
+    expect(endedRounds([job("stopped") as never], open, ME).ended).toEqual([]);
+    const still = endedRounds([job("person") as never], open, ME);
     expect(still.ended).toEqual([]);
     expect(still.open.get(ROUND)).toBe(SLUG);
   });
+  it("another person's round is never watched, even when it leaves my read", () => {
+    const seen = endedRounds([job("person", OTHER) as never], new Map(), ME);
+    expect(seen.open.size).toBe(0);
+    expect(endedRounds([], seen.open, ME).ended).toEqual([]);
+  });
   it("a round never seen open is not watched (a page opened after it ended)", () => {
-    expect(endedRounds([job("done") as never], new Map()).ended).toEqual([]);
+    expect(endedRounds([job("done") as never], new Map(), ME).ended).toEqual([]);
   });
 });
