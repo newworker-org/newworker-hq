@@ -1246,7 +1246,7 @@ export const erasedId = z.object({
   erased_at: timestamp,
 });
 
-// ---------- 0074. The preview of a re-sort (plan 6, thread S3, task S3.1) ----------
+// ---------- 0073. The preview of a re-sort (plan 6, thread S3, task S3.1) ----------
 /** A section letter of a draft or a move: one capital (the database also holds it to the Brain's kind). */
 export const SECTION_LETTER = /^[A-Z]$/;
 

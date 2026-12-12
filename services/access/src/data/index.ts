@@ -1412,7 +1412,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         work(pool, (tx) => inBrain(tx, brainId, () => copiesOf(tx, brainId, limit))),
     },
 
-    // ---------- a re-sort's preview (src/data/resection.ts; plan 6, S3.1; 0074). Founders only: never in FACE ----------
+    // ---------- a re-sort's preview (src/data/resection.ts; plan 6, S3.1; 0073). Founders only: never in FACE ----------
     resections: {
       /** The Brain a re-sort call names: its id and life. Null: no such Brain. */
       brain: (slug: string) =>

@@ -396,7 +396,7 @@ Contract yes line 15 (sitting 3, Alanlar). The letters belong to the kind of Bra
 - **`brain.sections_version`** starts at 1 and goes up by one each time a definition of that Brain changes (a write or a reset that changes what the Reader reads). A new name or colour moves nothing and leaves it. **`exam_run.sections_version`** is the number an exam run ran on, empty for runs before 0039.
 - **Who reads it.** The access service reads, adds, changes and deletes the rows of the Brain it named (a reset deletes). The erase right reads and deletes. A share link reads `name`, `color` and `definition` of its own Brain's sections that the link shows and that are not ours only. The record service reads none. Probes p533 to p542.
 
-## A re-sort's preview (migration 0074; contract list 1, line 15; plan 6, task S3.1)
+## A re-sort's preview (migration 0073; contract list 1, line 15; plan 6, task S3.1)
 
 A person writes new definitions for one or more sections as a draft. Nothing live changes: `brain_section` and `brain.sections_version` stay as they are. "Önizle" reads the Brain's live facts once with the draft's definitions and keeps the set of moves. S3.2 applies exactly that set and undoes it.
 

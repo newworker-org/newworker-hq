@@ -2879,7 +2879,7 @@ export const brainPeopleReply = z.object({
 });
 export type BrainPeopleReply = z.infer<typeof brainPeopleReply>;
 
-// ---------- 0074. The preview of a re-sort (plan 6, thread S3, task S3.1 "Önizle") ----------
+// ---------- 0073. The preview of a re-sort (plan 6, thread S3, task S3.1 "Önizle") ----------
 /** How many moves a preview shows as its examples: the first ten (in the order the run read the facts). */
 export const RESECTION_EXAMPLES = 10;
 /**

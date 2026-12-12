@@ -1,4 +1,4 @@
-// The preview of a re-sort (plan 6, S3.1 "Önizle"; migration 0074; api.md, "A re-sort's preview").
+// The preview of a re-sort (plan 6, S3.1 "Önizle"; migration 0073; api.md, "A re-sort's preview").
 //
 // A person writes new definitions for one or more sections as a draft. Nothing live changes: brain_section and
 // brain.sections_version stay. The draft is priced first (the live facts' count, the price of the job `read`). On
