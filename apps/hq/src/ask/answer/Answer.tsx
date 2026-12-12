@@ -183,11 +183,14 @@ export function AnswerText({
                 >
                   <Dot fill={inkOf(answer, note.n).fill} className="translate-y-[-1px]" />
                   <span className="min-w-0">
-                    <b className={`font-medium ${dim ? "text-grey-6" : "text-grey-7"}`}>
+                    <b
+                      title={source.title}
+                      className={`block truncate font-medium ${dim ? "text-grey-6" : "text-grey-7"}`}
+                    >
                       {source.title}
                     </b>
-                    {" · "}
-                    {KIND_WORDS[source.kind]}
+                    {/* Under the name, so a narrow margin never cuts it at the "·" (C2.4 pictures). */}
+                    <span className="block">{KIND_WORDS[source.kind]}</span>
                   </span>
                 </button>
               </foreignObject>

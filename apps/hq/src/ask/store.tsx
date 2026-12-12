@@ -150,9 +150,19 @@ export type Ask = {
   brain: string | undefined;
   /** Picks the Brain to ask. A new conversation starts; while an answer runs nothing changes. */
   chooseBrain(slug: string): void;
+  /**
+   * C2.4: a customer asks in their own frame. Their one Brain, no picker, no marks (keep and flag stay ours), no
+   * money words. The service holds the same lines (auth/face.ts); the screen only leaves out what it would refuse.
+   */
+  theirs: boolean;
 };
 
 const AskContext = createContext<Ask | null>(null);
+
+/** The conversation when one is above, else null: for a place that may stand outside an AskProvider. */
+export function useAskIfAny(): Ask | null {
+  return useContext(AskContext);
+}
 
 export function useAsk(): Ask {
   const ask = useContext(AskContext);
@@ -225,7 +235,19 @@ function workingAnswer(
   };
 }
 
-export function AskProvider({ children }: { children: ReactNode }) {
+/**
+ * `slug` fixes the Brain asked (the customer's frame: their one Brain, and no GET me). `theirs` is the customer's
+ * own Sor (C2.4).
+ */
+export function AskProvider({
+  children,
+  slug: fixed,
+  theirs = false,
+}: {
+  children: ReactNode;
+  slug?: string;
+  theirs?: boolean;
+}) {
   const panel = usePanel();
   const path = useLocation({ select: (l) => l.pathname });
   const searchStr = useLocation({ select: (l) => l.searchStr });
@@ -262,9 +284,9 @@ export function AskProvider({ children }: { children: ReactNode }) {
   // Production: the list of conversations and a conversation's turn lines come from the C2 routes.
   const live = !import.meta.env.DEV;
   // The Brain asked: the one picked in the field, else the person's own (GET me).
-  const ownSlug = useQuery(meQuery).data?.own_brain?.slug;
+  const ownSlug = useQuery({ ...meQuery, enabled: fixed === undefined }).data?.own_brain?.slug;
   const [chosen, setChosen] = useState<string | null>(null);
-  const brain = chosen ?? ownSlug;
+  const brain = fixed ?? chosen ?? ownSlug;
   const slug = live ? brain : undefined;
   const listed = useQuery({
     queryKey: ["ask", "conversations", slug],
@@ -1054,14 +1076,16 @@ export function AskProvider({ children }: { children: ReactNode }) {
     },
     toggleSteps: (id) => setOpenSteps((s) => toggle(s, id)),
     toggleOld: (id) => setOpenOld((s) => toggle(s, id)),
-    keep,
-    flag,
-    undo,
+    // Keep and flag stay ours (C2.4): the customer's face refuses them, so their screen never sends one.
+    keep: theirs ? () => {} : keep,
+    flag: theirs ? () => {} : flag,
+    undo: theirs ? () => {} : undo,
     copy,
     pick,
     brain,
+    theirs,
     chooseBrain: (next) => {
-      if (busy || next === brain) return;
+      if (busy || next === brain || fixed !== undefined) return;
       setChosen(next);
       // Nothing of the old Brain stays: its conversations, their turns and its saved answers.
       setConversations([]);

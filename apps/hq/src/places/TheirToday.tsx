@@ -6,15 +6,17 @@
 // The next step, in order:
 //   no facts yet, Sahip   invite the team (places/Invite.tsx): the files are read meanwhile
 //   no facts yet, Üye     the Brain is being made; the rules can be read meanwhile
+//   facts, never asked    "İlk sorunuzu sorun" (C2.4, design page 5 item 8): three questions made from their own files
+//                         (GET starters, scrubbed to their areas and their files); a press asks it and opens Sor
 //   facts                 open the Brain (the Map): every fact goes to its source
-// Not here yet: "İlk sorunuzu sorun" with three questions. Asking (POST ask) is not open to a customer's session: the
-// face refuses every write, and opening it is a contract change (money, and the Answerer's areas).
 
 import type { HistoryEntry } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { api } from "../api/client.js";
 import { brainTeamsQuery, packageQuery, storageQuery, useBrainMap } from "../api/queries.js";
+import { QuestionRows } from "../ask/Conversation.js";
+import { useAskIfAny } from "../ask/store.js";
 import { H1, useTitle } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { PageLoading } from "../ui/parts/PageState.js";
@@ -48,6 +50,10 @@ export const TODAY = {
   openLine:
     "Haritada açın: her konu bir nokta, her bilgi kendi kaynağına, dosyanızın sayfasına gider.",
   openGo: "Beyni açın",
+  askHead: "İlk sorunuzu sorun",
+  // The answer names the file it rests on; the page is not in the answer yet, so it is not promised.
+  askLine: "Beyniniz dosyalarınızdan cevap verir. Her cevap hangi dosyanızdan geldiğini gösterir.",
+  askGo: "Kendi sorunuzu yazın",
   holds: "Beyinde şimdi",
   facts: "Bilgi",
   topics: "Konu",
@@ -88,6 +94,12 @@ export function TheirToday({
   const go = (tab: "today" | "teams" | "live" | "rules" | "davet") =>
     void navigate({ to: "/brains/$slug/$tab", params: { slug, tab } });
   const openMap = () => void navigate({ to: "/brains/$slug", params: { slug } });
+  // Their frame holds one conversation (door/Frame.tsx); a test may draw Bugün without it.
+  const ask = useAskIfAny();
+  const openAsk = (question?: string) => {
+    if (question !== undefined) ask?.send(question);
+    void navigate({ to: "/brains/$slug/$tab", params: { slug, tab: "sor" } });
+  };
   const map = useBrainMap(slug);
   const pack = useQuery(packageQuery(slug)).data;
   const storage = useQuery(storageQuery(slug)).data;
@@ -113,22 +125,29 @@ export function TheirToday({
   const facts = map.data.total.claims;
   const topics =
     map.data.sections.reduce((n, s) => n + (s.things ?? 0), 0) || map.data.things.length;
+  // The three questions show until their first conversation (design page 5 item 8).
+  const firstQuestions =
+    facts > 0 && ask !== null && ask.conversations.length === 0 && ask.turns.length === 0
+      ? ask.starters.slice(0, 3)
+      : [];
   const step =
-    facts > 0
-      ? { head: TODAY.openHead(facts), line: TODAY.openLine, go: TODAY.openGo, press: openMap }
-      : role === "owner"
-        ? {
-            head: TODAY.inviteHead,
-            line: TODAY.inviteLine(crew ? seatsLeft(crew) : null),
-            go: TODAY.inviteGo,
-            press: () => go("davet"),
-          }
-        : {
-            head: TODAY.waitHead,
-            line: TODAY.waitLine,
-            go: TODAY.waitGo,
-            press: () => go("rules"),
-          };
+    firstQuestions.length > 0
+      ? { head: TODAY.askHead, line: TODAY.askLine, go: TODAY.askGo, press: () => openAsk() }
+      : facts > 0
+        ? { head: TODAY.openHead(facts), line: TODAY.openLine, go: TODAY.openGo, press: openMap }
+        : role === "owner"
+          ? {
+              head: TODAY.inviteHead,
+              line: TODAY.inviteLine(crew ? seatsLeft(crew) : null),
+              go: TODAY.inviteGo,
+              press: () => go("davet"),
+            }
+          : {
+              head: TODAY.waitHead,
+              line: TODAY.waitLine,
+              go: TODAY.waitGo,
+              press: () => go("rules"),
+            };
   const day = pack?.package ? dayOfPackage(pack.package.starts_on, now) : null;
   const lines: HistoryEntry[] = history?.entries.slice(0, NEWEST) ?? [];
 
@@ -154,8 +173,18 @@ export function TheirToday({
           <h2 className="lbl text-grey-5">{TODAY.next}</h2>
           <p className="text-head font-medium">{step.head}</p>
           <p className="leading-normal text-grey-6">{step.line}</p>
+          {firstQuestions.length > 0 && (
+            <div data-first-questions="" className="grid border-b border-grey-2">
+              <QuestionRows questions={firstQuestions.map((s) => s.text)} onPick={openAsk} />
+            </div>
+          )}
           <div className="pt-2">
-            <Button kind="main" label={step.go} onPress={step.press} />
+            {/* The question rows ask; the button only opens Sor, so it is the plain kind there (C2.4 pictures). */}
+            <Button
+              kind={firstQuestions.length > 0 ? undefined : "main"}
+              label={step.go}
+              onPress={step.press}
+            />
           </div>
         </section>
 
