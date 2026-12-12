@@ -43,6 +43,7 @@ const DAY_NOTE = {
   newer: "an edition was written meanwhile",
   again: "an earlier take wrote it",
   changed: "the facts changed while the calls ran; the next edition takes it",
+  unsourced: "a line stood on no kept fact and too little was left without it",
 } as const;
 
 /**

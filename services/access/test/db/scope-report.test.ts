@@ -12,7 +12,7 @@ import type { ModelRequest } from "../../src/platform/types.js";
 import { reporterHandler } from "../../src/work/batch-report.js";
 import { reportRound } from "../../src/work/loop.js";
 import { readReportConfig } from "../../src/work/report-config.js";
-import { scopeCalls } from "../../src/work/report-rules.js";
+import { pruneScope, scopeCalls } from "../../src/work/report-rules.js";
 import { readReviewConfig } from "../../src/work/review-config.js";
 import { type LoopDeps, tick } from "../../src/work/run.js";
 import { FakeModel } from "../support/model.js";
@@ -940,4 +940,75 @@ describe("at scale", () => {
     expect(fresh).toBe(config.rewriteAfter);
     expect(ms).toBeLessThan(500);
   }, 60_000);
+});
+
+describe("a line with no kept source (R5.1)", () => {
+  const line = (text: string, claims: string[]) => ({ text, claims });
+  const at = { scope: "brain" as const, key: "" };
+  async function three(b: string) {
+    return [await newFact(b), await newFact(b), await newFact(b)];
+  }
+
+  it("is dropped from the edition; the lines that stand on a fact are written", async () => {
+    const b = await newBrain();
+    const [f1, f2, f3] = (await three(b)) as [string, string, string];
+    const body = {
+      lead: line("Örnek baş cümle.", [f1]),
+      notable: [
+        line("Örnek kaynaksız cümle.", []),
+        line("Örnek iki.", [f2]),
+        line("Örnek üç.", [f3]),
+      ],
+      people: [line("Örnek kişi cümlesi.", [])],
+      changed: [],
+      gaps: [line("Örnek bilinmeyen.", [])],
+      next: [],
+    };
+    const links = [f1, f2, f3].map((id) => ({ id, used: true }));
+    const written = await data.reports.write(b, {
+      at,
+      edition: 1,
+      taskId: crypto.randomUUID(),
+      body,
+      links,
+      rebuild: (live) => pruneScope(body, links, live, 3),
+    });
+    expect(written.kind).toBe("written");
+    const [r] = await reportsOf(b, "brain");
+    expect(r?.body.notable.map((l) => l.claims.length)).toEqual([1, 1]);
+    expect(r?.body.people).toEqual([]);
+  });
+
+  it("refuses the edition when too little stands on a fact, or the rebuild keeps the line", async () => {
+    const b = await newBrain();
+    const [f1, f2] = (await three(b)) as [string, string, string];
+    const body = {
+      lead: line("Örnek baş cümle.", [f1]),
+      notable: [line("Örnek kaynaksız cümle.", []), line("Örnek iki.", [f2])],
+      people: [],
+      changed: [line("Örnek değişen.", ["00000000-0000-4000-8000-0000000000aa"])],
+      gaps: [],
+      next: [],
+    };
+    const links = [f1, f2].map((id) => ({ id, used: true }));
+    const tooFew = await data.reports.write(b, {
+      at,
+      edition: 1,
+      taskId: crypto.randomUUID(),
+      body,
+      links,
+      rebuild: (live) => pruneScope(body, links, live, 3),
+    });
+    expect(tooFew).toEqual({ kind: "skipped", why: "unsourced" });
+    const kept = await data.reports.write(b, {
+      at,
+      edition: 1,
+      taskId: crypto.randomUUID(),
+      body,
+      links,
+      rebuild: () => ({ body, links }),
+    });
+    expect(kept).toEqual({ kind: "skipped", why: "unsourced" });
+    expect(await reportsOf(b, "brain")).toEqual([]);
+  });
 });

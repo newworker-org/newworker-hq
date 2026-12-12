@@ -358,7 +358,8 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
     lastLive.current = undefined;
     if (!last) return;
     setLeaving(last);
-    // Until R5.1's report window: one line in the top line's place for 8 s, with the round's result to open.
+    // One line in the top line's place for 8 s, with the round's result to open. The report's own window opens by
+    // itself once the round's close has written it (reports/RoundReport.tsx, R5.1), on whatever page is open then.
     setEnded(last.reply?.round.counts.facts ?? 0);
     // It ends with its animation (onAnimationEnd below); this only covers a browser that never runs it.
     const still =
