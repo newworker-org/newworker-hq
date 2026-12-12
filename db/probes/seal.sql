@@ -4821,6 +4821,31 @@ select pg_temp.same('p713 the record service and a share link reach no round eve
   'x: ok x: ok 0');
 select pg_temp.same('p714 the erase right reads and deletes round events',
   pg_temp.maint_works('x', 'round_event', 3), 'x: ok');
+
+-- ---------- 0070: a customer's question writes its own task (plan 5, C2.4). Probes p719 to p721. ----------
+-- Inside the savepoint of 0052: Ayşe (Sahip of Örnek A, session c1101), Cem (removed from A, session c1106). Task 71
+-- is Örnek A's, task 73 Örnek B's.
+select pg_temp.same('p719 a customer''s session writes a first task in its own Brain, its own root, and a step below a task of its own Brain, in that task''s job',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with t as (insert into task (brain_id, worker, kind, trigger, asked_by) values (current_brain(), 'answerer', 'ask', 'hand', '00000000-0000-0000-0000-0000000c1001') returning id = root_id) select r::text from t as t(r)$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with t as (insert into task (brain_id, worker, kind, trigger, parent_id) values (current_brain(), 'answerer', 'ask', 'hand', '00000000-0000-0000-0000-000000000071') returning root_id) select root_id::text from t$q$),
+  'true 00000000-0000-0000-0000-000000000071');
+select pg_temp.same('p720 a customer''s session writes no task below another Brain''s task, so none in another Brain''s job',
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into task (brain_id, worker, kind, trigger, parent_id) values (current_brain(), 'answerer', 'ask', 'hand', '00000000-0000-0000-0000-000000000073')$q$),
+  'x: ok');
+select pg_temp.same('p721 a task that is its own root is still held to the session''s Brain: none in another Brain, none with no Brain, none by a removed person',
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into task (brain_id, worker, kind, trigger) values ('00000000-0000-0000-0000-00000000000b', 'answerer', 'ask', 'hand')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b',
+    $q$insert into task (brain_id, worker, kind, trigger) values ('00000000-0000-0000-0000-00000000000b', 'answerer', 'ask', 'hand')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into task (brain_id, worker, kind, trigger) values (null, 'answerer', 'ask', 'hand')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1106', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into task (brain_id, worker, kind, trigger) values ('00000000-0000-0000-0000-00000000000a', 'answerer', 'ask', 'hand')$q$),
+  'x: ok x: ok x: ok x: ok');
+
 rollback to savepoint probe_c1;
 
 -- ---------- 6x. a team paused in one Brain, since 0053 (A1.3) ----------

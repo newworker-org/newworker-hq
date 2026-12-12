@@ -224,7 +224,14 @@ export function apiRoutes(
   platform: Platform,
   data: Data,
   signedIn: MiddlewareHandler<SignedIn> = signIn(platform, data),
-  options: { customer?: boolean } = {},
+  options: {
+    customer?: boolean;
+    /**
+     * C2.4: our own data, when `data` is a customer's session (routes/customer.ts). Only POST ask reads it: the house's
+     * money (the month, the run, the Ask card) and the Brain's Ask reserve, which a customer's session reads empty.
+     */
+    house?: Data;
+  } = {},
 ) {
   const api = new Hono<SignedIn>();
   // C2.2: the customer's door (routes/customer.ts) builds these routes on a customer's session, under /api/c. There the
@@ -1257,12 +1264,17 @@ export function apiRoutes(
    * named run is full. The money wrapper checks every call again; this only keeps a question from waiting on a
    * cap that is spent already.
    */
-  const askRefusal = async (): Promise<
+  const house = options.house ?? data;
+  const askRefusal = async (
+    customerSlug: string | null,
+  ): Promise<
     | { error: "model_down"; status: 503 }
     | { error: "budget_reached"; status: 429 }
     | { budgetUsd: string }
   > => {
     if (!platform.asks) return { error: "model_down", status: 503 };
+    // C2.4: a customer's question is weighed on our side (`house`), never in their session.
+    const data = house;
     const row = await data.currentCard(ASK_WORKER);
     if (!row) return { error: "model_down", status: 503 };
     let budgetUsd: string;
@@ -1287,6 +1299,18 @@ export function apiRoutes(
     ) {
       return { error: "budget_reached", status: 429 };
     }
+    // C2.4: a customer asks within the Brain's Ask reserve for the month, and no further. No package in force: no
+    // reserve, so no question (the screen says it in one plain line, with no money).
+    if (customerSlug !== null) {
+      const now = platform.clock.now();
+      const left = await data.askReserveLeft(
+        customerSlug,
+        brainMonthOf(now, platform.monthZone ?? "UTC"),
+      );
+      if (left === null || usdToAtto(left, "down") <= 0n) {
+        return { error: "budget_reached", status: 429 };
+      }
+    }
     return { budgetUsd };
   };
 
@@ -1297,7 +1321,8 @@ export function apiRoutes(
     const asked = askBody.safeParse(await c.req.json().catch(() => undefined));
     if (!asked.success) return badRequest(c);
     if ((await data.brainBySlug(slug)) === null) return notFound(c);
-    const room = await askRefusal();
+    // Only a real customer gets here as one (auth/face.ts WRITES); their Brain is their membership's.
+    const room = await askRefusal(c.get("viewer").side === "customer" ? slug : null);
     if ("error" in room) return c.json({ error: room.error }, room.status);
     const queued = await withTurnRetry(() =>
       data.queueTurn(slug, {
@@ -1512,14 +1537,19 @@ export function apiRoutes(
             .transform(Number)
             .safeParse(after);
     if (after === null || !n.success) return badRequest(c);
-    const read = await data.askSteps(slug, taskId, n.data);
+    // C2.4: a customer reads the steps of their own questions only.
+    const own = c.get("viewer").side === "customer" ? c.get("person").id : null;
+    const read = await data.askSteps(slug, taskId, n.data, own);
     if (read === null || read === undefined) return notFound(c);
     return c.json(stepsReply.parse(read));
   });
 
   api.get("/brains/:slug/starters", async (c) => {
     const slug = slugOf(c);
-    const read = slug === null ? null : await data.starterPicks(slug);
+    // C2.4: a customer's starters are made only from what they see (the face's view: every area but H and F).
+    const viewer = c.get("viewer");
+    const theirs = viewer.side === "customer" ? { sections: viewer.view.sections } : null;
+    const read = slug === null ? null : await data.starterPicks(slug, theirs);
     if (read === null) return notFound(c);
     return c.json(startersReply.parse({ starters: startersOf(read.picks), empty: read.empty }));
   });
@@ -1529,7 +1559,13 @@ export function apiRoutes(
     if (slug === null) return notFound(c);
     const page = pageOf(c);
     if (page === null) return badRequest(c);
-    const list = await data.conversations(slug, viewerOf(c), page);
+    // C2.4: a customer lists their own conversations only.
+    const list = await data.conversations(
+      slug,
+      viewerOf(c),
+      page,
+      c.get("viewer").side === "customer",
+    );
     if (list === null) return notFound(c);
     return c.json(conversationsReply.parse(list));
   });

@@ -64,3 +64,27 @@ export async function hiddenOf(tx: Tx, brainId: string): Promise<Hidden> {
   );
   return { codes: new Set(list), ids: new Set(ids.map((r) => r.id)), people, view };
 }
+
+/**
+ * C2.4: which of these sources, and of these passages, are ours (OUR_ORIGINS): a customer's question never reads them
+ * (work/run.ts fences the Answerer's reads with it). Inside the Brain, already named (inBrain). The ids are
+ * parameters; any id that is not this Brain's is simply not found.
+ */
+export async function madeByUs(
+  tx: Tx,
+  brainId: string,
+  by: { records?: readonly string[]; passages?: readonly string[] },
+): Promise<Set<string>> {
+  const records = [...new Set(by.records ?? [])];
+  const passages = [...new Set(by.passages ?? [])];
+  if (records.length === 0 && passages.length === 0) return new Set();
+  const rows = await tx.query<{ id: string }>(
+    `select r.id::text from record r
+      where r.brain_id = $1 and r.id = any($2::uuid[]) and r.origin = any($4::text[])
+     union all
+     select p.id::text from passage p join record r on r.brain_id = p.brain_id and r.id = p.record_id
+      where p.brain_id = $1 and p.id = any($3::uuid[]) and r.origin = any($4::text[])`,
+    [brainId, records, passages, [...OUR_ORIGINS]],
+  );
+  return new Set(rows.map((r) => r.id));
+}
