@@ -254,7 +254,7 @@ describe("a re-sort applied and undone (S3.2)", () => {
 
       const preview = await ready(b.slug, b.id, to);
       expect(preview.moves).toBe(50);
-      expect(preview.out_of_ours).toMatchObject({ moves: group.length, customer_sees: true });
+      expect(preview.out_of_ours).toMatchObject({ count: group.length, customer_sees: true });
       expect(preview.out_of_ours?.examples).toHaveLength(Math.min(10, group.length));
       for (const e of preview.out_of_ours?.examples ?? [])
         expect(grouped.has(e.claim_id)).toBe(true);

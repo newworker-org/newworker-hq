@@ -2897,7 +2897,7 @@ export const resectionLine = z.object({
   // them where they are unless its body asks for them (`include_out_of_ours`). Null until the set is ready.
   out_of_ours: z
     .object({
-      moves: z.number().int().nonnegative(),
+      count: z.number().int().nonnegative(),
       customer_sees: z.literal(true),
       examples: z.array(resectionExample).max(RESECTION_EXAMPLES),
     })

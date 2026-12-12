@@ -503,7 +503,7 @@ export async function readResection(
       [brainId, id, RESECTION_EXAMPLES],
     );
     const out_of_ours = {
-      moves: ours[0]?.total ?? 0,
+      count: ours[0]?.total ?? 0,
       customer_sees: true as const,
       examples: ours
         .slice(0, RESECTION_EXAMPLES)
