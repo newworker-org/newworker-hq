@@ -222,7 +222,7 @@ async function run() {
       const frame = async () => {
         await page.locator("[data-subgroup-line]").evaluate((h) => h.scrollIntoView());
         // The pointer off the rows, so no row shows a hover.
-        await page.mouse.move(8, 400);
+        await page.mouse.move(width - 40, 400);
         await wait(page, 300);
       };
       /** Opens a subgroup's row by its name. */
@@ -252,7 +252,10 @@ async function run() {
       await go(12);
       await page.getByRole("button", { name: /40 aday/ }).click();
       await wait(page, 600);
-      await frame();
+      // The "40 aday" row near the top, its first candidates with "Alt grup yap" under it.
+      await page.getByRole("button", { name: /40 aday/ }).evaluate((h) => h.scrollIntoView());
+      await page.mouse.move(width - 40, 400);
+      await wait(page, 300);
       await shot("05-12-candidates");
       // The line raised to 3: the nine subgroups with 2 signs go under it (12 → 3, 40 → 49 aday).
       await go(12);
@@ -281,7 +284,10 @@ async function run() {
       await wait(page, 600);
       await page.getByRole("button", { name: "Alt grup yap" }).first().click();
       await wait(page, 1200);
-      await frame();
+      // The block's head, the line saying what was made, and the 13 rows with the new one "· elle".
+      await page.locator("[data-subgroups=B] h3").evaluate((h) => h.scrollIntoView());
+      await page.mouse.move(width - 40, 400);
+      await wait(page, 300);
       await shot("09-12-after-make");
       // After a rename and Kaydet.
       await go(12);

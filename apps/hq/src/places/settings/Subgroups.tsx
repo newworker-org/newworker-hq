@@ -297,20 +297,23 @@ function Candidates({
   slug,
   read,
   mayEdit,
+  onMade,
 }: {
   slug: string;
   read: SectionSubgroups;
   mayEdit: boolean;
+  onMade: (name: string) => void;
 }) {
   const refresh = useRefresh(slug);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | undefined>();
-  const make = async (id: string) => {
+  const make = async (id: string, name: string) => {
     if (busy) return;
     setBusy(id);
     setError(undefined);
     try {
       await subgroupsApi.make(slug, id);
+      onMade(name);
       await refresh();
     } catch (e) {
       setError(actRefusal(failureCode(e), said(e)));
@@ -338,7 +341,7 @@ function Candidates({
                 size="S"
                 label="Alt grup yap"
                 loading={busy === c.id}
-                onPress={() => void make(c.id)}
+                onPress={() => void make(c.id, c.name)}
               />
             )}
           </li>
@@ -368,6 +371,8 @@ export function Subgroups({
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [merged, setMerged] = useState<{ matchId: string; words: string } | null>(null);
+  // "Alt grup yap" has no Geri al: its mark is a thing made by a person, and a thing is never deleted.
+  const [made, setMade] = useState<string | null>(null);
   const [undo, setUndo] = useState<{ busy: boolean; done: boolean; error?: string }>({
     busy: false,
     done: false,
@@ -415,6 +420,12 @@ export function Subgroups({
                 onPress={() => void takeBack()}
               />
             </div>
+          )}
+          {made && !merged && (
+            <p role="status" className="text-grey-6">
+              Alt grup yapıldı: {made}. Bu geri alınamaz; gerekirse başka bir alt grupla
+              birleştirin.
+            </p>
           )}
           {undo.done && !merged && (
             <p role="status" className="text-grey-5">
@@ -488,6 +499,7 @@ export function Subgroups({
                           others={read.subgroups.filter((o) => o.id !== s.id)}
                           onMerged={(done) => {
                             setUndo({ busy: false, done: false });
+                            setMade(null);
                             setMerged(done);
                           }}
                         />
@@ -511,7 +523,18 @@ export function Subgroups({
                     çizginin altında
                   </span>,
                 ]}
-                detail={<Candidates slug={slug} read={read} mayEdit={mayEdit} />}
+                detail={
+                  <Candidates
+                    slug={slug}
+                    read={read}
+                    mayEdit={mayEdit}
+                    onMade={(name) => {
+                      setMerged(null);
+                      setUndo({ busy: false, done: false });
+                      setMade(name);
+                    }}
+                  />
+                }
               />
             </div>
           )}

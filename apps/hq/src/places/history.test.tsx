@@ -563,7 +563,7 @@ describe("Geçmiş", () => {
         id: "00000000-0000-0000-0000-0000000000f2",
         kind: "setting",
         act: "subgroup_merge",
-        target: "Örnek Çay 3 Ltd. → Örnek Liman 2 A.Ş.",
+        target: "Örnek Liman Ltd. → Örnek Liman A.Ş.",
         source: "brain_section",
         source_id: MATCH,
         detail: { section_code: "B", match_id: MATCH },
@@ -584,6 +584,34 @@ describe("Geçmiş", () => {
         fireEvent.click(press);
         expect(await screen.findByText("Geri alındı.")).toBeTruthy();
         expect(asked(undo)).toBe(1);
+      });
+
+      it("Nerede names the Brain and the area", async () => {
+        open(`${OWN}/live`, {
+          ...signedIn,
+          [HISTORY]: [200, page([merged])],
+          [`GET /api/brains/${SLUG}/sections`]: [
+            200,
+            {
+              sections_version: 1,
+              sections: [
+                {
+                  code: "B",
+                  pos: 1,
+                  us_only: false,
+                  name: "Pazar",
+                  color: "data-3",
+                  definition: "Örnek tanım.",
+                  default: { name: "Pazar", color: "data-3", definition: "Örnek tanım." },
+                  own: { name: false, color: false, definition: false },
+                },
+              ],
+            },
+          ],
+        });
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        await opened(lines()[0] as HTMLElement);
+        expect(await screen.findByText("Örnek Şirket · Pazar")).toBeTruthy();
       });
 
       it("no Geri al once its undo line is there; a refusal says it cannot be taken back", async () => {

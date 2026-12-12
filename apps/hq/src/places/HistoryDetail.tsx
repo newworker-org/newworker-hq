@@ -9,7 +9,7 @@ import { isClosedLife } from "@hq/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
-import { brainQuery, changeQuery, claimQuery } from "../api/queries.js";
+import { brainQuery, changeQuery, claimQuery, sectionsQuery } from "../api/queries.js";
 import { subgroupsApi } from "../api/subgroups.js";
 import { refreshAfterChange } from "../changes/after.js";
 import { canUndo, refusalWord } from "../changes/words.js";
@@ -423,6 +423,22 @@ const CHANGE_TYPE: Record<string, string> = {
   resort_file: "Dosya yeniden ayırma",
 };
 
+/**
+ * "Nerede": the Brain, and for a setting line about one area (Alt gruplar, S6.1) the area's name too:
+ * "Örnek Danışmanlık · Pazar". The name is the Brain's own (GET sections, ours only, as these lines are).
+ */
+function WhereWord({ e, slug }: { e: HistoryEntry; slug: string | null }) {
+  const code =
+    e.kind === "setting" && typeof e.detail.section_code === "string"
+      ? e.detail.section_code
+      : null;
+  const at = slug ?? e.brain?.slug ?? null;
+  const sections = useQuery({ ...sectionsQuery(at ?? ""), enabled: at !== null && code !== null });
+  const area = code ? sections.data?.sections.find((s) => s.code === code)?.name : undefined;
+  const brain = e.brain?.name ?? "HQ";
+  return <>{area ? `${brain} · ${area}` : brain}</>;
+}
+
 export function LineDetail({
   e,
   slug,
@@ -448,7 +464,9 @@ export function LineDetail({
           {dayWord(e.at)} {hhmm(e.at)}
         </dd>
         <dt className="text-grey-5">Nerede</dt>
-        <dd>{e.brain?.name ?? "HQ"}</dd>
+        <dd>
+          <WhereWord e={e} slug={slug} />
+        </dd>
         <dt className="text-grey-5">Tür</dt>
         <dd>
           {e.kind === "change" ? (CHANGE_TYPE[e.act] ?? KIND_WORDS[e.kind]) : KIND_WORDS[e.kind]}

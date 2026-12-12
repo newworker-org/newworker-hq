@@ -9,18 +9,53 @@ import type { SectionSubgroups, SubgroupCounts, SubgroupItem } from "../api/subg
 
 const id = (n: number) => `00000000-0000-4000-8000-${(0x5000 + n).toString(16).padStart(12, "0")}`;
 
-const WORDS = [
-  "Kervan",
-  "Liman",
-  "Çay",
+/** Names are a place and a trade: 15 × 20, so 300 distinct ones. Never the Brain's own name. */
+const PLACES = [
+  "Ege",
+  "Marmara",
+  "Anadolu",
+  "Karadeniz",
+  "Akdeniz",
+  "Trakya",
+  "Kapadokya",
+  "Toros",
+  "Fırat",
+  "Dicle",
+  "Kaçkar",
+  "Uludağ",
+  "Erciyes",
+  "Bozcaada",
+  "Gediz",
+];
+const TRADES = [
   "Lojistik",
   "Gıda",
   "Tekstil",
   "Enerji",
   "Yazılım",
-  "Danışmanlık",
   "İnşaat",
+  "Ambalaj",
+  "Tarım",
+  "Kimya",
+  "Turizm",
+  "Mobilya",
+  "Otomotiv",
+  "Seramik",
+  "Medikal",
+  "Denizcilik",
+  "Elektrik",
+  "Matbaa",
+  "Sigorta",
+  "Kargo",
+  "Makine",
 ];
+/** The nth of the 300 names: "Örnek Trakya Gıda". */
+const nameOf = (n: number) => {
+  const place = n % PLACES.length;
+  // For one place the trade walks with n / 15, so no two of the 300 meet; neighbours differ in both.
+  const trade = (Math.floor(n / PLACES.length) + place * 7) % TRADES.length;
+  return `Örnek ${PLACES[place]} ${TRADES[trade]}`;
+};
 const FORMS = [null, "A.Ş.", "Ltd.", null, null] as const;
 /** Pazar's first three: a person-made one, and one name with two legal forms (the doubt "Aynı mı?" is for). */
 const FIRST = ["Örnek Kervan", "Örnek Liman A.Ş.", "Örnek Liman Ltd."];
@@ -46,6 +81,26 @@ const CANDIDATES = [
   "Örnek Rampa 3",
   "Örnek Nakliye Ortağı",
   "Örnek Ambalaj Bandı",
+  "Örnek Vinç 12",
+  "Örnek Ali Yıldız",
+  "Örnek Antrepo Mersin",
+  "Örnek Konteyner 40",
+  "Örnek Bakım Sözleşmesi",
+  "Örnek Elif Şahin",
+  "Örnek Yükleme Rampası",
+  "Örnek Gümrük Beyannamesi",
+  "Örnek Kamyon 34",
+  "Örnek Hasan Çelik",
+  "Örnek Depo Tuzla",
+  "Örnek Navlun Teklifi",
+  "Örnek Streç Film",
+  "Örnek Fatma Aydın",
+  "Örnek Liman Vinci",
+  "Örnek Sevk İrsaliyesi",
+  "Örnek Soğuk Zincir",
+  "Örnek Emre Koç",
+  "Örnek Tır Parkı",
+  "Örnek Kalite Belgesi",
 ];
 
 /** A thing with its facts and links. */
@@ -79,9 +134,8 @@ export function subgroupOf(n: number, total = 12): SubgroupItem {
   const strong = n < 3;
   const signs = strong ? 40 - n : total <= 12 ? 2 : Math.max(2, 40 - Math.floor(n / 3));
   const links = signs === 2 ? (n % 2 === 0 ? 1 : 0) : Math.min(signs, 2 + (n % 5));
-  const word = WORDS[n % WORDS.length] ?? "Örnek";
   const form = FORMS[n % FORMS.length] ?? null;
-  const name = n < 3 ? (FIRST[n] as string) : `Örnek ${word} ${n + 1}${form ? ` ${form}` : ""}`;
+  const name = n < 3 ? (FIRST[n] as string) : `${nameOf(n)}${form ? ` ${form}` : ""}`;
   return item(n, name, signs - links, links, { by_hand: n === 0, keyed: n === 1 });
 }
 
@@ -99,12 +153,7 @@ function thingsOf(code: string, subgroups: number, candidates: number): Subgroup
   if (code !== "B") {
     // 20 + pos subgroups at the line 2, every fourth with exactly 2 signs; 3 × pos candidates.
     const subs = Array.from({ length: 20 + pos }, (_, i) =>
-      item(
-        2000 + pos * 100 + i,
-        `Örnek ${WORDS[i % WORDS.length]} ${code}${i + 1}`,
-        i % 4 === 3 ? 1 : 8,
-        1,
-      ),
+      item(2000 + pos * 100 + i, nameOf((pos * 37 + i) % 300), i % 4 === 3 ? 1 : 8, 1),
     );
     const cands = Array.from({ length: pos * 3 }, (_, i) => candidateOf(40 + pos * 3 + i));
     return [...subs, ...cands];

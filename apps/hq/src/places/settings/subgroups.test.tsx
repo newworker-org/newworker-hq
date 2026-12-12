@@ -78,9 +78,13 @@ describe("Alt gruplar: the words", () => {
     const many = Array.from({ length: 300 }, (_, i) => subgroupOf(i));
     expect(pageOf(many, "", 2)).toMatchObject({ from: 51, to: 100, total: 300, pages: 6 });
     expect(pageOf(many, "", 99).page).toBe(6);
-    const found = pageOf(many, "örnek KERVAN 1", 1);
-    expect(found.total).toBe(many.filter((m) => m.name.startsWith("Örnek Kervan 1")).length);
-    expect(found.rows.every((r) => r.name.startsWith("Örnek Kervan 1"))).toBe(true);
+    const found = pageOf(many, "örnek TRAKYA", 1);
+    expect(found.total).toBe(many.filter((m) => m.name.startsWith("Örnek Trakya")).length);
+    expect(found.rows.every((r) => r.name.startsWith("Örnek Trakya"))).toBe(true);
+    // Every name is its own, and none is the Brain's.
+    const all = Array.from({ length: 300 }, (_, i) => subgroupOf(i, 300).name);
+    expect(new Set(all).size).toBe(300);
+    expect(all.some((x) => x.includes("Danışmanlık"))).toBe(false);
     expect(countWords(countsSample(12), "B")).toBe("12 alt grup");
     expect(countWords(undefined, "B")).toBe("");
     // A press that changes nothing never says "Kaydedilemedi".
@@ -149,10 +153,12 @@ describe("Alt gruplar: the states", () => {
     expect(within(block).getAllByText(/\d bilgi|\d bağ/).length).toBe(50);
     await user.click(within(block).getByRole("button", { name: "Sonraki sayfa" }));
     expect(within(block).getByText("51 - 100 / 300")).toBeTruthy();
-    await user.type(within(block).getByRole("textbox", { name: "Alt gruplarda ara" }), "Kervan 21");
-    expect(within(block).getByText("1 - 2 / 2")).toBeTruthy();
-    expect(within(block).getByText("Örnek Kervan 21")).toBeTruthy();
-    expect(within(block).getByText("Örnek Kervan 211")).toBeTruthy();
+    await user.type(
+      within(block).getByRole("textbox", { name: "Alt gruplarda ara" }),
+      "Karadeniz Gıda",
+    );
+    expect(within(block).getByText("1 - 1 / 1")).toBeTruthy();
+    expect(within(block).getByText("Örnek Karadeniz Gıda")).toBeTruthy();
   });
 });
 
@@ -247,6 +253,11 @@ describe("Alt gruplar: the acts", () => {
     await waitFor(() =>
       expect(calls.some((c) => c.call.endsWith(`${candidate?.id}/make`))).toBe(true),
     );
+    // Said above the list like a merge, but with no Geri al: a thing is never deleted.
+    const madeLine = await within(block).findByText(
+      `Alt grup yapıldı: ${candidate?.name}. Bu geri alınamaz; gerekirse başka bir alt grupla birleştirin.`,
+    );
+    expect(madeLine.closest("[role=status]")?.querySelector("button")).toBeNull();
 
     await user.click(within(areas).getByRole("button", { name: /2 bilgi ya da bağ/ }));
     await user.click(await screen.findByText("3 bilgi ya da bağ"));
@@ -255,7 +266,7 @@ describe("Alt gruplar: the acts", () => {
     expect(within(areas).getByText("15 alt grup")).toBeTruthy();
     expect(await within(block).findByText("3 alt grup · 49 aday")).toBeTruthy();
     // A 2-sign subgroup is now a candidate; a strong one stays.
-    expect(within(block).getByText("Örnek Lojistik 4").closest("[data-candidate]")).toBeTruthy();
+    expect(within(block).getByText(subgroupOf(3).name).closest("[data-candidate]")).toBeTruthy();
     expect(within(block).getByText("Örnek Liman Ltd.")).toBeTruthy();
     expect(within(areas).getByText("Değişti")).toBeTruthy();
     await user.click(within(areas).getByRole("button", { name: "Geri al: 2" }));
