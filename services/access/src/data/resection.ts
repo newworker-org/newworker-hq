@@ -120,13 +120,13 @@ export type Previewed =
   | "no_card"
   | "no_price"
   | "busy"
-  | "over_cap";
+  | { overCap: number };
 
 /**
  * "Önizle": prices the draft again from today's live facts and price (the draft keeps the new `facts` and `est_usd`,
  * also when refused), then queues the one task of the worker `resection`, its cap `budget(est_usd, card usd)`, and
  * moves the draft to `running`. "not_draft": it ran already or was let go. "stale": the Brain's definitions changed
- * since the draft. "busy": another draft of this Brain is running. "over_cap": the new price is over the card's cap.
+ * since the draft. "busy": another draft of this Brain is running. `overCap`: the new price is over the card's cap (its figure).
  * "no_card": the worker has no current card. "no_price": the job `read` has no route or price today.
  */
 export async function previewResection(
@@ -176,7 +176,7 @@ export async function previewResection(
       "update resection set facts = $3, est_usd = $4::numeric where brain_id = $1 and id = $2",
       [brainId, id, stats.facts, est.usd],
     );
-    if (Number(est.usd) > cardUsd) return "over_cap" as const;
+    if (Number(est.usd) > cardUsd) return { overCap: cardUsd };
     const tasks = await tx.query<{ id: string }>(
       `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state, asked_by, dedupe)
        values ($1, $2, 'manual', 'hand', $3::jsonb, $4, 'queued', $5::uuid, $6) returning id::text`,
@@ -371,7 +371,25 @@ function lineOf(r: Row): Omit<ResectionLine, "counts" | "examples"> {
   };
 }
 
-type Example = { claim_id: string; short: string; body: string; from: string; to: string };
+type Example = {
+  claim_id: string;
+  short: string;
+  body: string;
+  from: string;
+  to: string;
+  source: { name: string; page: number | null } | null;
+};
+
+/**
+ * An example's source, for "Kaynak: <name> · <page>. sayfa": the name the file came with (its newest upload), else the
+ * record's title; the page of the fact's passage when it has one. Null for a fact that rests on no record.
+ */
+const SOURCE = `case when c.record_id is null then null else json_build_object(
+    'name', coalesce((select u.name from upload u where u.brain_id = c.brain_id and u.record_id = c.record_id
+                       order by u.made_at desc, u.id limit 1), r.title),
+    'page', p.page) end`;
+const SOURCE_JOINS = `left join record r on r.brain_id = c.brain_id and r.id = c.record_id
+           left join passage p on p.brain_id = c.brain_id and p.id = c.passage_id`;
 
 /**
  * One draft with its preview: per section the live facts the run read, the facts it would hold after the set, out of
@@ -407,22 +425,30 @@ export async function readResection(
     // The first ten moves out of each section and the first ten into it, in the order the run read the facts.
     const sides = await tx.query<Example & { way: "out" | "in"; code: string }>(
       `with m as (
-         select m.n, m.claim_id::text, c.short, c.body, m.from_code, m.to_code,
+         select m.n, m.claim_id::text, c.short, c.body, m.from_code, m.to_code, ${SOURCE} as source,
                 row_number() over (partition by m.from_code order by m.n) as o,
                 row_number() over (partition by m.to_code order by m.n) as i
            from resection_move m join claim c on c.brain_id = m.brain_id and c.id = m.claim_id
+           ${SOURCE_JOINS}
           where m.brain_id = $1 and m.resection_id = $2)
-       select 'out' as way, from_code as code, claim_id, short, body, from_code as "from", to_code as "to", n
+       select 'out' as way, from_code as code, claim_id, short, body, from_code as "from", to_code as "to", source, n
          from m where o <= $3
        union all
-       select 'in', to_code, claim_id, short, body, from_code, to_code, n from m where i <= $3
+       select 'in', to_code, claim_id, short, body, from_code, to_code, source, n from m where i <= $3
        order by n`,
       [brainId, id, RESECTION_EXAMPLES],
     );
     const pick = (way: "out" | "in", code: string): Example[] =>
       sides
         .filter((e) => e.way === way && e.code === code)
-        .map(({ claim_id, short, body, from, to }) => ({ claim_id, short, body, from, to }));
+        .map(({ claim_id, short, body, from, to, source }) => ({
+          claim_id,
+          short,
+          body,
+          from,
+          to,
+          source,
+        }));
     const view = await brainSections(tx, brainId);
     const counts = view.sections.map((s) => {
       const before = row.before_counts?.[s.code] ?? 0;
@@ -444,8 +470,9 @@ export async function readResection(
       };
     });
     const examples = await tx.query<Example>(
-      `select m.claim_id::text, c.short, c.body, m.from_code as "from", m.to_code as "to"
+      `select m.claim_id::text, c.short, c.body, m.from_code as "from", m.to_code as "to", ${SOURCE} as source
          from resection_move m join claim c on c.brain_id = m.brain_id and c.id = m.claim_id
+         ${SOURCE_JOINS}
         where m.brain_id = $1 and m.resection_id = $2
         order by m.n limit $3`,
       [brainId, id, RESECTION_EXAMPLES],

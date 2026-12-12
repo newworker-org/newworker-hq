@@ -8,6 +8,7 @@
 import {
   isClosedLife,
   resectionBody,
+  resectionOverCapReply,
   resectionReply,
   resectionsReply,
   slug as slugShape,
@@ -94,11 +95,15 @@ export function resectionRoutes(platform: Platform, data: Data) {
     if (done === "busy") return c.json({ error: "busy" }, 409);
     if (done === "no_card") return c.json({ error: "no_card" }, 503);
     if (done === "no_price") return c.json({ error: "no_price" }, 503);
-    if (done === "over_cap") {
-      // The new price is kept on the draft: the screen shows it with the refusal.
+    if ("overCap" in done) {
+      // The new price is kept on the draft: the screen shows it beside the card's cap.
       const priced = await data.resections.read(brain.id, id);
       return c.json(
-        { error: "over_cap", resection: resectionReply.parse({ resection: priced }).resection },
+        resectionOverCapReply.parse({
+          error: "over_cap",
+          cap_usd: done.overCap,
+          resection: priced,
+        }),
         409,
       );
     }
