@@ -27,7 +27,7 @@
 -- 0056's, and 665 with the erase, after p561.
 -- Probes 675 to 688 came with migration 0063 (the customer's door) inside 0052's savepoint, after 0057's.
 -- Probes 693 to 697 came with migration 0064 (a Brain's copies) inside 0052's savepoint, after 0063's.
--- Probes 712 to 713 came with migration 0073 (what the Map draws of a fact) before 0069's.
+-- Probes 712 to 713 came with migration 0075 (what the Map draws of a fact) before 0069's.
 -- Probes 708 to 711 came with migration 0071 (what a fact carries, looked) inside 0052's savepoint, after 0064's.
 -- Probes 704 to 707 came with migration 0069 (nothing unchecked on a card, a report or a deck) before part 7.
 -- Sample names start with "Örnek". No real company appears here.
@@ -5125,7 +5125,7 @@ select pg_temp.same('p700 printed_at never changes once set, is never cleared, a
           $q$update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a3'$q$]),
   'x: ok');
 rollback to savepoint probe_report_printed;
--- ---------- 0073 (R4.3): what the Map draws of a fact. Probes p712 to p713. ----------
+-- ---------- 0075 (R4.3): what the Map draws of a fact. Probes p712 to p713. ----------
 select pg_temp.same('p712 a fact counts people as a whole number from 1, never a word; a listed thing is marked so',
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into claim (brain_id, kind, section_code, short, body, origin, count) values (current_brain(), 'fact', 'B', 'Örnek çalışan', 'Örnek A 50 kişi', 'hand', 50)$q$) || ' ' ||

@@ -55,7 +55,7 @@ export type WorkerClaim = {
   scope?: (typeof CLAIM_SCOPES)[number] | null;
   ruleStatus?: (typeof RULE_STATUSES)[number] | null;
   timeKind?: (typeof TIME_KINDS)[number] | null;
-  /** R4.3 (0073): how many people the fact counts, never who. */
+  /** R4.3 (0075): how many people the fact counts, never who. */
   count?: number | null;
 };
 

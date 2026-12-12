@@ -1,5 +1,5 @@
 set local hq.all_brains = 'on';
--- 0073 (plan 1, task R4.3; contract list 1, lines 4 and 5, approved by Muhammed on 10 Dec 2026, 1:02 PM; rulings R1,
+-- 0075 (plan 1, task R4.3; contract list 1, lines 4 and 5, approved by Muhammed on 10 Dec 2026, 1:02 PM; rulings R1,
 -- R3 and R5 of page 1): what the Map draws of each fact.
 --
 --   claim.count        how many people a fact counts ("50 çalışan" is 50), never who. Empty: the fact counts no one.

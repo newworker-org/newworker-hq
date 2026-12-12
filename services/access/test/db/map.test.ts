@@ -434,7 +434,7 @@ describe("GET /api/brains/:slug/map: a merge moves facts and links onto the kept
   });
 });
 
-describe("GET /api/brains/:slug/map: what the Map knows (R4.3, 0073)", () => {
+describe("GET /api/brains/:slug/map: what the Map knows (R4.3, 0075)", () => {
   it("sends each answered question with its newest fact's id, kind and trust; a thing's people count and listed mark; the most squares", async () => {
     const brain = await made();
     const [q] = await asOwner<{ code: string; section_code: string; label: string }>(

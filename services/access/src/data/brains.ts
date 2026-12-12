@@ -513,7 +513,7 @@ export async function brainMap(
       order by a, b nulls last, section_code`,
     [brainId, codes, perArea, hide, subgroupAt],
   );
-  // R4.3 (0073): each question a live fact answers, with its newest fact: the hollow mark that turned solid. Ids
+  // R4.3 (0075): each question a live fact answers, with its newest fact: the hollow mark that turned solid. Ids
   // and codes only; the fact's kind and trust, never its text. And the most squares one count draws.
   const answered = (
     await tx.query<NonNullable<MapReply["answered"]>[number]>(

@@ -140,7 +140,7 @@ const factItem = z.object({
   target: z.unknown().optional(),
   rule_status: z.unknown().optional(),
   time_kind: z.unknown().optional(),
-  // R4.3 (0073): how many people a fact counts. Loose: anything but a whole number from 1 is dropped.
+  // R4.3 (0075): how many people a fact counts. Loose: anything but a whole number from 1 is dropped.
   people: z.unknown().optional(),
 });
 
