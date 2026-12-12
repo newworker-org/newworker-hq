@@ -80,7 +80,6 @@ import {
   type QueueItemKind,
   queueReply,
   queuesReply,
-  type ResectionLine,
   recordPagesReply,
   recordSheet,
   removeReply,
@@ -95,6 +94,7 @@ import {
   type resectionApplyBody,
   type resectionBody,
   resectionReply,
+  resectionsReply,
   resectionUndoReply,
   type resortBody,
   roundLiveReply,
@@ -290,8 +290,6 @@ export async function ask<T>(
   if (!parsed.success) throw new ApiFailure("bad_reply", reply.status);
   return parsed.data;
 }
-
-export type ResectionWide = ResectionLine;
 
 export type NewBrain = z.input<typeof newBrain>;
 export type StartResearch = z.input<typeof researchBody>;
@@ -543,6 +541,11 @@ export const api = {
   makeResection: async (slug: string, body: z.input<typeof resectionBody>) => {
     brainSlug(slug);
     return ask(resectionReply, `/brains/${slug}/resections`, { method: "POST", body });
+  },
+  // The Brain's newest drafts, newest first (S3.3 reopens the one still running or ready).
+  resections: async (slug: string) => {
+    brainSlug(slug);
+    return ask(resectionsReply, `/brains/${slug}/resections`);
   },
   resection: async (slug: string, id: string, stop?: AbortSignal) => {
     brainSlug(slug);

@@ -198,6 +198,14 @@ export const resectionQuery = (slug: string, id: string) =>
     refetchInterval: (q) => (q.state.data?.resection.state === "running" ? 3000 : false),
   });
 
+/** The Brain's newest re-sort drafts (S3.3): Alanlar reopens the one still running or ready. Always asked again on opening. */
+export const resectionsQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["brains", slug, "resections"],
+    queryFn: () => api.resections(slug),
+    staleTime: 0,
+  });
+
 /** The Brain's newest research rounds (C5), at most 20. */
 export const roundsQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug, "research"], queryFn: () => api.rounds(slug) });

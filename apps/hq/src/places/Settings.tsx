@@ -9,9 +9,9 @@
 import type { BrainCard, BrainSectionLine, DataColor, SectionColor } from "@hq/contracts";
 import { DATA_COLORS, isClosedLife } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, type FailureCode, failureCode } from "../api/client.js";
-import { brainQuery, meQuery, sectionsQuery, useAsked } from "../api/queries.js";
+import { brainQuery, meQuery, resectionsQuery, sectionsQuery, useAsked } from "../api/queries.js";
 import { dayOf } from "../ask/format.js";
 import { frameKind, PHASE_WORD } from "../frame/kind.js";
 import { H1, useTitle } from "../ui/bits.js";
@@ -24,7 +24,8 @@ import { NotFound } from "./Brain.js";
 import { DangerBlock, seesZone } from "./settings/Danger.js";
 import { dayText, PackageBlock } from "./settings/Package.js";
 import { PeopleBlock } from "./settings/People.js";
-import { Resection, refusalWords, wordOf } from "./settings/Resection.js";
+import { Resection } from "./settings/Resection.js";
+import { refusalWords, wordOf } from "./settings/resectionWords.js";
 
 /** The colour words on screen, one per data colour. */
 export const COLOUR_WORD: Record<DataColor, string> = {
@@ -158,6 +159,8 @@ function SectionDetail({
   const [busy, setBusy] = useState<"save" | "reset" | null>(null);
   const [error, setError] = useState<string | undefined>();
   const [saved, setSaved] = useState(false);
+  // The text a draft was made from: Kaydet makes no second draft from the same words.
+  const [drafted, setDrafted] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
   if (!mayEdit)
@@ -172,7 +175,10 @@ function SectionDetail({
   if (colour !== section.color) body.color = colour as DataColor;
   // The ruled walk: a changed definition is a draft, and nothing moves until Uygula. It is never saved directly here.
   const definitionNew =
-    founder && definition.trim() !== (section.definition ?? "") && definition.trim() !== "";
+    founder &&
+    definition.trim() !== (section.definition ?? "") &&
+    definition.trim() !== "" &&
+    definition.trim() !== drafted;
   const dirty = Object.keys(body).length > 0 || definitionNew;
 
   const take = (reply: { sections_version: number; section: BrainSectionLine }) => {
@@ -208,12 +214,30 @@ function SectionDetail({
           const made = await api.makeResection(slug, {
             definitions: { [section.code]: definition.trim() },
           });
+          setDrafted(definition.trim());
           onDraft(made.resection.id, section.code);
         }
       } else {
-        const reply = await api.resetSection(slug, section.code);
-        take(reply);
-        setDefinition(reply.section.definition ?? "");
+        // Name and colour go back at once. A founder's definition goes back as a draft with the kind's words (then
+        // Önizle); with none to draft, or for an engineer, it is left as it is.
+        const back: { name?: null; color?: null; definition?: null } = {};
+        if (section.own.name) back.name = null;
+        if (section.own.color) back.color = null;
+        const toDraft = founder && section.own.definition && section.default.definition;
+        if (founder && section.own.definition && !section.default.definition)
+          back.definition = null;
+        if (Object.keys(back).length > 0) {
+          const reply = await api.setSection(slug, section.code, back);
+          take(reply);
+        }
+        if (toDraft) {
+          const made = await api.makeResection(slug, {
+            definitions: { [section.code]: section.default.definition as string },
+          });
+          setDefinition(section.default.definition as string);
+          setDrafted(section.default.definition as string);
+          onDraft(made.resection.id, section.code);
+        } else if (back.definition === null) setDefinition("");
       }
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -294,7 +318,7 @@ function SectionDetail({
           loading={busy === "save"}
           onPress={() => dirty && void run("save")}
         />
-        {changed(section) && (
+        {(section.own.name || section.own.color || (founder && section.own.definition)) && (
           <Button
             label={`Geri al: ${section.default.name}`}
             loading={busy === "reset"}
@@ -323,6 +347,16 @@ function Areas({
   const n = sections?.filter(changed).length ?? 0;
   // S3.3: the draft being previewed, and the letters it changes (their rows say "taslak").
   const [draft, setDraft] = useState<{ id: string; codes: string[] } | null>(null);
+  // Leaving and coming back: the newest draft still running or ready is opened again, once; "Vazgeç" is not undone.
+  const waiting = useQuery({ ...resectionsQuery(slug), enabled: founder }).data?.resections;
+  const dismissed = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (draft !== null || waiting === undefined) return;
+    const kept = waiting.find(
+      (d) => (d.state === "running" || d.state === "ready") && !dismissed.current.has(d.id),
+    );
+    if (kept) setDraft({ id: kept.id, codes: kept.codes });
+  }, [waiting, draft]);
   // The order is set once a visit, when the sections first come: a save or a Geri al never moves an open row.
   const order = useRef<string[] | null>(null);
   if (sections && order.current === null) order.current = inOrder(sections).map((s) => s.code);
@@ -380,7 +414,15 @@ function Areas({
               ))}
           </div>
           {draft && founder && (
-            <Resection key={draft.id} slug={slug} id={draft.id} onClose={() => setDraft(null)} />
+            <Resection
+              key={draft.id}
+              slug={slug}
+              id={draft.id}
+              onClose={() => {
+                dismissed.current.add(draft.id);
+                setDraft(null);
+              }}
+            />
           )}
         </div>
       )}

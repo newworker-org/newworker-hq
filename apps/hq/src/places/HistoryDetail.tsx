@@ -20,7 +20,7 @@ import { type Colour, Swatch } from "../ui/parts/Swatch.js";
 import { readDates } from "../ui/read-dates.js";
 import { workerWord } from "../ui/words.js";
 import { dayWord, KIND_WORDS } from "./historyWords.js";
-import { refusalWords, wordOf } from "./settings/Resection.js";
+import { refusalWords, wordOf } from "./settings/resectionWords.js";
 
 /** The roles that may take an act back. Guests and customers never. */
 export const UNDO_ROLES: readonly string[] = ["founder", "engineer"];

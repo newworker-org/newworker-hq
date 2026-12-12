@@ -7,10 +7,11 @@
 // one else). A move into an area only we see (H, F: `us_only`) or into one whose lowest level is 3 (P: `floor`) is
 // said in plain words before Uygula.
 
+import type { ResectionLine } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { ApiFailure, api, type ResectionWide } from "../../api/client.js";
+import { useRef, useState } from "react";
+import { ApiFailure, api } from "../../api/client.js";
 import { resectionQuery, sectionsQuery, useAsked } from "../../api/queries.js";
 import { LoadLine } from "../../ui/parts/Busy.js";
 import { Button } from "../../ui/parts/Button.js";
@@ -18,9 +19,10 @@ import { Check } from "../../ui/parts/Check.js";
 import { Row, RowsLoading } from "../../ui/parts/Row.js";
 import { Unready } from "../../ui/states.js";
 import { dollars } from "./Package.js";
+import { refusalWords, wordOf } from "./resectionWords.js";
 
-type Count = NonNullable<ResectionWide["counts"]>[number];
-type Example = ResectionWide["examples"][number];
+type Count = NonNullable<ResectionLine["counts"]>[number];
+type Example = ResectionLine["examples"][number];
 
 const SQUARE: Record<string, string> = {
   "data-1": "bg-data-1",
@@ -34,50 +36,6 @@ const SQUARE: Record<string, string> = {
 };
 
 const n = (x: number) => x.toLocaleString("tr-TR");
-
-/** The word a refused call came back with: the contract's own, or the one the service wrote (over_cap, busy, ...). */
-export function wordOf(error: unknown): string {
-  if (!(error instanceof ApiFailure)) return "no_answer";
-  return error.said?.error ?? error.code;
-}
-
-/** What a refusal says, in plain Turkish: what went wrong, what to do. `price` is the new price, when it is known. */
-/** Dollars always with two places, as a cap is written: "2,00 $". */
-export const dollars2 = (x: number) => `${x.toFixed(2).replace(".", ",")} $`;
-
-export function refusalWords(word: string, price?: number, cap?: number): string {
-  switch (word) {
-    case "over_cap":
-      return `Yeni fiyat${price === undefined ? "" : ` ${dollars(price)}`}${cap === undefined ? " bu iş için konan üst sınırı aşıyor" : `; bu iş için üst sınır ${dollars2(cap)}`}. Önizleme başlamadı, para harcanmadı. Bilgi sayısı artmış olabilir; kurucularla konuşun.`;
-    case "busy":
-      return "Bu Beyinde başka bir önizleme sürüyor. O bitince yeniden deneyin.";
-    case "no_price":
-    case "no_card":
-      return "Bu iş için fiyat ya da ajan kartı tanımlı değil. Önizleme başlamadı, para harcanmadı.";
-    case "stale":
-      return "Alanlar bu taslaktan sonra değişti. Bu taslak uygulanamaz. Yeni bir taslak yapın.";
-    case "not_draft":
-      return "Bu taslak daha önce çalıştı. Yeni bir taslak yapın.";
-    case "not_ready":
-      return "Bu önizleme uygulanamaz: hazır değil ya da zaten uygulandı. Sayfayı yenileyin.";
-    case "set_changed":
-      return "Önizlemeden sonra bazı bilgiler değişti, taşınamıyor. Hiçbir şey taşınmadı. Yeni bir önizleme yapın.";
-    case "copy_failed":
-      return "Uygulamadan önce Beynin yedeği alınamadı. Hiçbir şey taşınmadı. Yeniden deneyin.";
-    case "not_applied":
-      return "Bu önizleme uygulanmamış ya da zaten geri alınmış.";
-    case "undo_expired":
-      return "Geri alma süresi (30 gün) bitti. Bu artık geri alınamaz.";
-    case "undo_stale":
-      return "Alanlar uygulamadan sonra yeniden değişti. Bu artık geri alınamaz.";
-    case "brain_archived":
-      return "Bu Beyin arşivde. Alanları değiştirmek için önce arşivden çıkarın.";
-    case "not_allowed":
-      return "Bunu yalnız kurucular yapabilir.";
-    default:
-      return "Olmadı. Yeniden deneyin.";
-  }
-}
 
 /** What a move into this section does to the fact, in words. Empty when it does nothing special or nothing comes in. */
 export function warnings(c: Count): string[] {
@@ -227,7 +185,7 @@ function Counts({ counts, changed }: { counts: Count[]; changed: string[] }) {
 /**
  * ": Operasyon −9 +3, Pazar −2 +5, Ağ −1": what moved, one entry a section. The sections the draft changed come first.
  */
-export function movedWords(counts: ResectionWide["counts"], first: string[] = []): string {
+export function movedWords(counts: ResectionLine["counts"], first: string[] = []): string {
   const moved = (counts ?? []).filter((c) => c.out + c.in > 0);
   const ordered = [
     ...moved.filter((c) => first.includes(c.code)),
@@ -244,12 +202,17 @@ export function movedWords(counts: ResectionWide["counts"], first: string[] = []
  * without it. Ticked: as sent. Unticked: each section's "Sonra" is `after_default`, and its Çıkar or Gelir is cut by the
  * difference, so the row still adds up; the total loses the group.
  */
-export function viewOf(r: ResectionWide, ticked: boolean): ResectionWide {
+export function viewOf(r: ResectionLine, ticked: boolean): ResectionLine {
   if (!r.counts || ticked || !r.out_of_ours) return r;
+  const ours = new Set(r.counts.filter((c) => c.us_only).map((c) => c.code));
+  // A move out of an area only we see into one customers see is the group: it is not in the lists either.
+  const notGroup = (e: { from: string; to: string }) => !(ours.has(e.from) && !ours.has(e.to));
   const counts = r.counts.map((c) => {
     const diff = c.after - c.after_default;
     return {
       ...c,
+      examples_out: c.examples_out.filter(notGroup),
+      examples_in: c.examples_in.filter(notGroup),
       after: c.after_default,
       in: diff > 0 ? c.in - diff : c.in,
       out: diff < 0 ? c.out + diff : c.out,
@@ -259,7 +222,7 @@ export function viewOf(r: ResectionWide, ticked: boolean): ResectionWide {
 }
 
 /** The headline of a ready set: what moves in the sections the draft changed, and in all. */
-function Headline({ r }: { r: ResectionWide }) {
+function Headline({ r }: { r: ResectionLine }) {
   const counts = r.counts ?? [];
   const changed = counts.filter((c) => c.code in r.definitions);
   if ((r.moves ?? 0) === 0)
@@ -299,6 +262,7 @@ export function Resection({
   const names = useQuery(sectionsQuery(slug)).data?.sections;
   const [busy, setBusy] = useState<"preview" | "apply" | "undo" | null>(null);
   const [problem, setProblem] = useState<string | undefined>();
+  const sent = useRef(false);
   const [left, setLeft] = useState(0);
   const [ours, setOurs] = useState(false);
   const [cap, setCap] = useState<number | undefined>();
@@ -312,7 +276,7 @@ export function Resection({
     );
 
   const key = resectionQuery(slug, id).queryKey;
-  const take = (next: ResectionWide) => queries.setQueryData(key, { resection: next });
+  const take = (next: ResectionLine) => queries.setQueryData(key, { resection: next });
   const state = acted ?? r.state;
   const letters = Object.keys(r.definitions).sort();
   const nameOf = (code: string) => names?.find((s) => s.code === code)?.name;
@@ -334,7 +298,8 @@ export function Resection({
     }
   };
   const act = async (which: "apply" | "undo") => {
-    if (busy) return;
+    if (busy || sent.current) return;
+    sent.current = true;
     setBusy(which);
     setProblem(undefined);
     try {
@@ -357,6 +322,7 @@ export function Resection({
       setProblem(which === "undo" && word === "stale" ? "undo_stale" : word);
     } finally {
       setBusy(null);
+      sent.current = false;
     }
   };
 

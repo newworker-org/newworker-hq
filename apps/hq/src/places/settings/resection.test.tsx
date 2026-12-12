@@ -2,7 +2,7 @@
 // examples, the words for a move into H, F or P, Uygula and Geri al, and the refusals. fetch answers with invented replies.
 
 import { type BrainCard, brainSectionsReply, type ResectionLine } from "@hq/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../../test/fixtures.js";
 import { open, type Replies, signedIn } from "../../test/open.js";
@@ -17,7 +17,7 @@ import {
   undoneReply,
   WITH_GROUP,
 } from "../../test/resection-fixtures.js";
-import { moveWords, refusalWords, sourceWords, warnings } from "./Resection.js";
+import { moveWords, sourceWords, warnings } from "./Resection.js";
 
 const SLUG = "ornek-danismanlik";
 const customer = {
@@ -283,7 +283,7 @@ describe("Alan önizleme", () => {
     const group = await within(panel).findByRole("region", { name: "Bizde olan bilgiler" });
     expect(group.textContent).toContain("4 bilgi");
     expect(group.textContent).toContain("müşteri görür");
-    const tick = within(group).getByRole("checkbox");
+    const tick = within(group).getByRole("checkbox", { name: /Bunları da taşı/ });
     expect(tick.getAttribute("aria-checked")).toBe("false");
     await user.click(within(panel).getByRole("button", { name: "Uygula" }));
     await within(panel).findByRole("status");
@@ -295,7 +295,7 @@ describe("Alan önizleme", () => {
       replies(withOurs, { [applyUrl]: [200, { resection: appliedSet() }] }),
     );
     const group = await within(panel).findByRole("region", { name: "Bizde olan bilgiler" });
-    await user.click(within(group).getByRole("checkbox"));
+    await user.click(within(group).getByRole("checkbox", { name: /Bunları da taşı/ }));
     await user.click(within(panel).getByRole("button", { name: "Uygula" }));
     await within(panel).findByRole("status");
     expect(calls.find((c) => c.call === applyUrl)?.body).toEqual({ include_out_of_ours: true });
@@ -341,7 +341,7 @@ describe("Alan önizleme", () => {
     const counts = within(panel).getByRole("region", { name: "Alanların önce ve sonra sayıları" });
     const row = (name: RegExp) => within(counts).getByRole("button", { name }).textContent ?? "";
     expect(row(/^Y\s*Para/)).toContain("160");
-    await user.click(within(panel).getByRole("checkbox"));
+    await user.click(within(panel).getByRole("checkbox", { name: /Bunları da taşı/ }));
     expect(await within(panel).findByText("16 bilgi yer değiştirir.")).toBeTruthy();
     expect(within(counts).getByRole("button", { name: /^Y\s*Para/ }).textContent).toContain("161");
   });
@@ -365,6 +365,99 @@ describe("Alan önizleme", () => {
     expect(
       await within(panel).findByText(/2 bilgi yerine dönmedi, sonradan değişmişti/),
     ).toBeTruthy();
+  });
+
+  it("leaving and coming back shows the preview that is still running or ready", async () => {
+    const listed = (state: "running" | "ready") => ({
+      resections: [{ ...(state === "ready" ? readySet(TWELVE) : runningSet()), codes: ["D"] }],
+    });
+    for (const state of ["running", "ready"] as const) {
+      open(
+        `/brains/${SLUG}/settings`,
+        replies(state === "ready" ? readySet(TWELVE) : runningSet(), {
+          [`GET ${base}/resections`]: [200, listed(state)],
+        }),
+      );
+      const panel = await screen.findByRole("region", { name: "Alan önizleme" });
+      if (state === "running")
+        expect(within(panel).getByText("Bilgiler yeni tanımla okunuyor.")).toBeTruthy();
+      else expect(await within(panel).findByText("12 bilgi yer değiştirir.")).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it("Kaydet twice makes one draft from the same words", async () => {
+    const { user, calls, panel } = await toDraft(replies(draftSet()));
+    expect(panel).toBeTruthy();
+    const save = screen.getByRole("button", { name: "Kaydet" });
+    await user.click(save);
+    await user.click(save);
+    expect(calls.filter((c) => c.call === `POST ${base}/resections`)).toHaveLength(1);
+  });
+
+  it("a founder's Geri al of a definition makes a draft with the kind's words; nothing is written live", async () => {
+    const own = brainSectionsReply.parse({
+      sections_version: 2,
+      sections: sections.sections.map((x) =>
+        x.code === "D"
+          ? {
+              ...x,
+              definition: "Örnek değişmiş tanım",
+              default: { ...x.default, definition: "Örnek kind tanımı" },
+              own: { ...x.own, definition: true },
+            }
+          : x,
+      ),
+    });
+    const { user, calls } = open(`/brains/${SLUG}/settings`, {
+      ...replies(draftSet()),
+      [`GET ${base}/sections`]: [200, own],
+    });
+    await user.click(await screen.findByRole("button", { name: /^D\s*Operasyon/ }));
+    await user.click(screen.getByRole("button", { name: "Geri al: Operasyon" }));
+    await screen.findByRole("region", { name: "Alan önizleme" });
+    expect(calls.find((c) => c.call === `POST ${base}/resections`)?.body).toEqual({
+      definitions: { D: "Örnek kind tanımı" },
+    });
+    expect(
+      calls.filter((c) => c.call.startsWith("PATCH") || c.call.endsWith("/reset")),
+    ).toHaveLength(0);
+  });
+
+  it("an engineer reads the definition and has no Geri al for it", async () => {
+    const own = brainSectionsReply.parse({
+      sections_version: 2,
+      sections: sections.sections.map((x) =>
+        x.code === "D" ? { ...x, own: { ...x.own, definition: true } } : x,
+      ),
+    });
+    const { user } = open(`/brains/${SLUG}/settings`, {
+      ...replies(draftSet()),
+      "GET /api/me": [200, { ...sample.me, person: { ...sample.me.person, role: "engineer" } }],
+      [`GET ${base}/sections`]: [200, own],
+    });
+    await user.click(await screen.findByRole("button", { name: /^D\s*Operasyon/ }));
+    expect(screen.queryByRole("textbox", { name: "Tanım" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Geri al/ })).toBeNull();
+  });
+
+  it("Uygula pressed twice quickly sends one apply", async () => {
+    const { user, panel, calls } = await toDraft(
+      replies(readySet(TWELVE), { [applyUrl]: [200, { resection: appliedSet() }] }),
+    );
+    const press = await within(panel).findByRole("button", { name: "Uygula" });
+    await user.dblClick(press);
+    await within(panel).findByRole("status");
+    expect(calls.filter((c) => c.call === applyUrl)).toHaveLength(1);
+  });
+
+  it("unticked, the example lists leave out the moves out of H and F too", async () => {
+    const { user, panel } = await toDraft(replies(withOurs));
+    await user.click(await within(panel).findByRole("button", { name: /^D\s*Operasyon/ }));
+    const sorunlar = () => within(panel).queryAllByText(/^← Sorunlar$/).length;
+    expect(sorunlar()).toBe(0);
+    await user.click(within(panel).getByRole("checkbox", { name: /Bunları da taşı/ }));
+    expect(sorunlar()).toBeGreaterThan(0);
   });
 
   it.each(["engineer", "guest", "customer"] as const)(

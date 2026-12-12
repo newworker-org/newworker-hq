@@ -12,6 +12,7 @@ import {
   TeamCard,
   WaitingCard,
 } from "../ui/parts/Card.js";
+import { Check } from "../ui/parts/Check.js";
 import { Chip, Count } from "../ui/parts/Chip.js";
 import { CommandBar, CommandPanel } from "../ui/parts/CommandBar.js";
 import { Dialog, DialogBody, Scrim } from "../ui/parts/Dialog.js";
@@ -978,6 +979,17 @@ export const PARTS: PartDef[] = [
           asking={state === "asking"}
           force={asState(state)}
         />
+      </div>
+    ),
+  },
+  {
+    id: "check",
+    name: "Onay kutusu",
+    kinds: [["move", "Bunları da taşı (4 bilgi, müşteri görür)"]],
+    states: ["off", "on"],
+    draw: (_kind, state) => (
+      <div className="w-[420px]">
+        <Check label="Bunları da taşı (4 bilgi, müşteri görür)" on={state === "on"} />
       </div>
     ),
   },
