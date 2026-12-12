@@ -206,6 +206,12 @@ export const runningSet = (size: Size = "small"): ResectionWide =>
 /** The group the preview shows apart: moves out of H or F into a section the customer sees. Off until ticked. */
 export const OUT_OF_OURS = {
   count: 4,
+  flows: [
+    { from: "H", to: "D", count: 1 },
+    { from: "H", to: "B", count: 1 },
+    { from: "F", to: "Y", count: 1 },
+    { from: "F", to: "N", count: 1 },
+  ],
   examples: [
     [
       "Örnek Gıda'nın tedarikçisi iki kez gecikti",

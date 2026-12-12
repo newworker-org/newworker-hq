@@ -302,6 +302,8 @@ export const resectionWide = resectionLine.extend({
     .object({
       count: z.number().int().nonnegative(),
       examples: z.array(resectionExample).default([]),
+      // How the group splits by section, so the table can show what ticking it adds. Optional until S3.2's read lands.
+      flows: z.array(z.object({ from: z.string(), to: z.string(), count: z.number().int() })).optional(),
     })
     .nullish(),
 });

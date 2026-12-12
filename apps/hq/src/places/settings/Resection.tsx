@@ -15,7 +15,7 @@ import { resectionQuery, sectionsQuery, useAsked } from "../../api/queries.js";
 import { LoadLine } from "../../ui/parts/Busy.js";
 import { Button } from "../../ui/parts/Button.js";
 import { Row, RowsLoading } from "../../ui/parts/Row.js";
-import { Switch } from "../../ui/parts/Switch.js";
+import { Check } from "../../ui/parts/Check.js";
 import { Unready } from "../../ui/states.js";
 import { dollars } from "./Package.js";
 
@@ -98,6 +98,12 @@ function Square({ colour }: { colour: string }) {
   return <i aria-hidden="true" className={`block size-square flex-none ${SQUARE[colour] ?? ""}`} />;
 }
 
+/** "Kaynak: Örnek sözleşme 1.pdf · 2. sayfa"; the name alone with no page; "elle yazıldı" for a fact no file holds. */
+export function sourceWords(source: Example["source"]): string {
+  if (source === null) return "Kaynak: elle yazıldı";
+  return `Kaynak: ${source.name}${source.page === null ? "" : ` · ${source.page}. sayfa`}`;
+}
+
 function Examples({
   title,
   list,
@@ -126,11 +132,7 @@ function Examples({
             <li key={e.claim_id} className="grid gap-0.5">
               <p className="text-paper">{e.short}</p>
               {e.body !== e.short && <p className="line-clamp-2 text-grey-5">{e.body}</p>}
-              {e.source && (
-                <p className="text-grey-5">
-                  {`Kaynak: ${e.source.name}${e.source.page === null ? "" : ` · ${e.source.page}. sayfa`}`}
-                </p>
-              )}
+              <p className="text-grey-5">{sourceWords(e.source)}</p>
               <p className="text-grey-5">
                 {side === "to" ? `→ ${nameOf(e.to)}` : `← ${nameOf(e.from)}`}
               </p>
@@ -237,6 +239,24 @@ export function movedWords(counts: ResectionWide["counts"], first: string[] = []
   return parts.length === 0 ? "" : `: ${parts.join(", ")}`;
 }
 
+/**
+ * The set as it would be if the group out of H and F were ticked: each of its moves leaves its section and arrives in
+ * the other, and the total grows by its count. The split comes from `flows` (else from the examples, when all are shown).
+ */
+export function withGroup(r: ResectionWide): ResectionWide {
+  const g = r.out_of_ours;
+  if (!g || !r.counts) return r;
+  const flows =
+    g.flows ?? (g.examples.length === g.count ? g.examples.map((e) => ({ from: e.from, to: e.to, count: 1 })) : null);
+  if (flows === null) return r;
+  const counts = r.counts.map((c) => {
+    const out = flows.filter((f) => f.from === c.code).reduce((a, f) => a + f.count, 0);
+    const into = flows.filter((f) => f.to === c.code).reduce((a, f) => a + f.count, 0);
+    return { ...c, out: c.out + out, in: c.in + into, after: c.after - out + into };
+  });
+  return { ...r, counts, moves: (r.moves ?? 0) + g.count };
+}
+
 /** The headline of a ready set: what moves in the sections the draft changed, and in all. */
 function Headline({ r }: { r: ResectionWide }) {
   const counts = r.counts ?? [];
@@ -337,7 +357,9 @@ export function Resection({
 
   const stale = r.stale && (state === "draft" || state === "ready" || state === "running");
   const nameIn = (code: string) => r.counts?.find((c) => c.code === code)?.name ?? code;
-  const warns = (r.counts ?? []).flatMap(warnings);
+  // What the screen shows of a ready set: with the group ticked, its moves are in the table.
+  const shown = ours && r.out_of_ours ? withGroup(r) : r;
+  const warns = (shown.counts ?? []).flatMap(warnings);
 
   return (
     <section
@@ -387,8 +409,8 @@ export function Resection({
                 Bu bilgiler şimdi yalnız bizde. Taşınırsa müşteri görür. Kapalıyken bunlar olduğu
                 yerde kalır, geri kalanı taşınır.
               </p>
-              <Switch
-                label={`Bunları da taşı: ${n(r.out_of_ours.count)} bilgi, müşteri görür`}
+              <Check
+                label={`Bunları da taşı (${n(r.out_of_ours.count)} bilgi, müşteri görür)`}
                 on={ours}
                 onChange={setOurs}
               />
@@ -399,13 +421,14 @@ export function Resection({
                       <p className="text-paper">{e.short}</p>
                       <p className="text-grey-5">
                         {`${nameIn(e.from)} → ${nameIn(e.to)}`}
-                        {e.source
-                          ? ` · Kaynak: ${e.source.name}${e.source.page === null ? "" : ` · ${e.source.page}. sayfa`}`
-                          : ""}
+                        {` · ${sourceWords(e.source)}`}
                       </p>
                     </li>
                   ))}
                 </ul>
+              )}
+              {r.out_of_ours.count > r.out_of_ours.examples.length && (
+                <p className="text-grey-5">{`ve ${n(r.out_of_ours.count - r.out_of_ours.examples.length)} bilgi daha`}</p>
               )}
             </section>
           )}
