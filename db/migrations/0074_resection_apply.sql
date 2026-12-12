@@ -1,5 +1,5 @@
 set local hq.all_brains = 'on';
--- 0075 (contract list 1, line 15; plan 6, thread S3, task S3.2 "Uygula" and "Geri al"): what an applied re-sort keeps.
+-- 0074 (contract list 1, line 15; plan 6, thread S3, task S3.2 "Uygula" and "Geri al"): what an applied re-sort keeps.
 --
 --   applied_at  when the set was applied. Geri al is taken for 30 days after it (the access service holds the days).
 --   undone_at   when it was undone.
@@ -7,7 +7,7 @@ set local hq.all_brains = 'on';
 --               null for the kind's }, room: [ the facts whose room mark the apply took off ] }.
 --
 -- An applied or undone set has applied_at and undo; only an undone one has undone_at. The access service may write
--- these three, in the Brain it named (0074's rules). No row of a sealed table changes here: resection holds no rows
+-- these three, in the Brain it named (0073's rules). No row of a sealed table changes here: resection holds no rows
 -- that need it, but the file names a sealed table, so the first line is there.
 
 alter table resection

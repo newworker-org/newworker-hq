@@ -9,7 +9,8 @@ import { isClosedLife } from "@hq/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
-import { brainQuery, changeQuery, claimQuery } from "../api/queries.js";
+import { brainQuery, changeQuery, claimQuery, sectionsQuery } from "../api/queries.js";
+import { subgroupsApi } from "../api/subgroups.js";
 import { refreshAfterChange } from "../changes/after.js";
 import { canUndo, refusalWord } from "../changes/words.js";
 import { actsQuery, useActs } from "../sheets/acts.js";
@@ -346,6 +347,47 @@ function MergeBlock({ slug, item, may }: { slug: string; item: string; may: bool
   );
 }
 
+/** A merge made in Ayarlar, Alanlar (S6.1): Geri al takes it apart again, exactly, while the server lets it. */
+function SubgroupMergeBlock({ slug, match, may }: { slug: string; match: string; may: boolean }) {
+  const queries = useQueryClient();
+  const sent = useRef(false);
+  const undo = useMutation({
+    mutationFn: () => subgroupsApi.undoMerge(slug, match),
+    onSettled: () => {
+      sent.current = false;
+      void queries.invalidateQueries({ queryKey: ["history"] });
+      void queries.invalidateQueries({ queryKey: ["brains", slug, "map"] });
+      void queries.invalidateQueries({ queryKey: ["brains", slug, "subgroups"] });
+    },
+  });
+  const code = undo.isError ? failureCode(undo.error) : null;
+  const error = undo.isError ? (MERGE_REFUSAL[code ?? ""] ?? W.failed) : null;
+  return (
+    <>
+      {undo.isSuccess && (
+        <p role="status" className="text-grey-6">
+          {W.done}
+        </p>
+      )}
+      {may && !undo.isSuccess && (
+        <div className="grid justify-start gap-1">
+          <Button
+            size="S"
+            label={W.undo}
+            loading={undo.isPending}
+            onPress={() => {
+              if (sent.current) return;
+              sent.current = true;
+              undo.mutate();
+            }}
+          />
+        </div>
+      )}
+      {error !== null && <UndoLine line={error} />}
+    </>
+  );
+}
+
 /** Which kind of line may be taken back, and the Brain to do it in. The server has the last word (it refuses). */
 function backOf(
   e: HistoryEntry,
@@ -367,6 +409,9 @@ function backOf(
     e.act === "approve"
   )
     return { brain, kind: "merge" as const, may };
+  // S6.1: a merge made in Ayarlar, Alanlar; its source is the match row.
+  if (e.kind === "setting" && e.source === "brain_section" && e.act === "subgroup_merge")
+    return { brain, kind: "subgroup" as const, may };
   return null;
 }
 
@@ -377,6 +422,22 @@ const CHANGE_TYPE: Record<string, string> = {
   replace_file: "Dosya değiştirme",
   resort_file: "Dosya yeniden ayırma",
 };
+
+/**
+ * "Nerede": the Brain, and for a setting line about one area (Alt gruplar, S6.1) the area's name too:
+ * "Örnek Danışmanlık · Pazar". The name is the Brain's own (GET sections, ours only, as these lines are).
+ */
+function WhereWord({ e, slug }: { e: HistoryEntry; slug: string | null }) {
+  const code =
+    e.kind === "setting" && typeof e.detail.section_code === "string"
+      ? e.detail.section_code
+      : null;
+  const at = slug ?? e.brain?.slug ?? null;
+  const sections = useQuery({ ...sectionsQuery(at ?? ""), enabled: at !== null && code !== null });
+  const area = code ? sections.data?.sections.find((s) => s.code === code)?.name : undefined;
+  const brain = e.brain?.name ?? "HQ";
+  return <>{area ? `${brain} · ${area}` : brain}</>;
+}
 
 export function LineDetail({
   e,
@@ -403,7 +464,9 @@ export function LineDetail({
           {dayWord(e.at)} {hhmm(e.at)}
         </dd>
         <dt className="text-grey-5">Nerede</dt>
-        <dd>{e.brain?.name ?? "HQ"}</dd>
+        <dd>
+          <WhereWord e={e} slug={slug} />
+        </dd>
         <dt className="text-grey-5">Tür</dt>
         <dd>
           {e.kind === "change" ? (CHANGE_TYPE[e.act] ?? KIND_WORDS[e.kind]) : KIND_WORDS[e.kind]}
@@ -448,6 +511,9 @@ export function LineDetail({
       )}
       {back?.kind === "merge" && (
         <MergeBlock slug={back.brain} item={e.source_id as string} may={back.may} />
+      )}
+      {back?.kind === "subgroup" && (
+        <SubgroupMergeBlock slug={back.brain} match={e.source_id as string} may={back.may} />
       )}
       {back?.kind === "fact" && (
         <FactBlock

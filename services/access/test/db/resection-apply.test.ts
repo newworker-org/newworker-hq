@@ -1,5 +1,5 @@
 // Plan 6, S3.2 "Uygula" and "Geri al": a previewed re-sort applied and undone (routes/resections.ts,
-// data/resection.ts, data/sections.ts; migration 0074). Against a real database, as hq_access. The model is a stub that
+// data/resection.ts, data/sections.ts; migrations 0073 and 0074). Against a real database, as hq_access. The model is a stub that
 // places each fact where the test wrote by hand: no paid call. Örnek data only.
 //
 // Done when: on 100 Örnek facts with the right section written by hand, the apply moves exactly the previewed set

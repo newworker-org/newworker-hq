@@ -1,4 +1,4 @@
-// A re-sort's preview (plan 6, S3.1 "Önizle"; migration 0074; api.md, "A re-sort's preview"):
+// A re-sort's preview (plan 6, S3.1 "Önizle"; migration 0073; api.md, "A re-sort's preview"):
 //   GET  /api/brains/:slug/resections               the newest drafts, at most 20
 //   POST /api/brains/:slug/resections               a draft of new definitions, priced. Nothing live changes
 //   GET  /api/brains/:slug/resections/:id           the draft, its counts and examples per section, its first ten moves
@@ -12,6 +12,7 @@ import {
   isClosedLife,
   resectionApplyBody,
   resectionBody,
+  resectionOverCapReply,
   resectionReply,
   resectionsReply,
   resectionUndoReply,
@@ -99,11 +100,15 @@ export function resectionRoutes(platform: Platform, data: Data) {
     if (done === "busy") return c.json({ error: "busy" }, 409);
     if (done === "no_card") return c.json({ error: "no_card" }, 503);
     if (done === "no_price") return c.json({ error: "no_price" }, 503);
-    if (done === "over_cap") {
-      // The new price is kept on the draft: the screen shows it with the refusal.
+    if ("overCap" in done) {
+      // The new price is kept on the draft: the screen shows it beside the card's cap.
       const priced = await data.resections.read(brain.id, id);
       return c.json(
-        { error: "over_cap", resection: resectionReply.parse({ resection: priced }).resection },
+        resectionOverCapReply.parse({
+          error: "over_cap",
+          cap_usd: done.overCap,
+          resection: priced,
+        }),
         409,
       );
     }

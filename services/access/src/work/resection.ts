@@ -1,4 +1,4 @@
-// The preview of a re-sort (plan 6, S3.1 "Önizle"; workers/resection.yaml; migration 0074). Not work/resort.ts,
+// The preview of a re-sort (plan 6, S3.1 "Önizle"; workers/resection.yaml; migration 0073). Not work/resort.ts,
 // which is search.
 //
 // A founder wrote new definitions for one or more sections as a draft, and saw its price (data/resection.ts). This run

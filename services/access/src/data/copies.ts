@@ -86,7 +86,7 @@ export const COPY_TABLES = [
 export const DERIVED_TABLES = ["passage_word", "record_seen", "tally", "tally_delta"] as const;
 
 /**
- * Tables with a Brain that are about copies, not the Brain's own work, or a re-sort's draft and its preview (0074),
+ * Tables with a Brain that are about copies, not the Brain's own work, or a re-sort's draft and its preview (0073),
  * which a restore must not bring back as if it were still to apply: never in a copy.
  */
 export const NOT_COPIED = ["brain_copy", "erased_id", "resection", "resection_move"] as const;

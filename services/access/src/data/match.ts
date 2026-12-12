@@ -10,6 +10,7 @@ import { type BrainLife, isClosedLife } from "@hq/contracts";
 import type { MatchAction, MatchInput } from "../work/match.js";
 import type { CountInput } from "../work/things-count.js";
 import { writeHistory } from "./history.js";
+import { ownLine } from "./rules.js";
 import { inBrain, type Tx } from "./tx.js";
 
 type ThingRow = {
@@ -128,7 +129,8 @@ export async function loadForMatch(
         namedInPassage: Number(k.named),
       })),
       firstClaim: Object.fromEntries(first.map((f) => [f.about_id, f.id])),
-      subgroupAt: slug[0] ? subgroupAt(slug[0].slug) : 0,
+      // S6.1: the Brain's own line (Ayarlar, Alanlar) wins over the file's.
+      subgroupAt: (await ownLine(tx, brainId)) ?? (slug[0] ? subgroupAt(slug[0].slug) : 0),
       existing: existing.map((e) => ({
         id: e.id,
         aId: e.a_id,

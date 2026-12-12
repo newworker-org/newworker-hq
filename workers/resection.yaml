@@ -1,4 +1,4 @@
-# The preview of a re-sort (plan 6, thread S3, task S3.1 "Önizle"; migration 0074). Handler:
+# The preview of a re-sort (plan 6, thread S3, task S3.1 "Önizle"; migration 0073). Handler:
 # services/access/src/work/resection.ts. Queued by a founder's "Önizle" (POST /api/brains/:slug/resections/:id/preview),
 # never by an event. One task a draft. It reads every live fact of the Brain once with the draft's definitions and
 # writes the set of moves; it moves nothing live and writes no fact.

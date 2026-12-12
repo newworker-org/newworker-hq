@@ -28,8 +28,8 @@
 -- Probes 675 to 688 came with migration 0063 (the customer's door) inside 0052's savepoint, after 0057's.
 -- Probes 693 to 697 came with migration 0064 (a Brain's copies) inside 0052's savepoint, after 0063's.
 -- Probes 715 to 718 came with migration 0069 (nothing unchecked on a card, a report or a deck) before part 7.
--- Probes 722 to 727 came with migration 0074 (a re-sort's preview) inside 0052's savepoint, after 0070's.
--- Probe 728 came with migration 0075 (a re-sort applied and undone), beside 0074's.
+-- Probes 722 to 727 came with migration 0073 (a re-sort's preview) inside 0052's savepoint, after 0070's.
+-- Probe 728 came with migration 0074 (a re-sort applied and undone), beside 0073's.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -4848,7 +4848,7 @@ select pg_temp.same('p721 a task that is its own root is still held to the sessi
     $q$insert into task (brain_id, worker, kind, trigger) values ('00000000-0000-0000-0000-00000000000a', 'answerer', 'ask', 'hand')$q$),
   'x: ok x: ok x: ok x: ok');
 
--- 0074 (S3.1): a re-sort's preview, its draft and its set of moves. Probes p722 to p727.
+-- 0073 (S3.1): a re-sort's preview, its draft and its set of moves. Probes p722 to p727.
 -- One ready preview in Brain A that moves one fact from B to P, and one draft in Brain B, as the owner.
 select set_config('hq.all_brains', 'on', true) as _;
 insert into resection (id, brain_id, definitions, based_on, state, facts, est_usd, seen, skipped, moves, before_counts, made_by, ready_at) values
@@ -4900,7 +4900,7 @@ select pg_temp.same('p726 the record service and a share link reach no draft and
   pg_temp.all_fail('x', '42501', 'hq_share', '', array['select count(*) from resection', 'select count(*) from resection_move'], 'good-token') || ' ' ||
   pg_temp.peek(current_user, '', 'select (select count(*) from resection)::text || (select count(*) from resection_move)::text'),
   'x: ok x: ok 00');
--- 0075 (S3.2): an applied set says when and keeps its undo, an object; only an undone one says when it was undone.
+-- 0074 (S3.2): an applied set says when and keeps its undo, an object; only an undone one says when it was undone.
 -- Before p727, which deletes the rows. Probe p728.
 select pg_temp.same('p728 an applied set has applied_at and its undo (an object), an undone one also undone_at, and no other state has them',
   pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[

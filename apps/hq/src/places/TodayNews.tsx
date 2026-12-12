@@ -16,7 +16,7 @@ import { hhmm } from "../shell/stepLine.js";
 import { button, Note } from "../ui/bits.js";
 import { dollars, MONEY_ROLES } from "../ui/money.js";
 import { Button } from "../ui/parts/Button.js";
-import { historySentence } from "./historyWords.js";
+import { historySentence, subgroupSentence } from "./historyWords.js";
 
 type News = SinceYesterdayReply["brains"][number];
 type NewsLine = News["newest"][number];
@@ -27,6 +27,9 @@ const n = (v: number) => v.toLocaleString("tr-TR");
 export function newsSentence(line: NewsLine): string {
   // A section's line names it by target_name (the name the Brain gives it now); its bare letter is never shown.
   if (line.kind === "setting") {
+    // S6.1: a subgroup's act, or the subgroup line (a Brain's own rule set in Alanlar).
+    const sub = subgroupSentence(line.act, line.target);
+    if (sub) return sub;
     const named = line.target_name?.trim();
     const section = named ? `${named} alanı` : "Bir alan";
     if (line.act === "section_reset") return `${section} türün ayarına döndü`;
