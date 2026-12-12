@@ -18,6 +18,7 @@ import {
 } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
 
+import { ownLine } from "./rules.js";
 import { inBrain, type Tx } from "./tx.js";
 
 /** Contract line C1: the next step of a Brain's gate, who owes it and since when. */
@@ -559,8 +560,16 @@ export async function brainMapOf(
   ]);
   const row = rows[0];
   if (!row) return null;
-  const map = await inBrain(tx, row.id, () =>
-    brainMap(tx, row.id, row.kind, perArea, hide, subgroupAt(row.slug)),
+  // S6.1: the Brain's own line (Ayarlar, Alanlar; brain_rule) wins over the file's. Read now, never stored per thing.
+  const map = await inBrain(tx, row.id, async () =>
+    brainMap(
+      tx,
+      row.id,
+      row.kind,
+      perArea,
+      hide,
+      (await ownLine(tx, row.id)) ?? subgroupAt(row.slug),
+    ),
   );
   return { brain: { slug: row.slug, name: row.name, kind: row.kind, phase: row.phase }, ...map };
 }

@@ -162,7 +162,8 @@ export async function engineThings(
     }
 
     const input = await data.readForCount(brain);
-    const line = readThingsConfig().subgroupAt(which);
+    // S6.1: the Brain's own line (Ayarlar, Alanlar) first, as the Map and the Matcher read it.
+    const line = (await data.subgroups.ownLine(brain)) ?? readThingsConfig().subgroupAt(which);
     const c = countThings(input, line);
     if (suggest) {
       // Numbers only, every line fixed text: the names are on the cards, behind the HQ's sign-in.
@@ -176,7 +177,7 @@ export async function engineThings(
     if (numbers) {
       // Numbers only, every line fixed text: no name, kind or other text read from the Brain.
       const groups = mergeList(input);
-      say(`The subgroup line: ${line} signs (config/things.yaml).`);
+      say(`The subgroup line: ${line} signs (the Brain's own, else config/things.yaml).`);
       say(`Things (not merged): ${c.things}`);
       say(`  subgroups (a ball): ${c.subgroups}`);
       say(`  candidates (no ball yet): ${c.candidates}`);

@@ -404,10 +404,14 @@ export function History({ slug }: { slug: string | null }) {
     );
   } else {
     const now = new Date();
-    // An "undo" line names the act it took back by the same source id: those acts show no Geri al.
+    // An "undo" line names the act it took back by the same source id: those acts show no Geri al. So does a
+    // subgroup merge's undo (S6.1), a "setting" line kept from a customer's Geçmiş.
     const undone = new Set(
       reply.entries.flatMap((x) =>
-        x.kind === "undo" && x.source_id !== null ? [x.source_id] : [],
+        (x.kind === "undo" || (x.kind === "setting" && x.act === "subgroup_unmerge")) &&
+        x.source_id !== null
+          ? [x.source_id]
+          : [],
       ),
     );
     body = (
