@@ -1246,7 +1246,7 @@ export const erasedId = z.object({
   erased_at: timestamp,
 });
 
-// ---------- 0074. The preview of a re-sort (plan 6, thread S3, task S3.1) ----------
+// ---------- 0073. The preview of a re-sort (plan 6, thread S3, task S3.1) ----------
 /** A section letter of a draft or a move: one capital (the database also holds it to the Brain's kind). */
 export const SECTION_LETTER = /^[A-Z]$/;
 
@@ -1276,7 +1276,7 @@ export const resection = z.object({
   made_by: uuid,
   made_at: timestamp,
   ready_at: timestamp.nullable(),
-  // 0075 (S3.2): when the set was applied and undone. `undo` is what an undo needs: each changed section's own definition
+  // 0074 (S3.2): when the set was applied and undone. `undo` is what an undo needs: each changed section's own definition
   // before the apply (null: the kind's) and the facts whose room mark the apply took off (resection_applied).
   applied_at: timestamp.nullable(),
   undone_at: timestamp.nullable(),

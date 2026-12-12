@@ -363,6 +363,7 @@ import {
 } from "./sorting.js";
 import { loopStatus } from "./status.js";
 import { roomFor, storageUsed } from "./storage.js";
+import * as subgroups from "./subgroups.js";
 import { suggestions } from "./suggestions.js";
 import { setPaused, workerKnown } from "./switches.js";
 import { pausesOfBrain, pauseTeam, resumeTeam } from "./team-pause.js";
@@ -1170,6 +1171,45 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     resetOwnRule: (brainId: string, personId: string, key: string) =>
       work(pool, (tx) => resetOwnRule(tx, brainId, personId, key)),
 
+    // ---------- Alt gruplar in Alanlar (S6.1; data/subgroups.ts). Each act writes its one Geçmiş line ----------
+    subgroups: {
+      /** The line in force: the Brain's own, else the house's; and the count of each section at it. */
+      counts: (brainId: string, house: number) =>
+        work(pool, (tx) =>
+          inBrain(tx, brainId, async () => {
+            const own = await subgroups.ownLine(tx, brainId);
+            const line = own ?? house;
+            return { line, own, sections: await subgroups.subgroupCounts(tx, brainId, line) };
+          }),
+        ),
+      section: (brainId: string, code: string, house: number) =>
+        work(pool, (tx) =>
+          inBrain(tx, brainId, async () =>
+            subgroups.sectionSubgroups(
+              tx,
+              brainId,
+              code,
+              (await subgroups.ownLine(tx, brainId)) ?? house,
+            ),
+          ),
+        ),
+      rename: (brainId: string, personId: string, id: string, name: string) =>
+        workAgain(pool, (tx) => subgroups.renameSubgroup(tx, brainId, personId, id, name)),
+      merge: (brainId: string, personId: string, a: string, b: string, house: number) =>
+        workAgain(pool, (tx) => subgroups.mergeSubgroups(tx, brainId, personId, a, b, house)),
+      /** The Brain's own line, or null (it keeps the file's). */
+      ownLine: (brainId: string) =>
+        work(pool, (tx) => inBrain(tx, brainId, () => subgroups.ownLine(tx, brainId))),
+      undoMerge: (brainId: string, personId: string, matchId: string) =>
+        workAgain(pool, (tx) => subgroups.undoSubgroupMerge(tx, brainId, personId, matchId)),
+      make: (brainId: string, personId: string, id: string) =>
+        workAgain(pool, (tx) => subgroups.makeSubgroup(tx, brainId, personId, id)),
+      setLine: (brainId: string, personId: string, value: number, house: number) =>
+        work(pool, (tx) =>
+          inBrain(tx, brainId, () => subgroups.setLine(tx, brainId, personId, value, house)),
+        ),
+    },
+
     // ---------- a Brain's package and its lifts (migration 0038) ----------
     /** GET package: the open package, the storage in force, this UTC month and its lifts. */
     packageNow: (brainId: string, now: Date, zone?: string) =>
@@ -1376,7 +1416,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         work(pool, (tx) => inBrain(tx, brainId, () => copiesOf(tx, brainId, limit))),
     },
 
-    // ---------- a re-sort's preview (src/data/resection.ts; plan 6, S3.1; 0074). Founders only: never in FACE ----------
+    // ---------- a re-sort's preview (src/data/resection.ts; plan 6, S3.1; 0073). Founders only: never in FACE ----------
     resections: {
       /** The Brain a re-sort call names: its id and life. Null: no such Brain. */
       brain: (slug: string) =>

@@ -42,6 +42,25 @@ const UNDONE: Record<string, string> = {
   resort_file: "Ayırma geri alındı",
   merge: "Birleştirme geri alındı",
 };
+/** S6.1: a person's act on a subgroup in Ayarlar, Alanlar. The target names it. */
+const SUBGROUP: Record<string, string> = {
+  subgroup_rename: "Alt grubun adı değişti",
+  subgroup_merge: "Alt gruplar birleştirildi",
+  subgroup_make: "Alt grup yapıldı",
+  subgroup_unmerge: "Alt grup birleştirmesi geri alındı",
+};
+/** The rule key of the subgroup line (brain_rule, set in Alanlar). */
+const LINE_KEY = "things.subgroup_at";
+
+/** A setting line's sentence when it is about subgroups, else null. */
+export function subgroupSentence(act: string, target: string | null, to?: unknown): string | null {
+  const said = SUBGROUP[act];
+  if (said) return withTarget(said, target);
+  if (target === LINE_KEY && act === "rule_reset") return "Alt grup çizgisi olağan ayarına döndü";
+  if (target === LINE_KEY && act === "rule_set")
+    return typeof to === "string" ? `Alt grup çizgisi ${to} oldu` : "Alt grup çizgisi değişti";
+  return null;
+}
 const SWITCH: Record<string, string> = {
   pause: "Beyin duraklatıldı",
   resume: "Beyin sürdürüldü",
@@ -126,6 +145,8 @@ export function historySentence(e: HistoryEntry): string {
       // S3.2: a re-sort applied or taken back, one line each.
       if (e.act === "resection_apply") return "Alanlar yeniden ayrıldı";
       if (e.act === "resection_undo") return "Alanların yeniden ayrımı geri alındı";
+      const sub = subgroupSentence(e.act, e.target, e.detail.to);
+      if (sub) return sub;
       const name = sectionName(e);
       return e.act === "section_reset"
         ? `${name} alanı türün ayarına döndü`

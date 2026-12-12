@@ -1,5 +1,5 @@
 // Plan 6, S3.1 "Önizle": a draft of new section definitions, its price, and its preview (routes/resections.ts,
-// data/resection.ts, work/resection.ts; migration 0074). Against a real database, as hq_access. The model is a stub
+// data/resection.ts, work/resection.ts; migration 0073). Against a real database, as hq_access. The model is a stub
 // that answers from the facts' words: no paid call. Örnek data only.
 //
 // Done when: the set of moves exists with the right moves, and the live Brain is unchanged (every fact's section,

@@ -92,7 +92,8 @@ describe("line 1: Dünden beri", () => {
     ]);
     // No money in it: the lines' cost is never read.
     expect(JSON.stringify(r.json)).not.toContain("cost");
-    expect(JSON.stringify(r.json)).not.toContain("0.25");
+    // Only this test's Brains: other tests' lines carry times like 12:21:00.25, which hold "0.25" too.
+    expect(JSON.stringify(mine)).not.toContain("0.25");
   });
 
   it("names a changed section by the name the Brain gives it now, its kind's until it has its own", async () => {

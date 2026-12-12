@@ -1,5 +1,5 @@
 set local hq.all_brains = 'on';
--- 0074 (contract list 1, line 15; plan 6, thread S3, task S3.1 "Önizle"): the preview of a re-sort after a section's
+-- 0073 (contract list 1, line 15; plan 6, thread S3, task S3.1 "Önizle"): the preview of a re-sort after a section's
 -- definition changes.
 --
 --   resection        one draft of new definitions for one or more sections of one Brain, and its preview. The draft
@@ -56,7 +56,7 @@ create table resection (
 );
 create index resection_brain on resection (brain_id, made_at desc);
 comment on table resection is
-  'A draft of new section definitions for one Brain and its preview (0074, S3.1). Nothing live changes.';
+  'A draft of new section definitions for one Brain and its preview (0073, S3.1). Nothing live changes.';
 
 -- The draft's definitions: a letter of the Brain's kind (section_floor raises HQ001 for another), each 1 to 2000
 -- letters, at least one. Checked on insert; no account may change them after.
@@ -100,7 +100,7 @@ create table resection_move (
 );
 create index resection_move_order on resection_move (resection_id, n);
 comment on table resection_move is
-  'One fact a previewed re-sort would move: from the section it is in to the one the draft gives it (0074, S3.1).';
+  'One fact a previewed re-sort would move: from the section it is in to the one the draft gives it (0073, S3.1).';
 
 -- Both letters are sections of the Brain's kind (HQ001 otherwise), as for facts.
 create function resection_move_known() returns trigger language plpgsql

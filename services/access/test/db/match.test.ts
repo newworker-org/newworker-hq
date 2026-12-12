@@ -608,4 +608,25 @@ describe("the Matcher (E4)", () => {
     expect((await run(b, false, threeSigns)).why).toBe("Merged 0, suggested 0, kept apart 0.");
     expect(await matches(b)).toEqual([]);
   });
+
+  it("reads the Brain's own line (Ayarlar, Alanlar; brain_rule) before the file's (S6.1)", async () => {
+    // Two people of one name, one fact each: 1 sign. Under the file's line 2 neither is a subgroup: no card.
+    const b = await newBrain();
+    const one = await thing(b, "Örnek Ece Yılmaz", "role");
+    const two = await thing(b, "Örnek Ece Yılmaz", "role");
+    await fact(b, one, null);
+    await fact(b, two, null);
+    expect((await run(b, true, () => 2)).why).toBe("Dry run. Merged 0, suggested 0, kept apart 0.");
+    // The Brain's own line 1: both are subgroups, so the pair gets its "Aynı mı?" card.
+    const by = await asOwner<{ id: string }>(
+      "insert into person (email, name, role) values ($1, 'Örnek Kurucu', 'founder') returning id::text",
+      [`${unique("ornek-cizgi")}@example.com`],
+    );
+    await asOwner(
+      "insert into brain_rule (brain_id, key, value, set_by) values ($1, 'things.subgroup_at', '1'::jsonb, $2)",
+      [b, by[0]?.id],
+      true,
+    );
+    expect((await run(b, false, () => 2)).why).toBe("Merged 0, suggested 1, kept apart 0.");
+  }, 10_000);
 });

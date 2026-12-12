@@ -1,4 +1,4 @@
-// The preview of a re-sort (plan 6, S3.1 "Önizle"; migration 0074; api.md, "A re-sort's preview").
+// The preview of a re-sort (plan 6, S3.1 "Önizle"; migration 0073; api.md, "A re-sort's preview").
 //
 // A person writes new definitions for one or more sections as a draft. Nothing live changes: brain_section and
 // brain.sections_version stay. The draft is priced first (the live facts' count, the price of the job `read`). On
@@ -522,9 +522,10 @@ export async function readResection(
       [brainId, id, RESECTION_EXAMPLES],
     );
     const ours = await tx.query<Example & { total: number }>(
-      `select m.claim_id::text, c.short, c.body, m.from_code as "from", m.to_code as "to",
+      `select m.claim_id::text, c.short, c.body, m.from_code as "from", m.to_code as "to", ${SOURCE} as source,
               count(*) over ()::int as total
          from resection_move m join claim c on c.brain_id = m.brain_id and c.id = m.claim_id
+         ${SOURCE_JOINS}
         where m.brain_id = $1 and m.resection_id = $2 and ${OUT_OF_OURS}
         order by m.n limit $3`,
       [brainId, id, RESECTION_EXAMPLES],
@@ -534,7 +535,14 @@ export async function readResection(
       customer_sees: true as const,
       examples: ours
         .slice(0, RESECTION_EXAMPLES)
-        .map(({ claim_id, short, body, from, to }) => ({ claim_id, short, body, from, to })),
+        .map(({ claim_id, short, body, from, to, source }) => ({
+          claim_id,
+          short,
+          body,
+          from,
+          to,
+          source,
+        })),
     };
     return { ...base, counts, examples, out_of_ours };
   });

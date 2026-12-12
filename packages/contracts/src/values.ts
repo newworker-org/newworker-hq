@@ -737,7 +737,7 @@ export type CopyWhy = (typeof COPY_WHY)[number];
 /** Days a copy is kept, and locked against deletion in its bucket (brain_copy.kept_until). */
 export const COPY_KEEP_DAYS = 35;
 
-// ---------- 0074. The preview of a re-sort (plan 6, thread S3, task S3.1) ----------
+// ---------- 0073. The preview of a re-sort (plan 6, thread S3, task S3.1) ----------
 /**
  * Where a draft of new section definitions stands (resection.state): priced and not run, its preview running, its set
  * of moves written, failed; applied and undone come with S3.2; dropped when a person lets it go.

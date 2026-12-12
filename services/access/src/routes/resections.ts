@@ -1,4 +1,4 @@
-// A re-sort's preview (plan 6, S3.1 "Önizle"; migration 0074; api.md, "A re-sort's preview"):
+// A re-sort's preview (plan 6, S3.1 "Önizle"; migration 0073; api.md, "A re-sort's preview"):
 //   GET  /api/brains/:slug/resections               the newest drafts, at most 20
 //   POST /api/brains/:slug/resections               a draft of new definitions, priced. Nothing live changes
 //   GET  /api/brains/:slug/resections/:id           the draft, its counts and examples per section, its first ten moves

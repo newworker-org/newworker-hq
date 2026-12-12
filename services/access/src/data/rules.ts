@@ -81,3 +81,24 @@ export async function resetOwnRule(
     return true;
   });
 }
+
+// ---------- the subgroup line (S6.1; page 8 part 3) ----------
+
+/** A Brain's own subgroup line, where it differs from config/things.yaml. Not a Kurallar line: Alanlar sets it. */
+export const LINE_KEY = "things.subgroup_at";
+/** The line as config/things.yaml bounds it. */
+export const LINE_MIN = 1;
+export const LINE_MAX = 50;
+
+/**
+ * The Brain's own line, or null when it keeps the house's. Inside inBrain: brain_rule is sealed. A value out of shape
+ * (written by hand) is no line.
+ */
+export async function ownLine(tx: Tx, brainId: string): Promise<number | null> {
+  const rows = await tx.query<{ value: unknown }>(
+    "select value from brain_rule where brain_id = $1 and key = $2",
+    [brainId, LINE_KEY],
+  );
+  const v = rows[0]?.value;
+  return typeof v === "number" && Number.isInteger(v) && v >= LINE_MIN && v <= LINE_MAX ? v : null;
+}

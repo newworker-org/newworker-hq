@@ -3,8 +3,8 @@
 // each with its letter, colour, name and definition; the ones this Brain changed come first, with "Değişti",
 // and "Geri al" takes one back to its kind's. Founders and engineers change them; anyone else reads.
 //
-// Paket ve para and Tehlike bölgesi are their own files (settings/). Not drawn yet: subgroups (task S6.1),
-// Ekipler and Erişim (they wait for reads from plans 2 and 5). Kişiler (C2.3): a founder's invitation, nothing listed. A Brain with nothing changed is a short page.
+// Paket ve para, Tehlike bölgesi and each section's subgroups (task S6.1) are their own files (settings/). Not drawn
+// yet: Ekipler and Erişim (they wait for reads from plans 2 and 5). Kişiler (C2.3): a founder's invitation, nothing listed. A Brain with nothing changed is a short page.
 
 import type { BrainCard, BrainSectionLine, DataColor, SectionColor } from "@hq/contracts";
 import { DATA_COLORS, isClosedLife } from "@hq/contracts";
@@ -12,6 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, type FailureCode, failureCode } from "../api/client.js";
 import { brainQuery, meQuery, resectionsQuery, sectionsQuery, useAsked } from "../api/queries.js";
+import { subgroupCountsQuery } from "../api/subgroups.js";
 import { dayOf } from "../ask/format.js";
 import { frameKind, PHASE_WORD } from "../frame/kind.js";
 import { H1, useTitle } from "../ui/bits.js";
@@ -26,6 +27,7 @@ import { dayText, PackageBlock } from "./settings/Package.js";
 import { PeopleBlock } from "./settings/People.js";
 import { Resection } from "./settings/Resection.js";
 import { refusalWords, wordOf } from "./settings/resectionWords.js";
+import { countWords, SubgroupLine, Subgroups } from "./settings/Subgroups.js";
 
 /** The colour words on screen, one per data colour. */
 export const COLOUR_WORD: Record<DataColor, string> = {
@@ -344,6 +346,8 @@ function Areas({
 }) {
   const asked = useAsked(sectionsQuery(slug));
   const sections = asked.data?.sections;
+  // S6.1: each section's subgroup count, at the line in force. A read that fails leaves the counts out.
+  const counts = useQuery(subgroupCountsQuery(slug)).data;
   const n = sections?.filter(changed).length ?? 0;
   // S3.3: the draft being previewed, and the letters it changes (their rows say "taslak").
   const [draft, setDraft] = useState<{ id: string; codes: string[] } | null>(null);
@@ -379,6 +383,7 @@ function Areas({
               Bu Beyin kapalı. Alanları değiştirmek için önce arşivden çıkarın.
             </p>
           )}
+          <SubgroupLine slug={slug} mayEdit={mayEdit} />
           <div className="border-t border-grey-2">
             {[...sections]
               .sort((a, b) => rank(a.code) - rank(b.code))
@@ -394,6 +399,9 @@ function Areas({
                     <span key="definition" className="text-grey-5">
                       {s.definition ?? "Tanım yok"}
                     </span>,
+                    <span key="subgroups" className="whitespace-nowrap text-grey-5">
+                      {countWords(counts, s.code)}
+                    </span>,
                     <span key="changed" className="whitespace-nowrap">
                       {[draft?.codes.includes(s.code) ? "taslak" : "", changedWord(s)]
                         .filter(Boolean)
@@ -401,14 +409,17 @@ function Areas({
                     </span>,
                   ]}
                   detail={
-                    <SectionDetail
-                      slug={slug}
-                      section={s}
-                      others={sections.filter((o) => o.code !== s.code)}
-                      mayEdit={mayEdit}
-                      founder={founder}
-                      onDraft={(id, code) => setDraft({ id, codes: [code] })}
-                    />
+                    <>
+                      <SectionDetail
+                        slug={slug}
+                        section={s}
+                        others={sections.filter((o) => o.code !== s.code)}
+                        mayEdit={mayEdit}
+                        founder={founder}
+                        onDraft={(id, code) => setDraft({ id, codes: [code] })}
+                      />
+                      <Subgroups slug={slug} code={s.code} mayEdit={mayEdit} />
+                    </>
                   }
                 />
               ))}

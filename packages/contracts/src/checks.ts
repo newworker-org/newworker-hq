@@ -276,7 +276,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((why <> 'hand'::text) OR (made_by IS NOT NULL)))",
     "CHECK ((bytes >= 0))",
   ],
-  // 0074. mirrored by resection in tables.ts: numbers from 0, counts an object of numbers from 0; a ready set says what
+  // 0073. mirrored by resection in tables.ts: numbers from 0, counts an object of numbers from 0; a ready set says what
   // it read, a draft and a running one nothing yet. The definitions are held by the trigger resection_shape.
   resection: [
     `CHECK (((jsonb_typeof(answers) = 'object'::text) AND (NOT jsonb_path_exists(answers, '$.*?(@.type() != "string")'::jsonpath))))`,
@@ -284,7 +284,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     `CHECK (((jsonb_typeof(before_counts) = 'object'::text) AND (NOT jsonb_path_exists(before_counts, '$.*?(@.type() != "number" || @ < 0)'::jsonpath))))`,
     "CHECK (((state <> ALL (ARRAY['draft'::text, 'running'::text])) OR ((seen IS NULL) AND (moves IS NULL) AND (ready_at IS NULL))))",
     "CHECK (((state <> ALL (ARRAY['ready'::text, 'applied'::text, 'undone'::text])) OR ((seen IS NOT NULL) AND (skipped IS NOT NULL) AND (moves IS NOT NULL) AND (before_counts IS NOT NULL) AND (ready_at IS NOT NULL))))",
-    // 0075 (S3.2): an applied set says when and keeps its undo; only an undone one says when it was undone.
+    // 0074 (S3.2): an applied set says when and keeps its undo; only an undone one says when it was undone.
     "CHECK (((state = 'undone'::text) = (undone_at IS NOT NULL)))",
     "CHECK (((state = ANY (ARRAY['applied'::text, 'undone'::text])) = ((applied_at IS NOT NULL) AND (undo IS NOT NULL))))",
     "CHECK ((based_on >= 1))",
@@ -294,7 +294,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((seen >= 0))",
     "CHECK ((skipped >= 0))",
   ],
-  // 0074. mirrored by resectionMove in tables.ts: a move moves, in order from 1
+  // 0073. mirrored by resectionMove in tables.ts: a move moves, in order from 1
   resection_move: ["CHECK ((from_code <> to_code))", "CHECK ((n >= 1))"],
   // 0068. mirrored by roundEvent in tables.ts: a plain host of at most 253; a topic names its thing, any other kind
   // its fact
