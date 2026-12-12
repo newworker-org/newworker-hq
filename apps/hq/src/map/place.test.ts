@@ -378,3 +378,94 @@ describe("at scale", () => {
       }
   }, 60_000);
 });
+
+describe("what the Map knows (R4.3)", () => {
+  const open = sampleMap.holes[0] as (typeof sampleMap.holes)[number];
+  const answered = {
+    ...sampleMap,
+    holes: sampleMap.holes.slice(1),
+    answered: [
+      {
+        section_code: open.section_code,
+        question_code: open.question_code,
+        label: open.label,
+        claim_id: "00000000-0000-4000-8000-000000007301",
+        kind: "fact" as const,
+        trust: "checked" as const,
+      },
+    ],
+  };
+
+  it("a question a fact answers keeps the slot it had while open, and is drawn solid there", () => {
+    const before = place(sampleMap);
+    const after = place(answered);
+    const was = before.holes.find((h) => h.question_code === open.question_code);
+    const is = after.holes.find((h) => h.question_code === open.question_code);
+    expect(is?.answer?.claim_id).toBe("00000000-0000-4000-8000-000000007301");
+    expect(is?.dot).toBe(was?.dot);
+    expect([...after.dots.p.slice((is?.dot ?? 0) * 3, (is?.dot ?? 0) * 3 + 3)]).toEqual([
+      ...before.dots.p.slice((was?.dot ?? 0) * 3, (was?.dot ?? 0) * 3 + 3),
+    ]);
+    expect(before.dots.filled[was?.dot ?? 0]).toBe(0);
+    expect(after.dots.filled[is?.dot ?? 0]).toBe(1);
+    // The area's open count goes down by the one found.
+    const area = (p: typeof before) => p.areas.find((a) => a.code === open.section_code)?.holes;
+    expect(area(after)).toBe((area(before) ?? 0) - 1);
+  });
+
+  const withPeople = (people: number, squares_max?: number) => {
+    const t = sampleMap.things[0] as (typeof sampleMap.things)[number];
+    return {
+      ...sampleMap,
+      ...(squares_max ? { squares_max } : {}),
+      things: [{ ...t, people }, ...sampleMap.things.slice(1)],
+    };
+  };
+  const squares = (p: ReturnType<typeof place>) => [...p.dots.shape].filter((s) => s === 2).length;
+
+  it("people are a count: 50 hollow squares for 50, at most 60, then one mark", () => {
+    expect(squares(place(sampleMap))).toBe(0);
+    expect(squares(place(withPeople(50)))).toBe(50);
+    expect(squares(place(withPeople(60)))).toBe(60);
+    expect(squares(place(withPeople(500)))).toBe(1);
+    // The Brain's own most: 20 here.
+    expect(squares(place(withPeople(50, 20)))).toBe(1);
+    expect(squares(place(withPeople(20, 20)))).toBe(20);
+    // The one mark is bigger than a bilgi dot, and the thing says it is over the most (its label names the number).
+    const over = place(withPeople(500));
+    const mark = [...over.dots.shape.keys()].find((d) => over.dots.shape[d] === 2) ?? -1;
+    expect(over.dots.size[mark]).toBeGreaterThan(3.5);
+    expect(over.things.find((x) => x.id === sampleMap.things[0]?.id)?.over).toBe(true);
+    expect(over.things.find((x) => x.id === sampleMap.things[0]?.id)?.countDot).toBe(mark);
+    expect(over.dots.size[mark]).toBeGreaterThanOrEqual(4 * 3.5);
+    expect(place(withPeople(50)).things.find((x) => x.id === sampleMap.things[0]?.id)?.over).toBe(
+      false,
+    );
+  });
+
+  it("a question's mark is 1.5 times a bilgi dot, so it is found at rest", () => {
+    const p = place(sampleMap);
+    const mark = p.holes[0]?.dot ?? -1;
+    const fact =
+      [...p.dots.hole.keys()].find(
+        (d) => d > 0 && p.dots.hole[d] === -1 && p.dots.level[d] === 2,
+      ) ?? -1;
+    expect(p.dots.size[mark]).toBeCloseTo(1.5 * (p.dots.size[fact] ?? 0));
+  });
+
+  it("a listed thing's dots are filled squares, apart from a checked fact's round dots", () => {
+    const t = sampleMap.things[0] as (typeof sampleMap.things)[number];
+    const p = place({
+      ...sampleMap,
+      things: [{ ...t, listed: true }, ...sampleMap.things.slice(1)],
+    });
+    const at = p.things.findIndex((x) => x.id === t.id);
+    const mine = [...p.dots.thing.keys()].filter(
+      (d) => p.dots.thing[d] === at && p.dots.hole[d] === -1,
+    );
+    expect(mine.length).toBeGreaterThan(1);
+    expect(mine.every((d) => p.dots.shape[d] === 1)).toBe(true);
+    const other = [...p.dots.thing.keys()].filter((d) => p.dots.thing[d] !== at && d > 0);
+    expect(other.every((d) => p.dots.shape[d] === 0)).toBe(true);
+  });
+});

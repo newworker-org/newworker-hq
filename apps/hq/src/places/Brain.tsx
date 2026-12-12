@@ -74,10 +74,10 @@ export function Brain() {
 export function BrainPlace({ brain }: { brain: BrainCard }) {
   const [chosen] = useView(brain.slug);
   const view: MapView = frameKind(brain) === "customer" ? chosen : "our";
-  const asked = useBrainMap(brain.slug);
+  const working = useWait(brain.slug).running;
+  const asked = useBrainMap(brain.slug, working);
   const map = asked.data;
   const upload = useUpload(brain.slug);
-  const working = useWait(brain.slug).running;
   // The Ekle window. Closed or folded, a drop that runs goes on. Back on the page (the strip's job tile
   // leads here) with a pick still to decide on or a drop still running, it opens again.
   const [panel, setPanel] = useEkleOpen(brain.slug);

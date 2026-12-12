@@ -175,11 +175,13 @@ const map: Scrub = (body, h) => {
   );
   const holes = (body.holes as Obj[]).filter((x) => !isHidden(x, h));
   const sum = (list: Obj[], key: string) => list.reduce((n, x) => n + (x[key] as number), 0);
+  // R4.3's marks (answered, listed, people, squares_max) reach a customer only by the lead's word: none yet.
+  const { answered: _answered, squares_max: _squares, ...rest } = body;
   return {
-    ...body,
+    ...rest,
     brain: { ...(body.brain as Obj), phase: null },
     sections,
-    things,
+    things: things.map(({ listed: _listed, people: _people, ...t }) => t),
     ties,
     ...(restTies ? { rest_ties: restTies } : {}),
     holes,

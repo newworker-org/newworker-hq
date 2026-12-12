@@ -193,6 +193,25 @@ export function QuickCard({
       </p>
     );
     foot = <Button kind="quiet" size="S" label="Alanı göster" onPress={() => onArea(areaIndex)} />;
+  } else if (hole?.answer) {
+    // R4.3: a question a fact answers: its mark is solid, and a tap opens that fact with its quote and page.
+    return (
+      <FactCard
+        slug={slug}
+        fact={{
+          id: hole.answer.claim_id,
+          kind: hole.answer.kind,
+          short: hole.label,
+          trust: hole.answer.trust as FactRef["trust"],
+        }}
+        topicName={thing?.name ?? area?.name ?? ""}
+        areaColour={area?.colour ?? 1}
+        onClose={onClose}
+        onSheet={onSheet}
+        topicLine={thing ? <TopicLine placed={placed} thing={ti} onSelect={onSelect} /> : null}
+        ties={ties}
+      />
+    );
   } else if (hole) {
     kind = `Bilinmiyor · ${area?.name ?? ""}`;
     title = hole.label;
@@ -223,17 +242,25 @@ export function QuickCard({
     );
   } else if (thing) {
     // A topic, or a small dot of a topic whose facts are still being read: the topic's card.
-    kind = `Konu · ${area?.name ?? ""}`;
+    kind = `${thing.listed ? "Listeden" : "Konu"} · ${area?.name ?? ""}`;
     title = thing.name;
     body = (
       <>
         <p className="flex gap-4 text-name text-grey-6">
           <span>
-            <b className="num font-medium text-paper">{fmt(thing.claims)}</b> bilgi
+            {/* R4.3: a listed thing's rows are not facts. */}
+            <b className="num font-medium text-paper">{fmt(thing.claims)}</b>{" "}
+            {thing.listed ? "satır" : "bilgi"}
           </span>
           <span>
             <b className="num font-medium text-paper">{fmt(thing.ties)}</b> bağ
           </span>
+          {/* R4.3: people are a count, never a name. */}
+          {thing.people !== null && (
+            <span>
+              <b className="num font-medium text-paper">{fmt(thing.people)}</b> çalışan
+            </span>
+          )}
           {/* The holes on the drawing are dealt out, not counted (4b): the count is the sheet's open questions. */}
           {topic && (
             <span>
@@ -426,9 +453,16 @@ function FactCard({
         </>
       }
     >
+      {/* R4.3 (design step 5): a found fact shows its quote and its page. Text read from a page is shown as text. */}
+      {sheet?.quote && (
+        <p className="mb-2 line-clamp-3 border-l-2 border-l-grey-4 pl-2 text-name text-grey-6">
+          “{sheet.quote}”
+        </p>
+      )}
       {sheet?.source && (
         <p className="truncate text-num text-grey-5" title={sheet.source.title}>
           Kaynak: {sheet.source.title}
+          {sheet.passage?.page ? ` · ${sheet.passage.page}. sayfa` : ""}
         </p>
       )}
       <div className="mt-2">{topicLine}</div>

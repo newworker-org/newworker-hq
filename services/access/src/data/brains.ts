@@ -421,7 +421,7 @@ export async function brainMap(
       union all
       select t.id, tr.root, t.made_by from thing t join tree tr on t.merged_into = tr.id where t.brain_id = $1
     ), facts as (
-      select tr.root as id, c.id as cid, c.created_at, c.trust, c.key_kind
+      select tr.root as id, c.id as cid, c.created_at, c.trust, c.key_kind, c.count
         from claim c join tree tr on tr.id = c.about_id
        where c.brain_id = $1 and c.state = 'live' and c.section_code <> all($4::text[])
     ), signs as (
@@ -436,6 +436,7 @@ export async function brainMap(
       select t.id, t.name, t.section_code, t.kind, count(f.cid)::int as claims,
              max(f.created_at) as latest,
              (count(f.cid) filter (where f.trust in ('checked', 'confirmed')))::int as checked,
+             t.listed, (array_agg(f.count order by f.created_at desc, f.cid) filter (where f.count is not null))[1] as people,
              (exists (select 1 from tree m where m.root = t.id and m.made_by is not null)
               or coalesce(bool_or(f.key_kind is not null), false)
               or coalesce(max(g.n), 0) >= $5) as subgroup
@@ -457,9 +458,11 @@ export async function brainMap(
     claims: number;
     latest: Date | null;
     checked: number;
+    listed: boolean;
+    people: number | null;
   }>(
     `with recursive ${ranked}
-     select id::text, name, section_code, kind, claims, latest, checked
+     select id::text, name, section_code, kind, claims, latest, checked, listed, people
        from ranked where shown
       order by claims desc, name, id`,
     [brainId, codes, perArea, hide, subgroupAt],
@@ -511,6 +514,23 @@ export async function brainMap(
       order by a, b nulls last, section_code`,
     [brainId, codes, perArea, hide, subgroupAt],
   );
+  // R4.3 (0075): each question a live fact answers, with its newest fact: the hollow mark that turned solid. Ids
+  // and codes only; the fact's kind and trust, never its text. And the most squares one count draws.
+  const answered = (
+    await tx.query<NonNullable<MapReply["answered"]>[number]>(
+      `select distinct on (q.code) q.section_code, q.code as question_code, q.label,
+              c.id::text as claim_id, c.kind, c.trust
+         from question q join section s on s.brain_kind = q.brain_kind and s.code = q.section_code
+         join claim c on c.brain_id = $1 and c.state = 'live' and c.question_code = q.code
+        where q.brain_kind = $2
+        order by q.code, c.created_at desc, c.id`,
+      [brainId, kind],
+    )
+  ).filter((a) => !hide.includes(a.section_code));
+  const squares = await tx.query<{ n: number }>(
+    "select squares_max::int as n from brain where id = $1",
+    [brainId],
+  );
   const bySection = new Map(totals.map((r) => [r.section_code, r]));
   const sections = counted.map((s) => {
     const r = bySection.get(s.code);
@@ -534,10 +554,16 @@ export async function brainMap(
   }
   return {
     sections,
-    things: things.map(({ latest, ...t }) => ({ ...t, latest_at: latest?.toISOString() ?? null })),
+    things: things.map(({ latest, people, ...t }) => ({
+      ...t,
+      people: people ?? null,
+      latest_at: latest?.toISOString() ?? null,
+    })),
     ties,
     rest_ties: restTies,
     holes,
+    answered,
+    squares_max: squares[0]?.n ?? 60,
     total: {
       claims: sections.reduce((n, s) => n + s.claims, 0),
       ties: tied.reduce((n, t) => n + t.n, 0),
