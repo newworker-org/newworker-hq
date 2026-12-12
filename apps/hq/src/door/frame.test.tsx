@@ -1,5 +1,5 @@
 // Task C2.3: the customer's frame under /c, with fetch answered by a table of Örnek replies. Their one Brain and
-// nothing of ours: no house, no picker, no search, no Ekle, no Sor field; six tabs; the Sahip's Davet et, and none
+// nothing of ours: no house, no picker, no search, no Ekle, no Sor field on Bugün (Sor is its own tab, C2.4); seven tabs; the Sahip's Davet et, and none
 // for an Üye.
 
 import type { BrainCard, MapReply } from "@hq/contracts";
@@ -82,13 +82,14 @@ const tabNames = () =>
   screen.getAllByRole("tab").map((a) => [a.textContent, a.getAttribute("href")]);
 
 describe("their frame", () => {
-  it("names their one Brain and shows six tabs, all under /c, and nothing of ours", async () => {
-    const { calls } = openFrame("/c/bugun", at("member"));
+  it("names their one Brain and shows seven tabs, all under /c, and nothing of ours", async () => {
+    const { calls } = openFrame("/c/bugun", at("member"), true);
     await waitFor(() => expect(screen.getByText("Örnek Yapı")).toBeTruthy());
-    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(6));
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(7));
     expect(tabNames()).toEqual([
       ["Bugün", `/c/brains/${SLUG}/today`],
       ["Beyin", `/c/brains/${SLUG}`],
+      ["Sor", `/c/brains/${SLUG}/sor`],
       ["Ekipler", `/c/brains/${SLUG}/teams`],
       ["Geçmiş", `/c/brains/${SLUG}/live`],
       ["Kurallar", `/c/brains/${SLUG}/rules`],
@@ -247,7 +248,7 @@ describe("the Sahip's invitations", () => {
 describe("no text field can be opened in their frame", () => {
   it("has no side handle, and , / ? and g jumps do nothing", async () => {
     const { user, router } = openFrame(`/c/brains/${SLUG}/rules`, at("member"));
-    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(6));
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(7));
     expect(screen.queryByRole("button", { name: "Yan paneli aç" })).toBeNull();
     for (const keys of [",", "/", "?", "gb", "gt"]) {
       await user.keyboard(keys);

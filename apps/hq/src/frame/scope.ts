@@ -91,7 +91,7 @@ export function tabsFor(
 
 /**
  * C2.3: a customer's own frame (door/, under /c). One Brain, the one of their membership: no HQ, no picker. Bugün,
- * Beyin (the Map), Ekipler (their teams), Geçmiş (their side), Kurallar, Raporlar (plan 4's pick). The addresses are
+ * Beyin (the Map), Sor (C2.4: their questions, design page 5 "Beyin (Map and Sor)"), Ekipler (their teams), Geçmiş (their side), Kurallar, Raporlar (plan 4's pick). The addresses are
  * the HQ's own, under the door's /c (door/routes.tsx), so the places are the HQ's own places. Built places only.
  */
 export function customerTabs(slug: string, built: typeof BUILT = BUILT): Tab[] {
@@ -99,6 +99,7 @@ export function customerTabs(slug: string, built: typeof BUILT = BUILT): Tab[] {
   return [
     { name: "Bugün", to: at("today") },
     { name: "Beyin", to: `/brains/${slug}` },
+    { name: "Sor", to: `/brains/${slug}/sor` },
     ...(built.teams ? [{ name: "Ekipler", to: at("teams") }] : []),
     ...(built.brainHistory ? [{ name: "Geçmiş", to: at("live") }] : []),
     ...(built.rules ? [{ name: "Kurallar", to: at("rules") }] : []),

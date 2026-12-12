@@ -7,11 +7,17 @@ import { useRail } from "../shell/rail.js";
 import { useTitle } from "../ui/bits.js";
 import { Conversation } from "./Conversation.js";
 import { Rail } from "./Rail.js";
+import { useAsk } from "./store.js";
 
 export function AskPage() {
   useTitle("Konuşma");
   const rail = useRail();
   const { setOpen } = rail;
+  const ask = useAsk();
+  // A customer comes here to ask (Bugün's "Kendi sorunuzu yazın"): the field takes the keys at once.
+  useEffect(() => {
+    if (ask.theirs) document.querySelector<HTMLElement>("[data-ask-field]")?.focus();
+  }, [ask.theirs]);
   // Leaving the page closes the drawer, so it never opens by itself on the next visit.
   useEffect(() => () => setOpen(false), [setOpen]);
   // Esc closes the open drawer.
