@@ -16,6 +16,7 @@ import {
   CLAIM_ACTS,
   CLAIM_KINDS,
   CLAIM_ORIGINS,
+  CLAIM_SCOPES,
   CLAIM_STATES,
   CLAIM_TRUST,
   CLAIM_WRONG_REASONS,
@@ -702,6 +703,15 @@ export const cardField = z.object({
   state: fieldState.nullable(),
   /** Contract PR 4 (C13, W6 need 1): the facts the value rests on, at most 5, written by research-close. Optional. */
   claims: z.array(id).max(5).optional(),
+  /**
+   * R4.2 (0071): on the card read only, never stored. For a value that holds a number and rests on facts: whom its
+   * fact is about and the day it was true (YYYY-MM-DD). Such a value is shown only with both; without, it reads null.
+   */
+  scope: z.enum(CLAIM_SCOPES).optional(),
+  as_of: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
 });
 export type CardField = z.infer<typeof cardField>;
 /** Screen: Kim, Biçim, Ne yapar, Nasıl çalışır. Research standard section 7. */
@@ -1043,6 +1053,12 @@ export const researchRound = z.object({
   pages_read: count,
   new_claims: count,
   gaps_left: count,
+  /**
+   * R4.2 (0071, list 3 line 8): of the questions the round ended without, how many were looked for and not there
+   * ("bakıldı, yok") and how many a place refused ("engellendi"). Zeros until the round ends. Optional.
+   */
+  looked_none: count.optional(),
+  looked_blocked: count.optional(),
   make_deck: z.boolean(),
   cost_usd: money,
   /** Contract PR 4 (C13, W6 need 4): the round's close, when it has one. Optional. */

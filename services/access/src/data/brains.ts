@@ -588,3 +588,31 @@ export async function brainCardOf(
   );
   return rows[0] ?? null;
 }
+
+/**
+ * R4.2 (0071): whom each of these facts is about and the day it was true (its own date, else its page's), in the Brain
+ * with this slug, for the card read. A fact with no scope or no date is left out. Ids only go in.
+ */
+export async function cardFacts(
+  tx: Tx,
+  slug: string,
+  ids: readonly string[],
+): Promise<Map<string, { scope: string; asOf: string }>> {
+  const out = new Map<string, { scope: string; asOf: string }>();
+  const brain = await tx.query<{ id: string }>("select id::text from brain where slug = $1", [
+    slug,
+  ]);
+  const brainId = brain[0]?.id;
+  if (!brainId || ids.length === 0) return out;
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{ id: string; scope: string; as_of: string }>(
+      `select c.id::text, c.scope, coalesce(c.true_from, r.doc_date)::text as as_of
+         from claim c left join record r on r.brain_id = c.brain_id and r.id = c.record_id
+        where c.brain_id = $1 and c.id = any($2::uuid[]) and c.scope is not null
+          and coalesce(c.true_from, r.doc_date) is not null`,
+      [brainId, [...new Set(ids)]],
+    ),
+  );
+  for (const r of rows) out.set(r.id, { scope: r.scope, asOf: r.as_of });
+  return out;
+}

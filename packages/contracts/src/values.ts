@@ -250,7 +250,32 @@ export const CLAIM_KINDS = [
   "lesson",
   "wish",
   "relation",
+  // R4.2 (0071, list 3 line 4): a target, a goal or a forecast is its own kind, never a fact.
+  "target",
 ] as const;
+/**
+ * R4.2 (0071, list 3 lines 3 to 5 and 8): what a fact carries. Scope: whom it is about. Screen words in
+ * CLAIM_SCOPE_WORDS. An empty scope means "not said".
+ */
+export const CLAIM_SCOPES = ["company", "group", "sister", "sector", "world", "abroad"] as const;
+export const CLAIM_SCOPE_WORDS: Record<(typeof CLAIM_SCOPES)[number], string> = {
+  company: "bu şirket",
+  group: "grup",
+  sister: "kardeş marka",
+  sector: "sektör",
+  world: "dünya",
+  abroad: "yurt dışı",
+};
+/** A rule's state: planlı, yürürlükte, kalktı. */
+export const RULE_STATUSES = ["planned", "in_force", "withdrawn"] as const;
+/** An old measure (a count true on a date, which a newer one replaces) apart from an old event (it stays so). */
+export const TIME_KINDS = ["measure", "event"] as const;
+/** A question a round looked for without an answer: "bakıldı, yok" or "engellendi" (never "kamuya açık değil"). */
+export const LOOKED_STATES = ["none", "blocked"] as const;
+export const LOOKED_WORDS: Record<(typeof LOOKED_STATES)[number], string> = {
+  none: "bakıldı, yok",
+  blocked: "engellendi",
+};
 /** A worker may write these kinds without a passage. Every other kind from a worker needs one. */
 export const CLAIM_KINDS_WITHOUT_PASSAGE = ["guess", "idea", "gap", "lesson"] as const;
 /** These kinds are for us (seen_by "us"), never for the room: rule 5 in docs/contracts/data.md. */
@@ -856,6 +881,10 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "claim.origin": CLAIM_ORIGINS,
   "claim.state": CLAIM_STATES,
   "claim.trust": CLAIM_TRUST,
+  "claim.scope": CLAIM_SCOPES,
+  "claim.rule_status": RULE_STATUSES,
+  "claim.time_kind": TIME_KINDS,
+  "looked.state": LOOKED_STATES,
   "claim.check_verdict": CHECK_VERDICTS,
   "claim.key_kind": CLAIM_KEY_KINDS,
   "claim_tie.tie": CLAIM_TIES,

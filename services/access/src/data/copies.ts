@@ -54,6 +54,7 @@ export const COPY_TABLES = [
   "invitation",
   "job_note",
   "look",
+  "looked",
   "mark",
   "mark_undo",
   "measure_result",

@@ -1,6 +1,13 @@
 // The Brain card's `holes` and `hold_level3` (H3b), against a real database, as hq_access.
 
-import { type BrainCard, brainReply, brainsReply, mapReply, newBrainReply } from "@hq/contracts";
+import {
+  type BrainCard,
+  brainReply,
+  brainsReply,
+  cardReply,
+  mapReply,
+  newBrainReply,
+} from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { brainCards, claimCounts } from "../../src/data/brains.js";
 import { inBrain, type Tx, work } from "../../src/data/tx.js";
@@ -150,5 +157,57 @@ describe("the Brains list: statements", () => {
     expect((second.statements - first.statements) / (second.brains - first.brains)).toBe(
       before + 1,
     );
+  });
+});
+
+describe("the company card's numbers (R4.2)", () => {
+  /** A person's fact of the Brain, with or without a scope and a day; its id. */
+  async function factOf(brainId: string, scope: string | null, day: string | null) {
+    const rows = await asOwner<{ id: string }>(
+      `insert into claim (brain_id, kind, section_code, short, body, origin, scope, true_from)
+       values ($1, 'fact', 'B', 'Örnek şube', 'Örnek A.Ş. 85 şube.', 'hand', $2, $3::date) returning id::text`,
+      [brainId, scope, day],
+      true,
+    );
+    return rows[0]?.id ?? "";
+  }
+
+  it("shows a number only with its fact's scope and day; a number without them reads null; words stay", async () => {
+    const brain = await made();
+    const dated = await factOf(brain.id, "company", "2025-05-10");
+    const bare = await factOf(brain.id, null, "2025-05-10");
+    const field = (label: string, value: string, claims: string[]) => ({
+      label,
+      value,
+      state: null,
+      claims,
+    });
+    const card = {
+      title: "Örnek Kart",
+      tags: [],
+      groups: [
+        {
+          key: "shape",
+          fields: [
+            field("Şube", "85 şube", [dated]),
+            field("Çalışan", "1.200 kişi", [bare]),
+            field("Merkez", "Örnek Şehir", [bare]),
+          ],
+        },
+      ],
+      voice: null,
+      for_us: [],
+    };
+    await asOwner(
+      "update brain set card = $2::jsonb where id = $1",
+      [brain.id, JSON.stringify(card)],
+      true,
+    );
+    const got = cardReply.parse((await h.call(`/api/brains/${brain.slug}/card`)).json).card;
+    expect(got?.groups[0]?.fields).toEqual([
+      { ...field("Şube", "85 şube", [dated]), scope: "company", as_of: "2025-05-10" },
+      { ...field("Çalışan", "1.200 kişi", [bare]), value: null },
+      field("Merkez", "Örnek Şehir", [bare]),
+    ]);
   });
 });
