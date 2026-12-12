@@ -70,6 +70,8 @@ export const words = {
   personStopped: "Sizi bekliyor",
   oneAsk: "· 1 soru",
   answer: "Cevapla",
+  closeRound: "Turu kapat",
+  closeFailed: "Kapatılamadı. Bir daha deneyin.",
   retryFailed: "Başlatılamadı. Bir daha deneyin.",
   showFirst: (k: number) => `İlk ${n(k)}'yi göster`,
   retry: "Tekrar dene",

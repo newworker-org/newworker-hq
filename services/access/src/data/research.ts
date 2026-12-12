@@ -89,10 +89,10 @@ export function withOurFields(
   return card;
 }
 
-/** The open-round check of a start ($1 the Brain, $2 the round worker). The scale test times this text. */
+/** The open-round check of a start ($1 the Brain, $2 the round worker). A round waiting for a person is open. The scale test times this text. */
 export const OPEN_ROUND_SQL = `select id::text from task
       where brain_id = $1 and worker = $2 and parent_id is null
-        and state in ('queued', 'running', 'waiting')
+        and state in ('queued', 'running', 'waiting', 'person')
       order by created_at desc limit 1`;
 
 /**

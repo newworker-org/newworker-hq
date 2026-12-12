@@ -4,6 +4,7 @@
 // picture from the site. A host and an address are text from the web: plain text, never a link.
 
 import { useEffect, useRef, useState } from "react";
+import { api } from "../../api/client.js";
 import { Button } from "../../ui/parts/Button.js";
 import { Alive } from "../../upload/Alive.js";
 import { type Halt, haltOf } from "./Foot.js";
@@ -31,6 +32,8 @@ export function SiteMark({ host }: { host: string }) {
     </span>
   );
 }
+
+const OPEN_STATES: readonly string[] = ["queued", "running", "waiting", "person"];
 
 type Line = { key: string; verb: string; host: string | null; address: string; tail: string };
 
@@ -87,13 +90,18 @@ export function TopLine({
   note,
   halt = null,
   answer = null,
+  canClose = false,
 }: {
   round: RoundLive;
   note: string | null;
   halt?: Halt;
   /** Where the card the round waits on opens (Bugün, its item), while it waits for a person. */
   answer?: string | null;
+  /** Only a role that may end a job is offered Turu kapat; the others see the stop and nothing to press. */
+  canClose?: boolean;
 }) {
+  const [closing, setClosing] = useState(false);
+  const [failed, setFailed] = useState<string | undefined>();
   const line = useAtMostEvery(lineOf(round, note, halt));
   if (!line) return null;
   // Waiting for a person is the one stopped state that needs you: yellow, still, and the move to answer it.
@@ -123,6 +131,27 @@ export function TopLine({
         {needsYou && <span className="num flex-none text-num text-grey-6">{words.oneAsk}</span>}
       </div>
       {needsYou && <Button kind="main" size="S" label={words.answer} href={answer} />}
+      {/* A round stopped at its own cap has one move: close the round (quiet, never yellow). A lift of the round's cap waits for a later contract list. */}
+      {line.key === "cap" && canClose && OPEN_STATES.includes(round.state) && (
+        <Button
+          kind="quiet"
+          size="S"
+          label={words.closeRound}
+          loading={closing}
+          error={failed}
+          onPress={() => {
+            setClosing(true);
+            setFailed(undefined);
+            api.endJob(round.task_id).then(
+              () => setClosing(false),
+              () => {
+                setClosing(false);
+                setFailed(words.closeFailed);
+              },
+            );
+          }}
+        />
+      )}
     </div>
   );
 }

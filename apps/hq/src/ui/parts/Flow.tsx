@@ -309,7 +309,9 @@ export function FlowPanel({
           )}
         </div>
         <aside className="min-h-0 overflow-y-auto border-l border-grey-2 p-6">
-          <Plan nodes={plan} title={planTitle(state === "failed" ? "step" : state)} />
+          {plan.length > 0 && (
+            <Plan nodes={plan} title={planTitle(state === "failed" ? "step" : state)} />
+          )}
         </aside>
       </div>
       <footer className="flex items-center gap-3 border-t border-grey-2 px-5">

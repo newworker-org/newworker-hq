@@ -2217,12 +2217,19 @@ export function roundTests() {
             ?.card,
         });
 
-        for (const open of ["queued", "running", "waiting"]) {
+        for (const open of ["queued", "running", "waiting", "person"]) {
           it(`a start while a round is ${open} answers that round and writes nothing`, async () => {
             const { id: brain, slug } = await newBrain();
             const first = await post(slug, { depth: "light" });
             const id = (first.json as { task_id: string }).task_id;
-            await owner("update task set state = $2 where id = $1", [id, open]);
+            // A person's wait carries its reason and times (task_person_wait).
+            await owner(
+              open === "person"
+                ? `update task set state = 'person', wait_reason = 'cap', wait_since = now(),
+                     wait_until = now() + interval '1 day' where id = $1`
+                : "update task set state = $2 where id = $1",
+              open === "person" ? [id] : [id, open],
+            );
             const before = await counts(brain);
             const again = await post(slug, {
               depth: "deep",

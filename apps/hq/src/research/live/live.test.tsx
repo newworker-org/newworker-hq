@@ -1,9 +1,11 @@
 // The live round on the Map (R2.2; design 1, parts 10.2, 10.3, 10.6, 10.7), drawn from the made-up replies in
 // samples.ts. Counts and words only; the hosts are invented.
 
-import { act, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../../api/client.js";
 import { Foot, Middle, moneyLook, moneyWords } from "./Foot.js";
 import { LiveRound, topicsOf } from "./LiveRound.js";
 import { SITES_SHOWN, Sites } from "./Sites.js";
@@ -106,6 +108,20 @@ describe("the live foot (10.6)", () => {
     // With no card to open, it only says it waits.
     const bare = render(<TopLine round={round} note={null} />).container;
     expect(bare.querySelector("a")).toBeNull();
+  });
+
+  it("a round stopped at its cap has one move: Turu kapat, quiet, no lift (RCAP1)", async () => {
+    const round = liveSample("cap").round;
+    const end = vi.spyOn(api, "endJob").mockResolvedValue({ stopped: 1 } as never);
+    const none = render(<TopLine round={round} note={null} halt="cap" />).container;
+    expect(none.textContent).not.toContain("Turu kapat");
+    cleanup();
+    const top = render(<TopLine round={round} note={null} halt="cap" canClose />).container;
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(top.innerHTML).not.toMatch(/yellow/);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Turu kapat" }));
+    expect(end).toHaveBeenCalledWith(round.task_id);
+    end.mockRestore();
   });
 
   it("shows no money to a role that sees none: no bar, no 0,00 $", () => {

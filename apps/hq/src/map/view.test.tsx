@@ -137,6 +137,25 @@ describe("the size chart", () => {
     }
   });
 
+  it("keeps every area's name, a zero share shows 0 (MAP1)", async () => {
+    const was = sampleMap.sections;
+    sampleMap.sections = was.map((s, i) => (i === 0 ? { ...s, claims: 0 } : s));
+    try {
+      await openMap();
+      const chart = screen.getByRole("list", { name: "Büyüklük" });
+      const items = within(chart).getAllByRole("listitem");
+      for (const item of items.slice(0, -1)) {
+        const name = item.querySelector("button")?.getAttribute("title") ?? "";
+        expect(name).not.toBe("");
+        expect(item.textContent).toContain(name);
+        expect(item.className).toContain("min-[1100px]:min-w-max");
+      }
+      expect(items.some((i) => /^0.+/.test(i.textContent ?? ""))).toBe(true);
+    } finally {
+      sampleMap.sections = was;
+    }
+  });
+
   it("puts an empty first item before each figure, so a figure with no room wraps away whole (M7)", async () => {
     await openMap();
     const chart = screen.getByRole("list", { name: "Büyüklük" });

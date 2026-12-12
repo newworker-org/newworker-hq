@@ -84,6 +84,7 @@ export function LiveRound({
             note={thrown ? words.thrown(thrown.n) : null}
             halt={state.halt}
             answer={state.answer ?? null}
+            canClose={state.canClose ?? false}
           />
         </div>
       </div>

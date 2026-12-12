@@ -37,6 +37,15 @@ export function NeedsMark() {
   return <i aria-hidden="true" className="block size-square flex-none bg-yellow" />;
 }
 
+/** A grey square: nothing waits on the reader's decision (a clash with nothing to compare). */
+export function QuietMark() {
+  return <i aria-hidden="true" className="block size-square flex-none bg-grey-4" />;
+}
+
+/** A clash with no fact to point at, or no Brain to read it in: it has nothing to compare and is never decided blind. */
+export const isBlindClash = (line: QueueLine): boolean =>
+  line.kind === "clash" && !(line.points_at?.type === "claim" && line.brain?.slug);
+
 /** Where a hold started, for the sign-in that may come after the person has moved on. */
 export const whereOf = (router: ReturnType<typeof useRouter>, id: string): Where => ({
   here: () => router.state.location.href,
@@ -206,6 +215,8 @@ export function ItemBody({
   const match = parts(line).match;
   const changeSet = line.points_at?.type === "change_set";
   const clash = line.kind === "clash" && line.points_at?.type === "claim";
+  // A clash with no fact to point at, or no Brain to read it in, has nothing to compare: it is not decided blind.
+  const blind = isBlindClash(line);
   // The newer file's fact on the new side, as the service decides it.
   const turned = useOrientedLine(slug, line, withFact);
   const sides = useClashFiles(slug, line, withFact && !turned.pending, turned.newId);
@@ -264,6 +275,16 @@ export function ItemBody({
         <HoldStrip holdKey={key} hold={hold} />
       ) : !checked ? (
         <p className="text-grey-6">{W.reading}</p>
+      ) : blind ? (
+        // A clash is never decided without both sides: no form, only what is missing.
+        <p data-blind-clash="" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-grey-6">
+          {line.points_at?.type === "claim" ? W.clashNoBrain : W.clashNoFact}
+          {slug !== null && (
+            <Link to="/brains/$slug" params={{ slug }} className={button()}>
+              {W.openBrain}
+            </Link>
+          )}
+        </p>
       ) : (
         <DecideForm
           kind={line.kind}
@@ -361,7 +382,13 @@ export function Item({
         onClick={() => onPin(line.id)}
         className={`grid h-12 w-full cursor-pointer grid-cols-[11px_minmax(0,1fr)_auto] items-center gap-x-4 px-pad text-left -outline-offset-2 outline-paper focus-visible:outline-2 desk:grid-cols-[11px_minmax(0,1fr)_minmax(0,200px)_56px] ${open ? "bg-grey-1" : ""} ${dim ? "text-grey-5" : ""}`}
       >
-        {holding ? <i aria-hidden="true" className="block size-square flex-none" /> : <NeedsMark />}
+        {holding ? (
+          <i aria-hidden="true" className="block size-square flex-none" />
+        ) : isBlindClash(line) ? (
+          <QuietMark />
+        ) : (
+          <NeedsMark />
+        )}
         <span className="flex min-w-0 items-baseline gap-3">
           <span className="truncate font-medium">{say.headline}</span>
           <span className="lbl flex-none text-grey-5">{label}</span>
