@@ -37,6 +37,7 @@ describe("the dates a quote gives by its year (R4.4)", () => {
       "2023'ün ikinci yarısında açıldı.",
       "2023 ortasında açıldı.",
       "It sells in 2000 stores.",
+      "Çalışan sayısı 2000'de sabit kaldı.",
     ])
       expect(yearDatesIn(q), q).toEqual([]);
   });
@@ -149,7 +150,7 @@ describe("a goal is a target (R4.4)", () => {
       "Yeni fabrikanın 2025'te açılması planlanıyor.",
       "Ciro 2026'da 60 milyon TL'ye ulaşması bekleniyor.",
       "Örnek Gıda aims to reach 200 stores by 2027.",
-      "REVENUE IS EXPECTED TO DOUBLE.",
+      "REVENUE IS EXPECTED TO DOUBLE BY 2027.",
       "Örnek Gıda plans to open 30 stores.",
     ])
       expect(goalLike(q), q).toBe(true);
@@ -173,6 +174,10 @@ describe("a goal is a target (R4.4)", () => {
       "It sells subscription plans to small businesses.",
       "It sells weather forecasts.",
       "Örnek Gıda exceeded its target for 2023.",
+      "Büyüme hedefleri doğrultusunda 2023'te 3 yeni mağaza açtı.",
+      "Sürdürülebilirlik hedefleri kapsamında 2023'te 500 ağaç dikildi.",
+      "Örnek Yazılım KOBİ'lerin muhasebesini kolaylaştırmayı amaçlıyor.",
+      "The app aims to help farmers.",
     ])
       expect(goalLike(q), q).toBe(false);
   });

@@ -352,7 +352,7 @@ export function yearDatesIn(text: string): string[] {
     // in, at: 2023'te, 2023'de, 2023 yılında, 2023 yılı içinde, 2023 itibarıyla
     [
       new RegExp(
-        `${Y}(?:['’](?:te|ta|de|da)${end}|${S}yıl(?:ında|ı${S}içinde)${end}|${S}itibar(?:ıyla|iyle|en)${end})`,
+        `${Y}(?:['’](?:te|ta|de|da)${end}(?!${S}(?:sabit|kaldı|durdu)(?!\\p{L}))|${S}yıl(?:ında|ı${S}içinde)${end}|${S}itibar(?:ıyla|iyle|en)${end})`,
         "gu",
       ),
       "01-01",
@@ -399,9 +399,11 @@ export function goalLike(text: string): boolean {
     /(?<!\p{L})(?:hedefl(?:iyor|eniyor|emektedir|enmektedir)|amaçl(?:ıyor|anıyor|amaktadır|anmaktadır)|planl(?:ıyor|anıyor|amaktadır|anmaktadır)|öngörül(?:üyor|mektedir)|beklen(?:iyor|mektedir)|tahmin[  ]+edil(?:iyor|mektedir))(?!\p{L})/u;
   // A goal named as a noun ("2026 hedefi", "hedefimiz"), unless the sentence says it was reached, passed or missed.
   const noun =
-    /(?<!\p{L})hedef(?:i|imiz|leri|lerimiz)(?!\p{L})(?![^.;]{0,40}(?<!\p{L})(?:ulaş(?:tı|ıldı|mış)|aş(?:tı|ıldı|mış)|tuttur(?:du|uldu)|yakala(?:dı|ndı)|gerçekleş(?:ti|tirdi|tirildi)|geçti|geçildi|kaçır(?:dı|ıldı)))/u;
+    /(?<!\p{L})hedef(?:i|imiz|leri|lerimiz)(?!\p{L})(?![ \u00a0]+(?:doğrultusunda|kapsamında|çerçevesinde|için)(?!\p{L}))(?![^.;]{0,40}(?<!\p{L})(?:ulaş(?:tı|ıldı|mış)|aş(?:tı|ıldı|mış)|tuttur(?:du|uldu)|yakala(?:dı|ndı)|gerçekleş(?:ti|tirdi|tirildi)|geçti|geçildi|kaçır(?:dı|ıldı)))/u;
   const english =
     /\b(?:aims? to|aiming to|is expected to|are expected to|expects to|is planning to|are planning to|plans to (?:open|launch|reach|expand|build|invest|hire|enter|double|grow|raise|add|become)|is forecast to|are forecast to|is projected to|are projected to|targets? to|goal is to)\b/u;
+  // Only a goal with a number or a year: a mission ("muhasebeyi kolaylaştırmayı amaçlıyor") stays a fact.
+  if (!/\d/.test(text)) return false;
   return turkish.test(tr) || noun.test(tr) || english.test(en);
 }
 
