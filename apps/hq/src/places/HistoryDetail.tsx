@@ -376,7 +376,9 @@ function ResectionBlock({ slug, id, may }: { slug: string; id: string; may: bool
     <>
       {undo.isSuccess && (
         <p role="status" className="text-grey-6">
-          {W.done}
+          {undo.data.left > 0
+            ? `${W.done} ${undo.data.left.toLocaleString("tr-TR")} bilgi yerine dönmedi, sonradan değişmişti.`
+            : W.done}
         </p>
       )}
       {open && (

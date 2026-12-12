@@ -11,13 +11,14 @@ import { chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
 import * as sample from "../src/test/fixtures.js";
 import {
+  appliedSet,
   DRAFT_ID,
   draftSet,
   FOUR_THOUSAND,
-  OUT_OF_OURS,
   readySet,
   runningSet,
   TWELVE,
+  WITH_GROUP,
 } from "../src/test/resection-fixtures.js";
 import { findChromium } from "./bench-chromium.js";
 
@@ -76,7 +77,7 @@ const shown = () =>
           : mode === "ready12"
             ? readySet(TWELVE)
             : mode === "ours"
-              ? readySet(TWELVE, "small", { out_of_ours: OUT_OF_OURS })
+              ? readySet(WITH_GROUP)
               : mode === "applied"
                 ? readySet(TWELVE, "small", { state: "applied" })
                 : readySet(FOUR_THOUSAND, sizeOf(mode));
@@ -100,7 +101,7 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
     return mode === "overcap"
       ? ok({ error: "over_cap", cap_usd: 2, resection: draftSet("mid") }, 409)
       : ok({ resection: runningSet() }, 202);
-  if (p === `${base}/resections/${DRAFT_ID}/apply`) return ok({ resection: { state: "applied" } });
+  if (p === `${base}/resections/${DRAFT_ID}/apply`) return ok({ resection: appliedSet() });
   if (p === `${base}/resections/${DRAFT_ID}`) return ok({ resection: shown() });
   return { status: 404, body: { error: "not_found" } };
 }
@@ -218,6 +219,10 @@ async function run() {
       mode = "ours";
       await wait(3600);
       await shot("08-out-of-ours-unticked");
+      // The same set with the box ticked: the table's counts grow by the group's four.
+      await panel(page).getByRole("checkbox").click();
+      await wait(400);
+      await shot("09-out-of-ours-ticked");
       // Uygula: one line in Geçmiş, Geri al.
       await draft("draft");
       await preview("running");

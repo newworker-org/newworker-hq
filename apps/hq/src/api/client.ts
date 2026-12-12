@@ -80,6 +80,7 @@ import {
   type QueueItemKind,
   queueReply,
   queuesReply,
+  type ResectionLine,
   recordPagesReply,
   recordSheet,
   removeReply,
@@ -91,9 +92,10 @@ import {
   type researchBody,
   researchPlanReply,
   researchReply,
+  type resectionApplyBody,
   type resectionBody,
-  resectionExample,
-  resectionLine,
+  resectionReply,
+  resectionUndoReply,
   type resortBody,
   roundLiveReply,
   rulesReply,
@@ -119,7 +121,7 @@ import {
   uploadReply,
   uploadStartReply,
 } from "@hq/contracts";
-import { z } from "zod";
+import type { z } from "zod";
 import { HUBS_PER_AREA } from "../map/summarise.js";
 
 /**
@@ -289,31 +291,7 @@ export async function ask<T>(
   return parsed.data;
 }
 
-/**
- * A re-sort draft as the screen reads it: the contract's line, and what S3.2 adds (`applied_at`, `undone_at`,
- * `undo_until`) and its preview read's group of moves out of an area only we see (`out_of_ours`: how many, and ten
- * examples). The extra fields are optional until S3.2 is merged; a field the service does not send reads as missing.
- */
-export const resectionWide = resectionLine.extend({
-  applied_at: z.iso.datetime({ offset: true }).nullish(),
-  undone_at: z.iso.datetime({ offset: true }).nullish(),
-  undo_until: z.iso.datetime({ offset: true }).nullish(),
-  out_of_ours: z
-    .object({
-      count: z.number().int().nonnegative(),
-      examples: z.array(resectionExample).default([]),
-      // How the group splits by section, so the table can show what ticking it adds. Optional until S3.2's read lands.
-      flows: z.array(z.object({ from: z.string(), to: z.string(), count: z.number().int() })).optional(),
-    })
-    .nullish(),
-});
-export type ResectionWide = z.infer<typeof resectionWide>;
-export const resectionWideReply = z.object({ resection: resectionWide });
-
-/** S3.2's apply and undo answer `200 { resection }`. Read loosely: the state and `undo_until` are all the screen needs. */
-export const resectionActReply = z.looseObject({
-  resection: z.looseObject({ state: z.string(), undo_until: z.string().nullish() }).optional(),
-});
+export type ResectionWide = ResectionLine;
 
 export type NewBrain = z.input<typeof newBrain>;
 export type StartResearch = z.input<typeof researchBody>;
@@ -564,22 +542,22 @@ export const api = {
   // Re-sort preview (api.md, "A re-sort's preview"; S3.1). Founders only. Apply and undo are S3.2's routes.
   makeResection: async (slug: string, body: z.input<typeof resectionBody>) => {
     brainSlug(slug);
-    return ask(resectionWideReply, `/brains/${slug}/resections`, { method: "POST", body });
+    return ask(resectionReply, `/brains/${slug}/resections`, { method: "POST", body });
   },
   resection: async (slug: string, id: string, stop?: AbortSignal) => {
     brainSlug(slug);
-    return ask(resectionWideReply, `/brains/${slug}/resections/${anId(id)}`, undefined, stop);
+    return ask(resectionReply, `/brains/${slug}/resections/${anId(id)}`, undefined, stop);
   },
   previewResection: async (slug: string, id: string) => {
     brainSlug(slug);
-    return ask(resectionWideReply, `/brains/${slug}/resections/${anId(id)}/preview`, {
+    return ask(resectionReply, `/brains/${slug}/resections/${anId(id)}/preview`, {
       method: "POST",
     });
   },
   // `include_out_of_ours`: only when the founder ticked the group of moves out of H or F (off by default).
-  applyResection: async (slug: string, id: string, body?: { include_out_of_ours: true }) => {
+  applyResection: async (slug: string, id: string, body?: z.input<typeof resectionApplyBody>) => {
     brainSlug(slug);
-    return ask(resectionActReply, `/brains/${slug}/resections/${anId(id)}/apply`, {
+    return ask(resectionReply, `/brains/${slug}/resections/${anId(id)}/apply`, {
       method: "POST",
       ...(body ? { body } : {}),
       limitMs: UPLOAD_TIME_LIMIT_MS,
@@ -587,7 +565,7 @@ export const api = {
   },
   undoResection: async (slug: string, id: string) => {
     brainSlug(slug);
-    return ask(resectionActReply, `/brains/${slug}/resections/${anId(id)}/undo`, {
+    return ask(resectionUndoReply, `/brains/${slug}/resections/${anId(id)}/undo`, {
       method: "POST",
       limitMs: UPLOAD_TIME_LIMIT_MS,
     });

@@ -7,14 +7,17 @@ import { describe, expect, it } from "vitest";
 import * as sample from "../../test/fixtures.js";
 import { open, type Replies, signedIn } from "../../test/open.js";
 import {
+  appliedSet,
   DRAFT_ID,
   draftSet,
   FOUR_THOUSAND,
   readySet,
   runningSet,
   TWELVE,
+  undoneReply,
+  WITH_GROUP,
 } from "../../test/resection-fixtures.js";
-import { moveWords, refusalWords, warnings } from "./Resection.js";
+import { moveWords, refusalWords, sourceWords, warnings } from "./Resection.js";
 
 const SLUG = "ornek-danismanlik";
 const customer = {
@@ -154,11 +157,8 @@ describe("Alan önizleme", () => {
   it("Uygula is one POST to apply, then Geri al is one POST to undo", async () => {
     const { user, panel, calls } = await toDraft(
       replies(readySet(TWELVE), {
-        [`POST ${base}/resections/${DRAFT_ID}/apply`]: [
-          200,
-          { ok: true, history_id: "00000000-0000-4000-8000-0000000000aa" },
-        ],
-        [`POST ${base}/resections/${DRAFT_ID}/undo`]: [200, { ok: true }],
+        [`POST ${base}/resections/${DRAFT_ID}/apply`]: [200, { resection: appliedSet() }],
+        [`POST ${base}/resections/${DRAFT_ID}/undo`]: [200, undoneReply()],
       }),
     );
     await user.click(await within(panel).findByRole("button", { name: "Uygula" }));
@@ -197,7 +197,7 @@ describe("Alan önizleme", () => {
   it("applied says what moved and links Geçmiş", async () => {
     const { user, panel } = await toDraft(
       replies(readySet(TWELVE), {
-        [`POST ${base}/resections/${DRAFT_ID}/apply`]: [200, { ok: true }],
+        [`POST ${base}/resections/${DRAFT_ID}/apply`]: [200, undoneReply()],
       }),
     );
     await user.click(await within(panel).findByRole("button", { name: "Uygula" }));
@@ -273,31 +273,17 @@ describe("Alan önizleme", () => {
     ).toBe(20);
   });
 
-  const withOurs = readySet(TWELVE, "small", {
-    out_of_ours: {
-      count: 2,
-      examples: [
-        {
-          claim_id: "00000000-0000-4000-8000-0000000fffff",
-          short: "Örnek Gıda'nın tedarikçisi şikâyetçi",
-          body: "Örnek Gıda'nın tedarikçisi teslimatı geciktirdi.",
-          from: "H",
-          to: "B",
-          source: { name: "Örnek rapor.pdf", page: 3 },
-        },
-      ],
-    },
-  });
+  const withOurs = readySet(WITH_GROUP);
   const applyUrl = `POST ${base}/resections/${DRAFT_ID}/apply`;
 
   it("moves out of H or F are their own group, off by default: Uygula sends no flag unless it is ticked", async () => {
     const { user, panel, calls } = await toDraft(
-      replies(withOurs, { [applyUrl]: [200, { resection: { state: "applied" } }] }),
+      replies(withOurs, { [applyUrl]: [200, { resection: appliedSet() }] }),
     );
     const group = await within(panel).findByRole("region", { name: "Bizde olan bilgiler" });
-    expect(group.textContent).toContain("2 bilgi");
+    expect(group.textContent).toContain("4 bilgi");
     expect(group.textContent).toContain("müşteri görür");
-    const tick = within(group).getByRole("switch");
+    const tick = within(group).getByRole("checkbox");
     expect(tick.getAttribute("aria-checked")).toBe("false");
     await user.click(within(panel).getByRole("button", { name: "Uygula" }));
     await within(panel).findByRole("status");
@@ -306,10 +292,10 @@ describe("Alan önizleme", () => {
 
   it("ticked, Uygula sends include_out_of_ours", async () => {
     const { user, panel, calls } = await toDraft(
-      replies(withOurs, { [applyUrl]: [200, { resection: { state: "applied" } }] }),
+      replies(withOurs, { [applyUrl]: [200, { resection: appliedSet() }] }),
     );
     const group = await within(panel).findByRole("region", { name: "Bizde olan bilgiler" });
-    await user.click(within(group).getByRole("switch"));
+    await user.click(within(group).getByRole("checkbox"));
     await user.click(within(panel).getByRole("button", { name: "Uygula" }));
     await within(panel).findByRole("status");
     expect(calls.find((c) => c.call === applyUrl)?.body).toEqual({ include_out_of_ours: true });
@@ -340,13 +326,45 @@ describe("Alan önizleme", () => {
   ])("Geri al refused with %s says it in plain words", async (error, words) => {
     const { user, panel } = await toDraft(
       replies(readySet(TWELVE), {
-        [applyUrl]: [200, { resection: { state: "applied" } }],
+        [applyUrl]: [200, { resection: appliedSet() }],
         [`POST ${base}/resections/${DRAFT_ID}/undo`]: [409, { error }],
       }),
     );
     await user.click(await within(panel).findByRole("button", { name: "Uygula" }));
     await user.click(await within(panel).findByRole("button", { name: "Geri al" }));
     expect((await within(panel).findByRole("alert")).textContent).toContain(words);
+  });
+
+  it("ticking the group adds its four moves to the table, and unticked they are left out", async () => {
+    const { user, panel } = await toDraft(replies(withOurs));
+    expect(await within(panel).findByText("12 bilgi yer değiştirir.")).toBeTruthy();
+    const counts = within(panel).getByRole("region", { name: "Alanların önce ve sonra sayıları" });
+    const row = (name: RegExp) => within(counts).getByRole("button", { name }).textContent ?? "";
+    expect(row(/^Y\s*Para/)).toContain("160");
+    await user.click(within(panel).getByRole("checkbox"));
+    expect(await within(panel).findByText("16 bilgi yer değiştirir.")).toBeTruthy();
+    expect(within(counts).getByRole("button", { name: /^Y\s*Para/ }).textContent).toContain("161");
+  });
+
+  it("a fact no file holds says it was typed by hand", () => {
+    expect(sourceWords(null)).toBe("Kaynak: elle yazıldı");
+    expect(sourceWords({ name: "Örnek sözleşme 9.pdf", page: null })).toBe(
+      "Kaynak: Örnek sözleşme 9.pdf",
+    );
+  });
+
+  it("Geri al that leaves facts where they are says how many", async () => {
+    const { user, panel } = await toDraft(
+      replies(readySet(TWELVE), {
+        [applyUrl]: [200, { resection: appliedSet() }],
+        [`POST ${base}/resections/${DRAFT_ID}/undo`]: [200, undoneReply(2)],
+      }),
+    );
+    await user.click(await within(panel).findByRole("button", { name: "Uygula" }));
+    await user.click(await within(panel).findByRole("button", { name: "Geri al" }));
+    expect(
+      await within(panel).findByText(/2 bilgi yerine dönmedi, sonradan değişmişti/),
+    ).toBeTruthy();
   });
 
   it.each(["engineer", "guest", "customer"] as const)(

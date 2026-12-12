@@ -1,8 +1,7 @@
 // Invented re-sort previews for the tests and the pictures of S3.3. Every name starts with "Örnek".
 // One Brain a set: the facts read are the sum of the sections' "before", and the price is the same before and after.
 
-import type { ResectionWide } from "../api/client.js";
-import { resectionWideReply } from "../api/client.js";
+import { type ResectionLine, resectionReply } from "@hq/contracts";
 
 export const DRAFT_ID = "00000000-0000-4000-8000-0000000007a1";
 const person = { id: "00000000-0000-4000-8000-000000000001", name: "Örnek Kurucu" };
@@ -120,8 +119,8 @@ export const FOUR_THOUSAND: Flow[] = [
 export function readySet(
   flows: Flow[],
   size: Size = "small",
-  over: Partial<ResectionWide> = {},
-): ResectionWide {
+  over: Partial<ResectionLine> = {},
+): ResectionLine {
   seq = 0;
   const before: Record<string, number> = SIZES[size];
   const sum = (f: (x: Flow) => boolean) => flows.filter(f).reduce((a, x) => a + x[2], 0);
@@ -142,9 +141,15 @@ export function readySet(
         if (l[k] && out.length < 10) out.push(l[k] as (typeof made)[number][number]);
     return out;
   };
+  const ours = new Set(KIND.filter((k) => k[3]).map((k) => k[0]));
+  // A move out of an area only we see into one customers see: off until the founder ticks it.
+  const group = (f: Flow) => ours.has(f[0] as never) && !ours.has(f[1] as never);
+  const grouped = sum(group);
   const counts = KIND.map(([code, name, color, us_only, floor]) => {
     const out = sum((f) => f[0] === code);
     const into = sum((f) => f[1] === code);
+    const outDefault = sum((f) => f[0] === code && !group(f));
+    const inDefault = sum((f) => f[1] === code && !group(f));
     return {
       code,
       name,
@@ -153,13 +158,14 @@ export function readySet(
       floor,
       before: before[code] as number,
       after: (before[code] as number) - out + into,
+      after_default: (before[code] as number) - outDefault + inDefault,
       out,
       in: into,
       examples_out: first((f) => f[0] === code),
       examples_in: first((f) => f[1] === code),
     };
   });
-  return resectionWideReply.parse({
+  return resectionReply.parse({
     resection: {
       id: DRAFT_ID,
       state: "ready",
@@ -178,14 +184,19 @@ export function readySet(
       moves,
       counts,
       examples: [],
+      applied_at: null,
+      undone_at: null,
+      undo_until: null,
+      out_of_ours:
+        grouped === 0 ? null : { count: grouped, customer_sees: true, examples: first(group) },
       ...over,
     },
   }).resection;
 }
 
 /** The draft before Önizle: priced, nothing read. */
-export const draftSet = (size: Size = "small", over: Partial<ResectionWide> = {}): ResectionWide =>
-  resectionWideReply.parse({
+export const draftSet = (size: Size = "small", over: Partial<ResectionLine> = {}): ResectionLine =>
+  resectionReply.parse({
     resection: {
       ...readySet([], size),
       state: "draft",
@@ -196,47 +207,37 @@ export const draftSet = (size: Size = "small", over: Partial<ResectionWide> = {}
       moves: null,
       counts: null,
       examples: [],
+      out_of_ours: null,
       ...over,
     },
   }).resection;
 
-export const runningSet = (size: Size = "small"): ResectionWide =>
+export const runningSet = (size: Size = "small"): ResectionLine =>
   draftSet(size, { state: "running" });
 
-/** The group the preview shows apart: moves out of H or F into a section the customer sees. Off until ticked. */
-export const OUT_OF_OURS = {
-  count: 4,
-  flows: [
-    { from: "H", to: "D", count: 1 },
-    { from: "H", to: "B", count: 1 },
-    { from: "F", to: "Y", count: 1 },
-    { from: "F", to: "N", count: 1 },
-  ],
-  examples: [
-    [
-      "Örnek Gıda'nın tedarikçisi iki kez gecikti",
-      "Örnek Gıda'nın tedarikçisi son iki teslimatı geciktirdi.",
-      "H",
-      "D",
-    ],
-    [
-      "Örnek Sigorta bir acentesinden şikâyet aldı",
-      "Örnek Sigorta'nın bir acentesi ödemelerin geciktiğini bildirdi.",
-      "H",
-      "B",
-    ],
-    [
-      "Örnek Şirket'in sözleşmesi denetime takıldı",
-      "Örnek Şirket'in kira sözleşmesi iç denetimde ek belge istedi.",
-      "F",
-      "Y",
-    ],
-  ].map(([short, body, from, to], i) => ({
-    claim_id: claimId(0x7000 + i),
-    short: short as string,
-    body: body as string,
-    from: from as string,
-    to: to as string,
-    source: { name: `Örnek rapor ${i + 1}.pdf`, page: i + 2 },
-  })),
-};
+/** TWELVE and four moves out of H or F into sections the customer sees: the group the preview shows apart. */
+export const WITH_GROUP: Flow[] = [
+  ...TWELVE,
+  ["H", "D", 1],
+  ["H", "B", 1],
+  ["F", "Y", 1],
+  ["F", "N", 1],
+];
+
+/** What apply answers: the set, applied, with its day to take it back. */
+export const appliedSet = (flows: Flow[] = TWELVE, over: Partial<ResectionLine> = {}) =>
+  readySet(flows, "small", {
+    state: "applied",
+    applied_at: "2026-12-12T10:00:00Z",
+    undo_until: "2027-01-11T10:00:00Z",
+    ...over,
+  });
+/** What undo answers: the set, undone, and how many facts stayed where they are. */
+export const undoneReply = (left = 0, flows: Flow[] = TWELVE) => ({
+  resection: readySet(flows, "small", {
+    state: "undone",
+    applied_at: "2026-12-12T10:00:00Z",
+    undone_at: "2026-12-13T10:00:00Z",
+  }),
+  left,
+});

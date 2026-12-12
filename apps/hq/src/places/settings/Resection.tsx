@@ -14,8 +14,8 @@ import { ApiFailure, api, type ResectionWide } from "../../api/client.js";
 import { resectionQuery, sectionsQuery, useAsked } from "../../api/queries.js";
 import { LoadLine } from "../../ui/parts/Busy.js";
 import { Button } from "../../ui/parts/Button.js";
-import { Row, RowsLoading } from "../../ui/parts/Row.js";
 import { Check } from "../../ui/parts/Check.js";
+import { Row, RowsLoading } from "../../ui/parts/Row.js";
 import { Unready } from "../../ui/states.js";
 import { dollars } from "./Package.js";
 
@@ -240,21 +240,22 @@ export function movedWords(counts: ResectionWide["counts"], first: string[] = []
 }
 
 /**
- * The set as it would be if the group out of H and F were ticked: each of its moves leaves its section and arrives in
- * the other, and the total grows by its count. The split comes from `flows` (else from the examples, when all are shown).
+ * The set as the table shows it. The server's `after` is with the group of moves out of H and F, `after_default`
+ * without it. Ticked: as sent. Unticked: each section's "Sonra" is `after_default`, and its Çıkar or Gelir is cut by the
+ * difference, so the row still adds up; the total loses the group.
  */
-export function withGroup(r: ResectionWide): ResectionWide {
-  const g = r.out_of_ours;
-  if (!g || !r.counts) return r;
-  const flows =
-    g.flows ?? (g.examples.length === g.count ? g.examples.map((e) => ({ from: e.from, to: e.to, count: 1 })) : null);
-  if (flows === null) return r;
+export function viewOf(r: ResectionWide, ticked: boolean): ResectionWide {
+  if (!r.counts || ticked || !r.out_of_ours) return r;
   const counts = r.counts.map((c) => {
-    const out = flows.filter((f) => f.from === c.code).reduce((a, f) => a + f.count, 0);
-    const into = flows.filter((f) => f.to === c.code).reduce((a, f) => a + f.count, 0);
-    return { ...c, out: c.out + out, in: c.in + into, after: c.after - out + into };
+    const diff = c.after - c.after_default;
+    return {
+      ...c,
+      after: c.after_default,
+      in: diff > 0 ? c.in - diff : c.in,
+      out: diff < 0 ? c.out + diff : c.out,
+    };
   });
-  return { ...r, counts, moves: (r.moves ?? 0) + g.count };
+  return { ...r, counts, moves: (r.moves ?? 0) - r.out_of_ours.count };
 }
 
 /** The headline of a ready set: what moves in the sections the draft changed, and in all. */
@@ -298,6 +299,7 @@ export function Resection({
   const names = useQuery(sectionsQuery(slug)).data?.sections;
   const [busy, setBusy] = useState<"preview" | "apply" | "undo" | null>(null);
   const [problem, setProblem] = useState<string | undefined>();
+  const [left, setLeft] = useState(0);
   const [ours, setOurs] = useState(false);
   const [cap, setCap] = useState<number | undefined>();
   const [acted, setActed] = useState<"applied" | "undone" | null>(null);
@@ -336,13 +338,16 @@ export function Resection({
     setBusy(which);
     setProblem(undefined);
     try {
-      await (which === "apply"
-        ? api.applyResection(
-            slug,
-            id,
-            ours && r.out_of_ours ? { include_out_of_ours: true } : undefined,
-          )
-        : api.undoResection(slug, id));
+      if (which === "apply") {
+        await api.applyResection(
+          slug,
+          id,
+          ours && r.out_of_ours ? { include_out_of_ours: true } : undefined,
+        );
+        setLeft(0);
+      } else {
+        setLeft((await api.undoResection(slug, id)).left);
+      }
       setActed(which === "apply" ? "applied" : "undone");
       // The sections' definitions, the Brain's card, the Map and Geçmiş all read what moved.
       await queries.invalidateQueries({ queryKey: ["brains", slug] });
@@ -358,7 +363,7 @@ export function Resection({
   const stale = r.stale && (state === "draft" || state === "ready" || state === "running");
   const nameIn = (code: string) => r.counts?.find((c) => c.code === code)?.name ?? code;
   // What the screen shows of a ready set: with the group ticked, its moves are in the table.
-  const shown = ours && r.out_of_ours ? withGroup(r) : r;
+  const shown = viewOf(r, ours);
   const warns = (shown.counts ?? []).flatMap(warnings);
 
   return (
@@ -394,8 +399,8 @@ export function Resection({
 
       {state === "ready" && r.counts && (
         <>
-          <Headline r={r} />
-          <Counts counts={r.counts} changed={letters} />
+          <Headline r={shown} />
+          <Counts counts={shown.counts ?? []} changed={letters} />
           <p className="num text-grey-5">
             {`${n(r.seen ?? 0)} bilgi okundu${(r.skipped ?? 0) > 0 ? `, ${n(r.skipped ?? 0)} bilgi okunamadı ve yerinde kaldı` : ""}. Fiyat ${r.cost_usd === null ? dollars(r.est_usd) : dollars(r.cost_usd)}.`}
           </p>
@@ -460,7 +465,7 @@ export function Resection({
 
       {state === "applied" && (
         <p role="status" className="text-paper">
-          {`${n(r.moves ?? 0)} bilgi yer değiştirdi${movedWords(r.counts, letters)}. Geçmiş'te tek satır var; Geri al her bilgiyi yerine koyar. `}
+          {`${n(shown.moves ?? 0)} bilgi yer değiştirdi${movedWords(shown.counts, letters)}. Geçmiş'te tek satır var; Geri al her bilgiyi yerine koyar. `}
           <Link to="/brains/$slug/live" params={{ slug }} className="underline">
             Geçmiş'te aç
           </Link>
@@ -468,7 +473,9 @@ export function Resection({
       )}
       {state === "undone" && (
         <p role="status" className="text-paper">
-          Geri alındı. Her bilgi eski yerinde.
+          {left > 0
+            ? `Geri alındı. ${n(left)} bilgi yerine dönmedi, sonradan değişmişti.`
+            : "Geri alındı. Her bilgi eski yerinde."}
         </p>
       )}
       {state === "dropped" && <p className="text-grey-6">Bu taslak bırakıldı.</p>}

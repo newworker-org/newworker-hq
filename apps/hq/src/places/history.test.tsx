@@ -5,7 +5,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, OWN, open, type Replies, signedIn } from "../test/open.js";
-import { readySet, TWELVE } from "../test/resection-fixtures.js";
+import { readySet, TWELVE, undoneReply } from "../test/resection-fixtures.js";
 
 const entry = (over: Partial<HistoryEntry>): HistoryEntry => ({
   id: "00000000-0000-0000-0000-0000000000e1",
@@ -339,7 +339,7 @@ describe("Geçmiş", () => {
         ...signedIn,
         [HISTORY]: [200, page([line])],
         [url]: [200, reply],
-        [undoUrl]: [200, { resection: { state: "undone" } }],
+        [undoUrl]: [200, undoneReply()],
       });
       const later = () => new Date(Date.now() + 5 * 86_400_000).toISOString();
       const past = () => new Date(Date.now() - 86_400_000).toISOString();
