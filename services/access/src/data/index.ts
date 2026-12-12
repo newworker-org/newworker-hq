@@ -305,6 +305,7 @@ import {
   readResection,
   resectionFacts,
   resectionRun,
+  SetChanged,
   undoResection,
 } from "./resection.js";
 import * as review from "./review.js";
@@ -1410,6 +1411,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
        */
       apply: async (
         copies: FileStore | null,
+        log: (line: string) => void,
         brainId: string,
         id: string,
         personId: string,
@@ -1418,16 +1420,29 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       ) => {
         const ready = await work(pool, (tx) => checkApplyResection(tx, brainId, id));
         if (ready !== "ok") return ready;
-        if (copies === null) return "copy_failed" as const;
+        // The log gets ids and the error's kind only: never a Brain's name or text.
+        if (copies === null) {
+          log(`resection ${id}: no copy store, the apply did not start`);
+          return "copy_failed" as const;
+        }
         let copyId: string;
         try {
           copyId = (await makeCopy(pool, copies, { brainId, why: "resort", personId })).id;
-        } catch {
+        } catch (cause) {
+          log(
+            `resection ${id}: the copy failed (${cause instanceof Error ? cause.name : "error"}), the apply did not start`,
+          );
           return "copy_failed" as const;
         }
-        return workAgain(pool, (tx) =>
-          applyResection(tx, brainId, id, personId, now, copyId, includeOutOfOurs),
-        );
+        try {
+          return await workAgain(pool, (tx) =>
+            applyResection(tx, brainId, id, personId, now, copyId, includeOutOfOurs),
+          );
+        } catch (cause) {
+          // The set moved under the apply: the piece of work rolled back, nothing changed.
+          if (cause instanceof SetChanged) return "set_changed" as const;
+          throw cause;
+        }
       },
       /** POST /api/brains/:slug/resections/:id/undo ("Geri al", S3.2): for 30 days after the apply. */
       undo: (brainId: string, ...rest: Tail<Parameters<typeof undoResection>>) =>

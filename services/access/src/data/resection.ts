@@ -365,6 +365,18 @@ export async function failResection(
   );
 }
 
+/**
+ * Would the next step be refused because the definitions moved? A draft, running or ready set: when sections_version
+ * is no longer based_on (Önizle, Uygula). An applied set: when it moved past the apply's raise (Geri al). Otherwise
+ * there is no next step.
+ */
+function staleOf(r: Row): boolean {
+  if (r.state === "draft" || r.state === "running" || r.state === "ready")
+    return r.based_on !== r.sections_version;
+  if (r.state === "applied") return r.sections_version !== r.based_on + 1;
+  return false;
+}
+
 function lineOf(r: Row): Omit<ResectionLine, "counts" | "examples" | "out_of_ours"> {
   return {
     id: r.id,
@@ -372,7 +384,7 @@ function lineOf(r: Row): Omit<ResectionLine, "counts" | "examples" | "out_of_our
     definitions: r.definitions,
     based_on: r.based_on,
     sections_version: r.sections_version,
-    stale: r.based_on !== r.sections_version,
+    stale: staleOf(r),
     facts: r.facts,
     est_usd: Number(r.est_usd),
     cost_usd: r.cost_usd === null ? null : Number(r.cost_usd),
@@ -561,6 +573,14 @@ const OUT_OF_OURS = `exists (
     join section st on st.brain_kind = b.kind and st.code = m.to_code
    where b.id = m.brain_id and sf.us_only and not st.us_only)`;
 
+/** Thrown inside the apply when the set moved under it: the piece of work rolls back, and the answer is set_changed. */
+export class SetChanged extends Error {
+  constructor() {
+    super("the set changed during the apply");
+    this.name = "SetChanged";
+  }
+}
+
 export type ApplyRefusal =
   | "not_found"
   /** Not a ready set: still a draft, running, failed, dropped, or applied already. */
@@ -598,16 +618,17 @@ async function applyCheck(
   if (!row) return "not_found";
   if (row.state !== "ready") return "not_ready";
   if (row.v !== row.based_on) return "stale";
-  // Every move the preview wrote is still there, and its fact is live in the section the run read it in.
-  const set = await tx.query<{ rows: number; same: number }>(
-    `select count(*)::int as rows,
-            count(*) filter (where c.state = 'live' and c.section_code = m.from_code)::int as same
+  // Every move the preview wrote is still there, and its fact is live in the section the run read it in. The facts
+  // are locked until the end of this piece of work, so no other writer moves one between this check and the apply.
+  const set = await tx.query<{ same: boolean }>(
+    `select (c.state = 'live' and c.section_code = m.from_code) as same
        from resection_move m join claim c on c.brain_id = m.brain_id and c.id = m.claim_id
-      where m.brain_id = $1 and m.resection_id = $2`,
+      where m.brain_id = $1 and m.resection_id = $2
+      order by c.id
+        for update of c`,
     [brainId, id],
   );
-  const got = set[0] ?? { rows: 0, same: 0 };
-  if (got.rows !== row.moves || got.same !== got.rows) return "set_changed";
+  if (set.length !== row.moves || set.some((r) => !r.same)) return "set_changed";
   return { definitions: row.definitions, basedOn: row.based_on };
 }
 
@@ -674,10 +695,16 @@ export async function applyResection(
       `update claim c set section_code = m.to_code,
               seen_by = case when c.id = any ($4::uuid[]) then 'us' else c.seen_by end
          from (${APPLIED_MOVES}) m
-        where c.brain_id = $1 and c.id = m.claim_id
+        where c.brain_id = $1 and c.id = m.claim_id and c.section_code = m.from_code and c.state = 'live'
        returning c.id`,
       [brainId, id, includeOutOfOurs, room],
     );
+    // The facts are locked since the check, so this holds; if it ever does not, nothing of the apply stays.
+    const meant = await tx.query<{ n: number }>(
+      `select count(*)::int as n from (${APPLIED_MOVES}) m`,
+      [brainId, id, includeOutOfOurs],
+    );
+    if (moved.length !== (meant[0]?.n ?? -1)) throw new SetChanged();
     const held = await tx.query<{ n: number }>(
       `select count(*)::int as n from resection_move m
         where m.brain_id = $1 and m.resection_id = $2 and ${OUT_OF_OURS}`,
@@ -710,7 +737,9 @@ export async function applyResection(
         codes: Object.keys(ok.definitions).sort(),
         moved: moved.length,
         room_off: room.length,
-        out_of_ours: { moves: outOfOurs, included: includeOutOfOurs },
+        // The moves out of ours only that were made, and those left where they were.
+        out_of_ours: includeOutOfOurs ? outOfOurs : 0,
+        out_of_ours_left: includeOutOfOurs ? 0 : outOfOurs,
         sections: flows,
         sections_version: { from: ok.basedOn, to: version },
         undo_until: undoUntil(now),
@@ -755,10 +784,10 @@ export type Undone = { movedBack: number; left: number; sectionsVersion: number 
 
 /**
  * "Geri al" (plan 6, S3.2), for RESECTION_UNDO_DAYS after the apply, in one piece of work: every fact of the set that
- * is still in the section the apply put it in goes back to the section it came from, with its room mark when the
+ * is still in the section the apply put it in (and may still carry its room mark) goes back to the section it came from, with its room mark when the
  * apply took it off (its level is the database's, so it is what it was); the sections' own definitions are what they
- * were; sections_version goes up again; the draft `undone`; one Geçmiş line. A fact moved again since stays where it
- * is, counted as `left`. Refused when the definitions changed again after the apply (stale).
+ * were; sections_version goes up again; the draft `undone`; one Geçmiş line. A fact moved again since, or one whose
+ * old room mark it may no longer carry, stays where it is, counted as `left`. Refused when the definitions changed again after the apply (stale).
  */
 export async function undoResection(
   tx: Tx,
@@ -797,6 +826,9 @@ export async function undoResection(
               seen_by = case when c.id = any ($4::uuid[]) then 'room' else c.seen_by end
          from (${APPLIED_MOVES}) m
         where c.brain_id = $1 and c.id = m.claim_id and c.section_code = m.to_code
+          -- A fact that had a room mark and may no longer have one (its kind is now a guess, an idea or an
+          -- objection: claim_ours_not_for_room) stays where it is, counted as left.
+          and not (c.id = any ($4::uuid[]) and c.kind in ('guess', 'idea', 'objection'))
        returning c.id`,
       [brainId, id, included, row.undo.room],
     );

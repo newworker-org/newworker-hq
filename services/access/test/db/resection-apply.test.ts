@@ -10,7 +10,7 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { newBrainReply, resectionReply } from "@hq/contracts";
+import { newBrainReply, resectionReply, resectionUndoReply } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -322,7 +322,8 @@ describe("a re-sort applied and undone (S3.2)", () => {
         detail: {
           moved: willMove,
           codes: ["H", "N"],
-          out_of_ours: { moves: group.length, included: include },
+          out_of_ours: include ? group.length : 0,
+          out_of_ours_left: include ? 0 : group.length,
         },
       });
       expect(JSON.stringify(lines[0]?.detail)).not.toContain("Örnek");
@@ -338,10 +339,13 @@ describe("a re-sort applied and undone (S3.2)", () => {
       // Geri al: every row back, the version forward again.
       const undone = await undo(h, b.slug, preview.id);
       expect(undone.status, JSON.stringify(undone.json)).toBe(200);
-      expect(resectionReply.parse(undone.json).resection).toMatchObject({
+      const back = resectionUndoReply.parse(undone.json);
+      expect(back.left).toBe(0);
+      expect(back.resection).toMatchObject({
         state: "undone",
         sections_version: v0 + 2,
         undo_until: null,
+        stale: false,
       });
       expect(await liveOf(b.id)).toEqual(before);
       expect(await versionOf(b.id)).toBe(v0 + 2);
@@ -418,6 +422,86 @@ describe("a re-sort applied and undone (S3.2)", () => {
     const early = await apply(h, b.slug, draft.id);
     expect(early.status).toBe(409);
     expect(early.json).toEqual({ error: "not_ready" });
+  }, 60_000);
+
+  it("two Uygula at once: one applies, the other is refused; a fact changed while the apply waits is seen", async () => {
+    const one = await small();
+    const both = await Promise.all([
+      apply(h, one.b.slug, one.line.id),
+      apply(h, one.b.slug, one.line.id),
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(both.find((r) => r.status === 409)?.json).toEqual({ error: "not_ready" });
+    const applied = resectionReply.parse(both.find((r) => r.status === 200)?.json).resection;
+    expect(applied.stale).toBe(false);
+    expect(await versionOf(one.b.id)).toBe(applied.based_on + 1);
+
+    // Another writer holds a fact of the set, moved, and not yet committed: the apply waits for it, then sees it.
+    const two = await small();
+    const c = new pg.Client({ connectionString: OWNER_URL });
+    await c.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local hq.all_brains = 'on'");
+      await c.query("update claim set section_code = 'Y' where id = $1", [two.kira]);
+      let settled = false;
+      const pending = apply(h, two.b.slug, two.line.id).then((r) => {
+        settled = true;
+        return r;
+      });
+      await new Promise((done) => setTimeout(done, 700));
+      expect(settled).toBe(false);
+      await c.query("commit");
+      const got = await pending;
+      expect(got.status).toBe(409);
+      expect(got.json).toEqual({ error: "set_changed" });
+    } finally {
+      await c.end();
+    }
+    const [kira] = await owner<{ section_code: string }>(
+      "select section_code from claim where id = $1",
+      [two.kira],
+    );
+    expect(kira?.section_code).toBe("Y");
+    expect(await copiesOf(two.b.id)).toBe(0);
+  }, 60_000);
+
+  it("Geri al leaves a fact moved by hand since, and one that may no longer carry its room mark, and counts them", async () => {
+    const b = await made();
+    const kira = await fact(b.id, "B", "Örnek kira bedeli");
+    const roomy = await fact(b.id, "B", "Örnek paylaşılan not", true);
+    const other = await fact(b.id, "D", "Örnek iç not");
+    const to = new Map([
+      ["Örnek kira bedeli", "N"],
+      ["Örnek paylaşılan not", "H"],
+      ["Örnek iç not", "H"],
+    ]);
+    const line = await ready(b.slug, b.id, to);
+    expect(line.moves).toBe(3);
+    expect((await apply(h, b.slug, line.id)).status).toBe(200);
+    // By hand after the apply: one fact moved on, and the fact that lost its room mark became an idea (never room).
+    await owner("update claim set section_code = 'Y' where id = $1", [kira]);
+    await owner("update claim set kind = 'idea' where id = $1", [roomy]);
+    const undone = await undo(h, b.slug, line.id);
+    expect(undone.status, JSON.stringify(undone.json)).toBe(200);
+    const back = resectionUndoReply.parse(undone.json);
+    expect(back.left).toBe(2);
+    const rows = new Map(
+      (
+        await owner<{ id: string; section_code: string; seen_by: string }>(
+          "select id::text, section_code, seen_by from claim where brain_id = $1",
+          [b.id],
+        )
+      ).map((r) => [r.id, r]),
+    );
+    expect(rows.get(kira)).toMatchObject({ section_code: "Y" });
+    expect(rows.get(roomy)).toMatchObject({ section_code: "H", seen_by: "us" });
+    expect(rows.get(other)).toMatchObject({ section_code: "D" });
+    const [l] = await owner<{ detail: { left: number } }>(
+      "select detail from history_line where source_id = $1 and act = 'resection_undo'",
+      [line.id],
+    );
+    expect(l?.detail.left).toBe(2);
   }, 60_000);
 
   it("a copy that fails stops the act: nothing changes", async () => {

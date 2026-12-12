@@ -2866,8 +2866,9 @@ export const resectionCount = z.object({
 });
 /**
  * A draft and its preview. `est_usd` is the price shown before the run, `cost_usd` what the run spent (null before it
- * ran). `stale`: the Brain's definitions changed since the draft (`based_on` is not `sections_version`), so an apply
- * would be refused. Until the set is `ready`, `moves`, `counts`, `seen` and `skipped` are null and `examples` empty.
+ * ran). `stale`: the next step would be refused because the definitions changed: for a draft, running or ready set
+ * `based_on` is not `sections_version` (Önizle, Uygula); for an applied one `sections_version` moved past the apply's
+ * raise (Geri al); false otherwise. Until the set is `ready`, `moves`, `counts`, `seen` and `skipped` are null and `examples` empty.
  */
 export const resectionLine = z.object({
   id,
@@ -2904,6 +2905,8 @@ export const resectionLine = z.object({
 });
 export type ResectionLine = z.infer<typeof resectionLine>;
 export const resectionReply = z.object({ resection: resectionLine });
+/** POST .../undo ("Geri al", S3.2): the line, and how many facts of the set were left where they are. */
+export const resectionUndoReply = resectionReply.extend({ left: z.number().int().nonnegative() });
 /**
  * POST /api/brains/:slug/resections/:id/apply ("Uygula", S3.2). Empty, or `include_out_of_ours: true` when a founder
  * ticked on purpose that the moves out of ours only (H, F) into a section customers see go too.

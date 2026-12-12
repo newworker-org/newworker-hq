@@ -14,6 +14,7 @@ import {
   resectionBody,
   resectionReply,
   resectionsReply,
+  resectionUndoReply,
   slug as slugShape,
 } from "@hq/contracts";
 import { Hono } from "hono";
@@ -151,6 +152,7 @@ export function resectionRoutes(platform: Platform, data: Data) {
         step === "apply"
           ? await data.resections.apply(
               platform.copies ?? null,
+              platform.log,
               brain.id,
               id,
               person.id,
@@ -163,6 +165,9 @@ export function resectionRoutes(platform: Platform, data: Data) {
         return c.json({ error }, status);
       }
       const line = await data.resections.read(brain.id, id);
+      // An undo also says how many facts it left where they are (moved again since, or no longer for the room).
+      if ("left" in done)
+        return c.json(resectionUndoReply.parse({ resection: line, left: done.left }));
       return c.json(resectionReply.parse({ resection: line }));
     });
   }
