@@ -78,7 +78,12 @@ export function pageOf(items: readonly SubgroupItem[], query: string, page: numb
 export function actRefusal(code: FailureCode, said?: string): string {
   if (code === "brain_archived") return "Bu Beyin arşivde. Değiştirmek için önce arşivden çıkarın.";
   if (code === "not_allowed") return "Alt grupları yalnız kurucular ve mühendisler değiştirebilir.";
-  if (said === "refused_pair") return "Bu ikisi daha önce farklı sayıldı. Birleştirilmez.";
+  if (code === "no_change" || said === "no_change") return "Bu zaten böyle; değişecek bir şey yok.";
+  if (code === "refused_pair" || said === "refused_pair")
+    return "Bu ikisi daha önce farklı sayıldı. Birleştirilmez.";
+  if (code === "other_section") return "İkisi ayrı alanlarda. Yalnız aynı alandakiler birleşir.";
+  if (code === "other_kind") return "İkisi ayrı türden. Yalnız aynı türden olanlar birleşir.";
+  if (code === "no_subgroup") return "İkisi de çizginin altında. En az biri alt grup olmalı.";
   if (code === "not_undoable" || said === "not_undoable")
     return "Bu birleştirme artık geri alınamaz: biri sonra başka bir şeyle birleşti.";
   if (code === "not_found" || said === "not_found")

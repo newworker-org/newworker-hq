@@ -9,30 +9,43 @@
 //   POST   /brains/:slug/subgroups/things/:id/make          "Alt grup yap" on a candidate
 // Ours only: a customer never reaches it (auth/face.ts lists no such path), and only our side reads it. Founders and
 // engineers act, on a Brain that works. Each act writes one Geçmiş line (data/subgroups.ts).
-// Removing a subgroup (its facts back to the general pile) is not here: it needs a place to keep that a person removed
-// a thing, which no table has yet.
+// Removing a subgroup (its facts back to the general pile) is not here: it needs "a removed mark on thing", queued for
+// the next contract list (the lead's ruling).
 
-import { isClosedLife, slug as slugShape } from "@hq/contracts";
+import {
+  isClosedLife,
+  mergeUndoReply,
+  sectionSubgroupsReply,
+  slug as slugShape,
+  subgroupCountsReply,
+  subgroupLineBody,
+  subgroupMakeReply,
+  subgroupMergeBody,
+  subgroupMergeReply,
+  subgroupNameBody,
+  subgroupNameReply,
+} from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
-import { LINE_KEY, LINE_MAX, LINE_MIN } from "../data/subgroups.js";
+import { LINE_KEY } from "../data/subgroups.js";
 import type { Platform } from "../platform/types.js";
-import { SUBGROUP_AT } from "../work/things-config-text.js";
 
 const ID = z.guid();
 const CODE = z.string().regex(/^[A-Z]$/);
 const MAY: readonly string[] = ["founder", "engineer"];
-const lineBody = z.strictObject({ value: z.number().int().min(LINE_MIN).max(LINE_MAX) });
-const mergeBody = z.strictObject({ a: ID, b: ID });
-const nameBody = z.strictObject({ name: z.string().trim().min(1).max(200) });
+const lineBody = subgroupLineBody;
+const mergeBody = subgroupMergeBody;
+const nameBody = subgroupNameBody;
 
 export function subgroupRoutes(platform: Platform, data: Data) {
   const api = new Hono<SignedIn>();
   const small = bodyLimit({ maxSize: 1024, onError: (c) => c.json({ error: "bad_request" }, 400) });
-  const houseOf = (slug: string) => platform.things?.subgroupAt(slug) ?? SUBGROUP_AT;
+  // The house's line as the Map reads it (routes/api.ts, GET map): config/things.yaml, or 0 when no file is loaded
+  // (every thing is a subgroup).
+  const houseOf = (slug: string) => platform.things?.subgroupAt(slug) ?? 0;
 
   /** The Brain, for our side only; null answers itself. */
   const brainOf = async (c: Context<SignedIn>) => {
@@ -55,7 +68,10 @@ export function subgroupRoutes(platform: Platform, data: Data) {
   const counts = async (brain: { id: string; slug: string }) => {
     const house = houseOf(brain.slug);
     const read = await data.subgroups.counts(brain.id, house);
-    return { line: { value: read.line, house, own: read.own !== null }, sections: read.sections };
+    return subgroupCountsReply.parse({
+      line: { value: read.line, house, own: read.own !== null },
+      sections: read.sections,
+    });
   };
   const refusedStatus = (r: string) => (r === "not_found" ? 404 : 409);
   const json = async (c: Context, schema: z.ZodType) =>
@@ -90,9 +106,15 @@ export function subgroupRoutes(platform: Platform, data: Data) {
     const body = await json(c, mergeBody);
     if (!body.success) return c.json({ error: "bad_request" }, 400);
     const { a, b } = body.data as z.infer<typeof mergeBody>;
-    const done = await data.subgroups.merge(got.brain.id, c.get("person").id, a, b);
+    const done = await data.subgroups.merge(
+      got.brain.id,
+      c.get("person").id,
+      a,
+      b,
+      houseOf(got.brain.slug),
+    );
     if ("refused" in done) return c.json({ error: done.refused }, refusedStatus(done.refused));
-    return c.json(done.ok);
+    return c.json(subgroupMergeReply.parse(done.ok));
   });
 
   api.post("/brains/:slug/subgroups/merges/:match_id/undo", async (c) => {
@@ -102,7 +124,7 @@ export function subgroupRoutes(platform: Platform, data: Data) {
     if (!ID.safeParse(id).success) return c.json({ error: "not_found" }, 404);
     const done = await data.subgroups.undoMerge(got.brain.id, c.get("person").id, id);
     if ("refused" in done) return c.json({ error: done.refused }, refusedStatus(done.refused));
-    return c.json({ undone: true, match_id: done.ok.match_id });
+    return c.json(mergeUndoReply.parse({ undone: true, match_id: done.ok.match_id }));
   });
 
   api.post("/brains/:slug/subgroups/things/:id/name", small, async (c) => {
@@ -115,7 +137,7 @@ export function subgroupRoutes(platform: Platform, data: Data) {
     const name = (body.data as z.infer<typeof nameBody>).name;
     const done = await data.subgroups.rename(got.brain.id, c.get("person").id, id, name);
     if ("refused" in done) return c.json({ error: done.refused }, refusedStatus(done.refused));
-    return c.json(done.ok);
+    return c.json(subgroupNameReply.parse(done.ok));
   });
 
   api.post("/brains/:slug/subgroups/things/:id/make", async (c) => {
@@ -125,7 +147,7 @@ export function subgroupRoutes(platform: Platform, data: Data) {
     if (!ID.safeParse(id).success) return c.json({ error: "not_found" }, 404);
     const done = await data.subgroups.make(got.brain.id, c.get("person").id, id);
     if ("refused" in done) return c.json({ error: done.refused }, refusedStatus(done.refused));
-    return c.json(done.ok);
+    return c.json(subgroupMakeReply.parse(done.ok));
   });
 
   // Last: a section's letter. "line" and anything else that is not one letter is no section.
@@ -134,7 +156,11 @@ export function subgroupRoutes(platform: Platform, data: Data) {
     if ("refused" in got) return got.refused;
     const code = c.req.param("code") ?? "";
     if (!CODE.safeParse(code).success) return c.json({ error: "not_found" }, 404);
-    return c.json(await data.subgroups.section(got.brain.id, code, houseOf(got.brain.slug)));
+    return c.json(
+      sectionSubgroupsReply.parse(
+        await data.subgroups.section(got.brain.id, code, houseOf(got.brain.slug)),
+      ),
+    );
   });
 
   return api;

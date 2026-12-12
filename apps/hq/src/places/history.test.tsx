@@ -557,6 +557,61 @@ describe("Geçmiş", () => {
       });
     });
 
+    describe("a merge made in Ayarlar, Alanlar (S6.1)", () => {
+      const MATCH = "00000000-0000-4000-8000-0000000000f1";
+      const merged = entry({
+        id: "00000000-0000-0000-0000-0000000000f2",
+        kind: "setting",
+        act: "subgroup_merge",
+        target: "Örnek Çay 3 Ltd. → Örnek Liman 2 A.Ş.",
+        source: "brain_section",
+        source_id: MATCH,
+        detail: { section_code: "B", match_id: MATCH },
+      });
+      const undo = `POST /api/brains/${SLUG}/subgroups/merges/${MATCH}/undo`;
+
+      it("after a reload its line still offers Geri al, which takes it apart once", async () => {
+        const { count: asked } = open(`${OWN}/live`, {
+          ...signedIn,
+          [HISTORY]: [200, page([merged])],
+          [undo]: [200, { undone: true, match_id: MATCH }],
+        });
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        expect(lines()[0]?.textContent).toContain("Alt gruplar birleştirildi");
+        await opened(lines()[0] as HTMLElement);
+        const press = await screen.findByRole("button", { name: "Geri al" });
+        fireEvent.click(press);
+        fireEvent.click(press);
+        expect(await screen.findByText("Geri alındı.")).toBeTruthy();
+        expect(asked(undo)).toBe(1);
+      });
+
+      it("no Geri al once its undo line is there; a refusal says it cannot be taken back", async () => {
+        const unmerged = entry({
+          ...merged,
+          id: "00000000-0000-0000-0000-0000000000f3",
+          act: "subgroup_unmerge",
+        });
+        open(`${OWN}/live`, { ...signedIn, [HISTORY]: [200, page([unmerged, merged])] });
+        await waitFor(() => expect(lines()).toHaveLength(2));
+        expect(lines()[0]?.textContent).toContain("Alt grup birleştirmesi geri alındı");
+        await opened(lines()[1] as HTMLElement);
+        expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+      });
+
+      it("a refused undo says so", async () => {
+        open(`${OWN}/live`, {
+          ...signedIn,
+          [HISTORY]: [200, page([merged])],
+          [undo]: [409, { error: "not_undoable" }],
+        });
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        await opened(lines()[0] as HTMLElement);
+        fireEvent.click(await screen.findByRole("button", { name: "Geri al" }));
+        expect(await screen.findByText("Bu artık geri alınamaz.")).toBeTruthy();
+      });
+    });
+
     it("cost shows only when the reply carries it", async () => {
       open(`${OWN}/live`, {
         ...signedIn,

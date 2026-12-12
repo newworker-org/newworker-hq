@@ -153,6 +153,11 @@ export type RulesFor = {
   money?: boolean;
   /** The Brain's own values (brain_rule, 0058). A key it may not set, or a value out of shape, is left out. */
   own?: readonly OwnRule[];
+  /**
+   * S6.1: the house's subgroup line for this Brain (config/things.yaml; 0: every thing is one). Left out: no line in
+   * Kurallar for it. The Brain's own (key `things.subgroup_at`, set in Alanlar) wins.
+   */
+  subgroupAt?: number;
 };
 
 /** One row of brain_rule as the read needs it: `by` is the person's name. */
@@ -173,10 +178,15 @@ export const OWN_KEYS = {
   "upkeep.shelf_months.price": z.number().int().min(0).max(600),
   "upkeep.shelf_months.job_holder": z.number().int().min(0).max(600),
   "upkeep.shelf_months.founding_year": z.number().int().min(0).max(600),
+  // S6.1: the subgroup line. Its house value is config/things.yaml's, not rules.yaml's (subgroupLine below).
+  "things.subgroup_at": z.number().int().min(1).max(50),
 } as const;
+/** The key of the subgroup line: its house value lives in config/things.yaml. */
+export const SUBGROUP_LINE_KEY = "things.subgroup_at";
 export type OwnKey = keyof typeof OWN_KEYS;
 /** The house's value of a key that a Brain can change (rules.yaml). */
-export function houseValue(house: HouseRules, key: OwnKey): unknown {
+export function houseValue(house: HouseRules, key: OwnKey, subgroupAt = 0): unknown {
+  if (key === SUBGROUP_LINE_KEY) return subgroupAt;
   let at: Record<string, unknown> = house.rules as unknown as Record<string, unknown>;
   for (const part of key.split(".")) at = at[part] as Record<string, unknown>;
   return at.value;
@@ -187,20 +197,36 @@ export const isOwnKey = (key: string): key is OwnKey => Object.hasOwn(OWN_KEYS, 
 function withOwn(
   house: HouseRules,
   own: readonly OwnRule[],
-): { house: HouseRules; took: Map<string, OwnRule> } {
+): { house: HouseRules; took: Map<string, OwnRule>; line: number | null } {
   const rules = structuredClone(house.rules);
   const took = new Map<string, OwnRule>();
+  let line: number | null = null;
   for (const row of own) {
     if (!isOwnKey(row.key)) continue;
     const value = OWN_KEYS[row.key].safeParse(row.value);
     if (!value.success) continue;
+    if (row.key === SUBGROUP_LINE_KEY) {
+      line = value.data as number;
+      took.set(row.key, row);
+      continue;
+    }
     // The key names its place in rules.yaml: keep.copy_days is rules.keep.copy_days.value.
     let at: Record<string, unknown> = rules as unknown as Record<string, unknown>;
     for (const part of row.key.split(".")) at = at[part] as Record<string, unknown>;
     at.value = value.data;
     took.set(row.key, row);
   }
-  return { house: { ...house, rules }, took };
+  return { house: { ...house, rules }, took, line };
+}
+
+/** The subgroup line's sentence (S6.1). */
+function subgroupLine(value: number): Line {
+  return line(
+    SUBGROUP_LINE_KEY,
+    value === 0
+      ? "Adı geçen her konu bir alt gruptur ve Haritada topunu alır."
+      : `Bir konu en az ${value} bilgi ya da bağla alt grup olur ve Haritada topunu alır.`,
+  );
 }
 
 type Line = RulesReply["blocks"][number]["lines"][number];
@@ -395,12 +421,14 @@ function limitLines(
 
 /** Kurallar for the house or one Brain, for us or for the customer's person. */
 export function rulesRead(houseRules: HouseRules, at: RulesFor): RulesReply {
-  const { house, took } = withOwn(houseRules, at.own ?? []);
+  const { house, took, line: ownLine } = withOwn(houseRules, at.own ?? []);
+  const upkeep = upkeepLines(house);
+  if (at.subgroupAt !== undefined) upkeep.push(subgroupLine(ownLine ?? at.subgroupAt));
   const blocks: { key: RuleBlock; lines: Line[] }[] = [
     { key: "saklama", lines: keepLines(house, at.brain) },
     { key: "kim", lines: seeLines(house) },
     { key: "onay", lines: gateLines(house) },
-    { key: "bakim", lines: upkeepLines(house) },
+    { key: "bakim", lines: upkeep },
   ];
   if (at.view === "ours")
     blocks.push({

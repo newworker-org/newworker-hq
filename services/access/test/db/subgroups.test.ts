@@ -2,10 +2,21 @@
 // database, as hq_access: a merge and its undo leave every fact where it was; raising the line to 3 hides subgroups at
 // once and moves nothing stored; each act writes exactly one Geçmiş line.
 
+import { rulesReply } from "@hq/contracts";
+import { Hono, type MiddlewareHandler } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { SignedIn } from "../../src/auth/sign-in.js";
+import { createData } from "../../src/data/index.js";
+import { memberPool } from "../../src/data/tx.js";
+import { nodePool } from "../../src/platform/node.js";
+import { apiRoutes } from "../../src/routes/api.js";
+import { readHouseRules } from "../../src/rules/house-file.js";
 import { THINGS_DEFAULT } from "../../src/work/things-config-text.js";
 import { devSettings } from "../support/platform.js";
-import { addPerson, asOwner, harness, unique } from "./support.js";
+import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
+
+/** Only these tests get the longer wait: a whole Brain is made and read several times in each. */
+const SLOW = { timeout: 30_000 };
 
 const email = `${unique("founder")}@example.com`;
 const guestEmail = `${unique("guest")}@example.com`;
@@ -20,7 +31,7 @@ const owner = <R extends Record<string, unknown> = Record<string, unknown>>(
 
 beforeAll(async () => {
   // The house's line comes from config/things.yaml as the service loads it: 2.
-  h = harness(devSettings(email), { things: THINGS_DEFAULT });
+  h = harness(devSettings(email), { things: THINGS_DEFAULT, houseRules: readHouseRules() });
   person = (await addPerson(h.data, { email, name: "Örnek Kurucu", role: "founder" })).id;
   guest = harness(devSettings(guestEmail), { things: THINGS_DEFAULT });
   await addPerson(guest.data, { email: guestEmail, name: "Örnek Misafir", role: "guest" });
@@ -33,28 +44,31 @@ afterAll(async () => {
  * A Brain with five things in area B: Örnek Kervan A.Ş. (3 facts and the link it makes: 4 signs), Örnek Kervan Ltd. (2 facts, newer), Örnek Liman
  * (1 fact and 1 link from Kervan: 2 signs), Örnek Çay (1 fact: a candidate), Örnek Boş (nothing: a candidate).
  */
-async function fixture() {
+async function fixture(section = "B", state: "customer" | null = null) {
   const slug = unique("ornek-altgrup");
   const brain =
     (
       await owner<{ id: string }>(
-        "insert into brain (kind, slug, name) values ('company', $1, 'Örnek Alt Grup') returning id::text",
+        state === null
+          ? "insert into brain (kind, slug, name) values ('company', $1, 'Örnek Alt Grup') returning id::text"
+          : `insert into brain (kind, slug, name, state, phase) values ('company', $1, 'Örnek Alt Grup', 'customer', 'P3')
+             returning id::text`,
         [slug],
       )
     )[0]?.id ?? "";
-  const thing = async (name: string, at: string) =>
+  const thing = async (name: string, at: string, kind = "org", code = section) =>
     (
       await owner<{ id: string }>(
-        `insert into thing (brain_id, name, kind, section_code, created_at) values ($1, $2, 'org', 'B', $3)
+        `insert into thing (brain_id, name, kind, section_code, created_at) values ($1, $2, $4, $5, $3)
          returning id::text`,
-        [brain, name, at],
+        [brain, name, at, kind, code],
       )
     )[0]?.id ?? "";
-  const facts = (about: string, n: number) =>
+  const facts = (about: string, n: number, code = section) =>
     owner(
       `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, state)
-       select $1, 'fact', $2::uuid, 'B', 'Örnek kısa', 'Örnek cümle.', 'hand', 'live' from generate_series(1, $3::int)`,
-      [brain, about, n],
+       select $1, 'fact', $2::uuid, $4, 'Örnek kısa', 'Örnek cümle.', 'hand', 'live' from generate_series(1, $3::int)`,
+      [brain, about, n, code],
     );
   const as = await thing("Örnek Kervan A.Ş.", "2026-03-01");
   const ltd = await thing("Örnek Kervan Ltd.", "2026-03-02");
@@ -67,10 +81,10 @@ async function fixture() {
   await facts(cay, 1);
   await owner(
     `insert into claim (brain_id, kind, about_id, to_id, relation, section_code, short, body, origin, state)
-     values ($1, 'relation', $2, $3, 'part_of', 'B', 'Örnek kısa', 'Örnek cümle.', 'hand', 'live')`,
-    [brain, as, liman],
+     values ($1, 'relation', $2, $3, 'part_of', $4, 'Örnek kısa', 'Örnek cümle.', 'hand', 'live')`,
+    [brain, as, liman, section],
   );
-  return { slug, brain, as, ltd, liman, cay, bos };
+  return { slug, brain, as, ltd, liman, cay, bos, thing, facts };
 }
 
 /** Every stored row of the Brain's things and facts, as they are, in one fixed order. */
@@ -88,8 +102,15 @@ async function rows(brain: string) {
   return { things, claims };
 }
 const lines = (brain: string) =>
-  owner<{ kind: string; act: string; source: string; person_id: string; detail: unknown }>(
-    `select kind, act, source, person_id::text, detail from history_line where brain_id = $1
+  owner<{
+    kind: string;
+    act: string;
+    source: string;
+    person_id: string;
+    detail: unknown;
+    source_id: string | null;
+  }>(
+    `select kind, act, source, person_id::text, detail, source_id::text from history_line where brain_id = $1
       order by at, id`,
     [brain],
   );
@@ -116,7 +137,7 @@ const mapThings = async (slug: string) => {
   return (r.json as { things: { name: string }[] }).things.map((t) => t.name).sort();
 };
 
-describe("Alt gruplar (S6.1)", () => {
+describe("Alt gruplar (S6.1)", SLOW, () => {
   it("reads subgroups with their signs and candidates under the line", async () => {
     const f = await fixture();
     expect(await counts(f.slug)).toEqual({
@@ -173,8 +194,13 @@ describe("Alt gruplar (S6.1)", () => {
     expect(await rows(f.brain)).toEqual(before);
     expect((await lines(f.brain)).map((l) => [l.kind, l.act])).toEqual([
       ["setting", "subgroup_merge"],
-      ["undo", "subgroup_merge"],
+      ["setting", "subgroup_unmerge"],
     ]);
+    // Each line names its section and the match row (the merge line's Geri al in Geçmiş).
+    for (const l of await lines(f.brain)) {
+      expect(l.detail).toMatchObject({ section_code: "B", match_id: merged.match_id });
+      expect(l.source_id).toBe(merged.match_id);
+    }
     // Once only, and the pair is refused for good.
     const again = await h.call(`/api/brains/${f.slug}/subgroups/merges/${merged.match_id}/undo`, {
       method: "POST",
@@ -227,6 +253,14 @@ describe("Alt gruplar (S6.1)", () => {
     // The house's value sent as the Brain's own is no difference: nothing stored, no line.
     await h.call(`/api/brains/${f.slug}/subgroups/line`, { method: "PUT", body: { value: 2 } });
     expect((await lines(f.brain)).length).toBe(2);
+    // The line it has already, sent again, writes no line either.
+    await h.call(`/api/brains/${f.slug}/subgroups/line`, { method: "PUT", body: { value: 4 } });
+    await h.call(`/api/brains/${f.slug}/subgroups/line`, { method: "PUT", body: { value: 4 } });
+    expect((await lines(f.brain)).map((l) => l.act)).toEqual([
+      "rule_set",
+      "rule_reset",
+      "rule_set",
+    ]);
     const bad = await h.call(`/api/brains/${f.slug}/subgroups/line`, {
       method: "PUT",
       body: { value: 0 },
@@ -307,5 +341,161 @@ describe("Alt gruplar (S6.1)", () => {
     });
     expect([shut.status, shut.json]).toEqual([409, { error: "brain_archived" }]);
     expect(await lines(f.brain)).toEqual([]);
+  });
+
+  it("merges only two things of one section and one kind, at least one a subgroup; the line names the kept one's section", async () => {
+    const f = await fixture();
+    const other = await f.thing("Örnek Kervan Pazar", "2026-03-06", "org", "D");
+    await f.facts(other, 3, "D");
+    const person2 = await f.thing("Örnek Kervan Kişi", "2026-03-07", "role");
+    await f.facts(person2, 3);
+    const merge = (a: string, b: string) =>
+      h.call(`/api/brains/${f.slug}/subgroups/merge`, { method: "POST", body: { a, b } });
+    const refused = async (a: string, b: string) => {
+      const r = await merge(a, b);
+      return [r.status, r.json];
+    };
+    expect(await refused(f.as, other)).toEqual([409, { error: "other_section" }]);
+    expect(await refused(f.as, person2)).toEqual([409, { error: "other_kind" }]);
+    // Two candidates: never.
+    expect(await refused(f.cay, f.bos)).toEqual([409, { error: "no_subgroup" }]);
+    expect(await refused(f.as, f.as)).toEqual([409, { error: "no_change" }]);
+    expect(await lines(f.brain)).toEqual([]);
+    // A subgroup and a candidate: yes. The older (Kervan A.Ş.) stays.
+    const ok = await merge(f.cay, f.as);
+    expect(ok.status).toBe(200);
+    expect(ok.json).toMatchObject({ kept: f.as, merged: f.cay });
+    expect((await lines(f.brain))[0]?.detail).toMatchObject({
+      section_code: "B",
+      kept: f.as,
+      merged: f.cay,
+    });
+  });
+
+  it("Kurallar shows the Brain's own line, and its one click back", async () => {
+    const f = await fixture();
+    const lineOf = async () => {
+      const r = await h.call(`/api/brains/${f.slug}/rules`);
+      expect(r.status).toBe(200);
+      return rulesReply
+        .parse(r.json)
+        .blocks.flatMap((b) => b.lines)
+        .find((l) => l.key === "things.subgroup_at");
+    };
+    expect(await lineOf()).toMatchObject({
+      text: "Bir konu en az 2 bilgi ya da bağla alt grup olur ve Haritada topunu alır.",
+      own: null,
+    });
+    await h.call(`/api/brains/${f.slug}/subgroups/line`, { method: "PUT", body: { value: 3 } });
+    expect(await lineOf()).toMatchObject({
+      text: "Bir konu en az 3 bilgi ya da bağla alt grup olur ve Haritada topunu alır.",
+      own: {
+        by: "Örnek Kurucu",
+        house: "Bir konu en az 2 bilgi ya da bağla alt grup olur ve Haritada topunu alır.",
+      },
+    });
+    // Kurallar's Geri al: the same row goes, and the subgroups read the house's line again.
+    const back = await h.call(`/api/brains/${f.slug}/rules/things.subgroup_at`, {
+      method: "DELETE",
+    });
+    expect(back.status).toBe(200);
+    expect(await lineOf()).toMatchObject({ own: null });
+    expect((await counts(f.slug)).line).toEqual({ value: 2, house: 2, own: false });
+    // Kurallar sets it too, within its bounds.
+    const set = await h.call(`/api/brains/${f.slug}/rules/things.subgroup_at`, {
+      method: "PUT",
+      body: { value: 5 },
+    });
+    expect(set.status).toBe(200);
+    expect((await counts(f.slug)).line).toMatchObject({ value: 5, own: true });
+    expect((await lines(f.brain)).map((l) => l.act)).toEqual([
+      "rule_set",
+      "rule_reset",
+      "rule_set",
+    ]);
+  });
+
+  it("a customer's session: 403 on every route, and no line of these acts in their Geçmiş (an H section)", async () => {
+    const f = await fixture("H", "customer");
+    // Every act, on things of the ours-only area H.
+    await h.call(`/api/brains/${f.slug}/subgroups/things/${f.liman}/name`, {
+      method: "POST",
+      body: { name: "Örnek Liman Gizli" },
+    });
+    const m = await h.call(`/api/brains/${f.slug}/subgroups/merge`, {
+      method: "POST",
+      body: { a: f.as, b: f.ltd },
+    });
+    const matchId = (m.json as { match_id: string }).match_id;
+    await h.call(`/api/brains/${f.slug}/subgroups/merges/${matchId}/undo`, { method: "POST" });
+    await h.call(`/api/brains/${f.slug}/subgroups/things/${f.cay}/make`, { method: "POST" });
+    await h.call(`/api/brains/${f.slug}/subgroups/line`, { method: "PUT", body: { value: 3 } });
+    expect((await lines(f.brain)).length).toBe(5);
+
+    // The customer's own app, as customer-face.test.ts builds it.
+    const pool = nodePool(ACCESS_URL, () => {});
+    try {
+      const ours = createData(pool);
+      const { person: them } = await ours.addPerson({
+        email: `${unique("ornek-musteri")}@example.com`,
+        name: "Örnek Müşteri",
+        role: "customer",
+      });
+      const now = new Date();
+      await ours.addMember({
+        brainId: f.brain,
+        personId: them.id,
+        role: "owner",
+        addedBy: person,
+        now,
+      });
+      const session = await ours.startSession({
+        personId: them.id,
+        tokenSha256: unique("token"),
+        now,
+        expiresAt: new Date(now.getTime() + 60 * 60 * 1000),
+        ip: null,
+        agent: null,
+      });
+      const door: MiddlewareHandler<SignedIn> = async (c, next) => {
+        c.set("person", them);
+        c.set("session", session);
+        return next();
+      };
+      const app = new Hono();
+      app.route("/api", apiRoutes(h.platform, createData(memberPool(pool, session)), door));
+      const ask = async (path: string, method = "GET", body?: unknown) => {
+        const r = await app.request(`http://localhost:8787/api${path}`, {
+          method,
+          headers: {
+            accept: "application/json",
+            "sec-fetch-site": "same-origin",
+            ...(body === undefined ? {} : { "content-type": "application/json" }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        return { status: r.status, text: await r.text() };
+      };
+      const b = `/brains/${f.slug}/subgroups`;
+      for (const [path, method, body] of [
+        [b, "GET"],
+        [`${b}/H`, "GET"],
+        [`${b}/line`, "PUT", { value: 4 }],
+        [`${b}/line`, "DELETE"],
+        [`${b}/merge`, "POST", { a: f.as, b: f.ltd }],
+        [`${b}/merges/${matchId}/undo`, "POST"],
+        [`${b}/things/${f.liman}/name`, "POST", { name: "Örnek" }],
+        [`${b}/things/${f.bos}/make`, "POST"],
+      ] as [string, string, unknown?][]) {
+        expect([method, path, (await ask(path, method, body)).status]).toEqual([method, path, 403]);
+      }
+      expect((await lines(f.brain)).length).toBe(5);
+      const seen = await ask(`/brains/${f.slug}/history`);
+      expect(seen.status).toBe(200);
+      for (const word of ["subgroup_", "rule_set", "Örnek Kervan", "Örnek Liman", "Örnek Çay"])
+        expect(seen.text).not.toContain(word);
+    } finally {
+      await pool.end();
+    }
   });
 });

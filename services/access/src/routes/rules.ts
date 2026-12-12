@@ -16,6 +16,8 @@ export function rulesRoutes(platform: Platform, data: Data) {
   const api = new Hono<SignedIn>();
   const notLoaded = (c: Context) => c.json({ error: "rules_not_loaded" }, 503);
   const small = bodyLimit({ maxSize: 1024, onError: (c) => c.json({ error: "bad_request" }, 400) });
+  /** S6.1: the house's subgroup line, as the Map reads it (config/things.yaml; 0 when no file is loaded). */
+  const lineOf = (slug: string | null) => platform.things?.subgroupAt(slug ?? "") ?? 0;
   const viewOf = (c: Context<SignedIn>) =>
     c.get("viewer").side === "customer" || c.req.query("gorunum") === "onlar"
       ? ("theirs" as const)
@@ -26,7 +28,15 @@ export function rulesRoutes(platform: Platform, data: Data) {
     if (!house) return notLoaded(c);
     const money = moneyOf(c);
     return c.json(
-      rulesReply.parse(rulesRead(house, { brain: null, view: viewOf(c), pack: null, money })),
+      rulesReply.parse(
+        rulesRead(house, {
+          brain: null,
+          view: viewOf(c),
+          pack: null,
+          money,
+          subgroupAt: lineOf(null),
+        }),
+      ),
     );
   });
 
@@ -52,6 +62,7 @@ export function rulesRoutes(platform: Platform, data: Data) {
         view,
         money,
         own: await data.ownRules(brain.id),
+        subgroupAt: lineOf(brain.slug),
         pack:
           pack === null
             ? null
@@ -101,7 +112,7 @@ export function rulesRoutes(platform: Platform, data: Data) {
     const value = body.success ? OWN_KEYS[may.key].safeParse(body.data.value) : null;
     if (value === null || !value.success) return c.json({ error: "bad_request" }, 400);
     // The house's own value is no difference: it takes the Brain's back instead of storing a copy.
-    if (value.data === houseValue(may.house, may.key))
+    if (value.data === houseValue(may.house, may.key, lineOf(may.brain.slug)))
       await data.resetOwnRule(may.brain.id, c.get("person").id, may.key);
     else await data.setOwnRule(may.brain.id, c.get("person").id, may.key, value.data);
     return c.json(await readOf(c, may.house, may.brain));

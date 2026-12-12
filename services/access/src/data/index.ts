@@ -1154,8 +1154,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         ),
       rename: (brainId: string, personId: string, id: string, name: string) =>
         workAgain(pool, (tx) => subgroups.renameSubgroup(tx, brainId, personId, id, name)),
-      merge: (brainId: string, personId: string, a: string, b: string) =>
-        workAgain(pool, (tx) => subgroups.mergeSubgroups(tx, brainId, personId, a, b)),
+      merge: (brainId: string, personId: string, a: string, b: string, house: number) =>
+        workAgain(pool, (tx) => subgroups.mergeSubgroups(tx, brainId, personId, a, b, house)),
+      /** The Brain's own line, or null (it keeps the file's). */
+      ownLine: (brainId: string) =>
+        work(pool, (tx) => inBrain(tx, brainId, () => subgroups.ownLine(tx, brainId))),
       undoMerge: (brainId: string, personId: string, matchId: string) =>
         workAgain(pool, (tx) => subgroups.undoSubgroupMerge(tx, brainId, personId, matchId)),
       make: (brainId: string, personId: string, id: string) =>

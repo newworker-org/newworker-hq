@@ -8,7 +8,7 @@ import * as sample from "../../test/fixtures.js";
 import { countsSample, sectionSample, subgroupOf } from "../../test/fixtures-subgroups.js";
 import { open, type Replies, signedIn } from "../../test/open.js";
 import { subgroupSentence } from "../historyWords.js";
-import { countWords, formClash, keeps, pageOf, signWords } from "./Subgroups.js";
+import { actRefusal, countWords, formClash, keeps, pageOf, signWords } from "./Subgroups.js";
 
 const SLUG = "ornek-danismanlik";
 const customer = {
@@ -78,6 +78,10 @@ describe("Alt gruplar: the words", () => {
     expect(found.rows.every((r) => r.name.startsWith("Örnek Kervan 1"))).toBe(true);
     expect(countWords(countsSample(12), "B")).toBe("12 alt grup");
     expect(countWords(undefined, "B")).toBe("");
+    // A press that changes nothing never says "Kaydedilemedi".
+    expect(actRefusal("no_change")).toBe("Bu zaten böyle; değişecek bir şey yok.");
+    expect(actRefusal("no_subgroup")).toContain("En az biri alt grup olmalı");
+    expect(actRefusal("other_section")).toContain("ayrı alanlarda");
   });
 });
 
@@ -249,6 +253,9 @@ describe("Alt gruplar: the Geçmiş lines", () => {
     expect(subgroupSentence("rule_set", "things.subgroup_at", "3")).toBe("Alt grup çizgisi 3 oldu");
     expect(subgroupSentence("rule_reset", "things.subgroup_at")).toBe(
       "Alt grup çizgisi olağan ayarına döndü",
+    );
+    expect(subgroupSentence("subgroup_unmerge", "Örnek Çay 3 Ltd. → Örnek Liman 2 A.Ş.")).toBe(
+      "Alt grup birleştirmesi geri alındı: Örnek Çay 3 Ltd. → Örnek Liman 2 A.Ş.",
     );
     expect(subgroupSentence("section_edit", "B")).toBeNull();
   });

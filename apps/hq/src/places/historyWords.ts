@@ -41,13 +41,13 @@ const UNDONE: Record<string, string> = {
   replace_file: "Eski dosyaya dönüldü",
   resort_file: "Ayırma geri alındı",
   merge: "Birleştirme geri alındı",
-  subgroup_merge: "Alt grup birleştirmesi geri alındı",
 };
 /** S6.1: a person's act on a subgroup in Ayarlar, Alanlar. The target names it. */
 const SUBGROUP: Record<string, string> = {
   subgroup_rename: "Alt grubun adı değişti",
   subgroup_merge: "Alt gruplar birleştirildi",
   subgroup_make: "Alt grup yapıldı",
+  subgroup_unmerge: "Alt grup birleştirmesi geri alındı",
 };
 /** The rule key of the subgroup line (brain_rule, set in Alanlar). */
 const LINE_KEY = "things.subgroup_at";

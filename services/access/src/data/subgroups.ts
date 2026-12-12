@@ -16,7 +16,7 @@
 import { legalForm } from "../work/match.js";
 import { writeHistory } from "./history.js";
 import { decideMatch, undoMerge } from "./match.js";
-import { LINE_KEY, resetOwnRule, setOwnRule } from "./rules.js";
+import { LINE_KEY, ownLine, resetOwnRule, setOwnRule } from "./rules.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export { LINE_KEY, LINE_MAX, LINE_MIN, ownLine } from "./rules.js";
@@ -151,7 +151,32 @@ async function liveThing(tx: Tx, brainId: string, id: string) {
   return rows[0] ?? null;
 }
 
-export type ActRefused = { refused: "not_found" | "same" | "refused_pair" | "not_undoable" };
+export type ActRefused = {
+  refused:
+    | "not_found"
+    | "no_change"
+    | "refused_pair"
+    | "not_undoable"
+    | "other_section"
+    | "other_kind"
+    | "no_subgroup";
+};
+
+/** Which of these live things are subgroups at this line, in this section. Inside inBrain. */
+async function subgroupsAmong(
+  tx: Tx,
+  brainId: string,
+  code: string,
+  line: number,
+  ids: string[],
+): Promise<Set<string>> {
+  const rows = await tx.query<{ id: string }>(
+    `${SCORED}
+     select id::text from ranked where subgroup and id = any($4::uuid[])`,
+    [brainId, line, code, ids],
+  );
+  return new Set(rows.map((r) => r.id));
+}
 
 /** Rename: the new name, the old one kept as an alias. One Geçmiş line. */
 export async function renameSubgroup(
@@ -164,7 +189,7 @@ export async function renameSubgroup(
   return inBrain(tx, brainId, async () => {
     const t = await liveThing(tx, brainId, id);
     if (!t) return { refused: "not_found" };
-    if (t.name === name) return { refused: "same" };
+    if (t.name === name) return { refused: "no_change" };
     await tx.query(
       `update thing set name = $3,
               aliases = case when $4::text = any(aliases) then aliases else array_append(aliases, $4::text) end
@@ -178,16 +203,18 @@ export async function renameSubgroup(
       personId,
       target: name,
       source: "brain_section",
-      detail: { code: t.section_code, thing: id, from: t.name, to: name },
+      detail: { section_code: t.section_code, thing_id: id, from: t.name, to: name },
     });
     return { ok: { id, name } };
   });
 }
 
 /**
- * "Aynı mı?" answered yes by a person in Alanlar: the two become one subgroup. The pair's match row is used, or made
- * (by no worker: a person asked); a refused pair is never merged. decideMatch keeps the older thing and merges the
- * newer into it, as a card's "Aynı" does. A different legal form is merged only here, by a person. One Geçmiş line.
+ * "Aynı mı?" answered yes by a person in Alanlar: the two become one subgroup. Only two things of one section and one
+ * kind, and at least one of them a subgroup at the Brain's line (page 8 part 3: never two candidates). The pair's
+ * match row is used, or made (by no worker: a person asked); a refused pair is never merged. decideMatch keeps the
+ * older thing and merges the newer into it, as a card's "Aynı" does. A different legal form (A.Ş. and Ltd.) is merged
+ * only here, by a person; the engine never merges it. One Geçmiş line.
  */
 export async function mergeSubgroups(
   tx: Tx,
@@ -195,14 +222,20 @@ export async function mergeSubgroups(
   personId: string,
   a: string,
   b: string,
+  house: number,
 ): Promise<{ ok: { match_id: string; kept: string; merged: string } } | ActRefused> {
-  if (a === b) return { refused: "same" };
+  if (a === b) return { refused: "no_change" };
   return inBrain(tx, brainId, async () => {
     // Locked in one order, so two people merging the same pair the other way round wait for each other.
     const [first, second] = a < b ? [a, b] : [b, a];
     const one = await liveThing(tx, brainId, first);
     const two = await liveThing(tx, brainId, second);
     if (!one || !two) return { refused: "not_found" };
+    if (one.section_code !== two.section_code) return { refused: "other_section" };
+    if (one.kind !== two.kind) return { refused: "other_kind" };
+    const line = (await ownLine(tx, brainId)) ?? house;
+    const subgroups = await subgroupsAmong(tx, brainId, one.section_code, line, [first, second]);
+    if (subgroups.size === 0) return { refused: "no_subgroup" };
     const found = await tx.query<{ id: string; state: string }>(
       `select id::text, state from thing_match
         where brain_id = $1 and least(a_id, b_id) = $2::uuid and greatest(a_id, b_id) = $3::uuid
@@ -237,6 +270,7 @@ export async function mergeSubgroups(
     const merged = pair?.b_id ?? "";
     const keptName = kept === one.id ? one.name : two.name;
     const mergedName = merged === one.id ? one.name : two.name;
+    const keptThing = kept === one.id ? one : two;
     await writeHistory(tx, {
       brainId,
       kind: "setting",
@@ -244,8 +278,10 @@ export async function mergeSubgroups(
       personId,
       target: `${mergedName} → ${keptName}`,
       source: "brain_section",
+      // The match row: the line's Geri al in Geçmiş undoes it.
+      sourceId: row.id,
       detail: {
-        code: one.section_code,
+        section_code: keptThing.section_code,
         match_id: row.id,
         kept,
         merged,
@@ -281,14 +317,16 @@ export async function undoSubgroupMerge(
     const m = rows[0];
     if (!m) return { refused: "not_undoable" };
     if (!(await undoMerge(tx, brainId, matchId, personId))) return { refused: "not_undoable" };
+    // Kind "setting", like the merge: a customer's Geçmiş shows neither (routes/history.ts, CUSTOMER_KINDS).
     await writeHistory(tx, {
       brainId,
-      kind: "undo",
-      act: "subgroup_merge",
+      kind: "setting",
+      act: "subgroup_unmerge",
       personId,
       target: `${m.b_name} → ${m.a_name}`,
       source: "brain_section",
-      detail: { code: m.code, match_id: matchId },
+      sourceId: matchId,
+      detail: { section_code: m.code, match_id: matchId },
     });
     return { ok: { match_id: matchId } };
   });
@@ -316,7 +354,7 @@ export async function makeSubgroup(
        ) select 1 from tree where made_by is not null limit 1`,
       [brainId, id],
     );
-    if (already.length > 0) return { refused: "same" };
+    if (already.length > 0) return { refused: "no_change" };
     await tx.query(
       `insert into thing (brain_id, kind, name, section_code, type_key, sensitivity_stated, made_by, merged_into)
        values ($1, $2, $3, $4, $5, $6, $7, $8)`,
@@ -329,7 +367,7 @@ export async function makeSubgroup(
       personId,
       target: t.name,
       source: "brain_section",
-      detail: { code: t.section_code, thing: id },
+      detail: { section_code: t.section_code, thing_id: id },
     });
     return { ok: { id } };
   });
@@ -343,6 +381,9 @@ export async function setLine(
   value: number,
   house: number,
 ): Promise<void> {
+  const own = await ownLine(tx, brainId);
+  // The line it has already: no change, no Geçmiş line.
+  if ((own ?? house) === value) return;
   if (value === house) await resetOwnRule(tx, brainId, personId, LINE_KEY);
   else await setOwnRule(tx, brainId, personId, LINE_KEY, value);
 }
