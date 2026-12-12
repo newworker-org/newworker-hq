@@ -2840,6 +2840,11 @@ export const resectionExample = z.object({
   body: z.string(),
   from: z.string().regex(SECTION_LETTER),
   to: z.string().regex(SECTION_LETTER),
+  /**
+   * Its source, for "Kaynak: <name> · <page>. sayfa": the name the file came with (else the record's title) and the
+   * page of its passage (null when none). Null for a fact that rests on no record.
+   */
+  source: z.object({ name: z.string(), page: z.number().int().nullable() }).nullable(),
 });
 /**
  * One section before and after the previewed set: facts live in it now, facts it would hold, out of it, into it;
@@ -2885,6 +2890,12 @@ export const resectionLine = z.object({
 });
 export type ResectionLine = z.infer<typeof resectionLine>;
 export const resectionReply = z.object({ resection: resectionLine });
+/** POST resections/:id/preview over the card's cap: 409, the new price kept on the draft, and the cap it passed. */
+export const resectionOverCapReply = z.object({
+  error: z.literal("over_cap"),
+  cap_usd: z.number().nonnegative(),
+  resection: resectionLine,
+});
 /** GET /api/brains/:slug/resections: the newest drafts first, at most 20, without counts or examples. */
 export const resectionsReply = z.object({
   resections: z.array(

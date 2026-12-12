@@ -7,7 +7,13 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { apiError, newBrainReply, resectionReply, resectionsReply } from "@hq/contracts";
+import {
+  apiError,
+  newBrainReply,
+  resectionOverCapReply,
+  resectionReply,
+  resectionsReply,
+} from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Answer } from "../../src/model/index.js";
@@ -68,6 +74,54 @@ async function fact(brainId: string, section: string, body: string, state = "liv
     [brainId, section, body, state],
   );
   return rows[0]?.id as string;
+}
+
+/** Rests a fact on a record: with a file's upload and a page, or (no file) on the record's title alone. */
+async function sourced(
+  brainId: string,
+  claimId: string,
+  title: string,
+  file: string | null,
+  page: number | null,
+) {
+  // At the fact's own level, so the run still reads every fact in one call.
+  const [row] = await owner<{ level: number }>(
+    "select sensitivity as level from claim where id = $1",
+    [claimId],
+  );
+  const level = row?.level ?? 1;
+  const record = (
+    await owner<{ id: string }>(
+      `insert into record (brain_id, kind, origin, title, state, sensitivity)
+       values ($1, 'note', 'typed', $2, 'parsed', $3) returning id::text`,
+      [brainId, title, level],
+    )
+  )[0]?.id as string;
+  const passage = (
+    await owner<{ id: string }>(
+      `insert into passage (record_id, brain_id, body, sensitivity, page)
+       values ($1, $2, 'Örnek metin.', $4, $3) returning id::text`,
+      [record, brainId, page, level],
+    )
+  )[0]?.id as string;
+  if (file) {
+    const batch = (
+      await owner<{ id: string }>(
+        "insert into batch (id, brain_id) values (gen_random_uuid(), $1) returning id::text",
+        [brainId],
+      )
+    )[0]?.id as string;
+    await owner(
+      `insert into upload (brain_id, batch_id, name, bytes, how, state, record_id, ended_at)
+       values ($1, $2, $3, 10, 'one_call', 'kept', $4, now())`,
+      [brainId, batch, file, record],
+    );
+  }
+  await owner("update claim set record_id = $2, passage_id = $3 where id = $1", [
+    claimId,
+    record,
+    passage,
+  ]);
 }
 
 /** Everything live that a preview must not touch, as one comparable value. */
@@ -176,9 +230,12 @@ describe("a re-sort's preview (S3.1)", () => {
     expect(named.status).toBe(200);
     const stay = [];
     for (let i = 0; i < 8; i++) stay.push(await fact(b.id, "B", `Örnek satış ${i}`));
-    const fromD = [];
+    const fromD: string[] = [];
     for (let i = 0; i < 3; i++) fromD.push(await fact(b.id, "D", `Örnek kira sözleşmesi ${i}`));
     const fromB = await fact(b.id, "B", "Örnek ofis kira bedeli");
+    // Sources: a file's name and page; a record with no file (its title, no page); a fact typed by hand (none).
+    await sourced(b.id, fromD[0] as string, "Örnek kayıt başlığı", "Örnek sözleşme 1.pdf", 2);
+    await sourced(b.id, fromD[1] as string, "Örnek not 1", null, null);
     const already = await fact(b.id, "N", "Örnek kira zaten burada");
     // Not live: never read, never moved.
     const proposed = await fact(b.id, "B", "Örnek kira önerisi", "proposed");
@@ -290,6 +347,20 @@ describe("a re-sort's preview (S3.1)", () => {
         .sort(),
     ).toEqual([...fromD].sort());
     expect(count("N")?.examples_in).toHaveLength(4);
+    // Each example's source, for "Kaynak: Örnek sözleşme 1.pdf · 2. sayfa", in both lists and the first ten.
+    const sourceOf = (id: string) => count("N")?.examples_in.find((e) => e.claim_id === id)?.source;
+    expect(sourceOf(fromD[0] as string)).toEqual({ name: "Örnek sözleşme 1.pdf", page: 2 });
+    expect(sourceOf(fromD[1] as string)).toEqual({ name: "Örnek not 1", page: null });
+    expect(sourceOf(fromD[2] as string)).toBeNull();
+    expect(sourceOf(fromB)).toBeNull();
+    expect(count("D")?.examples_out.find((e) => e.claim_id === fromD[0])?.source).toEqual({
+      name: "Örnek sözleşme 1.pdf",
+      page: 2,
+    });
+    expect(view.examples.find((e) => e.claim_id === fromD[0])?.source).toEqual({
+      name: "Örnek sözleşme 1.pdf",
+      page: 2,
+    });
     expect(count("P")).toMatchObject({ floor: 3, us_only: false });
     expect(count("H")).toMatchObject({ us_only: true });
 
@@ -508,5 +579,47 @@ describe("a re-sort's preview (S3.1)", () => {
       [draft.id],
     );
     expect(n?.n).toBe(0);
+  });
+
+  it("refuses Önizle when the new price is over the card's cap, and keeps the new price on the draft", async () => {
+    const b = await made();
+    await fact(b.id, "B", "Örnek satış");
+    const drafted = await h.call(`/api/brains/${b.slug}/resections`, {
+      method: "POST",
+      body: { definitions: { N: DRAFT } },
+    });
+    const draft = resectionReply.parse(drafted.json).resection;
+    for (let i = 0; i < 20; i++) await fact(b.id, "B", `Örnek yeni satış ${i}`);
+    // The card's cap at $0.0001 for this test only (the tests of this file run one after the other).
+    const cap = (usd: string) =>
+      owner(
+        `update worker_card set card = jsonb_set(card, '{budget,usd}', to_jsonb($1::numeric))
+          where worker = 'resection' and status = 'current'`,
+        [usd],
+      );
+    const [was] = await owner<{ usd: string }>(
+      "select card->'budget'->>'usd' as usd from worker_card where worker = 'resection' and status = 'current'",
+    );
+    await cap("0.0001");
+    try {
+      const refused = await h.call(`/api/brains/${b.slug}/resections/${draft.id}/preview`, {
+        method: "POST",
+      });
+      expect(refused.status).toBe(409);
+      const over = resectionOverCapReply.parse(refused.json);
+      expect(over).toMatchObject({ error: "over_cap", cap_usd: 0.0001 });
+      const shown = over.resection;
+      expect(shown).toMatchObject({ state: "draft", facts: 21 });
+      expect(shown.est_usd).toBeGreaterThan(0.0001);
+      expect(shown.est_usd).toBeGreaterThan(draft.est_usd);
+      const [kept] = await owner<{ facts: number; est_usd: string; task_id: string | null }>(
+        "select facts, est_usd::text, task_id::text from resection where id = $1",
+        [draft.id],
+      );
+      expect(kept).toMatchObject({ facts: 21, task_id: null });
+      expect(Number(kept?.est_usd)).toBe(shown.est_usd);
+    } finally {
+      await cap(was?.usd ?? "2");
+    }
   });
 });
