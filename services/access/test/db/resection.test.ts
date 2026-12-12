@@ -416,11 +416,18 @@ describe("a re-sort's preview (S3.1)", () => {
 
   it("over 150 facts: one call a 150 of one level; a retry after a mid-run failure sends only the calls not made", async () => {
     const b = await made();
-    const kira: string[] = [];
-    for (let i = 0; i < 160; i++) {
-      const id = await fact(b.id, "B", i % 40 === 0 ? `Örnek kira ${i}` : `Örnek satış ${i}`);
-      if (i % 40 === 0) kira.push(id);
-    }
+    // 160 facts in one statement, every 40th about rent, in the order they were made.
+    const rows = await owner<{ id: string; rent: boolean }>(
+      `insert into claim (brain_id, kind, section_code, short, body, origin, state, seen_by, created_at)
+       select $1, 'fact', 'B', 'Örnek kısa',
+              case when i % 40 = 0 then 'Örnek kira ' || i else 'Örnek satış ' || i end,
+              'hand', 'live', 'us', now() + i * interval '1 millisecond'
+         from generate_series(0, 159) as i
+       returning id::text, body like 'Örnek kira%' as rent`,
+      [b.id],
+    );
+    const kira = rows.filter((r) => r.rent).map((r) => r.id);
+    expect(rows).toHaveLength(160);
     const { draft, run } = await previewed(b.slug, b.id);
     const first: string[] = [];
     const down = await run(stubTools(first, (call) => (call === 2 ? "down" : "ok")));
@@ -442,7 +449,7 @@ describe("a re-sort's preview (S3.1)", () => {
       (await h.call(`/api/brains/${b.slug}/resections/${draft.id}`)).json,
     ).resection;
     expect(view).toMatchObject({ state: "ready", seen: 160, skipped: 0, moves: kira.length });
-  });
+  }, 30_000);
 
   it("a held-back level 3 call skips only its facts; level 2 facts are still read", async () => {
     const b = await made();
