@@ -106,7 +106,7 @@ const gapOpen = (brain: number, level: number) =>
   `c.brain_id = $${brain} and c.kind = 'gap' and c.state = 'live' and c.sensitivity <= $${level}
   and not exists (select 1 from claim_tie t join claim x on x.id = t.from_id and x.brain_id = t.brain_id
                    where t.brain_id = c.brain_id and t.to_id = c.id and t.tie = 'closes' and x.state = 'live'
-                     and ${shownOk("x")})`;
+                     and x.kind <> 'target' and ${shownOk("x")})`;
 
 /**
  * R4.1: a question of the kind ("q") answered: a live fact of the Brain that the second reader passed (or that is not
@@ -117,6 +117,7 @@ const gapOpen = (brain: number, level: number) =>
 const answered = (brain: number, windows: number) =>
   `exists (select 1 from claim c left join record r on r.brain_id = c.brain_id and r.id = c.record_id
             where c.brain_id = $${brain} and c.state = 'live' and c.question_code = q.code and ${shownOk("c")}
+              and c.kind <> 'target'
               and (coalesce(c.true_from, r.doc_date) is null
                    or ($${windows}::jsonb ->> q.code) is null
                    or coalesce(c.true_from, r.doc_date)
@@ -283,7 +284,7 @@ export async function roundClosed(
             and (g.state <> 'live'
                  or exists (select 1 from claim_tie t join claim x on x.id = t.from_id and x.brain_id = t.brain_id
                              where t.brain_id = g.brain_id and t.to_id = g.id and t.tie = 'closes'
-                               and x.state = 'live' and ${shownOk("x")}))`,
+                               and x.state = 'live' and x.kind <> 'target' and ${shownOk("x")}))`,
         [brainId, gaps],
       );
       for (const r of rows) closed.add(gapKey(r.id));
@@ -442,6 +443,51 @@ export async function roundCheck(
     waiting: r?.waiting ?? 0,
     costUsd: cost[0]?.usd ?? "0",
   };
+}
+
+/**
+ * R4.2 (0071): a page that refused us. A rule of the site (robots.txt) or an answer of "not allowed" (401, 403, 429,
+ * 451) is "engellendi", never "kamuya açık değil": the record service keeps the reason and the status in meta.
+ */
+export const BLOCKED_PAGE_SQL = `(r.state in ('failed', 'skipped')
+   and (r.meta ->> 'reason' = 'robots' or (r.meta ->> 'http_status') in ('401', '403', '429', '451')))`;
+
+/** The statement of roundLooked: $1 the Brain, $2 the round's root, $3 questions, $4 their page ids as JSON arrays. */
+export const ROUND_LOOKED_SQL = `insert into looked (brain_id, task_id, question, state, places)
+  select $1, $2, q.question,
+         case when bool_or(coalesce(${BLOCKED_PAGE_SQL}, false)) then 'blocked' else 'none' end,
+         coalesce((array_agg(distinct h.host) filter (where h.host ~ '^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$'))[1:20],
+                  '{}')
+    from unnest($3::text[], $4::jsonb[]) as q(question, pages)
+    left join lateral jsonb_array_elements_text(q.pages) p(id) on true
+    left join record r on r.brain_id = $1 and r.id = p.id::uuid
+    left join lateral (select lower(substring(r.url from '^https?://(?:[^/?#@]*@)?(?:www[.])?([^/:?#@]+)')) as host) h
+           on true
+   where q.question ~ '^[A-Za-z0-9._-]{1,40}$'
+   group by q.question
+  on conflict (brain_id, task_id, question) do nothing
+  returning 1`;
+
+/**
+ * R4.2 (0071, list 3 line 8): the round's questions left without an answer, each with the pages read for it: "bakıldı,
+ * yok" with the hosts looked at, or "engellendi" when one of them refused us. Written once a round, at its end.
+ */
+export async function roundLooked(
+  tx: Tx,
+  brainId: string,
+  rootId: string,
+  open: { question: string; pages: string[] }[],
+): Promise<number> {
+  if (open.length === 0) return 0;
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query(ROUND_LOOKED_SQL, [
+      brainId,
+      rootId,
+      open.map((o) => o.question),
+      open.map((o) => JSON.stringify(o.pages)),
+    ]);
+    return rows.length;
+  });
 }
 
 /** The second reader's worker name (workers/checker.yaml). */

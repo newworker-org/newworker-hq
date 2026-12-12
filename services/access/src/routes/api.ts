@@ -108,6 +108,7 @@ import { startersOf } from "../starters.js";
 import { rawKey, upKey } from "../storage-keys.js";
 import { type TeamStep, teamOfBrain } from "../teams.js";
 import { readLoopCard } from "../work/card.js";
+import { numberFacts, withScopeAndDate } from "../work/card-numbers.js";
 import { archiveRoutes } from "./archive.js";
 import { changeRoutes } from "./changes.js";
 import { copyRoutes } from "./copies.js";
@@ -690,6 +691,11 @@ export function apiRoutes(
       const checked = companyCard.safeParse(row.card);
       if (checked.success) card = checked.data;
       else platform.log(`GET /api/brains/${slug}/card: the stored card has the wrong shape`);
+    }
+    // R4.2: a number shows only with its scope and its date (work/card-numbers.ts).
+    if (card !== null && slug !== null) {
+      const ids = numberFacts(card);
+      card = withScopeAndDate(card, ids.length > 0 ? await data.cardFacts(slug, ids) : new Map());
     }
     return c.json(cardReply.parse({ phase: row.phase, card }));
   });
@@ -1442,6 +1448,8 @@ export function apiRoutes(
           pages_read: r.pagesRead,
           new_claims: r.newClaims,
           gaps_left: r.gapsLeft,
+          looked_none: r.lookedNone,
+          looked_blocked: r.lookedBlocked,
           make_deck: r.makeDeck,
           cost_usd: money ? Number(r.costUsd) : null,
         })),

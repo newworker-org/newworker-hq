@@ -298,6 +298,11 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((((kind = 'topic'::text) AND (thing_id IS NOT NULL) AND (claim_id IS NULL)) OR ((kind <> 'topic'::text) AND (claim_id IS NOT NULL) AND (thing_id IS NULL))))",
     "CHECK (((host IS NULL) OR (((char_length(host) >= 1) AND (char_length(host) <= 253)) AND (host ~ '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$'::text))))",
   ],
+  // 0071. mirrored by looked in tables.ts: a question's code or a gap's id, and at most 20 plain hosts
+  looked: [
+    "CHECK (((cardinality(places) <= 20) AND (array_to_string(places, ' '::text) ~ '^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?( |$))*$'::text)))",
+    "CHECK ((question ~ '^[A-Za-z0-9._-]{1,40}$'::text))",
+  ],
   // 0064. mirrored by erasedId in tables.ts: a table's plain name
   erased_id: ["CHECK ((row_table ~ '^[a-z_]{1,63}$'::text))"],
   // 0057. mirrored by historyLine in tables.ts: an act of 1 to 60 letters, a target of at most 500, a cost from 0, an
