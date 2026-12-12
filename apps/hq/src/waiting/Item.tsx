@@ -15,6 +15,7 @@ import { MONEY_ROLES } from "../ui/money.js";
 import { readDates } from "../ui/read-dates.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
 import { Compare, useClashFiles, useOrientedLine } from "./Compare.js";
+import { DAY_WORD, DangerBody, DayLine, DayLink } from "./DangerCard.js";
 import { type DecideBody, DecideForm } from "./DecideForm.js";
 import { clearDraft } from "./draft.js";
 import { HoldStrip } from "./HoldStrip.js";
@@ -192,7 +193,13 @@ export function useDecisionOutcome(
  * out of a clash group's decision. A decision is held for 10 seconds first (hold.ts); the line's owner
  * (`useDecisionOutcome`) hears when it was sent and shows the strip, except inside a group, where this does.
  */
-export function ItemBody({
+/** A line's body. A danger request is decided in Ayarlar, not here (DangerCard.tsx); every other line takes its form. */
+export function ItemBody(props: { line: QueueLine; withFact?: boolean; inGroup?: boolean }) {
+  if (props.line.kind === "danger") return <DangerBody line={props.line} />;
+  return <DecidingBody {...props} />;
+}
+
+function DecidingBody({
   line,
   withFact = true,
   inGroup = false,
@@ -268,6 +275,7 @@ export function ItemBody({
         ))}
       {match && <MatchBody line={line} />}
       {line.question && <QuestionBody question={line.question} title={parts(line).headline} />}
+      {line.kind === "danger_day" && <DayLine line={line} />}
       {changeSet && slug !== null && line.points_at !== null && (
         <ChangeCard slug={slug} id={line.points_at.id} />
       )}
@@ -293,7 +301,13 @@ export function ItemBody({
           message={message}
           files={sides.files}
           words={
-            match ? MATCH_WORD(match.noun) : line.kind === "allowance" ? ALLOWANCE_WORD : undefined
+            match
+              ? MATCH_WORD(match.noun)
+              : line.kind === "allowance"
+                ? ALLOWANCE_WORD
+                : line.kind === "danger_day"
+                  ? DAY_WORD
+                  : undefined
           }
           draftKey={key}
           onSend={start}
@@ -301,7 +315,9 @@ export function ItemBody({
           cap={line.cap}
           mayRaise={mayRaise}
           lead={
-            line.kind === "allowance" && line.allowance?.level === 100 && slug !== null ? (
+            line.kind === "danger_day" ? (
+              <DayLink line={line} />
+            ) : line.kind === "allowance" && line.allowance?.level === 100 && slug !== null ? (
               // The whole month is used: the move left is to look at the package (a lift is made there).
               <Link
                 to="/brains/$slug/$tab"

@@ -78,6 +78,8 @@ export function queueRoutes(_platform: Platform, data: Data) {
       before: q.data.before ?? null,
       beforeId: q.data.before_id ?? null,
       limit: q.data.limit,
+      personId: c.get("person").id,
+      seesDanger: c.get("person").role === "founder",
     });
     if (page === null) return badRequest(c); // an unknown Brain slug
     const money = moneyOf(c);

@@ -26,6 +26,7 @@ export const KIND_GROUP: Record<ClaimKind, string> = {
   lesson: "Dersler",
   wish: "Dilekler",
   relation: "Bağlar",
+  target: "Hedefler",
 };
 
 /** Said only when a bilgi is not live. */
