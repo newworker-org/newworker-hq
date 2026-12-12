@@ -156,6 +156,12 @@ export const API_ERROR_CODES = [
   "already_invited",
   // C2.3 (plan 5, lead's yes of 11 Dec): every seat of the package is taken; `seats` comes with it. Both doors.
   "no_seat",
+  // S6.1 (Alt gruplar in Alanlar): a merge refused. The pair was answered "Farklı" (or a merge of it undone) before; the
+  // two are in two sections, or of two kinds; neither is a subgroup at the Brain's line (never two candidates).
+  "refused_pair",
+  "other_section",
+  "other_kind",
+  "no_subgroup",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -2641,6 +2647,58 @@ export const mergeRead = z.object({
   undoable: z.boolean(),
 });
 export type MergeRead = z.infer<typeof mergeRead>;
+
+// ---------- Alt gruplar in Ayarlar, Alanlar (S6.1; page 8 part 3; api.md "Alt gruplar") ----------
+
+/**
+ * GET /api/brains/:slug/subgroups (and the reply of PUT and DELETE subgroups/line): the line in force (`value`: the
+ * Brain's own, else the house's from config/things.yaml; 0 when no file is loaded: every thing is a subgroup), the
+ * house's, and whether the Brain has its own (brain_rule, key `things.subgroup_at`); each section's counts at it.
+ */
+export const subgroupCountsReply = z.object({
+  line: z.object({ value: z.number().int(), house: z.number().int(), own: z.boolean() }),
+  sections: z.array(
+    z.object({ code: z.string(), subgroups: z.number().int(), candidates: z.number().int() }),
+  ),
+});
+export type SubgroupCountsReply = z.infer<typeof subgroupCountsReply>;
+/**
+ * One thing in Alanlar: its signs (live facts about it and live links to it, with those of the things merged into it,
+ * as the Map counts them), made by a person (itself or a thing merged into it), a hard key on a live fact about it,
+ * the legal form its name ends with (A.Ş., Ltd.) or null, and when it was made.
+ */
+export const subgroupItem = z.object({
+  id,
+  name: z.string(),
+  kind: z.string(),
+  signs: z.number().int(),
+  // Its signs apart: facts about it, and links from or to it (signs = facts + links).
+  facts: z.number().int(),
+  links: z.number().int(),
+  by_hand: z.boolean(),
+  keyed: z.boolean(),
+  form: z.string().nullable(),
+  at: z.string(),
+});
+export type SubgroupItem = z.infer<typeof subgroupItem>;
+/** GET /api/brains/:slug/subgroups/:code: one section's subgroups (at most 2,000) and candidates (the first 100). */
+export const sectionSubgroupsReply = z.object({
+  code: z.string(),
+  line: z.number().int(),
+  subgroups: z.array(subgroupItem),
+  candidates: z.object({ total: z.number().int(), items: z.array(subgroupItem) }),
+});
+export type SectionSubgroupsReply = z.infer<typeof sectionSubgroupsReply>;
+/** PUT /api/brains/:slug/subgroups/line. */
+export const subgroupLineBody = z.strictObject({ value: z.number().int().min(1).max(50) });
+/** POST /api/brains/:slug/subgroups/merge: two things a person says are one. */
+export const subgroupMergeBody = z.strictObject({ a: id, b: id });
+export const subgroupMergeReply = z.object({ match_id: id, kept: id, merged: id });
+/** POST /api/brains/:slug/subgroups/things/:id/name. */
+export const subgroupNameBody = z.strictObject({ name: z.string().trim().min(1).max(200) });
+export const subgroupNameReply = z.object({ id, name: z.string() });
+/** POST /api/brains/:slug/subgroups/things/:id/make. */
+export const subgroupMakeReply = z.object({ id });
 
 // ---------- the link step's reply (0055; page 8 part 4; docs/contracts/worker.md, "The link step") ----------
 

@@ -5,6 +5,7 @@ import { type BrainCard, type BrainSectionLine, brainSectionsReply } from "@hq/c
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../test/fixtures.js";
+import { countsSample, sectionSample } from "../test/fixtures-subgroups.js";
 import { headingIs, open, type Replies, signedIn } from "../test/open.js";
 import { colourChoice, inOrder } from "./Settings.js";
 
@@ -76,6 +77,14 @@ const replies = (sections = plain, more: Replies = {}): Replies => ({
     200,
     { used_bytes: 0, allowance_bytes: 50_000_000_000, level: "ok" },
   ],
+  // S6.1: each section unfolded reads its subgroups.
+  [`GET /api/brains/${SLUG}/subgroups`]: [200, countsSample(0)],
+  ...Object.fromEntries(
+    KIND.map(([code]) => [
+      `GET /api/brains/${SLUG}/subgroups/${code}`,
+      [200, sectionSample(code, 0, 0)] as const,
+    ]),
+  ),
   ...more,
 });
 

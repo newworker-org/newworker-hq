@@ -276,4 +276,16 @@ describe("the customer's read (C2.3)", () => {
       .flatMap((b) => b.lines.filter((l) => l.live).map((l) => l.key));
     expect(keys(theirs)).toEqual(built);
   });
+
+  it("has no subgroup line: subgroups are ours only (S6.1)", () => {
+    const at = { brain: { slug: "ornek", state: "customer" as const }, pack: null, subgroupAt: 2 };
+    const own = [
+      { key: "things.subgroup_at", value: 3, by: "Örnek Kurucu", at: "2026-12-11T09:00:00.000Z" },
+    ];
+    const ours = rulesRead(house, { ...at, view: "ours", own });
+    const theirs = rulesRead(house, { ...at, view: "theirs", own });
+    expect(keys(ours)).toContain("things.subgroup_at");
+    expect(keys(theirs)).not.toContain("things.subgroup_at");
+    expect(JSON.stringify(theirs)).not.toMatch(/alt grup/i);
+  });
 });
