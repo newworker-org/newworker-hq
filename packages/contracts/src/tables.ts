@@ -89,6 +89,7 @@ import {
   REJECT_REASONS,
   REPORT_KINDS,
   REPORT_SCOPES,
+  RESECTION_STATES,
   ROUND_EVENT_KINDS,
   RUN_STEP_KINDS,
   RUN_STEP_STATES,
@@ -1245,6 +1246,47 @@ export const erasedId = z.object({
   erased_at: timestamp,
 });
 
+// ---------- 0074. The preview of a re-sort (plan 6, thread S3, task S3.1) ----------
+/** A section letter of a draft or a move: one capital (the database also holds it to the Brain's kind). */
+export const SECTION_LETTER = /^[A-Z]$/;
+
+/**
+ * One draft of new definitions for one or more sections of one Brain, and its preview. Nothing live changes:
+ * brain_section and brain.sections_version stay. `based_on` is the Brain's sections_version when it was written.
+ * `facts` and `est_usd` are the price shown before the run; `seen`, `skipped`, `moves`, `before_counts` and `ready_at`
+ * are what the run read, empty until it is ready (the database holds it: resection_read).
+ */
+export const resection = z.object({
+  id: uuid,
+  brain_id: uuid,
+  // A letter of the Brain's kind to its draft definition, 1 to 2000 letters (the trigger resection_shape).
+  definitions: jsonObject,
+  based_on: int.min(1),
+  state: z.enum(RESECTION_STATES),
+  facts: int.nonnegative(),
+  est_usd: numeric.pipe(z.number().nonnegative()),
+  task_id: uuid.nullable(),
+  seen: int.nonnegative().nullable(),
+  skipped: int.nonnegative().nullable(),
+  // How many moves the preview wrote: a fact that went since takes its move with it, never this count.
+  moves: int.nonnegative().nullable(),
+  before_counts: dangerCounts.nullable(),
+  made_by: uuid,
+  made_at: timestamp,
+  ready_at: timestamp.nullable(),
+});
+
+/** One fact a previewed re-sort would move, from the section it is in to the one the draft gives it. In order: n. */
+export const resectionMove = z.object({
+  brain_id: uuid,
+  resection_id: uuid,
+  claim_id: uuid,
+  n: int.min(1),
+  // Sections of the Brain's kind (the trigger resection_move_known), never the same.
+  from_code: text,
+  to_code: text,
+});
+
 // ---------- 0068. A research round's events (plan 1, task R2.1) ----------
 /** A host as a round's event keeps it: small letters, digits, dots and dashes, at most 253. */
 export const EVENT_HOST = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
@@ -1922,6 +1964,8 @@ export const tables = {
   danger_act: dangerAct,
   brain_copy: brainCopy,
   erased_id: erasedId,
+  resection,
+  resection_move: resectionMove,
   round_event: roundEvent,
   history_line: historyLine,
   member,
@@ -1948,6 +1992,8 @@ export type BrainRule = z.infer<typeof brainRule>;
 export type DangerRequest = z.infer<typeof dangerRequest>;
 export type DangerAct = z.infer<typeof dangerAct>;
 export type BrainCopy = z.infer<typeof brainCopy>;
+export type Resection = z.infer<typeof resection>;
+export type ResectionMove = z.infer<typeof resectionMove>;
 export type RoundEvent = z.infer<typeof roundEvent>;
 export type HistoryLine = z.infer<typeof historyLine>;
 export type Member = z.infer<typeof member>;

@@ -30,6 +30,10 @@ export const mayDo = {
   confirmDanger: FOUNDER, // POST /brains/:slug/danger/:id/confirm (never the asker: own_request)
   cancelDanger: FOUNDER, // POST /brains/:slug/danger/:id/cancel
   resumeWorker: FOUNDER, // POST /workers/:worker/resume
+  // A re-sort's preview (plan 6, S3.1): it spends money on the whole Brain. Founders only. Never in FACE.
+  readResection: FOUNDER, // GET /brains/:slug/resections, GET /brains/:slug/resections/:id
+  draftResection: FOUNDER, // POST /brains/:slug/resections
+  previewResection: FOUNDER, // POST /brains/:slug/resections/:id/preview
   // Everyday corrections inside one Brain: founders and engineers.
   movePhase: FOUNDER_OR_ENGINEER, // POST /brains/:slug/phase/move
   endJob: FOUNDER_OR_ENGINEER, // POST /jobs/:id/end

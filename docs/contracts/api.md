@@ -562,6 +562,17 @@ Each Brain keeps the letters of its kind. A letter never changes, and a section 
 
 `GET /api/brains/:slug` (`sections`), the Map (`GET map`) and a share link's Map show the Brain's own names and colours. `color` there is now a token name, not hex. The screen did not read it.
 
+## A re-sort's preview (migration 0074; contract list 1, line 15; plan 6, task S3.1 "Önizle")
+
+Founders only (`auth/roles.ts`: `readResection`, `draftResection`, `previewResection`), checked first. Never a customer: no path is in FACE. A draft changes nothing live; "Önizle" queues one task of the worker `resection` (`workers/resection.yaml`, job `read`, its cap twice the price and never above the card's), which reads every live fact of the Brain once with the draft's definitions and writes the set of moves (`data.md`, "A re-sort's preview"). The shapes are `resectionBody`, `resectionReply`, `resectionsReply` and `resectionQuery` in `packages/contracts/src/api.ts`. `ResectionLine` is `{ id, state, definitions, based_on, sections_version, stale, facts, est_usd, cost_usd, made_at, made_by: { id, name }, ready_at, seen, skipped, moves, counts, examples }`; until the set is `ready`, `seen`, `skipped`, `moves` and `counts` are null and `examples` is empty. `counts` is one line a section of the Brain's kind, in screen order: `{ code, name, color, before, after, out, in }`. `examples` is the first ten moves (`RESECTION_EXAMPLES`) in the order the run read the facts: `{ claim_id, short, body, from, to }`.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET resections` | `200 { resections }`: the newest 20 drafts, each a `ResectionLine` without `definitions`, `counts` and `examples`, with `codes` (the letters it changes) | `403 not_allowed`. `404` |
+| `POST resections` with `{ definitions: { <letter>: <text> } }` | `201 { resection }` in `draft`, with its price (`facts`, `est_usd`). A definition equal to the one the Brain uses is left out | `400 bad_request` (a letter the kind does not have, an empty definition or one over 2000). `403 not_allowed`. `404`. `409 no_change` (every definition sent is the one in use). `409 brain_archived`. `503 no_price` (the job `read` has no route or price today) |
+| `GET resections/:id` with `?section=<letter>` optional | `200 { resection }`. `section` narrows `examples` to moves out of or into that section. `stale` is true when `sections_version` moved past `based_on` | `400 bad_request` (a `section` that is not one letter). `403 not_allowed`. `404` |
+| `POST resections/:id/preview` ("Önizle") | `202 { resection }` in `running`. One task, `dedupe` `resection:<id>`. The draft is `ready` when its set is written, `failed` when the run ended with none | `403 not_allowed`. `404`. `409 not_draft` (it ran already, or was let go). `409 stale`. `409 brain_archived`. `503 no_card` (the worker `resection` has no current card) |
+
 ## A Brain's package (migration 0038; sitting 3, tasks S3-10 and S3-11)
 
 The owner's yes: contract lines 16 and 21 of 10 Dec 2026. The shapes are in `packages/contracts/src/api.ts` (`packageReply`, `packageBody`, `liftBody`, `liftReply`). The tables are in `data.md`, "A Brain's package".

@@ -39,6 +39,7 @@ export const LOOP_WORKERS = [
   "reporter",
   "research-close",
   "research-plan",
+  "resection",
   "sorter",
 ] as const;
 

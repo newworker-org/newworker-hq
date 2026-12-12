@@ -2,7 +2,17 @@
 // The page that explains them is docs/contracts/api.md. Change both together.
 
 import { z } from "zod";
-import { brain, brainSection, person, piiSpan, reportBody, runStep, section } from "./tables.js";
+import {
+  brain,
+  brainSection,
+  person,
+  piiSpan,
+  reportBody,
+  resection,
+  runStep,
+  SECTION_LETTER,
+  section,
+} from "./tables.js";
 import {
   ASK_BACK_MAX_CHOICES,
   BRAIN_UNITS,
@@ -2810,3 +2820,70 @@ export const brainPeopleReply = z.object({
   people: z.array(brainPersonLine),
 });
 export type BrainPeopleReply = z.infer<typeof brainPeopleReply>;
+
+// ---------- 0074. The preview of a re-sort (plan 6, thread S3, task S3.1 "Önizle") ----------
+/** How many moves a preview shows as its examples: the first ten (in the order the run read the facts). */
+export const RESECTION_EXAMPLES = 10;
+/**
+ * POST /api/brains/:slug/resections: a draft of new definitions for one or more sections. A definition equal to the
+ * one the Brain uses now is left out; a draft with none left is refused (no_change). Nothing live changes.
+ */
+export const resectionBody = z.strictObject({
+  definitions: z
+    .record(z.string().regex(SECTION_LETTER), z.string().trim().min(1).max(2000))
+    .refine((d) => Object.keys(d).length >= 1, "at least one section"),
+});
+/** One section before and after the previewed set: facts live in it now, facts it would hold, out of it, into it. */
+export const resectionCount = z.object({
+  code: z.string().regex(SECTION_LETTER),
+  name: z.string(),
+  color: section.shape.color,
+  before: z.number().int().nonnegative(),
+  after: z.number().int().nonnegative(),
+  out: z.number().int().nonnegative(),
+  in: z.number().int().nonnegative(),
+});
+/** One move of the set, with the fact's short line and its words (founders only: never in FACE). */
+export const resectionExample = z.object({
+  claim_id: id,
+  short: z.string(),
+  body: z.string(),
+  from: z.string().regex(SECTION_LETTER),
+  to: z.string().regex(SECTION_LETTER),
+});
+/**
+ * A draft and its preview. `est_usd` is the price shown before the run, `cost_usd` what the run spent (null before it
+ * ran). `stale`: the Brain's definitions changed since the draft (`based_on` is not `sections_version`), so an apply
+ * would be refused. Until the set is `ready`, `moves`, `counts`, `seen` and `skipped` are null and `examples` empty.
+ */
+export const resectionLine = z.object({
+  id,
+  state: resection.shape.state,
+  definitions: z.record(z.string().regex(SECTION_LETTER), z.string()),
+  based_on: z.number().int().min(1),
+  sections_version: z.number().int().min(1),
+  stale: z.boolean(),
+  facts: z.number().int().nonnegative(),
+  est_usd: z.number().nonnegative(),
+  cost_usd: money,
+  made_at: moment,
+  made_by: z.object({ id, name: z.string() }),
+  ready_at: moment.nullable(),
+  seen: z.number().int().nonnegative().nullable(),
+  skipped: z.number().int().nonnegative().nullable(),
+  moves: z.number().int().nonnegative().nullable(),
+  counts: z.array(resectionCount).nullable(),
+  examples: z.array(resectionExample).max(RESECTION_EXAMPLES),
+});
+export type ResectionLine = z.infer<typeof resectionLine>;
+export const resectionReply = z.object({ resection: resectionLine });
+/** GET /api/brains/:slug/resections: the newest drafts first, at most 20, without counts or examples. */
+export const resectionsReply = z.object({
+  resections: z.array(
+    resectionLine.omit({ counts: true, examples: true, definitions: true }).extend({
+      codes: z.array(z.string().regex(SECTION_LETTER)),
+    }),
+  ),
+});
+/** GET resections/:id?section=X narrows the examples to moves out of or into that section. */
+export const resectionQuery = z.object({ section: z.string().regex(SECTION_LETTER).optional() });

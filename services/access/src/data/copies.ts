@@ -85,8 +85,11 @@ export const COPY_TABLES = [
 /** Tables with a Brain that the database builds from others: left out, and named on the cover. */
 export const DERIVED_TABLES = ["passage_word", "record_seen", "tally", "tally_delta"] as const;
 
-/** Tables with a Brain that are about copies, not the Brain's own work: never in a copy. */
-export const NOT_COPIED = ["brain_copy", "erased_id"] as const;
+/**
+ * Tables with a Brain that are about copies, not the Brain's own work, or a re-sort's draft and its preview (0074),
+ * which a restore must not bring back as if it were still to apply: never in a copy.
+ */
+export const NOT_COPIED = ["brain_copy", "erased_id", "resection", "resection_move"] as const;
 
 /**
  * Every column of a copied table that names a kept file in the store of kept files: the cover lists them all. Other

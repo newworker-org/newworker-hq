@@ -20,6 +20,7 @@ import { reader } from "./reader.js";
 import { researchClose } from "./research-close.js";
 import { readResearchConfig } from "./research-config.js";
 import { researchPlan } from "./research-plan.js";
+import { resectionHandler } from "./resection.js";
 import { type ReviewConfig, readReviewConfig } from "./review-config.js";
 import type { Handler } from "./run.js";
 import { sorterHandler } from "./sorter.js";
@@ -54,5 +55,7 @@ export function createHandlers(
     "research-close": researchClose(data, close),
     // T8-3: the link step, after the Reader, only for the Brains config/links.yaml names (none as shipped).
     linker: linkerHandler(links),
+    // S3.1: the preview of a re-sort, queued by a founder's "Önizle" (data/resection.ts). It moves nothing live.
+    resection: resectionHandler(data),
   };
 }
