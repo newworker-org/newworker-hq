@@ -296,6 +296,8 @@ import {
 import * as reports from "./reports.js";
 import { listRounds, startRound } from "./research.js";
 import {
+  applyResection,
+  checkApplyResection,
   draftResection,
   failResection,
   finishResection,
@@ -305,6 +307,8 @@ import {
   readResection,
   resectionFacts,
   resectionRun,
+  SetChanged,
+  undoResection,
 } from "./resection.js";
 import * as review from "./review.js";
 import { liveRound } from "./round-live.js";
@@ -1449,6 +1453,49 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** One finished call's answers, kept so a run taken again does not send that call again. */
       keep: (brainId: string, ...rest: Tail<Parameters<typeof keepResectionAnswers>>) =>
         workAgain(pool, (tx) => keepResectionAnswers(tx, brainId, ...rest)),
+      /**
+       * POST /api/brains/:slug/resections/:id/apply ("Uygula", S3.2): the checks, then a copy of the Brain (U2.1, why
+       * "resort"), then the apply in one piece of work (it checks again under the Brain's lock). No copy store, or a
+       * copy that fails: copy_failed, and the act does not start.
+       */
+      apply: async (
+        copies: FileStore | null,
+        log: (line: string) => void,
+        brainId: string,
+        id: string,
+        personId: string,
+        now: Date,
+        includeOutOfOurs = false,
+      ) => {
+        const ready = await work(pool, (tx) => checkApplyResection(tx, brainId, id));
+        if (ready !== "ok") return ready;
+        // The log gets ids and the error's kind only: never a Brain's name or text.
+        if (copies === null) {
+          log(`resection ${id}: no copy store, the apply did not start`);
+          return "copy_failed" as const;
+        }
+        let copyId: string;
+        try {
+          copyId = (await makeCopy(pool, copies, { brainId, why: "resort", personId })).id;
+        } catch (cause) {
+          log(
+            `resection ${id}: the copy failed (${cause instanceof Error ? cause.name : "error"}), the apply did not start`,
+          );
+          return "copy_failed" as const;
+        }
+        try {
+          return await workAgain(pool, (tx) =>
+            applyResection(tx, brainId, id, personId, now, copyId, includeOutOfOurs),
+          );
+        } catch (cause) {
+          // The set moved under the apply: the piece of work rolled back, nothing changed.
+          if (cause instanceof SetChanged) return "set_changed" as const;
+          throw cause;
+        }
+      },
+      /** POST /api/brains/:slug/resections/:id/undo ("Geri al", S3.2): for 30 days after the apply. */
+      undo: (brainId: string, ...rest: Tail<Parameters<typeof undoResection>>) =>
+        workAgain(pool, (tx) => undoResection(tx, brainId, ...rest)),
     },
 
     // ---------- the danger acts (src/data/danger.ts; plan 6, task S4.1). Only routes/danger.ts calls these. ----------

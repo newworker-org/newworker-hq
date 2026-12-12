@@ -30,6 +30,7 @@
 -- Probes 715 to 718 came with migration 0069 (nothing unchecked on a card, a report or a deck) before part 7.
 -- Probes 722 to 725 came with migration 0071 (what a fact carries, looked) inside 0052's savepoint, after 0064's.
 -- Probes 726 to 731 came with migration 0073 (a re-sort's preview) inside 0052's savepoint, after 0070's.
+-- Probe 732 came with migration 0074 (a re-sort applied and undone), beside 0073's.
 -- Probes 733 to 734 came with migration 0075 (what the Map draws of a fact) before 0069's.
 -- Sample names start with "Örnek". No real company appears here.
 --
@@ -4944,6 +4945,20 @@ select pg_temp.same('p730 the record service and a share link reach no draft and
   pg_temp.all_fail('x', '42501', 'hq_share', '', array['select count(*) from resection', 'select count(*) from resection_move'], 'good-token') || ' ' ||
   pg_temp.peek(current_user, '', 'select (select count(*) from resection)::text || (select count(*) from resection_move)::text'),
   'x: ok x: ok 00');
+-- 0074 (S3.2): an applied set says when and keeps its undo, an object; only an undone one says when it was undone.
+-- Before p731, which deletes the rows. Probe p732.
+select pg_temp.same('p732 an applied set has applied_at and its undo (an object), an undone one also undone_at, and no other state has them',
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update resection set state = 'applied' where id = '00000000-0000-0000-0000-0000000c2601'$q$,
+    $q$update resection set state = 'applied', applied_at = now(), undo = '[]' where id = '00000000-0000-0000-0000-0000000c2601'$q$,
+    $q$update resection set state = 'applied', applied_at = now(), undo = '{}', undone_at = now() where id = '00000000-0000-0000-0000-0000000c2601'$q$,
+    $q$update resection set state = 'undone', applied_at = now(), undo = '{}' where id = '00000000-0000-0000-0000-0000000c2601'$q$,
+    $q$update resection set applied_at = now(), undo = '{}' where id = '00000000-0000-0000-0000-0000000c2601'$q$]) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update resection set state = 'applied', applied_at = now(), undo = '{"room": []}' where id = '00000000-0000-0000-0000-0000000c2601'$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update resection set state = 'undone', applied_at = now(), undo = '{"room": []}', undone_at = now() where id = '00000000-0000-0000-0000-0000000c2601'$q$),
+  'x: ok x: ok x: ok');
 select pg_temp.same('p731 the erase right reads and deletes the moves and the drafts',
   pg_temp.maint_works('x', 'resection_move', 1) || ' ' || pg_temp.maint_works('x', 'resection', 2), 'x: ok x: ok');
 rollback to savepoint probe_c1;
