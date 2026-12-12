@@ -6,6 +6,7 @@
 // refusal is a step with its reason, so it can be counted. Source text goes into the request
 // inside one marked data block and is never an instruction.
 
+import { CLAIM_SCOPES, RULE_STATUSES, TIME_KINDS } from "@hq/contracts";
 import { z } from "zod";
 import type { AllowedType, PassageRow, WorkerClaim } from "../data/index.js";
 import { foldName } from "../data/reading.js";
@@ -133,7 +134,48 @@ const factItem = z.object({
   replaces_ref: z.unknown().optional(),
   // Task W4: the key of the research round's question this fact answers. Loose here, so a slip never loses the fact.
   answers: z.unknown().optional(),
+  // R4.2 (0071): whom it is about, a target told apart, a rule's state, a measure or an event. Loose: a word outside
+  // the list is "not said", and never loses the fact (carried).
+  scope: z.unknown().optional(),
+  target: z.unknown().optional(),
+  rule_status: z.unknown().optional(),
+  time_kind: z.unknown().optional(),
 });
+
+/** R4.2: a word of the list, or null ("not said"). */
+const oneOf = <T extends string>(list: readonly T[], value: unknown): T | null =>
+  typeof value === "string" && (list as readonly string[]).includes(value.trim())
+    ? (value.trim() as T)
+    : null;
+
+/**
+ * R4.2: the question a fact answers: a hole's code or the gap it closes. A target (a goal, a plan, a forecast) is kept,
+ * but it never answers a hole or closes a gap.
+ */
+export function answerOf(
+  kind: string,
+  answered: { kind: string; code?: string | null; claim_id?: string | null } | undefined,
+): { questionCode?: string; closesId?: string } {
+  if (kind === "target" || !answered) return {};
+  if (answered.kind === "hole" && answered.code) return { questionCode: answered.code };
+  if (answered.kind === "gap" && answered.claim_id) return { closesId: answered.claim_id };
+  return {};
+}
+
+/** R4.2: what a fact carries, from the model's loose words: its kind (a target is its own), scope, rule state, time. */
+export function carried(fact: {
+  scope?: unknown;
+  target?: unknown;
+  rule_status?: unknown;
+  time_kind?: unknown;
+}): Pick<WorkerClaim, "kind" | "scope" | "ruleStatus" | "timeKind"> {
+  return {
+    kind: fact.target === true ? "target" : "fact",
+    scope: oneOf(CLAIM_SCOPES, fact.scope),
+    ruleStatus: oneOf(RULE_STATUSES, fact.rule_status),
+    timeKind: oneOf(TIME_KINDS, fact.time_kind),
+  };
+}
 const gapItem = z.object({ text: z.string(), section: z.string() });
 type Fact = z.infer<typeof factItem>;
 type Gap = z.infer<typeof gapItem>;
@@ -838,10 +880,10 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
       // Task W4: a key only when it is one of this round's. A hole's key is its code; a gap's key closes the gap.
       const answered =
         typeof fact.answers === "string" ? roundKeys.get(fact.answers.trim()) : undefined;
+      const carries = carried(fact);
       claims.push({
-        kind: "fact",
-        ...(answered?.kind === "hole" && answered.code ? { questionCode: answered.code } : {}),
-        ...(answered?.kind === "gap" && answered.claim_id ? { closesId: answered.claim_id } : {}),
+        ...carries,
+        ...answerOf(carries.kind, answered),
         section: fact.section,
         short: cutWord(
           name === "" ? fact.statement.trim() : `${name}: ${fact.statement.trim()}`,

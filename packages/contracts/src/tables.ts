@@ -36,6 +36,7 @@ import {
   CLAIM_KINDS_WITHOUT_PASSAGE,
   CLAIM_LIKELIHOODS,
   CLAIM_ORIGINS,
+  CLAIM_SCOPES,
   CLAIM_SEEN_BY,
   CLAIM_STATES,
   CLAIM_TIES,
@@ -63,6 +64,7 @@ import {
   HOUSE_PARTS,
   IDENTITY_STATES,
   JOB_RESULT_KINDS,
+  LOOKED_STATES,
   MARK_KINDS,
   MEASURE_DECISIONS,
   MEASURE_KINDS,
@@ -90,6 +92,7 @@ import {
   REPORT_KINDS,
   REPORT_SCOPES,
   ROUND_EVENT_KINDS,
+  RULE_STATUSES,
   RUN_STEP_KINDS,
   RUN_STEP_STATES,
   SECTION_COLORS,
@@ -105,6 +108,7 @@ import {
   THING_KINDS,
   THING_MATCH_BASES,
   THING_MATCH_STATES,
+  TIME_KINDS,
   UPLOAD_HOWS,
   UPLOAD_STATES,
   WORKER_BEAT_STATES,
@@ -530,6 +534,10 @@ export const claim = z.object({
   // A hard key, both or neither, in one written form (isNormalKey).
   key_kind: z.enum(CLAIM_KEY_KINDS).nullable(),
   key_value: text.nullable(),
+  // 0071 (R4.2). Whom it is about, a rule's state, and a measure told from an event; null when the Reader did not say.
+  scope: z.enum(CLAIM_SCOPES).nullable(),
+  rule_status: z.enum(RULE_STATUSES).nullable(),
+  time_kind: z.enum(TIME_KINDS).nullable(),
   // 0008. The words of body and quote, worked out and stored by the database. Never write them.
   words: text,
   words_plain: text,
@@ -1253,6 +1261,17 @@ export const EVENT_HOST = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
  * One thing a research round did, in the order written: ids, a kind, a host and a time, never a name or a text. A topic
  * names its thing; every other kind names its fact (a link is a fact of kind relation).
  */
+/** 0071 (R4.2): a question a round looked for and did not find ("none"), or was blocked from, with the hosts. */
+export const looked = z.object({
+  id: uuid,
+  brain_id: uuid,
+  task_id: uuid,
+  question: text.regex(/^[A-Za-z0-9._-]{1,40}$/),
+  state: z.enum(LOOKED_STATES),
+  places: z.array(text.regex(/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/)).max(20),
+  at: timestamp,
+});
+
 export const roundEvent = z
   .object({
     seq: bigint,
@@ -1923,6 +1942,7 @@ export const tables = {
   brain_copy: brainCopy,
   erased_id: erasedId,
   round_event: roundEvent,
+  looked,
   history_line: historyLine,
   member,
   look,

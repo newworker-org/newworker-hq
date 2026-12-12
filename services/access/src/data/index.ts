@@ -67,6 +67,7 @@ import {
   brainMapOf,
   brainOfDomain,
   brainPage,
+  cardFacts,
   makeBrain,
 } from "./brains.js";
 import { liftCapWaits } from "./cap-waits.js";
@@ -304,6 +305,7 @@ import {
   roundClosed,
   roundCounts,
   roundKeepListed,
+  roundLooked,
   roundLookups,
   roundOf,
   roundOpenTasks,
@@ -718,6 +720,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       subgroupAt?: (slug: string) => number,
     ) => work(pool, (tx) => brainMapOf(tx, slug, perArea, hide, subgroupAt)),
     brainCompanyCard: (slug: string) => work(pool, (tx) => brainCardOf(tx, slug)),
+    /** R4.2: the scope and day of the facts a card's numbers rest on. */
+    cardFacts: (slug: string, ids: readonly string[]) =>
+      work(pool, (tx) => cardFacts(tx, slug, ids)),
     // ---------- The sheets behind a dot, and the fix by hand (C3; data/sheets.ts). Null: not found ----------
     sheets: {
       thing: (slug: string, id: string, view: AskerView | null = null) =>
@@ -1031,6 +1036,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       windows?: Readonly<Record<string, number>>,
     ) => work(pool, (tx) => roundCounts(tx, brainId, rootId, recordIds, windows)),
     /** R4.1: the Denetle line of a round's pass. */
+    /** R4.2: the round's questions left open, written as looked (none) or blocked, with the hosts looked at. */
+    roundLooked: (brainId: string, rootId: string, open: Parameters<typeof roundLooked>[3]) =>
+      work(pool, (tx) => roundLooked(tx, brainId, rootId, open)),
     roundCheck: (brainId: string, rootId: string, recordIds: string[]) =>
       work(pool, (tx) => roundCheck(tx, brainId, rootId, recordIds)),
     roundQuestionTexts: (brainId: string, questions: Parameters<typeof roundQuestionTexts>[2]) =>

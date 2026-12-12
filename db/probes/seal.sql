@@ -28,6 +28,7 @@
 -- Probes 675 to 688 came with migration 0063 (the customer's door) inside 0052's savepoint, after 0057's.
 -- Probes 693 to 697 came with migration 0064 (a Brain's copies) inside 0052's savepoint, after 0063's.
 -- Probes 715 to 718 came with migration 0069 (nothing unchecked on a card, a report or a deck) before part 7.
+-- Probes 722 to 725 came with migration 0071 (what a fact carries, looked) inside 0052's savepoint, after 0064's.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -4749,6 +4750,49 @@ select pg_temp.same('p697 the erase right reads and deletes copies and erased id
     array['select count(*) from brain_copy', 'select count(*) from erased_id']) || ' ' ||
   pg_temp.all_fail('x', '42501', 'hq_share', '', array['select count(*) from brain_copy', 'select count(*) from erased_id'], 'good-token'),
   'x: ok x: ok x: ok x: ok');
+-- ---------- 0071 (R4.2): what a fact carries; a question looked for and not found, or blocked. Probes p722 to p725. ----------
+-- One looked row in Brain A, as the owner, for the probes that read, repeat or erase one.
+select set_config('hq.all_brains', 'on', true) as _;
+insert into looked (brain_id, task_id, question, state, places) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000071', 'I3', 'blocked', '{portal.ornek.example.com}');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p722 a fact carries its scope, a rule''s state and its time kind from their lists only, and a target is its own kind',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, scope, rule_status, time_kind) values (current_brain(), 'target', 'B', 'Örnek hedef', 'Örnek A 2030 hedefi', 'hand', 'company', 'planned', 'event')$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, scope) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'galaxy')$q$,
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, rule_status) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'maybe')$q$,
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, time_kind) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'old')$q$,
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin) values (current_brain(), 'goal', 'B', 'x', 'x', 'hand')$q$]),
+  'x: ok x: ok');
+select pg_temp.same('p723 the access service adds a looked row only in the Brain it named, of a task of that Brain, with a code and host names only; it never changes or deletes one',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into looked (brain_id, task_id, question, state, places) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'B3', 'blocked', '{portal.ornek.example.com,ornek-haber.example.com}')$q$) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into looked (brain_id, task_id, question, state) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000071', 'B3', 'none')$q$,
+    $q$update looked set state = 'none'$q$,
+    $q$delete from looked$q$,
+    $q$insert into looked (id, brain_id, task_id, question, state) values (gen_random_uuid(), current_brain(), '00000000-0000-0000-0000-000000000071', 'B3', 'none')$q$]) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into looked (brain_id, task_id, question, state) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'B3', 'not public')$q$,
+    $q$insert into looked (brain_id, task_id, question, state) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'Örnek A ne yapar?', 'none')$q$,
+    $q$insert into looked (brain_id, task_id, question, state, places) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'B3', 'none', '{https://ornek.example.com/a/b}')$q$]) || ' ' ||
+  pg_temp.must_fail('x', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into looked (brain_id, task_id, question, state) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'I3', 'none')$q$),
+  'x: ok x: ok x: ok x: ok');
+select pg_temp.same('p724 the Brain named reads its looked row; another Brain and a customer''s session read and add none, also in their own Brain',
+  pg_temp.c1_read('', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from looked') || ' ' ||
+  pg_temp.c1_read('', '00000000-0000-0000-0000-00000000000b', 'select count(*)::text from looked') || ' ' ||
+  pg_temp.must_fail('x', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000b',
+    $q$insert into looked (brain_id, task_id, question, state) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'B3', 'none')$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from looked') || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into looked (brain_id, task_id, question, state) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'K1', 'none')$q$),
+  '1 0 x: ok 0 x: ok');
+select pg_temp.same('p725 the erase right reads and deletes looked rows; the record service and a share link read none',
+  pg_temp.must_work('x', 'hq_maint', '', $q$delete from looked where brain_id = '00000000-0000-0000-0000-00000000000a'$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', 'select count(*) from looked') || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_share', '', 'select count(*) from looked', 'good-token'),
+  'x: ok x: ok x: ok');
 -- ---------- 0066: a held invitation, one open invitation per address in a Brain (plan 5, C2.3). Probes p701 to p703. ----------
 select pg_temp.same('p701 the Sahip''s invitation of one of us or of another Brain''s member is held by the database: made, and marked; an address already in her own Brain is refused; nobody writes held by hand',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
@@ -5351,7 +5395,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, history_line, job_note, look, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, round_event, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, round_event, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -5381,7 +5425,7 @@ select pg_temp.same('p79 nothing announces steps on a channel',
 select pg_temp.same('p80 every key that holds two rows in one Brain is in place',
   (select string_agg(conname, ', ' order by conname) from pg_constraint
     where connamespace = 'public'::regnamespace and contype = 'f' and (conname like '%same_brain' or conname = 'claim_passage_of_record')),
-  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, change_set_instruction_same_brain, change_set_line_claim_same_brain, change_set_line_new_claim_same_brain, change_set_line_set_same_brain, change_set_new_record_same_brain, change_set_record_same_brain, change_set_task_same_brain, claim_about_same_brain, claim_act_claim_same_brain, claim_act_from_same_brain, claim_act_to_same_brain, claim_act_undo_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, gold_case_claim_same_brain, gold_case_passage_same_brain, gold_case_record_same_brain, grade_grader_task_same_brain, grade_output_same_brain, grade_report_same_brain, grade_task_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, job_note_task_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, measure_result_compared_same_brain, measure_result_exam_run_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, record_removed_by_same_brain, record_same_text_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_listed_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain, upload_replaces_same_brain');
+  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, change_set_instruction_same_brain, change_set_line_claim_same_brain, change_set_line_new_claim_same_brain, change_set_line_set_same_brain, change_set_new_record_same_brain, change_set_record_same_brain, change_set_task_same_brain, claim_about_same_brain, claim_act_claim_same_brain, claim_act_from_same_brain, claim_act_to_same_brain, claim_act_undo_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, gold_case_claim_same_brain, gold_case_passage_same_brain, gold_case_record_same_brain, grade_grader_task_same_brain, grade_output_same_brain, grade_report_same_brain, grade_task_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, job_note_task_same_brain, looked_task_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, measure_result_compared_same_brain, measure_result_exam_run_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, record_removed_by_same_brain, record_same_text_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_listed_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain, upload_replaces_same_brain');
 select pg_temp.same('p81 every rule that lets a share link read knowledge asks for its Brain and for level 2 or lower',
   (select string_agg(tablename, ', ' order by tablename) from pg_policies
     where schemaname = 'public' and roles = array['hq_share'::name] and cmd = 'SELECT'

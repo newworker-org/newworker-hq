@@ -34,7 +34,11 @@ instructions: |
     "section": "<area code from the list>",
     "true_from": "YYYY-MM-DD or null",
     "date_basis": "stated | relative | assumed | file | null",
-    "key": {"kind": "email | tax_no | registry_no | contract_no", "value": "..."} or null
+    "key": {"kind": "email | tax_no | registry_no | contract_no", "value": "..."} or null,
+    "scope": "company | group | sister | sector | world | abroad | null",
+    "target": true or false,
+    "rule_status": "planned | in_force | withdrawn | null",
+    "time_kind": "measure | event | null"
   }
 
   Rules for a fact:
@@ -101,6 +105,19 @@ instructions: |
   - A value the source calls old ("eski kira ... idi") may have "true_to". It never replaces
     anything, and the new value that follows it is the fact that carries "replaces_ref".
   - Never use what you know yourself. When unsure, write null.
+  - "scope" says whom the fact is about, as the text shows it: "company" (the company the thing
+    names, here in Türkiye), "group" (the group or holding around it, as a whole), "sister" (a
+    sister brand or sister company in the same group), "sector" (the whole sector or market),
+    "world" (worldwide), "abroad" (the company, outside Türkiye). A number for a whole group is
+    "group", never "company". Null when the text does not show it.
+  - "target": true when the statement is a target, a goal, a plan or a forecast ("2027'de 200
+    şubeye ulaşmayı hedefliyor"). Write it as the target it is: "2027 sonu için 200 şube
+    hedefliyor", never "200 şubesi var". false for anything that is so today or was so.
+  - "rule_status" only for a rule, a policy or a law: "planned" (planned or proposed, not in force
+    yet), "in_force", "withdrawn" (no longer in force). Null for anything else.
+  - "time_kind": "measure" for a count or an amount true on a date, which a newer one replaces
+    ("85 şubesi var", "1.200 çalışan"); "event" for a thing that happened on a date and stays so
+    ("2019'da kuruldu", "2024'te 12 şube açtı"). Null when neither.
 
   === ROUND QUESTIONS ===
   This source was read for a research round. Its questions come in the user message after the

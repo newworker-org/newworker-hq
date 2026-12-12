@@ -232,6 +232,9 @@ export type RoundLine = {
   pagesRead: number;
   newClaims: number;
   gapsLeft: number;
+  /** R4.2: the questions the round ended without, looked for and not there, and blocked (table looked). */
+  lookedNone: number;
+  lookedBlocked: number;
   costUsd: string;
 };
 
@@ -261,6 +264,15 @@ export async function listRounds(tx: Tx, slug: string): Promise<RoundLine[] | nu
     [roots.map((r) => r.id)],
   );
   const counts = new Map(checked.map((c) => [c.task_id, c.message ?? {}]));
+  const looked = await inBrain(tx, brain.id, () =>
+    tx.query<{ task_id: string; none: number; blocked: number }>(
+      `select task_id::text, count(*) filter (where state = 'none')::int as none,
+              count(*) filter (where state = 'blocked')::int as blocked
+         from looked where brain_id = $1 and task_id = any($2::uuid[]) group by task_id`,
+      [brain.id, roots.map((r) => r.id)],
+    ),
+  );
+  const lookedOf = new Map(looked.map((l) => [l.task_id, l]));
   const num = (m: Record<string, unknown>, key: string) =>
     typeof m[key] === "number" ? (m[key] as number) : 0;
   return roots.map((r) => {
@@ -276,6 +288,8 @@ export async function listRounds(tx: Tx, slug: string): Promise<RoundLine[] | nu
       pagesRead: num(m, "pages_read"),
       newClaims: num(m, "new_claims"),
       gapsLeft: num(m, "gaps_left"),
+      lookedNone: lookedOf.get(r.id)?.none ?? 0,
+      lookedBlocked: lookedOf.get(r.id)?.blocked ?? 0,
       costUsd: String(m.cost_usd ?? "0"),
     };
   });
