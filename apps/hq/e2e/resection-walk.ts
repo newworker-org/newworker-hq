@@ -10,7 +10,14 @@ import { type BrainCard, brainSectionsReply } from "@hq/contracts";
 import { chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
 import * as sample from "../src/test/fixtures.js";
-import { DRAFT_ID, draftSet, readySet, runningSet } from "../src/test/resection-fixtures.js";
+import {
+  DRAFT_ID,
+  draftSet,
+  FOUR_THOUSAND,
+  readySet,
+  runningSet,
+  TWELVE,
+} from "../src/test/resection-fixtures.js";
 import { findChromium } from "./bench-chromium.js";
 
 const here = import.meta.dirname;
@@ -46,19 +53,22 @@ const sections = brainSectionsReply.parse({
 
 type Mode = "draft" | "running" | "ready0" | "ready12" | "ready4000" | "overcap" | "applied";
 let mode: Mode = "draft";
+// One Brain a picture: its size is the same in the draft, the run and the result.
+const sizeOf = (m: Mode) => (m === "ready4000" ? "big" : m === "overcap" ? "mid" : "small");
 const shown = () =>
-  mode === "draft" || mode === "overcap"
+  mode === "draft"
     ? draftSet()
-    : mode === "running"
-      ? runningSet()
-      : mode === "ready0"
-        ? readySet(0)
-        : mode === "ready12"
-          ? readySet(12)
-          : readySet(
-              mode === "ready4000" ? 4000 : 12,
-              mode === "applied" ? { state: "applied" } : {},
-            );
+    : mode === "overcap"
+      ? draftSet("mid")
+      : mode === "running"
+        ? runningSet()
+        : mode === "ready0"
+          ? readySet([])
+          : mode === "ready12"
+            ? readySet(TWELVE)
+            : mode === "applied"
+              ? readySet(TWELVE, "small", { state: "applied" })
+              : readySet(FOUR_THOUSAND, sizeOf(mode));
 
 function reply(url: URL, method: string): { status: number; body: unknown } {
   const p = url.pathname;
@@ -77,16 +87,12 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   if (p === `${base}/resections` && method === "POST") return ok({ resection: draftSet() }, 201);
   if (p === `${base}/resections/${DRAFT_ID}/preview`)
     return mode === "overcap"
-      ? ok({ error: "over_cap", resection: draftSet({ est_usd: 3.2 }) }, 409)
+      ? ok({ error: "over_cap", cap_usd: 2, resection: draftSet("mid") }, 409)
       : ok({ resection: runningSet() }, 202);
   if (p === `${base}/resections/${DRAFT_ID}/apply`) return ok({ ok: true, history_id: DRAFT_ID });
-  if (p === `${base}/resections/${DRAFT_ID}`)
-    return ok({
-      resection: mode === "overcap" && shownOverCap ? draftSet({ est_usd: 3.2 }) : shown(),
-    });
+  if (p === `${base}/resections/${DRAFT_ID}`) return ok({ resection: shown() });
   return { status: 404, body: { error: "not_found" } };
 }
-let shownOverCap = false;
 
 async function run() {
   const at = process.argv.indexOf("--shots");
@@ -139,12 +145,11 @@ async function run() {
       // Open Ayarlar, write a new definition for D, make the draft.
       const draft = async (m: Mode) => {
         mode = m;
-        shownOverCap = false;
         await page.goto(`${base}/brains/${SLUG}/settings`);
         await page.getByRole("button", { name: /^D\s*Operasyon/ }).click();
         const def = page.getByRole("textbox", { name: "Tanım" });
         await def.fill("Örnek yeni tanım: yalnız teslimat ve depo işleri.");
-        await page.getByRole("button", { name: "Taslak yap ve önizle" }).click();
+        await page.getByRole("button", { name: "Kaydet", exact: true }).click();
         await panel(page).waitFor();
         await wait(700);
       };
@@ -152,6 +157,17 @@ async function run() {
         mode = m;
         await page.getByRole("button", { name: "Önizle", exact: true }).click();
         await wait(300);
+      };
+      // The whole screen: where the preview sits in Alanlar, and the page behind it.
+      const full = async (name: string) => {
+        await panel(page).evaluate((el) => {
+          el.scrollIntoView({ block: "start" });
+          let up = el.parentElement;
+          while (up && up.scrollHeight <= up.clientHeight) up = up.parentElement;
+          up?.scrollBy(0, -160);
+        });
+        await wait(300);
+        await page.screenshot({ path: join(shots, `s33-${name}-${width}.png`) });
       };
       const open = async () => {
         await panel(page)
@@ -162,6 +178,7 @@ async function run() {
 
       await draft("draft");
       await shot("01-draft-price");
+      await full("01-draft-price-full-screen");
       // The waiting: the run is going; the screen asks again every 3 s.
       await preview("running");
       await wait(500);
@@ -177,11 +194,11 @@ async function run() {
         await wait(3600);
         if (m !== "ready0") await open();
         await shot(name);
+        if (m === "ready12") await full("04-12-moves-full-screen");
       }
       // Over the cap: the new price, and nothing started.
       await draft("overcap");
       await page.getByRole("button", { name: "Önizle", exact: true }).click();
-      shownOverCap = true;
       await wait(900);
       await shot("06-error-over-cap");
       // Uygula: one line in Geçmiş, Geri al.

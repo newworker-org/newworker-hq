@@ -6,7 +6,14 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../../test/fixtures.js";
 import { open, type Replies, signedIn } from "../../test/open.js";
-import { DRAFT_ID, draftSet, readySet, runningSet } from "../../test/resection-fixtures.js";
+import {
+  DRAFT_ID,
+  draftSet,
+  FOUR_THOUSAND,
+  readySet,
+  runningSet,
+  TWELVE,
+} from "../../test/resection-fixtures.js";
 import { moveWords, refusalWords, warnings } from "./Resection.js";
 
 const SLUG = "ornek-danismanlik";
@@ -63,15 +70,15 @@ async function toDraft(rep: Replies) {
   const def = screen.getByRole("textbox", { name: "Tanım" });
   await o.user.clear(def);
   await o.user.type(def, "Örnek yeni tanım");
-  await o.user.click(screen.getByRole("button", { name: "Taslak yap ve önizle" }));
+  await o.user.click(screen.getByRole("button", { name: "Kaydet" }));
   return { ...o, panel: await screen.findByRole("region", { name: "Alan önizleme" }) };
 }
 
 describe("Alan önizleme", () => {
   it("a definition made a draft says taslak on the row, shows the price, and moves nothing", async () => {
     const { calls, panel } = await toDraft(replies(draftSet()));
-    expect(within(panel).getByText("0,42 $")).toBeTruthy();
-    expect(within(panel).getByText(/520 canlı bilgiyi/)).toBeTruthy();
+    expect(within(panel).getByText("0,90 $")).toBeTruthy();
+    expect(within(panel).getByText(/1.507 canlı bilgiyi/)).toBeTruthy();
     expect(screen.getAllByText(/taslak/).length).toBeGreaterThan(0);
     expect(calls.find((c) => c.call === `POST ${base}/resections`)?.body).toEqual({
       definitions: { D: "Örnek yeni tanım" },
@@ -92,33 +99,42 @@ describe("Alan önizleme", () => {
     expect(within(panel).queryByRole("button", { name: "Uygula" })).toBeNull();
   });
 
-  it("a ready set shows counts before and after, and the examples out and in, with the words for H and P", async () => {
+  it("a ready set moves both ways: counts, ten examples out and in, and the words for H and P", async () => {
     const { user, panel } = await toDraft(
       replies(draftSet(), {
-        [`POST ${base}/resections/${DRAFT_ID}/preview`]: [202, { resection: readySet(214) }],
+        [`POST ${base}/resections/${DRAFT_ID}/preview`]: [202, { resection: readySet(TWELVE) }],
       }),
     );
     await user.click(within(panel).getByRole("button", { name: "Önizle" }));
-    expect(await within(panel).findByText("214 bilgi yer değiştirir.")).toBeTruthy();
+    expect(await within(panel).findByText("12 bilgi yer değiştirir.")).toBeTruthy();
     expect(
-      within(panel).getByText(/D Operasyon: 214 bilgi buradan çıkar, 0 bilgi buraya gelir/),
+      within(panel).getByText(/Operasyon: 9 bilgi buradan çıkar, 3 bilgi buraya gelir/),
     ).toBeTruthy();
     const counts = within(panel).getByRole("region", { name: "Alanların önce ve sonra sayıları" });
-    expect(within(counts).getByText("−214")).toBeTruthy();
-    expect(within(panel).getByRole("note").textContent).toContain("bizde kalır");
-    expect(within(panel).getByRole("note").textContent).toContain("seviye 3");
-    await user.click(within(counts).getByRole("button", { name: /^DOperasyon/ }));
-    expect(within(counts).getAllByText(/Kaynak: Örnek sözleşme/).length).toBe(10);
+    expect(within(counts).getByText("−9")).toBeTruthy();
+    const note = within(panel).getByRole("note").textContent ?? "";
+    expect(note).toContain("bizde kalır");
+    expect(note).toContain("kişisel bilgi sayılır, misafir görmez");
+    expect(note).not.toContain("seviye");
+    await user.click(within(counts).getByRole("button", { name: /^D\s*Operasyon/ }));
+    // Nine out, with where each goes; three in, with where each comes from. No letters, no cut titles.
+    expect(within(counts).getAllByText(/^→ /).length).toBe(9);
+    expect(within(counts).getAllByText(/^← /).length).toBe(3);
+    expect(counts.textContent).not.toContain("D → B");
+    expect(counts.textContent).not.toContain("…");
   });
 
   it("4,000 moves are counted with their thousands and still show ten examples", async () => {
     const { user, panel } = await toDraft(
       replies(draftSet(), {
-        [`POST ${base}/resections/${DRAFT_ID}/preview`]: [202, { resection: readySet(4000) }],
+        [`POST ${base}/resections/${DRAFT_ID}/preview`]: [
+          202,
+          { resection: readySet(FOUR_THOUSAND, "big") },
+        ],
       }),
     );
     await user.click(within(panel).getByRole("button", { name: "Önizle" }));
-    expect(await within(panel).findByText("4.000 bilgi yer değiştirir.")).toBeTruthy();
+    expect(await within(panel).findByText("4.400 bilgi yer değiştirir.")).toBeTruthy();
     await user.click(within(panel).getByRole("button", { name: /^DOperasyon/ }));
     expect(within(panel).getAllByText("İlk 10 örnek gösteriliyor.").length).toBeGreaterThan(0);
   });
@@ -126,7 +142,7 @@ describe("Alan önizleme", () => {
   it("a set of no moves says so and still lets the definition be applied", async () => {
     const { user, panel } = await toDraft(
       replies(draftSet(), {
-        [`POST ${base}/resections/${DRAFT_ID}/preview`]: [202, { resection: readySet(0) }],
+        [`POST ${base}/resections/${DRAFT_ID}/preview`]: [202, { resection: readySet([]) }],
       }),
     );
     await user.click(within(panel).getByRole("button", { name: "Önizle" }));
@@ -137,7 +153,7 @@ describe("Alan önizleme", () => {
 
   it("Uygula is one POST to apply, then Geri al is one POST to undo", async () => {
     const { user, panel, calls } = await toDraft(
-      replies(readySet(12), {
+      replies(readySet(TWELVE), {
         [`POST ${base}/resections/${DRAFT_ID}/apply`]: [
           200,
           { ok: true, history_id: "00000000-0000-4000-8000-0000000000aa" },
@@ -146,7 +162,7 @@ describe("Alan önizleme", () => {
       }),
     );
     await user.click(await within(panel).findByRole("button", { name: "Uygula" }));
-    expect(await within(panel).findByText(/Uygulandı\. Geçmiş'te tek satır var/)).toBeTruthy();
+    expect(await within(panel).findByText(/bilgi yer değiştirdi.*Geçmiş.te tek satır var/)).toBeTruthy();
     expect(
       calls.filter((c) => c.call === `POST ${base}/resections/${DRAFT_ID}/apply`),
     ).toHaveLength(1);
@@ -157,21 +173,37 @@ describe("Alan önizleme", () => {
     );
   });
 
-  it("over the cap says the new price and starts nothing", async () => {
-    const dear = draftSet({ est_usd: 3.2 });
+  it("over the cap says the new price and the cap, starts nothing, and leaves no Önizle", async () => {
+    const dear = draftSet("mid");
     const { user, panel } = await toDraft(
-      replies(draftSet(), {
+      replies(dear, {
         [`POST ${base}/resections/${DRAFT_ID}/preview`]: [
           409,
-          { error: "over_cap", resection: dear },
+          { error: "over_cap", cap_usd: 2, resection: dear },
         ],
       }),
     );
-    // The draft keeps the new price: the screen asks again and says it.
     await user.click(within(panel).getByRole("button", { name: "Önizle" }));
-    expect(refusalWords("over_cap", 3.2)).toContain("3,20 $");
-    expect((await within(panel).findByRole("alert")).textContent).toContain("üst sınırı aşıyor");
+    const alert = (await within(panel).findByRole("alert")).textContent ?? "";
+    expect(alert).toContain("3,23 $");
+    expect(alert).toContain("üst sınır 2 $");
+    expect(within(panel).queryByRole("button", { name: "Önizle" })).toBeNull();
+    expect(within(panel).getByRole("button", { name: "Vazgeç" })).toBeTruthy();
     expect(within(panel).queryByText("Bilgiler yeni tanımla okunuyor.")).toBeNull();
+  });
+
+  it("applied says what moved and links Geçmiş", async () => {
+    const { user, panel } = await toDraft(
+      replies(readySet(TWELVE), {
+        [`POST ${base}/resections/${DRAFT_ID}/apply`]: [200, { ok: true }],
+      }),
+    );
+    await user.click(await within(panel).findByRole("button", { name: "Uygula" }));
+    const said = (await within(panel).findByRole("status")).textContent ?? "";
+    expect(said).toContain("12 bilgi yer değiştirdi: ");
+    expect(said).toContain("Pazar +5");
+    expect(said).toContain("Operasyon −9");
+    expect(within(panel).getByRole("link", { name: "Geçmiş'te aç" })).toBeTruthy();
   });
 
   it.each([
@@ -187,7 +219,7 @@ describe("Alan önizleme", () => {
   });
 
   it("a set whose sections moved on is stale: the words, and no Uygula", async () => {
-    const { panel } = await toDraft(replies(readySet(12, { stale: true })));
+    const { panel } = await toDraft(replies(readySet(TWELVE, "small", { stale: true })));
     expect((await within(panel).findByRole("alert")).textContent).toContain(
       "Bu taslak uygulanamaz",
     );
@@ -195,19 +227,65 @@ describe("Alan önizleme", () => {
   });
 
   it("a failed run says nothing moved", async () => {
-    const { panel } = await toDraft(replies(draftSet({ state: "failed", cost_usd: 0.1 })));
+    const { panel } = await toDraft(replies(draftSet("small", { state: "failed", cost_usd: 0.1 })));
     expect((await within(panel).findByRole("alert")).textContent).toContain(
       "Hiçbir bilgi yerinden oynamadı",
     );
   });
 
   it("words: a move into H or F stays ours, a move into P is level 3, nothing coming in says nothing", () => {
-    const set = readySet(100);
+    const set = readySet(TWELVE);
     const by = (code: string) => set.counts?.find((c) => c.code === code);
     expect(warnings(by("H") as never)[0]).toContain("bizde kalır");
-    expect(warnings(by("P") as never)[0]).toContain("seviye 3");
+    expect(warnings(by("P") as never)[0]).toContain("kişisel bilgi sayılır, misafir görmez");
     expect(warnings(by("B") as never)).toEqual([]);
     expect(warnings(by("F") as never)).toEqual([]);
     expect(moveWords({ out: 214, in: 37 })).toBe("214 bilgi buradan çıkar, 37 bilgi buraya gelir");
+  });
+
+  it.each(["engineer", "guest", "customer"] as const)(
+    "a %s cannot reach the preview: no way to make a draft, no Önizle, no dollar",
+    async (role) => {
+      open(`/brains/${SLUG}/settings`, {
+        ...replies(draftSet()),
+        "GET /api/me": [200, { ...sample.me, person: { ...sample.me.person, role } }],
+      });
+      await waitFor(() => expect(screen.getAllByText("Operasyon").length).toBeGreaterThan(0));
+      const row = screen.queryByRole("button", { name: /^D\s*Operasyon/ });
+      if (row) {
+        const { default: userEvent } = await import("@testing-library/user-event");
+        await userEvent.setup().click(row);
+        // The definition is read, not written: no field to draft from.
+        expect(screen.queryByRole("textbox", { name: "Tanım" })).toBeNull();
+      }
+      expect(screen.queryByRole("region", { name: "Alan önizleme" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Önizle" })).toBeNull();
+      expect(document.body.textContent).not.toContain("0,90 $");
+    },
+  );
+
+  it("a founder's definition is never saved directly: Kaydet makes a draft, and a rename still saves at once", async () => {
+    const { user, calls } = open(`/brains/${SLUG}/settings`, {
+      ...replies(draftSet()),
+      [`PATCH ${base}/sections/D`]: [
+        200,
+        { sections_version: 1, section: { ...sections.sections[2], name: "Örnek Operasyon" } },
+      ],
+    });
+    await user.click(await screen.findByRole("button", { name: /^D\s*Operasyon/ }));
+    const name = screen.getByRole("textbox", { name: "Ad" });
+    await user.clear(name);
+    await user.type(name, "Örnek Operasyon");
+    const def = screen.getByRole("textbox", { name: "Tanım" });
+    await user.clear(def);
+    await user.type(def, "Örnek yeni tanım");
+    await user.click(screen.getByRole("button", { name: "Kaydet" }));
+    await screen.findByRole("region", { name: "Alan önizleme" });
+    expect(calls.find((c) => c.call.startsWith("PATCH"))?.body).toEqual({
+      name: "Örnek Operasyon",
+    });
+    expect(calls.find((c) => c.call === `POST ${base}/resections`)?.body).toEqual({
+      definitions: { D: "Örnek yeni tanım" },
+    });
   });
 });

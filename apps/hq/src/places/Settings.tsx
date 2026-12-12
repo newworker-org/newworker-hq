@@ -138,6 +138,7 @@ function SectionDetail({
   section,
   others,
   mayEdit,
+  founder,
   onDraft,
 }: {
   slug: string;
@@ -145,6 +146,8 @@ function SectionDetail({
   /** The Brain's other sections: a colour one of them has is marked in the picker. */
   others: readonly BrainSectionLine[];
   mayEdit: boolean;
+  /** Only a founder writes a definition: it becomes a draft (S3.3); name and colour save at once. */
+  founder: boolean;
   /** S3.3: a draft of this section's new definition was made; the Alanlar block opens its preview. */
   onDraft: (id: string, code: string) => void;
 }) {
@@ -152,7 +155,7 @@ function SectionDetail({
   const [name, setName] = useState(section.name);
   const [colour, setColour] = useState(section.color);
   const [definition, setDefinition] = useState(section.definition ?? "");
-  const [busy, setBusy] = useState<"save" | "reset" | "draft" | null>(null);
+  const [busy, setBusy] = useState<"save" | "reset" | null>(null);
   const [error, setError] = useState<string | undefined>();
   const [saved, setSaved] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -167,8 +170,10 @@ function SectionDetail({
   const body: { name?: string; color?: DataColor; definition?: string | null } = {};
   if (name.trim() !== section.name) body.name = name.trim();
   if (colour !== section.color) body.color = colour as DataColor;
-  if (definition.trim() !== (section.definition ?? "")) body.definition = definition.trim() || null;
-  const dirty = Object.keys(body).length > 0;
+  // The ruled walk: a changed definition is a draft, and nothing moves until Uygula. It is never saved directly here.
+  const definitionNew =
+    founder && definition.trim() !== (section.definition ?? "") && definition.trim() !== "";
+  const dirty = Object.keys(body).length > 0 || definitionNew;
 
   const take = (reply: { sections_version: number; section: BrainSectionLine }) => {
     queries.setQueryData(sectionsQuery(slug).queryKey, (now) =>
@@ -186,7 +191,6 @@ function SectionDetail({
     });
     setName(reply.section.name);
     setColour(reply.section.color);
-    setDefinition(reply.section.definition ?? "");
   };
   const run = async (which: "save" | "reset") => {
     if (busy) return;
@@ -198,11 +202,19 @@ function SectionDetail({
     setError(undefined);
     setSaved(false);
     try {
-      take(
-        which === "save"
-          ? await api.setSection(slug, section.code, body)
-          : await api.resetSection(slug, section.code),
-      );
+      if (which === "save") {
+        if (Object.keys(body).length > 0) take(await api.setSection(slug, section.code, body));
+        if (definitionNew) {
+          const made = await api.makeResection(slug, {
+            definitions: { [section.code]: definition.trim() },
+          });
+          onDraft(made.resection.id, section.code);
+        }
+      } else {
+        const reply = await api.resetSection(slug, section.code);
+        take(reply);
+        setDefinition(reply.section.definition ?? "");
+      }
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
       // Geri al leaves with the change it took back: the row's own button keeps the focus.
@@ -212,30 +224,13 @@ function SectionDetail({
           ?.querySelector<HTMLElement>("[data-row]")
           ?.focus();
     } catch (e) {
-      setError(refusal(failureCode(e)));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  // S3.3: a changed definition can be tried first. The draft moves nothing; the preview says what would move.
-  const definitionNew =
-    definition.trim() !== (section.definition ?? "") && definition.trim() !== "";
-  const draft = async () => {
-    if (busy) return;
-    setBusy("draft");
-    setError(undefined);
-    try {
-      const made = await api.makeResection(slug, {
-        definitions: { [section.code]: definition.trim() },
-      });
-      onDraft(made.resection.id, section.code);
-    } catch (e) {
       const word = wordOf(e);
       setError(
         word === "no_change"
           ? "Bu tanım zaten kullanılıyor. Önce tanımı değiştirin."
-          : refusalWords(word),
+          : word === "no_price" || word === "no_card" || word === "busy"
+            ? refusalWords(word)
+            : refusal(failureCode(e)),
       );
     } finally {
       setBusy(null);
@@ -274,13 +269,19 @@ function SectionDetail({
           </div>
         )}
       </div>
-      <Field
-        kind="many"
-        label="Tanım"
-        example={section.default.definition ?? "Bu alana ne girer? İki satırda yazın."}
-        value={definition}
-        onChange={setDefinition}
-      />
+      {founder ? (
+        <Field
+          kind="many"
+          label="Tanım"
+          example={section.default.definition ?? "Bu alana ne girer? İki satırda yazın."}
+          value={definition}
+          onChange={setDefinition}
+        />
+      ) : (
+        <p className="line-clamp-3 max-w-[62ch] text-grey-6">
+          {section.definition ?? "Bu alanın tanımı henüz yazılmadı."}
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-grey-6">
           {error}
@@ -293,13 +294,6 @@ function SectionDetail({
           loading={busy === "save"}
           onPress={() => dirty && void run("save")}
         />
-        {definitionNew && (
-          <Button
-            label="Taslak yap ve önizle"
-            loading={busy === "draft"}
-            onPress={() => void draft()}
-          />
-        )}
         {changed(section) && (
           <Button
             label={`Geri al: ${section.default.name}`}
@@ -313,7 +307,17 @@ function SectionDetail({
 }
 
 /** Alanlar: the Brain's sections, the changed ones first. */
-function Areas({ slug, mayEdit, closed }: { slug: string; mayEdit: boolean; closed: boolean }) {
+function Areas({
+  slug,
+  mayEdit,
+  founder,
+  closed,
+}: {
+  slug: string;
+  mayEdit: boolean;
+  founder: boolean;
+  closed: boolean;
+}) {
   const asked = useAsked(sectionsQuery(slug));
   const sections = asked.data?.sections;
   const n = sections?.filter(changed).length ?? 0;
@@ -368,13 +372,14 @@ function Areas({ slug, mayEdit, closed }: { slug: string; mayEdit: boolean; clos
                       section={s}
                       others={sections.filter((o) => o.code !== s.code)}
                       mayEdit={mayEdit}
+                      founder={founder}
                       onDraft={(id, code) => setDraft({ id, codes: [code] })}
                     />
                   }
                 />
               ))}
           </div>
-          {draft && (
+          {draft && founder && (
             <Resection key={draft.id} slug={slug} id={draft.id} onClose={() => setDraft(null)} />
           )}
         </div>
@@ -394,7 +399,12 @@ function SettingsOf({ brain }: { brain: BrainCard }) {
       <div className="mx-auto grid w-full max-w-[720px] grid-cols-1 content-start gap-10 px-gutter py-6">
         <H1 className="sr-only">Ayarlar</H1>
         <Identity brain={brain} />
-        <Areas slug={brain.slug} mayEdit={mayEdit} closed={editor && closed} />
+        <Areas
+          slug={brain.slug}
+          mayEdit={mayEdit}
+          founder={mayEdit && role === "founder"}
+          closed={editor && closed}
+        />
         <Block title="Paket ve para">
           <PackageBlock slug={brain.slug} founder={role === "founder" && !closed} />
         </Block>

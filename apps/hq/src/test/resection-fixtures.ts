@@ -1,4 +1,5 @@
 // Invented re-sort previews for the tests and the pictures of S3.3. Every name starts with "Örnek".
+// One Brain a set: the facts read are the sum of the sections' "before", and the price is the same before and after.
 
 import { type ResectionLine, resectionReply } from "@hq/contracts";
 
@@ -16,67 +17,132 @@ const KIND = [
   ["F", "Uygunluk", "grey-5", true, 1],
 ] as const;
 
-const SHORT = [
-  "Örnek Lojistik'in İzmir deposu 4.000 palet alır",
-  "Örnek Gıda iki vardiya çalışır",
-  "Örnek Şirket'in iç yönergesi aylık gözden geçirilir",
-  "Örnek Sigorta yeni bir acente ağı kurdu",
-  "Örnek Danışmanlık'ta 12 kişi çalışır",
-  "Örnek Lojistik'in filosu 40 araçtır",
-  "Örnek Gıda'nın tedarikçisi son teslimde gecikti",
-  "Örnek Şirket'in sözleşmesi Aralık'ta biter",
-  "Örnek Sigorta'nın acentelerinden biri şikâyetçi",
-  "Örnek Danışmanlık yeni bir ofis açtı",
+/** Facts a section holds now, by size of the Brain. small 1.507, mid 5.387, big 12.500. */
+const SIZES = {
+  small: { I: 120, B: 340, D: 520, N: 210, P: 95, Y: 160, H: 40, F: 22 },
+  mid: { I: 640, B: 1420, D: 1900, N: 730, P: 310, Y: 280, H: 70, F: 37 },
+  big: { I: 900, B: 2100, D: 6500, N: 1500, P: 600, Y: 700, H: 120, F: 80 },
+} as const;
+export type Size = keyof typeof SIZES;
+export const factsOf = (size: Size) => Object.values(SIZES[size]).reduce((a, b) => a + b, 0);
+/** 0,0006 $ a fact, to the cent. */
+export const priceOf = (size: Size) => Math.round(factsOf(size) * 0.0006 * 100) / 100;
+
+const POOL: [string, string][] = [
+  [
+    "İzmir deposu ayda 4.000 palet alır",
+    "Örnek Lojistik'in İzmir deposu, ayda en çok 4.000 palet kabul eder; fazlası Manisa'ya gider.",
+  ],
+  [
+    "İki vardiya çalışılır",
+    "Örnek Gıda'nın üretim hattı sabah ve akşam olmak üzere iki vardiya çalışır.",
+  ],
+  [
+    "İç yönerge aylık gözden geçirilir",
+    "Örnek Şirket'te iş güvenliği yönergesi her ayın ilk haftası gözden geçirilir ve imzalanır.",
+  ],
+  [
+    "Yeni bir acente ağı kuruldu",
+    "Örnek Sigorta, Ege bölgesinde on iki acentelik yeni bir satış ağı kurduğunu duyurdu.",
+  ],
+  [
+    "On iki kişi çalışır",
+    "Örnek Danışmanlık'ın İstanbul ofisinde on iki kişi çalışır; ikisi yarı zamanlıdır.",
+  ],
+  [
+    "Filo kırk araçtır",
+    "Örnek Lojistik'in filosunda kırk araç var; on ikisi soğuk zincir için donatılmıştır.",
+  ],
+  [
+    "Tedarikçi son teslimde gecikti",
+    "Örnek Gıda'nın ambalaj tedarikçisi kasım teslimatını altı gün geciktirdi.",
+  ],
+  [
+    "Sözleşme Aralık'ta biter",
+    "Örnek Şirket'in kira sözleşmesi 31 Aralık'ta biter; yenileme için görüşme başlamadı.",
+  ],
+  [
+    "Bir acente şikâyetçi",
+    "Örnek Sigorta'nın acentelerinden biri komisyon ödemelerinin geciktiğini yazılı bildirdi.",
+  ],
+  [
+    "Yeni bir ofis açıldı",
+    "Örnek Danışmanlık, Ankara'da üç kişilik yeni bir ofis açtığını açıkladı.",
+  ],
+  [
+    "Ödemeler 45 günde yapılır",
+    "Örnek Gıda, tedarikçilerine ödemeleri fatura tarihinden 45 gün sonra yapar.",
+  ],
+  ["Müşteri sayısı 300'ü aştı", "Örnek Lojistik'in aktif müşteri sayısı yıl sonunda 300'ü aştı."],
+];
+let pool = 0;
+const example = (from: string, to: string) => {
+  const [short, body] = POOL[pool++ % POOL.length] as [string, string];
+  return {
+    claim_id: `00000000-0000-4000-8000-${(0x900000 + pool).toString(16).padStart(12, "0")}`,
+    short,
+    body,
+    from,
+    to,
+  };
+};
+
+/** [from, to, how many]: the moves of a set. */
+export type Flow = [string, string, number];
+/** Both ways: 9 out of D and 3 into D. */
+export const TWELVE: Flow[] = [
+  ["D", "B", 5],
+  ["D", "P", 2],
+  ["D", "H", 2],
+  ["B", "D", 2],
+  ["N", "D", 1],
+];
+export const FOUR_THOUSAND: Flow[] = [
+  ["D", "B", 2400],
+  ["D", "P", 1000],
+  ["D", "H", 600],
+  ["B", "D", 300],
+  ["N", "D", 100],
 ];
 
-const example = (i: number, from: string, to: string) => ({
-  claim_id: `00000000-0000-4000-8000-${(0x9000 + i + from.charCodeAt(0) * 16).toString(16).padStart(12, "0")}`,
-  short: SHORT[i % SHORT.length] as string,
-  body: `${SHORT[i % SHORT.length]}. Kaynak: Örnek sözleşme ${i + 1}.pdf, sayfa ${i + 2}. Bu satır, bilginin kendi cümlesidir ve iki satıra sığmayabilir.`,
-  from,
-  to,
-});
-
-/**
- * A ready set with `moves` facts leaving D (Operasyon): 60% into B, 25% into P (level 3), the rest into H (ours
- * only). The counts of the other sections stay as they were. `moves` 0 is a set that moves nothing.
- */
-export function readySet(moves: number, over: Partial<ResectionLine> = {}): ResectionLine {
-  const toP = Math.round(moves * 0.25);
-  const toH = Math.round(moves * 0.15);
-  const toB = moves - toP - toH;
-  const into: Record<string, number> = { B: toB, P: toP, H: toH };
-  const before: Record<string, number> = {
-    I: 120,
-    B: 340,
-    D: Math.max(moves + 400, 520),
-    N: 210,
-    P: 95,
-    Y: 160,
-    H: 40,
-    F: 22,
-  };
-  const outOf = (code: string) => (code === "D" ? moves : 0);
-  const take = (from: string, to: string) =>
-    Array.from({ length: Math.min(10, into[to] ?? 0) }, (_, i) => example(i, from, to));
-  const counts = KIND.map(([code, name, color, us_only, floor]) => ({
-    code,
-    name,
-    color,
-    us_only,
-    floor,
-    before: before[code] as number,
-    after: (before[code] as number) - outOf(code) + (into[code] ?? 0),
-    out: outOf(code),
-    in: into[code] ?? 0,
-    examples_out:
-      code === "D"
-        ? Array.from({ length: Math.min(10, moves) }, (_, i) =>
-            example(i, "D", ["B", "P", "H"][i % 3] as string),
-          )
-        : [],
-    examples_in: code === "D" ? [] : take("D", code),
-  }));
+/** A ready set. `flows` are its moves; the facts and the price follow the size, the same as in the draft. */
+export function readySet(
+  flows: Flow[],
+  size: Size = "small",
+  over: Partial<ResectionLine> = {},
+): ResectionLine {
+  pool = 0;
+  const before: Record<string, number> = SIZES[size];
+  const sum = (f: (x: Flow) => boolean) => flows.filter(f).reduce((a, x) => a + x[2], 0);
+  const moves = sum(() => true);
+  const counts = KIND.map(([code, name, color, us_only, floor]) => {
+    const out = sum((f) => f[0] === code);
+    const into = sum((f) => f[1] === code);
+    const list = (mine: (f: Flow) => boolean) => {
+      const sel = flows.filter(mine);
+      const total = sel.reduce((a, x) => a + x[2], 0);
+      const out: ReturnType<typeof example>[] = [];
+      // Ten, spread over the flows in turn, as the run read them.
+      for (let i = 0; out.length < Math.min(10, total); i++) {
+        const f = sel[i % sel.length] as Flow;
+        out.push(example(f[0], f[1]));
+      }
+      return out;
+    };
+    return {
+      code,
+      name,
+      color,
+      us_only,
+      floor,
+      before: before[code] as number,
+      after: (before[code] as number) - out + into,
+      out,
+      in: into,
+      examples_out: list((f) => f[0] === code),
+      examples_in: list((f) => f[1] === code),
+    };
+  });
   return resectionReply.parse({
     resection: {
       id: DRAFT_ID,
@@ -85,27 +151,27 @@ export function readySet(moves: number, over: Partial<ResectionLine> = {}): Rese
       based_on: 1,
       sections_version: 1,
       stale: false,
-      facts: before.D,
-      est_usd: 0.42,
-      cost_usd: 0.38,
+      facts: factsOf(size),
+      est_usd: priceOf(size),
+      cost_usd: priceOf(size),
       made_at: "2026-12-12T09:00:00Z",
       made_by: person,
       ready_at: "2026-12-12T09:06:00Z",
-      seen: 987,
+      seen: factsOf(size),
       skipped: 0,
       moves,
       counts,
-      examples: counts[2]?.examples_out ?? [],
+      examples: [],
       ...over,
     },
   }).resection;
 }
 
 /** The draft before Önizle: priced, nothing read. */
-export const draftSet = (over: Partial<ResectionLine> = {}): ResectionLine =>
+export const draftSet = (size: Size = "small", over: Partial<ResectionLine> = {}): ResectionLine =>
   resectionReply.parse({
     resection: {
-      ...readySet(0),
+      ...readySet([], size),
       state: "draft",
       cost_usd: null,
       ready_at: null,
@@ -118,4 +184,5 @@ export const draftSet = (over: Partial<ResectionLine> = {}): ResectionLine =>
     },
   }).resection;
 
-export const runningSet = (): ResectionLine => draftSet({ state: "running" });
+export const runningSet = (size: Size = "small"): ResectionLine =>
+  draftSet(size, { state: "running" });

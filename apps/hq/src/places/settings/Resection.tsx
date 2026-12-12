@@ -9,6 +9,7 @@
 
 import type { ResectionLine } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ApiFailure, api } from "../../api/client.js";
 import { resectionQuery, sectionsQuery, useAsked } from "../../api/queries.js";
@@ -41,10 +42,10 @@ export function wordOf(error: unknown): string {
 }
 
 /** What a refusal says, in plain Turkish: what went wrong, what to do. `price` is the new price, when it is known. */
-export function refusalWords(word: string, price?: number): string {
+export function refusalWords(word: string, price?: number, cap?: number): string {
   switch (word) {
     case "over_cap":
-      return `Yeni fiyat${price === undefined ? "" : ` ${dollars(price)}`} ve bu iş için konan üst sınırı aşıyor. Önizleme başlamadı, para harcanmadı. Bilgi sayısı artmış olabilir; kurucularla konuşun.`;
+      return `Yeni fiyat${price === undefined ? "" : ` ${dollars(price)}`}${cap === undefined ? " bu iş için konan üst sınırı aşıyor" : `; bu iş için üst sınır ${dollars(cap)}`}. Önizleme başlamadı, para harcanmadı. Bilgi sayısı artmış olabilir; kurucularla konuşun.`;
     case "busy":
       return "Bu Beyinde başka bir önizleme sürüyor. O bitince yeniden deneyin.";
     case "no_price":
@@ -68,9 +69,9 @@ export function warnings(c: Count): string[] {
   if (c.in === 0) return [];
   const out: string[] = [];
   if (c.us_only)
-    out.push(`${c.code} ${c.name}: ${n(c.in)} bilgi buraya gelir ve bizde kalır. Müşteri görmez.`);
+    out.push(`${c.name}: ${n(c.in)} bilgi buraya gelir ve bizde kalır. Müşteri görmez.`);
   if (c.floor >= 3)
-    out.push(`${c.code} ${c.name}: ${n(c.in)} bilgi buraya gelir ve seviye 3 olur.`);
+    out.push(`${c.name}: ${n(c.in)} bilgi buraya gelir; kişisel bilgi sayılır, misafir görmez.`);
   return out;
 }
 
@@ -82,7 +83,20 @@ function Square({ colour }: { colour: string }) {
   return <i aria-hidden="true" className={`block size-square flex-none ${SQUARE[colour] ?? ""}`} />;
 }
 
-function Examples({ title, list, total }: { title: string; list: Example[]; total: number }) {
+function Examples({
+  title,
+  list,
+  total,
+  nameOf,
+  side,
+}: {
+  title: string;
+  list: Example[];
+  total: number;
+  nameOf: (code: string) => string;
+  /** Out: say where the fact goes. In: say where it comes from. */
+  side: "to" | "from";
+}) {
   return (
     <div className="grid content-start gap-2">
       <h4 className="text-name text-grey-5">
@@ -92,16 +106,14 @@ function Examples({ title, list, total }: { title: string; list: Example[]; tota
       {list.length === 0 ? (
         <p className="text-grey-5">Yok.</p>
       ) : (
-        <ul className="grid gap-2">
+        <ul className="grid gap-3">
           {list.map((e) => (
             <li key={e.claim_id} className="grid gap-0.5">
-              <p className="flex gap-2">
-                <span className="num flex-none text-grey-5">
-                  {e.from} → {e.to}
-                </span>
-                <span className="truncate text-paper">{e.short}</span>
+              <p className="text-paper">{e.short}</p>
+              {e.body !== e.short && <p className="line-clamp-2 text-grey-5">{e.body}</p>}
+              <p className="text-grey-5">
+                {side === "to" ? `→ ${nameOf(e.to)}` : `← ${nameOf(e.from)}`}
               </p>
-              <p className="line-clamp-2 text-grey-5">{e.body}</p>
             </li>
           ))}
         </ul>
@@ -117,6 +129,7 @@ const COLUMNS = "grid-cols-[minmax(0,1fr)_72px_72px_96px_96px]";
 
 /** The counts: a row a section, before and after, out and in; a row with moves opens to its examples. */
 function Counts({ counts, changed }: { counts: Count[]; changed: string[] }) {
+  const nameOf = (code: string) => counts.find((c) => c.code === code)?.name ?? code;
   return (
     <section aria-label="Alanların önce ve sonra sayıları" className="grid gap-0">
       <div className={`grid ${COLUMNS} gap-4 px-3 pb-1 text-name text-grey-5`}>
@@ -163,8 +176,20 @@ function Counts({ counts, changed }: { counts: Count[]; changed: string[] }) {
                       </p>
                     ))}
                     <div className="grid grid-cols-2 gap-6">
-                      <Examples title="Buradan çıkar" list={c.examples_out} total={c.out} />
-                      <Examples title="Buraya gelir" list={c.examples_in} total={c.in} />
+                      <Examples
+                        title="Buradan çıkar"
+                        list={c.examples_out}
+                        total={c.out}
+                        nameOf={nameOf}
+                        side="to"
+                      />
+                      <Examples
+                        title="Buraya gelir"
+                        list={c.examples_in}
+                        total={c.in}
+                        nameOf={nameOf}
+                        side="from"
+                      />
                     </div>
                   </div>
                 )
@@ -175,6 +200,15 @@ function Counts({ counts, changed }: { counts: Count[]; changed: string[] }) {
       </div>
     </section>
   );
+}
+
+/** ": Operasyon −12; Pazar +7, İnsanlar +3": what moved, section by section. Empty when nothing did. */
+export function movedWords(counts: ResectionLine["counts"]): string {
+  const parts = (counts ?? []).flatMap((c) => [
+    ...(c.out > 0 ? [`${c.name} −${n(c.out)}`] : []),
+    ...(c.in > 0 ? [`${c.name} +${n(c.in)}`] : []),
+  ]);
+  return parts.length === 0 ? "" : `: ${parts.join("; ")}`;
 }
 
 /** The headline of a ready set: what moves in the sections the draft changed, and in all. */
@@ -218,6 +252,7 @@ export function Resection({
   const names = useQuery(sectionsQuery(slug)).data?.sections;
   const [busy, setBusy] = useState<"preview" | "apply" | "undo" | null>(null);
   const [problem, setProblem] = useState<string | undefined>();
+  const [cap, setCap] = useState<number | undefined>();
   const [acted, setActed] = useState<"applied" | "undone" | null>(null);
   const r = asked.data?.resection;
   if (r === undefined)
@@ -242,6 +277,7 @@ export function Resection({
     } catch (e) {
       const word = wordOf(e);
       setProblem(word);
+      setCap(e instanceof ApiFailure ? e.said?.cap_usd : undefined);
       // The draft keeps the new price when it is over the cap: ask for it, so the words can say it.
       await queries.invalidateQueries({ queryKey: key });
     } finally {
@@ -334,8 +370,10 @@ export function Resection({
 
       {state === "applied" && (
         <p role="status" className="text-paper">
-          Uygulandı. Geçmiş'te tek satır var; oradan ya da buradan Geri al ile her bilgiyi yerine
-          koyabilirsiniz.
+          {`${n(r.moves ?? 0)} bilgi yer değiştirdi${movedWords(r.counts)}. Geçmiş'te tek satır var; Geri al her bilgiyi yerine koyar. `}
+          <Link to="/brains/$slug/live" params={{ slug }} className="underline">
+            Geçmiş'te aç
+          </Link>
         </p>
       )}
       {state === "undone" && (
@@ -352,12 +390,12 @@ export function Resection({
       )}
       {problem && (
         <p role="alert" className="text-grey-6">
-          {refusalWords(problem, r.est_usd)}
+          {refusalWords(problem, r.est_usd, cap)}
         </p>
       )}
 
       <div className="flex gap-3">
-        {state === "draft" && !stale && (
+        {state === "draft" && !stale && problem !== "over_cap" && (
           <Button
             kind="main"
             label="Önizle"
