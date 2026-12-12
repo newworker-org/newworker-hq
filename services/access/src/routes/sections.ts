@@ -1,5 +1,5 @@
 // A Brain's own sections (api.md, "A Brain's sections"; 0039). GET reads them; PATCH and reset are for newworker's own
-// people, the roles founder and engineer. The shapes are in packages/contracts (api.ts).
+// people, the roles founder and engineer. They write a name and a colour; a definition only through a re-sort (S3.3). The shapes are in packages/contracts (api.ts).
 
 import {
   brainSectionBody,
@@ -40,6 +40,8 @@ export function sectionRoutes(_platform: Platform, data: Data) {
     if (!mayEdit(c.get("person").role)) return c.json({ error: "not_allowed" }, 403);
     const body = brainSectionBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json({ error: "bad_request" }, 400);
+    // A definition is the Reader's wording: it goes live only through a re-sort's Önizle and Uygula (S3.3).
+    if ("definition" in body.data) return c.json({ error: "use_resection" }, 409);
     const done = await data.sections.set(
       c.req.param("slug"),
       c.req.param("code"),

@@ -5,6 +5,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, OWN, open, type Replies, signedIn } from "../test/open.js";
+import { readySet, TWELVE, undoneReply } from "../test/resection-fixtures.js";
 
 const entry = (over: Partial<HistoryEntry>): HistoryEntry => ({
   id: "00000000-0000-0000-0000-0000000000e1",
@@ -319,6 +320,53 @@ describe("Geçmiş", () => {
       await opened(lines()[0] as HTMLElement);
       expect(await screen.findByText("Geri alınıyor")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+    });
+
+    describe("a re-sort (S3.3)", () => {
+      const RES = "00000000-0000-4000-8000-0000000007a1";
+      const line = entry({
+        act: "resection_apply",
+        target: null,
+        source_id: RES,
+        id: "00000000-0000-0000-0000-0000000000e9",
+      });
+      const url = `GET /api/brains/${SLUG}/resections/${RES}`;
+      const undoUrl = `POST /api/brains/${SLUG}/resections/${RES}/undo`;
+      const draft = (over: Record<string, unknown>) => ({
+        resection: { ...readySet(TWELVE, "small", {}), state: "applied", ...over },
+      });
+      const base = (reply: unknown): Replies => ({
+        ...signedIn,
+        [HISTORY]: [200, page([line])],
+        [url]: [200, reply],
+        [undoUrl]: [200, undoneReply()],
+      });
+      const later = () => new Date(Date.now() + 5 * 86_400_000).toISOString();
+      const past = () => new Date(Date.now() - 86_400_000).toISOString();
+
+      it("Geri al calls undo once while it is applied and within its days", async () => {
+        const { count } = open(`${OWN}/live`, base(draft({ undo_until: later() })));
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        expect(screen.getByText("Alanlar yeniden ayrıldı")).toBeTruthy();
+        await opened(lines()[0] as HTMLElement);
+        const press = await screen.findByRole("button", { name: "Geri al" });
+        fireEvent.click(press);
+        fireEvent.click(press);
+        await waitFor(() => expect(count(undoUrl)).toBe(1));
+        expect(await screen.findByText("Geri alındı.")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+      });
+
+      it.each([
+        ["after the days", () => ({ undo_until: past() })],
+        ["once undone", () => ({ state: "undone", undo_until: null })],
+      ])("Geri al is hidden %s", async (_, over) => {
+        open(`${OWN}/live`, base(draft(over())));
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        await opened(lines()[0] as HTMLElement);
+        await screen.findAllByText("Kim");
+        await waitFor(() => expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull());
+      });
     });
 
     it("a fix line lists its facts, each a press that opens the fact, and says how many more", async () => {

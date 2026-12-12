@@ -91,6 +91,11 @@ import {
   type researchBody,
   researchPlanReply,
   researchReply,
+  type resectionApplyBody,
+  type resectionBody,
+  resectionReply,
+  resectionsReply,
+  resectionUndoReply,
   type resortBody,
   roundLiveReply,
   rulesReply,
@@ -137,7 +142,7 @@ export class ApiFailure extends Error {
      * C2.3: the refusal's own word when the contract's list does not name it yet (the invitation's 409s:
      * already_member, not_a_customer, brain_closed, already_invited, no_seat), and the seats of no_seat.
      */
-    readonly said?: { error: string; seats?: number },
+    readonly said?: { error: string; seats?: number; cap_usd?: number },
   ) {
     super(code);
     this.name = "ApiFailure";
@@ -267,7 +272,7 @@ export async function ask<T>(
   if (!reply.ok) {
     const refusal = apiError.safeParse(data);
     const gaps = reply.status === 409 ? partsMissing.safeParse(data) : null;
-    const word = (data ?? {}) as { error?: unknown; seats?: unknown };
+    const word = (data ?? {}) as { error?: unknown; seats?: unknown; cap_usd?: unknown };
     throw new ApiFailure(
       refusal.success ? refusal.data.error : "no_answer",
       reply.status,
@@ -276,6 +281,7 @@ export async function ask<T>(
         ? {
             error: word.error,
             ...(typeof word.seats === "number" ? { seats: word.seats } : {}),
+            ...(typeof word.cap_usd === "number" ? { cap_usd: word.cap_usd } : {}),
           }
         : undefined,
     );
@@ -530,6 +536,42 @@ export const api = {
   lift: async (slug: string, body: z.input<typeof liftBody>) => {
     brainSlug(slug);
     return ask(liftReply, `/brains/${slug}/package/lifts`, { method: "POST", body });
+  },
+  // Re-sort preview (api.md, "A re-sort's preview"; S3.1). Founders only. Apply and undo are S3.2's routes.
+  makeResection: async (slug: string, body: z.input<typeof resectionBody>) => {
+    brainSlug(slug);
+    return ask(resectionReply, `/brains/${slug}/resections`, { method: "POST", body });
+  },
+  // The Brain's newest drafts, newest first (S3.3 reopens the one still running or ready).
+  resections: async (slug: string) => {
+    brainSlug(slug);
+    return ask(resectionsReply, `/brains/${slug}/resections`);
+  },
+  resection: async (slug: string, id: string, stop?: AbortSignal) => {
+    brainSlug(slug);
+    return ask(resectionReply, `/brains/${slug}/resections/${anId(id)}`, undefined, stop);
+  },
+  previewResection: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(resectionReply, `/brains/${slug}/resections/${anId(id)}/preview`, {
+      method: "POST",
+    });
+  },
+  // `include_out_of_ours`: only when the founder ticked the group of moves out of H or F (off by default).
+  applyResection: async (slug: string, id: string, body?: z.input<typeof resectionApplyBody>) => {
+    brainSlug(slug);
+    return ask(resectionReply, `/brains/${slug}/resections/${anId(id)}/apply`, {
+      method: "POST",
+      ...(body ? { body } : {}),
+      limitMs: UPLOAD_TIME_LIMIT_MS,
+    });
+  },
+  undoResection: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(resectionUndoReply, `/brains/${slug}/resections/${anId(id)}/undo`, {
+      method: "POST",
+      limitMs: UPLOAD_TIME_LIMIT_MS,
+    });
   },
   // Reports (C4) and the Brain's groups. `key` is empty for the whole Brain.
   reports: async (slug: string, scope: "brain" | "group" | "thing", key = "") => {

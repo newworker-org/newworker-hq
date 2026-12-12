@@ -58,6 +58,16 @@ afterAll(async () => {
 const owner = <R extends Record<string, unknown>>(sql: string, values: unknown[] = []) =>
   asOwner<R>(sql, values, true);
 
+/** A definition written by hand (the PATCH route refuses one since S3.3): the row and one more sections_version. */
+async function setByHand(brainId: string, code: string, definition: string) {
+  await owner(
+    `insert into brain_section (brain_id, code, definition) values ($1, $2, $3)
+     on conflict (brain_id, code) do update set definition = excluded.definition`,
+    [brainId, code, definition],
+  );
+  await owner("update brain set sections_version = sections_version + 1 where id = $1", [brainId]);
+}
+
 async function made() {
   const reply = await h.call("/api/brains", {
     method: "POST",
@@ -393,11 +403,7 @@ describe("a re-sort's preview (S3.1)", () => {
     expect(first.status).toBe(201);
     const draft = resectionReply.parse(first.json).resection;
     // The definition goes live by hand: the draft is stale, and the same words again are no draft.
-    const set = await h.call(`/api/brains/${b.slug}/sections/N`, {
-      method: "PATCH",
-      body: { definition: DRAFT },
-    });
-    expect(set.status).toBe(200);
+    await setByHand(b.id, "N", DRAFT);
     const same = await h.call(`/api/brains/${b.slug}/resections`, {
       method: "POST",
       body: { definitions: { N: DRAFT } },

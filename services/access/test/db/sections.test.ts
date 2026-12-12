@@ -8,7 +8,6 @@ import {
   mapReply,
 } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createExamData } from "../../src/data/exam.js";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, unique } from "./support.js";
 
@@ -126,22 +125,37 @@ describe("a Brain's own sections", () => {
     expect(await auditOf(other.id)).toEqual([]);
   });
 
-  it("a definition change raises sections_version; its reset raises it again", async () => {
+  it("a direct PATCH with a definition is 409 use_resection and changes nothing; a name and a colour still write", async () => {
     const b = await newBrain();
-    const r = brainSectionReply.parse(
-      (await patch(b.slug, "D", { definition: "Örnek: nasıl çalıştıkları." })).json,
+    const rows = () => owner("select * from brain_section where brain_id = $1", [b.id]);
+    const version = async () =>
+      (
+        await owner<{ v: number }>("select sections_version as v from brain where id = $1", [b.id])
+      )[0]?.v;
+    const before = await version();
+    const refused = await patch(b.slug, "D", { definition: "Örnek: nasıl çalıştıkları." });
+    expect(refused.status).toBe(409);
+    expect(apiError.parse(refused.json).error).toBe("use_resection");
+    // A definition with a name is refused whole.
+    expect((await patch(b.slug, "D", { name: "Örnek", definition: "Örnek." })).status).toBe(409);
+    expect(await rows()).toHaveLength(0);
+    expect(await version()).toBe(before);
+    expect(await auditOf(b.id)).toEqual([]);
+    const ok = await patch(b.slug, "D", { name: "Örnek Operasyon", color: "data-5" });
+    expect(ok.status).toBe(200);
+    expect(await version()).toBe(before);
+  });
+
+  it("a reset puts name and colour back and leaves a definition a re-sort wrote", async () => {
+    const b = await newBrain();
+    await owner(
+      "insert into brain_section (brain_id, code, name, color, definition) values ($1, 'D', 'Örnek Ad', null, 'Örnek yeni tanım.')",
+      [b.id],
     );
-    expect(r.sections_version).toBe(2);
-    expect(r.section.own.definition).toBe(true);
-    // An exam run keeps the sections_version it ran on.
-    const runId = await createExamData(h.pool).startRun(b.id, null, {});
-    const run = await owner<{ v: number }>(
-      "select sections_version as v from exam_run where id = $1",
-      [runId],
-    );
-    expect(run[0]?.v).toBe(2);
     const back = brainSectionReply.parse((await reset(b.slug, "D")).json);
-    expect(back.sections_version).toBe(3);
+    expect(back.section.own.name).toBe(false);
+    expect(back.section.definition).toBe("Örnek yeni tanım.");
+    expect(back.section.own.definition).toBe(true);
   });
 
   it("a bad colour, an empty name or an empty body is 400 and writes nothing", async () => {

@@ -142,6 +142,9 @@ export function historySentence(e: HistoryEntry): string {
     case "undo":
       return withTarget(UNDONE[e.act] ?? "Geri alındı", e.target);
     case "setting": {
+      // S3.2: a re-sort applied or taken back, one line each.
+      if (e.act === "resection_apply") return "Alanlar yeniden ayrıldı";
+      if (e.act === "resection_undo") return "Alanların yeniden ayrımı geri alındı";
       const sub = subgroupSentence(e.act, e.target, e.detail.to);
       if (sub) return sub;
       const name = sectionName(e);

@@ -88,6 +88,15 @@ const replies = (sections = plain, more: Replies = {}): Replies => ({
   ...more,
 });
 
+/** A PATCH answered with the first section, then with the second (the change, then its Geri al). */
+const patchOnce = (first: BrainSectionLine, second: BrainSectionLine): Replies[string] => {
+  let n = 0;
+  return () =>
+    new Response(JSON.stringify({ sections_version: 1, section: n++ === 0 ? first : second }), {
+      status: 200,
+    });
+};
+
 const rows = () =>
   Array.from(document.querySelectorAll<HTMLElement>("[data-part='row'] > button")).map(
     (b) => b.textContent ?? "",
@@ -128,11 +137,8 @@ describe("Ayarlar", () => {
     const { user, calls } = open(
       `/brains/${SLUG}/settings`,
       replies(plain, {
-        [`PATCH /api/brains/${SLUG}/sections/I`]: [200, { sections_version: 1, section: renamed }],
-        [`POST /api/brains/${SLUG}/sections/I/reset`]: [
-          200,
-          { sections_version: 1, section: line(0) },
-        ],
+        // The first PATCH renames; the second, Geri al ({ name: null }), puts the kind's name back.
+        [`PATCH /api/brains/${SLUG}/sections/I`]: patchOnce(renamed, line(0)),
       }),
     );
     await waitFor(() => expect(rows()).toHaveLength(8));
@@ -149,6 +155,9 @@ describe("Ayarlar", () => {
     await user.click(screen.getByRole("button", { name: "Geri al: Kimlik" }));
     await waitFor(() => expect(rows()[0]).not.toContain("Değişti"));
     expect(rows()[0]).toContain("Kimlik");
+    // Geri al of a name is a PATCH with null, never the section's reset (that would put the definition back live).
+    expect(calls.filter((c) => c.call.startsWith("PATCH"))[1]?.body).toEqual({ name: null });
+    expect(calls.some((c) => c.call.endsWith("/reset"))).toBe(false);
   });
 
   it("a refused change says what to do, and the typed value stays", async () => {
@@ -185,14 +194,7 @@ describe("Ayarlar", () => {
     const { user } = open(
       `/brains/${SLUG}/settings`,
       replies(plain, {
-        [`PATCH /api/brains/${SLUG}/sections/N`]: [
-          200,
-          { sections_version: 1, section: line(3, { name: "Örnek Ağ" }) },
-        ],
-        [`POST /api/brains/${SLUG}/sections/N/reset`]: [
-          200,
-          { sections_version: 1, section: line(3) },
-        ],
+        [`PATCH /api/brains/${SLUG}/sections/N`]: patchOnce(line(3, { name: "Örnek Ağ" }), line(3)),
       }),
     );
     await waitFor(() => expect(rows()).toHaveLength(8));
