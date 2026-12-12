@@ -22,6 +22,8 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client.js";
 import { thingQuery } from "../api/queries.js";
+import { LiveRound, topicsOf } from "../research/live/LiveRound.js";
+import type { LiveState } from "../research/live/useLiveRound.js";
 import { Button } from "../ui/parts/Button.js";
 import { Menu } from "../ui/parts/Menu.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
@@ -102,6 +104,17 @@ function mapFactsQuery(slug: string, id: string, wanted: readonly string[]) {
   };
 }
 
+/** How long the live screen takes to give its place back when the round ends (--nw-panel). */
+export const GIVE_BACK_MS = 320;
+/** How long "Tur bitti" stands after the round ends. */
+export const ENDED_MS = 8_000;
+
+/** A --nw-* colour token's value, as the drawing reads it. */
+function cssToken(name: string): string {
+  if (typeof document === "undefined") return "";
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
 /** Who a dot is, for the tip and the card. */
 export function dotName(map: MapReply, placed: Placed, dot: number): { name: string; sub: string } {
   if (dot === 0) return { name: map.brain.name, sub: "" };
@@ -118,9 +131,11 @@ type Props = {
   view: MapView;
   /** Sits at the end of the row of tools (the page's one action). */
   end?: ReactNode;
+  /** A research round that runs now (R2.2): its sites list takes Gruplar's place, its foot Büyüklük's. */
+  live?: LiveState;
 };
 
-export function BrainMapView({ map: whole, view, end }: Props) {
+export function BrainMapView({ map: whole, view, end, live }: Props) {
   const map = useMemo(() => forView(whole, view), [whole, view]);
   const summed = useMemo(() => summarise(map), [map]);
   const placed = useMemo(() => place(summed), [summed]);
@@ -275,6 +290,7 @@ export function BrainMapView({ map: whole, view, end }: Props) {
             setSheet(false);
           },
           turn: (on) => setTurning(on),
+          unlit: () => setLitHost(null),
           cover: () => {
             // A panel that lies over the Map (Gizli): its overlap with the Map. In Sabit it has its own room.
             const side = document.querySelector(
@@ -320,11 +336,82 @@ export function BrainMapView({ map: whole, view, end }: Props) {
   }, [handle, layers, painted]);
 
   // The groups panel keeps its room on the left at desk width.
+  // The live sites list (R2.2) takes the same room while a round runs.
+  const liveOn = live?.reply != null;
+  // The round ended (10.8): every motion stops and the live screen gives its place back in 320 ms, then Gruplar.
+  const [leaving, setLeaving] = useState<LiveState | null>(null);
+  const [ended, setEnded] = useState<number | null>(null);
+  useEffect(() => {
+    if (ended === null) return;
+    const t = setTimeout(() => setEnded(null), ENDED_MS);
+    return () => clearTimeout(t);
+  }, [ended]);
+  const lastLive = useRef<LiveState | undefined>(undefined);
+  if (liveOn) lastLive.current = live;
+  useEffect(() => {
+    if (liveOn) {
+      setLeaving(null);
+      setEnded(null);
+      return;
+    }
+    const last = lastLive.current;
+    lastLive.current = undefined;
+    if (!last) return;
+    setLeaving(last);
+    // Until R5.1's report window: one line in the top line's place for 8 s, with the round's result to open.
+    setEnded(last.reply?.round.counts.facts ?? 0);
+    // It ends with its animation (onAnimationEnd below); this only covers a browser that never runs it.
+    const still =
+      typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const t = setTimeout(() => setLeaving(null), still ? 0 : GIVE_BACK_MS * 6);
+    return () => clearTimeout(t);
+  }, [liveOn]);
   useEffect(() => {
     if (!handle) return;
     const width = groups.current?.offsetWidth ?? 0;
-    handle.setPadLeft(!shut && !narrow() ? width + 16 : 0);
-  }, [handle, shut]);
+    handle.setPadLeft((liveOn || !shut) && !narrow() ? width + 16 : 0);
+  }, [handle, shut, liveOn]);
+
+  // Where a pop lands (R2.3): its topic's hub as drawn this frame, in its area's colour. A topic not on the Map (new
+  // since the Map was read, or folded into an area's rest) lands on its area's first hub, else on the centre.
+  const popTarget = useMemo(() => {
+    const byTopic = new Map(placed.things.map((t) => [t.id, t]));
+    const areaAt = new Map(placed.areas.map((a, i) => [a.code, i]));
+    const firstHub = new Map<number, number>();
+    for (const t of placed.things) if (!firstHub.has(t.area)) firstHub.set(t.area, t.dot);
+    const colours = [1, 2, 3, 4, 5, 6].map((i) => cssToken(`--nw-data-${i}`));
+    const rest = cssToken("--nw-grey-5");
+    return (topicId: string | null, area: string | null) => {
+      if (!handle) return null;
+      const thing = topicId ? byTopic.get(topicId) : undefined;
+      const a = thing ? thing.area : area ? (areaAt.get(area) ?? -1) : -1;
+      const dot = thing ? thing.dot : (firstHub.get(a) ?? 0);
+      const p = handle.pointOf(dot);
+      if (!p) return null;
+      const c = placed.areas[a]?.colour ?? 7;
+      return { ...p, colour: c >= 1 && c <= 6 ? (colours[c - 1] as string) : rest };
+    };
+  }, [handle, placed]);
+
+  // A site pressed in "Okunan siteler" lights its topics. Lit again as its facts come and when the Map loads
+  // again (this effect runs after the load above); let go when the live screen leaves, so the Map never stays dim.
+  const [litHost, setLitHost] = useState<string | null>(null);
+  const liveEvents = live?.events;
+  useEffect(() => {
+    if (!liveOn) setLitHost(null);
+  }, [liveOn]);
+  const wasLit = useRef(false);
+  useEffect(() => {
+    if (!handle) return;
+    if (litHost === null || !liveEvents) {
+      if (wasLit.current) handle.setLit(null);
+      wasLit.current = false;
+      return;
+    }
+    wasLit.current = true;
+    const want = new Set(topicsOf(liveEvents, litHost));
+    handle.setLit(placed.things.flatMap((t, at) => (want.has(t.id) ? [at] : [])));
+  }, [handle, litHost, liveEvents, placed]);
 
   const select = (dot: number, fly = false) => {
     const d = toCard(dot);
@@ -441,151 +528,188 @@ export function BrainMapView({ map: whole, view, end }: Props) {
         </p>
       )}
 
-      {/* The groups panel: its own piece, areas with dropdowns. */}
-      <div
-        ref={groups}
-        data-shut={shut ? "" : undefined}
-        className="absolute top-4 left-gutter z-10 flex max-h-[calc(100%-100px)] w-[232px] flex-col border border-grey-3 bg-grey-1 opacity-[.999] data-[shut]:w-auto max-[700px]:max-h-[60%]"
-      >
-        <div className="flex items-center gap-2 border-grey-2 py-1.5 pr-1.5 pl-3 not-data-[shut]:border-b in-data-[shut]:p-0">
-          {!shut && (
-            <label className="flex min-w-0 flex-1 items-center gap-2 text-grey-5">
-              <Search aria-hidden="true" size={14} strokeWidth={1.4} className="flex-none" />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape" && query !== "") {
-                    e.stopPropagation();
-                    setQuery("");
-                  }
-                }}
-                placeholder="Haritada ara"
-                aria-label="Haritada ara"
-                className="min-w-0 flex-1 bg-transparent text-name text-paper outline-none placeholder:text-grey-5"
-              />
-            </label>
-          )}
-          <button
-            type="button"
-            aria-label="Grupları aç veya kapat"
-            title="Grupları aç veya kapat"
-            aria-expanded={!shut}
-            onClick={() => setShut((s) => !s)}
-            className="grid size-7 cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper"
+      {ended !== null && !liveOn && !leaving && (
+        <div className="pointer-events-none absolute top-4 left-gutter z-10 flex gap-2">
+          <div aria-hidden="true" className="w-[232px] flex-none max-[700px]:hidden" />
+          <div
+            data-live-ended=""
+            aria-live="polite"
+            className="rise-in pointer-events-auto flex h-10 items-center gap-3 border border-grey-3 bg-night px-3"
           >
-            <ListFilter size={16} strokeWidth={1.4} />
-          </button>
+            <span className="text-num text-paper">{`Tur bitti · ${ended.toLocaleString("tr-TR")} bilgi`}</span>
+            <Button kind="quiet" size="S" label="Sonucu aç" href={`/brains/${slug}/reports`} />
+          </div>
         </div>
-        {!shut && (
-          <p
-            data-map-count=""
-            className="num border-grey-2 border-b px-3 py-1 text-lbl text-grey-5"
+      )}
+      {leaving && !liveOn ? (
+        <div
+          data-live-leaving=""
+          className="live-give-back pointer-events-none absolute inset-0 z-10"
+          onAnimationEnd={(e) => {
+            if (e.target === e.currentTarget) setLeaving(null);
+          }}
+        >
+          <LiveRound state={leaving} left={groups} lit={null} onLight={() => {}} />
+        </div>
+      ) : liveOn && live ? (
+        <LiveRound
+          state={live}
+          left={groups}
+          lit={litHost}
+          onLight={setLitHost}
+          target={popTarget}
+        />
+      ) : (
+        <>
+          {/* The groups panel: its own piece, areas with dropdowns. */}
+          <div
+            ref={groups}
+            data-shut={shut ? "" : undefined}
+            className="absolute top-4 left-gutter z-10 flex max-h-[calc(100%-100px)] w-[232px] flex-col border border-grey-3 bg-grey-1 opacity-[.999] data-[shut]:w-auto max-[700px]:max-h-[60%]"
           >
-            {fmt(map.total.claims)} bilgi · {fmt(topics)} konu
-            {candidates > 0 ? ` · ${fmt(candidates)} aday` : ""} · {fmt(holes)} bilinmeyen
-          </p>
-        )}
-        {!shut && found !== null && (
-          <ul aria-label="Arama sonuçları" className="overflow-auto py-1">
-            {found.length === 0 && <li className="px-3 py-1 text-num text-grey-5">Bulunamadı</li>}
-            {found.map(({ t, at }) => {
-              const a = placed.areas[t.area];
-              return (
-                <li key={t.id}>
-                  <button
-                    type="button"
-                    aria-pressed={selThing === at}
-                    onClick={() => select(t.dot, true)}
-                    className="flex w-full cursor-pointer items-center gap-2 py-1 pr-2.5 pl-3 text-num text-grey-6 hover:bg-grey-2 hover:text-paper aria-pressed:bg-grey-2 aria-pressed:text-paper"
-                  >
-                    <i
-                      aria-hidden="true"
-                      className={`size-1.5 flex-none ${a ? pick(AREA_BG, a.colour) : ""}`}
-                    />
-                    <span className="flex-1 truncate text-left">{t.name}</span>
-                    <span className="num text-grey-5">{t.claims ? fmt(t.claims) : "boş"}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {!shut && found === null && (
-          <ul aria-label="Gruplar" className="overflow-auto py-1">
-            {order.map(({ a, i, n }) => {
-              const isOpen = open === i;
-              const mine = indexed.filter(({ t }) => t.area === i);
-              const things = mine
-                .filter(({ t }) => t.rest === 0)
-                .sort((x, y) => y.t.claims - x.t.claims || (x.t.name < y.t.name ? -1 : 1));
-              const restBall = mine.find(({ t }) => t.rest > 0)?.t;
-              const rest = restBall?.rest ?? 0;
-              return (
-                <li key={a.code}>
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    aria-pressed={alone === i}
-                    onClick={() => {
-                      if (isOpen && alone === i && selected < 0) {
-                        setOpen(-1);
-                        setFilter(-1);
-                      } else {
-                        setOpen(i);
-                        setFilter(i);
+            <div className="flex items-center gap-2 border-grey-2 py-1.5 pr-1.5 pl-3 not-data-[shut]:border-b in-data-[shut]:p-0">
+              {!shut && (
+                <label className="flex min-w-0 flex-1 items-center gap-2 text-grey-5">
+                  <Search aria-hidden="true" size={14} strokeWidth={1.4} className="flex-none" />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && query !== "") {
+                        e.stopPropagation();
+                        setQuery("");
                       }
                     }}
-                    className="group flex w-full cursor-pointer items-center gap-2 py-1.5 pr-2.5 pl-1.5 text-name text-grey-6 hover:bg-grey-2 hover:text-paper aria-pressed:bg-grey-2 aria-pressed:text-paper"
-                  >
-                    <span className="grid size-[18px] place-items-center text-grey-5 transition-transform group-aria-expanded:rotate-90">
-                      <ChevronRight size={14} strokeWidth={1.4} />
-                    </span>
-                    <i
-                      aria-hidden="true"
-                      className={`size-[9px] flex-none ${pick(AREA_BG, a.colour)}`}
-                    />
-                    <span className="flex-1 truncate text-left font-medium">{a.name}</span>
-                    <span className="num text-grey-5">{fmt(n)}</span>
-                  </button>
-                  {isOpen && (
-                    <ul
-                      aria-label={a.name}
-                      className="mb-1 ml-3.5 max-h-[216px] overflow-auto border-l border-grey-3"
-                    >
-                      {things.map(({ t, at }) => (
-                        <li key={t.id}>
-                          <button
-                            type="button"
-                            aria-pressed={selThing === at}
-                            onClick={() => select(t.dot, true)}
-                            className="group flex w-full cursor-pointer items-center gap-2 py-1 pr-2.5 pl-3 text-num text-grey-6 hover:bg-grey-2 hover:text-paper aria-pressed:bg-grey-2 aria-pressed:text-paper"
-                          >
-                            <i
-                              aria-hidden="true"
-                              className={`size-1.5 flex-none border ${pick(AREA_BORDER, a.colour)} ${selThing === at ? pick(AREA_BG, a.colour) : ""}`}
-                            />
-                            <span className="flex-1 truncate text-left">{t.name}</span>
-                            <span className="num text-grey-5">
-                              {t.claims ? fmt(t.claims) : "boş"}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                      {rest > 0 && (
-                        <li className="num py-1 pr-2.5 pl-3 text-grey-5">
-                          ve {fmt(rest)} {restWord(restBall?.name ?? "")} daha
-                        </li>
+                    placeholder="Haritada ara"
+                    aria-label="Haritada ara"
+                    className="min-w-0 flex-1 bg-transparent text-name text-paper outline-none placeholder:text-grey-5"
+                  />
+                </label>
+              )}
+              <button
+                type="button"
+                aria-label="Grupları aç veya kapat"
+                title="Grupları aç veya kapat"
+                aria-expanded={!shut}
+                onClick={() => setShut((s) => !s)}
+                className="grid size-7 cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper"
+              >
+                <ListFilter size={16} strokeWidth={1.4} />
+              </button>
+            </div>
+            {!shut && (
+              <p
+                data-map-count=""
+                className="num border-grey-2 border-b px-3 py-1 text-lbl text-grey-5"
+              >
+                {fmt(map.total.claims)} bilgi · {fmt(topics)} konu
+                {candidates > 0 ? ` · ${fmt(candidates)} aday` : ""} · {fmt(holes)} bilinmeyen
+              </p>
+            )}
+            {!shut && found !== null && (
+              <ul aria-label="Arama sonuçları" className="overflow-auto py-1">
+                {found.length === 0 && (
+                  <li className="px-3 py-1 text-num text-grey-5">Bulunamadı</li>
+                )}
+                {found.map(({ t, at }) => {
+                  const a = placed.areas[t.area];
+                  return (
+                    <li key={t.id}>
+                      <button
+                        type="button"
+                        aria-pressed={selThing === at}
+                        onClick={() => select(t.dot, true)}
+                        className="flex w-full cursor-pointer items-center gap-2 py-1 pr-2.5 pl-3 text-num text-grey-6 hover:bg-grey-2 hover:text-paper aria-pressed:bg-grey-2 aria-pressed:text-paper"
+                      >
+                        <i
+                          aria-hidden="true"
+                          className={`size-1.5 flex-none ${a ? pick(AREA_BG, a.colour) : ""}`}
+                        />
+                        <span className="flex-1 truncate text-left">{t.name}</span>
+                        <span className="num text-grey-5">{t.claims ? fmt(t.claims) : "boş"}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {!shut && found === null && (
+              <ul aria-label="Gruplar" className="overflow-auto py-1">
+                {order.map(({ a, i, n }) => {
+                  const isOpen = open === i;
+                  const mine = indexed.filter(({ t }) => t.area === i);
+                  const things = mine
+                    .filter(({ t }) => t.rest === 0)
+                    .sort((x, y) => y.t.claims - x.t.claims || (x.t.name < y.t.name ? -1 : 1));
+                  const restBall = mine.find(({ t }) => t.rest > 0)?.t;
+                  const rest = restBall?.rest ?? 0;
+                  return (
+                    <li key={a.code}>
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        aria-pressed={alone === i}
+                        onClick={() => {
+                          if (isOpen && alone === i && selected < 0) {
+                            setOpen(-1);
+                            setFilter(-1);
+                          } else {
+                            setOpen(i);
+                            setFilter(i);
+                          }
+                        }}
+                        className="group flex w-full cursor-pointer items-center gap-2 py-1.5 pr-2.5 pl-1.5 text-name text-grey-6 hover:bg-grey-2 hover:text-paper aria-pressed:bg-grey-2 aria-pressed:text-paper"
+                      >
+                        <span className="grid size-[18px] place-items-center text-grey-5 transition-transform group-aria-expanded:rotate-90">
+                          <ChevronRight size={14} strokeWidth={1.4} />
+                        </span>
+                        <i
+                          aria-hidden="true"
+                          className={`size-[9px] flex-none ${pick(AREA_BG, a.colour)}`}
+                        />
+                        <span className="flex-1 truncate text-left font-medium">{a.name}</span>
+                        <span className="num text-grey-5">{fmt(n)}</span>
+                      </button>
+                      {isOpen && (
+                        <ul
+                          aria-label={a.name}
+                          className="mb-1 ml-3.5 max-h-[216px] overflow-auto border-l border-grey-3"
+                        >
+                          {things.map(({ t, at }) => (
+                            <li key={t.id}>
+                              <button
+                                type="button"
+                                aria-pressed={selThing === at}
+                                onClick={() => select(t.dot, true)}
+                                className="group flex w-full cursor-pointer items-center gap-2 py-1 pr-2.5 pl-3 text-num text-grey-6 hover:bg-grey-2 hover:text-paper aria-pressed:bg-grey-2 aria-pressed:text-paper"
+                              >
+                                <i
+                                  aria-hidden="true"
+                                  className={`size-1.5 flex-none border ${pick(AREA_BORDER, a.colour)} ${selThing === at ? pick(AREA_BG, a.colour) : ""}`}
+                                />
+                                <span className="flex-1 truncate text-left">{t.name}</span>
+                                <span className="num text-grey-5">
+                                  {t.claims ? fmt(t.claims) : "boş"}
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                          {rest > 0 && (
+                            <li className="num py-1 pr-2.5 pl-3 text-grey-5">
+                              ve {fmt(rest)} {restWord(restBall?.name ?? "")} daha
+                            </li>
+                          )}
+                        </ul>
                       )}
-                    </ul>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
 
       {/* The tools, top right: the slow turn, fit or focus, closer, further; then the page's own
           actions. Icons, each with its word on hover (part 12, point 6). */}
@@ -813,56 +937,60 @@ export function BrainMapView({ map: whole, view, end }: Props) {
         </ul>
       )}
 
-      {/* The size chart under the Map: each area with its count, and Bilinmeyen. */}
-      <ul
-        aria-label="Büyüklük"
-        className="absolute right-gutter bottom-3 left-gutter z-10 flex gap-0.5"
-      >
-        {order.map(({ a, i, n }) => (
-          <li
-            key={a.code}
-            className={`min-w-0 basis-0 grow-${Math.max(Math.round((n / total) * 100), 6)}`}
-          >
-            <button
-              type="button"
-              title={a.name}
-              aria-pressed={focus === i}
-              data-dim={focus >= 0 && focus !== i ? "" : undefined}
-              onClick={() => {
-                setOpen(i);
-                setFilter(i);
-              }}
-              className={`group flex h-7 w-full cursor-pointer flex-wrap items-baseline overflow-hidden border-t-[3px] pt-2 text-left text-num leading-4 text-grey-5 transition-colors data-[dim]:border-grey-3 ${pick(AREA_BORDER, a.colour)}`}
+      {/* The size chart under the Map: each area with its count, and Bilinmeyen. The live foot takes its place. */}
+      {!liveOn && !leaving && (
+        <ul
+          aria-label="Büyüklük"
+          className="absolute right-gutter bottom-3 left-gutter z-10 flex gap-0.5"
+        >
+          {order.map(({ a, i, n }) => (
+            <li
+              key={a.code}
+              className={`min-w-0 min-[1100px]:min-w-max basis-0 grow-${Math.max(Math.round((n / total) * 100), 6)}`}
             >
-              {/* Whole or absent (M7): an empty first item holds the shown line, so a figure with no
+              <button
+                type="button"
+                title={a.name}
+                aria-pressed={focus === i}
+                data-dim={focus >= 0 && focus !== i ? "" : undefined}
+                onClick={() => {
+                  setOpen(i);
+                  setFilter(i);
+                }}
+                className={`group flex h-7 w-full cursor-pointer flex-wrap items-baseline overflow-hidden border-t-[3px] pt-2 text-left text-num leading-4 text-grey-5 transition-colors data-[dim]:border-grey-3 ${pick(AREA_BORDER, a.colour)}`}
+              >
+                {/* Whole or absent (M7): an empty first item holds the shown line, so a figure with no
                   room wraps away to the hidden second line instead of standing there cut. */}
+                <span aria-hidden="true" data-room="" className="h-4 w-0" />
+                <b className="num mr-1.5 whitespace-nowrap font-medium text-paper in-data-[dim]:text-grey-5">
+                  <span className="group-hover:hidden">{fmt(n)}</span>
+                  <span className="hidden group-hover:inline">
+                    %{Math.round((n / total) * 100)}
+                  </span>
+                </b>
+                {/* Every area keeps its name (MAP1): the item is never narrower than its figure and its name, so a small or empty share still reads. Under 700 the names go, by design. */}
+                <span className="whitespace-nowrap max-[700px]:hidden">{a.name}</span>
+              </button>
+            </li>
+          ))}
+          {holes > 0 && (
+            <li
+              title="Bilinmeyenler haritada içi boş halkalar."
+              data-dim={focus >= 0 ? "" : undefined}
+              className={`group flex h-7 min-w-0 min-[1100px]:min-w-max basis-0 flex-wrap items-baseline overflow-hidden border-t-[3px] border-dashed border-grey-4 pt-2 text-num leading-4 text-grey-5 data-[dim]:border-grey-3 grow-${Math.max(Math.round((holes / total) * 100), 9)}`}
+            >
               <span aria-hidden="true" data-room="" className="h-4 w-0" />
               <b className="num mr-1.5 whitespace-nowrap font-medium text-paper in-data-[dim]:text-grey-5">
-                <span className="group-hover:hidden">{fmt(n)}</span>
-                <span className="hidden group-hover:inline">%{Math.round((n / total) * 100)}</span>
+                <span className="group-hover:hidden">{fmt(holes)}</span>
+                <span className="hidden group-hover:inline">
+                  %{Math.round((holes / total) * 100)}
+                </span>
               </b>
-              {/* Whole or absent (M7): a name with no room wraps to a second line the bar does not show. */}
-              <span className="whitespace-nowrap max-[700px]:hidden">{a.name}</span>
-            </button>
-          </li>
-        ))}
-        {holes > 0 && (
-          <li
-            title="Bilinmeyenler haritada içi boş halkalar."
-            data-dim={focus >= 0 ? "" : undefined}
-            className={`group flex h-7 min-w-0 basis-0 flex-wrap items-baseline overflow-hidden border-t-[3px] border-dashed border-grey-4 pt-2 text-num leading-4 text-grey-5 data-[dim]:border-grey-3 grow-${Math.max(Math.round((holes / total) * 100), 9)}`}
-          >
-            <span aria-hidden="true" data-room="" className="h-4 w-0" />
-            <b className="num mr-1.5 whitespace-nowrap font-medium text-paper in-data-[dim]:text-grey-5">
-              <span className="group-hover:hidden">{fmt(holes)}</span>
-              <span className="hidden group-hover:inline">
-                %{Math.round((holes / total) * 100)}
-              </span>
-            </b>
-            <span className="whitespace-nowrap max-[700px]:hidden">Bilinmeyen</span>
-          </li>
-        )}
-      </ul>
+              <span className="whitespace-nowrap max-[700px]:hidden">Bilinmeyen</span>
+            </li>
+          )}
+        </ul>
+      )}
     </div>
   );
 }

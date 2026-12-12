@@ -89,10 +89,10 @@ export function withOurFields(
   return card;
 }
 
-/** The open-round check of a start ($1 the Brain, $2 the round worker). The scale test times this text. */
+/** The open-round check of a start ($1 the Brain, $2 the round worker). A round waiting for a person is open. The scale test times this text. */
 export const OPEN_ROUND_SQL = `select id::text from task
       where brain_id = $1 and worker = $2 and parent_id is null
-        and state in ('queued', 'running', 'waiting')
+        and state in ('queued', 'running', 'waiting', 'person')
       order by created_at desc limit 1`;
 
 /**
@@ -184,10 +184,13 @@ export async function startRound(
   }
 
   if (newCard !== null) {
-    await tx.query("update brain set card = $2::jsonb where id = $1", [
-      brain.id,
-      JSON.stringify(newCard),
-    ]);
+    // R4.1 (0069): a card that adds a fact is read against it inside the seal, so the Brain is named.
+    await inBrain(tx, brain.id, () =>
+      tx.query("update brain set card = $2::jsonb where id = $1", [
+        brain.id,
+        JSON.stringify(newCard),
+      ]),
+    );
   }
 
   // Ids only in the input (data.md, rule 8). The root's budget is the round's cap, fixed from here on.

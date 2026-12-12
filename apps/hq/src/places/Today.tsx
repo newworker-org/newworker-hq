@@ -19,7 +19,14 @@ import { Failed, Loading } from "../ui/states.js";
 import { Bekleyen } from "../waiting/Bekleyen.js";
 import { HoldStrip } from "../waiting/HoldStrip.js";
 import { useHeldKeys } from "../waiting/hold.js";
-import { ItemBody, LEAVE_MS, NeedsMark, useDecisionOutcome } from "../waiting/Item.js";
+import {
+  ItemBody,
+  isBlindClash,
+  LEAVE_MS,
+  NeedsMark,
+  QuietMark,
+  useDecisionOutcome,
+} from "../waiting/Item.js";
 import type { ClashGroupData, QueueLine } from "../waiting/types.js";
 import { age, heading, KIND_WORD, parts, W } from "../waiting/words.js";
 import { dayWord } from "./historyWords.js";
@@ -72,7 +79,13 @@ function targetOf(line: QueueLine): { kind: PanelKind; slug: string; id: string 
 function Head({ line, quiet }: { line: QueueLine; quiet: boolean }) {
   return (
     <p className="flex min-w-0 items-center gap-2">
-      {quiet ? <i aria-hidden="true" className="block size-square flex-none" /> : <NeedsMark />}
+      {quiet ? (
+        <i aria-hidden="true" className="block size-square flex-none" />
+      ) : isBlindClash(line) ? (
+        <QuietMark />
+      ) : (
+        <NeedsMark />
+      )}
       <span className="lbl flex-none">{kindWord(line)}</span>
       <span className="num min-w-0 truncate text-grey-5">{line.brain?.name}</span>
       <span className="num flex-none text-grey-5">· {age(line.created_at)}</span>
@@ -311,7 +324,10 @@ function Cards() {
   const total =
     read.data?.total !== undefined ? Math.max(0, read.data.total - goneHere) : undefined;
   const count = total ?? open.length;
-  const held = open.filter((l) => heldKeys.has(`item:${l.id}`)).length;
+  // A clash with nothing to compare waits on no decision of the reader's: it is not counted (BEK1).
+  const held =
+    open.filter((l) => heldKeys.has(`item:${l.id}`)).length +
+    open.filter((l) => isBlindClash(l) && !heldKeys.has(`item:${l.id}`)).length;
   const covered = cards.reduce((n, c) => n + (c.type === "group" ? c.n : 1), 0);
   const rest = Math.max(0, count - covered);
   const more = total === undefined && read.data?.next != null;

@@ -27,6 +27,10 @@ const shape = z
     stop_at_percent: z.number().int().min(1).max(100),
     searches_at_once: z.number().int().min(1).max(10),
     note_max_chars: z.number().int().min(100).max(20000),
+    question_windows: z.record(
+      z.string().regex(/^[A-Z][0-9]{1,2}$/),
+      z.number().int().min(1).max(50),
+    ),
     list_reader: z
       .object({
         on: z.boolean(),
@@ -79,6 +83,8 @@ export type ResearchConfig = {
   stopAtPercent: number;
   searchesAtOnce: number;
   noteMaxChars: number;
+  /** R4.1: a question's time window, code to years. A fact dated before it does not answer the question. */
+  questionWindows: Readonly<Record<string, number>>;
   /** Task R1.1: the list step before the first pass. */
   lists: ListConfig;
   suggestions: SuggestionSettings;
@@ -103,6 +109,7 @@ export function parseResearchConfig(text: string, name = "config/research.yaml")
     stopAtPercent: c.stop_at_percent,
     searchesAtOnce: c.searches_at_once,
     noteMaxChars: c.note_max_chars,
+    questionWindows: c.question_windows,
     lists: {
       on: c.list_reader.on,
       lists: c.list_reader.lists,

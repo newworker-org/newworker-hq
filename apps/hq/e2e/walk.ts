@@ -14,6 +14,8 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
+import { sampleMap } from "../src/map/sample.js";
+import { LIVE_ROOT, type LiveSample, liveSample } from "../src/research/live/samples.js";
 import * as sample from "../src/test/fixtures.js";
 import * as w from "../src/test/fixtures-work.js";
 import { findChromium } from "./bench-chromium.js";
@@ -72,6 +74,160 @@ const emptyMap = {
   total: { claims: 0, ties: 0, holes: 7 },
 };
 
+/** The research round the Map shows as it runs (R2.2), or null for none. */
+let live: LiveSample | null = null;
+/** Whether the round is a new Brain's first (its Map holds only what the round wrote). */
+let newBrain = false;
+/** The live round's job waits for a person with reason cap: a step the cap stopped below 100%, or a role with no money. */
+let halted = false;
+/** The live round's root waits for a person (a gate): it stands still. */
+let rootPerson = false;
+/** SF1: the stopped round's job names the card that lifts its cap (a role that sees money lifts it there). */
+let haltItem = false;
+/** SF1: a clash line with no fact to point at joins Bekleyen. */
+let blindClash = false;
+/** R2.3: after the first read, new facts come: one ("fly"), a burst of 60 ("burst"), or one that Denetle throws out. */
+let pops: "fly" | "burst" | "throw" | "end" | null = null;
+let livePolls = 0;
+/** The fake id of the n-th new fact (never a real one). */
+const popId = (n: number) => `00000000-0000-4000-8000-${String(900000000000 + n)}`;
+/** The facts and checks that came after the page opened, by how many reads it made. */
+function popEvents(base: ReturnType<typeof liveReply>["events"], polls: number) {
+  if (!pops || polls < 2) return [];
+  const topics = (big ? bigMap(500) : newBrain ? newMap(31) : sampleMap).things;
+  const hosts = ["orneklojistik.com.tr", "ornek-haber.com.tr", "ornek-ekonomi.com"];
+  const count =
+    pops === "burst" ? 60 : pops === "throw" || pops === "end" ? 2 + Number(pops === "throw") : 1;
+  const top = base.length;
+  const at = new Date().toISOString();
+  type Kind = "fact" | "thrown" | "passed";
+  const fact = (i: number): Omit<(typeof base)[number], "kind"> & { kind: Kind } => {
+    // A page gives several facts about one topic: a burst comes in runs of one site and topic.
+    const run = pops === "burst" ? Math.floor(i / 10) : i;
+    const t = topics[(run * 7) % Math.max(1, topics.length)];
+    return {
+      seq: String(top + i + 1),
+      at,
+      kind: "fact" as const,
+      claim_id: popId(i),
+      topic_id: t?.id ?? null,
+      to_topic_id: null,
+      area: t?.section_code ?? null,
+      question: null,
+      host: hosts[run % hosts.length] ?? null,
+      name: null,
+    };
+  };
+  const out = Array.from({ length: count }, (_, i) => fact(i));
+  if (pops === "throw" && polls >= 3)
+    out.push(
+      { ...fact(0), seq: String(top + count + 1), kind: "thrown" as const },
+      { ...fact(1), seq: String(top + count + 2), kind: "passed" as const },
+      { ...fact(2), seq: String(top + count + 3), kind: "passed" as const },
+    );
+  return out;
+}
+const liveRound = () => ({
+  task_id: LIVE_ROOT,
+  depth: "standard",
+  state: rootPerson
+    ? "person"
+    : live === "queued" || live === "stuck"
+      ? "queued"
+      : live === "cap"
+        ? "waiting"
+        : "running",
+  started_at: new Date(now - 14 * 60_000).toISOString(),
+  questions_asked: 9,
+  questions_answered: 4,
+  pages_read: 23,
+  new_claims: 31,
+  gaps_left: 5,
+  make_deck: false,
+  cost_usd: 1.8,
+});
+
+/**
+ * The Map of a new Brain whose first round runs: only what the round wrote so far, `facts` bilgi over the first
+ * topics of three areas (design review 1 of R2.2, point 2). The other samples draw today's full Map: a second round.
+ */
+/** A Map of n topics, the sample's spread over its areas with fake ids: the 500-topic case of R2.3. */
+function bigMap(n: number) {
+  const base = sampleMap.things;
+  const things = Array.from({ length: n }, (_, i) => {
+    const t = base[i % base.length] as (typeof base)[number];
+    return {
+      ...t,
+      id: `00000000-0000-4000-a000-${String(i).padStart(12, "0")}`,
+      name: `${t.name} ${Math.floor(i / base.length) + 1}`,
+    };
+  });
+  return { ...sampleMap, things, ties: [], rest_ties: [] };
+}
+let big = false;
+
+function newMap(facts: number) {
+  const codes = sampleMap.sections.slice(0, 3).map((x) => x.code);
+  const kept = sampleMap.things.filter((t) => codes.includes(t.section_code)).slice(0, 9);
+  const things =
+    facts === 0
+      ? []
+      : kept.map((t, i) => ({
+          ...t,
+          claims: Math.floor(facts / kept.length) + (i < facts % kept.length ? 1 : 0),
+        }));
+  const ids = new Set(things.map((t) => t.id));
+  const holes = sampleMap.holes.filter((h) => codes.includes(h.section_code));
+  const ties = sampleMap.ties.filter((t) => ids.has(t.a) && ids.has(t.b));
+  return {
+    ...sampleMap,
+    sections: sampleMap.sections
+      .filter((x) => codes.includes(x.code))
+      .map((x) => ({
+        ...x,
+        claims: things.filter((t) => t.section_code === x.code).reduce((n, t) => n + t.claims, 0),
+        holes: holes.filter((h) => h.section_code === x.code).length,
+      })),
+    things,
+    ties,
+    rest_ties: [],
+    holes,
+    total: { claims: facts, ties: ties.length, holes: holes.length },
+  };
+}
+/** The live states drawn on a new Brain's Map, with how many bilgi it holds by then. */
+const NEW_BRAIN: Partial<Record<LiveSample, number>> = {
+  queued: 0,
+  first: 0,
+  mid: 31,
+  nomoney: 31,
+  cap: 31,
+  stuck: 0,
+};
+
+/** The round's reply, with facts about the sample Map's own topics, so a pressed site lights some of them. */
+function liveReply(kind: LiveSample) {
+  const reply = liveSample(kind, Date.now());
+  const hosts = reply.sites.map((s) => s.host);
+  const topics = (newBrain ? newMap(31) : sampleMap).things.slice(0, 40);
+  reply.events = topics.map((t, i) => ({
+    seq: String(i + 1),
+    at: new Date(now - (40 - i) * 10_000).toISOString(),
+    kind: "fact" as const,
+    claim_id: null,
+    topic_id: t.id,
+    to_topic_id: null,
+    area: t.section_code,
+    question: null,
+    host: hosts[i % Math.max(1, hosts.length)] ?? null,
+    name: null,
+  }));
+  // One company throughout: the walk's Brain is Örnek Lojistik, so its own site leads.
+  return JSON.parse(
+    JSON.stringify(reply).replaceAll("ornekhavayolu.com.tr", "orneklojistik.com.tr"),
+  ) as typeof reply;
+}
+
 /** The answer to one /api call, by its address. */
 function reply(url: URL, method: string): { status: number; body: unknown } {
   const p = url.pathname;
@@ -85,8 +241,44 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
     });
   if (p === `/api/brains/${SLUG}`) return ok({ ...sample.brain, brain: cust });
   if (p.startsWith("/api/live"))
-    return ok({ steps: w.liveSteps(Date.now()), cursor: "1", reset: false });
-  if (p === "/api/jobs") return ok({ jobs: made.jobs });
+    return ok({
+      // While a round runs, the bar's last line is the round's own latest step; while it waits, it has none.
+      steps:
+        live === "queued" || live === "stuck"
+          ? []
+          : w
+              .liveSteps(Date.now())
+              .map((s) =>
+                live === "first"
+                  ? { ...s, target: "orneklojistik.com.tr", claims: 0 }
+                  : live
+                    ? { ...s, target: "ornek-haber.com.tr", claims: 3 }
+                    : s,
+              ),
+      cursor: "1",
+      reset: false,
+    });
+  if (p === "/api/jobs") {
+    const first = made.jobs[0];
+    if (!(halted || rootPerson) || !first) return ok({ jobs: made.jobs });
+    const since = new Date(now - 4 * 60_000).toISOString();
+    const until = new Date(now + 2 * 86_400_000).toISOString();
+    // The round's job, started by someone else: it is no tile on the left strip, so the strip stays as in the others.
+    const round = {
+      ...first,
+      id: LIVE_ROOT,
+      state: "person" as const,
+      started_by: { id: "00000000-0000-4000-8000-0000000000b2", name: "Örnek Başkası" },
+      wait: {
+        step_id: LIVE_ROOT,
+        reason: halted ? ("cap" as const) : ("question" as const),
+        since,
+        until,
+        item_id: halted && !haltItem ? null : w.IDS.fact,
+      },
+    };
+    return ok({ jobs: [...made.jobs, round] });
+  }
   const job = p.match(/^\/api\/jobs\/([^/]+)$/);
   if (job) {
     const line = made.jobs.find((j) => j.id === job[1]);
@@ -111,14 +303,47 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   if (p === "/api/queue") {
     const kind = q.get("kind");
     const brain = q.get("brain");
-    const items = made.queue.filter(
+    const blind = made.queue[0]
+      ? [
+          {
+            ...made.queue[0],
+            id: "00000000-0000-4000-8000-0000000b1d01",
+            kind: "clash" as const,
+            title: "Örnek çelişki: karşılaştırılacak bilgi yok",
+            points_at: null,
+            group_id: null,
+          },
+        ]
+      : [];
+    const items = [...(blindClash ? blind : []), ...made.queue].filter(
       (l) => (!kind || l.kind === kind) && (!brain || l.brain?.slug === brain),
     );
     return ok({ items, next: null, total: items.length, next_id: null });
   }
   if (p === `/api/brains/${SLUG}/teams`) return ok(w.brainTeams);
   if (p === `/api/brains/${SLUG}/phase`) return ok(phaseRead);
-  if (p === `/api/brains/${SLUG}/research`) return ok({ rounds: [] });
+  if (p === `/api/brains/${SLUG}/research`) return ok({ rounds: live ? [liveRound()] : [] });
+  if (live && p === `/api/brains/${SLUG}/research/${LIVE_ROOT}/live`) {
+    const r = liveReply(live);
+    livePolls += 1;
+    const popped = popEvents(r.events, livePolls);
+    r.events = [...r.events, ...popped];
+    // The read counts the new facts at once; the foot is never held back (10.5).
+    // Facts Denetle threw out are not counted (api.md): the round's 31, plus what came, less what went.
+    const added =
+      popped.filter((e) => e.kind === "fact").length -
+      popped.filter((e) => e.kind === "thrown").length;
+    if (added > 0)
+      r.round = { ...r.round, counts: { ...r.round.counts, facts: r.round.counts.facts + added } };
+    // Denetle's turn: the step row marks it.
+    if (pops === "throw" && livePolls >= 3) r.round = { ...r.round, step: "check", now: null };
+    // A round standing still reads no site: no task of it runs (round-live.ts).
+    const still = rootPerson || halted;
+    const sites = still
+      ? r.sites.map((x) => (x.state === "reading" ? { ...x, state: "done" as const } : x))
+      : r.sites;
+    return ok({ ...r, sites, round: rootPerson ? { ...r.round, state: "person" } : r.round });
+  }
   if (/^\/api\/brains\/[^/]+\/clash-groups\/[^/]+$/.test(p)) return ok(w.clashGroup(now));
   if (/^\/api\/brains\/[^/]+\/claims\/[^/]+\/acts$/.test(p)) return ok(w.acts);
   if (/^\/api\/brains\/[^/]+\/claims\/[^/]+\/rests$/.test(p)) return ok(w.rests);
@@ -172,6 +397,257 @@ async function toFact(page: Page) {
 }
 
 let base = "";
+/** One picture of the Map while a round runs, in each state plan 1 (R2.2) asks for. */
+const LIVE_STATES: State[] = (
+  [
+    ["queued", "sirada", true],
+    ["first", "ilk-dakika", true],
+    ["mid", "tur-ortasi", true],
+    ["cap80", "sinir-80", false],
+    ["cap", "sinirda", true],
+    ["stuck", "takildi", true],
+    ["nomoney", "parasiz-rol", false],
+    // A step the cap stopped, seen by a role with no money: the round's job says so (GET /api/jobs).
+    ["nomoney", "parasiz-rol-sinirda", true],
+    ["many", "120-site", false],
+    // The round's root waits for a person: it stands still, Durdur stays.
+    ["mid", "sizi-bekliyor", true],
+    // A second round over today's full Map: the one case where a full Map is true while a round runs.
+    ["mid", "ikinci-tur", false],
+  ] as const
+).map(([kind, word, fresh], i) => {
+  const name = `30-canli-tur-${String(i + 1).padStart(2, "0")}-${word}`;
+  return {
+    name,
+    run: async ({ page, shot }: Ctx) => {
+      live = kind;
+      newBrain = fresh;
+      halted = word === "parasiz-rol-sinirda";
+      rootPerson = word === "sizi-bekliyor";
+      // A first round draws on a new Brain's Map: only what the round wrote so far.
+      const swap = (route: import("playwright-core").Route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/javascript",
+          body: `export const sampleMap = ${JSON.stringify(newMap(NEW_BRAIN[kind] ?? 0))};`,
+        });
+      const isSample = (url: URL) => url.pathname === "/src/map/sample.ts";
+      if (fresh) await page.route(isSample, swap);
+      // The live squares blink; still, so each picture shows them lit.
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      try {
+        await page.goto(`${base}/brains/${SLUG}`);
+        await wait(page, 3500);
+        await shot(name);
+        if (word === "tur-ortasi") {
+          // A site pressed: its facts lit on the Map.
+          await page
+            .getByRole("button", { name: /ornek-haber\.com\.tr/ })
+            .first()
+            .click({ timeout: 5000 });
+          await wait(page, 900);
+          await shot(`${name}-site-secili`);
+        }
+        if (kind === "many") {
+          await page
+            .getByRole("button", { name: /site daha$/ })
+            .first()
+            .click({ timeout: 5000 });
+          await wait(page, 600);
+          await shot(`${name}-hepsi`);
+          await page.getByText("İlk 12'yi göster").last().scrollIntoViewIfNeeded();
+          await wait(page, 400);
+          await shot(`${name}-hepsi-sonu`);
+        }
+      } finally {
+        live = null;
+        newBrain = false;
+        halted = false;
+        rootPerson = false;
+        if (fresh) await page.unroute(isSample, swap);
+        await page.emulateMedia({ reducedMotion: null });
+      }
+    },
+  };
+});
+/** R2.3: facts that pop and glide, caught in the air, in a burst, and as Denetle throws one out. */
+const POP_STATES: State[] = (
+  [
+    ["fly", "havada", 2, 520, true],
+    ["burst", "yagmur", 2, 1600, true],
+    ["throw", "denetle-atti", 3, 0, true],
+    ["end", "son", 2, 0, true],
+    // A burst over today's full Map, hundreds of topics: the pops still find their places.
+    ["burst", "buyuk-harita", 2, 900, true],
+  ] as const
+).map(([kind, word, poll, after, fresh], i) => {
+  const name = `31-bilgi-akisi-${String(i + 1).padStart(2, "0")}-${word}`;
+  return {
+    name,
+    run: async ({ page, shot }: Ctx) => {
+      live = "mid";
+      big = word === "buyuk-harita";
+      newBrain = fresh && !big;
+      pops = kind;
+      livePolls = 0;
+      const swap = (route: import("playwright-core").Route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/javascript",
+          // The end's Map is read after the round: it holds the round's 33 facts, as the end line says.
+          body: `export const sampleMap = ${JSON.stringify(big ? bigMap(500) : newMap(kind === "end" ? 33 : 31))};`,
+        });
+      const isSample = (url: URL) => url.pathname === "/src/map/sample.ts";
+      if (fresh) await page.route(isSample, swap);
+      try {
+        await page.goto(`${base}/brains/${SLUG}`);
+        // The live squares hold lit, as in the other pictures; the pops still move.
+        await page.addStyleTag({
+          content: ".live-blink{animation:none!important;opacity:1!important}",
+        });
+        for (let n = 0; n < 100 && livePolls < poll; n++) await wait(page, 50);
+        await wait(page, after);
+        if (kind === "throw") {
+          // Held mid-shrink: the canvas's clock and every CSS motion stop where they are.
+          // The canvas's clock runs on for 120 ms more, then stands: the thrown-out dot is caught mid-shrink.
+          await page.evaluate(() => {
+            const real = performance.now.bind(performance);
+            const until = real() + 120;
+            performance.now = () => Math.min(real(), until);
+          });
+          // The top line changes at most once in 600 ms: let it come to Denetle's note.
+          await wait(page, 900);
+        }
+        if (kind === "end") {
+          // The round ends: the round list says done at its next read (every 10 s), and the screen gives its place back.
+          live = null;
+          await page.waitForSelector("[data-live-leaving]", { timeout: 25_000 });
+          // Held halfway through its 320 ms, so the picture shows the give-back.
+          await page.evaluate(() => {
+            for (const a of document.getAnimations()) {
+              a.pause();
+              a.currentTime = 160;
+            }
+          });
+          await shot(name);
+          await page.waitForSelector("[data-live-leaving]", { state: "detached", timeout: 5_000 });
+          await wait(page, 400);
+          await shot(`${name}-gruplar`);
+          return;
+        }
+        await shot(name);
+        if (kind === "burst") {
+          await wait(page, 3000);
+          await shot(`${name}-sonra`);
+        }
+      } finally {
+        live = null;
+        newBrain = false;
+        pops = null;
+        big = false;
+        if (fresh) await page.unroute(isSample, swap);
+      }
+    },
+  };
+});
+/** SF1: the small gaps of review: the Map's count row, a blind clash, a round stopped at its cap, the start window. */
+const SF1_STATES: State[] = [
+  {
+    // MAP1: one area has nothing, two hold a few: every area keeps its name, the empty one shows 0.
+    name: "40-sf1-map-sayilar",
+    run: async ({ page, shot }) => {
+      const sections = sampleMap.sections.map((x, i) => ({
+        ...x,
+        claims: i === 0 ? 0 : i === 1 ? 1 : i === 2 ? 3 : x.claims,
+      }));
+      const swap = (route: import("playwright-core").Route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/javascript",
+          body: `export const sampleMap = ${JSON.stringify({ ...sampleMap, sections })};`,
+        });
+      const isSample = (url: URL) => url.pathname === "/src/map/sample.ts";
+      await page.route(isSample, swap);
+      try {
+        await page.goto(`${base}/brains/${SLUG}`);
+        await wait(page, 3500);
+        await shot("40-sf1-map-sayilar");
+      } finally {
+        await page.unroute(isSample, swap);
+      }
+    },
+  },
+  {
+    // BEK1: a clash with no fact to compare shows one plain line, no Eskisi kalsın / Yenisi geçsin.
+    name: "41-sf1-bekleyen-kor",
+    run: async ({ page, shot }) => {
+      blindClash = true;
+      try {
+        await page.goto(`${base}/today?hepsi=1`);
+        await wait(page, 2500);
+        await shot("41-sf1-bekleyen-liste");
+        await page
+          .getByRole("button", { name: /karşılaştırılacak bilgi yok/ })
+          .first()
+          .click({ timeout: 5000 });
+        await wait(page, 900);
+        await shot("41-sf1-bekleyen-kor");
+      } finally {
+        blindClash = false;
+      }
+    },
+  },
+  ...([["kapat", false]] as const).map(([word, item], i) => ({
+    // RCAP1: a round stopped at its own cap: Sınırı yükselt (the card in Bugün) or Turu kapat.
+    name: `42-sf1-sinirda-${word}`,
+    run: async ({ page, shot }: Ctx) => {
+      live = "cap";
+      newBrain = true;
+      halted = true;
+      haltItem = item;
+      const swap = (route: import("playwright-core").Route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/javascript",
+          body: `export const sampleMap = ${JSON.stringify(newMap(31))};`,
+        });
+      const isSample = (url: URL) => url.pathname === "/src/map/sample.ts";
+      await page.route(isSample, swap);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      try {
+        await page.goto(`${base}/brains/${SLUG}`);
+        await wait(page, 3500);
+        await shot(`42-sf1-sinirda-${String(i + 1)}-${word}`);
+      } finally {
+        live = null;
+        newBrain = false;
+        halted = false;
+        haltItem = false;
+        await page.unroute(isSample, swap);
+        await page.emulateMedia({ reducedMotion: null });
+      }
+    },
+  })),
+  {
+    // R2 start window: a round that waits for a person is open: no second start.
+    name: "43-sf1-tur-bekliyor-pencere",
+    run: async ({ page, shot }) => {
+      live = "mid";
+      rootPerson = true;
+      try {
+        await page.goto(`${base}/brains/${SLUG}`);
+        await wait(page, 3000);
+        await press(page, "Araştır");
+        await wait(page, 1200);
+        await shot("43-sf1-tur-bekliyor-pencere");
+      } finally {
+        live = null;
+        rootPerson = false;
+      }
+    },
+  },
+];
+
 const STATES: State[] = [
   {
     name: "01-bugun",
@@ -391,6 +867,9 @@ const STATES: State[] = [
       await shot("16-yol");
     },
   },
+  ...LIVE_STATES,
+  ...POP_STATES,
+  ...SF1_STATES,
 ];
 
 async function openPage(browser: Browser, width: number, height: number) {

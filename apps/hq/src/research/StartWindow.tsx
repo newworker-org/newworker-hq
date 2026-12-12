@@ -41,7 +41,7 @@ import { STEP_GATE, STEP_LINE, STEPS as UPLOAD_STEPS } from "../upload/steps.js"
 import { webAddress } from "./address.js";
 import { CardRows, type Row } from "./CardRows.js";
 import { type Confirmed, Identity, who } from "./Identity.js";
-import { isOpen, type Round, Rounds, roundStuck } from "./Rounds.js";
+import { notEnded, type Round, Rounds, roundStuck } from "./Rounds.js";
 import {
   DEPTH_ORDER,
   DEPTHS,
@@ -185,7 +185,7 @@ export async function startRound(
   madeNow: boolean,
 ): Promise<{ task: string } | "open"> {
   const before = madeNow ? [] : (await api.rounds(slug)).rounds;
-  if (before.some(isOpen)) {
+  if (before.some(notEnded)) {
     // Not sent. The list shows the open round.
     queries.setQueryData(roundsQuery(slug).queryKey, { rounds: before });
     return "open";
@@ -302,10 +302,14 @@ function Window({
         : false,
   });
   const asked = read.data?.rounds;
-  const running = asked?.some(isOpen) ?? false;
+  const running = asked?.some(notEnded) ?? false;
   const jobsNow = useJobs();
   // An open round that stopped moving: the window says it is stuck, not that it runs.
   const stuckOpen = asked?.some((r) => roundStuck(r, jobsNow, Date.now())) ?? false;
+  // A round that waits for a person: the window says so and leads to the card it waits on.
+  const waitingRound = asked?.find((r) => r.state === "person");
+  const waitItem = jobsNow?.find((j) => j.id === waitingRound?.task_id)?.wait?.item_id;
+  const answerHref = waitItem && target ? `/brains/${target.slug}/today?is=${waitItem}` : null;
   const again = asked !== undefined && asked.length > 0 && !running;
   const newest = asked?.[0];
   const round = started ? asked?.find((r) => r.task_id === started.task) : undefined;
@@ -926,8 +930,10 @@ function Window({
       at={off}
       state="step"
       question={say.ask}
+      // A plan that cannot run is not drawn: while a round is open there is no start, so no plan and no figures.
+      plan={running ? [] : plan}
       sum={
-        noCap
+        noCap || running
           ? []
           : [
               say.questions(askedNow),
@@ -968,7 +974,14 @@ function Window({
         {running ? (
           <div className="grid gap-2 px-pad py-3">
             {refused !== null && <p role="alert">{refused}</p>}
-            <p>{stuckOpen ? words.runningStuck : words.running}</p>
+            <p>
+              {waitingRound ? words.waitsForYou : stuckOpen ? words.runningStuck : words.running}
+            </p>
+            {waitingRound && answerHref !== null && (
+              <div>
+                <Button kind="main" label={words.answer} href={answerHref} />
+              </div>
+            )}
           </div>
         ) : (
           <>
@@ -1374,14 +1387,20 @@ export function BrainResearch({ brain }: { brain: { slug: string; name: string }
   const rounds = useQuery({
     ...roundsQuery(brain.slug),
     refetchInterval: (q) =>
-      q.state.status !== "error" && q.state.data?.rounds.some(isOpen) ? 10_000 : false,
+      q.state.status !== "error" && q.state.data?.rounds.some(notEnded) ? 10_000 : false,
   }).data?.rounds;
   // Yellow means alive: the sign shows a round that works now. A stuck round gets the risk mark; a
   // round only waiting its turn gets no sign.
   const jobs = useJobs();
   const now = Date.now();
   const stuck = rounds?.some((r) => roundStuck(r, jobs, now)) ?? false;
-  const alive = !stuck && (rounds?.some((r) => r.state === "running") ?? false);
+  // A running round whose job waits for a person (a cap stopped a step) stands still: no live square.
+  const alive =
+    !stuck &&
+    (rounds?.some(
+      (r) => r.state === "running" && jobs?.find((j) => j.id === r.task_id)?.state !== "person",
+    ) ??
+      false);
   return (
     <>
       <button type="button" className={button()} onClick={() => setOpen("ask")}>
