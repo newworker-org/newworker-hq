@@ -324,6 +324,28 @@ export function dateIn(text: string): string | null {
   return first?.iso ?? null;
 }
 
+/**
+ * R4.4: the years a text names as a time ("2023'te", "2023 yılında", "2023 sonu", "in 2023", "FY2023"), outside its
+ * full dates. A bare four-digit number is never a year here: "2023 adet" is a count.
+ */
+export function yearsIn(text: string): number[] {
+  const t = text.normalize("NFC");
+  const dates = datesIn(t);
+  const inDate = (at: number) => dates.some((d) => at >= d.start && at < d.end);
+  const out: number[] = [];
+  const after =
+    /(?<![\p{L}\p{N}.,])(19[5-9]\d|20\d\d)(?=['’]\p{L}|[ \u00a0]+(?:yıl|sonu|başı|ortası|itibar|year\b|figures?\b|results?\b))/gu;
+  const before =
+    /\b(?:in|since|as of|end of|year|FY)[ \u00a0]*(19[5-9]\d|20\d\d)(?![\p{L}\p{N}]|[.,]\d)/giu;
+  for (const m of t.matchAll(after))
+    if (m.index !== undefined && !inDate(m.index)) out.push(Number(m[1]));
+  for (const m of t.matchAll(before)) {
+    const at = (m.index ?? 0) + m[0].length - 4;
+    if (!inDate(at)) out.push(Number(m[1]));
+  }
+  return out;
+}
+
 // ---------- headings ----------
 
 /**
