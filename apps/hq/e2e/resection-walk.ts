@@ -14,6 +14,7 @@ import {
   DRAFT_ID,
   draftSet,
   FOUR_THOUSAND,
+  OUT_OF_OURS,
   readySet,
   runningSet,
   TWELVE,
@@ -51,7 +52,15 @@ const sections = brainSectionsReply.parse({
   })),
 });
 
-type Mode = "draft" | "running" | "ready0" | "ready12" | "ready4000" | "overcap" | "applied";
+type Mode =
+  | "draft"
+  | "running"
+  | "ready0"
+  | "ready12"
+  | "ready4000"
+  | "overcap"
+  | "applied"
+  | "ours";
 let mode: Mode = "draft";
 // One Brain a picture: its size is the same in the draft, the run and the result.
 const sizeOf = (m: Mode) => (m === "ready4000" ? "big" : m === "overcap" ? "mid" : "small");
@@ -66,9 +75,11 @@ const shown = () =>
           ? readySet([])
           : mode === "ready12"
             ? readySet(TWELVE)
-            : mode === "applied"
-              ? readySet(TWELVE, "small", { state: "applied" })
-              : readySet(FOUR_THOUSAND, sizeOf(mode));
+            : mode === "ours"
+              ? readySet(TWELVE, "small", { out_of_ours: OUT_OF_OURS })
+              : mode === "applied"
+                ? readySet(TWELVE, "small", { state: "applied" })
+                : readySet(FOUR_THOUSAND, sizeOf(mode));
 
 function reply(url: URL, method: string): { status: number; body: unknown } {
   const p = url.pathname;
@@ -89,7 +100,7 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
     return mode === "overcap"
       ? ok({ error: "over_cap", cap_usd: 2, resection: draftSet("mid") }, 409)
       : ok({ resection: runningSet() }, 202);
-  if (p === `${base}/resections/${DRAFT_ID}/apply`) return ok({ ok: true, history_id: DRAFT_ID });
+  if (p === `${base}/resections/${DRAFT_ID}/apply`) return ok({ resection: { state: "applied" } });
   if (p === `${base}/resections/${DRAFT_ID}`) return ok({ resection: shown() });
   return { status: 404, body: { error: "not_found" } };
 }
@@ -201,6 +212,12 @@ async function run() {
       await page.getByRole("button", { name: "Önizle", exact: true }).click();
       await wait(900);
       await shot("06-error-over-cap");
+      // Moves out of H or F: their own group, unticked.
+      await draft("draft");
+      await preview("running");
+      mode = "ours";
+      await wait(3600);
+      await shot("08-out-of-ours-unticked");
       // Uygula: one line in Geçmiş, Geri al.
       await draft("draft");
       await preview("running");

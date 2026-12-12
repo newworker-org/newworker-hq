@@ -7,20 +7,20 @@
 // one else). A move into an area only we see (H, F: `us_only`) or into one whose lowest level is 3 (P: `floor`) is
 // said in plain words before Uygula.
 
-import type { ResectionLine } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { ApiFailure, api } from "../../api/client.js";
+import { ApiFailure, api, type ResectionWide } from "../../api/client.js";
 import { resectionQuery, sectionsQuery, useAsked } from "../../api/queries.js";
 import { LoadLine } from "../../ui/parts/Busy.js";
 import { Button } from "../../ui/parts/Button.js";
 import { Row, RowsLoading } from "../../ui/parts/Row.js";
+import { Switch } from "../../ui/parts/Switch.js";
 import { Unready } from "../../ui/states.js";
 import { dollars } from "./Package.js";
 
-type Count = NonNullable<ResectionLine["counts"]>[number];
-type Example = ResectionLine["examples"][number];
+type Count = NonNullable<ResectionWide["counts"]>[number];
+type Example = ResectionWide["examples"][number];
 
 const SQUARE: Record<string, string> = {
   "data-1": "bg-data-1",
@@ -42,10 +42,13 @@ export function wordOf(error: unknown): string {
 }
 
 /** What a refusal says, in plain Turkish: what went wrong, what to do. `price` is the new price, when it is known. */
+/** Dollars always with two places, as a cap is written: "2,00 $". */
+export const dollars2 = (x: number) => `${x.toFixed(2).replace(".", ",")} $`;
+
 export function refusalWords(word: string, price?: number, cap?: number): string {
   switch (word) {
     case "over_cap":
-      return `Yeni fiyat${price === undefined ? "" : ` ${dollars(price)}`}${cap === undefined ? " bu iş için konan üst sınırı aşıyor" : `; bu iş için üst sınır ${dollars(cap)}`}. Önizleme başlamadı, para harcanmadı. Bilgi sayısı artmış olabilir; kurucularla konuşun.`;
+      return `Yeni fiyat${price === undefined ? "" : ` ${dollars(price)}`}${cap === undefined ? " bu iş için konan üst sınırı aşıyor" : `; bu iş için üst sınır ${dollars2(cap)}`}. Önizleme başlamadı, para harcanmadı. Bilgi sayısı artmış olabilir; kurucularla konuşun.`;
     case "busy":
       return "Bu Beyinde başka bir önizleme sürüyor. O bitince yeniden deneyin.";
     case "no_price":
@@ -55,6 +58,18 @@ export function refusalWords(word: string, price?: number, cap?: number): string
       return "Alanlar bu taslaktan sonra değişti. Bu taslak uygulanamaz. Yeni bir taslak yapın.";
     case "not_draft":
       return "Bu taslak daha önce çalıştı. Yeni bir taslak yapın.";
+    case "not_ready":
+      return "Bu önizleme uygulanamaz: hazır değil ya da zaten uygulandı. Sayfayı yenileyin.";
+    case "set_changed":
+      return "Önizlemeden sonra bazı bilgiler değişti, taşınamıyor. Hiçbir şey taşınmadı. Yeni bir önizleme yapın.";
+    case "copy_failed":
+      return "Uygulamadan önce Beynin yedeği alınamadı. Hiçbir şey taşınmadı. Yeniden deneyin.";
+    case "not_applied":
+      return "Bu önizleme uygulanmamış ya da zaten geri alınmış.";
+    case "undo_expired":
+      return "Geri alma süresi (30 gün) bitti. Bu artık geri alınamaz.";
+    case "undo_stale":
+      return "Alanlar uygulamadan sonra yeniden değişti. Bu artık geri alınamaz.";
     case "brain_archived":
       return "Bu Beyin arşivde. Alanları değiştirmek için önce arşivden çıkarın.";
     case "not_allowed":
@@ -111,6 +126,11 @@ function Examples({
             <li key={e.claim_id} className="grid gap-0.5">
               <p className="text-paper">{e.short}</p>
               {e.body !== e.short && <p className="line-clamp-2 text-grey-5">{e.body}</p>}
+              {e.source && (
+                <p className="text-grey-5">
+                  {`Kaynak: ${e.source.name}${e.source.page === null ? "" : ` · ${e.source.page}. sayfa`}`}
+                </p>
+              )}
               <p className="text-grey-5">
                 {side === "to" ? `→ ${nameOf(e.to)}` : `← ${nameOf(e.from)}`}
               </p>
@@ -202,17 +222,23 @@ function Counts({ counts, changed }: { counts: Count[]; changed: string[] }) {
   );
 }
 
-/** ": Operasyon −12; Pazar +7, İnsanlar +3": what moved, section by section. Empty when nothing did. */
-export function movedWords(counts: ResectionLine["counts"]): string {
-  const parts = (counts ?? []).flatMap((c) => [
-    ...(c.out > 0 ? [`${c.name} −${n(c.out)}`] : []),
-    ...(c.in > 0 ? [`${c.name} +${n(c.in)}`] : []),
-  ]);
-  return parts.length === 0 ? "" : `: ${parts.join("; ")}`;
+/**
+ * ": Operasyon −9 +3, Pazar −2 +5, Ağ −1": what moved, one entry a section. The sections the draft changed come first.
+ */
+export function movedWords(counts: ResectionWide["counts"], first: string[] = []): string {
+  const moved = (counts ?? []).filter((c) => c.out + c.in > 0);
+  const ordered = [
+    ...moved.filter((c) => first.includes(c.code)),
+    ...moved.filter((c) => !first.includes(c.code)),
+  ];
+  const parts = ordered.map(
+    (c) => `${c.name}${c.out > 0 ? ` −${n(c.out)}` : ""}${c.in > 0 ? ` +${n(c.in)}` : ""}`,
+  );
+  return parts.length === 0 ? "" : `: ${parts.join(", ")}`;
 }
 
 /** The headline of a ready set: what moves in the sections the draft changed, and in all. */
-function Headline({ r }: { r: ResectionLine }) {
+function Headline({ r }: { r: ResectionWide }) {
   const counts = r.counts ?? [];
   const changed = counts.filter((c) => c.code in r.definitions);
   if ((r.moves ?? 0) === 0)
@@ -252,6 +278,7 @@ export function Resection({
   const names = useQuery(sectionsQuery(slug)).data?.sections;
   const [busy, setBusy] = useState<"preview" | "apply" | "undo" | null>(null);
   const [problem, setProblem] = useState<string | undefined>();
+  const [ours, setOurs] = useState(false);
   const [cap, setCap] = useState<number | undefined>();
   const [acted, setActed] = useState<"applied" | "undone" | null>(null);
   const r = asked.data?.resection;
@@ -263,7 +290,7 @@ export function Resection({
     );
 
   const key = resectionQuery(slug, id).queryKey;
-  const take = (next: ResectionLine) => queries.setQueryData(key, { resection: next });
+  const take = (next: ResectionWide) => queries.setQueryData(key, { resection: next });
   const state = acted ?? r.state;
   const letters = Object.keys(r.definitions).sort();
   const nameOf = (code: string) => names?.find((s) => s.code === code)?.name;
@@ -289,19 +316,27 @@ export function Resection({
     setBusy(which);
     setProblem(undefined);
     try {
-      await (which === "apply" ? api.applyResection(slug, id) : api.undoResection(slug, id));
+      await (which === "apply"
+        ? api.applyResection(
+            slug,
+            id,
+            ours && r.out_of_ours ? { include_out_of_ours: true } : undefined,
+          )
+        : api.undoResection(slug, id));
       setActed(which === "apply" ? "applied" : "undone");
       // The sections' definitions, the Brain's card, the Map and Geçmiş all read what moved.
       await queries.invalidateQueries({ queryKey: ["brains", slug] });
       await queries.invalidateQueries({ queryKey: ["history"] });
     } catch (e) {
-      setProblem(wordOf(e));
+      const word = wordOf(e);
+      setProblem(which === "undo" && word === "stale" ? "undo_stale" : word);
     } finally {
       setBusy(null);
     }
   };
 
   const stale = r.stale && (state === "draft" || state === "ready" || state === "running");
+  const nameIn = (code: string) => r.counts?.find((c) => c.code === code)?.name ?? code;
   const warns = (r.counts ?? []).flatMap(warnings);
 
   return (
@@ -342,6 +377,38 @@ export function Resection({
           <p className="num text-grey-5">
             {`${n(r.seen ?? 0)} bilgi okundu${(r.skipped ?? 0) > 0 ? `, ${n(r.skipped ?? 0)} bilgi okunamadı ve yerinde kaldı` : ""}. Fiyat ${r.cost_usd === null ? dollars(r.est_usd) : dollars(r.cost_usd)}.`}
           </p>
+          {r.out_of_ours && r.out_of_ours.count > 0 && (
+            <section
+              aria-label="Bizde olan bilgiler"
+              className="grid gap-2 border-l border-grey-4 pl-3"
+            >
+              <p className="font-medium">{`${n(r.out_of_ours.count)} bilgi bizde olan alanlardan müşterinin gördüğü alanlara gidiyor`}</p>
+              <p className="text-grey-6">
+                Bu bilgiler şimdi yalnız bizde. Taşınırsa müşteri görür. Kapalıyken bunlar olduğu
+                yerde kalır, geri kalanı taşınır.
+              </p>
+              <Switch
+                label={`Bunları da taşı: ${n(r.out_of_ours.count)} bilgi, müşteri görür`}
+                on={ours}
+                onChange={setOurs}
+              />
+              {r.out_of_ours.examples.length > 0 && (
+                <ul className="grid gap-2">
+                  {r.out_of_ours.examples.map((e) => (
+                    <li key={e.claim_id} className="grid gap-0.5">
+                      <p className="text-paper">{e.short}</p>
+                      <p className="text-grey-5">
+                        {`${nameIn(e.from)} → ${nameIn(e.to)}`}
+                        {e.source
+                          ? ` · Kaynak: ${e.source.name}${e.source.page === null ? "" : ` · ${e.source.page}. sayfa`}`
+                          : ""}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
           {warns.length > 0 && (
             <div role="note" className="grid gap-1 border-l border-grey-4 pl-3">
               <p className="font-medium">Dikkat</p>
@@ -370,7 +437,7 @@ export function Resection({
 
       {state === "applied" && (
         <p role="status" className="text-paper">
-          {`${n(r.moves ?? 0)} bilgi yer değiştirdi${movedWords(r.counts)}. Geçmiş'te tek satır var; Geri al her bilgiyi yerine koyar. `}
+          {`${n(r.moves ?? 0)} bilgi yer değiştirdi${movedWords(r.counts, letters)}. Geçmiş'te tek satır var; Geri al her bilgiyi yerine koyar. `}
           <Link to="/brains/$slug/live" params={{ slug }} className="underline">
             Geçmiş'te aç
           </Link>

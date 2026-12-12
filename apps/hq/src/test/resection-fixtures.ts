@@ -1,7 +1,8 @@
 // Invented re-sort previews for the tests and the pictures of S3.3. Every name starts with "Örnek".
 // One Brain a set: the facts read are the sum of the sections' "before", and the price is the same before and after.
 
-import { type ResectionLine, resectionReply } from "@hq/contracts";
+import type { ResectionWide } from "../api/client.js";
+import { resectionWideReply } from "../api/client.js";
 
 export const DRAFT_ID = "00000000-0000-4000-8000-0000000007a1";
 const person = { id: "00000000-0000-4000-8000-000000000001", name: "Örnek Kurucu" };
@@ -28,64 +29,74 @@ export const factsOf = (size: Size) => Object.values(SIZES[size]).reduce((a, b) 
 /** 0,0006 $ a fact, to the cent. */
 export const priceOf = (size: Size) => Math.round(factsOf(size) * 0.0006 * 100) / 100;
 
-const POOL: [string, string][] = [
+const COMPANIES = [
+  "Örnek Lojistik",
+  "Örnek Gıda",
+  "Örnek Şirket",
+  "Örnek Sigorta",
+  "Örnek Danışmanlık",
+  "Örnek Tekstil",
+];
+const TOPICS: [string, string][] = [
   [
     "İzmir deposu ayda 4.000 palet alır",
-    "Örnek Lojistik'in İzmir deposu, ayda en çok 4.000 palet kabul eder; fazlası Manisa'ya gider.",
+    "deposu, ayda en çok 4.000 palet kabul eder; fazlası Manisa'ya gider.",
+  ],
+  ["iki vardiya çalışır", "üretim hattı sabah ve akşam olmak üzere iki vardiya çalışır."],
+  [
+    "iç yönergeyi aylık gözden geçirir",
+    "iş güvenliği yönergesini her ayın ilk haftasında gözden geçirir ve imzalar.",
   ],
   [
-    "İki vardiya çalışılır",
-    "Örnek Gıda'nın üretim hattı sabah ve akşam olmak üzere iki vardiya çalışır.",
+    "yeni bir acente ağı kurdu",
+    "Ege bölgesinde on iki acentelik yeni bir satış ağı kurduğunu duyurdu.",
+  ],
+  ["On iki kişiyle çalışır", "İstanbul ofisinde on iki kişi çalışır; ikisi yarı zamanlıdır."],
+  ["filosu kırk araçtır", "filosunda kırk araç var; on ikisi soğuk zincir için donatılmıştır."],
+  ["son teslimde gecikti", "ambalaj tedarikçisi kasım teslimatını altı gün geciktirdi."],
+  [
+    "kira sözleşmesi Aralık'ta biter",
+    "kira sözleşmesi 31 Aralık'ta biter; yenileme için görüşme başlamadı.",
   ],
   [
-    "İç yönerge aylık gözden geçirilir",
-    "Örnek Şirket'te iş güvenliği yönergesi her ayın ilk haftası gözden geçirilir ve imzalanır.",
+    "bir acentesinden şikâyet aldı",
+    "acentelerinden biri komisyon ödemelerinin geciktiğini yazılı bildirdi.",
   ],
+  ["yeni bir ofis açtı", "Ankara'da üç kişilik yeni bir ofis açtığını açıkladı."],
+  ["ödemeleri 45 günde yapar", "tedarikçilerine ödemeleri fatura tarihinden 45 gün sonra yapar."],
+  ["müşteri sayısı 300'ü aştı", "aktif müşteri sayısı yıl sonunda 300'ü aştı."],
+  ["gece teslimatı başlattı", "büyük şehirlerde gece teslimatını kasımda denemeye başladı."],
   [
-    "Yeni bir acente ağı kuruldu",
-    "Örnek Sigorta, Ege bölgesinde on iki acentelik yeni bir satış ağı kurduğunu duyurdu.",
+    "bayi toplantısı yapar",
+    "bayileriyle üç ayda bir toplantı yapar ve satış hedeflerini paylaşır.",
   ],
-  [
-    "On iki kişi çalışır",
-    "Örnek Danışmanlık'ın İstanbul ofisinde on iki kişi çalışır; ikisi yarı zamanlıdır.",
-  ],
-  [
-    "Filo kırk araçtır",
-    "Örnek Lojistik'in filosunda kırk araç var; on ikisi soğuk zincir için donatılmıştır.",
-  ],
-  [
-    "Tedarikçi son teslimde gecikti",
-    "Örnek Gıda'nın ambalaj tedarikçisi kasım teslimatını altı gün geciktirdi.",
-  ],
-  [
-    "Sözleşme Aralık'ta biter",
-    "Örnek Şirket'in kira sözleşmesi 31 Aralık'ta biter; yenileme için görüşme başlamadı.",
-  ],
-  [
-    "Bir acente şikâyetçi",
-    "Örnek Sigorta'nın acentelerinden biri komisyon ödemelerinin geciktiğini yazılı bildirdi.",
-  ],
-  [
-    "Yeni bir ofis açıldı",
-    "Örnek Danışmanlık, Ankara'da üç kişilik yeni bir ofis açtığını açıkladı.",
-  ],
-  [
-    "Ödemeler 45 günde yapılır",
-    "Örnek Gıda, tedarikçilerine ödemeleri fatura tarihinden 45 gün sonra yapar.",
-  ],
-  ["Müşteri sayısı 300'ü aştı", "Örnek Lojistik'in aktif müşteri sayısı yıl sonunda 300'ü aştı."],
+  ["stok sayımını yıl sonuna aldı", "stok sayımını bu yıl ocak yerine aralıkta yapacak."],
+  ["yeni bir yazılıma geçti", "depo yönetimi için yeni bir yazılıma geçişi mart ayında tamamladı."],
+  ["iki yeni araç aldı", "soğuk zincir için iki yeni araç aldı; teslimi şubatta bekliyor."],
+  ["sigorta poliçesini yeniledi", "ürün sorumluluk poliçesini bir yıl için yeniledi."],
+  ["eğitim programı başlattı", "yeni çalışanlar için iki haftalık bir eğitim programı başlattı."],
+  ["ihracat belgelerini topladı", "Almanya ihracatı için gereken belgeleri nisanda tamamladı."],
 ];
-let pool = 0;
-const example = (from: string, to: string) => {
-  const [short, body] = POOL[pool++ % POOL.length] as [string, string];
+/** A fact by number, no two alike: 6 companies by 20 topics. */
+const fact = (i: number) => {
+  const company = COMPANIES[i % COMPANIES.length] as string;
+  const [title, rest] = TOPICS[Math.floor(i / COMPANIES.length) % TOPICS.length] as [
+    string,
+    string,
+  ];
+  const lower = title[0] === "O" && title.startsWith("On iki");
   return {
-    claim_id: `00000000-0000-4000-8000-${(0x900000 + pool).toString(16).padStart(12, "0")}`,
-    short,
-    body,
-    from,
-    to,
+    short: lower ? `${company}: ${title}` : `${company} ${title}`,
+    body: `${company}'in ${rest}`,
+    source:
+      i % 7 === 6
+        ? null
+        : { name: `Örnek sözleşme ${(i % 9) + 1}.pdf`, page: i % 5 === 4 ? null : (i % 11) + 1 },
   };
 };
+let seq = 0;
+const claimId = (i: number) =>
+  `00000000-0000-4000-8000-${(0x900000 + i).toString(16).padStart(12, "0")}`;
 
 /** [from, to, how many]: the moves of a set. */
 export type Flow = [string, string, number];
@@ -109,26 +120,31 @@ export const FOUR_THOUSAND: Flow[] = [
 export function readySet(
   flows: Flow[],
   size: Size = "small",
-  over: Partial<ResectionLine> = {},
-): ResectionLine {
-  pool = 0;
+  over: Partial<ResectionWide> = {},
+): ResectionWide {
+  seq = 0;
   const before: Record<string, number> = SIZES[size];
   const sum = (f: (x: Flow) => boolean) => flows.filter(f).reduce((a, x) => a + x[2], 0);
   const moves = sum(() => true);
+  // The first ten moves of each flow, made once: a fact that leaves one section is the same fact that arrives in the other.
+  const made = flows.map(([from, to, count]) =>
+    Array.from({ length: Math.min(10, count) }, () => {
+      const i = seq++;
+      return { claim_id: claimId(i), ...fact(i), from, to };
+    }),
+  );
+  /** Ten of the moves that match, spread over the flows in turn. */
+  const first = (mine: (f: Flow) => boolean) => {
+    const lists = made.filter((_, k) => mine(flows[k] as Flow));
+    const out: (typeof made)[number] = [];
+    for (let k = 0; out.length < 10 && lists.some((l) => l.length > k); k++)
+      for (const l of lists)
+        if (l[k] && out.length < 10) out.push(l[k] as (typeof made)[number][number]);
+    return out;
+  };
   const counts = KIND.map(([code, name, color, us_only, floor]) => {
     const out = sum((f) => f[0] === code);
     const into = sum((f) => f[1] === code);
-    const list = (mine: (f: Flow) => boolean) => {
-      const sel = flows.filter(mine);
-      const total = sel.reduce((a, x) => a + x[2], 0);
-      const out: ReturnType<typeof example>[] = [];
-      // Ten, spread over the flows in turn, as the run read them.
-      for (let i = 0; out.length < Math.min(10, total); i++) {
-        const f = sel[i % sel.length] as Flow;
-        out.push(example(f[0], f[1]));
-      }
-      return out;
-    };
     return {
       code,
       name,
@@ -139,11 +155,11 @@ export function readySet(
       after: (before[code] as number) - out + into,
       out,
       in: into,
-      examples_out: list((f) => f[0] === code),
-      examples_in: list((f) => f[1] === code),
+      examples_out: first((f) => f[0] === code),
+      examples_in: first((f) => f[1] === code),
     };
   });
-  return resectionReply.parse({
+  return resectionWideReply.parse({
     resection: {
       id: DRAFT_ID,
       state: "ready",
@@ -168,8 +184,8 @@ export function readySet(
 }
 
 /** The draft before Önizle: priced, nothing read. */
-export const draftSet = (size: Size = "small", over: Partial<ResectionLine> = {}): ResectionLine =>
-  resectionReply.parse({
+export const draftSet = (size: Size = "small", over: Partial<ResectionWide> = {}): ResectionWide =>
+  resectionWideReply.parse({
     resection: {
       ...readySet([], size),
       state: "draft",
@@ -184,5 +200,37 @@ export const draftSet = (size: Size = "small", over: Partial<ResectionLine> = {}
     },
   }).resection;
 
-export const runningSet = (size: Size = "small"): ResectionLine =>
+export const runningSet = (size: Size = "small"): ResectionWide =>
   draftSet(size, { state: "running" });
+
+/** The group the preview shows apart: moves out of H or F into a section the customer sees. Off until ticked. */
+export const OUT_OF_OURS = {
+  count: 4,
+  examples: [
+    [
+      "Örnek Gıda'nın tedarikçisi iki kez gecikti",
+      "Örnek Gıda'nın tedarikçisi son iki teslimatı geciktirdi.",
+      "H",
+      "D",
+    ],
+    [
+      "Örnek Sigorta bir acentesinden şikâyet aldı",
+      "Örnek Sigorta'nın bir acentesi ödemelerin geciktiğini bildirdi.",
+      "H",
+      "B",
+    ],
+    [
+      "Örnek Şirket'in sözleşmesi denetime takıldı",
+      "Örnek Şirket'in kira sözleşmesi iç denetimde ek belge istedi.",
+      "F",
+      "Y",
+    ],
+  ].map(([short, body, from, to], i) => ({
+    claim_id: claimId(0x7000 + i),
+    short: short as string,
+    body: body as string,
+    from: from as string,
+    to: to as string,
+    source: { name: `Örnek rapor ${i + 1}.pdf`, page: i + 2 },
+  })),
+};

@@ -92,7 +92,8 @@ import {
   researchPlanReply,
   researchReply,
   type resectionBody,
-  resectionReply,
+  resectionExample,
+  resectionLine,
   type resortBody,
   roundLiveReply,
   rulesReply,
@@ -289,13 +290,27 @@ export async function ask<T>(
 }
 
 /**
- * S3.2's apply and undo answer `ok` and the Geçmiş line's id. The routes are built in parallel with this screen, so
- * the reply is read loosely: only `ok` is needed, the line's id is kept if it comes under either name.
+ * A re-sort draft as the screen reads it: the contract's line, and what S3.2 adds (`applied_at`, `undone_at`,
+ * `undo_until`) and its preview read's group of moves out of an area only we see (`out_of_ours`: how many, and ten
+ * examples). The extra fields are optional until S3.2 is merged; a field the service does not send reads as missing.
  */
+export const resectionWide = resectionLine.extend({
+  applied_at: z.iso.datetime({ offset: true }).nullish(),
+  undone_at: z.iso.datetime({ offset: true }).nullish(),
+  undo_until: z.iso.datetime({ offset: true }).nullish(),
+  out_of_ours: z
+    .object({
+      count: z.number().int().nonnegative(),
+      examples: z.array(resectionExample).default([]),
+    })
+    .nullish(),
+});
+export type ResectionWide = z.infer<typeof resectionWide>;
+export const resectionWideReply = z.object({ resection: resectionWide });
+
+/** S3.2's apply and undo answer `200 { resection }`. Read loosely: the state and `undo_until` are all the screen needs. */
 export const resectionActReply = z.looseObject({
-  ok: z.boolean(),
-  history_id: z.string().nullish(),
-  history_line_id: z.string().nullish(),
+  resection: z.looseObject({ state: z.string(), undo_until: z.string().nullish() }).optional(),
 });
 
 export type NewBrain = z.input<typeof newBrain>;
@@ -547,22 +562,24 @@ export const api = {
   // Re-sort preview (api.md, "A re-sort's preview"; S3.1). Founders only. Apply and undo are S3.2's routes.
   makeResection: async (slug: string, body: z.input<typeof resectionBody>) => {
     brainSlug(slug);
-    return ask(resectionReply, `/brains/${slug}/resections`, { method: "POST", body });
+    return ask(resectionWideReply, `/brains/${slug}/resections`, { method: "POST", body });
   },
   resection: async (slug: string, id: string, stop?: AbortSignal) => {
     brainSlug(slug);
-    return ask(resectionReply, `/brains/${slug}/resections/${anId(id)}`, undefined, stop);
+    return ask(resectionWideReply, `/brains/${slug}/resections/${anId(id)}`, undefined, stop);
   },
   previewResection: async (slug: string, id: string) => {
     brainSlug(slug);
-    return ask(resectionReply, `/brains/${slug}/resections/${anId(id)}/preview`, {
+    return ask(resectionWideReply, `/brains/${slug}/resections/${anId(id)}/preview`, {
       method: "POST",
     });
   },
-  applyResection: async (slug: string, id: string) => {
+  // `include_out_of_ours`: only when the founder ticked the group of moves out of H or F (off by default).
+  applyResection: async (slug: string, id: string, body?: { include_out_of_ours: true }) => {
     brainSlug(slug);
     return ask(resectionActReply, `/brains/${slug}/resections/${anId(id)}/apply`, {
       method: "POST",
+      ...(body ? { body } : {}),
       limitMs: UPLOAD_TIME_LIMIT_MS,
     });
   },

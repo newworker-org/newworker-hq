@@ -9,7 +9,7 @@ import { isClosedLife } from "@hq/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
-import { brainQuery, changeQuery, claimQuery } from "../api/queries.js";
+import { brainQuery, changeQuery, claimQuery, resectionQuery } from "../api/queries.js";
 import { refreshAfterChange } from "../changes/after.js";
 import { canUndo, refusalWord } from "../changes/words.js";
 import { actsQuery, useActs } from "../sheets/acts.js";
@@ -20,6 +20,7 @@ import { type Colour, Swatch } from "../ui/parts/Swatch.js";
 import { readDates } from "../ui/read-dates.js";
 import { workerWord } from "../ui/words.js";
 import { dayWord, KIND_WORDS } from "./historyWords.js";
+import { refusalWords, wordOf } from "./settings/Resection.js";
 
 /** The roles that may take an act back. Guests and customers never. */
 export const UNDO_ROLES: readonly string[] = ["founder", "engineer"];
@@ -346,6 +347,59 @@ function MergeBlock({ slug, item, may }: { slug: string; item: string; may: bool
   );
 }
 
+/**
+ * A re-sort applied from Alan önizleme (S3.3): Geri al while the server says it is applied and the 30 days (its
+ * `undo_until`) are not over. Hidden once undone or past the day. Founders only, as the routes are.
+ */
+function ResectionBlock({ slug, id, may }: { slug: string; id: string; may: boolean }) {
+  const queries = useQueryClient();
+  const read = useQuery({ ...resectionQuery(slug, id), enabled: may });
+  const sent = useRef(false);
+  const undo = useMutation({
+    mutationFn: () => api.undoResection(slug, id),
+    onSuccess: () => {
+      void queries.invalidateQueries({ queryKey: ["brains", slug] });
+      void queries.invalidateQueries({ queryKey: ["history"] });
+    },
+    onSettled: () => {
+      sent.current = false;
+    },
+  });
+  const r = read.data?.resection;
+  const open =
+    r?.state === "applied" &&
+    r.undo_until != null &&
+    Date.parse(r.undo_until) > Date.now() &&
+    !undo.isSuccess;
+  const word = undo.isError ? wordOf(undo.error) : null;
+  return (
+    <>
+      {undo.isSuccess && (
+        <p role="status" className="text-grey-6">
+          {W.done}
+        </p>
+      )}
+      {open && (
+        <Button
+          size="S"
+          label={W.undo}
+          loading={undo.isPending}
+          onPress={() => {
+            if (sent.current) return;
+            sent.current = true;
+            undo.mutate();
+          }}
+        />
+      )}
+      {word !== null && (
+        <p role="alert" className="text-grey-6">
+          {refusalWords(word === "stale" ? "undo_stale" : word)}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** Which kind of line may be taken back, and the Brain to do it in. The server has the last word (it refuses). */
 function backOf(
   e: HistoryEntry,
@@ -356,6 +410,8 @@ function backOf(
   const brain = e.brain?.slug ?? slug;
   if (brain === null || e.source_id === null) return null;
   const may = role !== undefined && UNDO_ROLES.includes(role) && !undone.has(e.source_id);
+  if (e.kind === "setting" && e.source === "brain_section" && e.act === "resection_apply")
+    return { brain, kind: "resection" as const, may: role === "founder" };
   if (e.kind === "change" && e.source === "change_set")
     return { brain, kind: "change" as const, may };
   if (e.kind === "fact" && e.source === "claim_act" && typeof e.detail.claim_id === "string")
@@ -445,6 +501,9 @@ export function LineDetail({
       )}
       {back?.kind === "change" && (
         <ChangeBlock slug={back.brain} id={e.source_id as string} may={back.may} />
+      )}
+      {back?.kind === "resection" && (
+        <ResectionBlock slug={back.brain} id={e.source_id as string} may={back.may} />
       )}
       {back?.kind === "merge" && (
         <MergeBlock slug={back.brain} item={e.source_id as string} may={back.may} />
