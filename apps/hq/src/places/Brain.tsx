@@ -6,7 +6,14 @@ import { isClosedLife } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useParams } from "@tanstack/react-router";
 import { type DragEvent, useEffect, useRef, useState } from "react";
-import { brainQuery, brainsQuery, roundsQuery, useAsked, useBrainMap } from "../api/queries.js";
+import {
+  brainQuery,
+  brainsQuery,
+  meQuery,
+  roundsQuery,
+  useAsked,
+  useBrainMap,
+} from "../api/queries.js";
 import { AskBar } from "../frame/AskBar.js";
 import { frameKind } from "../frame/kind.js";
 import { useView } from "../frame/View.js";
@@ -19,6 +26,7 @@ import { useJobs } from "../shell/jobs.js";
 import { useVerb } from "../shell/keyboard.js";
 import { useWait } from "../shell/wait.js";
 import { button, H1, middle, Page, useTitle } from "../ui/bits.js";
+import { MONEY_ROLES } from "../ui/money.js";
 import { Empty, Unready } from "../ui/states.js";
 import { Alive } from "../upload/Alive.js";
 import { fromDrop } from "../upload/collect.js";
@@ -102,7 +110,10 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   // A round waiting for a person on a card (not its cap) offers Cevapla: that card, opened in Bugün.
   const item = halt === "person" ? job?.wait?.item_id : null;
   const answer = item ? `/brains/${brain.slug}/today?is=${item}` : null;
-  const live = { ...polled, halt, answer };
+  // Closing a round is the end-job route: founders and engineers only.
+  const role = useQuery(meQuery).data?.person.role;
+  const canClose = role !== undefined && MONEY_ROLES.includes(role);
+  const live = { ...polled, halt, answer, canClose };
 
   // While a round runs, ask for the Map again at most once in MAP_EVERY_MS when its facts came: new topics take
   // their place, and the pops that landed are drawn by the Map itself (Pops drops its copies).
