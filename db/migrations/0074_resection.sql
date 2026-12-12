@@ -9,6 +9,8 @@ set local hq.all_brains = 'on';
 --                    when it moved since. `facts` and `est_usd` are the price shown before the run. `before_counts`
 --                    is the live facts per section the run read, `seen` how many it placed, `skipped` how many it
 --                    could not (held back at level 3, or an answer it could not read), `moves` how many moves it wrote.
+--                    `answers` keeps each finished call's answers (a fact's id to its section, "!" when held back),
+--                    so a run taken again sends those calls no more. Önizle prices the draft again (facts, est_usd).
 --   resection_move   the set of moves the preview wrote: one fact, the section it is in, the section the draft would
 --                    put it in. Only facts that would move. S3.2 applies exactly this set and undoes it from from_code.
 --
@@ -36,6 +38,8 @@ create table resection (
   seen           int constraint resection_seen check (seen >= 0),
   skipped        int constraint resection_skipped check (skipped >= 0),
   moves          int constraint resection_moves check (moves >= 0),
+  answers        jsonb not null default '{}' constraint resection_answers check (jsonb_typeof(answers) = 'object'
+                   and not jsonb_path_exists(answers, '$.* ? (@.type() != "string")')),
   before_counts  jsonb constraint resection_before_counts check (jsonb_typeof(before_counts) = 'object'
                    and not jsonb_path_exists(before_counts, '$.* ? (@.type() != "number" || @ < 0)')),
   made_by        uuid not null references person (id),
@@ -144,8 +148,9 @@ begin
   execute format('create policy resection_move_owner on public.resection_move for all to %I using ((select public.all_brains())) with check ((select public.all_brains()))', current_user);
 end $$;
 
--- The definitions, the Brain, who made it and when are written once. The rest moves with the run (and S3.2).
+-- The definitions, the Brain, who made it and when are written once. The price, the answers and the rest move with
+-- Önizle and the run (and S3.2).
 grant select, insert (id, brain_id, definitions, based_on, state, facts, est_usd, made_by) on resection to hq_app;
-grant update (state, task_id, seen, skipped, moves, before_counts, ready_at) on resection to hq_app;
+grant update (state, task_id, facts, est_usd, seen, skipped, moves, answers, before_counts, ready_at) on resection to hq_app;
 grant select, insert (brain_id, resection_id, claim_id, n, from_code, to_code) on resection_move to hq_app;
 grant select, delete on resection, resection_move to hq_maint;

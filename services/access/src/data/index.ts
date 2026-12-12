@@ -297,6 +297,7 @@ import {
   draftResection,
   failResection,
   finishResection,
+  keepResectionAnswers,
   listResections,
   previewResection,
   readResection,
@@ -1386,8 +1387,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       preview: (brainId: string, ...rest: Tail<Parameters<typeof previewResection>>) =>
         workAgain(pool, (tx) => previewResection(tx, brainId, ...rest)),
       /** GET /api/brains/:slug/resections/:id: the draft, its counts and its first ten moves. */
-      read: (brainId: string, id: string, section: string | null) =>
-        work(pool, (tx) => readResection(tx, brainId, id, section)),
+      read: (brainId: string, id: string) => work(pool, (tx) => readResection(tx, brainId, id)),
       /** GET /api/brains/:slug/resections: the newest drafts. */
       list: (brainId: string) => work(pool, (tx) => listResections(tx, brainId)),
       /** The run (work/resection.ts): the draft's areas, the live facts, its end. */
@@ -1397,6 +1397,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         workAgain(pool, (tx) => finishResection(tx, brainId, ...rest)),
       fail: (brainId: string, id: string, taskId: string) =>
         workAgain(pool, (tx) => failResection(tx, brainId, id, taskId)),
+      /** One finished call's answers, kept so a run taken again does not send that call again. */
+      keep: (brainId: string, ...rest: Tail<Parameters<typeof keepResectionAnswers>>) =>
+        workAgain(pool, (tx) => keepResectionAnswers(tx, brainId, ...rest)),
     },
 
     // ---------- the danger acts (src/data/danger.ts; plan 6, task S4.1). Only routes/danger.ts calls these. ----------

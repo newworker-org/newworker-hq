@@ -136,10 +136,24 @@ export function readPlaces(
   return places;
 }
 
-/** The facts of a Brain in calls: the same level together (a call states the highest level it carries). */
+/**
+ * The facts of a Brain in calls: one level a call, so a call states exactly the level it carries, and a Brain that
+ * holds level 3 back never holds back a level 1 or 2 fact that shared a call with a level 3 one.
+ */
 export function callsOf<T extends { level: number }>(facts: T[], size = FACTS_PER_CALL): T[][] {
-  const sorted = [...facts].sort((a, b) => a.level - b.level);
+  const byLevel = new Map<number, T[]>();
+  for (const f of facts) {
+    const same = byLevel.get(f.level) ?? [];
+    same.push(f);
+    byLevel.set(f.level, same);
+  }
   const calls: T[][] = [];
-  for (let i = 0; i < sorted.length; i += size) calls.push(sorted.slice(i, i + size));
+  for (const level of [...byLevel.keys()].sort((a, b) => a - b)) {
+    const same = byLevel.get(level) ?? [];
+    for (let i = 0; i < same.length; i += size) calls.push(same.slice(i, i + size));
+  }
   return calls;
 }
+
+/** The answer kept for a fact whose call the Brain held back (level 3): not sent again, counted as skipped. */
+export const HELD = "!";

@@ -279,6 +279,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   // 0074. mirrored by resection in tables.ts: numbers from 0, counts an object of numbers from 0; a ready set says what
   // it read, a draft and a running one nothing yet. The definitions are held by the trigger resection_shape.
   resection: [
+    `CHECK (((jsonb_typeof(answers) = 'object'::text) AND (NOT jsonb_path_exists(answers, '$.*?(@.type() != "string")'::jsonpath))))`,
     "CHECK (((est_usd >= (0)::numeric) AND (est_usd < 'Infinity'::numeric)))",
     `CHECK (((jsonb_typeof(before_counts) = 'object'::text) AND (NOT jsonb_path_exists(before_counts, '$.*?(@.type() != "number" || @ < 0)'::jsonpath))))`,
     "CHECK (((state <> ALL (ARRAY['draft'::text, 'running'::text])) OR ((seen IS NULL) AND (moves IS NULL) AND (ready_at IS NULL))))",

@@ -1270,6 +1270,8 @@ export const resection = z.object({
   skipped: int.nonnegative().nullable(),
   // How many moves the preview wrote: a fact that went since takes its move with it, never this count.
   moves: int.nonnegative().nullable(),
+  // Each finished call's answers: a fact's id to its section, "!" when held back. A run taken again skips them.
+  answers: jsonObject,
   before_counts: dangerCounts.nullable(),
   made_by: uuid,
   made_at: timestamp,

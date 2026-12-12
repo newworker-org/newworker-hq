@@ -1,14 +1,13 @@
 // A re-sort's preview (plan 6, S3.1 "Önizle"; migration 0074; api.md, "A re-sort's preview"):
 //   GET  /api/brains/:slug/resections               the newest drafts, at most 20
 //   POST /api/brains/:slug/resections               a draft of new definitions, priced. Nothing live changes
-//   GET  /api/brains/:slug/resections/:id           the draft, its counts per section and its first ten moves
+//   GET  /api/brains/:slug/resections/:id           the draft, its counts and examples per section, its first ten moves
 //   POST /api/brains/:slug/resections/:id/preview   "Önizle": queues the one run (worker `resection`)
 // Founders only (auth/roles.ts), checked first. Never a customer: no path is in FACE (auth/face.ts).
 
 import {
   isClosedLife,
   resectionBody,
-  resectionQuery,
   resectionReply,
   resectionsReply,
   slug as slugShape,
@@ -60,7 +59,7 @@ export function resectionRoutes(platform: Platform, data: Data) {
     if (made === "bad_section") return c.json({ error: "bad_request" }, 400);
     if (made === "no_change") return c.json({ error: "no_change" }, 409);
     if (made === "no_price") return c.json({ error: "no_price" }, 503);
-    const line = await data.resections.read(brain.id, made.id, null);
+    const line = await data.resections.read(brain.id, made.id);
     return c.json(resectionReply.parse({ resection: line }), 201);
   });
 
@@ -69,13 +68,7 @@ export function resectionRoutes(platform: Platform, data: Data) {
       return c.json({ error: "not_allowed" }, 403);
     const brain = await brainOf(c.req.param("slug"));
     if (!brain || !UUID.test(c.req.param("id"))) return c.json({ error: "not_found" }, 404);
-    const query = resectionQuery.safeParse({ section: c.req.query("section") });
-    if (!query.success) return c.json({ error: "bad_request" }, 400);
-    const line = await data.resections.read(
-      brain.id,
-      c.req.param("id"),
-      query.data.section ?? null,
-    );
+    const line = await data.resections.read(brain.id, c.req.param("id"));
     if (!line) return c.json({ error: "not_found" }, 404);
     return c.json(resectionReply.parse({ resection: line }));
   });
@@ -87,12 +80,29 @@ export function resectionRoutes(platform: Platform, data: Data) {
     if (!brain || !UUID.test(c.req.param("id"))) return c.json({ error: "not_found" }, 404);
     if (isClosedLife(brain.life)) return c.json({ error: "brain_archived" }, 409);
     const id = c.req.param("id");
-    const done = await data.resections.preview(brain.id, id, person.id, budgetFor);
+    const done = await data.resections.preview(
+      brain.id,
+      id,
+      person.id,
+      estimateResection,
+      budgetFor,
+      platform.clock.now(),
+    );
     if (done === "not_found") return c.json({ error: "not_found" }, 404);
     if (done === "not_draft") return c.json({ error: "not_draft" }, 409);
     if (done === "stale") return c.json({ error: "stale" }, 409);
+    if (done === "busy") return c.json({ error: "busy" }, 409);
     if (done === "no_card") return c.json({ error: "no_card" }, 503);
-    const line = await data.resections.read(brain.id, id, null);
+    if (done === "no_price") return c.json({ error: "no_price" }, 503);
+    if (done === "over_cap") {
+      // The new price is kept on the draft: the screen shows it with the refusal.
+      const priced = await data.resections.read(brain.id, id);
+      return c.json(
+        { error: "over_cap", resection: resectionReply.parse({ resection: priced }).resection },
+        409,
+      );
+    }
+    const line = await data.resections.read(brain.id, id);
     return c.json(resectionReply.parse({ resection: line }), 202);
   });
 

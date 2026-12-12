@@ -2833,16 +2833,6 @@ export const resectionBody = z.strictObject({
     .record(z.string().regex(SECTION_LETTER), z.string().trim().min(1).max(2000))
     .refine((d) => Object.keys(d).length >= 1, "at least one section"),
 });
-/** One section before and after the previewed set: facts live in it now, facts it would hold, out of it, into it. */
-export const resectionCount = z.object({
-  code: z.string().regex(SECTION_LETTER),
-  name: z.string(),
-  color: section.shape.color,
-  before: z.number().int().nonnegative(),
-  after: z.number().int().nonnegative(),
-  out: z.number().int().nonnegative(),
-  in: z.number().int().nonnegative(),
-});
 /** One move of the set, with the fact's short line and its words (founders only: never in FACE). */
 export const resectionExample = z.object({
   claim_id: id,
@@ -2850,6 +2840,24 @@ export const resectionExample = z.object({
   body: z.string(),
   from: z.string().regex(SECTION_LETTER),
   to: z.string().regex(SECTION_LETTER),
+});
+/**
+ * One section before and after the previewed set: facts live in it now, facts it would hold, out of it, into it;
+ * whether it is ours only (a fact moved in becomes ours only) and its lowest level (`floor`: 3 makes a fact moved in
+ * level 3); its first ten moves out (`examples_out`) and first ten in (`examples_in`), in the order the run read them.
+ */
+export const resectionCount = z.object({
+  code: z.string().regex(SECTION_LETTER),
+  name: z.string(),
+  color: section.shape.color,
+  us_only: z.boolean(),
+  floor: z.number().int().min(1).max(4),
+  before: z.number().int().nonnegative(),
+  after: z.number().int().nonnegative(),
+  out: z.number().int().nonnegative(),
+  in: z.number().int().nonnegative(),
+  examples_out: z.array(resectionExample).max(RESECTION_EXAMPLES),
+  examples_in: z.array(resectionExample).max(RESECTION_EXAMPLES),
 });
 /**
  * A draft and its preview. `est_usd` is the price shown before the run, `cost_usd` what the run spent (null before it
@@ -2885,5 +2893,3 @@ export const resectionsReply = z.object({
     }),
   ),
 });
-/** GET resections/:id?section=X narrows the examples to moves out of or into that section. */
-export const resectionQuery = z.object({ section: z.string().regex(SECTION_LETTER).optional() });

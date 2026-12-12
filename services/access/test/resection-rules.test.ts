@@ -92,15 +92,19 @@ describe("one call", () => {
     expect(readPlaces('["F1"]', 2, codes)).toBeNull();
   });
 
-  it("keeps facts of one level together", () => {
-    const calls = callsOf(
-      [
-        { level: 3, id: "a" },
-        { level: 1, id: "b" },
-        { level: 2, id: "c" },
-      ],
-      2,
-    );
-    expect(calls.map((c) => c.map((f) => f.id))).toEqual([["b", "c"], ["a"]]);
+  it("makes one level a call: a new call where the level changes, so level 2 never shares a call with level 3", () => {
+    const facts = [
+      ...Array.from({ length: 3 }, (_, i) => ({ level: 3, id: `t${i}` })),
+      ...Array.from({ length: 5 }, (_, i) => ({ level: 2, id: `s${i}` })),
+      { level: 1, id: "o0" },
+    ];
+    const calls = callsOf(facts, 4);
+    expect(calls.map((c) => c.map((f) => f.id))).toEqual([
+      ["o0"],
+      ["s0", "s1", "s2", "s3"],
+      ["s4"],
+      ["t0", "t1", "t2"],
+    ]);
+    for (const call of calls) expect(new Set(call.map((f) => f.level)).size).toBe(1);
   });
 });

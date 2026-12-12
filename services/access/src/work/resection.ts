@@ -7,16 +7,23 @@
 // differs from its section now is one move. At the end one piece of work writes the whole set and the draft `ready`.
 // Nothing live moves: no fact's section, no brain_section row, no sections_version. S3.2 applies exactly this set.
 //
-// A call the Brain holds back (level 3 while brain.hold_level3 is on) leaves its facts where they are, counted as
-// skipped. A call that fails for a reason that can pass makes the whole run come back later, from the start: nothing
-// was written. Any other failure ends the draft `failed`. Steps and the handover hold counts and codes only, never a
-// fact's words or a definition.
+// One level a call. A call the Brain holds back (level 3 while brain.hold_level3 is on) leaves its facts where they
+// are, counted as skipped. Each finished call's answers are kept on the draft (resection.answers), so a run that
+// comes back later (a failure that can pass) or is taken again sends only the calls not yet made. Any other failure
+// ends the draft `failed`. Steps and the handover hold counts and codes only, never a fact's words or a definition.
 
 import type { Data } from "../data/index.js";
 import { BAD_REPLY } from "./fail.js";
 import { newFence } from "./grader-rules.js";
 import { askForText } from "./reply.js";
-import { callsOf, fenceIn, maxTokensFor, readPlaces, resectionRequest } from "./resection-rules.js";
+import {
+  callsOf,
+  fenceIn,
+  HELD,
+  maxTokensFor,
+  readPlaces,
+  resectionRequest,
+} from "./resection-rules.js";
 import type { GiveUp, Handler, HandlerResult } from "./run.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -44,7 +51,16 @@ export function resectionHandler(data: Data): Handler & { giveUp: GiveUp } {
     let skipped = 0;
     let unread = 0;
 
-    const calls = callsOf(facts);
+    // What earlier attempts of this run kept: those facts are not sent again (a retry pays only for what is left).
+    const toSend: typeof facts = [];
+    for (const f of facts) {
+      const kept = run.answers[f.id];
+      if (kept === HELD) skipped += 1;
+      else if (kept !== undefined && codes.has(kept)) placed.set(f.id, kept);
+      else toSend.push(f);
+    }
+    const calls = callsOf(toSend);
+    const gone = { handover: "The draft moved on while the run read: nothing written." };
     for (const [i, batch] of calls.entries()) {
       const target = `resection:${id}:${i + 1}/${calls.length}`;
       let fence = newFence();
@@ -96,12 +112,22 @@ export function resectionHandler(data: Data): Handler & { giveUp: GiveUp } {
       }
       if (held) {
         skipped += batch.length;
+        if (
+          !(await data.resections.keep(
+            brainId,
+            id,
+            task.id,
+            Object.fromEntries(batch.map((f) => [f.id, HELD])),
+          ))
+        )
+          return gone;
         continue;
       }
       if (places === null) {
         unread += batch.length;
         continue;
       }
+      const answers: Record<string, string> = {};
       for (const [at, f] of batch.entries()) {
         const code = places.get(at);
         if (code === undefined) {
@@ -109,7 +135,9 @@ export function resectionHandler(data: Data): Handler & { giveUp: GiveUp } {
           continue;
         }
         placed.set(f.id, code);
+        answers[f.id] = code;
       }
+      if (!(await data.resections.keep(brainId, id, task.id, answers))) return gone;
     }
 
     // A run that could read nothing it sent tells nothing: no set.
@@ -137,7 +165,7 @@ export function resectionHandler(data: Data): Handler & { giveUp: GiveUp } {
     if (done === "gone")
       return { handover: "The draft moved on while the run read: nothing written." };
     return {
-      handover: `Read ${placed.size} of ${facts.length} live facts in ${calls.length} calls: ${moves.length} would move, ${skipped + unread} not read.`,
+      handover: `Read ${placed.size} of ${facts.length} live facts, ${calls.length} calls in this attempt: ${moves.length} would move, ${skipped + unread} not read.`,
     };
   };
 

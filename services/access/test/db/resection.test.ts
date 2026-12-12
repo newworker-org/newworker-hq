@@ -7,7 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { newBrainReply, resectionReply, resectionsReply } from "@hq/contracts";
+import { apiError, newBrainReply, resectionReply, resectionsReply } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Answer } from "../../src/model/index.js";
@@ -24,11 +24,19 @@ const CARD = load(readFileSync(join(ROOT, "workers", "resection.yaml"), "utf8"),
 const DRAFT = "Örnek: kira, tesis ve ofis giderleri";
 
 const email = `${unique("founder")}@example.com`;
+const engineerEmail = `${unique("engineer")}@example.com`;
+const customerEmail = `${unique("customer")}@example.com`;
 let h: ReturnType<typeof harness>;
+let eng: ReturnType<typeof harness>;
+let customer: ReturnType<typeof harness>;
 
 beforeAll(async () => {
   h = harness(devSettings(email), { clock: new TestClock(Date.now()) });
   await addPerson(h.data, { email, name: "Örnek Kurucu" });
+  eng = harness(devSettings(engineerEmail));
+  await addPerson(eng.data, { email: engineerEmail, name: "Örnek Mühendis", role: "engineer" });
+  customer = harness(devSettings(customerEmail));
+  await customer.data.addPerson({ email: customerEmail, name: "Örnek Müşteri", role: "customer" });
   // The seed loads no worker card: the one the loop would sync from workers/resection.yaml.
   await asOwner(
     `insert into worker_card (worker, n, card, status)
@@ -37,7 +45,9 @@ beforeAll(async () => {
     [JSON.stringify(CARD)],
   );
 });
-afterAll(() => h.end());
+afterAll(async () => {
+  await Promise.all([h.end(), eng.end(), customer.end()]);
+});
 
 const owner = <R extends Record<string, unknown>>(sql: string, values: unknown[] = []) =>
   asOwner<R>(sql, values, true);
@@ -75,14 +85,27 @@ async function liveOf(brainId: string) {
   };
 }
 
+type Reply = "ok" | "malformed" | "held" | "refused" | "down";
+
 /**
  * The stub model: for each fact line "F<n> [<code>] <words>" of the request, N when its words say "kira", else the
- * section it is in. Counts its calls and keeps the requests, so a test can see what was sent.
+ * section it is in. `reply(call, level)` can make a call answer otherwise: words not in the form, held back (level 3),
+ * refused for good, or down for now. Keeps the requests, so a test sees what was sent and how many calls.
  */
-function stubTools(seen: string[]): Tools {
+function stubTools(
+  seen: string[],
+  reply: (call: number, level: number) => Reply = () => "ok",
+): Tools {
+  const step = { n: 0, seq: 0, brain_id: null };
   const ask = async (input: Parameters<Tools["ask"]>[0]): Promise<Answer> => {
     const text = String(input.messages.at(-1)?.content ?? "");
     seen.push(text);
+    const how = reply(seen.length, input.level ?? 4);
+    if (how === "held")
+      return { ok: false, why: "held_back", level3: true, reason: "held", step } as Answer;
+    if (how === "refused")
+      return { ok: false, why: "no_route", reason: "no route", step } as unknown as Answer;
+    if (how === "down") return { ok: false, why: "not_counted", reason: "down", step } as Answer;
     const places: Record<string, string> = {};
     for (const line of text.split("\n")) {
       const m = /^F(\d+) \[([A-Z])\] (.*)$/.exec(line);
@@ -96,17 +119,51 @@ function stubTools(seen: string[]): Tools {
         id: "stub",
         model: "stub",
         role: "assistant",
-        content: [{ type: "text", text: JSON.stringify(places) }],
+        content: [
+          { type: "text", text: how === "malformed" ? "Örnek: not JSON" : JSON.stringify(places) },
+        ],
         stop_reason: "end_turn",
         usage: { input_tokens: 10, output_tokens: 10 },
       },
     } as unknown as Answer;
   };
-  return {
-    ask,
-    step: async () => ({ n: 0, seq: 0, brain_id: null }),
-  } as unknown as Tools;
+  return { ask, step: async () => step } as unknown as Tools;
 }
+
+/** A draft of N for this Brain, its Önizle, and the task held back from any other test's loop. */
+async function previewed(slug: string, brainId: string) {
+  const drafted = await h.call(`/api/brains/${slug}/resections`, {
+    method: "POST",
+    body: { definitions: { N: DRAFT } },
+  });
+  expect(drafted.status, JSON.stringify(drafted.json)).toBe(201);
+  const draft = resectionReply.parse(drafted.json).resection;
+  const started = await h.call(`/api/brains/${slug}/resections/${draft.id}/preview`, {
+    method: "POST",
+  });
+  expect(started.status, JSON.stringify(started.json)).toBe(202);
+  const [task] = await owner<{ id: string }>(
+    `update task set wake_at = now() + interval '1 day'
+      where id = (select task_id from resection where id = $1) returning id::text`,
+    [draft.id],
+  );
+  const loopTask: LoopTask = {
+    id: task?.id as string,
+    brainId,
+    worker: "resection",
+    kind: "manual",
+    input: { resection_id: draft.id },
+    dryRun: false,
+    attempts: 1,
+    parentId: null,
+  };
+  const run = (tools: Tools) =>
+    resectionHandler(h.data)(loopTask, readLoopCard("resection", CARD), tools);
+  return { draft, run };
+}
+
+const stateOf = async (id: string) =>
+  (await owner<{ state: string }>("select state from resection where id = $1", [id]))[0]?.state;
 
 describe("a re-sort's preview (S3.1)", () => {
   it("prices a draft, writes the right set of moves on Önizle, and leaves the live Brain as it was", async () => {
@@ -224,9 +281,17 @@ describe("a re-sort's preview (S3.1)", () => {
     expect(view.counts?.reduce((n, c) => n + c.after, 0)).toBe(13);
     expect(view.examples).toHaveLength(4);
     expect(view.examples.every((e) => e.to === "N")).toBe(true);
-    const narrowed = await h.call(`/api/brains/${b.slug}/resections/${draft.id}?section=B`);
-    const onlyB = resectionReply.parse(narrowed.json).resection.examples;
-    expect(onlyB.map((e) => e.claim_id)).toEqual([fromB]);
+    // Per section, its moves out and its moves in, and what S3.3 warns about: ours only, the lowest level.
+    expect(count("B")?.examples_out.map((e) => e.claim_id)).toEqual([fromB]);
+    expect(count("B")?.examples_in).toEqual([]);
+    expect(
+      count("D")
+        ?.examples_out.map((e) => e.claim_id)
+        .sort(),
+    ).toEqual([...fromD].sort());
+    expect(count("N")?.examples_in).toHaveLength(4);
+    expect(count("P")).toMatchObject({ floor: 3, us_only: false });
+    expect(count("H")).toMatchObject({ us_only: true });
 
     const list = await h.call(`/api/brains/${b.slug}/resections`);
     const lines = resectionsReply.parse(list.json).resections;
@@ -281,5 +346,160 @@ describe("a re-sort's preview (S3.1)", () => {
       `/api/brains/${b.slug}/resections/00000000-0000-0000-0000-000000000000`,
     );
     expect(none.status).toBe(404);
+  });
+  it("refuses an engineer, a customer's person and Onlar on every route, and writes nothing", async () => {
+    const b = await made();
+    await fact(b.id, "B", "Örnek satış");
+    const { draft } = await previewed(b.slug, b.id);
+    const routes = [
+      ["GET", `/api/brains/${b.slug}/resections`],
+      ["POST", `/api/brains/${b.slug}/resections`],
+      ["GET", `/api/brains/${b.slug}/resections/${draft.id}`],
+      ["POST", `/api/brains/${b.slug}/resections/${draft.id}/preview`],
+    ] as const;
+    for (const [method, path] of routes) {
+      const body = method === "POST" ? { definitions: { N: DRAFT } } : undefined;
+      const byEngineer = await eng.call(path, { method, body });
+      expect(byEngineer.status, path).toBe(403);
+      expect(apiError.parse(byEngineer.json).error).toBe("not_allowed");
+      const byCustomer = await customer.call(path, { method, body });
+      expect(byCustomer.status, path).toBe(403);
+      for (const view of ["owner", "member"]) {
+        const asThem = await h.call(path, { method, body, headers: { "x-hq-view": view } });
+        expect(asThem.status, `${view} ${path}`).toBe(403);
+      }
+    }
+    const [n] = await owner<{ n: number }>(
+      "select count(*)::int as n from resection where brain_id = $1",
+      [b.id],
+    );
+    expect(n?.n).toBe(1);
+  });
+
+  it("refuses a second Önizle on the same Brain while one runs", async () => {
+    const b = await made();
+    await fact(b.id, "B", "Örnek satış");
+    await previewed(b.slug, b.id);
+    const second = await h.call(`/api/brains/${b.slug}/resections`, {
+      method: "POST",
+      body: { definitions: { D: DRAFT } },
+    });
+    expect(second.status).toBe(201);
+    const id = resectionReply.parse(second.json).resection.id;
+    const busy = await h.call(`/api/brains/${b.slug}/resections/${id}/preview`, { method: "POST" });
+    expect(busy.status).toBe(409);
+    expect(busy.json).toEqual({ error: "busy" });
+    expect(await stateOf(id)).toBe("draft");
+  });
+
+  it("prices again at Önizle from today's live facts", async () => {
+    const b = await made();
+    await fact(b.id, "B", "Örnek satış");
+    const drafted = await h.call(`/api/brains/${b.slug}/resections`, {
+      method: "POST",
+      body: { definitions: { N: DRAFT } },
+    });
+    const draft = resectionReply.parse(drafted.json).resection;
+    for (let i = 0; i < 20; i++) await fact(b.id, "B", `Örnek yeni satış ${i}`);
+    const started = await h.call(`/api/brains/${b.slug}/resections/${draft.id}/preview`, {
+      method: "POST",
+    });
+    expect(started.status).toBe(202);
+    const now = resectionReply.parse(started.json).resection;
+    expect(now.facts).toBe(21);
+    expect(now.est_usd).toBeGreaterThan(draft.est_usd);
+    await owner(
+      "update task set wake_at = now() + interval '1 day' where id = (select task_id from resection where id = $1)",
+      [draft.id],
+    );
+  });
+
+  it("over 150 facts: one call a 150 of one level; a retry after a mid-run failure sends only the calls not made", async () => {
+    const b = await made();
+    const kira: string[] = [];
+    for (let i = 0; i < 160; i++) {
+      const id = await fact(b.id, "B", i % 40 === 0 ? `Örnek kira ${i}` : `Örnek satış ${i}`);
+      if (i % 40 === 0) kira.push(id);
+    }
+    const { draft, run } = await previewed(b.slug, b.id);
+    const first: string[] = [];
+    const down = await run(stubTools(first, (call) => (call === 2 ? "down" : "ok")));
+    expect(down.later?.wait).toBe("model_down");
+    expect(first).toHaveLength(2);
+    expect(first[0]?.match(/^F\d+ /gm)).toHaveLength(150);
+    expect(await stateOf(draft.id)).toBe("running");
+    const [kept] = await owner<{ n: number }>(
+      "select count(*)::int as n from jsonb_object_keys((select answers from resection where id = $1))",
+      [draft.id],
+    );
+    expect(kept?.n).toBe(150);
+    const second: string[] = [];
+    const done = await run(stubTools(second));
+    expect(done.failed).toBeUndefined();
+    expect(second).toHaveLength(1);
+    expect(second[0]?.match(/^F\d+ /gm)).toHaveLength(10);
+    const view = resectionReply.parse(
+      (await h.call(`/api/brains/${b.slug}/resections/${draft.id}`)).json,
+    ).resection;
+    expect(view).toMatchObject({ state: "ready", seen: 160, skipped: 0, moves: kira.length });
+  });
+
+  it("a held-back level 3 call skips only its facts; level 2 facts are still read", async () => {
+    const b = await made();
+    // P's lowest level is 3: these facts are level 3. B's are level 2 (a person's note with no file).
+    const people = [];
+    for (let i = 0; i < 2; i++) people.push(await fact(b.id, "P", `Örnek kira imzacısı ${i}`));
+    const business = await fact(b.id, "B", "Örnek kira bedeli");
+    const { draft, run } = await previewed(b.slug, b.id);
+    const asked: string[] = [];
+    const levels: number[] = [];
+    const result = await run(
+      stubTools(asked, (_call, level) => {
+        levels.push(level);
+        return level >= 3 ? "held" : "ok";
+      }),
+    );
+    expect(result.failed).toBeUndefined();
+    expect(levels.sort()).toEqual([2, 3]);
+    const moves = await owner<{ claim_id: string }>(
+      "select claim_id::text from resection_move where resection_id = $1",
+      [draft.id],
+    );
+    expect(moves.map((m) => m.claim_id)).toEqual([business]);
+    const view = resectionReply.parse(
+      (await h.call(`/api/brains/${b.slug}/resections/${draft.id}`)).json,
+    ).resection;
+    expect(view).toMatchObject({ state: "ready", seen: 1, skipped: 2, moves: 1 });
+  });
+
+  it("answers not in the form are asked once more, then those facts are not read; none read is a failed draft", async () => {
+    const b = await made();
+    await fact(b.id, "B", "Örnek kira bedeli");
+    const { draft, run } = await previewed(b.slug, b.id);
+    const asked: string[] = [];
+    const result = await run(stubTools(asked, () => "malformed"));
+    expect(asked).toHaveLength(2);
+    expect(result.failed?.reason).toBe("bad_reply");
+    expect(await stateOf(draft.id)).toBe("failed");
+    const half = await made();
+    await fact(half.id, "B", "Örnek kira bedeli");
+    const p = await previewed(half.slug, half.id);
+    const second = await p.run(stubTools([], (call) => (call === 1 ? "malformed" : "ok")));
+    expect(second.failed).toBeUndefined();
+    expect(await stateOf(p.draft.id)).toBe("ready");
+  });
+
+  it("a call refused for good ends the draft failed, with no set", async () => {
+    const b = await made();
+    await fact(b.id, "B", "Örnek kira bedeli");
+    const { draft, run } = await previewed(b.slug, b.id);
+    const result = await run(stubTools([], () => "refused"));
+    expect(result.failed).toBeDefined();
+    expect(await stateOf(draft.id)).toBe("failed");
+    const [n] = await owner<{ n: number }>(
+      "select count(*)::int as n from resection_move where resection_id = $1",
+      [draft.id],
+    );
+    expect(n?.n).toBe(0);
   });
 });

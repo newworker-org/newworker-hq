@@ -100,12 +100,7 @@ export async function draftResection(
     const price = await readPrice(tx, now);
     if (!price) return "no_price" as const;
     const stats = await factStats(tx, brainId);
-    // Every call carries every area's definition: the draft's where it has one, else the Brain's.
-    const definitionChars = view.sections.reduce(
-      (n, s) => n + (kept[s.code] ?? s.definition ?? "").length + s.name.length,
-      0,
-    );
-    const est = estimate(stats, definitionChars, price);
+    const est = estimate(stats, definitionCharsOf(view.sections, kept), price);
     const rows = await tx.query<{ id: string }>(
       `insert into resection (brain_id, definitions, based_on, facts, est_usd, made_by)
        values ($1, $2::jsonb, $3, $4, $5::numeric, $6) returning id::text`,
@@ -117,23 +112,42 @@ export async function draftResection(
   });
 }
 
-export type Previewed = { taskId: string } | "not_found" | "not_draft" | "stale" | "no_card";
+export type Previewed =
+  | { taskId: string }
+  | "not_found"
+  | "not_draft"
+  | "stale"
+  | "no_card"
+  | "no_price"
+  | "busy"
+  | "over_cap";
 
 /**
- * "Önizle": queues the one task of the worker `resection` for a draft, with its cap (`budget(est_usd, card usd)`),
- * and moves the draft to `running`. "not_draft": it ran already or was let go. "stale": the Brain's definitions
- * changed since the draft. "no_card": the worker has no current card.
+ * "Önizle": prices the draft again from today's live facts and price (the draft keeps the new `facts` and `est_usd`,
+ * also when refused), then queues the one task of the worker `resection`, its cap `budget(est_usd, card usd)`, and
+ * moves the draft to `running`. "not_draft": it ran already or was let go. "stale": the Brain's definitions changed
+ * since the draft. "busy": another draft of this Brain is running. "over_cap": the new price is over the card's cap.
+ * "no_card": the worker has no current card. "no_price": the job `read` has no route or price today.
  */
 export async function previewResection(
   tx: Tx,
   brainId: string,
   id: string,
   personId: string,
+  estimate: (stats: FactStats, definitionChars: number, price: PriceRow) => Estimate,
   budget: (estUsd: string, cardUsd: number) => number,
+  now: Date,
 ): Promise<Previewed> {
   return inBrain(tx, brainId, async () => {
-    const rows = await tx.query<{ state: string; based_on: number; est_usd: string; v: number }>(
-      `select r.state, r.based_on, r.est_usd::text, b.sections_version as v
+    // One preview of a Brain at a time: a second press waits here for the first, then sees it running.
+    await tx.query("select 1 from brain where id = $1 for update", [brainId]);
+    const rows = await tx.query<{
+      state: string;
+      based_on: number;
+      definitions: Record<string, string>;
+      v: number;
+    }>(
+      `select r.state, r.based_on, r.definitions, b.sections_version as v
          from resection r join brain b on b.id = r.brain_id
         where r.brain_id = $1 and r.id = $2 for update of r`,
       [brainId, id],
@@ -142,12 +156,27 @@ export async function previewResection(
     if (!row) return "not_found" as const;
     if (row.state !== "draft") return "not_draft" as const;
     if (row.v !== row.based_on) return "stale" as const;
+    const running = await tx.query(
+      "select 1 from resection where brain_id = $1 and state = 'running' limit 1",
+      [brainId],
+    );
+    if (running.length > 0) return "busy" as const;
     const cards = await tx.query<{ usd: string | null }>(
       "select card->'budget'->>'usd' as usd from worker_card where worker = $1 and status = 'current'",
       [RESECTION_WORKER],
     );
     const cardUsd = Number(cards[0]?.usd ?? Number.NaN);
     if (!cards[0] || !Number.isFinite(cardUsd)) return "no_card" as const;
+    const price = await readPrice(tx, now);
+    if (!price) return "no_price" as const;
+    const stats = await factStats(tx, brainId);
+    const view = await brainSections(tx, brainId);
+    const est = estimate(stats, definitionCharsOf(view.sections, row.definitions), price);
+    await tx.query(
+      "update resection set facts = $3, est_usd = $4::numeric where brain_id = $1 and id = $2",
+      [brainId, id, stats.facts, est.usd],
+    );
+    if (Number(est.usd) > cardUsd) return "over_cap" as const;
     const tasks = await tx.query<{ id: string }>(
       `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state, asked_by, dedupe)
        values ($1, $2, 'manual', 'hand', $3::jsonb, $4, 'queued', $5::uuid, $6) returning id::text`,
@@ -155,7 +184,7 @@ export async function previewResection(
         brainId,
         RESECTION_WORKER,
         JSON.stringify({ resection_id: id }),
-        budget(row.est_usd, cardUsd),
+        budget(est.usd, cardUsd),
         personId,
         `resection:${id}`,
       ],
@@ -170,7 +199,24 @@ export async function previewResection(
   });
 }
 
-export type ResectionRun = { state: string; taskId: string | null; areas: Area[] };
+/** What every call carries of the areas: each name and the definition the run reads (the draft's, else the Brain's). */
+function definitionCharsOf(
+  sections: { code: string; name: string; definition: string | null }[],
+  draft: Record<string, string>,
+): number {
+  return sections.reduce(
+    (n, s) => n + (draft[s.code] ?? s.definition ?? "").length + s.name.length,
+    0,
+  );
+}
+
+export type ResectionRun = {
+  state: string;
+  taskId: string | null;
+  areas: Area[];
+  /** What earlier attempts of the run already have: a fact's id to its section, or HELD for a fact held back. */
+  answers: Record<string, string>;
+};
 
 /**
  * For the run: the draft's state and task, and every area of the Brain's kind with the definition the run reads (the
@@ -186,16 +232,18 @@ export async function resectionRun(
       state: string;
       task_id: string | null;
       definitions: Record<string, string>;
-    }>("select state, task_id::text, definitions from resection where brain_id = $1 and id = $2", [
-      brainId,
-      id,
-    ]);
+      answers: Record<string, string>;
+    }>(
+      "select state, task_id::text, definitions, answers from resection where brain_id = $1 and id = $2",
+      [brainId, id],
+    );
     const row = rows[0];
     if (!row) return null;
     const view = await brainSections(tx, brainId);
     return {
       state: row.state,
       taskId: row.task_id,
+      answers: row.answers,
       areas: view.sections.map((s) => ({
         code: s.code,
         name: s.name,
@@ -203,6 +251,27 @@ export async function resectionRun(
         draft: Object.hasOwn(row.definitions, s.code),
       })),
     };
+  });
+}
+
+/**
+ * Keeps one finished call's answers on the draft, so a run taken again sends that call no more. Only for the draft's
+ * own running task: false when it is not running under that task any more.
+ */
+export async function keepResectionAnswers(
+  tx: Tx,
+  brainId: string,
+  id: string,
+  taskId: string,
+  answers: Record<string, string>,
+): Promise<boolean> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query(
+      `update resection set answers = answers || $4::jsonb
+        where brain_id = $1 and id = $2 and state = 'running' and task_id = $3 returning 1`,
+      [brainId, id, taskId, JSON.stringify(answers)],
+    );
+    return rows.length > 0;
   });
 }
 
@@ -302,15 +371,17 @@ function lineOf(r: Row): Omit<ResectionLine, "counts" | "examples"> {
   };
 }
 
+type Example = { claim_id: string; short: string; body: string; from: string; to: string };
+
 /**
  * One draft with its preview: per section the live facts the run read, the facts it would hold after the set, out of
- * it and into it; and the first ten moves (only those out of or into `section` when it is given). Null: none.
+ * it and into it, whether it is ours only and its lowest level, and its first ten moves out and first ten in; and the
+ * first ten moves of all. Null: none.
  */
 export async function readResection(
   tx: Tx,
   brainId: string,
   id: string,
-  section: string | null,
 ): Promise<ResectionLine | null> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<Row>(`${ROW} and r.id = $2`, [brainId, id]);
@@ -327,6 +398,31 @@ export async function readResection(
       [brainId, id],
     );
     const flow = new Map(flows.map((f) => [f.code, f]));
+    const floors = await tx.query<{ code: string; floor: number }>(
+      `select s.code, s.sensitivity_floor::int as floor
+         from section s join brain b on b.kind = s.brain_kind where b.id = $1`,
+      [brainId],
+    );
+    const floor = new Map(floors.map((f) => [f.code, f.floor]));
+    // The first ten moves out of each section and the first ten into it, in the order the run read the facts.
+    const sides = await tx.query<Example & { way: "out" | "in"; code: string }>(
+      `with m as (
+         select m.n, m.claim_id::text, c.short, c.body, m.from_code, m.to_code,
+                row_number() over (partition by m.from_code order by m.n) as o,
+                row_number() over (partition by m.to_code order by m.n) as i
+           from resection_move m join claim c on c.brain_id = m.brain_id and c.id = m.claim_id
+          where m.brain_id = $1 and m.resection_id = $2)
+       select 'out' as way, from_code as code, claim_id, short, body, from_code as "from", to_code as "to", n
+         from m where o <= $3
+       union all
+       select 'in', to_code, claim_id, short, body, from_code, to_code, n from m where i <= $3
+       order by n`,
+      [brainId, id, RESECTION_EXAMPLES],
+    );
+    const pick = (way: "out" | "in", code: string): Example[] =>
+      sides
+        .filter((e) => e.way === way && e.code === code)
+        .map(({ claim_id, short, body, from, to }) => ({ claim_id, short, body, from, to }));
     const view = await brainSections(tx, brainId);
     const counts = view.sections.map((s) => {
       const before = row.before_counts?.[s.code] ?? 0;
@@ -337,25 +433,22 @@ export async function readResection(
         code: s.code,
         name: s.name,
         color: s.color,
+        us_only: s.us_only,
+        floor: floor.get(s.code) ?? 1,
         before,
         after: before - out + into,
         out,
         in: into,
+        examples_out: pick("out", s.code),
+        examples_in: pick("in", s.code),
       };
     });
-    const examples = await tx.query<{
-      claim_id: string;
-      short: string;
-      body: string;
-      from: string;
-      to: string;
-    }>(
+    const examples = await tx.query<Example>(
       `select m.claim_id::text, c.short, c.body, m.from_code as "from", m.to_code as "to"
          from resection_move m join claim c on c.brain_id = m.brain_id and c.id = m.claim_id
         where m.brain_id = $1 and m.resection_id = $2
-          and ($3::text is null or m.from_code = $3::text or m.to_code = $3::text)
-        order by m.n limit $4`,
-      [brainId, id, section, RESECTION_EXAMPLES],
+        order by m.n limit $3`,
+      [brainId, id, RESECTION_EXAMPLES],
     );
     return { ...base, counts, examples };
   });
