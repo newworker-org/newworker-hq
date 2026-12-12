@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeLink } from "../../src/data/share-links.js";
 import type { DbPool } from "../../src/platform/types.js";
 import { devSettings } from "../support/platform.js";
-import { addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
+import { addPerson, approveBrain, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
 const email = `${unique("founder")}@example.com`;
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -31,7 +31,9 @@ async function madeBrain(): Promise<Brain> {
     body: { name: `Örnek Bağlantı ${unique("x")}`, kind: "company" },
   });
   expect(reply.status).toBe(201);
-  return (reply.json as { brain: Brain }).brain;
+  const brain = (reply.json as { brain: Brain }).brain;
+  await approveBrain(brain.id);
+  return brain;
 }
 
 /** A report; with `room` and `freeze` a frozen room edition citing one live room fact. */

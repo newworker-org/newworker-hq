@@ -99,6 +99,9 @@ const sampleClaim = {
   scope: null,
   rule_status: null,
   time_kind: null,
+  basket: null, // 0076
+  hold_reason: null,
+  let_out_by: null,
   words: "",
   words_plain: "",
   meaning: null,
@@ -138,11 +141,16 @@ describe("row schemas", () => {
       unit: null,
       since: null,
       team_pauses: {}, // 0053
+      approved_at: null, // 0076
+      approved_by: null,
     });
     expect(row.created_at).toBeInstanceOf(Date);
     expect(brainProblems({ kind: "own", phase: "P0" })).toHaveLength(1);
     expect(brainProblems({ kind: "own", phase: null, pack: "ulasim" })).toHaveLength(1);
     expect(brainProblems({ kind: "company", phase: "P3", pack: "ulasim" })).toEqual([]);
+    expect(
+      brainProblems({ kind: "company", phase: null, approved_at: "2026-12-10", approved_by: null }),
+    ).toHaveLength(1);
     expect(brainProblems({ kind: "own", phase: null })).toEqual([]);
     expect(brainProblems({ kind: "company", phase: "P3" })).toEqual([]);
     expect(row.next_meeting).toBe("2026-12-01");
@@ -218,6 +226,22 @@ describe("claim rules", () => {
     expect(claimProblems({ ...base, passage_id: id(4) })).toHaveLength(1);
     expect(claimProblems({ ...base, kind: "guess" })).toEqual([]);
     expect(claimProblems({ ...base, origin: "hand" })).toEqual([]);
+  });
+
+  it("0076: a fact kept with us says why; one let out by hand was held and is in no basket", () => {
+    const hand = { ...base, origin: "hand" } as const;
+    expect(claimProblems({ ...hand, basket: "ours", hold_reason: null })).toHaveLength(1);
+    expect(claimProblems({ ...hand, basket: "ours", hold_reason: "by_hand" })).toEqual([]);
+    expect(claimProblems({ ...hand, basket: "ask", hold_reason: null })).toEqual([]);
+    expect(
+      claimProblems({ ...hand, basket: null, hold_reason: "rival", let_out_by: id(5) }),
+    ).toEqual([]);
+    expect(
+      claimProblems({ ...hand, basket: "ask", hold_reason: "rival", let_out_by: id(5) }),
+    ).toHaveLength(1);
+    expect(
+      claimProblems({ ...hand, basket: null, hold_reason: null, let_out_by: id(5) }),
+    ).toHaveLength(1);
   });
 
   it("a guess, an idea and an objection are for us, never for the room", () => {

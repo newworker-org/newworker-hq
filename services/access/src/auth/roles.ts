@@ -37,6 +37,9 @@ export const mayDo = {
   removeFile: FOUNDER_OR_ENGINEER, // POST /brains/:slug/files/:id/remove
   pauseTeam: FOUNDER_OR_ENGINEER, // POST /brains/:slug/teams/:team/pause (one Brain, as a Brain's pause)
   resumeTeam: FOUNDER_OR_ENGINEER, // POST /brains/:slug/teams/:team/resume
+  // A Brain's draft (R5.2, 0076): sorting it and approving it (Onayla). Never in FACE.
+  sortDraft: FOUNDER_OR_ENGINEER, // POST /brains/:slug/draft/facts/:id, /draft/things/:id, /draft/clashes/:id
+  approveDraft: FOUNDER_OR_ENGINEER, // POST /brains/:slug/draft/approve
 } as const satisfies Record<string, readonly PersonRole[]>;
 
 export type Action = keyof typeof mayDo;

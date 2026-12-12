@@ -276,6 +276,28 @@ export const LOOKED_WORDS: Record<(typeof LOOKED_STATES)[number], string> = {
   none: "bakıldı, yok",
   blocked: "engellendi",
 };
+/**
+ * R5.2 (0076, list 3 line 9): what kind of clash a person said a clash is. over_time: a newer figure replaced an older
+ * one, never blocks Onayla. sources: two sources disagree. reading: our own reading fault. The last two block Onayla
+ * while their item is open, and so does a clash not judged yet.
+ */
+export const CLASH_KINDS = ["over_time", "sources", "reading"] as const;
+export const CLASH_KIND_WORDS: Record<(typeof CLASH_KINDS)[number], string> = {
+  over_time: "zamanla değişti",
+  sources: "kaynaklar çelişiyor",
+  reading: "okuma hatası",
+};
+/** The kinds that block Onayla while their item is open (a clash not judged yet blocks too). */
+export const CLASH_KINDS_BLOCKING = ["sources", "reading"] as const;
+/**
+ * R5.2 (0076, list 3 line 10): a fact's basket in the draft. ours: "yalnızca bizde"; ask: "onlara sor". No basket: it
+ * goes out as usual. "engellendi" is the looked rows of state blocked (0071), not a basket.
+ */
+export const CLAIM_BASKETS = ["ours", "ask"] as const;
+/** Why a fact is held: a failure of theirs, a rival named, how the work runs inside, or a person held it. */
+export const HOLD_REASONS = ["theirs_failure", "rival", "plumbing", "by_hand"] as const;
+/** A Brain's draft state, worked out from brain.approved_at: a draft until a person approves it (Onayla). */
+export const DRAFT_STATES = ["draft", "approved"] as const;
 /** A worker may write these kinds without a passage. Every other kind from a worker needs one. */
 export const CLAIM_KINDS_WITHOUT_PASSAGE = ["guess", "idea", "gap", "lesson"] as const;
 /** These kinds are for us (seen_by "us"), never for the room: rule 5 in docs/contracts/data.md. */
@@ -892,6 +914,9 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "claim.rule_status": RULE_STATUSES,
   "claim.time_kind": TIME_KINDS,
   "looked.state": LOOKED_STATES,
+  "claim.basket": CLAIM_BASKETS,
+  "claim.hold_reason": HOLD_REASONS,
+  "queue_item.clash_kind": CLASH_KINDS,
   "claim.check_verdict": CHECK_VERDICTS,
   "claim.key_kind": CLAIM_KEY_KINDS,
   "claim_tie.tie": CLAIM_TIES,

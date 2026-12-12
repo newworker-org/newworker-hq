@@ -121,6 +121,7 @@ import {
   ownerPlace,
   tryCode,
 } from "./door.js";
+import * as draft from "./draft.js";
 import {
   applyEndDates,
   type EndRefusal,
@@ -460,6 +461,26 @@ async function inBrainOf<T>(
   const rows = await tx.query<{ id: string }>("select id::text from brain where slug = $1", [slug]);
   const id = rows[0]?.id;
   return id === undefined ? null : inBrain(tx, id, () => run(id));
+}
+
+/**
+ * A draft act's refusal as a value (the work already rolled back), the queue's own refusals among them (settleClash
+ * decides through the queue); anything else passes on.
+ */
+async function draftRefused<T>(run: Promise<T>): Promise<
+  | { ok: T }
+  | {
+      refused: draft.DraftRefusal["code"] | QueueRefusal["code"];
+      blocks?: draft.DraftRefusal["blocks"];
+    }
+> {
+  try {
+    return { ok: await run };
+  } catch (cause) {
+    if (cause instanceof draft.DraftRefusal) return { refused: cause.code, blocks: cause.blocks };
+    if (cause instanceof QueueRefusal) return { refused: cause.code };
+    throw cause;
+  }
 }
 
 /** A decision's refusal as a value (the work already rolled back); anything else passes on. */
@@ -1164,6 +1185,25 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** One own value taken back to the house's. False when the Brain had none. */
     resetOwnRule: (brainId: string, personId: string, key: string) =>
       work(pool, (tx) => resetOwnRule(tx, brainId, personId, key)),
+
+    // ---------- a Brain's draft, Taslak and Onayla (R5.2, 0076; data/draft.ts) ----------
+    draft: {
+      /** GET draft. Null: no such Brain. */
+      read: (brainId: string) => work(pool, (tx) => draft.readDraft(tx, brainId)),
+      setBasket: (brainId: string, claimId: string, to: Parameters<typeof draft.setBasket>[3]) =>
+        draftRefused(workAgain(pool, (tx) => draft.setBasket(tx, brainId, claimId, to))),
+      hideThing: (brainId: string, thingId: string, personId: string, hide: boolean) =>
+        draftRefused(
+          workAgain(pool, (tx) => draft.hideThing(tx, brainId, thingId, personId, hide)),
+        ),
+      settleClash: (
+        brainId: string,
+        itemId: string,
+        body: Parameters<typeof draft.settleClash>[3],
+      ) => draftRefused(workAgain(pool, (tx) => draft.settleClash(tx, brainId, itemId, body))),
+      approve: (brainId: string, personId: string) =>
+        draftRefused(workAgain(pool, (tx) => draft.approve(tx, brainId, personId))),
+    },
 
     // ---------- Alt gruplar in Alanlar (S6.1; data/subgroups.ts). Each act writes its one Geçmiş line ----------
     subgroups: {

@@ -14,6 +14,10 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   claim: [
     // mirrored by claim.short: text.max(48)
     "CHECK ((char_length(short) <= 48))",
+    // 0076 (R5.2). mirrored by claimProblems(): a fact kept with us only says why; a fact is let out by hand only
+    // when it was held and is in no basket
+    "CHECK (((basket IS DISTINCT FROM 'ours'::text) OR (hold_reason IS NOT NULL)))",
+    "CHECK (((let_out_by IS NULL) OR ((hold_reason IS NOT NULL) AND (basket IS NULL))))",
     // mirrored by claim.grade: the same pattern
     "CHECK ((grade ~ '^[A-C][1-3]$'::text))",
     // mirrored by claimProblems(): a relation needs both ends and its name
@@ -388,6 +392,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((length(legal_outside) >= 1) AND (length(legal_outside) <= 253)))",
     // 0053 (A1.3). mirrored by brain.team_pauses: an object keyed by team
     "CHECK ((jsonb_typeof(team_pauses) = 'object'::text))",
+    // 0076 (R5.2). mirrored by brainProblems in tables.ts: approved with its time and its person, or not at all
+    "CHECK (((approved_at IS NULL) = (approved_by IS NULL)))",
   ],
   // 0016. mirrored by thingType in tables.ts: every word is filled in
   thing_type: [

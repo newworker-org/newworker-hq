@@ -45,6 +45,8 @@ export function linkRoutes(platform: Platform, data: Data) {
     if ("refused" in made) {
       if (made.refused === "not_found") return notFound(c);
       if (made.refused === "brain_archived") return c.json({ error: "brain_archived" }, 409);
+      // 0076: a draft is shared only after Onayla.
+      if (made.refused === "draft") return c.json({ error: "draft" }, 409);
       return badRequest(c);
     }
     c.header("Cache-Control", "no-store");

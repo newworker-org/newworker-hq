@@ -11,7 +11,7 @@ import { findIdentifiers } from "../../src/model/finders.js";
 import { GUEST_POOL, guestPool, nodeCrypto } from "../../src/platform/node.js";
 import type { DbClient, DbPool } from "../../src/platform/types.js";
 import { devSettings } from "../support/platform.js";
-import { addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
+import { addPerson, approveBrain, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
 const email = `${unique("founder")}@example.com`;
 let h: ReturnType<typeof harness>;
@@ -47,6 +47,7 @@ async function madeBrain(kind: "company" = "company") {
   });
   expect(reply.status, JSON.stringify(reply.json)).toBe(201);
   const brain = (reply.json as { brain: { id: string; slug: string; name: string } }).brain;
+  await approveBrain(brain.id);
   return brain;
 }
 

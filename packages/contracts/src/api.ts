@@ -14,6 +14,7 @@ import {
   CHANGE_SET_PAGE_LINES,
   CHANGE_SET_STATES,
   CLAIM_ACTS,
+  CLAIM_BASKETS,
   CLAIM_KINDS,
   CLAIM_ORIGINS,
   CLAIM_SCOPES,
@@ -22,9 +23,11 @@ import {
   CLAIM_WRONG_REASONS,
   CLASH_DECISIONS,
   CLASH_GROUP_STATES,
+  CLASH_KINDS,
   COPY_WHY,
   DANGER_ACTIONS,
   DECISIONS_OF,
+  DRAFT_STATES,
   FILE_FILTERS,
   FLAG_REASONS,
   GATE_OWNERS,
@@ -36,6 +39,7 @@ import {
   HISTORY_PAGE,
   RUN_STEP_STATES as HISTORY_RESULTS,
   HISTORY_SOURCES,
+  HOLD_REASONS,
   JOB_RESULT_KINDS,
   MARK_KINDS,
   MAX_FILE_BYTES,
@@ -2897,3 +2901,115 @@ export const brainPeopleReply = z.object({
   people: z.array(brainPersonLine),
 });
 export type BrainPeopleReply = z.infer<typeof brainPeopleReply>;
+
+// ---------- the Brain's draft: Taslak and Onayla (plan 1, R5.2; 0076) ----------
+
+/** The most facts one basket of the draft's read lists, and the most clashes; the counts beside them are exact. */
+export const DRAFT_BASKET_MAX = 200;
+export const DRAFT_CLASHES_MAX = 100;
+/** A fact in a basket: its short, the thing it is about, why it is held, and the host of its source. */
+export const draftFact = z.object({
+  claim_id: id,
+  short: z.string(),
+  thing: z.string().nullable(),
+  hold_reason: z.enum(HOLD_REASONS).nullable(),
+  host: z.string().nullable(),
+});
+/** A question a place refused us ("engellendi"): its code or gap id, and the hosts looked at. */
+export const draftBlocked = z.object({ question: z.string(), places: z.array(z.string()) });
+const clashSide = z.object({
+  claim_id: id,
+  short: z.string(),
+  host: z.string().nullable(),
+  true_from: day.nullable(),
+});
+/**
+ * An open clash. kind: the one a person said (proposed false), or the one code proposes (proposed true, never stored
+ * until a person taps it). b: the first older fact; null when it is gone. blocks: it stops Onayla now.
+ */
+export const draftClash = z.object({
+  item_id: id,
+  kind: z.enum(CLASH_KINDS),
+  proposed: z.boolean(),
+  a: clashSide,
+  b: clashSide.nullable(),
+  blocks: z.boolean(),
+});
+/** What stops Onayla now, by kind of clash: sources, reading, and those nobody judged yet. */
+export const draftBlocks = z.object({ sources: count, reading: count, not_judged: count });
+/** GET /api/brains/:slug/draft: everything the Taslak screen shows, in one read. Counts, years and hosts only. */
+export const draftReply = z.object({
+  state: z.enum(DRAFT_STATES),
+  approved_at: z.string().nullable(),
+  /** The name of the person who approved it. */
+  approved_by: z.string().nullable(),
+  baskets: z.object({
+    ours: z.object({ total: count, items: z.array(draftFact).max(DRAFT_BASKET_MAX) }),
+    ask: z.object({ total: count, items: z.array(draftFact).max(DRAFT_BASKET_MAX) }),
+    blocked: z.object({ total: count, items: z.array(draftBlocked).max(DRAFT_BASKET_MAX) }),
+  }),
+  clashes: z.object({ total: count, items: z.array(draftClash).max(DRAFT_CLASHES_MAX) }),
+  /** things, live facts (the card's bilgi), things with exactly one live fact ("tek bilgili şey"), open questions. */
+  density: z.object({
+    things: count,
+    live_facts: count,
+    one_fact_things: count,
+    open_questions: count,
+  }),
+  /**
+   * Five lines, from the rows of the newest research round only (round_id; null: no round yet, and every line empty).
+   * press: records from hosts other than the Brain's domain, by the year of their date (undated apart). own_newest: the
+   * newest date of a record on the Brain's own host. sizes_disagree: open clashes between two measures. old_figures:
+   * live measures true from more than two years ago. blocked_sites: the hosts that refused us.
+   */
+  footprint: z.object({
+    round_id: id.nullable(),
+    press: z.object({
+      years: z.array(z.object({ year: z.number().int(), records: count })),
+      undated: count,
+    }),
+    own_newest: day.nullable(),
+    sizes_disagree: count,
+    old_figures: count,
+    blocked_sites: z.object({ total: count, hosts: z.array(z.string()).max(DRAFT_BASKET_MAX) }),
+  }),
+  blocks: draftBlocks,
+  can_approve: z.boolean(),
+});
+export type DraftReply = z.infer<typeof draftReply>;
+/**
+ * POST /api/brains/:slug/draft/facts/:id: a fact into a basket. ours takes a reason (by_hand when none is given);
+ * null takes it out, and a held fact taken out is let out by this person.
+ */
+export const draftFactBody = z.strictObject({
+  basket: z.enum(CLAIM_BASKETS).nullable(),
+  reason: z.enum(HOLD_REASONS).optional(),
+});
+export const draftFactReply = z.object({
+  claim_id: id,
+  basket: z.enum(CLAIM_BASKETS).nullable(),
+  hold_reason: z.enum(HOLD_REASONS).nullable(),
+  let_out: z.boolean(),
+});
+/** POST /api/brains/:slug/draft/things/:id: hide a thing (each live fact about it stays with us) or show it again. */
+export const draftThingBody = z.strictObject({ hide: z.boolean() });
+export const draftThingReply = z.object({ thing_id: id, hidden: z.boolean(), moved: count });
+/**
+ * POST /api/brains/:slug/draft/clashes/:id: the kind a person says, and for sources or reading the decision they tap.
+ * over_time takes none: the newer fact stands (take_new). sources or reading with no decision only stores the kind.
+ */
+export const draftClashBody = z
+  .strictObject({
+    kind: z.enum(CLASH_KINDS),
+    decision: z.enum(CLASH_DECISIONS).optional(),
+  })
+  .refine((b) => b.kind !== "over_time" || b.decision === undefined || b.decision === "take_new", {
+    message: "a change over time keeps the newer fact",
+  });
+export const draftClashReply = z.object({
+  item_id: id,
+  kind: z.enum(CLASH_KINDS),
+  decision: z.enum(CLASH_DECISIONS).nullable(),
+});
+/** POST /api/brains/:slug/draft/approve: Onayla. A refusal is 409 { error: "draft_blocked", blocks }. */
+export const draftApproveReply = z.object({ approved_at: z.string(), approved_by: z.string() });

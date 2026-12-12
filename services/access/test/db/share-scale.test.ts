@@ -9,7 +9,7 @@ import { createGuestData, guestWork } from "../../src/data/guest.js";
 import { nodeCrypto } from "../../src/platform/node.js";
 import type { DbClient, DbPool } from "../../src/platform/types.js";
 import { devSettings } from "../support/platform.js";
-import { addPerson, asOwner, harness, unique } from "./support.js";
+import { addPerson, approveBrain, asOwner, harness, unique } from "./support.js";
 
 const email = `${unique("founder")}@example.com`;
 let h: ReturnType<typeof harness>;
@@ -51,6 +51,7 @@ async function edition(brainId: string) {
 async function link(brainId: string, reportId: string | null = null) {
   const token = nodeCrypto.randomToken();
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  await approveBrain(brainId);
   await asOwner(
     `insert into share_link (brain_id, token_sha256, code_sha256, sections, allow_flags, allow_answers, expires_at,
                              report_id)

@@ -28,6 +28,7 @@ import {
   CHANGE_SET_STATES,
   CHECK_VERDICTS,
   CLAIM_ACTS,
+  CLAIM_BASKETS,
   CLAIM_CHANGE_KINDS,
   CLAIM_DATE_BASES,
   CLAIM_KEY_KINDS,
@@ -44,6 +45,7 @@ import {
   CLAIM_WRONG_REASONS,
   CLASH_DECISIONS,
   CLASH_GROUP_STATES,
+  CLASH_KINDS,
   COPY_WHY,
   DANGER_ACT_ACTIONS,
   DANGER_ACTIONS,
@@ -61,6 +63,7 @@ import {
   HISTORY_KINDS,
   HISTORY_SOURCES,
   HISTORY_TARGET_MAX,
+  HOLD_REASONS,
   HOUSE_PARTS,
   IDENTITY_STATES,
   JOB_RESULT_KINDS,
@@ -211,6 +214,9 @@ export const brain = z.object({
   // 0053 (A1.3): the teams paused in this Brain ("Duraklat"), by team key; a team that runs has no key. The
   // database checks only that it is an object; each entry has the shape of brainTeamPause below.
   team_pauses: jsonObject,
+  // 0076 (R5.2): when and by whom a person approved the Brain's draft (Onayla). Both or neither; a draft has neither.
+  approved_at: timestamp.nullable(),
+  approved_by: uuid.nullable(),
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */
@@ -219,9 +225,17 @@ export function brainProblems(
     pack?: string | null;
     life?: z.infer<typeof brain>["life"];
     delete_after?: string | null;
+    approved_at?: string | null;
+    approved_by?: string | null;
   },
 ): string[] {
   const problems: string[] = [];
+  if (
+    b.approved_at !== undefined &&
+    b.approved_by !== undefined &&
+    (b.approved_at === null) !== (b.approved_by === null)
+  )
+    problems.push("A Brain is approved with its time and its person, or not at all.");
   if (b.kind === "own" && b.phase !== null) problems.push("Our own Brain has no phase.");
   if (b.kind === "own" && b.pack != null) problems.push("Our own Brain has no pack.");
   if (b.kind === "own" && b.life !== undefined && b.life !== "active" && b.life !== "paused")
@@ -549,6 +563,10 @@ export const claim = z.object({
   // 0020. What the batch did to the fact (CLAIM_CHANGE_KINDS). Written once by the Sorter and never rewritten (a trigger
   // refuses another value). Null for a fact written before contract PR 2.
   change_kind: z.enum(CLAIM_CHANGE_KINDS).nullable(),
+  // 0076 (R5.2). The draft's basket (null: goes out as usual), why it is held, and who let a held fact out by hand.
+  basket: z.enum(CLAIM_BASKETS).nullable(),
+  hold_reason: z.enum(HOLD_REASONS).nullable(),
+  let_out_by: uuid.nullable(),
 });
 
 /**
@@ -598,6 +616,9 @@ type ClaimProof = Pick<
       | "key_kind"
       | "key_value"
       | "sensitivity_stated"
+      | "basket"
+      | "hold_reason"
+      | "let_out_by"
     >
   >;
 
@@ -678,6 +699,16 @@ export function claimProblems(c: ClaimProof): string[] {
     if (kind === "email" && (c.sensitivity_stated ?? 0) < 3) {
       problems.push("An e-mail key is personal data: state level 3 or more.");
     }
+  }
+  // 0076. Left out means "not given".
+  if (c.basket === "ours" && (c.hold_reason ?? null) === null) {
+    problems.push("A fact kept with us only says why it is held.");
+  }
+  if (
+    (c.let_out_by ?? null) !== null &&
+    ((c.hold_reason ?? null) === null || (c.basket ?? null) !== null)
+  ) {
+    problems.push("A fact is let out by hand only when it was held and is in no basket.");
   }
   return problems;
 }
@@ -1834,6 +1865,8 @@ export const queueItem = z.object({
   reason: z.enum(REJECT_REASONS).nullable(),
   // 0020. The clash group a `clash` item belongs to (same Brain, by key).
   group_id: uuid.nullable(),
+  // 0076 (R5.2). What kind of clash a person said it is; null: not judged yet.
+  clash_kind: z.enum(CLASH_KINDS).nullable(),
 });
 
 // ---------- sharing and the audit trail ----------

@@ -29,6 +29,8 @@
 -- Probes 693 to 697 came with migration 0064 (a Brain's copies) inside 0052's savepoint, after 0063's.
 -- Probes 715 to 718 came with migration 0069 (nothing unchecked on a card, a report or a deck) before part 7.
 -- Probes 722 to 725 came with migration 0071 (what a fact carries, looked) inside 0052's savepoint, after 0064's.
+-- Probes 726 to 730 came with migration 0076 (a Brain's draft, Onayla) inside 0052's savepoint, after 0071's. Since 0076
+-- a share link is made only for an approved Brain: the sample's Brains are approved.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -37,6 +39,7 @@
 --   HQ001 a section this kind of Brain does not have
 --   HQ002 a loop of merges
 --   HQ003 a type rule: an unknown type, a type that changed while used, a pack that does not exist
+--   HQ004 a share link for a Brain that is still a draft (0076)
 --   23505 a second row where only one may be
 begin;
 
@@ -122,6 +125,9 @@ insert into brain (id, kind, slug, name, summary) values
 insert into brain (id, kind, slug, name) values
   ('00000000-0000-0000-0000-00000000000c', 'company', 'ornek-c', 'Örnek C');
 update brain set life = 'archived' where id = '00000000-0000-0000-0000-00000000000c';  -- 0037: archived is a life, not a state
+-- 0076: a Brain is shared only after a person approved its draft. The sample's three are approved.
+insert into person (id, email, name) values ('00000000-0000-0000-0000-0000000000a0', 'ornek-onay@example.com', 'Örnek Onaylayan');
+update brain set approved_at = now(), approved_by = '00000000-0000-0000-0000-0000000000a0';
 insert into section (brain_kind, code, name, color, us_only, pos, sensitivity_floor) values
   ('company', 'B', 'Business', 'data-3', false, 1, 1),
   ('company', 'P', 'People',   'data-4', false, 2, 3),
@@ -3490,8 +3496,9 @@ end $$;
 select set_config('hq.all_brains', 'on', true) as _;
 insert into person (id, email, name, role) values
   ('00000000-0000-0000-0000-0000000d4093', 'ornek-muhendis@example.com', 'Örnek Mühendis', 'engineer');
-insert into brain (id, kind, slug, name, state) values
-  ('00000000-0000-0000-0000-0000000d4000', 'company', 'ornek-silinecek', 'Örnek Silinecek A.Ş.', 'prospect');
+insert into brain (id, kind, slug, name, state, approved_at, approved_by) values
+  ('00000000-0000-0000-0000-0000000d4000', 'company', 'ornek-silinecek', 'Örnek Silinecek A.Ş.', 'prospect', now(),
+   '00000000-0000-0000-0000-0000000d4093');
 -- as the access service, the way it writes: knowledge, package, sections, a danger request
 set local role hq_app;
 select set_config('hq.brain', '00000000-0000-0000-0000-0000000d4000', true) as _;
@@ -4793,6 +4800,64 @@ select pg_temp.same('p725 the erase right reads and deletes looked rows; the rec
   pg_temp.must_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', 'select count(*) from looked') || ' ' ||
   pg_temp.must_fail('x', '42501', 'hq_share', '', 'select count(*) from looked', 'good-token'),
   'x: ok x: ok x: ok');
+-- ---------- 0076 (R5.2): a Brain's draft; no share link before Onayla. Probes p726 to p730. ----------
+-- One Brain that is still a draft, as the owner.
+select set_config('hq.all_brains', 'on', true) as _;
+insert into brain (id, kind, slug, name) values ('00000000-0000-0000-0000-0000000007a0', 'company', 'ornek-taslak', 'Örnek Taslak');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p726 no share link is made for a Brain that is still a draft, not even by the owner; once a person approved it, one is',
+  pg_temp.must_fail('x', 'HQ004', 'hq_app', '',
+    $q$insert into share_link (brain_id, token_sha256, sections, expires_at) values ('00000000-0000-0000-0000-0000000007a0', 'taslak-token', array['B'], now() + interval '1 day')$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '',
+    $q$with ok as (update brain set approved_at = now(), approved_by = '00000000-0000-0000-0000-000000000091' where id = '00000000-0000-0000-0000-0000000007a0' returning id)
+       insert into share_link (brain_id, token_sha256, sections, expires_at) select id, 'taslak-token', array['B'], now() + interval '1 day' from ok$q$) || ' ' ||
+  pg_temp.must_fail('x', 'HQ004', 'hq_app', '',
+    $q$insert into share_link (brain_id, token_sha256, sections, expires_at) values ('00000000-0000-0000-0000-0000000007a0', 'taslak-token', array['B'], now() + interval '1 day')$q$),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p727 a Brain is approved with its time and its person together, or not at all',
+  pg_temp.all_fail('x', '23514', 'hq_app', '', array[
+    $q$update brain set approved_at = now() where id = '00000000-0000-0000-0000-0000000007a0'$q$,
+    $q$update brain set approved_by = '00000000-0000-0000-0000-000000000091' where id = '00000000-0000-0000-0000-0000000007a0'$q$,
+    $q$update brain set approved_at = null where id = '00000000-0000-0000-0000-00000000000a'$q$]) || ' ' ||
+  pg_temp.must_fail('x', '23503', 'hq_app', '',
+    $q$update brain set approved_at = now(), approved_by = '00000000-0000-0000-0000-0000000007ff' where id = '00000000-0000-0000-0000-0000000007a0'$q$),
+  'x: ok x: ok');
+select pg_temp.same('p728 a clash''s kind is over_time, sources or reading, or not judged yet',
+  pg_temp.must_work('x', 'hq_app', '',
+    $q$update queue_item set clash_kind = 'sources' where id = (select id from queue_item where brain_id = '00000000-0000-0000-0000-00000000000a' order by id limit 1)$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '',
+    $q$update queue_item set clash_kind = 'maybe' where id = (select id from queue_item where brain_id = '00000000-0000-0000-0000-00000000000a' order by id limit 1)$q$),
+  'x: ok x: ok');
+select pg_temp.same('p729 a fact''s basket: ours says why; a fact is let out by hand only when it was held and is in no basket; each from its list',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update claim set basket = 'ours', hold_reason = 'by_hand' where id = (select id from claim where brain_id = current_brain() order by id limit 1)$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update claim set basket = 'ask' where id = (select id from claim where brain_id = current_brain() order by id limit 1)$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$update claim set hold_reason = 'rival', let_out_by = '00000000-0000-0000-0000-000000000091' where id = (select id from claim where brain_id = current_brain() order by id limit 1)$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update claim set basket = 'ours' where id = (select id from claim where brain_id = current_brain() order by id limit 1)$q$,
+    $q$update claim set basket = 'theirs', hold_reason = 'by_hand' where id = (select id from claim where brain_id = current_brain() order by id limit 1)$q$,
+    $q$update claim set hold_reason = 'shy' where id = (select id from claim where brain_id = current_brain() order by id limit 1)$q$,
+    $q$update claim set let_out_by = '00000000-0000-0000-0000-000000000091' where id = (select id from claim where brain_id = current_brain() order by id limit 1)$q$,
+    $q$update claim set basket = 'ask', hold_reason = 'rival', let_out_by = '00000000-0000-0000-0000-000000000091' where id = (select id from claim where brain_id = current_brain() order by id limit 1)$q$]),
+  'x: ok x: ok x: ok x: ok');
+select pg_temp.same('p730 a customer''s session approves no Brain, sorts no fact into a basket and judges no clash, in its own Brain either',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update brain set approved_at = null, approved_by = null returning id) select count(*)::text from u$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    'select (count(*) > 0)::text from claim') || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$update claim set basket = 'ours', hold_reason = 'by_hand'$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$update claim set hold_reason = 'rival', let_out_by = '00000000-0000-0000-0000-0000000c1001'$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, basket) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'ask')$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    'select (count(*) > 0)::text from queue_item') || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$update queue_item set clash_kind = 'over_time'$q$),
+  '0 true x: ok x: ok x: ok true x: ok');
 -- ---------- 0066: a held invitation, one open invitation per address in a Brain (plan 5, C2.3). Probes p701 to p703. ----------
 select pg_temp.same('p701 the Sahip''s invitation of one of us or of another Brain''s member is held by the database: made, and marked; an address already in her own Brain is refused; nobody writes held by hand',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',

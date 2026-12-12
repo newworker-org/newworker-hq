@@ -29,7 +29,10 @@ export type MakeLink = {
   codeHash: string;
 };
 
-export type Made = { link: LinkRow } | { refused: "not_found" | "brain_archived" | "bad_request" };
+/** draft (0076): the Brain is still a draft; a person approves it (Onayla) before any link is made. */
+export type Made =
+  | { link: LinkRow }
+  | { refused: "not_found" | "brain_archived" | "bad_request" | "draft" };
 
 type Inserted = Omit<LinkRow, "expires_at" | "revoked_at" | "locked"> & {
   expires_at: Date;
@@ -43,13 +46,19 @@ const iso = (d: Date | null) => (d === null ? null : d.toISOString());
 export async function makeLink(pool: DbPool, slug: string, input: MakeLink): Promise<Made> {
   try {
     return await work(pool, async (tx) => {
-      const brains = await tx.query<{ id: string; kind: string; life: BrainLife }>(
-        "select id::text, kind, life from brain where slug = $1",
+      const brains = await tx.query<{
+        id: string;
+        kind: string;
+        life: BrainLife;
+        approved: boolean;
+      }>(
+        "select id::text, kind, life, approved_at is not null as approved from brain where slug = $1",
         [slug],
       );
       const brain = brains[0];
       if (!brain) return { refused: "not_found" as const };
       if (isClosedLife(brain.life)) return { refused: "brain_archived" as const };
+      if (!brain.approved) return { refused: "draft" as const };
       if (!UUID.test(input.reportId)) return { refused: "not_found" as const };
       return inBrain(tx, brain.id, async () => {
         // The report and the sections of the Brain's kind in one read (scalar subquery: still one statement).
@@ -109,6 +118,8 @@ export async function makeLink(pool: DbPool, slug: string, input: MakeLink): Pro
   } catch (cause) {
     // The trigger share_link_report_is_room refused the report.
     if ((cause as { code?: string } | null)?.code === "23514") return { refused: "bad_request" };
+    // 0076: the database's own refusal of a draft (approval taken back between the read and the insert).
+    if ((cause as { code?: string } | null)?.code === "HQ004") return { refused: "draft" };
     throw cause;
   }
 }

@@ -1,4 +1,4 @@
-// ROLES1: who may call the thirteen write paths that name a role (src/auth/roles.ts), as founder, engineer, guest and
+// ROLES1: who may call the fifteen write paths that name a role (src/auth/roles.ts), as founder, engineer, guest and
 // customer, against the real database. Örnek data only.
 //
 // A guest and a customer never get past sign-in (mayEnter), so each person here comes through a door that sets the
@@ -44,6 +44,13 @@ const PATHS: Path[] = [
     body: { reason: "Örnek" },
   },
   { action: "resumeTeam", path: "/brains/ornek-yok-boyle/teams/ornek-ekip/resume" },
+  // R5.2 (0076): a Brain's draft.
+  {
+    action: "sortDraft",
+    path: `/brains/ornek-yok-boyle/draft/facts/${ID}`,
+    body: { basket: "ours" },
+  },
+  { action: "approveDraft", path: "/brains/ornek-yok-boyle/draft/approve" },
 ];
 
 const email = `${unique("founder")}@example.com`;
@@ -111,7 +118,7 @@ describe("the table", () => {
   });
 });
 
-describe("thirteen paths, four roles", () => {
+describe("fifteen paths, four roles", () => {
   const cases = PATHS.flatMap((p) => ROLES.map((role) => [p, role] as const));
   it.each(cases)("$0.path as $1", async (p, role) => {
     const res = await post(wholeApp[role], p);
@@ -121,7 +128,15 @@ describe("thirteen paths, four roles", () => {
   // which cannot be mounted without it.
   const own = PATHS.filter(
     (p) =>
-      !["makeBrain", "startResearch", "movePhase", "pauseTeam", "resumeTeam"].includes(p.action),
+      ![
+        "makeBrain",
+        "startResearch",
+        "movePhase",
+        "pauseTeam",
+        "resumeTeam",
+        "sortDraft",
+        "approveDraft",
+      ].includes(p.action),
   );
   const ownCases = own.flatMap((p) => ROLES.map((role) => [p, role] as const));
   it.each(ownCases)("$0.path as $1, route file alone", async (p, role) => {

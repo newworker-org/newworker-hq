@@ -42,6 +42,19 @@ export async function asOwner<R extends pg.QueryResultRow = Record<string, unkno
   }
 }
 
+/**
+ * 0076: a Brain is shared only after a person approved its draft (Onayla). For tests that share: the Brain approved by
+ * a made-up person, as the owner. A Brain approved already stays as it was.
+ */
+export async function approveBrain(brainId: string): Promise<void> {
+  await asOwner(
+    `with p as (insert into person (email, name) values ($2, 'Örnek Onaylayan') returning id)
+     update brain set approved_at = now(), approved_by = (select id from p) where id = $1 and approved_at is null`,
+    [brainId, `${unique("ornek-onay")}@example.com`],
+    true,
+  );
+}
+
 /** The app as it runs, signed in to the database as hq_access, with a clock the test moves. */
 export function harness(settings: Settings, parts: Partial<Platform> = {}) {
   const clock = new TestClock();

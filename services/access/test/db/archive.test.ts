@@ -7,7 +7,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { nodeCrypto } from "../../src/platform/node.js";
 import { devSettings } from "../support/platform.js";
-import { addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
+import { addPerson, approveBrain, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
 const email = `${unique("founder")}@example.com`;
 const engineerEmail = `${unique("engineer")}@example.com`;
@@ -115,6 +115,7 @@ async function shareLink(brainId: string) {
   }
   const token = nodeCrypto.randomToken();
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  await approveBrain(brainId);
   await asOwner(
     `insert into share_link (brain_id, token_sha256, code_sha256, sections, allow_flags, allow_answers,
                              expires_at, report_id)

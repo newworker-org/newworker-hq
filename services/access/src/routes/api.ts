@@ -113,6 +113,7 @@ import { archiveRoutes } from "./archive.js";
 import { changeRoutes } from "./changes.js";
 import { copyRoutes } from "./copies.js";
 import { dangerRoutes } from "./danger.js";
+import { draftRoutes } from "./draft.js";
 import { historyRoutes } from "./history.js";
 import { invitationRoutes } from "./invitations.js";
 import { jobRoutes, jobView } from "./jobs.js";
@@ -704,6 +705,7 @@ export function apiRoutes(
   api.route("/", historyRoutes(data));
   api.route("/", mergeRoutes(data));
   api.route("/", subgroupRoutes(platform, data));
+  api.route("/", draftRoutes(platform, data));
   api.route("/", linkRoutes(platform, data));
   // ---------- Phases (api.md, "Phases"; migration 0019) ----------
   api.get("/brains/:slug/phase", async (c) => {
