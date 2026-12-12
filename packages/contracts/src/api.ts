@@ -57,6 +57,7 @@ import {
   REPORT_LIST_MAX,
   REPORT_SCOPES,
   REPORT_TITLE_MAX,
+  ROUND_EVENT_KINDS,
   RUBRIC_ITEMS_MAX,
   RUBRIC_ITEMS_MIN,
   RUBRIC_SAYS_MAX,
@@ -145,6 +146,12 @@ export const API_ERROR_CODES = [
   "already_invited",
   // C2.3 (plan 5, lead's yes of 11 Dec): every seat of the package is taken; `seats` comes with it. Both doors.
   "no_seat",
+  // S6.1 (Alt gruplar in Alanlar): a merge refused. The pair was answered "Farklı" (or a merge of it undone) before; the
+  // two are in two sections, or of two kinds; neither is a subgroup at the Brain's line (never two candidates).
+  "refused_pair",
+  "other_section",
+  "other_kind",
+  "no_subgroup",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -1045,6 +1052,83 @@ export const researchRound = z.object({
     .optional(),
 });
 export const researchReply = z.object({ rounds: z.array(researchRound) });
+
+// R2.1 (contract list 5, L1 to L7; migration 0068): one research round as it runs. GET
+// /api/brains/:slug/research/:id/live?after=<cursor>, asked every 2 s by the Brain's Map page. Not in FACE: a
+// customer's session gets 403. Money (cost and cap) only to roles that see money, else null.
+/** L1: the round's steps, in their order (Liste, Ara, Oku, Yaz, Birleştir, Denetle). */
+export const ROUND_STEPS = ["list", "search", "read", "write", "merge", "check"] as const;
+/** L2: what a round that has not started waits for. */
+export const ROUND_WAITS = ["worker", "queue", "cap", "person", "model"] as const;
+/** L4: a site's state: being read, done, blocked (every page failed or was refused), looked and nothing there. */
+export const ROUND_SITE_STATES = ["reading", "done", "blocked", "none"] as const;
+/** Text read from the web (a host, an address) is cut to this many characters in this read. */
+export const ROUND_TEXT_CUT = 80;
+/** The most events one answer holds. */
+export const ROUND_EVENTS_MOST = 200;
+const webText = z.string().max(ROUND_TEXT_CUT);
+export const roundLive = z.object({
+  task_id: id,
+  depth: researchDepth,
+  state: z.enum(TASK_STATES),
+  started_at: moment,
+  /** L1: the step running now; null before the round starts and after it ends. */
+  step: z.enum(ROUND_STEPS).nullable(),
+  /** L1: the pass and how many the depth allows ("tur 2 / 3"); 0 before the first pass. */
+  pass: count,
+  passes: count,
+  /** L2: why a round that has not started waits, and since when. `stuck` past twice the normal wait. */
+  waits: z
+    .object({
+      reason: z.enum(ROUND_WAITS),
+      ahead: count.nullable(),
+      next_start: moment.nullable(),
+      since: moment,
+      stuck: z.boolean(),
+    })
+    .nullable(),
+  /** L3: what is read now (step read or write): host, the address after the host, and which page of that site. */
+  now: z.object({ host: webText, address: webText, page: count }).nullable(),
+  /** L4, L7: counts from the tables, never held back. Facts the second reader threw out are not counted. */
+  counts: z.object({ sites: count, pages: count, facts: count, links: count }),
+  /** L6: the money against the cap. Null for a role that sees no money. */
+  cost_usd: money,
+  cap_usd: money,
+});
+export const roundSite = z.object({
+  host: webText,
+  pages: count,
+  facts: count,
+  state: z.enum(ROUND_SITE_STATES),
+  last_read_at: moment.nullable(),
+});
+/**
+ * L5: one event, in the order written. A fact names its topic, area and question (when it answers one) and its host; a
+ * topic its area and name; a link its two topics; passed and thrown their fact. Ids from the sealed tables, read with
+ * the Brain named; a fact or topic that is gone since is left out.
+ */
+export const roundEventLine = z.object({
+  seq: z.string().regex(/^[0-9]+$/),
+  at: moment,
+  kind: z.enum(ROUND_EVENT_KINDS),
+  claim_id: id.nullable(),
+  topic_id: id.nullable(),
+  to_topic_id: id.nullable(),
+  area: z.string().nullable(),
+  question: z.string().nullable(),
+  host: webText.nullable(),
+  name: webText.nullable(),
+});
+export const roundLiveReply = z.object({
+  round: roundLive,
+  /** L4: newest read first; the one being read on top. */
+  sites: z.array(roundSite),
+  events: z.array(roundEventLine).max(ROUND_EVENTS_MOST),
+  /** Text the screen only sends back. */
+  cursor: z.string(),
+  /** The cursor's event is gone (a restore): the screen draws what stands and goes on from `cursor`. */
+  reset: z.boolean(),
+});
 
 // C6. Teams and their window.
 export const teamLine = z.object({
@@ -2566,6 +2650,58 @@ export const mergeRead = z.object({
   undoable: z.boolean(),
 });
 export type MergeRead = z.infer<typeof mergeRead>;
+
+// ---------- Alt gruplar in Ayarlar, Alanlar (S6.1; page 8 part 3; api.md "Alt gruplar") ----------
+
+/**
+ * GET /api/brains/:slug/subgroups (and the reply of PUT and DELETE subgroups/line): the line in force (`value`: the
+ * Brain's own, else the house's from config/things.yaml; 0 when no file is loaded: every thing is a subgroup), the
+ * house's, and whether the Brain has its own (brain_rule, key `things.subgroup_at`); each section's counts at it.
+ */
+export const subgroupCountsReply = z.object({
+  line: z.object({ value: z.number().int(), house: z.number().int(), own: z.boolean() }),
+  sections: z.array(
+    z.object({ code: z.string(), subgroups: z.number().int(), candidates: z.number().int() }),
+  ),
+});
+export type SubgroupCountsReply = z.infer<typeof subgroupCountsReply>;
+/**
+ * One thing in Alanlar: its signs (live facts about it and live links to it, with those of the things merged into it,
+ * as the Map counts them), made by a person (itself or a thing merged into it), a hard key on a live fact about it,
+ * the legal form its name ends with (A.Ş., Ltd.) or null, and when it was made.
+ */
+export const subgroupItem = z.object({
+  id,
+  name: z.string(),
+  kind: z.string(),
+  signs: z.number().int(),
+  // Its signs apart: facts about it, and links from or to it (signs = facts + links).
+  facts: z.number().int(),
+  links: z.number().int(),
+  by_hand: z.boolean(),
+  keyed: z.boolean(),
+  form: z.string().nullable(),
+  at: z.string(),
+});
+export type SubgroupItem = z.infer<typeof subgroupItem>;
+/** GET /api/brains/:slug/subgroups/:code: one section's subgroups (at most 2,000) and candidates (the first 100). */
+export const sectionSubgroupsReply = z.object({
+  code: z.string(),
+  line: z.number().int(),
+  subgroups: z.array(subgroupItem),
+  candidates: z.object({ total: z.number().int(), items: z.array(subgroupItem) }),
+});
+export type SectionSubgroupsReply = z.infer<typeof sectionSubgroupsReply>;
+/** PUT /api/brains/:slug/subgroups/line. */
+export const subgroupLineBody = z.strictObject({ value: z.number().int().min(1).max(50) });
+/** POST /api/brains/:slug/subgroups/merge: two things a person says are one. */
+export const subgroupMergeBody = z.strictObject({ a: id, b: id });
+export const subgroupMergeReply = z.object({ match_id: id, kept: id, merged: id });
+/** POST /api/brains/:slug/subgroups/things/:id/name. */
+export const subgroupNameBody = z.strictObject({ name: z.string().trim().min(1).max(200) });
+export const subgroupNameReply = z.object({ id, name: z.string() });
+/** POST /api/brains/:slug/subgroups/things/:id/make. */
+export const subgroupMakeReply = z.object({ id });
 
 // ---------- the link step's reply (0055; page 8 part 4; docs/contracts/worker.md, "The link step") ----------
 

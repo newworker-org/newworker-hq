@@ -109,19 +109,40 @@ function Empty() {
   return (
     <div className="my-auto flex flex-col gap-0.5">
       <p className="lbl mb-1.5 text-grey-5">Şunu sorabilirsiniz</p>
-      {ask.starters.map((starter) => (
-        <button
-          key={starter.text}
-          type="button"
-          onClick={() => ask.send(starter.text)}
-          className="group flex cursor-pointer items-center justify-between gap-3 border-t border-grey-2 px-0.5 py-2.5 text-left text-name text-grey-6 hover:text-paper focus-visible:text-paper"
-        >
-          <span>{starter.text}</span>
-          <Icon name="go" className="group-hover:text-paper" />
-        </button>
-      ))}
+      {/* While asking waits (the month is full, or no engine), the rows are drawn closed: they would only fail. */}
+      <QuestionRows
+        questions={ask.starters.map((s) => s.text)}
+        closed={ask.asking !== "ok"}
+        onPick={(text) => ask.send(text)}
+      />
     </div>
   );
+}
+
+/** Questions to ask with one press, a line each (Sor's starters; Bugün's first questions for a customer, C2.4). */
+export function QuestionRows({
+  questions,
+  closed = false,
+  onPick,
+}: {
+  questions: readonly string[];
+  closed?: boolean;
+  onPick: (text: string) => void;
+}) {
+  return questions.map((text) => (
+    <button
+      key={text}
+      type="button"
+      aria-disabled={closed || undefined}
+      onClick={() => {
+        if (!closed) onPick(text);
+      }}
+      className={`group flex w-full items-center justify-between gap-3 border-t border-grey-2 px-0.5 py-2.5 text-left text-name ${closed ? "text-grey-5" : "cursor-pointer text-grey-6 hover:text-paper focus-visible:text-paper"}`}
+    >
+      <span>{text}</span>
+      <Icon name="go" className={closed ? "" : "group-hover:text-paper"} />
+    </button>
+  ));
 }
 
 function Turns({

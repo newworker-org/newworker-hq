@@ -651,10 +651,27 @@ describe("a customer reaches only their own Brain", () => {
   });
 });
 
+describe("a research round as it runs (R2.1)", () => {
+  it("is ours: its live read is refused to Sahip, Üye and Onlar, even in their own Brain (not in FACE)", async () => {
+    const round = crypto.randomUUID();
+    for (const asker of [sahip, uye, usAs("owner"), usAs("member")]) {
+      const reply = await asker(`/brains/${a.slug}/research/${round}/live`);
+      expect(reply.status).toBe(403);
+      expect(reply.text).toContain("not_allowed");
+    }
+  });
+});
+
 describe("every write, as Sahip, as Üye and as Onlar", () => {
   it("is refused (the lead's list: pause, resume, archive, unarchive and every route with no role check)", async () => {
+    // C2.4: POST ask is the one write open to a real customer (customer-ask.test.ts); Onlar is still refused below.
+    const asks = "/api/brains/:slug/ask";
     const writes = routes(realApp).filter(
-      (r) => r.method !== "GET" && r.path !== "/api/sign-out" && !r.path.startsWith("/api/p/"),
+      (r) =>
+        r.method !== "GET" &&
+        r.path !== "/api/sign-out" &&
+        !r.path.startsWith("/api/p/") &&
+        r.path !== asks,
     );
     expect(writes.length).toBeGreaterThan(40);
     const paths = writes.map((r) => r.path);
@@ -684,6 +701,10 @@ describe("every write, as Sahip, as Üye and as Onlar", () => {
           open.push(`${route.method} ${path}: ${reply.status}`);
         }
       }
+    }
+    for (const asker of [usAs("member"), usAs("owner")]) {
+      const reply = await asker(`/brains/${a.slug}/ask`, "POST");
+      if (reply.status !== 403) open.push(`POST ask as Onlar: ${reply.status}`);
     }
     expect(open).toEqual([]);
     // Nothing changed: the Brain is still live and in its phase.

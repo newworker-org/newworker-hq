@@ -6,6 +6,7 @@
 import { coreWords, partyKey } from "../load/owner.js";
 import { CAPITALS, foldSql, LATIN_FROM, LATIN_TO, latinSql, SMALLS } from "../work/fold.js";
 import { NOT_PACKED } from "../work/name-fold.js";
+import { noteRoundEvents } from "./round-events.js";
 import { lockSorterWrites } from "./sorting.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -26,8 +27,25 @@ export type DraftRow = {
   created_at: string;
 };
 
+/**
+ * R4.1: who the Brain is about, for the second reader's scope check: its name, the legal name read on the site, the
+ * unit (company, network, group) and "this company since" (0051). Null for a sector Brain, which is about no company.
+ */
+export type Subject = {
+  name: string;
+  legal_name: string | null;
+  unit: string | null;
+  since: string | null;
+};
+
 export type DraftView = {
-  record: { title: string; date: string | null } | null;
+  /**
+   * `date` the page's or the file's day; `page_date` the day a web page states for itself only (R4.1's "before since"
+   * rule reads only that); `kind` the record's kind.
+   */
+  record: { title: string; date: string | null; page_date?: string | null; kind?: string } | null;
+  /** R4.1: the Brain's subject. Missing or null: none is told (a sector Brain, or a caller from before R4.1). */
+  subject?: Subject | null;
   /** The record's passages in order, so the nearest heading can be found above a passage. */
   passages: { id: string; page: number | null; body: string; context: string | null }[];
   drafts: DraftRow[];
@@ -39,8 +57,14 @@ export type DraftView = {
  */
 export async function draftsOf(tx: Tx, brainId: string, recordId: string): Promise<DraftView> {
   return inBrain(tx, brainId, async () => {
-    const record = await tx.query<{ title: string; date: string | null }>(
-      `select title, coalesce(doc_date, (file_date at time zone 'UTC')::date)::text as date from record
+    const record = await tx.query<{
+      title: string;
+      date: string | null;
+      page_date: string | null;
+      kind: string;
+    }>(
+      `select title, coalesce(doc_date, (file_date at time zone 'UTC')::date)::text as date,
+              doc_date::text as page_date, kind from record
         where brain_id = $1 and id = $2 and removed_at is null`,
       [brainId, recordId],
     );
@@ -68,7 +92,16 @@ export async function draftsOf(tx: Tx, brainId: string, recordId: string): Promi
         order by c.task_id, c.created_at, c.id`,
       [brainId, recordId],
     );
-    return { record: record[0] ?? null, passages, drafts };
+    const brain = await tx.query<Subject & { kind: string }>(
+      `select name, legal_name, unit, since::text as since, kind from brain where id = $1`,
+      [brainId],
+    );
+    const b = brain[0];
+    const subject =
+      b && b.kind !== "sector"
+        ? { name: b.name, legal_name: b.legal_name, unit: b.unit, since: b.since }
+        : null;
+    return { record: record[0] ?? null, subject, passages, drafts };
   });
 }
 
@@ -139,6 +172,16 @@ export async function writeVerdicts(
                 by.worker,
               ],
             );
+          }
+          // R2.1 (0068): under a research round, a fact passed or thrown out is an event of the round.
+          if (v.verdict === "holds" || v.verdict === "broken") {
+            await noteRoundEvents(tx, brainId, by.taskId, [
+              {
+                kind: v.verdict === "holds" ? "passed" : "thrown",
+                claimId: row.id,
+                recordId: row.record_id,
+              },
+            ]);
           }
           results.push({ claimId: v.claimId, ok: true });
         }

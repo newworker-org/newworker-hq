@@ -288,6 +288,11 @@ describe("the source", () => {
       "reports/ReportPage.tsx",
       "research/Rounds.tsx",
       "research/StartWindow.tsx",
+      // The live round on the Map (R2.2, design 1, parts 10.2, 10.3, 10.6): the step that runs now in the foot, the
+      // site read now in "Okunan siteler", and the top line's live blink. Alive, nothing else.
+      "research/live/Foot.tsx",
+      "research/live/Sites.tsx",
+      "research/live/TopLine.tsx",
       "review/Review.tsx",
       // The flow window (W3.1): the live sign while a job moves, and the square on what needs the person.
       // Muhammed's yes, 10 Dec; parts.test.tsx fails if the part shows yellow anywhere else.
@@ -416,6 +421,9 @@ describe("the source", () => {
       "upload/Alive.tsx:3",
       // Bekleyen (B8B): the mark of a line that waits for a person, the one square (waiting/Item.tsx NeedsMark).
       "waiting/Item.tsx:38",
+      // The live round's money bar (R2.2, design 1, part 10.6): yellow from 80% of the cap, the warning before the
+      // risk colour at the cap. The research brief names it as yellow's one other use on that screen.
+      "research/live/Foot.tsx:41",
       // Ekipler (A2.1): the square of a team card that is Çalışıyor (alive) or Sizi bekliyor (needs you).
       "ui/parts/Card.tsx:422",
       // Ekipler (A2.2): the number of a team's jobs that wait for the person (needs you; designs/4-agent-area.md 4c).

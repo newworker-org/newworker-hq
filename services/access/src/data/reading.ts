@@ -1,6 +1,7 @@
 // What the Reader needs from the Brain, beyond passages and claims (task E2). Each function names
 // the Brain for its own statements only (inBrain). SQL takes parameters only.
 
+import { noteRoundEvents } from "./round-events.js";
 import { inBrain, type Tx } from "./tx.js";
 import { hintKeyOf } from "./types.js";
 
@@ -266,6 +267,8 @@ export async function findOrMakeThing(
      * transaction (the name locked). Undefined: look.
      */
     found?: string | null;
+    /** R2.1: the task that makes it. Under a research round a new thing is the round's "topic" event (0068). */
+    madeBy?: string;
   },
 ): Promise<string> {
   const kinds = [...new Set([...(input.alsoKinds ?? []), input.kind])];
@@ -314,6 +317,7 @@ export async function findOrMakeThing(
     );
     const id = rows[0]?.id;
     if (!id) throw new Error("the thing was not written");
+    await noteRoundEvents(tx, brainId, input.madeBy, [{ kind: "topic", thingId: id }]);
     return id;
   });
 }

@@ -314,6 +314,106 @@ export function answerTests() {
     const SRC = "Örnek Yapı A.Ş. teminat mektubu tutarı 2.500.000 TL olarak belirlendi.";
     const sentStep = (r: { sentIds: string[] }) => r.sentIds;
 
+    it("C2.4: a customer's question never reads a source we made: our page holds the only answer, so they get none", async () => {
+      await reset();
+      // A customer of this Brain (0052), and a page our agents fetched that holds the answer.
+      const customer =
+        (
+          await asOwner<{ id: string }>(
+            "insert into person (email, name, role) values ($1, 'Örnek Müşteri', 'customer') returning id::text",
+            [`${unique("ornek-musteri")}@ornek.example`],
+          )
+        )[0]?.id ?? "";
+      await asOwner("insert into member (brain_id, person_id, role) values ($1, $2, 'owner')", [
+        brain,
+        customer,
+      ]);
+      const page = (
+        await asOwner<{ id: string }>(
+          `insert into record (brain_id, kind, origin, title, state, sensitivity)
+           values ($1, 'web', 'crawl', 'Örnek haber sayfası', 'parsed', 1) returning id::text`,
+          [brain],
+          true,
+        )
+      )[0]?.id;
+      const t = await thing("Örnek Yapı A.Ş.");
+      await fact(SRC, { thing: t, record: page });
+      said = {
+        sort: { names: [], words: ["teminat"], kind: "lookup" },
+        answer: (res) =>
+          res.length === 0
+            ? [{ text: "Dosyalar bunu söylemiyor." }]
+            : [{ text: SRC, citations: [cite(res, 0)] }],
+      };
+      const theirs = await ask({
+        by: customer,
+        sections: ["B"],
+        question: "Teminat mektubu tutarı nedir?",
+      });
+      expect(theirs.ran).toMatchObject({ kind: "ran", state: "done" });
+      expect(theirs.answer?.found).toBe(false);
+      expect(theirs.sentIds).toEqual([]);
+      expect(allText(theirs)).not.toContain("2.500.000");
+      // One of us, the same question: the page answers.
+      fake.sent.length = 0;
+      const ours = await ask({ sections: ["B"], question: "Teminat mektubu tutarı nedir?" });
+      expect(ours.answer?.found).toBe(true);
+      expect(ours.sentIds.length).toBeGreaterThan(0);
+    });
+
+    it("C2.4: a customer's question reads their own file, and only their areas", async () => {
+      await reset();
+      const customer =
+        (
+          await asOwner<{ id: string }>(
+            "insert into person (email, name, role) values ($1, 'Örnek Müşteri', 'customer') returning id::text",
+            [`${unique("ornek-musteri")}@ornek.example`],
+          )
+        )[0]?.id ?? "";
+      await asOwner("insert into member (brain_id, person_id, role) values ($1, $2, 'member')", [
+        brain,
+        customer,
+      ]);
+      const file = (
+        await asOwner<{ id: string }>(
+          `insert into record (brain_id, kind, origin, title, state, sensitivity, sorted_by)
+           values ($1, 'note', 'upload', 'Örnek sözleşme', 'parsed', 1, 'rule') returning id::text`,
+          [brain],
+          true,
+        )
+      )[0]?.id;
+      const t = await thing("Örnek Yapı A.Ş.");
+      await fact(SRC, { thing: t, record: file });
+      said = {
+        sort: { names: [], words: ["teminat"], kind: "lookup" },
+        answer: (res) =>
+          res.length === 0
+            ? [{ text: "Dosyalar bunu söylemiyor." }]
+            : [{ text: SRC, citations: [cite(res, 0)] }],
+      };
+      const theirs = await ask({
+        by: customer,
+        sections: ["B"],
+        question: "Teminat mektubu tutarı nedir?",
+      });
+      expect(theirs.answer?.found).toBe(true);
+      expect(theirs.sentIds.length).toBeGreaterThan(0);
+      // Asked as if with H too (a turn made before the fence): their areas still bound the read, so H is never read.
+      const h = await thing("Örnek iç not", "H");
+      await fact("Örnek Yapı A.Ş. iç notu: teminat riski yüksek.", {
+        thing: h,
+        section: "H",
+        record: file,
+      });
+      fake.sent.length = 0;
+      const wide = await ask({
+        by: customer,
+        sections: ["B", "H"],
+        question: "Teminat mektubu tutarı nedir?",
+      });
+      expect(allText(wide)).not.toContain("teminat riski");
+    });
+
     it("a cited sentence is Known with the quote cut from the passage; facts are not sent; two calls, no check; the request is counted", async () => {
       await reset();
       const t = await thing("Örnek Yapı A.Ş.");

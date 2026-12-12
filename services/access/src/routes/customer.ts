@@ -265,6 +265,8 @@ export function customerRoutes(platform: Platform, data: Data) {
       "/api/c",
       apiRoutes(platform, createData(memberPool(platform.db, sessionId)), door, {
         customer: true,
+        // C2.4: POST ask weighs money on our side only (routes/api.ts, askRefusal).
+        house: data,
       }),
     );
     // A session that lost its Brain since the door looked (removed, archived): no work is done for it.

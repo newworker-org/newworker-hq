@@ -20,7 +20,14 @@ import { Bekleyen } from "../waiting/Bekleyen.js";
 import { useAskedByMe } from "../waiting/DangerCard.js";
 import { HoldStrip } from "../waiting/HoldStrip.js";
 import { useHeldKeys } from "../waiting/hold.js";
-import { ItemBody, LEAVE_MS, NeedsMark, useDecisionOutcome } from "../waiting/Item.js";
+import {
+  ItemBody,
+  isBlindClash,
+  LEAVE_MS,
+  NeedsMark,
+  QuietMark,
+  useDecisionOutcome,
+} from "../waiting/Item.js";
 import type { ClashGroupData, QueueLine } from "../waiting/types.js";
 import { age, heading, KIND_WORD, parts, W } from "../waiting/words.js";
 import { dayWord } from "./historyWords.js";
@@ -88,6 +95,8 @@ function Head({ line, quiet, other }: { line: QueueLine; quiet: boolean; other?:
         <i aria-hidden="true" data-mark="other" className="block size-square flex-none bg-grey-4" />
       ) : quiet ? (
         <i aria-hidden="true" className="block size-square flex-none" />
+      ) : isBlindClash(line) ? (
+        <QuietMark />
       ) : (
         <NeedsMark />
       )}
@@ -331,7 +340,10 @@ function Cards() {
   const total =
     read.data?.total !== undefined ? Math.max(0, read.data.total - goneHere) : undefined;
   const count = total ?? open.length;
-  const held = open.filter((l) => heldKeys.has(`item:${l.id}`)).length;
+  // A clash with nothing to compare waits on no decision of the reader's: it is not counted (BEK1).
+  const held =
+    open.filter((l) => heldKeys.has(`item:${l.id}`)).length +
+    open.filter((l) => isBlindClash(l) && !heldKeys.has(`item:${l.id}`)).length;
   const covered = cards.reduce((n, c) => n + (c.type === "group" ? c.n : 1), 0);
   const rest = Math.max(0, count - covered);
   const more = total === undefined && read.data?.next != null;

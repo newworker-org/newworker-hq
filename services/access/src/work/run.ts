@@ -988,6 +988,43 @@ async function runTakenInner(
     return brainOfTask;
   };
 
+  // C2.4: the fence of a customer's question. Read once, from the answer row (never from the task's input): who asked,
+  // and for a customer the areas they see. Every read of the Answerer below goes through it: the view keeps only their
+  // areas (no H, no F), and no source we made (data/face.ts, OUR_ORIGINS) reaches the model, a note or a sentence. For
+  // us (and the exam, the measure: no one asked) it changes nothing.
+  let asker: Promise<{ sections: string[] } | null> | null = null;
+  const customerAsker = () => {
+    asker ??= data.customerAskerOf(brainId(), taskId);
+    return asker;
+  };
+  const fenced = async (view: AskerView): Promise<AskerView> => {
+    const theirs = await customerAsker();
+    if (theirs === null) return view;
+    return {
+      level: view.level,
+      sections: view.sections.filter((s) => theirs.sections.includes(s)),
+    };
+  };
+  /** The items whose source we made, gone; only for a customer's question. */
+  const notOurs = async <T>(
+    items: T[],
+    of: (item: T) => { records?: (string | null)[]; passages?: (string | null)[] },
+  ): Promise<T[]> => {
+    if (items.length === 0 || (await customerAsker()) === null) return items;
+    const ids = (list: (string | null)[] | undefined) =>
+      (list ?? []).filter((x): x is string => typeof x === "string");
+    const parts = items.map(of);
+    const ours = await data.madeByUs(brainId(), {
+      records: parts.flatMap((p) => ids(p.records)),
+      passages: parts.flatMap((p) => ids(p.passages)),
+    });
+    if (ours.size === 0) return items;
+    return items.filter((_, i) => {
+      const p = parts[i] ?? {};
+      return ![...ids(p.records), ...ids(p.passages)].some((id) => ours.has(id));
+    });
+  };
+
   const reading = readingTools({ data, brainId, own, dryRun: task.dryRun, ready, track });
   const round = roundTools({ data, taskId, brainId, ready });
   // The searcher is built on this task's own wrapper: its searches count in the card's cap and
@@ -1187,12 +1224,16 @@ async function runTakenInner(
         async find(view, search) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.findFacts(brainId(), view, { mix: searchConfig.facts, ...search });
+          // A fact is never sent to the model (answerer.ts); its area is still theirs only.
+          return data.findFacts(brainId(), await fenced(view), {
+            mix: searchConfig.facts,
+            ...search,
+          });
         },
         async findPassages(view, search) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.findPassages(brainId(), view, {
+          const found = await data.findPassages(brainId(), await fenced(view), {
             mix: searchConfig.passages,
             ...search,
             ...(search.owner
@@ -1200,6 +1241,8 @@ async function runTakenInner(
               : {}),
             ...timeArgOf(search.time, searchConfig.timeLift),
           });
+          const passages = await notOurs(found.passages, (p) => ({ records: [p.recordId] }));
+          return passages === found.passages ? found : { ...found, passages };
         },
         async meaningOf(texts) {
           // Any card may ask: the Answerer for an answer, the measurer for a test question. It is one step at price 0.
@@ -1228,17 +1271,20 @@ async function runTakenInner(
         async replacedFacts(view, passageIds) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.replacedFacts(brainId(), view, passageIds);
+          const pairs = await data.replacedFacts(brainId(), await fenced(view), passageIds);
+          return notOurs(pairs, (r) => ({ passages: [r.oldPassageId, r.newPassageId] }));
         },
         async tablePieces(view, passageIds, cap) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.tablePieces(brainId(), view, passageIds, cap);
+          const pieces = await data.tablePieces(brainId(), await fenced(view), passageIds, cap);
+          return notOurs(pieces, (p) => ({ records: [p.recordId] }));
         },
         async neighbours(view, passageIds) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.passageNeighbours(brainId(), view, passageIds);
+          const next = await data.passageNeighbours(brainId(), await fenced(view), passageIds);
+          return notOurs(next, (n) => ({ records: [n.passage.recordId] }));
         },
         async ownerTagOfPassages(passageIds) {
           await ready();
@@ -1283,12 +1329,17 @@ async function runTakenInner(
         async linksSeenBy(view, recordIds) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.linksSeenBy(brainId(), view, recordIds);
+          const links = await data.linksSeenBy(brainId(), await fenced(view), recordIds);
+          return notOurs(links, (l) => ({
+            records: [l.oldRecordId, l.newRecordId],
+            passages: [l.proofPassageId],
+          }));
         },
         async extraPassages(view, by) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.extraPassages(brainId(), view, by);
+          const extras = await data.extraPassages(brainId(), await fenced(view), by);
+          return notOurs(extras, (p) => ({ records: [p.recordId] }));
         },
         async question(answerId) {
           await ready();
@@ -1300,7 +1351,7 @@ async function runTakenInner(
         async earlier(answerId, asked, view) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.earlierTurnOf(brainId(), taskId, answerId, asked, view);
+          return data.earlierTurnOf(brainId(), taskId, answerId, asked, await fenced(view));
         },
         async write(answerId, answer, packet) {
           await ready();

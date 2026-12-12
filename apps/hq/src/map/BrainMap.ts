@@ -35,12 +35,19 @@ export type MapEvents = {
   turn(on: boolean): void;
   /** How many px of the Map's right side a panel lies over (0 when none). */
   cover?(): number;
+  /** The Map let go of what setLit lit: a dot was selected or an area lit. */
+  unlit?(): void;
 };
 
 export type MapHandle = {
   load(placed: Placed, names: (dot: number) => { name: string; sub: string }): void;
   select(dot: number, fly?: boolean): void;
   setFilter(area: number): void;
+  /**
+   * Light only these topics (indexes of placed.things) and their facts, as setFilter lights one area: a site
+   * pressed in "Okunan siteler" (design 1, part 10.3). Null lets go. A selection or setFilter ends it.
+   */
+  setLit(things: readonly number[] | null): void;
   /** Show the whole Brain again (Sığdır). */
   fit(): void;
   /** Come to the selected dot again (Odakla). */
@@ -60,6 +67,8 @@ export type MapHandle = {
    * only when the dot is behind the eye; a dot off screen gets a card held at the box's edge.
    */
   cardAt(dot: number, w: number, h: number): { x: number; y: number } | null;
+  /** Where a dot stands now, in the Map's own pixels; null behind the eye. Read each frame by the pops (R2.3). */
+  pointOf(dot: number): { x: number; y: number } | null;
   /** Room kept free on the left for the groups panel, in CSS pixels. */
   setPadLeft(px: number): void;
   destroy(): void;
@@ -203,6 +212,8 @@ export function createBrainMap(
     sel: -1,
     hov: -1,
     filt: -1,
+    /** The topics lit by setLit, or null. */
+    lit: null as Set<number> | null,
     padL: 0,
     mx: 0,
     my: 0,
@@ -342,6 +353,8 @@ export function createBrainMap(
     V.sel = -1;
     V.hov = -1;
     V.filt = -1;
+    // The view lights its pressed site again on the new dots (BrainMapView).
+    V.lit = null;
     applyLook();
     fit();
     V.dist = V.dT * 1.25;
@@ -550,8 +563,10 @@ export function createBrainMap(
         for (let e = 0; e < rel.length; e++) ls[e * 2] = ls[e * 2 + 1] = lit[e] ?? 0;
       }
       st[S] = 2;
-    } else if (V.filt >= 0) {
-      for (let i = 0; i < D.dots.n; i++) st[i] = D.dots.area[i] === V.filt || i === 0 ? 1 : 0;
+    } else if (V.filt >= 0 || V.lit) {
+      const lit = V.lit;
+      for (let i = 0; i < D.dots.n; i++)
+        st[i] = i === 0 || (lit ? lit.has(thingOf[i] ?? -1) : D.dots.area[i] === V.filt) ? 1 : 0;
       rel.forEach((r, e) => {
         ls[e * 2] = ls[e * 2 + 1] = st[r[0]] && st[r[1]] ? 1 : 0;
       });
@@ -573,15 +588,32 @@ export function createBrainMap(
   function select(i: number, fly = false) {
     if (i !== V.sel) panned = -1;
     V.sel = i;
-    if (i >= 0) V.filt = -1;
+    if (i >= 0) {
+      V.filt = -1;
+      if (V.lit) on.unlit?.();
+      V.lit = null;
+    }
     paint();
     if (i >= 0 && fly) flyTo(i);
     on.select(i);
   }
 
+  function setLit(things: readonly number[] | null) {
+    V.lit = things ? new Set(things) : null;
+    if (things) {
+      // A dot's card closes with its selection: React hears it, as from a tap on nothing.
+      if (V.sel >= 0) on.select(-1);
+      V.sel = -1;
+      V.filt = -1;
+    }
+    paint();
+  }
+
   function setFilter(a: number) {
     V.sel = -1;
     V.filt = a;
+    if (V.lit) on.unlit?.();
+    V.lit = null;
     paint();
     if (a >= 0 && D) {
       let c: Vec = [0, 0, 0];
@@ -840,7 +872,7 @@ export function createBrainMap(
         reduced,
         held: ptr.size > 0,
         over: V.over,
-        selected: V.sel >= 0 || V.filt >= 0,
+        selected: V.sel >= 0 || V.filt >= 0 || V.lit !== null,
       })
     )
       rot = spin(rot, dt);
@@ -892,6 +924,7 @@ export function createBrainMap(
     load,
     select,
     setFilter,
+    setLit,
     fit() {
       V.gx = 0;
       V.gy = 0;
@@ -914,6 +947,11 @@ export function createBrainMap(
     },
     get turning() {
       return V.turn;
+    },
+    pointOf(dot: number) {
+      if (!D || dot < 0 || dot >= D.dots.n) return null;
+      const o = project(at(dot));
+      return o ? { x: o.x, y: o.y } : null;
     },
     cardAt(dot: number, w: number, h: number) {
       if (!D) return null;
