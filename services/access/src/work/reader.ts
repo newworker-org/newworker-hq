@@ -30,7 +30,7 @@ import {
   missingFrom,
   normal,
   wordCount,
-  yearsIn,
+  yearDatesIn,
 } from "./reader-text.js";
 import { unitProblem } from "./reader-units.js";
 import { type Asked, askForText } from "./reply.js";
@@ -528,8 +528,8 @@ export function datesFor(
   headings: string[],
   /** Task R19a: a date used as the end date is never also the start. Undefined: as before. */
   endDate?: string,
-  /** R4.4: the page's date, and whether the fact is a target. Left out: as before. */
-  more: { page?: PageDate; target?: boolean } = {},
+  /** R4.4: the page's date, whether the fact is a target, and today (tests). Left out: as before. */
+  more: { page?: PageDate; target?: boolean; today?: Date } = {},
 ): { trueFrom: string | null; dateBasis: WorkerClaim["dateBasis"] } {
   const inQuote = endDate ? firstDateExcept(quote, endDate) : dateIn(quote);
   if (inQuote) return { trueFrom: inQuote, dateBasis: "stated" };
@@ -549,10 +549,11 @@ export function datesFor(
   }
   const page = more.page?.date ? dateIn(more.page.date) : null;
   if (!more.target) {
-    const pageYear = page ? Number(page.slice(0, 4)) : Number.POSITIVE_INFINITY;
-    const years = yearsIn(quote).filter((y) => y <= pageYear);
-    const year = years.length > 0 ? `${Math.max(...years)}-01-01` : null;
-    if (year && year !== endDate) return { trueFrom: year, dateBasis: "stated" };
+    // Never a year after the page's own (a forecast), nor after today when the page has no date.
+    const last = page ?? `${(more.today ?? new Date()).toISOString().slice(0, 10)}`;
+    const days = yearDatesIn(quote).filter((d) => d <= last && (!endDate || d < endDate));
+    const day = days.length > 0 ? days.reduce((a, b) => (b > a ? b : a)) : null;
+    if (day) return { trueFrom: day, dateBasis: "stated" };
   }
   if (page && page !== endDate && (!endDate || page < endDate)) {
     return { trueFrom: page, dateBasis: more.page?.basis === "file" ? "file" : "assumed" };

@@ -325,23 +325,61 @@ export function dateIn(text: string): string | null {
 }
 
 /**
- * R4.4: the years a text names as a time ("2023'te", "2023 yılında", "2023 sonu", "in 2023", "FY2023"), outside its
- * full dates. A bare four-digit number is never a year here: "2023 adet" is a count.
+ * R4.4: the dates a text gives only by its year, said as a time, as ISO days: "2023'te", "2023 yılında", "in 2023",
+ * "since 2020", "FY2019" give the 1st of January; "2021 sonu", "end of 2021" give the 31st of December; "Mayıs 2023'te"
+ * gives the 1st of May. Full dates are left to datesIn. Never a count ("2000'den fazla", "2000'in üzerinde", "in 2000
+ * stores"), an end ("2023'e kadar"), or a part of a year it cannot name ("2023'ün ikinci yarısında", "2023 ortası").
  */
-export function yearsIn(text: string): number[] {
+export function yearDatesIn(text: string): string[] {
   const t = text.normalize("NFC");
   const dates = datesIn(t);
   const inDate = (at: number) => dates.some((d) => at >= d.start && at < d.end);
-  const out: number[] = [];
+  const out: string[] = [];
+  const Y = "(19[5-9]\\d|20\\d\\d)";
+  const S = "[ \\u00a0]+";
+  const end = "(?![\\p{L}\\p{N}])";
+  // A month name before the year ("Mayıs 2023'te", "Haziran 2022 itibarıyla"): the 1st of that month.
+  const monthBefore = (at: number) => {
+    const word = /(\p{L}+)[  ]+$/u.exec(t.slice(Math.max(0, at - 20), at))?.[1];
+    return word ? monthNo(word) : null;
+  };
+  const push = (at: number, y: string, mmdd: string) => {
+    if (inDate(at)) return;
+    const mo = mmdd === "01-01" ? monthBefore(at) : null;
+    out.push(`${y}-${mo ? `${mo}-01` : mmdd}`);
+  };
+  const turkish: [RegExp, string][] = [
+    // in, at: 2023'te, 2023'de, 2023 yılında, 2023 yılı içinde, 2023 itibarıyla
+    [
+      new RegExp(
+        `${Y}(?:['’](?:te|ta|de|da)${end}|${S}yıl(?:ında|ı${S}içinde)${end}|${S}itibar(?:ıyla|iyle|en)${end})`,
+        "gu",
+      ),
+      "01-01",
+    ],
+    // since: 2020'den beri, 2020'den bu yana, 2020'den itibaren
+    [
+      new RegExp(`${Y}['’](?:den|dan|ten|tan)${S}(?:beri|bu${S}yana|itibaren)${end}`, "gu"),
+      "01-01",
+    ],
+    // the start: 2023 başı, 2023 başında, 2023 yılı başında
+    [new RegExp(`${Y}${S}(?:yılı${S})?baş(?:ı|ında)${end}`, "gu"), "01-01"],
+    // the end: 2021 sonu, 2021 sonunda, 2021 yılı sonu
+    [new RegExp(`${Y}${S}(?:yılı${S})?son(?:u|unda)${end}`, "gu"), "12-31"],
+  ];
+  for (const [re, mmdd] of turkish)
+    for (const m of t.matchAll(re)) if (m.index !== undefined) push(m.index, m[1] ?? "", mmdd);
+  // English: FY, in, since, as of, end of; a year followed by a noun is a count ("in 2000 stores").
   const after =
-    /(?<![\p{L}\p{N}.,])(19[5-9]\d|20\d\d)(?=['’]\p{L}|[ \u00a0]+(?:yıl|sonu|başı|ortası|itibar|year\b|figures?\b|results?\b))/gu;
-  const before =
-    /\b(?:in|since|as of|end of|year|FY)[ \u00a0]*(19[5-9]\d|20\d\d)(?![\p{L}\p{N}]|[.,]\d)/giu;
-  for (const m of t.matchAll(after))
-    if (m.index !== undefined && !inDate(m.index)) out.push(Number(m[1]));
-  for (const m of t.matchAll(before)) {
+    "(?![\\p{L}\\p{N}]|[.,]\\d|[ \\u00a0]+(?!(?:and|the|a|an|it|its|they|we|he|she|was|were|is|had|has|when|after|before|alone|only|as|to|with)\\b)\\p{L})";
+  for (const m of t.matchAll(new RegExp(`\\bFY[ \\u00a0]?${Y}(?![\\p{L}\\p{N}])`, "gu")))
+    push((m.index ?? 0) + m[0].length - 4, m[1] ?? "", "01-01");
+  for (const m of t.matchAll(
+    new RegExp(`\\b(in|since|as of|end of|year-end)[ \\u00a0]*${Y}${after}`, "giu"),
+  )) {
     const at = (m.index ?? 0) + m[0].length - 4;
-    if (!inDate(at)) out.push(Number(m[1]));
+    const word = (m[1] ?? "").toLowerCase();
+    push(at, m[2] ?? "", word === "end of" || word === "year-end" ? "12-31" : "01-01");
   }
   return out;
 }
@@ -349,19 +387,22 @@ export function yearsIn(text: string): number[] {
 /**
  * R4.4: a quote that tells a goal, a plan or a forecast, not what is so ("2027'de 200 şubeye ulaşmayı hedefliyor",
  * "aims to reach", "is expected to"). The Reader's model rarely says `target` itself (none in 116 gold pages), so the
- * words decide too. Only clear stems: a plain future tense ("açılacak") is not enough on its own, and an audience
- * ("hedef kitle", "target market") is not a goal.
+ * words decide too. Only verbs that look ahead, and a goal named as a goal: a goal reached or missed ("hedefine
+ * ulaştı", "hedeflerini aştı", "exceeded its target"), something beyond what was expected ("beklenenin üzerinde"),
+ * a plan done ("Planlanan yatırım tamamlandı"), an audience ("hedef kitle", "hedef pazar", "target market") and a
+ * plain future tense ("açılacak") are not goals.
  */
 export function goalLike(text: string): boolean {
-  const t = text.normalize("NFC").toLocaleLowerCase("tr");
-  return (
-    /(?<!\p{L})(hedef(?![ \u00a0]*kitle)\p{L}*|amaçl(?:ıyor|anıyor|anan|adı\p{L}*)|planl(?:ıyor|anıyor|anan|adı\p{L}*)|öngör(?:ül\p{L}*|üyor)|beklen(?:iyor|en|mektedir)|tahmin edil\p{L}*)/u.test(
-      t,
-    ) ||
-    /\b(?:targets? (?:of|to|for)|aims? to|aiming to|plans? to|planned to|is expected to|are expected to|forecasts?|projected to|goal of)\b/u.test(
-      t,
-    )
-  );
+  const tr = text.normalize("NFC").toLocaleLowerCase("tr");
+  const en = text.normalize("NFC").toLowerCase();
+  const turkish =
+    /(?<!\p{L})(?:hedefl(?:iyor|eniyor|emektedir|enmektedir)|amaçl(?:ıyor|anıyor|amaktadır|anmaktadır)|planl(?:ıyor|anıyor|amaktadır|anmaktadır)|öngörül(?:üyor|mektedir)|beklen(?:iyor|mektedir)|tahmin[  ]+edil(?:iyor|mektedir))(?!\p{L})/u;
+  // A goal named as a noun ("2026 hedefi", "hedefimiz"), unless the sentence says it was reached, passed or missed.
+  const noun =
+    /(?<!\p{L})hedef(?:i|imiz|leri|lerimiz)(?!\p{L})(?![^.;]{0,40}(?<!\p{L})(?:ulaş(?:tı|ıldı|mış)|aş(?:tı|ıldı|mış)|tuttur(?:du|uldu)|yakala(?:dı|ndı)|gerçekleş(?:ti|tirdi|tirildi)|geçti|geçildi|kaçır(?:dı|ıldı)))/u;
+  const english =
+    /\b(?:aims? to|aiming to|is expected to|are expected to|expects to|is planning to|are planning to|plans to (?:open|launch|reach|expand|build|invest|hire|enter|double|grow|raise|add|become)|is forecast to|are forecast to|is projected to|are projected to|targets? to|goal is to)\b/u;
+  return turkish.test(tr) || noun.test(tr) || english.test(en);
 }
 
 // ---------- headings ----------
