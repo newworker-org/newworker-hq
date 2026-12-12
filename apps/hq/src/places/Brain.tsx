@@ -3,19 +3,30 @@
 
 import type { BrainCard } from "@hq/contracts";
 import { isClosedLife } from "@hq/contracts";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useParams } from "@tanstack/react-router";
 import { type DragEvent, useEffect, useRef, useState } from "react";
-import { brainQuery, brainsQuery, useAsked, useBrainMap } from "../api/queries.js";
+import {
+  brainQuery,
+  brainsQuery,
+  meQuery,
+  roundsQuery,
+  useAsked,
+  useBrainMap,
+} from "../api/queries.js";
 import { AskBar } from "../frame/AskBar.js";
 import { frameKind } from "../frame/kind.js";
 import { useView } from "../frame/View.js";
 import { BrainMapView } from "../map/BrainMapView.js";
 import type { MapView } from "../map/types.js";
+import { useLiveRound } from "../research/live/useLiveRound.js";
+import { notEnded } from "../research/Rounds.js";
 import { BrainResearch } from "../research/StartWindow.js";
+import { useJobs } from "../shell/jobs.js";
 import { useVerb } from "../shell/keyboard.js";
 import { useWait } from "../shell/wait.js";
 import { button, H1, middle, Page, useTitle } from "../ui/bits.js";
+import { MONEY_ROLES } from "../ui/money.js";
 import { Empty, Unready } from "../ui/states.js";
 import { Alive } from "../upload/Alive.js";
 import { fromDrop } from "../upload/collect.js";
@@ -36,6 +47,10 @@ export function NotFound() {
     </Page>
   );
 }
+
+/** While a round runs, the Map is read again at most this often (R2.3). */
+const MAP_EVERY_MS = 20_000;
+const MAP_AFTER_MS = 6_000;
 
 export function Brain() {
   const { slug } = useParams({ from: "/brains/$slug" });
@@ -79,6 +94,56 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   useVerb("add", () => setPanel(true), canAdd);
   // Only a company Brain is researched, and only in Biz.
   const canResearch = canAdd && brain.kind === "company" && view === "our";
+  // The newest open round, from the list BrainResearch keeps asked (the same query): while it runs, the Map shows it.
+  const rounds = useQuery({ ...roundsQuery(brain.slug), enabled: canResearch }).data?.rounds;
+  // A round waiting for a person (its cap, a gate) has not ended: the Map keeps showing it, standing still.
+  const openRound = canResearch ? (rounds?.find(notEnded)?.task_id ?? null) : null;
+  const polled = useLiveRound(brain.slug, openRound);
+  // Why it stands still comes from its job: a step a cap stopped waits for a person (every role reads the jobs).
+  const job = useJobs()?.find((j) => j.id === openRound);
+  const halt =
+    job?.state === "person"
+      ? job.wait?.reason === "cap"
+        ? ("cap" as const)
+        : ("person" as const)
+      : null;
+  // A round waiting for a person on a card (not its cap) offers Cevapla: that card, opened in Bugün.
+  const item = halt === "person" ? job?.wait?.item_id : null;
+  const answer = item ? `/brains/${brain.slug}/today?is=${item}` : null;
+  // Closing a round is the end-job route: founders and engineers only.
+  const role = useQuery(meQuery).data?.person.role;
+  const canClose = role !== undefined && MONEY_ROLES.includes(role);
+  const live = { ...polled, halt, answer, canClose };
+
+  // While a round runs, ask for the Map again at most once in MAP_EVERY_MS when its facts came: new topics take
+  // their place, and the pops that landed are drawn by the Map itself (Pops drops its copies).
+  const roundFacts = polled.events.filter((e) => !e.standing && e.kind === "fact").length;
+  const mapAsked = useRef<{ facts: number; at: number; timer?: ReturnType<typeof setTimeout> }>({
+    facts: 0,
+    at: 0,
+  });
+  const factsNow = useRef(roundFacts);
+  factsNow.current = roundFacts;
+  // Leaving the page drops a pending read.
+  useEffect(() => () => clearTimeout(mapAsked.current.timer), []);
+  // A new round on this page counts from nothing.
+  const askedFor = useRef(openRound);
+  if (askedFor.current !== openRound) {
+    askedFor.current = openRound;
+    clearTimeout(mapAsked.current.timer);
+    mapAsked.current = { facts: 0, at: 0 };
+  }
+  // A throttle: once set, the timer fires even while more facts come; it reads the Map with all of them.
+  useEffect(() => {
+    const asked = mapAsked.current;
+    if (roundFacts <= asked.facts || asked.timer !== undefined) return;
+    // Not before the newest pops had their 4 s of yellow on the layer.
+    const wait = Math.max(MAP_AFTER_MS, asked.at + MAP_EVERY_MS - Date.now());
+    asked.timer = setTimeout(() => {
+      mapAsked.current = { facts: factsNow.current, at: Date.now() };
+      void queries.invalidateQueries({ queryKey: ["brains", brain.slug] });
+    }, wait);
+  }, [roundFacts, queries, brain.slug]);
 
   // New bilgi has landed: ask for the Map again, and let it answer once (no loop).
   const seen = useRef(upload.claims);
@@ -128,6 +193,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
             <BrainMapView
               map={map}
               view={view}
+              live={openRound ? live : undefined}
               end={
                 <>
                   {canResearch && <BrainResearch brain={brain} />}

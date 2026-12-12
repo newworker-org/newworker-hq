@@ -299,6 +299,7 @@ import {
   type ListedRow,
   type PlannedQueries,
   roundCandidates,
+  roundCheck,
   roundClosed,
   roundCounts,
   roundKeepListed,
@@ -1002,8 +1003,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => roundCandidates(tx, brainId, input)),
     roundOwnGaps: (brainId: string, rootId: string, input: Parameters<typeof roundOwnGaps>[3]) =>
       work(pool, (tx) => roundOwnGaps(tx, brainId, rootId, input)),
-    roundClosed: (brainId: string, questions: Parameters<typeof roundClosed>[2]) =>
-      work(pool, (tx) => roundClosed(tx, brainId, questions)),
+    roundClosed: (
+      brainId: string,
+      questions: Parameters<typeof roundClosed>[2],
+      windows?: Parameters<typeof roundClosed>[3],
+    ) => work(pool, (tx) => roundClosed(tx, brainId, questions, windows)),
     roundLookups: (brainId: string, titles: string[]) =>
       work(pool, (tx) => roundLookups(tx, brainId, titles)),
     roundPlanKeep: (brainId: string, rootId: string, pass: number, queries: PlannedQueries) =>
@@ -1018,8 +1022,15 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     roundOpenTasks: (rootId: string) => work(pool, (tx) => roundOpenTasks(tx, rootId)),
     stopRoundQueued: (rootId: string, why: string) =>
       work(pool, (tx) => stopRoundQueued(tx, rootId, why)),
-    roundCounts: (brainId: string, rootId: string, recordIds: string[]) =>
-      work(pool, (tx) => roundCounts(tx, brainId, rootId, recordIds)),
+    roundCounts: (
+      brainId: string,
+      rootId: string,
+      recordIds: string[],
+      windows?: Readonly<Record<string, number>>,
+    ) => work(pool, (tx) => roundCounts(tx, brainId, rootId, recordIds, windows)),
+    /** R4.1: the Denetle line of a round's pass. */
+    roundCheck: (brainId: string, rootId: string, recordIds: string[]) =>
+      work(pool, (tx) => roundCheck(tx, brainId, rootId, recordIds)),
     roundQuestionTexts: (brainId: string, questions: Parameters<typeof roundQuestionTexts>[2]) =>
       work(pool, (tx) => roundQuestionTexts(tx, brainId, questions)),
     /** The Reader's: the questions of the newest pass of the round its task is in, or null. */

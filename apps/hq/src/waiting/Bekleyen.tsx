@@ -12,7 +12,7 @@ import { button, H1, middle, useTitle } from "../ui/bits.js";
 import { Failed, Loading } from "../ui/states.js";
 import { ClashGroup } from "./ClashGroup.js";
 import { useHeldKeys } from "./hold.js";
-import { Item, LEAVE_MS } from "./Item.js";
+import { Item, isBlindClash, LEAVE_MS } from "./Item.js";
 import type { ClashGroupData, QueueLine, QueuePage } from "./types.js";
 import {
   FILTER_WORD,
@@ -380,7 +380,10 @@ export function Bekleyen({ brain }: { brain?: string }) {
       if (!inGroup.has(l.id) && heldKeys.has(`item:${l.id}`)) heldLines += 1;
     }
   }
-  const total = serviceTotal === undefined ? undefined : Math.max(0, serviceTotal - heldLines);
+  // A clash with nothing to compare waits on no decision of the reader's: it is not counted (BEK1).
+  const blindLines = lines.filter((l) => isBlindClash(l) && !l.group_id).length;
+  const total =
+    serviceTotal === undefined ? undefined : Math.max(0, serviceTotal - heldLines - blindLines);
   const opened = pinned ?? hot;
   const wanted = search.is;
   const rowIdsNow = rows.map((r) => (r.type === "line" ? r.line.id : r.id)).join(",");
@@ -559,7 +562,7 @@ export function Bekleyen({ brain }: { brain?: string }) {
     <div data-middle="" className={`${middle} grid gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter`}>
       <div className="grid gap-2">
         <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">
-          {list.data ? heading(shown, more, total) : "Bugün"}
+          {list.data ? heading(Math.max(0, shown - blindLines), more, total) : "Bugün"}
         </H1>
         {notice !== null && (
           <p role="status" className="leading-normal text-grey-6">

@@ -14,6 +14,8 @@ export function Row({
   force,
   open: startOpen = false,
   columns,
+  onPress,
+  pressed,
 }: {
   /** One line: who, did what, on what, where, when, result, cost (ours only). */
   cells: ReactNode[];
@@ -23,6 +25,10 @@ export function Row({
   open?: boolean;
   /** Fixed columns (a `grid-cols-[…]` class) for a row that lines up with rows that do not open (a job's steps). */
   columns?: string;
+  /** A row that does one thing when pressed (lights a site's facts) instead of unfolding: no detail then. */
+  onPress?: () => void;
+  /** With onPress: on or off, read out as pressed and drawn as selected. */
+  pressed?: boolean;
 }) {
   const [open, setOpen] = useState(startOpen || force === "open");
   const id = useId();
@@ -32,11 +38,12 @@ export function Row({
       <button
         type="button"
         data-row=""
-        {...stateAttrs(open ? "selected" : "rest", forced)}
-        aria-expanded={detail ? open : undefined}
-        aria-controls={detail ? id : undefined}
+        {...stateAttrs((onPress ? pressed : open) ? "selected" : "rest", forced)}
+        aria-expanded={detail && !onPress ? open : undefined}
+        aria-controls={detail && !onPress ? id : undefined}
+        aria-pressed={onPress && pressed !== undefined ? pressed : undefined}
         onPointerDown={press.onPointerDown}
-        onClick={() => setOpen(!open)}
+        onClick={() => (onPress ? onPress() : setOpen(!open))}
         onKeyDown={(event) => {
           if (event.key === "Escape" && open) {
             setOpen(false);
@@ -60,7 +67,7 @@ export function Row({
           );
         })}
       </button>
-      {detail && open && (
+      {detail && open && !onPress && (
         <div id={id} className="rise-in px-3 pt-1 pb-3 pl-6">
           {detail}
         </div>

@@ -15,7 +15,7 @@ const RESEARCH = `POST /api/brains/${BRAIN}/research`;
 const here = { slug: BRAIN, name: "Örnek Danışmanlık" };
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-type State = "queued" | "running" | "waiting" | "done" | "failed" | "stopped";
+type State = "queued" | "running" | "waiting" | "person" | "done" | "failed" | "stopped";
 const round = (n: number, state: State = "done", more: object = {}) => ({
   task_id: id(n),
   depth: "standard",
@@ -259,6 +259,15 @@ describe("Bir tur daha", () => {
     await act(async () => slow.answer(200, { rounds: [round(1, "done", { depth: "deep" })] }));
     expect(await screen.findByText("Bir tur daha · Örnek Danışmanlık")).toBeTruthy();
     expect(screen.getByRole("radio", { name: /Hafif/ })).toHaveProperty("checked", true);
+  });
+
+  it("a round waiting for a person is still open: says so, no second start, no plan that cannot run (R2 window)", async () => {
+    window_(list([round(1, "person")]));
+    expect(await screen.findByText("Bu Beyinde bir tur sizi bekliyor.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Başlat|Bir tur daha/ })).toBeNull();
+    // No silent zeros: no plan column and no "0 soru · en çok 0,00 $".
+    expect(document.querySelector("[data-plan]")).toBeNull();
+    expect(document.querySelector("[data-sum]")?.textContent).not.toMatch(/soru|en çok/);
   });
 
   it("has no main button and no fields while a round is open", async () => {
