@@ -184,10 +184,13 @@ export async function startRound(
   }
 
   if (newCard !== null) {
-    await tx.query("update brain set card = $2::jsonb where id = $1", [
-      brain.id,
-      JSON.stringify(newCard),
-    ]);
+    // R4.1 (0069): a card that adds a fact is read against it inside the seal, so the Brain is named.
+    await inBrain(tx, brain.id, () =>
+      tx.query("update brain set card = $2::jsonb where id = $1", [
+        brain.id,
+        JSON.stringify(newCard),
+      ]),
+    );
   }
 
   // Ids only in the input (data.md, rule 8). The root's budget is the round's cap, fixed from here on.

@@ -9,9 +9,10 @@ import { Menu } from "@base-ui/react/menu";
 import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import type { FormEvent, KeyboardEvent } from "react";
-import { brainsQuery, meQuery } from "../api/queries.js";
+import { brainQuery, brainsQuery, meQuery } from "../api/queries.js";
 import { Icon } from "../shell/icons.js";
 import { Mark } from "../ui/bits.js";
+import { nextMonthAt } from "./format.js";
 import { useAsk } from "./store.js";
 
 /** The one centred column: the turns and the field share it, so their edges are the same. */
@@ -31,11 +32,18 @@ export function useAskable() {
   return brains.filter((b) => !isClosedLife(b.life));
 }
 
-/** The name of the Brain asked: from the list, else GET me's own Brain. */
+/**
+ * The name of the Brain asked: from the list, else GET me's own Brain. A customer's face gives neither (C2.4): their
+ * one Brain's name comes from GET brains/:slug, which their frame reads anyway.
+ */
 export function useBrainName(): string {
   const ask = useAsk();
-  const own = useQuery(meQuery).data?.own_brain;
-  const listed = useQuery(brainsQuery).data?.brains.find((b) => b.slug === ask.brain);
+  const own = useQuery({ ...meQuery, enabled: !ask.theirs }).data?.own_brain;
+  const listed = useQuery({ ...brainsQuery, enabled: !ask.theirs }).data?.brains.find(
+    (b) => b.slug === ask.brain,
+  );
+  const theirs = useQuery({ ...brainQuery(ask.brain ?? ""), enabled: ask.theirs }).data?.brain;
+  if (ask.theirs) return theirs?.name ?? "Beyin";
   return listed?.name ?? (own?.slug === ask.brain ? own?.name : undefined) ?? "Beyin";
 }
 
@@ -109,9 +117,16 @@ export function Field({ size }: { size: "panel" | "page" }) {
   const paused =
     ask.asking === "model_down"
       ? "Soru sorma şimdilik bekliyor. Yazdığınız burada duruyor."
-      : ask.asking === "budget_reached"
-        ? "Bu ayın bütçesi doldu. Soru sorma duruyor, yazdığınız burada duruyor. Bir yönetici açabilir."
-        : null;
+      : ask.asking === "budget_reached" && ask.theirs
+        ? // C2.4: a customer is never told about money: this month's questions are used up, and when they open.
+          `Bu ayın soru hakkı doldu. ${nextMonthAt(ask.today)} yeniden açılır. Yazdığınız burada duruyor.`
+        : ask.asking === "budget_reached"
+          ? "Bu ayın bütçesi doldu. Soru sorma duruyor, yazdığınız burada duruyor. Bir yönetici açabilir."
+          : null;
+
+  // A customer asks their Brain by its name, as the HQ speaks (C2.4): "Örnek İnşaat Beynine sorun".
+  const name = useBrainName();
+  const placeholder = ask.theirs ? `${name} Beynine sorun` : "Beyin'e sor";
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
@@ -137,11 +152,14 @@ export function Field({ size }: { size: "panel" | "page" }) {
           data-field=""
           className={`flex items-end gap-1 border border-grey-3 py-[5px] pr-[5px] pl-1.5 transition-colors focus-within:border-grey-5 ${size === "panel" ? "bg-night" : "bg-grey-1"}`}
         >
-          <div className="flex h-[34px] flex-none items-center">
-            <BrainPick />
-          </div>
+          {/* A customer asks their one Brain: no picker (C2.4). */}
+          {!ask.theirs && (
+            <div className="flex h-[34px] flex-none items-center">
+              <BrainPick />
+            </div>
+          )}
           <label className="sr-only" htmlFor="ask-field">
-            Beyin'e sor
+            {placeholder}
           </label>
           <textarea
             id="ask-field"
@@ -150,7 +168,7 @@ export function Field({ size }: { size: "panel" | "page" }) {
             value={ask.draft}
             onChange={(event) => ask.setDraft(event.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Beyin'e sor"
+            placeholder={placeholder}
             className="block max-h-[160px] min-h-[34px] min-w-0 flex-1 resize-none [field-sizing:content] border-0 bg-transparent px-2 py-[5px] text-head leading-[1.5] text-paper outline-none placeholder:text-grey-5"
           />
           <button

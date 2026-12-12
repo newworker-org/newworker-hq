@@ -5,7 +5,7 @@ import { stepCost } from "../ui/money.js";
 import { readDates } from "../ui/read-dates.js";
 import { Dot } from "./answer/Answer.js";
 import { inkOf } from "./answer/colours.js";
-import { KIND_WORDS, parts, seconds, stepText } from "./format.js";
+import { dayTr, KIND_WORDS, ofNumber, parts, seconds, stepText, theirStepText } from "./format.js";
 import { useAsk } from "./store.js";
 
 export function ProofView({ answerId, n }: { answerId: string; n: number }) {
@@ -70,7 +70,8 @@ export function DetailsView({ about }: { about: string }) {
   const turn = ask.turns.find((t) => t.answer.id === about);
   const answer = turn?.answer ?? ask.answerOf(about);
   if (answer === null) return <p className="leading-normal text-grey-6">Ayrıntı bulunamadı.</p>;
-  const steps = turn?.steps ?? [];
+  // A customer reads only the steps that say what happened to their question (format.ts, theirStepText).
+  const steps = (turn?.steps ?? []).filter((s) => !ask.theirs || theirStepText(s) !== null);
   const model = steps.find((s) => s.model !== null)?.model ?? null;
   const row = (name: string, value: string) => (
     <div key={name} className="grid gap-1 border-t border-grey-2 pt-3">
@@ -86,24 +87,37 @@ export function DetailsView({ about }: { about: string }) {
         <dd className="num leading-[1.75] text-grey-6">
           {steps.map((step) => (
             <div key={step.n}>
-              <span className="inline-block w-[52px] text-grey-5">
-                {step.ms === null ? "" : `${seconds(step.ms)} sn`}
-              </span>
-              {stepText(step)}
+              {/* A customer sees the total only: the steps' own times leave out the waits, so never add up. */}
+              {!ask.theirs && (
+                <span className="inline-block w-[52px] text-grey-5">
+                  {step.ms === null ? "" : `${seconds(step.ms)} sn`}
+                </span>
+              )}
+              {ask.theirs ? theirStepText(step) : stepText(step)}
             </div>
           ))}
         </dd>
       </div>
-      {row("Maliyet", stepCost(answer.cost_usd) || "—")}
-      {row("Model", model ?? "—")}
+      {/* No money, no model and no marks for a customer (C2.4, auth/face.ts). */}
+      {!ask.theirs && row("Maliyet", stepCost(answer.cost_usd) || "—")}
+      {!ask.theirs && row("Model", model ?? "—")}
       {row(
         "Bakılan bilgi",
-        answer.searched === null
-          ? `${answer.seen} görüldü · ${answer.used} kullanıldı`
-          : `${answer.seen} / ${answer.searched} görüldü · ${answer.used} kullanıldı`,
+        ask.theirs
+          ? `${answer.seen} bilgiye bakıldı · ${ofNumber(answer.used)} cevapta`
+          : answer.searched === null
+            ? `${answer.seen} görüldü · ${answer.used} kullanıldı`
+            : `${answer.seen} / ${answer.searched} görüldü · ${answer.used} kullanıldı`,
       )}
-      {row("En eski bilgi", answer.oldest_fact ?? "—")}
-      {row("Kaydedildi", answer.kept === null ? "Hayır" : "Evet")}
+      {row(
+        "En eski bilgi",
+        answer.oldest_fact === null
+          ? "—"
+          : ask.theirs
+            ? dayTr(answer.oldest_fact)
+            : answer.oldest_fact,
+      )}
+      {!ask.theirs && row("Kaydedildi", answer.kept === null ? "Hayır" : "Evet")}
       {answer.sources.length > 0 && (
         <div className="grid gap-1 border-t border-grey-2 pt-3">
           <dt className={label}>Kaynaklar · {answer.sources.length}</dt>

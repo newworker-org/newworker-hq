@@ -41,7 +41,8 @@ function BrainLine() {
   const counts = useQuery({
     queryKey: ["ask", "counts", ask.brain],
     queryFn: () => api.counts(ask.brain as string),
-    enabled: ask.brain !== undefined,
+    // A customer's face does not give the counts (C2.4): their rail names their Brain only.
+    enabled: ask.brain !== undefined && !ask.theirs,
   }).data;
   return (
     <div data-rail-brain="" className="mt-auto flex-none p-3 text-num text-grey-5">
@@ -136,5 +137,22 @@ export function Rail() {
       )}
       <BrainLine />
     </div>
+  );
+}
+
+/** On a phone, on the Ask page: opens the rail of questions as a drawer, and closes it again. */
+export function RailButton() {
+  const rail = useRail();
+  return (
+    <button
+      type="button"
+      aria-label="Sorular"
+      aria-expanded={rail.open}
+      aria-controls="ask-rail"
+      onClick={() => rail.setOpen(!rail.open)}
+      className="grid size-[34px] flex-none cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper aria-expanded:bg-grey-2 aria-expanded:text-paper desk:hidden"
+    >
+      <Icon name="menu" />
+    </button>
   );
 }

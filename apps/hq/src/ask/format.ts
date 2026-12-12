@@ -32,6 +32,61 @@ const ENGINE: Record<string, string> = {
   split: "Soru bölündü",
 };
 
+/**
+ * C2.4: the steps a customer reads. Only the ones that say what happened to their question, in plain words; the
+ * engine's own steps (a model asked, a time measured) are ours and are left out.
+ */
+const THEIRS: Record<string, string> = {
+  found: "Arandı",
+  ran: "Arandı",
+  read: "Okundu",
+  sent: "Kaynaklar seçildi",
+  answered: "Cevap yazıldı",
+  checked: "Denetlendi",
+  extra: "Ek kaynak eklendi",
+  split: "Soru bölündü",
+  stopped: "Durdu",
+  failed: "Olmadı",
+};
+export const theirStepText = (step: Step): string | null => THEIRS[step.verb] ?? null;
+
+/** "2026-12-03" becomes "03.12.2026". */
+export const dayTr = (day: string) => {
+  const [y, m, d] = day.slice(0, 10).split("-");
+  return y && m && d ? `${d}.${m}.${y}` : day;
+};
+
+/** The possessive ending after a number, as Turkish reads it aloud: 1'i, 2'si, 6'sı, 10'u, 40'ı. */
+export function ofNumber(n: number): string {
+  const ones = ["ı", "i", "si", "ü", "ü", "i", "sı", "si", "i", "u"];
+  const tens = ["", "u", "si", "u", "ı", "si", "ı", "i", "i", "ı"];
+  if (n % 10 !== 0) return `${n}'${ones[n % 10]}`;
+  if (n === 0) return "0'ı";
+  if (n % 100 !== 0) return `${n}'${tens[(n / 10) % 10]}`;
+  return n % 1000 === 0 ? `${n}'i` : `${n}'ü`;
+}
+
+const MONTH_AT = [
+  "Ocak'ta",
+  "Şubat'ta",
+  "Mart'ta",
+  "Nisan'da",
+  "Mayıs'ta",
+  "Haziran'da",
+  "Temmuz'da",
+  "Ağustos'ta",
+  "Eylül'de",
+  "Ekim'de",
+  "Kasım'da",
+  "Aralık'ta",
+];
+/** The first day of the month after "today" (YYYY-MM-DD), as a customer reads it: "1 Ocak'ta". */
+export const nextMonthAt = (today: string) => `1 ${MONTH_AT[Number(today.slice(5, 7)) % 12]}`;
+
+/** How many sources, for a customer: "2 dosya" when all are files, else "2 kaynak". */
+export const theirSourceCount = (answer: Answer) =>
+  `${answer.sources.length} ${answer.sources.every((s) => s.kind === "file") ? "dosya" : "kaynak"}`;
+
 /** One unfolded step: "Arandı · 40 kaynak tarandı". */
 export function stepText(step: Step): string {
   const engine = step.verb === "read" && step.target === "answer" ? "Okundu" : ENGINE[step.verb];

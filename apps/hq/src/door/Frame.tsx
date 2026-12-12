@@ -1,7 +1,8 @@
 // Task C2.3: the customer's frame (design/README.md 11.1, "A customer's person: their Brain's name, no picker, no
 // house"; the bench's customer seat). The bar holds their Brain's colour and name, the tabs of their frame
 // (frame/scope.ts, customerTabs) and on the right the Sahip's Davet et and the way out. No mark that opens the house,
-// no picker, no search and no command bar, no Ekle, no Sor field, no strip: nothing of ours.
+// no picker, no search and no command bar, no Ekle, no strip: nothing of ours. Their Sor (C2.4) is a tab: one
+// conversation for the frame (AskProvider, their one Brain), so a question started on Bugün goes on in Sor.
 // Under the bar the same edge as ours (frame/Bar.tsx); then the page box, which scrolls inside itself.
 //
 // Their Brain and role come from their session (GET /api/c/session), which the service reads from their membership.
@@ -17,12 +18,15 @@ import {
 } from "@tanstack/react-router";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { brainQuery, doorQuery, useAsked, useBrainMap } from "../api/queries.js";
+import { RailButton } from "../ask/Rail.js";
+import { AskProvider } from "../ask/store.js";
 import { customerTabs } from "../frame/scope.js";
 import { TheirViewProvider } from "../frame/View.js";
 import { BrainMapView } from "../map/BrainMapView.js";
 import { KeyboardProvider } from "../shell/keyboard.js";
 import { NoLiveProvider } from "../shell/liveFeed.js";
 import { NoTalkProvider, PanelProvider } from "../shell/panel.js";
+import { RailProvider } from "../shell/rail.js";
 import { SidePanel } from "../shell/SidePanel.js";
 import { H1, middle, useTitle } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
@@ -106,7 +110,11 @@ export function CustomerFrame() {
           <KeyboardProvider quiet>
             <NoLiveProvider>
               <TheirViewProvider slug={here.slug}>
-                <Bars here={here} />
+                <AskProvider slug={here.slug} theirs>
+                  <RailProvider>
+                    <Bars here={here} />
+                  </RailProvider>
+                </AskProvider>
               </TheirViewProvider>
             </NoLiveProvider>
           </KeyboardProvider>
@@ -143,6 +151,7 @@ function Bars({ here }: { here: Here }) {
   const [leaving, setLeaving] = useState(false);
   const owner = here.role === "owner";
   const inviting = shown === `${BASE}/brains/${here.slug}/davet`;
+  const asking = shown === `${BASE}/brains/${here.slug}/sor`;
   return (
     <div
       className="flex h-full flex-col overflow-clip"
@@ -161,6 +170,7 @@ function Bars({ here }: { here: Here }) {
       <header className="relative z-30 flex-none border-b border-grey-2 bg-night">
         <div className="grid h-bar grid-cols-[1fr_auto_1fr] items-center gap-6 px-3">
           <div className="flex min-w-0 items-center gap-2">
+            {asking && <RailButton />}
             <Picker
               customer
               brains={[]}
@@ -208,7 +218,7 @@ function Bars({ here }: { here: Here }) {
   );
 }
 
-/** Beyin: their Map, as they see it. Nothing to add from here, no research, no Sor field (see TheirToday). */
+/** Beyin: their Map, as they see it. Nothing to add from here, no research; asking is the Sor tab. */
 export function TheirMap() {
   const { slug } = useParams({ from: "/brains/$slug" });
   const brain = useAsked(brainQuery(slug));
