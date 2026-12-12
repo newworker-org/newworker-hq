@@ -126,6 +126,7 @@ import { rulesRoutes } from "./rules.js";
 import { sectionRoutes } from "./sections.js";
 import { shareRoutes } from "./share.js";
 import { sheetRoutes } from "./sheets.js";
+import { subgroupRoutes } from "./subgroups.js";
 import { workerRoutes } from "./workers.js";
 
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
@@ -696,6 +697,7 @@ export function apiRoutes(
   api.route("/", changeRoutes(platform, data));
   api.route("/", historyRoutes(data));
   api.route("/", mergeRoutes(data));
+  api.route("/", subgroupRoutes(platform, data));
   api.route("/", linkRoutes(platform, data));
   // ---------- Phases (api.md, "Phases"; migration 0019) ----------
   api.get("/brains/:slug/phase", async (c) => {
