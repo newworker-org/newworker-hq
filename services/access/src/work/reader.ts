@@ -19,6 +19,7 @@ import {
   batches,
   dateIn,
   findAll,
+  goalLike,
   headingDate,
   headingsFor,
   isContextPart,
@@ -29,6 +30,7 @@ import {
   missingFrom,
   normal,
   wordCount,
+  yearDatesIn,
 } from "./reader-text.js";
 import { unitProblem } from "./reader-units.js";
 import { type Asked, askForText } from "./reply.js";
@@ -162,17 +164,26 @@ export function answerOf(
   return {};
 }
 
-/** R4.2: what a fact carries, from the model's loose words: its kind (a target is its own), scope, rule state, time. */
-export function carried(fact: {
-  scope?: unknown;
-  target?: unknown;
-  rule_status?: unknown;
-  time_kind?: unknown;
-}): Pick<WorkerClaim, "kind" | "scope" | "ruleStatus" | "timeKind"> {
+/**
+ * R4.2: what a fact carries, from the model's loose words: its kind (a target is its own), scope, rule state, time.
+ * R4.4: a quote that reads as a goal (goalLike) makes a target too, unless the fact is a rule with a state: a planned
+ * rule is a rule, not a goal.
+ */
+export function carried(
+  fact: {
+    scope?: unknown;
+    target?: unknown;
+    rule_status?: unknown;
+    time_kind?: unknown;
+  },
+  quote?: string,
+): Pick<WorkerClaim, "kind" | "scope" | "ruleStatus" | "timeKind"> {
+  const ruleStatus = oneOf(RULE_STATUSES, fact.rule_status);
+  const target = fact.target === true || (ruleStatus === null && !!quote && goalLike(quote));
   return {
-    kind: fact.target === true ? "target" : "fact",
+    kind: target ? "target" : "fact",
     scope: oneOf(CLAIM_SCOPES, fact.scope),
-    ruleStatus: oneOf(RULE_STATUSES, fact.rule_status),
+    ruleStatus,
     timeKind: oneOf(TIME_KINDS, fact.time_kind),
   };
 }
@@ -502,13 +513,23 @@ export function checkFact(
   return { ok: true, passage: hit.passage, quote: found, headings, start: hit.start };
 }
 
-/** When it was true: a date in the quote, else the dated heading above it, else the model's own. */
+/** R4.4: the page's own date and how it is known (record.doc_date, doc_date_basis). */
+export type PageDate = { date: string | null; basis: string | null };
+
+/**
+ * When it was true: a date in the quote, else the dated heading above it, else the model's own. R4.4 adds two more,
+ * in this order: a year the quote names as a time ("2023'te"), the 1st of January of it, never for a target and
+ * never after the page's own year (that is a forecast); then the page's own date, as data.md rule 11 says ("a
+ * statement with no date starts at the document's date": `assumed`, or `file` when the page had only its file's).
+ */
 export function datesFor(
   fact: Pick<Fact, "true_from" | "date_basis">,
   quote: string,
   headings: string[],
   /** Task R19a: a date used as the end date is never also the start. Undefined: as before. */
   endDate?: string,
+  /** R4.4: the page's date, whether the fact is a target, and today (tests). Left out: as before. */
+  more: { page?: PageDate; target?: boolean; today?: Date } = {},
 ): { trueFrom: string | null; dateBasis: WorkerClaim["dateBasis"] } {
   const inQuote = endDate ? firstDateExcept(quote, endDate) : dateIn(quote);
   if (inQuote) return { trueFrom: inQuote, dateBasis: "stated" };
@@ -525,6 +546,17 @@ export function datesFor(
     const basis =
       fact.date_basis === "relative" || fact.date_basis === "file" ? fact.date_basis : "assumed";
     return { trueFrom: own, dateBasis: basis };
+  }
+  const page = more.page?.date ? dateIn(more.page.date) : null;
+  if (!more.target) {
+    // Never a year after the page's own (a forecast), nor after today when the page has no date.
+    const last = page ?? `${(more.today ?? new Date()).toISOString().slice(0, 10)}`;
+    const days = yearDatesIn(quote).filter((d) => d <= last && (!endDate || d < endDate));
+    const day = days.length > 0 ? days.reduce((a, b) => (b > a ? b : a)) : null;
+    if (day) return { trueFrom: day, dateBasis: "stated" };
+  }
+  if (page && page !== endDate && (!endDate || page < endDate)) {
+    return { trueFrom: page, dateBasis: more.page?.basis === "file" ? "file" : "assumed" };
   }
   return { trueFrom: null, dateBasis: null };
 }
@@ -854,7 +886,10 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
       const end = ends ? endDateOf(fact.true_to, checked.quote) : null;
       if (end && "drop" in end) plus(counts.refused, end.drop);
       const trueToday = end && "trueTo" in end ? end.trueTo : undefined;
-      const { trueFrom, dateBasis } = datesFor(fact, checked.quote, checked.headings, trueToday);
+      const { trueFrom, dateBasis } = datesFor(fact, checked.quote, checked.headings, trueToday, {
+        page: { date: rec.doc_date, basis: rec.doc_date_basis },
+        target: carried(fact, checked.quote).kind === "target",
+      });
       const key = keyFor(fact.key, checked.quote);
       if (fact.key && !key) plus(counts.refused, "key_dropped");
       seen.add(`${checked.passage.id}|${normal(checked.quote).text}|${thing ?? ""}`);
@@ -880,7 +915,7 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
       // Task W4: a key only when it is one of this round's. A hole's key is its code; a gap's key closes the gap.
       const answered =
         typeof fact.answers === "string" ? roundKeys.get(fact.answers.trim()) : undefined;
-      const carries = carried(fact);
+      const carries = carried(fact, checked.quote);
       claims.push({
         ...carries,
         ...answerOf(carries.kind, answered),
