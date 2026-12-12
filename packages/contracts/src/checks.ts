@@ -284,7 +284,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     `CHECK (((jsonb_typeof(before_counts) = 'object'::text) AND (NOT jsonb_path_exists(before_counts, '$.*?(@.type() != "number" || @ < 0)'::jsonpath))))`,
     "CHECK (((state <> ALL (ARRAY['draft'::text, 'running'::text])) OR ((seen IS NULL) AND (moves IS NULL) AND (ready_at IS NULL))))",
     "CHECK (((state <> ALL (ARRAY['ready'::text, 'applied'::text, 'undone'::text])) OR ((seen IS NOT NULL) AND (skipped IS NOT NULL) AND (moves IS NOT NULL) AND (before_counts IS NOT NULL) AND (ready_at IS NOT NULL))))",
-    // S3.2: an applied set says when and keeps its undo; only an undone one says when it was undone.
+    // 0075 (S3.2): an applied set says when and keeps its undo; only an undone one says when it was undone.
     "CHECK (((state = 'undone'::text) = (undone_at IS NOT NULL)))",
     "CHECK (((state = ANY (ARRAY['applied'::text, 'undone'::text])) = ((applied_at IS NOT NULL) AND (undo IS NOT NULL))))",
     "CHECK ((based_on >= 1))",

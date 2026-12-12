@@ -1276,7 +1276,7 @@ export const resection = z.object({
   made_by: uuid,
   made_at: timestamp,
   ready_at: timestamp.nullable(),
-  // S3.2: when the set was applied and undone. `undo` is what an undo needs: each changed section's own definition
+  // 0075 (S3.2): when the set was applied and undone. `undo` is what an undo needs: each changed section's own definition
   // before the apply (null: the kind's) and the facts whose room mark the apply took off (resection_applied).
   applied_at: timestamp.nullable(),
   undone_at: timestamp.nullable(),
