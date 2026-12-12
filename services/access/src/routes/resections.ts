@@ -3,6 +3,8 @@
 //   POST /api/brains/:slug/resections               a draft of new definitions, priced. Nothing live changes
 //   GET  /api/brains/:slug/resections/:id           the draft, its counts and examples per section, its first ten moves
 //   POST /api/brains/:slug/resections/:id/preview   "Önizle": queues the one run (worker `resection`)
+//   POST /api/brains/:slug/resections/:id/apply     "Uygula" (S3.2): a copy, then exactly the previewed set
+//   POST /api/brains/:slug/resections/:id/undo      "Geri al" (S3.2): puts it back, for 30 days
 // Founders only (auth/roles.ts), checked first. Never a customer: no path is in FACE (auth/face.ts).
 
 import {
@@ -105,6 +107,40 @@ export function resectionRoutes(platform: Platform, data: Data) {
     const line = await data.resections.read(brain.id, id);
     return c.json(resectionReply.parse({ resection: line }), 202);
   });
+
+  // S3.2. The refusals of an apply and an undo. A copy that failed is 503: nothing changed, the act did not start.
+  const REFUSED: Record<string, [409 | 404 | 503, string]> = {
+    not_found: [404, "not_found"],
+    not_ready: [409, "not_ready"],
+    stale: [409, "stale"],
+    set_changed: [409, "set_changed"],
+    copy_failed: [503, "copy_failed"],
+    not_applied: [409, "not_applied"],
+    undo_expired: [409, "undo_expired"],
+  };
+
+  for (const step of ["apply", "undo"] as const) {
+    api.post(`/brains/:slug/resections/:id/${step}`, async (c) => {
+      const person = c.get("person");
+      if (!mayMake(person.role, step === "apply" ? "applyResection" : "undoResection"))
+        return c.json({ error: "not_allowed" }, 403);
+      const brain = await brainOf(c.req.param("slug"));
+      const id = c.req.param("id");
+      if (!brain || !UUID.test(id)) return c.json({ error: "not_found" }, 404);
+      if (isClosedLife(brain.life)) return c.json({ error: "brain_archived" }, 409);
+      const now = platform.clock.now();
+      const done =
+        step === "apply"
+          ? await data.resections.apply(platform.copies ?? null, brain.id, id, person.id, now)
+          : await data.resections.undo(brain.id, id, person.id, now);
+      if (typeof done === "string") {
+        const [status, error] = REFUSED[done] ?? [409, done];
+        return c.json({ error }, status);
+      }
+      const line = await data.resections.read(brain.id, id);
+      return c.json(resectionReply.parse({ resection: line }));
+    });
+  }
 
   return api;
 }

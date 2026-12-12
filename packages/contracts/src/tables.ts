@@ -1276,6 +1276,11 @@ export const resection = z.object({
   made_by: uuid,
   made_at: timestamp,
   ready_at: timestamp.nullable(),
+  // S3.2: when the set was applied and undone. `undo` is what an undo needs: each changed section's own definition
+  // before the apply (null: the kind's) and the facts whose room mark the apply took off (resection_applied).
+  applied_at: timestamp.nullable(),
+  undone_at: timestamp.nullable(),
+  undo: jsonObject.nullable(),
 });
 
 /** One fact a previewed re-sort would move, from the section it is in to the one the draft gives it. In order: n. */

@@ -15,7 +15,8 @@ set local hq.all_brains = 'on';
 --                    put it in. Only facts that would move. S3.2 applies exactly this set and undoes it from from_code.
 --
 -- States: draft (priced, not run), running (its task is queued or running), ready (the set is written), failed,
--- applied and undone (S3.2), dropped (a person let it go). Nothing here moves a fact.
+-- applied and undone (S3.2), dropped (a person let it go). Nothing here moves a fact: S3.2's apply and undo do, in
+-- the access service, with `applied_at`, `undone_at` and `undo` here.
 --
 -- Who may do what:
 --   hq_app       reads, adds and moves the state of the drafts of the Brain it named; reads and adds their moves.
@@ -45,6 +46,11 @@ create table resection (
   made_by        uuid not null references person (id),
   made_at        timestamptz not null default now(),
   ready_at       timestamptz,
+  -- S3.2 "Uygula" and "Geri al". `undo` is what an undo needs and the facts no longer hold: each changed section's own
+  -- definition before the apply (null: the kind's), and the facts whose room mark the apply took off.
+  applied_at     timestamptz,
+  undone_at      timestamptz,
+  undo           jsonb constraint resection_undo check (jsonb_typeof(undo) = 'object'),
   constraint resection_brain_id_key unique (brain_id, id),
   constraint resection_task_same_brain foreign key (brain_id, task_id) references task (brain_id, id)
     on delete set null (task_id),
@@ -52,7 +58,10 @@ create table resection (
   constraint resection_read check (state not in ('ready', 'applied', 'undone')
     or (seen is not null and skipped is not null and moves is not null and before_counts is not null
         and ready_at is not null)),
-  constraint resection_unread check (state not in ('draft', 'running') or (seen is null and moves is null and ready_at is null))
+  constraint resection_unread check (state not in ('draft', 'running') or (seen is null and moves is null and ready_at is null)),
+  -- An applied set says when and keeps its undo; only an undone one says when it was undone.
+  constraint resection_applied check ((state in ('applied', 'undone')) = (applied_at is not null and undo is not null)),
+  constraint resection_undone check ((state = 'undone') = (undone_at is not null))
 );
 create index resection_brain on resection (brain_id, made_at desc);
 comment on table resection is
@@ -151,6 +160,7 @@ end $$;
 -- The definitions, the Brain, who made it and when are written once. The price, the answers and the rest move with
 -- Önizle and the run (and S3.2).
 grant select, insert (id, brain_id, definitions, based_on, state, facts, est_usd, made_by) on resection to hq_app;
-grant update (state, task_id, facts, est_usd, seen, skipped, moves, answers, before_counts, ready_at) on resection to hq_app;
+grant update (state, task_id, facts, est_usd, seen, skipped, moves, answers, before_counts, ready_at,
+              applied_at, undone_at, undo) on resection to hq_app;
 grant select, insert (brain_id, resection_id, claim_id, n, from_code, to_code) on resection_move to hq_app;
 grant select, delete on resection, resection_move to hq_maint;

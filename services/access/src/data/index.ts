@@ -294,6 +294,8 @@ import {
 import * as reports from "./reports.js";
 import { listRounds, startRound } from "./research.js";
 import {
+  applyResection,
+  checkApplyResection,
   draftResection,
   failResection,
   finishResection,
@@ -303,6 +305,7 @@ import {
   readResection,
   resectionFacts,
   resectionRun,
+  undoResection,
 } from "./resection.js";
 import * as review from "./review.js";
 import { liveRound } from "./round-live.js";
@@ -1400,6 +1403,32 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** One finished call's answers, kept so a run taken again does not send that call again. */
       keep: (brainId: string, ...rest: Tail<Parameters<typeof keepResectionAnswers>>) =>
         workAgain(pool, (tx) => keepResectionAnswers(tx, brainId, ...rest)),
+      /**
+       * POST /api/brains/:slug/resections/:id/apply ("Uygula", S3.2): the checks, then a copy of the Brain (U2.1, why
+       * "resort"), then the apply in one piece of work (it checks again under the Brain's lock). No copy store, or a
+       * copy that fails: copy_failed, and the act does not start.
+       */
+      apply: async (
+        copies: FileStore | null,
+        brainId: string,
+        id: string,
+        personId: string,
+        now: Date,
+      ) => {
+        const ready = await work(pool, (tx) => checkApplyResection(tx, brainId, id));
+        if (ready !== "ok") return ready;
+        if (copies === null) return "copy_failed" as const;
+        let copyId: string;
+        try {
+          copyId = (await makeCopy(pool, copies, { brainId, why: "resort", personId })).id;
+        } catch {
+          return "copy_failed" as const;
+        }
+        return workAgain(pool, (tx) => applyResection(tx, brainId, id, personId, now, copyId));
+      },
+      /** POST /api/brains/:slug/resections/:id/undo ("Geri al", S3.2): for 30 days after the apply. */
+      undo: (brainId: string, ...rest: Tail<Parameters<typeof undoResection>>) =>
+        workAgain(pool, (tx) => undoResection(tx, brainId, ...rest)),
     },
 
     // ---------- the danger acts (src/data/danger.ts; plan 6, task S4.1). Only routes/danger.ts calls these. ----------

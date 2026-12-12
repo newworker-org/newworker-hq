@@ -2824,6 +2824,8 @@ export type BrainPeopleReply = z.infer<typeof brainPeopleReply>;
 // ---------- 0074. The preview of a re-sort (plan 6, thread S3, task S3.1 "Önizle") ----------
 /** How many moves a preview shows as its examples: the first ten (in the order the run read the facts). */
 export const RESECTION_EXAMPLES = 10;
+/** S3.2: an applied re-sort can be undone ("Geri al") for this many days. */
+export const RESECTION_UNDO_DAYS = 30;
 /**
  * POST /api/brains/:slug/resections: a draft of new definitions for one or more sections. A definition equal to the
  * one the Brain uses now is left out; a draft with none left is refused (no_change). Nothing live changes.
@@ -2882,6 +2884,11 @@ export const resectionLine = z.object({
   moves: z.number().int().nonnegative().nullable(),
   counts: z.array(resectionCount).nullable(),
   examples: z.array(resectionExample).max(RESECTION_EXAMPLES),
+  // S3.2: when the set was applied ("Uygula") and undone ("Geri al"); `undo_until` is the last moment Geri al is
+  // taken (applied_at + RESECTION_UNDO_DAYS), null when it was not applied or is undone.
+  applied_at: moment.nullable(),
+  undone_at: moment.nullable(),
+  undo_until: moment.nullable(),
 });
 export type ResectionLine = z.infer<typeof resectionLine>;
 export const resectionReply = z.object({ resection: resectionLine });
