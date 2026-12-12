@@ -346,6 +346,24 @@ export function yearsIn(text: string): number[] {
   return out;
 }
 
+/**
+ * R4.4: a quote that tells a goal, a plan or a forecast, not what is so ("2027'de 200 şubeye ulaşmayı hedefliyor",
+ * "aims to reach", "is expected to"). The Reader's model rarely says `target` itself (none in 116 gold pages), so the
+ * words decide too. Only clear stems: a plain future tense ("açılacak") is not enough on its own, and an audience
+ * ("hedef kitle", "target market") is not a goal.
+ */
+export function goalLike(text: string): boolean {
+  const t = text.normalize("NFC").toLocaleLowerCase("tr");
+  return (
+    /(?<!\p{L})(hedef(?![ \u00a0]*kitle)\p{L}*|amaçl(?:ıyor|anıyor|anan|adı\p{L}*)|planl(?:ıyor|anıyor|anan|adı\p{L}*)|öngör(?:ül\p{L}*|üyor)|beklen(?:iyor|en|mektedir)|tahmin edil\p{L}*)/u.test(
+      t,
+    ) ||
+    /\b(?:targets? (?:of|to|for)|aims? to|aiming to|plans? to|planned to|is expected to|are expected to|forecasts?|projected to|goal of)\b/u.test(
+      t,
+    )
+  );
+}
+
 // ---------- headings ----------
 
 /**

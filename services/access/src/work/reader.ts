@@ -19,6 +19,7 @@ import {
   batches,
   dateIn,
   findAll,
+  goalLike,
   headingDate,
   headingsFor,
   isContextPart,
@@ -163,17 +164,26 @@ export function answerOf(
   return {};
 }
 
-/** R4.2: what a fact carries, from the model's loose words: its kind (a target is its own), scope, rule state, time. */
-export function carried(fact: {
-  scope?: unknown;
-  target?: unknown;
-  rule_status?: unknown;
-  time_kind?: unknown;
-}): Pick<WorkerClaim, "kind" | "scope" | "ruleStatus" | "timeKind"> {
+/**
+ * R4.2: what a fact carries, from the model's loose words: its kind (a target is its own), scope, rule state, time.
+ * R4.4: a quote that reads as a goal (goalLike) makes a target too, unless the fact is a rule with a state: a planned
+ * rule is a rule, not a goal.
+ */
+export function carried(
+  fact: {
+    scope?: unknown;
+    target?: unknown;
+    rule_status?: unknown;
+    time_kind?: unknown;
+  },
+  quote?: string,
+): Pick<WorkerClaim, "kind" | "scope" | "ruleStatus" | "timeKind"> {
+  const ruleStatus = oneOf(RULE_STATUSES, fact.rule_status);
+  const target = fact.target === true || (ruleStatus === null && !!quote && goalLike(quote));
   return {
-    kind: fact.target === true ? "target" : "fact",
+    kind: target ? "target" : "fact",
     scope: oneOf(CLAIM_SCOPES, fact.scope),
-    ruleStatus: oneOf(RULE_STATUSES, fact.rule_status),
+    ruleStatus,
     timeKind: oneOf(TIME_KINDS, fact.time_kind),
   };
 }
@@ -877,7 +887,7 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
       const trueToday = end && "trueTo" in end ? end.trueTo : undefined;
       const { trueFrom, dateBasis } = datesFor(fact, checked.quote, checked.headings, trueToday, {
         page: { date: rec.doc_date, basis: rec.doc_date_basis },
-        target: carried(fact).kind === "target",
+        target: carried(fact, checked.quote).kind === "target",
       });
       const key = keyFor(fact.key, checked.quote);
       if (fact.key && !key) plus(counts.refused, "key_dropped");
@@ -904,7 +914,7 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
       // Task W4: a key only when it is one of this round's. A hole's key is its code; a gap's key closes the gap.
       const answered =
         typeof fact.answers === "string" ? roundKeys.get(fact.answers.trim()) : undefined;
-      const carries = carried(fact);
+      const carries = carried(fact, checked.quote);
       claims.push({
         ...carries,
         ...answerOf(carries.kind, answered),
