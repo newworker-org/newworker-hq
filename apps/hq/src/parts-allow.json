@@ -40,7 +40,6 @@
   "sheets/ThingSheet.tsx",
   "sheets/parts.tsx",
   "shell/Deck.tsx",
-  "shell/Frame.tsx",
   "shell/FrameRail.tsx",
   "shell/Gate.tsx",
   "shell/GitList.tsx",
