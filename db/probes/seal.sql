@@ -28,7 +28,7 @@
 -- Probes 675 to 688 came with migration 0063 (the customer's door) inside 0052's savepoint, after 0057's.
 -- Probes 693 to 697 came with migration 0064 (a Brain's copies) inside 0052's savepoint, after 0063's.
 -- Probes 715 to 718 came with migration 0069 (nothing unchecked on a card, a report or a deck) before part 7.
--- Probes 726 to 731 came with migration 0074 (a re-sort's preview) inside 0052's savepoint, after 0070's.
+-- Probes 722 to 727 came with migration 0074 (a re-sort's preview) inside 0052's savepoint, after 0070's.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -4847,7 +4847,7 @@ select pg_temp.same('p721 a task that is its own root is still held to the sessi
     $q$insert into task (brain_id, worker, kind, trigger) values ('00000000-0000-0000-0000-00000000000a', 'answerer', 'ask', 'hand')$q$),
   'x: ok x: ok x: ok x: ok');
 
--- 0074 (S3.1): a re-sort's preview, its draft and its set of moves. Probes p726 to p731.
+-- 0074 (S3.1): a re-sort's preview, its draft and its set of moves. Probes p722 to p727.
 -- One ready preview in Brain A that moves one fact from B to P, and one draft in Brain B, as the owner.
 select set_config('hq.all_brains', 'on', true) as _;
 insert into resection (id, brain_id, definitions, based_on, state, facts, est_usd, seen, skipped, moves, before_counts, made_by, ready_at) values
@@ -4857,9 +4857,9 @@ insert into resection (id, brain_id, definitions, based_on, facts, est_usd, made
 insert into resection_move (brain_id, resection_id, claim_id, n, from_code, to_code) values
   ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c2601', '00000000-0000-0000-0000-0000000000c1', 1, 'B', 'P');
 select set_config('hq.all_brains', 'off', true) as _;
-select pg_temp.same('p726 the access service reads the drafts and moves of the Brain it named and of no other, and with no Brain named none',
+select pg_temp.same('p722 the access service reads the drafts and moves of the Brain it named and of no other, and with no Brain named none',
   pg_temp.own_rows('resection') || ' ' || pg_temp.own_rows('resection_move'), '1 1 0 0 1 0');
-select pg_temp.same('p727 the access service adds a draft and a move only in the Brain it named and moves a draft''s state; it never changes a draft''s definitions, Brain or maker, never changes a move, and deletes neither',
+select pg_temp.same('p723 the access service adds a draft and a move only in the Brain it named and moves a draft''s state; it never changes a draft''s definitions, Brain or maker, never changes a move, and deletes neither',
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into resection (brain_id, definitions, based_on, facts, est_usd, made_by) values ('00000000-0000-0000-0000-00000000000a', '{"D": "Örnek: veri"}', 1, 0, 0, '00000000-0000-0000-0000-000000000091')$q$) || ' ' ||
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$update resection set state = 'dropped' where id = '00000000-0000-0000-0000-0000000c2601'$q$) || ' ' ||
@@ -4873,7 +4873,7 @@ select pg_temp.same('p727 the access service adds a draft and a move only in the
     $q$update resection_move set to_code = 'D'$q$,
     $q$delete from resection_move$q$]),
   'x: ok x: ok x: ok');
-select pg_temp.same('p728 a draft names letters of its Brain''s kind with 1 to 2000 letters; a ready set says what it read; a move moves, between letters of the kind, a fact of its own Brain',
+select pg_temp.same('p724 a draft names letters of its Brain''s kind with 1 to 2000 letters; a ready set says what it read; a move moves, between letters of the kind, a fact of its own Brain',
   pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
     $q$insert into resection (brain_id, definitions, based_on, facts, est_usd, made_by) values ('00000000-0000-0000-0000-00000000000a', '{}', 1, 0, 0, '00000000-0000-0000-0000-000000000091')$q$,
     $q$insert into resection (brain_id, definitions, based_on, facts, est_usd, made_by) values ('00000000-0000-0000-0000-00000000000a', '{"D": ""}', 1, 0, 0, '00000000-0000-0000-0000-000000000091')$q$,
@@ -4888,18 +4888,18 @@ select pg_temp.same('p728 a draft names letters of its Brain''s kind with 1 to 2
   pg_temp.must_fail('x', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into resection_move (brain_id, resection_id, claim_id, n, from_code, to_code) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c2601', '00000000-0000-0000-0000-0000000000d1', 2, 'B', 'P')$q$),
   'x: ok x: ok x: ok');
-select pg_temp.same('p729 a customer''s session reads and adds no draft and no move, also in its own Brain',
+select pg_temp.same('p725 a customer''s session reads and adds no draft and no move, also in its own Brain',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$select (select count(*) from resection)::text || ' ' || (select count(*) from resection_move)::text$q$) || ' ' ||
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$insert into resection (brain_id, definitions, based_on, facts, est_usd, made_by) values ('00000000-0000-0000-0000-00000000000a', '{"D": "Örnek"}', 1, 0, 0, '00000000-0000-0000-0000-000000000091')$q$),
   '0 0 x: ok');
-select pg_temp.same('p730 the record service and a share link reach no draft and no move; the owner without hq.all_brains sees none',
+select pg_temp.same('p726 the record service and a share link reach no draft and no move; the owner without hq.all_brains sees none',
   pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array['select count(*) from resection', 'select count(*) from resection_move']) || ' ' ||
   pg_temp.all_fail('x', '42501', 'hq_share', '', array['select count(*) from resection', 'select count(*) from resection_move'], 'good-token') || ' ' ||
   pg_temp.peek(current_user, '', 'select (select count(*) from resection)::text || (select count(*) from resection_move)::text'),
   'x: ok x: ok 00');
-select pg_temp.same('p731 the erase right reads and deletes the moves and the drafts',
+select pg_temp.same('p727 the erase right reads and deletes the moves and the drafts',
   pg_temp.maint_works('x', 'resection_move', 1) || ' ' || pg_temp.maint_works('x', 'resection', 2), 'x: ok x: ok');
 rollback to savepoint probe_c1;
 
