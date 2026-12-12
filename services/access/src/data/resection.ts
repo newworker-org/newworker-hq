@@ -365,7 +365,7 @@ export async function failResection(
   );
 }
 
-function lineOf(r: Row): Omit<ResectionLine, "counts" | "examples"> {
+function lineOf(r: Row): Omit<ResectionLine, "counts" | "examples" | "out_of_ours"> {
   return {
     id: r.id,
     state: r.state,
@@ -405,12 +405,24 @@ export async function readResection(
     const row = rows[0];
     if (!row) return null;
     const base = lineOf(row);
-    if (row.before_counts === null) return { ...base, counts: null, examples: [] };
-    const flows = await tx.query<{ code: string; out: number; in: number }>(
-      `select code, sum(o)::int as out, sum(i)::int as in from (
-         select from_code as code, 1 as o, 0 as i from resection_move where brain_id = $1 and resection_id = $2
-         union all
-         select to_code, 0, 1 from resection_move where brain_id = $1 and resection_id = $2) f
+    if (row.before_counts === null)
+      return { ...base, counts: null, examples: [], out_of_ours: null };
+    // Per section: moves out and in, and of those the moves out of ours only (H, F) into a section customers see,
+    // which Uygula leaves where they are unless asked (S3.2).
+    const flows = await tx.query<{
+      code: string;
+      out: number;
+      in: number;
+      held_out: number;
+      held_in: number;
+    }>(
+      `with m as (
+         select m.from_code, m.to_code, case when ${OUT_OF_OURS} then 1 else 0 end as g
+           from resection_move m where m.brain_id = $1 and m.resection_id = $2)
+       select code, sum(o)::int as out, sum(i)::int as in, sum(ho)::int as held_out, sum(hi)::int as held_in
+         from (select from_code as code, 1 as o, 0 as i, g as ho, 0 as hi from m
+               union all
+               select to_code, 0, 1, 0, g from m) f
         group by code`,
       [brainId, id],
     );
@@ -446,6 +458,8 @@ export async function readResection(
       const f = flow.get(s.code);
       const out = f?.out ?? 0;
       const into = f?.in ?? 0;
+      const heldOut = f?.held_out ?? 0;
+      const heldIn = f?.held_in ?? 0;
       return {
         code: s.code,
         name: s.name,
@@ -454,6 +468,7 @@ export async function readResection(
         floor: floor.get(s.code) ?? 1,
         before,
         after: before - out + into,
+        after_default: before - (out - heldOut) + (into - heldIn),
         out,
         in: into,
         examples_out: pick("out", s.code),
@@ -467,7 +482,22 @@ export async function readResection(
         order by m.n limit $3`,
       [brainId, id, RESECTION_EXAMPLES],
     );
-    return { ...base, counts, examples };
+    const ours = await tx.query<Example & { total: number }>(
+      `select m.claim_id::text, c.short, c.body, m.from_code as "from", m.to_code as "to",
+              count(*) over ()::int as total
+         from resection_move m join claim c on c.brain_id = m.brain_id and c.id = m.claim_id
+        where m.brain_id = $1 and m.resection_id = $2 and ${OUT_OF_OURS}
+        order by m.n limit $3`,
+      [brainId, id, RESECTION_EXAMPLES],
+    );
+    const out_of_ours = {
+      moves: ours[0]?.total ?? 0,
+      customer_sees: true as const,
+      examples: ours
+        .slice(0, RESECTION_EXAMPLES)
+        .map(({ claim_id, short, body, from, to }) => ({ claim_id, short, body, from, to })),
+    };
+    return { ...base, counts, examples, out_of_ours };
   });
 }
 
@@ -475,7 +505,11 @@ export async function readResection(
 export async function listResections(
   tx: Tx,
   brainId: string,
-): Promise<(Omit<ResectionLine, "counts" | "examples" | "definitions"> & { codes: string[] })[]> {
+): Promise<
+  (Omit<ResectionLine, "counts" | "examples" | "definitions" | "out_of_ours"> & {
+    codes: string[];
+  })[]
+> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<Row>(`${ROW} order by r.made_at desc, r.id limit $2`, [
       brainId,
@@ -502,7 +536,30 @@ type UndoNeeds = {
   definitions: Record<string, string | null>;
   /** The facts whose room mark the apply took off. */
   room: string[];
+  /** Whether the moves out of ours only (H, F) into a section customers see were applied too. */
+  out_of_ours: boolean;
 };
+
+/**
+ * The moves of a set an apply makes, in a fixed piece of SQL: $1 the Brain, $2 the draft, $3 whether the moves out of
+ * a section that is ours only into one that is not (customers would see those facts) are in. They are left out unless
+ * a founder asks for them on purpose.
+ */
+const APPLIED_MOVES = `
+  select m.claim_id, m.from_code, m.to_code
+    from resection_move m
+    join brain b on b.id = m.brain_id
+    join section sf on sf.brain_kind = b.kind and sf.code = m.from_code
+    join section st on st.brain_kind = b.kind and st.code = m.to_code
+   where m.brain_id = $1 and m.resection_id = $2
+     and ($3::boolean or not (sf.us_only and not st.us_only))`;
+
+/** A move out of a section that is ours only into one customers see, as a condition on resection_move m. */
+const OUT_OF_OURS = `exists (
+  select from brain b
+    join section sf on sf.brain_kind = b.kind and sf.code = m.from_code
+    join section st on st.brain_kind = b.kind and st.code = m.to_code
+   where b.id = m.brain_id and sf.us_only and not st.us_only)`;
 
 export type ApplyRefusal =
   | "not_found"
@@ -573,12 +630,15 @@ export type Applied = { moved: number; sectionsVersion: number };
  * the previewed set to its new section, exactly that set; writes the draft's definitions into brain_section; raises
  * sections_version once; the draft `applied`, with what an undo needs; one Geçmiş line. Refused, nothing changes.
  *
+ * Moves out of ours only. A move out of a section that is ours only (H, F) into one customers see is left where it
+ * is unless `includeOutOfOurs` (a founder ticked it on purpose); the undo then leaves it too.
+ *
  * Levels and the room. A fact's level is the database's (claim_level): moved into a section whose floor is 3 (P), it
  * is level 3. A fact moved into a section that is ours only (H, F) or has a floor above 2 loses its room mark: ours
  * only. So does a fact that a share link of this Brain (any not revoked) would read in its new section and not in its
  * old one, so no share link reads more than before. The facts that lost their mark are kept for the undo.
  *
- * Section summaries: no job writes them today (section_summary stays unused, data.md), so none is queued.
+ * Section summaries: no job writes section summaries today (section_summary stays unused, data.md): none is queued.
  */
 export async function applyResection(
   tx: Tx,
@@ -587,6 +647,7 @@ export async function applyResection(
   personId: string,
   now: Date,
   copyId: string,
+  includeOutOfOurs = false,
 ): Promise<Applied | ApplyRefusal> {
   return inBrain(tx, brainId, async () => {
     const ok = await applyCheck(tx, brainId, id, true);
@@ -596,8 +657,8 @@ export async function applyResection(
     const dropped = await tx.query<{ id: string }>(
       `with m as (
          select m.claim_id, m.from_code, m.to_code
-           from resection_move m join claim c on c.brain_id = m.brain_id and c.id = m.claim_id
-          where m.brain_id = $1 and m.resection_id = $2 and c.seen_by = 'room'),
+           from (${APPLIED_MOVES}) m join claim c on c.brain_id = $1 and c.id = m.claim_id
+          where c.seen_by = 'room'),
        s as (
          select s.code, (not s.us_only and s.sensitivity_floor <= 2) as open
            from section s join brain b on b.kind = s.brain_kind where b.id = $1)
@@ -606,26 +667,32 @@ export async function applyResection(
            or exists (select from share_link l
                        where l.brain_id = $1 and l.revoked_at is null
                          and m.to_code = any (l.sections) and not (f.open and m.from_code = any (l.sections)))`,
-      [brainId, id],
+      [brainId, id, includeOutOfOurs],
     );
     const room = dropped.map((d) => d.id);
     const moved = await tx.query(
       `update claim c set section_code = m.to_code,
-              seen_by = case when c.id = any ($3::uuid[]) then 'us' else c.seen_by end
-         from resection_move m
-        where m.brain_id = $1 and m.resection_id = $2 and c.brain_id = $1 and c.id = m.claim_id
+              seen_by = case when c.id = any ($4::uuid[]) then 'us' else c.seen_by end
+         from (${APPLIED_MOVES}) m
+        where c.brain_id = $1 and c.id = m.claim_id
        returning c.id`,
-      [brainId, id, room],
+      [brainId, id, includeOutOfOurs, room],
     );
+    const held = await tx.query<{ n: number }>(
+      `select count(*)::int as n from resection_move m
+        where m.brain_id = $1 and m.resection_id = $2 and ${OUT_OF_OURS}`,
+      [brainId, id],
+    );
+    const outOfOurs = held[0]?.n ?? 0;
     const before = await writeDefinitions(tx, brainId, ok.definitions, personId);
     const version = await raiseSectionsVersion(tx, brainId);
-    const undo: UndoNeeds = { definitions: before, room };
+    const undo: UndoNeeds = { definitions: before, room, out_of_ours: includeOutOfOurs };
     await tx.query(
       `update resection set state = 'applied', applied_at = $3, undo = $4::jsonb
         where brain_id = $1 and id = $2`,
       [brainId, id, now, JSON.stringify(undo)],
     );
-    const flows = await sectionFlows(tx, brainId, id);
+    const flows = await sectionFlows(tx, brainId, id, includeOutOfOurs);
     // Codes, counts and ids only: never a Brain's name, a definition or a fact's words. A customer never sees a
     // "setting" line (routes/history.ts, CUSTOMER_KINDS), and each section is named by `section_code`, which their
     // scrub drops for H and F (auth/face.ts).
@@ -643,6 +710,7 @@ export async function applyResection(
         codes: Object.keys(ok.definitions).sort(),
         moved: moved.length,
         room_off: room.length,
+        out_of_ours: { moves: outOfOurs, included: includeOutOfOurs },
         sections: flows,
         sections_version: { from: ok.basedOn, to: version },
         undo_until: undoUntil(now),
@@ -661,14 +729,16 @@ async function sectionFlows(
   tx: Tx,
   brainId: string,
   id: string,
+  includeOutOfOurs: boolean,
 ): Promise<{ section_code: string; out: number; in: number }[]> {
   return tx.query<{ section_code: string; out: number; in: number }>(
-    `select code as section_code, sum(o)::int as out, sum(i)::int as in from (
-       select from_code as code, 1 as o, 0 as i from resection_move where brain_id = $1 and resection_id = $2
+    `with m as (${APPLIED_MOVES})
+     select code as section_code, sum(o)::int as out, sum(i)::int as in from (
+       select from_code as code, 1 as o, 0 as i from m
        union all
-       select to_code, 0, 1 from resection_move where brain_id = $1 and resection_id = $2) f
+       select to_code, 0, 1 from m) f
       group by code order by code`,
-    [brainId, id],
+    [brainId, id, includeOutOfOurs],
   );
 }
 
@@ -720,18 +790,19 @@ export async function undoResection(
       return "undo_expired" as const;
     // The apply raised the version once from based_on. Anything past that is a later change of definitions.
     if (row.v !== row.based_on + 1) return "stale" as const;
+    // Only the moves the apply made: the moves out of ours only stay out when the apply left them out.
+    const included = row.undo.out_of_ours === true;
     const back = await tx.query(
       `update claim c set section_code = m.from_code,
-              seen_by = case when c.id = any ($3::uuid[]) then 'room' else c.seen_by end
-         from resection_move m
-        where m.brain_id = $1 and m.resection_id = $2 and c.brain_id = $1 and c.id = m.claim_id
-          and c.section_code = m.to_code
+              seen_by = case when c.id = any ($4::uuid[]) then 'room' else c.seen_by end
+         from (${APPLIED_MOVES}) m
+        where c.brain_id = $1 and c.id = m.claim_id and c.section_code = m.to_code
        returning c.id`,
-      [brainId, id, row.undo.room],
+      [brainId, id, included, row.undo.room],
     );
     const all = await tx.query<{ n: number }>(
-      "select count(*)::int as n from resection_move where brain_id = $1 and resection_id = $2",
-      [brainId, id],
+      `select count(*)::int as n from (${APPLIED_MOVES}) m`,
+      [brainId, id, included],
     );
     const left = (all[0]?.n ?? 0) - back.length;
     await writeDefinitions(tx, brainId, row.undo.definitions, personId);

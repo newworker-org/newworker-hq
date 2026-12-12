@@ -2858,6 +2858,9 @@ export const resectionCount = z.object({
   after: z.number().int().nonnegative(),
   out: z.number().int().nonnegative(),
   in: z.number().int().nonnegative(),
+  // S3.2: the facts it would hold after an Uygula that leaves the moves out of ours only where they are (the default).
+  // `after` is with them.
+  after_default: z.number().int().nonnegative(),
   examples_out: z.array(resectionExample).max(RESECTION_EXAMPLES),
   examples_in: z.array(resectionExample).max(RESECTION_EXAMPLES),
 });
@@ -2889,14 +2892,32 @@ export const resectionLine = z.object({
   applied_at: moment.nullable(),
   undone_at: moment.nullable(),
   undo_until: moment.nullable(),
+  // S3.2: the moves out of a section that is ours only (H, F) into one customers see ("müşteri görür"). Uygula leaves
+  // them where they are unless its body asks for them (`include_out_of_ours`). Null until the set is ready.
+  out_of_ours: z
+    .object({
+      moves: z.number().int().nonnegative(),
+      customer_sees: z.literal(true),
+      examples: z.array(resectionExample).max(RESECTION_EXAMPLES),
+    })
+    .nullable(),
 });
 export type ResectionLine = z.infer<typeof resectionLine>;
 export const resectionReply = z.object({ resection: resectionLine });
+/**
+ * POST /api/brains/:slug/resections/:id/apply ("Uygula", S3.2). Empty, or `include_out_of_ours: true` when a founder
+ * ticked on purpose that the moves out of ours only (H, F) into a section customers see go too.
+ */
+export const resectionApplyBody = z.strictObject({
+  include_out_of_ours: z.boolean().optional(),
+});
 /** GET /api/brains/:slug/resections: the newest drafts first, at most 20, without counts or examples. */
 export const resectionsReply = z.object({
   resections: z.array(
-    resectionLine.omit({ counts: true, examples: true, definitions: true }).extend({
-      codes: z.array(z.string().regex(SECTION_LETTER)),
-    }),
+    resectionLine
+      .omit({ counts: true, examples: true, definitions: true, out_of_ours: true })
+      .extend({
+        codes: z.array(z.string().regex(SECTION_LETTER)),
+      }),
   ),
 });

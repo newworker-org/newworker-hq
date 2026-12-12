@@ -176,8 +176,8 @@ async function ready(slug: string, brainId: string, to: Map<string, string>) {
   return line;
 }
 
-const apply = (who: ReturnType<typeof harness>, slug: string, id: string) =>
-  who.call(`/api/brains/${slug}/resections/${id}/apply`, { method: "POST" });
+const apply = (who: ReturnType<typeof harness>, slug: string, id: string, body?: unknown) =>
+  who.call(`/api/brains/${slug}/resections/${id}/apply`, { method: "POST", body });
 const undo = (who: ReturnType<typeof harness>, slug: string, id: string) =>
   who.call(`/api/brains/${slug}/resections/${id}/undo`, { method: "POST" });
 
@@ -204,133 +204,165 @@ const copiesOf = async (brainId: string) =>
   )[0]?.n;
 
 describe("a re-sort applied and undone (S3.2)", () => {
-  it("on 100 facts with their sections written by hand: applied equals the preview, and undo puts every row back", async () => {
-    const b = await made();
-    // H has a name of its own: the apply writes its definition and keeps the name; the undo keeps it too.
-    const named = await h.call(`/api/brains/${b.slug}/sections/H`, {
-      method: "PATCH",
-      body: { name: "Örnek Hassas" },
-    });
-    expect(named.status).toBe(200);
-    // 100 facts, from every section. Each odd one moves to a section written here by hand, the even ones stay. Some
-    // are for the room, so the undo has room marks to put back.
-    const to = new Map<string, string>();
-    const want = new Map<string, string>();
-    for (let i = 0; i < 100; i++) {
-      const from = SECTIONS[i % 8] as string;
-      let target = from;
-      if (i % 2 === 1) {
-        target = SECTIONS[(i * 3 + 1) % 8] as string;
-        if (target === from) target = SECTIONS[(i + 1) % 8] as string;
+  // Run twice: as the founder leaves it (the moves out of H and F stay where they are) and with them ticked on purpose.
+  it.each([false, true])(
+    "on 100 facts with their sections written by hand (out of ours ticked: %s): applied equals the preview, and undo puts every row back",
+    async (include) => {
+      const b = await made();
+      // H has a name of its own: the apply writes its definition and keeps the name; the undo keeps it too.
+      const named = await h.call(`/api/brains/${b.slug}/sections/H`, {
+        method: "PATCH",
+        body: { name: "Örnek Hassas" },
+      });
+      expect(named.status).toBe(200);
+      // 100 facts, from every section. Each odd one moves to a section written here by hand, the even ones stay. Some
+      // are for the room, so the undo has room marks to put back.
+      const to = new Map<string, string>();
+      const want = new Map<string, string>();
+      for (let i = 0; i < 100; i++) {
+        const from = SECTIONS[i % 8] as string;
+        let target = from;
+        if (i % 2 === 1) {
+          target = SECTIONS[(i + 1 + Math.floor(i / 8)) % 8] as string;
+          if (target === from) target = SECTIONS[(i + 1) % 8] as string;
+        }
+        const body = `Örnek olgu ${i}`;
+        const open = !["P", "H", "F"].includes(from);
+        const id = await fact(b.id, from, body, open && i % 3 === 0);
+        to.set(body, target);
+        want.set(id, target);
       }
-      const body = `Örnek olgu ${i}`;
-      const open = !["P", "H", "F"].includes(from);
-      const id = await fact(b.id, from, body, open && i % 3 === 0);
-      to.set(body, target);
-      want.set(id, target);
-    }
-    const intoP = [...want].filter(([, t]) => t === "P").length;
-    const intoUs = [...want].filter(([, t]) => t === "H" || t === "F").length;
-    expect(intoP).toBeGreaterThan(0);
-    expect(intoUs).toBeGreaterThan(0);
-    const before = await liveOf(b.id);
-    const startFacts = new Map(before.facts.map((f) => [f.id as string, f]));
-    const expectedMoves = [...want].filter(([id, t]) => startFacts.get(id)?.section_code !== t);
-    expect(expectedMoves).toHaveLength(50);
-    const v0 = await versionOf(b.id);
+      const intoP = [...want].filter(([, t]) => t === "P").length;
+      const intoUs = [...want].filter(([, t]) => t === "H" || t === "F").length;
+      expect(intoP).toBeGreaterThan(0);
+      expect(intoUs).toBeGreaterThan(0);
+      const before = await liveOf(b.id);
+      const startFacts = new Map(before.facts.map((f) => [f.id as string, f]));
+      const expectedMoves = [...want].filter(([id, t]) => startFacts.get(id)?.section_code !== t);
+      expect(expectedMoves).toHaveLength(50);
+      // The moves out of ours only (H, F) into a section customers see: a group of their own, off unless ticked.
+      const ours = new Set(["H", "F"]);
+      const group = expectedMoves.filter(
+        ([id, t]) => ours.has(startFacts.get(id)?.section_code as string) && !ours.has(t),
+      );
+      expect(group.length).toBeGreaterThan(0);
+      const grouped = new Set(group.map(([id]) => id));
+      const willMove = include ? 50 : 50 - group.length;
+      const where = (id: string) =>
+        grouped.has(id) && !include ? startFacts.get(id)?.section_code : want.get(id);
+      const v0 = await versionOf(b.id);
 
-    const preview = await ready(b.slug, b.id, to);
-    expect(preview.moves).toBe(50);
-    expect(preview.based_on).toBe(v0);
-    expect(await liveOf(b.id)).toEqual(before);
+      const preview = await ready(b.slug, b.id, to);
+      expect(preview.moves).toBe(50);
+      expect(preview.out_of_ours).toMatchObject({ moves: group.length, customer_sees: true });
+      expect(preview.out_of_ours?.examples).toHaveLength(Math.min(10, group.length));
+      for (const e of preview.out_of_ours?.examples ?? [])
+        expect(grouped.has(e.claim_id)).toBe(true);
+      expect(preview.based_on).toBe(v0);
+      expect(await liveOf(b.id)).toEqual(before);
 
-    // Uygula.
-    const applied = await apply(h, b.slug, preview.id);
-    expect(applied.status, JSON.stringify(applied.json)).toBe(200);
-    const line = resectionReply.parse(applied.json).resection;
-    expect(line).toMatchObject({ state: "applied", sections_version: v0 + 1, moves: 50 });
-    expect(line.applied_at).not.toBeNull();
-    expect(line.undo_until).not.toBeNull();
-    expect(Date.parse(line.undo_until as string) - Date.parse(line.applied_at as string)).toBe(
-      30 * 24 * 60 * 60 * 1000,
-    );
+      // Uygula.
+      const applied = await apply(
+        h,
+        b.slug,
+        preview.id,
+        include ? { include_out_of_ours: true } : undefined,
+      );
+      expect(applied.status, JSON.stringify(applied.json)).toBe(200);
+      const line = resectionReply.parse(applied.json).resection;
+      expect(line).toMatchObject({ state: "applied", sections_version: v0 + 1, moves: 50 });
+      expect(line.applied_at).not.toBeNull();
+      expect(line.undo_until).not.toBeNull();
+      expect(Date.parse(line.undo_until as string) - Date.parse(line.applied_at as string)).toBe(
+        30 * 24 * 60 * 60 * 1000,
+      );
 
-    // Every fact where the set says; the counts per section are the preview's "after".
-    const after = await liveOf(b.id);
-    for (const f of after.facts)
-      expect(f.section_code, f.id as string).toBe(want.get(f.id as string));
-    const changed = after.facts.filter(
-      (f) => f.section_code !== startFacts.get(f.id as string)?.section_code,
-    );
-    expect(changed).toHaveLength(preview.moves as number);
-    for (const c of preview.counts ?? []) {
-      expect(after.facts.filter((f) => f.section_code === c.code).length, c.code).toBe(c.after);
-    }
-    // Levels: into P level 3; into H or F ours only; a room fact moved into P loses its mark too.
-    for (const f of after.facts) {
-      if (f.section_code === "P") expect(f.sensitivity, f.id as string).toBe(3);
-      if (["H", "F", "P"].includes(f.section_code as string)) expect(f.seen_by).toBe("us");
-    }
-    // The draft's definitions are live; H keeps its own name; the version went up once.
-    expect(after.sections).toEqual([
-      { code: "H", name: "Örnek Hassas", color: null, definition: DRAFT.H },
-      { code: "N", name: null, color: null, definition: DRAFT.N },
-    ]);
-    expect(await versionOf(b.id)).toBe(v0 + 1);
-    // A copy came first.
-    const copies = await owner<{ why: string }>("select why from brain_copy where brain_id = $1", [
-      b.id,
-    ]);
-    expect(copies).toEqual([{ why: "resort" }]);
-    // One Geçmiş line, with codes and counts only.
-    const lines = await owner<{ kind: string; act: string; source: string; detail: unknown }>(
-      `select kind, act, source, detail from history_line
+      // Every fact where the set says (the group stays in H or F unless ticked); the counts per section are the
+      // preview's "after" when ticked, its "after_default" when not.
+      const after = await liveOf(b.id);
+      for (const f of after.facts)
+        expect(f.section_code, f.id as string).toBe(where(f.id as string));
+      const changed = after.facts.filter(
+        (f) => f.section_code !== startFacts.get(f.id as string)?.section_code,
+      );
+      expect(changed).toHaveLength(willMove);
+      for (const c of preview.counts ?? []) {
+        expect(after.facts.filter((f) => f.section_code === c.code).length, c.code).toBe(
+          include ? c.after : c.after_default,
+        );
+      }
+      // Levels: into P level 3; into H or F ours only; a room fact moved into P loses its mark too.
+      for (const f of after.facts) {
+        if (f.section_code === "P") expect(f.sensitivity, f.id as string).toBe(3);
+        if (["H", "F", "P"].includes(f.section_code as string)) expect(f.seen_by).toBe("us");
+      }
+      // The draft's definitions are live; H keeps its own name; the version went up once.
+      expect(after.sections).toEqual([
+        { code: "H", name: "Örnek Hassas", color: null, definition: DRAFT.H },
+        { code: "N", name: null, color: null, definition: DRAFT.N },
+      ]);
+      expect(await versionOf(b.id)).toBe(v0 + 1);
+      // A copy came first.
+      const copies = await owner<{ why: string }>(
+        "select why from brain_copy where brain_id = $1",
+        [b.id],
+      );
+      expect(copies).toEqual([{ why: "resort" }]);
+      // One Geçmiş line, with codes and counts only.
+      const lines = await owner<{ kind: string; act: string; source: string; detail: unknown }>(
+        `select kind, act, source, detail from history_line
         where brain_id = $1 and source_id = $2 order by at`,
-      [b.id, preview.id],
-    );
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatchObject({
-      kind: "setting",
-      act: "resection_apply",
-      source: "brain_section",
-      detail: { moved: 50, codes: ["H", "N"] },
-    });
-    expect(JSON.stringify(lines[0]?.detail)).not.toContain("Örnek");
-    // The sections read says N and H changed with this apply.
-    const sections = await h.call(`/api/brains/${b.slug}/sections`);
-    const listed = (sections.json as { sections: { code: string; changed: unknown }[] }).sections;
-    expect(listed.find((s) => s.code === "N")?.changed).not.toBeNull();
-    // A second Uygula: the set is not ready any more.
-    const twice = await apply(h, b.slug, preview.id);
-    expect(twice.status).toBe(409);
-    expect(twice.json).toEqual({ error: "not_ready" });
+        [b.id, preview.id],
+      );
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({
+        kind: "setting",
+        act: "resection_apply",
+        source: "brain_section",
+        detail: {
+          moved: willMove,
+          codes: ["H", "N"],
+          out_of_ours: { moves: group.length, included: include },
+        },
+      });
+      expect(JSON.stringify(lines[0]?.detail)).not.toContain("Örnek");
+      // The sections read says N and H changed with this apply.
+      const sections = await h.call(`/api/brains/${b.slug}/sections`);
+      const listed = (sections.json as { sections: { code: string; changed: unknown }[] }).sections;
+      expect(listed.find((s) => s.code === "N")?.changed).not.toBeNull();
+      // A second Uygula: the set is not ready any more.
+      const twice = await apply(h, b.slug, preview.id);
+      expect(twice.status).toBe(409);
+      expect(twice.json).toEqual({ error: "not_ready" });
 
-    // Geri al: every row back, the version forward again.
-    const undone = await undo(h, b.slug, preview.id);
-    expect(undone.status, JSON.stringify(undone.json)).toBe(200);
-    expect(resectionReply.parse(undone.json).resection).toMatchObject({
-      state: "undone",
-      sections_version: v0 + 2,
-      undo_until: null,
-    });
-    expect(await liveOf(b.id)).toEqual(before);
-    expect(await versionOf(b.id)).toBe(v0 + 2);
-    const all = await owner<{ act: string }>(
-      "select act from history_line where brain_id = $1 and source_id = $2 order by at",
-      [b.id, preview.id],
-    );
-    expect(all.map((l) => l.act)).toEqual(["resection_apply", "resection_undo"]);
-    const again = await undo(h, b.slug, preview.id);
-    expect(again.status).toBe(409);
-    expect(again.json).toEqual({ error: "not_applied" });
+      // Geri al: every row back, the version forward again.
+      const undone = await undo(h, b.slug, preview.id);
+      expect(undone.status, JSON.stringify(undone.json)).toBe(200);
+      expect(resectionReply.parse(undone.json).resection).toMatchObject({
+        state: "undone",
+        sections_version: v0 + 2,
+        undo_until: null,
+      });
+      expect(await liveOf(b.id)).toEqual(before);
+      expect(await versionOf(b.id)).toBe(v0 + 2);
+      const all = await owner<{ act: string }>(
+        "select act from history_line where brain_id = $1 and source_id = $2 order by at",
+        [b.id, preview.id],
+      );
+      expect(all.map((l) => l.act)).toEqual(["resection_apply", "resection_undo"]);
+      const again = await undo(h, b.slug, preview.id);
+      expect(again.status).toBe(409);
+      expect(again.json).toEqual({ error: "not_applied" });
 
-    // A customer's Geçmiş (Onlar) shows neither line.
-    const theirs = await h.call(`/api/brains/${b.slug}/history`, {
-      headers: { "x-hq-view": "owner" },
-    });
-    expect(theirs.status).toBe(200);
-    expect(JSON.stringify(theirs.json)).not.toContain("resection");
-  }, 60_000);
+      // A customer's Geçmiş (Onlar) shows neither line.
+      const theirs = await h.call(`/api/brains/${b.slug}/history`, {
+        headers: { "x-hq-view": "owner" },
+      });
+      expect(theirs.status).toBe(200);
+      expect(JSON.stringify(theirs.json)).not.toContain("resection");
+    },
+    60_000,
+  );
 
   it("refuses a stale preview: the definitions moved, a fact moved, or a fact left live; nothing is copied", async () => {
     // The definitions changed by hand after the preview.
@@ -381,6 +413,8 @@ describe("a re-sort applied and undone (S3.2)", () => {
       body: { definitions: DRAFT },
     });
     const draft = resectionReply.parse(drafted.json).resection;
+    const odd = await apply(h, b.slug, draft.id, { include_out_of_ours: "evet" });
+    expect(odd.status).toBe(400);
     const early = await apply(h, b.slug, draft.id);
     expect(early.status).toBe(409);
     expect(early.json).toEqual({ error: "not_ready" });

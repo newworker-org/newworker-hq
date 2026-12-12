@@ -1414,6 +1414,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         id: string,
         personId: string,
         now: Date,
+        includeOutOfOurs = false,
       ) => {
         const ready = await work(pool, (tx) => checkApplyResection(tx, brainId, id));
         if (ready !== "ok") return ready;
@@ -1424,7 +1425,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         } catch {
           return "copy_failed" as const;
         }
-        return workAgain(pool, (tx) => applyResection(tx, brainId, id, personId, now, copyId));
+        return workAgain(pool, (tx) =>
+          applyResection(tx, brainId, id, personId, now, copyId, includeOutOfOurs),
+        );
       },
       /** POST /api/brains/:slug/resections/:id/undo ("Geri al", S3.2): for 30 days after the apply. */
       undo: (brainId: string, ...rest: Tail<Parameters<typeof undoResection>>) =>
