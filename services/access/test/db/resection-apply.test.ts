@@ -64,6 +64,16 @@ afterAll(async () => {
 const owner = <R extends Record<string, unknown>>(sql: string, values: unknown[] = []) =>
   asOwner<R>(sql, values, true);
 
+/** A definition written by hand (the PATCH route refuses one since S3.3): the row and one more sections_version. */
+async function setByHand(brainId: string, code: string, definition: string) {
+  await owner(
+    `insert into brain_section (brain_id, code, definition) values ($1, $2, $3)
+     on conflict (brain_id, code) do update set definition = excluded.definition`,
+    [brainId, code, definition],
+  );
+  await owner("update brain set sections_version = sections_version + 1 where id = $1", [brainId]);
+}
+
 async function made() {
   const reply = await h.call("/api/brains", {
     method: "POST",
@@ -371,11 +381,7 @@ describe("a re-sort applied and undone (S3.2)", () => {
   it("refuses a stale preview: the definitions moved, a fact moved, or a fact left live; nothing is copied", async () => {
     // The definitions changed by hand after the preview.
     const one = await small();
-    const set = await h.call(`/api/brains/${one.b.slug}/sections/D`, {
-      method: "PATCH",
-      body: { definition: "Örnek: başka bir tanım" },
-    });
-    expect(set.status).toBe(200);
+    await setByHand(one.b.id, "D", "Örnek: başka bir tanım");
     const stale = await apply(h, one.b.slug, one.line.id);
     expect(stale.status).toBe(409);
     expect(stale.json).toEqual({ error: "stale" });
@@ -560,11 +566,7 @@ describe("a re-sort applied and undone (S3.2)", () => {
       line.id,
     ]);
     // Another definition change on top of the apply: undoing would take it back too.
-    const set = await h.call(`/api/brains/${b.slug}/sections/D`, {
-      method: "PATCH",
-      body: { definition: "Örnek: başka bir tanım" },
-    });
-    expect(set.status).toBe(200);
+    await setByHand(b.id, "D", "Örnek: başka bir tanım");
     const stale = await undo(h, b.slug, line.id);
     expect(stale.status).toBe(409);
     expect(stale.json).toEqual({ error: "stale" });

@@ -176,6 +176,7 @@ Only behaviour is copied. The look stays ours.
 | Toast and saved | toast bottom left above the strip, 360, one line, one action, 5 s, stays while pointed at, one at a time; a save says "Kaydedildi" in place, never a toast | Linear's toasts; Google Docs' "Saved" |
 | Whole page: loading, empty, error | loading draws grey-2 blocks at their final sizes; empty: one sentence and one action; error: what and what to do, "Tekrar dene"; bar and strip stay alive | Vercel's skeletons; GitHub's empty states |
 | Switch | 32 × 16, label on the left; on paper, off grey-3; a switch that stops or holds work asks one line of reason; every switch is a Geçmiş line | GitHub's settings switches |
+| Check | 16 × 16 square, label on the right; off an empty square with a grey-4 edge, on a paper square with a night tick; for a yes to one act (Alan önizleme: "Bunları da taşı"), not a setting that stays on; no radius, no shadow | GitHub's checkboxes |
 | Ekle and the drop layer | dragging files over the window covers the page box in the same frame: 2 px paper edge inset 12 and "Bırakın · ■ Örnek Lojistik Beynine eklenir" (house: "Beyni sonra seçeceksiniz"); then the Ekle window: Brain picker first in the house, the count before sending, "Başlat"; the upload goes on in the strip | Google Drive's web upload; Slack's "share to which channel" |
 | Top bar, Brain line, strip | 11.1 | Vercel's top bar; Stripe's test-mode band; VS Code's status bar |
 

@@ -424,6 +424,29 @@ describe("Alan önizleme", () => {
     ).toHaveLength(0);
   });
 
+  it("a kind with no definition: Geri al covers name and colour only, and says why", async () => {
+    const own = brainSectionsReply.parse({
+      sections_version: 2,
+      sections: sections.sections.map((x) =>
+        x.code === "D"
+          ? {
+              ...x,
+              definition: "Örnek değişmiş tanım",
+              default: { ...x.default, definition: null },
+              own: { ...x.own, definition: true },
+            }
+          : x,
+      ),
+    });
+    const { user } = open(`/brains/${SLUG}/settings`, {
+      ...replies(draftSet()),
+      [`GET ${base}/sections`]: [200, own],
+    });
+    await user.click(await screen.findByRole("button", { name: /^D\s*Operasyon/ }));
+    expect(screen.getByText(/türünde tanım yok, tanım geri alınamaz/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Geri al/ })).toBeNull();
+  });
+
   it("an engineer reads the definition and has no Geri al for it", async () => {
     const own = brainSectionsReply.parse({
       sections_version: 2,

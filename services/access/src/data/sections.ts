@@ -208,8 +208,9 @@ export async function setBrainSection(
 }
 
 /**
- * Takes one section back to the kind's name, colour and definition: deletes the Brain's row, and one audit line
- * `brain.section_reset`. A definition that changes back raises sections_version. "not_found": no such section.
+ * Takes one section's name and colour back to the kind's, and one audit line `brain.section_reset`. A definition is
+ * left as it is: since S3.3 only a re-sort's apply and undo write a live definition (data/resection.ts). The Brain's row
+ * goes when nothing differs from the kind's any more. "not_found": no such section.
  */
 export async function resetBrainSection(
   tx: Tx,
@@ -221,10 +222,17 @@ export async function resetBrainSection(
     await lockBrain(tx, brainId);
     const before = await oneLine(tx, brainId, code);
     if (!before) return "not_found" as const;
-    await tx.query("delete from brain_section where brain_id = $1 and code = $2", [brainId, code]);
-    if (before.b_definition !== null && before.b_definition !== before.k_definition) {
-      await tx.query("update brain set sections_version = sections_version + 1 where id = $1", [
+    const keepsDefinition =
+      before.b_definition !== null && before.b_definition !== before.k_definition;
+    if (keepsDefinition) {
+      await tx.query(
+        "update brain_section set name = null, color = null, updated_by = $3, updated_at = now() where brain_id = $1 and code = $2",
+        [brainId, code, personId],
+      );
+    } else {
+      await tx.query("delete from brain_section where brain_id = $1 and code = $2", [
         brainId,
+        code,
       ]);
     }
     await writeAudit(tx, personId, "brain.section_reset", `brain:${brainId}`, { code });
@@ -238,7 +246,11 @@ export async function resetBrainSection(
       detail: {
         code,
         before: { name: before.b_name, color: before.b_color, definition: before.b_definition },
-        after: { name: null, color: null, definition: null },
+        after: {
+          name: null,
+          color: null,
+          definition: keepsDefinition ? before.b_definition : null,
+        },
       },
     });
     const after = await oneLine(tx, brainId, code);

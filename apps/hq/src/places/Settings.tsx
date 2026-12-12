@@ -182,6 +182,10 @@ function SectionDetail({
     definition.trim() !== "" &&
     definition.trim() !== drafted;
   const dirty = Object.keys(body).length > 0 || definitionNew;
+  // Geri al for a definition is a draft with the kind's words. A kind with no definition has none to draft, and the
+  // section route no longer clears a definition: Geri al then covers name and colour only, and says why.
+  const backable = section.own.definition && section.default.definition !== null;
+  const stuck = founder && section.own.definition && section.default.definition === null;
 
   const take = (reply: { sections_version: number; section: BrainSectionLine }) => {
     queries.setQueryData(sectionsQuery(slug).queryKey, (now) =>
@@ -222,12 +226,10 @@ function SectionDetail({
       } else {
         // Name and colour go back at once. A founder's definition goes back as a draft with the kind's words (then
         // Önizle); with none to draft, or for an engineer, it is left as it is.
-        const back: { name?: null; color?: null; definition?: null } = {};
+        const back: { name?: null; color?: null } = {};
         if (section.own.name) back.name = null;
         if (section.own.color) back.color = null;
-        const toDraft = founder && section.own.definition && section.default.definition;
-        if (founder && section.own.definition && !section.default.definition)
-          back.definition = null;
+        const toDraft = founder && backable;
         if (Object.keys(back).length > 0) {
           const reply = await api.setSection(slug, section.code, back);
           take(reply);
@@ -239,7 +241,7 @@ function SectionDetail({
           setDefinition(section.default.definition as string);
           setDrafted(section.default.definition as string);
           onDraft(made.resection.id, section.code);
-        } else if (back.definition === null) setDefinition("");
+        }
       }
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -320,7 +322,12 @@ function SectionDetail({
           loading={busy === "save"}
           onPress={() => dirty && void run("save")}
         />
-        {(section.own.name || section.own.color || (founder && section.own.definition)) && (
+        {stuck && (
+          <p className="text-grey-5">
+            Bu alanın türünde tanım yok, tanım geri alınamaz. Değiştirmek için yeni bir tanım yazın.
+          </p>
+        )}
+        {(section.own.name || section.own.color || (founder && backable)) && (
           <Button
             label={`Geri al: ${section.default.name}`}
             loading={busy === "reset"}

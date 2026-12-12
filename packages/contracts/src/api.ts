@@ -162,6 +162,8 @@ export const API_ERROR_CODES = [
   "other_section",
   "other_kind",
   "no_subgroup",
+  // S3.3: a section's definition goes live only through a re-sort (Önizle, then Uygula), never by PATCH sections.
+  "use_resection",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
