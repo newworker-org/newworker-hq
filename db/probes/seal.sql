@@ -30,6 +30,7 @@
 -- Probes 715 to 718 came with migration 0069 (nothing unchecked on a card, a report or a deck) before part 7.
 -- Probes 722 to 725 came with migration 0071 (what a fact carries, looked) inside 0052's savepoint, after 0064's.
 -- Probes 726 to 731 came with migration 0073 (a re-sort's preview) inside 0052's savepoint, after 0070's.
+-- Probes 733 to 734 came with migration 0075 (what the Map draws of a fact) before 0069's.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -5243,6 +5244,22 @@ select pg_temp.same('p700 printed_at never changes once set, is never cleared, a
           $q$update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a3'$q$]),
   'x: ok');
 rollback to savepoint probe_report_printed;
+-- ---------- 0075 (R4.3): what the Map draws of a fact. Probes p733 to p734. ----------
+select pg_temp.same('p733 a fact counts people as a whole number from 1, never a word; a listed thing is marked so',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, count) values (current_brain(), 'fact', 'B', 'Örnek çalışan', 'Örnek A 50 kişi', 'hand', 50)$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, count) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 0)$q$,
+    $q$insert into claim (brain_id, kind, section_code, short, body, origin, count) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 20000000)$q$]) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into thing (brain_id, name, section_code, listed) values (current_brain(), 'Örnek Ofis', 'B', true)$q$),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p734 the access service sets a Brain''s most squares, 1 to 60 only',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$update brain set squares_max = 20 where id = current_brain()$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$update brain set squares_max = 61 where id = current_brain()$q$,
+    $q$update brain set squares_max = 0 where id = current_brain()$q$]),
+  'x: ok x: ok');
 -- ---------- 0069 (R4.1): nothing unchecked reaches a card, a report or a deck. Probes p715 to p718. ----------
 -- A worker's page fact with trust 'draft' and no verdict is "denetlenmedi". One such fact, one person's own fact (not the
 -- second reader's to check), a report and a deck, in Brain A, as the owner.

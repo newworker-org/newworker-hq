@@ -86,6 +86,8 @@ describe("GET /api/brains/:slug/map", () => {
         kind: "other",
         claims: 2,
         checked: 0,
+        listed: false,
+        people: null,
         latest_at: "2026-11-05T10:00:00.000Z",
       },
     ]);
@@ -429,5 +431,58 @@ describe("GET /api/brains/:slug/map: a merge moves facts and links onto the kept
     } finally {
       await lined.end();
     }
+  });
+});
+
+describe("GET /api/brains/:slug/map: what the Map knows (R4.3, 0075)", () => {
+  it("sends each answered question with its newest fact's id, kind and trust; a thing's people count and listed mark; the most squares", async () => {
+    const brain = await made();
+    const [q] = await asOwner<{ code: string; section_code: string; label: string }>(
+      "select code, section_code, label from question where brain_kind = 'company' order by code limit 1",
+    );
+    if (!q) throw new Error("the seed has no question");
+    const office = await thing(brain.id, "Örnek Ofis", q.section_code);
+    await asOwner("update thing set listed = true where id = $1", [office], true);
+    await claim(brain.id, {
+      about: office,
+      section: q.section_code,
+      question: q.code,
+      at: "2025-01-01",
+    });
+    const newer = await asOwner<{ id: string }>(
+      `insert into claim (brain_id, kind, about_id, section_code, question_code, short, body, origin, trust, count)
+       values ($1, 'fact', $2, $3, $4, 'Örnek çalışan', 'Örnek Ofis 50 kişi.', 'hand', 'draft', 50)
+       returning id::text`,
+      [brain.id, office, q.section_code, q.code],
+      true,
+    );
+    const raw = (await h.call(`/api/brains/${brain.slug}/map`)).json;
+    const map = mapReply.parse(raw);
+    expect(map.answered).toEqual([
+      {
+        section_code: q.section_code,
+        question_code: q.code,
+        label: q.label,
+        claim_id: newer[0]?.id,
+        kind: "fact",
+        trust: "draft",
+      },
+    ]);
+    expect(map.holes.map((x) => x.question_code)).not.toContain(q.code);
+    expect(map.things.find((t) => t.id === office)).toMatchObject({ listed: true, people: 50 });
+    expect(map.squares_max).toBe(60);
+    // Never a fact's words: only ids, codes, kinds and counts.
+    expect(JSON.stringify(raw)).not.toContain("Örnek Ofis 50 kişi.");
+  });
+
+  it("a Brain's own most squares is 1 to 60", async () => {
+    const brain = await made();
+    await asOwner("update brain set squares_max = 20 where id = $1", [brain.id], true);
+    expect(mapReply.parse((await h.call(`/api/brains/${brain.slug}/map`)).json).squares_max).toBe(
+      20,
+    );
+    await expect(
+      asOwner("update brain set squares_max = 61 where id = $1", [brain.id], true),
+    ).rejects.toThrow(/brain_squares_max/);
   });
 });

@@ -4,12 +4,24 @@ import { describe, expect, it } from "vitest";
 import { answerOf, carried } from "../src/work/reader.js";
 
 describe("what a fact carries (R4.2)", () => {
+  it("keeps how many people a fact counts, a whole number from 1 only (R4.3)", () => {
+    expect(carried({ people: 50 }).count).toBe(50);
+    expect([0, -3, 2.5, "50", 20_000_000].map((people) => carried({ people }).count)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+
   it("keeps a known scope, rule state and time kind", () => {
     expect(carried({ scope: " sister", rule_status: "planned", time_kind: "event" })).toEqual({
       kind: "fact",
       scope: "sister",
       ruleStatus: "planned",
       timeKind: "event",
+      count: null,
     });
   });
 
@@ -34,6 +46,7 @@ describe("what a fact carries (R4.2)", () => {
       scope: null,
       ruleStatus: null,
       timeKind: null,
+      count: null,
     });
   });
 });

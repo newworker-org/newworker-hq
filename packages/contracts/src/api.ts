@@ -682,6 +682,10 @@ export const mapReply = z.object({
       latest_at: moment.nullable(),
       // Contract line C2 (10 Dec 2026), optional: its live facts whose trust is checked or confirmed (the Güven view).
       checked: count.optional(),
+      // R4.3 (0075, list 1 line 4, R5): a thing read from a public list, drawn apart from checked facts. Optional.
+      listed: z.boolean().optional(),
+      // R4.3 (0075, list 1 line 5): how many people its newest counting fact counts, never who. Optional.
+      people: count.min(1).nullable().optional(),
     }),
   ),
   ties: z.array(z.object({ a: id, b: id, n: count.min(1) }).refine((t) => t.a < t.b)),
@@ -700,6 +704,24 @@ export const mapReply = z.object({
     )
     .optional(),
   total: z.object({ claims: count, ties: count, holes: count }),
+  /**
+   * R4.3 (0075, list 1 line 4): each question a live fact answers, with its newest fact's id, kind and trust: the
+   * hollow mark that turned solid; a tap opens that fact. Ids and codes only. Optional; never sent to a customer.
+   */
+  answered: z
+    .array(
+      z.object({
+        section_code: z.string(),
+        question_code: z.string(),
+        label: z.string(),
+        claim_id: id,
+        kind: z.enum(CLAIM_KINDS),
+        trust: z.enum(CLAIM_TRUST),
+      }),
+    )
+    .optional(),
+  /** R4.3 (0075, list 1 line 5): the most squares one count draws (1 to 60); above it, one mark with the number. */
+  squares_max: z.number().int().min(1).max(60).optional(),
 });
 export type MapReply = z.infer<typeof mapReply>;
 

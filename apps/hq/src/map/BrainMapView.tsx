@@ -30,6 +30,7 @@ import { TRUST_WORD } from "../ui/wordlist.js";
 import type { MapHandle } from "./BrainMap.js";
 import { bind, factDots } from "./bind.js";
 import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
+import { newlyFound } from "./flash.js";
 import { FACT_TRUST_STEPS, NO_SOURCE, NOT_LOADED, PICK_TOPIC, SOURCE_STEPS } from "./keys.js";
 import { MANY_TOPICS, REST_LINKS } from "./links.js";
 import {
@@ -121,9 +122,21 @@ export function dotName(map: MapReply, placed: Placed, dot: number): { name: str
   const hole = placed.dots.hole[dot] ?? -1;
   const area = placed.areas[placed.dots.area[dot] ?? -1];
   if (hole >= 0)
-    return { name: placed.holes[hole]?.label ?? "", sub: `${area?.name ?? ""} · Bilinmeyen` };
+    return {
+      name: placed.holes[hole]?.label ?? "",
+      sub: `${area?.name ?? ""} · ${placed.holes[hole]?.answer ? "Bulundu" : "Bilinmeyen"}`,
+    };
   const thing = placed.things[placed.dots.thing[dot] ?? -1];
+  // R4.3: a person's square names the count, never a person.
+  if (placed.dots.shape[dot] === 2 && thing?.people)
+    return { name: `${thing.people.toLocaleString("tr-TR")} çalışan`, sub: area?.name ?? "" };
   return { name: thing?.name ?? "", sub: area?.name ?? "" };
+}
+
+/** A topic's count in Gruplar: its bilgi, or a listed thing's rows as "satır" (R4.3), or "boş". */
+function rowCount(t: { claims: number; listed: boolean }): string {
+  if (!t.claims) return "boş";
+  return t.listed ? `${fmt(t.claims)} satır` : fmt(t.claims);
 }
 
 type Props = {
@@ -314,11 +327,26 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
     };
   }, []);
 
+  // R4.3: the same Brain read again during a round keeps the view, and a question's mark that a fact just answered
+  // turns solid in yellow for 4 s (flash.ts). The first read of a page fills nothing.
+  const loaded = useRef<{ slug: string; holes: MapReply["holes"] } | null>(null);
   useEffect(() => {
-    handle?.load(placed, (dot) => {
-      const fact = boundNow.current.get(dot);
-      return fact ? { name: fact.short, sub: TRUST_WORD[fact.trust] } : dotName(map, placed, dot);
-    });
+    if (!handle) return;
+    const before = loaded.current?.slug === map.brain.slug ? loaded.current.holes : null;
+    handle.load(
+      placed,
+      (dot) => {
+        const fact = boundNow.current.get(dot);
+        return fact ? { name: fact.short, sub: TRUST_WORD[fact.trust] } : dotName(map, placed, dot);
+      },
+      before !== null,
+    );
+    loaded.current = { slug: map.brain.slug, holes: map.holes };
+    const found = new Set(newlyFound(before, map.answered ?? []));
+    if (found.size > 0)
+      handle.flash(
+        placed.holes.filter((h) => h.answer && found.has(h.question_code)).map((h) => h.dot),
+      );
     setSelected(-1);
     setSheet(false);
     setFilterState(-1);
@@ -483,13 +511,20 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
 
   // Each thing's index, taken once.
   const indexed = placed.things.map((t, at) => ({ t, at }));
-  const countOf = (code: string) => map.sections.find((s) => s.code === code)?.claims ?? 0;
+  // R4.3: a listed thing's rows are not facts: they stay out of every bilgi count.
+  const listedRows = (code?: string) =>
+    map.things
+      .filter((t) => t.listed && (code === undefined || t.section_code === code))
+      .reduce((s, t) => s + t.claims, 0);
+  const countOf = (code: string) =>
+    Math.max(0, (map.sections.find((s) => s.code === code)?.claims ?? 0) - listedRows(code));
+  const facts = Math.max(0, map.total.claims - listedRows());
   const order = placed.areas
     .map((a, i) => ({ a, i, n: countOf(a.code) }))
     .sort((x, y) => y.n - x.n || x.a.pos - y.a.pos);
   // The kept sums of the reply (under Onlar, forView sums the areas they see): never a list's length.
   const holes = map.total.holes;
-  const total = map.total.claims + holes || 1;
+  const total = facts + holes || 1;
   // The head's count: every topic, listed or only counted as an area's rest.
   // The read's own count per area when it sends one; else what was placed (listed, plus each area's rest).
   // T8-4 (page 8): the read lists only subgroups; the things it only counts are "aday" (candidates), not konu.
@@ -603,7 +638,7 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
                 data-map-count=""
                 className="num border-grey-2 border-b px-3 py-1 text-lbl text-grey-5"
               >
-                {fmt(map.total.claims)} bilgi · {fmt(topics)} konu
+                {fmt(facts)} bilgi · {fmt(topics)} konu
                 {candidates > 0 ? ` · ${fmt(candidates)} aday` : ""} · {fmt(holes)} bilinmeyen
               </p>
             )}
@@ -627,7 +662,7 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
                           className={`size-1.5 flex-none ${a ? pick(AREA_BG, a.colour) : ""}`}
                         />
                         <span className="flex-1 truncate text-left">{t.name}</span>
-                        <span className="num text-grey-5">{t.claims ? fmt(t.claims) : "boş"}</span>
+                        <span className="num text-grey-5">{rowCount(t)}</span>
                       </button>
                     </li>
                   );
@@ -689,9 +724,7 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
                                   className={`size-1.5 flex-none border ${pick(AREA_BORDER, a.colour)} ${selThing === at ? pick(AREA_BG, a.colour) : ""}`}
                                 />
                                 <span className="flex-1 truncate text-left">{t.name}</span>
-                                <span className="num text-grey-5">
-                                  {t.claims ? fmt(t.claims) : "boş"}
-                                </span>
+                                <span className="num text-grey-5">{rowCount(t)}</span>
                               </button>
                             </li>
                           ))}
