@@ -2824,6 +2824,8 @@ export type BrainPeopleReply = z.infer<typeof brainPeopleReply>;
 // ---------- 0074. The preview of a re-sort (plan 6, thread S3, task S3.1 "Önizle") ----------
 /** How many moves a preview shows as its examples: the first ten (in the order the run read the facts). */
 export const RESECTION_EXAMPLES = 10;
+/** S3.2: an applied re-sort can be undone ("Geri al") for this many days. */
+export const RESECTION_UNDO_DAYS = 30;
 /**
  * POST /api/brains/:slug/resections: a draft of new definitions for one or more sections. A definition equal to the
  * one the Brain uses now is left out; a draft with none left is refused (no_change). Nothing live changes.
@@ -2861,13 +2863,17 @@ export const resectionCount = z.object({
   after: z.number().int().nonnegative(),
   out: z.number().int().nonnegative(),
   in: z.number().int().nonnegative(),
+  // S3.2: the facts it would hold after an Uygula that leaves the moves out of ours only where they are (the default).
+  // `after` is with them.
+  after_default: z.number().int().nonnegative(),
   examples_out: z.array(resectionExample).max(RESECTION_EXAMPLES),
   examples_in: z.array(resectionExample).max(RESECTION_EXAMPLES),
 });
 /**
  * A draft and its preview. `est_usd` is the price shown before the run, `cost_usd` what the run spent (null before it
- * ran). `stale`: the Brain's definitions changed since the draft (`based_on` is not `sections_version`), so an apply
- * would be refused. Until the set is `ready`, `moves`, `counts`, `seen` and `skipped` are null and `examples` empty.
+ * ran). `stale`: the next step would be refused because the definitions changed: for a draft, running or ready set
+ * `based_on` is not `sections_version` (Önizle, Uygula); for an applied one `sections_version` moved past the apply's
+ * raise (Geri al); false otherwise. Until the set is `ready`, `moves`, `counts`, `seen` and `skipped` are null and `examples` empty.
  */
 export const resectionLine = z.object({
   id,
@@ -2887,6 +2893,20 @@ export const resectionLine = z.object({
   moves: z.number().int().nonnegative().nullable(),
   counts: z.array(resectionCount).nullable(),
   examples: z.array(resectionExample).max(RESECTION_EXAMPLES),
+  // S3.2: when the set was applied ("Uygula") and undone ("Geri al"); `undo_until` is the last moment Geri al is
+  // taken (applied_at + RESECTION_UNDO_DAYS), null when it was not applied or is undone.
+  applied_at: moment.nullable(),
+  undone_at: moment.nullable(),
+  undo_until: moment.nullable(),
+  // S3.2: the moves out of a section that is ours only (H, F) into one customers see ("müşteri görür"). Uygula leaves
+  // them where they are unless its body asks for them (`include_out_of_ours`). Null until the set is ready.
+  out_of_ours: z
+    .object({
+      count: z.number().int().nonnegative(),
+      customer_sees: z.literal(true),
+      examples: z.array(resectionExample).max(RESECTION_EXAMPLES),
+    })
+    .nullable(),
 });
 export type ResectionLine = z.infer<typeof resectionLine>;
 export const resectionReply = z.object({ resection: resectionLine });
@@ -2896,11 +2916,22 @@ export const resectionOverCapReply = z.object({
   cap_usd: z.number().nonnegative(),
   resection: resectionLine,
 });
+/** POST .../undo ("Geri al", S3.2): the line, and how many facts of the set were left where they are. */
+export const resectionUndoReply = resectionReply.extend({ left: z.number().int().nonnegative() });
+/**
+ * POST /api/brains/:slug/resections/:id/apply ("Uygula", S3.2). Empty, or `include_out_of_ours: true` when a founder
+ * ticked on purpose that the moves out of ours only (H, F) into a section customers see go too.
+ */
+export const resectionApplyBody = z.strictObject({
+  include_out_of_ours: z.boolean().optional(),
+});
 /** GET /api/brains/:slug/resections: the newest drafts first, at most 20, without counts or examples. */
 export const resectionsReply = z.object({
   resections: z.array(
-    resectionLine.omit({ counts: true, examples: true, definitions: true }).extend({
-      codes: z.array(z.string().regex(SECTION_LETTER)),
-    }),
+    resectionLine
+      .omit({ counts: true, examples: true, definitions: true, out_of_ours: true })
+      .extend({
+        codes: z.array(z.string().regex(SECTION_LETTER)),
+      }),
   ),
 });

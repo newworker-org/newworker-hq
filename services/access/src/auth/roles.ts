@@ -34,6 +34,8 @@ export const mayDo = {
   readResection: FOUNDER, // GET /brains/:slug/resections, GET /brains/:slug/resections/:id
   draftResection: FOUNDER, // POST /brains/:slug/resections
   previewResection: FOUNDER, // POST /brains/:slug/resections/:id/preview
+  applyResection: FOUNDER, // POST /brains/:slug/resections/:id/apply (S3.2: moves facts, a copy first)
+  undoResection: FOUNDER, // POST /brains/:slug/resections/:id/undo (S3.2: 30 days)
   // Everyday corrections inside one Brain: founders and engineers.
   movePhase: FOUNDER_OR_ENGINEER, // POST /brains/:slug/phase/move
   endJob: FOUNDER_OR_ENGINEER, // POST /jobs/:id/end
