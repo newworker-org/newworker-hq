@@ -16,6 +16,7 @@ import { RailButton } from "../ask/Rail.js";
 import { AskProvider } from "../ask/store.js";
 import { Bar } from "../frame/Bar.js";
 import { ViewProvider } from "../frame/View.js";
+import { RoundReport } from "../reports/RoundReport.js";
 import { Moved } from "../ui/bits.js";
 import { ToastLayer } from "../ui/parts/Toast.js";
 import { WindowLayer } from "../ui/parts/Window.js";
@@ -101,6 +102,8 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
         {/* The windows (report, P.2) sit over the page box, between the bar and the strip. */}
         <div className="relative flex min-h-0 flex-1 overflow-clip">
           <WindowLayer contained />
+          {/* A research round of mine that ends opens its first report here, over whatever page is open (R5.1). */}
+          <RoundReport />
           <FrameRail />
           <main
             tabIndex={-1}

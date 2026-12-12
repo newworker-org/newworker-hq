@@ -877,7 +877,31 @@ export type ScopeEdition = {
 };
 export type ScopeWritten =
   | { kind: "written"; reportId: string; edition: number }
-  | { kind: "skipped"; why: "gone" | "newer" | "again" | "changed" };
+  | { kind: "skipped"; why: "gone" | "newer" | "again" | "changed" | "unsourced" };
+
+/** The lists of a body that say what is known: each of their lines must stand on a fact the edition keeps (R5.1). */
+const SOURCED_LISTS = ["notable", "people", "changed"] as const;
+
+/**
+ * R5.1: how many lines of the lead, notable, people and changed lists cite no fact among `kept`. Bilmediklerimiz (gaps)
+ * and next steps say what is not known or what to do, so they may stand on none. A body of the wrong shape counts as one.
+ */
+export function unsourcedLines(body: unknown, kept: ReadonlySet<string>): number {
+  const b = body as Record<string, unknown> | null;
+  if (b === null || typeof b !== "object") return 1;
+  const sourced = (line: unknown): boolean => {
+    const claims = (line as { claims?: unknown } | null)?.claims;
+    return Array.isArray(claims) && claims.some((c) => typeof c === "string" && kept.has(c));
+  };
+  let n = sourced(b.lead) ? 0 : 1;
+  for (const list of SOURCED_LISTS) {
+    const lines = b[list];
+    if (lines === undefined) continue;
+    if (!Array.isArray(lines)) return n + 1;
+    n += lines.filter((l) => !sourced(l)).length;
+  }
+  return n;
+}
 
 /**
  * One edition, all or none, under `pg_advisory_xact_lock` on the scope: the scope still exists, the newest edition is
@@ -915,8 +939,14 @@ export async function writeScopeEdition(
       [brainId, w.links.map((l) => l.id)],
     );
     const live = new Set(stillLive.map((r) => r.id));
-    const kept = live.size === w.links.length ? { body: w.body, links: w.links } : w.rebuild(live);
+    let kept = live.size === w.links.length ? { body: w.body, links: w.links } : w.rebuild(live);
+    // R5.1: a line that says what is known and stands on no kept fact is refused. The rebuild drops such lines; when
+    // what is left is too little, or still holds one, nothing is written.
+    const keptIds = (k: { links: { id: string }[] }) => new Set(k.links.map((l) => l.id));
     if (kept === null) return { kind: "skipped", why: "changed" };
+    if (unsourcedLines(kept.body, keptIds(kept)) > 0) kept = w.rebuild(live);
+    if (kept === null || unsourcedLines(kept.body, keptIds(kept)) > 0)
+      return { kind: "skipped", why: "unsourced" };
     const made = await tx.query<{ id: string }>(
       `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, frozen, written_by)
        values ($1, $2, $3, $4, false, $5::jsonb, 1, false, 'reporter') returning id::text as id`,
