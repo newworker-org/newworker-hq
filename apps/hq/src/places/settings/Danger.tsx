@@ -203,7 +203,8 @@ export const ACT_WORD: Record<DangerAction, string> = {
 
 /** What each act does, in one line. */
 export const ACT_LINE: Record<DangerAction, string> = {
-  flush: "Dosyaları ve bilgileri siler. Ad, bölümler, ayarlar, paket ve kişiler kalır.",
+  flush:
+    "Dosyaları ve bilgileri siler. Ad, bölümler, şirket kartı, ayarlar, paket ve kişiler kalır. Yedek, dosyaların kendisini saklamaz.",
   rebuild: "Dosyalar kalır. Bilgiler silinir ve her dosya yeniden okunur.",
   restore: "Beyni bir yedekten geri yükler.",
   erase: "Beyni ve içindeki her şeyi kalıcı olarak siler.",
@@ -292,7 +293,12 @@ function ActBlock({
       </p>
       {act.price_usd !== null && (
         <p data-price="" className="num text-grey-6">
-          Tahmini maliyet: {act.price_usd.toFixed(2)} USD
+          Okunmuş kaynakları yeniden okumak en çok{" "}
+          {act.price_usd.toLocaleString("tr-TR", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}{" "}
+          $ tutar. Bu tutar ayın para sınırından düşer.
         </p>
       )}
       {act.wait_days !== null && (
@@ -306,7 +312,9 @@ function ActBlock({
         <p className="text-grey-5">
           {act.action === "erase"
             ? "Kalıcı sil yalnız arşivdeki bir Beyinde açılır. Önce Beyni arşivleyin."
-            : "Beyin şu an bu işleme uygun değil."}
+            : act.action === "flush" || act.action === "rebuild"
+              ? `${word} yalnız çalışan veya duraklatılmış bir Beyinde açılır. Önce arşivden çıkarın.`
+              : "Beyin şu an bu işleme uygun değil."}
         </p>
       ) : (
         <div className="grid gap-2">
@@ -321,6 +329,7 @@ function ActBlock({
           <div className="flex items-center gap-3">
             <Button
               kind={matches ? "danger" : "quiet"}
+              closed={!matches}
               label={secondFounder ? `${word} için onay iste` : word}
               loading={busy}
               onPress={() => void go()}
@@ -432,11 +441,13 @@ export function DestroyLevel({ brain }: { brain: BrainCard }) {
     setNews(
       request.state === "done" && request.action === "erase"
         ? WAIT_NEWS
-        : request.state === "done"
-          ? `${word} yapıldı. Yedeği Kopyala'da.`
-          : request.state === "waiting"
-            ? `${word} isteği ikinci bir kurucunun onayını bekliyor.`
-            : `${word} isteği kapandı; hiçbir şey değişmedi.`,
+        : request.state === "done" && request.action === "rebuild"
+          ? "Bilgiler silindi; dosyalar yeniden okunuyor. Yedeği Kopyala'da."
+          : request.state === "done"
+            ? `${word} yapıldı. Yedeği Kopyala'da.`
+            : request.state === "waiting"
+              ? `${word} isteği ikinci bir kurucunun onayını bekliyor.`
+              : `${word} isteği kapandı; hiçbir şey değişmedi.`,
     );
     queries.setQueryData(brainQuery(brain.slug).queryKey, (now) =>
       now ? { ...now, brain: { ...now.brain, ...next } } : now,

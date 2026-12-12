@@ -2217,12 +2217,19 @@ export function roundTests() {
             ?.card,
         });
 
-        for (const open of ["queued", "running", "waiting"]) {
+        for (const open of ["queued", "running", "waiting", "person"]) {
           it(`a start while a round is ${open} answers that round and writes nothing`, async () => {
             const { id: brain, slug } = await newBrain();
             const first = await post(slug, { depth: "light" });
             const id = (first.json as { task_id: string }).task_id;
-            await owner("update task set state = $2 where id = $1", [id, open]);
+            // A person's wait carries its reason and times (task_person_wait).
+            await owner(
+              open === "person"
+                ? `update task set state = 'person', wait_reason = 'cap', wait_since = now(),
+                     wait_until = now() + interval '1 day' where id = $1`
+                : "update task set state = $2 where id = $1",
+              open === "person" ? [id] : [id, open],
+            );
             const before = await counts(brain);
             const again = await post(slug, {
               depth: "deep",
@@ -2474,6 +2481,25 @@ export function roundTests() {
         expect(await data.roundClosed(brain, I3, config.questionWindows)).toEqual(
           new Set(["hole:I3"]),
         );
+      });
+
+      it("a question only an unchecked or too old fact answers is asked again in the next round, and counted as left", async () => {
+        const { id: brain } = await newBrain();
+        const keys = async () =>
+          (
+            await data.roundCandidates(brain, {
+              limit: 500,
+              gapMaxLevel: 2,
+              windows: config.questionWindows,
+            })
+          ).map((c) => c.key);
+        const page = await pageOf(brain, "2026-06-01");
+        await factOf(brain, page, { checked: false });
+        expect(await keys()).toContain("I3");
+        await factOf(brain, await pageOf(brain, "2012-01-01"), { checked: true });
+        expect(await keys()).toContain("I3");
+        await factOf(brain, page, { checked: true });
+        expect(await keys()).not.toContain("I3");
       });
 
       it("a question with a time window is not answered by a fact dated before it, by its own date or its page's", async () => {

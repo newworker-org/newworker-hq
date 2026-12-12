@@ -27,8 +27,8 @@
 -- 0056's, and 665 with the erase, after p561.
 -- Probes 675 to 688 came with migration 0063 (the customer's door) inside 0052's savepoint, after 0057's.
 -- Probes 693 to 697 came with migration 0064 (a Brain's copies) inside 0052's savepoint, after 0063's.
--- Probes 708 to 711 came with migration 0071 (what a fact carries, looked) inside 0052's savepoint, after 0064's.
--- Probes 704 to 707 came with migration 0069 (nothing unchecked on a card, a report or a deck) before part 7.
+-- Probes 715 to 718 came with migration 0069 (nothing unchecked on a card, a report or a deck) before part 7.
+-- Probes 722 to 725 came with migration 0071 (what a fact carries, looked) inside 0052's savepoint, after 0064's.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -4261,7 +4261,8 @@ select pg_temp.same('p634 the tables without a Brain that a session must not rea
   (select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.prosecdef and has_function_privilege('hq_app', p.oid, 'execute')),
   -- 0063 adds the two doors of the sign-in code (p679 to p690 hold them).
-  'audit, brain, person, session, share_link, share_open|member_brain, member_owns, member_person, share_extend, sign_in_code_new, sign_in_code_try, tally_compact');
+  -- 0067 adds danger_clear, the door of Boşalt and Yeniden kur (p704 to p709 hold it).
+  'audit, brain, person, session, share_link, share_open|danger_clear, member_brain, member_owns, member_person, share_extend, sign_in_code_new, sign_in_code_try, tally_compact');
 select pg_temp.same('p635 a session reads and writes none of the house''s tables, and changes no agent card or switch',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$select (select count(*) from budget) + (select count(*) from model_route) + (select count(*) from model_price)
@@ -4749,12 +4750,12 @@ select pg_temp.same('p697 the erase right reads and deletes copies and erased id
     array['select count(*) from brain_copy', 'select count(*) from erased_id']) || ' ' ||
   pg_temp.all_fail('x', '42501', 'hq_share', '', array['select count(*) from brain_copy', 'select count(*) from erased_id'], 'good-token'),
   'x: ok x: ok x: ok x: ok');
--- ---------- 0071 (R4.2): what a fact carries; a question looked for and not found, or blocked. Probes p708 to p711. ----------
+-- ---------- 0071 (R4.2): what a fact carries; a question looked for and not found, or blocked. Probes p722 to p725. ----------
 -- One looked row in Brain A, as the owner, for the probes that read, repeat or erase one.
 select set_config('hq.all_brains', 'on', true) as _;
 insert into looked (brain_id, task_id, question, state, places) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000071', 'I3', 'blocked', '{portal.ornek.example.com}');
 select set_config('hq.all_brains', 'off', true) as _;
-select pg_temp.same('p708 a fact carries its scope, a rule''s state and its time kind from their lists only, and a target is its own kind',
+select pg_temp.same('p722 a fact carries its scope, a rule''s state and its time kind from their lists only, and a target is its own kind',
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into claim (brain_id, kind, section_code, short, body, origin, scope, rule_status, time_kind) values (current_brain(), 'target', 'B', 'Örnek hedef', 'Örnek A 2030 hedefi', 'hand', 'company', 'planned', 'event')$q$) || ' ' ||
   pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
@@ -4763,7 +4764,7 @@ select pg_temp.same('p708 a fact carries its scope, a rule''s state and its time
     $q$insert into claim (brain_id, kind, section_code, short, body, origin, time_kind) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'old')$q$,
     $q$insert into claim (brain_id, kind, section_code, short, body, origin) values (current_brain(), 'goal', 'B', 'x', 'x', 'hand')$q$]),
   'x: ok x: ok');
-select pg_temp.same('p709 the access service adds a looked row only in the Brain it named, of a task of that Brain, with a code and host names only; it never changes or deletes one',
+select pg_temp.same('p723 the access service adds a looked row only in the Brain it named, of a task of that Brain, with a code and host names only; it never changes or deletes one',
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into looked (brain_id, task_id, question, state, places) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'B3', 'blocked', '{portal.ornek.example.com,ornek-haber.example.com}')$q$) || ' ' ||
   pg_temp.all_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
@@ -4778,7 +4779,7 @@ select pg_temp.same('p709 the access service adds a looked row only in the Brain
   pg_temp.must_fail('x', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into looked (brain_id, task_id, question, state) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'I3', 'none')$q$),
   'x: ok x: ok x: ok x: ok');
-select pg_temp.same('p710 the Brain named reads its looked row; another Brain and a customer''s session read and add none, also in their own Brain',
+select pg_temp.same('p724 the Brain named reads its looked row; another Brain and a customer''s session read and add none, also in their own Brain',
   pg_temp.c1_read('', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from looked') || ' ' ||
   pg_temp.c1_read('', '00000000-0000-0000-0000-00000000000b', 'select count(*)::text from looked') || ' ' ||
   pg_temp.must_fail('x', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000b',
@@ -4787,7 +4788,7 @@ select pg_temp.same('p710 the Brain named reads its looked row; another Brain an
   pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$insert into looked (brain_id, task_id, question, state) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'K1', 'none')$q$),
   '1 0 x: ok 0 x: ok');
-select pg_temp.same('p711 the erase right reads and deletes looked rows; the record service and a share link read none',
+select pg_temp.same('p725 the erase right reads and deletes looked rows; the record service and a share link read none',
   pg_temp.must_work('x', 'hq_maint', '', $q$delete from looked where brain_id = '00000000-0000-0000-0000-00000000000a'$q$) || ' ' ||
   pg_temp.must_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', 'select count(*) from looked') || ' ' ||
   pg_temp.must_fail('x', '42501', 'hq_share', '', 'select count(*) from looked', 'good-token'),
@@ -4825,6 +4826,69 @@ select pg_temp.same('p703 one open invitation per address in a Brain, real or he
       $q$with r as (insert into invitation (brain_id, email, role, token_sha256, invited_by, session_id, expires_at) values ('00000000-0000-0000-0000-00000000000b', 'ornek-gec@ornek-a.example', 'member', encode(sha256('probe-c3-gec-b'::bytea), 'hex'), '00000000-0000-0000-0000-0000000c1006', '00000000-0000-0000-0000-0000000c1108', now() + interval '7 days') returning 1) select count(*)::text from r$q$],
     $q$select string_agg((revoked_at is not null)::text, ',' order by created_at) from invitation where email = 'ornek-gec@ornek-a.example'$q$),
   'x: ok 1 1 true,false,false');
+-- 0068 (R2.1): a research round's events, in the order written. Probes p710 to p714.
+-- Two events in Brain A and one in Brain B, as the owner.
+select set_config('hq.all_brains', 'on', true) as _;
+insert into round_event (brain_id, root_id, task_id, kind, claim_id, record_id, host) values
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c2501', '00000000-0000-0000-0000-0000000c2502', 'fact', '00000000-0000-0000-0000-0000000c2503', '00000000-0000-0000-0000-0000000c2504', 'ornekhavayolu.com.tr'),
+  ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000c2511', '00000000-0000-0000-0000-0000000c2512', 'fact', '00000000-0000-0000-0000-0000000c2513', null, null);
+insert into round_event (brain_id, root_id, task_id, kind, thing_id) values
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000c2501', '00000000-0000-0000-0000-0000000c2502', 'topic', '00000000-0000-0000-0000-0000000c2505');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p710 the access service reads the round events of the Brain it named and of no other, and with no Brain named none',
+  pg_temp.own_rows('round_event'), '1 2 0');
+select pg_temp.same('p711 the access service adds an event only in the Brain it named, never sets its time or transaction, and never changes or deletes one; a kind, a host and the ids it names are checked',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'passed', gen_random_uuid())$q$) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id) values ('00000000-0000-0000-0000-00000000000b', gen_random_uuid(), gen_random_uuid(), 'fact', gen_random_uuid())$q$,
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id, at) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'fact', gen_random_uuid(), now() - interval '1 day')$q$,
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id, tx) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'fact', gen_random_uuid(), '1'::xid8)$q$,
+    $q$update round_event set kind = 'thrown'$q$,
+    $q$delete from round_event$q$]) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'read', gen_random_uuid())$q$,
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id, host) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'fact', gen_random_uuid(), 'Örnek Havayolu')$q$,
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id, host) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'fact', gen_random_uuid(), 'https://ornekhavayolu.com.tr/')$q$,
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'topic', gen_random_uuid())$q$,
+    $q$insert into round_event (brain_id, root_id, task_id, kind, thing_id) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'fact', gen_random_uuid())$q$]),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p712 a customer''s session reads and adds no round event, also in its own Brain',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a', $q$select count(*)::text from round_event$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into round_event (brain_id, root_id, task_id, kind, claim_id) values ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'fact', gen_random_uuid())$q$),
+  '0 x: ok');
+select pg_temp.same('p713 the record service and a share link reach no round event; the owner without hq.all_brains sees none',
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array['select count(*) from round_event']) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array['select count(*) from round_event'], 'good-token') || ' ' ||
+  pg_temp.peek(current_user, '', 'select count(*)::text from round_event'),
+  'x: ok x: ok 0');
+select pg_temp.same('p714 the erase right reads and deletes round events',
+  pg_temp.maint_works('x', 'round_event', 3), 'x: ok');
+
+-- ---------- 0070: a customer's question writes its own task (plan 5, C2.4). Probes p719 to p721. ----------
+-- Inside the savepoint of 0052: Ayşe (Sahip of Örnek A, session c1101), Cem (removed from A, session c1106). Task 71
+-- is Örnek A's, task 73 Örnek B's.
+select pg_temp.same('p719 a customer''s session writes a first task in its own Brain, its own root, and a step below a task of its own Brain, in that task''s job',
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with t as (insert into task (brain_id, worker, kind, trigger, asked_by) values (current_brain(), 'answerer', 'ask', 'hand', '00000000-0000-0000-0000-0000000c1001') returning id = root_id) select r::text from t as t(r)$q$) || ' ' ||
+  pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$with t as (insert into task (brain_id, worker, kind, trigger, parent_id) values (current_brain(), 'answerer', 'ask', 'hand', '00000000-0000-0000-0000-000000000071') returning root_id) select root_id::text from t$q$),
+  'true 00000000-0000-0000-0000-000000000071');
+select pg_temp.same('p720 a customer''s session writes no task below another Brain''s task, so none in another Brain''s job',
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into task (brain_id, worker, kind, trigger, parent_id) values (current_brain(), 'answerer', 'ask', 'hand', '00000000-0000-0000-0000-000000000073')$q$),
+  'x: ok');
+select pg_temp.same('p721 a task that is its own root is still held to the session''s Brain: none in another Brain, none with no Brain, none by a removed person',
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into task (brain_id, worker, kind, trigger) values ('00000000-0000-0000-0000-00000000000b', 'answerer', 'ask', 'hand')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000b',
+    $q$insert into task (brain_id, worker, kind, trigger) values ('00000000-0000-0000-0000-00000000000b', 'answerer', 'ask', 'hand')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into task (brain_id, worker, kind, trigger) values (null, 'answerer', 'ask', 'hand')$q$) || ' ' ||
+  pg_temp.c1_fail('x', '42501', '00000000-0000-0000-0000-0000000c1106', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into task (brain_id, worker, kind, trigger) values ('00000000-0000-0000-0000-00000000000a', 'answerer', 'ask', 'hand')$q$),
+  'x: ok x: ok x: ok x: ok');
 
 rollback to savepoint probe_c1;
 
@@ -5124,7 +5188,7 @@ select pg_temp.same('p700 printed_at never changes once set, is never cleared, a
           $q$update report set printed_at = now() where id = '00000000-0000-0000-0000-0000000065a3'$q$]),
   'x: ok');
 rollback to savepoint probe_report_printed;
--- ---------- 0069 (R4.1): nothing unchecked reaches a card, a report or a deck. Probes p704 to p707. ----------
+-- ---------- 0069 (R4.1): nothing unchecked reaches a card, a report or a deck. Probes p715 to p718. ----------
 -- A worker's page fact with trust 'draft' and no verdict is "denetlenmedi". One such fact, one person's own fact (not the
 -- second reader's to check), a report and a deck, in Brain A, as the owner.
 savepoint probe_checked_shown;
@@ -5139,7 +5203,7 @@ insert into report (id, brain_id, scope, scope_key, edition, room, body, sensiti
 insert into output (id, brain_id, kind, title, sensitivity) values
   ('00000000-0000-0000-0000-0000000070b2', '00000000-0000-0000-0000-00000000000a', 'deck', 'Örnek deck 0070', 1);
 select set_config('hq.all_brains', 'off', true) as _;
-select pg_temp.same('p704 a report cannot link a worker''s page fact the second reader has not passed, cited or only seen; a person''s own fact and a checked one it can',
+select pg_temp.same('p715 a report cannot link a worker''s page fact the second reader has not passed, cited or only seen; a person''s own fact and a checked one it can',
   pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
     $q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b1', current_brain(), '00000000-0000-0000-0000-0000000070a1', true)$q$,
     $q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b1', current_brain(), '00000000-0000-0000-0000-0000000070a1', false)$q$]) || ' ' ||
@@ -5149,13 +5213,13 @@ select pg_temp.same('p704 a report cannot link a worker''s page fact the second 
     $q$do $d$ begin perform set_config('hq.all_brains', 'on', true);
       insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b1', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000070a1', true); end $d$$q$),
   'x: ok x: ok x: ok');
-select pg_temp.same('p705 a deck cannot link a worker''s page fact the second reader has not passed; a checked one it can',
+select pg_temp.same('p716 a deck cannot link a worker''s page fact the second reader has not passed; a checked one it can',
   pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into output_claim (output_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b2', current_brain(), '00000000-0000-0000-0000-0000000070a1', true)$q$) || ' ' ||
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into output_claim (output_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b2', current_brain(), '00000000-0000-0000-0000-0000000000c1', true)$q$),
   'x: ok x: ok');
-select pg_temp.same('p706 a company card cannot add an unchecked fact, a fact of another Brain or a word that is no id, to a field or to the voice; a checked fact it can',
+select pg_temp.same('p717 a company card cannot add an unchecked fact, a fact of another Brain or a word that is no id, to a field or to the voice; a checked fact it can',
   pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
     $q$update brain set card = '{"groups":[{"key":"who","fields":[{"label":"x","value":"x","state":null,"claims":["00000000-0000-0000-0000-0000000070a1"]}]}]}' where id = '00000000-0000-0000-0000-00000000000a'$q$,
     $q$update brain set card = '{"groups":[],"voice":{"label":"x","value":"x","state":null,"claims":["00000000-0000-0000-0000-0000000070a1"]}}' where id = '00000000-0000-0000-0000-00000000000a'$q$,
@@ -5169,7 +5233,7 @@ select set_config('hq.all_brains', 'on', true) as _;
 update claim set trust = 'checked', check_verdict = 'holds', checked_by_worker = 'checker', checked_by_version = 1, checked_at = now()
  where id = '00000000-0000-0000-0000-0000000070a1';
 select set_config('hq.all_brains', 'off', true) as _;
-select pg_temp.same('p707 once the second reader passed it, the same fact goes on a report, a deck and the card',
+select pg_temp.same('p718 once the second reader passed it, the same fact goes on a report, a deck and the card',
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
     $q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000070b1', current_brain(), '00000000-0000-0000-0000-0000000070a1', true)$q$) || ' ' ||
   pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
@@ -5178,6 +5242,137 @@ select pg_temp.same('p707 once the second reader passed it, the same fact goes o
     $q$update brain set card = '{"groups":[{"key":"who","fields":[{"label":"x","value":"x","state":null,"claims":["00000000-0000-0000-0000-0000000070a1"]}]}]}' where id = '00000000-0000-0000-0000-00000000000a'$q$),
   'x: ok x: ok x: ok');
 rollback to savepoint probe_checked_shown;
+
+-- ---------- 0067: the door of Boşalt and Yeniden kur (plan 6, task S4.2). Probes p704 to p709. ----------
+-- Brain E: a prospect with a file, a passage, a thing, a fact, a link between two facts, a frozen report on the fact, a
+-- section of its own and a package. Brain A keeps everything it has. The door is run as hq_app, the way the service does.
+savepoint probe_clear;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into brain (id, kind, slug, name, state) values
+  ('00000000-0000-0000-0000-0000000c2500', 'company', 'ornek-bosalt', 'Örnek Boşalt', 'prospect');
+insert into record (id, brain_id, kind, origin, title, sensitivity, storage_key, text_key) values
+  ('00000000-0000-0000-0000-0000000c2501', '00000000-0000-0000-0000-0000000c2500', 'file', 'upload', 'Örnek dosya', 3,
+   'brains/e/files/1', 'brains/e/text/1');
+insert into passage (id, brain_id, record_id, body) values
+  ('00000000-0000-0000-0000-0000000c2502', '00000000-0000-0000-0000-0000000c2500', '00000000-0000-0000-0000-0000000c2501', 'Örnek cümle.');
+insert into thing (id, brain_id, kind, name, section_code) values
+  ('00000000-0000-0000-0000-0000000c2503', '00000000-0000-0000-0000-0000000c2500', 'org', 'Örnek birim', 'B');
+insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id, passage_id, about_id, seen_by, quote) values
+  ('00000000-0000-0000-0000-0000000c2504', '00000000-0000-0000-0000-0000000c2500', 'fact', 'B', 'Örnek bilgi', 'x', 'worker',
+   '00000000-0000-0000-0000-0000000c2501', '00000000-0000-0000-0000-0000000c2502', '00000000-0000-0000-0000-0000000c2503', 'room', 'x'),
+  ('00000000-0000-0000-0000-0000000c2505', '00000000-0000-0000-0000-0000000c2500', 'fact', 'B', 'Örnek bilgi 2', 'y', 'worker',
+   '00000000-0000-0000-0000-0000000c2501', '00000000-0000-0000-0000-0000000c2502', '00000000-0000-0000-0000-0000000c2503', 'room', 'y');
+insert into claim_tie (brain_id, from_id, to_id, tie) values
+  ('00000000-0000-0000-0000-0000000c2500', '00000000-0000-0000-0000-0000000c2504', '00000000-0000-0000-0000-0000000c2505', 'clashes');
+insert into report (id, brain_id, scope, scope_key, edition, room, body, sensitivity, written_by) values
+  ('00000000-0000-0000-0000-0000000c2506', '00000000-0000-0000-0000-0000000c2500', 'brain', '', 1, false, '{"lines":[]}', 3, 'reporter');
+-- 0069: a report links only a fact the second reader passed.
+update claim set trust = 'checked', check_verdict = 'holds', checked_by_worker = 'checker', checked_by_version = 1, checked_at = now()
+ where id = '00000000-0000-0000-0000-0000000c2504';
+insert into report_claim (report_id, brain_id, claim_id, used) values
+  ('00000000-0000-0000-0000-0000000c2506', '00000000-0000-0000-0000-0000000c2500', '00000000-0000-0000-0000-0000000c2504', true);
+update report set frozen = true where id = '00000000-0000-0000-0000-0000000c2506';
+insert into brain_section (brain_id, code, name) values ('00000000-0000-0000-0000-0000000c2500', 'B', 'Örnek Pazar');
+insert into package (brain_id, month_usd, storage_bytes, starts_on) values
+  ('00000000-0000-0000-0000-0000000c2500', 10, 1000000000, '2026-12-01');
+insert into brain_copy (brain_id, why, made_by, key, bytes) values
+  ('00000000-0000-0000-0000-0000000c2500', 'flush', '00000000-0000-0000-0000-000000000091', 'brains/e/copies/1', 10),
+  ('00000000-0000-0000-0000-0000000c2500', 'rebuild', '00000000-0000-0000-0000-000000000091', 'brains/e/copies/2', 10);
+-- Requests: a flush with its copy, a rebuild with its copy, a flush with no copy, a cancelled flush, an erase.
+insert into danger_request (id, brain_id, action, asked_by, counts) values
+  ('00000000-0000-0000-0000-0000000c2511', '00000000-0000-0000-0000-0000000c2500', 'flush', '00000000-0000-0000-0000-000000000091', '{}'),
+  ('00000000-0000-0000-0000-0000000c2512', '00000000-0000-0000-0000-0000000c2500', 'rebuild', '00000000-0000-0000-0000-000000000091', '{}'),
+  ('00000000-0000-0000-0000-0000000c2513', '00000000-0000-0000-0000-0000000c2500', 'flush', '00000000-0000-0000-0000-000000000091', '{}'),
+  ('00000000-0000-0000-0000-0000000c2514', '00000000-0000-0000-0000-0000000c2500', 'flush', '00000000-0000-0000-0000-000000000091', '{}'),
+  ('00000000-0000-0000-0000-0000000c2515', '00000000-0000-0000-0000-0000000c2500', 'erase', '00000000-0000-0000-0000-000000000091', '{}');
+update danger_request set snapshot_key = 'brains/e/copies/1' where id in ('00000000-0000-0000-0000-0000000c2511', '00000000-0000-0000-0000-0000000c2514', '00000000-0000-0000-0000-0000000c2515');
+update danger_request set snapshot_key = 'brains/e/copies/2' where id = '00000000-0000-0000-0000-0000000c2512';
+update danger_request set cancelled_by = '00000000-0000-0000-0000-000000000092', cancelled_at = now() where id = '00000000-0000-0000-0000-0000000c2514';
+select set_config('hq.all_brains', 'off', true) as _;
+-- What Brain A holds before, in the tables the door deletes from.
+create function pg_temp.clear_rows(b uuid) returns text language plpgsql as $$
+declare
+  out text;
+begin
+  perform set_config('hq.all_brains', 'on', true);
+  select concat_ws(' ', 'claim:' || (select count(*) from claim where brain_id = b), 'tie:' || (select count(*) from claim_tie where brain_id = b),
+                   'report_claim:' || (select count(*) from report_claim where brain_id = b), 'thing:' || (select count(*) from thing where brain_id = b),
+                   'passage:' || (select count(*) from passage where brain_id = b), 'record:' || (select count(*) from record where brain_id = b),
+                   'report:' || (select count(*) from report where brain_id = b), 'section:' || (select count(*) from brain_section where brain_id = b),
+                   'package:' || (select count(*) from package where brain_id = b), 'act:' || (select count(*) from danger_act where brain_id = b))
+    into out;
+  perform set_config('hq.all_brains', 'off', true);
+  return out;
+end $$;
+select set_config('probe.clear_a', pg_temp.clear_rows('00000000-0000-0000-0000-00000000000a'), true) as _;
+-- Runs the door as hq_app with the Brain named, then counts as the owner; all of it is undone. Answers the door's
+-- numbers and keys, Brain E's rows and acts, and whether Brain A is as it was.
+create function pg_temp.clear_try(req uuid) returns text language plpgsql as $$
+declare
+  got text;
+  e uuid := '00000000-0000-0000-0000-0000000c2500';
+begin
+  begin
+    set local role hq_app;
+    perform set_config('hq.brain', e::text, true);
+    select concat_ws(' ', d.records, d.facts, d.things, d.links, d.kept_files, coalesce(nullif(array_to_string(d.file_keys, ','), ''), '-'))
+      into got from public.danger_clear(req) d;
+    reset role;
+    perform set_config('hq.all_brains', 'on', true);
+    got := concat_ws(' ', got,
+                     (select string_agg(a.action || ':' || a.done_by || ':' || a.counts::text, ' ') from danger_act a where a.brain_id = e),
+                     pg_temp.clear_rows(e),
+                     (pg_temp.clear_rows('00000000-0000-0000-0000-00000000000a') = current_setting('probe.clear_a'))::text);
+    raise exception 'undo' using errcode = 'HQOK1';
+  exception when others then
+    reset role;
+    if sqlstate <> 'HQOK1' then return 'error ' || sqlstate || ' ' || sqlerrm; end if;
+  end;
+  return got;
+end $$;
+
+select pg_temp.same('p704 the access service still deletes no fact, thing, passage, record or link of its own Brain, door or not',
+  pg_temp.all_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-0000000c2500', array[
+    'delete from claim', 'delete from claim_tie', 'delete from thing', 'delete from passage', 'delete from record']) || ' ' ||
+  ((select string_agg(r, ' ' order by r) from unnest(array['hq_ingest', 'hq_share', 'hq_maint']) r
+     where has_function_privilege(r, 'public.danger_clear(uuid)', 'execute')) is null)::text,
+  'x: ok true');
+select pg_temp.same('p705 the door refuses: a request with no copy, a cancelled one, an erase, a request of another Brain than the one named, no Brain named',
+  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-0000000c2500', $q$select * from danger_clear('00000000-0000-0000-0000-0000000c2513')$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-0000000c2500', $q$select * from danger_clear('00000000-0000-0000-0000-0000000c2514')$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-0000000c2500', $q$select * from danger_clear('00000000-0000-0000-0000-0000000c2515')$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$select * from danger_clear('00000000-0000-0000-0000-0000000c2511')$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '', $q$select * from danger_clear('00000000-0000-0000-0000-0000000c2511')$q$),
+  'x: ok x: ok x: ok x: ok x: ok');
+select pg_temp.same('p706 the door refuses a customer''s session, an archived Brain, a customer''s Brain with no second founder, and our own Brain',
+  pg_temp.must_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-0000000c2500',
+    $q$select set_config('hq.session', '00000000-0000-0000-0000-0000000c1101', true); select * from danger_clear('00000000-0000-0000-0000-0000000c2511')$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-0000000c2500',
+    $q$reset role; select set_config('hq.all_brains', 'on', true); update brain set life = 'archived' where id = '00000000-0000-0000-0000-0000000c2500';
+       select set_config('hq.all_brains', 'off', true); set local role hq_app; select * from danger_clear('00000000-0000-0000-0000-0000000c2511')$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-0000000c2500',
+    $q$reset role; update brain set state = 'customer' where id = '00000000-0000-0000-0000-0000000c2500';
+       set local role hq_app; select * from danger_clear('00000000-0000-0000-0000-0000000c2511')$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', (select id::text from brain where kind = 'own'),
+    $q$reset role; select set_config('hq.all_brains', 'on', true);
+       insert into brain_copy (brain_id, why, made_by, key, bytes) select id, 'flush', '00000000-0000-0000-0000-000000000091', 'brains/own/copies/1', 10 from brain where kind = 'own';
+       insert into danger_request (id, brain_id, action, asked_by, counts, snapshot_key)
+         select '00000000-0000-0000-0000-0000000c2516', id, 'flush', '00000000-0000-0000-0000-000000000091', '{}', 'brains/own/copies/1' from brain where kind = 'own';
+       select set_config('hq.all_brains', 'off', true); set local role hq_app; select * from danger_clear('00000000-0000-0000-0000-0000000c2516')$q$),
+  'x: ok x: ok x: ok x: ok');
+select pg_temp.same('p707 Yeniden kur removes the facts and their links, frozen report links too, and keeps files, passages, things, reports, sections and package',
+  pg_temp.clear_try('00000000-0000-0000-0000-0000000c2512'),
+  '0 2 0 0 0 - rebuild:00000000-0000-0000-0000-000000000091:{"facts": 2, "links": 0, "things": 0, "records": 0, "kept_files": 0} '
+  || 'claim:0 tie:0 report_claim:0 thing:1 passage:1 record:1 report:1 section:1 package:1 act:1 true');
+select pg_temp.same('p708 Boşalt removes facts, links, things, passages and files, answers the kept files'' keys, keeps reports, sections and package, and writes one line; Brain A keeps all it had',
+  pg_temp.clear_try('00000000-0000-0000-0000-0000000c2511'),
+  '1 2 1 0 2 brains/e/files/1,brains/e/text/1 flush:00000000-0000-0000-0000-000000000091:{"facts": 2, "links": 0, "things": 1, "records": 1, "kept_files": 2} '
+  || 'claim:0 tie:0 report_claim:0 thing:0 passage:0 record:0 report:1 section:1 package:1 act:1 true');
+select pg_temp.same('p709 a request runs once: the same Boşalt a second time is refused',
+  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-0000000c2500',
+    $q$select * from danger_clear('00000000-0000-0000-0000-0000000c2511'); select * from danger_clear('00000000-0000-0000-0000-0000000c2511')$q$),
+  'x: ok');
+rollback to savepoint probe_clear;
 
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
@@ -5200,7 +5395,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, history_line, job_note, look, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, history_line, job_note, look, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, round_event, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',

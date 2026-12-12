@@ -3,6 +3,7 @@
 // by row. A worker reaches these through src/work/run.ts, bound to its task's Brain.
 
 import type { CLAIM_SCOPES, ClaimKind, RULE_STATUSES, TIME_KINDS } from "@hq/contracts";
+import { noteRoundEvents } from "./round-events.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export type PassageRow = {
@@ -139,6 +140,23 @@ export async function writeClaims(
     // Fewer rows: a file was removed (record.removed_at). A removed file takes no new fact; the work rolls back.
     if ((rows[0]?.n ?? 0) !== claims.length)
       throw new Error("the claim was not written: its file is removed");
+    // R2.1 (0068): under a research round, each fact and link is an event of the round, in the order written.
+    await noteRoundEvents(
+      tx,
+      brainId,
+      by.taskId,
+      claims.flatMap((c, n) =>
+        c.kind === "gap"
+          ? []
+          : [
+              {
+                kind: c.kind === "relation" ? ("link" as const) : ("fact" as const),
+                claimId: ids[n] as string,
+                recordId: c.recordId ?? null,
+              },
+            ],
+      ),
+    );
     // A gap is closed by a tie, never by changing it (data.md, rule 2). Both ends are in this Brain: a key says so.
     const ties = claims.flatMap((c, n) =>
       c.closesId ? [{ from: ids[n] as string, to: c.closesId }] : [],

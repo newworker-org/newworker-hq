@@ -35,7 +35,7 @@ const subject = {
   since: "2019-03-01",
 };
 const viewOf = (date: string | null, s: DraftView["subject"] = subject): DraftView => ({
-  record: { title: "Örnek sayfa", date },
+  record: { title: "Örnek sayfa", date, page_date: date, kind: "web" },
   subject: s,
   passages: [{ id: "p", page: 1, body, context: null }],
   drafts: [],
@@ -51,6 +51,19 @@ describe("the second reader's first tier, by code: before 'this company since'",
     expect(beforeSince(viewOf(null))).toBeNull();
     expect(beforeSince(viewOf("2010-01-01", { ...subject, since: null }))).toBeNull();
     expect(beforeSince(viewOf("2010-01-01", null))).toBeNull();
+  });
+  it("judges only a web page by the day it states: a person's file, or a day taken from a file, is not judged", () => {
+    const old = viewOf("2010-01-01");
+    const file = {
+      ...old,
+      record: { title: "Örnek dosya", date: "2010-01-01", page_date: "2010-01-01", kind: "file" },
+    };
+    const fileDay = {
+      ...old,
+      record: { title: "Örnek sayfa", date: "2010-01-01", page_date: null, kind: "web" },
+    };
+    expect(beforeSince(file)).toBeNull();
+    expect(beforeSince(fileDay)).toBeNull();
   });
 });
 

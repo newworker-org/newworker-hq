@@ -46,6 +46,7 @@ import {
   brainCounts,
   conversations,
   conversationTurns,
+  customerAskerOf,
   findTurns,
   type MarkInput,
   ownBrain,
@@ -128,7 +129,7 @@ import {
   reasonCounts,
   undoEndDates,
 } from "./end-dates.js";
-import { hiddenOf, memberPlace } from "./face.js";
+import { hiddenOf, madeByUs, memberPlace } from "./face.js";
 import * as fileActions from "./file-actions.js";
 import { readForLevel, writeLevel } from "./file-level.js";
 import { staleFileRecords } from "./file-sync.js";
@@ -212,6 +213,7 @@ import {
   writeMeanings,
 } from "./meaning.js";
 import {
+  askReserveLeft,
   type BrainMonth,
   busyLock,
   type Hold,
@@ -293,6 +295,7 @@ import {
 import * as reports from "./reports.js";
 import { listRounds, startRound } from "./research.js";
 import * as review from "./review.js";
+import { liveRound } from "./round-live.js";
 import {
   type ListedRow,
   type PlannedQueries,
@@ -987,6 +990,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => startRound(tx, slug, input)),
     /** GET research: the Brain's newest rounds. Null: no Brain with this slug. */
     listRounds: (slug: string) => work(pool, (tx) => listRounds(tx, slug)),
+    /** R2.1: one round of the Brain as it runs, with its events after the cursor (src/data/round-live.ts). */
+    liveRound: (input: Parameters<typeof liveRound>[1]) => work(pool, (tx) => liveRound(tx, input)),
     /** The round a task belongs to (its root, its Brain, its cap), or null. */
     roundOf: (taskId: string) => work(pool, (tx) => roundOf(tx, taskId)),
     /** The round's money, spent plus held, over the root and every task below it. */
@@ -1022,8 +1027,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     roundOpenTasks: (rootId: string) => work(pool, (tx) => roundOpenTasks(tx, rootId)),
     stopRoundQueued: (rootId: string, why: string) =>
       work(pool, (tx) => stopRoundQueued(tx, rootId, why)),
-    roundCounts: (brainId: string, rootId: string, recordIds: string[]) =>
-      work(pool, (tx) => roundCounts(tx, brainId, rootId, recordIds)),
+    roundCounts: (
+      brainId: string,
+      rootId: string,
+      recordIds: string[],
+      windows?: Readonly<Record<string, number>>,
+    ) => work(pool, (tx) => roundCounts(tx, brainId, rootId, recordIds, windows)),
     /** R4.1: the Denetle line of a round's pass. */
     /** R4.2: the round's questions left open, written as looked (none) or blocked, with the hosts looked at. */
     roundLooked: (brainId: string, rootId: string, open: Parameters<typeof roundLooked>[3]) =>
@@ -1077,8 +1086,15 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     ownBrain: () => work(pool, (tx) => ownBrain(tx)),
 
     // ---------- Ask (src/data/ask.ts, migration 0013). Null: no Brain with this slug ----------
-    conversations: (slug: string, viewer: Viewer, page: Parameters<typeof conversations>[3]) =>
-      work(pool, (tx) => inBrainOf(tx, slug, (id) => conversations(tx, id, viewer, page))),
+    conversations: (
+      slug: string,
+      viewer: Viewer,
+      page: Parameters<typeof conversations>[3],
+      mineOnly = false,
+    ) =>
+      work(pool, (tx) =>
+        inBrainOf(tx, slug, (id) => conversations(tx, id, viewer, page, mineOnly)),
+      ),
     conversationTurns: (
       slug: string,
       viewer: Viewer,
@@ -1109,8 +1125,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     answerOf: (slug: string, viewer: Viewer, answerId: string) =>
       work(pool, (tx) => inBrainOf(tx, slug, (id) => answerOf(tx, id, viewer, answerId))),
     /** GET tasks/:task_id/steps. Null inside: not the task of a turn in this Brain. */
-    askSteps: (slug: string, taskId: string, after: number) =>
-      work(pool, (tx) => inBrainOf(tx, slug, (id) => askSteps(tx, id, taskId, after))),
+    askSteps: (slug: string, taskId: string, after: number, askedBy: string | null = null) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => askSteps(tx, id, taskId, after, askedBy))),
     /** The tap round (work/tap-round.ts): conversations whose newest turn is a tapped question back. */
     tappedConversations: (brainId: string, answerId: string | null) =>
       work(pool, (tx) => tappedConversations(tx, brainId, answerId)),
@@ -1118,8 +1134,14 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     addTappedTurn: (brainId: string, conversationId: string, budgetUsd: string) =>
       work(pool, (tx) => addTappedTurn(tx, brainId, conversationId, budgetUsd)),
     /** GET starters: the picks the starter questions are made from. */
-    starterPicks: (slug: string) =>
-      work(pool, (tx) => inBrainOf(tx, slug, (id) => starterPicks(tx, id))),
+    starterPicks: (slug: string, theirs: { sections: string[] } | null = null) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => starterPicks(tx, id, theirs))),
+    /**
+     * C2.4: what is left of a Brain's Ask reserve this month (data/money.ts, askReserveLeft). Null inside: it has no
+     * package in force. Null: no Brain with this slug. Ours only: a customer's POST ask is weighed on our side.
+     */
+    askReserveLeft: (slug: string, month: Parameters<typeof askReserveLeft>[2]) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => askReserveLeft(tx, id, month))),
     /** The month's money as the caps count it (spent and held), and its cap: POST ask checks it first. */
     monthSpend: (month: MonthWindow) => work(pool, (tx) => monthSpend(tx, month)),
     /** The frame's count line. */
@@ -1872,6 +1894,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     notesOfTask: (taskId: string) => work(pool, (tx) => notesOfTask(tx, taskId)),
     factsOfPassages: (brainId: string, passageIds: string[]) =>
       work(pool, (tx) => factsOfPassages(tx, brainId, passageIds)),
+    /** C2.4: whether a customer asked this task's question, and then the areas they see (data/ask.ts). */
+    customerAskerOf: (brainId: string, taskId: string) =>
+      work(pool, (tx) => inBrain(tx, brainId, () => customerAskerOf(tx, brainId, taskId))),
+    /** C2.4: which of these sources and passages we made (data/face.ts): never read for a customer's question. */
+    madeByUs: (brainId: string, by: Parameters<typeof madeByUs>[2]) =>
+      work(pool, (tx) => inBrain(tx, brainId, () => madeByUs(tx, brainId, by))),
     linksSeenBy: (brainId: string, view: AskerView, recordIds: string[]) =>
       work(pool, (tx) => linksSeenBy(tx, brainId, view, recordIds)),
     extraPassages: (
@@ -2073,7 +2101,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
           throw new Error("the task is no longer this runner's: no thing was written");
         }
-        return findOrMakeThing(tx, brainId, input);
+        return findOrMakeThing(tx, brainId, { ...input, madeBy: by.taskId });
       }),
 
     /**
@@ -2123,7 +2151,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
               const locked = lockedKeys.has(thingLockKey(brainId, input.name));
               const kinds = [...new Set([...(input.alsoKinds ?? []), input.kind])];
               const found = locked ? await look(input.name, kinds) : undefined;
-              const id = await findOrMakeThing(tx, brainId, { ...input, locked, found });
+              const id = await findOrMakeThing(tx, brainId, {
+                ...input,
+                locked,
+                found,
+                madeBy: by.taskId,
+              });
               // A new thing, or a type given: read the name again before its next look-up.
               // T8-3: every spelling of the name that folds as it does.
               if (found === null || (found && input.typeKey)) {

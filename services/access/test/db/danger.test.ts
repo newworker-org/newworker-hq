@@ -41,6 +41,8 @@ let bId: string;
 
 /** The stand-in act: it runs only from active or paused, and says what it was given. */
 const ran: DangerContext[] = [];
+/** The real Boşalt (S4.2), put back after this file. */
+const realFlush = DANGER_RUNS.flush;
 beforeAll(async () => {
   DANGER_RUNS.flush = {
     from: ["active", "paused"],
@@ -71,7 +73,7 @@ afterEach(() => {
   ran.length = 0;
 });
 afterAll(async () => {
-  delete DANGER_RUNS.flush;
+  DANGER_RUNS.flush = realFlush;
   await Promise.all([a, b, bFailing, eng, guest, customer, keyed].map((h) => h.end()));
 });
 
@@ -126,21 +128,23 @@ describe("GET danger", () => {
     const got = await a.call(`/api/brains/${p.slug}/danger`);
     expect(got.status).toBe(200);
     const reply = dangerReply.parse(got.json);
-    expect(reply).toEqual({
+    // Yeniden kur is priced from the Reader's card (test/db/rebuild.test.ts holds it); here the other two.
+    expect(reply.acts.map((x) => x.action)).toEqual(["flush", "rebuild", "erase"]);
+    expect({ ...reply, acts: reply.acts.filter((x) => x.action !== "rebuild") }).toEqual({
       acts: [
-        {
-          action: "erase",
-          numbers: { records: 2, facts: 0, things: 0, links: 0, kept_files: 2, bytes: 0 },
-          price_usd: null,
-          wait_days: 14,
-          closed: "life",
-        },
         {
           action: "flush",
           numbers: { records: 2, facts: 0, things: 0, links: 0, kept_files: 2, bytes: 0 },
           price_usd: null,
           wait_days: null,
           closed: null,
+        },
+        {
+          action: "erase",
+          numbers: { records: 2, facts: 0, things: 0, links: 0, kept_files: 2, bytes: 0 },
+          price_usd: null,
+          wait_days: 14,
+          closed: "life",
         },
       ],
       second_founder: false,

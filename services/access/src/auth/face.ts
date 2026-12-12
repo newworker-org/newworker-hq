@@ -284,6 +284,86 @@ export const reportOne: Scrub = (body, h) => {
   return clean({ report: { ...report, written_by: "newworker", body: kept } }, h) as Obj;
 };
 
+/**
+ * C2.4: Sor. The starters: at most three, each made from what they see (the route asks for their picks only); one whose
+ * pick is ours drops out all the same.
+ */
+export const STARTERS_THEIRS = 3;
+const starters: Scrub = (body, h) => {
+  const out = clean(body, h) as Obj;
+  const list = Array.isArray(out.starters) ? out.starters : [];
+  return {
+    ...out,
+    starters: list
+      .filter((x) => !(isObj(x) && isObj(x.ref) && h.ids.has(String(x.ref.id).toLowerCase())))
+      .slice(0, STARTERS_THEIRS),
+  };
+};
+
+/**
+ * C2.4: one answer of their own (the route gives only the asker's). No money, no marks of ours (keep and flag are our
+ * tools). A source that is ours drops out, and so does every sentence that rests only on such sources; the numbers of
+ * the sources left are given again in order. A customer's question never reads our sources (work/run.ts): this holds
+ * it again, and covers a turn asked before the fence.
+ */
+const answer: Scrub = (body, h) => {
+  const a = body.answer;
+  if (!isObj(a)) return null;
+  const sources = Array.isArray(a.sources) ? a.sources.filter(isObj) : [];
+  const ours = (src: Obj) =>
+    (typeof src.record_id === "string" && h.ids.has(src.record_id)) ||
+    (typeof src.passage_id === "string" && h.ids.has(src.passage_id));
+  const kept = sources.filter((src) => !ours(src));
+  const renumber = new Map<number, number>();
+  for (const [i, src] of kept.entries()) renumber.set(Number(src.n), i + 1);
+  const known = (Array.isArray(a.known) ? a.known.filter(isObj) : []).flatMap((k) => {
+    const was = Array.isArray(k.sources) ? k.sources.map(Number) : [];
+    const now = was.flatMap((n) => renumber.get(n) ?? []);
+    // A sentence that rested on sources, all of them ours, goes with them.
+    if (was.length > 0 && now.length === 0) return [];
+    return [{ ...k, sources: now }];
+  });
+  const theirs = {
+    ...a,
+    known,
+    sources: kept.map((src, i) => ({ ...src, n: i + 1 })),
+    // Money is ours (C10); the contract has a number here, so it is 0.
+    cost_usd: 0,
+    kept: null,
+    flags: [],
+    // Our marks and our changes to facts are ours (C2.4 review): not "from a kept answer", not "a fact changed".
+    from_kept: false,
+    changed_at: null,
+  };
+  return clean({ answer: theirs }, h) as Obj;
+};
+
+/** C2.4: the lines of their own conversation, without our marks (kept, flagged) or our changes to its facts. */
+const turns: Scrub = (body, h) => {
+  const list = Array.isArray(body.turns) ? body.turns : [];
+  return clean(
+    {
+      ...body,
+      turns: list.map((x) =>
+        isObj(x) ? { ...x, kept: false, flagged: false, changed: false } : x,
+      ),
+    },
+    h,
+  ) as Obj;
+};
+
+/** C2.4: the steps of their question's task, without money, model names or our error words. */
+const steps: Scrub = (body, h) => {
+  const list = Array.isArray(body.steps) ? body.steps : [];
+  return clean(
+    {
+      ...body,
+      steps: list.map((x) => (isObj(x) ? { ...x, model: null, cost_usd: null, error: null } : x)),
+    },
+    h,
+  ) as Obj;
+};
+
 /** The package: its money is null already (moneyOf); our paper and our lifts are ours. */
 const pack: Scrub = (body) => ({
   ...body,
@@ -325,6 +405,23 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole; file?: tru
   // P.3: its PDF. A file, not JSON: the route itself gives only a report the line above lets through, and only the
   // file printed from what they read (work/print.ts). Nothing is read back here.
   { path: /^\/brains\/([^/]+)\/reports\/([^/]+)\/pdf$/, scrub: plain, file: true },
+  // C2.4: Sor. Their own conversations only (the route), their own answers only (data/ask.ts, mayRead), the steps of
+  // their own question's task, and three starters made from what they see. Keep, flag and search lists stay ours.
+  { path: /^\/brains\/([^/]+)\/starters$/, scrub: starters },
+  { path: /^\/brains\/([^/]+)\/conversations$/, scrub: plain },
+  { path: /^\/brains\/([^/]+)\/conversations\/([^/]+)\/turns$/, scrub: turns },
+  { path: /^\/brains\/([^/]+)\/answers\/([^/]+)$/, scrub: answer },
+  { path: /^\/brains\/([^/]+)\/tasks\/([^/]+)\/steps$/, scrub: steps },
+];
+
+/**
+ * C2.4: the one write of ours a customer may make: a question to their own Brain (POST ask). Only a real customer, in
+ * the Brain of their membership; never "Onlar" (one of us looking as them asks as ours, from our side). The answer is
+ * made only from what they see (data/ask.ts askerViewOf, work/run.ts), and the Brain's Ask reserve is its cap (the
+ * route). Its reply is ids only and passes as it is.
+ */
+const WRITES: readonly { method: string; path: RegExp }[] = [
+  { method: "POST", path: /^\/brains\/([^/]+)\/ask$/ },
 ];
 
 /**
@@ -386,9 +483,17 @@ export function face(data: Data): MiddlewareHandler<SignedIn> {
 
     const refuse = () => c.json({ error: "not_allowed" }, 403);
     const notFound = () => c.json({ error: "not_found" }, 404);
-    if (c.req.method !== "GET") return refuse();
     // A customer's own door serves these routes under /api/c (routes/customer.ts); ours under /api.
     const path = c.req.path.replace(/^\/api(?:\/c)?(?=\/)/, "");
+    if (c.req.method !== "GET") {
+      const write = WRITES.find((w) => w.method === c.req.method && w.path.test(path));
+      if (write === undefined || person.role !== "customer" || viewer.slug === null) {
+        return refuse();
+      }
+      const [, slug] = write.path.exec(path) ?? [];
+      if (slug !== viewer.slug) return notFound();
+      return next();
+    }
     const entry = FACE.find((e) => e.path.test(path));
     if (entry === undefined || (entry.only !== undefined && entry.only !== viewer.role)) {
       return refuse();

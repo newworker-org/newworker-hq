@@ -6,10 +6,9 @@
 // them. The round's cap is the root's budget_usd, written from the budget row "run:<depth>" when
 // the round starts, so it never changes under a running round.
 //
-// Tasks are not sealed per Brain yet, and "task" has no plain index on parent_id. So the round's
-// tasks are read through the index task_brain (brain_id, created_at desc): only this Brain's
-// tasks made at or after the root, and a task of another round in the same Brain is never counted
-// because it is not below this root.
+// Tasks are not sealed per Brain yet. Since 0040 every task carries root_id, the id of its job's first task, with the
+// index task_root (root_id, created_at): the live read (./round-live.ts) takes a round's tasks by it. The walks below
+// still go down by parent_id within the root's Brain (task_brain), which gives the same tasks.
 
 import type { BrainKind } from "@hq/contracts";
 import { queryKey } from "./search.js";
@@ -106,7 +105,23 @@ export const gapKey = (claimId: string) =>
 const gapOpen = (brain: number, level: number) =>
   `c.brain_id = $${brain} and c.kind = 'gap' and c.state = 'live' and c.sensitivity <= $${level}
   and not exists (select 1 from claim_tie t join claim x on x.id = t.from_id and x.brain_id = t.brain_id
-                   where t.brain_id = c.brain_id and t.to_id = c.id and t.tie = 'closes' and x.state = 'live')`;
+                   where t.brain_id = c.brain_id and t.to_id = c.id and t.tie = 'closes' and x.state = 'live'
+                     and ${shownOk("x")})`;
+
+/**
+ * R4.1: a question of the kind ("q") answered: a live fact of the Brain that the second reader passed (or that is not
+ * a worker's page fact), dated inside the question's window (a JSON object of years per code; an undated fact is never
+ * held back). The one rule of roundClosed, the candidates and the round's count of what is left, so a question that
+ * only an unchecked or too old fact "answers" is asked again in the next round. Only parameter numbers go in.
+ */
+const answered = (brain: number, windows: number) =>
+  `exists (select 1 from claim c left join record r on r.brain_id = c.brain_id and r.id = c.record_id
+            where c.brain_id = $${brain} and c.state = 'live' and c.question_code = q.code and ${shownOk("c")}
+              and c.kind <> 'target'
+              and (coalesce(c.true_from, r.doc_date) is null
+                   or ($${windows}::jsonb ->> q.code) is null
+                   or coalesce(c.true_from, r.doc_date)
+                        >= current_date - make_interval(years => ($${windows}::jsonb ->> q.code)::int)))`;
 
 /**
  * The questions a round may take, in order, at most "limit", each read with its own limit:
@@ -119,7 +134,7 @@ const gapOpen = (brain: number, level: number) =>
 export async function roundCandidates(
   tx: Tx,
   brainId: string,
-  input: { limit: number; gapMaxLevel: number },
+  input: { limit: number; gapMaxLevel: number; windows?: Readonly<Record<string, number>> },
 ): Promise<Candidate[]> {
   const kinds = await tx.query<{ kind: BrainKind }>("select kind from brain where id = $1", [
     brainId,
@@ -162,11 +177,9 @@ export async function roundCandidates(
       const holes = await tx.query<{ code: string; section_code: string; body: string }>(
         `select q.code, q.section_code, q.body
            from question q join section s on s.brain_kind = q.brain_kind and s.code = q.section_code
-          where q.brain_kind = $2 and not s.us_only
-            and not exists (select 1 from claim c
-                             where c.brain_id = $1 and c.state = 'live' and c.question_code = q.code)
+          where q.brain_kind = $2 and not s.us_only and not ${answered(1, 4)}
           order by s.pos, s.code, q.pos, q.code limit $3`,
-        [brainId, kind, input.limit - out.length],
+        [brainId, kind, input.limit - out.length, JSON.stringify(input.windows ?? {})],
       );
       for (const h of holes) {
         add({
@@ -258,14 +271,7 @@ export async function roundClosed(
   await inBrain(tx, brainId, async () => {
     if (codes.length > 0) {
       const rows = await tx.query<{ code: string }>(
-        `select distinct c.question_code as code from claim c
-           left join record r on r.brain_id = c.brain_id and r.id = c.record_id
-          where c.brain_id = $1 and c.state = 'live' and c.question_code = any($2::text[]) and ${shownOk("c")}
-            and c.kind <> 'target'
-            and (coalesce(c.true_from, r.doc_date) is null
-                 or ($3::jsonb ->> c.question_code) is null
-                 or coalesce(c.true_from, r.doc_date)
-                      >= current_date - make_interval(years => ($3::jsonb ->> c.question_code)::int))`,
+        `select q.code from unnest($2::text[]) as q(code) where ${answered(1, 3)}`,
         [brainId, codes, JSON.stringify(windows)],
       );
       for (const r of rows) closed.add(r.code);
@@ -494,6 +500,7 @@ export async function roundCounts(
   brainId: string,
   rootId: string,
   recordIds: string[],
+  windows: Readonly<Record<string, number>> = {},
 ): Promise<RoundCounts> {
   const kinds = await tx.query<{ kind: BrainKind }>("select kind from brain where id = $1", [
     brainId,
@@ -521,12 +528,9 @@ export async function roundCounts(
       [brainId, recordIds],
     );
     const left = await tx.query<{ n: number }>(
-      `select (select count(*) from question q
-                where q.brain_kind = $2
-                  and not exists (select 1 from claim c
-                                   where c.brain_id = $1 and c.state = 'live' and c.question_code = q.code))::int
+      `select (select count(*) from question q where q.brain_kind = $2 and not ${answered(1, 4)})::int
             + (select count(*) from claim c where ${gapOpen(1, 3)})::int as n`,
-      [brainId, kind, MAX_LEVEL],
+      [brainId, kind, MAX_LEVEL, JSON.stringify(windows)],
     );
     return {
       pagesRead: read[0]?.n ?? 0,

@@ -13,7 +13,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { mayMake } from "../auth/roles.js";
 import type { SignedIn } from "../auth/sign-in.js";
-import type { DangerDone, DangerRefusal } from "../data/danger.js";
+import { CountedFailure, type DangerDone, type DangerRefusal } from "../data/danger.js";
 import type { Data } from "../data/index.js";
 import type { Platform } from "../platform/types.js";
 
@@ -31,6 +31,7 @@ const REFUSED: Record<DangerRefusal, [number, string]> = {
   not_found: [404, "not_found"],
   copy_failed: [503, "copy_failed"],
   second_needed: [409, "not_allowed"],
+  price_changed: [409, "not_allowed"],
 };
 
 export function dangerRoutes(platform: Platform, data: Data) {
@@ -55,7 +56,7 @@ export function dangerRoutes(platform: Platform, data: Data) {
     if (done.after) {
       await done.after({ files: platform.files }).catch((cause: unknown) => {
         platform.log(
-          `danger ${done.request.id}: the work after the act failed: ${cause instanceof Error ? cause.name : "error"}`,
+          `danger ${done.request.id}: the work after the act failed: ${cause instanceof CountedFailure ? cause.message : cause instanceof Error ? cause.name : "error"}`,
         );
       });
     }

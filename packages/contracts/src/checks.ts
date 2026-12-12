@@ -276,6 +276,12 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((why <> 'hand'::text) OR (made_by IS NOT NULL)))",
     "CHECK ((bytes >= 0))",
   ],
+  // 0068. mirrored by roundEvent in tables.ts: a plain host of at most 253; a topic names its thing, any other kind
+  // its fact
+  round_event: [
+    "CHECK ((((kind = 'topic'::text) AND (thing_id IS NOT NULL) AND (claim_id IS NULL)) OR ((kind <> 'topic'::text) AND (claim_id IS NOT NULL) AND (thing_id IS NULL))))",
+    "CHECK (((host IS NULL) OR (((char_length(host) >= 1) AND (char_length(host) <= 253)) AND (host ~ '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$'::text))))",
+  ],
   // 0064. mirrored by erasedId in tables.ts: a table's plain name
   erased_id: ["CHECK ((row_table ~ '^[a-z_]{1,63}$'::text))"],
   // 0057. mirrored by historyLine in tables.ts: an act of 1 to 60 letters, a target of at most 500, a cost from 0, an

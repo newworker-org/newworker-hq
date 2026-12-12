@@ -640,6 +640,7 @@ export function researchPlan(
             thrown: checked.thrown,
             not_sure: checked.notSure,
             waiting: checked.waiting,
+            // A part of the pass's cost_usd (its "checked" step), never to be added to it.
             check_usd: checked.costUsd,
           },
         });
@@ -647,7 +648,7 @@ export function researchPlan(
       }
       const asked = [...askedKeys().values()];
       const closed = await round.closed(asked, config.questionWindows);
-      const counts = await round.counts(readIds());
+      const counts = await round.counts(readIds(), config.questionWindows);
       await tools.step({
         verb: "checked",
         target: `round pass ${lastPass.pass}`,
@@ -724,6 +725,7 @@ export function researchPlan(
         await round.candidates({
           limit: only === null ? maxQuestions * config.candidatesPerQuestion : ONLY_LIMIT,
           gapMaxLevel: config.gapMaxLevel,
+          windows: config.questionWindows,
         })
       ).filter((c) => only === null || only.has(c.key));
       if (candidates.length === 0) return done("the Brain has no open question to ask");

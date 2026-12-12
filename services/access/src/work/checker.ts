@@ -360,7 +360,8 @@ export async function foldBeforeCheck(
  */
 export function beforeSince(view: DraftView): string | null {
   const since = view.subject?.since ?? null;
-  const date = view.record?.date ?? null;
+  // Only a web page with its own stated day: a file a person adds, or a day taken from a file, is not judged here.
+  const date = view.record?.kind === "web" ? (view.record.page_date ?? null) : null;
   if (since === null || date === null) return null;
   return date.slice(0, 10) < since.slice(0, 10) ? CODE_BROKEN_WORDS.before_since : null;
 }
@@ -422,12 +423,19 @@ export const checker: Handler = async (task, card, tools) => {
   // R4.1, the second reader's first tier, by code: a page dated before "this company since" is no source about it.
   const early = beforeSince(view);
   if (early) {
+    // Only the facts about the Brain's own company: a page from before it cannot speak of it, but it may still speak
+    // of another thing (a supplier, a person), which the model checks as before.
+    const subject = view.subject?.name ?? "";
+    const about = view.drafts.filter((d) => d.kind !== "relation" && onCompany(d.thing, subject));
+    const gone = new Set(about.map((d) => d.id));
     const brokenBefore = tally.broken;
-    await write(
-      view.drafts.map((d) => ({ claimId: d.id, verdict: "broken" as const, reason: early })),
-    );
+    await write(about.map((d) => ({ claimId: d.id, verdict: "broken" as const, reason: early })));
     tally.beforeSince = tally.broken - brokenBefore;
-    batches.clear();
+    for (const [task, rows] of batches) {
+      const left = rows.filter((d) => !gone.has(d.id));
+      if (left.length > 0) batches.set(task, left);
+      else batches.delete(task);
+    }
   }
 
   for (const rows of batches.values()) {
