@@ -4,13 +4,13 @@
 
 import { Folder, FileText as KindIcon, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { batchesQuery, useAsked } from "../api/queries.js";
+import { batchesQuery, recentBatchesQuery, useAsked } from "../api/queries.js";
 import { Icon } from "../shell/icons.js";
 import { useJobs } from "../shell/jobs.js";
 import { LAYER } from "../ui/layers.js";
 import { Button } from "../ui/parts/Button.js";
 import { type FlowState, type FlowStep, Plan, type PlanNode, Steps } from "../ui/parts/Flow.js";
-import { type Colour, Swatch } from "../ui/parts/Swatch.js";
+import { type Colour, colourOf, Swatch } from "../ui/parts/Swatch.js";
 import { num, type PlanFile, sizeWords, type Tally } from "./preflight.js";
 
 const FILL: Record<Colour, string> = {
@@ -154,6 +154,68 @@ export function whenWords(moment: string, now = new Date()): string {
   return `${at.getDate()} ${months[at.getMonth()]} ${clock}`;
 }
 
+/** One row of SON YÜKLEMELER, as drawn: when (96), files (72), what came of it, at the HQ the Brain's name. */
+type RecentRow = {
+  id: string;
+  made_at: string;
+  files: number | null;
+  added: number | undefined;
+  bad: number | undefined;
+  /** At the HQ: the Brain the drop went to (its colour square leads the row, its name ends it). */
+  brain?: { slug: string; name: string };
+};
+
+function RecentList({ rows, onOpen }: { rows: RecentRow[]; onOpen: (row: RecentRow) => void }) {
+  return (
+    <section aria-label="Son yüklemeler" className="mt-6 flex-none">
+      <p className="lbl border-b border-grey-2 pb-2 text-grey-5">
+        Son yüklemeler{rows.length > 0 ? ` · ${rows.length}` : ""}
+      </p>
+      {rows.length === 0 ? (
+        <p className="flex h-10 items-center border-b border-grey-2 px-3 text-grey-5">
+          Henüz yükleme yok
+        </p>
+      ) : (
+        <ul>
+          {rows.map((b) => (
+            <li key={b.id}>
+              <button
+                type="button"
+                data-recent={b.id}
+                onClick={() => onOpen(b)}
+                className="group flex h-10 w-full cursor-pointer items-center gap-3 border-b border-grey-2 px-3 text-left whitespace-nowrap text-grey-6 hover:bg-grey-2 hover:text-paper active:bg-grey-3"
+              >
+                {b.brain ? (
+                  <Swatch colour={colourOf(b.brain.slug)} />
+                ) : (
+                  <KindIcon
+                    aria-hidden="true"
+                    size={16}
+                    strokeWidth={1.5}
+                    className="flex-none text-grey-5"
+                  />
+                )}
+                <span className="w-24 flex-none text-paper">{whenWords(b.made_at)}</span>
+                <span className="w-18 flex-none text-grey-5">
+                  {b.files !== null ? `${num(b.files)} dosya` : ""}
+                </span>
+                <span className="min-w-0 flex-1 truncate">
+                  {b.added !== undefined && `${num(b.added)} bilgi eklendi`}
+                  {b.bad !== undefined && b.bad > 0 && (
+                    <span className="text-grey-5">{` · ${num(b.bad)} okunamadı`}</span>
+                  )}
+                </span>
+                {b.brain && <span className="flex-none text-grey-5">{b.brain.name}</span>}
+                <Icon name="go" size={16} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /**
  * SON YÜKLEMELER: the last three uploads of this Brain, one row each. The counts of what was added and what
  * could not be read come from the upload's job (jobs[].upload, F3.4); an upload with no job in hand shows its
@@ -162,53 +224,36 @@ export function whenWords(moment: string, now = new Date()): string {
 function Recent({ slug, onOpen }: { slug: string; onOpen: (batch: string) => void }) {
   const asked = useAsked(batchesQuery(slug, 3));
   const jobs = useJobs();
-  const list = (asked.data?.batches ?? []).slice(0, 3);
-  return (
-    <section aria-label="Son yüklemeler" className="mt-6 flex-none">
-      <p className="lbl border-b border-grey-2 pb-2 text-grey-5">
-        Son yüklemeler{list.length > 0 ? ` · ${list.length}` : ""}
-      </p>
-      {list.length === 0 ? (
-        <p className="flex h-10 items-center border-b border-grey-2 px-3 text-grey-5">
-          Henüz yükleme yok
-        </p>
-      ) : (
-        <ul>
-          {list.map((b) => {
-            const job = jobs?.find((j) => j.kind === "upload" && j.result?.id === b.id);
-            const added = job?.upload?.facts_added;
-            const bad = job?.upload?.unreadable;
-            return (
-              <li key={b.id}>
-                <button
-                  type="button"
-                  data-recent={b.id}
-                  onClick={() => onOpen(b.id)}
-                  className="group flex h-10 w-full cursor-pointer items-center gap-3 border-b border-grey-2 px-3 text-left whitespace-nowrap text-grey-6 hover:bg-grey-2 hover:text-paper active:bg-grey-3"
-                >
-                  <KindIcon
-                    aria-hidden="true"
-                    size={16}
-                    strokeWidth={1.5}
-                    className="text-grey-5"
-                  />
-                  <span className="min-w-0 flex-1 truncate">
-                    <span className="text-paper">{whenWords(b.made_at)}</span>
-                    {b.files !== null && ` · ${num(b.files)} dosya`}
-                    {added !== undefined && ` · ${num(added)} bilgi eklendi`}
-                    {bad !== undefined && bad > 0 && (
-                      <span className="text-grey-5">{` · ${num(bad)} okunamadı`}</span>
-                    )}
-                  </span>
-                  <Icon name="go" size={16} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
+  const rows = (asked.data?.batches ?? []).slice(0, 3).map((b): RecentRow => {
+    const job = jobs?.find((j) => j.kind === "upload" && j.result?.id === b.id);
+    return {
+      id: b.id,
+      made_at: b.made_at,
+      files: b.files,
+      added: job?.upload?.facts_added,
+      bad: job?.upload?.unreadable,
+    };
+  });
+  return <RecentList rows={rows} onOpen={(r) => onOpen(r.id)} />;
+}
+
+/**
+ * SON YÜKLEMELER at the HQ (contract line F5.2, GET /api/batches): the last three drops across the Brains, each
+ * with its Brain's colour and name and the counts its job wrote. A press picks that Brain and opens the drop's Sonuç.
+ */
+function RecentAll({ onOpen }: { onOpen: (slug: string, batch: string) => void }) {
+  const asked = useAsked(recentBatchesQuery(3));
+  const rows = (asked.data?.batches ?? []).slice(0, 3).map(
+    (b): RecentRow => ({
+      id: b.id,
+      made_at: b.made_at,
+      files: b.files,
+      added: b.facts_added,
+      bad: b.unreadable,
+      brain: b.brain,
+    }),
   );
+  return <RecentList rows={rows} onOpen={(r) => r.brain && onOpen(r.brain.slug, r.id)} />;
 }
 
 /** Dosyalar: the question, the drop area with its drawing, the two pickers and the last uploads. */
@@ -218,6 +263,7 @@ export function Dosyalar({
   onFiles,
   onFolder,
   onOpen,
+  onOpenAt,
 }: {
   colour: Colour | null;
   /** The Brain's slug; "" at the HQ before a Brain is picked (no last uploads then). */
@@ -225,6 +271,8 @@ export function Dosyalar({
   onFiles: () => void;
   onFolder: () => void;
   onOpen: (batch: string) => void;
+  /** At the HQ (slug ""): the last drops across the Brains; a press picks the Brain and opens the drop. */
+  onOpenAt?: (slug: string, batch: string) => void;
 }) {
   return (
     <>
@@ -246,7 +294,11 @@ export function Dosyalar({
           <Button label="Klasör seç" onPress={onFolder} />
         </div>
       </div>
-      {slug !== "" && <Recent slug={slug} onOpen={onOpen} />}
+      {slug !== "" ? (
+        <Recent slug={slug} onOpen={onOpen} />
+      ) : (
+        onOpenAt && <RecentAll onOpen={onOpenAt} />
+      )}
     </>
   );
 }
@@ -504,6 +556,23 @@ export function aboutMinutes(
   return minutes < 60
     ? `yaklaşık ${num(minutes)} dk`
     : `yaklaşık ${num(Math.round(minutes / 60))} saat`;
+}
+
+/**
+ * The foot's cost, from a measured rate only (esad, 13 Dec 2026, 10:01 PM: "yaklaşık", never "en çok"): no rate, no
+ * word. The rate is null for a role that sees no money, so the line is left out for it. "yaklaşık 0,80 $".
+ */
+export function aboutDollars(usdPerPage: number | null, pages: number): string | null {
+  if (usdPerPage === null || pages === 0) return null;
+  const usd = usdPerPage * pages;
+  if (usd < 0.01) return "yaklaşık 0,01 $'dan az";
+  return `yaklaşık ${usd.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
+}
+
+/** Where a "yaklaşık" comes from, for the foot's tip: "Son 30 günde okunan 1.240 sayfadan ölçüldü · 13.12.2026". */
+export function rateTip(pages: number, days: number, on: string | null): string {
+  const day = on === null ? "" : ` · ${on.slice(8, 10)}.${on.slice(5, 7)}.${on.slice(0, 4)}`;
+  return `Son ${num(days)} günde okunan ${num(pages)} sayfadan ölçüldü${day}`;
 }
 
 /**

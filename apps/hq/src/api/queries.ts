@@ -319,6 +319,17 @@ export const batchesQuery = (slug: string, limit = 5) =>
     queryFn: () => api.batches(slug, limit),
   });
 
+/** F5.2: the newest drops across the Brains (SON YÜKLEMELER at the HQ). */
+export const recentBatchesQuery = (limit = 3) =>
+  queryOptions({ queryKey: ["batches", "recent", limit], queryFn: () => api.recentBatches(limit) });
+
+/** F5.1: the measured rates of reading a page, for Ekle's "yaklaşık" foot. They move slowly: asked once an hour. */
+export const uploadRatesQuery = queryOptions({
+  queryKey: ["upload-rates"],
+  queryFn: () => api.uploadRates(),
+  staleTime: 60 * 60_000,
+});
+
 /** The change sets of a Brain, newest first (B10). */
 export const changesQuery = (
   slug: string,

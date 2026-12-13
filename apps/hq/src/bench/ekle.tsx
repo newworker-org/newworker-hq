@@ -416,8 +416,9 @@ function seed(state: EkleState, store: Windows) {
               ? ["Henüz dosya yok"]
               : state === "kontrol-hepsi-var"
                 ? ["Gönderilecek yeni dosya yok"]
-                : [`${t.read} dosya`]
+                : [`${t.read} dosya`, "yaklaşık 6 dk", "yaklaşık 0,80 $"]
           }
+          tip="Son 30 günde okunan 1.240 sayfadan ölçüldü · 13.12.2026"
         />
       ),
       actions: kontrol ? (
