@@ -3,8 +3,10 @@ set local hq.all_brains = 'on';
 -- Brain one question through a share link, capped per link, and reads the answer.
 --
 -- 1. Caps per Brain. brain.guest_questions (0 to 1000, 20 by default) and brain.guest_usd (0 to 100 dollars, 2 by
---    default): each link of the Brain may ask that many questions and spend that much. A founder sets them
---    (PUT brains/:slug/guest-caps); the access service may update the two columns and no other new one.
+--    default): each link of the Brain may ask that many questions and spend that much. brain.guest_month_usd (0 to
+--    1000 dollars, 10 by default): the most all guest answers of the Brain may spend in one calendar month (UTC), with
+--    or without a package (the lead's ceiling, waiting on the coordinator). A founder sets them
+--    (PUT brains/:slug/guest-caps); the access service may update the three columns and no other new one.
 -- 2. The question's link. answer.link_id names the share link a guest asked through (same Brain, by key). Only
 --    share_ask() below writes it (a trigger refuses any other writer, and a change after), so the access service reads
 --    it and never makes a guest's question up. An answer with a link has no conversation and no asker.
@@ -15,23 +17,30 @@ set local hq.all_brains = 'on';
 --    named, so the Answerer narrows a guest's answer with it (data/answer.ts, data/passages.ts). share_claims() now
 --    calls it for the request's own link; claim_share keeps its own conditions, so what a guest reads of claim does not
 --    change.
--- 4. share_link_spend(link): what a link's questions spent or hold, written once. For each answer of the link, its
---    task's spending when the task has ended (done, failed, stopped), else the most it may still take: its budget, or
---    what it spent and holds when that is more. Read by share_ask() and by GET links.
+-- 4. share_guest_spend(brain, link, since): what guest questions spent or hold, written once. For each answer asked
+--    through a link (one link, or every link of the Brain since a moment), its task's spending when the task has
+--    ended (done, failed, stopped), else the most it may still take: its budget, or what it spent and holds when that
+--    is more. share_link_spend(link) is it for one link. Read by share_ask() only (the access service may not run
+--    them).
 -- 5. share_ask(question, budget, month): the guest's one write. It locks its own link row, so two questions at once
---    are counted one after the other and cannot pass a cap together, and refuses: the link does not allow answers
---    (answers_off), the link has asked its questions or its money would not cover more (link_cap), or the Brain's Ask
---    reserve for the month is spent under the package in force (brain_cap; a Brain with no package has no reserve and
---    is held by the link's cap alone). The house's month and the open run are the access service's own check before
---    (askRefusal, as for any question). The budget is held above 0 and to what is left of the link's money. Then it
+--    are counted one after the other and cannot pass a cap together, and then the Brain's Ask lock
+--    (pg_advisory_xact_lock on hashtext('ask:' || brain id)), so two links of one Brain are counted one after the
+--    other too. It refuses: the link does not allow answers (answers_off), the link has asked its questions or its
+--    money would not cover more (link_cap), the Brain's guest questions spent or hold brain.guest_month_usd this
+--    calendar month, UTC (brain_cap), or the Brain's Ask reserve for the month is spent under the package in force
+--    (brain_cap). The house's month and the open run are the access service's own check before (askRefusal, as for
+--    any question). The budget is held above 0, to what is left of the link's money and to what is left of the
+--    Brain's guest month. Then it
 --    writes the Answerer's task and the answer row as queueAnswer does (worker answerer, kind ask, input
 --    { answer_id, asked_by: null, asked_as: { level 2, sections: the link's shown sections, link } }), with the link.
 -- 6. share_answer(id): the answer of a question this link asked, and nothing of another link's: its state (pending,
---    done, failed), and when done whether it was found and its Known sentences, each with the facts it names that the
---    link reads (share_claims()). No passage, no quote, no cost, no thinking.
+--    done, failed), and when done its Known sentences. A sentence is given only when it names at least one fact and
+--    every fact it names is one the link reads today (share_claims_of): a sentence that rests on passage text alone,
+--    or on a fact retired or no longer shared since, is left out, and `found` and `sources` are counted from what is
+--    left. No passage, no quote, no cost, no thinking.
 --
 -- Rights: the guest account may run share_ask and share_answer (two more share functions); it gets no right on answer
--- or task. hq_app may run share_claims_of and share_link_spend. No row of a sealed table changes (the first line is
+-- or task. hq_app may run share_claims_of. No row of a sealed table changes (the first line is
 -- there because the file names sealed tables).
 
 -- 1. caps per Brain
@@ -39,7 +48,9 @@ alter table brain add column guest_questions int not null default 20
   constraint brain_guest_questions check (guest_questions between 0 and 1000);
 alter table brain add column guest_usd numeric(8, 2) not null default 2.00
   constraint brain_guest_usd check (guest_usd >= 0 and guest_usd <= 100);
-grant update (guest_questions, guest_usd) on brain to hq_app;
+alter table brain add column guest_month_usd numeric(8, 2) not null default 10.00
+  constraint brain_guest_month_usd check (guest_month_usd >= 0 and guest_month_usd <= 1000);
+grant update (guest_questions, guest_usd, guest_month_usd) on brain to hq_app;
 
 -- 2. the question's link
 alter table share_link add constraint share_link_brain_id_key unique (brain_id, id);
@@ -92,8 +103,8 @@ begin
   perform set_config('hq.all_brains', before, true);
 end $$;
 
--- 4. what a link's questions spent or hold
-create function share_link_spend(link uuid) returns numeric language sql stable
+-- 4. what guest questions spent or hold: one link (of_link), or every link of a Brain since a moment
+create function share_guest_spend(of_brain uuid, of_link uuid, since timestamptz) returns numeric language sql stable
   set search_path = pg_catalog, public, pg_temp as $$
   select coalesce(sum(case when t.state in ('done', 'failed', 'stopped') then x.spent
                            else greatest(t.budget_usd, x.spent + t.held_usd) end), 0)
@@ -101,7 +112,15 @@ create function share_link_spend(link uuid) returns numeric language sql stable
     join public.task t on t.id = a.task_id and t.brain_id = a.brain_id
    cross join lateral (select greatest(t.spent_usd, coalesce((select sum(s.cost_usd) from public.run_step s
                                                               where s.task_id = t.id), 0)) as spent) x
-   where a.link_id = link
+   where a.link_id is not null
+     and (of_link is null or a.link_id = of_link)
+     and (of_brain is null or a.brain_id = of_brain)
+     and (since is null or a.created_at >= since)
+$$;
+
+create function share_link_spend(link uuid) returns numeric language sql stable
+  set search_path = pg_catalog, public, pg_temp as $$
+  select public.share_guest_spend(null, link, null)
 $$;
 
 -- 5. the guest's one write
@@ -117,6 +136,7 @@ declare
   v_asked   int;
   v_room    numeric;
   v_left    numeric;
+  v_month   numeric;
   v_shown   text[];
   v_task    uuid;
   v_answer  uuid := gen_random_uuid();
@@ -140,12 +160,23 @@ begin
     perform set_config('hq.all_brains', before, true);
     return jsonb_build_object('refused', 'answers_off');
   end if;
+  -- Then the Brain's Ask lock: questions through two links of one Brain are counted one after the other as well, so
+  -- together they cannot pass the Brain's guest month or its Ask reserve.
+  perform pg_advisory_xact_lock(hashtext('ask:' || v_row.brain_id::text));
   select b.* into v_brain from public.brain b where b.id = v_row.brain_id;
   select count(*) into v_asked from public.answer a where a.brain_id = v_row.brain_id and a.link_id = v_link;
   v_room := v_brain.guest_usd - public.share_link_spend(v_link);
   if v_asked >= v_brain.guest_questions or v_room <= 0 then
     perform set_config('hq.all_brains', before, true);
     return jsonb_build_object('refused', 'link_cap');
+  end if;
+  -- The Brain's guest month (calendar month, UTC): every link's questions asked since its first day, with or without
+  -- a package.
+  v_month := v_brain.guest_month_usd - public.share_guest_spend(v_row.brain_id, null,
+               date_trunc('month', clock_timestamp() at time zone 'UTC') at time zone 'UTC');
+  if v_month <= 0 then
+    perform set_config('hq.all_brains', before, true);
+    return jsonb_build_object('refused', 'brain_cap');
   end if;
   -- The Brain's Ask reserve this month under its package in force, counted as data/money.ts askReserveLeft counts it.
   select greatest(0, p.ask_reserve_usd
@@ -177,7 +208,7 @@ begin
   values (v_row.brain_id, 'answerer', 'ask', 'hand',
           jsonb_build_object('answer_id', v_answer, 'asked_by', null,
                              'asked_as', jsonb_build_object('level', 2, 'sections', to_jsonb(v_shown), 'link', v_link)),
-          least(of_budget, v_room), 'queued', null)
+          least(of_budget, v_room, v_month), 'queued', null)
   returning id into v_task;
   insert into public.answer (id, brain_id, task_id, question, asked_by, known, found, ms_total, sensitivity,
                              asked_as_level, asked_as_sections, link_id)
@@ -195,6 +226,8 @@ declare
   v_row    record;
   v_shown  text[];
   v_state  text;
+  v_known  jsonb;
+  v_sources jsonb;
   v_out    jsonb;
 begin
   if v_link is null or of_id is null then return null; end if;
@@ -210,34 +243,45 @@ begin
   v_state := case when v_row.state = 'done' and v_row.ms_total is not null then 'done'
                   when v_row.state in ('done', 'failed', 'stopped') then 'failed'
                   else 'pending' end;
+  -- A Known sentence is given only when it names at least one fact and every fact it names is one this link reads
+  -- today: a sentence that rests on passage text alone, or on a fact retired or no longer shared, is left out.
+  if v_state = 'done' and jsonb_typeof(v_row.known) = 'array' then
+    with ks as (
+      select k.n,
+             k.v ->> 'sentence' as sentence,
+             array(select f.id from jsonb_array_elements_text(
+                                      case when jsonb_typeof(k.v -> 'facts') = 'array' then k.v -> 'facts'
+                                           else '[]'::jsonb end) f (id)) as facts
+        from jsonb_array_elements(v_row.known) with ordinality k (v, n)
+       where jsonb_typeof(k.v) = 'object'
+    ), kept as (
+      select row_number() over (order by ks.n) - 1 as n, ks.sentence, ks.facts
+        from ks
+       where ks.sentence is not null and cardinality(ks.facts) > 0 and ks.facts <@ v_shown
+    )
+    select coalesce(jsonb_agg(jsonb_build_object(
+                      'n', kept.n,
+                      'sentence', kept.sentence,
+                      'facts', (select jsonb_agg(distinct f) from unnest(kept.facts) f))
+                    order by kept.n), '[]'::jsonb),
+           coalesce((select jsonb_agg(distinct f) from kept, unnest(kept.facts) f), '[]'::jsonb)
+      into v_known, v_sources
+      from kept;
+  else
+    v_known := '[]'::jsonb;
+    v_sources := '[]'::jsonb;
+  end if;
   v_out := jsonb_build_object(
     'id', v_row.id,
     'state', v_state,
-    'found', case when v_state = 'done' then v_row.found end,
-    'known', case when v_state = 'done' and jsonb_typeof(v_row.known) = 'array' then
-      coalesce((select jsonb_agg(jsonb_build_object(
-                  'n', k.n - 1,
-                  'sentence', k.v ->> 'sentence',
-                  'facts', coalesce((select jsonb_agg(f.id order by f.id)
-                                       from jsonb_array_elements_text(
-                                              case when jsonb_typeof(k.v -> 'facts') = 'array' then k.v -> 'facts'
-                                                   else '[]'::jsonb end) f (id)
-                                      where f.id = any (v_shown)), '[]'::jsonb))
-                  order by k.n)
-                  from jsonb_array_elements(v_row.known) with ordinality k (v, n)
-                 where jsonb_typeof(k.v) = 'object'), '[]'::jsonb)
-      else '[]'::jsonb end,
-    'sources', case when v_state = 'done' then
-      coalesce((select jsonb_agg(distinct f.claim_id::text)
-                  from public.answer_fact f
-                 where f.brain_id = v_row.brain_id and f.answer_id = v_row.id and f.use = 'used'
-                   and f.claim_id::text = any (v_shown)), '[]'::jsonb)
-      else '[]'::jsonb end);
+    'found', case when v_state = 'done' then jsonb_array_length(v_known) > 0 end,
+    'known', v_known,
+    'sources', v_sources);
   perform set_config('hq.all_brains', before, true);
   return v_out;
 end $$;
 
-revoke execute on function share_claims_of(uuid), share_link_spend(uuid),
+revoke execute on function share_claims_of(uuid), share_guest_spend(uuid, uuid, timestamptz), share_link_spend(uuid),
   share_ask(text, numeric, timestamptz, timestamptz, date), share_answer(uuid) from public;
-grant execute on function share_claims_of(uuid), share_link_spend(uuid) to hq_app;
+grant execute on function share_claims_of(uuid) to hq_app;
 grant execute on function share_ask(text, numeric, timestamptz, timestamptz, date), share_answer(uuid) to hq_share;

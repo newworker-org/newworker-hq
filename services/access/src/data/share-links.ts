@@ -260,14 +260,17 @@ export async function listSeen(pool: DbPool, slug: string): Promise<SeenRow[] | 
   });
 }
 
-/** Task F5.7: what each share link of a Brain may ask (brain.guest_questions, brain.guest_usd). Null: no such Brain. */
-export async function guestCaps(
-  pool: DbPool,
-  slug: string,
-): Promise<{ questions: number; usd: string } | null> {
+export type GuestCaps = { questions: number; usd: string; monthUsd: string };
+
+/**
+ * Task F5.7: what each share link of a Brain may ask (brain.guest_questions, brain.guest_usd), and what all its guest
+ * questions may spend in a calendar month (brain.guest_month_usd). Null: no such Brain.
+ */
+export async function guestCaps(pool: DbPool, slug: string): Promise<GuestCaps | null> {
   return work(pool, async (tx) => {
-    const rows = await tx.query<{ questions: number; usd: string }>(
-      "select guest_questions as questions, guest_usd::text as usd from brain where slug = $1",
+    const rows = await tx.query<GuestCaps>(
+      `select guest_questions as questions, guest_usd::text as usd, guest_month_usd::text as "monthUsd"
+         from brain where slug = $1`,
       [slug],
     );
     return rows[0] ?? null;
@@ -281,9 +284,9 @@ export async function guestCaps(
 export async function setGuestCaps(
   pool: DbPool,
   slug: string,
-  caps: { questions: number; usd: number },
+  caps: { questions: number; usd: number; month_usd: number },
   personId: string,
-): Promise<{ questions: number; usd: string } | "not_found" | "brain_archived"> {
+): Promise<GuestCaps | "not_found" | "brain_archived"> {
   return work(pool, async (tx) => {
     const brains = await tx.query<{ id: string; life: BrainLife }>(
       "select id::text, life from brain where slug = $1 for update",
@@ -292,16 +295,17 @@ export async function setGuestCaps(
     const brain = brains[0];
     if (!brain) return "not_found" as const;
     if (isClosedLife(brain.life)) return "brain_archived" as const;
-    const rows = await tx.query<{ questions: number; usd: string }>(
-      `update brain set guest_questions = $2, guest_usd = $3::numeric where id = $1
-       returning guest_questions as questions, guest_usd::text as usd`,
-      [brain.id, caps.questions, caps.usd.toFixed(2)],
+    const rows = await tx.query<GuestCaps>(
+      `update brain set guest_questions = $2, guest_usd = $3::numeric, guest_month_usd = $4::numeric where id = $1
+       returning guest_questions as questions, guest_usd::text as usd, guest_month_usd::text as "monthUsd"`,
+      [brain.id, caps.questions, caps.usd.toFixed(2), caps.month_usd.toFixed(2)],
     );
     await writeAudit(tx, personId, "brain.guest_caps", `brain:${brain.id}`, {
       questions: caps.questions,
       usd: caps.usd.toFixed(2),
+      month_usd: caps.month_usd.toFixed(2),
     });
-    return rows[0] as { questions: number; usd: string };
+    return rows[0] as GuestCaps;
   });
 }
 

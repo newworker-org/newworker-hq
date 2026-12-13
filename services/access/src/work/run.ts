@@ -1291,6 +1291,8 @@ async function runTakenInner(
         async retiredQuotes(passageIds, endDates) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          // Contract line F5.7: not narrowed here. The ids come from the fenced packet only (the passages the readers
+          // above gave for this view, link and all), and the quotes are compared in code, never sent or stored.
           return data.retiredQuotes(brainId(), passageIds, endDates === true);
         },
         async replacedFacts(view, passageIds) {
@@ -1321,6 +1323,8 @@ async function runTakenInner(
         async headerOfPassages(passageIds) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          // Contract line F5.7: not narrowed here. The ids come from the fenced packet only, and a header is the
+          // passage's own heading (its context), which the guest account may read of those passages.
           const rows = await data.passagesForLine(brainId(), {
             after: null,
             limit: passageIds.length,
@@ -1334,8 +1338,9 @@ async function runTakenInner(
         async lineOfPassages(passageIds) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          // Contract line F5.7: the line may take its title from the record's first passage, which a guest may not
-          // read. A guest's line is made from the passage's own title and headings only.
+          // Contract line F5.7: the ids come from the fenced packet only. The line may take its title from the
+          // record's first passage, which a guest may not read: a guest's line is made from the passage's own title and
+          // headings only.
           const guest = (await guestAsker()) !== null;
           const rows = await data.passagesForLine(brainId(), {
             after: null,
@@ -1386,11 +1391,17 @@ async function runTakenInner(
           if (seen.link) return null;
           return data.earlierTurnOf(brainId(), taskId, answerId, asked, seen);
         },
-        async write(answerId, answer, given) {
+        async write(answerId, said, given) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          // Contract line F5.7: a guest's question writes no gap into the Brain.
-          const packet = (await guestAsker()) !== null ? { ...given, gap: null } : given;
+          // Contract line F5.7: a guest's question writes no gap into the Brain, and keeps only the Known sentences that
+          // name a fact the link reads (factsOfPassages above is fenced to share_claims_of). A sentence that names none
+          // rests on passage text alone, which the share page never shows: it is dropped before it is stored, and the
+          // rest are numbered again. share_answer() checks the same again when the guest reads it.
+          const guest = (await guestAsker()) !== null;
+          const { answer, packet } = guest
+            ? guestOnly(said, given)
+            : { answer: said, packet: given };
           const gap = packet.gap !== null;
           if (gap && !writes.includes("gap")) {
             throw new Error(`the card of ${worker} does not write a gap`);
@@ -1834,6 +1845,40 @@ async function runTakenInner(
 }
 
 /** A1.1: what is wrong with a step's ask, in a few words, or null when the HQ takes it (questionPayload, R10). */
+/**
+ * Contract line F5.7: the Known sentences a guest's answer may keep: those that name at least one fact (the facts are
+ * already fenced to what the link reads). The rest are dropped, the kept ones numbered again from 0, and `used`
+ * follows the new numbers. Nothing kept means nothing found. Exported for its own test.
+ */
+export function guestOnly(
+  answer: AnswerWrite,
+  packet: AnswerPacket,
+): { answer: AnswerWrite; packet: AnswerPacket } {
+  const factsOf = (k: unknown): unknown[] => {
+    const f = (k as { facts?: unknown } | null)?.facts;
+    return Array.isArray(f) ? f : [];
+  };
+  const renumber = new Map<number, number>();
+  const known: unknown[] = [];
+  answer.known.forEach((k, i) => {
+    if (factsOf(k).length === 0) return;
+    const n = (k as { n?: unknown }).n;
+    renumber.set(typeof n === "number" ? n : i, known.length);
+    known.push({ ...(k as object), n: known.length });
+  });
+  return {
+    answer: { ...answer, known, found: answer.found && known.length > 0 },
+    packet: {
+      ...packet,
+      gap: null,
+      used: packet.used.flatMap((u) => {
+        const to = renumber.get(u.sentence);
+        return to === undefined ? [] : [{ ...u, sentence: to }];
+      }),
+    },
+  };
+}
+
 function askShape(ask: PersonAsk): string | null {
   if (ask.reason === "question") {
     const q = questionPayload.safeParse(ask.question);

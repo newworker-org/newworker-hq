@@ -829,8 +829,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       seen: (slug: string) => shareLinks.listSeen(pool, slug),
       /** Task F5.7: a Brain's caps for its share links. Null: no such Brain. */
       guestCaps: (slug: string) => shareLinks.guestCaps(pool, slug),
-      setGuestCaps: (slug: string, caps: { questions: number; usd: number }, personId: string) =>
-        shareLinks.setGuestCaps(pool, slug, caps, personId),
+      setGuestCaps: (
+        slug: string,
+        caps: Parameters<typeof shareLinks.setGuestCaps>[2],
+        personId: string,
+      ) => shareLinks.setGuestCaps(pool, slug, caps, personId),
     },
 
     // ---------- Reports: the reads and the ask (C4; data/reports.ts). Null: not found ----------

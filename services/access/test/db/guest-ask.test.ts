@@ -460,6 +460,43 @@ describe("the link's cap holds under a race", () => {
     );
     expect(budgets.map((r) => Number(r.b))).toEqual([0.2, 0.05]);
   });
+
+  it("the Brain's guest month holds every link of a Brain with no package: two links at once, one fits", async () => {
+    const w = await world();
+    const second = await link(w.brain.id, w.report);
+    await asOwner("update brain set guest_month_usd = 0.15 where id = $1", [w.brain.id], true);
+    const guest = createGuestData(h.platform.guestDb as DbPool, nodeCrypto);
+    const both = await Promise.all([
+      guest.ask(w.l.token, w.l.code, "Örnek soru bir?", roomOf("0.10")),
+      guest.ask(second.token, second.code, "Örnek soru iki?", roomOf("0.10")),
+    ]);
+    expect(both.map((x) => x.answer).sort()).toEqual(["ok", "ok"]);
+    // 0.10 and then what was left, 0.05: the month is spent, and a third question through either link is refused.
+    const budgets = await asOwner<{ b: string }>(
+      `select t.budget_usd::text as b from answer a join task t on t.id = a.task_id
+        where a.brain_id = $1 and a.link_id is not null order by t.budget_usd desc`,
+      [w.brain.id],
+      true,
+    );
+    expect(budgets.map((r) => Number(r.b))).toEqual([0.1, 0.05]);
+    const third = await guest.ask(w.l.token, w.l.code, "Örnek soru üç?", roomOf("0.10"));
+    expect(third.answer).toBe("brain_cap");
+    const reply = await askCall(second, "Örnek soru dört?");
+    expect(reply.status).toBe(409);
+    expect(reply.json).toEqual({ error: "brain_cap" });
+  });
+
+  it("two links of one Brain at once with room for one: the Brain's Ask lock counts them one after the other", async () => {
+    const w = await world();
+    const links = [w.l, ...(await Promise.all([1, 2, 3].map(() => link(w.brain.id, w.report))))];
+    await asOwner("update brain set guest_month_usd = 0.10 where id = $1", [w.brain.id], true);
+    const guest = createGuestData(h.platform.guestDb as DbPool, nodeCrypto);
+    const all = await Promise.all(
+      links.map((l, i) => guest.ask(l.token, l.code, `Örnek soru ${i}?`, roomOf("0.10"))),
+    );
+    expect(all.filter((x) => x.answer === "ok")).toHaveLength(1);
+    expect(all.filter((x) => x.answer === "brain_cap")).toHaveLength(3);
+  });
 });
 
 // ---------- the two guest calls ----------
@@ -472,6 +509,32 @@ const askCall = (l: Link, question: unknown, code: string | null = l.code) =>
   });
 const answerCall = (l: Link, id: string, code = l.code) =>
   h.call(`/api/p/${l.token}/ask/${id}`, { headers: { [SHARE_CODE_HEADER]: code } });
+
+/** Writes an answer as the Answerer would have (its Known sentences and used facts), and ends its task. */
+async function writeAnswer(
+  brainId: string,
+  id: string,
+  taskId: string,
+  known: { sentence: string; facts: string[] }[],
+) {
+  await ownerTx(async (c) => {
+    await c.query("update answer set known = $2::jsonb, found = $3, ms_total = 10 where id = $1", [
+      id,
+      JSON.stringify(known.map((k, n) => ({ n, ...k }))),
+      known.length > 0,
+    ]);
+    for (const [n, k] of known.entries()) {
+      for (const f of k.facts) {
+        await c.query(
+          `insert into answer_fact (brain_id, answer_id, claim_id, use, sentence)
+           values ($1, $2, $3, 'used', $4)`,
+          [brainId, id, f, n],
+        );
+      }
+    }
+    await c.query("update task set state = 'done' where id = $1", [taskId]);
+  });
+}
 
 describe("POST /api/p/:token/ask and GET /api/p/:token/ask/:id", () => {
   it("202 with the id, the runner started, and the answer pending; done shows only the link's facts", async () => {
@@ -497,35 +560,76 @@ describe("POST /api/p/:token/ask and GET /api/p/:token/ask/:id", () => {
       known: [],
       sources: [],
     });
-    // The answer is written (as the Answerer would): one sentence naming a shown fact and one that is not.
-    await ownerTx(async (c) => {
-      await c.query(
-        `update answer set known = $2::jsonb, found = true, ms_total = 10 where id = $1`,
-        [
-          id,
-          JSON.stringify([
-            {
-              sentence: "Örnek kazan basıncı yüksek, yazan ornek.kisi@example.com.",
-              facts: [w.facts.cited, w.facts.uncited],
-            },
-          ]),
-        ],
-      );
-      await c.query(
-        `insert into answer_fact (brain_id, answer_id, claim_id, use, sentence)
-         values ($1, $2, $3, 'used', 0), ($1, $2, $4, 'used', 0)`,
-        [w.brain.id, id, w.facts.cited, w.facts.uncited],
-      );
-      await c.query("update task set state = 'done' where id = $1", [task?.task]);
-    });
+    // The answer is written (as the Answerer would): a sentence naming a shown fact, one naming a shown fact and one
+    // that is not, and one that names no fact (it quotes passage text alone).
+    await writeAnswer(w.brain.id, id, task?.task as string, [
+      {
+        sentence: "Örnek kazan basıncı yüksek, yazan ornek.kisi@example.com.",
+        facts: [w.facts.cited],
+      },
+      { sentence: "Örnek kazan bakımı ÖRNEK-GİZLİ-1.", facts: [w.facts.cited, w.facts.uncited] },
+      { sentence: "Örnek kazan okundu ÖRNEK-GİZLİ-6.", facts: [] },
+    ]);
     const done = shareAnswerReply.parse((await answerCall(w.l, id)).json);
     expect(done.state).toBe("done");
     expect(done.found).toBe(true);
     expect(done.known).toHaveLength(1);
+    expect(done.known[0]?.n).toBe(0);
     expect(done.known[0]?.facts).toEqual([w.facts.cited]);
     expect(done.known[0]?.sentence).not.toContain("ornek.kisi@example.com");
     expect(done.sources).toEqual([w.facts.cited]);
+    expect(JSON.stringify(done)).not.toContain("ÖRNEK-GİZLİ");
   });
+
+  it("a sentence is given only while every fact it names is shared: none left after a retire or an unshare", async () => {
+    const w = await world();
+    const { id } = shareAskReply.parse((await askCall(w.l, "Örnek kazan?")).json);
+    const task = (
+      await asOwner<{ task: string }>(
+        "select task_id::text as task from answer where id = $1",
+        [id],
+        true,
+      )
+    )[0]?.task as string;
+    // A sentence that quotes the part of passage 1 no fact holds ("okundu") names no fact: never given.
+    await writeAnswer(w.brain.id, id, task, [
+      { sentence: "Örnek kazan okundu.", facts: [] },
+      { sentence: "Örnek kazan arıza verdi.", facts: [w.facts.beside] },
+      { sentence: "Örnek kazan basıncı yüksek.", facts: [w.facts.cited] },
+    ]);
+    const first = shareAnswerReply.parse((await answerCall(w.l, id)).json);
+    expect(first.known.map((k) => [k.n, k.sentence])).toEqual([
+      [0, "Örnek kazan arıza verdi."],
+      [1, "Örnek kazan basıncı yüksek."],
+    ]);
+    expect([...first.sources].sort()).toEqual([w.facts.beside, w.facts.cited].sort());
+    // The fact of the second sentence is retired; the first is no longer for the room.
+    await asOwner("update claim set state = 'superseded' where id = $1", [w.facts.cited], true);
+    const second = shareAnswerReply.parse((await answerCall(w.l, id)).json);
+    expect(second.known.map((k) => [k.n, k.sentence])).toEqual([[0, "Örnek kazan arıza verdi."]]);
+    expect(second.sources).toEqual([w.facts.beside]);
+    expect(second.found).toBe(true);
+    await asOwner("update claim set seen_by = 'us' where id = $1", [w.facts.beside], true);
+    const third = shareAnswerReply.parse((await answerCall(w.l, id)).json);
+    expect(third).toEqual({ id, state: "done", found: false, known: [], sources: [] });
+  });
+
+  it("a lock not had within the guest's 2 s is 429 too_many_requests, and nothing is written", async () => {
+    const w = await world();
+    const c = new pg.Client({ connectionString: OWNER_URL });
+    await c.connect();
+    try {
+      await c.query("begin");
+      await c.query("select 1 from share_link where id = $1 for update", [w.l.id]);
+      const reply = await askCall(w.l, "Örnek soru?");
+      expect(reply.status, reply.text).toBe(429);
+      expect(reply.json).toEqual({ error: "too_many_requests" });
+    } finally {
+      await c.query("rollback");
+      await c.end();
+    }
+    expect(await answersOf(w.l.id)).toBe(0);
+  }, 15_000);
 
   it("another link's answer, an unknown id and a word that is not an id are 404", async () => {
     const w = await world();
@@ -597,23 +701,25 @@ describe("POST /api/p/:token/ask and GET /api/p/:token/ask/:id", () => {
 });
 
 describe("the caps per Brain and the record of questions", () => {
-  it("GET and PUT guest-caps: defaults 20 and 2.00, a founder sets them, bounds hold", async () => {
+  it("GET and PUT guest-caps: defaults 20, 2.00 and 10.00, a founder sets them, bounds hold", async () => {
     const b = await madeBrain();
     const got = guestCapsReply.parse((await h.call(`/api/brains/${b.slug}/guest-caps`)).json);
-    expect(got).toEqual({ questions: 20, usd: 2 });
+    expect(got).toEqual({ questions: 20, usd: 2, month_usd: 10 });
     const put = await h.call(`/api/brains/${b.slug}/guest-caps`, {
       method: "PUT",
-      body: { questions: 3, usd: 0.5 },
+      body: { questions: 3, usd: 1.15, month_usd: 0.29 },
     });
     expect(put.status, put.text).toBe(200);
-    expect(guestCapsReply.parse(put.json)).toEqual({ questions: 3, usd: 0.5 });
+    expect(guestCapsReply.parse(put.json)).toEqual({ questions: 3, usd: 1.15, month_usd: 0.29 });
     for (const body of [
-      { questions: 1001, usd: 1 },
-      { questions: 3, usd: 100.01 },
-      { questions: -1, usd: 1 },
-      { questions: 3, usd: 0.501 },
-      { questions: 3, usd: "1.00" },
-      { questions: 3, usd: 1, more: true },
+      { questions: 1001, usd: 1, month_usd: 10 },
+      { questions: 3, usd: 100.01, month_usd: 10 },
+      { questions: -1, usd: 1, month_usd: 10 },
+      { questions: 3, usd: 0.501, month_usd: 10 },
+      { questions: 3, usd: "1.00", month_usd: 10 },
+      { questions: 3, usd: 1, month_usd: 1000.01 },
+      { questions: 3, usd: 1 },
+      { questions: 3, usd: 1, month_usd: 10, more: true },
     ]) {
       const r = await h.call(`/api/brains/${b.slug}/guest-caps`, { method: "PUT", body });
       expect(r.status, JSON.stringify(body)).toBe(400);
@@ -622,7 +728,7 @@ describe("the caps per Brain and the record of questions", () => {
       "select detail from audit where action = 'brain.guest_caps' and object = $1",
       [`brain:${b.id}`],
     );
-    expect(audit.map((a) => a.detail)).toEqual([{ questions: 3, usd: "0.50" }]);
+    expect(audit.map((a) => a.detail)).toEqual([{ questions: 3, usd: "1.15", month_usd: "0.29" }]);
   });
 
   it("GET links counts each link's questions; GET links/seen shows the question, cut to 200", async () => {

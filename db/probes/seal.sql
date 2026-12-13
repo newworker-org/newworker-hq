@@ -1992,7 +1992,7 @@ select pg_temp.must_fail('p265 a link shows no report that is not a room edition
   $q$update share_link set report_id = '00000000-0000-0000-0000-000000000205' where id = '00000000-0000-0000-0000-000000000052'$q$);
 select pg_temp.must_fail('p266 a link of one Brain cannot show the edition of another', '23514', current_user, '',
   $q$update share_link set report_id = '00000000-0000-0000-0000-000000000206' where id = '00000000-0000-0000-0000-000000000052'$q$);
-select pg_temp.same('p267 the guest may run exactly the eleven share functions (0083 adds share_ask and share_answer): not the extension, which belongs to the access service, nor share_claims_of or share_link_spend',
+select pg_temp.same('p267 the guest may run exactly the eleven share functions (0083 adds share_ask and share_answer): not the extension, which belongs to the access service, nor share_claims_of, share_guest_spend or share_link_spend',
   (select string_agg(p.proname, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname like 'share\_%' and has_function_privilege('hq_share', p.oid, 'execute')),
   'share_answer,share_ask,share_brain,share_brain_kind,share_card,share_claims,share_expires_at,share_link_id,share_room_report,share_sections,share_unlock');
@@ -5608,7 +5608,7 @@ rollback to savepoint probe_card_edit;
 
 -- ---------- 6z5. a prospect asks through a share link, since 0083 (F5.7) ----------
 -- The guest writes a question only through share_ask(), for the link of its own request, under its caps, and reads only
--- its own link's answers through share_answer(). Probes p758 to p766. Two questions at once are tested with two
+-- its own link's answers through share_answer(). Probes p758 to p767. Two questions at once are tested with two
 -- connections in services/access/test/db/guest-ask.test.ts (a probe file is one connection).
 savepoint probe_guest_ask;
 create function pg_temp.ask_as_guest(token text, code text, q text, budget numeric, today date) returns jsonb language plpgsql as $$
@@ -5676,7 +5676,7 @@ select pg_temp.same('p762 a link that asked its questions is refused (link_cap),
 update brain set guest_questions = 20, guest_usd = 2 where id = '00000000-0000-0000-0000-00000000000a';
 select pg_temp.same('p763 the money of a link counts a question not ended at its budget: 2 dollars asked, nothing left',
   (pg_temp.ask_as_guest('good-token', 'good-code', 'Örnek?', 1, '1990-01-15') ->> 'refused') || ' ' ||
-  pg_temp.read_as('hq_app', '00000000-0000-0000-0000-00000000000a', $q$select share_link_spend('00000000-0000-0000-0000-000000000051')::text$q$),
+  pg_temp.all_read($q$select share_link_spend('00000000-0000-0000-0000-000000000051')::text$q$),
   'link_cap 2.00');
 update brain set guest_usd = 100 where id = '00000000-0000-0000-0000-00000000000a';
 select set_config('hq.all_brains', 'on', true) as _;
@@ -5699,8 +5699,11 @@ select pg_temp.same('p765 the access service reads a question''s link and the ca
     $q$insert into answer (brain_id, task_id, question, known, found, sensitivity, link_id) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000072', 'Örnek', '[]', false, 2, '00000000-0000-0000-0000-000000000051')$q$]) || ' ' ||
   pg_temp.all_fail('x', '42501', 'hq_share', '', array['select guest_questions from brain', 'select guest_usd from brain'], 'good-token') || ' ' ||
   (select string_agg(r.rolname, ',' order by r.rolname) from pg_roles r
-    where r.rolname like 'hq\_%' and has_function_privilege(r.oid, 'public.share_claims_of(uuid)', 'execute')),
-  '1 x: ok x: ok x: ok hq_app');
+    where r.rolname like 'hq\_%' and has_function_privilege(r.oid, 'public.share_claims_of(uuid)', 'execute')) || ' ' ||
+  coalesce((select string_agg(r.rolname, ',' order by r.rolname) from pg_roles r
+    where r.rolname like 'hq\_%' and (has_function_privilege(r.oid, 'public.share_link_spend(uuid)', 'execute')
+      or has_function_privilege(r.oid, 'public.share_guest_spend(uuid, uuid, timestamptz)', 'execute'))), 'nobody'),
+  '1 x: ok x: ok x: ok hq_app nobody');
 select pg_temp.same('p766 a Brain''s caps are 0 to 1000 questions and 0 to 100 dollars, and a question''s link is a link of its own Brain',
   pg_temp.all_fail('x', '23514', current_user, '', array[
     $q$update brain set guest_questions = -1 where id = '00000000-0000-0000-0000-00000000000a'$q$,
@@ -5711,6 +5714,26 @@ select pg_temp.same('p766 a Brain''s caps are 0 to 1000 questions and 0 to 100 d
     format($q$select set_config('hq.all_brains', 'on', true); update answer set link_id = '00000000-0000-0000-0000-000000000054' where id = %L$q$,
            current_setting('probe.guest_answer'))),
   'x: ok x: ok');
+-- The Brain's guest month (task F5.7 review): every link's questions this calendar month (UTC), with no package in force
+-- on the day asked. Link 51 asked one question this month, held at its budget of 2 dollars (p759).
+update brain set guest_questions = 20, guest_usd = 100, guest_month_usd = 2 where id = '00000000-0000-0000-0000-00000000000a';
+insert into share_link (id, brain_id, token_sha256, code_sha256, sections, expires_at, allow_answers) values
+  ('00000000-0000-0000-0000-000000000056', '00000000-0000-0000-0000-00000000000a', 'month-token', 'good-code', array['B'],
+   now() + interval '1 day', true);
+select set_config('probe.month_refused', (pg_temp.ask_as_guest('good-token', 'good-code', 'Örnek?', 5, '1990-03-15') ->> 'refused')
+  || ' ' || (pg_temp.ask_as_guest('month-token', 'good-code', 'Örnek?', 5, '1990-03-15') ->> 'refused'), true) as _;
+update brain set guest_month_usd = 2.5 where id = '00000000-0000-0000-0000-00000000000a';
+select set_config('probe.month_answer', pg_temp.ask_as_guest('month-token', 'good-code', 'Örnek?', 5, '1990-03-15') ->> 'answer', true) as _;
+select pg_temp.same('p767 a Brain''s guest month holds every link of the Brain with no package: spent, both links are refused (brain_cap); raised by 0.50, the next question is held to 0.50; the cap is 0 to 1000 dollars and the access service may set it, a share link may not read it',
+  current_setting('probe.month_refused') || ' ' ||
+  pg_temp.all_read(format($q$select t.budget_usd::text from answer a join task t on t.id = a.task_id where a.id = %L$q$,
+                          current_setting('probe.month_answer'))) || ' ' ||
+  pg_temp.all_fail('x', '23514', current_user, '', array[
+    $q$update brain set guest_month_usd = -0.01 where id = '00000000-0000-0000-0000-00000000000a'$q$,
+    $q$update brain set guest_month_usd = 1000.01 where id = '00000000-0000-0000-0000-00000000000a'$q$]) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '', $q$update brain set guest_month_usd = 1000 where id = '00000000-0000-0000-0000-00000000000a'$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_share', '', 'select guest_month_usd from brain', 'good-token'),
+  'brain_cap brain_cap 0.50 x: ok x: ok x: ok');
 rollback to savepoint probe_guest_ask;
 
 -- ---------- 7. the shape of the database ----------

@@ -47,6 +47,7 @@ import {
   GOLD_CASE_STATES,
   GRADE_SCORES,
   GRADE_WHY_MAX,
+  GUEST_MONTH_USD_MAX,
   GUEST_QUESTIONS_MAX,
   GUEST_USD_MAX,
   HEALTH_WORDS,
@@ -2037,20 +2038,27 @@ export const shareAnswerReply = z.object({
   ),
   sources: z.array(id),
 });
-/** Task F5.7: a Brain's caps for every one of its share links. `usd` is null for a role that does not see money. */
+/**
+ * Task F5.7: a Brain's caps for every one of its share links (`questions`, `usd`), and what all its guest questions
+ * may spend in a calendar month, UTC (`month_usd`). The dollars are null for a role that does not see money.
+ */
 export const guestCapsReply = z.object({
   questions: z.number().int().min(0).max(GUEST_QUESTIONS_MAX),
   usd: z.number().min(0).max(GUEST_USD_MAX).nullable(),
+  month_usd: z.number().min(0).max(GUEST_MONTH_USD_MAX).nullable(),
 });
+/** Whole cents: a float such as 1.15 is 114.99999999999999 cents, so the test allows a hair of float error. */
+const wholeCents = (v: number) => Math.abs(Math.round(v * 100) - v * 100) < 1e-6;
 /** Task F5.7: PUT brains/:slug/guest-caps (founders). Dollars with at most two decimals. */
 export const guestCapsBody = z
   .object({
     questions: z.number().int().min(0).max(GUEST_QUESTIONS_MAX),
-    usd: z
+    usd: z.number().min(0).max(GUEST_USD_MAX).refine(wholeCents, "at most two decimals"),
+    month_usd: z
       .number()
       .min(0)
-      .max(GUEST_USD_MAX)
-      .refine((v) => Math.round(v * 100) === v * 100, "at most two decimals"),
+      .max(GUEST_MONTH_USD_MAX)
+      .refine(wholeCents, "at most two decimals"),
   })
   .strict();
 /** GET /api/p/:token/page: the link's own frozen room edition, a Map read made for the link, and the trimmed card. */

@@ -59,6 +59,7 @@ import {
   EXAMS,
   FLAG_REASONS,
   GOLD_CASE_STATES,
+  GUEST_MONTH_USD_MAX,
   GUEST_QUESTIONS_MAX,
   GUEST_USD_MAX,
   HISTORY_ACT_MAX,
@@ -224,6 +225,8 @@ export const brain = z.object({
   // 0083 (task F5.7): what each share link of the Brain may ask, in questions and in dollars. A founder sets them.
   guest_questions: int.min(0).max(GUEST_QUESTIONS_MAX),
   guest_usd: numeric.pipe(z.number().min(0).max(GUEST_USD_MAX)),
+  // 0083 (task F5.7, review): what all guest questions of the Brain may spend in a calendar month (UTC).
+  guest_month_usd: numeric.pipe(z.number().min(0).max(GUEST_MONTH_USD_MAX)),
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */

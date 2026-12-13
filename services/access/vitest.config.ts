@@ -32,6 +32,8 @@ export const OWN_DATABASE = [
   "test/db/model-batch.test.ts",
   "test/db/close.test.ts",
   "test/db/hold-level3.test.ts",
+  // F5.7 review: a guest's question run by the Answerer; it raises the month's cap and runs model calls.
+  "test/db/guest-answerer.test.ts",
   "test/db/file-level.test.ts",
   "test/db/meaning.test.ts",
   "test/db/changes.test.ts",

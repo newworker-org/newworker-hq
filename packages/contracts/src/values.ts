@@ -236,6 +236,12 @@ export const GUEST_QUESTIONS_MAX = 1000;
 /** Task F5.7 (0083). Each link of a Brain spends at most brain.guest_usd dollars (default and range). */
 export const GUEST_USD_DEFAULT = 2;
 export const GUEST_USD_MAX = 100;
+/**
+ * Task F5.7, review (0083). All guest questions of a Brain spend at most brain.guest_month_usd dollars in one calendar
+ * month (UTC), with or without a package (default and range). The lead's ceiling, waiting on the coordinator.
+ */
+export const GUEST_MONTH_USD_DEFAULT = 10;
+export const GUEST_MONTH_USD_MAX = 1000;
 
 export const THING_KINDS = [
   "org",

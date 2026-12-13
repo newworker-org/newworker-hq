@@ -186,6 +186,10 @@ export function shareRoutes(
             return refusal(c, asked.answer);
         }
       } catch (cause) {
+        // A lock not had within the guest's 2 s (lock_not_available, 55P03): the link's row or the Brain's Ask lock is
+        // held by questions sent at the same moment. Nothing was written; the guest may try again.
+        if ((cause as { code?: unknown } | null)?.code === "55P03")
+          return c.json({ error: "too_many_requests" }, 429);
         return fault(c, cause);
       }
     },

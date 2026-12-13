@@ -84,10 +84,12 @@ export function linkRoutes(platform: Platform, data: Data) {
     if (!slugShape.safeParse(slug).success) return notFound(c);
     const caps = await data.links.guestCaps(slug);
     if (caps === null) return notFound(c);
+    const money = seesMoney(c.get("person").role);
     return c.json(
       guestCapsReply.parse({
         questions: caps.questions,
-        usd: seesMoney(c.get("person").role) ? Number(caps.usd) : null,
+        usd: money ? Number(caps.usd) : null,
+        month_usd: money ? Number(caps.monthUsd) : null,
       }),
     );
   });
@@ -104,7 +106,13 @@ export function linkRoutes(platform: Platform, data: Data) {
     const done = await data.links.setGuestCaps(slug, body.data, c.get("person").id);
     if (done === "not_found") return notFound(c);
     if (done === "brain_archived") return c.json({ error: "brain_archived" }, 409);
-    return c.json(guestCapsReply.parse({ questions: done.questions, usd: Number(done.usd) }));
+    return c.json(
+      guestCapsReply.parse({
+        questions: done.questions,
+        usd: Number(done.usd),
+        month_usd: Number(done.monthUsd),
+      }),
+    );
   });
 
   api.post("/links/:id/extend", async (c) => {
