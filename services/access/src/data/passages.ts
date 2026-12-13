@@ -83,20 +83,32 @@ export type PacketPassage = {
  * Takes $1 brain, $2 level, $3 areas. Yields "id" for each passage the asker may see. A removed file (record.removed_at)
  * is seen by nobody: its passages stay in the table and no search door reaches them (B10).
  */
-const SEEN_IDS = `select p.id from passage p
+const seenIds = (link: number) => `select p.id from passage p
       join record_seen s on s.brain_id = p.brain_id and s.record_id = p.record_id
      where p.brain_id = $1 and p.sensitivity <= $2 and s.level <= $2 and s.areas <@ $3::text[]
-       and p.record_id not in (select r.id from record r where r.brain_id = $1 and r.removed_at is not null)`;
+       and p.record_id not in (select r.id from record r where r.brain_id = $1 and r.removed_at is not null)
+       and ${guestPassages("p", 1, link)}`;
+
+/**
+ * Contract line F5.7: a passage a share link's guest may be answered from. With the link in $<link> (null: any passage,
+ * nothing narrows), only a passage that a fact the link's guest reads rests on (claim.passage_id of
+ * share_claims_of(link), 0083): what passage_share (0002) lets that guest read. The rule above still holds beside it.
+ */
+export const guestPassages = (alias: string, brain: number, link: number) =>
+  `($${link}::uuid is null or ${alias}.id in (select g.passage_id from claim g
+      where g.brain_id = $${brain} and g.passage_id is not null
+        and g.id in (select public.share_claims_of($${link}::uuid))))`;
 
 /** The statements share one list of parameters; this names $2 and $3 so the database knows their types. */
 const ASKER_PARAMS = "$2::int is not null and $3::text[] is not null";
 
 /** The ids of the passages the asker may see (the rule above), worked out once for one search. */
 async function visibleIds(tx: Tx, brainId: string, view: AskerView): Promise<string[]> {
-  const rows = await tx.query<{ id: string }>(`select x.id::text from (${SEEN_IDS}) x`, [
+  const rows = await tx.query<{ id: string }>(`select x.id::text from (${seenIds(4)}) x`, [
     brainId,
     view.level,
     view.sections,
+    view.link ?? null,
   ]);
   return rows.map((r) => r.id);
 }
@@ -644,11 +656,11 @@ export async function tablePieces(
                   and s.context is not null
                   and cardinality(string_to_array(s.body, ' | ')) > 2
                   and cardinality(string_to_array(p.body, ' | ')) > 2
-                  and p.id in (select v.id from (${SEEN_IDS}) v) and ${ASKER_PARAMS}
+                  and p.id in (select v.id from (${seenIds(6)}) v) and ${ASKER_PARAMS}
                 order by p.id, array_position($4::uuid[], s.id)) x
         order by x.rank, x.start_char, x.id
         limit $5`,
-      [brainId, view.level, view.sections, ids, cap],
+      [brainId, view.level, view.sections, ids, cap, view.link ?? null],
     );
     return rows.map(toPassage);
   });
@@ -685,7 +697,7 @@ export async function passageNeighbours(
              select p.id from passage p where p.brain_id = $1 and p.record_id = s.record_id
                 and (p.start_char, p.id) > (s.start_char, s.id)
               order by p.start_char, p.id limit 1) n),
-       seen as materialized (${SEEN_IDS} and p.id in (select a.id from adj a))
+       seen as materialized (${seenIds(5)} and p.id in (select a.id from adj a))
        select a.of::text as of, a.side, p.id::text, p.record_id::text, r.title, r.doc_date::text, p.body,
               (select array_agg(c.id::text order by c.id) from claim c
                 where c.brain_id = $1 and c.record_id = p.record_id) as anchors, 0::float8 as score
@@ -693,7 +705,7 @@ export async function passageNeighbours(
          join passage p on p.brain_id = $1 and p.id = a.id
          join record r on r.brain_id = p.brain_id and r.id = p.record_id
         where p.id in (select v.id from seen v) and ${ASKER_PARAMS}`,
-      [brainId, view.level, view.sections, ids],
+      [brainId, view.level, view.sections, ids, view.link ?? null],
     );
     return rows.map((r) => ({ of: r.of, side: r.side, passage: toPassage(r) }));
   });
@@ -769,11 +781,11 @@ export async function countPassages(
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<{ all: number; visible: number; no_facts: number }>(
       `select (select count(*) from passage where brain_id = $1)::int as "all",
-              (select count(*) from (${SEEN_IDS}) v)::int as visible,
+              (select count(*) from (${seenIds(4)}) v)::int as visible,
               (select count(*) from passage p where p.brain_id = $1 and p.sensitivity <= $2
                   and not exists (select 1 from claim c where c.brain_id = $1 and c.record_id = p.record_id))::int
                 as no_facts`,
-      [brainId, view.level, view.sections],
+      [brainId, view.level, view.sections, view.link ?? null],
     );
     const r = rows[0];
     return { all: r?.all ?? 0, visible: r?.visible ?? 0, hiddenNoFacts: r?.no_facts ?? 0 };

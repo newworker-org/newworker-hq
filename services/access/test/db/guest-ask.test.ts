@@ -1,0 +1,641 @@
+// Task F5.7: a prospect asks their Brain one question through a share link. Against the real database:
+// 1. what a guest's answer may read (every reader of the Answerer's packet, with the link in the asker's view) is inside
+//    what the guest account itself reads for that link (hq_share through guestWork, same token, same code);
+// 2. two questions at once cannot pass the link's cap (share_ask locks the link row);
+// 3. the two guest calls, the caps per Brain, and the record of questions (GET links, GET links/seen).
+// Counts are taken on one named Brain or one named link only. Sample names start with "Örnek".
+
+import { randomInt } from "node:crypto";
+import {
+  guestCapsReply,
+  linksReply,
+  linksSeenReply,
+  SHARE_CODE_HEADER,
+  shareAnswerReply,
+  shareAskReply,
+} from "@hq/contracts";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { workersSync } from "../../src/cli/workers-sync.js";
+import type { AskerView } from "../../src/data/answer.js";
+import { type AskRoom, createGuestData, guestWork } from "../../src/data/guest.js";
+import { nodeCrypto } from "../../src/platform/node.js";
+import type { AskRunner, DbPool } from "../../src/platform/types.js";
+import { devSettings, TestClock } from "../support/platform.js";
+import { ACCESS_URL, addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
+
+const email = `${unique("ornek-kurucu")}@example.com`;
+const started: string[] = [];
+const asks: AskRunner = {
+  start: async (id) => {
+    started.push(id);
+  },
+};
+let h: ReturnType<typeof harness>;
+
+beforeAll(async () => {
+  h = harness(devSettings(email), { clock: new TestClock(Date.now()), asks });
+  await addPerson(h.data, { email, name: "Örnek Kurucu", role: "founder" });
+  // The Answerer's card: a question's budget is read from it.
+  expect(await workersSync({ ACCESS_DATABASE_URL: ACCESS_URL }, () => {})).toBe(0);
+});
+afterAll(() => h.end());
+
+// ---------- planting, as the owner ----------
+
+async function ownerTx<T>(run: (c: pg.Client) => Promise<T>): Promise<T> {
+  const c = new pg.Client({ connectionString: OWNER_URL });
+  await c.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local hq.all_brains = 'on'");
+    const out = await run(c);
+    await c.query("commit");
+    return out;
+  } finally {
+    await c.end();
+  }
+}
+
+async function madeBrain() {
+  const reply = await h.call("/api/brains", {
+    method: "POST",
+    body: { name: `Örnek Soran ${unique("x")}`, kind: "company" },
+  });
+  expect(reply.status, reply.text).toBe(201);
+  return (reply.json as { brain: { id: string; slug: string } }).brain;
+}
+
+const one = async (c: pg.Client, sql: string, values: unknown[]) =>
+  ((await c.query<{ id: string }>(sql, values)).rows[0] as { id: string }).id;
+
+async function record(c: pg.Client, brainId: string, title: string): Promise<string> {
+  return one(
+    c,
+    `insert into record (brain_id, kind, origin, title, state, sensitivity, fetched_at)
+     values ($1, 'note', 'typed', $2, 'parsed', 1, now()) returning id::text`,
+    [brainId, title],
+  );
+}
+
+async function passage(c: pg.Client, brainId: string, recordId: string, at: number, body: string) {
+  return one(
+    c,
+    `insert into passage (record_id, brain_id, page, start_char, end_char, body, sensitivity)
+     values ($1, $2, 1, $3, $4, $5, 1) returning id::text`,
+    [recordId, brainId, at, at + body.length, body],
+  );
+}
+
+async function thing(c: pg.Client, brainId: string, name: string, kind = "org", section = "B") {
+  return one(
+    c,
+    "insert into thing (brain_id, kind, name, section_code) values ($1, $2, $3, $4) returning id::text",
+    [brainId, kind, name, section],
+  );
+}
+
+type Fact = {
+  about: string;
+  section?: string;
+  text: string;
+  seen?: "room" | "us";
+  stated?: number | null;
+  src?: { record: string; passage: string } | null;
+};
+async function fact(c: pg.Client, brainId: string, f: Fact): Promise<string> {
+  return one(
+    c,
+    `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, record_id, passage_id, worker,
+                        worker_version, quote, seen_by, sensitivity_stated, trust, state, check_verdict,
+                        checked_by_worker, checked_by_version, checked_at)
+     values ($1, 'fact', $2, $3, $4, $4, case when $5::uuid is null then 'hand' else 'worker' end, $5, $6,
+             case when $5::uuid is null then null else 'ornek-reader' end, case when $5::uuid is null then null else 1 end,
+             case when $5::uuid is null then null else $4 end, $7, $8, 'checked', 'live', 'holds', 'ornek-checker', 1,
+             now())
+     returning id::text`,
+    [
+      brainId,
+      f.about,
+      f.section ?? "B",
+      f.text,
+      f.src?.record ?? null,
+      f.src?.passage ?? null,
+      f.seen ?? "room",
+      f.stated ?? null,
+    ],
+  );
+}
+
+/** A frozen room edition whose one line cites `claims`. */
+async function room(c: pg.Client, brainId: string, claims: string[]): Promise<string> {
+  const line = { text: "Örnek özet.", claims };
+  const body = { lead: line, notable: [], people: [], changed: [], gaps: [], next: [] };
+  const id = await one(
+    c,
+    `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, written_by)
+     values ($1, 'brain', '', 1, true, $2::jsonb, 1, 'reporter') returning id::text`,
+    [brainId, JSON.stringify(body)],
+  );
+  await c.query(
+    "insert into report_claim (report_id, brain_id, claim_id, used) select $1, $2, x, true from unnest($3::uuid[]) x",
+    [id, brainId, claims],
+  );
+  await c.query("set constraints report_cites_linked immediate");
+  await c.query("update report set frozen = true where id = $1", [id]);
+  return id;
+}
+
+const SHOWN = ["I", "B", "D", "N", "Y"];
+const randomCode = () => String(randomInt(0, 1_000_000)).padStart(6, "0");
+
+type Link = { id: string; token: string; code: string };
+async function link(
+  brainId: string,
+  reportId: string | null,
+  o: { answers?: boolean; sections?: string[] } = {},
+): Promise<Link> {
+  const token = nodeCrypto.randomToken();
+  const code = randomCode();
+  const rows = await asOwner<{ id: string }>(
+    `insert into share_link (brain_id, token_sha256, code_sha256, sections, allow_flags, allow_answers, expires_at,
+                             report_id)
+     values ($1, $2, $3, $4, false, $5, now() + interval '5 days', $6) returning id::text`,
+    [
+      brainId,
+      await nodeCrypto.sha256Hex(token),
+      await nodeCrypto.sha256Hex(code),
+      o.sections ?? ["I", "B", "D", "N", "P", "Y", "H", "F"],
+      o.answers ?? true,
+      reportId,
+    ],
+    true,
+  );
+  return { id: rows[0]?.id as string, token, code };
+}
+
+/**
+ * One Brain, seeded so that each way a guest could read too much has its marker. Every fact and passage holds the
+ * word "kazan", and the name road reaches "Örnek Kazan Birimi".
+ */
+async function world() {
+  const brain = await madeBrain();
+  const w = await ownerTx(async (c) => {
+    const unit = await thing(c, brain.id, "Örnek Kazan Birimi");
+    const person = await thing(c, brain.id, "Örnek Kazan Sorumlusu", "role");
+    // Record 1: a cited fact on passage 1; an uncited fact on its neighbour, passage 2.
+    const r1 = await record(c, brain.id, "Örnek Kazan Defteri");
+    const p1 = await passage(c, brain.id, r1, 0, "Örnek kazan basıncı yüksek okundu.");
+    const p2 = await passage(c, brain.id, r1, 100, "Örnek kazan gizli bakım notu ÖRNEK-GİZLİ-2.");
+    const cited = await fact(c, brain.id, {
+      about: unit,
+      text: "Örnek kazan basıncı yüksek.",
+      src: { record: r1, passage: p1 },
+    });
+    const uncited = await fact(c, brain.id, {
+      about: unit,
+      text: "Örnek kazan bakımı ÖRNEK-GİZLİ-1.",
+      src: { record: r1, passage: p2 },
+    });
+    // Record 2: a cited fact that turns for us only (seen_by us) after the edition is frozen.
+    const r2 = await record(c, brain.id, "Örnek Kazan Notu");
+    const p3 = await passage(c, brain.id, r2, 0, "Örnek kazan iç not ÖRNEK-GİZLİ-3.");
+    const ours = await fact(c, brain.id, {
+      about: unit,
+      text: "Örnek kazan iç bilgi ÖRNEK-GİZLİ-3.",
+      src: { record: r2, passage: p3 },
+    });
+    // Record 3: a cited fact beside a level 3 fact of the same record: the record is level 3 for the room.
+    const r3 = await record(c, brain.id, "Örnek Kazan Raporu");
+    const p4 = await passage(c, brain.id, r3, 0, "Örnek kazan arıza kaydı.");
+    const p5 = await passage(c, brain.id, r3, 100, "Örnek kazan maaş ÖRNEK-GİZLİ-4.");
+    const beside = await fact(c, brain.id, {
+      about: unit,
+      text: "Örnek kazan arıza verdi.",
+      src: { record: r3, passage: p4 },
+    });
+    const high = await fact(c, brain.id, {
+      about: unit,
+      text: "Örnek kazan maaş ÖRNEK-GİZLİ-4.",
+      stated: 3,
+      src: { record: r3, passage: p5 },
+    });
+    // A fact about a person (kind role): a person is level 3, so no room edition cites it, and the name never shows.
+    const aboutPerson = await fact(c, brain.id, {
+      about: person,
+      text: "Örnek kazan sorumlusu atandı.",
+    });
+    // A fact of an area that is ours only (H): no room edition may cite it.
+    const usOnly = await fact(c, brain.id, {
+      about: unit,
+      section: "H",
+      text: "Örnek kazan sorunu ÖRNEK-GİZLİ-5.",
+    });
+    const report = await room(c, brain.id, [cited, ours, beside]);
+    await c.query("update claim set seen_by = 'us' where id = $1", [ours]);
+    return {
+      unit,
+      person,
+      records: { r1, r2, r3 },
+      passages: { p1, p2, p3, p4, p5 },
+      facts: { cited, uncited, ours, beside, high, aboutPerson, usOnly },
+      report,
+    };
+  });
+  const l = await link(brain.id, w.report);
+  return { brain, l, ...w };
+}
+
+/** What the guest account reads for this link: the ids of claim, passage and record, the things. */
+async function guestReads(l: Link) {
+  const pool = h.platform.guestDb as DbPool;
+  const th = await nodeCrypto.sha256Hex(l.token);
+  const ch = await nodeCrypto.sha256Hex(l.code);
+  return guestWork(pool, th, ch, async (tx) => ({
+    claims: new Set(
+      (await tx.query<{ id: string }>("select id::text from claim")).map((r) => r.id),
+    ),
+    passages: new Set(
+      (await tx.query<{ id: string }>("select id::text from passage")).map((r) => r.id),
+    ),
+    records: new Set(
+      (await tx.query<{ id: string }>("select id::text from record")).map((r) => r.id),
+    ),
+    things: await tx.query<{ name: string; kind: string }>("select name, kind from thing"),
+  }));
+}
+
+/** Everything the Answerer's readers give for one view, by id. */
+async function packetOf(brainId: string, view: AskerView, w: Awaited<ReturnType<typeof world>>) {
+  const d = h.data;
+  const allPassages = Object.values(w.passages);
+  const allRecords = Object.values(w.records);
+  const search = { names: ["Örnek Kazan Birimi", "Örnek Kazan Sorumlusu"], words: ["kazan"] };
+  const found = await d.findFacts(brainId, view, search);
+  const lists = await d.factLists(brainId, view, { ...search, cutTo: 4 });
+  const passages = await d.findPassages(brainId, view, { words: ["kazan"] });
+  const pLists = await d.passageLists(brainId, view, { words: ["kazan"], cutTo: 4 });
+  const pieces = await d.tablePieces(brainId, view, allPassages, 50);
+  const near = await d.passageNeighbours(brainId, view, allPassages);
+  const extra = await d.extraPassages(brainId, view, { ids: allPassages, recordIds: allRecords });
+  const ofPassages = await d.factsOfPassages(brainId, allPassages, view.link ?? null);
+  const replaced = await d.replacedFacts(brainId, view, allPassages);
+  const seen = await d.linksSeenBy(brainId, view, allRecords);
+  const counts = await d.countPassages(brainId, view);
+  const factRows = [
+    ...found.facts,
+    ...lists.words,
+    ...lists.also.flat(),
+    ...lists.cut,
+    ...lists.meanings.flat().map((id) => ({ id, thing: null })),
+  ];
+  const passageRows = [
+    ...passages.passages,
+    ...pLists.words,
+    ...pLists.also.flat(),
+    ...pLists.cut,
+    ...pieces,
+    ...near.map((n) => n.passage),
+  ];
+  return {
+    facts: new Set([...factRows.map((f) => f.id), ...ofPassages.map((f) => f.id)]),
+    things: factRows.map((f) => f.thing).filter((t): t is string => t !== null),
+    passages: new Set([...passageRows.map((p) => p.id), ...extra.map((p) => p.id)]),
+    records: new Set([...passageRows.map((p) => p.recordId), ...extra.map((p) => p.recordId)]),
+    replaced,
+    seen,
+    counts,
+  };
+}
+
+describe("what a guest's answer reads (contract line F5.7)", () => {
+  it("every reader of the packet stays inside what hq_share reads for the link", async () => {
+    const w = await world();
+    const reads = await guestReads(w.l);
+    const view: AskerView = { level: 2, sections: SHOWN, link: w.l.id };
+    const packet = await packetOf(w.brain.id, view, w);
+
+    for (const id of packet.facts) expect(reads.claims.has(id), `fact ${id}`).toBe(true);
+    for (const id of packet.passages) expect(reads.passages.has(id), `passage ${id}`).toBe(true);
+    for (const id of packet.records) expect(reads.records.has(id), `record ${id}`).toBe(true);
+    const shownThings = reads.things.filter((t) => t.kind !== "role").map((t) => t.name);
+    for (const name of packet.things) expect(shownThings, `thing ${name}`).toContain(name);
+    expect(packet.replaced).toEqual([]);
+    expect(packet.seen).toEqual([]);
+
+    // What it does read: the cited facts, the passage of the first, the unit's name.
+    expect(packet.facts).toContain(w.facts.cited);
+    expect(packet.facts).toContain(w.facts.beside);
+    expect(packet.passages).toContain(w.passages.p1);
+    expect(packet.things).toContain("Örnek Kazan Birimi");
+    expect(packet.things).not.toContain("Örnek Kazan Sorumlusu");
+    // What it never reads: the uncited fact and its passage (the neighbour of p1), the fact for us, its passage, the
+    // level 3 fact, the record it lifts to level 3, the area that is ours only.
+    for (const id of [
+      w.facts.uncited,
+      w.facts.ours,
+      w.facts.high,
+      w.facts.usOnly,
+      w.facts.aboutPerson,
+    ])
+      expect(packet.facts.has(id), id).toBe(false);
+    for (const id of [w.passages.p2, w.passages.p3, w.passages.p4, w.passages.p5])
+      expect(packet.passages.has(id), id).toBe(false);
+    expect(packet.counts.visible).toBe(1);
+  });
+
+  it("the same readers without the link read more: the narrowing is the link's", async () => {
+    const w = await world();
+    const reads = await guestReads(w.l);
+    const view: AskerView = { level: 2, sections: SHOWN };
+    const packet = await packetOf(w.brain.id, view, w);
+    expect(packet.facts).toContain(w.facts.uncited);
+    expect(reads.claims.has(w.facts.uncited)).toBe(false);
+    expect(packet.passages).toContain(w.passages.p2);
+    expect(reads.passages.has(w.passages.p2)).toBe(false);
+    expect(packet.facts).toContain(w.facts.ours);
+    expect(reads.claims.has(w.facts.ours)).toBe(false);
+  });
+
+  it("a link that has closed reads nothing through the readers", async () => {
+    const w = await world();
+    await asOwner("update share_link set revoked_at = now() where id = $1", [w.l.id], true);
+    const view: AskerView = { level: 2, sections: SHOWN, link: w.l.id };
+    const packet = await packetOf(w.brain.id, view, w);
+    expect([...packet.facts]).toEqual([]);
+    expect([...packet.passages]).toEqual([]);
+  });
+
+  it("the Answerer takes the fence from the answer row: share_ask writes the link and the shown areas", async () => {
+    const w = await world();
+    const guest = createGuestData(h.platform.guestDb as DbPool, nodeCrypto);
+    const asked = await guest.ask(w.l.token, w.l.code, "Örnek kazan ne durumda?", roomOf("0.10"));
+    expect(asked.answer).toBe("ok");
+    if (asked.answer !== "ok") return;
+    const fence = await h.data.guestAskerOf(w.brain.id, asked.task);
+    expect(fence).toEqual({ link: w.l.id, sections: SHOWN });
+    const row = (
+      await asOwner<{ input: unknown; budget: string; asked_by: string | null; level: number }>(
+        `select t.input, t.budget_usd::text as budget, a.asked_by::text, a.asked_as_level as level
+           from answer a join task t on t.id = a.task_id where a.id = $1`,
+        [asked.id],
+        true,
+      )
+    )[0];
+    expect(row?.input).toEqual({
+      answer_id: asked.id,
+      asked_by: null,
+      asked_as: { level: 2, sections: SHOWN, link: w.l.id },
+    });
+    expect(row?.asked_by).toBeNull();
+    expect(row?.level).toBe(2);
+    expect(Number(row?.budget)).toBeCloseTo(0.1);
+  });
+});
+
+/** A weighing that always allows, with this budget and the month around now. */
+function roomOf(budgetUsd: string): () => Promise<AskRoom> {
+  return async () => {
+    const now = new Date();
+    const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    return { budgetUsd, month: { from, to, today: now.toISOString().slice(0, 10) } };
+  };
+}
+
+const answersOf = async (linkId: string) =>
+  Number(
+    (
+      await asOwner<{ n: string }>(
+        "select count(*) as n from answer where link_id = $1",
+        [linkId],
+        true,
+      )
+    )[0]?.n,
+  );
+
+describe("the link's cap holds under a race", () => {
+  it("two questions at once with one left: exactly one is written", async () => {
+    const w = await world();
+    await asOwner("update brain set guest_questions = 1 where id = $1", [w.brain.id], true);
+    const pool = h.platform.guestDb as DbPool;
+    // Two guest pools' worth of connections: each ask runs in its own transaction.
+    const a = createGuestData(pool, nodeCrypto);
+    const b = createGuestData(pool, nodeCrypto);
+    const both = await Promise.all([
+      a.ask(w.l.token, w.l.code, "Örnek soru bir?", roomOf("0.10")),
+      b.ask(w.l.token, w.l.code, "Örnek soru iki?", roomOf("0.10")),
+    ]);
+    expect(both.map((x) => x.answer).sort()).toEqual(["link_cap", "ok"]);
+    expect(await answersOf(w.l.id)).toBe(1);
+  });
+
+  it("ten at once with three left: three are written", async () => {
+    const w = await world();
+    await asOwner("update brain set guest_questions = 3 where id = $1", [w.brain.id], true);
+    const guest = createGuestData(h.platform.guestDb as DbPool, nodeCrypto);
+    const all = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        guest.ask(w.l.token, w.l.code, `Örnek soru ${i}?`, roomOf("0.10")),
+      ),
+    );
+    expect(all.filter((x) => x.answer === "ok")).toHaveLength(3);
+    expect(all.filter((x) => x.answer === "link_cap")).toHaveLength(7);
+    expect(await answersOf(w.l.id)).toBe(3);
+  });
+
+  it("money: the budget is held to what the link has left, and a spent link is refused", async () => {
+    const w = await world();
+    await asOwner("update brain set guest_usd = 0.25 where id = $1", [w.brain.id], true);
+    const guest = createGuestData(h.platform.guestDb as DbPool, nodeCrypto);
+    const first = await guest.ask(w.l.token, w.l.code, "Örnek soru?", roomOf("0.20"));
+    const second = await guest.ask(w.l.token, w.l.code, "Örnek soru?", roomOf("0.20"));
+    const third = await guest.ask(w.l.token, w.l.code, "Örnek soru?", roomOf("0.20"));
+    expect([first.answer, second.answer, third.answer]).toEqual(["ok", "ok", "link_cap"]);
+    const budgets = await asOwner<{ b: string }>(
+      `select t.budget_usd::text as b from answer a join task t on t.id = a.task_id
+        where a.link_id = $1 order by t.budget_usd desc`,
+      [w.l.id],
+      true,
+    );
+    expect(budgets.map((r) => Number(r.b))).toEqual([0.2, 0.05]);
+  });
+});
+
+// ---------- the two guest calls ----------
+
+const askCall = (l: Link, question: unknown, code: string | null = l.code) =>
+  h.call(`/api/p/${l.token}/ask`, {
+    method: "POST",
+    body: { question },
+    headers: code === null ? {} : { [SHARE_CODE_HEADER]: code },
+  });
+const answerCall = (l: Link, id: string, code = l.code) =>
+  h.call(`/api/p/${l.token}/ask/${id}`, { headers: { [SHARE_CODE_HEADER]: code } });
+
+describe("POST /api/p/:token/ask and GET /api/p/:token/ask/:id", () => {
+  it("202 with the id, the runner started, and the answer pending; done shows only the link's facts", async () => {
+    const w = await world();
+    const reply = await askCall(w.l, "  Örnek kazan ne durumda?  ");
+    expect(reply.status, reply.text).toBe(202);
+    const { id } = shareAskReply.parse(reply.json);
+    const task = (
+      await asOwner<{ task: string; question: string }>(
+        "select task_id::text as task, question from answer where id = $1",
+        [id],
+        true,
+      )
+    )[0];
+    expect(started).toContain(task?.task);
+    expect(task?.question).toBe("Örnek kazan ne durumda?");
+    const pending = await answerCall(w.l, id);
+    expect(pending.status).toBe(200);
+    expect(shareAnswerReply.parse(pending.json)).toEqual({
+      id,
+      state: "pending",
+      found: null,
+      known: [],
+      sources: [],
+    });
+    // The answer is written (as the Answerer would): one sentence naming a shown fact and one that is not.
+    await ownerTx(async (c) => {
+      await c.query(
+        `update answer set known = $2::jsonb, found = true, ms_total = 10 where id = $1`,
+        [
+          id,
+          JSON.stringify([
+            {
+              sentence: "Örnek kazan basıncı yüksek, yazan ornek.kisi@example.com.",
+              facts: [w.facts.cited, w.facts.uncited],
+            },
+          ]),
+        ],
+      );
+      await c.query(
+        `insert into answer_fact (brain_id, answer_id, claim_id, use, sentence)
+         values ($1, $2, $3, 'used', 0), ($1, $2, $4, 'used', 0)`,
+        [w.brain.id, id, w.facts.cited, w.facts.uncited],
+      );
+      await c.query("update task set state = 'done' where id = $1", [task?.task]);
+    });
+    const done = shareAnswerReply.parse((await answerCall(w.l, id)).json);
+    expect(done.state).toBe("done");
+    expect(done.found).toBe(true);
+    expect(done.known).toHaveLength(1);
+    expect(done.known[0]?.facts).toEqual([w.facts.cited]);
+    expect(done.known[0]?.sentence).not.toContain("ornek.kisi@example.com");
+    expect(done.sources).toEqual([w.facts.cited]);
+  });
+
+  it("another link's answer, an unknown id and a word that is not an id are 404", async () => {
+    const w = await world();
+    const other = await link(w.brain.id, w.report);
+    const reply = await askCall(w.l, "Örnek soru?");
+    const { id } = shareAskReply.parse(reply.json);
+    expect((await answerCall(other, id)).status).toBe(404);
+    expect((await answerCall(w.l, "00000000-0000-4000-8000-000000000000")).status).toBe(404);
+    expect((await answerCall(w.l, "ornek")).status).toBe(404);
+  });
+
+  it("a wrong code is 403 and counts one try; no question is written", async () => {
+    const w = await world();
+    const wrong = w.l.code === "000001" ? "000002" : "000001";
+    const reply = await askCall(w.l, "Örnek soru?", wrong);
+    expect(reply.status).toBe(403);
+    expect(await answersOf(w.l.id)).toBe(0);
+    const tries = await asOwner<{ tries: number }>(
+      "select tries from share_link where id = $1",
+      [w.l.id],
+      true,
+    );
+    expect(tries[0]?.tries).toBe(1);
+  });
+
+  it("a bad body is 400 and counts no try: empty, over 500 characters, a field more", async () => {
+    const w = await world();
+    expect((await askCall(w.l, "   ")).status).toBe(400);
+    expect((await askCall(w.l, "x".repeat(501))).status).toBe(400);
+    const extra = await h.call(`/api/p/${w.l.token}/ask`, {
+      method: "POST",
+      body: { question: "Örnek?", more: 1 },
+      headers: { [SHARE_CODE_HEADER]: w.l.code },
+    });
+    expect(extra.status).toBe(400);
+    expect(await answersOf(w.l.id)).toBe(0);
+  });
+
+  it("answers_off is 403, the link cap is 429, a second question in the window is 429", async () => {
+    const w = await world();
+    const off = await link(w.brain.id, w.report, { answers: false });
+    const refused = await askCall(off, "Örnek soru?");
+    expect(refused.status).toBe(403);
+    expect(refused.json).toEqual({ error: "answers_off" });
+    await asOwner("update brain set guest_questions = 0 where id = $1", [w.brain.id], true);
+    const capped = await askCall(w.l, "Örnek soru?");
+    expect(capped.status).toBe(429);
+    expect(capped.json).toEqual({ error: "link_cap" });
+    await asOwner("update brain set guest_questions = 5 where id = $1", [w.brain.id], true);
+    const fresh = await link(w.brain.id, w.report);
+    expect((await askCall(fresh, "Örnek soru?")).status).toBe(202);
+    const again = await askCall(fresh, "Örnek soru?");
+    expect(again.status).toBe(429);
+    expect(again.json).toEqual({ error: "too_many_requests" });
+  });
+
+  it("a Brain whose Ask reserve is spent is 409 brain_cap", async () => {
+    const w = await world();
+    const put = await h.call(`/api/brains/${w.brain.slug}/package`, {
+      method: "PUT",
+      body: { month_usd: 10, ask_reserve_usd: 0, storage_bytes: 1024 ** 3 },
+    });
+    expect(put.status, put.text).toBe(200);
+    const reply = await askCall(w.l, "Örnek soru?");
+    expect(reply.status).toBe(409);
+    expect(reply.json).toEqual({ error: "brain_cap" });
+    expect(await answersOf(w.l.id)).toBe(0);
+  });
+});
+
+describe("the caps per Brain and the record of questions", () => {
+  it("GET and PUT guest-caps: defaults 20 and 2.00, a founder sets them, bounds hold", async () => {
+    const b = await madeBrain();
+    const got = guestCapsReply.parse((await h.call(`/api/brains/${b.slug}/guest-caps`)).json);
+    expect(got).toEqual({ questions: 20, usd: 2 });
+    const put = await h.call(`/api/brains/${b.slug}/guest-caps`, {
+      method: "PUT",
+      body: { questions: 3, usd: 0.5 },
+    });
+    expect(put.status, put.text).toBe(200);
+    expect(guestCapsReply.parse(put.json)).toEqual({ questions: 3, usd: 0.5 });
+    for (const body of [
+      { questions: 1001, usd: 1 },
+      { questions: 3, usd: 100.01 },
+      { questions: -1, usd: 1 },
+      { questions: 3, usd: 0.501 },
+      { questions: 3, usd: "1.00" },
+      { questions: 3, usd: 1, more: true },
+    ]) {
+      const r = await h.call(`/api/brains/${b.slug}/guest-caps`, { method: "PUT", body });
+      expect(r.status, JSON.stringify(body)).toBe(400);
+    }
+    const audit = await asOwner<{ detail: unknown }>(
+      "select detail from audit where action = 'brain.guest_caps' and object = $1",
+      [`brain:${b.id}`],
+    );
+    expect(audit.map((a) => a.detail)).toEqual([{ questions: 3, usd: "0.50" }]);
+  });
+
+  it("GET links counts each link's questions; GET links/seen shows the question, cut to 200", async () => {
+    const w = await world();
+    const long = `Örnek ${"kazan ".repeat(80)}`.trim();
+    expect((await askCall(w.l, long)).status).toBe(202);
+    const links = linksReply.parse((await h.call(`/api/brains/${w.brain.slug}/links`)).json);
+    expect(links.links.find((x) => x.id === w.l.id)?.questions).toBe(1);
+    const seen = linksSeenReply.parse(
+      (await h.call(`/api/brains/${w.brain.slug}/links/seen`)).json,
+    );
+    const q = seen.seen.find((s) => s.kind === "question");
+    expect(q?.link_id).toBe(w.l.id);
+    expect(q?.question).toBe(long.slice(0, 200));
+  });
+});

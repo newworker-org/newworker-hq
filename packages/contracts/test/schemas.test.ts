@@ -139,6 +139,8 @@ describe("row schemas", () => {
       since: null,
       team_pauses: {}, // 0053
       color: "data-2", // 0077
+      guest_questions: 20, // 0083
+      guest_usd: "2.00",
     });
     expect(row.created_at).toBeInstanceOf(Date);
     expect(brainProblems({ kind: "own", phase: "P0" })).toHaveLength(1);
@@ -454,6 +456,7 @@ describe("the engine's tables (0006)", () => {
       ask_back: null,
       ask_back_pick: null,
       ask_back_picked_at: null,
+      link_id: null, // 0083
     });
     expect(a.oldest_fact).toBe("2026-01-02");
     expect(answer.safeParse({ ...a, known: {} }).success).toBe(false);

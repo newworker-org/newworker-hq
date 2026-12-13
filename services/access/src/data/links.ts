@@ -5,6 +5,7 @@
 import { CHAIN_MAX, type PaperLink } from "../links/sentence.js";
 import type { AskerView } from "./answer.js";
 import { ownerRead } from "./owner.js";
+import { guestPassages } from "./passages.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export const RELATION = "replaced_by";
@@ -45,7 +46,9 @@ export async function linksSeenBy(
   view: AskerView,
   recordIds: string[],
 ): Promise<PaperLink[]> {
-  if (recordIds.length === 0) return [];
+  // Contract line F5.7: a share link's guest gets no paper links. A link names two papers' titles and leads to
+  // passages a guest's page never shows.
+  if (recordIds.length === 0 || view.link) return [];
   return inBrain(tx, brainId, async () => {
     const found = new Map<string, PaperLink>();
     const ownKeys = [...(await ownerRead(tx, brainId, [])).own];
@@ -115,8 +118,16 @@ export async function extraPassages(
          join record r on r.brain_id = p.brain_id and r.id = p.record_id
          join record_seen s on s.brain_id = p.brain_id and s.record_id = p.record_id
         where p.sensitivity <= $2 and s.level <= $2 and s.areas <@ $3::text[] and r.removed_at is null
-          and (p.id = any($4::uuid[]) or p.rn <= $6)`,
-      [brainId, view.level, view.sections, ids, records, by.limitPerRecord ?? 40],
+          and (p.id = any($4::uuid[]) or p.rn <= $6) and ${guestPassages("p", 1, 7)}`,
+      [
+        brainId,
+        view.level,
+        view.sections,
+        ids,
+        records,
+        by.limitPerRecord ?? 40,
+        view.link ?? null,
+      ],
     ),
   );
 }

@@ -226,6 +226,16 @@ export const SHARE_LINK_MADE_FOR_MAX = 80;
  */
 export const SHARE_PARTS = ["map", "report", "card", "questions"] as const;
 export type SharePart = (typeof SHARE_PARTS)[number];
+/** Task F5.7 (0083). A prospect's question through a share link: at most this many characters, after the trim. */
+export const SHARE_QUESTION_MAX = 500;
+/** Task F5.7. The state of a prospect's question as the guest reads it (share_answer): waiting, answered, or not. */
+export const SHARE_ANSWER_STATES = ["pending", "done", "failed"] as const;
+/** Task F5.7 (0083). Each link of a Brain asks at most brain.guest_questions questions (default and range). */
+export const GUEST_QUESTIONS_DEFAULT = 20;
+export const GUEST_QUESTIONS_MAX = 1000;
+/** Task F5.7 (0083). Each link of a Brain spends at most brain.guest_usd dollars (default and range). */
+export const GUEST_USD_DEFAULT = 2;
+export const GUEST_USD_MAX = 100;
 
 export const THING_KINDS = [
   "org",

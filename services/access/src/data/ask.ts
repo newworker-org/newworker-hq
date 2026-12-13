@@ -639,6 +639,30 @@ export async function customerAskerOf(
   return sections === null ? null : { sections };
 }
 
+/**
+ * Contract line F5.7: whether the question of this task came through a share link (answer.link_id, which only
+ * share_ask() writes, 0083), and then the link and the sections it shows (not ours only, floor 2 or lower). Null: no
+ * link. Read from the answer row, never from the task's input; the Answerer's tools fence every read with it.
+ */
+export async function guestAskerOf(
+  tx: Tx,
+  brainId: string,
+  taskId: string,
+): Promise<{ link: string; sections: string[] } | null> {
+  const rows = await tx.query<{ link: string | null; sections: string[] }>(
+    `select a.link_id::text as link,
+            array(select s.code from share_link l join brain b on b.id = l.brain_id
+                    join section s on s.brain_kind = b.kind and s.code = any (l.sections)
+                   where l.brain_id = a.brain_id and l.id = a.link_id and not s.us_only and s.sensitivity_floor <= 2
+                   order by s.pos, s.code) as sections
+       from answer a where a.brain_id = $1 and a.task_id = $2 limit 1`,
+    [brainId, taskId],
+  );
+  const row = rows[0];
+  if (!row || row.link === null) return null;
+  return { link: row.link, sections: row.sections };
+}
+
 export type QueueTurnResult =
   | { kind: "queued"; task_id: string; answer_id: string; conversation_id: string; turn: number }
   | { kind: "not_found" }

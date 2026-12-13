@@ -23,6 +23,7 @@ import {
   questionPayload,
   type ReasonCode,
   type RoutingJob,
+  SHARE_LINK_MAX_SENSITIVITY,
 } from "@hq/contracts";
 import type {
   AnswerPacket,
@@ -997,13 +998,37 @@ async function runTakenInner(
     asker ??= data.customerAskerOf(brainId(), taskId);
     return asker;
   };
+  // Contract line F5.7: the fence of a prospect's question through a share link. Read once, from the answer row (its
+  // link_id, which only share_ask() writes), never from the task's input: the view keeps level 2 at most, only the areas
+  // the link shows, and the link, so every reader narrows to what that link's guest reads (data/answer.ts,
+  // data/passages.ts, data/links.ts). A guest's question also has no earlier turn, no paper links, no owner tag, no
+  // first lines of another passage, and writes no gap.
+  let guestRead: Promise<{ link: string; sections: string[] } | null> | null = null;
+  const guestAsker = () => {
+    guestRead ??= data.guestAskerOf(brainId(), taskId);
+    return guestRead;
+  };
   const fenced = async (view: AskerView): Promise<AskerView> => {
     const theirs = await customerAsker();
-    if (theirs === null) return view;
-    return {
-      level: view.level,
-      sections: view.sections.filter((s) => theirs.sections.includes(s)),
-    };
+    const guest = await guestAsker();
+    let out: AskerView = { level: view.level, sections: view.sections };
+    if (theirs !== null) {
+      out = { level: out.level, sections: out.sections.filter((s) => theirs.sections.includes(s)) };
+    }
+    if (guest !== null) {
+      // The task's input names the same link, or the task is not what the row says it is.
+      if (view.link != null && view.link !== guest.link) {
+        throw new Error("the task's input names another share link than its answer row");
+      }
+      return {
+        level: Math.min(out.level, SHARE_LINK_MAX_SENSITIVITY),
+        sections: out.sections.filter((s) => guest.sections.includes(s)),
+        link: guest.link,
+      };
+    }
+    if (view.link != null)
+      throw new Error("the task's input names a share link its answer row does not");
+    return out;
   };
   /** The items whose source we made, gone; only for a customer's question. */
   const notOurs = async <T>(
@@ -1261,7 +1286,7 @@ async function runTakenInner(
         async factsOfPassages(passageIds) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.factsOfPassages(brainId(), passageIds);
+          return data.factsOfPassages(brainId(), passageIds, (await guestAsker())?.link ?? null);
         },
         async retiredQuotes(passageIds, endDates) {
           await ready();
@@ -1289,6 +1314,8 @@ async function runTakenInner(
         async ownerTagOfPassages(passageIds) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          // Contract line F5.7: a tag reads the record's issuer and the Brain's own names; a guest's answer has none.
+          if ((await guestAsker()) !== null) return new Map();
           return data.ownerTags(brainId(), passageIds);
         },
         async headerOfPassages(passageIds) {
@@ -1307,6 +1334,9 @@ async function runTakenInner(
         async lineOfPassages(passageIds) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          // Contract line F5.7: the line may take its title from the record's first passage, which a guest may not
+          // read. A guest's line is made from the passage's own title and headings only.
+          const guest = (await guestAsker()) !== null;
           const rows = await data.passagesForLine(brainId(), {
             after: null,
             limit: passageIds.length,
@@ -1319,7 +1349,7 @@ async function runTakenInner(
               passageLine({
                 title: r.title,
                 context: r.context,
-                firstBody: r.firstBody,
+                firstBody: guest ? null : r.firstBody,
                 docDate: r.docDate,
                 dateBasis: r.dateBasis,
               }),
@@ -1351,11 +1381,16 @@ async function runTakenInner(
         async earlier(answerId, asked, view) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.earlierTurnOf(brainId(), taskId, answerId, asked, await fenced(view));
+          const seen = await fenced(view);
+          // Contract line F5.7: a guest's question is one turn alone (earlierTurnOf answers null for a link too).
+          if (seen.link) return null;
+          return data.earlierTurnOf(brainId(), taskId, answerId, asked, seen);
         },
-        async write(answerId, answer, packet) {
+        async write(answerId, answer, given) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          // Contract line F5.7: a guest's question writes no gap into the Brain.
+          const packet = (await guestAsker()) !== null ? { ...given, gap: null } : given;
           const gap = packet.gap !== null;
           if (gap && !writes.includes("gap")) {
             throw new Error(`the card of ${worker} does not write a gap`);

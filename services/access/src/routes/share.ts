@@ -3,13 +3,22 @@
 // through share_unlock() first (data/guest.ts); a closed or wrong link answers as the contract says.
 // The headers of every reply under /api/p/ come from share/headers.ts (mounted in app.ts).
 
-import { SHARE_CODE_HEADER, shareCode, shareSeenBody, unlockBody } from "@hq/contracts";
+import {
+  SHARE_CODE_HEADER,
+  shareAnswerReply,
+  shareAskBody,
+  shareAskReply,
+  shareCode,
+  shareSeenBody,
+  unlockBody,
+} from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { createGuestData, type GuestData } from "../data/guest.js";
+import { type AskRoom, createGuestData, type GuestData } from "../data/guest.js";
 import type { Platform } from "../platform/types.js";
 import { createOpenLimiter } from "../share/limit.js";
 import { redactPath, TOKEN } from "../share/path.js";
+import { scrub } from "../share/scrub.js";
 
 const BODY_LIMIT_BYTES = 1024;
 /**
@@ -17,12 +26,26 @@ const BODY_LIMIT_BYTES = 1024;
  * Not 100: every thing the guest reads costs a scan of the Brain's claims in its row rule (data/guest.ts, MAP_SQL).
  */
 const PER_AREA = 40;
+/** Task F5.7: a question is at most 500 characters; its body, as JSON with every character escaped, stays under this. */
+const ASK_BODY_LIMIT_BYTES = 4 * 1024;
+/** Task F5.7: one question per link in this window, in this instance's memory (Cloudflare's rule bounds the rest). */
+const ASK_WINDOW_MS = 5_000;
 
-export function shareRoutes(platform: Platform, guest?: GuestData) {
+/**
+ * `askRoom` (task F5.7): the run's budget and the Brain's month, weighed on our own side (askRefusal in routes/api.ts).
+ * Without it no question is taken (503 model_down).
+ */
+export function shareRoutes(
+  platform: Platform,
+  guest?: GuestData,
+  askRoom: () => Promise<AskRoom> = async () => ({ refused: "model_down" }),
+) {
   const api = new Hono();
   const limiter = createOpenLimiter(() => platform.clock.now().getTime());
   // Contract line F5.6: one seen row per link and part per window, on its own limiter so a part never eats the open.
   const seenLimiter = createOpenLimiter(() => platform.clock.now().getTime());
+  // Task F5.7: questions on their own limiter, so an open never eats a question nor the other way round.
+  const askLimiter = createOpenLimiter(() => platform.clock.now().getTime(), ASK_WINDOW_MS);
   let data = guest;
   let warned = false;
 
@@ -124,5 +147,78 @@ export function shareRoutes(platform: Platform, guest?: GuestData) {
     },
   );
 
+  // Task F5.7: a prospect's question. The body is read first, so a bad body counts no try; then share_unlock() in its
+  // own transaction, the limit, our side's weighing, and share_ask() as the guest. Nothing of the body is logged.
+  api.post(
+    "/p/:token/ask",
+    bodyLimit({
+      maxSize: ASK_BODY_LIMIT_BYTES,
+      onError: (c) => c.json({ error: "bad_request" }, 400),
+    }),
+    async (c) => {
+      const token = c.req.param("token") ?? "";
+      if (!TOKEN.test(token)) return notFound(c);
+      const body = shareAskBody.safeParse(await c.req.json().catch(() => undefined));
+      if (!body.success) return c.json({ error: "bad_request" }, 400);
+      const code = codeOf(c);
+      const door_ = door();
+      if (!door_) return fault(c, new Error("no guest pool"));
+      try {
+        const asked = await door_.ask(token, code, body.data.question, askRoom, (key) =>
+          askLimiter.allow(key),
+        );
+        switch (asked.answer) {
+          case "ok":
+            // Not awaited: the runner logs its own end, and a failure ends the task, never the reply.
+            void platform.asks?.start(asked.task);
+            return c.json(shareAskReply.parse({ id: asked.id }), 202);
+          case "limited":
+            return c.json({ error: "too_many_requests" }, 429);
+          case "link_cap":
+            return c.json({ error: "link_cap" }, 429);
+          case "answers_off":
+            return c.json({ error: "answers_off" }, 403);
+          case "brain_cap":
+            return c.json({ error: "brain_cap" }, 409);
+          case "model_down":
+            return c.json({ error: "model_down" }, 503);
+          default:
+            return refusal(c, asked.answer);
+        }
+      } catch (cause) {
+        return fault(c, cause);
+      }
+    },
+  );
+
+  // Task F5.7: the answer of one of this link's questions, or that it is still pending. Another link's id is 404.
+  api.get("/p/:token/ask/:id", async (c) => {
+    const token = c.req.param("token") ?? "";
+    if (!TOKEN.test(token)) return notFound(c);
+    const code = codeOf(c);
+    const door_ = door();
+    if (!door_) return fault(c, new Error("no guest pool"));
+    try {
+      const read = await door_.answer(token, code, c.req.param("id") ?? "");
+      if (read.answer !== "ok") return refusal(c, read.answer);
+      // A checked identifier never leaves in a guest's reply (S4 rule 7), as on the page.
+      const reply = shareAnswerReply.parse({
+        ...read.read,
+        known: read.read.known.map((k) => ({ ...k, sentence: scrub(k.sentence ?? "") })),
+      });
+      c.header("Cache-Control", "no-store");
+      return c.json(reply);
+    } catch (cause) {
+      return fault(c, cause);
+    }
+  });
+
   return api;
+}
+
+/** The code from its header. A missing or unreadable header is a guess like any other: it is counted as an empty code. */
+function codeOf(c: Context): string {
+  const header = c.req.header(SHARE_CODE_HEADER);
+  const parsed = shareCode.safeParse(header);
+  return parsed.success ? parsed.data : (header ?? "");
 }

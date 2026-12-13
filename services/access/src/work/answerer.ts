@@ -39,6 +39,8 @@ export const AnswerInput = z.object({
   asked_as: z.object({
     level: z.number().int().min(1).max(4),
     sections: z.array(z.string().min(1)).max(100),
+    /** Contract line F5.7: the share link a prospect asked through (share_ask, 0083). The tools read it from the answer row. */
+    link: z.string().regex(UUID).optional(),
   }),
 });
 export type AnswerInput = z.infer<typeof AnswerInput>;

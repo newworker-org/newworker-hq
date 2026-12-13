@@ -3,6 +3,8 @@
 
 import {
   extendReply,
+  guestCapsBody,
+  guestCapsReply,
   linkBody,
   linkReply,
   linksReply,
@@ -12,6 +14,7 @@ import {
 } from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { seesMoney } from "../auth/money-role.js";
 import { mayMake } from "../auth/roles.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
@@ -72,6 +75,36 @@ export function linkRoutes(platform: Platform, data: Data) {
     const seen = await data.links.seen(slug);
     if (seen === null) return notFound(c);
     return c.json(linksSeenReply.parse({ seen }));
+  });
+
+  // Task F5.7: what each link of the Brain may ask ("Beyne sor"): questions and dollars. Signed in; the dollars are
+  // null for a role that does not see money. A customer's face does not list this path.
+  api.get("/brains/:slug/guest-caps", async (c) => {
+    const slug = c.req.param("slug") ?? "";
+    if (!slugShape.safeParse(slug).success) return notFound(c);
+    const caps = await data.links.guestCaps(slug);
+    if (caps === null) return notFound(c);
+    return c.json(
+      guestCapsReply.parse({
+        questions: caps.questions,
+        usd: seesMoney(c.get("person").role) ? Number(caps.usd) : null,
+      }),
+    );
+  });
+
+  // Task F5.7: a founder sets them, for every link of the Brain, old and new.
+  api.put("/brains/:slug/guest-caps", small, async (c) => {
+    if (!mayMake(c.get("person").role, "setGuestCaps")) {
+      return c.json({ error: "not_allowed" }, 403);
+    }
+    const slug = c.req.param("slug") ?? "";
+    if (!slugShape.safeParse(slug).success) return notFound(c);
+    const body = guestCapsBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!body.success) return badRequest(c);
+    const done = await data.links.setGuestCaps(slug, body.data, c.get("person").id);
+    if (done === "not_found") return notFound(c);
+    if (done === "brain_archived") return c.json({ error: "brain_archived" }, 409);
+    return c.json(guestCapsReply.parse({ questions: done.questions, usd: Number(done.usd) }));
   });
 
   api.post("/links/:id/extend", async (c) => {

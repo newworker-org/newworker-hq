@@ -7,6 +7,7 @@
 // Case: the stored text is folded in the statement (work/fold.ts, the letter pairs are parameters)
 // and the asker's words and names in code, so the database's language setting does not matter.
 
+import { THING_KINDS_PERSON } from "@hq/contracts";
 import {
   CAPITALS,
   fold,
@@ -22,8 +23,32 @@ import { DEFAULT_MIX, fuse, MEANING_DEPTH, type Mix, type Via } from "./fuse.js"
 import { inBrain, type Tx } from "./tx.js";
 import { nearestSql, wordQueries } from "./word-query.js";
 
-/** What the asker may see: the highest level and the area codes (as exam_question.asked_as_*). */
-export type AskerView = { level: number; sections: string[] };
+/**
+ * What the asker may see: the highest level and the area codes (as exam_question.asked_as_*). `link` (contract line
+ * F5.7): the share link a prospect asked through. Then every reader narrows to what that link's guest reads: facts in
+ * share_claims_of(link) (0083), passages such a fact rests on, no person. Set only by the Answerer's tools, from the
+ * answer row (work/run.ts).
+ */
+export type AskerView = { level: number; sections: string[]; link?: string | null };
+
+/**
+ * Contract line F5.7: the guest's narrowing as SQL, for a statement whose parameter $n is the link (null: no link,
+ * nothing narrows) and $n+1 the kinds that are people. `facts(c)`: the fact is one the link's guest reads. `things(t)`:
+ * the thing is not a person (a person is level 3, so the level already keeps them out; this says it again).
+ */
+export function guestSql(n: number) {
+  return {
+    facts: (alias: string) =>
+      `($${n}::uuid is null or ${alias}.id in (select public.share_claims_of($${n}::uuid)))`,
+    things: (alias: string) => `($${n}::uuid is null or ${alias}.kind <> all($${n + 1}::text[]))`,
+  };
+}
+
+/** The two parameters guestSql reads, in its order. */
+export const guestParams = (view: AskerView): [string | null, string[]] => [
+  view.link ?? null,
+  [...THING_KINDS_PERSON],
+];
 
 export type PacketFact = {
   id: string;
@@ -101,12 +126,14 @@ const toFact = (r: FactRow): PacketFact => ({
 });
 
 /** A fact's columns, as the search returns them, for facts found by id (meaning only: no word score). */
-const FACT_SELECT = `select c.id::text, c.kind, c.body as statement, c.quote, t.name as thing,
+const factSelect = (
+  things: string,
+) => `select c.id::text, c.kind, c.body as statement, c.quote, t.name as thing,
        c.section_code as section, c.passage_id::text, c.true_from::text, c.true_to::text, c.date_basis,
        (c.created_at at time zone 'UTC')::date::text as learned, 0::float8 as score
   from claim c
   left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
-       and t.sensitivity <= $2 and t.section_code = any($3::text[])`;
+       and t.sensitivity <= $2 and t.section_code = any($3::text[]) and ${things}`;
 
 /** What a fact search takes. "meaning": the question's vector, or its vector then its rewrites' (as "[0.1,...]"). */
 export type FactSearch = {
@@ -170,10 +197,11 @@ export async function findFacts(
     const have = new Map([...lists.words, ...lists.also.flat()].map((f) => [f.id, f]));
     const missing = mixed.filter((m) => !have.has(m.id)).map((m) => m.id);
     if (missing.length > 0) {
+      const g = guestSql(5);
       const more = await tx.query<FactRow>(
-        `${FACT_SELECT} where c.brain_id = $1 and c.id = any($4::uuid[])
-            and c.sensitivity <= $2 and c.section_code = any($3::text[]) and ${READABLE}`,
-        [brainId, view.level, view.sections, missing],
+        `${factSelect(g.things("t"))} where c.brain_id = $1 and c.id = any($4::uuid[])
+            and c.sensitivity <= $2 and c.section_code = any($3::text[]) and ${READABLE} and ${g.facts("c")}`,
+        [brainId, view.level, view.sections, missing, ...guestParams(view)],
       );
       for (const r of more) have.set(r.id, toFact(r));
     }
@@ -195,7 +223,8 @@ async function listsOf(
   // The planner prices the word match high and starts JIT: 0.6 s of compiling for a 0.3 s statement.
   // Off for this transaction only.
   await tx.query("select set_config('jit', 'off', true)");
-  const seen = `t.brain_id = $1 and t.sensitivity <= $2 and t.section_code = any($3::text[])`;
+  // Contract line F5.7: a guest's narrowing, at $9 and $10 of the name road.
+  const seen = `t.brain_id = $1 and t.sensitivity <= $2 and t.section_code = any($3::text[]) and ${guestSql(9).things("t")}`;
   // hit is MATERIALIZED: the name match runs once. A new Brain's things are not in the table's statistics yet,
   // so the planner guesses one row and may otherwise run the whole match again for every thing of the Brain.
   const group = await tx.query<{ id: string }>(
@@ -232,6 +261,7 @@ async function listsOf(
       SMALLS,
       LATIN_FROM,
       LATIN_TO,
+      ...guestParams(view),
     ],
   );
   const ids = group.map((g) => g.id);
@@ -239,9 +269,9 @@ async function listsOf(
     `select distinct (case when c.about_id = any($4::uuid[]) then c.to_id else c.about_id end)::text as id
          from claim c
         where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
-          and c.kind = 'relation' and ${READABLE}
+          and c.kind = 'relation' and ${READABLE} and ${guestSql(5).facts("c")}
           and (c.about_id = any($4::uuid[]) or c.to_id = any($4::uuid[]))`,
-    [brainId, view.level, view.sections, ids],
+    [brainId, view.level, view.sections, ids, view.link ?? null],
   );
   const near = next.map((n) => n.id);
   // One run of the words road, for one set of words. The names (ids, near) are the question's alone.
@@ -255,7 +285,9 @@ async function listsOf(
     const words = [...new Set(terms.flatMap((w) => unmark(fold(w)).split(/\s+/)))].filter(
       (w) => w.length > 0,
     );
-    const q = wordQueries("w.word", latinSql("w.word", 8, 9), cut === null ? null : 10);
+    // $10 and $11: a guest's narrowing (contract line F5.7); $12 the cut.
+    const q = wordQueries("w.word", latinSql("w.word", 8, 9), cut === null ? null : 12);
+    const g = guestSql(10);
     const rows = await tx.query<FactRow>(
       // q: the question's words, each tested on its own. v: one pass over the asker's facts (also what n counts), on the
       // word lists stored on each fact (claim.words, and claim.words_plain with plain letters; 0008).
@@ -275,7 +307,7 @@ async function listsOf(
                       coalesce(array_agg(q.i) filter (where c.words_plain @@ q.pl), '{}'::bigint[]) as pl_hits
                  from q) h
             where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
-              and ${READABLE}),
+              and ${READABLE} and ${g.facts("c")}),
        n as (select count(*)::float8 as n from v),
        m as materialized (
          select * from v
@@ -304,7 +336,7 @@ async function listsOf(
               (c.created_at at time zone 'UTC')::date::text as learned, top.score
          from top join claim c on c.brain_id = $1 and c.id = top.id
          left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
-              and t.sensitivity <= $2 and t.section_code = any($3::text[])
+              and t.sensitivity <= $2 and t.section_code = any($3::text[]) and ${g.things("t")}
         order by top.score desc, top.true_from desc nulls last, top.id`,
       [
         brainId,
@@ -316,6 +348,7 @@ async function listsOf(
         FETCH_CAP,
         LATIN_FROM,
         LATIN_TO,
+        ...guestParams(view),
         ...(cut === null ? [] : [cut]),
       ],
     );
@@ -337,9 +370,9 @@ async function listsOf(
         "with",
         `(select c.id, c.meaning from claim c
           where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
-            and ${READABLE})`,
+            and ${READABLE} and ${guestSql(6).facts("c")})`,
       ),
-      [brainId, view.level, view.sections, vectors, MEANING_DEPTH],
+      [brainId, view.level, view.sections, vectors, MEANING_DEPTH, view.link ?? null],
     );
     for (const r of nearest) meanings[r.i - 1]?.push(r.id);
   }
@@ -419,8 +452,9 @@ export async function replacedFacts(
           and (o.passage_id = any($2::uuid[]) or n.passage_id = any($2::uuid[]))
           and o.sensitivity <= $3 and o.section_code = any($4::text[])
           and n.sensitivity <= $3 and n.section_code = any($4::text[])
+          and ${guestSql(5).facts("o")} and ${guestSql(5).facts("n")}
         order by n.created_at, n.id`,
-      [brainId, passageIds, view.level, view.sections],
+      [brainId, passageIds, view.level, view.sections, view.link ?? null],
     ),
   );
 }
@@ -483,6 +517,8 @@ export async function earlierTurnOf(
   asked: string,
   view: AskerView,
 ): Promise<EarlierTurn | null> {
+  // Contract line F5.7: a guest's question is one turn alone; nothing of another answer steers it.
+  if (view.link) return null;
   return inBrain(tx, brainId, async () => {
     const prev = await tx.query<{ id: string; question: string }>(
       `select p.id::text, p.question from answer a
