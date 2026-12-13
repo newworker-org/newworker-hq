@@ -6,6 +6,7 @@ import {
   linkBody,
   linkReply,
   linksReply,
+  linksSeenReply,
   SHARE_LINK_EXTEND_DAYS,
   slug as slugShape,
 } from "@hq/contracts";
@@ -61,6 +62,16 @@ export function linkRoutes(platform: Platform, data: Data) {
     const links = await data.links.list(slug);
     if (links === null) return notFound(c);
     return c.json(linksReply.parse({ links }));
+  });
+
+  // Contract line F5.6: Paylaşım's "Kim ne gördü", the Brain's last five openings of its links, page opens and parts.
+  // Signed in, like GET links; a customer's face does not list this path.
+  api.get("/brains/:slug/links/seen", async (c) => {
+    const slug = c.req.param("slug") ?? "";
+    if (!slugShape.safeParse(slug).success) return notFound(c);
+    const seen = await data.links.seen(slug);
+    if (seen === null) return notFound(c);
+    return c.json(linksSeenReply.parse({ seen }));
   });
 
   api.post("/links/:id/extend", async (c) => {

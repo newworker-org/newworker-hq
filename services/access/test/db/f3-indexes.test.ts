@@ -99,6 +99,27 @@ describe("0079: the reads of F3 take their indexes", () => {
     expect(lateral).not.toMatch(/Seq Scan on share_open/);
   });
 
+  it("0081 (F5.6): a link's page opens read share_open_page, and the Brain's last openings read share_open_link", async () => {
+    const opens = await plan(
+      `select l.id, coalesce(o.opens, 0), o.last_opened_at from share_link l
+         left join lateral (select count(*) as opens, max(at) as last_opened_at
+                              from share_open where link_id = l.id and part is null) o on true
+        where l.brain_id = $1 order by l.created_at desc, l.id desc`,
+      [brainId],
+    );
+    expect(opens).toContain("share_open_page");
+    expect(opens).not.toMatch(/Seq Scan on share_open/);
+    const last = await plan(
+      `select o.at, l.id, l.made_for, o.part, o.seconds
+         from share_link l join share_open o on o.link_id = l.id
+        where l.brain_id = $1
+        order by o.at desc, o.part nulls first limit 5`,
+      [brainId],
+    );
+    expect(last).toMatch(/share_open_(link|page)/);
+    expect(last).not.toMatch(/Seq Scan on share_open/);
+  });
+
   it("a drop's duplicate count (GET batches/:id, dropCounts) reads record_batch_duplicate", async () => {
     const shown = await plan(
       `select count(*) from record

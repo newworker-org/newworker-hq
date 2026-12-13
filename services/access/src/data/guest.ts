@@ -9,7 +9,7 @@
 //   - It does not import tx.ts' work() or data/index.ts: a guest never touches the other pool.
 //   - SQL takes parameters only. The hashes are parameters, the token and the code never reach SQL.
 
-import { type MapReply, prospectPage, THING_KINDS_PERSON } from "@hq/contracts";
+import { type MapReply, prospectPage, type SharePart, THING_KINDS_PERSON } from "@hq/contracts";
 import type { Crypto, DbPool } from "../platform/types.js";
 import { scrubPage } from "../share/scrub.js";
 
@@ -284,6 +284,9 @@ export type PageAnswer =
   | { answer: "ok"; page: ReturnType<typeof prospectPage.parse>; masked: number }
   | { answer: "wrong" | "locked" | "none" };
 
+/** "absent": the link does not show that part (no report on the link, no card on its Brain): 400. */
+export type SeenAnswer = "ok" | "absent" | "wrong" | "locked" | "none";
+
 export interface GuestData {
   /** Counts one try of this code on this token and says what it came to. Committed also on "wrong". */
   unlock(token: string, code: string): Promise<UnlockAnswer>;
@@ -297,6 +300,19 @@ export interface GuestData {
     perArea: number,
     allowOpen?: (tokenHash: string) => boolean,
   ): Promise<PageAnswer>;
+  /**
+   * Contract line F5.6: one part of the page stood in view. Unlock first, in its own piece of work; on "ok", a second
+   * piece of work tests that the link shows the part and writes one share_open row with the part, as the guest.
+   * `allowSeen(tokenHash, part)` says whether this request may write its row (the access service's limit); when it
+   * may not, nothing is written and the answer is still "ok".
+   */
+  seen(
+    token: string,
+    code: string,
+    part: SharePart,
+    seconds: number | null,
+    allowSeen?: (tokenHash: string, part: SharePart) => boolean,
+  ): Promise<SeenAnswer>;
 }
 
 export function createGuestData(
@@ -389,6 +405,35 @@ export function createGuestData(
       }
       const masked = scrubPage(parsed.data);
       return { answer: "ok", page: parsed.data, masked };
+    },
+
+    async seen(token, code, part, seconds, allowSeen = () => true) {
+      const tokenHash = await crypto.sha256Hex(token);
+      const codeHash = await crypto.sha256Hex(typedCode(code));
+      const answer = await unlockWith(tokenHash, codeHash);
+      if (answer !== "ok") return answer;
+
+      return guestWork(pool, tokenHash, codeHash, async (tx): Promise<SeenAnswer> => {
+        // Only what the part needs is read: the report and the card are each read only for their own part.
+        const [head] = await tx.query<{ link: string | null; shown: boolean | null }>(
+          `select public.share_link_id() as link,
+                  case $1::text when 'report' then public.share_room_report() is not null
+                                when 'card' then public.share_card() is not null
+                                when 'map' then true
+                                else false end as shown`,
+          [part],
+        );
+        // A null link: it closed (expired, revoked, archived) between the two pieces of work.
+        if (!head || head.link === null) return "none";
+        if (head.shown !== true) return "absent";
+        if (allowSeen(tokenHash, part)) {
+          await tx.query(
+            "insert into share_open (link_id, part, seconds) select public.share_link_id(), $1, $2",
+            [part, seconds],
+          );
+        }
+        return "ok";
+      });
     },
   };
 }
