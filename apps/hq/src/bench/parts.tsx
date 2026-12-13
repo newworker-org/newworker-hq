@@ -21,6 +21,7 @@ import { Menu, type MenuItem, MenuRows } from "../ui/parts/Menu.js";
 import { PageEmpty, PageError, PageLoading } from "../ui/parts/PageState.js";
 import { Picker, PickerList } from "../ui/parts/Picker.js";
 import { ProcessLine, type Step } from "../ui/parts/ProcessLine.js";
+import { PublicTag } from "../ui/parts/PublicTag.js";
 import { ListEmpty, ListHead, Row, RowsLoading } from "../ui/parts/Row.js";
 import { Sheet } from "../ui/parts/Sheet.js";
 import { Switch } from "../ui/parts/Switch.js";
@@ -829,6 +830,23 @@ export const PARTS: PartDef[] = [
       if (kind === "yellow") return state === "rest" ? <Count n={3} word="bekliyor" needs /> : null;
       return <FilterSample force={asState(state)} removed={state === "removed"} />;
     },
+  },
+  {
+    id: "public-tag",
+    name: "Paylaşımda etiketi",
+    kinds: [["tag", "Etiket (F3)"]],
+    states: ["3 gün", "son gün", "süresiz"],
+    draw: (_kind, state) => (
+      <PublicTag
+        tag={
+          state === "3 gün"
+            ? { left: "3 gün" }
+            : state === "son gün"
+              ? { left: "5 sa", last: true }
+              : {}
+        }
+      />
+    ),
   },
   {
     id: "process",

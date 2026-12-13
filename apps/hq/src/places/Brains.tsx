@@ -1,5 +1,5 @@
-// Beyinler: a status line, a track of the six phases as tiles, our own Brain pinned on top of the table, and the other Brains in groups
-// by phase. A phase, a letter in the search, "Beni bekleyen" and a sector narrow the rows at once.
+// Beyinler: a status line, a track of the six phases as tiles, and the customers' Brains in groups
+// by phase (our own Brain is not listed here: it stays in the HQ menu; F4). A public Brain carries the tag. A phase, a letter in the search, "Beni bekleyen" and a sector narrow the rows at once.
 // Archived Brains are not listed.
 
 import type { BrainCard, Phase } from "@hq/contracts";
@@ -12,6 +12,7 @@ import { Button } from "../ui/parts/Button.js";
 import { Field } from "../ui/parts/Field.js";
 import { Menu } from "../ui/parts/Menu.js";
 import { PageEmpty } from "../ui/parts/PageState.js";
+import { PublicTag, publicOf } from "../ui/parts/PublicTag.js";
 import { colourOf, Swatch } from "../ui/parts/Swatch.js";
 import { Tile } from "../ui/parts/Tile.js";
 import { Unready } from "../ui/states.js";
@@ -74,8 +75,9 @@ function NextStep({ brain, now }: { brain: BrainCard; now: Date }) {
   );
 }
 
-/** One row. Our own Brain is the same row, pinned first, and opens the Map. */
-function Row({ brain, now, own = false }: { brain: BrainCard; now: Date; own?: boolean }) {
+/** One row. A public Brain carries the tag at the right of its name cell. */
+function Row({ brain, now }: { brain: BrainCard; now: Date }) {
+  const tag = publicOf(brain.share, now.getTime());
   const waiting = waitingOf(brain);
   const link = "truncate font-medium outline-none after:absolute after:inset-0";
   return (
@@ -84,22 +86,19 @@ function Row({ brain, now, own = false }: { brain: BrainCard; now: Date; own?: b
         {/* The whole row opens the Brain. */}
         <span className="flex items-center gap-2.5">
           <Swatch colour={colourOf(brain.id)} />
-          {own ? (
-            <Link to="/map" className={link}>
-              newworker
-            </Link>
-          ) : (
-            <Link to="/brains/$slug" params={{ slug: brain.slug }} className={link}>
-              {brain.name}
-            </Link>
-          )}
+          <Link
+            to="/brains/$slug"
+            params={{ slug: brain.slug }}
+            className={`min-w-0 flex-1 ${link}`}
+          >
+            {brain.name}
+          </Link>
+          {tag && <PublicTag tag={tag} />}
         </span>
       </td>
-      <td className={`truncate text-grey-5 ${cell}`}>
-        {own ? "Kendi Beynimiz" : (brain.sector ?? dash)}
-      </td>
+      <td className={`truncate text-grey-5 ${cell}`}>{brain.sector ?? dash}</td>
       <td className={num}>{tr(brain.claims)}</td>
-      <td className={num}>{own ? dash : count(brain.holes)}</td>
+      <td className={num}>{count(brain.holes)}</td>
       <td className={num}>{count(brain.files)}</td>
       <td className={`min-w-0 ${cell}`}>
         <NextStep brain={brain} now={now} />
@@ -225,12 +224,10 @@ function Filters({
 
 function Table({
   brains,
-  own,
   now,
   searching,
 }: {
   brains: readonly BrainCard[];
-  own: BrainCard | undefined;
   now: Date;
   /** While a search is typed, a folded group still shows its matches. */
   searching: boolean;
@@ -245,12 +242,12 @@ function Table({
     <div className="overflow-x-auto border border-grey-2 bg-night">
       <table className="w-full min-w-[960px] table-fixed">
         <colgroup>
-          <col className="w-[18%]" />
+          <col className="w-[25%]" />
           <col className="w-[10%]" />
           <col className="w-[72px]" />
           <col className="w-[96px]" />
           <col className="w-[72px]" />
-          <col className="w-[26%]" />
+          <col className="w-[19%]" />
           <col className="w-[112px]" />
           <col className="w-[120px]" />
         </colgroup>
@@ -263,11 +260,6 @@ function Table({
             ))}
           </tr>
         </thead>
-        {own && (
-          <tbody>
-            <Row brain={own} now={now} own />
-          </tbody>
-        )}
         {groups(brains).map((group) => {
           const closed = folded.has(group.phase) && !searching;
           return (
@@ -321,23 +313,15 @@ export function Brains() {
   const [by, setBy] = useState<Narrow>(NO_NARROW);
   const now = useNow();
   const all = asked.data?.brains;
-  const own = all?.find((b) => b.kind === "own");
   const others = useMemo(() => (all ? listed(all) : undefined), [all]);
 
   let body: ReactNode;
   let status: ReactNode = null;
   if (others === undefined) body = <Unready asked={asked} />;
-  else if (own === undefined && others.length === 0)
-    body = (
-      <p className="leading-normal text-grey-6">
-        Henüz Beyin yok. Eklediğiniz Beyinler burada görünür.
-      </p>
-    );
   else {
     const shown = narrow(others, by);
-    const everyone = own ? [own, ...others] : others;
     // A card that never sends `waiting` has nothing to count: the button and the marks stay away.
-    const showWaiting = everyone.some((b) => b.waiting !== undefined);
+    const showWaiting = others.some((b) => b.waiting !== undefined);
     // The line counts what the phase tiles under it count: every Brain but our own.
     const waitingOthers = others.filter((b) => waitingOf(b) > 0).length;
     if (others.length > 0)
@@ -357,19 +341,16 @@ export function Brains() {
           showWaiting={showWaiting}
         />
         {others.length === 0 ? (
-          <>
-            <PageEmpty
-              line="Henüz başka Beyin yok."
-              action={
-                <Button
-                  kind="main"
-                  label="İlk şirketi araştır"
-                  onPress={() => void navigate({ to: "/brains", search: { arastir: 1 } })}
-                />
-              }
-            />
-            {own && <Table brains={[]} own={own} now={now} searching={false} />}
-          </>
+          <PageEmpty
+            line="Henüz Beyin yok. Eklediğiniz Beyinler burada görünür."
+            action={
+              <Button
+                kind="main"
+                label="İlk şirketi araştır"
+                onPress={() => void navigate({ to: "/brains", search: { arastir: 1 } })}
+              />
+            }
+          />
         ) : (
           <>
             <Filters
@@ -382,15 +363,12 @@ export function Brains() {
               showWaiting={showWaiting}
             />
             {shown.length === 0 ? (
-              <>
-                {own && <Table brains={[]} own={own} now={now} searching={false} />}
-                <PageEmpty
-                  line="Bu süzgece uyan Beyin yok."
-                  action={<Button label="Süzgeci temizle" onPress={() => setBy(NO_NARROW)} />}
-                />
-              </>
+              <PageEmpty
+                line="Bu süzgece uyan Beyin yok."
+                action={<Button label="Süzgeci temizle" onPress={() => setBy(NO_NARROW)} />}
+              />
             ) : (
-              <Table brains={shown} own={own} now={now} searching={by.query.trim() !== ""} />
+              <Table brains={shown} now={now} searching={by.query.trim() !== ""} />
             )}
           </>
         )}

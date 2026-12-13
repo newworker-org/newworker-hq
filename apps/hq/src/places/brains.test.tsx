@@ -51,20 +51,17 @@ const rowOf = (name: string) =>
 const cellsOf = (name: string) => Array.from(rowOf(name).cells, (c) => c.textContent);
 
 describe("Brains", () => {
-  it("pins our own Brain as the first row of the table, then the groups in phase order", async () => {
+  it("lists the customers' Brains in groups in phase order and leaves our own Brain out (F4)", async () => {
     open("/brains", listing);
-    const own = await screen.findByRole("link", { name: "newworker" });
-    expect(own.getAttribute("href")).toBe("/map");
-    const table = screen.getByRole("table");
-    expect(table.contains(own)).toBe(true);
-    const bodies = table.querySelectorAll("tbody");
-    expect(bodies[0]?.contains(own)).toBe(true);
+    const table = await screen.findByRole("table");
+    expect(within(table).queryByRole("link", { name: "newworker" })).toBeNull();
+    expect(screen.queryByText("Kendi Beynimiz")).toBeNull();
     // The track is above the table.
     const track = screen.getByRole("button", { name: /^P0 / });
     expect(track.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const heads = within(table)
       .getAllByRole("rowgroup")
-      .slice(2)
+      .slice(1)
       .map((g) => g.querySelector("th")?.textContent);
     expect(heads[0]).toMatch(/^P1 · Görüşüldü 1 Beyin2 karar bekliyor$/);
     expect(heads[1]).toBe("P2 · Açıldı 1 Beyin");
@@ -120,27 +117,33 @@ describe("Brains", () => {
     expect(dan[7]).toBe("—");
   });
 
-  it("writes our own row with the same columns, and leaves it out of the counts as the status line does", async () => {
+  it("tags a Brain whose Dış Beyin link is open with its time left, and no other (F3)", async () => {
+    const inDays = (n: number) => new Date(Date.now() + n * 86_400_000 + 60_000).toISOString();
+    const share = (state: "draft" | "open" | "ended", expires_at: string | null) => ({
+      state,
+      link_id: "5b1d1c52-8f0f-4c7c-9a64-2f6a3f5e7a10",
+      expires_at,
+      opens: 0,
+      last_opened_at: null,
+    });
     open("/brains", {
       ...signedIn,
       "GET /api/brains": [
         200,
         {
           brains: [
-            { ...sample.own, files: 5, waiting: 2 },
-            withPhase("Örnek Enerji", { phase: "P1", waiting: 1 }),
+            sample.own,
+            withPhase("Örnek Enerji", { phase: "P1", share: share("open", inDays(3)) }),
+            withPhase("Örnek Danışmanlık", { phase: "P2", share: share("draft", null) }),
+            withPhase("Örnek Lojistik", { phase: "P4", share: share("ended", inDays(-1)) }),
           ],
         },
       ],
     });
     await screen.findByRole("table");
-    const own = cellsOf("newworker");
-    expect(own[1]).toBe("Kendi Beynimiz");
-    expect(own[4]).toBe("5");
-    expect(own[7]).toBe("2 karar");
-    // Ours waits too, but the button counts the companies, as the status line and "N / M" do.
-    expect(screen.getByRole("button", { name: "Beni bekleyen · 1" })).toBeTruthy();
-    expect(screen.getByText(/1 tanesi kararınızı bekliyor/)).toBeTruthy();
+    const tag = within(rowOf("Örnek Enerji")).getByText("Paylaşımda");
+    expect(tag.closest("[data-part=public-tag]")?.textContent).toMatch(/Paylaşımda· 3 gün/);
+    expect(document.querySelectorAll("[data-part=public-tag]").length).toBe(1);
   });
 
   it("counts the Brains in each phase and says how many decisions wait", async () => {
@@ -206,7 +209,7 @@ describe("Brains", () => {
       ...signedIn,
       "GET /api/brains": [200, { brains: [sample.own] }],
     });
-    expect(await screen.findByRole("link", { name: "newworker" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "İlk şirketi araştır" })).toBeTruthy();
     for (const name of ["P0 Aday 0", "P5 Çalışıyor 0"]) {
       const tile = screen.getByRole("button", { name });
       expect(tile).toHaveProperty("disabled", true);
