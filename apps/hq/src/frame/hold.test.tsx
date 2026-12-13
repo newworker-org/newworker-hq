@@ -48,12 +48,12 @@ const replies = (more: ReturnType<typeof server>) =>
     "GET /api/queue?state=open&brain=ornek-tekstil&limit=50": [200, { items: [], next: null }],
   }) as const;
 
-// The company card is a tile of the band (frame/Band.tsx).
-const bar = () => document.querySelector("[data-band]") as HTMLElement;
+// The company card opens from the Brain button in the bar (S3.1b; the Brain window comes next).
+const bar = () => screen.getByRole("banner");
 async function openWindow(more: ReturnType<typeof server>) {
   const app = open("/brains/ornek-tekstil", replies(more));
   await headingIs("Örnek Tekstil");
-  await app.user.click(within(bar()).getByRole("button", { name: "Şirket kartı" }));
+  await app.user.click(within(bar()).getByRole("button", { name: /Örnek Tekstil: şirket kartı/ }));
   const win = await screen.findByRole("dialog", { name: "Örnek Tekstil" });
   await within(win).findByRole("region", { name: "Kim" });
   return { ...app, win };
@@ -76,16 +76,9 @@ describe("the level 3 switch in the company window", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.click(within(screen.getByRole("banner")).getByRole("button", { name: "Onlar" }));
-    // In Onlar there is no band: the Brain's name opens the card.
-    expect(bar()).toBeNull();
-    await user.click(
-      within(screen.getByRole("banner")).getByRole("button", {
-        name: /Örnek Tekstil: şirket kartı/,
-      }),
-    );
-    const win = await screen.findByRole("dialog", { name: "Örnek Tekstil" });
-    await within(win).findByRole("region", { name: "Kim" });
-    expect(within(win).queryByRole("region", { name: "Kişisel veri ve model" })).toBeNull();
+    // In Onlar the bar shows the name only, and it opens nothing: no card, so no switch.
+    expect(within(bar()).queryByRole("button", { name: /şirket kartı/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Kişisel veri ve model" })).toBeNull();
   });
 
   it("is not drawn when the service does not send the switch", async () => {

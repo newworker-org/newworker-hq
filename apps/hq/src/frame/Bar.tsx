@@ -1,28 +1,35 @@
-// The top bar (44 px): where am I. Two levels (designs/work-area.md parts 11a and 12): the mark (it
-// opens Bugün at the HQ) and the word HQ (it opens the Brain picker, his word of 5 Dec), and inside a Brain "/ ■ name ▾" (frame/Picker.tsx: the name
-// opens the company card, the arrow the picker), what the Brain brings (the public chip, Sabitle), the
-// tabs of the level, and on the right the counts, Biz and Onlar, search and the account. Under it, inside
-// a Brain and for our own people only, the band (frame/Band.tsx): the company card and Yol.
-// On a phone it is two rows: the first holds the mark, the name, the switch and the buttons, the
-// second holds the tabs, which scroll sideways. The rail's contents and the counts are in the menu.
-// From 760 to 1099 px the bar is one row and the counts (and Dış Beyin and Sabitle) are in the
-// menu too: the tabs scroll sideways where they do not fit, at every width.
+// The top bar (screen book sitting 1, A1): 48 high, three zones, the same at 1,536 and 2,570 wide.
+//   left    the mark (home to the HQ's Bugün, tip "HQ · Bugün"); HQ ⌄, the HQ menu (A2); inside a Brain a
+//           slash and the Brain button (frame/BrainOpen.tsx); on a public Brain the Dış Beyin chip
+//   middle  the place's tabs, centred on the screen; if they would touch a side zone, centred between
+//           the zones. The 2 px line slides to the new tab in 180
+//   right   "N bekliyor" (the number yellow; inside a Brain that Brain's only), Biz | Onlar on a
+//           customer's Brain, search, the account. No Sabitle, no Ekle, no Araştır
+// Under it, inside a Brain that is not ours and not in Onlar, the Brain line: 2 px in the Brain's
+// colour, drawn left to right in 320 when the Brain is entered. The dashed band is gone; the page
+// gains its height.
+// Onlar shows the frame as the company's people see it: no mark link, no HQ ⌄, no slash, the name
+// only, their tabs, no Brain line, no count.
+// Under 1,100 px the count goes into the menu (≡); under 760 px the tabs take a second row.
 
 import type { BrainCard } from "@hq/contracts";
+import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { brainQuery, reportListQuery } from "../api/queries.js";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { brainQuery, brainsQuery, queueQuery, reportListQuery } from "../api/queries.js";
 import { RailList } from "../shell/FrameRail.js";
 import { GitList } from "../shell/GitList.js";
 import { Icon } from "../shell/icons.js";
-import { usePins } from "../shell/pins.js";
 import { Mark } from "../ui/bits.js";
-import { Band, hasBand } from "./Band.js";
-import { BrainBits } from "./BrainBar.js";
-import { Counts, useCountParts } from "./Counts.js";
-import { frameKind } from "./kind.js";
-import { HqPicker, Picker } from "./Picker.js";
+import { BrainLine } from "../ui/parts/BrainButton.js";
+import { HqMenu, type MenuChoice } from "../ui/parts/HqMenu.js";
+import { type MenuBrain, type MenuPage, menuRows } from "../ui/parts/hqMenuRows.js";
+import { colourOf } from "../ui/parts/Swatch.js";
+import { LiveBrainButton, LiveDisChip, type OpenBrain } from "./BrainOpen.js";
+import { Counts, useCountParts, waitingCount } from "./Counts.js";
+import { frameKind, PHASE_LIST, PHASE_WORD } from "./kind.js";
+import { opened, useRecent } from "./recent.js";
 import { activeTab, type Scope, scopeSlug, tabsFor, type View } from "./scope.js";
 import { Tabs } from "./Tabs.js";
 import { useView } from "./View.js";
@@ -30,19 +37,19 @@ import { useView } from "./View.js";
 /** Biz and Onlar: only on a customer's Brain. */
 function Switch({ view, onView }: { view: View; onView: (v: View) => void }) {
   return (
-    <fieldset aria-label="Kimin gözünden" className="flex flex-none border border-grey-3">
+    <fieldset aria-label="Kimin gözünden" className="mx-1 flex h-8 flex-none border border-grey-3">
       {(
         [
           ["our", "Biz"],
           ["their", "Onlar"],
         ] as const
-      ).map(([v, word]) => (
+      ).map(([v, word], i) => (
         <button
           key={v}
           type="button"
           aria-pressed={view === v}
           onClick={() => onView(v)}
-          className="h-6 cursor-pointer px-2.5 text-num font-medium text-grey-5 hover:text-paper aria-pressed:bg-paper aria-pressed:text-night"
+          className={`h-full cursor-pointer px-3 text-body font-medium text-grey-5 transition-colors hover:bg-grey-2 hover:text-paper active:bg-grey-3 active:transition-none aria-pressed:bg-grey-3 aria-pressed:text-paper ${i > 0 ? "border-l border-grey-3" : ""}`}
         >
           {word}
         </button>
@@ -51,29 +58,191 @@ function Switch({ view, onView }: { view: View; onView: (v: View) => void }) {
   );
 }
 
-/** Sabitle and Sabit: the Brain in the rail's pins, or out of them. */
-function PinButton({ brain }: { brain: BrainCard }) {
-  const { isPinned, toggle } = usePins();
-  const on = isPinned("brain", brain.slug);
+/** "3 bekliyor": what waits for a person; opens Bugün. Nothing when nothing waits. */
+export function Waiting({ n, to, of }: { n: number | string | null; to: string; of?: string }) {
+  if (n === null || n === 0) return null;
   return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={() =>
-        toggle({ kind: "brain", id: brain.slug, name: brain.name, to: `/brains/${brain.slug}` })
-      }
-      className="h-6 cursor-pointer border border-grey-3 px-2 text-num text-grey-5 hover:text-paper aria-pressed:border-paper aria-pressed:text-paper"
+    <Link
+      to={to}
+      data-counts=""
+      title={of ? `${n} bekliyor ${of}` : undefined}
+      className="flex h-8 flex-none items-center gap-1.5 px-2.5 text-body font-medium whitespace-nowrap text-grey-6 transition-colors hover:bg-grey-2 active:bg-grey-3 active:transition-none max-bar:hidden"
     >
-      {on ? "Sabit" : "Sabitle"}
-    </button>
+      <b className="font-medium text-yellow">{n}</b> bekliyor
+    </Link>
   );
 }
 
-export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode }) {
+/**
+ * The three zones. The tabs stand centred on the screen; when the left or right zone would come within
+ * 24 of them they are centred between the zones instead (`data-tight`).
+ */
+export function BarZones({
+  left,
+  middle,
+  right,
+}: {
+  left: ReactNode;
+  middle: ReactNode;
+  right: ReactNode;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  const [tight, setTight] = useState(false);
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    // What each zone's content takes, measured the same way in both layouts, so the choice never swings.
+    const check = () => {
+      const [l, m, r] = Array.from(el.children) as HTMLElement[];
+      if (!l || !m || !r) return;
+      const box = el.getBoundingClientRect();
+      const lastLeft = l.lastElementChild?.getBoundingClientRect();
+      const firstRight = r.firstElementChild?.getBoundingClientRect();
+      const leftEnd = lastLeft ? lastLeft.right - box.left : 0;
+      const rightStart = firstRight ? firstRight.left - box.left : box.width;
+      const mid = (m.firstElementChild as HTMLElement | null)?.scrollWidth ?? 0;
+      const x = (box.width - mid) / 2;
+      const next = mid > 0 && (x < leftEnd + 24 || x + mid > rightStart - 24);
+      setTight((was) => (was === next ? was : next));
+    };
+    check();
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    for (const child of Array.from(el.children)) watch.observe(child);
+    return () => watch.disconnect();
+  });
+  return (
+    <div
+      ref={row}
+      data-tight={tight ? "" : undefined}
+      className={`grid h-bar items-center pr-3 max-rail:flex max-rail:h-auto max-rail:flex-wrap ${
+        tight
+          ? "grid-cols-[auto_minmax(0,1fr)_auto]"
+          : "grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"
+      }`}
+    >
+      <div className="flex h-bar min-w-0 items-center max-rail:flex-1">{left}</div>
+      <div
+        className={`flex h-bar min-w-0 justify-center max-rail:order-last max-rail:h-9 max-rail:w-full max-rail:justify-start ${tight ? "justify-self-center" : ""}`}
+      >
+        {middle}
+      </div>
+      <div className="flex h-bar min-w-0 items-center justify-end gap-1">{right}</div>
+    </div>
+  );
+}
+
+/** The mark: home to the HQ's Bugün. In Onlar it is only the mark. */
+export function MarkBox({ link }: { link: boolean }) {
+  const box = "flex h-bar w-rail flex-none items-center justify-center";
+  if (!link)
+    return (
+      <span className={box}>
+        <Mark className="size-[22px]" />
+      </span>
+    );
+  return (
+    <Link
+      to="/today"
+      activeOptions={{ exact: true, includeSearch: false }}
+      aria-label="HQ · Bugün"
+      title="HQ · Bugün"
+      className={`${box} transition-colors -outline-offset-2 hover:bg-grey-2 active:bg-grey-3 active:transition-none`}
+    >
+      <Mark className="size-[22px]" />
+    </Link>
+  );
+}
+
+/** The slash between HQ ⌄ and the Brain. */
+export function Slash() {
+  return (
+    <span aria-hidden="true" className="mx-1 flex-none text-lead text-grey-4">
+      /
+    </span>
+  );
+}
+
+/** A Brain as a row of the HQ menu. */
+export function menuBrain(b: BrainCard): MenuBrain {
+  const own = b.kind === "own";
+  const health = b.health?.word;
+  return {
+    id: b.id,
+    slug: b.slug,
+    name: b.name,
+    ours: own,
+    colour: own ? null : colourOf(b.id),
+    phase: b.phase ? PHASE_LIST.indexOf(b.phase) : null,
+    word: own ? "Bizim Beyin" : b.phase ? PHASE_WORD[b.phase] : "",
+    health: health === "izle" || health === "zayif" ? health : null,
+  };
+}
+
+/** The HQ's pages for the menu, from the HQ's tabs. */
+export function menuPages(waiting: number | string | null, brains: number | undefined): MenuPage[] {
+  const icon: Record<string, MenuPage["icon"]> = {
+    "/today": "today",
+    "/brains": "brains",
+    "/live": "history",
+    "/measure": "measure",
+  };
+  return tabsFor({ type: "hq" }, "our").map((t) => ({
+    name: t.name,
+    to: t.to,
+    icon: icon[t.to] ?? "today",
+    ...(t.to === "/today" ? { waiting } : {}),
+    ...(t.to === "/brains" && brains !== undefined ? { count: brains } : {}),
+  }));
+}
+
+/** HQ ⌄ as the app reads it: the Brains and the HQ's count are asked once the menu opens. */
+function LiveHqMenu({ slug, path }: { slug: string | null; path: string }) {
+  const navigate = useNavigate();
+  const [asked, setAsked] = useState(false);
+  const brains = useQuery({ ...brainsQuery, enabled: asked }).data?.brains;
+  // At the HQ the bar's own count is the HQ's: one read. Inside a Brain the HQ's is asked on opening.
+  const queue = useQuery({ ...queueQuery({}), enabled: asked }).data;
+  const recent = useRecent();
+  const live = (brains ?? []).filter((b) => !isClosedLife(b.life));
+  const rows = (text: string) =>
+    menuRows({
+      pages: menuPages(queue ? waitingCount(queue) : null, brains ? live.length : undefined),
+      brains: live.map(menuBrain),
+      recent,
+      text,
+      here: slug ? { brain: slug } : { page: path.replace(/\/+$/, "") || "/" },
+      phaseWords: PHASE_LIST.map((p) => PHASE_WORD[p]),
+    });
+  function go(c: MenuChoice) {
+    if (c.type === "new") void navigate({ to: "/brains", search: { yeni: 1 } });
+    else if (c.type === "page") void navigate({ to: c.page.to });
+    else if (c.type === "brain")
+      void navigate({ to: "/brains/$slug", params: { slug: c.brain.slug } });
+  }
+  return (
+    <HqMenu
+      rows={rows}
+      current={slug === null}
+      onGo={go}
+      onOpenChange={(o) => o && setAsked(true)}
+    />
+  );
+}
+
+export function Bar({
+  children,
+  lead,
+  onOpenBrain,
+}: {
+  children: ReactNode;
+  lead?: ReactNode;
+  /** The seam to the Brain window (the next task). Left out: the company card and Yol open. */
+  onOpenBrain?: OpenBrain;
+}) {
   const path = useLocation({ select: (l) => l.pathname });
   const navigate = useNavigate();
-  // The Brain on screen is the one the page asks for: the bar adds no call. The list of Brains is
-  // asked only when the picker opens.
+  // The Brain on screen is the one the page asks for: the bar adds no call for it.
   const slug = scopeSlug(path);
   const brain =
     useQuery({ ...brainQuery(slug ?? "-"), enabled: slug !== null }).data?.brain ?? null;
@@ -81,6 +250,7 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
   const scope: Scope = slug ? { type: "brain", slug, kind } : { type: "hq" };
   const [chosen, setChosen] = useView(slug);
   const view: View = kind === "customer" ? chosen : "our";
+  const their = kind === "customer" && view === "their";
   // Until the Brain has come, its kind is not known, so its tabs wait with it.
   // Raporlar shows its count: the same list the page reads, so it costs one call per Brain.
   const reports = useQuery({
@@ -90,10 +260,17 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
   const tabs = slug && !brain ? [] : tabsFor(scope, view, undefined, { reports });
   const active = activeTab(tabs, path);
   const parts = useCountParts(scope, view);
+  const waiting = parts.find((p) => p.key === "bekliyor");
   const [menu, setMenu] = useState(false);
   const header = useRef<HTMLElement>(null);
+  const today = slug ? `/brains/${slug}/today` : "/today";
 
-  // The menu lets go on Esc and on a press outside the bar.
+  // Son açılan: a Brain entered goes first.
+  useEffect(() => {
+    if (brain) opened(brain.slug);
+  }, [brain]);
+
+  // The narrow menu lets go on Esc and on a press outside the bar.
   useEffect(() => {
     if (!menu) return;
     const away = (event: Event) => {
@@ -116,81 +293,56 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
     }
   }
 
+  const left = (
+    <>
+      {lead}
+      <MarkBox link={!their} />
+      {!their && <LiveHqMenu slug={slug} path={path} />}
+      {slug && !their && <Slash />}
+      {brain && (
+        <LiveBrainButton brain={brain} kind={kind} their={their} onOpenBrain={onOpenBrain} />
+      )}
+      {brain && kind === "public" && <LiveDisChip key={brain.slug} brain={brain} />}
+    </>
+  );
+  const right = (
+    <>
+      {!their && (
+        <Waiting
+          n={waiting ? waiting.n : null}
+          to={today}
+          {...(waiting?.of ? { of: waiting.of } : {})}
+        />
+      )}
+      {kind === "customer" && <Switch view={view} onView={pickView} />}
+      <GitList />
+      <button
+        type="button"
+        aria-label="Menü"
+        aria-expanded={menu}
+        onClick={() => setMenu(!menu)}
+        className="grid size-8 flex-none cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper aria-expanded:bg-grey-2 bar:hidden"
+      >
+        <Icon name="menu" />
+      </button>
+      {children}
+    </>
+  );
+
   return (
     <header ref={header} className="relative z-30 flex-none border-b border-grey-2 bg-night">
-      <div className="flex h-bar items-center gap-3 pr-3 pl-3 max-rail:h-auto desk:gap-4 desk:pr-4 max-rail:flex-wrap max-rail:gap-y-0">
-        <div className="flex h-bar min-w-0 shrink items-center gap-3 max-rail:flex-1">
-          {lead}
-          <Link
-            to="/today"
-            activeOptions={{ exact: true, includeSearch: false }}
-            aria-label="HQ, ana sayfa"
-            className="-mx-2 flex h-7 flex-none items-center px-2 hover:bg-grey-2"
-          >
-            <Mark className="size-[20px]" />
-          </Link>
-          <HqPicker />
-          {slug && (
-            <>
-              <span aria-hidden="true" className="flex-none text-head text-grey-4">
-                /
-              </span>
-              {brain && <Picker brain={brain} kind={kind} view={view} />}
-            </>
-          )}
-        </div>
-        {/* From 760 px these two stand in the row beside the name. On a phone they are the second row:
-            the card first, then the tabs, which scroll sideways. */}
-        <div className="contents max-rail:order-last max-rail:flex max-rail:h-9 max-rail:w-full max-rail:items-center max-rail:gap-3">
-          {brain && scope.type === "brain" && (
-            <div className="flex h-bar flex-none items-center max-rail:h-9">
-              <BrainBits brain={brain} pin={<PinButton brain={brain} />} />
-            </div>
-          )}
-          <div className="flex h-bar min-w-0 flex-1 justify-start bar:justify-center max-rail:h-9">
-            <Tabs tabs={tabs} active={active} />
-          </div>
-        </div>
-        <div className="flex flex-none items-center gap-2 max-rail:ml-auto">
-          <Counts
-            parts={parts}
-            to={slug ? `/brains/${slug}/today` : "/today"}
-            className="max-bar:hidden"
-          />
-          {kind === "customer" && <Switch view={view} onView={pickView} />}
-          <GitList />
-          <button
-            type="button"
-            aria-label="Menü"
-            aria-expanded={menu}
-            onClick={() => setMenu(!menu)}
-            className="grid size-[34px] flex-none cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper aria-expanded:bg-grey-2 bar:hidden"
-          >
-            <Icon name="menu" />
-          </button>
-          {children}
-        </div>
-      </div>
-      {/* The band: only inside a Brain, only for our own people, never in Onlar (frame/Band.tsx). */}
-      {brain && scope.type === "brain" && hasBand(brain, view === "their") && (
-        <Band brain={brain} />
+      <BarZones left={left} middle={<Tabs tabs={tabs} active={active} />} right={right} />
+      {brain && !their && kind !== "own" && (
+        <span className="absolute inset-x-0 top-full -mt-px block">
+          <BrainLine key={brain.id} colour={colourOf(brain.id)} />
+        </span>
       )}
       {menu && (
         <nav
           aria-label="Menü"
           className="absolute inset-x-0 z-30 max-h-[70vh] overflow-auto border-b border-grey-3 bg-night pb-2 bar:hidden"
         >
-          <Counts
-            parts={parts}
-            to={slug ? `/brains/${slug}/today` : "/today"}
-            className="px-4 py-3"
-          />
-          {brain && scope.type === "brain" && (
-            <div className="flex items-center gap-3 px-4 pb-3">
-              <BrainBits brain={brain} menu />
-              <PinButton brain={brain} />
-            </div>
-          )}
+          {!their && <Counts parts={parts} to={today} className="px-4 py-3" />}
           {/* From 760 px the rail is a column of its own. */}
           <div className="rail:hidden">
             <RailList wide onGo={() => setMenu(false)} />

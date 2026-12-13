@@ -401,8 +401,7 @@ describe("the source", () => {
     // The approved Ask look (preview 2): yellow only for alive or needs-you (the working sign's moving point), never on a finished
     // answer, so the proof line and the on-state of Sakla and İşaretle are no longer yellow. Listed
     // by line, so one more yellow anywhere, in any file or folder, fails here.
-    // Frame round 3 adds three: our own Brain's square (in the picker and, inside our Brain, after "HQ /"; one
-    // drawing, frame/Picker.tsx BrainSquare), and the
+    // Frame round 3 added our own Brain's live square in the picker (gone with the picker, S3.1b), and the
     // yellow corner of the company card drawing (the approved drawing, call 3). B1a adds the small
     // square on a team's mark in the rail while one of its agents works (alive). W1.3 adds the square of a
     // job tile on the left strip that waits for the person (needs you; the design thread's word).
@@ -410,8 +409,8 @@ describe("the source", () => {
       "ask/Working.tsx:232",
       // Change sets (B10D): the one square on a set that needs the person or is alive (changes/ChangeCard.tsx Mark).
       "changes/ChangeCard.tsx:38",
-      "frame/BrainBar.tsx:27",
-      "frame/Picker.tsx:78",
+      // The top bar (S3.1b, A1): the number of what waits for the person (needs you).
+      "frame/Bar.tsx:71",
       // The job page (A2.3): the square of a step that runs now (alive) or waits for the person (needs you).
       "places/Job.tsx:365",
       "shell/FrameRail.tsx:163",
@@ -424,10 +423,17 @@ describe("the source", () => {
       // The live round's money bar (R2.2, design 1, part 10.6): yellow from 80% of the cap, the warning before the
       // risk colour at the cap. The research brief names it as yellow's one other use on that screen.
       "research/live/Foot.tsx:41",
+      // The Brain button (S3.1b, A1.3): the current phase square when it can move on (needs you), and the
+      // Dış Beyin chip's time in its last day (needs you, A1.4).
+      "ui/parts/BrainButton.tsx:47",
+      "ui/parts/BrainButton.tsx:163",
       // Ekipler (A2.1): the square of a team card that is Çalışıyor (alive) or Sizi bekliyor (needs you).
       "ui/parts/Card.tsx:422",
       // Ekipler (A2.2): the number of a team's jobs that wait for the person (needs you; designs/4-agent-area.md 4c).
       "ui/parts/Card.tsx:440",
+      // The HQ menu (A2): a Brain's İzle square, and the number on Bugün of what waits (needs you).
+      "ui/parts/HqMenu.tsx:27",
+      "ui/parts/HqMenu.tsx:41",
     ]);
   });
 

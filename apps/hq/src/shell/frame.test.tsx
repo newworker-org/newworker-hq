@@ -42,7 +42,7 @@ describe("the top line", () => {
   it("carries the logo: the Frame mark with its yellow square, and the word, at the top left", async () => {
     open("/brains");
     await headingIs("Beyinler");
-    const home = within(screen.getByRole("banner")).getByRole("link", { name: "HQ, ana sayfa" });
+    const home = within(screen.getByRole("banner")).getByRole("link", { name: "HQ · Bugün" });
     const logo = home.querySelector("svg");
     expect(logo).toBeTruthy();
     // The yellow square is always there: the mark has no plain form any more (his word, 3 Dec 3:48 PM).
