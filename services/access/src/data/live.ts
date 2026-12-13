@@ -16,7 +16,7 @@
 //
 // run_step is not sealed per Brain for hq_app (data.md, "What the seal stops": Live shows every
 // Brain to a founder), so no Brain is named here. The Brain's slug and name come from "brain",
-// which holds no knowledge. The kept request and reply (run_step.message) are never read here.
+// which holds no knowledge. The job (F3.7) joins task twice by its primary key: the step's task, then its root. The kept request and reply (run_step.message) are never read here.
 
 import type { Tx } from "./tx.js";
 
@@ -57,6 +57,10 @@ export type LiveRow = {
   brain_slug: string | null;
   brain_name: string | null;
   reason: string | null;
+  // F3.7: the job (the step's task's root) and the worker and kind of the job's first task. All null with no root.
+  job_id: string | null;
+  job_worker: string | null;
+  job_kind: string | null;
 };
 
 // Every column but "message", by name. Never "s.*".
@@ -64,7 +68,8 @@ const STEP_COLUMNS = `s.seq::text as seq, s.task_id, s.n, s.brain_id, s.worker, 
   s.kind, s.verb, left(s.target, ${TEXT_CUT}) as target, s.state, s.model, s.tokens_in,
   s.tokens_out, s.tokens_cache_read, s.tokens_cache_write, s.tokens_cache_write_1h,
   s.cost_usd::text as cost_usd, s.ms,
-  s.claims, left(s.error, ${TEXT_CUT}) as error, s.reason, s.at, b.slug as brain_slug, b.name as brain_name`;
+  s.claims, left(s.error, ${TEXT_CUT}) as error, s.reason, s.at, b.slug as brain_slug, b.name as brain_name,
+  j.id as job_id, j.worker as job_worker, j.kind as job_kind`;
 
 type Cursor = { seq: string; count: number; taskId: string | null; n: number | null };
 
@@ -115,6 +120,7 @@ export async function liveSteps(
        from c left join (
          select ${STEP_COLUMNS}
            from sent join run_step s on s.seq = sent.seq left join brain b on b.id = s.brain_id
+           left join task t on t.id = s.task_id left join task j on j.id = t.root_id
        ) x on true
       order by x.seq::bigint`,
     [

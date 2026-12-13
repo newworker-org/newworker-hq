@@ -391,6 +391,9 @@ export const liveStep = runStep
     // The 1-hour cache writes. The access service sends it from task A1c on; until then it may
     // be left out, and the screen takes a missing one as empty.
     tokens_cache_write_1h: z.number().int().nullable().optional(),
+    // Contract line F3.7: the step's job (its task's root_id) with the worker and kind of the job's first task; null
+    // when the step has no task or the task has no root. Optional: an older answer still parses.
+    job: z.object({ id: z.guid(), worker: z.string(), kind: z.string() }).nullable().optional(),
   });
 /**
  * The cursor is text the screen only sends back and never reads (events.md, "Live"). "reset" true: the steps
