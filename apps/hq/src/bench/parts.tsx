@@ -1050,20 +1050,24 @@ export const PARTS: PartDef[] = [
     id: "frame.strip",
     name: "Çerçeve · alt şerit",
     kinds: [
-      ["quiet", "Sakin"],
-      ["research", "Araştırma sürüyor"],
-      ["upload", "Yükleme sürüyor"],
-      ["waiting", "Bir ekip bekliyor"],
-      ["paused", "Bir ekip duraklatıldı"],
-      ["grown", "Büyümüş"],
-      ["pinned", "Sabitlenmiş"],
+      ["hq", "HQ: işler, ekipler, bütün beyinler"],
+      ["brain", "Beyin içinde"],
+      ["quiet", "Sessiz"],
+      ["running", "Bir iş sürüyor"],
+      ["stuck", "Bir iş takıldı"],
+      ["teams", "Ekip çalışıyor, bekliyor, duraklatıldı"],
       ["overflow", "Taşan: +N ekip"],
+      ["teams-list", "Ekip listesi açık"],
+      ["nums-list", "Sayılar açık (HQ)"],
+      ["brain-nums", "Sayılar açık (Beyin)"],
+      ["big", "100 Beyin"],
+      ["customer", "Onlar: para yok"],
     ],
     states: ["rest"],
+    press: () => true,
+    pressAt: "button[data-zone=teams], button[data-zone=nums]",
     draw: (kind, _state, ctx) => (
-      <div className={kind === "grown" || kind === "pinned" ? "pt-[340px]" : ""}>
-        <StripSample state={kind as StripState} money={ctx.seat === "ours"} />
-      </div>
+      <StripSample state={kind as StripState} money={ctx.seat === "ours" && kind !== "customer"} />
     ),
   },
   {

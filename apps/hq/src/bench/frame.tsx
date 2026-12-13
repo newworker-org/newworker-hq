@@ -2,13 +2,22 @@
 // in six colours, the strip, the drop layer and the Ekle window. Static samples drawn from the
 // parts; the real frame is task 4.3.
 
+import { useState } from "react";
+import {
+  type StripBrain,
+  type StripJobs,
+  type StripList,
+  type StripNumbers,
+  type StripPlace,
+  StripView,
+} from "../shell/Strip.js";
+import type { StripTeam } from "../shell/teams.js";
 import { Mark } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { Count } from "../ui/parts/Chip.js";
 import { Picker } from "../ui/parts/Picker.js";
 import { type Colour, LINE_BG, Swatch } from "../ui/parts/Swatch.js";
 import { Tabs } from "../ui/parts/Tabs.js";
-import { NeedsMark } from "../waiting/Item.js";
 import { FlowSample } from "./flows.js";
 import { RECENT, type Seat, sampleBrains, TABS_BRAIN, TABS_HOUSE } from "./samples.js";
 
@@ -133,81 +142,135 @@ export function BrainLine({ colour }: { colour: Colour }) {
 }
 
 export type StripState =
+  | "hq"
+  | "brain"
   | "quiet"
-  | "research"
-  | "upload"
-  | "waiting"
-  | "paused"
-  | "grown"
-  | "pinned"
-  | "overflow";
+  | "running"
+  | "stuck"
+  | "teams"
+  | "overflow"
+  | "teams-list"
+  | "nums-list"
+  | "brain-nums"
+  | "big"
+  | "customer";
 
-const TEAMS = ["Araştırma", "Okuma", "Yazım", "Denetim", "Satış", "Destek"];
+const ago = (min: number) => `${min} dk`;
+const team = (
+  key: string,
+  name: string,
+  state: StripTeam["state"],
+  line: string | null = null,
+): StripTeam => ({ key, name, state, line, company: null, more: 0 });
+const OUR_TEAMS: StripTeam[] = [
+  team(
+    "beyin",
+    "Beyin ekibi",
+    "working",
+    "Eklenen dosyaları okur, sıralar ve Beyni düzenli tutar.",
+  ),
+  team(
+    "arastirma",
+    "Araştırma",
+    "person",
+    "Bir şirketi açık kaynaklardan araştırır, bilgileri kaynağıyla yazar.",
+  ),
+  team(
+    "toplanti",
+    "Toplantı",
+    "idle",
+    "Bir toplantı notundan bilgi çıkarır; onayınızdan sonra Beyne girer.",
+  ),
+];
+const THEIR_TEAMS: StripTeam[] = [
+  team("beyin", "Beyin ekibi", "idle", "Eklenen dosyaları okur, sıralar ve Beyni düzenli tutar."),
+  team("teklif", "Teklif ekibi", "working", "Gelen talepten teklif taslağı hazırlar."),
+  team("sevkiyat", "Sevkiyat ekibi", "paused", "Sevkiyat planını izler."),
+];
+const MORE_TEAMS: StripTeam[] = [
+  ...THEIR_TEAMS,
+  team("fatura", "Fatura ekibi", "idle", "Faturaları okur, eksik olanı bulur."),
+  team("depo", "Depo ekibi", "idle", "Depo hareketlerini izler."),
+  team("musteri", "Müşteri ekibi", "idle", "Müşteri sorularını yanıtlar."),
+  team("rota", "Rota ekibi", "idle", "Günlük rotaları planlar."),
+  team("satin", "Satın alma ekibi", "idle", "Tedarikçi tekliflerini karşılaştırır."),
+];
+const LOJISTIK_PLACE: StripPlace = { kind: "brain", name: "Örnek Lojistik", colour: 2 };
+const SAMPLE_BRAINS: StripBrain[] = [
+  { slug: "ornek-lojistik", name: "Örnek Lojistik", colour: 2, claims: 228, files: 33 },
+  { slug: "ornek-hq", name: "newworker", colour: "own", claims: 90, files: 13 },
+  { slug: "ornek-market", name: "Örnek Market", colour: 3, claims: 125, files: 0 },
+  { slug: "ornek-gida", name: "Örnek Gıda", colour: 5, claims: 214, files: 31 },
+];
 
+/** The bottom strip (A6), drawn by the real part from sample reads, one cell a state. */
 export function StripSample({ state, money }: { state: StripState; money: boolean }) {
-  const grown = state === "grown" || state === "pinned";
+  const [list, setList] = useState<StripList | null>(
+    state === "teams-list"
+      ? "teams"
+      : state === "nums-list" || state === "brain-nums"
+        ? "nums"
+        : null,
+  );
+  const inBrain = ["brain", "teams", "overflow", "brain-nums", "customer", "stuck"].includes(state);
+  const jobs: StripJobs =
+    state === "quiet"
+      ? { running: 0, waiting: 0, oldest: null, stuck: 0 }
+      : state === "big"
+        ? { running: 212, waiting: 288, oldest: ago(4), stuck: 1 }
+        : state === "stuck"
+          ? { running: 1, waiting: 3, oldest: ago(2), stuck: 1 }
+          : state === "hq" || state === "teams-list" || state === "nums-list"
+            ? { running: 2, waiting: 14, oldest: ago(2), stuck: 1 }
+            : { running: 1, waiting: 6, oldest: ago(2), stuck: 0 };
+  const live =
+    state === "quiet"
+      ? undefined
+      : inBrain
+        ? state === "stuck"
+          ? "Okuyucu · Ek protokol 1.pdf okundu: 4 bilgi"
+          : "Teklif ekibi · Fiyatı bul · 2/4 adım"
+        : "Okuyucu · Ek protokol 1.pdf okundu: 4 bilgi · Örnek Lojistik";
+  const teams =
+    state === "overflow"
+      ? MORE_TEAMS
+      : state === "quiet"
+        ? [
+            team(
+              "beyin",
+              "Beyin ekibi",
+              "idle",
+              "Eklenen dosyaları okur, sıralar ve Beyni düzenli tutar.",
+            ),
+          ]
+        : inBrain
+          ? THEIR_TEAMS
+          : OUR_TEAMS;
+  const numbers: StripNumbers =
+    state === "big"
+      ? { claims: 124449, files: 9329, clashes: 16, todayUsd: money ? 61.2 : undefined }
+      : state === "quiet"
+        ? { claims: 125, files: 0, clashes: 1 }
+        : inBrain
+          ? { claims: 228, files: 33, clashes: 3 }
+          : { claims: 657, files: 77, clashes: 6, todayUsd: money ? 2.4 : undefined };
+  const grown = list !== null;
   return (
-    <div className="relative w-[1200px]">
-      {grown && (
-        <div className="absolute right-0 bottom-8 left-0 grid border border-grey-2 bg-night py-1">
-          {Array.from({ length: 13 }, (_, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: fixed sample lines.
-            <p key={i} className="num flex h-6 items-center gap-4 px-3 text-grey-6">
-              <span className="text-grey-5">14:{String(32 - i * 2).padStart(2, "0")}</span>
-              Örnek {TEAMS[i % TEAMS.length]} ekibi · iş {40 - i} bitti
-            </p>
-          ))}
-        </div>
-      )}
-      <div
-        className={`grid h-8 grid-cols-[1fr_auto_auto] items-center gap-6 border px-3 ${state === "pinned" ? "border-paper" : "border-grey-2"}`}
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          {state === "research" && (
-            <>
-              <span className="live-blink">
-                <NeedsMark />
-              </span>
-              <span className="truncate">
-                Araştırma · Oku · tur 2/3 · 9/14 soru{money ? " · 4,10 / 12 $" : ""}
-              </span>
-            </>
-          )}
-          {state === "upload" && (
-            <>
-              <span className="live-blink">
-                <NeedsMark />
-              </span>
-              <span>Yükleme · 12/40 dosya</span>
-            </>
-          )}
-          {state === "quiet" && <span className="text-grey-5">Şu an çalışan iş yok</span>}
-        </div>
-        <div className="flex items-center gap-4">
-          {(state === "overflow" ? TEAMS : TEAMS.slice(0, 4))
-            .slice(0, state === "overflow" ? 4 : 4)
-            .map((team, i) => (
-              <span
-                key={team}
-                className={`lbl inline-flex items-center gap-1.5 ${state === "paused" && i === 1 ? "text-grey-5" : "text-grey-6"}`}
-              >
-                {state === "research" && i === 0 && <NeedsMark />}
-                {team}
-                {state === "waiting" && i === 2 && (
-                  <>
-                    <NeedsMark />
-                    <b className="font-medium text-paper">2</b>
-                  </>
-                )}
-                {state === "paused" && i === 1 && (
-                  <span className="text-grey-5">· duraklatıldı</span>
-                )}
-              </span>
-            ))}
-          {state === "overflow" && <span className="lbl text-grey-5">+14 ekip</span>}
-        </div>
-        <span className="num text-grey-5">Son iş 14:32</span>
-      </div>
+    <div className={`relative w-[1200px] border border-grey-2 ${grown ? "mt-[420px]" : ""}`}>
+      <StripView
+        jobs={jobs}
+        live={live}
+        teams={teams}
+        place={inBrain || state === "quiet" ? LOJISTIK_PLACE : { kind: "hq" }}
+        numbers={numbers}
+        brains={inBrain || state === "quiet" ? undefined : SAMPLE_BRAINS}
+        list={list}
+        onList={setList}
+        onJobs={() => {}}
+        onKeys={state === "customer" ? undefined : () => {}}
+        teamHref={(key) => `#ekip-${key}`}
+        onGive={() => setList(null)}
+      />
     </div>
   );
 }

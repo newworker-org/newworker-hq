@@ -416,6 +416,9 @@ describe("the source", () => {
       "places/Job.tsx:365",
       "shell/FrameRail.tsx:163",
       "shell/FrameRail.tsx:430",
+      // The bottom strip (S3.1d, sitting 1 A6): one name for its yellow, the live and the waiting square and the
+      // open clashes' number (alive or needs you).
+      "shell/Strip.tsx:93",
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",
