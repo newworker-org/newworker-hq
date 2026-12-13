@@ -23,22 +23,50 @@ if (!OWNER_URL || !ACCESS_URL) {
 /** A name no other test uses, also when test files run at the same moment. */
 export const unique = (prefix = "ornek") => `${prefix}-${randomBytes(4).toString("hex")}`;
 
-/** One statement as the owner. With allBrains, the owner may pass the seal for it. */
+/**
+ * The owner's connections, kept between calls (S2.8). A login costs a new server process and a password exchange:
+ * about 5 ms on a quiet machine and many times that on a loaded one, and a test that plants a file calls asOwner a
+ * hundred times or more. With a new login each call, such a test came near its 5 s limit beside the other files on CI.
+ * An idle connection closes after a second, so a scratch database can be dropped; closeOwner() ends them at once.
+ */
+let ownerPool: pg.Pool | undefined;
+const ownerConnections = () =>
+  (ownerPool ??= new pg.Pool({
+    connectionString: OWNER_URL,
+    max: 10,
+    idleTimeoutMillis: 1_000,
+    allowExitOnIdle: true,
+  }));
+
+/** Ends the owner's kept connections (before a scratch database is dropped). */
+export async function closeOwner(): Promise<void> {
+  const p = ownerPool;
+  ownerPool = undefined;
+  await p?.end();
+}
+
+/** One statement as the owner, in a transaction of its own. With allBrains, the owner may pass the seal for it. */
 export async function asOwner<R extends pg.QueryResultRow = Record<string, unknown>>(
   sql: string,
   values: unknown[] = [],
   allBrains = false,
 ): Promise<R[]> {
-  const client = new pg.Client({ connectionString: OWNER_URL });
-  await client.connect();
+  const client = await ownerConnections().connect();
+  let broken: Error | undefined;
   try {
     await client.query("begin");
     if (allBrains) await client.query("set local hq.all_brains = 'on'");
     const result = await client.query<R>(sql, values);
     await client.query("commit");
     return result.rows;
+  } catch (e) {
+    // The connection goes back clean or not at all: roll back, and drop it if even that fails.
+    await client.query("rollback").catch((r: unknown) => {
+      broken = r instanceof Error ? r : new Error(String(r));
+    });
+    throw e;
   } finally {
-    await client.end();
+    client.release(broken);
   }
 }
 

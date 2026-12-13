@@ -237,10 +237,13 @@ describe("GET map?per_area=", () => {
        select x.brain_id, 'relation', x.id, y.id, 'part_of', 'B', 'Örnek kısa', 'Örnek cümle.', 'hand', 'live'
          from (select t.*, row_number() over (order by t.name) rn from thing t
                 where t.brain_id = $1 and t.section_code = 'B') x
+         -- Four ends for each x: rn itself and the next three, round the end. An equal join on the
+         -- computed end, not four ORs: those made a nested loop of 10,000 by 10,000 rows (10 s alone,
+         -- past the 120 s limit beside the other files on CI).
+         cross join (values (0), (1), (2), (3)) k(k)
          join (select t.*, row_number() over (order by t.name) rn from thing t
                 where t.brain_id = $1 and t.section_code = 'P') y
-           on y.rn = x.rn or y.rn = (x.rn % 10000) + 1
-           or y.rn = ((x.rn + 1) % 10000) + 1 or y.rn = ((x.rn + 2) % 10000) + 1`,
+           on y.rn = case k.k when 0 then x.rn else ((x.rn + k.k - 1) % 10000) + 1 end`,
       [brain.id],
       true,
     );
