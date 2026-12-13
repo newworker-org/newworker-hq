@@ -168,14 +168,26 @@ describe("the deploy's first step names each missing secret", () => {
     const steps = [...job.matchAll(/^\s+- (?:name|uses): (.+)$/gm)].map((m) => m[1]);
     expect(steps[0]).toMatch(/^actions\/checkout@[0-9a-f]{40} # v7/);
     expect(steps[1]).toBe("Stop if a secret is missing");
-    expect(workflow).toMatch(/^on:\n {2}workflow_dispatch:/m);
+    // By hand, or by itself after a green check of main (task S2.4, ruling W19); never on a push or a pull request.
+    expect(workflow).toMatch(
+      /^on:\n(?: {2}#.*\n)* {2}workflow_run:\n {4}workflows: \[ci\]\n {4}types: \[completed\]\n {4}branches: \[main\]\n {2}workflow_dispatch:/m,
+    );
     expect(workflow).not.toMatch(/^\s+(push|pull_request|schedule):/m);
   });
 
   it("the deploy job runs only from main, in production or no environment, and every action is pinned", () => {
     const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
-    expect(workflow).toMatch(
-      /\n {2}deploy:\n {4}if: github\.ref == 'refs\/heads\/main'\n(?: {4}#.*\n)* {4}environment: \$\{\{ vars\.DEPLOY_ENVIRONMENT == 'production' && 'production' \|\| '' \}\}\n/,
+    const deploy = workflow.slice(
+      workflow.indexOf("\n  deploy:\n"),
+      workflow.indexOf("\n    steps:\n", workflow.indexOf("\n  deploy:\n")),
+    );
+    expect(deploy).toContain("!cancelled() && github.ref == 'refs/heads/main' && (");
+    expect(deploy).toContain("(github.event_name == 'workflow_dispatch' && !inputs.roll_back) ||");
+    expect(deploy).toContain(
+      "(github.event_name == 'workflow_run' && needs.fresh.outputs.go == 'true'))",
+    );
+    expect(deploy).toContain(
+      "    environment: ${{ vars.DEPLOY_ENVIRONMENT == 'production' && 'production' || '' }}\n",
     );
     expect(workflow).toContain("  not-main:\n    if: github.ref != 'refs/heads/main'\n");
     const uses = [...workflow.matchAll(/uses: (\S+)/g)].map((m) => m[1] ?? "");
@@ -922,7 +934,7 @@ describe("the status of the worker loop in the deploy workflow", () => {
   });
 
   it("keeps the main-only guard and the model try off in a status-only run", () => {
-    expect(workflow).toContain("    if: github.ref == 'refs/heads/main'\n");
+    expect(workflow).toContain("!cancelled() && github.ref == 'refs/heads/main' && (");
     expect(workflow).toContain(`if: \${{ inputs.model_try && !inputs.status_only }}`);
   });
 });
@@ -1011,5 +1023,72 @@ describe("workerSecrets (the Worker's own secrets, task C2.1)", () => {
       expect(message(env)).not.toContain(KEY);
       expect(message(env)).not.toContain("davet@");
     }
+  });
+});
+
+describe("main deploys itself, with a way back (task S2.4, ruling W19)", () => {
+  const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
+  const job = (name: string) => {
+    const at = workflow.indexOf(`\n  ${name}:\n`);
+    expect(at).toBeGreaterThan(0);
+    const next = workflow.slice(at + 3).search(/\n {2}[\w-]+:\n/);
+    return next < 0 ? workflow.slice(at) : workflow.slice(at, at + 3 + next);
+  };
+
+  it("starts by itself only after a green check of a push to main from this repository, unless switched off", () => {
+    const fresh = job("fresh");
+    for (const line of [
+      "github.event_name == 'workflow_run' &&",
+      "github.event.workflow_run.conclusion == 'success' &&",
+      "github.event.workflow_run.event == 'push' &&",
+      "github.event.workflow_run.head_branch == 'main' &&",
+      "github.event.workflow_run.head_repository.full_name == github.repository &&",
+      "vars.HQ_AUTODEPLOY != 'off'",
+    ]) {
+      expect(fresh).toContain(line);
+    }
+    // No secret in the gate: it only reads the head of main.
+    expect(fresh).not.toContain("secrets.");
+    expect(fresh).not.toContain("environment:");
+  });
+
+  it("deploys the checked commit, and only while it is still the head of main", () => {
+    const fresh = job("fresh");
+    expect(fresh).toContain('now="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"');
+    expect(fresh).toContain('if [ "$now" = "$CHECKED" ]; then');
+    expect(fresh).toContain("CHECKED: ${{ github.event.workflow_run.head_sha }}");
+    // The value from the event goes in through the environment, never into the command.
+    const run = fresh.slice(fresh.indexOf("run: |"), fresh.indexOf("env:"));
+    expect(run).not.toContain("${{");
+    const deploy = job("deploy");
+    expect(deploy).toContain("needs: fresh");
+    expect(deploy).toContain(
+      "ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}",
+    );
+  });
+
+  it("goes back fast by hand: hq-access only, from main, with no database value and no migration", () => {
+    expect(workflow).toMatch(
+      /\n {6}roll_back:\n {8}description: .*\n {8}type: boolean\n {8}default: false\n/,
+    );
+    const back = job("roll-back");
+    expect(back).toContain(
+      "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.roll_back",
+    );
+    expect(back).toContain(
+      'pnpm exec wrangler rollback --name hq-access --message "way back, run ${GITHUB_RUN_ID}"',
+    );
+    expect([...back.matchAll(/secrets\.(\w+)/g)].map((m) => m[1])).toEqual([
+      "CLOUDFLARE_API_TOKEN",
+      "CLOUDFLARE_ACCOUNT_ID",
+      "CF_ACCESS_TEAM_DOMAIN",
+      "CF_ACCESS_AUD",
+    ]);
+    expect(back).not.toContain("db:migrate");
+    expect(back).toContain("run: pnpm exec tsx scripts/deploy.ts front");
+    // The deploy itself does not run on the way back.
+    expect(job("deploy")).toContain(
+      "(github.event_name == 'workflow_dispatch' && !inputs.roll_back) ||",
+    );
   });
 });

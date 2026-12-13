@@ -1,5 +1,19 @@
-# Puts the HQ online at hq.newworker.site. Run by hand only: Actions, "deploy", "Run workflow".
-# docs/deploy.md says what must be set up first, click by click.
+# Puts the HQ online at hq.newworker.site. docs/deploy.md says what must be set up first, click by click.
+#
+# When it runs (task S2.4, ruling W19: "main deploys itself after a green check"):
+#   - by itself, when the check "ci" on a push to main finishes green. It deploys the commit that was
+#     checked, and only while that commit is still the head of main: when a newer merge came, the
+#     check of that merge deploys it instead. The repository variable HQ_AUTODEPLOY set to "off"
+#     stops it (docs/deploy.md, "Main deploys itself").
+#   - by hand: Actions, "deploy", "Run workflow", as before.
+#
+# The way back (docs/deploy.md, "The way back"):
+#   - fast, about one minute: run it by hand with "roll_back" ticked. The Worker hq-access (the HQ page
+#     and its API) goes back to the version it had before the last deploy. Nothing else is changed:
+#     no migration, no container, no card. Then set HQ_AUTODEPLOY to "off" or revert the merge, or the
+#     next green merge rolls it forward again.
+#   - whole: revert the merge on GitHub (the pull request's Revert button) and merge the revert. It is
+#     checked and deploys itself like any merge. A migration is never undone: only code goes back.
 #
 # What it does, in order, and it stops at the first step that fails:
 #   1. stops at once, and names each one, when a secret or a variable is missing
@@ -36,8 +50,17 @@
 name: deploy
 
 on:
+  # The check of a push to main. The job below runs only when it finished green.
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
+      roll_back:
+        description: "The way back: the HQ page and its API go back to the version before the last deploy. Changes nothing else."
+        type: boolean
+        default: false
       person_email:
         description: "Optional: the e-mail of one person who may sign in (also listed in Cloudflare Access)"
         type: string
@@ -83,13 +106,81 @@ jobs:
           echo "Choose Run workflow again, with the branch main."
           exit 1
 
+  # The fast way back: the Worker hq-access to the version it had before. No migration, no container, no card.
+  roll-back:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.roll_back
+    environment: ${{ vars.DEPLOY_ENVIRONMENT == 'production' && 'production' || '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: The HQ page and its API back to the version before
+        working-directory: services/access
+        run: |
+          pnpm exec wrangler deployments list --name hq-access | tail -n 20
+          # With no version named, wrangler takes the version uploaded before the newest one.
+          pnpm exec wrangler rollback --name hq-access --message "way back, run ${GITHUB_RUN_ID}"
+          pnpm exec wrangler deployments status --name hq-access
+          echo "hq-access went back to the version before the last deploy. Migrations, containers and cards are as they were."
+          echo "Next: set the variable HQ_AUTODEPLOY to off, or revert the merge, or the next green merge rolls it forward again."
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: After the way back, Access still stands in front
+        run: pnpm exec tsx scripts/deploy.ts front
+        env:
+          CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN || secrets.CF_ACCESS_TEAM_DOMAIN }}
+          CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD || secrets.CF_ACCESS_AUD }}
+
+  # By itself: only after a green check of a push to main from this repository, unless HQ_AUTODEPLOY is "off",
+  # and only while the checked commit is still the head of main. A newer merge has its own check, which
+  # deploys it: deploying this older commit after it would put the HQ back.
+  fresh:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      vars.HQ_AUTODEPLOY != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      go: ${{ steps.head.outputs.go }}
+    steps:
+      - name: Is the checked commit still the head of main?
+        id: head
+        run: |
+          now="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$now" = "$CHECKED" ]; then
+            echo "Deploying ${CHECKED:0:7}, checked green by ci run $CI_RUN."
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Main moved on from ${CHECKED:0:7} to ${now:0:7}: the check of ${now:0:7} deploys it. Nothing was changed."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKED: ${{ github.event.workflow_run.head_sha }}
+          CI_RUN: ${{ github.event.workflow_run.id }}
+
   deploy:
-    if: github.ref == 'refs/heads/main'
-    # Where the secrets and the two variables are (docs/deploy.md, step 10). With the repository
-    # variable DEPLOY_ENVIRONMENT set to "production": the environment production, which only
-    # main may use, so a branch that edits this file gets none of them. Anything else, or not
-    # set, means no environment: the repository's own secrets, for a plan without environments.
-    # Only these two outcomes: no other name can be chosen here.
+    # By hand from main (and not the way back), or by itself when the job fresh says go.
+    needs: fresh
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && (
+        (github.event_name == 'workflow_dispatch' && !inputs.roll_back) ||
+        (github.event_name == 'workflow_run' && needs.fresh.outputs.go == 'true'))
     environment: ${{ vars.DEPLOY_ENVIRONMENT == 'production' && 'production' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -99,6 +190,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # By itself: the commit the check passed on. By hand: the head of main.
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           # Nothing here pushes: no GitHub token is left in .git/config for later steps.
           persist-credentials: false
 
@@ -357,3 +450,4 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+
