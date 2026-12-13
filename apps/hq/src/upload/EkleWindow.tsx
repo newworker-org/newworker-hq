@@ -10,6 +10,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
 import { batchesQuery, mapQuery, uploadRatesQuery } from "../api/queries.js";
 import { areaColours } from "../map/colours.js";
+import { lightDrop } from "../map/dropLight.js";
 import { useJobs } from "../shell/jobs.js";
 import { useLiveState } from "../shell/liveFeed.js";
 import { useOptionalPanel } from "../shell/panel.js";
@@ -346,8 +347,11 @@ export function EkleWindow({
       void router.navigate({ to: "/brains/$slug/uploads/$batch", params: { slug, batch } });
     else window.location.assign(`/brains/${slug}/uploads/${batch}`);
   };
-  /** Haritada gör: the Brain's Map. (Lighting the new dots needs a seam the Map does not have yet.) */
-  const toMap = () => go("map");
+  // Haritada gör: the Brain's Map, with what this drop wrote lit (F5.4).
+  const toMap = () => {
+    if (batchId !== null && slug !== "") lightDrop(slug, batchId);
+    go("map");
+  };
   const go = (where: "map" | "settings") => {
     shut();
     const path = where === "map" ? `/brains/${slug}` : `/brains/${slug}/settings`;
