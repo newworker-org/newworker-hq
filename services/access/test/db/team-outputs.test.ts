@@ -3,6 +3,7 @@
 
 import { apiError, teamOutputsReply } from "@hq/contracts";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { VIEW_HEADER } from "../../src/auth/face.js";
 import type { Team } from "../../src/teams.js";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, unique } from "./support.js";
@@ -205,5 +206,37 @@ describe("F3.5: GET /api/brains/:slug/teams/:key/outputs", () => {
     }
     expect((await as(founder, `/api/brains/${slug}/teams/nope/outputs`)).status).toBe(404);
     expect((await as(founder, `/api/brains/ornek-yok/teams/${KEY}/outputs`)).status).toBe(404);
+  });
+
+  it("refuses a customer's view with 403 not_allowed", async () => {
+    const h = harness(devSettings(founder), { teams: TEAMS });
+    try {
+      for (const role of ["owner", "member"]) {
+        const r = await h.call(path(), { headers: { [VIEW_HEADER]: role } });
+        expect(r.status, role).toBe(403);
+        expect(apiError.parse(r.json).error).toBe("not_allowed");
+      }
+    } finally {
+      await h.end();
+    }
+  });
+
+  it("reads an open step_ask gate as waiting, and the newest gate of a job wins", async () => {
+    const open = await job("open_ask", 6);
+    await gate(open, "open", null, "step_ask");
+    const twice = await job("twice", 7);
+    await gate(twice, "dismissed", "dismiss");
+    await new Promise((res) => setTimeout(res, 20));
+    await gate(twice, "done", "approve", "step_ask");
+    const again = await job("again", 8);
+    await gate(again, "done", "approve");
+    await new Promise((res) => setTimeout(res, 20));
+    await gate(again, "open", null);
+    const page = teamOutputsReply.parse((await as(founder, path("?limit=50"))).json);
+    const fate = (n: string) => page.outputs.find((o) => o.job_id === ids[n])?.fate;
+    expect(fate("open_ask")).toBe("waiting");
+    expect(fate("twice")).toBe("approved");
+    expect(fate("again")).toBe("waiting");
+    expect(page.counts).toEqual({ jobs: 8, approved: 3, corrected: 0, rejected: 1, waiting: 3 });
   });
 });

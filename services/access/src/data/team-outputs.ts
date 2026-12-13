@@ -43,10 +43,16 @@ export type TeamOutputRow = {
   by: { id: string; name: string } | null;
 };
 
+type Group = {
+  gate_state: string | null;
+  gate_decision: string | null;
+  out_state: string | null;
+  n: number;
+};
+
 type Candidate = {
   id: string;
   at: string;
-  in_page: boolean;
   result_kind: "batch" | "report" | "output" | null;
   result_id: string | null;
   gate_state: string | null;
@@ -81,44 +87,68 @@ export async function teamOutputsOfBrain(
 }> {
   const limit = Math.min(Math.max(page.limit, 1), 50);
   const days = Math.min(Math.max(Math.trunc(page.days), 1), TEAM_OUTPUTS_DAYS_MAX);
+  // One statement. `gate` is one pre-filtered set over the Brain's approve items (queue_item's brain index), the newest
+  // gate of each root task winning; `win` is the window; `groups` counts it by what the fate rule reads (the rule itself
+  // stays in `fateOf`); `pg` is the keyset page, one row more than asked for to know `next`.
   const found = await inBrain(tx, brainId, () =>
-    tx.query<Candidate>(
-      `select t.id::text, to_json(t.created_at)#>>'{}' as at,
-              ($3::timestamptz is null or t.created_at < $3::timestamptz
-               or ($4::uuid is not null and t.created_at = $3::timestamptz and t.id < $4::uuid)) as in_page,
-              t.result_kind, t.result_id::text,
-              g.state as gate_state, g.decision as gate_decision,
-              to_json(g.decided_at)#>>'{}' as gate_at, g.decided_by::text as gate_by, gp.name as gate_by_name,
-              o.state as out_state, o.title as out_title, o.approved_by::text as out_by, op.name as out_by_name,
-              r.number as report_number, r.body -> 'lead' ->> 'text' as report_lead
-         from task t
-         left join lateral (
-           select q.state, q.decision, q.decided_at, q.decided_by
-             from queue_item q join task qt on qt.id = q.task_id
-            where qt.root_id = t.id and q.kind = 'approve' and (q.payload ? 'team_gate' or q.payload ? 'step_ask')
-            order by q.created_at desc, q.id desc limit 1) g on true
-         left join person gp on gp.id = g.decided_by
-         left join output o on t.result_kind = 'output' and o.brain_id = t.brain_id and o.id = t.result_id
-         left join person op on op.id = o.approved_by
-         left join report r on t.result_kind = 'report' and r.brain_id = t.brain_id and r.id = t.result_id
-                           and r.scope = 'brain'
-        where t.brain_id = $1 and t.parent_id is null and t.worker = any($2::text[])
-          and t.created_at >= now() - ($5::int * interval '1 day')
-          and (t.result_kind is not null or g.state is not null)
-        order by t.created_at desc, t.id desc`,
-      [brainId, workers, page.before, page.beforeId, days],
+    tx.query<{ groups: Group[]; page: Candidate[] }>(
+      `with gate as (
+         select distinct on (qt.root_id) qt.root_id, q.state, q.decision, q.decided_at, q.decided_by
+           from queue_item q join task qt on qt.id = q.task_id
+          where q.brain_id = $1 and qt.brain_id = $1 and q.kind = 'approve'
+            and (q.payload ? 'team_gate' or q.payload ? 'step_ask')
+          order by qt.root_id, q.created_at desc, q.id desc),
+       win as (
+         select t.id, t.created_at, t.result_kind, t.result_id,
+                g.state as gate_state, g.decision as gate_decision, g.decided_at as gate_at, g.decided_by as gate_by,
+                o.state as out_state, o.title as out_title, o.approved_by as out_by,
+                r.number as report_number, r.body -> 'lead' ->> 'text' as report_lead
+           from task t
+           left join gate g on g.root_id = t.id
+           left join output o on t.result_kind = 'output' and o.brain_id = t.brain_id and o.id = t.result_id
+           left join report r on t.result_kind = 'report' and r.brain_id = t.brain_id and r.id = t.result_id
+                             and r.scope = 'brain'
+          where t.brain_id = $1 and t.parent_id is null and t.worker = any($2::text[])
+            and t.created_at >= now() - ($5::int * interval '1 day')
+            and (t.result_kind is not null or g.state is not null)),
+       pg as (
+         select * from win
+          where $3::timestamptz is null or created_at < $3::timestamptz
+             or ($4::uuid is not null and created_at = $3::timestamptz and id < $4::uuid)
+          order by created_at desc, id desc limit $6::int + 1)
+       select (select coalesce(jsonb_agg(jsonb_build_object('gate_state', gate_state, 'gate_decision', gate_decision,
+                                                           'out_state', out_state, 'n', n)), '[]'::jsonb)
+                 from (select gate_state, gate_decision, out_state, count(*)::int as n
+                         from win group by 1, 2, 3) x) as groups,
+              (select coalesce(jsonb_agg(jsonb_build_object(
+                  'id', p.id::text, 'at', to_json(p.created_at)#>>'{}',
+                  'result_kind', p.result_kind, 'result_id', p.result_id::text,
+                  'gate_state', p.gate_state, 'gate_decision', p.gate_decision,
+                  'gate_at', to_json(p.gate_at)#>>'{}', 'gate_by', p.gate_by::text, 'gate_by_name', gp.name,
+                  'out_state', p.out_state, 'out_title', p.out_title, 'out_by', p.out_by::text, 'out_by_name', op.name,
+                  'report_number', p.report_number, 'report_lead', p.report_lead)
+                  order by p.created_at desc, p.id desc), '[]'::jsonb)
+                 from pg p left join person gp on gp.id = p.gate_by left join person op on op.id = p.out_by) as page`,
+      [brainId, workers, page.before, page.beforeId, days, limit],
     ),
   );
-  const counts = { jobs: found.length, approved: 0, corrected: 0, rejected: 0, waiting: 0 };
-  const shown: { c: Candidate; fate: Fate }[] = [];
-  for (const c of found) {
+  const counts = { jobs: 0, approved: 0, corrected: 0, rejected: 0, waiting: 0 };
+  for (const g of found[0]?.groups ?? []) {
+    counts.jobs += g.n;
     const fate = fateOf({
+      gate: g.gate_state ? { state: g.gate_state, decision: g.gate_decision } : null,
+      output: g.out_state ? { state: g.out_state } : null,
+    });
+    if (fate !== "none") counts[fate] += g.n;
+  }
+  const all = found[0]?.page ?? [];
+  const shown = all.map((c) => ({
+    c,
+    fate: fateOf({
       gate: c.gate_state ? { state: c.gate_state, decision: c.gate_decision } : null,
       output: c.out_state ? { state: c.out_state } : null,
-    });
-    if (fate !== "none") counts[fate] += 1;
-    if (c.in_page) shown.push({ c, fate });
-  }
+    }),
+  }));
   const pageRows = shown.slice(0, limit);
   const rows: TeamOutputRow[] = [];
   for (const { c, fate } of pageRows) {
