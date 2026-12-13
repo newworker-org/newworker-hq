@@ -44,7 +44,6 @@ import {
   type DeckTab,
   hour,
   PROBLEM_WORDS,
-  queuedSum,
   RUNNING_MS,
   TeamMark,
   workingNow,
@@ -276,7 +275,7 @@ function Numbers({ scope }: { scope: string | undefined }) {
 }
 
 /** The left of the strip: the work now, and at the HQ the wait. The clock moves once a minute. */
-function usePulse(steps: readonly LiveStep[] | undefined, scope: string | undefined) {
+function usePulse(scope: string | undefined) {
   // At the HQ every Brain's wait; inside a Brain only that Brain's (GET /api/queues?brain=, CA2).
   const all = useQuery({ ...queuesQuery, enabled: scope === undefined }).data;
   const own = useQuery({ ...brainQueuesQuery(scope ?? ""), enabled: scope !== undefined }).data;
@@ -289,8 +288,10 @@ function usePulse(steps: readonly LiveStep[] | undefined, scope: string | undefi
   const queues = reply?.queues;
   return {
     queues,
-    working: steps === undefined ? undefined : workingNow(steps, now).length,
-    queued: queues === undefined ? undefined : queuedSum(queues),
+    // S1.6: the two counts are jobs (by root task) from the service, not tasks.
+    working: reply?.jobs.running,
+    queued:
+      reply === undefined ? undefined : { n: reply.jobs.waiting, oldest: reply.jobs.waiting_since },
     /** How many open jobs are stuck, by the rule of "Tekrar dene"; undefined when the read does not say. */
     stuck: reply?.stuck,
     now,
@@ -338,7 +339,7 @@ function useStripTeams(
 
 export function Strip() {
   const { steps, only, scope, ownSlug } = useShown();
-  const pulse = usePulse(steps, scope);
+  const pulse = usePulse(scope);
   const teams = useStripTeams(steps, scope, ownSlug, only);
   const jobs = useJobs();
   // One name for one job: inside a Brain the depth, not the Brain's name (jobNamer.ts).

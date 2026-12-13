@@ -242,6 +242,7 @@ export function jobRoutes(platform: Pick<Platform, "stuckMinutes" | "teams">, da
     return c.json(
       queuesReply.parse({
         queues: read.queues,
+        jobs: read.jobs,
         ...(read.stuck === null ? {} : { stuck: read.stuck }),
       }),
     );
