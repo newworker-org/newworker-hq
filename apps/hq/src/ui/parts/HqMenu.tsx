@@ -73,6 +73,7 @@ export function HqMenuPanel({
   onKey,
   fieldRef,
   closing = false,
+  loading = false,
   id,
 }: {
   rows: MenuRow[];
@@ -84,6 +85,8 @@ export function HqMenuPanel({
   onKey?: (e: KeyboardEvent<HTMLInputElement>) => void;
   fieldRef?: React.Ref<HTMLInputElement>;
   closing?: boolean;
+  /** The Brains are still being read: an empty list says nothing yet. */
+  loading?: boolean;
   id: string;
 }) {
   const choices: MenuChoice[] = [...rows.filter(choosable), { type: "new", id: "new" }];
@@ -135,7 +138,12 @@ export function HqMenuPanel({
         aria-label="HQ"
         className="min-h-0 flex-[1_1_auto] overflow-auto overscroll-contain pb-2 [scrollbar-color:var(--color-grey-3)_transparent] [scrollbar-width:thin]"
       >
-        {none && (
+        {none && loading && (
+          <p role="status" aria-busy="true" className="sr-only">
+            Okunuyor
+          </p>
+        )}
+        {none && !loading && (
           <p role="status" className="px-4 py-6 text-lead text-grey-5">
             Bulunamadı
           </p>
@@ -253,14 +261,17 @@ export function HqMenu({
   defaultOpen = false,
   defaultText = "",
   defaultAt,
+  loading = false,
 }: {
   rows: (text: string) => MenuRow[];
   current: boolean;
-  onGo: (c: MenuChoice) => void;
+  onGo: (c: MenuChoice) => void | Promise<unknown>;
   onOpenChange?: (open: boolean) => void;
   defaultOpen?: boolean;
   defaultText?: string;
   defaultAt?: number;
+  /** The rows are still being read: no "Bulunamadı" until they have come. */
+  loading?: boolean;
 }) {
   const id = useId();
   const [open, setOpen] = useState(defaultOpen);
@@ -310,7 +321,19 @@ export function HqMenu({
 
   function go(c: MenuChoice) {
     close(false);
-    onGo(c);
+    // The field is about to leave: the focus goes to HQ ⌄ now, so it is never on the page's body.
+    button.current?.focus({ preventScroll: true });
+    const done = onGo(c);
+    // Once the move has settled, the new page's heading takes it (if the page has one, and the focus
+    // has not gone anywhere else, a dialog the choice opened included).
+    void Promise.resolve(done).then(
+      () =>
+        setTimeout(() => {
+          if (document.activeElement !== button.current) return;
+          document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true });
+        }, 0),
+      () => undefined,
+    );
   }
   function key(e: KeyboardEvent<HTMLInputElement>) {
     const n = choices.length;
@@ -360,6 +383,7 @@ export function HqMenu({
           onKey={key}
           fieldRef={field}
           closing={!open}
+          loading={loading}
         />
       )}
     </div>

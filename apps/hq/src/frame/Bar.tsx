@@ -18,6 +18,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { brainQuery, brainsQuery, queueQuery, reportListQuery } from "../api/queries.js";
+import { NEW_BRAIN_EVENT } from "../research/newBrainEvent.js";
 import { RailList } from "../shell/FrameRail.js";
 import { GitList } from "../shell/GitList.js";
 import { Icon } from "../shell/icons.js";
@@ -200,7 +201,8 @@ export function menuPages(waiting: number | string | null, brains: number | unde
 function LiveHqMenu({ slug, path }: { slug: string | null; path: string }) {
   const navigate = useNavigate();
   const [asked, setAsked] = useState(false);
-  const brains = useQuery({ ...brainsQuery, enabled: asked }).data?.brains;
+  const brainsRead = useQuery({ ...brainsQuery, enabled: asked });
+  const brains = brainsRead.data?.brains;
   // At the HQ the bar's own count is the HQ's: one read. Inside a Brain the HQ's is asked on opening.
   const queue = useQuery({ ...queueQuery({}), enabled: asked }).data;
   const recent = useRecent();
@@ -215,10 +217,16 @@ function LiveHqMenu({ slug, path }: { slug: string | null; path: string }) {
       phaseWords: PHASE_LIST.map((p) => PHASE_WORD[p]),
     });
   function go(c: MenuChoice) {
-    if (c.type === "new") void navigate({ to: "/brains", search: { yeni: 1 } });
-    else if (c.type === "page") void navigate({ to: c.page.to });
-    else if (c.type === "brain")
-      void navigate({ to: "/brains/$slug", params: { slug: c.brain.slug } });
+    if (c.type === "new") {
+      // On Beyinler already the address does not change, so the page is also told: every use opens it.
+      const moved = navigate({ to: "/brains", search: { yeni: 1 } });
+      window.dispatchEvent(new Event(NEW_BRAIN_EVENT));
+      return moved;
+    }
+    if (c.type === "page") return navigate({ to: c.page.to });
+    if (c.type === "brain")
+      return navigate({ to: "/brains/$slug", params: { slug: c.brain.slug } });
+    return undefined;
   }
   return (
     <HqMenu
@@ -226,6 +234,7 @@ function LiveHqMenu({ slug, path }: { slug: string | null; path: string }) {
       current={slug === null}
       onGo={go}
       onOpenChange={(o) => o && setAsked(true)}
+      loading={asked && brainsRead.isPending}
     />
   );
 }

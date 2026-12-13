@@ -310,7 +310,7 @@ describe("the Dış Beyin chip", () => {
     cleanup();
   });
 
-  it("a link made 3 days ago shows 2 gün, no yellow, and opens the dialog", async () => {
+  it("a link made 3 days ago shows 1 gün 23 sa, no yellow, and opens the dialog", async () => {
     const madeAt = Date.now() - 3 * DAY;
     remember(SLUG, {
       id: LINK_ID,
@@ -321,7 +321,7 @@ describe("the Dış Beyin chip", () => {
     const { user } = open(`/brains/${SLUG}`, replies);
     await headingIs("Örnek Kimya");
     const chip = await screen.findByRole("button", { name: /^Dış Beyin/ });
-    expect(chip.textContent).toBe("Dış Beyin2 gün");
+    expect(chip.textContent).toBe("Dış Beyin1 gün 23 sa");
     // Five day squares: two left, paper; three spent, grey-3.
     expect([...chip.querySelectorAll("i")].map((i) => i.className.includes("bg-paper"))).toEqual([
       true,

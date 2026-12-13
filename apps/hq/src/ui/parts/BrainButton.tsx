@@ -126,6 +126,8 @@ export function BrainButton({
 
 export type DisState =
   | { state: "draft" }
+  /** The link's time has run out (A1.4 bitti): "Dış Beyin · süresi doldu" in grey-5. */
+  | { state: "over" }
   /** An approved Dış Beyin: the time left of a link when one is known ("3 gün"), and its days. */
   | { state: "open"; left?: string; days?: number; last?: boolean };
 
@@ -142,7 +144,13 @@ function Days({ n }: { n: number }) {
 
 /** What the chip says, read aloud and as its tip. */
 export const disWords = (s: DisState) =>
-  s.state === "draft" ? "Dış Beyin · taslak" : s.left ? `Dış Beyin · ${s.left}` : "Dış Beyin";
+  s.state === "draft"
+    ? "Dış Beyin · taslak"
+    : s.state === "over"
+      ? "Dış Beyin · süresi doldu"
+      : s.left
+        ? `Dış Beyin · ${s.left}`
+        : "Dış Beyin";
 
 /** The chip's inside; the caller gives the button (today the Paylaş dialog's trigger). */
 export function DisChipBody({ dis }: { dis: DisState }) {
@@ -153,6 +161,11 @@ export function DisChipBody({ dis }: { dis: DisState }) {
         <>
           <span className="hidden min-[1700px]:inline">Dış Beyin ·</span>
           <span>taslak</span>
+        </>
+      ) : dis.state === "over" ? (
+        <>
+          <span className="hidden min-[1700px]:inline">Dış Beyin ·</span>
+          <span>süresi doldu</span>
         </>
       ) : (
         <>
@@ -174,7 +187,7 @@ export function DisChipBody({ dis }: { dis: DisState }) {
 /** The chip's frame, for the trigger that holds it. */
 export function disChipClass(dis: DisState): string {
   return `ml-2 inline-flex h-6 flex-none cursor-pointer items-center gap-2 border border-grey-3 px-2 text-num whitespace-nowrap hov:border-grey-4 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 ${look.motion} ${look.focus} ${
-    dis.state === "draft" ? "text-grey-5" : "text-grey-6"
+    dis.state === "draft" || dis.state === "over" ? "text-grey-5" : "text-grey-6"
   }`;
 }
 

@@ -2,10 +2,12 @@
 // company window, and Sor as one bar at the bottom right.
 
 import type { BrainCard } from "@hq/contracts";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
 import * as sample from "../test/fixtures.js";
-import { headingIs, OWN, open, signedIn } from "../test/open.js";
+import { headingIs, later, OWN, open, signedIn } from "../test/open.js";
+import { DisChip } from "../ui/parts/BrainButton.js";
+import { chipTime, disState } from "./BrainOpen.js";
 import { BUILT } from "./built.js";
 import { frameKind, menuOrder } from "./kind.js";
 
@@ -466,6 +468,86 @@ describe("Yeni Beyin", () => {
     expect(await screen.findByRole("dialog")).toBeTruthy();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(router.state.location.href).toBe("/brains"));
+  });
+});
+
+describe("HQ ⌄: focus after a choice, and the Brains still being read", () => {
+  const hq = () => screen.getByRole("button", { name: "HQ" });
+  const field = () => screen.getByRole("combobox", { name: "Beyin ya da sayfa ara" });
+
+  it("Enter on a row, a press on a row, and a press on the same page leave the focus on the page's heading", async () => {
+    const { user } = open(OWN, replies);
+    await headingIs("Örnek Şirket");
+    await user.click(hq());
+    await user.type(field(), "beyinler{Enter}");
+    await headingIs("Beyinler");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })),
+    );
+    await user.click(hq());
+    await user.click(await screen.findByRole("option", { name: /^Geçmiş/ }));
+    await waitFor(() => expect(document.activeElement?.tagName).toBe("H1"));
+    // The same page again: no change of address, the heading still takes it.
+    await user.click(hq());
+    await user.click(await screen.findByRole("option", { name: /^Geçmiş/ }));
+    await waitFor(() => expect(document.activeElement?.tagName).toBe("H1"));
+  });
+
+  it("+ Yeni Beyin never leaves the focus on the body, and the event opens the window again", async () => {
+    const { user } = open("/brains", replies);
+    await headingIs("Beyinler");
+    await user.click(hq());
+    await user.click(await screen.findByRole("option", { name: "Yeni Beyin" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    // The window closed while the address is as it was: the menu's word alone opens it.
+    window.dispatchEvent(new Event("hq:new-brain"));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("while the Brains are read, a text that matches no page shows nothing; once they come, Bulunamadı", async () => {
+    const brains = later();
+    const { user } = open(OWN, { ...replies, "GET /api/brains": brains.reply });
+    await headingIs("Örnek Şirket");
+    await user.click(hq());
+    await user.type(field(), "zzz");
+    expect(screen.queryByText("Bulunamadı")).toBeNull();
+    brains.answer(200, { brains: sample.brains });
+    expect(await screen.findByText("Bulunamadı")).toBeTruthy();
+  });
+});
+
+describe("the Dış Beyin chip (A1.4)", () => {
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const at = (ms: number) => ({ expires_at: new Date(now + ms).toISOString() });
+  const H = 3_600_000;
+  const D = 24 * H;
+
+  it("says days and hours, hours alone in the last day, and a run-out link as süresi doldu", () => {
+    expect(chipTime(3 * D + 4 * H)).toBe("3 gün 4 sa");
+    expect(chipTime(2 * D)).toBe("2 gün");
+    expect(chipTime(5 * H + 100)).toBe("5 sa");
+    expect(chipTime(60_000)).toBe("1 sa");
+    expect(disState(true, at(3 * D + 4 * H), now)).toMatchObject({ left: "3 gün 4 sa", days: 4 });
+    expect(disState(true, at(5 * H), now)).toMatchObject({ left: "5 sa", last: true });
+    expect(disState(true, at(-H), now)).toEqual({ state: "over" });
+  });
+
+  it("draws the three states: the last day's time in yellow, the end in grey-5", () => {
+    const view = render(<DisChip dis={disState(true, at(5 * H), now)} />);
+    const chip = view.getByRole("button", { name: "Dış Beyin · 5 sa" });
+    expect(within(chip).getByText("5 sa").className).toContain("text-yellow");
+    view.unmount();
+    const over = render(<DisChip dis={{ state: "over" }} />);
+    const done = over.getByRole("button", { name: "Dış Beyin · süresi doldu" });
+    expect(done.className).toContain("text-grey-5");
+    expect(done.className).not.toMatch(/(?<![:\w-])text-paper/);
+    over.unmount();
+    const open3 = render(<DisChip dis={disState(true, at(3 * D + 4 * H), now)} />);
+    expect(open3.getByText("3 gün 4 sa").className).toContain("text-paper");
   });
 });
 

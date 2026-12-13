@@ -14,7 +14,7 @@ import type { BrainCard, Phase } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { reportsQuery } from "../api/queries.js";
-import { timeLeft, useNewest } from "../share-out/made.js";
+import { useNewest } from "../share-out/made.js";
 import { ShareDialog, shareable } from "../share-out/ShareDialog.js";
 import {
   BrainButton,
@@ -143,6 +143,14 @@ export function LiveBrainButton({
 
 const DAY = 86_400_000;
 
+/** The chip's time left (A1.4): "3 gün 4 sa", "3 gün" on the hour, "5 sa" in the last day. */
+export function chipTime(ms: number): string {
+  const days = Math.floor(ms / DAY);
+  const hours = Math.floor((ms % DAY) / 3_600_000);
+  if (days === 0) return `${Math.max(hours, 1)} sa`;
+  return hours === 0 ? `${days} gün` : `${days} gün ${hours} sa`;
+}
+
 /** The chip's state from the editions read and the link made in this visit. */
 export function disState(
   hasApproved: boolean,
@@ -152,9 +160,10 @@ export function disState(
   // A link made in this visit says the Brain is shared, whatever the editions read said.
   if (!link) return hasApproved ? { state: "open" } : { state: "draft" };
   const ms = new Date(link.expires_at).getTime() - now;
+  if (!(ms > 0)) return { state: "over" };
   return {
     state: "open",
-    left: timeLeft(link.expires_at, now),
+    left: chipTime(ms),
     days: Math.max(0, Math.min(5, Math.ceil(ms / DAY))),
     last: ms > 0 && ms < DAY,
   };
