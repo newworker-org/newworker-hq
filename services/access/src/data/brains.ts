@@ -477,6 +477,12 @@ export async function brainMap(
        from ranked group by section_code`,
     [brainId, codes, perArea, hide, subgroupAt],
   );
+  // S2.8: the planner guesses about 1,000 rows for "tree" whatever the Brain holds (the row policy's "or" hides the
+  // count), so on a large Brain it joined "ranked" by a loop over every row of it for every tie: 72 s for 20,000 things
+  // and 40,000 ties, where hash joins take under a second. Loops are off for this one read, then set back as they were.
+  const [{ was } = { was: "on" }] = await tx.query<{ was: string }>(
+    "select current_setting('enable_nestloop') as was, set_config('enable_nestloop', 'off', true)",
+  );
   const tied = await tx.query<{
     a: string;
     b: string | null;
@@ -511,6 +517,7 @@ export async function brainMap(
       order by a, b nulls last, section_code`,
     [brainId, codes, perArea, hide, subgroupAt],
   );
+  await tx.query("select set_config('enable_nestloop', $1, true)", [was]);
   const bySection = new Map(totals.map((r) => [r.section_code, r]));
   const sections = counted.map((s) => {
     const r = bySection.get(s.code);
