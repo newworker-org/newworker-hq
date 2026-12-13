@@ -124,7 +124,7 @@ export function Button({
       // A second press while it works does nothing (Linear). A closed button does nothing.
       if (!busy && !closed) onPress?.();
     },
-    className: `lbl relative inline-grid flex-none ${closed ? "cursor-default" : "cursor-pointer"} place-items-center border select-none ${
+    className: `lbl-plain relative inline-grid flex-none ${closed ? "cursor-default" : "cursor-pointer"} place-items-center border select-none ${
       isIcon ? SIZE[size].square : SIZE[size].box
     } ${closed ? CLOSED : pressed && kind === "quiet" ? QUIET_ON : KIND[kind]} ${look.motion} ${look.focus} ${shownError ? "border-risk" : ""} ${className}`,
   };
@@ -182,7 +182,7 @@ export function Button({
       <Tooltip.Trigger delay={500} render={body} />
       <Tooltip.Portal>
         <Tooltip.Positioner sideOffset={6} className={LAYER.menu}>
-          <Tooltip.Popup className="lbl bg-paper px-2 py-1 text-night">
+          <Tooltip.Popup className="lbl-plain bg-paper px-2 py-1 text-night">
             {keys ? `${label}  ${keys}` : label}
           </Tooltip.Popup>
         </Tooltip.Positioner>

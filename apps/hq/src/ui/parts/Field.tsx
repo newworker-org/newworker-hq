@@ -162,7 +162,7 @@ export function Field({
           <Menu.Root open={open} onOpenChange={setOpen}>
             <Menu.Trigger
               aria-label={`Derinlik: ${pick}`}
-              className={`lbl flex flex-none cursor-pointer items-center gap-1 px-3 text-grey-6 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 ${look.motion} ${look.focus}`}
+              className={`lbl-plain flex flex-none cursor-pointer items-center gap-1 px-3 text-grey-6 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 ${look.motion} ${look.focus}`}
             >
               {pick}
               <Icon name="down" size={14} />
