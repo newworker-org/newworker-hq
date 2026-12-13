@@ -4,7 +4,7 @@ import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
 import { STRIP_TEAMS, stripTeams, TEAM_WORKERS, TEAMS, teamLabel, teamOfWorker } from "./teams.js";
 
-type File = { teams: { key: string; steps: { worker: string }[] }[] };
+type File = { teams: { key: string; name: string; line: string; steps: { worker: string }[] }[] };
 const file = load(
   readFileSync(join(import.meta.dirname, "../../../../config/teams.yaml"), "utf8"),
 ) as File;
@@ -12,6 +12,8 @@ const file = load(
 describe("the teams the strip knows", () => {
   it("are config/teams.yaml's teams, with its workers", () => {
     expect(TEAMS.map((t) => t.key)).toEqual(file.teams.map((t) => t.key));
+    // The bottom strip's team list says what each does, in the file's own words.
+    expect(TEAMS.map((t) => [t.name, t.line])).toEqual(file.teams.map((t) => [t.name, t.line]));
     for (const team of file.teams)
       expect(TEAM_WORKERS[team.key], team.key).toEqual(team.steps.map((s) => s.worker));
   });
@@ -73,5 +75,24 @@ describe("stripTeams", () => {
     );
     expect(shown).toHaveLength(STRIP_TEAMS);
     expect(rest).toHaveLength(6);
+  });
+
+  it("a paused team is paused, whatever it holds; a team's line comes from the read, else from the file", () => {
+    const { shown } = stripTeams(
+      [
+        { ...team(0, { working: 1, waiting_for_person: 1 }), paused: true },
+        { ...team(4), line: "Örnek satır." },
+        team(3),
+      ],
+      [],
+      undefined,
+      false,
+    );
+    expect(shown.map((t) => t.state)).toEqual(["paused", "idle", "idle"]);
+    expect(shown.map((t) => t.line)).toEqual([
+      TEAMS[0]?.line,
+      "Örnek satır.",
+      "Eklenen dosyaları okur, sıralar ve Beyni düzenli tutar.",
+    ]);
   });
 });

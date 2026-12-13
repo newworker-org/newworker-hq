@@ -33,6 +33,8 @@ import {
   BarSample,
   BrainLine,
   DropSample,
+  MenuSample,
+  type MenuState,
   type Place,
   StripSample,
   type StripState,
@@ -916,15 +918,19 @@ export const PARTS: PartDef[] = [
     id: "frame.bar",
     name: "Çerçeve · üst çubuk",
     kinds: [
-      ["house", "Ev"],
+      ["house", "HQ"],
       ["ours", "Bizim Beyin"],
-      ["public", "Açık Beyin"],
       ["biz", "Müşteri · Biz"],
+      ["ready", "Müşteri · geçebilir"],
       ["onlar", "Müşteri · Onlar"],
+      ["draft", "Dış Beyin · taslak"],
+      ["public", "Dış Beyin · onaylı"],
+      ["live", "Dış Beyin · bu ziyarette verilen bağlantı"],
+      ["last", "Dış Beyin · son gün"],
       ["person", "Müşterinin kişisi"],
       ["guest", "Misafir"],
     ],
-    states: ["1536", "2570", "overflow"],
+    states: ["1536", "2570"],
     draw: (kind, state, ctx) => (
       <BarSample
         place={kind as Place}
@@ -940,9 +946,18 @@ export const PARTS: PartDef[] = [
               ? ""
               : "[zoom:0.72]"
         }
-        overflow={state === "overflow"}
       />
     ),
+  },
+  {
+    id: "frame.menu",
+    name: "Çerçeve · HQ menüsü",
+    kinds: [
+      ["hq", "HQ'dan"],
+      ["brain", "Bir Beyinden"],
+    ],
+    states: ["4", "100", "typing", "none", "keys"],
+    draw: (kind, state) => <MenuSample from={kind as "hq" | "brain"} state={state as MenuState} />,
   },
   {
     id: "frame.line",
@@ -963,20 +978,24 @@ export const PARTS: PartDef[] = [
     id: "frame.strip",
     name: "Çerçeve · alt şerit",
     kinds: [
-      ["quiet", "Sakin"],
-      ["research", "Araştırma sürüyor"],
-      ["upload", "Yükleme sürüyor"],
-      ["waiting", "Bir ekip bekliyor"],
-      ["paused", "Bir ekip duraklatıldı"],
-      ["grown", "Büyümüş"],
-      ["pinned", "Sabitlenmiş"],
+      ["hq", "HQ: işler, ekipler, bütün beyinler"],
+      ["brain", "Beyin içinde"],
+      ["quiet", "Sessiz"],
+      ["running", "Bir iş sürüyor"],
+      ["stuck", "Bir iş takıldı"],
+      ["teams", "Ekip çalışıyor, bekliyor, duraklatıldı"],
       ["overflow", "Taşan: +N ekip"],
+      ["teams-list", "Ekip listesi açık"],
+      ["nums-list", "Sayılar açık (HQ)"],
+      ["brain-nums", "Sayılar açık (Beyin)"],
+      ["big", "100 Beyin"],
+      ["customer", "Onlar: para yok"],
     ],
     states: ["rest"],
+    press: () => true,
+    pressAt: "button[data-zone=teams], button[data-zone=nums]",
     draw: (kind, _state, ctx) => (
-      <div className={kind === "grown" || kind === "pinned" ? "pt-[340px]" : ""}>
-        <StripSample state={kind as StripState} money={ctx.seat === "ours"} />
-      </div>
+      <StripSample state={kind as StripState} money={ctx.seat === "ours" && kind !== "customer"} />
     ),
   },
   {
