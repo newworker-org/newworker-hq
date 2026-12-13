@@ -157,7 +157,8 @@ export type Ask = {
   theirs: boolean;
 };
 
-const AskContext = createContext<Ask | null>(null);
+/** The one conversation's context; the bench gives a window its own recorded Ask through it. */
+export const AskContext = createContext<Ask | null>(null);
 
 /** The conversation when one is above, else null: for a place that may stand outside an AskProvider. */
 export function useAskIfAny(): Ask | null {

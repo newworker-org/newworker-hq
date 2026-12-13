@@ -17,6 +17,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { openSor } from "../ask/sorWindow.js";
 import { scopeSlug } from "../frame/scope.js";
 import { BRAIN_PLACE_KEYS, comboOf, PLACES, typingIn, VERBS } from "./keys.js";
 import { panelOpener, usePanel } from "./panel.js";
@@ -103,7 +104,7 @@ export function KeyboardProvider({
         } else if (now.panel.state.open) {
           // The panel goes inert when it closes: a focus left inside it would fall to the body.
           // So it moves first to what opened the panel, else to "Sor", the button that opens it again. In a Brain that is the
-          // Sor bar's open button, drawn again as the column closes (frame/AskBar.tsx); until it is
+          // Sor starter on the strip when the panel was opened from there; until it is
           // drawn the focus rests on the body, and the bar takes it.
           const inside = document.querySelector("aside[aria-label='Yan panel']");
           // After the first Esc left the field the focus is on the page's body: it goes there too.
@@ -149,17 +150,12 @@ export function KeyboardProvider({
         return;
       }
       if (combo === ",") {
-        // "Sor": opens the panel (as it was, or empty), and puts the cursor in its one field. With
-        // the panel open it only moves the cursor there; Esc is what lets go (frame review R2-6).
-        // On the Ask page the conversation is the page: the cursor goes to its field.
+        // "Sor": opens the Sor window of the Brain I am in (at the HQ, with its picker), or brings it
+        // forward. On the Ask page the conversation is the page: the cursor goes to its field.
         event.preventDefault();
-        const { panel, path } = live.current;
-        const field = () => document.querySelector<HTMLElement>("[data-ask-field]");
-        if (path === "/ask") field()?.focus();
-        else if (panel.state.open && panel.state.current?.kind === "conversation") field()?.focus();
-        else if (panel.state.open) panel.open("conversation", { text: "" });
-        else if (panel.state.current !== null) panel.reopen();
-        else panel.open("conversation", { text: "" });
+        if (live.current.path === "/ask")
+          document.querySelector<HTMLElement>("[data-ask-field]")?.focus();
+        else openSor();
         return;
       }
       if (combo === "g") {
