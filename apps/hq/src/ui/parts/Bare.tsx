@@ -1,0 +1,42 @@
+// BareButton: a button with no look of its own but the states every part has (pressed in the same frame,
+// keyboard focus, motion). The caller draws it with `className`: a road step, a quiet text link, a value
+// that turns into a field. It is the one place the frame's small custom controls draw a raw button.
+
+import type { ReactNode } from "react";
+import { look, press } from "./state.js";
+
+export function BareButton({
+  className = "",
+  children,
+  onPress,
+  pressed,
+  current,
+  title,
+  data,
+}: {
+  className?: string;
+  children: ReactNode;
+  onPress: () => void;
+  /** A choice that is on: read out as pressed. */
+  pressed?: boolean;
+  /** The step you are at (a road). */
+  current?: "step";
+  title?: string;
+  /** One data-* name and value, for a test or a style to find it. */
+  data?: [name: string, value: string];
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-pressed={pressed}
+      aria-current={current}
+      {...(data ? { [`data-${data[0]}`]: data[1] } : {})}
+      onPointerDown={press.onPointerDown}
+      onClick={onPress}
+      className={`cursor-pointer ${look.motion} ${look.focus} ${className}`}
+    >
+      {children}
+    </button>
+  );
+}

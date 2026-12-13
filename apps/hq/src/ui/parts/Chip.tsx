@@ -10,7 +10,7 @@ import { look, press, type State, stateAttrs } from "./state.js";
 /** "3 bekliyor": a number and its word, never a bare number. `needs` adds the yellow square. */
 export function Count({ n, word, needs = false }: { n: number; word: string; needs?: boolean }) {
   return (
-    <span data-part="count" className="lbl inline-flex h-6 items-center gap-1.5 text-grey-6">
+    <span data-part="count" className="lbl-plain inline-flex h-6 items-center gap-1.5 text-grey-6">
       {needs && <NeedsMark />}
       <b className="font-medium text-paper">{n.toLocaleString("tr")}</b> {word}
     </span>
@@ -31,7 +31,7 @@ export function Chip({
     return (
       <span
         data-part="chip"
-        className="lbl inline-flex h-6 items-center border border-grey-2 px-2 text-grey-6"
+        className="lbl-plain inline-flex h-6 items-center border border-grey-2 px-2 text-grey-6"
       >
         {label}
       </span>
@@ -48,7 +48,7 @@ export function Chip({
       onKeyDown={(event) => {
         if (event.key === "Backspace" || event.key === "Delete") onRemove();
       }}
-      className={`lbl inline-flex h-6 cursor-pointer items-center gap-1 border border-grey-3 pr-1 pl-2 text-grey-6 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 ${look.motion} ${look.focus}`}
+      className={`lbl-plain inline-flex h-6 cursor-pointer items-center gap-1 border border-grey-3 pr-1 pl-2 text-grey-6 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 ${look.motion} ${look.focus}`}
     >
       {label}
       <Icon name="close" size={14} />

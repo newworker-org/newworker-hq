@@ -66,7 +66,7 @@ function NextStep({ brain, now }: { brain: BrainCard; now: Date }) {
     <span className="flex items-center gap-2">
       <span className="truncate text-paper">{word}</span>
       {step.owner === "us" && <NeedsMark />}
-      <span className="lbl flex-none border border-grey-3 px-1 text-grey-6">
+      <span className="lbl-plain flex-none border border-grey-3 px-1 text-grey-6">
         {OWNER_WORD[step.owner]}
       </span>
       <span className="num flex-none text-grey-5">{tr(daysSince(step.since, now))} gün</span>
