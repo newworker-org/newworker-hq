@@ -4,11 +4,16 @@
 // row in another.
 
 import type { RecordState, ReportView, UploadState, UploadView } from "@hq/contracts";
-import { BATCH_THINGS_CAP, UPLOAD_PART_BYTES } from "@hq/contracts";
+import {
+  BATCH_THINGS_CAP,
+  UPLOAD_PART_BYTES,
+  UPLOAD_RATE_DAYS,
+  UPLOAD_RATE_MIN_PAGES,
+} from "@hq/contracts";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
 import { replacesOk, startReplaceOrKeep } from "./file-actions.js";
-import { writeUploadJob } from "./jobs.js";
+import { dropCounts, unreadableOf, writeUploadJob } from "./jobs.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export type BatchRow = {
@@ -102,6 +107,126 @@ export async function listBatches(
     );
     return rows.map(batchOf);
   });
+}
+
+export type UploadRateFacts = { files: number; pages: number; usd: number; seconds: number };
+
+/** The kinds whose page count the reader takes from the file itself (a PDF's pages, a deck's slides). */
+const PAGED_MIMES = [
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+];
+
+/**
+ * Contract line F5.1: what reading a page has cost, from the uploaded files of the last `days` days whose work has
+ * ended. A file counts when it was read (`read`), is a PDF or a deck (other kinds are one page each to the reader, so
+ * their cost would land on one page), has pages, ran for real (no dry run) and none of its tasks still waits or runs.
+ * Its work is its parser task (`parse:<record id>`, the root) and everything under it (`root_id`): the parts, the
+ * Reader, the Checker, the Linker, the Sorter. Its money is their steps' `cost_usd` (never `spent_usd`, events.md
+ * rule 7); its time is their steps' working time (`ms`), not the wait in the queue, so the screen's "pages times
+ * seconds over readers" holds. `record` is sealed, so each Brain with a parser task in the window is named in turn;
+ * `task` and `run_step` are not. The sums are returned; the rates are worked out by the caller.
+ */
+export async function uploadRateFacts(tx: Tx, days: number): Promise<UploadRateFacts> {
+  const brains = await tx.query<{ id: string }>(
+    `select distinct brain_id::text as id from task
+      where worker = 'parser' and parent_id is null and brain_id is not null
+        and created_at >= now() - $1::int * interval '1 day'`,
+    [days],
+  );
+  const sum: UploadRateFacts = { files: 0, pages: 0, usd: 0, seconds: 0 };
+  for (const b of brains) {
+    const rows = await inBrain(tx, b.id, () =>
+      tx.query<{ files: number; pages: string; usd: string; seconds: string }>(
+        `select count(*)::int as files, coalesce(sum(r.pages), 0)::text as pages,
+                coalesce(sum(d.usd), 0)::text as usd, (coalesce(sum(d.ms), 0) / 1000.0)::text as seconds
+           from task p
+           join record r on r.brain_id = $1 and r.id::text = p.input ->> 'record_id'
+           cross join lateral (
+             select bool_or(t.state in ('queued', 'running', 'waiting', 'person') or t.dry_run) as open
+               from task t where t.root_id = p.id) w
+           cross join lateral (
+             select coalesce(sum(s.cost_usd), 0) as usd, coalesce(sum(s.ms), 0) as ms
+               from task t join run_step s on s.task_id = t.id where t.root_id = p.id) d
+          where p.brain_id = $1 and p.worker = 'parser' and p.parent_id is null
+            and p.dedupe = 'parse:' || r.id::text
+            and p.created_at >= now() - $2::int * interval '1 day'
+            and r.batch_id is not null and r.state = 'read' and r.pages > 0
+            and r.mime = any ($3::text[])
+            and not w.open`,
+        [b.id, days, PAGED_MIMES],
+      ),
+    );
+    const r = rows[0];
+    if (!r || r.files === 0) continue;
+    sum.files += r.files;
+    sum.pages += Number(r.pages);
+    sum.usd += Number(r.usd);
+    sum.seconds += Number(r.seconds);
+  }
+  return sum;
+}
+
+type Rate = { value: number | null; measured_on: string | null; source: string | null };
+const NO_RATE: Rate = { value: null, measured_on: null, source: null };
+
+/**
+ * Contract line F5.1, pure: the two rates from the sums. Each stays null (every field) until the files measured hold
+ * UPLOAD_RATE_MIN_PAGES pages, so no rate is ever a guess. Dollars are kept to the millionth, seconds to the hundredth.
+ * `money` false (a role that sees no money) leaves the dollars out.
+ */
+export function uploadRates(f: UploadRateFacts, now: Date, money: boolean) {
+  const enough = f.pages >= UPLOAD_RATE_MIN_PAGES;
+  const measured_on = now.toISOString().slice(0, 10);
+  const source = `${f.files} PDF and deck files, ${f.pages} pages, uploaded in the last ${UPLOAD_RATE_DAYS} days`;
+  const rate = (value: number): Rate => (enough ? { value, measured_on, source } : NO_RATE);
+  return {
+    seconds_per_page: rate(Math.round((f.seconds / Math.max(f.pages, 1)) * 100) / 100),
+    usd_per_page: money ? rate(Math.round((f.usd / Math.max(f.pages, 1)) * 1e6) / 1e6) : NO_RATE,
+    files: f.files,
+    pages: f.pages,
+  };
+}
+
+export type RecentBatchRow = BatchRow & {
+  brain: { slug: string; name: string };
+  facts_added: number;
+  unreadable: number;
+};
+
+/**
+ * Contract line F5.2: the newest drops across the Brains that can take files (life `active` or `paused`), each with
+ * its Brain and the two counts its row shows. `batch` is sealed, so each Brain is named in turn (one keyed read of
+ * `batch_brain` per Brain, as the Brains list reads its cards), and the newest `limit` of all of them are kept: newest
+ * first by `made_at`, then id. Then each kept drop's counts are read in its Brain, as its upload job reads them
+ * (`facts_added` is `facts:live`, `unreadable` the job's Okunamayan, duplicates moved out).
+ */
+export async function recentBatches(tx: Tx, limit: number): Promise<RecentBatchRow[]> {
+  const brains = await tx.query<{ id: string; slug: string; name: string }>(
+    "select id::text, slug, name from brain where life in ('active', 'paused')",
+  );
+  const all: (BatchRow & { brainId: string; brain: { slug: string; name: string } })[] = [];
+  for (const b of brains) {
+    const rows = await inBrain(tx, b.id, () =>
+      tx.query<RawBatch>(
+        `select ${BATCH_COLUMNS} from batch where brain_id = $1 order by made_at desc, id desc limit $2`,
+        [b.id, limit],
+      ),
+    );
+    for (const r of rows) {
+      all.push({ ...batchOf(r), brainId: b.id, brain: { slug: b.slug, name: b.name } });
+    }
+  }
+  // made_at is a fixed-width UTC moment, so its text sorts as its time; a uuid's text sorts as the uuid.
+  all.sort((x, y) =>
+    x.made_at === y.made_at ? (x.id < y.id ? 1 : -1) : x.made_at < y.made_at ? 1 : -1,
+  );
+  const kept: RecentBatchRow[] = [];
+  for (const { brainId, ...row } of all.slice(0, limit)) {
+    const counts = await dropCounts(tx, brainId, row.id, true);
+    kept.push({ ...row, facts_added: counts["facts:live"] ?? 0, unreadable: unreadableOf(counts) });
+  }
+  return kept;
 }
 
 /** `settled`: nothing of the drop is still on its way (api.md, GET batches/:id). */

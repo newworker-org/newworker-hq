@@ -141,7 +141,7 @@ const ownBrain = {
 async function openThing(replies: Replies, user?: ReturnType<typeof open>) {
   const page =
     user ?? open(`/brains/${SLUG}`, { ...signedIn, [base]: [200, ownBrain], ...replies });
-  await screen.findByRole("list", { name: "Gruplar" });
+  await screen.findByRole("searchbox", { name: "Haritada ara" });
   await waitFor(() => expect(drawn.ready).toBe(true));
   drawn.events?.select(kimya.dot);
   const card = await screen.findByRole("region", { name: "Örnek Kimya" });
@@ -273,7 +273,7 @@ describe("Aç and the thing sheet", () => {
       [base]: [200, ownBrain],
       [`${base}/things/${kimya.id}`]: [200, thing(claims)],
     });
-    await screen.findByRole("list", { name: "Gruplar" });
+    await screen.findByRole("searchbox", { name: "Haritada ara" });
     page.queries.setQueryData(["brains", SLUG, "map"], {
       ...sampleMap,
       brain: { ...sampleMap.brain, slug: SLUG },
@@ -296,7 +296,7 @@ describe("Aç and the thing sheet", () => {
       [base]: [200, ownBrain],
       [`${base}/things/${kimya.id}`]: [200, thing(claims)],
     });
-    await screen.findByRole("list", { name: "Gruplar" });
+    await screen.findByRole("searchbox", { name: "Haritada ara" });
     page.queries.setQueryData(["brains", SLUG, "map"], {
       ...sampleMap,
       brain: { ...sampleMap.brain, slug: SLUG },
@@ -316,7 +316,7 @@ describe("Aç and the thing sheet", () => {
       [base]: [200, ownBrain],
       [`${base}/things/${kimya.id}`]: [200, thing(claims)],
     });
-    await screen.findByRole("list", { name: "Gruplar" });
+    await screen.findByRole("searchbox", { name: "Haritada ara" });
     page.queries.setQueryData(["brains", SLUG, "map"], {
       ...sampleMap,
       brain: { ...sampleMap.brain, slug: SLUG },
@@ -1267,7 +1267,7 @@ describe("the sheet in its new order (W5.1)", () => {
   it("the arrows and E act only for the sheet: not with the focus outside the side panel", async () => {
     const page = await openFact(2);
     await within(side()).findByRole("navigation", { name: "Konunun bilgileri: 2 / 3" });
-    screen.getByRole("button", { name: "Grupları aç veya kapat" }).focus();
+    screen.getByRole("button", { name: "Alanlar" }).focus();
     await page.user.keyboard("{ArrowRight}e");
     expect(within(side()).getByText("Örnek Kimya bilgisi 2.")).toBeTruthy();
     expect(within(side()).queryByRole("textbox", { name: /^Bilgi/ })).toBeNull();
