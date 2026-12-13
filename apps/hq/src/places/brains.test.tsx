@@ -389,7 +389,7 @@ describe("one Brain", () => {
     await waitFor(() => expect(h1()).toBe("Örnek Danışmanlık"));
     expect(document.title).toBe("Örnek Danışmanlık · HQ");
     // A company Brain without a phase is drawn as a public Brain: the chip and the public tabs.
-    expect(screen.getByText("Dış Beyin")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Dış Beyin · taslak" })).toBeTruthy();
     expect(
       within(screen.getByRole("navigation", { name: "Yerler" }))
         .getAllByRole("link")
