@@ -447,6 +447,9 @@ describe("the source", () => {
       "shell/FrameRail.tsx:161",
       "shell/Isler.tsx:44",
       "shell/Isler.tsx:47",
+      // The bottom strip (S3.1d, sitting 1 A6): one name for its yellow, the live and the waiting square and the
+      // open clashes' number (alive or needs you).
+      "shell/Strip.tsx:93",
       "shell/StripView.tsx:74",
       "shell/StripView.tsx:76",
       "shell/StripView.tsx:119",

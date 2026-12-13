@@ -23,7 +23,9 @@ import {
   Minimize2,
   Pin,
   Plus,
+  QuestionMark,
   Search,
+  SquareExclamationPoint,
   SquareSquare,
   X,
 } from "lucide-react";
@@ -50,6 +52,10 @@ const ICONS = {
   down: ChevronDown,
   menu: Menu,
   pin: Pin,
+  /** Something is stuck (the bottom strip's "takıldı"), in the risk colour. */
+  warn: SquareExclamationPoint,
+  /** The key map. */
+  help: QuestionMark,
   link: Link2,
   today: CalendarDays,
   brains: SquareSquare,

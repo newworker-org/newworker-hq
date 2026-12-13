@@ -9,13 +9,34 @@
 // reader, matcher, grader) says nothing about which team it worked for, so it is not used.
 // teams.test.ts holds `workers` equal to config/teams.yaml.
 
-export type TeamMark = { key: string; mark: string; name: string };
+/** `line`: what the team does, in one line, as config/teams.yaml writes it (the bottom strip's team list). */
+export type TeamMark = { key: string; mark: string; name: string; line: string };
 
 export const TEAMS: readonly TeamMark[] = [
-  { key: "arastirma", mark: "AR", name: "Araştırma" },
-  { key: "toplanti", mark: "TO", name: "Toplantı" },
-  { key: "sunum", mark: "SU", name: "Sunum" },
-  { key: "beyin", mark: "BE", name: "Beyin ekibi" },
+  {
+    key: "arastirma",
+    mark: "AR",
+    name: "Araştırma",
+    line: "Bir şirketi açık kaynaklardan araştırır, bilgileri kaynağıyla yazar.",
+  },
+  {
+    key: "toplanti",
+    mark: "TO",
+    name: "Toplantı",
+    line: "Bir toplantı notundan bilgi çıkarır; onayınızdan sonra Beyne girer.",
+  },
+  {
+    key: "sunum",
+    mark: "SU",
+    name: "Sunum",
+    line: "Araştırmadan ya da elden bir sunum hazırlar.",
+  },
+  {
+    key: "beyin",
+    mark: "BE",
+    name: "Beyin ekibi",
+    line: "Eklenen dosyaları okur, sıralar ve Beyni düzenli tutar.",
+  },
 ];
 
 /** Each team's workers, as config/teams.yaml lists its steps. */
@@ -46,22 +67,30 @@ export function teamOfWorker(worker: string): string | null {
 /** The most team names the strip shows; the rest are "+N ekip". */
 export const STRIP_TEAMS = 6;
 
-/** What the strip needs of a team: its name and what it holds now (GET /api/teams). */
+/**
+ * What the strip needs of a team: its name and what it holds now (GET /api/teams). `line` (what it does) and
+ * `paused` come only with a Brain's own teams (GET /api/brains/:slug/teams); ours take their line from TEAMS.
+ */
 export type TeamNow = {
   key: string;
   name: string;
   working: number;
   waiting_for_person: number;
+  line?: string | null;
+  paused?: boolean;
 };
 
-/** A team on the strip: its name, the company it works for now (or none), and its state. */
+/** A team on the strip: its name, what it does, the company it works for now (or none), and its state. */
 export type StripTeam = {
   key: string;
   name: string;
+  /** What the team does, in one line; null when neither the read nor config/teams.yaml says. */
+  line: string | null;
   company: string | null;
   /** Companies beyond the first. */
   more: number;
-  state: "person" | "working" | "idle";
+  /** Paused wins: a paused team does no work, whatever it still holds. Then waiting for a person, then working. */
+  state: "person" | "working" | "paused" | "idle";
 };
 
 /** A step of the live feed, as far as the strip needs it. */
@@ -90,9 +119,16 @@ export function stripTeams(
     return {
       key: team.key,
       name: team.name,
+      line: team.line ?? TEAMS.find((t) => t.key === team.key)?.line ?? null,
       company: list[0] ?? null,
       more: Math.max(0, list.length - 1),
-      state: team.waiting_for_person > 0 ? "person" : team.working > 0 ? "working" : "idle",
+      state: team.paused
+        ? "paused"
+        : team.waiting_for_person > 0
+          ? "person"
+          : team.working > 0
+            ? "working"
+            : "idle",
     };
   });
   return { shown: all.slice(0, STRIP_TEAMS), rest: all.slice(STRIP_TEAMS) };
