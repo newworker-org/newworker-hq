@@ -43,6 +43,17 @@ const cancelRemoval = (id: string) => {
 export const MAX_WINDOWS = 3;
 
 let open: Win[] = [];
+/** What had the focus when each window opened: it gets the focus back when that window closes (G0, 12 Dec). */
+const openers = new Map<string, HTMLElement>();
+/** Esc or Kapat with the focus inside the window: the focus goes back to what opened it, if it is still drawn. */
+function giveBack(id: string) {
+  const opener = openers.get(id);
+  openers.delete(id);
+  const box = document.querySelector(`[data-win-id="${CSS.escape(id)}"]`);
+  const active = document.activeElement;
+  const lost = active === null || active === document.body || (box?.contains(active) ?? false);
+  if (lost && opener?.isConnected) opener.focus();
+}
 const listeners = new Set<() => void>();
 const tell = () => {
   for (const listener of listeners) listener();
@@ -69,6 +80,8 @@ export const windows = {
       }
       return;
     }
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body) openers.set(win.id, active);
     let next = [...open, win];
     if (next.length > MAX_WINDOWS) {
       const oldest = next.find((w) => !w.pinned && w.id !== win.id);
@@ -83,6 +96,7 @@ export const windows = {
   },
   /** Closes in 180: marked closing; WindowFrame removes it when its fade ends. */
   close: (id: string) => {
+    giveBack(id);
     set(open.map((w) => (w.id === id ? { ...w, closing: true } : w)));
     // The fade's end removes it; where no fade runs (reduced motion, no transition), this does.
     cancelRemoval(id);
@@ -99,7 +113,10 @@ export const windows = {
     set(open.map((w) => (w.id === id ? { ...w, [key]: !w[key] } : w))),
   /** Leaving the page: the unpinned ones close; what they held stays in Sohbet or Raporlar. */
   leavePage: () => set(open.filter((w) => w.pinned)),
-  reset: () => set([]),
+  reset: () => {
+    openers.clear();
+    set([]);
+  },
 };
 
 const SIDE = ["right-3", "right-[424px]", "right-[836px]"];

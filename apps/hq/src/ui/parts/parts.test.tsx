@@ -157,6 +157,25 @@ describe("the windows", () => {
     expect(toasts.get()?.action?.label).toBe("Geri aç");
   });
 
+  it("give the focus back to what opened them when they close with the focus inside (G0, 12 Dec)", () => {
+    const opener = document.createElement("button");
+    const inside = document.createElement("button");
+    const box = document.createElement("section");
+    box.setAttribute("data-win-id", "a");
+    box.append(inside);
+    document.body.append(opener, box);
+    try {
+      opener.focus();
+      windows.open(win("a"));
+      inside.focus();
+      windows.close("a");
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      opener.remove();
+      box.remove();
+    }
+  });
+
   it("follow a page change only when pinned", () => {
     windows.open(win("a", true));
     windows.open(win("b"));

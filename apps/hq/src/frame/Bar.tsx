@@ -1,5 +1,5 @@
-// The top bar (44 px): where am I. Two levels (designs/work-area.md parts 11a and 12): the mark and
-// the word HQ (both open Bugün at the HQ), and inside a Brain "/ ■ name ▾" (frame/Picker.tsx: the name
+// The top bar (44 px): where am I. Two levels (designs/work-area.md parts 11a and 12): the mark (it
+// opens Bugün at the HQ) and the word HQ (it opens the Brain picker, his word of 5 Dec), and inside a Brain "/ ■ name ▾" (frame/Picker.tsx: the name
 // opens the company card, the arrow the picker), what the Brain brings (the public chip, Sabitle), the
 // tabs of the level, and on the right the counts, Biz and Onlar, search and the account. Under it, inside
 // a Brain and for our own people only, the band (frame/Band.tsx): the company card and Yol.
@@ -129,15 +129,7 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
           >
             <Mark className="size-[20px]" />
           </Link>
-          <Link
-            to="/today"
-            activeOptions={{ exact: true, includeSearch: false }}
-            data-hq=""
-            className="-mx-1 flex h-7 flex-none items-center px-1 text-head font-medium hover:bg-grey-2"
-          >
-            HQ
-          </Link>
-          {!slug && <HqPicker />}
+          <HqPicker />
           {slug && (
             <>
               <span aria-hidden="true" className="flex-none text-head text-grey-4">
