@@ -428,6 +428,8 @@ describe("one Brain", () => {
       "GET /api/me",
       "GET /api/month",
       "GET /api/queue?state=open",
+      // The bottom strip's count of open clashes (S3.1d): the total of one line of Bekleyen's clash items.
+      "GET /api/queue?state=open&kind=clash&limit=1",
       "GET /api/queues",
       "GET /api/teams",
     ]);
