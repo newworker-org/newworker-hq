@@ -551,6 +551,47 @@ describe("the window part, drawn (review of #389)", () => {
     }
   });
 
+  it("grows from its body toward the start, only where the room is, and gives it back", () => {
+    const undo = layout();
+    try {
+      const store = createWindows();
+      render(<WindowLayer store={store} stage follow={false} />);
+      act(() => store.open({ ...win("a"), size: { w: 400, h: 400 } }));
+      const box = () => screen.getByRole("region", { name: /Örnek a/ });
+      expect([at(box(), "x"), at(box(), "w")]).toEqual(["300px", "400px"]);
+      act(() => store.resize("a", { grow: 200, side: "start" }));
+      expect([at(box(), "x"), at(box(), "w")]).toEqual(["100px", "600px"]);
+      expect(box().getAttribute("data-grown")).toBe("200");
+      act(() => store.resize("a", { grow: 0 }));
+      expect([at(box(), "x"), at(box(), "w")]).toEqual(["300px", "400px"]);
+      expect(box().hasAttribute("data-grown")).toBe(false);
+      // No room (300 - 400 is past the left edge): it stays as it was.
+      act(() => store.resize("a", { grow: 400 }));
+      expect([at(box(), "x"), at(box(), "w")]).toEqual(["300px", "400px"]);
+      expect(box().hasAttribute("data-grown")).toBe(false);
+    } finally {
+      undo();
+    }
+  });
+
+  it("a window dragged while grown remembers its own size, not the growth", () => {
+    const undo = layout();
+    try {
+      const store = createWindows();
+      render(<WindowLayer store={store} stage follow={false} />);
+      act(() => store.open({ ...win("a"), size: { w: 400, h: 400 } }));
+      act(() => store.resize("a", { grow: 200 }));
+      const box = screen.getByRole("region", { name: /Örnek a/ });
+      const head = box.querySelector("[data-win-head]") as HTMLElement;
+      fireEvent.pointerDown(head, { button: 0, clientX: 100, clientY: 100 });
+      fireEvent.pointerMove(window, { clientX: 110, clientY: 100 });
+      fireEvent.pointerUp(window);
+      expect([store.place("a")?.x, store.place("a")?.w]).toEqual([310, 400]);
+    } finally {
+      undo();
+    }
+  });
+
   it("odak: Tab skips what is hidden, and from the page behind the dim it comes into the window", () => {
     const store = createWindows();
     const page = document.createElement("button");
@@ -772,5 +813,41 @@ describe("Menu, a switch that cannot be pressed now", () => {
     expect(row.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(row);
     expect(pick).not.toHaveBeenCalled();
+  });
+});
+
+describe("the head: sub, and the picker asked open", () => {
+  const base = (extra = {}) => ({
+    id: "h",
+    title: "Örnek h",
+    brain: null,
+    pick: [
+      { id: "a", name: "Örnek Lojistik", colour: 2 as const },
+      { id: "b", name: "newworker", colour: 1 as const },
+    ],
+    body: <p>Örnek gövde</p>,
+    ...extra,
+  });
+
+  it("sub is words or a node", () => {
+    const store = createWindows();
+    render(<WindowLayer store={store} stage follow={false} />);
+    act(() => store.open(base({ id: "s", sub: "Örnek söz" })));
+    expect(screen.getByText("Örnek söz")).toBeTruthy();
+    act(() => store.open(base({ id: "n", sub: <b data-testid="node">Örnek düğüm</b> })));
+    expect(screen.getByTestId("node").parentElement?.className).toContain("text-grey-5");
+  });
+
+  it("pickOpen opens the picker once, and not again after it is closed", () => {
+    const store = createWindows();
+    render(<WindowLayer store={store} stage follow={false} />);
+    act(() => store.open(base({ pickOpen: true })));
+    const popup = () => document.querySelector("[data-win-pick]");
+    expect(popup()).not.toBeNull();
+    expect(store.get()[0]?.pickOpen).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Beyin seç" }));
+    expect(popup()).toBeNull();
+    act(() => store.tab("h", "x"));
+    expect(popup()).toBeNull();
   });
 });

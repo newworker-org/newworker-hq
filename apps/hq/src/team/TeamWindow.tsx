@@ -6,7 +6,14 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Users } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   brainQuery,
   brainTeamsQuery,
@@ -29,6 +36,17 @@ import { DoneView, type NowData, NowView, type OutputRow, type StartButton } fro
 import { FATE_WORD, tw } from "./words.js";
 
 const EVENT = "hq:team-window";
+/** The state word of the head: before "Çalışıyor" a 6 px square that blinks (the live blink, still with less motion). */
+export function stateWord(word: string): ReactNode {
+  if (word !== tw.working) return word;
+  return (
+    <span className="inline-flex items-center gap-2">
+      <i aria-hidden="true" className="live-blink block size-1.5 flex-none bg-yellow" />
+      {word}
+    </span>
+  );
+}
+
 export const teamWindowId = (slug: string, key: string) => `team-${slug}-${key}`;
 
 /** Asks for a team's window in a Brain (the strip's "Aç", a job card's team name). */
@@ -169,7 +187,7 @@ function TeamSync({ slug, teamKey, gone }: { slug: string; teamKey: string; gone
       mode: "serbest",
       icon: Users,
       title: team.name,
-      ...(sub ? { sub } : {}),
+      ...(sub ? { sub: stateWord(sub) } : {}),
       brain: { name: brain.name, colour: colourOf(brain.id), fill: squareFill(brain) },
       tabs: [...TEAM_TABS],
       tab,

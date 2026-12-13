@@ -73,12 +73,14 @@ export type Win = {
   mode?: WinMode;
   title: string;
   icon?: LucideIcon;
-  /** The grey-5 line after the title. */
-  sub?: string;
+  /** The grey-5 line after the title: words, or a node (the team window's state, with its blink). */
+  sub?: ReactNode;
   /** The Brain the window works on: the chip. Null with `pick`: "Hangi Beyne?". */
   brain?: WinBrain | null;
   /** Opened from the HQ: the chip is a picker over these Brains. */
   pick?: WinPickBrain[];
+  /** The picker is open when the window opens: the chip reads it once, then the store clears it. */
+  pickOpen?: boolean;
   /** The id of the Brain picked so far. */
   picked?: string;
   onPick?: (id: string) => void;
@@ -96,6 +98,11 @@ export type Win = {
     | { sum?: ReactNode; actions: ReactNode }
     | ((win: Win) => { sum?: ReactNode; actions: ReactNode });
   size?: WinSize;
+  /**
+   * serbest: the window grows `by` px at its `side` while a body needs the room (Sor's source paper).
+   * Set by `windows.resize`; only given where the room is there, else `data-grown` is not set.
+   */
+  grow?: { by: number; side: "start" };
   /** Tam sayfa: the same thing as its own page. */
   href?: string;
   pinned?: boolean;
@@ -278,6 +285,21 @@ export function createWindows() {
       if (win) patch(id, { [key]: !win[key] });
     },
     tab: (id: string, key: string) => patch(id, { tab: key }),
+    /**
+     * Grows a serbest window `by` px toward `side` (start: to the left), or gives it back (`grow: 0`).
+     * The frame keeps it inside the room: with none, the window stays as it is and has no `data-grown`.
+     */
+    resize(id: string, to: { grow: number; side?: "start" }) {
+      const win = open.find((w) => w.id === id);
+      if (!win || modeOf(win) !== "serbest") return;
+      const now = win.grow?.by ?? 0;
+      if (now === to.grow) return;
+      patch(id, { grow: to.grow > 0 ? { by: to.grow, side: to.side ?? "start" } : undefined });
+    },
+    /** The picker was opened on arrival: it does not open again when the chip is drawn again. */
+    settle(id: string) {
+      if (open.find((w) => w.id === id)?.pickOpen) patch(id, { pickOpen: false });
+    },
     pick(id: string, brain: string) {
       const win = open.find((w) => w.id === id);
       const found = win?.pick?.find((b) => b.id === brain);
@@ -411,6 +433,7 @@ function layout(
     w = kept.w;
     h = kept.h;
   }
+  // What is remembered is the window without its growth (see `drag`), so the growth is added once.
   if (serbest) {
     w = clamp(w, MIN_W, room.w);
     if (h !== "auto") h = clamp(h, MIN_H, room.h);
@@ -453,6 +476,15 @@ function layout(
     x = clamp(x, 0, room.w - w);
     y = clamp(y, 0, room.h - tall);
   }
+  // Grown from its body (Sor's source paper): the width is added at the start side, only where the
+  // room is (not past the page's left edge); else it stays as it was, without `data-grown`.
+  const by = serbest && win.grow ? win.grow.by : 0;
+  if (by > 0 && x - by >= page.x - 8) {
+    x -= by;
+    w += by;
+    put(el, "w", `${Math.round(w)}px`);
+    el.setAttribute("data-grown", String(by));
+  } else el.removeAttribute("data-grown");
   put(el, "x", `${Math.round(x)}px`);
   put(el, "y", `${Math.round(y)}px`);
   const box = { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(tall) };
@@ -523,6 +555,12 @@ function TargetChip({ win, store, open }: { win: Win; store: Windows; open?: boo
     )
   ) : null;
   const words = <span className="truncate">{brain ? brain.name : "Hangi Beyne?"}</span>;
+  // The picker was asked open on arrival: once. The store clears the field, so a chip drawn again
+  // (the window folded and unfolded) starts closed.
+  const asked = useRef(win.pickOpen);
+  useEffect(() => {
+    if (win.pickOpen) store.settle(win.id);
+  }, [win.pickOpen, win.id, store]);
   const chip =
     "text-num inline-flex h-6 max-w-[240px] flex-none items-center gap-1.5 border border-grey-3 px-2 text-grey-6 whitespace-nowrap";
   if (!win.pick) {
@@ -535,7 +573,7 @@ function TargetChip({ win, store, open }: { win: Win; store: Windows; open?: boo
     );
   }
   return (
-    <Base.Root modal={false} defaultOpen={open}>
+    <Base.Root modal={false} defaultOpen={open ?? asked.current}>
       <Base.Trigger
         data-win-chip=""
         aria-label={brain ? `Beyin: ${brain.name}. Beyin seç` : "Beyin seç"}
@@ -725,7 +763,7 @@ export function WindowFrame({
   const odak = modeOf(win) === "odak";
   const keepY = useRef<number | null>(null);
   const first = useRef(true);
-  const was = useRef({ folded: !!win.folded, max: !!win.max });
+  const was = useRef({ folded: !!win.folded, max: !!win.max, grown: "" });
   /** Ends a drag in progress (listeners off), also when the frame goes away in the middle of it. */
   const endDrag = useRef<(() => void) | null>(null);
   useEffect(() => () => endDrag.current?.(), []);
@@ -736,6 +774,8 @@ export function WindowFrame({
     const el = ref.current;
     if (!el || !layer || win.closing || win.folding) return;
     const before = first.current ? null : el.getBoundingClientRect();
+    const x0 = el.offsetLeft;
+    const w0 = el.offsetWidth;
     const box = layout(el, win, { layer, stage, store, keepY: keepY.current });
     if (odak && keepY.current === null) keepY.current = box.y;
     if (first.current) {
@@ -755,7 +795,23 @@ export function WindowFrame({
       return;
     }
     const changed = was.current.folded !== !!win.folded || was.current.max !== !!win.max;
-    was.current = { folded: !!win.folded, max: !!win.max };
+    const grew = was.current.grown !== (el.getAttribute("data-grown") ?? "");
+    was.current = {
+      folded: !!win.folded,
+      max: !!win.max,
+      grown: el.getAttribute("data-grown") ?? "",
+    };
+    if (grew && !changed) {
+      // Grown or given back: left edge and width move together, in 320 like the paper that asked.
+      move(
+        el,
+        [
+          { left: `${x0}px`, width: `${w0}px` },
+          { left: `${box.x}px`, width: `${box.w}px` },
+        ],
+        tokenMs(el, "--nw-panel", 320),
+      );
+    }
     if (changed && before) {
       // Küçült and back, Büyüt and back: it slides from where it stood, in 180.
       const after = el.getBoundingClientRect();
@@ -769,7 +825,17 @@ export function WindowFrame({
       );
       if (win.folded && el.contains(document.activeElement)) el.focus({ preventScroll: true });
     }
-  }, [layer, tick, win.folded, win.max, win.tab, win.brain, win.closing, win.folding]);
+  }, [
+    layer,
+    tick,
+    win.folded,
+    win.max,
+    win.tab,
+    win.brain,
+    win.closing,
+    win.folding,
+    win.grow?.by,
+  ]);
 
   // Going: back toward its control in 180, or into its job tile in 320.
   useEffect(() => {
@@ -859,10 +925,12 @@ export function WindowFrame({
     const up = () => {
       stop();
       el.removeAttribute("data-moving");
+      // Without the growth: it is added again when the window is placed.
+      const grown = Number(el.getAttribute("data-grown")) || 0;
       store.remember(win.id, {
-        x: el.offsetLeft,
+        x: el.offsetLeft + grown,
         y: el.offsetTop,
-        w: el.offsetWidth,
+        w: el.offsetWidth - grown,
         h: el.offsetHeight,
       });
     };
