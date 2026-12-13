@@ -9,7 +9,7 @@
 //
 // The words are the preview's. The ticks, the hand ticks and the move itself are the service's
 // (docs/contracts/api.md, "Phases"); the screen reads and writes them through a PhaseSource
-// (PhasePanel.tsx, usePhaseSource). Nothing here is invented as data.
+// (phaseSource.ts, usePhaseSource). Nothing here is invented as data.
 
 import type { Phase } from "@hq/contracts";
 import { PHASE_LIST, PHASE_WORD } from "./kind.js";

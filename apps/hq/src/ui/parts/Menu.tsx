@@ -53,7 +53,7 @@ export type MenuItem = {
 };
 
 /** The trigger's look: a quiet S or M button, or the "…" icon. */
-const trigger = `lbl inline-flex h-8 flex-none cursor-pointer items-center gap-1 border border-grey-3 px-3 text-grey-6 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 data-[popup-open]:bg-grey-2 data-[popup-open]:text-paper ${look.motion} ${look.focus}`;
+const trigger = `lbl-plain inline-flex h-8 flex-none cursor-pointer items-center gap-1 border border-grey-3 px-3 text-grey-6 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 data-[popup-open]:bg-grey-2 data-[popup-open]:text-paper ${look.motion} ${look.focus}`;
 
 export function Menu({
   label,
@@ -108,7 +108,9 @@ export function Menu({
           />
           <Tooltip.Portal>
             <Tooltip.Positioner sideOffset={6} className={LAYER.menu}>
-              <Tooltip.Popup className="lbl bg-paper px-2 py-1 text-night">{label}</Tooltip.Popup>
+              <Tooltip.Popup className="lbl-plain bg-paper px-2 py-1 text-night">
+                {label}
+              </Tooltip.Popup>
             </Tooltip.Positioner>
           </Tooltip.Portal>
         </Tooltip.Root>

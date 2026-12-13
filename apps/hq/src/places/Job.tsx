@@ -295,7 +295,7 @@ function WaitCard({ job }: { job: Job }) {
     <Block label="Sizi bekliyor">
       <p className="flex items-center gap-2">
         <NeedsMark />
-        <span className="lbl">{WAIT_WORD[wait.reason]}</span>
+        <span className="lbl-plain">{WAIT_WORD[wait.reason]}</span>
         <span className="num text-grey-5">· {age(wait.since)}</span>
       </p>
       <p className="num text-grey-5">{until}</p>

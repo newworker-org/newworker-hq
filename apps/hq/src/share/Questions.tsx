@@ -39,7 +39,7 @@ export function Questions({ gaps, holes }: { gaps: string[]; holes: Hole[] }) {
         <button
           type="button"
           onClick={() => setLimit(limit === FIRST ? PAGE : limit + PAGE)}
-          className="lbl mt-4 h-7 cursor-pointer border border-grey-2 px-2.5 text-paper hover:bg-grey-2"
+          className="lbl-plain mt-4 h-7 cursor-pointer border border-grey-2 px-2.5 text-paper hover:bg-grey-2"
         >
           {limit === FIRST ? all(items.length) : more(left)}
         </button>

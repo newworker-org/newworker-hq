@@ -363,3 +363,100 @@ describe("at scale", () => {
     }
   }, 300_000);
 });
+
+describe("history and entered (contract line F3.3)", () => {
+  const page = async (slug: string, q = "") => {
+    const r = await h.call(`/api/brains/${slug}/phase${q}`);
+    expect(r.status).toBe(200);
+    return phaseReply.parse(r.json);
+  };
+
+  it("a tick by a person, a system tick and a move: by, source, kinds, entered", async () => {
+    const b = await brainAt("P0");
+    await tick(b.slug, { item: "p0-gorusme", on: true });
+    await h.data.systemTick(b.id, "p0-not", { code: "record", id: "r-9" });
+    await move(b.slug, { to: "P1" });
+    await move(b.slug, { to: "P0" });
+    await move(b.slug, { to: "P1" });
+    const got = await page(b.slug);
+    const hist = got.history ?? [];
+    expect(hist.map((x) => x.kind)).toEqual(["move", "move", "move", "tick", "tick"]);
+    expect(hist[0]).toMatchObject({
+      item: null,
+      from: "P0",
+      to: "P1",
+      by: { id: personId, name: "Örnek Kurucu" },
+    });
+    const sys = hist.find((x) => x.item === "p0-not");
+    expect(sys?.by).toBeNull();
+    expect(sys?.source).toEqual({ code: "record", id: "r-9" });
+    expect(hist.find((x) => x.item === "p0-gorusme")?.by?.id).toBe(personId);
+    expect(got.entered?.P1).toBe(hist[0]?.at);
+    expect(got.entered?.P0).toBe(hist[1]?.at);
+    expect(got.entered?.P2).toBeNull();
+    expect(got.next).toBeNull();
+    expect(got.next_id).toBeNull();
+  });
+
+  it("a Brain with no move: its current phase was entered when it was made", async () => {
+    const b = await brainAt("P2");
+    const got = await page(b.slug);
+    const made = (
+      await asOwner<{ at: string }>(
+        `select to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at from brain where id = $1`,
+        [b.id],
+      )
+    )[0]?.at;
+    expect(got.entered?.P2).toBe(made);
+    expect(got.history).toEqual([]);
+  });
+
+  it("300 rows with ties in time: pages of 50 and 7 cover every row once, newest first", async () => {
+    const b = await brainAt("P1");
+    await asOwner(
+      `insert into phase_event (brain_id, kind, item, person_id, at)
+         select $1, case when n % 2 = 0 then 'tick' else 'untick' end, 'p1-veri', $2,
+                '2026-06-01T00:00:00Z'::timestamptz - ((n / 3) || ' seconds')::interval
+           from generate_series(1, 300) as n`,
+      [b.id, personId],
+      true,
+    );
+    const seen: string[] = [];
+    let q = "";
+    for (let i = 0; i < 10; i++) {
+      const got = await page(b.slug, q);
+      const hist = got.history ?? [];
+      expect(hist.length).toBeLessThanOrEqual(50);
+      seen.push(...hist.map((x) => x.id));
+      if (got.next == null) break;
+      expect(hist).toHaveLength(50);
+      q = `?before=${encodeURIComponent(got.next)}&before_id=${got.next_id ?? ""}`;
+    }
+    expect(seen).toHaveLength(300);
+    expect(new Set(seen).size).toBe(300);
+    const expected = (
+      await asOwner<{ id: string }>(
+        "select id::text from phase_event where brain_id = $1 order by at desc, id desc",
+        [b.id],
+        true,
+      )
+    ).map((r) => r.id);
+    expect(seen).toEqual(expected);
+    const small = await page(b.slug, "?limit=7");
+    expect(small.history).toHaveLength(7);
+    expect(small.next_id).toBe(small.history?.[6]?.id);
+  });
+
+  it("a bad cursor or limit is bad_request", async () => {
+    const b = await brainAt("P0");
+    for (const q of [
+      "?before=x",
+      `?before_id=${"0".repeat(8)}-0000-0000-0000-000000000000`,
+      "?limit=0",
+      "?limit=51",
+    ]) {
+      const r = await h.call(`/api/brains/${b.slug}/phase${q}`);
+      expect(r.status).toBe(400);
+    }
+  });
+});

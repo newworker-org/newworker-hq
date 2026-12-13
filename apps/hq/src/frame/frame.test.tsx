@@ -119,9 +119,9 @@ describe("the tabs follow the scope", () => {
     expect(document.title).toBe("newworker · HQ");
     // Inside a Brain the word HQ is grey-5, paper on hover.
     expect(banner().getByRole("button", { name: "HQ" }).className).toContain("text-grey-5");
-    // Our own Brain has no card and no phase yet: its button is plain words, paper square, no track.
+    // Our own Brain has no phase: its button opens the Brain window (card only), paper square, no track.
     const button = bar().querySelector("[data-part=brain-button]") as HTMLElement;
-    expect(button.tagName).toBe("SPAN");
+    expect(button.tagName).toBe("BUTTON");
     expect(button.textContent).toBe("newworkerBizim Beyin");
     expect(button.querySelector("i")?.className).toContain("bg-paper");
     expect(button.querySelector("[data-track]")).toBeNull();
@@ -308,7 +308,7 @@ describe("the tabs follow the scope", () => {
     expect(router.state.location.pathname).toBe("/brains/ornek-tekstil");
   });
 
-  it("a company Brain's button opens its company card (the Brain window comes next)", async () => {
+  it("a company Brain's button opens the Brain window on Şirket kartı", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
     const button = banner().getByRole("button", { name: /Örnek Tekstil: şirket kartı/ });
@@ -604,10 +604,9 @@ describe("a customer's Brain: the card from the Brain button", () => {
     expect(within(win).getAllByText("Bulundu", { exact: true }).length).toBeGreaterThan(0);
     expect(within(win).getByRole("button", { name: "Haritada gör" })).toBeTruthy();
     expect(within(win).getByText("Kendi sözleriyle")).toBeTruthy();
-    expect(win.querySelector("[data-initials]")?.textContent).toBe("ÖT");
     expect(within(win).getByRole("region", { name: "Bizim için" })).toBeTruthy();
-    // The phase read does not answer here: no Yol to open.
-    expect(within(win).queryByRole("button", { name: "Yol" })).toBeNull();
+    // The phase read does not answer here: no Yol tab.
+    expect(within(win).queryByRole("tab", { name: "Yol" })).toBeNull();
   });
 
   it("there is no Sabitle in the bar: pins live on the left strip", async () => {
