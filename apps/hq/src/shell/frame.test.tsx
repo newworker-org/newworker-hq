@@ -66,6 +66,25 @@ describe("the top line", () => {
     expect(sor()).toBeTruthy();
   });
 
+  it("the Sor bar names the Brain it asks, and its menu picks another one (G0, 12 Dec)", async () => {
+    const { user } = open(OWN);
+    await home();
+    const bar = () => document.querySelector("[data-ask-bar]") as HTMLElement;
+    const pick = within(bar()).getByRole("button", { name: /^Beyin:/ });
+    expect(pick.textContent).toContain("Örnek Şirket");
+    await user.click(pick);
+    const items = await screen.findAllByRole("menuitemradio");
+    await user.click(
+      items.find((i) => i.textContent?.includes("Örnek Danışmanlık")) as HTMLElement,
+    );
+    expect(within(bar()).getByRole("textbox").getAttribute("placeholder")).toBe(
+      "Örnek Danışmanlık Beynine sor",
+    );
+    expect(within(bar()).getByRole("button", { name: /^Beyin:/ }).textContent).toContain(
+      "Örnek Danışmanlık",
+    );
+  });
+
   it('"Sor" carries the answer-ready mark only while the panel is closed, and one control holds both jobs', async () => {
     const { user } = open(OWN);
     await home();

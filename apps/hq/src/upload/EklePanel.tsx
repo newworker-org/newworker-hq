@@ -13,6 +13,7 @@ import { batchesQuery, useAsked } from "../api/queries.js";
 import { Icon } from "../shell/icons.js";
 import { useJobs } from "../shell/jobs.js";
 import { useLiveState } from "../shell/liveFeed.js";
+import { useOptionalPanel } from "../shell/panel.js";
 import { useBrainWait } from "../shell/wait.js";
 import { waitingWords } from "../shell/waitWords.js";
 import { Button } from "../ui/parts/Button.js";
@@ -290,6 +291,15 @@ export function EklePanel({
   const t = planned ? tally(planned.files) : null;
   const ready = planned?.step === "ready";
   const nothingNew = ready && t !== null && t.total > 0 && t.seen === t.total;
+  // "Already there" leaves a next step (G0, 12 Dec): the file as the Brain holds it, in the side panel.
+  const panel = useOptionalPanel();
+  const openInBrain = (record: string) => {
+    upload.cancel();
+    panel?.open("source", { slug, id: record });
+  };
+  const seenRecords = (planned?.files ?? [])
+    .filter((f) => f.verdict === "seen" && f.record !== undefined && !f.out)
+    .map((f) => f.record as string);
 
   const state: FlowState = planned
     ? "step"
@@ -494,6 +504,7 @@ export function EklePanel({
           onCancel={upload.cancel}
           onTakeOut={upload.takeOut}
           onTakeOutFolder={upload.takeOutFolder}
+          onOpen={panel ? openInBrain : undefined}
         />
         {inputs}
       </>
@@ -506,7 +517,18 @@ export function EklePanel({
           ? ["Gönderilecek dosya kalmadı"]
           : [`${num(t.read)} okunacak`, ...(back > 0 ? [`${num(back)} gönderilmez`] : [])];
     actions = nothingNew ? (
-      <Button kind="main" label="Kapat" onPress={upload.cancel} />
+      seenRecords.length === 1 && panel ? (
+        <>
+          <Button label="Kapat" onPress={upload.cancel} />
+          <Button
+            kind="main"
+            label="Beyinde aç"
+            onPress={() => openInBrain(seenRecords[0] as string)}
+          />
+        </>
+      ) : (
+        <Button kind="main" label="Kapat" onPress={upload.cancel} />
+      )
     ) : (
       <>
         <Button label="Geri" icon="back" onPress={upload.cancel} />

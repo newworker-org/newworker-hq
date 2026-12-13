@@ -19,7 +19,7 @@ import {
 } from "react";
 import { scopeSlug } from "../frame/scope.js";
 import { BRAIN_PLACE_KEYS, comboOf, PLACES, typingIn, VERBS } from "./keys.js";
-import { usePanel } from "./panel.js";
+import { panelOpener, usePanel } from "./panel.js";
 
 type Handler = () => void;
 
@@ -102,15 +102,16 @@ export function KeyboardProvider({
           event.preventDefault();
         } else if (now.panel.state.open) {
           // The panel goes inert when it closes: a focus left inside it would fall to the body.
-          // So it moves to "Sor" first, the button that opens the panel again. In a Brain that is the
+          // So it moves first to what opened the panel, else to "Sor", the button that opens it again. In a Brain that is the
           // Sor bar's open button, drawn again as the column closes (frame/AskBar.tsx); until it is
           // drawn the focus rests on the body, and the bar takes it.
           const inside = document.querySelector("aside[aria-label='Yan panel']");
           // After the first Esc left the field the focus is on the page's body: it goes there too.
           const active = document.activeElement;
           if (inside?.contains(active) || active === document.body || active === null) {
-            const sor = document.querySelector<HTMLElement>("[data-sor]");
-            if (sor) sor.focus();
+            // Back to what opened the panel, where the person was (G0, 12 Dec); else to "Sor".
+            const back = panelOpener() ?? document.querySelector<HTMLElement>("[data-sor]");
+            if (back) back.focus();
             else if (active instanceof HTMLElement) active.blur();
           }
           now.panel.close();
