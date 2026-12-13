@@ -23,7 +23,7 @@ const hex = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12
 
 const at = (n: number, since: string) => ({
   step_id: hex(500 + n),
-  worker: "okuyucu",
+  worker: "reader",
   state: "running" as const,
   since,
   done: 1,
@@ -33,7 +33,7 @@ const at = (n: number, since: string) => ({
 function job(n: number, over: Partial<JobLine> = {}): JobLine {
   return {
     id: hex(100 + n),
-    worker: "okuyucu",
+    worker: "reader",
     kind: "research",
     brain: { slug: "ornek-tekstil", name: `Örnek İş ${n}` },
     started_by: { id: ME, name: "Örnek Kişi" },
@@ -41,7 +41,7 @@ function job(n: number, over: Partial<JobLine> = {}): JobLine {
     wait: null,
     at: {
       step_id: hex(500 + n),
-      worker: "okuyucu",
+      worker: "reader",
       state: "running",
       since: ago(1),
       done: 1,
@@ -111,17 +111,14 @@ describe("the strip", () => {
     open(OWN, { ...signedIn, "GET /api/jobs": [200, { jobs }] });
     await headingIs("Örnek Şirket");
     const list = within(await screen.findByRole("list", { name: "İşlerim" }));
-    expect(list.getAllByRole("link")).toHaveLength(6);
-    expect(list.getByRole("link", { name: "25 iş daha" })).toBeTruthy();
-    const first = list.getByRole("link", { name: "Araştırma · Örnek İş 0: Takıldı · 14 dk" });
-    // The tile keeps the job's sign and gets the risk mark; the minutes are in its words.
-    expect(first.querySelector("svg")).toBeTruthy();
-    expect(first.querySelector("[data-risk]")?.className).toContain("bg-risk");
-    expect(first.querySelector(".text-risk")?.textContent).toBe("Takıldı · 14 dk");
-    // A flow window folds into the tile that names its job.
+    // Five tiles, and "+25" is its own button under them.
+    expect(list.getAllByRole("button")).toHaveLength(5);
+    expect(rail().getByRole("button", { name: "25 iş daha" })).toBeTruthy();
+    const first = list.getByRole("button", {
+      name: "Araştırma · Örnek İş 0: Okuyucu · 14 dk iş almıyor",
+    });
     expect(first.closest("li")?.getAttribute("data-job-id")).toBe(jobs[0]?.id);
-    // A tile opens its job's page.
-    expect(first.getAttribute("href")).toBe(`/jobs/${jobs[0]?.id}`);
+    expect(first.querySelector("[data-slim-word]")?.textContent).toBe("14 dk");
   });
 
   it("with no jobs draws no job list", async () => {
