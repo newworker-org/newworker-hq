@@ -184,7 +184,7 @@ export function ChangeLines({ slug, id, total }: { slug: string; id: string; tot
           type="button"
           disabled={pages.isFetchingNextPage}
           onClick={() => void pages.fetchNextPage()}
-          className="lbl h-7 w-fit border border-grey-2 px-2.5 hover:bg-grey-2"
+          className="lbl-plain h-7 w-fit border border-grey-2 px-2.5 hover:bg-grey-2"
         >
           {W.moreLines}
         </button>

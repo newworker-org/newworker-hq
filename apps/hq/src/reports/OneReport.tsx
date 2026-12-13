@@ -78,7 +78,7 @@ export function OneReport({
             }
           />
         ) : (
-          mine?.printing && <span className="lbl">{WORDS.pdfPrinting}</span>
+          mine?.printing && <span className="lbl-plain">{WORDS.pdfPrinting}</span>
         )}
       </p>
       {body.lead.text !== HIDDEN_LEAD && (

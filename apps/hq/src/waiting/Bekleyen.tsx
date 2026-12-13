@@ -67,7 +67,7 @@ export async function readPage(
 }
 
 const chip = (on: boolean) =>
-  `lbl inline-flex h-7 flex-none cursor-pointer items-center border px-2.5 ${
+  `lbl-plain inline-flex h-7 flex-none cursor-pointer items-center border px-2.5 ${
     on ? "border-paper bg-grey-2 text-paper" : "border-grey-2 text-grey-5 hover:bg-grey-2"
   }`;
 
@@ -649,7 +649,7 @@ export function Bekleyen({ brain }: { brain?: string }) {
               <button
                 type="button"
                 disabled={list.isFetchingNextPage}
-                className="lbl inline-flex h-7 cursor-pointer items-center border border-grey-2 px-2.5 text-paper hover:bg-grey-2 disabled:cursor-default disabled:text-grey-5"
+                className="lbl-plain inline-flex h-7 cursor-pointer items-center border border-grey-2 px-2.5 text-paper hover:bg-grey-2 disabled:cursor-default disabled:text-grey-5"
                 onClick={() => void readMore()}
               >
                 {list.isFetchingNextPage ? W.moreLoading : W.more}
