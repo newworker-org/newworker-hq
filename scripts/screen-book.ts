@@ -105,6 +105,16 @@ async function openBook(browser: Browser, width: number, height: number): Promis
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }, SEED);
+  // No CSS transitions: a state change lands at once. CI twice drew 2570 b4-source's source chip
+  // in two ways (about 1,000 pixels of its text) after a color transition, though both ended "on".
+  // #rail keeps its own, because the book waits for its transitionend to redraw the card.
+  await context.addInitScript((css: string) => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const s = document.createElement("style");
+      s.textContent = css;
+      document.head.append(s);
+    });
+  }, NO_TRANSITIONS);
   const page = await context.newPage();
   await page.clock.install({ time: CLOCK_START });
   await page.clock.pauseAt(CLOCK_START + 1000);
@@ -129,6 +139,8 @@ const FONTS_IN = `Promise.all([
   document.fonts.load("400 14px Archivo", "Aa İğş"),
   document.fonts.load("500 14px Archivo", "Aa İğş"),
 ]).then(() => document.fonts.ready).then(() => true)`;
+const NO_TRANSITIONS =
+  "*:not(#rail), *::before, *::after { transition: none !important; }";
 // The book's own finishMotion: every animation with an end is set at its end.
 const FINISH = `{
   for (const a of document.getAnimations()) {
