@@ -190,6 +190,9 @@ export const meReply = z.object({
   own_brain: z.object({ slug, name: z.string() }).nullable(),
 });
 
+/** Contract line F3.2: draft ("taslak"), open ("açık") and ended ("bitti"). "son gün" is the screen's work from expires_at. */
+export const SHARE_STATES = ["draft", "open", "ended"] as const;
+
 export const brainCard = brain
   .pick({ id: true, kind: true, name: true, state: true, sector: true, phase: true, life: true })
   .extend({
@@ -228,6 +231,20 @@ export const brainCard = brain
     delete_after: day.nullable().optional(),
     delete_asked: z
       .object({ by: z.object({ id: z.guid(), name: z.string() }), at: moment })
+      .nullable()
+      .optional(),
+    /**
+     * Contract line F3.2: null when the Brain is not public, else its share state (api.md). Public is a Dış Beyin
+     * (phase P0 or P1) with a room edition or a share link. Sent by GET /api/brains and GET /api/brains/:slug.
+     */
+    share: z
+      .object({
+        state: z.enum(SHARE_STATES),
+        link_id: z.guid().nullable(),
+        expires_at: moment.nullable(),
+        opens: z.number().int().min(0),
+        last_opened_at: moment.nullable(),
+      })
       .nullable()
       .optional(),
   });
@@ -1839,6 +1856,9 @@ export const linkView = z.object({
   revoked_at: moment.nullable(),
   locked: z.boolean(),
   tries: count,
+  /** Contract line F3.2: how many times the link was opened (rows of `share_open`), and the newest. Optional. */
+  opens: count.optional(),
+  last_opened_at: moment.nullable().optional(),
 });
 /** The code is shown once, here. */
 export const linkReply = z.object({

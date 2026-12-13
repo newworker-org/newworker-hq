@@ -14,6 +14,7 @@ import {
   PHASE_GATES,
   PHASE_OF_STATE,
   type Phase,
+  SHARE_STATES,
   sectionCount,
 } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
@@ -193,8 +194,80 @@ export function brainOrder(a: Pick<BrainCard, "kind" | "name" | "id">, b: typeof
   return byName.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
+const MOMENT = `'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'`;
+/** A link reads today: not revoked, not locked, not run out. */
+const READS = `(l.revoked_at is null and l.locked_at is null and l.expires_at > now())`;
+
+/**
+ * Contract line F3.2: the facts the share state is worked out from, in one scalar of the Brain's statement ($1 the
+ * Brain, `on` the text of a boolean that says its phase may be public). The Brain's newest link that reads today, else
+ * its newest link; its opens (`share_open` rows) and the newest. Null when the phase cannot be public.
+ */
+const shareFacts = (on: string) => `case when ${on} then (select jsonb_build_object(
+    'room', exists(select 1 from report r where r.brain_id = $1 and r.room),
+    'link', (select jsonb_build_object(
+               'link_id', l.id, 'reads', ${READS},
+               'expires_at', to_char(l.expires_at at time zone 'UTC', ${MOMENT}),
+               'opens', (select count(*) from share_open o where o.link_id = l.id)::int,
+               'last_opened_at', (select to_char(max(o.at) at time zone 'UTC', ${MOMENT})
+                                    from share_open o where o.link_id = l.id))
+               from share_link l where l.brain_id = $1
+              order by ${READS} desc, l.created_at desc, l.id desc limit 1))) end`;
+
+export type ShareFacts = {
+  room: boolean;
+  link: {
+    link_id: string;
+    reads: boolean;
+    expires_at: string;
+    opens: number;
+    last_opened_at: string | null;
+  } | null;
+} | null;
+
+/** Phases of a Dış Beyin: only these Brains can be public. */
+export const publicPhase = (phase: Phase | null): boolean => phase === "P0" || phase === "P1";
+
+/**
+ * Contract line F3.2, the rule in one place. Not public (null): the phase is not P0 or P1, or there is no room edition
+ * and no link. `draft` ("taslak"): no link reads today and there never was one (a room edition not approved yet, or
+ * approved and no link made). `open` ("açık"): a link reads today: its fields. `ended` ("bitti"): there were links and
+ * none reads today: the newest link's fields. "son gün" is the screen's work from `expires_at`.
+ */
+export function shareOf(facts: ShareFacts): BrainCard["share"] {
+  if (facts === null || (!facts.room && facts.link === null)) return null;
+  const l = facts.link;
+  if (l === null) {
+    return {
+      state: SHARE_STATES[0],
+      link_id: null,
+      expires_at: null,
+      opens: 0,
+      last_opened_at: null,
+    };
+  }
+  return {
+    state: l.reads ? SHARE_STATES[1] : SHARE_STATES[2],
+    link_id: l.link_id,
+    expires_at: l.expires_at,
+    opens: l.opens,
+    last_opened_at: l.last_opened_at,
+  };
+}
+
+/** The share state of one Brain, for the page (its own statement). The caller names the Brain. */
+export async function shareOfBrain(tx: Tx, row: BrainRow): Promise<BrainCard["share"]> {
+  if (!publicPhase(row.phase)) return null;
+  const rows = await tx.query<{ facts: ShareFacts }>(`select ${shareFacts("true")} as facts`, [
+    row.id,
+  ]);
+  return shareOf(rows[0]?.facts ?? null);
+}
+
 /** Contract line C1: what Beyinler shows beside the counts. */
 export type ListExtras = {
+  /** Contract line F3.2: null when the Brain is not public. */
+  share: BrainCard["share"];
   files: number;
   waiting: number;
   next_step: NextStep | null;
@@ -210,12 +283,14 @@ export async function listExtras(tx: Tx, row: BrainRow): Promise<ListExtras> {
   // One statement per Brain, whatever its phase (brain-card.test.ts counts them).
   const gate = row.kind === "own" ? [] : gateItems(row.phase);
   const rows = await tx.query<{
+    facts: ShareFacts;
     files: number;
     waiting: number;
     since: string | null;
     ticked: string[] | null;
   }>(
-    `select coalesce((select sum(t.n) from tally_sum t
+    `select ${shareFacts("$3::boolean")} as facts,
+            coalesce((select sum(t.n) from tally_sum t
                        where t.brain_id = $1 and t.batch_id is not null and t.key = 'files'), 0)::int as files,
             ${kept("'queue:open'")} as waiting,
             (select to_char(max(e.at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
@@ -224,12 +299,13 @@ export async function listExtras(tx: Tx, row: BrainRow): Promise<ListExtras> {
               where (select e.kind from phase_event e
                       where e.brain_id = $1 and e.kind <> 'move' and e.item = w.item
                       order by e.at desc, e.id desc limit 1) = 'tick') as ticked`,
-    [row.id, gate],
+    [row.id, gate, publicPhase(row.phase)],
   );
   const r = rows[0];
   const ticked = new Set(r?.ticked ?? []);
   const open = gate.find((item) => !ticked.has(item));
   return {
+    share: shareOf(r?.facts ?? null),
     files: r?.files ?? 0,
     waiting: r?.waiting ?? 0,
     next_step:
@@ -281,6 +357,7 @@ export async function brainPage(
           : await seenCounts(tx, row.id, row.kind, hide),
       ),
       delete_asked: await deleteAsked(tx, row),
+      share: await shareOfBrain(tx, row),
     },
     summary: row.summary,
     sections: (await sectionCounts(tx, row.id, row.kind)).filter((s) => !hide.includes(s.code)),
