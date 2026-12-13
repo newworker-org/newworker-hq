@@ -7,8 +7,8 @@
 
 import { Euler, Quaternion, Vector3 } from "three";
 
-/** One round of the slow turn, in seconds (his number, 10 Dec, 6:30 PM). */
-export const ROUND_S = 180;
+/** One round of the slow turn, in seconds (esad 13 Dec: the Map spins too fast; halved). */
+export const ROUND_S = 360;
 /** The slow turn's speed: one round in ROUND_S. */
 export const SPIN = (2 * Math.PI) / ROUND_S;
 /** Radians a pixel of drag turns the Map. */

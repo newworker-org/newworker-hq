@@ -26,6 +26,7 @@ vi.mock("./BrainMap.js", () => ({
         on.select(dot);
       },
       setFilter: (area: number) => drawn.calls.push(`filter ${area}`),
+      setLit: (things: number[] | null) => drawn.calls.push(`lit ${things?.join(",") ?? "-"}`),
       fit: () => drawn.calls.push("fit"),
       focus: () => drawn.calls.push("focus"),
       zoom: (by: number) => drawn.calls.push(`zoom ${by}`),
@@ -51,6 +52,7 @@ const areaName = (code: string) => sampleMap.sections.find((s) => s.code === cod
 
 async function openMap() {
   const page = open("/brains/ornek-danismanlik");
+  await page.user.click(await screen.findByRole("button", { name: "Alanlar" }));
   const groups = await screen.findByRole("list", { name: "Gruplar" });
   await waitFor(() => expect(drawn.calls).toContain("load"));
   return { ...page, groups };
@@ -82,9 +84,9 @@ describe("the groups panel", () => {
     expect(within(subs).getAllByRole("button")[0]?.textContent).toMatch(/^Örnek Kimya/);
   });
 
-  it("shuts to one square and opens again", async () => {
+  it("the list button opens the content area and shuts it again", async () => {
     const { user } = await openMap();
-    const toggle = screen.getByRole("button", { name: "Grupları aç veya kapat" });
+    const toggle = screen.getByRole("button", { name: "Alanlar" });
     await user.click(toggle);
     expect(screen.queryByRole("list", { name: "Gruplar" })).toBeNull();
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -96,6 +98,7 @@ describe("the groups panel", () => {
 describe("the head: search and count (part 12.5)", () => {
   it("shows the count under the search, and a search lists the topics whose name holds the words", async () => {
     const { user } = await openMap();
+    await user.click(screen.getByRole("button", { name: "Alanlar" }));
     const count = document.querySelector("[data-map-count]")?.textContent ?? "";
     expect(count).toMatch(/bilgi · .* konu · .* bilinmeyen/);
     const name = placed.things.find((t) => t.rest === 0)?.name as string;
@@ -288,7 +291,7 @@ describe("without WebGL", () => {
     drawn.fail = true;
     open("/brains/ornek-danismanlik");
     expect(await screen.findByText("Harita bu tarayıcıda çizilemiyor.")).toBeTruthy();
-    expect(screen.getByRole("list", { name: "Gruplar" })).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: "Haritada ara" })).toBeTruthy();
     expect(screen.getByRole("list", { name: "Büyüklük" })).toBeTruthy();
   });
 });

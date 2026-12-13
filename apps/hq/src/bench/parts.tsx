@@ -42,6 +42,7 @@ import {
   type StripState,
 } from "./frame.js";
 import { ISVER_STATES, IsverStage, type IsverState } from "./isver.js";
+import { MAPSEARCH_STATES, MapSearchSample, type MapSearchState } from "./mapsearch.js";
 import {
   COMMANDS,
   type DataSize,
@@ -767,6 +768,15 @@ export const PARTS: PartDef[] = [
         <LeftStripSample state={state as (typeof STRIP_STATES)[number]} wide={kind === "wide"} />
       ) : null;
     },
+  },
+  {
+    id: "mapsearch",
+    name: "Haritada ara",
+    kinds: [["search", "Alan ve arama"]],
+    states: [...MAPSEARCH_STATES],
+    draw: (_kind, state, ctx) => (
+      <MapSearchSample state={state as MapSearchState} wide={ctx.wide} />
+    ),
   },
   {
     id: "dialog",
