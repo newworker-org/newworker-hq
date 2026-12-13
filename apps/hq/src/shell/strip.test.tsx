@@ -217,12 +217,17 @@ describe("EKİPLER and the numbers (A6)", () => {
       "AraştırmaBir şirketi açık kaynaklardan araştırır, bilgileri kaynağıyla yazar.çalışıyorAç",
     );
     expect(rows[1]?.textContent).toBe("Örnek ekip 1hazırAç");
-    // Aç opens the team's page in our own Brain today; the team window (B5) comes later.
-    expect(
-      within(rows[0] as HTMLElement)
-        .getByRole("link", { name: "Aç" })
-        .getAttribute("href"),
-    ).toBe("/brains/ornek-hq/teams/arastirma");
+    // Aç opens the team's window (B5) in the Brain the strip is in: a button that asks for it, no longer a link.
+    const asked: unknown[] = [];
+    const listen = (e: Event) => asked.push((e as CustomEvent).detail);
+    window.addEventListener("hq:team-window", listen);
+    expect(within(rows[0] as HTMLElement).queryByRole("link", { name: "Aç" })).toBeNull();
+    await user.click(within(rows[0] as HTMLElement).getByRole("button", { name: "Aç" }));
+    window.removeEventListener("hq:team-window", listen);
+    expect(asked).toEqual([{ slug: "ornek-hq", key: "arastirma" }]);
+    // Opened, the list lets go: the window is what shows.
+    expect(screen.queryByRole("region", { name: "Ekipler" })).toBeNull();
+    await user.click(zone("teams"));
     // İş ver is drawn only where the page on show can start one: never a press that lands on nothing.
     expect(within(list).queryByText("Bu ekiplere iş ver")).toBeNull();
     await user.keyboard("{Escape}");

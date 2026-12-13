@@ -17,6 +17,7 @@ import { RailButton } from "../ask/Rail.js";
 import { AskProvider } from "../ask/store.js";
 import { Bar } from "../frame/Bar.js";
 import { ViewProvider } from "../frame/View.js";
+import { TeamWindows } from "../team/TeamWindow.js";
 import { Moved } from "../ui/bits.js";
 import { ToastLayer } from "../ui/parts/Toast.js";
 import { WindowLayer } from "../ui/parts/Window.js";
@@ -104,6 +105,7 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
         <div className="relative flex min-h-0 flex-1 overflow-clip">
           <WindowLayer contained />
           <EkleHost />
+          <TeamWindows />
           <FrameRail />
           <main
             tabIndex={-1}

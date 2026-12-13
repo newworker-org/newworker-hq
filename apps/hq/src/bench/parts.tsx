@@ -53,6 +53,7 @@ import {
   TABS_PAGE,
 } from "./samples.js";
 import { ISLER_STATES, IslerSample, LeftStripSample, STRIP_STATES } from "./strip.js";
+import { TEAM_STATES, TeamStage, type TeamState } from "./team.js";
 import { WINDOW_STATES, WindowStage, type WindowState } from "./windows.js";
 
 export type Ctx = { size: DataSize; seat: Seat; wide: boolean };
@@ -746,6 +747,13 @@ export const PARTS: PartDef[] = [
     kinds: [["odak", "Bir Beyinde, HQ'da"]],
     states: [...ISVER_STATES],
     draw: (_kind, state, ctx) => <IsverStage state={state as IsverState} wide={ctx.wide} />,
+  },
+  {
+    id: "team",
+    name: "Ekip penceresi",
+    kinds: [["serbest", "Şimdi, Yaptıkları"]],
+    states: [...TEAM_STATES],
+    draw: (_kind, state, ctx) => <TeamStage state={state as TeamState} wide={ctx.wide} />,
   },
   {
     id: "strip",

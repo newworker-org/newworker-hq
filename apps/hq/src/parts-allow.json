@@ -46,6 +46,7 @@
   "shell/Strip.tsx",
   "shell/StripView.tsx",
   "shell/ZoneButton.tsx",
+  "team/TeamView.tsx",
   "ui/states.tsx",
   "upload/EkleParts.tsx",
   "upload/EkleWindow.tsx",
