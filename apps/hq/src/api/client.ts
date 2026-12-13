@@ -116,6 +116,7 @@ import {
   turnsReply,
   uploadFinishReply,
   uploadGetReply,
+  uploadRatesReply,
   uploadReply,
   uploadStartReply,
 } from "@hq/contracts";
@@ -682,6 +683,8 @@ export const api = {
       ...(opts.keepalive ? { keepalive: true } : {}),
     });
   },
+  /** F5.1: what reading a page has cost, measured on the last 30 days of drops (null until 200 pages). */
+  uploadRates: async () => ask(uploadRatesReply, "/upload-rates"),
   batches: async (slug: string, limit?: number) => {
     brainSlug(slug);
     const page = limit !== undefined && Number.isInteger(limit) && limit >= 1 && limit <= 50;

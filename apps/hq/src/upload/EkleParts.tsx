@@ -507,6 +507,23 @@ export function aboutMinutes(
 }
 
 /**
+ * The foot's cost, from a measured rate only (esad, 13 Dec 2026, 10:01 PM: "yaklaşık", never "en çok"): no rate, no
+ * word. The rate is null for a role that sees no money, so the line is left out for it. "yaklaşık 0,80 $".
+ */
+export function aboutDollars(usdPerPage: number | null, pages: number): string | null {
+  if (usdPerPage === null || pages === 0) return null;
+  const usd = usdPerPage * pages;
+  if (usd < 0.01) return "yaklaşık 0,01 $'dan az";
+  return `yaklaşık ${usd.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
+}
+
+/** Where a "yaklaşık" comes from, for the foot's tip: "Son 30 günde okunan 1.240 sayfadan ölçüldü · 13.12.2026". */
+export function rateTip(pages: number, days: number, on: string | null): string {
+  const day = on === null ? "" : ` · ${on.slice(8, 10)}.${on.slice(5, 7)}.${on.slice(0, 4)}`;
+  return `Son ${num(days)} günde okunan ${num(pages)} sayfadan ölçüldü${day}`;
+}
+
+/**
  * The drop layer: files dragged over any page. A 2 px paper edge inset 12 in the page box and, in the
  * middle, a card with the drawing and the line. It stands in the page box (the layer it is drawn in is
  * `relative`), takes no press, and is there at once.

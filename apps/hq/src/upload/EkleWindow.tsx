@@ -2,12 +2,13 @@
 // into a Brain; each file shows its four steps (Geldi, Okundu, Ayrıldı, Anlaşıldı). The state is the hook's
 // (useUpload) and the queue lives outside React, so the drop goes on while the window is closed or folded.
 
+import { UPLOAD_RATE_DAYS } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { FilePlus2, FileText } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
-import { batchesQuery } from "../api/queries.js";
+import { batchesQuery, uploadRatesQuery } from "../api/queries.js";
 import { useJobs } from "../shell/jobs.js";
 import { useLiveState } from "../shell/liveFeed.js";
 import { useOptionalPanel } from "../shell/panel.js";
@@ -25,7 +26,16 @@ import { colourOf } from "../ui/parts/Swatch.js";
 import { type WinPickBrain, windows } from "../ui/parts/Window.js";
 import { Alive } from "./Alive.js";
 import { fromList, type Picked } from "./collect.js";
-import { aboutMinutes, Dosyalar, EkleBody, Kontrol, Question, whenWords } from "./EkleParts.js";
+import {
+  aboutDollars,
+  aboutMinutes,
+  Dosyalar,
+  EkleBody,
+  Kontrol,
+  Question,
+  rateTip,
+  whenWords,
+} from "./EkleParts.js";
 import {
   AGENTS,
   Bars,
@@ -154,6 +164,10 @@ const unreadable = (i: Item) =>
 
 export const EKLE_ID = "ekle";
 
+/** Before the measured rates arrive, or when they cannot: no rate, so no "yaklaşık" (nothing is guessed). */
+const NO_RATE = { value: null, measured_on: null, source: null };
+const NO_RATES = { seconds_per_page: NO_RATE, usd_per_page: NO_RATE, files: 0, pages: 0 };
+
 /** The HQ's way in: no Brain yet. The files wait here until a Brain is picked (then they become its plan). */
 export type EkleHq = {
   brains: WinPickBrain[];
@@ -172,10 +186,15 @@ function foldTarget(job?: string): (() => Element | null) | undefined {
     document.querySelector("[data-starters]");
 }
 
-export const Sum = ({ parts }: { parts: string[] }) => (
+/** The foot's sum. `tip` is where a "yaklaşık" comes from: it stands on those parts as their title. */
+export const Sum = ({ parts, tip }: { parts: string[]; tip?: string }) => (
   <>
     {parts.map((part, i) => (
-      <span key={part} className={i === 0 ? "font-medium text-paper" : ""}>
+      <span
+        key={part}
+        className={i === 0 ? "font-medium text-paper" : ""}
+        title={tip !== undefined && part.startsWith("yaklaşık") ? tip : undefined}
+      >
         {part}
       </span>
     ))}
@@ -459,6 +478,12 @@ export function EkleWindow({
 
   const storage = slug === "" ? null : <Storage slug={slug} />;
   let middle: ReactNode;
+  const measured = useQuery({ ...uploadRatesQuery, enabled: Boolean(planned) });
+  const rates = measured.data ?? NO_RATES;
+  const tip =
+    rates.seconds_per_page.value === null
+      ? undefined
+      : rateTip(rates.pages, UPLOAD_RATE_DAYS, rates.seconds_per_page.measured_on);
   let sum: string[] = [];
   let actions: ReactNode;
   const fold = going ? () => windows.fold(EKLE_ID) : undefined;
@@ -467,7 +492,8 @@ export function EkleWindow({
     const kinds = planned.files.length;
     const back = t.unsupported + t.never + t.tooLarge + t.notOpened;
     void kinds;
-    const minutes = aboutMinutes(RATES.seconds_per_page.value, t.pages, RATES.readers);
+    const minutes = aboutMinutes(rates.seconds_per_page.value, t.pages, RATES.readers);
+    const cost = aboutDollars(rates.usd_per_page.value, t.pages);
     middle = (
       <Kontrol
         files={planned.files}
@@ -503,6 +529,7 @@ export function EkleWindow({
           : [
               `${num(t.read)} dosya`,
               ...(minutes ? [minutes] : []),
+              ...(cost ? [cost] : []),
               ...(back > 0 ? [`${num(back)} gönderilmez`] : []),
             ];
     actions = nothingNew ? (
@@ -794,7 +821,7 @@ export function EkleWindow({
           {inputs}
         </EkleBody>
       ),
-      foot: { sum: <Sum parts={sum} />, actions },
+      foot: { sum: <Sum parts={sum} tip={tip} />, actions },
       onClose: (why) => {
         const l = latest.current;
         if (why === "fold" && l.onFold) l.onFold();

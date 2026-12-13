@@ -316,6 +316,13 @@ export const batchesQuery = (slug: string, limit = 5) =>
     queryFn: () => api.batches(slug, limit),
   });
 
+/** F5.1: the measured rates of reading a page, for Ekle's "yaklaşık" foot. They move slowly: asked once an hour. */
+export const uploadRatesQuery = queryOptions({
+  queryKey: ["upload-rates"],
+  queryFn: () => api.uploadRates(),
+  staleTime: 60 * 60_000,
+});
+
 /** The change sets of a Brain, newest first (B10). */
 export const changesQuery = (
   slug: string,
