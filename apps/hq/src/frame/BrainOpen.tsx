@@ -1,18 +1,16 @@
 // The Brain's parts of the bar as the app reads them: the Brain button (ui/parts/BrainButton.tsx) with
 // its phase and whether it can move on, and the Dış Beyin chip.
 //
-// The press of the Brain button opens the Brain window, which is the next task. Until then it opens
-// what opened before: the company card (CompanyWindow), and from it Yol (PhaseWindow). The one seam is
-// `onOpenBrain`: given, the bar calls it instead.
+// The press of the Brain button opens the Brain window (BrainWindow.tsx). The seam `onOpenBrain`: given, the bar calls it instead.
 //
 // The Dış Beyin chip shows what the data gives today: "taslak" while the Brain has no approved room
 // edition, else "Dış Beyin" and, for a link made in this visit (share-out/made.ts), its days and time
 // left. A share link's time left and openings read from the service are a contract read not built yet
 // (SPEC D3): `DisState` is where they go. A press opens "Paylaş" (the Brain window's Paylaşım next).
 
-import type { BrainCard, Phase } from "@hq/contracts";
+import type { BrainCard } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useSyncExternalStore } from "react";
 import { reportsQuery } from "../api/queries.js";
 import { useNewest } from "../share-out/made.js";
 import { ShareDialog, shareable } from "../share-out/ShareDialog.js";
@@ -24,12 +22,13 @@ import {
   disChipClass,
 } from "../ui/parts/BrainButton.js";
 import { colourOf } from "../ui/parts/Swatch.js";
-import { CompanyWindow } from "./CompanyWindow.js";
-import { type FrameKind, PHASE_LIST, PHASE_WORD } from "./kind.js";
-import { PhaseWindow, usePhaseSource } from "./PhasePanel.js";
+import { windows } from "../ui/parts/Window.js";
+import { askBrainWindow, type BrainTab, BrainWindowHost } from "./BrainWindow.js";
+import { PHASE_LIST, PHASE_WORD } from "./kind.js";
+import { usePhaseSource } from "./phaseSource.js";
 import { missingOf } from "./phases.js";
 
-export type BrainTab = "kart" | "yol";
+export type { BrainTab };
 /** The seam to the Brain window (next task): which tab to open it on. */
 export type OpenBrain = (slug: string, tab: BrainTab) => void;
 
@@ -46,99 +45,41 @@ export function buttonBrain(brain: BrainCard, ready = false): BrainButtonBrain {
   };
 }
 
-function WithPhase({
-  brain,
-  phase,
-  onOpenBrain,
-}: {
-  brain: BrainCard;
-  phase: Phase;
-  onOpenBrain?: OpenBrain | undefined;
-}) {
-  const source = usePhaseSource(brain);
-  const [open, setOpen] = useState<BrainTab | null>(null);
-  const writable = source.tick !== undefined && source.move !== undefined;
-  const ready = writable && phase !== "P5" && missingOf(phase, source.ticks).length === 0;
-  return (
-    <>
-      <BrainButton
-        brain={buttonBrain(brain, ready)}
-        expanded={open !== null}
-        onPress={() => (onOpenBrain ? onOpenBrain(brain.slug, "kart") : setOpen("kart"))}
-      />
-      <CompanyWindow
-        slug={brain.slug}
-        name={brain.name}
-        view="our"
-        open={open === "kart"}
-        onOpenChange={(next) => setOpen(next ? "kart" : null)}
-        {...(writable ? { onYol: () => setOpen("yol") } : {})}
-      />
-      {writable && (
-        <PhaseWindow
-          brain={{ ...brain, phase }}
-          source={source}
-          open={open === "yol"}
-          onOpenChange={(next) => setOpen(next ? "yol" : null)}
-        />
-      )}
-    </>
-  );
-}
-
-function WithoutPhase({
-  brain,
-  onOpenBrain,
-}: {
-  brain: BrainCard;
-  onOpenBrain?: OpenBrain | undefined;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <BrainButton
-        brain={buttonBrain(brain)}
-        expanded={open}
-        onPress={() => (onOpenBrain ? onOpenBrain(brain.slug, "kart") : setOpen(true))}
-      />
-      <CompanyWindow
-        slug={brain.slug}
-        name={brain.name}
-        view="our"
-        open={open}
-        onOpenChange={setOpen}
-      />
-    </>
-  );
-}
-
 /**
- * The Brain button in the bar. In Onlar the name alone, opening nothing. Our own Brain has no card and
- * no phase yet, so its button opens nothing and is drawn as plain text (a control that does nothing is
- * never drawn) until the Brain window gives it one: with `onOpenBrain` it is a button.
+ * The Brain button in the bar. In Onlar the name alone, opening nothing. Else a button that opens the
+ * Brain window (frame/BrainWindow.tsx) on Şirket kartı; `onOpenBrain`, when the caller gives it,
+ * is called instead. The window's own host stands beside the button.
  */
 export function LiveBrainButton({
   brain,
-  kind,
   their,
   onOpenBrain,
 }: {
   brain: BrainCard;
-  kind: FrameKind;
   their: boolean;
   onOpenBrain?: OpenBrain | undefined;
 }) {
+  const source = usePhaseSource(brain);
+  const open = useSyncExternalStore(windows.subscribe, windows.get);
   if (their) return <BrainButton brain={buttonBrain(brain)} nameOnly />;
-  if (kind === "own") {
-    return (
+  const writable = source.tick !== undefined && source.move !== undefined;
+  const ready =
+    writable &&
+    brain.phase !== null &&
+    brain.phase !== "P5" &&
+    missingOf(brain.phase, source.ticks).length === 0;
+  return (
+    <>
       <BrainButton
-        brain={buttonBrain(brain)}
-        {...(onOpenBrain ? { onPress: () => onOpenBrain(brain.slug, "kart") } : {})}
+        brain={buttonBrain(brain, ready)}
+        expanded={open.some((w) => w.id === `brain:${brain.slug}`)}
+        onPress={() =>
+          onOpenBrain ? onOpenBrain(brain.slug, "kart") : askBrainWindow(brain.slug, "kart")
+        }
       />
-    );
-  }
-  if (brain.phase) return <WithPhase brain={brain} phase={brain.phase} onOpenBrain={onOpenBrain} />;
-  return <WithoutPhase brain={brain} onOpenBrain={onOpenBrain} />;
+      <BrainWindowHost brain={brain} />
+    </>
+  );
 }
 
 const DAY = 86_400_000;

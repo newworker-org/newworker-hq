@@ -7,7 +7,6 @@ import { claimSheet, QUEUE_ITEM_KINDS, queueLine, queueReply, thingSheet } from 
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { PhaseTile } from "./frame/PhasePanel.js";
 import type { MapEvents } from "./map/BrainMap.js";
 import { place } from "./map/place.js";
 import { sampleMap } from "./map/sample.js";
@@ -166,20 +165,6 @@ describe("the screens", () => {
     await page.user.click(screen.getByRole("button", { name: "HQ" }));
     await screen.findByRole("listbox", { name: "HQ" });
     noEnglish("a public Brain, HQ menu open");
-  });
-
-  it("the phase panel on its own, at P0", async () => {
-    const user = userEvent.setup();
-    render(
-      <PhaseTile
-        brain={{ ...(sample.brains[4] as (typeof sample.brains)[number]), phase: "P0" }}
-        source={{ ticks: {}, tick: () => {}, move: () => {} }}
-        tile=""
-      />,
-    );
-    await user.click(screen.getByRole("button", { name: "Yol: Aday" }));
-    await screen.findByRole("dialog");
-    noEnglish("phase panel");
   });
 
   it("a fact sheet", async () => {
