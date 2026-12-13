@@ -10,6 +10,7 @@ import { Icon } from "../../shell/icons.js";
 import { LAYER } from "../layers.js";
 import { BrainSquare10 } from "./BrainButton.js";
 import { choosable, type MenuRow } from "./hqMenuRows.js";
+import { PublicTag } from "./PublicTag.js";
 import { look, press, type State, stateAttrs } from "./state.js";
 
 /** What a choice is: a row, or the foot. */
@@ -55,6 +56,7 @@ function RowBody({ row }: { row: MenuRow }): ReactNode {
           <BrainSquare10 colour={b.colour} />
         </span>
         <span className="min-w-0 flex-1 truncate">{b.ours ? "newworker" : b.name}</span>
+        {b.public && <PublicTag tag={b.public} short />}
         <Health word={b.health} />
         {!row.grouped && <span className="flex-none text-num text-grey-5">{b.word}</span>}
       </>

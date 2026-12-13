@@ -8,12 +8,17 @@
 
 import type { BrainCard } from "@hq/contracts";
 import { useSyncExternalStore } from "react";
-import { BrainButton, type BrainButtonBrain, DisChip } from "../ui/parts/BrainButton.js";
+import {
+  BrainButton,
+  type BrainButtonBrain,
+  DisChip,
+  ShareButton,
+} from "../ui/parts/BrainButton.js";
 import { colourOf } from "../ui/parts/Swatch.js";
 import { windows } from "../ui/parts/Window.js";
 import { askBrainWindow, type BrainTab, BrainWindowHost } from "./BrainWindow.js";
 import { PHASE_LIST, PHASE_WORD } from "./kind.js";
-import { disOf } from "./payWords.js";
+import { askPayFocus, disOf } from "./payWords.js";
 import { usePhaseSource } from "./phaseSource.js";
 import { missingOf } from "./phases.js";
 
@@ -75,5 +80,18 @@ export function LiveBrainButton({
 export function LiveDisChip({ brain }: { brain: BrainCard }) {
   const dis = disOf(brain.share, Date.now());
   if (!dis) return null;
-  return <DisChip dis={dis} onPress={() => askBrainWindow(brain.slug, "pay")} />;
+  return (
+    <>
+      <DisChip dis={dis} onPress={() => askBrainWindow(brain.slug, "pay")} />
+      {brain.share?.state === "open" && (
+        <ShareButton
+          onPress={() => {
+            // Paylaşım, with the focus on its copy action (a fresh link) or else on Yeni bağlantı.
+            askPayFocus();
+            askBrainWindow(brain.slug, "pay");
+          }}
+        />
+      )}
+    </>
+  );
 }
