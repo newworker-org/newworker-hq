@@ -14,7 +14,7 @@ import { Icon } from "../shell/icons.js";
 import { useKeyboard } from "../shell/keyboard.js";
 import { Button } from "../ui/parts/Button.js";
 import { colourOf } from "../ui/parts/Swatch.js";
-import { type Win, type WinPickBrain, windows } from "../ui/parts/Window.js";
+import { type Win, type Windows, type WinPickBrain, windows } from "../ui/parts/Window.js";
 import { Alive } from "../upload/Alive.js";
 import { AnswerText, Dot } from "./answer/Answer.js";
 import { inkOfDocument } from "./answer/colours.js";
@@ -260,7 +260,7 @@ function PaperView({
       ref={box}
       data-sor-paper=""
       aria-label="Kaynak"
-      className="absolute inset-y-0 right-0 z-10 flex w-1/2 flex-col border-l border-grey-3 bg-grey-1"
+      className="absolute inset-y-0 right-0 z-10 flex w-1/2 in-data-[grown]:w-100 flex-col border-l border-grey-3 bg-grey-1"
     >
       <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pr-14 pb-4">
         <ProofView answerId={open.answerId} n={open.n} />
@@ -282,6 +282,7 @@ export function SorBody({
   claims,
   handed,
   first = null,
+  store = windows,
 }: {
   slug: string | null;
   name: string;
@@ -289,11 +290,20 @@ export function SorBody({
   handed?: { n: number; text: string };
   /** The paper open on arrival (the bench and the tests; a person opens it by pressing a dot). */
   first?: Paper;
+  /** The windows this body stands in (the bench has its own). */
+  store?: Windows;
 }) {
   const ask = useAsk();
   const keyboard = useKeyboard();
   const navigate = useNavigate();
   const [paper, setPaper] = useState<Paper>(first);
+  // A source open grows the window 400 to the left, where there is room; closed, it is given back.
+  // Where there is no room the window keeps its size and the paper covers the right half.
+  const id = sorId(slug);
+  const shut = paper === null;
+  useEffect(() => {
+    store.resize(id, { grow: shut ? 0 : 400, side: "start" });
+  }, [shut, store, id]);
   const scroller = useRef<HTMLDivElement>(null);
   const watched = useRef(new Set<string>());
   // The one store asks one Brain at a time: this window brings its own Brain forward when it is used.
@@ -478,6 +488,8 @@ export function SorHost() {
         title: sor.title,
         brain: null,
         pick: picks,
+        // The Brain picker is open on arrival: a field of the window, read once by its chip.
+        pickOpen: true,
         onPick: (id) => {
           const next = picks.find((b) => b.id === id);
           if (!next) return;
@@ -489,14 +501,6 @@ export function SorHost() {
         body: <SorBody slug={null} name="" />,
       };
       windows.open(win);
-      // The picker opens at once (the window part has no way to ask for it, so the chip is pressed).
-      setTimeout(
-        () =>
-          document
-            .querySelector<HTMLElement>(`[data-win-id="${sorId(null)}"] [data-win-chip]`)
-            ?.click(),
-        0,
-      );
       return;
     }
     const brain = brains.find((b) => b.slug === slug);

@@ -9,7 +9,7 @@ import * as sample from "../test/fixtures.js";
 import { open, type Replies, signedIn } from "../test/open.js";
 import { windows } from "../ui/parts/Window.js";
 import { cardOf, isOpen, outputTarget, roadOf, stateOf, stepAt } from "./derive.js";
-import { openTeam, TEAM_TABS } from "./TeamWindow.js";
+import { openTeam, stateWord, TEAM_TABS } from "./TeamWindow.js";
 
 const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const NOW = Date.now();
@@ -220,6 +220,17 @@ describe("the bench states", () => {
   });
 });
 
+describe("the head's state word", () => {
+  it("carries the blink square only before Çalışıyor", () => {
+    expect(stateWord("Hazır")).toBe("Hazır");
+    expect(stateWord("Sizi bekliyor")).toBe("Sizi bekliyor");
+    expect(stateWord("Duraklatıldı")).toBe("Duraklatıldı");
+    const { container } = render(<>{stateWord("Çalışıyor")}</>);
+    expect(container.querySelectorAll(".live-blink")).toHaveLength(1);
+    expect(container.textContent).toBe("Çalışıyor");
+  });
+});
+
 describe("in the app", () => {
   it("openTeam opens the window with the team's name, its state word, the Brain chip and the road", async () => {
     open("/brains/ornek-sirket/teams/arastirma", replies({ ...arastirma() }));
@@ -230,6 +241,9 @@ describe("in the app", () => {
     await w.findByText("Okuyucu");
     expect(w.getByText("Örnek teklif ekibi")).toBeTruthy();
     expect(w.getByText("Çalışıyor")).toBeTruthy();
+    // The state word of the head has the 6 px blink before it (the utility stands still with less motion).
+    const sub = (win("teklif") as HTMLElement).querySelector("[data-win-head] .live-blink");
+    expect(sub?.className).toContain("size-1.5");
     expect(w.getByText("Gelen talebe teklif taslağı yazar.")).toBeTruthy();
     expect(w.getByRole("button", { name: "İşi aç" })).toBeTruthy();
     expect(w.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Şimdi", "Yaptıkları"]);
