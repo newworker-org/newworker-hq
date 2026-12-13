@@ -1265,6 +1265,14 @@ export const brainTeamLine = z.object({
   last_job_at: moment.nullable().optional(),
   /** 0053 (A1.3), optional: set while the team is paused in this Brain; null when it runs. */
   paused: teamPauseView.nullable().optional(),
+  /**
+   * F5.9, optional: how long one of this team's jobs takes, from its done jobs of the last 90 days in every Brain
+   * (median, rounded up to a whole minute, at least 1; `jobs` is how many it came from). Null with fewer than 5.
+   */
+  takes: z
+    .object({ minutes: z.number().int().min(1), jobs: z.number().int().min(5) })
+    .nullable()
+    .optional(),
 });
 /** 0053 (A1.3): POST /api/brains/:slug/teams/:team/pause asks one line of reason. */
 export const teamPauseBody = z.object({
