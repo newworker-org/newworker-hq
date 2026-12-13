@@ -8,7 +8,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LiveStep } from "../shell/liveFeed.js";
 import * as sample from "../test/fixtures.js";
 import { makeZip } from "../test/zip.js";
-import { EklePanel } from "./EklePanel.js";
+import { WindowLayer, windows } from "../ui/parts/Window.js";
+import { EkleWindow } from "./EkleWindow.js";
 import { createUploadStore, type UploadStore, uploads } from "./queue.js";
 import { whereIs } from "./steps.js";
 import type { Item } from "./useUpload.js";
@@ -124,6 +125,7 @@ const view = (id: string, bytes: number, done: number[], extra: object = {}) => 
 });
 
 beforeEach(() => {
+  windows.reset();
   Object.assign(server, {
     uploads: [],
     active: 0,
@@ -343,7 +345,12 @@ let store: UploadStore;
 function Harness({ onUpload }: { onUpload?: (u: Upload) => void }) {
   const upload = useUpload(SLUG);
   onUpload?.(upload);
-  return <EklePanel upload={upload} name="Örnek Danışmanlık" slug={SLUG} onClose={() => {}} />;
+  return (
+    <>
+      <EkleWindow upload={upload} name="Örnek Danışmanlık" slug={SLUG} onClose={() => {}} />
+      <WindowLayer follow={false} />
+    </>
+  );
 }
 
 function Page({ show }: { show: boolean }) {
@@ -697,7 +704,7 @@ describe("a drop on the Map", () => {
     const area = map.closest("[data-map]")?.parentElement?.parentElement as HTMLElement;
     const dropped = file("Örnek bırakılan.txt");
     fireEvent.drop(area, { dataTransfer: { types: ["Files"], files: [dropped], items: [] } });
-    expect(await screen.findByRole("region", { name: "Ekle" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: /Dosya ekle/ })).toBeTruthy();
     // Nothing is sent before the person starts.
     const go = (await screen.findByRole("button", {
       name: "Başlat",
@@ -825,7 +832,7 @@ describe("a drop on the Map", () => {
     // The Map first: the page's own Ekle stands in for the Map's only until the Map is drawn.
     await screen.findByLabelText("Beyin haritası");
     await user.click(await screen.findByRole("button", { name: /Ekle/ }));
-    const window = await screen.findByRole("region", { name: "Ekle" });
+    const window = await screen.findByRole("dialog", { name: /Dosya ekle/ });
     await user.upload(within(window).getByLabelText("Dosya seç"), file("Örnek katlanan.txt"));
     const go = (await screen.findByRole("button", { name: "Başlat" })) as HTMLButtonElement;
     await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 20_000 });
@@ -834,7 +841,7 @@ describe("a drop on the Map", () => {
     await user.click(
       (await screen.findAllByRole("button", { name: "Sola al" })).at(-1) as HTMLElement,
     );
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Ekle" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Dosya ekle/ })).toBeNull());
     await router.navigate({ to: "/today" });
     await waitFor(() => expect(router.state.location.pathname).toBe("/today"));
     // Elsewhere, the Brain reads the file; the queue keeps asking.
@@ -844,11 +851,11 @@ describe("a drop on the Map", () => {
     // Back on the Brain (where its strip tile leads): a drop still running opens the window by itself.
     await waitFor(() =>
       expect(
-        screen.queryByRole("region", { name: "Ekle" }) ??
+        screen.queryByRole("dialog", { name: /Dosya ekle/ }) ??
           screen.queryByRole("button", { name: /Ekle/ }),
       ).not.toBeNull(),
     );
-    if (!screen.queryByRole("region", { name: "Ekle" }))
+    if (!screen.queryByRole("dialog", { name: /Dosya ekle/ }))
       await user.click(screen.getByRole("button", { name: /Ekle/ }));
     expect(await screen.findByText("Okuma bitti", {}, { timeout: 10_000 })).toBeTruthy();
     expect(screen.getByText("bilgi bulundu").closest("div")?.textContent).toContain("4");
@@ -864,7 +871,7 @@ describe("a drop on the Map", () => {
     const first = open("/brains/ornek-danismanlik");
     await screen.findByLabelText("Beyin haritası");
     await first.user.click(await screen.findByRole("button", { name: /Ekle/ }));
-    expect(await screen.findByRole("region", { name: "Ekle" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: /Dosya ekle/ })).toBeTruthy();
   });
 });
 
@@ -1431,27 +1438,24 @@ describe("the preflight", () => {
       name: "Başlat",
     })) as HTMLButtonElement;
     await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 40_000 });
-    expect(screen.getByRole("status").textContent).toMatch(
-      /^1\.240 dosya, 2 GB: 1\.179 okunacak \(yaklaşık 1\.179 sayfa\), 52 zaten Beyinde, 6 desteklenmeyen olabilir, 2 yasak klasörde, 1 çok büyük\.$/,
-    );
+    expect(screen.getByRole("heading", { name: "1.240 dosya seçildi." })).toBeTruthy();
+    const figures = screen.getByLabelText("Özet").textContent ?? "";
+    expect(figures).toMatch(/1\.179Okunacak52Zaten Beyinde9Okunamaz/);
     // The screen only asked which files the Brain has: no batch, no file.
     expect(server.batches).toHaveLength(0);
     expect(server.uploads).toHaveLength(0);
     expect(server.seenCalls.length).toBeGreaterThan(0);
     expect(screen.queryByText(/Tahmini/)).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "Çıkar: Örnek B" }));
-    expect(screen.getByRole("status").textContent).toMatch(
-      /^1\.234 dosya, .*1\.179 okunacak.*52 zaten Beyinde, 2 yasak klasörde, 1 çok büyük\.$/,
-    );
-    expect(screen.getByText("6 dosya çıkarıldı.")).toBeTruthy();
+    // Taking a file out ("×" on its row) leaves it out of the count.
+    await user.click(await screen.findByRole("button", { name: "Örnek 0.txt · çıkar" }));
+    expect(screen.getByRole("heading", { name: "1.239 dosya seçildi." })).toBeTruthy();
 
     await user.type(screen.getByLabelText("Bu yükleme ne?"), "Örnek fiyat listeleri");
     await user.click(screen.getByRole("button", { name: "Başlat" }));
     await waitFor(() => expect(server.batches).toHaveLength(1));
     expect(server.batches[0]).toMatchObject({
-      files: 1179 + 52,
-      pages: 1179,
+      files: 1178 + 52 + 6,
       hint: "Örnek fiyat listeleri",
     });
     expect((server.batches[0] as { bytes: number }).bytes).toBeGreaterThan(0);
@@ -1470,30 +1474,19 @@ describe("the preflight", () => {
     expect(server.uploads).toHaveLength(0);
   });
 
-  it("the whole list opens 50 a page, each file with Çıkar", async () => {
+  it("Kontrol draws 100 files a group, each with a × that takes it out", async () => {
     const user = userEvent.setup();
     mount();
     await user.upload(
       screen.getByLabelText("Dosya seç"),
       Array.from({ length: 120 }, (_, i) => file(`Örnek ${i}.txt`)),
     );
-    await user.click(await screen.findByRole("button", { name: "Tümü (120)" }));
-    const list = screen.getByRole("list", { name: "Dosya listesi" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(50);
-    await user.click(within(list).getAllByRole("button", { name: /^Çıkar:/ })[0] as HTMLElement);
-    await waitFor(() => expect(screen.getByText("1 dosya çıkarıldı.")).toBeTruthy());
-    // The list is paged: 50 lines at a time, never more, however many presses.
-    const next = screen.getByRole("button", { name: /^Sonraki 50/ });
-    await user.click(next);
-    expect(within(list).getAllByRole("listitem")).toHaveLength(50);
-    expect(screen.getByText(/51–100 \/ 120/)).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: /^Sonraki 50/ }));
-    expect(within(list).getAllByRole("listitem")).toHaveLength(20);
-    expect(
-      (screen.getByRole("button", { name: /^Sonraki 50/ }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    await user.click(screen.getByRole("button", { name: /^Önceki 50/ }));
-    expect(within(list).getAllByRole("listitem")).toHaveLength(50);
+    expect(await screen.findByRole("heading", { name: "120 dosya seçildi." })).toBeTruthy();
+    const group = await screen.findByRole("region", { name: "Okunacak" });
+    await waitFor(() => expect(within(group).getAllByRole("listitem")).toHaveLength(101));
+    expect(within(group).getByText(/\+20/)).toBeTruthy();
+    await user.click(within(group).getAllByRole("button", { name: / · çıkar$/ })[0] as HTMLElement);
+    expect(await screen.findByRole("heading", { name: "119 dosya seçildi." })).toBeTruthy();
   });
 
   it("a kind the screen doubts is still sent (the service decides); a forbidden folder is held back and said so", async () => {
@@ -1510,15 +1503,24 @@ describe("the preflight", () => {
       name: "Başlat",
     })) as HTMLButtonElement;
     await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 20_000 });
-    expect(
-      screen.getByText(
-        /1 dosya gönderilmeyecek ve incelemede görünmeyecek\. Desteklenmeyen olabilir/,
-      ),
-    ).toBeTruthy();
+    // The forbidden folder's file stands under Okunamaz with its reason; the rest is sent.
+    const bad = await screen.findByRole("region", { name: "Okunamaz" });
+    expect(await within(bad).findByText("Örnek soru.txt")).toBeTruthy();
+    expect(await within(bad).findByText("yasak klasörde")).toBeTruthy();
     await user.click(go);
     await waitFor(() => expect(server.uploads).toHaveLength(2), { timeout: 10_000 });
     expect(server.uploads.map((u) => u.name).sort()).toEqual(["Örnek not.txt", "Örnek çizim.ai"]);
     expect(server.batches[0]).toMatchObject({ files: 2 });
+  });
+
+  it("every file already there: the line says so and the main button is Beyinde aç", async () => {
+    server.has.add(await shaOf("Örnek var.txt"));
+    const user = userEvent.setup();
+    mount();
+    await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek var.txt"));
+    expect(await screen.findByText("Bu dosyaların hepsi zaten Beyinde.")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Beyinde aç" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Başlat" })).toBeNull();
   });
 
   it("a file the Brain has is told to it with no byte: the drop is made, the line says seen", async () => {

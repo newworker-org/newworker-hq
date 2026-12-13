@@ -127,22 +127,18 @@ describe("the strip", () => {
     expect(screen.queryByRole("list", { name: "İşlerim" })).toBeNull();
   });
 
-  it("at the HQ level Ekle and İş ver are there too: a press asks which Brain, a pick goes in and opens Ekle", async () => {
+  it("at the HQ level Ekle opens its window with the Brain to pick (İş ver still asks which Brain)", async () => {
     const { user } = open("/live");
     await headingIs("Geçmiş");
     expect(rail().getByRole("button", { name: "Sor" })).toBeTruthy();
     expect(await rail().findByRole("button", { name: "İş ver" })).toBeTruthy();
     await user.click(rail().getByRole("button", { name: "Beyne ekle" }));
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).getByText("Hangi Beyne eklensin?")).toBeTruthy();
-    // The archived Brain is not offered.
-    expect(within(menu).queryByRole("menuitem", { name: "Örnek Arşiv" })).toBeNull();
-    await user.click(within(menu).getByRole("menuitem", { name: "Örnek Şirket" }));
-    // The Brain's page opens with its Ekle window over it, aimed at that Brain.
-    const ekle = await screen.findByRole("region", { name: "Ekle" });
-    expect(ekle.textContent).toContain("Örnek Şirket");
-    // Its foot holds İleri, closed until files are picked.
-    expect(within(ekle).getByRole("button", { name: /İleri/ }).hasAttribute("disabled")).toBe(true);
+    const ekle = await screen.findByRole("dialog", { name: /Dosya ekle/ });
+    // No Brain yet: the chip asks, and the foot holds İleri, closed until files are picked.
+    expect(within(ekle).getAllByText("Hangi Beyne?").length).toBeGreaterThan(0);
+    expect(
+      within(ekle).getByRole("button", { name: /İleri/ }).getAttribute("aria-disabled") === "true",
+    ).toBe(true);
   });
 
   it("at the HQ level İş ver offers only company Brains, the ones whose page can take it", async () => {
@@ -160,7 +156,7 @@ describe("the strip", () => {
     const { user } = open(OWN);
     await headingIs("Örnek Şirket");
     await user.click(rail().getByRole("button", { name: "Beyne ekle" }));
-    expect(await screen.findByRole("region", { name: "Ekle" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: /Dosya ekle/ })).toBeTruthy();
   });
 
   it("the widen control is an icon; its word shows on hover", async () => {
